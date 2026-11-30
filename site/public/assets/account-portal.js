@@ -851,11 +851,13 @@
     const client=mcpAuthority.clients.find(c=>c.client_id===clientId);
     if (!device || !client || deviceId!==mcpAuthorityDevice
         || deviceId!==mcpAuthority.device_id
-        || !["full-computer-control","ordax-surface-control","repository-catalog-read"].includes(profile)
+        || !["full-computer-control","ordax-surface-control","repository-catalog-read","device-blender-control"].includes(profile)
         || mcpAuthority.grant_groups.some(g=>g.client_id===clientId
           && g.scope_kind==="device" && g.profile_key===profile)) return;
     const label=profile==="full-computer-control" ? "controle completo do computador"
       : profile==="repository-catalog-read" ? "leitura do catálogo de repositórios"
+        : profile==="device-blender-control"
+        ? "controle do Blender neste dispositivo"
         : "controle da Surface";
     if (!window.confirm(tx("Autorizar")+" "+label+" — "+client.client_name+" / "+
       device.name+"?\n\n"+tx("Somente neste dispositivo DEV. Persistente até revogação, sem herdar privilégios de outros computadores."))) return;
@@ -1517,12 +1519,14 @@
     }
     const devButtons = device.channel==="development" && device.state==="active"
       ? mcpAuthority.clients.map(client => {
-        const controls = ["full-computer-control","ordax-surface-control","repository-catalog-read"].filter(profile=>
+        const controls = ["full-computer-control","ordax-surface-control","repository-catalog-read","device-blender-control"].filter(profile=>
           !grants.some(g=>g.client_id===client.client_id && g.scope_kind==="device"
             && g.profile_key===profile)).map(profile=>
           action(profile==="full-computer-control"
             ? "Autorizar controle completo DEV"
               : profile==="repository-catalog-read" ? "Autorizar catálogo de repositórios DEV"
+                : profile==="device-blender-control"
+                ? "Autorizar controle do Blender DEV"
                 : "Autorizar controle da Surface DEV",
             "shield",{
               disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating,

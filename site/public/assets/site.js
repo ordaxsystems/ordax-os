@@ -976,7 +976,7 @@
       if (owner.status!=="authenticated") throw Error("public-account-session-required");
       if (!input || Object.keys(input).sort().join(",")!=="client_id,confirm,device_id,profile_key"
           || !uuid.test(input.device_id) || !uuid.test(input.client_id)
-          || !["full-computer-control","ordax-surface-control","repository-catalog-read"].includes(input.profile_key)
+          || !["full-computer-control","ordax-surface-control","repository-catalog-read","device-blender-control"].includes(input.profile_key)
           || input.confirm!=="authorize_device_dev")
         throw Error("mcp-owner-device-dev-grant-invalid");
       const value=await loadJson("/account/mcp/device-grants",signal,
