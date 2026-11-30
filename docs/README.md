@@ -128,7 +128,7 @@ It separates:
 
 The planning router exists to organize reports/plans and cross-chat handoffs. It **does not become a second canonical documentation authority**; this file, contracts, current state and canonical topic owners continue to define authority.
 
-Historical Meridian proposal/audit provenance was removed from the active tree; when needed, use the [immutable Git snapshot](https://github.com/ordaxsystems/ordax-os/blob/2ea0d3b3bdc88be99a8026f14a51a58aa78cc5bc/docs/architecture/MERIDIAN-PROVENANCE.md). Current visual ownership remains with `ordax-surface` and the OS source lock/contracts.
+Historical Meridian proposal/audit provenance was removed from the active tree; when needed, use the [immutable Git snapshot](https://github.com/ordaxsystems/ordax-os/blob/2ea0d3b3bdc88be99a8026f14a51a58aa78cc5bc/docs/architecture/MERIDIAN-PROVENANCE.md). Current visual ownership remains in `ordax-os/main:system/surface/`, with same-commit identity in `docs/contracts/surface-source.json`; no external `ordax-surface` repository is an active source owner.
 
 ## Document lifecycle
 

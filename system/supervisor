@@ -46,8 +46,6 @@ DELIVERY_EPOCH_NUMBER=220
 UPDATE_RUN_DIR=${ORDAX_UPDATE_RUN_DIR:-/run/ordax-update}
 SUPERVISOR_HEARTBEAT_FILE=$UPDATE_RUN_DIR/supervisor-heartbeat
 SUPERVISOR_POWER_QUIESCED_FILE=$UPDATE_RUN_DIR/supervisor-power-quiesced
-SURFACE_RUNTIME_PROVISION_MARKER=/run/ordax-surface/runtime-provisioning-source-sha
-OWNER_PROVISION_TIMEOUT=${ORDAX_OWNER_SURFACE_PROVISION_TIMEOUT_SECONDS:-660}
 ATTEMPT_STARTED_EPOCH_FILE=$UPDATE_RUN_DIR/attempt-started-epoch
 UPDATE_STATE=$UPDATE_RUN_DIR/state.json
 UPDATE_LOG=$UPDATE_RUN_DIR/update.log
@@ -126,9 +124,7 @@ OWNER_USB_CACHE_ATTEMPTED=0
 OWNER_USB_REQUEST_SHA=""
 OWNER_INITIAL_HEALTH_RETRIES=0
 OWNER_MANUAL_CHECK=0
-OWNER_INITIAL_NORMAL_SINCE=0
-OWNER_INITIAL_PROVISION_SINCE=0
-OWNER_INITIAL_PROVISION_PHASE=0
+OWNER_INITIAL_HEALTH_SINCE=0
 OWNER_INITIAL_HEALTH_STATE=""
 
 log() {
@@ -247,12 +243,6 @@ case "$SURFACE_STALE_SECONDS" in
     ''|*[!0-9]*) SURFACE_STALE_SECONDS=90 ;;
 esac
 [ "$SURFACE_STALE_SECONDS" -ge 45 ] 2>/dev/null || SURFACE_STALE_SECONDS=90
-
-case "$OWNER_PROVISION_TIMEOUT" in
-    ''|*[!0-9]*) OWNER_PROVISION_TIMEOUT=660 ;;
-esac
-[ "$OWNER_PROVISION_TIMEOUT" -ge 60 ] 2>/dev/null || OWNER_PROVISION_TIMEOUT=660
-[ "$OWNER_PROVISION_TIMEOUT" -le 1800 ] 2>/dev/null || OWNER_PROVISION_TIMEOUT=1800
 
 GIT_TERMINAL_PROMPT=0
 export GIT_TERMINAL_PROMPT
@@ -1488,7 +1478,7 @@ clear_surface_health() {
 write_surface_health_state() {
     state=$1
     expected_sha=$2
-    case "$state" in starting|provisioning|waiting-health|healthy|failed) ;; *) return 1 ;; esac
+    case "$state" in starting|waiting-health|healthy|failed) ;; *) return 1 ;; esac
     temporary=$SURFACE_HEALTH_STATE_FILE.tmp.$$
     printf '%s|%s\n' "$state" "$expected_sha" >"$temporary" || return 1
     /bin/busybox mv -f "$temporary" "$SURFACE_HEALTH_STATE_FILE"
@@ -1528,9 +1518,7 @@ owner_monotonic_seconds() {
 
 begin_owner_initial_surface_health() {
     owner_now=$(owner_monotonic_seconds) || fail_closed "monotonic first-boot clock unavailable"
-    OWNER_INITIAL_NORMAL_SINCE=$owner_now
-    OWNER_INITIAL_PROVISION_SINCE=0
-    OWNER_INITIAL_PROVISION_PHASE=0
+    OWNER_INITIAL_HEALTH_SINCE=$owner_now
     OWNER_INITIAL_HEALTH_STATE=starting
     OWNER_INITIAL_HEALTH_PENDING=1
     write_surface_health_state starting "$initial_sha" || true
@@ -1599,37 +1587,13 @@ check_owner_initial_surface_health() {
         return 0
     fi
     owner_now=$(owner_monotonic_seconds) || fail_closed "monotonic first-boot clock unavailable"
-    marker_source=""
-    if [ -r "$SURFACE_RUNTIME_PROVISION_MARKER" ]; then
-        IFS= read -r marker_source <"$SURFACE_RUNTIME_PROVISION_MARKER" || true
+    if [ "$OWNER_INITIAL_HEALTH_STATE" != waiting-health ]; then
+        OWNER_INITIAL_HEALTH_STATE=waiting-health
+        write_surface_health_state waiting-health "$initial_sha" || true
+        log "Surface health state=waiting-health for $initial_sha (budget ${INITIAL_SURFACE_HEALTH_TIMEOUT}s)"
     fi
-    if [ "$marker_source" = "$initial_sha" ]; then
-        if [ "$OWNER_INITIAL_PROVISION_PHASE" -eq 0 ]; then
-            OWNER_INITIAL_PROVISION_PHASE=1
-            OWNER_INITIAL_PROVISION_SINCE=$owner_now
-        fi
-        if [ "$OWNER_INITIAL_HEALTH_STATE" != provisioning ]; then
-            OWNER_INITIAL_HEALTH_STATE=provisioning
-            write_surface_health_state provisioning "$initial_sha" || true
-            log "Surface health state=provisioning for $initial_sha (budget ${OWNER_PROVISION_TIMEOUT}s)"
-        fi
-        if [ $((owner_now - OWNER_INITIAL_PROVISION_SINCE)) -gt "$OWNER_PROVISION_TIMEOUT" ]; then
-            log "first-boot runtime provisioning exceeded bounded budget"
-            owner_initial_surface_health_failed
-        fi
-    else
-        if [ "$OWNER_INITIAL_PROVISION_PHASE" -eq 1 ]; then
-            OWNER_INITIAL_PROVISION_PHASE=2
-            OWNER_INITIAL_NORMAL_SINCE=$owner_now
-        fi
-        if [ "$OWNER_INITIAL_HEALTH_STATE" != waiting-health ]; then
-            OWNER_INITIAL_HEALTH_STATE=waiting-health
-            write_surface_health_state waiting-health "$initial_sha" || true
-            log "Surface health state=waiting-health for $initial_sha (budget ${INITIAL_SURFACE_HEALTH_TIMEOUT}s)"
-        fi
-        if [ $((owner_now - OWNER_INITIAL_NORMAL_SINCE)) -gt "$INITIAL_SURFACE_HEALTH_TIMEOUT" ]; then
-            owner_initial_surface_health_failed
-        fi
+    if [ $((owner_now - OWNER_INITIAL_HEALTH_SINCE)) -gt "$INITIAL_SURFACE_HEALTH_TIMEOUT" ]; then
+        owner_initial_surface_health_failed
     fi
     return 0
 }

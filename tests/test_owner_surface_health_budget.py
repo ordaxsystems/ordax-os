@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -7,11 +8,12 @@ ENTRYPOINT = ROOT / "system" / "entrypoint"
 RUN = ROOT / "bootstrap" / "dev-base" / "ordax-run"
 SUPERVISOR = ROOT / "system" / "supervisor"
 SURFACE = ROOT / "system" / "surface" / "bin" / "ordax-surface"
+SHELL = shutil.which("sh") or "/bin/sh"
 
 
 class OwnerSurfaceHealthBudgetTests(unittest.TestCase):
     def test_entrypoint_remains_valid_shell(self):
-        subprocess.run(["/bin/sh", "-n", str(ENTRYPOINT)], check=True)
+        subprocess.run([SHELL, "-n", str(ENTRYPOINT)], check=True)
 
     def test_owner_guardian_owns_surface_health_defaults(self):
         entrypoint = ENTRYPOINT.read_text(encoding="utf-8")
@@ -35,24 +37,18 @@ class OwnerSurfaceHealthBudgetTests(unittest.TestCase):
         self.assertNotIn("ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS", run)
         self.assertNotIn("ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS", run)
 
-    def test_owner_provisioning_marker_is_exact_sha_bounded_and_observable(self):
+    def test_owner_initial_surface_health_uses_one_bounded_deadline(self):
         supervisor = SUPERVISOR.read_text(encoding="utf-8")
         surface = SURFACE.read_text(encoding="utf-8")
-        self.assertIn("OWNER_PROVISION_TIMEOUT=${ORDAX_OWNER_SURFACE_PROVISION_TIMEOUT_SECONDS:-660}", supervisor)
-        # First-boot budgets now use one monotonic Supervisor event loop.
-        self.assertIn('[ "$marker_source" = "$initial_sha" ]', supervisor)
-        self.assertIn('OWNER_INITIAL_PROVISION_SINCE=$owner_now', supervisor)
-        self.assertIn('[ $((owner_now - OWNER_INITIAL_PROVISION_SINCE)) -gt "$OWNER_PROVISION_TIMEOUT" ]', supervisor)
-        self.assertIn('OWNER_INITIAL_NORMAL_SINCE=$owner_now', supervisor)
-        self.assertIn('owner_monotonic_seconds()', supervisor)
-        for state in ("starting", "provisioning", "waiting-health", "healthy", "failed"):
-            self.assertIn(f"write_surface_health_state {state}", supervisor)
-        # The runtime is preverified before the handoff; the Surface must not
-        # signal that it is provisioning APK packages or extend its boot budget.
-        self.assertNotIn('printf \'%s\\n\' "$SOURCE_SHA" >"$RUNTIME_PROVISIONING_FILE"', surface)
+        self.assertIn("OWNER_INITIAL_HEALTH_SINCE=$owner_now", supervisor)
+        self.assertIn('[ $((owner_now - OWNER_INITIAL_HEALTH_SINCE)) -gt "$INITIAL_SURFACE_HEALTH_TIMEOUT" ]', supervisor)
+        self.assertNotIn("OWNER_PROVISION_TIMEOUT", supervisor)
+        self.assertNotIn("OWNER_INITIAL_PROVISION", supervisor)
+        self.assertNotIn("runtime-provisioning-source-sha", supervisor + surface)
         self.assertIn('ensure_runtime || fallback_with_reason', surface)
-        self.assertIn('rm -f "$RUNTIME_PROVISIONING_FILE"', surface)
         self.assertIn('verified offline EROFS graphical runtime is unavailable', surface)
+        for state in ("starting", "waiting-health", "healthy", "failed"):
+            self.assertIn(f"write_surface_health_state {state}", supervisor)
 
     def test_owner_cold_boot_failure_reports_only_canonical_witness_classes(self):
         supervisor = SUPERVISOR.read_text(encoding="utf-8")

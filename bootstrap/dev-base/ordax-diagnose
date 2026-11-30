@@ -12,7 +12,6 @@ WORKTREE=/workspace/ordax
 SURFACE_LOG=/run/ordax-surface/host.log
 GUARDIAN_LOG=/run/ordax-update/guardian.log
 HEALTH_MARKER=/run/ordax-update/healthy-sha
-SURFACE_MARKER=/run/ordax-surface/runtime-provisioning-source-sha
 POWER_LAST_REQUEST=${ORDAX_POWER_LAST_REQUEST:-/state/ordax/power/last-request}
 POWER_LAST_STAGE=${ORDAX_POWER_LAST_STAGE:-/state/ordax/power/last-stage}
 POWER_LAST_FAILURE=${ORDAX_POWER_LAST_FAILURE:-/state/ordax/power/last-failure}
@@ -226,13 +225,8 @@ if [ -f "$HEALTH_MARKER" ] && [ ! -L "$HEALTH_MARKER" ]; then
 else
     printf 'surface.health_marker=absent\n'
 fi
-if [ -f "$SURFACE_MARKER" ] && [ ! -L "$SURFACE_MARKER" ]; then
-    printf 'surface.provision_marker=present\n'
-else
-    printf 'surface.provision_marker=absent\n'
-fi
 mark_if_log_contains surface.disk_full "$SURFACE_LOG" "No space left on device"
-mark_if_log_contains surface.apk_failed "$SURFACE_LOG" "graphical runtime provisioning timed out or failed"
+mark_if_log_contains surface.runtime_unavailable "$SURFACE_LOG" "verified offline EROFS graphical runtime is unavailable"
 mark_if_log_contains guardian.stale_heartbeat "$GUARDIAN_LOG" "supervisor heartbeat stale"
 mark_if_log_contains guardian.crash_budget "$GUARDIAN_LOG" "supervisor exceeded crash budget"
 

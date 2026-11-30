@@ -1,3 +1,5 @@
+> **HISTORY ONLY — NOT AN ACTIVE BUILD/BOOT GUIDE.** This dated phase snapshot is superseded by the current owner and contracts. See this directory `README.md` and `bootstrap/independent-base/README.md.`
+
 # Paridade de `/sbin/ip` da Surface — primeiro slice da substituição do Alpine
 
 **Owner:** `bootstrap/independent-base` / issue #1730. **Status:** candidato experimental; não substitui Stable, Creator, PID1, Supervisor, runtimes gráficos assinados nem o USB sob responsabilidade de outro owner.

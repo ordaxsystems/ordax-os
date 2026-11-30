@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Keep physical authorization and readiness ordering aligned with canonical owners."""
+"""Keep physical authorization and release-proof bindings on canonical owners."""
 
+import hashlib
 import importlib.util
 import json
 import re
+import unicodedata
 from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 AUTH_PATH = ROOT / "docs" / "contracts" / "physical-write-authorization.json"
-CURRENT_STATE_PATH = ROOT / "docs" / "CURRENT-STATE.md"
+PROOF_PATH = ROOT / "docs" / "evidence" / "canonical-v4-release-proof.json"
+HISTORICAL_SIGNING_PATH = ROOT / "docs" / "evidence" / "canonical-v4-offline-signing-2026-10-10.md"
 READINESS_PATH = ROOT / "tools" / "creator" / "stable_mvp_usb_readiness.py"
 
 
@@ -24,15 +27,6 @@ def load_readiness():
     return module
 
 
-def assignments(text: str) -> dict[str, str]:
-    result: dict[str, str] = {}
-    for line in text.splitlines():
-        match = re.fullmatch(r"([A-Z0-9_]+)=([^\s]+)", line.strip())
-        if match:
-            result[match.group(1)] = match.group(2)
-    return result
-
-
 readiness = load_readiness()
 
 
@@ -40,42 +34,61 @@ class PhysicalAuthorizationFreshnessTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.authorization = json.loads(AUTH_PATH.read_text(encoding="utf-8"))
-        cls.state = assignments(CURRENT_STATE_PATH.read_text(encoding="utf-8"))
+        cls.proof_bytes = PROOF_PATH.read_bytes()
+        cls.proof = json.loads(cls.proof_bytes.decode("utf-8"))
+        cls.historical_signing = HISTORICAL_SIGNING_PATH.read_text(encoding="utf-8")
+        cls.readiness_status = readiness.evaluate(ROOT)
 
     def test_current_proof_and_owner_consent_have_independent_gates(self):
         auth = self.authorization
-        self.assertIn(auth["status"], {
-            "blocked-explicit-physical-authorization-pending", "authorized",
-        })
-        permitted = auth["status"] == "authorized"
-        self.assertIs(auth["physical_write_allowed"], permitted)
-        self.assertIs(auth["explicit_owner_authorization"], permitted)
-        if permitted:
-            self.assertRegex(auth["authorization_context_sha256"], r"^[0-9a-f]{64}$")
-        else:
-            self.assertIsNone(auth["authorization_context_sha256"])
-        self.assertTrue(auth["requirements"]["canonical_v4_release_proof_bound"])
+        proof = self.proof
+        self.assertEqual(
+            auth["status"],
+            "blocked-explicit-physical-authorization-pending",
+        )
+        self.assertIs(auth["physical_write_allowed"], False)
+        self.assertIs(auth["explicit_owner_authorization"], False)
+        self.assertIsNone(auth["authorization_context_sha256"])
+        self.assertIs(auth["requirements"]["canonical_v4_release_proof_bound"], True)
 
+        binding = auth["release_binding"]
+        self.assertEqual(binding["proof_path"], "docs/evidence/canonical-v4-release-proof.json")
+        self.assertEqual(binding["source_commit"], proof["source_commit"])
+        self.assertEqual(binding["release_manifest_sha256"], proof["release_manifest_sha256"])
+        self.assertEqual(binding["release_envelope_sha256"], proof["release_envelope_sha256"])
         self.assertEqual(
-            self.state["CANONICAL_V4_RELEASE_PROOF_CURRENT_MAIN"],
-            "PASS_POST_HARDENING_SIGNED_HTTPS_MATERIALIZED_AND_BOUND",
+            auth["bindings"]["canonical_v4_release_proof_sha256"],
+            hashlib.sha256(self.proof_bytes).hexdigest(),
         )
-        self.assertEqual(
-            self.state["FIRST_STABLE_MVP_USB_WRITE"],
-            "HOLD_EXPLICIT_PHYSICAL_AUTHORIZATION_PENDING",
-        )
-        self.assertEqual(self.state["PHYSICAL_OWNER_AUTHORIZATION_RECORDED"], "NO")
-        self.assertEqual(
-            self.state["PHYSICAL_WRITE_AUTHORITY"],
-            "BLOCKED_EXPLICIT_OWNER_AUTHORIZATION_PENDING",
-        )
+        self.assertIs(proof["signed_handoff_verified"], True)
+        self.assertIs(proof["canonical_materialization_verified"], True)
+        self.assertIs(proof["release_activated"], False)
+        self.assertIs(proof["physical_target_selected"], False)
+        self.assertIs(proof["physical_write_authorized"], False)
+        self.assertIs(proof["physical_write_performed"], False)
 
-    def test_historical_and_current_release_proofs_are_distinct(self):
-        history = self.state["CANONICAL_V4_RELEASE_PROOF_HISTORY"]
-        current = self.state["CANONICAL_V4_RELEASE_PROOF_CURRENT_MAIN"]
-        self.assertIn("PRE_HARDENING", history)
-        self.assertIn("POST_HARDENING", current)
-        self.assertNotEqual(history, current)
+        self.assertIs(self.readiness_status["canonical_v4_release_proof_current"], True)
+        self.assertIs(self.readiness_status["physical_target_selected"], False)
+        self.assertIs(self.readiness_status["physical_write_performed"], False)
+
+    def test_historical_offline_signature_is_distinct_from_current_materialized_proof(self):
+        historical = re.search(
+            r"Commit congelado da release: `([0-9a-f]{40})`",
+            self.historical_signing,
+        )
+        self.assertIsNotNone(historical)
+        self.assertNotEqual(historical.group(1), self.proof["source_commit"])
+        historical_text = unicodedata.normalize(
+            "NFKD", self.historical_signing
+        ).encode("ascii", "ignore").decode("ascii").lower()
+        self.assertIn("sem publicacao", historical_text)
+        self.assertIn("nao houve publicacao", historical_text)
+        self.assertIn("materializacao", historical_text)
+        self.assertIs(self.proof["canonical_materialization_verified"], True)
+        self.assertEqual(
+            self.authorization["release_binding"]["source_commit"],
+            self.proof["source_commit"],
+        )
 
     def test_readiness_uses_canonical_gate_authority(self):
         self.assertEqual(
@@ -83,6 +96,10 @@ class PhysicalAuthorizationFreshnessTests(unittest.TestCase):
             "docs/PROMOTION-GATES.md",
         )
         self.assertTrue((ROOT / readiness.GATE_AUTHORITY_DOCUMENT).is_file())
+        self.assertEqual(
+            self.readiness_status["physical_authorization_status"],
+            self.authorization["status"],
+        )
 
     def test_remaining_order_keeps_consent_before_target_and_write(self):
         gates = readiness.remaining_gates("explicit-owner-authorization-pending")

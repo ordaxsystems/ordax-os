@@ -189,9 +189,6 @@ class DevelopmentGitFlowTest(unittest.TestCase):
                 "ORDAX_DEV_HELPER_TARGET_ROOT": str(self.root / "installed-rootfs"),
                 "ORDAX_UPDATE_RUN_DIR": str(self.root / "run/ordax-update"),
                 "ORDAX_CHECKOUT_EXCHANGE_BIN": str(self.exchange_bin),
-                "ORDAX_SURFACE_RUNTIME_PROVISION_MARKER": str(
-                    self.root / "run/ordax-surface/runtime-provisioning-source-sha"
-                ),
             }
         )
         return env
