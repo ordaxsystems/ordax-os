@@ -25,7 +25,7 @@ DOCS_ONLY = frozenset({
     "README.md",
     "URGENTE-LEIA.md",
     "docs/README.md",
-    "URGENTE-CONSOLIDACAO-ORDAX.md",
+    "docs/evidence/architecture-consolidation-history-2026-11-14.md",
     "docs/DEVELOPMENT-WORKFLOW.md",
     "docs/DECISIONS.md",
     "docs/BUILD-AUTONOMY.md",

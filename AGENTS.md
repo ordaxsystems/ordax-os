@@ -89,9 +89,9 @@ Roteiro de referência por assunto/impacto:
 16. `docs/PROMOTION-GATES.md`
 17. `docs/DECISIONS.md`
 
-Quando um snapshot de estado conflitar com texto historico, `docs/CURRENT-STATE.md` e os contratos arquiteturais canonicos vencem. Para a separacao Owner/Development vs Stable/MVP, `docs/contracts/distribution-profiles.json` e a autoridade machine-readable. Para numero/geometria de particoes, os dois contratos fisicos acima sao a autoridade final porque descrevem artefatos diferentes.
+`docs/CURRENT-STATE.md` e um indice operacional, nao um snapshot de valores. Quando texto historico conflitar com source, contratos ou recibos atuais, prevalecem o owner executavel e os contratos machine-readable correspondentes. Para a separacao Owner/Development vs Stable/MVP, `docs/contracts/distribution-profiles.json` e a autoridade machine-readable. Para numero/geometria de particoes, os dois contratos fisicos acima sao a autoridade final porque descrevem artefatos diferentes.
 
-Um snapshot canonico tambem nao pode vencer silenciosamente o proprio source atual. Antes de usar valores correntes como versoes, `releaseMode`, geometria de midia ou estado de uma capacidade, compare `docs/CURRENT-STATE.md` com os manifests/owners e contratos machine-readable correspondentes. Se divergirem, trate a documentacao canonica como defeito a corrigir na mesma mudanca; nao planeje trabalho novo em cima de uma afirmacao obsoleta.
+Antes de usar valores correntes como versoes, `releaseMode`, geometria de midia ou estado de uma capacidade, consulte manifests/owners, contratos machine-readable e recibos na revisao exata. Se divergirem, corrija a autoridade proprietaria na mesma mudanca; nao planeje trabalho novo em cima de uma afirmacao obsoleta.
 
 ### Ciclo de vida da documentacao
 

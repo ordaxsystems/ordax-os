@@ -50,6 +50,19 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         self.assertIn("contratos consumidos, artefatos publicados e recibos", mvp)
         self.assertNotIn("continuam descrevendo **o que existe, está habilitado e foi provado hoje**", mvp)
 
+    def test_current_state_is_not_promoted_to_a_second_status_store_by_routers(self):
+        router = source("docs/README.md")
+        agents = source("AGENTS.md")
+        nomenclature = source("docs/UPDATE-NOMENCLATURE.md")
+        root_readme = source("README.md")
+        self.assertIn("not a snapshot or proof source", router)
+        self.assertIn("Use `docs/CURRENT-STATE.md` only to navigate", router)
+        self.assertIn(" - use o primeiro para localizar owners e fontes", root_readme)
+        self.assertIn("e um indice operacional, nao um snapshot de valores", agents)
+        self.assertIn("nao replica versoes", nomenclature)
+        self.assertNotIn("implementation/proof snapshot", router)
+        self.assertNotIn("snapshot humano", nomenclature)
+
     def test_product_version_uses_its_executable_contract_not_snapshot(self):
         product = source("system/contracts/product-version.mjs")
         contract_data = contract("docs/contracts/update-nomenclature.json")
@@ -133,6 +146,48 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         self.assertEqual(assignment(promotion, "MVP_SURFACE_SMOKE_PHYSICAL"), "PENDING")
         self.assertEqual(assignment(promotion, "CANONICAL_STABLE_GRAPHICAL_MODE"), "PENDING")
         self.assertEqual(assignment(promotion, "PUBLIC_PHYSICAL_APPLY"), "NO")
+
+    def test_consolidation_worklog_is_historical_evidence_not_a_root_operating_route(self):
+        root_log = ROOT / "URGENTE-CONSOLIDACAO-ORDAX.md"
+        archived_log = source(
+            "docs/evidence/architecture-consolidation-history-2026-11-14.md"
+        )
+        router = source("README.md")
+        owner_impact = source("tools/ci/creator_owner_impact.py")
+        foundation_impact = source("tools/ci/foundation_impact.py")
+        self.assertFalse(root_log.exists())
+        self.assertIn("HISTORY ONLY", archived_log)
+        self.assertIn("NOT AN ACTIVE QUEUE", archived_log)
+        self.assertIn("architecture-consolidation-history-2026-11-14.md", router)
+        self.assertIn("docs/evidence/architecture-consolidation-history-2026-11-14.md", owner_impact)
+        self.assertIn("docs/evidence/architecture-consolidation-history-2026-11-14.md", foundation_impact)
+        self.assertNotIn("URGENTE-CONSOLIDACAO-ORDAX.md", router)
+
+    def test_one_off_owner_git_probe_is_archived_outside_runtime_tree(self):
+        retired_runtime_marker = ROOT / "system" / "UPDATE-DELIVERY-PROBE-2026-10-20.md"
+        historical_evidence = source(
+            "docs/evidence/owner-dev-git-delivery-probe-2026-10-20.md"
+        )
+        self.assertFalse(retired_runtime_marker.exists())
+        self.assertIn("EVID\u00caNCIA HIST\u00d3RICA", historical_evidence)
+        self.assertIn("20/10/2026", historical_evidence)
+        self.assertIn("n\u00e3o comprovam uma atualiza\u00e7\u00e3o ou boot posterior", historical_evidence)
+
+    def test_git_update_documentation_matches_the_single_checkout_executor(self):
+        guide = source("docs/DEV-USB-GIT.md")
+        watcher = source("bootstrap/dev-base/ordax-main-watch")
+        supervisor = source("system/supervisor")
+        pull = source("bootstrap/dev-base/ordax-pull")
+        self.assertIn("Watcher de recuperacao e dono unico do Pull", guide)
+        self.assertIn("nao e um segundo updater", guide)
+        self.assertIn("active_supervisor_pid()", watcher)
+        self.assertIn("handoff_runtime_drift_if_needed", watcher)
+        self.assertIn("apply_remote_checkout", supervisor)
+        self.assertIn("ORDAX_EXPECTED_SHA", supervisor)
+        self.assertIn('if [ -n "$EXPECTED_SHA" ]; then', pull)
+        self.assertIn("SUPERVISOR_VERIFIED_CACHE=1", pull)
+        self.assertIn("remote_sha=$EXPECTED_SHA", pull)
+        self.assertIn("remote_sha=$(remote_main_sha", pull)
 
     def test_obsolete_runtime_builders_cannot_return_as_instructions(self):
         index = source("docs/CURRENT-STATE.md")

@@ -31,6 +31,16 @@ class KernelUpdateEngineTests(unittest.TestCase):
             self.record
         ]}
 
+    def test_kernel_lts_owner_is_discoverable_from_canonical_document_router(self):
+        router = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+        guide = (ROOT / "docs/KERNEL-LTS-UPDATE-ENGINE.md").read_text(encoding="utf-8")
+        self.assertIn("docs/KERNEL-LTS-UPDATE-ENGINE.md", router)
+        self.assertIn("bootstrap/kernel/source.json", router)
+        self.assertIn("bootstrap/kernel/update_engine.py", router)
+        self.assertIn("bootstrap/kernel/candidate_pipeline.py", router)
+        self.assertIn("bootstrap/kernel/update_engine.py", guide)
+        self.assertIn("bootstrap/kernel/candidate_pipeline.py", guide)
+
     def test_latest_patch_is_selected_in_active_series_only(self):
         chosen = UPDATER.signed_feed_entry(self.feed, "6.6.158")
         self.assertEqual(chosen["version"], "6.6.159")

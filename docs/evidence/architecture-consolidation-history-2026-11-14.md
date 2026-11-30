@@ -1,3 +1,5 @@
+> **HISTORY ONLY - SNAPSHOT FROM 2026-11-14; NOT AN ACTIVE QUEUE OR SOURCE OF CURRENT STATE.** This is a dated consolidation work log. Its metrics, statuses, workflow counts, check results and proposed next recuts describe only the observations at the dates recorded below. They do not authorize new implementation, supersede current owners, or replace contracts and receipts. Use `00-PLANOS-PRIORITARIOS/REGISTRY.md` and `ROADMAP.md` for plan classification; use `docs/README.md`, `MVP.md`, current source and machine-readable contracts for current authority.
+
 # URGENTE — Consolidação estrutural do OrdaX OS
 
 **Prioridade:** URGENTE — organização e redução de complexidade comprovada  

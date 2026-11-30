@@ -30,7 +30,7 @@ Para trabalho em **OrdaX Intelligence**, comece por `docs/INTELLIGENCE.md`, `doc
 
 ## Planejamento e referências históricas
 
-A consolidação estrutural está registrada em [`URGENTE-CONSOLIDACAO-ORDAX.md`](URGENTE-CONSOLIDACAO-ORDAX.md). Para localizar planos ativos, adiados ou históricos, consulte o [registro único de planos](00-PLANOS-PRIORITARIOS/REGISTRY.md) e, quando necessário, o [roteiro de planejamento](00-PLANOS-PRIORITARIOS/ROADMAP.md). Os snapshots Git dos planos retirados da árvore ativa permanecem vinculados no registro, sem reproduzir o arquivo histórico nesta entrada.
+A classificacao de planos ativos, adiados ou historicos pertence ao [registro unico de planos](00-PLANOS-PRIORITARIOS/REGISTRY.md) e ao [roteiro de planejamento](00-PLANOS-PRIORITARIOS/ROADMAP.md). O antigo diario de consolidacao de 14/11 foi arquivado em `docs/evidence/architecture-consolidation-history-2026-11-14.md`; e apenas proveniencia historica, nao uma fila operacional.
 
 Planos não definem estado nem autorizam implementação por si: prevalecem código, contratos, [estado atual](docs/CURRENT-STATE.md), [MVP](MVP.md) e [índice canônico de documentação](docs/README.md). Não criar planos `v2`, `final` ou `novo` para responsabilidades já existentes.
 
@@ -82,9 +82,9 @@ Não existe leitura obrigatória dos 19 documentos para cada alteração. Comece
 
 1. [`AGENTS.md`](AGENTS.md) — regras de trabalho e segurança; identifique o **owner** e o contrato afetado.
 2. [`docs/README.md`](docs/README.md) — índice canônico por responsabilidade; abra apenas os documentos do domínio envolvido.
-3. [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md) e [`MVP.md`](MVP.md) — consulte para decisões dependentes do estado comprovado, da entrega ou dos gates de lançamento.
+3. [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md) e [`MVP.md`](MVP.md) - use o primeiro para localizar owners e fontes; confirme estado comprovado, entrega e gates nos contratos, codigo executado e recibos correspondentes.
 
-Para mudanças entre repositórios, use [`docs/REPOSITORY-OWNERSHIP.md`](docs/REPOSITORY-OWNERSHIP.md) e [`docs/contracts/repository-ownership.json`](docs/contracts/repository-ownership.json). Para planejar, use [`00-PLANOS-PRIORITARIOS/REGISTRY.md`](00-PLANOS-PRIORITARIOS/REGISTRY.md); para consolidar estruturas, use [`URGENTE-CONSOLIDACAO-ORDAX.md`](URGENTE-CONSOLIDACAO-ORDAX.md). Nenhum destes roteadores substitui código, contratos, estado ou gates.
+Para mudancas entre repositorios, use [`docs/REPOSITORY-OWNERSHIP.md`](docs/REPOSITORY-OWNERSHIP.md) e [`docs/contracts/repository-ownership.json`](docs/contracts/repository-ownership.json). Para planejar ou classificar uma consolidacao, use `00-PLANOS-PRIORITARIOS/REGISTRY.md` e os owners canonicos correspondentes. Nenhum destes roteadores substitui codigo, contratos, estado ou gates.
 
 ## Estrutura principal e owners externos
 

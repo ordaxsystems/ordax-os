@@ -115,6 +115,17 @@ passar na verificação de integridade existente. O adapter verifica também
 os bytes copiados antes de registrar a revisão visual. Não há novo
 cache persistente nem download quando o slot anterior é válido.
 
+## Watcher de recuperacao e dono unico do Pull
+
+O `ordax-main-watch` **nao e um segundo updater nem um segundo materializador de checkout**. Ele e uma camada de recuperacao do Owner/Development, distribuida pelo `dev-helpers.sh`, com dois comportamentos delimitados:
+
+- **Supervisor ativo:** aguarda o recibo duravel de First Run, reconhece o heartbeat do processo `system/supervisor` e nao consulta nem aplica `main`. Apenas observa a identidade do checkout e, se detectar divergencia confirmada fora de transacao e sem edicoes locais, sinaliza o Guardian para reiniciar o Supervisor a partir da arvore atual.
+- **Supervisor ausente:** assume somente a descoberta/recuperacao automatica necessaria para que o dispositivo nao fique sem um owner de atualizacao. Mesmo nesse caso, delega ao mesmo `ordax-pull`; nao possui logica propria de fetch, staging, troca atomica, recibo ou rollback.
+
+O Supervisor e o owner normal da descoberta remota. Quando chama `ordax-pull` com `ORDAX_EXPECTED_SHA`, entrega a identidade exata ja consultada e adquirida: o Pull confere o tracking ref e a existencia do objeto local, depois materializa esse candidato sem nova descoberta ou fetch remoto. A entrada CLI do `ordax-pull`, quando nao recebe esse handoff, faz sua propria descoberta limitada; ambos os caminhos terminam no mesmo executor atomico e na mesma transacao/recuperacao.
+
+Portanto, preservar `ordax-main-watch` nao cria uma segunda autoridade de atualizacao: remove-lo eliminaria o fallback quando o Supervisor nao esta vivo. Nao adicionar outro poller, clone, downloader ou mecanismo de checkout em paralelo.
+
 ## Repetição inteligente após falhas de checkout
 
 Depois de uma falha **posterior ao fetch**, o Supervisor guarda um recibo
