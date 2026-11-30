@@ -20,6 +20,7 @@
     ["Offline","Offline"],
     ["Sem atividade registrada","No activity recorded"],
     ["Veja computadores registrados na Platform. Presença online não significa permissão de controle remoto.","See computers registered with the Platform. Online presence does not mean remote-control permission."],
+    ["Presença online não concede acesso automaticamente.", "Online presence does not grant access automatically."],
     ["Identidade do dispositivo, saúde do Runtime e grants dos aplicativos são estados distintos.","Device identity, Runtime health and application grants are separate states."],
     ["Revogar um grant OAuth não desliga nem remove o computador. A ação exige confirmação e verificação pela Platform.","Revoking an OAuth grant does not shut down or remove the computer. The action requires confirmation and verification by the Platform."],
     ["Ver autorizações de aplicativos","View application authorizations"],
