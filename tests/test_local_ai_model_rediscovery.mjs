@@ -95,7 +95,7 @@ test("failed generation rediscovery adopts a new dynamic model without retrying 
         return {
           ok: true,
           async json() {
-            return { choices: [{ message: { content: "second succeeds" } }] };
+            return { choices: [{ finish_reason: "stop", message: { content: "second succeeds" } }] };
           },
         };
       }
@@ -141,7 +141,7 @@ test("configured Local AI model remains fixed and never calls discovery", async 
         return {
           ok: true,
           async json() {
-            return { choices: [{ message: { content: "ok" } }] };
+            return { choices: [{ finish_reason: "stop", message: { content: "ok" } }] };
           },
         };
       }
