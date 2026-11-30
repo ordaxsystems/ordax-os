@@ -1446,45 +1446,87 @@
     const device = mcpDevices?.find(d => d.device_id === mcpAuthorityDevice);
     if (!device) return "";
     const status = mcpAuthorityStatus;
-    const notice = mcpRevocationNotice ? `<p class="device-revoke-note" role="status">${icon("info")}${tx(mcpRevocationNotice)}</p>` : "";
+    const notice = mcpRevocationNotice
+      ? `<p class="device-revoke-note" role="status">${icon("info")}${tx(mcpRevocationNotice)}</p>` : "";
     if (status !== "ready" || !mcpAuthority) {
       return `<section class="settings-section" aria-labelledby="mcp-grants-heading">
-        <h3 id="mcp-grants-heading">${tx("Autorizações de aplicativos")} · ${esc(device.name)}</h3>
+        <h3 id="mcp-grants-heading">${tx("Acessos deste computador")} · ${esc(device.name)}</h3>
         <p role="status">${tx(status === "loading" ? "Consultando autorizações" : "Autorizações indisponíveis")}</p>
         ${notice}
       </section>`;
     }
     const grants = mcpAuthority.grant_groups;
-    const rows = grants.map(grant => {
-      const oauthClient = mcpAuthority.clients.find(c => c.client_id === grant.client_id);
-      const label = oauthClient?.client_name || grant.client_id;
-      const expiry = grant.valid_until
-        ? new Date(grant.valid_until).toLocaleString(i18n.getLocale()) : tx("Sem prazo de expiração");
-      const revokedConsent = grant.client_consent_active ? "" : ` · ${tx("Consentimento OAuth inativo")}`;
-      const revokeControl = action("Revogar", "close", {
-        disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,
-        data:`data-mcp-revoke data-mcp-device="${esc(device.device_id)}" data-mcp-client="${esc(grant.client_id)}" data-mcp-group="${esc(grant.grant_group_id)}"`,
-      });
-      const reauthorizeControl = grant.scope_kind === "device" && grant.client_consent_active
-        ? action("Reautorizar", "shield", {
-            disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,
-            data:`data-mcp-reauthorize data-mcp-device="${esc(device.device_id)}" data-mcp-client="${esc(grant.client_id)}" data-mcp-group="${esc(grant.grant_group_id)}"`,
-          }) : "";
-      return `<tr><th scope="row"><strong>${esc(label)}</strong><small translate="no">${esc(grant.client_id)}</small></th>
-        <td>${esc(grant.profile_key)}${revokedConsent}</td><td>${esc(expiry)}</td><td>${reauthorizeControl}${revokeControl}</td></tr>`;
-    }).join("");
-    const table = grants.length ? `<table class="records-table"><caption class="sr-only">${tx("Autorizações de aplicativos")}</caption>
-      <thead><tr><th scope="col">${tx("Cliente OAuth")}</th><th scope="col">${tx("Perfil de acesso")}</th>
-      <th scope="col">${tx("Validade")}</th><th scope="col">${tx("Revogar")}</th></tr></thead><tbody>${rows}</tbody></table>`
-      : `<p>${tx("Nenhuma autorização ativa para este computador.")}</p>`;
-    const availableClients = mcpAuthority.clients.filter(c =>
-      grants.some(g => g.client_id === c.client_id && g.client_consent_active
-        && (!g.valid_until || Date.parse(g.valid_until) > Date.now())));
+    const profileDefinitions = [
+      { key:"repository-catalog-read", label:"Leitura do catálogo de repositórios", detail:"Permite consultar os repositórios registrados, sem alterar arquivos." },
+      { key:"device-blender-control", label:"Controle do Blender", detail:"Permite operar o Blender neste computador pelo Runtime autorizado." },
+      { key:"full-computer-control", label:"Controle completo do computador", detail:"Acesso amplo ao dispositivo; não é necessário para as duas tarefas acima." },
+      { key:"ordax-surface-control", label:"Controle da Surface", detail:"Acesso de controle à interface Surface." },
+    ];
+    const isLive = grant => grant.client_consent_active
+      && (!grant.valid_until || Date.parse(grant.valid_until) > Date.now());
+    const isGranted = (clientId, profile) => grants.some(g =>
+      g.client_id === clientId && g.scope_kind === "device"
+      && g.profile_key === profile && isLive(g));
+    const clients = mcpAuthority.clients;
+    const devPanel = device.channel === "development" && device.state === "active"
+      ? `<div class="mcp-access-intro">
+          <div><span class="mcp-access-eyebrow">${tx("ACESSO DE DESENVOLVIMENTO")}</span>
+            <h4>${tx("Permissões para este computador")}</h4>
+            <p>${tx("Cada permissão é independente. Conceda somente o que cada tarefa exige.")}</p></div>
+          <span class="mcp-access-count">${tx("Perfis disponíveis")}: 4</span>
+        </div>
+        <div class="mcp-client-list">${clients.map(client => {
+          const profileCards = profileDefinitions.map(profile => {
+            const granted = isGranted(client.client_id, profile.key);
+            const button = granted ? "" : action("Conceder acesso", "shield", {
+              disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating,
+              small:true,
+              data:'data-mcp-dev-grant data-mcp-device="'+esc(device.device_id)
+                +'" data-mcp-client="'+esc(client.client_id)
+                +'" data-mcp-profile="'+esc(profile.key)+'"',
+            });
+            return `<article class="mcp-profile-card ${granted ? "is-granted" : "is-missing"}">
+              <span class="mcp-profile-state"><span aria-hidden="true">${granted ? "✓" : "○"}</span>${tx(granted ? "Concedido" : "Não concedido")}</span>
+              <strong>${tx(profile.label)}</strong><p>${tx(profile.detail)}</p>
+              ${button}
+            </article>`;
+          }).join("");
+          return `<section class="mcp-client-card">
+            <header><div><h5>${esc(client.client_name)}</h5><p>${tx("Aplicativo autorizado")}</p></div>
+              <details><summary>${tx("Detalhes técnicos")}</summary><code translate="no">${esc(client.client_id)}</code></details></header>
+            <div class="mcp-profile-grid">${profileCards}</div>
+          </section>`;
+        }).join("")}</div>`
+      : "";
+    const grantDetails = grants.length ? `<details class="mcp-grant-history">
+      <summary>${tx("Ver autorizações existentes e ações avançadas")} <span>${grants.length}</span></summary>
+      <div class="mcp-grant-list">${grants.map(grant => {
+        const oauthClient = clients.find(c => c.client_id === grant.client_id);
+        const label = oauthClient?.client_name || tx("Aplicativo");
+        const expiry = grant.valid_until
+          ? new Date(grant.valid_until).toLocaleString(i18n.getLocale()) : tx("Sem prazo de expiração");
+        const active = isLive(grant);
+        const reauthorizeControl = grant.scope_kind === "device" && grant.client_consent_active
+          ? action("Reautorizar", "shield", {
+              disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,
+              data:`data-mcp-reauthorize data-mcp-device="${esc(device.device_id)}" data-mcp-client="${esc(grant.client_id)}" data-mcp-group="${esc(grant.grant_group_id)}`,
+            }) : "";
+        const revokeControl = action("Revogar", "close", {
+          disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,
+          data:`data-mcp-revoke data-mcp-device="${esc(device.device_id)}" data-mcp-client="${esc(grant.client_id)}" data-mcp-group="${esc(grant.grant_group_id)}`,
+        });
+        return `<article class="mcp-grant-row">
+          <div><strong>${esc(label)}</strong><span>${esc(grant.profile_key)}</span>
+            <small>${tx(active ? "Acesso ativo" : "Acesso inativo")} · ${esc(expiry)}</small></div>
+          <div class="mcp-grant-actions">${reauthorizeControl}${revokeControl}</div>
+        </article>`;
+      }).join("")}</div></details>` : "";
+    const availableClients = clients.filter(c =>
+      grants.some(g => g.client_id === c.client_id && isLive(g)));
     const centralButtons = availableClients.map(c =>
       `<button type="button" class="button outline h-8"
         data-mcp-central-client="${esc(c.client_id)}"${mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating ? " disabled" : ""}>
-        ${icon("plug")}${tx("Vínculo MCP")} · ${esc(c.client_name)}
-        <small translate="no">${esc(c.client_id)}</small></button>`).join("");
+        ${icon("plug")}${tx("Vincular conversa")} · ${esc(c.client_name)}</button>`).join("");
     let centralDetail = "";
     if (mcpCentralClient) {
       const target = mcpCentralTargets?.targets.find(t =>
@@ -1495,7 +1537,7 @@
         && mcpCentralSelections?.count === 1 && ticket
         && Date.parse(ticket.expires_at) > Date.now();
       const challengeReceipt = mcpCentralStatus === "ready" && ticket
-        ? `<p class="panel-description"><strong>${tx("Desafio desta conversa — compare com o código do ChatGPT")}:</strong>
+        ? `<p class="panel-description"><strong>${tx("Código de confirmação desta conversa")}:</strong>
           <code translate="no">${esc(ticket.challenge_id)}</code>
           <small>${tx("Expira em")} ${esc(new Date(ticket.expires_at).toLocaleString(i18n.getLocale()))}</small></p>`
         : "";
@@ -1504,11 +1546,9 @@
         : mcpCentralStatus === "pending"
           ? "Aguardando confirmação do Runtime."
           : mcpCentralStatus === "ready"
-            ? !target
-              ? "Este dispositivo não possui grant de ação e Runtime elegível para este novo vínculo."
-              : !ticket
-                ? "Não existe um desafio único e válido aguardando seleção."
-                : "O dispositivo está elegível. Compare o código do desafio com o informado pelo ChatGPT antes de confirmar."
+            ? !target ? "Este dispositivo não possui grant de ação e Runtime elegível para este novo vínculo."
+              : !ticket ? "Não existe um desafio único e válido aguardando seleção."
+                : "Compare o código com o informado pelo ChatGPT antes de confirmar."
             : "A criação de vínculo MCP está indisponível.";
       centralDetail = `<div class="device-revoke-note" role="status">${tx(description)}
         ${challengeReceipt}
@@ -1517,44 +1557,22 @@
           data:`data-mcp-central-select="${esc(mcpCentralClient)}"`,
         }) : ""}</div>`;
     }
-    const devButtons = device.channel==="development" && device.state==="active"
-      ? mcpAuthority.clients.map(client => {
-        const controls = ["full-computer-control","ordax-surface-control","repository-catalog-read","device-blender-control"].filter(profile=>
-          !grants.some(g=>g.client_id===client.client_id && g.scope_kind==="device"
-            && g.profile_key===profile)).map(profile=>
-          action(profile==="full-computer-control"
-            ? "Autorizar controle completo DEV"
-              : profile==="repository-catalog-read" ? "Autorizar catálogo de repositórios DEV"
-                : profile==="device-blender-control"
-                ? "Autorizar controle do Blender DEV"
-                : "Autorizar controle da Surface DEV",
-            "shield",{
-              disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating,
-              small:true,
-              data:'data-mcp-dev-grant data-mcp-device="'+esc(device.device_id)
-                +'" data-mcp-client="'+esc(client.client_id)
-                +'" data-mcp-profile="'+esc(profile)+'"',
-            })).join("");
-        return controls ? `<div class="profile-field-group">
-          <p class="device-revoke-note">${tx("Cliente OAuth")}: <strong>${esc(client.client_name)}</strong>
-            <code translate="no">${esc(client.client_id)}</code></p>
-          <div class="panel-actions">${controls}</div></div>` : "";
-      }).join("")
-      : "";
-    const devPanel = devButtons
-      ? '<section aria-label="'+esc(tx("Autorizações DEV"))+'">'+devButtons+'</section>'
-      : "";
     const centralPanel = availableClients.length
-      ? `<div class="panel-actions" aria-label="${tx("Vínculo MCP Owner")}">
-        <p>${tx("Selecione o cliente OAuth autorizado somente para um desafio pendente. O vínculo confirmado persiste na Platform até revogação explícita; offline, heartbeat atrasado ou reinício não escolhem outra instalação.")}</p>
-        <div>${centralButtons}</div></div>${centralDetail}`
-      : "";
+      ? `<section class="mcp-conversation-link"><h4>${tx("Vínculo com esta conversa")}</h4>
+        <p>${tx("Esta etapa vincula uma instalação a uma conversa. Ela não concede permissões de dispositivo.")}</p>
+        <div class="panel-actions">${centralButtons}</div>${centralDetail}</section>` : "";
     const centralNotice = mcpCentralNotice
       ? `<p class="device-revoke-note" role="status">${icon("info")}${tx(mcpCentralNotice)}</p>` : "";
-    return `<section class="settings-section" aria-labelledby="mcp-grants-heading">
-      <h3 id="mcp-grants-heading">${tx("Autorizações de aplicativos")} · ${esc(device.name)}</h3>
-      <p class="panel-description">${tx("Reautorizar reaplica o mesmo perfil canônico atual; revogar remove apenas o grant selecionado, sem desconectar outros computadores.")}</p>
-      ${table}${devPanel}${centralPanel}${centralNotice}${notice}</section>`;
+    return `<section class="settings-section mcp-authority-panel" aria-labelledby="mcp-grants-heading">
+      <div class="mcp-authority-heading"><div><span class="mcp-access-eyebrow">${tx("DISPOSITIVO SELECIONADO")}</span>
+        <h3 id="mcp-grants-heading">${tx("Acessos e permissões")}</h3>
+        <p>${esc(device.name)} · ${tx("Presença online não concede acesso automaticamente.")}</p></div>
+        <span class="status-tag is-verified">${tx("Runtime")}</span></div>
+      ${devPanel}
+      ${grantDetails}
+      ${centralPanel}
+      ${centralNotice}${notice}
+    </section>`;
   }
   function field(label, placeholder, type = "text", capabilityId = "", { id = "", hint = "" } = {}) {
     const emailAvailable = capabilityId === "accountEmail" && capabilityState(capabilityId).status === "verified";
