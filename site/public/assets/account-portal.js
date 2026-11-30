@@ -1484,7 +1484,7 @@
           }).join("");
           return `<section class="mcp-client-card">
             <header><div><h5>${esc(client.client_name)}</h5><p>${tx("Aplicativo autorizado")}</p></div>
-              <details><summary>${tx("Detalhes técnicos")}</summary><code translate="no">${esc(client.client_id)}</code></details></header>
+              <div class="mcp-client-identity"><span>${tx("Cliente OAuth")}</span><code translate="no">${esc(client.client_id)}</code><details><summary>${tx("Detalhes técnicos")}</summary></details></div></header>
             <div class="mcp-profile-grid">${profileCards}</div>
           </section>`;
         }).join("")
@@ -1518,7 +1518,7 @@
       const target = mcpCentralTargets?.targets.find(t=>t.device_id===mcpAuthorityDevice && t.reported_online && t.runtime_ready);
       const tickets = mcpCentralSelections?.pending_selections ?? [];
       const ticket = tickets.length===1 ? tickets[0] : null;
-      const ready = mcpCentralStatus==="ready" && target && mcpCentralSelections?.count===1 && ticket && Date.parse(ticket.expires_at)>Date.now();
+      const ready = mcpCentralStatus==="ready" && target && mcpCentralSelections?.count === 1 && ticket && Date.parse(ticket.expires_at)>Date.now();
       const challengeReceipt = mcpCentralStatus==="ready" && ticket ? `<p class="panel-description"><strong>${tx("Código de confirmação desta conversa")}:</strong>
         <code translate="no">${esc(ticket.challenge_id)}</code><small>${tx("Expira em")} ${esc(new Date(ticket.expires_at).toLocaleString(i18n.getLocale()))}</small></p>` : "";
       const description = mcpCentralStatus==="loading" ? "Consultando desafios e computadores autorizados."
