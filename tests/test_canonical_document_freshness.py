@@ -50,6 +50,19 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         self.assertIn("contratos consumidos, artefatos publicados e recibos", mvp)
         self.assertNotIn("continuam descrevendo **o que existe, está habilitado e foi provado hoje**", mvp)
 
+    def test_current_state_is_not_promoted_to_a_second_status_store_by_routers(self):
+        router = source("docs/README.md")
+        agents = source("AGENTS.md")
+        nomenclature = source("docs/UPDATE-NOMENCLATURE.md")
+        root_readme = source("README.md")
+        self.assertIn("not a snapshot or proof source", router)
+        self.assertIn("Use `docs/CURRENT-STATE.md` only to navigate", router)
+        self.assertIn(" - use o primeiro para localizar owners e fontes", root_readme)
+        self.assertIn("e um indice operacional, nao um snapshot de valores", agents)
+        self.assertIn("nao replica versoes", nomenclature)
+        self.assertNotIn("implementation/proof snapshot", router)
+        self.assertNotIn("snapshot humano", nomenclature)
+
     def test_product_version_uses_its_executable_contract_not_snapshot(self):
         product = source("system/contracts/product-version.mjs")
         contract_data = contract("docs/contracts/update-nomenclature.json")

@@ -41,7 +41,7 @@ Não confundir **documentação global de produto** com **documentação interna
 When two files disagree, use this order:
 
 1. **Source + machine-readable contracts** under `docs/contracts/` for exact structured behavior.
-2. **`docs/CURRENT-STATE.md`** for the current human-readable implementation/proof snapshot.
+2. **`docs/CURRENT-STATE.md`** as the operational navigation index for source owners and proof locations; it is not a snapshot or proof source.
 3. **`MVP.md`** for current launch baseline and owner-specific completion scope (not a global minimum-product queue).
 4. **`docs/DECISIONS.md`** for architectural decisions and rationale.
 5. **Canonical topic documents** listed below for active design/runbook detail.
@@ -62,7 +62,7 @@ Para mudanças cross-repo, **comece por `AGENTS.md`, o owner e o contrato aplic�
 | Responsibility | Canonical owner |
 | --- | --- |
 | Launch baseline and owner-specific completion scope | `MVP.md` |
-| Current state / handoff | `docs/CURRENT-STATE.md` |
+| Current operational index / owner and proof navigation | `docs/CURRENT-STATE.md` |
 | Architecture | `docs/ARCHITECTURE.md` |
 | Repository ownership + dependency direction | `docs/REPOSITORY-OWNERSHIP.md` + `docs/contracts/repository-ownership.json` |
 | Same-commit Surface source / staging | `docs/contracts/surface-source.json` + `docs/REPOSITORY-OWNERSHIP.md` + `system/surface/README.md` |
@@ -116,7 +116,7 @@ It separates:
 - **document status** — whether a plan/research/reference is useful, ready, historical or superseded;
 - **execution eligibility** — whether implementation may actually start in the current product window.
 
-**Default execution model: parallel product completion by owner.** Independent owners advance concurrently and synchronize only at real contract/artifact adoption points. A client-only change must not wait for USB; a Surface change must not trigger Desktop/Creator work until a new product candidate is intentionally composed; Creator consumes verified media rather than rebuilding upstream. Runtime/Control Plane keep their own authority and gates. Current priorities are read from `MVP.md`, `docs/CURRENT-STATE.md`, current PRs/branches and the owner-specific SSOT — never from a dated paragraph in this index.
+The current baseline and priorities come from `MVP.md`, live PRs/branches and each owner-specific SSOT. Use `docs/CURRENT-STATE.md` only to navigate to those owners; it does not store current flags or proof receipts.
 
 ## Active plans / proposals / references
 
@@ -165,13 +165,13 @@ The remaining root planning/reference files are subordinate to the authority ord
 
 New plans/reports belong in `../00-PLANOS-PRIORITARIOS/` only when a separate planning artifact is genuinely needed.
 
-Do not use a plan as an append-only implementation log. New factual state should converge to `docs/CURRENT-STATE.md`, machine-readable contracts, evidence, or the canonical topic owner. A plan should primarily retain intent, dependencies, gates and future work.
+New factual state belongs in machine-readable contracts, evidence/receipts, or the canonical topic owner. Update `docs/CURRENT-STATE.md` only when its navigation links or architectural entry points need to change; never copy values into it as a second status store.
 
 If a plan becomes stale, update its classification or supersede it; never treat its age or its historical status label as evidence that the implementation still matches it.
 
 ## Trust / signing status
 
-Este índice **não replica flags operacionais de trust, assinatura ou autorização física**. Consulte `docs/CURRENT-STATE.md`, `docs/PROMOTION-GATES.md` e os contratos machine-readable de trust/release correspondentes para os valores atuais. Evidências datadas ficam em `docs/evidence/`; não copie seus valores para este roteador como estado vigente.
+Este indice nao replica flags operacionais de trust, assinatura ou autorizacao fisica. Use `docs/CURRENT-STATE.md` somente para localizar owners e caminhos; valores atuais pertencem ao codigo/contratos machine-readable correspondentes e provas observadas pertencem a recibos/evidencias do destino. Consulte `docs/PROMOTION-GATES.md` para politica de promocao. Evidencias datadas ficam em `docs/evidence/`; nao copie seus valores para este roteador como estado vigente.
 
 ### Assinaturas e benefícios
 

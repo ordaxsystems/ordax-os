@@ -82,7 +82,7 @@ Não existe leitura obrigatória dos 19 documentos para cada alteração. Comece
 
 1. [`AGENTS.md`](AGENTS.md) — regras de trabalho e segurança; identifique o **owner** e o contrato afetado.
 2. [`docs/README.md`](docs/README.md) — índice canônico por responsabilidade; abra apenas os documentos do domínio envolvido.
-3. [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md) e [`MVP.md`](MVP.md) — consulte para decisões dependentes do estado comprovado, da entrega ou dos gates de lançamento.
+3. [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md) e [`MVP.md`](MVP.md) - use o primeiro para localizar owners e fontes; confirme estado comprovado, entrega e gates nos contratos, codigo executado e recibos correspondentes.
 
 Para mudanças entre repositórios, use [`docs/REPOSITORY-OWNERSHIP.md`](docs/REPOSITORY-OWNERSHIP.md) e [`docs/contracts/repository-ownership.json`](docs/contracts/repository-ownership.json). Para planejar, use [`00-PLANOS-PRIORITARIOS/REGISTRY.md`](00-PLANOS-PRIORITARIOS/REGISTRY.md); para consolidar estruturas, use [`URGENTE-CONSOLIDACAO-ORDAX.md`](URGENTE-CONSOLIDACAO-ORDAX.md). Nenhum destes roteadores substitui código, contratos, estado ou gates.
 
