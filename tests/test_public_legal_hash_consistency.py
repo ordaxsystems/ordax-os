@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_public_site_network_proof import Response, network
+from public_legal_integrity import PublicLegalIntegrityError, verify_public_legal_integrity
 
 
 class PublicLegalHashProofTests(unittest.TestCase):
@@ -83,6 +84,62 @@ class PublicLegalHashProofTests(unittest.TestCase):
         self.assertEqual(self.requested_paths, [
             "/auth/registration-policy", "/privacidade/", "/termos/",
         ])
+
+    def test_auth_only_requires_active_legal_documents_not_open_registration(self):
+        self.policy["registrationEnabled"] = False
+
+        def retrieve(path, *, accept):
+            return self.respond(network.CANONICAL_HOST, path, accept=accept)
+
+        result = verify_public_legal_integrity(
+            "https://ordax.com.br",
+            retrieve,
+            require_active=True,
+            registration_enabled_expected=False,
+        )
+
+        self.assertEqual(result, "ACTIVE")
+        self.assertEqual(self.requested_paths, [
+            "/auth/registration-policy", "/privacidade/", "/termos/",
+        ])
+
+    def test_full_account_activation_requires_registration_enabled(self):
+        self.policy["registrationEnabled"] = False
+
+        def retrieve(path, *, accept):
+            return self.respond(network.CANONICAL_HOST, path, accept=accept)
+
+        with self.assertRaisesRegex(
+            PublicLegalIntegrityError,
+            "registration-disabled-despite-live-auth",
+        ):
+            verify_public_legal_integrity(
+                "https://ordax.com.br",
+                retrieve,
+                require_active=True,
+                registration_enabled_expected=True,
+            )
+
+        self.assertEqual(self.requested_paths, ["/auth/registration-policy"])
+
+    def test_auth_only_rejects_registration_enabled_before_full_activation(self):
+        self.policy["registrationEnabled"] = True
+
+        def retrieve(path, *, accept):
+            return self.respond(network.CANONICAL_HOST, path, accept=accept)
+
+        with self.assertRaisesRegex(
+            PublicLegalIntegrityError,
+            "registration-enabled-before-full-activation",
+        ):
+            verify_public_legal_integrity(
+                "https://ordax.com.br",
+                retrieve,
+                require_active=True,
+                registration_enabled_expected=False,
+            )
+
+        self.assertEqual(self.requested_paths, ["/auth/registration-policy"])
 
     def test_changed_published_html_fails_without_activating_anything(self):
         self.documents["/privacidade/"] += b"<!-- style injection -->"
