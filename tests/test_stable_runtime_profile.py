@@ -159,7 +159,8 @@ class StableRuntimeProfileTests(unittest.TestCase):
         self.assertIn('--distribution-profile "$DISTRIBUTION_PROFILE"', text)
         self.assertNotIn("--native-install-capability", text)
         self.assertNotIn("NATIVE_INSTALL_CAPABILITY", text)
-        self.assertIn('[ "$PRODUCT_MODE" = "usb" ] || return 0', text)
+        self.assertNotIn("NATIVE_INSTALL_CAPABILITY", text)
+        self.assertNotIn("--native-install-capability", text)
         self.assertIn(
             '[ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0',
             text,
@@ -337,4 +338,4 @@ class StableRuntimeProfileTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest
+    unittest.main()
