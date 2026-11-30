@@ -144,9 +144,11 @@ class PublicSiteDeploymentTests(unittest.TestCase):
                 env["VERCEL_GIT_COMMIT_SHA"] = current
                 env["VERCEL_ENV"] = environment
                 env["VERCEL_PROJECT_ID"] = project_id
+                # This test asserts only the shell exit code; keep captured output as bytes
+                # so Git Bash's Windows code page cannot cause a false UTF-8 failure.
                 result = subprocess.run(
                     [shutil.which("sh") or str(Path(__import__("os").environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/sh.exe"), str(script)], cwd=work, env=env,
-                    capture_output=True, text=True, check=False,
+                    capture_output=True, check=False,
                 )
                 return result.returncode
 
