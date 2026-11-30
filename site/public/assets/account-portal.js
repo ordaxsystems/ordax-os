@@ -1474,7 +1474,7 @@
                 : profile.key==="repository-catalog-read" ? "Autorizar catálogo de repositórios DEV"
                   : profile.key==="full-computer-control" ? "Autorizar controle completo DEV"
                     : "Autorizar controle da Surface DEV","shield",{
-                disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating,small:true,
+                disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,
                 data:'data-mcp-dev-grant data-mcp-device="'+esc(device.device_id)+'" data-mcp-client="'+esc(client.client_id)+'" data-mcp-profile="'+esc(profile.key)+'"'
               });
             return `<article class="mcp-profile-card ${granted?"is-granted":"is-missing"}">
@@ -1503,9 +1503,9 @@
         const expiry = grant.valid_until ? new Date(grant.valid_until).toLocaleString(i18n.getLocale()) : tx("Sem prazo de expiração");
         const active = isLive(grant);
         const reauthorizeControl = grant.scope_kind==="device" && grant.client_consent_active
-          ? action("Reautorizar","shield",{disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating,small:true,
+          ? action("Reautorizar","shield",{disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,
             data:`data-mcp-reauthorize data-mcp-device="${esc(device.device_id)}" data-mcp-client="${esc(grant.client_id)}" data-mcp-group="${esc(grant.grant_group_id)}"`}) : "";
-        const revokeControl = action("Revogar","close",{disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating,small:true,
+        const revokeControl = action("Revogar","close",{disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,
           data:`data-mcp-revoke data-mcp-device="${esc(device.device_id)}" data-mcp-client="${esc(grant.client_id)}" data-mcp-group="${esc(grant.grant_group_id)}"`});
         return `<article class="mcp-grant-row"><div><strong>${esc(label)}</strong><span>${esc(grant.profile_key)}</span>
           <small>${tx(active?"Acesso ativo":"Acesso inativo")} · ${esc(expiry)}</small></div>
@@ -1527,7 +1527,7 @@
           : !ticket ? "Não existe um desafio único e válido aguardando seleção." : "Compare o código com o informado pelo ChatGPT antes de confirmar."
         : "A criação de vínculo MCP está indisponível.";
       centralDetail = `<div class="device-revoke-note" role="status">${tx(description)}${challengeReceipt}
-        ${ready ? action("Confirmar esta instalação para a conversa","shield",{disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating,small:true,data:`data-mcp-central-select="${esc(mcpCentralClient)}"`}) : ""}</div>`;
+        ${ready ? action("Confirmar esta instalação para a conversa","shield",{disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,data:`data-mcp-central-select="${esc(mcpCentralClient)}"`}) : ""}</div>`;
     }
     const centralPanel = availableClients.length ? `<section class="mcp-conversation-link"><h4>${tx("Vínculo com esta conversa")}</h4>
       <p>${tx("Esta etapa vincula uma instalação a uma conversa. Ela não concede permissões de dispositivo.")}</p>
