@@ -153,20 +153,29 @@ class RepositoryOwnershipContractTests(unittest.TestCase):
         self.assertNotIn("prototipo-ordax-os", active)
         self.assertNotIn("migração do legado pendente", document)
 
-    def test_current_state_snapshot_has_live_canonical_repository(self):
+    def test_current_state_remains_operational_index_without_repository_mirror(self):
         snapshot = (ROOT / "docs" / "CURRENT-STATE.md").read_text(encoding="utf-8")
-        section = snapshot.split("## Repository\n", 1)[1].split("\n## ", 1)[0]
-        self.assertIn(
-            f"REPOSITORY={self.contract['repositories']['platform']['repo']}", section
-        )
-        self.assertIn("PROMOTED_TO_OFFICIAL=YES", section)
-        # The migration verifier is the single owner of obsolete namespace
-        # identities. The test checks the value, not a second stale literal.
+        self.assertTrue(snapshot.startswith("# OrdaX"))
+        self.assertIn("## Pontos de entrada", snapshot)
+        self.assertIn("## Arquitetura que", snapshot)
+
+        # Repository identity and namespace migration are owned by the
+        # machine-readable ownership/migration contracts, not duplicated as
+        # a second snapshot inside the operational index.
+        self.assertNotIn("## Repository" + chr(10), snapshot)
+        self.assertNotIn("REPOSITORY=", snapshot)
+        self.assertNotIn("PROMOTED_TO_OFFICIAL=", snapshot)
         from tools.verify.repository_namespace_transfer_preflight import (
             PREVIOUS_OWNER, REPOSITORY_NAME,
         )
-        self.assertNotIn(f"{PREVIOUS_OWNER}/{REPOSITORY_NAME}", section)
-        self.assertNotIn("PROMOTED_TO_OFFICIAL=NO", section)
+        self.assertNotIn(f"{PREVIOUS_OWNER}/{REPOSITORY_NAME}", snapshot)
+        migration = json.loads(
+            (ROOT / "docs/contracts/repository-migration-status.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            self.contract["repositories"]["platform"]["repo"],
+            migration["canonical_repositories"]["platform"],
+        )
 
     def test_agent_and_readme_entrypoints_follow_official_repo_ssot(self):
         canonical = self.contract["repositories"]["platform"]["repo"]

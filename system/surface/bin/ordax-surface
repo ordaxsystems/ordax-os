@@ -31,7 +31,6 @@ BASE_UPDATE_AGENT=$BASE_UPDATE_DIR/agent.sh
 BASE_UPDATE_LOG=$BASE_UPDATE_DIR/agent.log
 BASE_UPDATE_PID_FILE=$BASE_UPDATE_DIR/agent.pid
 SESSION_DIR=/run/ordax-surface
-RUNTIME_PROVISIONING_FILE=$SESSION_DIR/runtime-provisioning-source-sha
 RUNTIME_PROOF_CONTEXT=$SESSION_DIR/runtime-proof-context
 HTTP_LOG=$SESSION_DIR/http.log
 HOST_LOG=$SESSION_DIR/host.log
@@ -653,7 +652,6 @@ cleanup() {
         /bin/busybox umount "$RUNTIME_ROOT/dev" >/dev/null 2>&1 || true
         DEV_BOUND=0
     fi
-    rm -f "$RUNTIME_PROVISIONING_FILE" >/dev/null 2>&1 || true
 }
 
 terminate() {
@@ -1440,7 +1438,6 @@ resolve_source_identity || fallback_with_reason "failed to resolve exact Surface
 # optional environment override. Missing/invalid settings stay offline-first.
 resolve_account_gateway_base_url
 ensure_runtime || fallback_with_reason "verified offline graphical runtime unavailable"
-rm -f "$RUNTIME_PROVISIONING_FILE"
 ensure_loopback || fallback_with_reason "failed to configure IPv4 loopback for local Surface HTTP"
 sync_runtime_resolver || echo "ordax-surface: external DNS unavailable inside graphical runtime; continuing local Surface" >>"$HOST_LOG"
 ensure_shared_memory || fallback_with_reason "failed to prepare /dev/shm for wlroots/Xwayland"

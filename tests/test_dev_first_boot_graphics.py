@@ -1,4 +1,4 @@
-"""Behavioral regression for first-boot native graphics provisioning on development USB."""
+"""Behavioral regression for verified offline Surface first-boot health."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GUARDIAN = (ROOT / "system" / "entrypoint").read_text(encoding="utf-8")
 SUPERVISOR = (ROOT / "system" / "supervisor").read_text(encoding="utf-8")
 SURFACE = (ROOT / "system" / "surface" / "bin" / "ordax-surface").read_text(encoding="utf-8")
+DIAGNOSE = (ROOT / "bootstrap" / "dev-base" / "ordax-diagnose").read_text(encoding="utf-8")
 SHA = "a" * 40
 
 
@@ -20,21 +21,26 @@ def extract_function(source, name):
 class FirstBootGraphicsTests(unittest.TestCase):
     def test_scripts_parse(self):
         for name in ("system/entrypoint", "system/supervisor",
-                     "system/surface/bin/ordax-surface"):
+                     "system/surface/bin/ordax-surface", "bootstrap/dev-base/ordax-diagnose"):
             subprocess.run(["sh", "-n", str(ROOT / name)], check=True)
 
-    def test_provisioning_and_liveness_are_explicit_exact_sha_contracts(self):
-        self.assertIn("RUNTIME_PROVISIONING_FILE=$SESSION_DIR/runtime-provisioning-source-sha", SURFACE)
-        self.assertNotIn("printf '%s\\n' \"$SOURCE_SHA\" >\"$RUNTIME_PROVISIONING_FILE\"", SURFACE)
-        self.assertIn('rm -f "$RUNTIME_PROVISIONING_FILE"', SURFACE)
+    def test_verified_runtime_and_liveness_have_one_source_of_truth(self):
+        for source in (SUPERVISOR, SURFACE, DIAGNOSE):
+            self.assertNotIn("runtime-provisioning-source-sha", source)
+            self.assertNotIn("SURFACE_RUNTIME_PROVISION_MARKER", source)
+        self.assertNotIn("OWNER_PROVISION_TIMEOUT", SUPERVISOR)
+        self.assertNotIn("OWNER_INITIAL_PROVISION", SUPERVISOR)
+        self.assertNotIn("RUNTIME_PROVISIONING_FILE", SURFACE)
+        self.assertNotIn("surface.apk_failed", DIAGNOSE)
+        self.assertIn("surface.runtime_unavailable", DIAGNOSE)
         self.assertIn("SUPERVISOR_HEARTBEAT_FILE=$UPDATE_RUN_DIR/supervisor-heartbeat", GUARDIAN)
         self.assertIn("SUPERVISOR_HEARTBEAT_FILE=$UPDATE_RUN_DIR/supervisor-heartbeat", SUPERVISOR)
         self.assertIn('[ "$beat_owner" = "$SUPERVISOR_PID" ]', GUARDIAN)
         self.assertIn('supervisor_heartbeat || return 1', SUPERVISOR)
         self.assertIn("begin_owner_initial_surface_health", SUPERVISOR)
-        self.assertNotIn("RUNTIME_INSTALL_TIMEOUT=", SURFACE)
         self.assertIn("RUNTIME_ROOT=$VERIFIED_RUNTIME_ROOT", SURFACE)
-        self.assertIn("OWNER_PROVISION_TIMEOUT=$" + "{ORDAX_OWNER_SURFACE_PROVISION_TIMEOUT_SECONDS:-660}", SUPERVISOR)
+        self.assertIn("OWNER_INITIAL_HEALTH_SINCE=$owner_now", SUPERVISOR)
+        self.assertIn('ensure_runtime || fallback_with_reason', SURFACE)
         self.assertIn("verified offline EROFS graphical runtime is unavailable", SURFACE)
         self.assertIn("resolve_source_identity() {", SURFACE)
         self.assertIn('is_source_sha "$SOURCE_SHA_HINT"', SURFACE)
@@ -42,23 +48,20 @@ class FirstBootGraphicsTests(unittest.TestCase):
         identity = SURFACE.index(
             'resolve_source_identity || fallback_with_reason "failed to resolve exact Surface source identity"'
         )
-        provision = SURFACE.index(
+        runtime_check = SURFACE.index(
             'ensure_runtime || fallback_with_reason "verified offline graphical runtime unavailable"'
         )
-        self.assertLess(identity, provision)
+        self.assertLess(identity, runtime_check)
         self.assertIn('[ "$VERIFIED_RUNTIME_MODE" = "verified-erofs-overlay" ]', SURFACE)
 
-    def probe(self, marker_value, healthy_after, budget=4):
+    def probe(self, healthy_after):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            marker = root / "runtime-provisioning-source-sha"
             now = root / "monotonic"
             calls = root / "health-calls"
             activated = root / "activation"
             now.write_text("1\n", encoding="ascii")
             calls.write_text("0\n", encoding="ascii")
-            if marker_value is not None:
-                marker.write_text(marker_value + "\n", encoding="ascii")
             functions = "".join(
                 extract_function(SUPERVISOR, name)
                 for name in (
@@ -75,16 +78,12 @@ class FirstBootGraphicsTests(unittest.TestCase):
                 "SURFACE_PID=$$\n"
                 "OWNER_INITIAL_HEALTH_PENDING=0\n"
                 "OWNER_INITIAL_HEALTH_RETRIES=0\n"
-                "OWNER_INITIAL_PROVISION_PHASE=0\n"
                 "OWNER_INITIAL_HEALTH_STATE=''\n"
-                "OWNER_INITIAL_PROVISION_TIMEOUT=3\n"
-                "OWNER_PROVISION_TIMEOUT=3\n"
                 "INITIAL_SURFACE_HEALTH_TIMEOUT=1\n"
-                'SURFACE_RUNTIME_PROVISION_MARKER="$1"\n'
-                'CLOCK="$2"\n'
-                'CALLS="$3"\n'
-                'ACTIVATED="$4"\n'
-                'HEALTHY_AFTER="$5"\n'
+                'CLOCK="$1"\n'
+                'CALLS="$2"\n'
+                'ACTIVATED="$3"\n'
+                'HEALTHY_AFTER="$4"\n'
                 'owner_monotonic_seconds() { cat "$CLOCK"; }\n'
                 'supervisor_heartbeat() { :; }\n'
                 'log() { :; }\n'
@@ -101,10 +100,13 @@ class FirstBootGraphicsTests(unittest.TestCase):
                 'start_surface() { :; }\n'
                 'rollback_boot_candidate() { return 1; }\n'
                 'fail_closed() { exit 86; }\n'
+                'surface_heartbeat_sha() { printf unavailable; }\n'
+                'read_state_value() { printf unavailable; }\n'
                 'surface_health_matches() {\n'
                 '  count=$(cat "$CALLS")\n'
                 '  count=$((count + 1))\n'
                 '  printf "%s\n" "$count" > "$CALLS"\n'
+                '  [ "$1" = "$initial_sha" ] || return 1\n'
                 '  [ "$count" -gt "$HEALTHY_AFTER" ]\n'
                 '}\n'
                 + functions
@@ -117,33 +119,28 @@ class FirstBootGraphicsTests(unittest.TestCase):
                 + 'printf "pending=%s retries=%s\n" "$OWNER_INITIAL_HEALTH_PENDING" "$OWNER_INITIAL_HEALTH_RETRIES"\n'
             )
             result = subprocess.run(
-                ["sh", "-c", script, "test", str(marker), str(now), str(calls),
+                ["sh", "-c", script, "test", str(now), str(calls),
                  str(activated), str(healthy_after)],
                 capture_output=True, text=True, timeout=5,
             )
             return result.returncode, result.stdout, activated.exists()
 
-    def test_exact_sha_allows_first_boot_provisioning(self):
-        rc, output, activated = self.probe(SHA, healthy_after=3)
+    def test_exact_health_ack_unblocks_first_boot(self):
+        rc, output, activated = self.probe(healthy_after=3)
         self.assertEqual(rc, 0, output)
         self.assertIn("pending=0", output)
         self.assertTrue(activated)
 
-    def test_wrong_sha_cannot_extend_regular_health(self):
-        rc, _, activated = self.probe("b" * 40, healthy_after=100)
-        self.assertEqual(rc, 86)
-        self.assertFalse(activated)
-
-    def test_provisioning_timeout_is_bounded(self):
-        rc, _, activated = self.probe(SHA, healthy_after=100)
-        self.assertEqual(rc, 86)
-        self.assertFalse(activated)
-
-    def test_pending_health_never_fakes_activation(self):
-        rc, output, activated = self.probe(SHA, healthy_after=9)
-        self.assertIn(rc, (0, 86))
-        if rc == 0:
-            self.assertEqual(activated, "pending=0" in output)
+    def test_missing_health_uses_single_deadline_and_existing_recovery(self):
+        health = extract_function(SUPERVISOR, "check_owner_initial_surface_health")
+        failure = extract_function(SUPERVISOR, "owner_initial_surface_health_failed")
+        self.assertIn("OWNER_INITIAL_HEALTH_SINCE", health)
+        self.assertIn("INITIAL_SURFACE_HEALTH_TIMEOUT", health)
+        self.assertIn("owner_initial_surface_health_failed", health)
+        self.assertNotIn("provisioning", health)
+        self.assertIn("OWNER_INITIAL_HEALTH_RETRIES", failure)
+        self.assertIn("start_surface", failure)
+        self.assertIn('fail_closed "cold-boot Surface failed health after one retry"', failure)
 
     def test_stable_preserves_its_regular_health_check(self):
         self.assertIn(

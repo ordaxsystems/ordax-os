@@ -1031,7 +1031,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn("check_owner_initial_surface_health", text)
         self.assertIn('wait_for_surface_health "$initial_sha" "$INITIAL_SURFACE_HEALTH_TIMEOUT"', text)
         self.assertIn("owner_monotonic_seconds()", text)
-        self.assertIn("OWNER_INITIAL_PROVISION_SINCE", text)
+        self.assertIn("OWNER_INITIAL_HEALTH_SINCE", text)
         self.assertIn('rollback_boot_candidate()', text)
         self.assertIn('validate_candidate_tree "$previous_sha" supervisor-restart', text)
         self.assertIn('reset --keep "$rollback_target"', text)

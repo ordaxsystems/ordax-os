@@ -31,6 +31,7 @@ def load_source_to_target() -> dict[str, str]:
 
 SOURCE_TO_TARGET = load_source_to_target()
 SOURCE_SHA = "a" * 40
+SHELL = shutil.which("sh") or "/bin/sh"
 
 
 class DevBaseHelperRefreshTests(unittest.TestCase):
@@ -86,7 +87,7 @@ class DevBaseHelperRefreshTests(unittest.TestCase):
             }
         )
         return subprocess.run(
-            ["/bin/sh", str(REFRESH)],
+            [SHELL, str(REFRESH)],
             check=False,
             capture_output=True,
             text=True,
@@ -222,7 +223,7 @@ class DevBaseHelperRefreshTests(unittest.TestCase):
             self.assertEqual(outside.read_text(encoding="utf-8"), "keep\n")
             self.assertFalse((state / "dev-helpers-sha").exists())
 
-    def test_ordax_run_streams_guardian_status_without_second_provisioning_watcher(self):
+    def test_ordax_run_streams_guardian_status_without_second_health_watcher(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             worktree = root / "worktree"
@@ -232,7 +233,6 @@ class DevBaseHelperRefreshTests(unittest.TestCase):
             state_dir = root / "state" / "ordax"
             state_dir.mkdir(parents=True)
             (state_dir / "current-commit").write_text(SOURCE_SHA + "\n", encoding="ascii")
-            marker = root / "run" / "ordax-surface" / "runtime-provisioning-source-sha"
             fake_git = root / "git"
 
             fake_git.write_text(
@@ -249,10 +249,7 @@ class DevBaseHelperRefreshTests(unittest.TestCase):
                 "#!/bin/sh\n"
                 "set -eu\n"
                 "printf '%s\\n' '2026-10-15T00:00:00Z ordax-guardian: fake-start' >>\"$ORDAX_UPDATE_RUN_DIR/guardian.log\"\n"
-                "mkdir -p \"$(dirname \"$ORDAX_SURFACE_RUNTIME_PROVISION_MARKER\")\"\n"
-                "printf '%s\\n' \"$ORDAX_SOURCE_SHA\" >\"$ORDAX_SURFACE_RUNTIME_PROVISION_MARKER\"\n"
                 "sleep 2\n"
-                "rm -f \"$ORDAX_SURFACE_RUNTIME_PROVISION_MARKER\"\n"
                 "printf '%s\\n' 'ordax-system: cold-boot Surface acknowledged healthy state' >>\"$ORDAX_UPDATE_RUN_DIR/guardian.log\"\n"
                 "sleep 2\n",
                 encoding="utf-8",
@@ -266,11 +263,10 @@ class DevBaseHelperRefreshTests(unittest.TestCase):
                     "ORDAX_STATE_DIR": str(state_dir),
                     "ORDAX_GIT_BIN": str(fake_git),
                     "ORDAX_UPDATE_RUN_DIR": str(run_dir),
-                    "ORDAX_SURFACE_RUNTIME_PROVISION_MARKER": str(marker),
                 }
             )
             result = subprocess.run(
-                ["/bin/sh", str(RUN)],
+                [SHELL, str(RUN)],
                 check=False,
                 capture_output=True,
                 text=True,
@@ -282,9 +278,7 @@ class DevBaseHelperRefreshTests(unittest.TestCase):
             self.assertIn(f"starting Owner/Development runtime at {SOURCE_SHA}", combined)
             self.assertIn(f"canonical log: {run_dir / 'guardian.log'}", combined)
             self.assertIn("ordax-guardian: fake-start", combined)
-            self.assertNotIn("first-boot Surface runtime provisioning is in progress", combined)
             self.assertIn("cold-boot Surface acknowledged healthy state", combined)
-            self.assertFalse(marker.exists())
 
 
 if __name__ == "__main__":
