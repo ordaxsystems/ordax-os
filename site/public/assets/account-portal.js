@@ -1519,7 +1519,7 @@
       const tickets = mcpCentralSelections?.pending_selections ?? [];
       const ticket = tickets.length===1 ? tickets[0] : null;
       const ready = mcpCentralStatus==="ready" && target && mcpCentralSelections?.count === 1 && ticket && Date.parse(ticket.expires_at)>Date.now();
-      const challengeReceipt = mcpCentralStatus==="ready" && ticket ? `<p class="panel-description"><strong>${tx("Código de confirmação desta conversa")}:</strong>
+      const challengeReceipt = mcpCentralStatus==="ready" && ticket ? `<p class="panel-description"><strong>${tx("Desafio desta conversa — compare com o código do ChatGPT")}:</strong>
         <code translate="no">${esc(ticket.challenge_id)}</code><small>${tx("Expira em")} ${esc(new Date(ticket.expires_at).toLocaleString(i18n.getLocale()))}</small></p>` : "";
       const description = mcpCentralStatus==="loading" ? "Consultando desafios e computadores autorizados."
         : mcpCentralStatus==="pending" ? "Aguardando confirmação do Runtime."
