@@ -41,7 +41,7 @@ O OS atual declara `0.1.0`, `maturity=prototype` e `stableRelease=false`. Essa i
 4. se não foi alterado, não inventa nova versão por causa de mudanças de runtime;
 5. não publica, assina, promove, instala ou escreve em dispositivo.
 
-A política não substitui contratos de canal/release, provenance, `docs/CURRENT-STATE.md`, package manifests ou gates físicos.
+A política não substitui contratos de canal/release, provenance, manifestos de pacote ou gates físicos. `docs/CURRENT-STATE.md` é apenas índice de navegação para localizar owners e fontes, não autoridade de versão/status.
 
 ## Integração multi-repositório
 

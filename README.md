@@ -8,7 +8,7 @@ Repositório oficial e canônico do sistema operacional OrdaX em `ordaxsystems/o
 >
 > `washingtonmsdj/novo-ordax-os` permanece referência histórica, não uma segunda fonte de verdade ou destino de publicação.
 
-**Acesso rápido:** [por onde começar](#leia-primeiro) · [documentação por assunto](docs/README.md) · [estado comprovado](docs/CURRENT-STATE.md) · [owner de cada repositório](docs/REPOSITORY-OWNERSHIP.md) · [planos classificados](00-PLANOS-PRIORITARIOS/REGISTRY.md).
+**Acesso rápido:** [por onde começar](#leia-primeiro) · [documentação por assunto](docs/README.md) · [índice operacional de owners e fontes](docs/CURRENT-STATE.md) · [owner de cada repositório](docs/REPOSITORY-OWNERSHIP.md) · [planos classificados](00-PLANOS-PRIORITARIOS/REGISTRY.md).
 
 ## Integração dos repositórios
 
@@ -24,15 +24,15 @@ A candidata Stable atualmente habilitada continua USB-only para uso físico; o c
 
 ## Continuidade do Intelligence entre OS, Web e aplicativos
 
-Para trabalho em **OrdaX Intelligence**, comece por `docs/INTELLIGENCE.md`, `docs/CURRENT-STATE.md`, contracts e `docs/contracts/repository-ownership.json`. Para provenance dos checkpoints antigos de ChatGPT/plugin MCP, use o [snapshot histórico](https://github.com/ordaxsystems/ordax-os/blob/d4027cd6d4c2458b735946767043d6ba49526dad/INTELLIGENCE-HANDOFF.md); ele não é roteiro operacional. O chat dentro do Web e o conector usado no ChatGPT externo continuam fluxos distintos; source experimental não confirma disponibilidade real.
+Para trabalho em **OrdaX Intelligence**, comece por `docs/INTELLIGENCE.md`, use `docs/CURRENT-STATE.md` somente para localizar owners/fontes e confira contratos, source e PRs vivos. Para provenance dos checkpoints antigos de ChatGPT/plugin MCP, use o [snapshot histórico](https://github.com/ordaxsystems/ordax-os/blob/d4027cd6d4c2458b735946767043d6ba49526dad/INTELLIGENCE-HANDOFF.md); ele não é roteiro operacional. O chat dentro do Web e o conector usado no ChatGPT externo continuam fluxos distintos; source experimental não confirma disponibilidade real.
 
-**Capability Fabric v1 já integrado:** para descobrir exatamente o que a Aura/Personal já consomem, como a Store `CURRENT` invalida ações e por que isso não autoriza ferramentas MCP, consultar [docs/CAPABILITY-FABRIC.md](docs/CAPABILITY-FABRIC.md) antes de iniciar qualquer nova implementação. O estado atual e as pendências de UX/Runtime/Platform são separados no mesmo guia.
+**Capability Fabric v1 já integrado:** consulte [docs/CAPABILITY-FABRIC.md](docs/CAPABILITY-FABRIC.md) para arquitetura, fronteiras, capacidades consumidas e critérios de aceite de Aura/Personal. O guia não concede ferramentas MCP nem grants; lacunas e disponibilidade atuais são confirmadas nos owners, source, contratos e recibos vivos.
 
 ## Planejamento e referências históricas
 
-A classificacao de planos ativos, adiados ou historicos pertence ao [registro unico de planos](00-PLANOS-PRIORITARIOS/REGISTRY.md) e ao [roteiro de planejamento](00-PLANOS-PRIORITARIOS/ROADMAP.md). O antigo diario de consolidacao de 14/11 foi arquivado em `docs/evidence/architecture-consolidation-history-2026-11-14.md`; e apenas proveniencia historica, nao uma fila operacional.
+A classificação de planos ativos, adiados ou históricos pertence ao [registro único de planos](00-PLANOS-PRIORITARIOS/REGISTRY.md) e ao [roteiro de planejamento](00-PLANOS-PRIORITARIOS/ROADMAP.md). O antigo diário de consolidação de 14/11 foi arquivado em `docs/evidence/architecture-consolidation-history-2026-11-14.md`; é apenas proveniência histórica, não uma fila operacional. Os snapshots Git dos planos retirados da árvore ativa permanecem vinculados no Registry, sem reproduzir o conteúdo histórico nesta entrada.
 
-Planos não definem estado nem autorizam implementação por si: prevalecem código, contratos, [estado atual](docs/CURRENT-STATE.md), [MVP](MVP.md) e [índice canônico de documentação](docs/README.md). Não criar planos `v2`, `final` ou `novo` para responsabilidades já existentes.
+Planos não definem estado nem autorizam implementação por si: prevalecem código, contratos, owners e recibos do destino; `docs/CURRENT-STATE.md` é apenas o índice para localizar essas fontes. `MVP.md` define escopo e aceitação; `docs/README.md` organiza a documentação. Não criar planos `v2`, `final` ou `novo` para responsabilidades já existentes.
 
 ## Um produto, modos evolutivos
 
@@ -65,8 +65,8 @@ A divisão canônica entre **sistema, apps, runtime e infraestrutura remota** es
 - Codex e parceiro opcional, nunca requisito de source/build/release/instalacao.
 - Builds nascem de receitas versionadas + CI + provenance/hash.
 - Kernel e initramfs sao artefatos normais do pipeline canonico.
-- O seed bootstrap e o USB fisico final preparado sao artefatos diferentes; use os contratos e `docs/CURRENT-STATE.md` para a geometria corrente.
-- No estado corrente, o seed possui `ORDAX-ESP + ORDAX` e o USB preparado pelo Creator possui `ORDAX-ESP + ORDAX + ORDAX-DATA`.
+- O seed bootstrap e o USB físico final preparado são artefatos diferentes; a geometria é definida pelos contratos de mídia consumidos pelo produtor. Use `docs/CURRENT-STATE.md` somente para localizar os owners/contratos.
+- A geometria do seed e definida por `docs/contracts/physical-media.json`; a midia preparada pelo Creator usa `docs/contracts/physical-prepared-media.json`. Esses contratos distinguem os dois artefatos e sao consumidos pelos respectivos producers.
 - HOME e estado de usuario sao logicos; nao reintroduzir `ORDAX-HOME` como particao separada.
 - O primeiro USB e minimo: boot + kernel/initramfs + rede + aquisicao/verificacao de release + recovery.
 - SSH, Remote Core e Control Plane nao sao requisitos do bootstrap nem do desenvolvimento diario.
@@ -82,7 +82,7 @@ Não existe leitura obrigatória dos 19 documentos para cada alteração. Comece
 
 1. [`AGENTS.md`](AGENTS.md) — regras de trabalho e segurança; identifique o **owner** e o contrato afetado.
 2. [`docs/README.md`](docs/README.md) — índice canônico por responsabilidade; abra apenas os documentos do domínio envolvido.
-3. [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md) e [`MVP.md`](MVP.md) - use o primeiro para localizar owners e fontes; confirme estado comprovado, entrega e gates nos contratos, codigo executado e recibos correspondentes.
+3. [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md) e [`MVP.md`](MVP.md) — use o primeiro para localizar owners e fontes; confirme estado comprovado, entrega e gates nos contratos, código executado e recibos correspondentes.
 
 Para mudancas entre repositorios, use [`docs/REPOSITORY-OWNERSHIP.md`](docs/REPOSITORY-OWNERSHIP.md) e [`docs/contracts/repository-ownership.json`](docs/contracts/repository-ownership.json). Para planejar ou classificar uma consolidacao, use `00-PLANOS-PRIORITARIOS/REGISTRY.md` e os owners canonicos correspondentes. Nenhum destes roteadores substitui codigo, contratos, estado ou gates.
 
@@ -163,7 +163,7 @@ ordax-os
 
 O módulo `desktop/` pode apresentar ou lançar essa experiência, mas não mantém um segundo Creator Core nem autoridade genérica de raw disk. O Creator não compila kernel no Windows; consome artefatos já gerados e verificados pelos producers do OS.
 
-Estado atual deve ser lido de `docs/CURRENT-STATE.md`, `docs/PROMOTION-GATES.md` e contratos correspondentes; este README não replica flags de autorização física para evitar drift.
+O estado atual deve ser confirmado no código executado, contratos consumidos, artefatos publicados e recibos do destino na revisão exata, junto aos gates de `docs/PROMOTION-GATES.md`; `docs/CURRENT-STATE.md` serve apenas para localizar os owners e pontos de entrada. Este README não replica flags de autorização física.
 ## Desenvolvimento
 
 ```text

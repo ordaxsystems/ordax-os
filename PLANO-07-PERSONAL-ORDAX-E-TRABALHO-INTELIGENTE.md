@@ -2,7 +2,7 @@
 
 > **Status documental:** **READY / DEFERRED FOR EXECUTION**, conforme `00-PLANOS-PRIORITARIOS/REGISTRY.md`. As frases históricas de “execução em andamento”, fases promovidas e automação descrevem checkpoints daquele ciclo e **não** constituem uma fila atual.
 >
-> Este documento consolida uma direção de produto para Personal OrdaX, mas o owner humano canônico é `docs/PERSONAL-ORDAX.md` e os contratos/source vigentes definem implementação real. O plano não concede autoridade e não substitui `docs/ARCHITECTURE.md`, `docs/CURRENT-STATE.md`, `docs/SYSTEM-FOUNDATION.md` ou promotion gates. Só executar uma fatia quando um owner canônico/MVP atual exigir explicitamente a mesma capacidade.
+> Este documento consolida uma direção de produto para Personal OrdaX, mas o owner humano canônico é `docs/PERSONAL-ORDAX.md` e os contratos/source vigentes definem implementação real. O plano não concede autoridade e não substitui `docs/ARCHITECTURE.md`, `docs/SYSTEM-FOUNDATION.md` ou promotion gates; `docs/CURRENT-STATE.md` é somente um índice de navegação. Só executar uma fatia quando um owner canônico/MVP atual exigir explicitamente a mesma capacidade.
 
 ## 1. Resultado que queremos
 

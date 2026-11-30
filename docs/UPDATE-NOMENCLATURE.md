@@ -112,11 +112,11 @@ O Stable/MVP deve evoluir componentes apropriados para `component-slot` somente 
 
 - `system/contracts/product-version.mjs` é a fonte runtime da versão do produto;
 - os manifests/component owners em `system/` são a fonte das versões e `releaseMode` dos componentes;
-- `docs/CURRENT-STATE.md` e o indice operacional para localizar os owners desses valores; nao replica versoes, `releaseMode` ou recibos;
+- `docs/CURRENT-STATE.md` é o índice operacional para localizar os owners desses valores; não replica versões, `releaseMode` ou recibos;
 - `docs/contracts/update-nomenclature.json` registra as regras de identidade e distribuição;
 - testes do Foundation devem falhar quando esses valores canônicos divergirem.
 
-Uma alteracao de versao/modo de release que deixe o codigo owner e `docs/contracts/update-nomenclature.json` contraditorios e incompleta. `docs/CURRENT-STATE.md` deve continuar como indice, sem copiar esses valores.
+Uma alteração de versão/modo de release que deixe o código owner e `docs/contracts/update-nomenclature.json` contraditórios é incompleta. `docs/CURRENT-STATE.md` deve continuar como índice, sem copiar esses valores.
 
 ## Compatibilidade do contrato atual
 

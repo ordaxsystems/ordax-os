@@ -37,7 +37,7 @@ Cada canal mantém seu próprio critério de produto real. Para o **Desktop Wind
 
 **Integração entre repos:** `ordax-desktop` consome a composição OrdaX/OS; `ordax-surface`, `ordax-apps` e `ordax-intelligence` produzem componentes; `ordax-creator` consome mídia verificada; `ordax-site` publica apresentação/distribuição pública. Dependências transitivas não são pinadas novamente pelos consumidores. Ver ADR-031 e `docs/DEVELOPMENT-WORKFLOW.md`.
 
-Priorizar integração vertical funcional em cada jornada em vez de polimento, auditorias, documentação ou infraestrutura repetitivos. Executar primeiro no owner correto, validar proporcionalmente e integrar com gates aplicáveis. Nenhum atalho revoga assinatura, autenticação, autorização, integridade, update/recovery ou critérios do canal. `docs/CURRENT-STATE.md` registra o que foi efetivamente provado.
+Priorizar integração vertical funcional em cada jornada em vez de polimento, auditorias, documentação ou infraestrutura repetitivos. Executar primeiro no owner correto, validar proporcionalmente e integrar com gates aplicáveis. Nenhum atalho revoga assinatura, autenticação, autorização, integridade, update/recovery ou critérios do canal. Provas ficam como recibos no owner do artefato/canal e em `docs/evidence/` quando aplicável; `docs/CURRENT-STATE.md` apenas aponta para os owners e caminhos de comprovação.
 
 ## 2. Regra de inclusão no Baseline de Lançamento
 
@@ -310,7 +310,7 @@ não têm autoridade para retirar automaticamente uma capacidade já iniciada do
 
 Ao tocar uma frente afetada:
 
-1. compare o texto antigo com este documento, `docs/CURRENT-STATE.md`, owners e contratos;
+1. compare o texto antigo com este documento, os owners e contratos atuais; use `docs/CURRENT-STATE.md` somente para localizar as fontes;
 2. preserve evidência histórica;
 3. atualize a documentação ativa quando houver conflito real;
 4. não faça limpeza massiva de nomes/IDs técnicos sem necessidade, para evitar regressão;
@@ -364,4 +364,4 @@ Consultar sempre, conforme a frente:
 - `docs/PUBLIC-SITE.md`;
 - contratos machine-readable correspondentes em `docs/contracts/`.
 
-Este arquivo é o **SSOT de escopo do Baseline de Lançamento**. Estado atual, flags, versões, disponibilidade e provas permanecem nos owners, manifests, contratos e `docs/CURRENT-STATE.md` correspondentes.
+Este arquivo é o **SSOT de escopo do Baseline de Lançamento**. Estado atual, flags, versões, disponibilidade e provas permanecem nos owners, manifests, contratos e recibos do destino; `docs/CURRENT-STATE.md` é somente um índice de navegação e não recebe esses valores.

@@ -1,8 +1,8 @@
-# OrdaX Capability Fabric — visão canônica, estado e continuidade
+# OrdaX Capability Fabric - arquitetura canônica e continuidade
 
-**Estado verificado em 2026-11-04:** **Capability Fabric v1 implementado e integrado ao `ordax-os/main`** pela [PR #2406](https://github.com/ordaxsystems/ordax-os/pull/2406), merge `b44659ec8caad2fff8820bcee83201174dc71702`. A documentação de fechamento entrou na `main` por `354d6d1462a14d0f6e708f9262353762588b1f01`. **Não equivale** a liberação de ferramentas MCP, execução remota, produção, nem E2E de interface humana.
+**Marco de implementação (2026-11-04):** **Capability Fabric v1 implementado e integrado ao `ordax-os/main`** pela [PR #2406](https://github.com/ordaxsystems/ordax-os/pull/2406), merge `b44659ec8caad2fff8820bcee83201174dc71702`. A documentação de fechamento entrou na `main` por `354d6d1462a14d0f6e708f9262353762588b1f01`. **Não equivale** a liberação de ferramentas MCP, execução remota, produção, nem E2E de interface humana.
 
-**Natureza deste arquivo:** guia canônico de arquitetura e fronteiras do Fabric. Não é outro contrato, catálogo, permission store ou registro de execução. **As tabelas de status, PRs e sequências marcadas em 04/11/2026 são checkpoints históricos, não fila operacional vigente.** Em conflito, prevalecem o código/contratos e `docs/CURRENT-STATE.md`, segundo `docs/README.md`. A OS #2400 foi integrada em 04/11/2026; qualquer trecho datado abaixo que a descreva como branch-only/aberta deve ser interpretado como fotografia anterior ao merge. O diário de implementação v1 foi retirado da árvore ativa e permanece recuperável pelo [histórico da PR #2406](https://github.com/ordaxsystems/ordax-os/pull/2406). Não é fila de tarefas.
+**Natureza deste arquivo:** guia canônico de arquitetura e fronteiras do Fabric. Não é outro contrato, catálogo, permission store ou registro de execução. **As tabelas de status, PRs e sequências marcadas em 04/11/2026 são checkpoints históricos, não fila operacional vigente.** Em conflito, prevalecem o código executado, contratos consumidos e recibos do owner/destino, segundo a hierarquia de `docs/README.md`; `docs/CURRENT-STATE.md` é somente índice de navegação para localizar esses owners e fontes. A OS #2400 foi integrada em 04/11/2026; qualquer trecho datado abaixo que a descreva como branch-only/aberta deve ser interpretado como fotografia anterior ao merge. O diário de implementação v1 foi retirado da árvore ativa e permanece recuperável pelo [histórico da PR #2406](https://github.com/ordaxsystems/ordax-os/pull/2406). Não é fila de tarefas.
 
 ## Resposta em 30 segundos: o que é e para que serve
 
@@ -204,7 +204,7 @@ quando disponível; não transformar um app em MCP server próprio.
 
 ## Integração vertical Aura ⇄ Product MCP — arquitetura e checkpoint de 04/11/2026
 
-**Esta seção preserva a matriz operacional verificada em 04/11/2026; não é mais uma fila executável por si só.** O contrato `ordax.capability-discovery/1` do Fabric v1 está concluído. Use a matriz para entender fronteiras, owners e critérios de aceite, mas derive qualquer pendência atual de `docs/CURRENT-STATE.md` e dos owners Runtime/Platform/OS vigentes, sem reabrir trabalho já integrado.
+**Esta seção preserva a matriz operacional verificada em 04/11/2026; não é mais uma fila executável por si só.** O contrato `ordax.capability-discovery/1` do Fabric v1 está concluído. Use a matriz para entender fronteiras, owners e critérios de aceite, mas derive qualquer pendência atual do source, contratos, recibos e PRs vivos dos owners Runtime/Platform/OS; `docs/CURRENT-STATE.md` é apenas um índice de navegação, sem status próprio, sem reabrir trabalho já integrado.
 
 ### Estado por fronteira (fonte, realidade e próximo gate)
 
@@ -396,7 +396,7 @@ Para o app **Notas** a ação semântica declarada `notes.create-note` é um bom
 
 | Prioridade | Owner | Mudança mínima útil | Prova de aceite |
 | --- | --- | --- | --- |
-| P0 | OS + Runtime + Platform, nos owners atuais | **Histórico:** concluir a ponte Native Product da [OS #2400](https://github.com/ordaxsystems/ordax-os/pull/2400). A #2400 já foi integrada; não reabrir nem duplicar essa ponte. Qualquer lacuna atual de Product MCP deve ser obtida de `CURRENT-STATE` e dos owners vigentes. A [Platform #291](https://github.com/ordaxsystems/ordax-platform/issues/291) já foi concluída e não deve ser reexecutada por rotina. | Device selecionado, tool realmente suportada, grant, resultado/recibo real, falha fechada e revogação; `mcpReady` não inferido |
+| P0 | OS + Runtime + Platform, nos owners atuais | **Histórico:** concluir a ponte Native Product da [OS #2400](https://github.com/ordaxsystems/ordax-os/pull/2400). A #2400 já foi integrada; não reabrir nem duplicar essa ponte. Qualquer lacuna atual de Product MCP deve ser obtida do source, contratos, recibos e PRs vivos dos owners vigentes; `CURRENT-STATE` apenas localiza esses owners. A [Platform #291](https://github.com/ordaxsystems/ordax-platform/issues/291) já foi concluída e não deve ser reexecutada por rotina. | Device selecionado, tool realmente suportada, grant, resultado/recibo real, falha fechada e revogação; `mcpReady` não inferido |
 | P0-release, separado | OS/Platform/Conta/Site | [OS #2405](https://github.com/ordaxsystems/ordax-os/pull/2405) é uma frente separada de Conta/Owner e **não** pré-requisito do MCP DEV. Estado de PR/deploy é volátil: verificar ao vivo antes de agir | Sem ativação pública ou deploy prematuro apenas para desbloquear laboratório |
 | P1-discovery | Runtime + OS, sem catálogo novo | Distinguir registro informativo `app_intelligence_registry.json` de inventário de apps **instalados** na Store `CURRENT`; onde o Product oferecer disponibilidade, ligar ao port Native autenticado existente, read-only | Mesmo app, versão e revogação observados pelos dois clientes, com Device/slot/revisão verificáveis |
 | P1 | OS/Apps, com owner único do serviço | Selecionar **uma operação de domínio já executável** e conectar identidade, schema e provider à proposta da Aura e ao adaptador Runtime, com contratos públicos | Mesmo efeito e recibos comparáveis pelas duas rotas, sem segundo executor |
@@ -458,7 +458,7 @@ Os passos de Product MCP e UX são **frentes próprias**, não extensões autom�
 
 ## Próxima IA: roteiro de retomada em 5 minutos
 
-1. Ler `docs/README.md` → topo de `docs/CURRENT-STATE.md` → **este arquivo**. Consultar o histórico da PR #2406 somente quando uma evidência datada ou teste causal específico exigir.
+1. Ler `docs/README.md` → usar o topo de `docs/CURRENT-STATE.md` apenas para localizar owners/fontes → **este arquivo**. Consultar o histórico da PR #2406 somente quando uma evidência datada ou teste causal específico exigir.
 2. Verificar `ordax-os/main`, o estado atual dos owners `ordax-runtime`, `ordax-platform`, `ordax-surface` e somente as PRs ainda relevantes. A #2406 e a #2400 são integrações históricas já concluídas; não tratá-las como fila. **Não tratar versões antigas do checkout Windows com mudanças não commitadas como fonte remota canônica; não executar reset/pull destrutivo ali.**
 3. Começar pelo bloqueio vertical existente no owner correto; **não** criar segundo Fabric, inventário, Store, gateway, daemon, plataforma OAuth, grant ledger, instalação Desktop, PR ou workflow só porque os passos de UI/MCP continuam pendentes.
 4. Preservar `authority=none` e `toolExecution=false`, fail-closed e revalidação de `CURRENT`, provedor/artefato/owner/Space/Work/revisão antes de aprovação, despacho, streaming e recibo.

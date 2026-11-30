@@ -62,7 +62,7 @@ A conexão opcional com ChatGPT tem dois fluxos *distintos*:
 
 O usuário deve enxergar um painel Intelligence coerente e o estado de conexão/consentimento; não precisa ver detalhes técnicos do MCP, mas deve sempre poder revisar efeitos sensíveis. Nem login ChatGPT nem instalação de plugin concedem execução. A descoberta de apps vem de manifests e bindings verificados; intents e propostas são `authority=none`. O Action Catalog/approval/grants/Action Gateway/Runtime existente valida qualquer side effect. Interação visual por screenshots/mouse pode ser fallback de apps externos sem contrato, **não** o caminho normal dos first-party.
 
-**Status:** decisão de arquitetura/documentação. Nenhum provider ChatGPT Web foi ativado, nenhum cliente Web completo foi homologado, nenhum grant/consentimento foi criado e nenhum modelo externo recebeu acesso a Memory/arquivos por esta documentação. Conferir o source, `docs/CURRENT-STATE.md` e PRs antes de alterar gates.
+**Status documental:** decisão de arquitetura/documentação; este documento, por si só, não ativa provider ChatGPT Web, não homologa cliente Web completo, não cria grant/consentimento nem concede acesso externo a Memory/arquivos. A disponibilidade atual deve ser confirmada no source, contratos, recibos e PRs vivos; `docs/CURRENT-STATE.md` é somente índice para localizar owners e fontes.
 
 
 

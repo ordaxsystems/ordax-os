@@ -2,7 +2,7 @@
 
 Status: **SOURCE FOUNDATION / PROVIDERS DISABLED / NOT BOOT-CRITICAL**
 
-This document is the canonical human-readable owner for the OrdaX Web Research boundary. Exact machine semantics live in `system/contracts/web-research.mjs` and later service/adapters. Planning and provider research live under `00-PLANOS-PRIORITARIOS/` and do not override this document, `docs/CURRENT-STATE.md`, contracts or security policy.
+This document is the canonical human-readable owner for the OrdaX Web Research boundary. Exact machine semantics live in `system/contracts/web-research.mjs` and later service/adapters. Planning and provider research live under `00-PLANOS-PRIORITARIOS/` and do not override this document, machine-readable contracts or security policy; `docs/CURRENT-STATE.md` is only a navigation index to locate owners and sources. Current availability and proof belong to the executed owner and destination receipts.
 
 ## Purpose
 

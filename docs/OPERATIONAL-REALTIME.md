@@ -271,4 +271,4 @@ release channel.
 
 Machine-readable owner: `docs/contracts/operational-realtime.json`. Its legacy `status`
 identifier is retained for compatibility; current execution eligibility comes from the
-canonical owner, `MVP.md`, `docs/CURRENT-STATE.md` and the promotion gates.
+canonical owner, its machine-readable contracts and destination receipts, `MVP.md` and the promotion gates. `docs/CURRENT-STATE.md` is only a navigation index to those sources.
