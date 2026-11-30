@@ -169,7 +169,6 @@ def _serve_native_host(args) -> int:
         network_session_dir=args.network_session_dir,
         product_mode=args.product_mode,
         distribution_profile=args.distribution_profile,
-        native_install_capability=args.native_install_capability,
         component_channel_bin=args.component_channel_bin,
         component_trust_path=args.component_trust,
         component_slot_root=args.component_slot_root,

@@ -37,7 +37,7 @@ Mobile must not expose:
 
 - arbitrary privileged command execution;
 - raw disk writing;
-- OrdaX USB Creator authority;
+- USB distribution uses the future official image + external writer proposal;
 - release-signing private keys;
 - another device's private identity keys;
 - host OS ownership semantics that only USB/native OrdaX has.

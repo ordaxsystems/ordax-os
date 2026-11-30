@@ -69,7 +69,6 @@ class BuildAutonomyContractTest(unittest.TestCase):
             "mobile-client",
             "desktop-client",
             "native-system-release",
-            "creator",
             "manifests",
         }:
             self.assertIn(artifact_class, classes)
@@ -81,7 +80,6 @@ class BuildAutonomyContractTest(unittest.TestCase):
         self.assertFalse(graph["kernel_change_rebuilds_unrelated_surface"])
         self.assertFalse(graph["kernel_change_rebuilds_client_modes"])
         self.assertFalse(graph["mode_adapter_change_rebuilds_unrelated_modes"])
-        self.assertFalse(graph["creator_change_rebuilds_kernel"])
         self.assertFalse(graph["bootstrap_change_rebuilds_client_modes"])
         self.assertTrue(graph["shared_surface_change_may_rebuild_all_applicable_product_modes"])
         self.assertTrue(graph["shared_contract_change_runs_cross_mode_validation"])
@@ -107,6 +105,7 @@ class BuildAutonomyContractTest(unittest.TestCase):
         self.assertTrue(selection["unknown_product_paths_run_applicable_full_proof"])
         for owner in selection["product_impact_owners"].values():
             self.assertTrue((ROOT / owner).is_file())
+        self.assertNotIn("owner_usb", selection["product_impact_owners"])
         foundation = selection["foundation"]
         self.assertEqual(foundation["selector"], "tools/ci/foundation_impact.py")
         self.assertTrue(foundation["test_only_fast_path_requires_modified_modules_only"])
@@ -152,7 +151,7 @@ class BuildAutonomyContractTest(unittest.TestCase):
 
     def test_end_user_never_compiles_kernel_for_install(self):
         physical = CONTRACT["physical_boundary"]
-        self.assertTrue(physical["creator_consumes_prebuilt_verified_artifacts"])
+        self.assertFalse(any("creator" in key.lower() for key in physical))
         self.assertFalse(physical["end_user_compiles_kernel"])
         self.assertTrue(physical["physical_action_requires_authorized_local_execution"])
 

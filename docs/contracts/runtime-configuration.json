@@ -78,7 +78,6 @@
   },
   "privilege_boundary": {
     "remote_config_may_enable_host_raw_disk": false,
-    "remote_config_may_enable_creator_physical_apply": false,
     "remote_config_may_replace_release_trust_anchor": false,
     "remote_config_may_disable_release_signature_verification": false,
     "remote_config_may_override_target_identity_checks": false,

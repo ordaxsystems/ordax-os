@@ -17,7 +17,7 @@ class NativeReleaseAssemblyContractTests(unittest.TestCase):
     def test_contract_keeps_one_signed_system_tar_path(self):
         self.assertEqual(
             CONTRACT["$schema"],
-            "prototype-ordax.native-release-assembly/2",
+            "prototype-ordax.native-release-assembly/3",
         )
         self.assertEqual(
             CONTRACT["recipe"],
@@ -26,10 +26,7 @@ class NativeReleaseAssemblyContractTests(unittest.TestCase):
         output = CONTRACT["output"]
         self.assertEqual(
             output["helper_paths"],
-            [
-                "system/bin/ordax-native-install-targets",
-                "system/bin/ordax-runtime-component-channel",
-            ],
+            ["system/bin/ordax-runtime-component-channel"],
         )
         self.assertEqual(
             output["provenance_path"],
@@ -40,16 +37,7 @@ class NativeReleaseAssemblyContractTests(unittest.TestCase):
 
     def test_helpers_are_prebuilt_and_fail_closed(self):
         helpers = {helper["path"]: helper for helper in CONTRACT["helpers"]}
-        self.assertEqual(set(helpers), {
-            "system/bin/ordax-native-install-targets",
-            "system/bin/ordax-runtime-component-channel",
-        })
-
-        install = helpers["system/bin/ordax-native-install-targets"]
-        self.assertEqual(install["role"], "native-install-read-only-target-discovery")
-        self.assertFalse(install["physical_apply_implemented"])
-        self.assertFalse(install["physical_apply_authorized"])
-        self.assertFalse(install["component_publish_authorized"])
+        self.assertEqual(set(helpers), {"system/bin/ordax-runtime-component-channel"})
 
         component = helpers["system/bin/ordax-runtime-component-channel"]
         self.assertEqual(

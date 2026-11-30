@@ -1,10 +1,10 @@
 # Canonical Release Trust Ceremony
 
-Status: LOCAL KEY GENERATED — CRYPTOGRAPHIC RECOVERY VERIFIED — PUBLIC ANCHOR PINNED — PHYSICAL WRITE BLOCKED
+Status: LOCAL KEY GENERATED — CRYPTOGRAPHIC RECOVERY VERIFIED — PUBLIC RELEASE ANCHOR PINNED — NO PHYSICAL WRITER
 
 **Operational interpretation:** the first canonical release-trust ceremony is already complete. Do **not** run `generate-key` or the initialization sequence below as a routine setup/rebuild step. The detailed ceremony remains as provenance, recovery procedure and protocol reference. Creating a replacement canonical key requires an explicit rotation/recovery decision and the applicable machine-readable trust state; ordinary builds, PRs, new USB candidates or repository updates do not authorize a new identity.
 
-This ceremony exists so the first physical OrdaX prototype can be created without Codex, without committing a private key, and without inventing a CI-only trust anchor.
+This ceremony establishes the canonical OrdaX release-signing trust anchor without committing a private key or inventing a CI-only trust anchor. It supports signed release verification; it does not provide media creation or installation.
 
 The repository owns the protocol and policy. The developer owns the canonical private release-signing key. Only the matching public Ed25519 trust anchor may enter Git and the boot payload.
 
@@ -24,11 +24,10 @@ LOCAL_ENCRYPTED_BACKUP_COPY_VERIFIED=YES
 EXTERNAL_OFFLINE_BACKUP_CUSTODY_CONFIRMED=NO
 PUBLIC_ANCHOR_PINNED=YES
 MINIMAL_BOOTSTRAP_ALL_ARTIFACTS_RESOLVED=YES
-PHYSICAL_AUTHORIZATION_ELIGIBLE=YES
 PHYSICAL_WRITE_ALLOWED=NO
 ```
 
-No private PEM bytes, private-key hash, backup secret, recovery password or private-key path are recorded in source. The cryptographic recovery proof is verified and the exact public handoff has been promoted. The encrypted archive used for this controlled-prototype recovery test remains on the same host; a byte-identical redundant local copy is verified, but this is not treated as independent off-device custody. Off-device encrypted custody remains required before broad public distribution, not before the first controlled physical prototype.
+No private PEM bytes, private-key hash, backup secret, recovery password or private-key path are recorded in source. The cryptographic recovery proof is verified and the exact public handoff has been promoted. The encrypted archive used for this recovery test remains on the same host; a byte-identical redundant local copy is verified, but this is not treated as independent off-device custody. Independent off-device encrypted custody remains required before broad public release distribution.
 
 ## Boundary
 
@@ -42,7 +41,7 @@ Windows developer machine
  -> only then resolve bootstrap-release-trust
 ```
 
-The first physical prototype uses the fixed key id:
+The canonical release trust anchor uses the fixed key id:
 
 ```text
 ordax-prototype-release-v1
@@ -59,22 +58,22 @@ runtime:    /ordax/bootstrap/trust/release-ed25519.json
 
 The first canonical release identity must be created only after the Stable/MVP Portable architecture that it will authorize is already present on `main`. For the first prototype ceremony, the reviewed `main` source must include:
 
-- the final `ORDAX-ESP + ORDAX-DATA` Portable media authority rather than the transitional `ORDAX + ext4` layout;
+- the canonical two-partition Portable v2 layout contract for disposable proof; no physical writer or installer is implemented;
 - the internal/tagged Portable writer implementation while the public writer and destructive authorization remain disabled;
 - signed `release-manifest/3` system + Surface-runtime binding;
 - recorded direct-kernel QEMU and OVMF/UEFI proof of the offline runtime-v3 handoff;
-- recorded disposable QEMU proof of the Portable v3 one-shot failure path: candidate boots exactly once, next boot returns to the exact previous release, the candidate is persisted as `rejected`, and the activation transaction is cleaned up;
+- recorded disposable QEMU proof of the Portable v3 one-shot failure path: ready boots exactly once, next boot returns to the exact previous release, the candidate is persisted as `rejected`, and the activation transaction is cleaned up;
 - `physical_write_allowed=false` and no claim of cold-health commit, physical USB boot or Secure Boot.
 
-This ordering prevents the canonical key ceremony from being bound to a source commit whose physical-media policy is immediately obsolete. The eligible Windows Prototype Toolkit must therefore come from a `push` of `main` **after** these prerequisites have landed. A toolkit from an earlier `main` commit, even if otherwise well formed, must not be used for the first canonical identity.
+This ordering prevents the canonical key ceremony from being bound to a source commit whose physical-media policy is immediately obsolete. The eligible Windows Release Trust Toolkit must therefore come from a `push` of `main` **after** these prerequisites have landed. A toolkit from an earlier `main` commit, even if otherwise well formed, must not be used for the first canonical identity.
 
-This is enforced by provenance, not prose alone. `provenance.json` carries a `canonical_trust_prerequisites` object for the recorded runtime-v3 direct-kernel proof, runtime-v3 OVMF proof, the committed one-shot failure/fallback proof, final Portable writer implementation in fail-closed mode, and still-disabled physical authorization. The one-shot evidence source commit must also be an ancestor of the toolkit's exact `main` source commit. `canonical_trust_ceremony_eligible=true` is emitted only when the run is a canonical `main` push **and** every prerequisite is true. Both initialization and recovery re-check those fields locally.
+This is enforced by provenance, not prose alone. `provenance.json` carries a `canonical_trust_prerequisites` object for the recorded runtime-v3 direct-kernel proof, runtime-v3 OVMF proof, the committed one-shot failure/fallback proof, the canonical Portable v2 layout contract and the disposable QEMU boot proof. No physical writer or authorization flow exists after ADR-032. The one-shot evidence source commit must also be an ancestor of the toolkit's exact `main` source commit. `canonical_trust_ceremony_eligible=true` is emitted only when the run is a canonical `main` push **and** every prerequisite is true. Both initialization and recovery re-check those fields locally.
 
 ## Required local ceremony
 
 The actual canonical key generation is a local user action and must not be performed in CI, a chat session or a disposable runner. The signer under `tools/release-signing/` already supports the required operation and uses only standard Ed25519/PKCS#8 primitives from the Go standard library.
 
-For the canonical ceremony, use the complete **Windows Prototype Toolkit** produced for one exact reviewed commit. Keep `provenance.json`, `ordax-release-signing.exe` and `Initialize-OrdaXReleaseTrust.ps1` together exactly as downloaded; do not mix files from different toolkit runs and do not replace one file with a locally rebuilt copy.
+For the canonical ceremony, use the complete **Windows Release Trust Toolkit** produced from one exact reviewed `main` commit. Its provenance schema is `prototype-ordax.windows-release-trust-toolkit/1`. Keep `provenance.json`, `ordax-release-signing.exe` and `Initialize-OrdaXReleaseTrust.ps1` together exactly as downloaded; verify `source_commit` is 40 lowercase hexadecimal characters, the SHA-256 of `ordax-release-signing.exe` matches the toolkit provenance, and the SHA-256 of `Initialize-OrdaXReleaseTrust.ps1` matches the toolkit provenance. Do not use a placeholder commit; do not mix files from different toolkit runs or replace a file with a locally rebuilt copy.
 
 Before generating any key material, run the read-only toolkit preflight:
 
@@ -102,7 +101,7 @@ The underlying PowerShell initializer is fail-closed: direct invocation without 
 
 Before any key is generated, the initializer fails closed unless:
 
-1. `provenance.json` has schema `prototype-ordax.windows-prototype-toolkit/2` and status `candidate`;
+1. `provenance.json` has schema `prototype-ordax.windows-release-trust-toolkit/1` and status `ready`;
 2. the toolkit provenance declares repository `ordaxsystems/ordax-os`, event `push`, ref `refs/heads/main` and `canonical_trust_ceremony_eligible=true`;
 3. `source_commit` is exactly 40 lowercase hexadecimal characters;
 4. the SHA-256 of `ordax-release-signing.exe` matches the toolkit provenance;
@@ -136,13 +135,13 @@ Before the public anchor is eligible to be pinned:
 2. at least one encrypted offline recovery copy exists;
 3. the public trust document is independently derived again from the same private key;
 4. both public derivations are byte-identical and report the same public-key fingerprint;
-5. a real-shaped proof manifest is signed with the private key while supplying the candidate public trust file explicitly;
+5. a real-shaped proof manifest is signed with the private key while supplying the public trust file explicitly;
 6. the signer reports `TRUST_MATCH=YES` and refuses mismatched private/public material;
 7. the private key is absent from Git, USB bootstrap, Actions artifacts, logs and chat;
 8. only the reviewed public `release-ed25519.json` is committed;
 9. `docs/contracts/minimal-bootstrap.json` pins that exact public file by SHA-256;
 10. `all_artifacts_resolved` remains false until those public bytes and digest are real;
-11. physical write remains disabled until every independent gate passes.
+11. physical-media writing is not an available OrdaX operation after ADR-032; this trust ceremony grants no such capability.
 
 ## Independent public derivation
 
@@ -274,19 +273,18 @@ python tools/release-signing/promote_public_trust.py apply \
   --verifier <toolkit>\ordax-release-signing.exe
 ```
 
-The ZIP path is canonical for both `check` and `apply`; manual extraction is not required for repository promotion. The promoter re-verifies the archive shape, Ed25519 recovery envelope, public hashes and proof bindings, pins the exact public-anchor SHA-256 into `docs/contracts/minimal-bootstrap.json`, records the public proof material under `docs/evidence/`, updates the trust-policy gates, and computes public bindings for the later physical-write authorization.
+The ZIP path is canonical for both `check` and `apply`; manual extraction is not required for repository promotion. The promoter re-verifies the archive shape, Ed25519 recovery envelope, public hashes and proof bindings, pins the exact public-anchor SHA-256 into `docs/contracts/minimal-bootstrap.json`, records the public proof material under `docs/evidence/`, updates the trust-policy gates, and records the public trust binding for signed release verification. No physical writer or authorization path exists after ADR-032.
 
 It **does not** authorize destructive writes. After successful public trust promotion:
 
 ```text
 MINIMAL_BOOTSTRAP_ALL_ARTIFACTS_RESOLVED=YES
-PHYSICAL_AUTHORIZATION_ELIGIBLE=YES
 PHYSICAL_WRITE_ALLOWED=NO
 ```
 
-`PHYSICAL_AUTHORIZATION_ELIGIBLE=YES` means only that the trust-side prerequisites for the separate physical-promotion gate are satisfied. It is not an authorization to write physical media.
+The public trust anchor is for release signature verification only. It is not an authorization or implementation for physical-media writing.
 
-Physical authorization remains a separate contract and separate gate.
+Physical media writing is a separate, deferred distribution proposal. No physical writer exists in the current product. It is not an authorization to write physical media.
 
 ## CI signing
 
@@ -294,7 +292,7 @@ An encrypted GitHub Actions secret may hold an online signing copy only after th
 
 No workflow may silently generate a new canonical key when configured signing material is absent. Missing canonical signing material is a hard publication failure.
 
-The private key must never be uploaded as an Actions artifact or printed into logs. Ephemeral CI-only test keys may exercise protocol tests but can never satisfy the physical bootstrap trust gate.
+The private key must never be uploaded as an Actions artifact or printed into logs. Ephemeral CI-only test keys may exercise protocol tests but can never replace the canonical release trust anchor.
 
 ## Ceremony evidence
 
@@ -326,7 +324,7 @@ Never record the private PEM, a seed, private-key bytes or another reversible se
 
 ## Custody evolution after the controlled prototype
 
-The local PEM ceremony is allowed to close the first controlled physical prototype proof without introducing a paid cloud dependency. It is not the intended permanent production custody model.
+The local PEM ceremony establishes a controlled release-signing trust anchor without introducing a paid cloud dependency. It is not the intended permanent production custody model.
 
 The release-signing boundary must remain provider-neutral: `local-pem` is the current controlled-prototype backend; a future managed non-exportable KMS/HSM backend may replace operational custody while devices continue verifying the same signed release protocol. GitHub remains source/build/orchestration infrastructure and is not a key custodian.
 
@@ -335,7 +333,7 @@ Before broad public distribution, OrdaX must implement signed trust transition/r
 
 For the prototype, key loss is intentionally fail-closed.
 
-Before physical distribution, losing the private key means generating a new key and repinning the public anchor before the first write. After prototype media has been provisioned, loss of the key requires reprovisioning that prototype media with a new trust anchor.
+Before release distribution, losing the private key means generating a new key and repinning the public anchor before signing new releases. Any already distributed client that trusts the old anchor requires a separately designed trust-transition or re-provisioning plan.
 
 This is acceptable for the first notebook proof because the device population is intentionally tiny and controlled.
 
@@ -343,7 +341,7 @@ This is acceptable for the first notebook proof because the device population is
 
 Silent public-key replacement is forbidden.
 
-A signed trust-transition protocol v1 is now implemented and CI-proven between the signer and release agent. It requires the currently trusted key to authorize a distinct successor key, binds the exact current-trust SHA-256 and an exact monotonic sequence, and fails closed on rollback/tampering. Stateful device activation of the successor trust is still disabled, so production rotation is not yet complete. Until that activation owner is implemented and physically proven, the first controlled prototype remains bound to the pinned canonical anchor.
+A signed trust-transition protocol v1 is now implemented and CI-proven between the signer and release agent. It requires the currently trusted key to authorize a distinct successor key, binds the exact current-trust SHA-256 and an exact monotonic sequence, and fails closed on rollback/tampering. Stateful device activation of the successor trust is still disabled, so production rotation is not yet complete. Until that activation owner is implemented and proven in the running OS, release verification remains bound to the pinned canonical anchor.
 
 Current fail-closed state after local generation, verified cryptographic recovery and canonical public-anchor promotion:
 
@@ -357,7 +355,6 @@ EXTERNAL_OFFLINE_BACKUP_CUSTODY_CONFIRMED=NO
 EXTERNAL_OFFLINE_BACKUP_REQUIRED_BEFORE_BROAD_DISTRIBUTION=YES
 PUBLIC_ANCHOR_PINNED=YES
 BOOTSTRAP_RELEASE_TRUST_RESOLVED=YES
-PHYSICAL_AUTHORIZATION_ELIGIBLE=YES
 EXPLICIT_OWNER_AUTHORIZATION=NO
 PHYSICAL_WRITE_ALLOWED=NO
 ```

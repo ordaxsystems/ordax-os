@@ -127,7 +127,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    # Serialize first cold-cache Owner Buildroot build with Creator/Surface.
+    # Serialize first cold-cache Owner Buildroot build with Surface.
     # After the first verified save, later consumers can reuse the same bytes.
     concurrency:
       group: ordax-surface-producer-${{ github.event.pull_request.number || github.ref }}

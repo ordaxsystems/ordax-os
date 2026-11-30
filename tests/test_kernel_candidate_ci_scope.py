@@ -7,12 +7,8 @@ WORKFLOWS = (
     "kernel-candidate.yml",
     "stable-base-candidate.yml",
     "dev-base-channel.yml",
-    "creator-payload-candidate.yml",
-    "native-esp-candidate.yml",
     "kernel-pinned-environment.yml",
     "portable-initramfs-capsule-pin.yml",
-    "full-bootstrap-media-proof.yml",
-    "creator-owner-dev-git.yml",
     "portable-v2-pinned-initramfs-proof.yml",
     "portable-v2-qemu-boot-proof.yml",
 )
@@ -24,11 +20,8 @@ EXCLUSIONS = (
 MODULE_ARCHIVE_NON_CONSUMERS = (
     "kernel-candidate.yml",
     "dev-base-channel.yml",
-    "creator-payload-candidate.yml",
-    "native-esp-candidate.yml",
     "kernel-pinned-environment.yml",
     "portable-initramfs-capsule-pin.yml",
-    "full-bootstrap-media-proof.yml",
 )
 MODULE_ARCHIVE_FINGERPRINT_CONSUMERS = (
     "stable-base-candidate.yml",

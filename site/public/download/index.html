@@ -22,8 +22,7 @@
     </section>
 
     <div class="download-container">
-      <!-- Desktop and bootable USB are separate products, never one installer or release gate. -->
-      <nav class="download-mode-nav" aria-label="Escolha o modo de instalação"><a href="#desktop">Desktop para Windows</a><a href="#creator">OrdaX OS por USB</a></nav>
+      <nav class="download-mode-nav" aria-label="Escolha o modo do OrdaX"><a href="#desktop">Desktop para Windows</a><a href="#usb-distribution">OrdaX OS por USB</a></nav>
       <section id="desktop" class="desktop-download" aria-labelledby="desktop-download-title">
         <div class="desktop-download-heading"><div><p class="eyebrow">USAR NO WINDOWS · SEM PENDRIVE</p><h2 id="desktop-download-title">OrdaX Desktop</h2><p>Uma aplicação Windows com interface Native e serviços locais. Não substitui o Windows e não grava o disco como sistema operacional.</p></div><span class="desktop-release-state">Homologação técnica · Windows x64</span></div>
         <div class="desktop-download-grid">
@@ -38,24 +37,13 @@
         </div>
         <p class="desktop-integrity-note"><strong>Antes de instalar:</strong> o instalador de homologação ainda não é uma release pública com assinatura de distribuição. Não desative proteções do Windows para executá-lo. A Aura local e os aplicativos externos dependem de seus próprios gates e podem não estar totalmente disponíveis. Uma versão pública aparecerá apenas quando aprovada pelo publicador oficial.</p>
       </section>
-      <section id="creator" class="creator-grid" aria-label="OrdaX Creator e disponibilidade">
-        <article class="creator-card">
-          <div class="creator-heading"><div class="creator-app-icon" aria-hidden="true">◯│</div><div><p class="eyebrow">O PRIMEIRO PASSO</p><h2>OrdaX Creator</h2><p>Um app para preparar seu USB.</p></div></div>
-          <p class="creator-description">O Creator seleciona uma release Stable autorizada, verifica seus arquivos e prepara o pendrive para iniciar o OrdaX.</p>
-          <div class="catalog-status" data-download-status role="status" aria-live="polite"><span class="catalog-lock" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6ZM8 12l3 3 5-6"/></svg></span><div><strong>Consultando disponibilidade pública</strong><p>Os downloads aparecem aqui quando houver uma publicação autorizada.</p></div></div>
-          <noscript><p>Ative JavaScript para consultar o catálogo. Nenhum download pode ser exibido sem verificar sua disponibilidade.</p></noscript>
-          <p class="creator-footnote">Compatibilidade, tamanho e integridade acompanham cada arquivo publicado.</p>
-        </article>
-        <aside class="release-explainer"><h2>A release Stable<br>vai dentro do Creator.</h2><p>Uma preparação guiada, do arquivo oficial ao primeiro boot.</p><ul class="trust-list"><li><span aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6ZM8 12l3 3 5-6"/></svg></span><div><strong>Origem verificada</strong><p>A assinatura da release é conferida antes da preparação.</p></div></li><li><span aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6c0-4 16-4 16 0s-16 4-16 0Zm0 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"/></svg></span><div><strong>Integridade conferida</strong><p>Os arquivos e a mídia preparada passam por verificação.</p></div></li><li><span aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v13H8ZM9 3h6v5H9ZM11 5v1M13 5v1"/></svg></span><div><strong>O sistema roda pelo USB</strong><p>No MVP, você usa o OrdaX diretamente pelo pendrive.</p></div></li></ul></aside>
+      <section id="usb-distribution" class="usb-distribution-status" aria-labelledby="usb-distribution-title">
+        <p class="eyebrow">DISTRIBUIÇÃO EM PREPARAÇÃO</p>
+        <h2 id="usb-distribution-title">OrdaX OS por USB</h2>
+        <p>O aplicativo OrdaX Creator e o gravador próprio foram aposentados. A direção futura é publicar uma única imagem oficial completa, assinada e verificável, que poderá ser gravada com uma ferramenta externa como Rufus.</p>
+        <p><strong>A imagem completa ainda não está disponível.</strong> O arquivo de bootstrap atual não é uma instalação completa e não deve ser gravado como se fosse o sistema pronto.</p>
+        <p>O download e a orientação de instalação serão publicados somente depois de a imagem, a inicialização UEFI, a integridade, a recuperação e a compatibilidade com diferentes capacidades de USB estarem comprovadas.</p>
       </section>
-
-      <section class="release-list" data-release-list aria-label="Downloads públicos autorizados"></section>
-
-      <section class="download-journey" aria-labelledby="journey-title"><div class="journey-heading"><div><p class="eyebrow">EM TRÊS PASSOS</p><h2 id="journey-title">Do download ao primeiro boot.</h2></div><span>SIMPLES. SEGURO. PORTÁTIL.</span></div><ol class="journey-steps"><li><div class="step-heading"><span>1</span><h3>Baixar o Creator</h3></div><div class="step-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13M7 11l5 5 5-5M4 17v4h16v-4"/></svg></div><p>Quando disponível, baixe o Creator compatível com seu computador pelo catálogo oficial.</p><small>Os detalhes do arquivo acompanham a publicação.</small></li><li><div class="step-heading"><span>2</span><h3>Conferir e preparar o USB</h3></div><div class="step-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v13H8ZM9 3h6v5H9ZM11 5v1M13 5v1"/></svg></div><p>Abra o Creator, selecione a release e confira a identidade e a capacidade do pendrive.</p><small>A preparação apaga o conteúdo do USB escolhido. Confirme somente o dispositivo correto.</small></li><li><div class="step-heading"><span>3</span><h3>Iniciar e usar pelo pendrive</h3></div><div class="step-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 3 14 9-14 9Z"/></svg></div><p>Depois da gravação e verificação, reinicie o computador e selecione o USB no menu de boot.</p><small>O primeiro uso oferece conta e rede opcionais.</small></li></ol></section>
-
-      <section class="preparation-notices" aria-label="Antes de preparar"><div class="erase-notice"><span aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 18H2ZM12 9v5M12 17v1"/></svg></span><div><strong>A preparação apaga o pendrive escolhido.</strong><p>Salve seus arquivos antes. O Creator não oferece instalação no disco interno; a preparação não altera o SSD/NVMe/HD interno.</p></div></div><div class="account-notice"><span aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-3a8 8 0 0 1 16 0v3Z"/></svg></span><div><strong>Entrar é opcional</strong><p>Download e primeiro uso não exigem conta online.</p><a href="/login/">Conhecer o acesso à conta ↗</a></div></div></section>
-
-      <section class="integrity-panel" aria-labelledby="integrity-title"><div class="integrity-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6ZM8 12l3 3 5-6"/></svg></div><div><h2 id="integrity-title">Integridade antes da gravação</h2><p>Assinatura, SHA-256 e tamanho vinculam a release aos arquivos oficiais. O Creator verifica esses dados antes de preparar o USB.</p></div><a href="/licencas/">Licenças e código-fonte <span aria-hidden="true">↗</span></a></section>
     </div>
   </main>
   <!-- ORDAX_PUBLIC_FOOTER -->

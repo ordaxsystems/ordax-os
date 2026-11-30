@@ -9,7 +9,7 @@ O registry não define uma fila global. Owners independentes avançam em paralel
 | ID | Tipo | Documento / rota | Prioridade | Status documental | Execução agora | Observação |
 |---|---|---|---|---|---|---|
 | EXEC-000 | snapshot antigo | [snapshot Git de 02/10](https://github.com/ordaxsystems/ordax-os/blob/ba81a08db707d032464ae18e521073ef7e416f4f/PLANO-00-ESTADO-ATUAL-E-PRIORIDADES.md) | histórico 02/10 | ARCHIVED | NOT APPLICABLE | Removido da árvore ativa; janela e prioridades atuais vêm de `MVP.md`, owners/contratos, source e PRs vivos; `docs/CURRENT-STATE.md` apenas localiza esses pontos de entrada |
-| FOUNDATION-001 | auditoria e consolidação da fundação | `plans/FOUNDATION-001-OS-ARCHITECTURE-CONSOLIDATION.md` | somente recortes exigidos por owners canônicos | REFERENCE | EXECUTION-ELIGIBLE apenas quando um defeito/gate atual do owner exigir o recorte | Handoff histórico; não é outro SSOT de arquitetura, não duplica NATIVE-001 nem agenda canais |
+| FOUNDATION-001 | auditoria e consolidação da fundação | `plans/FOUNDATION-001-OS-ARCHITECTURE-CONSOLIDATION.md` | somente recortes exigidos por owners canônicos | REFERENCE | EXECUTION-ELIGIBLE apenas quando um defeito/gate atual do owner exigir o recorte | Handoff histórico; não é outro SSOT de arquitetura, não duplica planos de instalação nem agenda canais |
 | COMMERCE-001 | plano comercial | `plans/COMMERCE-001-SUBSCRIPTIONS-AND-BENEFITS.md` | solicitação explícita | READY | EXECUTION-ELIGIBLE no escopo autorizado em 2026-10-22 | Catálogo e apresentação nos owners existentes; billing/cotas pagas e serviços futuros continuam gated |
 | SURFACE-001 | plano funcional histórico | [snapshot Git Surface/apps](https://github.com/ordaxsystems/ordax-os/blob/3f304b05af33e40658025ff289523560b298153c/PLANO-FUNCIONAL-SURFACE-E-APPS.md) | histórico | ARCHIVED | NOT APPLICABLE | Removido da árvore ativa; source visual pertence a `ordax-surface`, apps removíveis a `ordax-apps`, composição/contratos ao OS |
 | LEGACY-001 | análise/migração histórica | [snapshot Git de 18/09](https://github.com/ordaxsystems/ordax-os/blob/c0b3b8555be487f4a105797ebe71fbec9149e97d/PLANO-02-EVOLUCAO-E-REAPROVEITAMENTO-DO-LEGADO.md) | histórico | ARCHIVED | NOT APPLICABLE | Removido da árvore ativa; reuso real é governado por `docs/SOURCE-MIGRATION.md` |
@@ -20,8 +20,8 @@ O registry não define uma fila global. Owners independentes avançam em paralel
 | INTEL-001 | handoff histórico | [snapshot Git Intelligence](https://github.com/ordaxsystems/ordax-os/blob/d4027cd6d4c2458b735946767043d6ba49526dad/INTELLIGENCE-HANDOFF.md) | histórico/transversal | ARCHIVED | NOT APPLICABLE | Removido da árvore ativa; realidade atual é provada por `docs/INTELLIGENCE.md`, contracts/source, recibos e owners; CURRENT-STATE apenas aponta para essas fontes |
 | ARCH-LEGACY-001 | proposta arquitetural histórica | [snapshot Git de 20/10](https://github.com/ordaxsystems/ordax-os/blob/fc5234b433a67609e3f2e6416201e316a6206675/REESTRUTURACAO.md) | histórico | ARCHIVED | NOT APPLICABLE | Estudo removido da árvore ativa; decisões atuais vêm de ADRs, contracts, source executado e owners; CURRENT-STATE é índice de navegação |
 | USB-DEV-HIST-001 | handoff/evidência física datada | [snapshot Git 20-21/10](https://github.com/ordaxsystems/ordax-os/blob/7bc05cf1b598842988fc34042985188b2349eb0f/USB-DEV-PULL-VALIDATION.md) | histórico 20-21/10 | REFERENCE | NOT APPLICABLE como roteiro atual | Snapshot no Git preserva diagnóstico e provas do USB daquela revisão; estado/gates atuais vêm de PRs vivos, source, contratos físicos e recibos do destino; CURRENT-STATE apenas localiza os owners |
-| NATIVE-001 | homologação Native/USB | `plans/NATIVE-001-USB-TO-NATIVE-MVP-CLOSURE.md` | conforme owner/gate atual | READY | **EXECUTION-ELIGIBLE somente nos recortes já ativos/exigidos pelo owner**; APPLY físico continua gated | USB/Native pode avançar em paralelo; não vira requisito para Desktop nem recebe autorização física por este registry |
-| HARDWARE-001 | plano de produto/plataforma | `plans/HARDWARE-001-HARDWARE-DRIVERS-AND-PACKS.md` | **P1** | READY | **DEFERRED FOR EXECUTION**, salvo subconjunto exigido por NATIVE-001/MVP | Evolui hardware packs assinados, exact modalias/ABI e rollback até Hardware & Drivers; não adota APT/DKMS como arquitetura |
+| NATIVE-001 | instalação whole-disk / Creator | superseded por ADR-032 | — | SUPERSEDED | NOT APPLICABLE | Creator, writer físico e instalador Native removidos; nenhuma implementação de instalação ativa. Distribuição futura somente pela proposta oficial de imagem + Rufus. |
+| HARDWARE-001 | plano de produto/plataforma | `plans/HARDWARE-001-HARDWARE-DRIVERS-AND-PACKS.md` | **P1** | READY | **DEFERRED FOR EXECUTION**, ; promoções dependem de suporte de hardware efetivamente anunciado | Evolui hardware packs assinados, exact modalias/ABI e rollback até Hardware & Drivers; não adota APT/DKMS como arquitetura |
 | DESKTOP-001 | plano de experiência | `plans/DESKTOP-001-DAILY-USE-EXPERIENCE.md` | **P1** | READY | **DEFERRED FOR EXECUTION**, salvo promoção canônica | Lacunas cotidianas: Displays, Help, SMB/MTP/PTP no Files, UX de Updates; reutiliza owners existentes e mantém Theme Packs como P2 |
 | MODE-001 | plano de produto/arquitetura | `plans/MODE-001-WEB-CLOUD-DEVICE-RUNTIME.md` | **P1** | READY | **DEFERRED FOR EXECUTION** | Fecha wiring real do OrdaX Web e boundaries Web/Cloud/Device sem fork; candidato fundacional a revalidar cedo no pós-MVP |
 | DEV-001 | plano de workspace/desenvolvimento | `plans/DEV-001-GENERAL-DEVELOPMENT-SPACE.md` | **P1** | READY | **DEFERRED FOR EXECUTION** | Space geral horizontal para múltiplos projetos; Studio é ferramenta dentro do contexto do projeto, não um Space; Git/CI/deploy continuam provider-owned |
@@ -43,7 +43,7 @@ O registry não define uma fila global. Owners independentes avançam em paralel
 - `REFERENCE` significa que o documento ainda possui valor, mas não representa a fonte factual corrente nem uma fila ativa de execução.
 - `TRIAGED` preserva uma direção ainda imatura; não deve ser tratada como plano pronto para implementação.
 - `DEFERRED FOR EXECUTION` significa: não abrir task/issue/PR de implementação apenas por causa deste plano durante o fechamento do MVP.
-- `NATIVE-001` é uma exceção apenas porque organiza trabalho que **já está no ciclo canônico do MVP**; ele não autoriza escrita física, não altera flags fail-closed e não substitui `MVP.md`, `docs/NATIVE-INSTALLATION.md`, contratos ou promotion gates.
+- NATIVE-001 está encerrado por ADR-032; não existe instalador Native ativo, e o registro não reabre essa frente.
 - `FAB-001` não amplia o escopo do MVP: o `impressao-3d-br@1` atual continua sendo a prova segura governada pelos owners de Profile/MVP; farm comercial, adapters físicos, costing avançado, storefront e demais módulos permanecem pós-MVP até promoção explícita.
 - `FOOD-001` não amplia o escopo do MVP: o `pizzaria-br@1` atual continua sendo a prova pública segura governada pelos owners de Profile/MVP; PDV, KDS, WhatsApp, delivery e demais módulos comerciais permanecem pós-MVP até promoção explícita.
 - FAB-001 e FOOD-001 reutilizam as mesmas capacidades horizontais do OrdaX e não podem criar cópias de Account, Spaces, Realtime, Intelligence, Files/Projects ou Device authority.
@@ -73,7 +73,7 @@ O registry não define uma fila global. Owners independentes avançam em paralel
 
 - `WEB-*`: Web Research / aquisição de conhecimento externo.
 - `MODE-*`: modos de produto, continuidade entre Web/Cloud/Device e resolução de runtime/capability sem forks.
-- `NATIVE-*`: instalação/execução em disco interno e fechamento da jornada USB → Native; nunca substitui contracts de storage/boot/recovery.
+- `NATIVE-*`: histórico superseded por ADR-032; não há plano de instalação Native ativo.
 - `HARDWARE-*`: hardware discovery, support claims, hardware packs, drivers e expansão física da matriz.
 - `DESKTOP-*`: experiência cotidiana transversal que consome owners existentes de Surface/System/Files sem criar shell paralelo.
 - `FAB-*`: fabricação digital e verticais de produção; reutilizam Spaces/Profile/Realtime/Intelligence/Device Agent e não criam backend ou device authority paralelos.
@@ -87,7 +87,7 @@ O registry não define uma fila global. Owners independentes avançam em paralel
 - `COMP-*`: comparação/auditoria de referência externa; nunca executável por si só.
 - `INTEL-*`: Intelligence/model routing.
 - `USB-*`: mídia física/boot/release portátil.
-- `FOUNDATION-*`: auditoria e consolidação transversal da fundação de OS sem substituir owners de boot, update, Creator, storage ou NATIVE-*.
+- `FOUNDATION-*`: auditoria e consolidação transversal da fundação de OS sem substituir owners ativos de boot, update, storage ou runtime.
 - `SURFACE-*`: Surface/apps/UI compartilhada.
 - `IDENTITY-*`: conta/identidade/entitlements/membership e convites de Space.
 - `NETWORK-*`: comunidades/mensagens/realtime social.

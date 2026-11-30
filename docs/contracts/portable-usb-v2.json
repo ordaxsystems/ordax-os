@@ -1,9 +1,8 @@
 {
   "$schema": "prototype-ordax.portable-usb-v2/1",
-  "status": "disposable-proof-only",
+  "status": "architecture-reference-only",
   "product_scope": "mvp-usb-durable-storage-target",
   "storage_architecture_contract": "docs/contracts/storage-architecture.json",
-  "creator_planner": "github.com/ordaxsystems/ordax-os/creator/core/storage_profiles.go#PlanPortableTargetStorage",
   "physical_write_authorized": false,
   "physical_device_paths_allowed": false,
   "host_loop_devices_allowed": true,
@@ -146,7 +145,6 @@
   "portable_bootstrap_contract": "docs/contracts/portable-bootstrap-v2.json",
   "first_boot_target": {
     "offline_capable": true,
-    "creator_preseeded_signed_release": true,
     "current_equals_known_good": true,
     "network_required": false,
     "pid1_integration_implemented": true

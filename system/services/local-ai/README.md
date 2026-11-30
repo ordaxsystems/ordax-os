@@ -45,15 +45,15 @@ without changing the Surface contract or user-facing assistant identity.
 
 The model is stored outside `system.erofs` in a separate content-addressed `local-ai-runtime.erofs`, not inside `system.erofs`, so its engine/model bytes can evolve without bloating or redefining the shared system image. Stable/MVP product policy still requires a verified local inference payload to be included; independent updateability does not make the capability an optional product feature.
 
-## Creator and delivery
+## Signed distribution and delivery
 
-Stable/MVP Creator does not expose an option to omit system Intelligence. Once the signed engine/model bundle is promoted, it is materialized as part of the product payload. Users may later change or upgrade a model/engine through a governed update path, but that is different from shipping a product without its Intelligence layer.
+The Stable/MVP product policy does not expose an option to omit system Intelligence. Once the signed engine/model bundle is promoted, it is materialized as part of the product payload. Users may later change or upgrade a model/engine through a governed update path, but that is different from shipping a product without its Intelligence layer.
 
 The real runtime is reproducibly proven in CI and the Portable v2 boot handoff now supports exact release-manifest v4 verification, read-only mounting under `/run/ordax/runtime/local-ai`, and loopback backend startup. Local-AI mount/start failure degrades Intelligence and does not block the operating system. This source-complete handoff still does not prove that a signed Stable v4 has been materially promoted or placed on a physical USB; signed Stable materialization, disposable v4 boot proof and real-hardware proof remain release gates. No boot path silently downloads the model.
 
 ## Default installation, removal and reinstall policy (source design; not live yet)
 
-**Distribution default:** Creator's Stable/MVP v4 artifact plan includes the exact
+**Distribution default:** The future Stable/MVP official-image plan includes the exact
 signed `local-ai-runtime.erofs`, independently of `system.erofs`. The default
 user experience must include Aura inference in the first offline boot; no
 first-run model download, model selection or optional Creator omission. The
@@ -63,7 +63,7 @@ physically proven** to have its model preinstalled.
 **After installation:** model/engine bytes must be individually manageable;
 `ordax.intelligence/1`, its model router, `ordax.local-ai/1`, and the user's
 Memory remain system-owned. Removal is an explicit user operation, not a
-Creator opt-out. It must quiesce inference, unmount the verified payload,
+user opt-out during installation. It must quiesce inference, unmount the verified payload,
 persist a removed-by-user state through reboot and OS updates, and reclaim
 only unreferenced inactive content-addressed bytes. Do not delete account
 information, Memory, preferences or user files. Reinstallation must reuse a

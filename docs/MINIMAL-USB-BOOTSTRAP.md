@@ -3,15 +3,13 @@
 > - The runnable Owner DEV bootstrap is `bootstrap/initramfs/root/init` plus
 >   `bootstrap/dev-base/ordax-pull` and `system/supervisor`. A Wi-Fi link
 >   does not prove Git HTTPS, candidate acquisition or boot activation.
-> - A raw `ordax-bootstrap-seed.raw.gz` flashed directly by Rufus is the
->   **two-partition bootstrap input**, *not* a Creator-prepared full-capacity
->   USB. It does not add `ORDAX-DATA` or resize the target-specific GPT.
->   Do not publish or label raw seed flashing as a completed Creator install.
-> - Owner DEV Creator's currently implemented three-partition physical
->   planner is `creator/core/PlanOwnerDevelopmentStorage`; the separate
->   two-partition `PlanPortableTargetStorage` is a future architecture
->   until its physical writer and boot handoff are verified. Do **not**
->   quietly substitute an unimplemented target profile into a USB release.
+> - Creator and its physical writer were retired by ADR-032. No OrdaX
+>   application currently prepares or writes a USB. The two-partition
+>   `ordax-bootstrap-seed.raw.gz` is only a bootstrap input, not a complete
+>   installation image and not ready for distribution through Rufus.
+> - The former three-partition Owner DEV preparation flow is retired.
+>   Portable USB v2 remains a storage-layout contract and disposable proof
+>   target, not an implemented physical writer.
 > - The canonical Pull uses atomic checkout exchange with a transaction
 >   witness. Obsolete two-rename checkout recovery is **not** a fallback:
 >   retired trees without a current transaction are preserved and blocked,
@@ -30,6 +28,8 @@ Status: CANONICAL FOR PROTOTYPE
 ## Goal
 
 The bootstrap seed contains only the minimum trusted substrate required to boot and reach the selected acquisition mechanism. It is not a preinstalled copy of the complete OrdaX product.
+
+The active source supports Owner/Development Git-first acquisition and canonical signed-release acquisition. Neither path provides a public physical-media writer or a complete user-facing USB installer today.
 
 There are two supported acquisition profiles:
 
@@ -53,21 +53,13 @@ Exactly two seed partitions.
 
 The seed is capacity-independent and remains the source object described by `docs/contracts/physical-media.json`. It is retained while the existing boot chain is proven; it is **not** the durable MVP product layout.
 
-### Current physical owner/development proof — transitional
+### Retired three-partition physical preparation
 
-```text
-ORDAX-ESP
-ORDAX
-ORDAX-DATA
-```
-
-Exactly three prepared-target partitions.
-
-This is governed by `docs/contracts/physical-prepared-media.json` and remains useful for current real-hardware validation. It must not be promoted as the long-term Stable/MVP storage architecture.
+The former Creator-based three-partition preparation path and its media contract were retired by ADR-032. The layout remains only in historical evidence; it is not an active writer, supported installation target or Stable/MVP delivery format.
 
 ### Durable Stable/MVP USB target — v2
 
-The durable product bootstrap is governed separately by `docs/contracts/portable-bootstrap-v2.json`. Unlike the transitional network-first seed, the **MVP product USB is offline-capable on first boot**: the Creator must already place one signed/verified `system.erofs` release on `ORDAX-DATA` and initialize the ext4 state image so `current` and `known-good` point to that exact release.
+The durable product bootstrap is governed separately by `docs/contracts/portable-bootstrap-v2.json`. Unlike the transitional network-first seed, the **MVP product USB is offline-capable on first boot**: a future complete image must contain one signed/verified `system.erofs` release on `ORDAX-DATA` and initialize the ext4 state image so `current` and `known-good` point to that exact release.
 
 This does not preinstall the full product on the ESP. `ORDAX-ESP` remains boot/bootstrap-only. The product release stays under `ORDAX-DATA/.ordax/releases/`.
 
@@ -87,9 +79,9 @@ ORDAX-DATA/
    └─ state/persistent-state.img   # ext4 inside
 ```
 
-The Creator Core geometry is `PlanPortableTargetStorage`. The storage contract is `docs/contracts/portable-usb-v2.json`, backed by `docs/contracts/storage-architecture.json`.
+The intended portable USB v2 storage layout is described by `docs/contracts/portable-usb-v2.json`, backed by `docs/contracts/storage-architecture.json`. These contracts do not provide a writer or installation application.
 
-The v2 storage proof is intentionally non-destructive. The physical writer must remain on the transitional profile until v2 storage, kernel prerequisites, boot/initramfs handoff, recovery and physical-write planning have passed their independent gates.
+The v2 storage proof is intentionally non-destructive. Creator retirement removed the transitional physical writer; no physical profile is currently writable by an OrdaX installer. A future complete image must pass storage, boot/initramfs, recovery and physical-media readback gates before distribution.
 
 ## Bootstrap seed payload
 
@@ -302,7 +294,7 @@ This transitional verification does not prove or authorize physical USB boot.
 
 ## Trust boundary
 
-The owner/development Creator may use explicitly marked ephemeral prototype trust for development provenance. This does not satisfy canonical release trust and must never be promoted as such.
+Owner/Development may use explicitly marked ephemeral prototype trust for development-source provenance. This does not satisfy canonical release trust and must never be promoted as such.
 
 The user-controlled release signing ceremony and canonical public-anchor promotion are complete. Release acquisition remains fail-closed to that pinned trust; this does not authorize physical USB writing or claim a Stable/MVP hardware proof.
 
@@ -311,8 +303,9 @@ The user-controlled release signing ceremony and canonical public-anchor promoti
 ```text
 GIT_MAIN_IS_SOURCE_AUTHORITY=YES
 BOOTSTRAP_SEED_PARTITIONS=2
-TRANSITIONAL_PREPARED_USB_PARTITIONS=3
-MVP_TARGET_PREPARED_USB_PARTITIONS=2
+PREPARED_USB_WRITER=NONE
+MVP_TARGET_LAYOUT_PARTITIONS=2
+MVP_TARGET_DISTRIBUTION_IMAGE=NOT_IMPLEMENTED
 MVP_TARGET_PORTABLE_LAYOUT=ORDAX-ESP+ORDAX-DATA
 MVP_TARGET_BOOT_HANDOFF_IMPLEMENTED=YES_CANDIDATE
 MVP_TARGET_PHYSICAL_BOOT_PROVEN=NO
@@ -394,4 +387,4 @@ This direct-kernel sub-proof is not itself a UEFI proof. A separate UEFI/OVMF ga
 
 After the direct-kernel candidate proof, the same disposable final-layout disk is staged with the pinned `systemd-boot` candidate at the standard fallback path `EFI/BOOT/BOOTX64.EFI`, the exact kernel/initramfs and dedicated portable-v2 loader entries. QEMU then boots it through non-Secure-Boot OVMF with networking disabled.
 
-The disposable UEFI workflow has exercised the firmware -> systemd-boot -> exact kernel/initramfs -> Portable PID1 -> Stable Base chain with networking disabled. It does **not** prove Secure Boot, physical USB boot or public promotion. The public Creator physical apply path remains blocked.
+The disposable UEFI workflow has exercised the firmware -> systemd-boot -> exact kernel/initramfs -> Portable PID1 -> Stable Base chain with networking disabled. It does **not** prove Secure Boot, physical USB boot or public promotion. No OrdaX physical-media apply path exists after ADR-032.

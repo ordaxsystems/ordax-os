@@ -7,29 +7,22 @@ HEAVY_WORKFLOWS = (
     ".github/workflows/base-update-fat32-proof.yml",
     ".github/workflows/portable-release-image.yml",
     ".github/workflows/portable-boot-handoff-proof.yml",
-    ".github/workflows/full-bootstrap-media-proof.yml",
     ".github/workflows/portable-v2-qemu-boot-proof.yml",
-    ".github/workflows/creator-owner-dev-git.yml",
     ".github/workflows/local-ai-runtime-candidate.yml",
 )
 
-SIGNER_SOURCE_BOUND_HEAVY_WORKFLOWS = tuple(
-    relative
-    for relative in HEAVY_WORKFLOWS
-    if relative != ".github/workflows/full-bootstrap-media-proof.yml"
-)
-CANONICAL_TRUST_BOUND_WORKFLOW = ".github/workflows/full-bootstrap-media-proof.yml"
+SIGNER_SOURCE_BOUND_HEAVY_WORKFLOWS = HEAVY_WORKFLOWS
+CANONICAL_TRUST_BOUND_WORKFLOW = ".github/workflows/windows-release-trust-toolkit.yml"
 
 BROAD_OWNER_WORKFLOWS = (
     ".github/workflows/release-signing.yml",
     ".github/workflows/release-pipeline.yml",
-    ".github/workflows/windows-prototype-toolkit.yml",
+    ".github/workflows/windows-release-trust-toolkit.yml",
 )
 
 ADMIN_EXCLUDES = (
     "!tools/release-signing/windows/**",
     "!tools/release-signing/promote_public_trust.py",
-    "!tools/release-signing/cmd/ordax-physical-release-signing/**",
     "!tools/release-signing/README.md",
 )
 
@@ -46,7 +39,7 @@ class ReleaseSigningHeavyWorkflowScopeTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("bootstrap/trust/**", canonical)
-        self.assertNotIn("tools/release-signing/**", canonical)
+        self.assertIn("tools/release-signing/**", canonical)
         for excluded in ADMIN_EXCLUDES:
             self.assertNotIn(excluded, canonical)
 

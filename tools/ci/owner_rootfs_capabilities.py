@@ -555,7 +555,7 @@ def owner_inventory(root: Path = ROOT) -> dict[str, object]:
 
 
 def verify_owner_stage(stage: Path, root: Path = ROOT) -> dict[str, object]:
-    """Prove that the final Creator stage contains exact canonical Owner helpers.
+    """Prove that the staged Owner/Development rootfs contains exact canonical helpers.
 
     This runs after the real rootfs and source checkout have been copied to the
     release staging tree. It performs only read-only local checks.

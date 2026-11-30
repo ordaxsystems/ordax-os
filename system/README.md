@@ -36,7 +36,7 @@ Rules:
 - capability IDs are stable contracts: additive evolution is preferred and breaking semantic changes require a new ID or contract major;
 - an unknown optional capability can be ignored, but an unknown required capability must fail closed;
 - Mobile platform APIs such as notifications, biometrics, camera/media and secure storage stay behind `adapters/mobile/`;
-- Desktop raw-device operations are explicit privileged Creator capabilities, not general Surface authority;
+- Desktop has no general raw-device capability; installation-media writing is not an active OS product feature;
 - private device state and secrets never belong in synchronized shared state;
 - temporary compatibility bridges require an owner and removal condition; permanent ownerless bridges are forbidden;
 - this tree plus verified external component revisions is materialized into versioned candidates/releases for the applicable modes;

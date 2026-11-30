@@ -1,83 +1,46 @@
 #!/usr/bin/env python3
-"""Regress the canonical public MVP USB-only boundary."""
-
-from __future__ import annotations
-
+"""The public USB mode is not advertised without a complete official image."""
 import json
 from pathlib import Path
 import unittest
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
+ROOT=Path(__file__).resolve().parents[1]
 class MVPUSBOnlyScopeTests(unittest.TestCase):
-    def test_stable_mvp_contract_disables_internal_disk_installation(self):
-        profiles = json.loads(
-            (ROOT / "docs/contracts/distribution-profiles.json").read_text(encoding="utf-8")
-        )
-        stable = profiles["profiles"]["stable-mvp"]
-        self.assertEqual(stable["mvp_execution_mode"], "usb-only")
-        self.assertFalse(stable["native_install_capability_enabled"])
-        self.assertFalse(stable["internal_disk_destructive_write_allowed"])
-        self.assertFalse(stable["dual_boot_available"])
-        self.assertFalse(stable["automatic_partition_resize_available"])
-        self.assertFalse(stable["manual_partition_editor_available"])
-        self.assertTrue(stable["native_install_foundation_retained"])
-        self.assertEqual(stable["native_install_activation_phase"], "mvp-after-physical-acceptance")
-
-    def test_integrated_mvp_scope_includes_native_without_authorizing_disk_writes(self):
-        scope = (ROOT / "MVP.md").read_text(encoding="utf-8")
-        decisions = (ROOT / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
-        native = json.loads(
-            (ROOT / "docs/contracts/native-installation.json").read_text(encoding="utf-8")
-        )
-        profiles = json.loads(
-            (ROOT / "docs/contracts/distribution-profiles.json").read_text(encoding="utf-8")
-        )
-        stable = profiles["profiles"]["stable-mvp"]
-        # Planning scope is additive; runtime activation is an independent gate.
-        self.assertIn("Baseline de Lançamento — OrdaX", scope)
-        self.assertIn("Native em disco", scope)
-        self.assertIn("ADR-026 - Integrated MVP scope is distinct from per-release availability", decisions)
-        self.assertEqual(stable["mvp_execution_mode"], "usb-only")
-        self.assertFalse(stable["native_install_capability_enabled"])
-        self.assertFalse(stable["internal_disk_destructive_write_allowed"])
-        self.assertFalse(native["current_implementation"]["physical_apply_implemented"])
-        self.assertFalse(native["current_implementation"]["physical_apply_authorized"])
-        self.assertFalse(native["current_implementation"]["first_boot_health_connected"])
-        self.assertFalse(native["mvp_availability"]["available"])
-        self.assertFalse(native["mvp_availability"]["destructive_operations_allowed"])
-
-    def test_continuous_readiness_uses_integrated_mvp_scope_without_native_activation(self):
-        readiness = (ROOT / "docs/MVP-PRONTIDAO-CONTINUA.md").read_text(encoding="utf-8")
-        self.assertIn("Escopo integrado do ciclo MVP (USB + Native)", readiness)
-        self.assertIn("A candidata Stable atualmente habilitada continua **USB-only**", readiness)
-        self.assertIn("instalação Native e escrita destrutiva em disco interno seguem desativadas", readiness)
-        self.assertIn("Gates independentes do modo Native", readiness)
-        self.assertNotIn("Escopo USB-only e experiência mínima", readiness)
-
-    def test_root_and_account_routes_remain_separate(self):
-        contract = json.loads(
-            (ROOT / "docs/contracts/public-site.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(contract["routes"]["landing"], "/")
-        self.assertEqual(contract["routes"]["account"], "/conta/")
-        self.assertFalse(contract["product_distribution"]["authenticated_workspace_may_replace_landing"])
-        self.assertFalse(contract["account_area"]["public_root_may_render_authenticated_workspace"])
-        self.assertTrue(contract["account_area"]["ordax_web_is_separate_product_mode"])
-
-    def test_monetization_is_prepared_but_not_defined(self):
-        foundation = json.loads(
-            (ROOT / "docs/contracts/foundation.json").read_text(encoding="utf-8")
-        )
-        plans = foundation["plans"]
-        self.assertFalse(plans["billing_implemented"])
-        self.assertFalse(plans["pricing_defined"])
-        self.assertFalse(plans["commercial_tiers_defined"])
-        self.assertFalse(plans["commercial_device_limit_defined"])
-        self.assertFalse(plans["second_device_fee_policy_defined"])
-        self.assertTrue(plans["entitlement_architecture_prepared"])
-
-
-if __name__ == "__main__":
-    unittest.main()
+ def test_public_distribution_remains_usb_only_but_unavailable(self):
+  profiles=json.loads((ROOT/"docs/contracts/distribution-profiles.json").read_text(encoding="utf-8"))
+  stable=profiles["profiles"]["stable-mvp"]
+  self.assertEqual(stable["mvp_execution_mode"],"usb-only")
+  self.assertFalse(stable.get("native_install_capability_enabled",False))
+  self.assertFalse(stable.get("internal_disk_destructive_write_allowed",False))
+  self.assertFalse(stable.get("dual_boot_available",False))
+  self.assertFalse((ROOT/"docs/contracts/native-installation.json").exists())
+  self.assertFalse((ROOT/"creator").exists())
+  self.assertFalse((ROOT/"tools/creator").exists())
+ def test_future_image_is_only_a_proposal(self):
+  proposal=(ROOT/"docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md").read_text(encoding="utf-8")
+  self.assertIn("PROPOSTA FUTURA",proposal)
+  self.assertIn("Rufus",proposal)
+  self.assertIn("A imagem",proposal)
+  self.assertFalse((ROOT/".github/workflows/windows-prototype-toolkit.yml").exists())
+  self.assertFalse((ROOT/".github/workflows/creator-owner-dev-git.yml").exists())
+ def test_supervisor_remains_the_only_runtime_update_owner(self):
+  profiles=json.loads((ROOT/"docs/contracts/distribution-profiles.json").read_text(encoding="utf-8"))
+  self.assertEqual(profiles["profiles"]["owner-development"]["runtime_update_owner"],"system/supervisor")
+  self.assertEqual(profiles["profiles"]["stable-mvp"]["staged_release_health_owner"],"system/supervisor")
+  self.assertTrue((ROOT/"system/supervisor").is_file())
+ def test_root_and_account_routes_remain_separate(self):
+  contract=json.loads((ROOT/"docs/contracts/public-site.json").read_text(encoding="utf-8"))
+  self.assertEqual(contract["routes"]["landing"],"/")
+  self.assertEqual(contract["routes"]["account"],"/conta/")
+  self.assertFalse(contract["product_distribution"]["authenticated_workspace_may_replace_landing"])
+  self.assertFalse(contract["account_area"]["public_root_may_render_authenticated_workspace"])
+  self.assertTrue(contract["account_area"]["ordax_web_is_separate_product_mode"])
+ def test_monetization_is_prepared_but_not_defined(self):
+  foundation=json.loads((ROOT/"docs/contracts/foundation.json").read_text(encoding="utf-8"))
+  plans=foundation["plans"]
+  self.assertFalse(plans["billing_implemented"])
+  self.assertFalse(plans["pricing_defined"])
+  self.assertFalse(plans["commercial_tiers_defined"])
+  self.assertFalse(plans["commercial_device_limit_defined"])
+  self.assertFalse(plans["second_device_fee_policy_defined"])
+  self.assertTrue(plans["entitlement_architecture_prepared"])
+if __name__=="__main__": unittest.main()

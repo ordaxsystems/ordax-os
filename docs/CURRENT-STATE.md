@@ -18,7 +18,6 @@
 | Boot e Pull Native DEV | bootstrap/initramfs/root/init, bootstrap/dev-base/ordax-pull, system/supervisor | Boot, Git, transação, saúde e recuperação no notebook |
 | Base e entrega | system/services/base-update/dev_stage.py e seu canal | Integridade, staging, ativação e recibos distintos |
 | Desktop Windows | desktop/dev-update.cjs, system/adapters/desktop/update-observation.mjs | Nova revisão ativa e saudável após reinício independente |
-| Creator | creator/core/storage_image.go, creator/cmd/ordax-creator/main.go | Plano e imagem verificados; gravação, readback e boot são provas separadas |
 | Surface | system/surface/bin/ordax-surface, docs/contracts/surface-source.json quando realmente consumido | Identidade da composição, runtime e heartbeat reais |
 | Runtime MCP | ordaxsystems/ordax-runtime e seus consumidores no OS | Sessão, catálogo de capacidades, transport e grants verificáveis |
 | Identidade e grants | ordaxsystems/ordax-platform | Atestação da autoridade; presença não equivale a permissão |
@@ -26,9 +25,8 @@
 ## Arquitetura que não deve regredir
 
 - Não restaurar bootstrap/dev-base/build.py nem bootstrap/stable-base/build.py: foram retirados da main. Não recolocar Alpine/APK ou provisionamento gráfico dinâmico como solução de boot.
-- Um único Update Engine e política de integridade, ativação e rollback. Desktop, OS Native e Creator têm adaptadores próprios, sem segundo atualizador.
-- O Pull Native usa recuperação transacional. A restauração automática antiga por duas renomeações foi removida; árvores aposentadas são preservadas para diagnóstico, **não** reativadas.
-- O Creator pode preparar arquivo Owner DEV com três partições, mas isso NÃO grava disco, não autoriza elevação e não significa USB instalado. O pacote GUI de inspeção não possui writer físico.
+- Um único Update Engine e política de integridade, ativação e rollback. Desktop e OS Native preservam seus adapters; o Supervisor é o único owner de atualização, sem outro updater.
+- O Pull no ambiente Native usa recuperação transacional. Não existe instalação Native em disco nem gravador de mídia ativo após ADR-032; árvores aposentadas são preservadas para diagnóstico, **não** reativadas.
 - O initramfs já contém verificação e crescimento ext4. Não duplicar o serviço ou supor que editar a GPT aumenta automaticamente o filesystem.
 - Conta, Ajustes, Sistema e Loja são funções proprietárias da composição Surface, não apps removíveis duplicados. Apps externos têm owners próprios.
 - Runtime MCP executa ações autorizadas; sessão, clientes OAuth, grants e vínculo são responsabilidades da Platform. Discovery ou heartbeat não substituem readiness.
@@ -44,6 +42,6 @@
 
 ## Regras de comprovação antes de declarar conclusão
 
-O Pull bem-sucedido no Desktop não homologa o Native do notebook. Wi-Fi não prova HTTPS ou Git. Capturar fase do Pull, erro, espaço, checkout, ativação e recibo do Supervisor no próprio notebook. Um seed RAW e um USB preparado são artefatos distintos. Nenhum deles deve ser chamado de USB instalado sem readback e boot.
+O Pull bem-sucedido no Desktop não homologa o ambiente Native do notebook. Wi-Fi não prova HTTPS ou Git. Capturar fase do Pull, erro, espaço, checkout, ativação e recibo do Supervisor no próprio notebook. O seed RAW é apenas bootstrap; não há imagem completa nem writer USB OrdaX disponível após ADR-032.
 
 Referências operacionais: docs/DEVELOPMENT-WORKFLOW.md, código e testes no SHA inspecionado, manifestos publicados e recibos físicos. **Não acrescentar cronologias ou instruções oriundas de snapshots antigos neste índice.**

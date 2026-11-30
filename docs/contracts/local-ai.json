@@ -5,17 +5,6 @@
   "required_for_boot": false,
   "required_for_offline_use": false,
   "required_for_stable_mvp_distribution": true,
-  "default_creator_selection": "included-by-product-policy",
-  "creator_toggle": {
-    "label_pt_BR": "Incluir IA local",
-    "label_en_US": "Include local AI",
-    "label_es_ES": "Incluir IA local",
-    "user_may_disable": false,
-    "exposed_as_install_omission_toggle": false,
-    "model_or_engine_may_change_after_install": true,
-    "must_not_change_core_os_layout": true,
-    "reason": "local inference is part of the Stable/MVP product; model and engine evolution are separate from omitting system Intelligence"
-  },
   "runtime": {
     "engine_boundary": "OpenAI-compatible loopback HTTP",
     "listen_scope": "127.0.0.1-only",
@@ -148,7 +137,7 @@
   },
   "post_install_lifecycle": {
     "status": "contract-defined-runtime-not-implemented",
-    "distribution_default": "creator-preseeds-signed-model-and-engine",
+    "distribution_default": "future-official-image-preseeds-signed-model-and-engine",
     "development_usb_default_ready_proven": false,
     "stable_usb_physical_default_ready_proven": false,
     "intelligence_service_is_system_owned": true,
@@ -172,6 +161,28 @@
     "independent_model_upgrade_backend_implemented": false,
     "user_interface_actions_enabled": false,
     "activation_state_owner_target": "existing-runtime-component-channel-after-erofs-size-trust-and-health-integration",
-    "boot_attestation_migration_requires_versioned_protocol": true
+    "boot_attestation_migration_requires_versioned_protocol": true,
+    "complete_distribution_image_available": false,
+    "image_composition_owner": "ordax-os-release-pipeline"
+  },
+  "default_install_selection": "included-by-product-policy",
+  "install_selection_policy": {
+    "label_pt_BR": "Incluir IA local",
+    "label_en_US": "Include local AI",
+    "label_es_ES": "Incluir IA local",
+    "user_may_disable": false,
+    "exposed_as_install_omission_toggle": false,
+    "model_or_engine_may_change_after_install": true,
+    "must_not_change_core_os_layout": true,
+    "reason": "local inference is part of the Stable/MVP product; model and engine evolution are separate from omitting system Intelligence"
+  },
+  "distribution_payload": {
+    "owner": "ordax-os-release-pipeline",
+    "target": ".ordax/ai-runtimes/sha256/<sha256>/local-ai-runtime.erofs",
+    "artifact_id": "local-ai-runtime-image",
+    "reference_artifact_id": "local-ai-runtime-ref",
+    "content_addressed": true,
+    "required_in_complete_stable_mvp_image": true,
+    "current_complete_image_available": false
   }
 }

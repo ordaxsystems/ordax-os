@@ -296,7 +296,7 @@ jobs:
           mkdir -p "$work/bin" "$work/metadata"
           python3 tools/ci/portable_component_cache.py fingerprints --github-output "$GITHUB_OUTPUT"
 
-      # The canonical Buildroot Surface belongs to the independent Surface/Creator
+      # The canonical Buildroot Surface belongs to the independent Surface
       # producer. A Portable/QEMU consumer must NEVER rebuild the same graphical
       # runtime on a cache miss: fail fast until a verified artifact is available.
       - name: Resolve canonical Surface artifact fingerprint for QEMU
@@ -358,7 +358,7 @@ jobs:
           if [ '${{ steps.surface-artifact-cache.outputs.cache-hit }}' != true ] &&
              [ '${{ steps.surface-r2.outputs.hit }}' != true ] &&
              [ '${{ steps.surface-github-artifact.outputs.hit }}' != true ]; then
-            echo '::error::Verified canonical Surface EROFS unavailable; run the Independent Surface/Creator producer before QEMU. Never compile Surface inside the QEMU consumer.'
+            echo '::error::Verified canonical Surface EROFS unavailable; run the Independent Surface producer before QEMU. Never compile Surface inside the QEMU consumer.'
             exit 1
           fi
           work="$RUNNER_TEMP/portable-v2-qemu"
@@ -1146,47 +1146,6 @@ jobs:
           print('PORTABLE_V2_UEFI_BOOT_PROVEN=NO')
           print('PORTABLE_V2_PHYSICAL_BOOT_PROVEN=NO')
           print('PORTABLE_V2_PUBLIC_PROMOTION=NO')
-          PY
-
-      - name: Boot signed Portable v4 on transitional Dev geometry in QEMU
-        if: ${{ (inputs.base_source || 'independent') == 'independent' && (inputs.independent_base_profile || 'minimal') == 'stable-mvp' }}
-        run: |
-          set -euo pipefail
-          work="$RUNNER_TEMP/portable-v2-qemu"
-          mkdir -p "$work/qemu-dev-geometry-proof"
-          sudo -E python3 bootstrap/portable-v2/qemu_boot.py \
-            --kernel "$work/kernel/vmlinuz-$ORDAX_KERNEL_VERSION" \
-            --initramfs "$work/initramfs/initramfs.cpio.gz" \
-            --initramfs-provenance "$work/initramfs/initramfs-provenance.json" \
-            --capsule "$work/capsule/bootstrap.erofs" \
-            --stable-base "$work/stable-base/stable-base.erofs" \
-            --state-image "$work/persistent-state.img" \
-            --portable-root "$work/portable/.ordax" \
-            --trust "$work/release-trust.json" \
-            --source-commit "${{ github.event.pull_request.head.sha || github.sha }}" \
-            --dev-transitional-geometry \
-            --out "$work/qemu-dev-geometry-proof/proof.json"
-          sudo chown -R "$(id -u):$(id -g)" "$work/qemu-dev-geometry-proof"
-          python3 - "$work/qemu-dev-geometry-proof/proof.json" <<'PY'
-          import json, pathlib, sys
-          proof = json.loads(pathlib.Path(sys.argv[1]).read_text())
-          assert proof['status'] == 'pass'
-          assert proof['portable_on_transitional_dev_geometry_proven'] is True
-          assert proof['guest_disk']['layout'] == ['ORDAX-ESP', 'ORDAX', 'ORDAX-DATA']
-          assert proof['guest_disk']['intermediate_ordax_contains_owner_checkout'] is False
-          assert proof['guest_disk']['retained'] is False
-          assert proof['artifacts']['release_manifest_schema'] == 4
-          assert proof['qemu_direct_kernel_boot_proven'] is True
-          assert proof['qemu_uefi_boot_proven'] is False
-          assert proof['owner_git_boot_proven'] is False
-          assert proof['owner_git_fallback_proven'] is False
-          assert proof['boot_mode_switch_proven'] is False
-          assert proof['physical_target_device_touched'] is False
-          assert proof['physical_write_authorized'] is False
-          assert proof['public_physical_promotion_allowed'] is False
-          assert all(proof['checks'].values()), proof['checks']
-          print('ORDAX_DEV_TRANSITIONAL_PORTABLE_QEMU_GEOMETRY=PASS')
-          print('ORDAX_DEV_MIXED_BOOT_AND_GIT_FALLBACK_PROVEN=NO')
           PY
 
       - name: Prove armed candidate one-shot fallback in QEMU

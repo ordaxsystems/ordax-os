@@ -39,22 +39,21 @@ ORDAX
 
 `ORDAX-HOME` and `ORDAX-PLATFORM` are forbidden legacy partition assumptions.
 
-## Creator payload handoff
+## Boot artifact provenance and release boundary
 
-A successful initramfs CI candidate is copied byte-for-byte into the deterministic Creator payload. Its workflow artifact path is not a physical media source path.
+An initramfs CI candidate remains an immutable build output with its own SHA-256 and provenance. The canonical build/release pipeline consumes that exact artifact when assembling a candidate; no Creator payload assembler or physical-media writer exists after ADR-032.
 
 ```text
 initramfs CI candidate
  -> candidate SHA-256 + provenance
- -> exact initramfs.cpio.gz copied into Creator payload
- -> bundle-relative source_path pinned in media manifest
- -> Creator Core re-hashes local payload bytes
- -> disposable boot proof with the selected kernel
- -> later explicit destructive authorization
+ -> release assembly consumes exact artifact bytes
+ -> signed release manifest binds artifact identity
+ -> initramfs verifies the pinned bootstrap/runtime inputs
+ -> disposable boot proof validates the selected kernel/initramfs pair
 ```
 
-The payload assembler may not silently rebuild or mutate the archive. If initramfs source changes, its own candidate pipeline must produce a new artifact and provenance first.
+The pipeline may not silently rebuild or mutate the archive during assembly. If initramfs source changes, its own candidate pipeline must produce a new artifact and provenance first. A disposable boot proof is not a physical-media write or installation proof.
 
 ## Promotion gate
 
-A successful CI build is still a candidate until the build environment is pinned and the resulting kernel + initramfs pair passes disposable boot/media tests. No current initramfs candidate is yet authorized for destructive physical provisioning.
+A successful CI build is still a candidate until the build environment is pinned and the resulting kernel + initramfs pair passes disposable boot tests. No OrdaX physical-media writer or destructive provisioning path exists after ADR-032.

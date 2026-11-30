@@ -203,6 +203,7 @@ class IndependentDevChannelCompatibilityTests(unittest.TestCase):
             else:
                 os.environ["ORDAX_COMPONENT_CACHE_ENVIRONMENT"] = previous_env
 
+    @unittest.skipIf(os.name == "nt", "POSIX symlink and executable mode semantics are validated on Linux CI")
     def test_authenticated_owner_rootfs_materializes_safe_symlinks_atomically(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -223,7 +224,7 @@ class IndependentDevChannelCompatibilityTests(unittest.TestCase):
 
             self.assertEqual(result["destination"], destination)
             self.assertTrue(destination.is_dir())
-            # The Creator runs as a normal user after root-owned extraction.
+            # The installed Owner/Development runtime runs as a normal user after root-owned extraction.
             self.assertEqual(destination.stat().st_mode & 0o777, 0o755)
             self.assertTrue((destination / "bin/sh").is_symlink())
             self.assertEqual((destination / "bin/sh").readlink().as_posix(), "busybox")

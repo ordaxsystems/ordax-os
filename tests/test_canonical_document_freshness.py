@@ -59,7 +59,7 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         roadmap = source("00-PLANOS-PRIORITARIOS/ROADMAP.md")
         plans_router = source("00-PLANOS-PRIORITARIOS/README.md")
         foundation = source("00-PLANOS-PRIORITARIOS/plans/FOUNDATION-001-OS-ARCHITECTURE-CONSOLIDATION.md")
-        native = source("00-PLANOS-PRIORITARIOS/plans/NATIVE-001-USB-TO-NATIVE-MVP-CLOSURE.md")
+        native = source("docs/DECISIONS.md")
         physical_runbook = source("docs/evidence/internet-native-physical-proof-runbook.md")
         retired_buildroot = source("docs/evidence/retired-buildroot/README.md")
         capability = source("docs/CAPABILITY-FABRIC.md")
@@ -67,7 +67,7 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         self.assertIn("Use `docs/CURRENT-STATE.md` only to navigate", router)
         self.assertIn("use o primeiro para localizar owners e fontes", root_readme)
         self.assertIn("docs/contracts/physical-media.json", root_readme)
-        self.assertIn("docs/contracts/physical-prepared-media.json", root_readme)
+        self.assertIn("docs/contracts/portable-usb-v2.json", root_readme)
         self.assertNotIn("ORDAX-ESP + ORDAX + ORDAX-DATA", root_readme)
         self.assertIn("e um indice operacional, nao um snapshot de valores", agents)
         self.assertIn("`releaseMode` ou recibos", nomenclature)
@@ -77,7 +77,7 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         self.assertIn("n\u00e3o é registro de execu\u00e7\u00e3o", roadmap)
         self.assertIn("n\u00e3o para avaliar elegibilidade", plans_router)
         self.assertIn("n\u00e3o estabelece status ou prova", foundation)
-        self.assertIn("CURRENT-STATE", native)
+        self.assertIn("ADR-032 - Retire OrdaX Creator", native)
         self.assertIn("Natureza deste arquivo:", capability)
         self.assertIn("| P0 | OS + Runtime + Platform, nos owners atuais |", capability)
         self.assertEqual(capability.count("Qualquer lacuna atual de Product MCP deve ser obtida"), 1)
@@ -129,23 +129,24 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         owner = json.loads(intelligence)["conversation_owner"]
         self.assertEqual(owner, "ordaxsystems/ordax-apps/apps/assistant/src/conversation.mjs")
 
-    def test_seed_and_owner_dev_prepared_media_are_distinct(self):
+    def test_seed_and_portable_v2_layout_are_distinct_two_partition_contracts(self):
         seed = contract("docs/contracts/physical-media.json")
-        prepared = contract("docs/contracts/physical-prepared-media.json")
+        portable = contract("docs/contracts/portable-usb-v2.json")
         self.assertEqual([p["name"] for p in seed["partitions"]], ["ORDAX-ESP", "ORDAX"])
-        self.assertEqual([p["name"] for p in prepared["partitions"]],
-                         ["ORDAX-ESP", "ORDAX", "ORDAX-DATA"])
+        self.assertEqual([p["name"] for p in portable["partitions"]], ["ORDAX-ESP", "ORDAX-DATA"])
         self.assertFalse(seed["physical_write_allowed"])
-        self.assertTrue(prepared["migration"]["current_three_partition_writer_must_not_be_public_mvp_default"])
-        self.assertIn("PrepareOwnerDevelopmentStorageImage",
-                      source("creator/core/storage_image.go"))
+        self.assertFalse(portable["physical_write_authorized"])
+        self.assertFalse(portable["physical_device_paths_allowed"])
+        self.assertFalse((ROOT / "creator").exists())
+        self.assertFalse((ROOT / "tools/creator").exists())
+        self.assertTrue((ROOT / "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md").is_file())
 
     def test_portable_candidate_is_not_public_physical_release(self):
         c = contract("docs/contracts/portable-bootstrap-v2.json")
         self.assertTrue(c["migration"]["portable_v2_pid1_integration_implemented"])
         self.assertFalse(c["migration"]["portable_v2_writer_migration_implemented"])
         self.assertFalse(c["migration"]["public_physical_promotion_allowed"])
-        self.assertTrue(c["migration"]["transitional_three_partition_writer_unchanged"])
+        self.assertFalse(c["migration"].get("transitional_three_partition_writer_unchanged", False))
 
     def test_v3_evidence_does_not_become_hardware_proof(self):
         first = contract("docs/evidence/portable-runtime-v3-main-proof.json")
@@ -157,19 +158,13 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         self.assertTrue(first["proven"]["ovmf_systemd_boot_current_slot_boot"])
         self.assertTrue(second["proven"]["candidate_boot_selected_once"])
 
-    def test_trust_and_writer_require_explicit_authority(self):
+    def test_release_trust_is_independent_of_retired_media_writer(self):
         trust = contract("docs/contracts/release-trust-policy.json")
-        auth = contract("docs/contracts/physical-write-authorization.json")
+        proposal = ROOT / "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md"
         self.assertTrue(trust["gates"]["public_anchor_pinned"])
-        self.assertTrue(auth["requirements"]["writer_requires_exact_17_artifact_readback"])
-        self.assertTrue(auth["requirements"]["windows_uac_required"])
-        self.assertTrue(auth["requirements"]["post_write_readback_required"])
-        if auth["status"] != "authorized":
-            self.assertFalse(auth["physical_write_allowed"])
-            self.assertFalse(auth["explicit_owner_authorization"])
-        else:
-            self.assertTrue(auth["physical_write_allowed"])
-            self.assertTrue(auth["explicit_owner_authorization"])
+        self.assertNotIn("physical_authorization_eligible", trust["gates"])
+        self.assertFalse((ROOT / "docs/contracts/physical-write-authorization.json").exists())
+        self.assertTrue(proposal.is_file())
 
     def test_stable_physical_smoke_is_not_inferred_from_ci(self):
         promotion = source("docs/PROMOTION-GATES.md")
@@ -183,13 +178,11 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
             "docs/evidence/architecture-consolidation-history-2026-11-14.md"
         )
         router = source("README.md")
-        owner_impact = source("tools/ci/creator_owner_impact.py")
         foundation_impact = source("tools/ci/foundation_impact.py")
         self.assertFalse(root_log.exists())
         self.assertIn("HISTORY ONLY", archived_log)
         self.assertIn("NOT AN ACTIVE QUEUE", archived_log)
         self.assertIn("architecture-consolidation-history-2026-11-14.md", router)
-        self.assertIn("docs/evidence/architecture-consolidation-history-2026-11-14.md", owner_impact)
         self.assertIn("docs/evidence/architecture-consolidation-history-2026-11-14.md", foundation_impact)
         self.assertNotIn("URGENTE-CONSOLIDACAO-ORDAX.md", router)
 
@@ -208,8 +201,10 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         watcher = source("bootstrap/dev-base/ordax-main-watch")
         supervisor = source("system/supervisor")
         pull = source("bootstrap/dev-base/ordax-pull")
-        self.assertIn("Watcher de recuperacao e dono unico do Pull", guide)
-        self.assertIn("nao e um segundo updater", guide)
+        self.assertIn("MÍDIAS OWNER/DEVELOPMENT JÁ PROVISIONADAS", guide)
+        self.assertIn("Supervisor", guide)
+        self.assertIn("ordax-pull", guide)
+        self.assertIn("não existe um segundo updater", guide)
         self.assertIn("active_supervisor_pid()", watcher)
         self.assertIn("handoff_runtime_drift_if_needed", watcher)
         self.assertIn("apply_remote_checkout", supervisor)

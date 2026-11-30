@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -151,6 +152,7 @@ done
         self.assertFalse(manifest_sources & non_helpers)
         self.assertEqual(set(inventory["sources"]), manifest_sources | non_helpers)
 
+    @unittest.skipIf(os.name == "nt", "POSIX symlink semantics are validated on Linux CI")
     def test_manifest_rejects_duplicate_targets_and_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -205,7 +207,8 @@ done
         self.assertIn('"entrypoint": "bootstrap/independent-base/build.py"', stable)
         self.assertFalse((ROOT / "bootstrap/base/alpine_core.py").exists())
 
-    def test_final_creator_stage_enforces_exact_manifest_and_helper_bytes(self) -> None:
+    @unittest.skipIf(os.name == "nt", "POSIX executable mode bits are validated on Linux CI")
+    def test_owner_dev_stage_enforces_exact_manifest_and_helper_bytes(self) -> None:
         entries = capabilities.owner_runtime_helpers(ROOT)
         with tempfile.TemporaryDirectory() as td:
             stage = Path(td)

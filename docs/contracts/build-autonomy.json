@@ -46,14 +46,12 @@
       "mobile-client",
       "desktop-client",
       "native-system-release",
-      "creator",
       "manifests"
     ],
     "surface_change_rebuilds_kernel": false,
     "kernel_change_rebuilds_unrelated_surface": false,
     "kernel_change_rebuilds_client_modes": false,
     "mode_adapter_change_rebuilds_unrelated_modes": false,
-    "creator_change_rebuilds_kernel": false,
     "bootstrap_change_rebuilds_client_modes": false,
     "shared_surface_change_may_rebuild_all_applicable_product_modes": true,
     "shared_contract_change_runs_cross_mode_validation": true,
@@ -79,10 +77,6 @@
     "minimal-bootstrap": [
       "kernel",
       "initramfs"
-    ],
-    "creator": [
-      "minimal-bootstrap",
-      "manifests"
     ]
   },
   "ci_selection": {
@@ -93,8 +87,7 @@
     ],
     "product_impact_owners": {
       "surface_erofs": "tools/ci/independent_surface_impact.py",
-      "portable_boot": "tools/ci/portable_qemu_impact.py",
-      "owner_usb": "tools/ci/creator_owner_impact.py"
+      "portable_boot": "tools/ci/portable_qemu_impact.py"
     },
     "unknown_product_paths_run_applicable_full_proof": true,
     "foundation": {
@@ -120,7 +113,6 @@
     "external_component_source_copy_allowed": false
   },
   "physical_boundary": {
-    "creator_consumes_prebuilt_verified_artifacts": true,
     "end_user_compiles_kernel": false,
     "physical_action_requires_authorized_local_execution": true
   },
@@ -136,7 +128,6 @@
     "assembly_contract": "docs/contracts/native-release-assembly.json",
     "shared_system_source": "system/",
     "native_helper_source": [
-      "docs/contracts/native-release-assembly.json#creator_source",
       "tools/runtime-component-channel/"
     ],
     "helper_built_by_ci": true,
@@ -145,21 +136,17 @@
     "final_bundle_owner": "tools/release-bundle",
     "separate_helper_release_channel": false,
     "helper_outputs": [
-      "system/bin/ordax-native-install-targets",
       "system/bin/ordax-runtime-component-channel"
     ],
-    "component_helper_publish_authorized": false,
-    "creator_source_owner": "ordaxsystems/ordax-os"
+    "component_helper_publish_authorized": false
   },
   "client_build_independence": {
     "desktop-client": {
-      "requires_creator": false,
       "requires_usb_producer": false,
       "producer": "ordaxsystems/ordax-os",
       "validation_owner": "Desktop Source Contracts"
     },
     "web-client": {
-      "requires_creator": false,
       "requires_usb_producer": false,
       "producer": "system/composition/web/",
       "validation_owner": "Surface Web Candidate"
@@ -176,28 +163,10 @@
   },
   "owner_dev_pull_ci": {
     "distribution_owner_ssot": "docs/contracts/distribution-profiles.json#profiles.owner-development",
-    "pull_review_fast_path_scope": "tools/ci/creator_owner_impact.py#PULL_REVIEW_ONLY_PATHS",
     "pull_review_validation_owner": "Owner Development Preflight",
-    "pull_only_pull_request_skips_creator_usb_build": true,
-    "pull_source_change_on_main_preserves_creator_usb_publish": false,
     "source_only_pull_paths": [
       "system/surface/runtime/native_host_server.py"
     ],
-    "source_only_runtime_updates_skip_creator_usb_build": true,
-    "mixed_boot_base_native_or_unknown_changes_require_full_usb_proof": true,
-    "manual_creator_usb_production_requires_full_proof": true,
-    "installed_git_updates_require_creator": false,
-    "creator_main_freshness": {
-      "owner": "tools/ci/creator_owner_publish_freshness.py",
-      "deployment_target": "creator-owner-prototype mutable development release",
-      "validate_before_expensive_main_build": true,
-      "revalidate_immediately_before_release_upload": true,
-      "newer_main_producer_change_blocks_stale_publication": true,
-      "newer_main_nonproducer_only_change_may_reuse_proven_usb": true,
-      "non_ancestor_or_unavailable_main_fails_closed": true,
-      "do_not_cancel_in_progress_main_build": true,
-      "do_not_disable_required_usb_qemu_proofs": true,
-      "creator_media_release_changes_installed_git_pull": false
-    }
+    "mixed_boot_base_native_or_unknown_changes_require_full_usb_proof": true
   }
 }

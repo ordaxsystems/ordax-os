@@ -333,7 +333,7 @@ function unpin(userData) {
 // paths that cannot affect the installed Native tree, its input contracts,
 // release evidence, emulator and Web bridge may skip a rebuild. This is
 // intentionally an allowlist: unknown additions and mixed changes compile.
-// Do not reuse the Creator/USB impact classifier as a Desktop authority.
+// Keep Desktop source-impact policy local to the Native build inputs.
 // Windows Electron/NSIS shell files are distributed only through the separately
 // verified Desktop installer. They do not enter the staged Native/Surface Vite
 // graph (system/, contracts and tools/windows-emulator). Do not attempt a Native
@@ -365,10 +365,10 @@ function isNonRuntimeSourcePath(path) {
       path.startsWith('infra/supabase/functions/') ||
       path.startsWith('infra/supabase/product/migrations/') ||
       path.startsWith('tools/account/')) return true;
-  // Creator and Site are neighboring monorepo modules, never inputs to the
+  // The public Site is a separate source module and does not enter the
   // installed Desktop Native compiler. Documentation does not alter runtime
   // bytes; retain a narrow exception for the adapter's own README.
-  if (path.startsWith('creator/') || path.startsWith('site/') ||
+  if (path.startsWith('site/') ||
       path.startsWith('desktop/docs/') ||
       path === 'system/adapters/desktop/README.md') return true;
   if (path.startsWith('docs/') &&

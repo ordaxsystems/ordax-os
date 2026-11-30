@@ -96,40 +96,15 @@ class PortableQemuImpactTests(unittest.TestCase):
         self.assertTrue(probation.required)
         self.assertIn("heavy-exact:system/composition/native/component-probation.mjs", probation.reasons)
 
-    def test_creator_pipeline_contract_changes_do_not_boot_portable_qemu(self):
-        """Creator routing is not a Portable kernel, boot or graphical runtime producer."""
-        creator_and_desktop = [
-            ".github/workflows/creator-owner-dev-git.yml",
-            "tests/test_creator_owner_external_source.py",
-            "tools/ci/creator_owner_impact.py",
-            "tests/test_creator_owner_impact.py",
-            "tools/ci/portable_qemu_impact.py",
-            "tests/test_portable_qemu_impact.py",
+    def test_external_image_proposal_and_desktop_changes_do_not_boot_portable_qemu(self):
+        paths = [
+            "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md",
             "system/adapters/desktop/local-ai-host.mjs",
             "tests/test_windows_desktop_local_ai_host.mjs",
         ]
-        light = impact.classify_paths(creator_and_desktop, root=ROOT)
-        self.assertFalse(light.required)
-        self.assertEqual(light.reasons, ("no-heavy-portable-impact",))
-
-        # A policy change is heavyweight; ordinary committed UI bytes are not.
-        with_source = creator_and_desktop + ["docs/contracts/surface-source.json"]
-        self.assertTrue(impact.classify_paths(with_source, root=ROOT).required)
-        with_ui = creator_and_desktop + ["system/surface/ui/surface.mjs"]
-        self.assertFalse(impact.classify_paths(with_ui, root=ROOT).required)
-        for critical in (
-            "bootstrap/initramfs/portable_init.sh",
-            "bootstrap/surface-runtime/build.py",
-            "system/surface/bin/ordax-surface",
-            ".github/workflows/portable-v2-qemu-boot-proof.yml",
-        ):
-            with self.subTest(critical=critical):
-                result = impact.classify_paths(creator_and_desktop + [critical], root=ROOT)
-                self.assertTrue(result.required)
-        unknown = impact.classify_paths(
-            creator_and_desktop + [".github/workflows/unknown-boot-producer.yml"], root=ROOT
-        )
-        self.assertTrue(unknown.required)
+        result = impact.classify_paths(paths, root=ROOT)
+        self.assertFalse(result.required)
+        self.assertEqual(result.reasons, ("no-heavy-portable-impact",))
 
     def test_independent_surface_artifact_handoff_uses_focused_contract_not_qemu(self):
         paths = [
@@ -559,7 +534,6 @@ class PortableQemuImpactTests(unittest.TestCase):
                 ".github/workflows/first-party-app-delivery.yml",
                 ".github/workflows/intelligence-foundation.yml",
                 ".github/workflows/native-intelligence-service-foundation.yml",
-                ".github/workflows/pre-usb-nova-ordax-audit.yml",
                 ".github/workflows/runtime-component-candidate.yml",
                 "tools/ci/portable_qemu_impact.py",
                 "tests/test_portable_qemu_impact.py",

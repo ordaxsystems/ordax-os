@@ -225,7 +225,7 @@
           "sha256": "bd40397fe8fdda8c4f9d447f5db0a83a8c69a415be74ff1f78e0fb06654c32d1",
           "mode": "0644",
           "logical_owner": "bootstrap-product-mode",
-          "reason": "Explicit execution-mode identity; prepared USB carries usb and a future Native installation must materialize native-disk on the installed target"
+          "reason": "Explicit execution-mode identity; current boot candidates use usb. native-disk is reserved for a future product decision and no installer currently materializes it."
         }
       ]
     },

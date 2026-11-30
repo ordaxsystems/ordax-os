@@ -29,9 +29,9 @@ class PublicReleaseCatalogTests(unittest.TestCase):
             "public_authorized": True,
             "targets": [
                 {
-                    "id": "creator-windows-amd64",
-                    "label": "OrdaX Creator para Windows",
-                    "href": "/releases/v1/ordax-creator.exe",
+                    "id": "ordax-os-image",
+                    "label": "Imagem OrdaX OS",
+                    "href": "/releases/v1/ordax-os-image.img",
                     "sha256": "a" * 64,
                     "size": 1024,
                     "public_download_authorized": True,

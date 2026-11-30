@@ -24,7 +24,7 @@ class PortableQemuKernelSourceSSOTTests(unittest.TestCase):
         # twice more. Require the established consumers and the two explicit
         # Stable boot links, rejecting a hardcoded ABI instead.
         minimum_references = {
-            'vmlinuz-$ORDAX_KERNEL_VERSION': 6,
+            'vmlinuz-$ORDAX_KERNEL_VERSION': 5,
             'kernel-modules-$ORDAX_KERNEL_VERSION.tar': 3,
             'kernel-$ORDAX_KERNEL_VERSION.config': 3,
         }
@@ -51,9 +51,6 @@ class PortableQemuKernelSourceSSOTTests(unittest.TestCase):
 
     def test_other_active_workflows_use_the_same_kernel_owner(self):
         workflows = {
-            ".github/workflows/native-esp-candidate.yml": {
-                'vmlinuz-$ORDAX_KERNEL_VERSION': 2,
-            },
             ".github/workflows/stable-base-candidate.yml": {
                 'kernel-modules-$ORDAX_KERNEL_VERSION.tar': 2,
             },

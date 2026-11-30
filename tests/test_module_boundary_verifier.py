@@ -33,7 +33,6 @@ class ModuleBoundaryVerifierTests(unittest.TestCase):
             "system/adapters/native",
             "system/composition",
             "bootstrap",
-            "tools/creator",
         ):
             (root / rel).mkdir(parents=True, exist_ok=True)
 
@@ -175,20 +174,6 @@ class ModuleBoundaryVerifierTests(unittest.TestCase):
             self.assertEqual(len(violations), 1, violations)
             self.assertIn("may not import outside repository", violations[0])
             self.assertIn("ordax-platform", violations[0])
-
-    def test_creator_require_cannot_escape_into_external_runtime(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "ordax-os"
-            self.seed_roots(root)
-            self.write(
-                root,
-                "tools/creator/windows/runtime.cjs",
-                'const runtime = require("../../../../ordax-runtime/src/private.cjs");\\n',
-            )
-            violations = MODULE.find_violations(root, CONTRACT)
-            self.assertEqual(len(violations), 1, violations)
-            self.assertIn("may not import outside repository", violations[0])
-            self.assertIn("ordax-runtime", violations[0])
 
     def test_dynamic_import_cannot_escape_to_external_visual_source(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -347,17 +332,6 @@ class ModuleBoundaryVerifierTests(unittest.TestCase):
             )
             self.assertEqual(MODULE.find_violations(root, CONTRACT), [])
 
-    def test_creator_source_cannot_import_shared_product_implementation(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            self.seed_roots(root)
-            self.write(
-                root,
-                "tools/creator/client.ts",
-                'import "../../system/surface/view";\n',
-            )
-            violations = MODULE.find_violations(root, CONTRACT)
-            self.assertTrue(any("Creator source may not import shared system" in item for item in violations))
 
 
 if __name__ == "__main__":

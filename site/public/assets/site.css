@@ -984,8 +984,7 @@ html body[data-page] footer.site-footer nav {
 }
 
 .release-ribbon span,
-.proof-number,
-.creator-steps span {
+.proof-number {
   color: var(--accent);
   font-family: var(--serif);
   font-size: 17px;
@@ -1048,135 +1047,6 @@ html body[data-page] footer.site-footer nav {
   color: var(--muted);
   font-size: 17px;
   line-height: 1.65;
-}
-
-.creator-callout {
-  display: grid;
-  grid-template-columns: 1.05fr .95fr;
-  gap: 80px;
-  align-items: end;
-}
-
-.creator-copy h2 {
-  margin: 0;
-  font-family: var(--serif);
-  font-size: clamp(42px, 4.6vw, 70px);
-  font-weight: 400;
-  letter-spacing: -.04em;
-  line-height: 1.03;
-}
-
-.creator-copy > p:last-child {
-  max-width: 700px;
-  margin: 28px 0 0;
-  color: var(--muted);
-  font-size: 17px;
-  line-height: 1.65;
-}
-
-.creator-steps {
-  display: grid;
-  gap: 0;
-  border-top: 1px solid var(--line-strong);
-}
-
-.creator-steps > div {
-  display: grid;
-  grid-template-columns: 46px 120px 1fr;
-  gap: 12px;
-  align-items: baseline;
-  padding: 22px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.creator-steps strong {
-  font-size: 15px;
-}
-
-.creator-steps p {
-  margin: 0;
-  color: var(--muted);
-  line-height: 1.5;
-  font-size: 13px;
-}
-
-.creator-callout > .button {
-  grid-column: 2;
-  justify-self: start;
-  margin-top: -34px;
-}
-
-@media (max-width: 1050px) {
-  .release-ribbon {
-    grid-template-columns: 1fr;
-  }
-
-  .release-ribbon > div {
-    min-height: 0;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .release-ribbon > div:last-child {
-    border-bottom: 0;
-  }
-
-  .release-ribbon strong {
-    margin-top: 14px;
-  }
-
-  .creator-callout {
-    grid-template-columns: 1fr;
-    gap: 48px;
-  }
-
-  .creator-callout > .button {
-    grid-column: auto;
-    margin-top: -18px;
-  }
-}
-
-@media (max-width: 760px) {
-  .release-ribbon > div {
-    padding-inline: var(--public-page-gutter);
-  }
-
-  .product-proof-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .product-proof-grid article {
-    min-height: 210px;
-  }
-
-  .product-proof-grid h3 {
-    margin-top: 44px;
-  }
-
-  .creator-steps > div {
-    grid-template-columns: 34px 1fr;
-  }
-
-  .creator-steps p {
-    grid-column: 2;
-  }
-}
-
-.download-flow {
-  margin-top: 88px;
-  padding-left: 0;
-  padding-right: 0;
-  padding-bottom: 0;
-}
-
-.download-flow .creator-steps {
-  margin-top: 54px;
-}
-
-@media (max-width: 760px) {
-  .download-flow {
-    margin-top: 64px;
-  }
 }
 
 /* Public-site localization owner */
@@ -1629,4 +1499,22 @@ html body[data-page] footer.site-footer nav {
     max-width: 65ch;
     overflow-wrap: anywhere;
   }
+}
+
+/* Shared public layout rules retained after retiring the old Creator download flow. */
+@media (max-width: 1050px) {
+  .release-ribbon { grid-template-columns: 1fr; }
+  .release-ribbon > div {
+    min-height: 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .release-ribbon > div:last-child { border-bottom: 0; }
+  .release-ribbon strong { margin-top: 14px; }
+}
+@media (max-width: 760px) {
+  .release-ribbon > div { padding-inline: var(--public-page-gutter); }
+  .product-proof-grid { grid-template-columns: 1fr; }
+  .product-proof-grid article { min-height: 210px; }
+  .product-proof-grid h3 { margin-top: 44px; }
 }

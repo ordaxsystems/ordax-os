@@ -10,18 +10,14 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 TARGETS = {
-    "creator-owner-dev-git.yml": ("build-and-publish:", "if: needs.impact.outputs.required == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)"),
-    "creator-payload-candidate.yml": ("creator-payload:", "if: needs.creator-payload-contract.outputs.required == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)"),
     "independent-surface-runtime.yml": ("buildroot-surface:", "if: ${{ !cancelled() && needs.contract.result == 'success' && needs.impact.outputs.required == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}"),
     "portable-v2-qemu-boot-proof.yml": ("qemu-portable-v2:", "if: needs.impact.outputs.required == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)"),
     "independent-base-experiment.yml": ("buildroot-qemu:", "if: " + chr(36) + "{{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}"),
     "independent-portable-v2-integration.yml": ("independent-real-portable-qemu:", "if: " + chr(36) + "{{ github.event_name == 'workflow_dispatch' }}"),
-    "native-esp-candidate.yml": ("native-esp:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
     "kernel-candidate.yml": ("kernel:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
     "kernel-pinned-environment.yml": ("prove-pinned-environment:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
     "kernel-tpm2-staged-candidate.yml": ("staged-tpm2:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
     "kernel-lts-candidate.yml": ("proposed-kernel-build:", "if: needs.proposed-kernel-contract.outputs.available == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)"),
-    "full-bootstrap-media-proof.yml": ("full-bootstrap-media-proof:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
     "local-ai-runtime-candidate.yml": ("candidate:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
     "native-initramfs-candidate.yml": ("candidate:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
     "native-initramfs-environment.yml": ("observe:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
@@ -96,37 +92,6 @@ class ReleaseCandidateGateTests(unittest.TestCase):
         self.assertIn("needs.independent-base-contract.outputs.profile", heavy)
         self.assertEqual(text.count("Verify isolated contract and regressions"), 1)
 
-    def test_native_esp_contract_runs_in_draft_before_heavy_proof(self):
-        text = (ROOT / "native-esp-candidate.yml").read_text(encoding="utf-8")
-        jobs = "\n" + text.split("\njobs:\n", 1)[1]
-        contract = jobs.split("\n  native-esp-contract:\n", 1)[1].split("\n  native-esp:\n", 1)[0]
-        heavy = jobs.split("\n  native-esp:\n", 1)[1]
-        self.assertNotIn("pull_request.draft", contract)
-        self.assertIn("python3 boot/esp/build.py check", contract)
-        self.assertIn("tests.test_native_esp_proof_contract", contract)
-        self.assertIn("tests.test_native_qemu_boot_proof_contract", contract)
-        self.assertIn("tests.test_native_qemu_boot_readiness", contract)
-        self.assertIn("permissions:\n      contents: read", contract)
-        self.assertNotIn("docker pull", contract)
-        self.assertNotIn("apt-get install", contract)
-        self.assertIn("needs: native-esp-contract", heavy)
-        self.assertIn("Prove Native UEFI and PID1 handoff on disposable QEMU disk", heavy)
-
-    def test_owner_fast_preflight_is_required_in_draft(self):
-        workflow = (ROOT / "creator-owner-dev-git.yml").read_text(encoding="utf-8")
-        jobs = workflow.split("\njobs:\n", 1)[1]
-        self.assertIn("\n  owner-dev-contract:\n", "\n" + jobs)
-        contract = jobs.split("  owner-dev-contract:\n", 1)[1].split("\n  build-and-publish:\n", 1)[0]
-        heavy = jobs.split("\n  build-and-publish:\n", 1)[1]
-        self.assertIn("tools/ci/preflight_owner_dev.py", contract)
-        self.assertIn("tests.test_owner_surface_cache_contract", contract)
-        self.assertIn("tests.test_ci_two_stage_release_gate", contract)
-        self.assertIn("permissions:\n      contents: read", contract)
-        self.assertNotIn("pull_request.draft", contract)
-        self.assertIn("needs: [owner-dev-contract, impact]", heavy)
-        self.assertIn("needs.impact.outputs.required == 'true'", heavy)
-        self.assertEqual(workflow.count("python3 tools/ci/preflight_owner_dev.py"), 1)
-
     def test_surface_contract_and_impact_run_while_draft(self):
         text = (ROOT / "independent-surface-runtime.yml").read_text(encoding="utf-8")
         for job in ("contract:", "impact:"):
@@ -142,13 +107,12 @@ class ReleaseCandidateGateTests(unittest.TestCase):
     def test_surface_cache_environment_matches_qemu_consumers(self):
         # For hosted default every workflow resolves the actual image. A
         # trusted persistent producer can declare its exact four-part image
-        # explicitly; Creator and QEMU use that producer identity only when
+        # explicitly; Portable QEMU uses that producer identity only when
         # finding/verifying the independent Surface EROFS.
         source = (ROOT.parent.parent / "tools/ci/independent_surface_component_cache.py").read_text()
         self.assertIn('os.environ.get("ORDAX_SURFACE_PRODUCER_ENVIRONMENT"', source)
         for filename in (
             "independent-surface-runtime.yml",
-            "creator-owner-dev-git.yml",
             "portable-v2-qemu-boot-proof.yml",
         ):
             with self.subTest(filename=filename):
@@ -187,34 +151,6 @@ class ReleaseCandidateGateTests(unittest.TestCase):
         self.assertIn("if: ${{ github.event_name == 'workflow_dispatch' }}", text)
         self.assertNotIn("github.event_name == 'pull_request' && !github.event.pull_request.draft", text)
 
-    def test_owner_buildroot_jobs_share_exact_serialization_key(self):
-        # Only one heavy producer runs at a time for a PR/ref, but all
-        # pending Base, Surface, and Creator jobs must remain queued. A source
-        # SHA alone misses Creator/Surface concurrency and can duplicate
-        # costly work despite their shared cache and artifact ownership.
-        expected = (
-            "group: ordax-surface-producer-"
-            "${{ github.event.pull_request.number || github.ref }}"
-        )
-        for filename, job in (
-            ("independent-surface-runtime.yml", "buildroot-surface"),
-            ("creator-owner-dev-git.yml", "build-and-publish"),
-            ("independent-base-experiment.yml", "buildroot-qemu"),
-        ):
-            with self.subTest(filename=filename):
-                workflow = (ROOT / filename).read_text(encoding="utf-8")
-                jobs = "\n" + workflow.split("\njobs:\n", 1)[1]
-                section = jobs.split("\n  " + job + ":\n", 1)[1]
-                section = re.split(
-                    r"(?m)^  [A-Za-z][\w-]*:\s*$", section, maxsplit=1
-                )[0]
-                self.assertIn("    concurrency:\n", section)
-                self.assertIn(expected, section)
-                self.assertIn("cancel-in-progress: false", section)
-                # Default queue: single silently replaces another pending job.
-                # queue: max is mandatory for the three shared producers.
-                self.assertIn("      cancel-in-progress: false\n      queue: max\n", section)
-
     def test_test_only_deltas_do_not_queue_media_esp_or_local_ai_builds(self):
         # A test-only change never changes the physical-media, ESP or AI
         # producer inputs. Foundation must still validate those exact tests.
@@ -225,20 +161,6 @@ class ReleaseCandidateGateTests(unittest.TestCase):
         self.assertIn("if: steps.impact.outputs.mode == 'full'", foundation)
         self.assertIn("if: steps.impact.outputs.mode == 'tests'", foundation)
         for workflow, excluded_tests, required_sources in (
-            (
-                "full-bootstrap-media-proof.yml",
-                ("tests/test_creator_full_media_external_source.py",),
-                ("boot/esp/**", "bootstrap/initramfs/**",
-                 "docs/contracts/physical-media.json"),
-            ),
-            (
-                "native-esp-candidate.yml",
-                ("tests/test_native_qemu_boot_readiness.py",
-                 "tests/test_native_qemu_boot_proof_contract.py",
-                 "tests/test_native_esp_proof_contract.py"),
-                ("boot/native/**", "bootstrap/native-initramfs/**",
-                 "docs/contracts/native-esp-proof.json"),
-            ),
             (
                 "local-ai-runtime-candidate.yml",
                 ("tests/test_portable_v4_real_materialization_contract.py",

@@ -36,7 +36,6 @@ IGNORED_SUFFIXES = (".pack", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".zip", ".
 # owner would falsify old signing/physical authorization evidence.
 IMMUTABLE_HISTORICAL_PATHS = frozenset({
     "docs/contracts/canonical-v4-signing-request.json",
-    "docs/contracts/physical-write-authorization.json",
     "system/profile-content-sources/developer-core/v0.1.0/manifest.json",
     "bootstrap/surface-runtime/APK-LOCK-DRIFT-2026-10-08.md",
 })

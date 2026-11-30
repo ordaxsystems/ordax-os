@@ -105,7 +105,6 @@
     "public_updates_use_official_channels": true,
     "landing_may_explain_git_operations": false,
     "landing_may_expose_branch_pr_commit_as_normal_ux": false,
-    "creator_is_primary_public_media_path": true,
     "landing_is_public_product_surface": true,
     "authenticated_workspace_may_replace_landing": false
   },

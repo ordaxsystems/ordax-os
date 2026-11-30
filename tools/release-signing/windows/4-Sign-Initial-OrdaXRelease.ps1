@@ -37,7 +37,7 @@ if (Test-Path -LiteralPath $Envelope) {
 }
 if ($PrivateKeyPath.StartsWith($Root + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or
     $PrivateKeyPath.Equals($Root, [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'The canonical private key must remain outside the physical candidate directory.'
+    throw 'The canonical private key must remain outside the working directory.'
 }
 
 & $Signer sign `
@@ -79,6 +79,6 @@ Write-Host 'READY_FOR_RELEASE_PUBLICATION_REVIEW=YES'
 Write-Host ''
 Write-Host 'release-envelope.json is public material and must travel with the exact artifacts bound by the signed manifest.'
 Write-Host 'For release-manifest/4 that means system.erofs, native-surface-runtime.erofs and local-ai-runtime.erofs.'
-Write-Host 'Signing alone does not publish, activate, authorize physical media, or select a USB target.'
-Write-Host 'Next: run .\\5-Verify-PortableV4-SignedHandoff.ps1 before any publication/materialization review.'
+Write-Host 'Signing alone does not publish or activate a release and does not authorize physical media.'
+Write-Host 'Next: run .\\5-Verify-PortableV4-SignedHandoff.ps1 before any publication review.'
 Write-Host 'The private PEM must remain in local private storage and must never be uploaded.'

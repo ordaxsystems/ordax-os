@@ -83,7 +83,6 @@
     "portable_guardian_refresh_connected": false,
     "initial_surface_runtime_supported": true,
     "first_boot_network_required": false,
-    "creator_preseeded_release_required": true,
     "bootstrap_capsule_verified_mount_implemented": true,
     "bootstrap_capsule_candidate_builder_implemented": true,
     "bootstrap_capsule_hash_pin_builder_support": true,
@@ -110,7 +109,9 @@
     "local_ai_runtime_source": "signed-release-manifest-v4",
     "local_ai_runtime_store": "content-addressed-sha256",
     "local_ai_runtime_view": "read-only-erofs",
-    "local_ai_runtime_failure_boot_critical": false
+    "local_ai_runtime_failure_boot_critical": false,
+    "official_image_must_preseed_verified_release": true,
+    "complete_official_image_available": false
   },
   "initramfs_integration_requirements": {
     "busybox_losetup_applet_required": true,
@@ -333,5 +334,11 @@
     "backend_start": "ordax-local-ai-loopback",
     "backend_failure_boot_critical": false
   },
-  "local_ai_runtime_store": ".ordax/ai-runtimes/sha256/<runtime-sha256>/local-ai-runtime.erofs"
+  "local_ai_runtime_store": ".ordax/ai-runtimes/sha256/<runtime-sha256>/local-ai-runtime.erofs",
+  "distribution": {
+    "status": "deferred-complete-official-image",
+    "writer": "external-rufus-class-tool",
+    "complete_image_available": false,
+    "physical_write_by_ordax_enabled": false
+  }
 }

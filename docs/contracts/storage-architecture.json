@@ -128,7 +128,7 @@
           "filesystem": "fat32",
           "size_policy": {
             "minimum_bytes": 536870912,
-            "growth_requires_creator-migration": true
+            "capacity_growth_requires_future_image_layout_proof": true
           },
           "user_data_allowed": false
         },

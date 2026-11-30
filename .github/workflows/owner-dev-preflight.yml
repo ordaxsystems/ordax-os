@@ -20,7 +20,6 @@ on:
       - 'tests/test_owner_usb_durable_power_transition.py'
       - 'tests/test_owner_usb_superblock_seal.py'
       - '.github/workflows/owner-dev-preflight.yml'
-      - '.github/workflows/creator-owner-dev-git.yml'
   push:
     branches: [main]
     paths:
@@ -41,7 +40,6 @@ on:
       - 'tests/test_owner_usb_durable_power_transition.py'
       - 'tests/test_owner_usb_superblock_seal.py'
       - '.github/workflows/owner-dev-preflight.yml'
-      - '.github/workflows/creator-owner-dev-git.yml'
   workflow_dispatch:
 
 permissions:

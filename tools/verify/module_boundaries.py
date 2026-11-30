@@ -30,7 +30,7 @@ JS_FROM_RE = re.compile(
 )
 JS_CALL_RE = re.compile(r"\b(?:require(?:\.resolve)?|import)\s*\(\s*[\"']([^\"']+)[\"']\s*\)")
 QUOTED_REPO_PATH_RE = re.compile(
-    r"[\"']((?:github\.com/ordaxsystems/ordax-os/)?(?:system|bootstrap|tools/creator)/[^\"']+)[\"']"
+    r"[\"']((?:github\.com/ordaxsystems/ordax-os/)?(?:system|bootstrap)/[^\"']+)[\"']"
 )
 
 
@@ -61,7 +61,7 @@ def python_import_specifiers(text: str) -> set[str]:
                                  for alias in node.names if alias.name != "*")
             elif module:
                 specs.add(module)
-                if module in {"system", "bootstrap", "tools.creator"}:
+                if module in {"system", "bootstrap"}:
                     specs.update(module + "." + alias.name
                                  for alias in node.names if alias.name != "*")
     return specs
@@ -90,14 +90,14 @@ def normalize_specifier(source_rel: PurePosixPath, specifier: str) -> str | None
 
     if spec.startswith("@ordax/"):
         spec = "system/" + spec.removeprefix("@ordax/")
-    elif spec.startswith(("system.", "bootstrap.", "tools.creator.")):
+    elif spec.startswith(("system.", "bootstrap.")):
         spec = spec.replace(".", "/")
 
     if spec.startswith("."):
         candidate = posixpath.normpath(
             str(PurePosixPath(source_rel.parent) / PurePosixPath(spec))
         )
-    elif spec.startswith(("system/", "bootstrap/", "tools/creator/")):
+    elif spec.startswith(("system/", "bootstrap/")):
         candidate = posixpath.normpath(spec)
     else:
         return None
@@ -135,7 +135,6 @@ def iter_source_files(root: Path) -> Iterable[Path]:
     for relative in (
         PurePosixPath("system"),
         PurePosixPath("bootstrap"),
-        PurePosixPath("tools/creator"),
     ):
         top = root / relative
         if not top.exists() and not top.is_symlink():
@@ -152,7 +151,6 @@ def find_violations(root: Path, contract: dict | None = None) -> list[str]:
     layers = {entry["id"]: entry for entry in contract["layers"]}
     violations: list[str] = []
 
-    creator_root = contract["external_boundaries"]["creator"]["root"].rstrip("/")
     bootstrap_root = contract["external_boundaries"]["bootstrap"]["root"].rstrip("/")
 
     try:
@@ -208,11 +206,6 @@ def find_violations(root: Path, contract: dict | None = None) -> list[str]:
                         f"{source_str}: adapter mode {source_adapter_mode} may not import {target_mode} via {specifier!r}"
                     )
 
-            if source_layer and (target == creator_root or target.startswith(creator_root + "/")):
-                if not contract["external_boundaries"]["creator"]["system_source_direct_import_allowed"]:
-                    violations.append(
-                        f"{source_str}: system source may not import Creator implementation via {specifier!r}"
-                    )
 
             if source_layer and (target == bootstrap_root or target.startswith(bootstrap_root + "/")):
                 if not contract["external_boundaries"]["bootstrap"]["system_source_direct_import_allowed"]:
@@ -220,10 +213,6 @@ def find_violations(root: Path, contract: dict | None = None) -> list[str]:
                         f"{source_str}: system source may not import bootstrap implementation via {specifier!r}"
                     )
 
-            if (source_str == creator_root or source_str.startswith(creator_root + "/")) and target_layer:
-                violations.append(
-                    f"{source_str}: Creator source may not import shared system implementation via {specifier!r}"
-                )
 
             if (source_str == bootstrap_root or source_str.startswith(bootstrap_root + "/")) and target_layer:
                 violations.append(

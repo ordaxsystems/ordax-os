@@ -21,22 +21,11 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SYSTEM = ROOT / "system"
-CREATOR_SOURCE_CONTRACT = ROOT / "docs" / "contracts" / "native-release-assembly.json"
 RUNTIME_COMPONENT_CHANNEL = ROOT / "tools" / "runtime-component-channel"
 PROVENANCE_RELATIVE = Path("system/.ordax/native-release-tools.json")
 SCHEMA = "prototype-ordax.native-release-assembly/2"
 
 HELPERS = (
-    {
-        "relative": Path("system/bin/ordax-native-install-targets"),
-        "module": None,  # Bound only to verified external Creator source.
-        "package": "./cmd/ordax-creator-native-targets",
-        "role": "native-install-read-only-target-discovery",
-        "source_package": "github.com/ordaxsystems/ordax-os/creator/cmd/ordax-creator-native-targets",
-        "monorepo_creator_source": True,
-        "physical_apply_authorized": False,
-        "component_publish_authorized": False,
-    },
     {
         "relative": Path("system/bin/ordax-runtime-component-channel"),
         "module": RUNTIME_COMPONENT_CHANNEL,
@@ -86,61 +75,7 @@ def ensure_clean_destination(destination: Path) -> Path:
     return absolute
 
 
-def creator_source_pin() -> dict:
-    """Resolve Creator source from this OS commit, without an external Git pin."""
-    try:
-        contract = json.loads(CREATOR_SOURCE_CONTRACT.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise AssemblyError("canonical Creator source contract is unreadable") from exc
-    pin = contract.get("creator_source")
-    if not isinstance(pin, dict) or contract.get("$schema") != SCHEMA:
-        raise AssemblyError("canonical Creator source contract is missing or invalid")
-    if (
-        pin.get("repository") != "ordaxsystems/ordax-os"
-        or pin.get("path") != "creator"
-        or pin.get("module") != "github.com/ordaxsystems/ordax-os/creator"
-        or pin.get("helper_package") != "./cmd/ordax-creator-native-targets"
-        or pin.get("physical_apply_authorized") is not False
-        or pin.get("publisher_authority") != "ordaxsystems/ordax-os"
-        or "commit" in pin or "tree" in pin
-    ):
-        raise AssemblyError("Creator monorepo ownership or physical policy mismatch")
-    return {**pin, "commit": checked_git(ROOT, "rev-parse", "HEAD"),
-            "tree": checked_git(ROOT, "rev-parse", "HEAD:creator")}
-
-
-def checked_git(source: Path, *args: str) -> str:
-    try:
-        return subprocess.run(
-            ["git", "-C", str(source), *args],
-            capture_output=True, check=True, text=True,
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise AssemblyError("cannot verify immutable external Creator source") from exc
-
-
-def verify_monorepo_creator_source(source: Path) -> dict:
-    """Require the Creator module from the exact checked-out OS commit."""
-    pin = creator_source_pin()
-    if not source.is_dir() or source.is_symlink():
-        raise AssemblyError("Creator module source must be a real directory")
-    absolute = source.resolve()
-    if absolute != (ROOT / "creator").resolve():
-        raise AssemblyError("Creator source must be the current OS creator/ module")
-    if Path(checked_git(absolute, "rev-parse", "--show-toplevel")).resolve() != ROOT.resolve():
-        raise AssemblyError("Creator module must belong to the OS Git worktree")
-    if checked_git(ROOT, "status", "--porcelain", "--untracked-files=all", "--", "creator"):
-        raise AssemblyError("Creator source differs from the checked-out OS commit")
-    mod = absolute / "go.mod"
-    package = absolute / "cmd/ordax-creator-native-targets/main.go"
-    if not mod.is_file() or mod.is_symlink() or not package.is_file() or package.is_symlink():
-        raise AssemblyError("Creator module or Native helper source is missing or linked")
-    if f"module {pin['module']}" not in mod.read_text(encoding="utf-8").splitlines():
-        raise AssemblyError("Creator Go module does not match canonical OS ownership")
-    return pin
-
-
-def validate_source_tree(system_source: Path = SYSTEM, creator_source: Path | None = None) -> None:
+def validate_source_tree(system_source: Path = SYSTEM) -> None:
     if not system_source.is_dir() or system_source.is_symlink():
         raise AssemblyError("system source root is missing or unsafe")
     entrypoint = system_source / "entrypoint"
@@ -149,13 +84,12 @@ def validate_source_tree(system_source: Path = SYSTEM, creator_source: Path | No
     if stat.S_IMODE(entrypoint.stat().st_mode) != 0o755:
         raise AssemblyError("system entrypoint must be mode 0755")
     for helper in HELPERS:
-        module = creator_source if helper.get("monorepo_creator_source") else helper["module"]
+        module = helper["module"]
         if not isinstance(module, Path) or not (module / "go.mod").is_file():
             raise AssemblyError("Native helper Go module is missing or unverified")
     for path in system_source.rglob("*"):
         if path.is_symlink():
             raise AssemblyError(f"symlink is forbidden in Native release source: {path}")
-
 
 
 def verify_same_commit_surface_system(system_source: Path) -> dict:
@@ -230,9 +164,9 @@ def copy_system_tree(destination: Path, system_source: Path = SYSTEM) -> Path:
     return target
 
 
-def build_helper(destination: Path, spec: dict, creator_source: Path) -> Path:
+def build_helper(destination: Path, spec: dict) -> Path:
     relative = spec["relative"]
-    module = creator_source if spec.get("monorepo_creator_source") else spec["module"]
+    module = spec["module"]
     package = spec["package"]
     output = destination / relative
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -274,13 +208,6 @@ def tool_provenance(spec: dict, helper: Path) -> dict:
         "physical_apply_authorized": spec["physical_apply_authorized"],
         "component_publish_authorized": spec["component_publish_authorized"],
     }
-    if spec.get("monorepo_creator_source"):
-        pin = creator_source_pin()
-        record.update({
-            "source_repository": pin["repository"],
-            "source_commit": pin["commit"],
-            "source_tree": pin["tree"],
-        })
     return record
 
 
@@ -317,13 +244,10 @@ def write_provenance(
     return path
 
 
-def assemble(destination: Path, system_source: Path = SYSTEM, creator_source: Path | None = None, *, require_intelligence: bool = False) -> dict:
-    if creator_source is None:
-        creator_source = ROOT / 'creator'
+def assemble(destination: Path, system_source: Path = SYSTEM, *, require_intelligence: bool = False) -> dict:
     if require_intelligence and system_source == SYSTEM:
         raise AssemblyError("Intelligence requires verified same-commit Native staging")
-    verify_monorepo_creator_source(creator_source)
-    validate_source_tree(system_source, creator_source)
+    validate_source_tree(system_source)
     if system_source != SYSTEM:
         verify_same_commit_surface_system(system_source)
     intelligence = None
@@ -334,7 +258,7 @@ def assemble(destination: Path, system_source: Path = SYSTEM, creator_source: Pa
     destination = ensure_clean_destination(destination)
     destination.mkdir(mode=0o755)
     copy_system_tree(destination, system_source)
-    built_helpers = [(spec, build_helper(destination, spec, creator_source)) for spec in HELPERS]
+    built_helpers = [(spec, build_helper(destination, spec)) for spec in HELPERS]
     source_commit = git_head()
     provenance = write_provenance(destination, built_helpers, source_commit, intelligence)
     tools = [tool_provenance(spec, helper) for spec, helper in built_helpers]
@@ -360,8 +284,6 @@ def verify_tool(destination: Path, spec: dict, record: object) -> dict:
         raise AssemblyError(f"assembled Native helper is missing or unsafe: {spec['relative']}")
     if stat.S_IMODE(helper.stat().st_mode) != 0o755:
         raise AssemblyError(f"assembled Native helper must be mode 0755: {spec['relative']}")
-    # Use the same single provenance policy as assembly, including the
-    # exact external Creator commit and Git tree for the Native helper.
     expected = tool_provenance(spec, helper)
     if record != expected:
         raise AssemblyError(
@@ -422,14 +344,13 @@ def main() -> int:
     assemble_parser = sub.add_parser("assemble")
     assemble_parser.add_argument("--out", type=Path, required=True)
     assemble_parser.add_argument("--system-source", type=Path, default=SYSTEM)
-    assemble_parser.add_argument("--creator-source", type=Path, default=ROOT / "creator", help="creator/ module from same OS Git commit")
     assemble_parser.add_argument("--require-intelligence", action="store_true", help="fail closed unless the Native candidate contains verified Intelligence source")
     verify_parser = sub.add_parser("verify")
     verify_parser.add_argument("--root", type=Path, required=True)
     verify_parser.add_argument("--require-intelligence", action="store_true")
     args = parser.parse_args()
     try:
-        result = (assemble(args.out, args.system_source, args.creator_source, require_intelligence=args.require_intelligence)
+        result = (assemble(args.out, args.system_source, require_intelligence=args.require_intelligence)
                   if args.command == "assemble"
                   else verify(args.root, require_intelligence=args.require_intelligence))
         print(json.dumps(result, indent=2, sort_keys=True))

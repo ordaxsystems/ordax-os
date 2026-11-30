@@ -22,7 +22,6 @@ on:
       - 'tools/ci/portable_component_cache.py'
       - 'tests/test_dev_base_channel.py'
       - 'tests/test_portable_component_cache.py'
-      - 'tests/test_creator_kernel_reuse_workflows.py'
       - '.github/workflows/dev-base-channel.yml'
   pull_request:
     paths:
@@ -44,7 +43,6 @@ on:
       - 'tools/ci/portable_component_cache.py'
       - 'tests/test_dev_base_channel.py'
       - 'tests/test_portable_component_cache.py'
-      - 'tests/test_creator_kernel_reuse_workflows.py'
       - '.github/workflows/dev-base-channel.yml'
   workflow_dispatch:
     inputs:
@@ -394,7 +392,6 @@ jobs:
           test -f out/initramfs-work/kernel-uapi-install/include/linux/mount.h
 
           # The immutable Development Base channel consumes exactly the same
-          # Buildroot Owner output and kernel module evidence as Creator Dev.
           # Do not construct an Alpine/proot rootfs or unpack/repack the tar.
           mkdir -p "$RUNNER_TEMP/dev-base-channel/owner-receipts"
           export ORDAX_SOURCE_COMMIT="$GITHUB_SHA"

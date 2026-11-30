@@ -2,14 +2,14 @@
 
 - **Tipo:** PLAN / PRODUCT CAPABILITY
 - **Status documental:** READY
-- **Elegibilidade de execução:** DEFERRED FOR EXECUTION, exceto quando um subconjunto já for exigido por `NATIVE-001`/owners canônicos do MVP
+- **Elegibilidade de execução:** DEFERRED FOR EXECUTION até que um modelo de hardware seja efetivamente anunciado como suportado
 - **Prioridade:** P1
 - **Criado:** 2026-10-14
 - **Atualizado:** 2026-10-14
 - **Owner canônico:** `docs/contracts/hardware-support-matrix.json`, contratos de hardware-pack/component-slot, owners de update/known-good/rollback e Surface/System
 - **Base factual:** `main` em 2026-10-14; hardware matrix e runtime/update contracts correntes
 - **Relatórios de apoio:** comparação de experiência cotidiana com Spaced Linux em 2026-10-14
-- **Dependências:** NATIVE-001 para claims mínimos do MVP; signed component channel; kernel ABI identity; hardware discovery; recovery/rollback
+- **Dependências:** signed component channel; kernel ABI identity; hardware discovery; recovery/rollback.
 
 ## Problema
 
@@ -106,9 +106,9 @@ inspect
 
 Nunca colapsar as três em um selo verde.
 
-### 5. O hardware mínimo de NATIVE-001 continua P0 no owner do MVP
+### 5. Hardware mínimo de um modelo oficialmente suportado
 
-Se áudio ou suspend/resume forem necessários para o modelo anunciado no Native 1.0, isso não espera este P1 amplo. HARDWARE-001 cuida da plataforma geral de expansão depois.
+Áudio e suspend/resume só viram requisitos de homologação quando um modelo específico for anunciado como suportado. Sem um produto de instalação Native ativo, não há gate Native 1.0.
 
 ## Fases
 
@@ -211,7 +211,7 @@ Hardware opcional degradado nunca derruba o OS inteiro. Se pack não puder ser c
 
 ## Relação com outros planos
 
-- `NATIVE-001`: consome somente o mínimo necessário ao claim Native P0.
+- `ADR-032`: encerra o plano de instalação Native; este plano trata apenas de suporte/driver packs quando promovidos.
 - `DESKTOP-001`: apresenta Hardware/Drivers dentro de uma experiência cotidiana, mas não é owner dos packs.
 - `SURFACE-001`: shell/Ajustes continuam compartilhados.
 - `MODE-001`: Web pode futuramente apresentar status do hardware remoto via capability autorizada; não executa driver local diretamente.
@@ -232,4 +232,4 @@ Revalidar contracts de hardware pack/component channel quando a janela P1 abrir.
 4. preservar exact-match, assinatura, health e rollback;
 5. separar detection, pack availability e support claim;
 6. não promover AMD/NVIDIA/Bluetooth/webcam/etc. sem prova física;
-7. se o problema for áudio/suspend do hardware MVP, trabalhar pelo owner P0/NATIVE-001, não esperar este plano P1.
+7. se áudio/suspend forem requisitos de um modelo oficialmente suportado, priorizar a prova desse modelo; não presumir um gate de instalação.

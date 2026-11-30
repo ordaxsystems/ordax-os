@@ -424,7 +424,7 @@ jobs:
                 $changedPaths += [string]$change.previous_filename
               }
               foreach ($path in $changedPaths) {
-                $unrelated = $path -cmatch '^(creator/|site/|tools/public-site/|\.github/workflows/(creator-|site-)|tests/test_(creator_|public_|account_legal_policy_activation)|README\.md$)' -or
+                $unrelated = $path -cmatch '^(site/|tools/public-site/|\.github/workflows/site-|tests/test_(public_|account_legal_policy_activation)|README\.md$)' -or
                              ($path -cmatch '^docs/' -and $path -cnotmatch '^docs/(contracts|evidence)/' -and
                               $path -cne 'docs/DEVELOPMENT-WORKFLOW.md')
                 if (-not $unrelated) {

@@ -1,18 +1,17 @@
 # Physical Media Contracts
 
-Status: TRANSITIONAL BOOTSTRAP / HARDWARE-PROOF CONTRACTS
+Status: BOOTSTRAP AND STORAGE-LAYOUT REFERENCES — PHYSICAL WRITER RETIRED
 
 Long-term storage authority: `docs/contracts/storage-architecture.json` and `docs/STORAGE-ARCHITECTURE.md`.
 
 This document describes the current bootstrap seed and the transitional physical proof. It **does not define one permanent partition layout for every OrdaX installation**.
 
-## Three different responsibilities
-
-Do not merge these contracts:
+## Current responsibilities
 
 1. **Bootstrap seed proof** — capacity-independent source image used to prove boot artifacts and release acquisition.
-2. **Current physical USB proof** — temporary real-hardware layout used while the boot path is being validated.
-3. **Durable product storage profiles** — separate long-term layouts for portable USB and installed SSD/HDD.
+2. **Durable storage-layout contracts** — intended portable and installed-system layouts, which do not imply that a physical writer or installer exists.
+
+The Creator and its physical writer were retired by ADR-032. This document describes layout contracts and non-destructive proofs only; no OrdaX product currently writes installation media.
 
 ## 1. Bootstrap seed proof
 
@@ -39,24 +38,9 @@ The logical bootstrap layout currently used by the proof remains:
 
 No historical `ORDAX-HOME` or `ORDAX-PLATFORM` physical partition is reintroduced by this compatibility proof.
 
-## 2. Current physical USB proof
+## 2. Retired physical USB preparation
 
-`docs/contracts/physical-prepared-media.json` describes the transitional owner-prototype target currently being used for real-hardware validation:
-
-```text
-ORDAX-ESP   FAT32
-ORDAX       bounded EXT4
-ORDAX-DATA  remaining capacity, exFAT
-```
-
-This layout fixed two immediate prototype problems:
-
-- `ORDAX` must not consume the whole USB capacity;
-- the remaining capacity must be visible and useful from Windows.
-
-The Creator must only report success after the controlled system regions have been written and read back, and after `ORDAX-DATA` has been formatted/validated according to the prepared-media contract.
-
-This three-partition layout is a **transitional proof only**. It must not be promoted as the long-term portable-storage contract.
+The former three-partition USB preparation path was retired by ADR-032. Its layout and receipts remain historical evidence only; the old media contract, writer and install flow are no longer active. There is no supported OrdaX USB writer today.
 
 ## 3. Durable storage profiles
 
@@ -110,20 +94,7 @@ Once the existing physical boot proof is healthy, migration to the final portabl
 
 ## Disposable proof
 
-The non-destructive proof path remains useful:
-
-```text
-Creator Core
- -> transactional stage tree
- -> regular sparse RAW file
- -> GPT/filesystems
- -> filesystem labels
- -> re-extract staged files
- -> SHA-256 reverify
- -> compare controlled partition bytes
-```
-
-CI proof never authorizes a physical write by itself.
+Non-destructive storage proofs may use regular sparse RAW files and contract-driven test tooling. They validate partition tables, filesystems and byte integrity without opening a physical disk. These proofs do not create an installation image and never authorize a physical write.
 
 ## 4. Portable USB v2 disposable proof
 
@@ -141,13 +112,15 @@ regular sparse RAW file
        -> ordinary user-visible files
 ```
 
-The proof uses the same `PlanPortableTargetStorage` Creator Core geometry, creates real FAT32/exFAT filesystems, a real EROFS release image and a real ext4 persistent-state image, then re-mounts the data partition read-only and re-verifies the contained bytes.
+The disposable v2 proof is governed by `docs/contracts/portable-usb-v2.json`; it can validate FAT32/exFAT, a test EROFS release image and an ext4 persistent-state image in a regular RAW file, then re-mount the data partition read-only and re-verify contained bytes. It does not use or require a Creator Core.
 
-This proof **does not replace the current physical writer yet**. The transitional three-partition media stays active for hardware validation until the portable-v2 boot/initramfs path and physical-write plan pass their own gates. CI may use host loop devices over the disposable RAW file; it must never accept a physical target device.
+This proof is not a physical writer and does not install OrdaX on a USB. After ADR-032 there is no active transitional writer. The portable-v2 layout remains a contract/proof target; a future full image must pass boot, readback and recovery validation before it can be distributed. CI may use host loop devices over disposable RAW files, never physical target devices.
 
-## Physical-write safety
+## Physical-write safety — future requirement only
 
-Every destructive path must continue to:
+No active OrdaX physical writer exists after ADR-032. The following requirements apply only if a future distribution decision explicitly reintroduces a single writer; they are not an available operation today.
+
+Every future destructive path must continue to:
 
 1. independently identify the selected target disk rather than trusting a drive letter;
 2. reject the Windows/system disk and ambiguous targets;
@@ -164,16 +137,16 @@ Every destructive path must continue to:
 13. re-enumerate the resulting disk and validate its final geometry/filesystem labels;
 14. report success only after all required verification has completed.
 
-The normal/public Creator must not gain raw-disk authority merely because the implementation exists. Build/channel authorization remains a separate fail-closed boundary.
+No public OrdaX writer or installer exists after ADR-032. Build/channel trust and signed-release verification remain independent from any future external image-writing operation.
 
 ## Performance rule
 
 Whole-device zero streaming and whole-device readback are forbidden when most of the target capacity is intentionally user/free capacity.
 
-For portable USB, the design must minimize random writes and write amplification. For native SSD/HDD, the Creator must use the native-disk profile rather than pretending every storage device has thumb-drive characteristics.
+For portable USB, the design must minimize random writes and write amplification. Any future installation design for SSD/HDD must be proposed separately and must not assume removable-media characteristics. No native-disk installer is active.
 
 ## Durable rule
 
-`physical-media.json` and `physical-prepared-media.json` are transitional proof contracts. The durable product contract is `storage-architecture.json`.
+`physical-media.json` describes only the bootstrap seed. `portable-usb-v2.json` and `storage-architecture.json` describe the intended product storage layout; neither supplies a physical writer.
 
 If a future implementation tries to infer the final SSD/HDD or portable USB layout from the old two-partition bootstrap seed, that implementation is wrong and must fail architecture regression tests.

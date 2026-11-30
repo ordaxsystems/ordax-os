@@ -73,92 +73,45 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
         self.assertIn('"ai-runtimes"', text)
         self.assertIn('"local-ai-runtime.erofs"', text)
 
-    def test_dev_three_partition_gate_reads_creator_ssot_and_rejects_contract_drift(self):
-        spec = importlib.util.spec_from_file_location("portable_qemu_probe", SCRIPT)
-        self.assertIsNotNone(spec)
-        self.assertIsNotNone(spec.loader)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        size, esp_bytes, owner_bytes = module.dev_transitional_geometry()
-        self.assertEqual(size, 5 * 1024**3)
-        self.assertEqual(esp_bytes, 256 * 1024**2)
-        self.assertEqual(owner_bytes, 2 * 1024**3)
-
-        current = json.loads(module.OWNER_MEDIA_CONTRACT.read_text(encoding="utf-8"))
-        with tempfile.TemporaryDirectory() as tmp:
-            altered = Path(tmp) / "prepared-media.json"
-            current["partitions"][2]["filesystem"] = "ext4"
-            altered.write_text(json.dumps(current), encoding="utf-8")
-            with patch.object(module, "OWNER_MEDIA_CONTRACT", altered):
-                with self.assertRaisesRegex(module.ProofError, "identity or filesystem drift"):
-                    module.dev_transitional_geometry()
-
-    def test_both_qemu_layouts_use_their_own_canonical_contracts(self):
+    def test_qemu_uses_only_the_canonical_portable_v2_contract(self):
         spec = importlib.util.spec_from_file_location("portable_qemu_layout_probe", SCRIPT)
         self.assertIsNotNone(spec)
         self.assertIsNotNone(spec.loader)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        disk_bytes, esp_bytes, owner_bytes, parts = module.qemu_media_layout()
+        self.assertEqual((disk_bytes, esp_bytes, owner_bytes), (3 * 1024**3, 512 * 1024**2, 0))
+        self.assertEqual([p["name"] for p in parts], ["ORDAX-ESP", "ORDAX-DATA"])
+        self.assertEqual([p["index"] for p in parts], [1, 2])
+        source = json.loads(module.PORTABLE_MEDIA_CONTRACT.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            altered = Path(tmp) / "portable-media.json"
+            source["partitions"][1]["filesystem"] = "ext4"
+            altered.write_text(json.dumps(source), encoding="utf-8")
+            with patch.object(module, "PORTABLE_MEDIA_CONTRACT", altered):
+                with self.assertRaisesRegex(module.ProofError, "identity or filesystem drift"):
+                    module.qemu_media_layout()
 
-        final_bytes, final_esp, final_owner, final_parts = module.qemu_media_layout(False)
-        dev_bytes, dev_esp, dev_owner, dev_parts = module.qemu_media_layout(True)
-        self.assertEqual((final_bytes, final_esp, final_owner), (3 * 1024**3, 512 * 1024**2, 0))
-        self.assertEqual((dev_bytes, dev_esp, dev_owner), (5 * 1024**3, 256 * 1024**2, 2 * 1024**3))
-        self.assertEqual([p["name"] for p in final_parts], ["ORDAX-ESP", "ORDAX-DATA"])
-        self.assertEqual([p["name"] for p in dev_parts], ["ORDAX-ESP", "ORDAX", "ORDAX-DATA"])
-        self.assertEqual([p["index"] for p in final_parts], [1, 2])
-        self.assertEqual([p["index"] for p in dev_parts], [1, 2, 3])
-
-        for contract_path, dev in (
-            (module.PORTABLE_MEDIA_CONTRACT, False),
-            (module.OWNER_MEDIA_CONTRACT, True),
-        ):
-            source = json.loads(contract_path.read_text(encoding="utf-8"))
-            with tempfile.TemporaryDirectory() as tmp:
-                mutated = Path(tmp) / "mutated.json"
-                for key, value in (
-                    ("filesystem_label", "NOT-ORDAX"),
-                    ("gpt_type_guid", "invalid"),
-                ):
-                    broken = json.loads(json.dumps(source))
-                    broken["partitions"][0][key] = value
-                    mutated.write_text(json.dumps(broken), encoding="utf-8")
-                    owner = (
-                        "OWNER_MEDIA_CONTRACT" if dev else "PORTABLE_MEDIA_CONTRACT"
-                    )
-                    with patch.object(module, owner, mutated):
-                        with self.assertRaisesRegex(module.ProofError, "identity or filesystem drift"):
-                            module.qemu_media_layout(dev)
-
-    def test_qemu_partition_writes_do_not_hardcode_contract_guid_or_label(self):
+    def test_qemu_partition_writes_follow_only_the_portable_contract(self):
         text = SCRIPT.read_text(encoding="utf-8")
         stage = text.split("def stage_disk(", 1)[1].split("def boot_qemu_expected", 1)[0]
-        self.assertIn("qemu_media_layout(dev_geometry)", stage)
-        self.assertIn("f\"--typecode=1:{esp_spec['gpt_type_guid']}\"", stage)
-        self.assertIn("f\"--typecode=2:{owner_spec['gpt_type_guid']}\"", stage)
-        self.assertIn("f\"--typecode={data_index}:{data_spec['gpt_type_guid']}\"", stage)
+        self.assertIn("qemu_media_layout()", stage)
+        self.assertIn('f"--typecode=1:{esp_spec[\'gpt_type_guid\']}"', stage)
+        self.assertIn('f"--typecode={data_index}:{data_spec[\'gpt_type_guid\']}"', stage)
         self.assertIn('esp_spec["filesystem_label"]', stage)
-        self.assertIn('owner_spec["filesystem_label"]', stage)
         self.assertIn('data_spec["filesystem_label"]', stage)
-        self.assertNotIn("--typecode=1:c12a7328", stage)
-        self.assertNotIn("--typecode=2:0fc63daf", stage)
-
-    def test_dev_geometry_is_an_explicit_nonpromotable_signed_qemu_proof(self):
-        text = SCRIPT.read_text(encoding="utf-8")
-        self.assertIn("--dev-transitional-geometry", text)
-        self.assertIn("DEV_GEOMETRY_DISK_BYTES", text)
-        self.assertIn("f\"--change-name=2:{owner_spec['name']}\"", text)
-        self.assertIn('run(["mkfs.ext4"', text)
-        self.assertIn('f"p{data_index}"', text)
-        self.assertIn('"owner_git_boot_proven": False', text)
-        self.assertIn('"owner_git_fallback_proven": False', text)
-        self.assertIn('"boot_mode_switch_proven": False', text)
-        self.assertIn('["ORDAX-ESP", "ORDAX", "ORDAX-DATA"]', text)
-        self.assertIn('if dev_geometry and getattr(args, "previous_commit", None):', text)
-        self.assertIn('"intermediate_ordax_contains_owner_checkout": False', text)
+        self.assertNotIn("owner_spec", stage)
+        self.assertNotIn('run(["mkfs.ext4"', stage)
         self.assertNotIn("PhysicalDrive", text)
-        self.assertIn("Boot signed Portable v4 on transitional Dev geometry in QEMU", WORKFLOW)
-        self.assertIn("--dev-transitional-geometry", WORKFLOW)
+
+    def test_qemu_has_no_retired_transitional_geometry_or_creator_writer(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        self.assertNotIn("--dev-transitional-geometry", text)
+        self.assertNotIn("OWNER_MEDIA_CONTRACT", text)
+        self.assertNotIn("DEV_GEOMETRY_DISK_BYTES", text)
+        self.assertNotIn("tools/creator", text)
+        self.assertNotIn("--dev-transitional-geometry", WORKFLOW)
+        self.assertNotIn("Boot signed Portable v4 on transitional Dev geometry in QEMU", WORKFLOW)
 
     def test_loop_partition_wait_requires_stable_identity_before_formatting(self):
         text = SCRIPT.read_text(encoding="utf-8")
@@ -355,8 +308,7 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
         self.assertIn("Build and verify canonical independent Buildroot base", WORKFLOW)
         self.assertIn("Stable/MVP portable proof requires explicit dispatch", WORKFLOW)
         self.assertIn("Prove invalid Ed25519 candidate, durable rollback and read-only rescue in QEMU", WORKFLOW)
-        self.assertIn("Boot signed Portable v4 on transitional Dev geometry in QEMU", WORKFLOW)
-        self.assertIn("(inputs.independent_base_profile || 'minimal') == 'stable-mvp'", WORKFLOW)
+        self.assertIn("inputs.independent_base_profile == 'stable-mvp'", WORKFLOW)
         direct = SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("OVMF", direct)
         self.assertIn("Boot portable-v2 candidate PID1 in QEMU", WORKFLOW)

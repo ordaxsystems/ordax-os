@@ -1,7 +1,7 @@
 {
   "$schema": "prototype-ordax.release-trust-policy/1",
   "status": "canonical-public-trust-pinned",
-  "scope": "prototype-first-physical-proof",
+  "scope": "controlled-prototype-signed-release-distribution",
   "algorithm": "ed25519",
   "canonical_key_id": "ordax-prototype-release-v1",
   "public_anchor": {
@@ -18,20 +18,6 @@
     "recovery_envelope_repository_path": "docs/evidence/release-trust-recovery-envelope.json",
     "recovery_envelope_sha256": "0b70543a7b430787f78700f326fb87b01620a86350cde726d993c1d5bdcb4fd4"
   },
-  "consumer_creator": {
-    "role": "verify-and-provision-only",
-    "generates_publisher_private_keys": false,
-    "stores_publisher_private_keys": false,
-    "requests_private_key_backup_from_end_user": false,
-    "runs_release_trust_ceremony": false,
-    "public_anchor_is_preprovisioned": true,
-    "signature_verification_is_automatic": true,
-    "normal_user_flow": [
-      "open-creator",
-      "select-usb-target",
-      "create-or-update-ordax-media"
-    ]
-  },
   "private_key": {
     "custody_owner": "repository-owner-developer",
     "generation_host": "developer-windows-machine",
@@ -43,10 +29,8 @@
     "ci_secret_allowed_after_explicit_user_setup": true,
     "ci_secret_is_not_source_authority": true,
     "forbidden_locations": [
-      "consumer-creator-installation",
       "end-user-profile",
       "git",
-      "usb-bootstrap",
       "github-actions-artifacts",
       "logs",
       "chat"
@@ -66,8 +50,8 @@
     "recovered_signing_proof_required": true,
     "public_evidence_schema": "prototype-ordax.release-trust-ceremony-evidence/1",
     "private_key_hash_in_public_evidence_allowed": false,
-    "loss_before_distribution": "generate-new-key-and-repin-before-first-physical-write",
-    "loss_after_prototype_provisioning": "reprovision-prototype-media-with-new-trust",
+    "loss_before_distribution": "generate-new-key-and-repin-before-next-signed-release",
+    "loss_after_prototype_provisioning": "reprovision-devices-with-the-new-signed-release-trust",
     "silent_key_replacement_allowed": false,
     "ready_to_pin_public_anchor": true,
     "verification_evidence_repository_path": "docs/evidence/canonical-trust-local-progress-2026-09-21.json",
@@ -103,14 +87,12 @@
   "gates": {
     "key_material_generated": true,
     "public_anchor_pinned": true,
-    "minimal_bootstrap_resolved": true,
-    "physical_authorization_eligible": true
+    "minimal_bootstrap_resolved": true
   },
   "canonical_ceremony_prerequisites": [
-    "portable_runtime_v3_direct_kernel_proven",
-    "portable_runtime_v3_uefi_ovmf_proven",
-    "portable_v3_one_shot_failure_fallback_proven",
-    "portable_writer_v2_implemented_fail_closed",
-    "physical_authorization_still_fail_closed"
+    "publisher-private-key-custody-ready",
+    "offline-encrypted-backup-verified",
+    "public-trust-anchor-verified",
+    "minimal-bootstrap-trust-group-resolved"
   ]
 }

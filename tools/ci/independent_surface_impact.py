@@ -28,20 +28,12 @@ HEAVY_PREFIXES = (
     "bootstrap/surface-runtime/configs/",
 )
 LIGHT_EXACT = {
-    # Base transport, firmware pruning, and Creator consumption do not change
     # the Surface builder's exact source/config/kernel inputs. Their own Base,
-    # Creator and Portable integration gates still apply. Unknown paths stay heavy.
     ".github/workflows/dev-base-channel.yml",
     ".github/workflows/independent-base-experiment.yml",
     ".github/workflows/independent-portable-v2-integration.yml",
     "bootstrap/base/firmware_policy.py",
     "bootstrap/independent-base/post-build.sh",
-    "creator/tools/owner_dev_qemu_filesystem_proof.py",
-    "creator/tools/owner_dev_qemu_partition_readonly.py",
-    "creator/tools/owner_dev_qemu_partition_snapshot.py",
-    "creator/tools/owner_dev_usb_update_preflight.py",
-    "creator/tools/owner_usb_git_delivery.py",
-    "creator/tools/test_owner_usb_git_delivery.py",
     "system/services/base-update/dev_channel.py",
     "tests/test_base_update_activation_readiness.py",
     "tests/test_base_update_dev_stage.py",
@@ -51,8 +43,6 @@ LIGHT_EXACT = {
     "tests/test_independent_owner_profile.py",
     "tests/test_independent_portable_boot_integration.py",
     "tools/dev-base-channel/build.py",
-    ".github/workflows/creator-owner-dev-git.yml",
-    ".github/workflows/creator-ux-baseline.yml",
     "tests/test_owner_dev_offline_runtime_release_gate.py",
     "tests/test_owner_surface_cache_contract.py",
     ".github/workflows/independent-surface-runtime.yml",
@@ -72,7 +62,6 @@ LIGHT_EXACT = {
     "tests/test_portable_component_reuse_workflow.py",
     "tests/test_portable_qemu_impact.py",
     "tests/test_ci_git_diff_exact_paths.py",
-    "tests/test_creator_owner_impact.py",
     # Foundation's suite selector, workflow and graph contract only affect CI
     # selection; they cannot change the produced Surface EROFS bytes.
     ".github/workflows/foundation.yml",
@@ -82,7 +71,6 @@ LIGHT_EXACT = {
     "tests/test_kernel_candidate_ci_scope.py",
     "tools/ci/foundation_impact.py",
     # Other impact policies only choose CI jobs; they do not change Surface EROFS bytes.
-    "tools/ci/creator_owner_impact.py",
     "tools/ci/independent_surface_impact.py",
     "tools/ci/independent_surface_component_cache.py",
     "tools/ci/independent_surface_cutover_audit.py",

@@ -57,34 +57,17 @@ class CurrentStateFirstRunInputTests(unittest.TestCase):
         self.assertTrue(trust["gates"]["key_material_generated"])
         self.assertTrue(trust["gates"]["public_anchor_pinned"])
         self.assertTrue(trust["gates"]["minimal_bootstrap_resolved"])
-        self.assertTrue(trust["gates"]["physical_authorization_eligible"])
+        self.assertNotIn("physical_authorization_eligible", trust["gates"])
         self.assertNotIn("RELEASE_TRUST=UNRESOLVED", source("docs/CURRENT-STATE.md"))
 
-    def test_physical_authorization_is_exactly_one_fail_closed_state(self):
-        auth = contract("physical-write-authorization")
-        consent = auth["status"] == "blocked-explicit-physical-authorization-pending"
-        proof_pending = auth["status"] == "blocked-canonical-v4-release-proof-pending"
-        authorized = auth["status"] == "authorized"
-        self.assertEqual(sum((consent, proof_pending, authorized)), 1)
-        self.assertEqual(auth["scope"], "first-real-stable-mvp-usb-proof")
-        self.assertEqual(auth["release_sequence"], 1)
-        self.assertTrue(auth["requirements"]["writer_requires_exact_17_artifact_readback"])
-        self.assertTrue(auth["requirements"]["windows_uac_required"])
-        self.assertTrue(auth["requirements"]["post_write_readback_required"])
-        self.assertEqual(len(auth["release_binding"]["source_commit"]), 40)
-        if authorized:
-            self.assertTrue(auth["physical_write_allowed"])
-            self.assertTrue(auth["explicit_owner_authorization"])
-            self.assertEqual(len(auth["authorization_context_sha256"]), 64)
-        else:
-            self.assertFalse(auth["physical_write_allowed"])
-            self.assertFalse(auth["explicit_owner_authorization"])
-            self.assertIsNone(auth["authorization_context_sha256"])
-        if consent:
-            self.assertTrue(auth["requirements"]["canonical_v4_release_proof_bound"])
-        if proof_pending:
-            self.assertFalse(auth["requirements"]["canonical_v4_release_proof_bound"])
-        self.assertIn("não significa USB instalado", source("docs/CURRENT-STATE.md"))
+    def test_writer_and_native_installer_are_retired(self):
+        self.assertFalse((ROOT / "docs/contracts/physical-write-authorization.json").exists())
+        self.assertFalse((ROOT / "docs/contracts/native-installation.json").exists())
+        proposal = ROOT / "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md"
+        self.assertTrue(proposal.is_file())
+        text = proposal.read_text(encoding="utf-8")
+        self.assertIn("PROPOSTA FUTURA", text)
+        self.assertIn("Rufus", text)
 
 
 if __name__ == "__main__":

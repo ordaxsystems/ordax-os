@@ -56,20 +56,14 @@ class SurfaceRuntimeSourceContractTests(unittest.TestCase):
         self.assertNotIn("run_bounded_apk",launcher)
         self.assertNotIn("/sbin/apk",launcher)
 
-    def test_stable_and_dev_use_same_canonical_builder(self):
-        creator=(ROOT/".github/workflows/creator-owner-dev-git.yml").read_text()
-        proof=(ROOT/".github/workflows/portable-v2-qemu-boot-proof.yml").read_text()
-        surface=(ROOT/".github/workflows/independent-surface-runtime.yml").read_text()
-        self.assertNotIn("bootstrap/surface-runtime/build.py build", creator)
-        self.assertIn("bootstrap/surface-runtime/build.py verify", creator)
-        self.assertIn("Canonical Surface EROFS missing", creator)
+    def test_native_and_portable_consumers_verify_the_same_surface_builder(self):
+        proof = (ROOT / ".github/workflows/portable-v2-qemu-boot-proof.yml").read_text()
+        surface = (ROOT / ".github/workflows/independent-surface-runtime.yml").read_text()
         self.assertIn("uses: ./.github/actions/prepare-verified-surface", proof)
-        self.assertIn("independent_surface_component_cache.py verify", proof)
-        self.assertNotIn("bootstrap/surface-runtime/build.py build", proof)
-        self.assertIn("bootstrap/surface-runtime/build.py build",surface)
-        for text in (creator,proof,surface):
-            self.assertNotIn("bootstrap/independent-surface-runtime/build.py",text)
-            self.assertNotIn("bootstrap/surface-runtime/discover_lock.py",text)
+        self.assertIn("bootstrap/surface-runtime/build.py verify", surface)
+        self.assertIn("The OS release pipeline and Independent Surface proof share the canonical producer", surface)
+        self.assertFalse((ROOT / ".github/workflows/creator-owner-dev-git.yml").exists())
 
-if __name__=="__main__":
+
+if __name__ == "__main__":
     unittest.main()

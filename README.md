@@ -12,15 +12,15 @@ Repositório oficial e canônico do sistema operacional OrdaX em `ordaxsystems/o
 
 ## Integração dos repositórios
 
-O OrdaX é um produto modular, não um conjunto de forks. Cada repositório possui uma responsabilidade; a composição Native é feita no `ordax-os` por contratos, locks e artefatos verificados. Consumidores não repetem pins transitivos: o Desktop consome uma composição OrdaX/OS, o Creator consome mídia verificada, a Surface consome ports e Apps publica componentes/catálogo.
+O OrdaX é um produto modular, não um conjunto de forks. Cada repositório possui uma responsabilidade; a composição Native é feita no `ordax-os` por contratos, locks e artefatos verificados. Consumidores não repetem pins transitivos: o Desktop consome uma composição OrdaX/OS, a Surface consome ports e Apps publica componentes/catálogo.
 
 A regra operacional completa está em [docs/DEVELOPMENT-WORKFLOW.md](docs/DEVELOPMENT-WORKFLOW.md#integração-multi-repositório--composição-do-produto-2026-11-13) e a decisão em ADR-031 de [docs/DECISIONS.md](docs/DECISIONS.md). Owners independentes avançam em paralelo e só sincronizam quando uma nova revisão/artefato realmente precisa ser adotada.
 
 ## MVP e canais de produto
 
-O alvo de lançamento, a divisão **Owner/Development vs Stable/MVP**, o modelo de atualização sem Git para usuário final e os gates mínimos de produto estão documentados em [MVP.md](MVP.md). Leia esse arquivo antes de trabalhar em pendrive público, Creator, releases, site, conta ou lançamento.
+O alvo de lançamento, a divisão **Owner/Development vs Stable/MVP**, o modelo de atualização sem Git para usuário final e os gates mínimos de produto estão documentados em [MVP.md](MVP.md). Leia esse arquivo antes de trabalhar em pendrive, imagem de distribuição, releases, site, conta ou lançamento.
 
-A candidata Stable atualmente habilitada continua USB-only para uso físico; o ciclo de desenvolvimento/homologação pode abranger capacidades Native conforme `MVP.md` e seus owners, sem transformar isso em autorização para instalar ou escrever em SSD/NVMe/HD.
+Não existe instalador Native nem gravador físico OrdaX ativo após ADR-032. O runtime nativo do OS continua sendo parte do sistema em execução; isso não significa instalação em SSD/NVMe/HD. A distribuição física futura depende de uma imagem completa assinada, ainda não implementada.
 
 ## Continuidade do Intelligence entre OS, Web e aplicativos
 
@@ -36,17 +36,17 @@ Planos não definem estado nem autorizam implementação por si: prevalecem cód
 
 ## Um produto, modos evolutivos
 
-**Família oficial de nomes:** OrdaX Web (navegador), OrdaX Mobile (Android/iOS, com layout para tablet), OrdaX Desktop (aplicativo para PC) e **OrdaX OS** (variantes USB e Nativo). OrdaX Studio é aplicativo, não uma sexta edição. O owner executável de nomes e versões por modo é [`system/contracts/product-family.mjs`](system/contracts/product-family.mjs); a política de disponibilidade e releases continua separada em seus contratos próprios. Não atribuir a clientes ainda não publicados uma versão imaginária.
+**Família oficial de nomes:** OrdaX Web (navegador), OrdaX Mobile (Android/iOS, com layout para tablet), OrdaX Desktop (aplicativo para PC) e **OrdaX OS** (boot/runtime atual por USB; Native Disk permanece reservado e indisponível). OrdaX Studio é aplicativo, não uma sexta edição. O owner executável de nomes e versões por modo é [`system/contracts/product-family.mjs`](system/contracts/product-family.mjs); a política de disponibilidade e releases continua separada em seus contratos próprios. Não atribuir a clientes ainda não publicados uma versão imaginária.
 
-A arquitetura continua preparada para Web, Mobile, Desktop, USB e Native sem forks de produto.
+A arquitetura do produto preserva os modos Web, Mobile, Desktop e OS sem forks; instalação física e imagem de distribuição continuam adiadas por ADR-032.
 
 ```text
-MVP físico habilitado atualmente -> OrdaX USB
-Ciclo de integração/homologação -> pode incluir capacidades Native conforme owners canônicos
-Outros modos                   -> conforme disponibilidade/release autorizada
+Boot e desenvolvimento -> source OS e provas de boot não físicas
+Distribuição física -> imagem completa assinada futura (não implementada)
+Outros modos -> conforme disponibilidade/release autorizada
 ```
 
-Instalação Native e escrita destrutiva em disco interno continuam dependentes de seus próprios contratos, homologação física, recovery e autorização. Documentação, UI ou uma capacidade implementada não promovem esse caminho por conta própria.
+Instalação Native e escrita destrutiva em disco interno foram retiradas do escopo ativo por ADR-032. Não há instalador, writer ou ação de instalação disponível. Qualquer retorno exige decisão de produto independente e imagem completa assinada.
 
 ## Site publico
 
@@ -60,15 +60,15 @@ A divisão canônica entre **sistema, apps, runtime e infraestrutura remota** es
 
 ## Principios
 
-- `ordax-os/main` e a source authority **do código/contratos/composição pertencentes ao OS**; Creator, Desktop, Site e Surface pertencem ao OS; Runtime e Platform permanecem independentes conforme `docs/contracts/repository-ownership.json`.
+- `ordax-os/main` e a source authority **do código/contratos/composição pertencentes ao OS**; Desktop, Site e Surface pertencem ao OS; Runtime e Platform permanecem independentes conforme `docs/contracts/repository-ownership.json`.
 - Pendrive/notebook sao alvos materializados.
 - Codex e parceiro opcional, nunca requisito de source/build/release/instalacao.
 - Builds nascem de receitas versionadas + CI + provenance/hash.
 - Kernel e initramfs sao artefatos normais do pipeline canonico.
-- O seed bootstrap e o USB físico final preparado são artefatos diferentes; a geometria é definida pelos contratos de mídia consumidos pelo produtor. Use `docs/CURRENT-STATE.md` somente para localizar os owners/contratos.
-- A geometria do seed e definida por `docs/contracts/physical-media.json`; a midia preparada pelo Creator usa `docs/contracts/physical-prepared-media.json`. Esses contratos distinguem os dois artefatos e sao consumidos pelos respectivos producers.
+- O seed bootstrap não é uma imagem de instalação completa. `docs/contracts/portable-usb-v2.json` descreve somente o layout alvo/prova descartável; não fornece writer nem autoriza gravação. Use `docs/CURRENT-STATE.md` para localizar owners/contratos.
+- O seed definido por `docs/contracts/physical-media.json` é somente bootstrap. A imagem completa gravável por Rufus ainda não existe; a única proposta futura está em `docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md`.
 - HOME e estado de usuario sao logicos; nao reintroduzir `ORDAX-HOME` como particao separada.
-- O primeiro USB e minimo: boot + kernel/initramfs + rede + aquisicao/verificacao de release + recovery.
+- O bootstrap mínimo reúne boot + kernel/initramfs + rede + aquisição/verificação de release + recovery.
 - SSH, Remote Core e Control Plane nao sao requisitos do bootstrap nem do desenvolvimento diario.
 - WSL, QEMU e toolchains locais nao sao requisitos do usuario final.
 - Nada do repositorio antigo entra por copia em massa.
@@ -107,7 +107,6 @@ owners externos consumidos por contrato/artefato:
   ordax-surface            # UI visual
   ordax-apps               # apps removíveis + Forge/Studio
   ordax-intelligence       # source portátil de Intelligence
-  creator/                 # Creator Core/UI/media consumer no mesmo commit OS
   ordax-runtime            # Runtime/Device Host local
   ordax-platform           # Control Plane/Product MCP/grants remotos
   site/                    # apresentação/distribuição pública no OS
@@ -147,21 +146,11 @@ USB minimo
  -> OrdaX completa
 ```
 
-## Instalação sem Codex
+## Distribuição por imagem oficial + Rufus
 
-O Creator é um módulo único do OS, separado funcionalmente do Desktop:
+O Creator e o gravador físico próprios foram retirados do OS. A direção futura é publicar uma única imagem oficial completa e assinada, que o usuário poderá gravar por ferramenta externa como Rufus. Isso ainda não está implementado: o seed atual é apenas bootstrap e não deve ser tratado como instalação completa.
 
-```text
-ordax-os
- -> produz/autoriza candidato de mídia verificável
- -> creator/ (mesmo commit do OS)
-    -> verifica artefato/proveniência
-    -> confirma target removível
-    -> grava + readback
- -> USB OrdaX verificado
-```
-
-O módulo `desktop/` pode apresentar ou lançar essa experiência, mas não mantém um segundo Creator Core nem autoridade genérica de raw disk. O Creator não compila kernel no Windows; consome artefatos já gerados e verificados pelos producers do OS.
+A única proposta estrutural futura está em [ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md](docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md). Ela não cria pacote, workflow, aplicativo ou autorização física. O OrdaX continuará proprietário da integridade, confiança, ativação, atualização e recuperação depois do boot; o Supervisor permanece o único Update Engine.
 
 O estado atual deve ser confirmado no código executado, contratos consumidos, artefatos publicados e recibos do destino na revisão exata, junto aos gates de `docs/PROMOTION-GATES.md`; `docs/CURRENT-STATE.md` serve apenas para localizar os owners e pontos de entrada. Este README não replica flags de autorização física.
 ## Desenvolvimento
@@ -180,7 +169,7 @@ quando um produto/canal precisar da mudança:
  -> destino recebe candidato verificado
 ```
 
-Uma mudança de Surface não deve reconstruir kernel nem abrir PR Desktop/Creator por bookkeeping. Uma mudança de kernel não deve reconstruir Surface sem dependência real. Um app/Forge compatível pode avançar no `ordax-apps` sem alterar o OS até existir adoção real.
+Uma mudança de Surface não deve reconstruir kernel nem abrir PR Desktop por bookkeeping. Uma mudança de kernel não deve reconstruir Surface sem dependência real. Um app/Forge compatível pode avançar no `ordax-apps` sem alterar o OS até existir adoção real.
 
 ## Promocao
 
@@ -190,8 +179,8 @@ O caminho esperado continua incluindo, conforme o modo e gate aplicável:
 
 ```text
 source/build reproduzivel
- -> Creator seguro
- -> mídia conforme contrato corrente
+ -> imagem oficial completa, quando implementada
+ -> gravação externa pelo usuário
  -> UEFI/boot
  -> rede quando necessária
  -> aquisicao/verificacao de release

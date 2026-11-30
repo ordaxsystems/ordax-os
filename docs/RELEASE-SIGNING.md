@@ -155,7 +155,7 @@ The step requires a stable public HTTPS envelope URL with no query/fragment, a f
 
 When the operator host cannot provide the filesystem durability primitives required by the source-owned agent, `.github/workflows/canonical-v4-materialization.yml` runs the same materialize-then-verify sequence on the pinned Linux CI executor. Dispatch it with the exact signed source commit and versioned canonical HTTPS envelope URL. It checks out that same source commit, builds the release agent from it, uses the repository's pinned public trust, and preserves the same receipt schema; it does not activate a release or touch physical media. The resulting receipt feeds step 7 without changing its verification rules.
 
-The materialization proof remains **non-activating and non-physical**. It fails if the fresh proof root contains `current`, `known-good`, `candidate` or an activation transaction, and it has no USB-target parameter. The proof therefore closes only the canonical signed/materializable-release boundary; physical-media authority and target confirmation stay separate.
+The materialization proof remains **non-activating and non-physical**. It fails if the fresh proof root contains `current`, `known-good`, `candidate` or an activation transaction, and it has no USB-target parameter. The proof therefore closes only the canonical signed/materializable-release boundary; there is no active physical-media writer or target-confirmation path after ADR-032.
 
 After steps 5 and 6 both succeed, step 7 binds their receipts into one final non-physical proof:
 
@@ -177,21 +177,11 @@ handoff that says the operator-controlled canonical signing proof and canonical 
 proof refer to exactly the same Stable v4 release. Fresh v4 physical-media authorization remains a
 separate later gate.
 
-Before owner authorization can even be preflighted, copy/bind that **public** aggregate receipt into
-the repository through the non-destructive Creator boundary:
+## Boundary after Creator retirement
 
-```powershell
-python tools/creator/bind_canonical_v4_release_proof.py <path-to-canonical-v4-release-proof.json>
-```
+Step 7 is the last available proof in this release-signing path. It verifies that the signed handoff and canonical materialization refer to the same release; it does not authorize activation or any physical-media operation.
 
-The binder requires the pinned canonical public trust, the exact three v4 artifacts, stable HTTPS
-envelope identity, matching manifest/envelope digests and safe false activation/physical flags. It
-copies only the public proof receipt to `docs/evidence/canonical-v4-release-proof.json`, binds the
-receipt SHA-256 plus source commit/manifest/envelope identity into physical-authorization schema v3,
-and advances only to `blocked-explicit-physical-authorization-pending`. It never selects a target,
-authorizes a write, invokes the writer or materializes a physical candidate. After binding, run
-`python tools/creator/authorize_physical_write.py check`; fresh owner consent remains a separate,
-later decision.
+The Creator binder, physical writer and physical-authorization tooling were retired under ADR-032. There is no supported OrdaX command to bind this proof to a USB writer, select a physical target or authorize disk writes. Do not use the former `tools/creator/*` commands. The future image + Rufus proposal is documentation only; a complete distribution image does not exist today.
 
 ## Private-key boundary
 
@@ -202,7 +192,7 @@ The private key:
 - is never printed by the CLI;
 - is never copied into a trust file or envelope;
 - is never accepted from the repository as canonical custody;
-- must not be committed, uploaded as a build artifact, placed on the USB seed or shipped inside OrdaX Desktop.
+- must not be committed, uploaded as a build artifact, placed on removable media or shipped inside OrdaX Desktop.
 
 All outputs use exclusive creation. Existing files are never silently replaced.
 
@@ -261,7 +251,7 @@ Signer support does not authorize publication, activation or physical-media writ
 
 The step-7 canonical v4 aggregate receipt requires JSON booleans and positive
 integer artifact sizes without PowerShell coercion. It emits UTF-8 without BOM
-under both Windows PowerShell 5.1 and PowerShell Core so the Creator binder can
+under both Windows PowerShell 5.1 and PowerShell Core so the canonical proof validator can
 validate and preserve its exact bytes and SHA-256 without an encoding rewrite.
 Execution tests use synthetic public receipts in temporary directories; they
 do not sign releases or satisfy the canonical or physical proof gates.

@@ -1,6 +1,6 @@
 # Release Trust Bootstrap
 
-Status: CANONICAL PUBLIC TRUST PINNED — PHYSICAL WRITE NOT AUTHORIZED
+Status: CANONICAL PUBLIC TRUST PINNED — NO PHYSICAL WRITER
 
 This owner contains only the canonical public trust material required to authenticate signed OrdaX release envelopes. The exact anchor is pinned by `docs/contracts/minimal-bootstrap.json`; no private signing material belongs here.
 
@@ -15,10 +15,10 @@ The release acquisition agent expects schema `prototype-ordax.release-trust/1`, 
 ## Security boundary
 
 - private release-signing keys are never stored in this repository;
-- private signing keys are never shipped in the Creator payload or device bootstrap;
+- private signing keys are never shipped in any release artifact or device bootstrap;
 - the pinned public trust anchor is versioned only because its corresponding private signing key has an explicit owner outside the repository and recovery was cryptographically proven;
-- a random, disposable or CI-ephemeral key must not be promoted as the physical trust anchor;
-- public trust promotion does not authorize physical media mutation; Creator physical authorization remains blocked until fresh explicit Stable/MVP owner authorization and the remaining physical gates pass.
+- a random, disposable or CI-ephemeral key must not be promoted as the canonical release trust anchor;
+- public trust promotion does not authorize physical media mutation. No OrdaX physical-media writer or authorization flow exists after ADR-032.
 
 `tools/release-signing/` provides standard-library tooling to generate an external PKCS#8 Ed25519 key during an explicit operator ceremony, derive the public trust JSON from an existing external private key, and sign exact release-manifest bytes. The tool does not make a key canonical merely by generating it.
 
@@ -41,7 +41,7 @@ PRIVATE_KEY_IN_GIT=NO
 
 The public file was derived from the actual external private key, independently recovered from an encrypted backup, and the recovered key produced a signing proof verified against this public anchor. The exact public bytes are now bound in `docs/contracts/minimal-bootstrap.json`.
 
-A CI-only test key may still be used by isolated protocol tests, but it remains test-scoped and can never replace or satisfy the canonical physical bootstrap identity.
+A CI-only test key may still be used by isolated protocol tests, but it remains test-scoped and can never replace or satisfy the canonical canonical release trust identity.
 
 See `docs/RELEASE-SIGNING.md`.
 
@@ -51,4 +51,4 @@ The immutable bootstrap anchor remains the initial root of release trust. A sepa
 
 The protocol binds an exact current-trust SHA-256, monotonic sequence, successor key id/public key and canonical successor-trust SHA-256, then requires an Ed25519 signature by the current trusted key. Signer and release-agent verification exist and fail closed.
 
-This is **not yet device activation**. No installed OrdaX may silently replace its effective trust anchor from this protocol until persistent monotonic trust state, atomic activation and bootstrap effective-trust selection are implemented and proven. The first controlled physical MVP proof does not depend on production rotation.
+This is **not yet device activation**. No installed OrdaX may silently replace its effective trust anchor from this protocol until persistent monotonic trust state, atomic activation and bootstrap effective-trust selection are implemented and proven. Production release verification does not depend on activating trust rotation.

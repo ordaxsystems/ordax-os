@@ -40,24 +40,22 @@ if (($ToolkitProvenanceItem.Attributes -band [IO.FileAttributes]::ReparsePoint) 
     throw 'Toolkit provenance may not be a reparse point or symlink.'
 }
 $ToolkitProvenance = Get-Content -LiteralPath $ToolkitProvenancePath -Raw | ConvertFrom-Json
-if ($ToolkitProvenance.'$schema' -ne 'prototype-ordax.windows-prototype-toolkit/2' -or
-    $ToolkitProvenance.status -ne 'candidate') {
+if ($ToolkitProvenance.'$schema' -ne 'prototype-ordax.windows-release-trust-toolkit/1' -or
+    $ToolkitProvenance.status -ne 'ready') {
     throw 'Toolkit provenance schema or status is invalid.'
 }
 if ($ToolkitProvenance.source_repository -ne 'ordaxsystems/ordax-os' -or
     $ToolkitProvenance.source_event -ne 'push' -or
     $ToolkitProvenance.source_ref -ne 'refs/heads/main' -or
     $ToolkitProvenance.canonical_trust_ceremony_eligible -ne $true) {
-    throw 'Canonical trust ceremony requires a toolkit produced by an eligible push of the canonical main branch.'
+    throw 'Canonical trust ceremony requires a toolkit produced by a verified push of the canonical main branch.'
 }
 $TrustPrerequisites = $ToolkitProvenance.canonical_trust_prerequisites
 if ($null -eq $TrustPrerequisites -or
-    $TrustPrerequisites.portable_runtime_v3_direct_kernel_proven -ne $true -or
-    $TrustPrerequisites.portable_runtime_v3_uefi_ovmf_proven -ne $true -or
-    $TrustPrerequisites.portable_v3_one_shot_failure_fallback_proven -ne $true -or
-    $TrustPrerequisites.portable_writer_v2_implemented_fail_closed -ne $true -or
-    $TrustPrerequisites.physical_authorization_still_fail_closed -ne $true) {
-    throw 'Canonical trust ceremony toolkit does not contain the required Portable runtime-v3, one-shot fallback and fail-closed writer prerequisites.'
+    $TrustPrerequisites.release_signer_built -ne $true -or
+    $TrustPrerequisites.public_trust_policy_present -ne $true -or
+    $TrustPrerequisites.private_key_excluded -ne $true) {
+    throw 'Release trust toolkit is incomplete or includes forbidden private key material.'
 }
 $ToolkitSourceCommit = [string]$ToolkitProvenance.source_commit
 if ($ToolkitSourceCommit -notmatch '^[0-9a-f]{40}$') {

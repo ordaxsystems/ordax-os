@@ -1,6 +1,6 @@
 {
   "$schema": "prototype-ordax.native-esp/1",
-  "status": "candidate-proof-defined-execution-pending",
+  "status": "architecture-reference-only-no-installer",
   "physical_write_authorized": false,
   "bootloader": {
     "shared_source_contract": "boot/esp/source.json",
@@ -54,15 +54,15 @@
     "portable-usb-entry-reuse"
   ],
   "proof": {
-    "entry-rendering": "pending-ci",
-    "artifact-byte-verification": "pending-ci",
-    "fat32-disposable-materialization": "pending-ci",
-    "qemu-uefi-boot": "pending",
-    "physical-native-boot": "pending",
-    "disposable_esp_contract": "docs/contracts/native-esp-proof.json"
+    "entry_rendering": "not-scheduled-without-native-installer",
+    "artifact_byte_verification": "not-scheduled-without-native-installer",
+    "fat32_disposable_materialization": "not-scheduled-without-native-installer",
+    "qemu_uefi_boot": "not-proven",
+    "physical_native_boot": "not-proven"
   },
-  "product_scope": "post-mvp-foundation",
+  "product_scope": "deferred-foundation",
   "mvp_blocker": false,
   "mvp_user_facing": false,
-  "foundation_retained": true
+  "foundation_retained": false,
+  "distribution_writer": "none-retired"
 }

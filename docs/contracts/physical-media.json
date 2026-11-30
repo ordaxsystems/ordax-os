@@ -2,7 +2,7 @@
   "$schema": "prototype-ordax.physical-media/1",
   "status": "prototype-proof-only",
   "scope": "capacity-independent-bootstrap-seed-and-disposable-proof",
-  "prepared_target_contract": "docs/contracts/physical-prepared-media.json",
+  "prepared_target_contract": "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md",
   "physical_write_allowed": false,
   "partition_table": "gpt",
   "logical_sector_bytes": 512,
@@ -36,8 +36,8 @@
   ],
   "filesystem_capacity": {
     "seed_partition_policy": "fill-remaining-usable-within-proof-image",
-    "final_target_partition_policy": "defined-by-docs/contracts/physical-prepared-media.json",
-    "seed_ext4_policy": "may-remain-smaller-than-final-target-ORDAX-partition",
+    "final_target_partition_policy": "future-official-image-layout-not-yet-proven",
+    "seed_ext4_policy": "bootstrap-only-capacity-limited-seed",
     "normal_boot_growth_owner": "bootstrap/initramfs/source.json#storage_growth",
     "normal_boot_growth_target": "largest-valid-ext4-size-within-bounded-ORDAX-block-device",
     "maximum_unusable_tail": "less-than-one-ext4-block-group-when-upstream-resize2fs-matches",
@@ -62,7 +62,6 @@
     "boot-time-ext4-growth-matches-upstream-resize2fs-maximum-within-bounded-ORDAX",
     "boot-time-ext4-growth-preserves-existing-file-content",
     "recovery-never-grows-filesystem",
-    "final-target-layout-is-governed-by-physical-prepared-media-contract",
     "physical-write-remains-blocked-by-this-proof-contract"
   ]
 }

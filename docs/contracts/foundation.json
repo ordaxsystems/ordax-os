@@ -141,7 +141,6 @@
     "camera_and_media_capabilities_allowed": true,
     "biometric_gate_allowed": true,
     "raw_disk_access_allowed": false,
-    "usb_creator_capability": false,
     "arbitrary_privileged_command_api_allowed": false,
     "store_or_signed_platform_updates_required": true
   },
@@ -151,7 +150,6 @@
     "is_ordax_operating_system": false,
     "shared_surface_required": true,
     "signed_updates_required": true,
-    "usb_creator_capability": true,
     "raw_host_disk_access_by_default": false,
     "privileged_helper_only_when_required": true,
     "arbitrary_privileged_command_api_allowed": false,
@@ -238,11 +236,12 @@
     "bash_required": false,
     "specific_linux_distribution_required": false,
     "specific_desktop_os_required": false,
-    "shared_creator_core_required": true,
-    "creator_is_desktop_capability": true,
     "thin_platform_adapters_allowed": true,
     "platform_policy_forks_allowed": false,
-    "end_user_kernel_toolchain_required": false
+    "end_user_kernel_toolchain_required": false,
+    "shared_usb_writer_core_required": false,
+    "usb_distribution": "future-complete-official-image-plus-external-writer",
+    "complete_official_usb_image_available": false
   },
   "remote_control": {
     "required_for_bootstrap": false,

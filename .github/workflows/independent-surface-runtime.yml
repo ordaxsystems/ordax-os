@@ -166,7 +166,7 @@ jobs:
       ORDAX_SURFACE_PERSISTENT_WORK_ROOT: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main' && vars.ORDAX_SURFACE_RUNNER_LABEL != '' && vars.ORDAX_SURFACE_PERSISTENT_WORK_ROOT || '' }}
       ORDAX_SURFACE_BUILD_WORK_ROOT: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main' && vars.ORDAX_SURFACE_RUNNER_LABEL != '' && vars.ORDAX_SURFACE_BUILD_WORK_ROOT || '' }}
     # One actual EROFS producer for one exact source revision across both
-    # Creator and Independent Surface workflows; don't compile it twice.
+    # The OS release pipeline and Independent Surface proof share the canonical producer; don't compile it twice.
     concurrency:
       group: ordax-surface-producer-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: false

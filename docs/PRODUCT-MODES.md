@@ -2,7 +2,7 @@
 
 Status: CANONICAL FOR PROTOTYPE
 
-## One product, five execution modes
+## One product, supported and future execution modes
 
 OrdaX is one product with one identity, one Surface, one application model and shared synchronized state.
 
@@ -11,27 +11,27 @@ OrdaX Web
    -> OrdaX Mobile (Android / iPhone; Tablet por layout responsivo)
    -> OrdaX Desktop
    -> OrdaX OS — USB
-   -> OrdaX OS — Nativo
+   -> OrdaX OS — Native Disk (future identity only; unavailable)
 ```
 
-These are capability targets, not separate products or forks. The stable internal IDs remain `web`, `mobile`, `desktop`, `usb` and `native-disk`. The public names and version ownership are defined once in `system/contracts/product-family.mjs` (registered by `docs/contracts/branding.json`); the machine-readable capability policy stays in `docs/contracts/product-capabilities.json`.
+These are capability targets, not separate products or forks. The stable internal IDs remain `web`, `mobile`, `desktop`, `usb` and `native-disk`; native-disk is reserved for a future installed runtime and has no active installer or distribution path. The public names and version ownership are defined once in `system/contracts/product-family.mjs` (registered by `docs/contracts/branding.json`); the machine-readable capability policy stays in `docs/contracts/product-capabilities.json`.
 
-**OrdaX OS** is the bootable operating system, with **USB** and **Nativo** as installation/execution variants of the *same OS*, not independent version series. **OrdaX Mobile** is an Android/iOS client app, not a mobile operating system. **OrdaX Tablet** may be a responsive presentation of the same Mobile mode; it does not create a sixth mode or another app source. **OrdaX Studio** is an application distributed through the Apps owner, not an execution mode. The public portal is not OrdaX Web.
+**OrdaX OS** is the bootable operating system. USB is the implemented boot/runtime path; Native Disk is reserved as a future execution identity, not an implemented installation variant. **OrdaX Mobile** is an Android/iOS client app, not a mobile operating system. **OrdaX Tablet** may be a responsive presentation of the same Mobile mode; it does not create a sixth mode or another app source. **OrdaX Studio** is an application distributed through the Apps owner, not an execution mode. The public portal is not OrdaX Web.
 
 Version numbering is not inferred from platform names. The OS modes share the real prototype version from `system/contracts/product-version.mjs`. Web, Mobile and Desktop may advance their own package/deployment versions independently **when their actual verified artifacts exist**; this contract assigns no hypothetical APK, desktop installer or Web release version. Availability and public download authorization remain with the respective release owners, not branding.
 
 ## MVP integration scope versus enabled public modes
 
-The **implementation scope** of the integrated MVP includes every materially started capability across OS, Apps, Runtime and Platform, including the OrdaX Native installer for SSD/NVMe/HDD. An implemented source slice is not automatically an authorized public feature.
+The integrated MVP includes capabilities owned by OS, Apps, Runtime and Platform. The Native Disk installer for SSD/NVMe/HDD was retired by ADR-032 and is not part of the current launch baseline.
 
 ```text
 Current public-candidate execution: USB only (not yet public release)
-Integrated MVP target:            USB plus Native disk, after independent gates
+Integrated MVP target:            current OS capabilities; no disk installer
 Other initiated modes/capabilities: inventory, integrate, test and promote by capability
-Currently unavailable:           no fabricated Mobile APK, Native APPLY or public device runtime
+Currently unavailable:           Native disk installation, Mobile APK and public device runtime
 ```
 
-Machine-readable `stable-mvp` still describes **current activation**: USB-only, Native capability disabled, internal-disk destructive writes forbidden. These flags must remain fail-closed until verified install, first-boot health, rollback/recovery and explicit per-target authorization are implemented and proven. The target scope in `MVP.md` does not bypass those runtime gates.
+Machine-readable `stable-mvp` describes **current activation**: USB-only, Native capability disabled and internal-disk destructive writes forbidden. The Native installer was retired by ADR-032. No later release may reactivate it implicitly; any future return requires a separate product decision and a complete signed distribution image.
 
 ### 1. OrdaX Web
 
@@ -49,9 +49,9 @@ Android- and iOS-specific behavior must remain behind the mobile capability adap
 
 A normally installed desktop application for Windows first, with other host platforms allowed later. It is the intermediate tier between browser/mobile access and the bootable operating system.
 
-It provides capabilities a browser cannot safely or reliably provide, including controlled local filesystem access, native notifications, background tasks where allowed, local application integration and signed application updates. It may **launch or present** the independent OrdaX Creator experience, but it does not own Creator Core, raw-media policy or physical-write authority.
+It provides capabilities a browser cannot safely or reliably provide, including controlled local filesystem access, native notifications, background tasks where allowed, local application integration and signed application updates. Desktop does not contain an OS installer, USB writer or raw-disk preparation flow.
 
-OrdaX Desktop is not the OrdaX operating system and must never own raw host hardware by default. Removable-media preparation belongs to `ordaxsystems/ordax-os/creator/` and remains behind its narrow, explicitly authorized target/write/readback boundary.
+OrdaX Desktop is not the OrdaX operating system and must never own raw host hardware by default. Creator and its physical writer were retired under ADR-032. A future complete OS image may be written by an external tool such as Rufus, but that image does not exist yet; see `docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md`.
 
 ### 4. OrdaX OS — USB
 
@@ -61,13 +61,13 @@ Boots the real OrdaX operating system from removable media. It owns the machine 
 
 USB and Native Disk deliberately share the same signed `system.tar`, Surface source and Native adapter. Their execution mode is **not** inferred from bus type, filesystem layout or the presence of an installer helper.
 
-USB and Native Disk use the same computer/notebook form factor across Central,
+The OS uses the same computer/notebook form factor across Central,
 the desktop workspace and app windows. They must not switch to phone/tablet
 navigation or replace the desktop sidebar and taskbar when viewport width
 changes. A narrow host or app window may compact or scroll the existing desktop
 composition while preserving its hierarchy. Phone-width browser layouts belong
 to OrdaX Web; a future OrdaX Mobile client is a separate execution mode, never a
-mobile rendering of USB/Native.
+mobile rendering of the OS.
 
 The bootstrap carries one explicit, hash-pinned marker:
 
@@ -82,13 +82,13 @@ usb
 native-disk
 ```
 
-The bootstrap exports that value as `ORDAX_PRODUCT_MODE`; guardian, supervisor and Surface preserve it. In the **currently active Stable/MVP profile**, Native installation remains unavailable even though its technical foundation is present. A later release within the integrated MVP cycle may activate it only through explicit product/hardware/security gates and authorization.
+The bootstrap exports that value as `ORDAX_PRODUCT_MODE`; guardian, supervisor and Surface preserve it. In the currently active Stable/MVP profile, Native disk installation is unavailable and its installer was retired by ADR-032. No current release flow activates this mode.
 
-The future installer writes `native-disk` into the target bootstrap as part of installation materialization. This remains configuration of one product mode, not a code or release fork.
+The `native-disk` marker is reserved for a future distribution design. No current OrdaX tool writes it onto an installed target.
 
-### 5. OrdaX OS — Nativo — integrated MVP target, not yet available
+### 5. OrdaX OS — Native Disk — future identity only
 
-Installs the OrdaX operating system to SSD/NVMe/HDD using the shared signed release and a whole-disk, informed-destructive-consent flow. This work is **in scope for the integrated MVP**, while physical APPLY, boot without USB and recovery are not yet homologated; therefore the mode is **not yet an available user-facing capability**.
+No Native disk installer, target selector or whole-disk APPLY implementation exists. The Creator-based path was removed under ADR-032. Do not present Native disk installation as an MVP feature; any future return requires a separate product decision and a complete signed image.
 
 ## One account across all devices
 
@@ -101,7 +101,7 @@ one OrdaX account
   -> iPhone/iPad
   -> Windows Desktop
   -> OrdaX USB
-  -> OrdaX Native
+  -> future Native Disk runtime (not available)
 ```
 
 When cross-device services are implemented, signing in on another supported device may restore the safe synchronized portion of the user's environment according to account entitlements and device capability.
@@ -126,7 +126,7 @@ ordax-os/system/
 ordax-os/desktop/    # Windows Electron/NSIS host, same-commit OS composition
 ```
 
-Target adapters inside the OS remain `web`, `mobile`, `desktop` and `native`; they implement capabilities, not alternate source ownership. `mobile` owns Android/iOS capability differences; `native` is shared by USB and internal OrdaX installations wherever the capability is genuinely the same.
+Target adapters inside the OS remain `web`, `mobile`, `desktop` and `native`; they implement capabilities, not alternate source ownership. `mobile` owns Android/iOS capability differences; `native` is the runtime adapter used by the booted OS. It may be reused by a future installed mode, but no internal-disk installer exists.
 
 A compatible visual/app change can integrate in its owner without immediately changing every consumer. A new product candidate explicitly adopts exact compatible revisions through contracts/locks/artifacts. Forbidden architecture includes copied app trees, duplicate Surface source, downstream transitive pins and mode-specific UI forks. Thin bridges are allowed only for genuine platform APIs and must not become a second product source.
 
@@ -149,7 +149,7 @@ phone camera/microphone/location/sensors
  -> authorized OrdaX app or device
 ```
 
-Examples include using the phone camera as a future virtual webcam on Desktop/Native, using the
+Examples include using the phone camera as a future virtual webcam on Desktop/OS, using the
 phone microphone as OrdaX Intelligence voice input, capturing documents directly into a Space and
 finding account-owned devices with explicit location opt-in.
 
@@ -167,7 +167,7 @@ Biometric authentication may gate local access to a session or secret, but it do
 
 ## Desktop security boundary
 
-The Desktop application separates its unprivileged UI/runtime from host integrations and consumes only bounded capabilities. **Raw removable-media access is not a general Desktop capability**: Creator owns target discovery/revalidation, explicit consent, write and readback. Desktop may invoke that product boundary without absorbing its privileged helper or policy.
+The Desktop application separates its unprivileged UI/runtime from host integrations and consumes only bounded capabilities. **Raw removable-media access is not a Desktop capability.** Creator and the OrdaX physical writer were retired under ADR-032; Desktop has no target discovery, disk write or media-preparation path.
 
 ## Update model
 
@@ -177,8 +177,8 @@ All modes evolve from versioned source, but installation mechanics differ:
 Web       -> deployment refresh
 Mobile    -> signed/store application update
 Desktop   -> signed application update
-USB       -> verified OrdaX release activation
-Native    -> verified OrdaX release activation
+USB       -> verified OrdaX release activation within the running OS
+Native Disk -> no installer or distribution path is currently implemented
 ```
 
 Client application updates and OrdaX OS releases are distinct delivery channels. Their candidates may reference compatible revisions from different canonical repositories; identical Git commits/HEADs are neither required nor meaningful across owners.
@@ -216,7 +216,7 @@ OrdaX Edge Runtime is **not** a sixth product mode and does not add another Surf
 headless infrastructure role used when a local physical device needs an always-on bridge.
 
 ```text
-OrdaX Web / Mobile / Desktop / USB / Native
+OrdaX Web / Mobile / Desktop / USB / future Native Disk
              |
              v
         OrdaX Cloud
@@ -259,7 +259,7 @@ OrdaX Web / Mobile
   -> optionally create OrdaX USB inside Desktop
   -> boot OrdaX USB
   -> restore synchronized environment
-  -> optionally install OrdaX Native on SSD/HD
+  -> Native Disk installation is not available; no install action exists
 ```
 
 The goal is continuity of identity, Surface, apps and safe synchronized user state across every tier while keeping each environment's authority boundary explicit.

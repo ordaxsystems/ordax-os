@@ -52,26 +52,6 @@ The adapter deliberately does not use an anchor/download handoff as proof of per
 
 The adapter does not create a new host endpoint, bypass the user-space root, overwrite existing files or introduce remote transport. Surface wiring and the explicit user action that invokes this port remain separate responsibilities.
 
-## Native installation capability
+## Native installation capability — retired
 
-The product capability `creator.native-install` belongs only to the OrdaX USB mode for the MVP. Declaring the capability in the product contract does not mean that destructive host support is already implemented.
-
-The adapter must eventually provide a narrow, read-only target-discovery boundary to the shared Creator Core:
-
-```text
-native host block-device metadata
- -> stable target identity
- -> source-boot-media classification
- -> Creator Core confirmation fingerprint
- -> exact target-bound install plan
-```
-
-The shared Surface must never receive raw block-device handles or arbitrary command execution. Until the adapter can enumerate and revalidate the exact target and the apply gate is authorized, the installation action remains unavailable/fail-closed.
-
-### Read-only installer target port
-
-`system/adapters/native/native-install-targets.mjs` implements the neutral `ordax.native-install-targets-port/1` contract only when the host session reports `productMode=usb` and the private signed-helper broker is available.
-
-The Surface receives model, transport, capacity, safety flags and the opaque confirmation fingerprint only. Stable device IDs, WWIDs, serial numbers, raw block-device paths and source-boot paths remain below the adapter boundary.
-
-This port has no write/apply method. Its presence is not proof that Native installation APPLY is implemented or authorized.
+The `creator.native-install` capability, Native target-discovery broker and Creator-backed installation flow were retired under ADR-032. This adapter exposes no physical-disk installation port, raw block-device handle or destructive apply method. Do not restore the removed `native-install-targets.mjs` path. Any future installation model requires a separate product decision and a complete signed image; the only current distribution proposal is `docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md`.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline proof of Creator preseeded, immutable Owner Surface slot."""
+"""Offline proof of a preseeded, immutable Owner Surface slot."""
 
 import importlib.util
 import hashlib
@@ -167,7 +167,7 @@ class OwnerOfflineSurfacePreseedTests(unittest.TestCase):
             OWNER.preseed(self.repo, self.assembly, self.rootfs, self.sha)
         self.assertFalse((self.rootfs / "state/ordax/releases" / self.sha).exists())
 
-    def test_cannot_write_outside_disposable_creator_rootfs(self):
+    def test_cannot_write_outside_disposable_owner_rootfs(self):
         foreign = self.repo.parent / "foreign"
         foreign.mkdir()
         with self.assertRaises(OWNER.PreseedError):

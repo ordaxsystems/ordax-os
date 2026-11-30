@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Preseed exact pinned visual Surface in an OFFLINE Owner/Development USB image.
 
-This runs on the Creator build host against the disposable, file-backed
+This runs in the OS-owned Owner/Development composition process against the disposable, file-backed
 out/dev-base/rootfs, never on a physical device or at runtime. The result is
 the same Supervisor-owned immutable release slot used after Git updates.
 """
@@ -58,7 +58,7 @@ def preseed(repo: Path, assembled: Path, rootfs: Path, sha: str) -> dict:
         raise PreseedError("Owner OS checkout not at exact candidate commit")
     expected_rootfs = repo / "out/dev-base/rootfs"
     if rootfs != expected_rootfs or rootfs.is_symlink() or not rootfs.is_dir():
-        raise PreseedError("only the Creator's disposable out/dev-base/rootfs is writable")
+        raise PreseedError("only the disposable Owner/Development out/dev-base/rootfs is writable")
     if assembled == rootfs or assembled == repo or assembled.is_symlink():
         raise PreseedError("assembled source and target must be separate regular trees")
     source = assembled / "system"
@@ -77,7 +77,7 @@ def preseed(repo: Path, assembled: Path, rootfs: Path, sha: str) -> dict:
         raise PreseedError("assembled Surface source receipt does not match exact OS lock")
     checkout = rootfs / "workspace/ordax"
     if not checkout.is_dir() or git_head(checkout) != sha:
-        raise PreseedError("Creator preloaded Git checkout differs from release owner")
+        raise PreseedError("preloaded Owner/Development Git checkout differs from the release owner")
     status = subprocess.run(
         ["git", "-c", f"safe.directory={checkout}", "-C", str(checkout), "status", "--porcelain"],
         capture_output=True, text=True, check=True,

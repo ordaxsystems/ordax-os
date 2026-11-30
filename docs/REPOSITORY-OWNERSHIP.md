@@ -124,7 +124,6 @@ Não é owner de:
 - source visual da Surface, que pertence ao mesmo OS em `system/surface/` e é consumido pelo host sem segundo pin;
 - serviços Native, contratos sistêmicos, kernel/boot ou lifecycle de componentes, que permanecem no OS;
 - Runtime/Computer Control local, que pertence a `ordax-runtime`;
-- Creator Core/política de mídia;
 - Product MCP/grants remotos.
 
 Desktop consome a composição da **mesma revisão Git do OS**; não mantém pins independentes de Surface, Apps ou Intelligence quando esses componentes já são transitivos ao candidato OrdaX.
@@ -138,13 +137,9 @@ Os entrypoints Vercel de Conta e OAuth apenas expõem as APIs existentes em `api
 
 A origem Git `ordaxsystems/ordax-site` já está arquivada e contém somente `README.md` na ponta de suas branches; os commits históricos foram preservados. Nenhum código ativo deverá retornar a esse repositório.
 
-### 8. Creator no monorepo ordax-os/creator/
+### 8. Distribuição inicial USB — proposta futura
 
-**Owner ativo:** ordaxsystems/ordax-os/main, módulo creator/.
-
-O aplicativo Win32, Go Core, consumidores assinados e adaptadores físicos pertencem ao mesmo commit do OS. Os produtores de mídia e provas continuam exclusivamente em tools/creator/; assinatura, autorização de escrita física e trust permanecem nos contratos e publicadores do OS, com os gates já existentes. Não manter Core Go, criador ou atualizador paralelo em desktop/, tools/creator/ ou repositório Git externo.
-
-O repositório histórico ordaxsystems/ordax-creator foi arquivado após a migração verificada do executável Windows, do sincronizador local e da publicação. Sua `main` contém apenas README de encaminhamento, preservando o histórico Git; o código e os releases ativos pertencem a `ordax-os/creator/`. A consolidação de fonte não autoriza escrita física nem release Stable/MVP.
+O aplicativo Creator, seu Core e o gravador físico próprio foram aposentados e não possuem owner executável ativo. A distribuição futura por imagem oficial gravada com ferramenta externa está documentada exclusivamente em [ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md](proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md). Essa proposta não é implementação nem autorização de gravação.
 
 ### 9. OrdaX Intelligence — módulo canônico no OS
 
@@ -180,20 +175,6 @@ ordaxsystems/ordax-os/main:site/
 Web/Native consomem somente a fonte local, preservando verificação e rollback.
 `ordax-surface` é repositório histórico e não deve ser dependência de execução,
 compilação ou publicação.
-
-### Creator integrado com artefatos OS verificados
-
-```text
-ordaxsystems/ordax-os
-  -> Base / boot / componentes físicos / contratos / assinatura (owner produtor)
-  -> artefatos com proveniência verificável
-  -> creator/ (Core + UI + adaptadores Windows no mesmo commit)
-  -> verificação independente de integridade + gates de autorização física
-```
-
-O Creator **não** aciona rebuild da Base por mudar sua interface. A autorização
-para gravar mídia depende de assinatura, gates físicos e confirmação explícita,
-não da existência de um instalador do Creator ou de testes isolados.
 
 ### Desktop Windows como consumidor da composição
 
@@ -322,7 +303,7 @@ Atualizado em **2026-11-13**. Esta tabela resume roles; a autoridade executável
 | Apps first-party / Forge / Studio | `ordaxsystems/ordax-apps` | canônico |
 | Runtime / Device Host Windows | `ordaxsystems/ordax-runtime` | canônico |
 | Product MCP / Control Plane / connectors | `ordaxsystems/ordax-platform` | canônico |
-| Creator Core/UI/consumer Windows | ordaxsystems/ordax-os:creator/ | canônico; mídia/release produzidas pelo OS |
+| Distribuição USB por imagem + ferramenta externa | docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md | proposta futura; não implementada |
 | Site público | `ordaxsystems/ordax-os:site/` | canônico para apresentação/build público |
 | Intelligence portátil | `ordaxsystems/ordax-intelligence` | source candidate; autoridade ativa depende do lock/cutover do OS |
 | Incubação antiga | `washingtonmsdj/mcp-blender` | legado aposentado; não recebe novas features |

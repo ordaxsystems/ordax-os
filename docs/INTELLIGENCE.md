@@ -284,7 +284,7 @@ replaced without redefining the OrdaX Intelligence contract.
 ## MVP policy
 
 The Stable/MVP distribution is expected to include local inference by default
-as part of the product. It is **not** a Creator opt-out feature.
+as part of the product. It is **not** an installation-time omission toggle.
 
 This does not make AI boot-critical. A missing, incompatible or failed model
 must degrade Intelligence while the operating system, recovery, files and

@@ -44,7 +44,7 @@ for item in items:
         continue
     status, conclusion = item.get("status"), item.get("conclusion")
     # The Surface build uploads its verified EROFS before the independent QEMU
-    # job finishes. Do not make a Creator consumer wait for that unrelated job.
+    # job finishes. Do not make an unrelated OS consumer wait for that job.
     # An in-progress run is eligible only for a trusted canonical main push;
     # the actual artifact still requires exact fingerprint and SHA verification.
     finished = status == "completed" and conclusion == "success"

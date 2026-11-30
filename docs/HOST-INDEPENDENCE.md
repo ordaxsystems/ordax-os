@@ -1,86 +1,42 @@
 # Host Independence
 
-Status: CANONICAL FOR PROTOTYPE
+Status: POLÍTICA CANÔNICA DE BUILD E RUNTIME
 
-## Goal
+## Objetivo
 
-The OrdaX architecture must not require WSL, QEMU, PowerShell, Bash, a specific Linux distribution or a specific desktop operating system as a source authority or mandatory development/install dependency.
+O OrdaX não pode depender de WSL, QEMU, PowerShell, Bash, uma distribuição Linux específica ou um desktop específico como autoridade de código. Diferenças entre hosts devem ficar nos adapters necessários; source, contratos de produto, trust, integridade e comportamento pertencem aos owners canônicos.
 
-This does not mean hardware can be accessed without platform APIs. It means platform differences are isolated behind small adapters while the product logic, media format, verification rules and provisioning plan remain shared.
+## Build e runtime
 
-## Host-neutral cores and owners
+O fluxo de build reproduzível permanece:
 
-Portable behavior remains split by canonical owner rather than copied into one repository:
+    ordax-os/main
+      -> receita versionada
+      -> ambiente de build fixado
+      -> CI
+      -> testes e provenance
+      -> manifesto/hash/artefato
 
-```text
-ordaxsystems/ordax-os/creator/     # Creator Core + host adapters + media consumer
-ordaxsystems/ordax-os          # OS artifact/media contracts + producers/proofs
-ordaxsystems/ordax-os/desktop/ # Windows shell/packaging module; no raw-media ownership
-```
+O host Windows, Linux ou macOS do desenvolvedor não se torna source authority. Ferramentas de build locais são opcionais quando existir suporte ao host. Kernel, initramfs, boot, Surface e composição Native não devem depender de estado manual ou de uma máquina específica.
 
-Creator host adapters may use unavoidable Windows/Linux/macOS device APIs, but the **Creator Core in its own repository** owns target/media-consumer policy. OS-side `tools/creator/` may produce/verify payloads and release evidence but must not duplicate the independent Core. Desktop may launch Creator but must not implement a second privileged writer.
+## Distribuição inicial por USB
 
-## OrdaX Creator
+O OrdaX Creator e o gravador físico próprio foram aposentados. O OS não mantém Core de escrita de disco, app Windows de instalação, target-discovery de instalador ou updater de mídia.
 
-The intended end-user media-preparation product is one canonical module with a separate user-facing app: `OrdaX Creator` (`ordaxsystems/ordax-os/creator/`).
+A proposta futura é uma única imagem oficial completa e assinada, gravada com uma ferramenta externa como Rufus. Ela ainda não está implementada. O seed atual é bootstrap, não uma imagem completa de instalação. A estrutura futura está em docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md.
 
-Responsibilities:
+A ferramenta externa de gravação será somente um mecanismo para escrever bytes em mídia. Não será owner de releases, signing, verificação, ativação ou recuperação. Depois do primeiro boot, o OrdaX continua usando o Supervisor como único owner de atualização, saúde, rollback e recuperação.
 
-1. identify target media safely;
-2. download or select signed OrdaX artifacts;
-3. verify integrity/authenticity;
-4. create the canonical two-partition layout;
-5. materialize the bootstrap and selected release;
-6. verify writes;
-7. preserve the Native SSD/NVMe/HDD installation foundation for explicit post-MVP activation, without exposing it in the Stable/MVP product;
-8. never depend on WSL or a user-installed Linux environment.
+## QEMU e shell
 
-Different host builds may use different OS APIs internally, but they expose the same behavior and consume the same contracts.
+QEMU é infraestrutura opcional de teste, não dependência do produto. Builds ou testes específicos de boot podem usá-lo quando forem causalmente necessários; isso não torna QEMU requisito da máquina do usuário.
 
-## Build independence
+Shell e PowerShell podem ser wrappers operacionais pequenos. Não podem se tornar a única implementação de política de produto, identidade, verificação de release ou atualização.
 
-A user preparing the MVP OrdaX USB must not need a kernel toolchain, WSL or QEMU. Future Native installation must preserve the same host-independence rule when activated post-MVP.
+## Invariantes
 
-Official kernel/initramfs artifacts can be built by reproducible CI/build infrastructure from source contracts, signed, and then consumed by OrdaX Creator.
-
-Developers may build locally when their host supports the required toolchain, but local build capability is optional rather than an architectural dependency.
-
-## QEMU policy
-
-QEMU is optional test infrastructure, never an architectural requirement.
-
-```text
-QEMU_REQUIRED_FOR_PRODUCT=NO
-QEMU_REQUIRED_FOR_CREATOR=NO
-QEMU_REQUIRED_FOR_SOURCE_AUTHORITY=NO
-```
-
-Disposable emulation may be used when useful, but equivalent contracts must also support static image verification, CI checks and real-hardware validation. No canonical source rule may assume QEMU exists.
-
-## Shell policy
-
-Portable core behavior must not be implemented only as shell scripts.
-
-Small shell/PowerShell launchers are acceptable as developer convenience wrappers, but they cannot be the only implementation of a canonical operation.
-
-## No duplicated platform product
-
-Platform adapters are infrastructure boundaries, not forks.
-
-Forbidden:
-
-```text
-creator-windows-with-its-own-policy
-creator-linux-with-different-policy
-```
-
-Required:
-
-```text
-shared Creator policy/core
-   -> Windows raw-device adapter
-   -> Linux raw-device adapter
-   -> macOS raw-device adapter
-```
-
-All adapters must pass the same conformance tests wherever the host permits the operation.
+- Uma responsabilidade possui um único owner.
+- Não criar app instalador, gravador ou updater próprio em paralelo.
+- Não assumir acesso a mídia física apenas porque o host é de desenvolvimento.
+- Verificar integridade e proveniência antes de ativar qualquer release.
+- Não anunciar uma imagem como pronta antes de comprovar o layout, boot, expansão, recovery e compatibilidade com capacidades de USB diferentes.

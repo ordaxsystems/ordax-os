@@ -44,7 +44,6 @@ server = host.NativeHostServer(
     network_session_dir=str(root / 'session'),
     product_mode='usb',
     distribution_profile='owner-development',
-    native_install_capability='disabled',
 )
 server.serve_forever(poll_interval=0.1)
 """

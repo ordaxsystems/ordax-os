@@ -9,7 +9,7 @@ const SEMVER_RE = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const PACK_KINDS = new Set(["bundled", "external"]);
 const PACK_POLICIES = new Set(["bundled-only", "component-scoped"]);
-const TARGET_KINDS = new Set(["app", "surface", "creator", "public-site"]);
+const TARGET_KINDS = new Set(["app", "surface", "public-site"]);
 const FORBIDDEN_RELEASE_AUTHORITY_FIELDS = Object.freeze([
   "capabilities",
   "requestedCapabilities",

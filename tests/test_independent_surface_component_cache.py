@@ -116,7 +116,7 @@ class IndependentSurfaceComponentCacheTests(unittest.TestCase):
             )
 
     def test_pinned_persistent_surface_producer_identity_is_shared_across_runners(self):
-        # A standalone producer can have its own image while QEMU/Creator use
+        # A standalone producer can have its own image while QEMU/OS consumers use
         # GitHub-hosted runner versions. Consumers verify provenance and bytes
         # independently rather than pretending their runner built the EROFS.
         with mock.patch.dict(os.environ, {

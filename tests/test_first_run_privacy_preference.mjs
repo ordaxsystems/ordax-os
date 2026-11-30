@@ -7,7 +7,6 @@ const contract = JSON.parse(await readFile(new URL("../docs/contracts/first-run.
 const firstRunSource = await readFile(new URL("../system/surface/ui/first-run.mjs", import.meta.url), "utf8");
 const assistantCaptureSource = await readFile(new URL("../system/services/memory/assistant-auto-capture.mjs", import.meta.url), "utf8");
 const captureSource = await readFile(new URL("../system/services/memory/capture.mjs", import.meta.url), "utf8");
-const preUsbAuditSource = await readFile(new URL("../tools/creator/pre_usb_nova_ordax_audit.py", import.meta.url), "utf8");
 
 test("First Run preserves the Settings-owned memory preference", () => {
   assert.equal(contract.privacy.owner, "preference-runtime");
@@ -24,12 +23,7 @@ test("First Run preserves the Settings-owned memory preference", () => {
   assert.doesNotMatch(firstRunSource, /draft\.memoryAutoCapture\s*=/);
 });
 
-test("memory services and pre-USB audit consume the same runtime privacy authority", () => {
+test("memory services consume the same runtime privacy authority", () => {
   assert.match(assistantCaptureSource, /memoryAutoCaptureEnabled\(preferences\.getSnapshot\(\)\)/);
   assert.match(captureSource, /memoryAutoCaptureEnabled/);
-  assert.ok(preUsbAuditSource.includes('privacy.get("owner") == "preference-runtime"'));
-  assert.ok(preUsbAuditSource.includes('privacy.get("memory_auto_capture_preference") == "memory.auto-capture"'));
-  assert.ok(preUsbAuditSource.includes('privacy.get("onboarding_step") is False'));
-  assert.ok(preUsbAuditSource.includes('"memoryAutoCapturePreference"'));
-  assert.ok(preUsbAuditSource.includes('preferences.getSnapshot()'));
 });

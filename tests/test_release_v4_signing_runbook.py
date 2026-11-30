@@ -69,7 +69,7 @@ class ReleaseV4SigningRunbookTests(unittest.TestCase):
         self.assertIn("RELEASE_MANIFEST_SCHEMA=", script)
         self.assertIn("RELEASE_BOUND_ARTIFACTS=", script)
         self.assertIn("system.erofs, native-surface-runtime.erofs and local-ai-runtime.erofs", script)
-        self.assertIn("Signing alone does not publish, activate, authorize physical media", script)
+        self.assertIn("Signing alone does not publish or activate a release and does not authorize physical media", script)
         self.assertNotIn("may be published with system.tar", script)
 
     def test_public_handoff_includes_official_release_agent_and_post_sign_verifier(self):
@@ -240,24 +240,16 @@ class ReleaseV4SigningRunbookTests(unittest.TestCase):
         self.assertFalse(contract["canonical_release_proof_boundary"]["physical_write_performed"])
         self.assertTrue(contract["next_boundary"]["canonical_proof_step_implemented"])
         self.assertTrue(contract["next_boundary"]["physical_media_authority_separate"])
-        handoff = contract["physical_authorization_handoff"]
-        self.assertTrue(handoff["canonical_release_proof_required"])
+        distribution = contract["physical_media_distribution"]
+        self.assertEqual(distribution["status"], "deferred-proposal-only")
         self.assertEqual(
-            handoff["canonical_release_proof_path"],
-            "docs/evidence/canonical-v4-release-proof.json",
+            distribution["proposal"],
+            "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md",
         )
-        self.assertEqual(
-            handoff["proof_binding_tool"],
-            "tools/creator/bind_canonical_v4_release_proof.py",
-        )
-        self.assertEqual(
-            handoff["authorization_contract_schema"],
-            "prototype-ordax.physical-write-authorization/3",
-        )
-        self.assertTrue(handoff["proof_must_be_bound_before_owner_authorization"])
-        self.assertFalse(handoff["physical_target_selection_performed"])
-        self.assertFalse(handoff["physical_write_authorized"])
-        self.assertFalse(handoff["physical_write_performed"])
+        self.assertFalse(distribution["complete_image_available"])
+        self.assertFalse(distribution["physical_write_authorized"])
+        self.assertFalse(distribution["physical_write_performed"])
+
 
     def test_bundle_and_pipeline_identify_v4_as_mvp_path(self):
         bundle = BUNDLE_DOC.read_text(encoding="utf-8")
@@ -269,7 +261,7 @@ class ReleaseV4SigningRunbookTests(unittest.TestCase):
             self.assertIn("release-manifest/4", text)
         self.assertIn("materialize-portable-v4", pipeline)
         self.assertIn("verify-portable-v4-exact", pipeline)
-        self.assertIn("separate physical-write authorization gate", pipeline)
+        self.assertIn("physical media distribution is deferred by ADR-032", pipeline)
 
 
 if __name__ == "__main__":

@@ -77,8 +77,14 @@ class SiteContractTests(unittest.TestCase):
         page = (ROOT / "public/download/index.html").read_text(encoding="utf-8")
         self.assertIn('href="/download/#desktop"', landing)
         self.assertIn('id="desktop"', page)
-        self.assertIn('id="creator"', page)
-        self.assertLess(page.index('id="desktop"'), page.index('id="creator"'))
+        self.assertIn('id="usb-distribution"', page)
+        self.assertLess(page.index('id="desktop"'), page.index('id="usb-distribution"'))
+        self.assertIn("A imagem completa ainda não está disponível.", page)
+        self.assertNotIn('id="creator"', page)
+        self.assertIn("foram aposentados", page)
+        self.assertNotIn("data-release-list", page)
+        self.assertNotIn("data-release-list", page)
+        self.assertNotIn("data-download-status", page)
         self.assertIn(build.DESKTOP_EVALUATION_WORKFLOW, page)
         self.assertEqual(page.count('href="' + build.DESKTOP_EVALUATION_WORKFLOW + '"'), 1)
         self.assertIn('target="_blank" rel="noopener noreferrer"', page)
@@ -124,8 +130,11 @@ class SiteContractTests(unittest.TestCase):
             'body[data-page="landing"] .landing-faq { grid-template-columns: minmax(0, 1fr); }',
             css,
         )
-        self.assertIn('class="journey-steps"', download)
-        self.assertLess(download.index('id="desktop"'), download.index('id="creator"'))
+        self.assertIn('class="usb-distribution-status"', download)
+        self.assertIn("ferramenta externa como Rufus", download)
+        self.assertNotIn('class="journey-steps"', download)
+        self.assertIn("foram aposentados", download)
+        self.assertLess(download.index('id="desktop"'), download.index('id="usb-distribution"'))
 
     def test_desktop_evaluation_link_allowlist_does_not_authorize_other_hosts(self):
         source = (ROOT / "scripts/build.py").read_text(encoding="utf-8")

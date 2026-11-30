@@ -8,13 +8,13 @@ Ela existe porque o repositório já possui vários planos históricos na raiz e
 
 ## Regra operacional atual — paralelismo por owner
 
-Este hub **não define uma fila global de produto**. A regra vigente é a mesma de ADR-031: owners independentes avançam em paralelo e sincronizam somente quando existe adoção real de contrato, artefato ou revisão. Desktop, USB/Creator, Surface, Apps, Site e Intelligence não bloqueiam uns aos outros por padrão.
+Este hub **não define uma fila global de produto**. A regra vigente é a mesma de ADR-031: owners independentes avançam em paralelo e sincronizam somente quando existe adoção real de contrato, artefato ou revisão. Desktop, OS boot/runtime, Surface, Apps, Site e Intelligence não bloqueiam uns aos outros por padrão.
 
 - planos desta pasta ou planos históricos da raiz **não abrem trabalho de implementação por si só**;
 - nenhuma frente futura deve ser iniciada apenas porque está `READY`, P1, P2 ou documentada em detalhes;
 - execução depende do estado contemporâneo em source, PRs/branches, contratos e owner canônico; `docs/CURRENT-STATE.md` serve apenas para localizar essas fontes, não para avaliar elegibilidade;
 - uma frente já ativa por owner/gate real continua elegível mesmo que outro produto/canal esteja validando algo em paralelo;
-- alterações client-only não disparam USB/kernel/Creator sem causalidade; alterações de USB/Native também não congelam Desktop/Web;
+- alterações client-only não disparam kernel/boot sem causalidade; alterações de boot/runtime também não congelam Desktop/Web;
 - pesquisa, documentação, auditoria de links e correção de classificação documental podem continuar sem promover capacidade de produto.
 
 Isso separa **preservar uma boa ideia** de **autorizar sua implementação agora** e evita transformar repositórios separados em uma fila global.
@@ -91,11 +91,9 @@ A regra padrão para planos futuros é `DEFERRED FOR EXECUTION` até que um owne
 
 ## Planos centrais atuais deste hub
 
-### NATIVE-001 — USB → Native e fechamento do MVP instalável
+### Distribuição e instalação física — encerradas por ADR-032
 
-`plans/NATIVE-001-USB-TO-NATIVE-MVP-CLOSURE.md`
-
-Organiza a promoção da infraestrutura Native já existente: whole-disk, target identity, Stable signed release, boot sem USB, first-boot health, known-good/recovery e hardware claim por modelo. **P0 somente porque o owner canônico já colocou Native no ciclo do MVP.** Não autoriza APPLY físico.
+O plano Native/USB de instalação whole-disk foi encerrado. O Creator e qualquer writer/installer próprio não fazem mais parte do source ativo. A distribuição física futura depende de uma imagem completa assinada; a única proposta preservada é docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md. Ela não está implementada nem pronta para gravação.
 
 ### MODE-001 — Web, Cloud & Device Runtime
 
