@@ -144,6 +144,22 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         self.assertIn("20/10/2026", historical_evidence)
         self.assertIn("n\u00e3o comprovam uma atualiza\u00e7\u00e3o ou boot posterior", historical_evidence)
 
+    def test_git_update_documentation_matches_the_single_checkout_executor(self):
+        guide = source("docs/DEV-USB-GIT.md")
+        watcher = source("bootstrap/dev-base/ordax-main-watch")
+        supervisor = source("system/supervisor")
+        pull = source("bootstrap/dev-base/ordax-pull")
+        self.assertIn("Watcher de recuperacao e dono unico do Pull", guide)
+        self.assertIn("nao e um segundo updater", guide)
+        self.assertIn("active_supervisor_pid()", watcher)
+        self.assertIn("handoff_runtime_drift_if_needed", watcher)
+        self.assertIn("apply_remote_checkout", supervisor)
+        self.assertIn("ORDAX_EXPECTED_SHA", supervisor)
+        self.assertIn('if [ -n "$EXPECTED_SHA" ]; then', pull)
+        self.assertIn("SUPERVISOR_VERIFIED_CACHE=1", pull)
+        self.assertIn("remote_sha=$EXPECTED_SHA", pull)
+        self.assertIn("remote_sha=$(remote_main_sha", pull)
+
     def test_obsolete_runtime_builders_cannot_return_as_instructions(self):
         index = source("docs/CURRENT-STATE.md")
         self.assertIn("Não restaurar bootstrap/dev-base/build.py", index)
