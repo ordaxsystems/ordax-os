@@ -147,6 +147,22 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         self.assertEqual(assignment(promotion, "CANONICAL_STABLE_GRAPHICAL_MODE"), "PENDING")
         self.assertEqual(assignment(promotion, "PUBLIC_PHYSICAL_APPLY"), "NO")
 
+    def test_consolidation_worklog_is_historical_evidence_not_a_root_operating_route(self):
+        root_log = ROOT / "URGENTE-CONSOLIDACAO-ORDAX.md"
+        archived_log = source(
+            "docs/evidence/architecture-consolidation-history-2026-11-14.md"
+        )
+        router = source("README.md")
+        owner_impact = source("tools/ci/creator_owner_impact.py")
+        foundation_impact = source("tools/ci/foundation_impact.py")
+        self.assertFalse(root_log.exists())
+        self.assertIn("HISTORY ONLY", archived_log)
+        self.assertIn("NOT AN ACTIVE QUEUE", archived_log)
+        self.assertIn("architecture-consolidation-history-2026-11-14.md", router)
+        self.assertIn("docs/evidence/architecture-consolidation-history-2026-11-14.md", owner_impact)
+        self.assertIn("docs/evidence/architecture-consolidation-history-2026-11-14.md", foundation_impact)
+        self.assertNotIn("URGENTE-CONSOLIDACAO-ORDAX.md", router)
+
     def test_one_off_owner_git_probe_is_archived_outside_runtime_tree(self):
         retired_runtime_marker = ROOT / "system" / "UPDATE-DELIVERY-PROBE-2026-10-20.md"
         historical_evidence = source(

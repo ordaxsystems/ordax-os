@@ -50,7 +50,7 @@ LIGHT_EXACT = frozenset({
     "URGENTE-LEIA.md",
     "docs/SPACES-AND-PROFILES.md",
     "README.md",
-    "URGENTE-CONSOLIDACAO-ORDAX.md",
+    "docs/evidence/architecture-consolidation-history-2026-11-14.md",
     # Removed Profile plan is only eligible through a verified deletion.
     "00-PLANOS-PRIORITARIOS/REGISTRY.md",
     "00-PLANOS-PRIORITARIOS/README.md",

@@ -642,7 +642,7 @@ class CreatorOwnerImpactTests(unittest.TestCase):
             impact.classify(base, policy, root=self.root, event="push"),
             (False, "nonproducer-contract-only"),
         )
-        roadmap = self.commit(path="URGENTE-CONSOLIDACAO-ORDAX.md")
+        roadmap = self.commit(path="docs/evidence/architecture-consolidation-history-2026-11-14.md")
         self.assertEqual(
             impact.classify(policy, roadmap, root=self.root, event="push"),
             (False, "nonproducer-contract-only"),
