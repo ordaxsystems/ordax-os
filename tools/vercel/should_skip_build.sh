@@ -6,6 +6,16 @@ previous=$VERCEL_GIT_PREVIOUS_SHA
 current=$VERCEL_GIT_COMMIT_SHA
 project=$VERCEL_PROJECT_ID
 
+# Windows Git Bash can resolve python3 to the Microsoft Store app-alias stub.
+# Use an installed Python 3.10+ interpreter; unknown/broken runtimes fail closed.
+python_bin=python3
+if ! "$python_bin" -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+  python_bin=python
+fi
+if ! "$python_bin" -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+  exit 1
+fi
+
 if [ -z "$previous" ] || [ -z "$current" ]; then
   exit 1
 fi
@@ -28,7 +38,7 @@ case "$project" in
     # The actual ordax.com.br project consumes the canonical site/ module.
     # Keep its non-Site inputs separate, not a second mirror of Site paths.
     # Single impact authority covers the Site AND its OS visual dependencies.
-    if python3 site/scripts/build_impact.py --vercel; then
+    if "$python_bin" site/scripts/build_impact.py --vercel; then
       exit 0
     fi
     ;;
@@ -46,7 +56,7 @@ case "$project" in
       docs/evidence/web-layout-reference-2026-10-10.json \
       docs/evidence/web-central-reference-2026-10-11.json \
       vercel.json &&
-      python3 site/scripts/build_impact.py --vercel; then
+      "$python_bin" site/scripts/build_impact.py --vercel; then
       exit 0
     fi
     ;;
