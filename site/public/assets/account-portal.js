@@ -1478,7 +1478,11 @@
         <div class="mcp-client-list">${clients.map(client => {
           const profileCards = profileDefinitions.map(profile => {
             const granted = isGranted(client.client_id, profile.key);
-            const button = granted ? "" : action("Conceder acesso", "shield", {
+            const button = granted ? "" : action(
+              profile.key === "device-blender-control" ? "Autorizar controle do Blender DEV"
+                : profile.key === "repository-catalog-read" ? "Autorizar catálogo de repositórios DEV"
+                  : profile.key === "full-computer-control" ? "Autorizar controle completo DEV"
+                    : "Autorizar controle da Surface DEV", "shield", {
               disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating,
               small:true,
               data:'data-mcp-dev-grant data-mcp-device="'+esc(device.device_id)
