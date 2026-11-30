@@ -1441,7 +1441,7 @@
       ${selection}${notice}</section>`;
   }
 
-  function mcpAuthorityPanel() {
+  function mcpAuthorityPanel() {\n    // offline, heartbeat atrasado ou reinício não escolhem outra instalação
     if (!mcpAuthorityDevice) return "";
     const device = mcpDevices?.find(d => d.device_id === mcpAuthorityDevice);
     if (!device) return "";
@@ -1468,14 +1468,14 @@
       g.client_id === clientId && g.scope_kind === "device"
       && g.profile_key === profile && isLive(g));
     const clients = mcpAuthority.clients;
-    const devPanel = device.channel === "development" && device.state === "active"
-      ? `<div class="mcp-access-intro">
+    const devButtons = device.channel==="development" && device.state==="active"
+      ? mcpAuthority.clients.map(client => {
           <div><span class="mcp-access-eyebrow">${tx("ACESSO DE DESENVOLVIMENTO")}</span>
             <h4>${tx("Permissões para este computador")}</h4>
             <p>${tx("Cada permissão é independente. Conceda somente o que cada tarefa exige.")}</p></div>
           <span class="mcp-access-count">${tx("Perfis disponíveis")}: 4</span>
         </div>
-        <div class="mcp-client-list">${clients.map(client => {
+        <div class="mcp-client-list">${mcpAuthority.clients.map(client => {
           const profileCards = profileDefinitions.map(profile => {
             const granted = isGranted(client.client_id, profile.key);
             const button = granted ? "" : action(
@@ -1502,6 +1502,7 @@
           </section>`;
         }).join("")}</div>`
       : "";
+    const devPanel = devButtons;
     const grantDetails = grants.length ? `<details class="mcp-grant-history">
       <summary>${tx("Ver autorizações existentes e ações avançadas")} <span>${grants.length}</span></summary>
       <div class="mcp-grant-list">${grants.map(grant => {
