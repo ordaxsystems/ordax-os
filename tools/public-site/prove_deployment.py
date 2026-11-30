@@ -133,7 +133,12 @@ def main(argv=None) -> int:
         def fetch_legal(path: str, *, accept: str):
             return request(origin, path, accept=accept)
         try:
-            verify_public_legal_integrity(origin, fetch_legal, require_active=True)
+            verify_public_legal_integrity(
+                origin,
+                fetch_legal,
+                require_active=True,
+                registration_enabled_expected=(mode == "full"),
+            )
         except PublicLegalIntegrityError as exc:
             fail("public-legal-integrity:" + str(exc))
 

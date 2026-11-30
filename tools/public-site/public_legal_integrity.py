@@ -43,9 +43,10 @@ def verify_public_legal_integrity(
     get: Callable,
     *,
     require_active: bool = False,
+    registration_enabled_expected: bool | None = None,
     report: Callable[[str], None] | None = None,
 ) -> str:
-    """Return ACTIVE or INACTIVE after verifying the policy and exact legal HTML."""
+    """Verify active policy and exact HTML bytes without changing signup state.\n\n    require_active gates the legal policy itself; \n    registration_enabled_expected independently pins signup availability.\n    """
     def fail(code: str):
         raise PublicLegalIntegrityError(code)
 
@@ -73,8 +74,10 @@ def verify_public_legal_integrity(
         if require_active:
             fail("registration-policy-inactive")
         return "INACTIVE"
-    if not policy["registrationEnabled"] and require_active:
-        fail("registration-disabled-despite-live-auth")
+    if (registration_enabled_expected is not None
+            and policy["registrationEnabled"] is not registration_enabled_expected):
+        fail("registration-disabled-despite-live-auth" if registration_enabled_expected
+             else "registration-enabled-before-full-activation")
     # A policy's published document integrity matters even when new signup
     # is currently disabled; never bypass its digest checks.
     for label, route in ROUTES:
