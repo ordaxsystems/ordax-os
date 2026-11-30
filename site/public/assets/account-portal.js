@@ -1537,7 +1537,7 @@
       <div class="mcp-authority-heading"><div><span class="mcp-access-eyebrow">${tx("DISPOSITIVO SELECIONADO")}</span>
         <h3 id="mcp-grants-heading">${tx("Acessos e permissões")}</h3>
         <p>${esc(device.name)} · ${tx("Presença online não concede acesso automaticamente.")}</p></div>
-        <span class="status-tag is-verified">${tx("Runtime")}</span></div>
+        <span class="mcp-access-count">${tx("Runtime")}</span></div>
       ${devPanel}${grantDetails}${centralPanel}${centralNotice}${notice}</section>`;
   }
   function field(label, placeholder, type = "text", capabilityId = "", { id = "", hint = "" } = {}) {
