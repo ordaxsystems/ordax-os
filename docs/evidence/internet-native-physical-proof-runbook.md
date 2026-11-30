@@ -86,7 +86,7 @@ Subresource/redirect para alvo local não deve ser marcado PASS apenas por inspe
 
 Os JSONs produzidos podem ser anexados a `docs/evidence/` depois da execução real, desde que revisados antes do commit. Eles não contêm URLs, cookies, HTML, histórico do site ou conteúdo de página. Os hashes servem apenas para comparar a mesma sessão e o mesmo log tail sem divulgar o conteúdo.
 
-Não alterar `docs/CURRENT-STATE.md` para `PASS` até existirem, juntos:
+Não alterar `docs/CURRENT-STATE.md` para `PASS`: ele é somente um índice de navegação, não um registro de resultados. Preservar as coletas/comparações como recibos em `docs/evidence/` e manter qualquer status/eligibilidade no contrato do owner responsável, após a revisão aplicável.
 
 - `collect` antes com `FAIL=0`;
 - `collect` depois com `FAIL=0`;

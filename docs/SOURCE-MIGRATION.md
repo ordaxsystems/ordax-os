@@ -1,6 +1,6 @@
 # Source Migration Ledger
 
-Status: **CANONICAL MIGRATION LEDGER / HISTORICAL PROVENANCE — NOT CURRENT-STATE.** This file records source-adoption decisions and immutable provenance over time. Dated entries do not define current priority, owner status or an instruction to re-run a migration. For operational state use `docs/CURRENT-STATE.md`, current source/contracts and live PRs; this ledger remains authoritative only for what was migrated/reimplemented and why.
+Status: **CANONICAL MIGRATION LEDGER / HISTORICAL PROVENANCE — NOT CURRENT-STATE.** This file records source-adoption decisions and immutable provenance over time. Dated entries do not define current priority, owner status or an instruction to re-run a migration. For current operational facts use the responsible owner, current source/contracts, destination receipts and live PRs; `docs/CURRENT-STATE.md` is only a navigation index to locate those sources; this ledger remains authoritative only for what was migrated/reimplemented and why.
 
 ## Native emulator and Meridian First Run — 2026-10-18
 

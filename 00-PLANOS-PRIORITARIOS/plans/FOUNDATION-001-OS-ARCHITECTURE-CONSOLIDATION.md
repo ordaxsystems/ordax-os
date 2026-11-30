@@ -8,7 +8,7 @@
 - **Prioridade:** integridade/SSOT e defeitos que bloqueiam jornadas reais; eficiência de integração/CI depois, sempre por impacto causal.
 - **Criado:** 2026-10-23; **sequenciamento Windows-first de 2026-11-01 superseded em 2026-11-13** pelo paralelismo por owner.
 - **Owner de execução:** `ordaxsystems/ordax-os` (consolidação transversal; NÃO se torna dono dos demais repositórios).
-- **Autoridades reais:** `AGENTS.md`, `docs/README.md`, `docs/CURRENT-STATE.md`, `MVP.md`, `docs/ARCHITECTURE.md`, `docs/PROMOTION-GATES.md`, `docs/DECISIONS.md`, `docs/contracts/repository-ownership.json`, contratos de boot/storage/atualização e respectivos arquivos-fonte.
+- **Owners e autoridades reais:** `AGENTS.md`, `docs/README.md`, `MVP.md`, `docs/ARCHITECTURE.md`, `docs/PROMOTION-GATES.md`, `docs/DECISIONS.md`, `docs/contracts/repository-ownership.json`, contratos de boot/storage/atualização e respectivos arquivos-fonte. `docs/CURRENT-STATE.md` é índice de navegação, não autoridade factual.
 - **Planejamento:** `00-PLANOS-PRIORITARIOS/ROADMAP.md` e `REGISTRY.md`; `NATIVE-001` continua proprietário do plano de instalação whole-disk, sem duplicação.
 - **Base da fotografia inicial (não pin permanente):** OS `eff13564d93ca729cd39b259bc2e41246e4f7928`; Apps `cba14ff9eb742cc462c2dca66d0edc78d792f5fc` após PR #330; Runtime `9154cb977bbad9f007e7734ebfbeeb4997e7db57`; Platform `3ae5d914df03f8f6a677ddd18cf3337cd0bcb89a`. Revalidar antes de executar.
 
@@ -17,7 +17,7 @@
 
 ## Guardrails de referência adotados em 2026-11-13 — aplicar apenas ao recorte atualmente elegível
 
-**Precedência:** `ROADMAP.md`, `REGISTRY.md`, `docs/CURRENT-STATE.md` e os contratos atuais vencem fotografias históricas abaixo. Estes guardrails atualizam a referência de consolidação, **não** criam outro SSOT, backlog ou autorização de release. As subseções `P0-A`…`P2`, fases e checklists abaixo **não são gates ativos por si só**: use apenas o item que corresponda a uma lacuna comprovada do owner atual. A pesquisa pública comparou AOSP, GNOME, Linux/Buildroot, VS Code, Element, Bitwarden, discussões Reddit/Hacker News, Electron e práticas SLSA: a fronteira útil é ownership + contrato + build + release, não quantidade de repositórios.
+**Precedência:** `ROADMAP.md`, `REGISTRY.md`, `MVP.md`, source executável, contratos e recibos dos owners atuais vencem fotografias históricas abaixo. `docs/CURRENT-STATE.md` serve apenas para localizar esses owners/fontes e não estabelece status ou prova. Estes guardrails atualizam a referência de consolidação, **não** criam outro SSOT, backlog ou autorização de release. As subseções `P0-A`…`P2`, fases e checklists abaixo **não são gates ativos por si só**: use apenas o item que corresponda a uma lacuna comprovada do owner atual.
 
 **Condição de desenvolvimento:** ainda não há uma base pública de usuários a sustentar retrocompatibilidade artificial de APIs internas. Portanto, **preferir corte limpo**: alterar consumidores, contratos e testes e **remover o caminho antigo na mesma migração validada**, sem aliases, wrappers duplicados, flags eternas, cópias de código, mocks permanentes ou fallback silencioso. Isso **não** dispensa preservar dados de desenvolvimento existentes, proveniência Git, releases assinadas já consumidas, trust, consentimento, known-good, rollback e recovery. Não reescrever a `main` nem modificar um protocolo assinado antigo sem migração explícita; segurança não é legado descartável.
 
@@ -28,7 +28,7 @@
 - [ ] **Sem compatibilidade fictícia:** quebrar APIs internas ainda não publicadas é aceitável quando todos os consumidores são migrados atomicamente e os testes passam; manter contratos publicados/assinados ou estados persistidos **apenas** enquanto houver consumidor real e política canônica. Nunca falsificar PASS, remover testes para fazê-los passar, reduzir gates, desligar assinatura, usar `try/catch` para esconder erro ou trocar integração real por mock.
 - [ ] **Sem novo produto por organização:** não criar outro OS, Runtime, Identity, Memory, Store, updater, Creator, motor de IA, release publisher, serviço MCP ou base de dados. Não confundir código-fonte duplicado com assets gerados/staged verificados, adapters legítimos, contracts publicados ou artefatos de distribuição.
 - [ ] **Remoção completa por change set:** eliminar código, imports, rotas, exports, scripts, dependências, workflows, fixtures obsoletas, documentação ativa e referências ao caminho antigo; incluir feature flags de migração encerrada, ramos mortos, código comentado como reserva e TODOs que apenas prometem restaurar legado. Manter somente evidência histórica em `docs/evidence/`/Git e links necessários à proveniência. Adicionar teste negativo que falhe se o legado voltar.
-- [ ] **PRs pequenas e coordenadas:** uma fronteira por owner, sem PRs concorrentes nos mesmos arquivos; comparar SHA da `main` antes de editar, preservar histórico com merge commit, medir regressões e atualizar contrato, CI e `docs/CURRENT-STATE.md` na mesma entrega quando o estado factual mudar.
+- [ ] **PRs pequenas e coordenadas:** uma fronteira por owner, sem PRs concorrentes nos mesmos arquivos; comparar SHA da `main` antes de editar, preservar histórico com merge commit, medir regressões e atualizar contratos, CI e recibos no owner correspondente quando fatos mudarem; atualizar `docs/CURRENT-STATE.md` somente se os pontos de entrada/links de navegação mudarem.
 - [ ] **Segurança e dados continuam fail-closed:** nunca apagar dados de usuário/Owner/Dev ou known-good automaticamente, nem abrir acesso a filesystem/terminal/GUI por conveniência; nada de credenciais em source, ações destrutivas, publicação Stable ou escrita física sem autorização própria. O rollback de uma refatoração deve restaurar commit/artefato íntegro e validado, **não** manter a implementação antiga escondida no binário novo.
 
 ## Revisão da composição multirepo — 17/11/2026 (recorte de integração de produto)
@@ -69,7 +69,7 @@
 
 **D — Quando for exigida entrega a usuário/dispositivo.** Diferenciar `implementado`, `integrado na main`, `entregável com artefato verificável` e `produto aceito no destino`. Desktop: verificar revisão efetivamente instalada, health, Store/app e rollback. USB/Native: exigir mídia autorizada, boot/health/recovery e consentimento físico. MCP: distinguir presença, readiness local e grants/recibos remotos. Não promover Stable nem afirmar E2E por teste sintético, PR integrada ou CI verde.
 
-**E — Encerramento proporcional.** Fechar o menor fluxo funcional no owner, deixar evidência na autoridade atual (`docs/CURRENT-STATE.md` apenas se o estado factual do OS mudar; recibos no owner do artefato/canal), sem segundo dashboard, versões copiadas para READMEs ou PRs de sincronização. Se a pendência estiver em PR existente, continuá-la, sem duplicar trabalho de outro agente.
+**E - Encerramento proporcional.** Fechar o menor fluxo funcional no owner e deixar evidência/recibo no owner do artefato/canal (e em `docs/evidence/` quando aplicável). Não copiar status ou provas para `docs/CURRENT-STATE.md`; atualize esse índice somente se um link ou ponto de entrada mudar. Evite segundo dashboard, versões copiadas para READMEs ou PRs de sincronização. Se a pendência estiver em PR existente, continuá-la, sem duplicar trabalho de outro agente.
 
 **Aceite deste recorte:** ownership sem ambiguidade; fonte/lock/artefato e consumidor direto identificáveis; handoffs não orientam a repetir trabalho concluído; mudança compatível de um owner não produz cascata de PRs ou rebuilds; mudanças incompatíveis falham fechadas até adoção; instalação e ativação só são declaradas com prova específica. **Estado inicial verificado em 17/11:** política e automação de source já presentes; correções de artefato Surface/rede em PRs separadas; Intelligence ainda candidata; instalação física da composição atual não atestada nesta revisão.
 
@@ -187,7 +187,7 @@ A decisão de extração já ocorreu para Desktop, Surface, Apps, Runtime, Platf
 5. **Gate 4 — qualidade:** CI por impacto, supply chain, métricas e revisão de resíduos; reavaliar o canal afetado com evidência.
 6. **Gate 5 — físico quando aplicável:** USB/Creator/Buildroot/Native podem avançar em paralelo quando o owner/gate atual exigir; escrita física continua com autorização própria.
 
-**Definição de DONE por pendência:** owner correto; mudança na `main` após merge; implementação substituta exercitada por consumidor real; **implementação obsoleta e seus imports/scripts/tests/docs ativos removidos**; nenhum alias/fallback permanente; testes positivos, negativos e cross-repo verdes; release/rollback/segurança preservados; recibo com SHA/CI/evidência; `docs/CURRENT-STATE.md` e contrato atualizados quando cabível. Caso falte qualquer item, marcar `BLOCKED`/`NOT-PROVEN` com causa objetiva, não `DONE`.
+**Definição de DONE por pendência:** owner correto; mudança na `main` após merge; implementação substituta exercitada por consumidor real; **implementação obsoleta e seus imports/scripts/tests/docs ativos removidos**; nenhum alias/fallback permanente; testes positivos, negativos e cross-repo verdes; release/rollback/segurança preservados; recibo com SHA/CI/evidência no owner de destino e contrato atualizado quando aplicável. `docs/CURRENT-STATE.md` só muda quando a navegação muda, nunca para copiar status. Caso falte qualquer item, marcar `BLOCKED`/`NOT-PROVEN` com causa objetiva, não `DONE`.
 
 **Fontes de comparação (referência, não autoridade OrdaX):** [AOSP source/manifest](https://source.android.com/docs/setup/download/source-control-tools), [GNOME build-meta](https://gnome.pages.gitlab.gnome.org/gnome-build-meta/docs/index.html), [Buildroot br2-external](https://buildroot.org/downloads/manual/manual.html), [VS Code source organization](https://github.com/microsoft/vscode/wiki/source-code-organization), [Element monorepo](https://github.com/element-hq/element-web/blob/develop/docs/monorepo.md), [Bitwarden clients](https://github.com/bitwarden/clients), [Electron Security](https://www.electronjs.org/docs/latest/tutorial/security), [SLSA](https://slsa.dev/) e [Reddit ExperiencedDevs — mono vs multi](https://www.reddit.com/r/ExperiencedDevs/comments/ywbw0a).
 
@@ -288,7 +288,7 @@ Esta é uma **organização lógica**, não uma autorização para mover diretó
 - [ ] Mapear Creator→partições→boot→updater Dev/Stable, estados persistidos, failure/rollback.
 - [ ] Registrar achados reproduzíveis com path, consumidores, causa raiz, risco, teste e PR/owner; não chamar suspeita de evidência.
 
-**Aceite:** mapa de dependências e conflitos revisável; nenhuma remoção física ou de código às cegas; resultados registrados nos owners (`docs/CURRENT-STATE.md`, auditoria datada em `docs/evidence/` se necessária).
+**Aceite:** mapa de dependências e conflitos revisável; nenhuma remoção física ou de código às cegas; resultados e recibos registrados nos owners; auditoria datada em `docs/evidence/` quando necessária. `docs/CURRENT-STATE.md` permanece índice de navegação.
 
 ### Fase 2 — definição/reconciliação canônica (P0)
 
@@ -351,7 +351,7 @@ Esta é uma **organização lógica**, não uma autorização para mover diretó
 ### Fase 8 — consolidação na `main` e handoff (P0)
 
 - [ ] Integrar PRs concluídas validadas por **merge commit**, fechá-las, sem acumular forks de implementação.
-- [ ] Atualizar `docs/CURRENT-STATE.md`, contratos/owners afetados, `docs/PROMOTION-GATES.md` e evidências na mesma entrega quando houver mudança de fato.
+- [ ] Atualizar contratos/owners afetados, `docs/PROMOTION-GATES.md` e evidências/recibos na mesma entrega quando houver mudança de fato; atualizar `docs/CURRENT-STATE.md` apenas se links ou pontos de entrada precisarem mudar.
 - [ ] Remover resíduos da refatoração somente após inventário de consumidores e prova.
 - [ ] Revalidar `main` e notebook/USB **separadamente**; publicar pendências reais e próximo owner/tarefa.
 
@@ -372,13 +372,13 @@ A autorização física/trust/EFI é controlada exclusivamente por seus contrato
 
 ## Handoff histórico de 2026-11-01 — superseded, não executar como próxima ação
 
-**Snapshot histórico:** em 01/11 o handoff priorizava software/Windows Desktop e inventário cross-repo. **Essa prioridade foi superseded em 13/11 pelo paralelismo por owner de ADR-031.** Não iniciar inventário, cutover, auditoria de Identity/Platform ou unidade de correção a partir deste parágrafo; derivar a lacuna contemporânea de `CURRENT-STATE`, contratos, owner e PRs vivos.
+**Snapshot histórico:** em 01/11 o handoff priorizava software/Windows Desktop e inventário cross-repo. **Essa prioridade foi superseded em 13/11 pelo paralelismo por owner de ADR-031.** Não iniciar inventário, cutover, auditoria de Identity/Platform ou unidade de correção a partir deste parágrafo; derivar a lacuna contemporânea de source, contratos, recibos, owner e PRs vivos. Use `CURRENT-STATE` somente para localizar os pontos de entrada.
 
 **Sequência histórica subsequente:** a janela de 01/11 previa validar composição e Desktop instalado. O repositório `ordax-desktop` já é hoje um owner separado e ativo; portanto as instruções de “avaliar/criar o repo” e a sequência Windows-first **não são aplicáveis**. Critérios técnicos ainda úteis devem ser exercitados apenas quando o owner/candidato atual os exigir.
 
 **Naquele handoff:** Creator/USB/QEMU/Buildroot/Kernel/Native físico eram colocados fora da janela Windows-first. **Essa exclusão temporal também foi superseded.** Esses owners podem avançar quando seus próprios gates atuais exigirem; este documento não abre nem bloqueia suas frentes. Os checkpoints abaixo continuam históricos e devem ser revalidados antes de qualquer uso.
 
-**Rota atual para qualquer chat/agente:** começar em `AGENTS.md` → `docs/README.md` → `docs/CURRENT-STATE.md` → owner/contrato/PR vivo. Consultar `FOUNDATION-001` somente se a lacuna atual precisar de um checklist de consolidação específico. **Não seguir a diretriz de 01/11, não impor Windows-first e não bloquear USB/Creator/Native por este arquivo.** Permanecem válidos os invariantes: não criar SSOT/bridges/updaters paralelos, não manter implementação obsoleta sem consumidor real e nunca confundir CI, instalação Windows e prova física.
+**Rota atual para qualquer chat/agente:** começar em `AGENTS.md` → `docs/README.md` → usar `docs/CURRENT-STATE.md` como índice de navegação → owner/contrato/PR vivo. Consultar `FOUNDATION-001` somente se a lacuna atual precisar de um checklist de consolidação específico. **Não seguir a diretriz de 01/11, não impor Windows-first e não bloquear USB/Creator/Native por este arquivo.** Permanecem válidos os invariantes: não criar SSOT/bridges/updaters paralelos, não manter implementação obsoleta sem consumidor real e nunca confundir CI, instalação Windows e prova física.
 
 ## Checkpoint de execução da Fase 1 — 2026-10-23
 

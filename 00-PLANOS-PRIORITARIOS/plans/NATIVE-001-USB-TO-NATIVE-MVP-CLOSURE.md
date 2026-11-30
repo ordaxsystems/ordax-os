@@ -282,7 +282,7 @@ Nenhum serviço pago é requisito arquitetural desta frente. O custo principal �
 
 ## Próxima ação documental
 
-Manter este plano alinhado a `MVP.md`, `NATIVE-INSTALLATION.md`, `CURRENT-STATE` e contratos. Se algum gate Native for fechado, a mudança factual deve ser registrada primeiro no owner canônico e depois refletida aqui/Registry/Roadmap.
+Manter este plano alinhado a `MVP.md`, `NATIVE-INSTALLATION.md`, contratos e owners; `CURRENT-STATE` é somente índice para localizar as fontes. Se algum gate Native for fechado, a mudança factual deve ser registrada primeiro no owner canônico e em seu recibo/evidência; refletir no plano/Registry/Roadmap somente quando a classificação de planejamento mudar.
 
 ## Próxima ação de execução
 

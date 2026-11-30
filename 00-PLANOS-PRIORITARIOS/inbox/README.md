@@ -6,7 +6,7 @@ Use esta pasta para relatórios, pesquisas, ideias ou handoffs recém-chegados q
 
 Antes de sair daqui, o material deve:
 
-1. ser confrontado com `docs/CURRENT-STATE.md`, `MVP.md`, contratos e source atuais;
+1. ser confrontado com `MVP.md`, contratos, source e recibos atuais; usar `docs/CURRENT-STATE.md` apenas para localizar owners e fontes;
 2. verificar se já existe owner/plano equivalente;
 3. ganhar ID estável somente se realmente precisar sobreviver como item próprio;
 4. declarar data, origem, limitações e fatos externos que precisam de revalidação;

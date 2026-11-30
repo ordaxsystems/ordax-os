@@ -3,7 +3,7 @@
 Status: **EXECUTION ROUTER**  
 Atualizado: **2026-11-13**
 
-Este roadmap ordena **janelas de execução**, não redefine arquitetura. Ele não substitui `docs/CURRENT-STATE.md`, `docs/PROMOTION-GATES.md`, `MVP.md`, contratos ou ADRs.
+Este roadmap ordena **janelas de execução**, não redefine arquitetura. Ele não substitui `docs/CURRENT-STATE.md` como índice de navegação, `docs/PROMOTION-GATES.md`, `MVP.md`, contratos ou ADRs; o índice não é fonte de status.
 
 ## Modelo de execução — paralelismo por owner
 
@@ -15,7 +15,7 @@ Durante esse modelo:
 - trabalho já ativo no OS/USB, Desktop, Surface, Apps, Creator, Site ou Intelligence continua no seu owner sem esperar outros canais;
 - alterações sem causalidade cross-repo não disparam builds/gates pesados de outro owner;
 - um gate físico continua exigindo autorização específica, mas sua existência não bloqueia desenvolvimento independente;
-- mudanças de prioridade operacional devem aparecer em `MVP.md`, `docs/CURRENT-STATE.md`, contratos/owners ou estado real de PRs — não em um snapshot datado deste roadmap.
+- mudanças de prioridade operacional devem aparecer em `MVP.md`, nos owners/contratos correspondentes ou no estado real de PRs - não em `docs/CURRENT-STATE.md` nem em snapshot datado deste roadmap. Atualize o índice somente quando seus links/pontos de entrada mudarem.
 
 ## Gates USB/Native — preservados e acionados pelo owner/gate atual
 
@@ -33,7 +33,7 @@ Os requisitos abaixo permanecem preservados no baseline e continuam exigindo sua
 
 Roteiro de auditoria, SSOT, limpeza de legado comprovado, boot/Supervisor, atualização transacional, Creator/USB e provas está em `plans/FOUNDATION-001-OS-ARCHITECTURE-CONSOLIDATION.md`. É **handoff interagentes**, não um novo instalador, atualizador, gate de release ou source de estado; preserva somente o contexto ainda útil do antigo `EXEC-000` e **não duplica** `NATIVE-001`. Execute apenas defeitos e fechamento já exigidos pelos owners MVP, com testes e evidências por fase; nenhuma autorização de escrita física é concedida.
 
-Fonte de execução: `docs/CURRENT-STATE.md` + `docs/PROMOTION-GATES.md` + `MVP.md` + `docs/NATIVE-INSTALLATION.md` + contratos correntes. O antigo [snapshot de execução de 02/10](https://github.com/ordaxsystems/ordax-os/blob/ba81a08db707d032464ae18e521073ef7e416f4f/PLANO-00-ESTADO-ATUAL-E-PRIORIDADES.md) foi retirado da árvore ativa; não é overlay de prioridades atual.
+Fonte de execução: `MVP.md` + `docs/PROMOTION-GATES.md` + `docs/NATIVE-INSTALLATION.md` + owners/contratos correntes + source e recibos do destino + PRs vivos. Use `docs/CURRENT-STATE.md` somente para localizar os pontos de entrada; não é registro de execução. O antigo [snapshot de execução de 02/10](https://github.com/ordaxsystems/ordax-os/blob/ba81a08db707d032464ae18e521073ef7e416f4f/PLANO-00-ESTADO-ATUAL-E-PRIORIDADES.md) foi retirado da árvore ativa; não é overlay de prioridades atual.
 
 ### NATIVE-001 — implementação preservada para etapa física posterior
 

@@ -12,7 +12,7 @@ Este hub **não define uma fila global de produto**. A regra vigente é a mesma 
 
 - planos desta pasta ou planos históricos da raiz **não abrem trabalho de implementação por si só**;
 - nenhuma frente futura deve ser iniciada apenas porque está `READY`, P1, P2 ou documentada em detalhes;
-- execução depende do estado contemporâneo em source, PRs/branches, `docs/CURRENT-STATE.md`, `MVP.md`, contratos e owner canônico;
+- execução depende do estado contemporâneo em source, PRs/branches, contratos e owner canônico; `docs/CURRENT-STATE.md` serve apenas para localizar essas fontes, não para avaliar elegibilidade;
 - uma frente já ativa por owner/gate real continua elegível mesmo que outro produto/canal esteja validando algo em paralelo;
 - alterações client-only não disparam USB/kernel/Creator sem causalidade; alterações de USB/Native também não congelam Desktop/Web;
 - pesquisa, documentação, auditoria de links e correção de classificação documental podem continuar sem promover capacidade de produto.
@@ -203,7 +203,7 @@ A regra é: **copiar bons princípios de UX; preservar os owners e contratos do 
 - Atualizar `REGISTRY.md` e `ROADMAP.md` **apenas quando o próprio registro, a prioridade ou a elegibilidade do plano mudar**. Para correções comuns, atualizar somente source/contratos/testes e o documento canônico realmente impactado. Não declarar `DONE` só porque um plano foi escrito.
 - Custos, preços, versões externas e limites de provedores devem carregar data de verificação e nunca virar constantes arquiteturais.
 - Relatórios podem recomendar; contratos/ADRs decidem.
-- Não usar plano como changelog infinito: estado factual deve convergir para `docs/CURRENT-STATE.md`, contratos ou owner canônico do tópico.
+- Não usar plano como changelog infinito: estado factual deve convergir para contratos, recibos e owner canônico do tópico. Atualizar `docs/CURRENT-STATE.md` apenas quando links ou pontos de entrada precisarem mudar.
 
 ## Migração dos planos antigos da raiz
 

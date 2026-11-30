@@ -53,9 +53,9 @@ A prose document never silently overrides a machine-readable contract. A snapsho
 
 Historical wording inside a root `PLANO-*` such as `CANONICAL`, `P0`, `mandatory`, or equivalent does **not** change this authority order. If that wording conflicts with this router, `MVP.md`, current contracts or a canonical topic owner, the higher-authority source wins and the plan is interpreted as planning/reference material.
 
-## Retomada transversal: estado atual primeiro
+## Retomada transversal: localizar owners e fontes
 
-Para mudanças cross-repo, **comece por `AGENTS.md`, o owner e o contrato aplicável**. Consulte este índice e o topo de `docs/CURRENT-STATE.md` quando houver dúvida sobre autoridade, composição ou estado; leia o documento de domínio e PRs/artefatos pertinentes à alteração. **Não existe sequência obrigatória de leitura integral para toda tarefa.** O antigo handoff transversal de Intelligence foi retirado da árvore ativa; para proveniência dos checkpoints de 04/11 e anteriores use o [snapshot Git](https://github.com/ordaxsystems/ordax-os/blob/d4027cd6d4c2458b735946767043d6ba49526dad/INTELLIGENCE-HANDOFF.md). Ele não é entrada operacional nem fila de tarefas. Para Capability Fabric, `docs/CAPABILITY-FABRIC.md` permanece canônico para arquitetura e fronteiras, mas qualquer tabela de status ou sequência datada deve ser revalidada contra `CURRENT-STATE` e os owners atuais antes de agir.
+Para mudanças cross-repo, **comece por `AGENTS.md`, o owner e o contrato aplicável**. Use `docs/CURRENT-STATE.md` somente como índice de navegação para localizar owners, fontes e tipos de prova; status atual deve ser confirmado no source, contratos, recibos do destino e PRs/artefatos vivos. **Não existe sequência obrigatória de leitura integral para toda tarefa.** O antigo handoff transversal de Intelligence foi retirado da árvore ativa; para proveniência dos checkpoints de 04/11 e anteriores use o [snapshot Git](https://github.com/ordaxsystems/ordax-os/blob/d4027cd6d4c2458b735946767043d6ba49526dad/INTELLIGENCE-HANDOFF.md). Ele não é entrada operacional nem fila de tarefas. Para Capability Fabric, `docs/CAPABILITY-FABRIC.md` permanece canônico para arquitetura e fronteiras, mas qualquer tabela de status ou sequência datada deve ser revalidada contra source, contratos, recibos e owners atuais antes de agir.
 
 ## Active canonical map
 

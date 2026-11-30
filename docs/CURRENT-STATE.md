@@ -1,6 +1,6 @@
-# OrdaX — índice operacional vigente
+# OrdaX - índice operacional de owners e fontes
 
-> **Autoridade:** código da revisão efetivamente integrada e instalada, contratos consumidos, artefatos verificáveis e recibos do destino. Este documento NÃO é um snapshot de versão, nem uma autorização de publicação. Consultar a main e o dispositivo a cada operação.
+> **Autoridade dos fatos:** código da revisão efetivamente integrada e instalada, contratos consumidos, artefatos verificáveis e recibos do destino. Este documento NÃO é um snapshot de versão, nem uma autorização de publicação; é somente um índice de navegação para localizar owners, fontes e tipos de comprovação. NÃO armazena flags, versões, status, resultados de prova ou autorizações. Consultar a main e o dispositivo a cada operação.
 >
 > Os antigos checkpoints acumulados neste arquivo eram históricos. Eles foram retirados do conteúdo ativo para impedir a reativação de arquiteturas e dependências descartadas. O histórico continua disponível pelo Git: git log --follow -- docs/CURRENT-STATE.md.
 
@@ -42,7 +42,7 @@
 - Remover implementações sem consumidores do código ativo. Preservar histórico pelo Git em vez de manter compatibilidade executável fictícia.
 - Não copiar SHAs ou status antigos para este documento: consultar o GitHub e o destino físico no momento do diagnóstico.
 
-## Pendências que não podem ser declaradas concluídas por inferência
+## Regras de comprovação antes de declarar conclusão
 
 O Pull bem-sucedido no Desktop não homologa o Native do notebook. Wi-Fi não prova HTTPS ou Git. Capturar fase do Pull, erro, espaço, checkout, ativação e recibo do Supervisor no próprio notebook. Um seed RAW e um USB preparado são artefatos distintos. Nenhum deles deve ser chamado de USB instalado sem readback e boot.
 

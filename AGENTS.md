@@ -23,9 +23,9 @@ O produto continua em desenvolvimento e homologação: a promoção/renomeação
 ## Proteção contra retomada de checkpoints históricos
 
 Antes de **continuar** uma missão envolvendo Fabric, Aura, aplicativos
-ou Product MCP, comece pelo topo de [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md),
-pelo owner/código/contratos atuais e pelo estado vivo das PRs/artefatos
-pertinentes. [snapshot histórico de Intelligence](https://github.com/ordaxsystems/ordax-os/blob/d4027cd6d4c2458b735946767043d6ba49526dad/INTELLIGENCE-HANDOFF.md) é
+ou Product MCP, use [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md) como índice
+para localizar owners/fontes; consulte o owner/código/contratos atuais e o
+estado vivo das PRs/artefatos pertinentes. [snapshot histórico de Intelligence](https://github.com/ordaxsystems/ordax-os/blob/d4027cd6d4c2458b735946767043d6ba49526dad/INTELLIGENCE-HANDOFF.md) é
 **REFERENCE/HISTORICAL** e só deve ser consultado quando for necessária
 proveniência de checkpoints anteriores.
 Execute a menor entrega realmente pendente no **owner correto**, sem
@@ -37,16 +37,13 @@ foi encerrado com recibos reais e cinco devices obsoletos revogados;
 **não** repetir limpeza/grants/instalação. A ponte Native da
 [OS #2400](https://github.com/ordaxsystems/ordax-os/pull/2400) foi
 **integrada em 04/11/2026**; não tratá-la como pendência nem reabrir
-branch/PR por causa deste checkpoint. Qualquer lacuna atual entre Aura,
-Native Store `CURRENT` e Product MCP deve ser derivada de
-[`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md), dos contratos e do
-estado vivo dos owners/PRs. A OS #2405 é uma frente separada; verificar
-seu estado atual antes de agir, sem fundi-la à Surface ou reexecutar
-trabalho já encerrado.
+branch/PR por causa deste checkpoint.
+Qualquer lacuna atual entre Aura, Native Store `CURRENT` e Product MCP deve ser derivada do source executado, contratos consumidos, recibos reais e estado vivo dos owners/PRs.
+A OS #2405 é uma frente separada; verificar seu estado atual antes de agir, sem fundi-la à Surface ou reexecutar trabalho já encerrado.
 
 
 
-Antes de alterar Intelligence, chat, plugins, MCP, Studio ou a UI global do OrdaX Web, comece por [docs/README.md](docs/README.md), pelo topo de [docs/CURRENT-STATE.md](docs/CURRENT-STATE.md) e pelo owner canônico da capacidade. [snapshot histórico de Intelligence](https://github.com/ordaxsystems/ordax-os/blob/d4027cd6d4c2458b735946767043d6ba49526dad/INTELLIGENCE-HANDOFF.md) é **referência histórica datada**, útil para contexto/evidência, mas não é fila operacional nem status vigente. Para Capability Fabric, use [docs/CAPABILITY-FABRIC.md](docs/CAPABILITY-FABRIC.md) como arquitetura/limites; tabelas e sequências operacionais datadas dentro dele também precisam ser revalidadas contra o estado atual. Diferencie explicitamente **chat OrdaX → provedor** de **ChatGPT externo → plugin MCP → OrdaX** e não ative bridges experimentais nem crie outra autoridade em Apps/Lovable.
+Antes de alterar Intelligence, chat, plugins, MCP, Studio ou a UI global do OrdaX Web, comece por `docs/README.md`, use `docs/CURRENT-STATE.md` somente como índice para localizar owners/fontes e confira o owner canônico, contratos, source e PRs vivos. O índice não registra status nem provas. [snapshot histórico de Intelligence](https://github.com/ordaxsystems/ordax-os/blob/d4027cd6d4c2458b735946767043d6ba49526dad/INTELLIGENCE-HANDOFF.md) é referência datada, não fila operacional. Para Capability Fabric, use `docs/CAPABILITY-FABRIC.md` como arquitetura/limites; tabelas e sequências datadas devem ser revalidadas contra os owners e recibos atuais. Diferencie explicitamente **chat OrdaX → provedor** de **ChatGPT externo → plugin MCP → OrdaX** e não ative bridges experimentais nem crie outra autoridade em Apps/Lovable.
 
 **Capability Fabric — leitura obrigatória somente quando a tarefa o envolver:** [docs/CAPABILITY-FABRIC.md](docs/CAPABILITY-FABRIC.md) reúne o estado do v1 **integrado pela PR #2406**, o contrato `ordax.capability-discovery/1`, fontes Native/Store/Aura/Personal, evidências e gates futuros de UI/MCP. A descoberta tem `authority=none` e `toolExecution=false` e NÃO substitui Product tools, grants ou atestação da Platform. O diário v1 foi retirado da árvore ativa (preservado no histórico Git da PR #2406); não reexecutar etapas antigas nem criar catálogo, Runtime ou executor paralelos.
 
@@ -107,7 +104,7 @@ Antes de **abrir uma nova frente**, criar task/issue/PR de implementacao a parti
 
 O hub de planejamento e **nao canonico**. Ele separa maturidade documental de elegibilidade de execucao. Durante a janela atual de fechamento do MVP, planos futuros ficam `DEFERRED FOR EXECUTION` por padrao: podem ser documentados, auditados e reconciliados, mas nao devem abrir implementacao apenas por estarem `READY`, P1/P2/P3 ou detalhados.
 
-Se `MVP.md`, um contrato, `docs/CURRENT-STATE.md`, `docs/PROMOTION-GATES.md` ou outro owner canonico ja exigir uma capacidade, o trabalho pertence a esse owner. O plano correspondente nao cria uma segunda fila nem uma segunda autoridade.
+Se `MVP.md`, um contrato ou outro owner canônico já exigir uma capacidade, o trabalho pertence a esse owner. `docs/CURRENT-STATE.md` apenas ajuda a localizar a fonte; não exige nem prova uma capacidade. O plano correspondente não cria uma segunda fila nem uma segunda autoridade.
 
 **Fundação arquitetural, boot, atualizações e Creator:** para retomar a auditoria/consolidação entre agentes sem depender de histórico de conversa, consulte [`FOUNDATION-001`](00-PLANOS-PRIORITARIOS/plans/FOUNDATION-001-OS-ARCHITECTURE-CONSOLIDATION.md) após a leitura canônica e do roadmap. É roteiro/handoff, não novo SSOT, nem consentimento para gravação física; revalide sempre o source e as PRs.
 
@@ -119,7 +116,7 @@ Esse arquivo e **REFERENCE**: detalha telas, subsecoes, responsabilidades, lacun
 
 A comparacao historica com `novo-ordax-os` foi retirada da arvore ativa e permanece no [snapshot Git](https://github.com/ordaxsystems/ordax-os/blob/c0b3b8555be487f4a105797ebe71fbec9149e97d/PLANO-02-EVOLUCAO-E-REAPROVEITAMENTO-DO-LEGADO.md). Qualquer portabilidade ou reaproveitamento atual exige owner corrente e registro em `docs/SOURCE-MIGRATION.md`; nao reabrir a analise antiga como backlog.
 
-O antigo baseline pre-USB foi retirado da arvore ativa e permanece no [snapshot Git](https://github.com/ordaxsystems/ordax-os/blob/0f8749e8ccfa004628fec2dd59c5218aba331de2/PLANO-03-FECHAMENTO-PRE-USB-NOVA-ORDAX.md) apenas para provenance. Gates vivos de Stable/MVP, prova fisica, boot, recovery, cold-health e Surface pertencem exclusivamente aos owners canonicos atuais, em especial `MVP.md`, `docs/CURRENT-STATE.md`, `docs/PROMOTION-GATES.md` e contratos correspondentes. Nunca reabrir uma lacuna a partir do snapshot historico.
+O antigo baseline pre-USB foi retirado da arvore ativa e permanece no [snapshot Git](https://github.com/ordaxsystems/ordax-os/blob/0f8749e8ccfa004628fec2dd59c5218aba331de2/PLANO-03-FECHAMENTO-PRE-USB-NOVA-ORDAX.md) apenas para provenance. Gates vivos de Stable/MVP, prova fisica, boot, recovery, cold-health e Surface pertencem exclusivamente aos owners canonicos atuais, em especial `MVP.md`, `docs/PROMOTION-GATES.md` e contratos/recibos correspondentes. `docs/CURRENT-STATE.md` e somente o indice para localizar esses owners. Nunca reabrir uma lacuna a partir do snapshot historico.
 
 ### Web, Mobile, realtime e controle de dispositivos
 
