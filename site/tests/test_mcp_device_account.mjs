@@ -661,6 +661,29 @@ test("Project grant browser port fails closed on response drift and superseded s
   await assert.rejects(pending,/session-changed/);
 });
 
+test("device Blender DEV grant forwards only the exact Owner-selected profile", async () => {
+  const input={device_id:first.device_id,client_id:client,
+    profile_key:"device-blender-control",confirm:"authorize_device_dev"};
+  const reply={ok:true,schema:"ordax.owner-device-dev-grant/1",
+    grant_group_id:"77777777-7777-4777-8777-777777777777",
+    device_id:first.device_id,client_id:client,
+    profile_key:"device-blender-control",valid_until:null,capability_count:10};
+  const calls=[];
+  const h=ownerHarness({status:"authenticated"},async(...args)=>{calls.push(args);return reply});
+  const result=await h.deviceGrant(input);
+  assert.equal(result.profile_key,"device-blender-control");
+  assert.equal(result.capability_count,10);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][0],"/account/mcp/device-grants");
+  assert.equal(calls[0][2].method,"POST");
+  assert.deepEqual(calls[0][2].jsonBody,input);
+  for(const invalid of [
+    {...input,profile_key:"project-blender-control"},
+    {...input,capabilities:["computer.blender_live_status"]},
+    {...input,confirm:"skip_confirmation"},
+  ]) await assert.rejects(ownerHarness({status:"authenticated"},async()=>reply).deviceGrant(invalid),/grant-invalid/);
+});
+
 test("repository catalog DEV grant keeps exact Owner scope and verified receipt", async () => {
   const input={device_id:first.device_id,client_id:client,
     profile_key:"repository-catalog-read",confirm:"authorize_device_dev"};
@@ -964,6 +987,8 @@ test("Project UI keeps Runtime binding separate and exposes Terminal/Process/Ble
   assert.match(portal,/project-continuity/);
   assert.match(portal,/Continuidade do projeto/);
   assert.match(portal,/repository-catalog-read/);
+  assert.match(portal,/device-blender-control/);
+  assert.match(portal,/Autorizar controle do Blender DEV/);
   assert.match(portal,/Autorizar catálogo de repositórios DEV/);
   assert.match(portal,/!githubConfigured \|\| mcpGithubConnecting/);
   assert.match(portal,/pendingBinding \|\| !bindingEnabled/);

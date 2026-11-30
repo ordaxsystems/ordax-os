@@ -667,6 +667,7 @@ export async function createAccountOwnerProjectGrant(
 // Canonical Platform profiles and PostgreSQL alone issue the actual grant.
 const OWNER_DEV_DEVICE_PROFILES=new Set([
   "full-computer-control","ordax-surface-control","repository-catalog-read",
+  "device-blender-control",
 ]);
 export function parseAccountOwnerDeviceDevGrant(raw) {
   if (!isRecord(raw) || Object.keys(raw).sort().join(",")!=="client_id,confirm,device_id,profile_key"

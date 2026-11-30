@@ -344,6 +344,11 @@ adicionais necessários para a continuidade entre conversas:
   `development` do Owner, para o cliente OAuth consentido. É um grant de
   dispositivo, leitura apenas, com exatamente uma capability
   `workspace.repository_catalog`.
+- `device-blender-control`: `POST /account/mcp/device-grants` no dispositivo
+  `development` do Owner, para o cliente OAuth consentido. Concede as dez
+  operacoes Blender explicitamente listadas pela Platform (`computer.blender_*`),
+  somente neste dispositivo; nao herda controle geral do computador e nao
+  se converte em `project-blender-control`.
 - `project-continuity`: `POST /account/mcp/project-grants` depois de
   `ready_without_grants` no vínculo verificado entre Space, Project,
   Git repository e Device. É um grant **de projeto** com exatamente

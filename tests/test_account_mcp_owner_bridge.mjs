@@ -275,6 +275,31 @@ test("repository catalog DEV grant uses the existing confirmed device Owner flow
   assert.deepEqual(duplicateCalls.map(c=>c.options.method),["GET","GET"]);
 });
 
+test("device Blender control uses the existing isolated Owner device grant",async()=>{
+  const input={device_id:device,client_id:client,profile_key:"device-blender-control",
+    confirm:"authorize_device_dev"};
+  assert.deepEqual(parseAccountOwnerDeviceDevGrant(input),{
+    device_id:device,client_id:client,profile_key:"device-blender-control",
+  });
+  const created={...authority.grant_groups[0],profile_key:"device-blender-control",
+    grant_group_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"};
+  const after={...authority,grant_groups:[...authority.grant_groups,created]};
+  const calls=[];
+  const result=await createAccountOwnerDeviceDevGrant(access,input,
+    transport([inventory,authority,{ok:true,scope_kind:"device",
+      grant_group_id:created.grant_group_id,capability_count:10},after],calls));
+  assert.equal(result.profile_key,"device-blender-control");
+  assert.equal(result.capability_count,10);
+  assert.deepEqual(calls.map(c=>c.options.method),["GET","GET","POST","GET"]);
+  assert.deepEqual(JSON.parse(calls[2].options.body),{
+    device_id:device,client_id:client,profile_key:"device-blender-control",
+    space_id:null,project_id:null,valid_until:null,
+  });
+  const duplicate={...authority,grant_groups:[...authority.grant_groups,created]};
+  await assert.rejects(createAccountOwnerDeviceDevGrant(access,input,
+    transport([inventory,duplicate])),/already-exists/);
+});
+
 test("Device profile reauthorization derives the canonical profile from one existing grant",async()=>{
   const input={device_id:device,client_id:client,grant_group_id:group,confirm:"reauthorize"};
   assert.deepEqual(parseAccountOwnerProfileReauthorization(input),{
