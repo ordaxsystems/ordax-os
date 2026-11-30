@@ -84,6 +84,7 @@ Para mudan√ßas cross-repo, **comece por `AGENTS.md`, o owner e o contrato aplic√
 | Application compatibility | `docs/APPLICATION-COMPATIBILITY.md` + `docs/INSTALLED-APPLICATIONS.md` (presentation/trust invariant) |
 | Minimal USB bootstrap | `docs/MINIMAL-USB-BOOTSTRAP.md` |
 | Owner/Development USB Git update channel | `docs/DEV-USB-GIT.md` |
+| Kernel LTS patch discovery / candidate proof | `docs/KERNEL-LTS-UPDATE-ENGINE.md` + `bootstrap/kernel/source.json` + `bootstrap/kernel/update_engine.py` + `bootstrap/kernel/candidate_pipeline.py` |
 | Creator installation / verified-media consumer boundary | `docs/CREATOR-INSTALLATION.md` |
 | Host independence | `docs/HOST-INDEPENDENCE.md` |
 | Physical media | `docs/PHYSICAL-MEDIA.md` |
