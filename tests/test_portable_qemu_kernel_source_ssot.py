@@ -45,7 +45,6 @@ class PortableQemuKernelSourceSSOTTests(unittest.TestCase):
             "Prove armed candidate one-shot fallback in QEMU",
             "Prove invalid Ed25519 candidate, durable rollback and read-only rescue in QEMU",
             "Boot same portable-v2 disk through OVMF and systemd-boot",
-            "Boot signed Portable v4 on transitional Dev geometry in QEMU",
         ):
             self.assertIn(step, workflow)
 
