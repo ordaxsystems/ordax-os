@@ -37,29 +37,29 @@
     ["Autorizar controle completo DEV","Authorize full DEV computer control"],
     ["Autorizar controle da Surface DEV","Authorize DEV Surface control"],
     ["Autorizar catálogo de repositórios DEV","Authorize DEV repository catalog access"],
-    ["Autorizar controle do Blender DEV","Authorize DEV Blender control"],
-    ["Leitura do catálogo de repositórios","Repository catalog read access"],
-    ["Controle do Blender","Blender control"],
-    ["Permite consultar os repositórios registrados, sem alterar arquivos.","Allows reading registered repositories without modifying files."],
-    ["Permite operar o Blender neste computador pelo Runtime autorizado.","Allows operating Blender on this computer through the authorized Runtime."],
-    ["Acesso amplo ao dispositivo; não é necessário para as duas tarefas acima.","Broad device access; not required for the two tasks above."],
-    ["Acesso de controle à interface Surface.","Control access to the Surface interface."],
-    ["Concedido","Granted"],
-    ["Não concedido","Not granted"],
-    ["Acessos deste computador","Access for this computer"],
-    ["Acessos e permissões","Access and permissions"],
-    ["ACESSO DE DESENVOLVIMENTO","DEVELOPMENT ACCESS"],
-    ["DISPOSITIVO SELECIONADO","SELECTED DEVICE"],
-    ["Permissões para este computador","Permissions for this computer"],
-    ["Cada permissão é independente. Conceda somente o que cada tarefa exige.","Each permission is independent. Grant only what each task requires."],
-    ["Perfis disponíveis","Available profiles"],
-    ["Aplicativo autorizado","Authorized application"],
-    ["Detalhes técnicos","Technical details"],
-    ["Ver autorizações existentes e ações avançadas","View existing authorizations and advanced actions"],
-    ["Acesso ativo","Access active"],
-    ["Acesso inativo","Access inactive"],
-    ["Vínculo com esta conversa","Link to this conversation"],
-    ["Esta etapa vincula uma instalação a uma conversa. Ela não concede permissões de dispositivo.","This step links an installation to a conversation. It does not grant device permissions."],
+    ["Autorizar controle do Blender DEV", "Authorize DEV Blender control"],
+    ["Leitura do catálogo de repositórios", "Repository catalog read access"],
+    ["Controle do Blender", "Blender control"],
+    ["Permite consultar os repositórios registrados, sem alterar arquivos.", "Allows reading registered repositories without modifying files."],
+    ["Permite operar o Blender neste computador pelo Runtime autorizado.", "Allows operating Blender on this computer through the authorized Runtime."],
+    ["Acesso amplo ao dispositivo; não é necessário para as duas tarefas acima.", "Broad device access; not required for the two tasks above."],
+    ["Acesso de controle à interface Surface.", "Control access to the Surface interface."],
+    ["Concedido", "Granted"],
+    ["Não concedido", "Not granted"],
+    ["Acessos deste computador", "Access for this computer"],
+    ["Acessos e permissões", "Access and permissions"],
+    ["ACESSO DE DESENVOLVIMENTO", "DEVELOPMENT ACCESS"],
+    ["DISPOSITIVO SELECIONADO", "SELECTED DEVICE"],
+    ["Permissões para este computador", "Permissions for this computer"],
+    ["Cada permissão é independente. Conceda somente o que cada tarefa exige.", "Each permission is independent. Grant only what each task requires."],
+    ["Perfis disponíveis", "Available profiles"],
+    ["Aplicativo autorizado", "Authorized application"],
+    ["Detalhes técnicos", "Technical details"],
+    ["Ver autorizações existentes e ações avançadas", "View existing authorizations and advanced actions"],
+    ["Acesso ativo", "Access active"],
+    ["Acesso inativo", "Access inactive"],
+    ["Vínculo com esta conversa", "Link to this conversation"],
+    ["Esta etapa vincula uma instalação a uma conversa. Ela não concede permissões de dispositivo.", "This step links an installation to a conversation. It does not grant device permissions."],
     ["controle completo do computador","full computer control"],
     ["controle da Surface","Surface control"],
     ["leitura do catálogo de repositórios","repository catalog read access"],
@@ -1221,3 +1221,836 @@
     ["Seu nome", "Your name"],
     ["Nome de exibição", "Display name"],
     ["Como você gostaria de ser chamado", "What would you like to be called?"],
+    ["Seu e-mail", "Your email"],
+    ["Telefone", "Phone"],
+    ["Seu telefone", "Your phone number"],
+    ["País ou região", "Country or region"],
+    ["Documento fiscal", "Tax document"],
+    ["Seus dados pessoais permanecem protegidos.", "Your personal information remains protected."],
+    ["Salvar alterações", "Save changes"],
+    ["Seu universo de possibilidades.", "Your universe of possibilities."],
+    ["Informações de plano, benefícios e renovação", "Plan information, benefits and renewals"],
+    ["estarão reunidas aqui.", "will be gathered here."],
+    ["Informações de plano, benefícios e renovação estarão reunidas aqui.", "Plan information, benefits and renewals will be gathered here."],
+    ["Plano não disponível", "Plan unavailable"],
+    ["Detalhes da assinatura", "Subscription details"],
+    ["Sem plano ou cobrança presumidos.", "No assumed plan or charges."],
+    ["Ciclo de cobrança", "Billing cycle"],
+    ["Próxima renovação", "Next renewal"],
+    ["Valor da assinatura", "Subscription price"],
+    ["Alterar plano", "Change plan"],
+    ["Cancelar assinatura", "Cancel subscription"],
+    ["Planos e benefícios", "Plans and benefits"],
+    ["Catálogo de planos não conectado", "Plan catalog not connected"],
+    ["A comparação de planos, preços e limites será exibida a partir do catálogo oficial OrdaX.", "Plan, price and limit comparisons will use the official OrdaX catalog."],
+    ["Período de consumo", "Usage period"],
+    ["Últimos 7 dias", "Last 7 days"],
+    ["Últimos 30 dias", "Last 30 days"],
+    ["Este ano", "This year"],
+    ["Uso e limite indisponíveis", "Usage and limit unavailable"],
+    ["Utilização", "Usage"],
+    ["Sem dados conectados", "No connected data"],
+    ["Exportar", "Export"],
+    ["Os filtros alteram o período de consulta. Nenhuma métrica é estimada sem dados oficiais.", "Filters change the query period. No metric is estimated without official data."],
+    ["Valor e data não disponíveis", "Amount and date unavailable"],
+    ["Método de pagamento", "Payment method"],
+    ["Nenhum método disponível para consulta.", "No payment method available to view."],
+    ["Adicionar método", "Add method"],
+    ["Histórico de faturamento", "Billing history"],
+    ["Baixar faturas", "Download invoices"],
+    ["Documento", "Document"],
+    ["Data", "Date"],
+    ["Valor", "Amount"],
+    ["Nenhuma fatura disponível", "No invoices available"],
+    ["Faturas, recibos e histórico de cobranças aparecerão após a conexão com o faturamento.", "Invoices, receipts and charge history will appear after billing is connected."],
+    ["Nome ou razão social", "Personal or company name"],
+    ["CPF ou CNPJ", "Brazilian individual or company tax ID"],
+    ["Endereço de faturamento", "Billing address"],
+    ["E-mail de faturamento", "Billing email"],
+    ["Salvar dados fiscais", "Save tax information"],
+    ["Senha de acesso", "Account password"],
+    ["Altere a senha que protege sua conta.", "Change the password that protects your account."],
+    ["Alterar senha", "Change password"],
+    ["Uma camada extra de proteção para sua identidade.", "An extra layer of protection for your identity."],
+    ["Status não disponível", "Status unavailable"],
+    ["Configurar", "Configure"],
+    ["Recuperação da conta", "Account recovery"],
+    ["Gerencie o e-mail de recuperação da sua conta.", "Manage your account recovery email."],
+    ["Gerenciar", "Manage"],
+    ["Histórico de acesso", "Sign-in history"],
+    ["Histórico de segurança não disponível", "Security history unavailable"],
+    ["Os eventos de acesso serão consultados pelo serviço de identidade OrdaX.", "Sign-in events will be retrieved from the OrdaX identity service."],
+    ["Dispositivos autorizados", "Authorized devices"],
+    ["OrdaX OS, Web e dispositivos móveis.", "OrdaX OS, Web and mobile devices."],
+    ["Encerrar outras sessões", "Sign out of other sessions"],
+    ["Nenhuma sessão disponível para consulta", "No sessions available to view"],
+    ["Não é possível identificar dispositivos conectados antes da integração com os serviços de autenticação.", "Connected devices cannot be identified before authentication services are integrated."],
+    ["Privacidade e consentimentos", "Privacy and consent"],
+    ["Dados essenciais", "Essential data"],
+    ["Dados necessários para o funcionamento e a segurança da conta.", "Data required for account operation and security."],
+    ["Análise de uso", "Usage analysis"],
+    ["Consentimento para informações que ajudam a melhorar o OrdaX.", "Consent to information that helps improve OrdaX."],
+    ["Comunicações personalizadas", "Personalized communications"],
+    ["Preferências de comunicação vinculadas à sua identidade.", "Communication preferences linked to your identity."],
+    ["Exportar meus dados", "Export my data"],
+    ["Uma cópia das suas informações pessoais e do histórico da conta.", "A copy of your personal information and account history."],
+    ["Solicitar exportação", "Request export"],
+    ["A exclusão permanente requer autenticação e confirmação da sua identidade.", "Permanent deletion requires authentication and identity confirmation."],
+    ["Excluir minha conta", "Delete my account"],
+    ["Prévia de preferências nesta sessão. Alterações não são salvas na conta.", "Preferences preview in this session. Changes are not saved to your account."],
+    ["Idioma e região", "Language and region"],
+    ["Idioma preferido para sua conta, quando o serviço estiver conectado.", "Your preferred account language when the service is connected."],
+    ["Idioma preferido", "Preferred language"],
+    ["A aparência permanece local; o idioma pode ser salvo na sua conta.", "Appearance remains local; language can be saved to your account."],
+    ["Altere o idioma aqui e salve-o na conta para usar em outros dispositivos.", "Change the language here and save it to your account to use it on other devices."],
+    ["Idioma sincronizado com sua conta.", "Language synced with your account."],
+    ["Escolha local: salve para sincronizar entre dispositivos.", "Local choice: save to sync across devices."],
+    ["Entre na Conta OrdaX para sincronizar. O idioma deste navegador continua disponível.", "Sign in to your OrdaX Account to sync. This browser's language remains available."],
+    ["Salvar idioma na conta", "Save language to account"],
+    ["Salvando idioma da conta.", "Saving account language."],
+    ["Idioma salvo e confirmado.", "Language saved and verified."],
+    ["Não foi possível confirmar o idioma. Tente novamente.", "The language change could not be verified. Try again."],
+    ["Aparência", "Appearance"],
+    ["Identidade visual OrdaX.", "OrdaX visual identity."],
+    ["Escuro", "Dark"],
+    ["Notificações e comunicações", "Notifications and communications"],
+    ["Você pode registrar preferências opcionais. Nenhum envio é ativado por esta escolha.", "You can record optional preferences. This choice does not activate message delivery."],
+    ["Alertas essenciais pertencem ao serviço de identidade e não podem ser desativados aqui.", "Essential alerts belong to the identity service and cannot be disabled here."],
+    ["Resumos opcionais de produtos e consumo, quando o canal oficial estiver disponível.", "Optional product and usage summaries, when the official channel becomes available."],
+    ["Novidades opcionais do ecossistema, quando o serviço de envio estiver disponível.", "Optional ecosystem news, when the delivery service becomes available."],
+    ["Preferência registrada", "Preference recorded"],
+    ["Escolhas registradas na Conta. Entrega de mensagens ainda indisponível.", "Choices recorded in your Account. Message delivery is not available yet."],
+    ["Nenhuma preferência opcional confirmada. Envio ainda indisponível.", "No optional preferences confirmed. Delivery is not available yet."],
+    ["Salvar preferências de comunicação", "Save communication preferences"],
+    ["Registrando preferências opcionais.", "Recording optional preferences."],
+    ["Preferências registradas. O serviço de envio ainda não está disponível.", "Preferences recorded. The delivery service is not available yet."],
+    ["Não foi possível confirmar as preferências. Tente novamente.", "Could not confirm the preferences. Try again."],
+    ["Segurança da conta", "Account security"],
+    ["Alertas de acesso e alterações importantes.", "Alerts about sign-ins and important changes."],
+    ["Consumo e assinatura", "Usage and subscription"],
+    ["Atualizações de recursos, limites e faturamento.", "Updates on resources, limits and billing."],
+    ["Novidades OrdaX", "OrdaX news"],
+    ["Lançamentos e novidades do ecossistema.", "Ecosystem releases and news."],
+    ["Prévia local · não persistida", "Local preview · not persisted"],
+    ["Restaurar prévia", "Reset preview"],
+    ["Histórico da conta", "Account history"],
+    ["Período de atividade", "Activity period"],
+    ["Nenhuma atividade disponível", "No activity available"],
+    ["Como podemos ajudar?", "How can we help?"],
+    ["Busque por assinatura, segurança, faturas...", "Search subscriptions, security, invoices..."],
+    ["Buscar ajuda", "Search help"],
+    ["Perguntas frequentes", "Frequently asked questions"],
+    ["Nenhuma resposta encontrada. Tente outro termo.", "No answer found. Try another term."],
+    ["Precisa de uma ajuda a mais?", "Need more help?"],
+    ["Atendimento dedicado à sua conta OrdaX.", "Support for your OrdaX account."],
+    ["Falar com o suporte", "Contact support"],
+    ["Atendimento não conectado", "Support not connected"],
+    ["O canal oficial de suporte ainda não foi configurado. Nenhuma solicitação foi enviada.", "The official support channel has not been configured yet. No request was sent."],
+    ["Entendi", "Understood"],
+    ["Onde encontro meu plano e minha assinatura?", "Where can I find my plan and subscription?"],
+    ["A seção Plano e assinatura reúne o plano contratado, os benefícios e as opções de alteração. Essas informações dependem da conexão com o serviço de assinatura OrdaX.", "The Plan and subscription section brings together your subscribed plan, benefits and change options. This information requires a connection to the OrdaX subscription service."],
+    ["Como acompanho meu consumo de IA?", "How can I track my AI usage?"],
+    ["Na seção Consumo e limites, você pode filtrar o período e consultar inteligência artificial, armazenamento e APIs. Sem uma conexão com os serviços, nenhum valor é estimado ou inventado.", "In Usage and limits, you can filter the period and view AI, storage and APIs. Without connected services, no values are estimated or invented."],
+    ["Como acesso minhas faturas?", "How can I access my invoices?"],
+    ["Pagamentos e faturas reúne documentos fiscais e cobranças. Faturas e recibos poderão ser baixados quando o serviço de faturamento estiver integrado.", "Payments and invoices brings together tax documents and charges. Invoices and receipts can be downloaded when the billing service is integrated."],
+    ["Como protejo minha conta?", "How can I protect my account?"],
+    ["Em Segurança e acesso você encontra os controles de senha e verificação em duas etapas. Meus dispositivos permite consultar sessões autorizadas quando os serviços de identidade estiverem disponíveis.", "Security and access contains password and two-step verification controls. My devices lets you view authorized sessions when identity services are available."],
+    ["Posso exportar ou excluir meus dados?", "Can I export or delete my data?"],
+    ["Os controles ficam em Dados e privacidade. Para sua proteção, a exportação e a exclusão exigem uma conta autenticada e o serviço de privacidade conectado.", "These controls are in Data and privacy. For your protection, export and deletion require an authenticated account and a connected privacy service."],
+    ["Prévia do novo layout da central Minha Conta OrdaX para avaliação.", "Preview of the new OrdaX My Account center layout for evaluation."],
+    ["Minha Conta — Prévia 2 — OrdaX OS", "My Account — Preview 2 — OrdaX OS"],
+    ["OrdaX OS — início", "OrdaX OS — home"],
+    ["Navegação da conta", "Account navigation"],
+    ["Localização", "Location"],
+    ["Todas as áreas da conta", "All account areas"],
+    ["Prévia 2 · Conta oficial", "Preview 2 · Official account"],
+    ["Serviços não conectados", "Services not connected"],
+    ["Abrir Conta oficial", "Open official account"],
+    ["Esta prévia precisa de JavaScript para exibir as seções da conta.", "This preview requires JavaScript to display account sections."],
+    ["Prévia 2", "Preview 2"],
+    ["Armazenamento", "Storage"],
+    ["Central de ajuda", "Help center"],
+    ["IA", "AI"],
+    ["APIs", "APIs"],
+    ["English", "English"],
+    ["Español", "Español"],
+    ["Gerencie sua identidade, assinatura, segurança e preferências na Conta OrdaX.", "Manage your identity, subscription, security and preferences in your OrdaX Account."],
+    ["Ative o JavaScript para acessar as seções da sua conta.", "Enable JavaScript to access your account sections."],
+    ["Voltar ao site", "Return to site"],
+    ["O idioma deste navegador é salvo pelas preferências oficiais do site.", "This browser language is saved by the official site preferences."],
+    ["Preferências da conta estarão disponíveis quando o serviço oficial estiver conectado.", "Account preferences will be available when the official service is connected."],
+    ["Contas conectadas e autorizações de aplicativos.", "Connected accounts and app authorizations."],
+    ["Integrações OrdaX", "OrdaX integrations"],
+    ["Conexões autorizadas", "Authorized connections"],
+    ["Revogação de conexões", "Revoke connections"],
+    ["Integrações não disponíveis", "Integrations unavailable"],
+    ["As conexões autorizadas serão exibidas pelo serviço oficial de integrações.", "Authorized connections will be shown by the official integrations service."],
+    ["Minha Conta — OrdaX OS", "My Account — OrdaX OS"],
+    ["Integrações", "Integrations"],
+  ];
+
+  const SEMANTIC = Object.freeze({
+    "account.usage.unavailablePeriod": ["Dados indisponíveis · {period}", "Data unavailable · {period}"],
+    "account.activity.period": ["O histórico de “{period}” será exibido quando o serviço de atividade estiver conectado.", "History for “{period}” will appear when the activity service is connected."],
+    "account.mobile.navigation": ["Navegação da conta no celular", "Mobile account navigation"],
+    "account.search.matches": ["Seções encontradas: {count}.", "Sections found: {count}."],
+    "web.entry.checking.title": ["Verificando disponibilidade", "Checking availability"],
+    "web.entry.checking.detail": ["Consultando sua sessão e o acesso ao OrdaX Web.", "Checking your session and access to OrdaX Web."],
+    "web.entry.anonymous.title": ["Entre para continuar", "Sign in to continue"],
+    "web.entry.anonymous.detail": ["Use sua Conta OrdaX para consultar o acesso ao Web.", "Use your OrdaX Account to check Web access."],
+    "web.entry.ready.title": ["Seu espaço está disponível", "Your workspace is available"],
+    "web.entry.ready.detail": ["Abra o OrdaX Web para continuar. As permissões são verificadas pelo sistema.", "Open OrdaX Web to continue. The system verifies your permissions."],
+    "web.entry.pending.title": ["OrdaX Web em preparação", "OrdaX Web is being prepared"],
+    "web.entry.pending.detail": ["Sua sessão está ativa. A entrada do produto Web ainda não está disponível neste site.", "Your session is active. The Web product entry is not available on this website yet."],
+    "web.entry.error.title": ["Não foi possível verificar o acesso", "We could not verify access"],
+    "web.entry.error.detail": ["Tente novamente. Nenhum espaço ou dado pessoal será aberto sem verificação.", "Try again. No workspace or personal data will open without verification."],
+    "account.navigation.account": ["Minha conta", "My account"],
+    "playground.note.initialTitle": ["Uma ideia começa aqui", "An idea starts here"],
+    "playground.note.initialBody": ["Um espaço para pensar com calma.\n\nEscreva algo aqui e veja sua ideia aparecer na outra tela.", "A space to think calmly.\n\nWrite something here and watch your idea appear on the other screen."],
+    "playground.appsOnDevice": ["Apps no {device}", "Apps on {device}"],
+    "playground.appOnDevice": ["{app} no {device}", "{app} on {device}"],
+    "playground.noteTitleOnDevice": ["Título da nota no {device}", "Note title on {device}"],
+    "playground.noteBodyOnDevice": ["Texto da nota no {device}", "Note text on {device}"],
+    "playground.changeOnDevice": ["Alteração no {device} refletida nas duas telas. Simulação local.", "Change on {device} reflected on both screens. Local simulation."],
+    "locale.selector.label": ["Idioma", "Language"],
+    "locale.selector.pt-BR": ["Português", "Português"],
+    "locale.selector.en-US": ["English", "English"],
+    "site.navigation.menu": ["Menu", "Menu"],
+    "site.navigation.toggle": ["Alternar navegação principal", "Toggle primary navigation"],
+    "site.action.signup.compact": ["Cadastrar", "Sign up"],
+    "identity.login.ready.title": ["Acesso disponível", "Sign-in available"],
+    "identity.login.ready.detail": ["Continue para o serviço seguro de identidade OrdaX.", "Continue to the secure OrdaX identity service."],
+    "identity.login.gated.title": ["Acesso temporariamente indisponível", "Sign-in temporarily unavailable"],
+    "identity.login.gated.detail": ["Não foi possível liberar o acesso agora. Tente novamente mais tarde.", "Sign-in could not be enabled right now. Please try again later."],
+    "identity.register.ready.title": ["Cadastro disponível", "Registration available"],
+    "identity.register.ready.detail": ["Continue para o serviço seguro de criação da conta OrdaX.", "Continue to the secure OrdaX account creation service."],
+    "identity.register.gated.title": ["Cadastro temporariamente indisponível", "Registration temporarily unavailable"],
+    "identity.register.gated.detail": ["Não foi possível liberar o cadastro agora. Tente novamente mais tarde.", "Registration could not be enabled right now. Please try again later."],
+    "identity.recover.ready.title": ["Recuperação disponível", "Recovery available"],
+    "identity.recover.ready.detail": ["Informe o e-mail da Conta OrdaX para receber as instruções de recuperação.", "Enter the OrdaX Account email to receive recovery instructions."],
+    "identity.recover.gated.title": ["Recuperação temporariamente indisponível", "Recovery temporarily unavailable"],
+    "identity.recover.gated.detail": ["Não foi possível liberar a recuperação agora. Tente novamente mais tarde.", "Recovery could not be enabled right now. Please try again later."],
+    "identity.recoverComplete.ready.title": ["Sessão de recuperação validada", "Recovery session validated"],
+    "identity.recoverComplete.ready.detail": ["Defina e confirme a nova credencial para concluir a recuperação.", "Set and confirm the new credential to complete recovery."],
+    "identity.recoverComplete.gated.title": ["Alteração de senha indisponível", "Password change unavailable"],
+    "identity.recoverComplete.gated.detail": ["Não foi possível liberar a alteração de senha agora. Tente novamente mais tarde.", "Password changes could not be enabled right now. Please try again later."],
+    "account.session.checking.title": ["Verificando sua sessão", "Verifying your session"],
+    "account.session.checking.detail": ["Consultando o serviço oficial de identidade.", "Checking the official identity service."],
+    "account.session.active.title": ["Sessão ativa e verificada", "Active, verified session"],
+    "account.session.active.detail": ["Sua Conta OrdaX está autenticada neste navegador.", "Your OrdaX Account is authenticated in this browser."],
+    "account.session.anonymous.title": ["Sessão não iniciada", "Session not started"],
+    "account.session.anonymous.detail": ["Entre na sua Conta OrdaX para continuar.", "Sign in to your OrdaX Account to continue."],
+    "account.session.unavailable.title": ["Verificação de sessão indisponível", "Session verification unavailable"],
+    "account.session.unavailable.detail": ["O serviço de autenticação não respondeu corretamente. Seus dados continuam protegidos.", "The authentication service did not respond correctly. Your data remains protected."],
+    "account.session.emailUnavailable": ["E-mail não disponível", "Email unavailable"],
+    "account.session.leaving.title": ["Saindo da conta", "Signing out"],
+    "account.session.leaving.detail": ["Aguardando o serviço de identidade encerrar esta sessão.", "Waiting for the identity service to end this session."],
+    "identity.unavailable.title": ["Indisponível", "Unavailable"],
+    "identity.unavailable.detail": ["Este fluxo não está configurado.", "This flow is not configured."],
+    "download.action": ["Baixar", "Download"],
+    "compliance.open": ["Abrir", "Open"],
+    "compliance.thirdParty.label": ["Avisos e licenças de terceiros", "Third-party notices and licenses"],
+    "compliance.thirdParty.action": ["Avisos", "Notices"],
+    "compliance.source.label": ["Pacote de código-fonte aplicável", "Applicable source-code package"],
+    "compliance.source.action": ["Código-fonte", "Source code"],
+    "compliance.heading": ["CONFORMIDADE DA RELEASE", "RELEASE COMPLIANCE"],
+    "compliance.intro": ["Inventário, avisos e pacote de código-fonte vinculados aos mesmos bytes publicados.", "Inventory, notices, and source-code package bound to the same published bytes."],
+    "release.public": ["release pública", "public release"],
+    "download.empty.title": ["Nenhuma release pública disponível", "No public release available"],
+    "download.empty.detail": ["Os downloads aparecerão aqui quando uma release for autorizada para publicação.", "Downloads will appear here when a release is authorized for publication."],
+    "download.ready.title": ["Releases públicas verificadas", "Verified public releases"],
+    "download.ready.detail": ["Os downloads abaixo incluem integridade e material de conformidade vinculados à mesma release.", "The downloads below include integrity and compliance material bound to the same release."],
+    "download.error.title": ["Catálogo temporariamente indisponível", "Catalog temporarily unavailable"],
+    "download.error.detail": ["Nenhum download será oferecido até a fonte autorizada de releases responder corretamente.", "No download will be offered until the authorized release source responds correctly."],
+    "compliance.empty.title": ["Nenhuma release pública ainda", "No public release yet"],
+    "compliance.empty.detail": ["Quando a primeira release for autorizada, SBOM, avisos de terceiros e código-fonte aplicável aparecerão aqui.", "When the first release is authorized, its SBOM, third-party notices, and applicable source code will appear here."],
+    "compliance.ready.title": ["Conformidade publicada por release", "Compliance published per release"],
+    "compliance.ready.detail": ["Cada conjunto abaixo está vinculado por tamanho e SHA-256 à release pública correspondente.", "Each set below is bound by size and SHA-256 to the corresponding public release."],
+    "compliance.error.title": ["Catálogo de conformidade indisponível", "Compliance catalog unavailable"],
+    "compliance.error.detail": ["Nenhum material será anunciado até a fonte autorizada responder corretamente.", "No material will be announced until the authorized source responds correctly."]
+  });
+
+  const messages = {
+    "pt-BR": Object.create(null),
+    "en-US": Object.create(null),
+  };
+  const sourceIndex = Object.create(null);
+
+  function register(id, ptBR, enUS) {
+    if (messages["pt-BR"][id] !== undefined || messages["en-US"][id] !== undefined) {
+      throw new Error(`duplicate-public-site-message-id:${id}`);
+    }
+    messages["pt-BR"][id] = ptBR;
+    messages["en-US"][id] = enUS;
+    if (sourceIndex[ptBR] === undefined) sourceIndex[ptBR] = id;
+  }
+
+  register("landing.navigation.control", "Controle e segurança", "Control and security");
+  register("landing.navigation.questions", "Dúvidas", "Questions");
+
+  register("identity.javascriptRequired", "Ative o JavaScript para acessar sua conta. Os links de privacidade e termos continuam disponíveis.", "Enable JavaScript to access your account. Privacy and terms links remain available.");
+  register("identity.layoutPreview.title", "Prévia de layout", "Layout preview");
+  register("identity.layoutPreview.detail", "Somente leitura. Nenhum dado é enviado e nenhuma sessão é iniciada.", "Read only. No data is sent and no session is started.");
+
+  register("account.help.resultCount", "Resultados: {count}", "Results: {count}");
+  register("account.help.channel", "Atendimento da conta", "Account support");
+  register("account.help.intro", "Busque uma resposta ou vá direto à área da sua conta.", "Find an answer or go straight to the relevant account area.");
+  register("account.help.shortcuts", "Atalhos de ajuda", "Help shortcuts");
+  register("account.help.clear", "Limpar busca de ajuda", "Clear help search");
+  register("account.help.empty", "Nenhuma resposta encontrada", "No answers found");
+  register("account.help.emptyHint", "Tente buscar por plano, fatura, senha ou dados.", "Try searching for plan, invoice, password or data.");
+  register("account.help.reset", "Ver todas as perguntas", "View all questions");
+  register("account.help.support", "Atendimento OrdaX", "OrdaX support");
+  register("account.help.pending", "O canal de atendimento ainda não está conectado. Por enquanto, nenhuma solicitação pode ser enviada por aqui.", "The support channel is not connected yet. For now, requests cannot be sent here.");
+  register("account.help.availability", "Consultar atendimento", "Check support availability");
+  register("account.help.usageAnswer", "Em Consumo e limites, escolha o recurso e o período que deseja consultar. Os valores serão exibidos quando a medição de uso estiver conectada.", "In Usage and limits, choose the resource and period you want to view. Values will appear when usage metering is connected.");
+  register("account.help.securityAnswer", "Consulte a sessão deste navegador em Segurança e acesso. Alteração de senha, verificação em duas etapas e recuperação ainda aguardam integração.", "View this browser session in Security and access. Password changes, two-step verification and recovery still await integration.");
+  register("account.activity.intro", "Acessos e alterações da sua conta, organizados por período.", "Account sign-ins and changes, organized by period.");
+  register("account.activity.unavailable", "Histórico ainda não disponível", "History not yet available");
+  register("account.activity.unknown", "Sem acesso ao histórico, não é possível confirmar a ausência de eventos neste período.", "Without access to the history, it is not possible to confirm that no events occurred during this period.");
+  register("account.activity.related", "Acesso e proteção", "Access and protection");
+
+  register("account.subscription.limitsTitle", "Limites da conta", "Account limits");
+  register("account.subscription.preparation", "Em preparação", "In preparation");
+  register("account.subscription.pricePending", "Preço não publicado", "Price not published");
+  register("account.subscription.benefitsPending", "Os benefícios e limites comerciais ainda não estão disponíveis para consulta.", "Commercial benefits and limits are not yet available to view.");
+  register("account.subscription.select", "Selecionar plano", "Select plan");
+  register("account.subscription.currentPending", "Seu plano será exibido quando os dados da assinatura estiverem disponíveis.", "Your plan will appear when subscription details are available.");
+  register("account.subscription.changesPending", "Alterações e cancelamento aguardam a conexão com o serviço de assinatura.", "Changes and cancellation await connection to the subscription service.");
+  register("account.subscription.usageLink", "Ver consumo", "View usage");
+  register("account.subscription.limitsIntro", "Consulte a capacidade disponível para cada recurso da sua conta.", "View the capacity available for each account resource.");
+  register("account.subscription.limitsPending", "Os limites serão exibidos quando os benefícios da conta estiverem conectados.", "Limits will appear when account benefits are connected.");
+  register("account.subscription.compareIntro", "Compare as opções quando o catálogo oficial estiver disponível.", "Compare the options when the official catalog is available.");
+  register("account.subscription.related", "Consumo e faturamento", "Usage and billing");
+
+  register("account.billing.summary", "Resumo de pagamento", "Payment summary");
+  register("account.billing.amountUnavailable", "Valor não disponível", "Amount unavailable");
+  register("account.billing.due", "Vencimento", "Due date");
+  register("account.billing.methodsUnavailable", "Métodos não disponíveis", "Payment methods unavailable");
+  register("account.billing.methodsPending", "Os métodos cadastrados aparecerão quando o serviço de pagamentos estiver conectado.", "Saved methods will appear when the payment service is connected.");
+  register("account.billing.changesPending", "A consulta e as alterações de pagamento aguardam integração.", "Payment viewing and changes await integration.");
+  register("account.billing.historyIntro", "Consulte e baixe suas faturas, recibos e documentos de cobrança.", "View and download your invoices, receipts and billing documents.");
+  register("account.billing.documentsUnavailable", "Documentos ainda não disponíveis", "Documents not yet available");
+  register("account.billing.historyUnknown", "O histórico indisponível não confirma a ausência de cobranças.", "Unavailable history does not confirm that there are no charges.");
+  register("account.billing.taxIdentity", "Identificação fiscal", "Tax identification");
+  register("account.billing.contactAddress", "Contato e endereço", "Contact and address");
+  register("account.billing.related", "Assinatura e consumo", "Subscription and usage");
+
+  register("account.profile.sessionEmail", "E-mail da sessão atual. A alteração ainda não está disponível.", "Email from the current session. Changes are not available yet.");
+  register("account.profile.photoIntro", "Uma imagem para identificar seu perfil nos serviços OrdaX.", "An image to identify your profile across OrdaX services.");
+  register("account.profile.photoPending", "A alteração da foto aguarda integração.", "Changing your photo awaits integration.");
+  register("account.profile.identityIntro", "Como você se identifica nos serviços OrdaX.", "How you identify yourself across OrdaX services.");
+  register("account.profile.displayNameHint", "Nome pelo qual você prefere ser chamado.", "The name you prefer to be called.");
+  register("account.profile.contactIntro", "Seu e-mail de acesso e suas informações de contato.", "Your sign-in email and contact information.");
+  register("account.profile.emailPending", "O e-mail será exibido quando a consulta da conta estiver disponível.", "Your email will appear when account details are available.");
+  register("account.profile.phonePending", "A consulta e a edição do telefone aguardam integração.", "Viewing and editing your phone number await integration.");
+  register("account.profile.editPending", "As alterações de perfil e contato ainda não estão disponíveis.", "Profile and contact changes are not available yet.");
+  register("account.profile.related", "Segurança e privacidade do perfil", "Profile security and privacy");
+
+  register("account.access.sessionScope", "Esta sessão não informa o estado da senha, da verificação em duas etapas ou de outros acessos.", "This session does not indicate the status of your password, two-step verification or other sign-ins.");
+  register("account.access.protectionPending", "Os controles de proteção aguardam integração. Não é possível confirmar sua configuração atual.", "Protection controls await integration. Their current configuration cannot be confirmed.");
+  register("account.access.relatedPrivacy", "Acesso e privacidade", "Access and privacy");
+  register("account.access.devicesIntro", "Consulte os acessos vinculados à sua conta e gerencie outras sessões.", "View access linked to your account and manage other sessions.");
+  register("account.access.deviceColumn", "Dispositivo", "Device");
+  register("account.access.activityColumn", "Última atividade", "Last activity");
+  register("account.access.devicesUnavailable", "Dispositivos ainda não disponíveis", "Devices not yet available");
+  register("account.access.revokePending", "A lista e o encerramento remoto de sessões aguardam integração.", "The session list and remote sign-out await integration.");
+  register("account.access.relatedHistory", "Proteção e histórico da conta", "Account protection and history");
+
+  register("account.dataAccess.exportPending", "A solicitação de exportação aguarda integração.", "Data export requests await integration.");
+  register("account.dataAccess.deletionPending", "A exclusão da conta ainda não está disponível.", "Account deletion is not available yet.");
+  register("account.dataAccess.revocationDescription", "Controle o acesso de aplicativos e serviços à sua conta.", "Control how apps and services access your account.");
+  register("account.dataAccess.revocationPending", "A revogação de conexões aguarda integração.", "Revoking connections awaits integration.");
+  register("account.dataAccess.consentsUnknown", "Os estados de uso de dados ainda não estão disponíveis. Nenhuma escolha é alterada nesta tela.", "Data-use settings are not available yet. No choices are changed on this screen.");
+  register("account.dataAccess.preferencesLink", "Ver preferências", "View preferences");
+  register("account.dataAccess.manageData", "Gerenciar meus dados", "Manage my data");
+  register("account.dataAccess.manageDataIntro", "Solicite uma cópia dos dados ou gerencie a exclusão da conta.", "Request a copy of your data or manage account deletion.");
+  register("account.dataAccess.relatedPreferences", "Preferências e acesso aos dados", "Preferences and data access");
+  register("account.dataAccess.connectionsIntro", "Consulte os aplicativos autorizados e as permissões de cada conexão.", "View authorized apps and the permissions for each connection.");
+  register("account.dataAccess.appColumn", "Aplicativo ou serviço", "App or service");
+  register("account.dataAccess.permissionsColumn", "Permissões", "Permissions");
+  register("account.dataAccess.connectionsUnavailable", "Conexões ainda não disponíveis", "Connections not yet available");
+  register("account.dataAccess.connectionsUnknown", "Sem a consulta, não é possível confirmar quais conexões estão autorizadas.", "Without the lookup, it is not possible to confirm which connections are authorized.");
+  register("account.dataAccess.appsAccess", "Acesso dos aplicativos", "App access");
+  register("account.dataAccess.relatedAccess", "Acesso e dados da conta", "Account access and data");
+
+  register("account.usage.chartContext", "Histórico indisponível: {resource} · {period}", "History unavailable: {resource} · {period}");
+  register("account.usage.related", "Plano e pagamentos", "Plan and payments");
+  register("account.preferences.portal", "Preferências do portal", "Portal preferences");
+  register("account.preferences.scope", "Idioma e aparência se referem ao navegador atual.", "Language and appearance refer to the current browser.");
+  register("account.preferences.related", "Perfil e ajuda", "Profile and help");
+
+  register("account.notifications.unavailable", "Notificações ainda não disponíveis", "Notifications not yet available");
+
+  register("account.shared.verified", "Recursos verificados", "Verified features");
+  register("account.shared.pending", "Os recursos marcados como pendentes ainda aguardam integração.", "Features marked as pending still await integration.");
+  register("account.shared.locale", "Idioma do portal", "Portal language");
+  register("account.shared.appearance", "Aparência do portal", "Portal appearance");
+  register("account.shared.communications", "Preferências de comunicação", "Communication preferences");
+  register("account.shared.browser", "Neste navegador", "In this browser");
+  register("account.shared.local", "Preferências locais", "Local preferences");
+  register("account.shared.preferencesOwner", "Preferências OrdaX", "OrdaX preferences");
+  register("account.shared.availability", "Os recursos marcados como pendentes ainda aguardam integração. As preferências locais valem somente neste navegador.", "Features marked as pending still await integration. Local preferences apply only in this browser.");
+  register("account.shared.accessTypes", "Tipos de acesso", "Access types");
+  register("account.shared.mobile", "Dispositivos móveis", "Mobile devices");
+  register("account.shared.consents", "Consulte suas escolhas de uso de dados e de comunicação.", "Review your data use and communication choices.");
+  register("account.shared.languageHelp", "Escolha o idioma usado neste portal. Esta escolha vale para este navegador.", "Choose the language used in this portal. This choice applies to this browser.");
+  register("account.shared.appearanceHelp", "Esta é a aparência atual deste portal.", "This is the current appearance of this portal.");
+  register("account.shared.currentVisual", "Visual atual", "Current appearance");
+  register("account.shared.connections", "Conexões da conta", "Account connections");
+  register("account.shared.manageConnections", "Gerenciar conexões", "Manage connections");
+  register("account.shared.revokeConnections", "Revogar conexões", "Revoke connections");
+
+  register("account.details.exportUsage", "Exportação de consumo", "Usage export");
+  register("account.details.currentSubscription", "Assinatura atual", "Current subscription");
+  register("account.details.subscriptionIntro", "Consulte seu plano, o ciclo de cobrança e a próxima renovação.", "Check your plan, billing cycle, and next renewal.");
+  register("account.details.catalogUnavailable", "Catálogo de planos indisponível", "Plan catalog unavailable");
+  register("account.details.catalogPending", "Os planos e benefícios serão exibidos aqui quando o catálogo oficial estiver disponível.", "Plans and benefits will appear here when the official catalog is available.");
+  register("account.details.resources", "Recursos da conta", "Account resources");
+  register("account.details.resourceIntro", "Consulte o uso e os limites de cada recurso.", "Check usage and limits for each resource.");
+  register("account.details.usageHistory", "Histórico de utilização", "Usage history");
+  register("account.details.usagePending", "Selecione um recurso e um período. Os valores serão exibidos quando a medição estiver conectada.", "Select a resource and a period. Values will appear when usage metering is connected.");
+  register("account.details.unverifiedSession", "Sessão não verificada", "Session not verified");
+  register("account.details.password", "Senha usada para entrar na sua conta.", "Password used to sign in to your account.");
+  register("account.details.protection", "Proteção da conta", "Account protection");
+  register("account.details.fiscalIntro", "Informações usadas nos documentos de cobrança.", "Information used on billing documents.");
+
+  register("account.structure.profilePending", "A edição dos dados e da foto ainda não está disponível.", "Profile and photo editing are not available yet.");
+  register("account.structure.personalInfo", "Informações pessoais", "Personal information");
+  register("account.structure.contact", "Contato", "Contact");
+  register("account.structure.navAccount", "Minha conta", "My account");
+  register("account.structure.navServices", "Plano e serviços", "Plan and services");
+  register("account.structure.navSecurity", "Segurança e privacidade", "Security and privacy");
+  register("account.structure.navPreferences", "Preferências e conexões", "Preferences and connections");
+  register("account.structure.preview", "Somente visualização. Recursos pendentes estão sinalizados nas seções.", "View only. Pending features are identified in each section.");
+  register("account.structure.intro", "Seu perfil, seus serviços e suas escolhas.", "Your profile, services, and choices.");
+  register("account.structure.profile", "SEU PERFIL ORDAX", "YOUR ORDAX PROFILE");
+  register("account.structure.email", "E-mail não disponível", "Email unavailable");
+  register("account.structure.type", "Tipo de conta", "Account type");
+  register("account.structure.oneAccount", "Uma conta.", "One account.");
+  register("account.structure.services", "Plano e faturamento", "Plan and billing");
+  register("account.structure.details", "Ver detalhes", "View details");
+  register("account.structure.resource", "Recurso", "Resource");
+  register("account.structure.use", "Uso", "Usage");
+  register("account.structure.limit", "Limite", "Limit");
+  register("account.structure.history", "Histórico de consumo", "Usage history");
+  register("account.structure.access", "Acesso e preferências", "Access and preferences");
+  register("account.structure.safety", "Cuide do acesso à sua conta e dos dispositivos conectados.", "Manage access to your account and connected devices.");
+  register("account.structure.choices", "Preferências e dados", "Preferences and data");
+  register("account.structure.help", "Encontre respostas sobre sua conta, assinatura e segurança.", "Find answers about your account, subscription, and security.");
+  register("account.structure.back", "Voltar ao site", "Back to the website");
+  register("account.structure.availability", "Disponibilidade dos recursos", "Feature availability");
+  register("account.structure.areaHelp", "Dúvidas sobre esta área?", "Questions about this area?");
+
+  register("account.refinement.searchClear", "Limpar busca", "Clear search");
+  register("account.refinement.searchKeyboard", "Use as setas para navegar e Enter para abrir.", "Use the arrow keys to navigate and Enter to open.");
+  register("account.refinement.searchSingle", "Área encontrada: {count}", "Area found: {count}");
+  register("account.refinement.searchCount", "Áreas encontradas: {count}", "Areas found: {count}");
+  register("account.refinement.searchHint", "Tente buscar por senha, faturas, perfil ou dispositivos.", "Try searching for password, invoices, profile, or devices.");
+  register("account.refinement.searchAreas", "Áreas da conta", "Account areas");
+  register("account.refinement.availability", "Consulte o que já está conectado e o que ainda aguarda integração. Os recursos pendentes permanecem nesta seção.", "See what is connected and what still awaits integration. Pending features remain in this section.");
+  register("account.refinement.light", "Claro", "Light");
+  register("account.refinement.pendingEdit", "A edição aguarda a integração deste recurso.", "Editing awaits integration of this feature.");
+  register("account.refinement.state", "Estado da conta", "Account status");
+
+  // Account presentation consumes the same Meridian identity tokens.
+  register("account.meridian.sessionPreview", "A prévia não representa uma sessão autenticada.", "This preview does not represent an authenticated session.");
+  register("account.meridian.001", "Prévia local da Conta", "Local Account preview");
+  register("account.meridian.002", "Prévia da conta", "Account preview");
+  register("account.meridian.003", "Explore as seções. Nenhuma sessão é simulada e nenhuma alteração é salva na conta. Recursos sem conexão permanecem sinalizados.", "Explore the sections. No session is simulated and no changes are saved to the account. Disconnected features remain identified.");
+  register("account.meridian.004", "Ver tela de acesso", "View sign-in screen");
+  register("account.meridian.005", "Somente leitura", "Read only");
+  register("account.meridian.006", "RECURSOS DESTA SEÇÃO", "FEATURES IN THIS SECTION");
+  register("account.meridian.007", "Novas possibilidades em evolução", "New possibilities in development");
+
+  // Recovery pages reuse the public identity components and form preview.
+  register("recovery.meridian.001", "Seu acesso.", "Your access.");
+  register("recovery.meridian.002", "Um novo começo.", "A fresh start.");
+  register("recovery.meridian.003", "Esqueceu a senha? A recuperação começa pelo e-mail cadastrado na sua Conta OrdaX.", "Forgot your password? Recovery starts with the email registered to your OrdaX Account.");
+  register("recovery.meridian.004", "Recupere seu acesso.", "Recover your access.");
+  register("recovery.meridian.005", "Informe o e-mail da sua conta para receber as instruções de recuperação.", "Enter your account email to receive recovery instructions.");
+  register("recovery.meridian.006", "Recuperação temporariamente indisponível", "Recovery temporarily unavailable");
+  register("recovery.meridian.007", "Não foi possível liberar a recuperação agora. Tente novamente mais tarde.", "Recovery could not be enabled right now. Please try again later.");
+  register("recovery.meridian.008", "Um passo de cada vez.", "One step at a time.");
+  register("recovery.meridian.009", "Solicite as instruções e use o link recebido para definir uma nova senha.", "Request the instructions and use the link you receive to set a new password.");
+  register("recovery.meridian.010", "Um novo acesso.", "A fresh sign-in.");
+  register("recovery.meridian.011", "A mesma conta.", "The same account.");
+  register("recovery.meridian.012", "Escolha uma nova senha para continuar usando sua Conta OrdaX. A alteração depende de um link de recuperação válido.", "Choose a new password to continue using your OrdaX Account. A valid recovery link is required to make the change.");
+  register("recovery.meridian.013", "Defina sua nova senha.", "Set your new password.");
+  register("recovery.meridian.014", "Crie uma senha com pelo menos 12 caracteres e repita no campo de confirmação.", "Create a password with at least 12 characters and repeat it in the confirmation field.");
+  register("recovery.meridian.015", "Alteração de senha indisponível", "Password change unavailable");
+  register("recovery.meridian.016", "Não foi possível liberar a alteração de senha agora. Tente novamente mais tarde.", "Password changes could not be enabled right now. Please try again later.");
+  register("recovery.meridian.017", "Cuide do seu acesso.", "Take care of your access.");
+  register("recovery.meridian.018", "Não compartilhe sua senha nem os links de recuperação da sua conta.", "Do not share your password or your account recovery links.");
+  register("recovery.meridian.019", "Sua nova senha", "Your new password");
+  register("recovery.meridian.020", "Repita a nova senha", "Repeat your new password");
+
+  // Registration uses the shared public identity presentation.
+  register("register.meridian.001", "SEU PRIMEIRO PASSO", "YOUR FIRST STEP");
+  register("register.meridian.002", "Crie sua identidade no OrdaX e escolha como fazer parte desse universo. Você continua no controle dos seus dados.", "Create your OrdaX identity and choose how to be part of this universe. You stay in control of your data.");
+  register("register.meridian.003", "Sua nova Conta OrdaX", "Your new OrdaX Account");
+  register("register.meridian.004", "Comece com seu e-mail", "Start with your email");
+  register("register.meridian.005", "Conheça os termos antes de continuar", "Read the terms before continuing");
+  register("register.meridian.006", "Proteção para o seu acesso", "Protection for your access");
+  register("register.meridian.007", "Leia os Termos e a Política de Privacidade para entender como sua conta e seus dados são tratados.", "Read the Terms and Privacy Policy to understand how your account and data are handled.");
+  register("register.meridian.008", "Crie sua Conta OrdaX.", "Create your OrdaX Account.");
+  register("register.meridian.009", "Use seu e-mail e crie uma senha com pelo menos 12 caracteres. Leia os termos antes de confirmar.", "Use your email and create a password with at least 12 characters. Read the terms before confirming.");
+  register("register.meridian.010", "O cadastro será liberado quando a conexão segura estiver disponível.", "Registration will be enabled when a secure connection is available.");
+
+  // Login presentation; Identity behavior and readiness remain in site.js.
+  register("login.meridian.001", "Seus mundos.", "Your worlds.");
+  register("login.meridian.002", "Uma identidade.", "One identity.");
+  register("login.meridian.003", "Acesse seus Spaces e gerencie sua identidade com a mesma Conta OrdaX.", "Access your Spaces and manage your identity with the same OrdaX account.");
+  register("login.meridian.004", "Sua Conta OrdaX", "Your OrdaX Account");
+  register("login.meridian.005", "Seu acesso ao universo OrdaX", "Your access to the OrdaX universe");
+  register("login.meridian.006", "Proteção para o seu acesso", "Protection for your access");
+  register("login.meridian.007", "Você escolhe o que compartilhar. Recursos conectados são liberados conforme ficam disponíveis.", "You choose what to share. Connected features are enabled as they become available.");
+  register("login.meridian.008", "CONTA ORDAX", "ORDAX ACCOUNT");
+  register("login.meridian.009", "Bem-vindo de volta.", "Welcome back.");
+  register("login.meridian.010", "Entre com seu e-mail e senha para continuar.", "Sign in with your email and password to continue.");
+  register("login.meridian.015", "O formulário de acesso será liberado quando a conexão segura estiver disponível.", "The sign-in form will be enabled when a secure connection is available.");
+  register("login.meridian.016", "Seu universo começa aqui.", "Your universe begins here.");
+
+  // Public landing narrative; same locale registry as the rest of the portal.
+  register("landing.ecosystem.001", "OrdaX reúne sistema, apps, projetos e inteligência em um ambiente para sua vida e seu trabalho. Conheça a experiência e as formas de começar.", "OrdaX brings your system, apps, projects and intelligence together for life and work. Explore the experience and ways to get started.");
+  register("landing.ecosystem.002", "EXPLORE POR DENTRO", "EXPLORE FROM WITHIN");
+  register("landing.ecosystem.003", "Veja uma ideia ganhar contexto.", "See an idea gain context.");
+  register("landing.ecosystem.004", "Abra o projeto Aurora, explore os arquivos e descubra como a inteligência pode participar do trabalho.", "Open the Aurora project, explore its files and discover how intelligence can help with your work.");
+  register("landing.ecosystem.005", "Conheça o OrdaX OS — USB.", "Explore OrdaX OS — USB.");
+  register("landing.ecosystem.006", "Experiência", "Experience");
+  register("landing.ecosystem.007", "Espaços", "Spaces");
+  register("landing.ecosystem.008", "Aplicativos", "Apps");
+  register("landing.ecosystem.009", "Onde usar", "Where to use it");
+  register("landing.ecosystem.010", "PESSOAS, IDEIAS E POSSIBILIDADES", "PEOPLE, IDEAS AND POSSIBILITIES");
+  register("landing.ecosystem.011", "Tudo o que você faz.", "Everything you do.");
+  register("landing.ecosystem.012", "Um universo que conecta.", "A universe that connects.");
+  register("landing.ecosystem.013", "Organize sua vida, seus projetos e seu trabalho em um só ambiente. Spaces conectam o que faz sentido para você, com aplicativos e inteligência sob seu controle.", "Organize your life, projects and work in one environment. Spaces connect what matters to you, with apps and intelligence under your control.");
+  register("landing.ecosystem.014", "Explorar a demonstração", "Explore the demo");
+  register("landing.ecosystem.015", "Conhecer o OrdaX OS", "Discover OrdaX OS");
+  register("landing.ecosystem.016", "Produto em desenvolvimento. Demonstração interativa, sem instalar.", "Product in development. Interactive demo, no installation required.");
+  register("landing.ecosystem.017", "PARA A VIDA. PARA O TRABALHO.", "FOR LIFE. FOR WORK.");
+  register("landing.ecosystem.018", "Um sistema. Seus diferentes mundos.", "One system. Your different worlds.");
+  register("landing.ecosystem.019", "Conheça a ideia", "Discover the idea");
+  register("landing.ecosystem.020", "DO DIA A DIA AO PRÓXIMO PROJETO", "FROM EVERYDAY LIFE TO YOUR NEXT PROJECT");
+  register("landing.ecosystem.021", "Menos coisas espalhadas.", "Fewer scattered pieces.");
+  register("landing.ecosystem.022", "Mais sentido entre elas.", "More connections between them.");
+  register("landing.ecosystem.023", "Um arquivo sozinho conta uma parte da história. O OrdaX aproxima arquivos, aplicativos, atividades e contexto para ajudar você a seguir de onde parou.", "A file on its own tells part of the story. OrdaX brings files, apps, activity and context closer together to help you pick up where you left off.");
+  register("landing.ecosystem.024", "Organize por projeto.", "Organize by project.");
+  register("landing.ecosystem.025", "Reúna objetivos, referências, arquivos e próximos passos em torno do que você quer realizar. Projetos vão além de desenvolvimento de software.", "Bring goals, references, files and next steps together around what you want to achieve. Projects go beyond software development.");
+  register("landing.ecosystem.026", "Mude de contexto.", "Switch context.");
+  register("landing.ecosystem.027", "Sua vida pessoal, uma ideia nova e a rotina da empresa podem ter espaços próprios, sem perder a familiaridade do sistema.", "Your personal life, a new idea and your business routine can each have their own space, with the same familiar system.");
+  register("landing.ecosystem.028", "Pense com assistência.", "Think with assistance.");
+  register("landing.ecosystem.029", "Inteligência perto do trabalho, com o contexto que você permite compartilhar e ações que dependem da sua autorização.", "Intelligence close to your work, with the context you allow it to use and actions that require your authorization.");
+  register("landing.ecosystem.030", "ESPAÇOS", "SPACES");
+  register("landing.ecosystem.031", "O seu jeito de trabalhar", "Your way of working");
+  register("landing.ecosystem.032", "tem lugar aqui.", "belongs here.");
+  register("landing.ecosystem.033", "Um Space é um ambiente dedicado ao que você faz. Ele reúne projetos, ferramentas e informações relevantes para aquele contexto. Você escolhe o que faz parte dele.", "A Space is an environment dedicated to what you do. It brings together projects, tools and information relevant to that context. You choose what belongs in it.");
+  register("landing.ecosystem.034", "Seus espaços, suas possibilidades", "Your spaces, your possibilities");
+  register("landing.ecosystem.035", "EXEMPLOS DE USO", "USAGE EXAMPLES");
+  register("landing.ecosystem.036", "Pessoal", "Personal");
+  register("landing.ecosystem.037", "Uma vida além das abas.", "Life beyond browser tabs.");
+  register("landing.ecosystem.038", "Estudos, planos, referências e projetos que são só seus.", "Studies, plans, references and projects of your own.");
+  register("landing.ecosystem.039", "Notas · Arquivos · Calendário", "Notes · Files · Calendar");
+  register("landing.ecosystem.040", "Pequeno negócio", "Small business");
+  register("landing.ecosystem.041", "Cada rotina no seu lugar.", "Every routine in its place.");
+  register("landing.ecosystem.042", "Da pizzaria à empresa: ambientes pensados para diferentes atividades.", "From a pizzeria to a company: environments designed for different activities.");
+  register("landing.ecosystem.043", "Equipe · Rotina · Projetos", "Team · Routine · Projects");
+  register("landing.ecosystem.044", "Criação e impressão 3D", "Creation and 3D printing");
+  register("landing.ecosystem.045", "Da ideia à próxima peça.", "From an idea to the next piece.");
+  register("landing.ecosystem.046", "Modelos, referências e etapas de criação em um mesmo contexto.", "Models, references and creative stages in one context.");
+  register("landing.ecosystem.047", "Modelos · Arquivos · Etapas", "Models · Files · Stages");
+  register("landing.ecosystem.048", "Desenvolvimento", "Development");
+  register("landing.ecosystem.049", "Espaço para construir.", "Room to build.");
+  register("landing.ecosystem.050", "Projetos, arquivos e ferramentas para explorar soluções com o Studio.", "Projects, files and tools for exploring solutions with Studio.");
+  register("landing.ecosystem.051", "Projetos · Studio · Ferramentas", "Projects · Studio · Tools");
+  register("landing.ecosystem.052", "Possibilidades em evolução. Os recursos específicos de cada atividade estão em desenvolvimento; estes exemplos não representam soluções comerciais prontas.", "Evolving possibilities. Features for each activity are in development; these examples do not represent finished commercial solutions.");
+  register("landing.ecosystem.053", "Conectar também é uma escolha.", "Connection is a choice, too.");
+  register("landing.ecosystem.054", "A proposta do OrdaX Network é aproximar Spaces, comunidades, grupos e mensagens, com participação opcional. Sua conta pessoal não se torna pública automaticamente.", "OrdaX Network aims to bring Spaces, communities, groups and messages together through optional participation. Your personal account does not become public automatically.");
+  register("landing.ecosystem.055", "Em desenvolvimento", "In development");
+  register("landing.ecosystem.056", "Inteligência que acompanha", "Intelligence that follows");
+  register("landing.ecosystem.057", "o que você está fazendo.", "what you are working on.");
+  register("landing.ecosystem.058", "A assistência faz parte do OrdaX inteiro. Ajuda a relacionar informações, entender o contexto e preparar o próximo passo nos seus projetos e Spaces.", "Assistance is part of the whole OrdaX experience. It helps connect information, understand context and prepare the next step in your projects and Spaces.");
+  register("landing.ecosystem.059", "Explore a Intelligence na demonstração", "Explore Intelligence in the demo");
+  register("landing.ecosystem.060", "COMO A EXPERIÊNCIA É PENSADA", "HOW THE EXPERIENCE IS DESIGNED");
+  register("landing.ecosystem.061", "Você escolhe o contexto.", "You choose the context.");
+  register("landing.ecosystem.062", "O projeto, os arquivos e as referências relevantes. Memory ajuda a manter o que importa para continuar.", "The project, files and relevant references. Memory helps retain what matters so you can keep going.");
+  register("landing.ecosystem.063", "A inteligência ajuda a entender.", "Intelligence helps you understand.");
+  register("landing.ecosystem.064", "Análises, conexões e sugestões a partir do contexto permitido.", "Analysis, connections and suggestions based on the permitted context.");
+  register("landing.ecosystem.065", "Você decide a próxima ação.", "You decide the next action.");
+  register("landing.ecosystem.066", "Uma sugestão não é uma autorização. Ferramentas e ações respeitam as permissões do ambiente.", "A suggestion is not authorization. Tools and actions respect the permissions of your environment.");
+  register("landing.ecosystem.067", "Inferência local já integra o desenvolvimento do OrdaX OS. A disponibilidade depende do modo, do modelo e do dispositivo; o acesso público ainda está em evolução.", "Local inference is already part of OrdaX OS development. Availability depends on the mode, model and device; public access is still evolving.");
+  register("landing.ecosystem.068", "Modelos, com escolha.", "Models, with choice.");
+  register("landing.ecosystem.069", "O caminho inclui modelos locais e provedores externos. Cada integração precisa estar disponível e ser autorizada.", "The direction includes local models and external providers. Each integration must be available and authorized.");
+  register("landing.ecosystem.070", "Sua IA externa, com limites.", "Your external AI, with boundaries.");
+  register("landing.ecosystem.071", "Conectar uma ferramenta como o ChatGPT ao OrdaX é outra experiência, em evolução, com permissões próprias. Isso não libera controle automático do computador.", "Connecting a tool such as ChatGPT to OrdaX is a separate, evolving experience with its own permissions. It does not grant automatic control of your computer.");
+  register("landing.ecosystem.072", "APLICATIVOS QUE FAZEM PARTE", "APPS THAT BELONG");
+  register("landing.ecosystem.073", "Das pequenas tarefas", "From small tasks");
+  register("landing.ecosystem.074", "às grandes ideias.", "to big ideas.");
+  register("landing.ecosystem.075", "Um ecossistema próprio para escrever, organizar, criar e desenvolver. Conta, Ajustes, Sistema e Loja dão suporte à experiência.", "An ecosystem of its own for writing, organizing, creating and developing. Account, Settings, System and Store support the experience.");
+  register("landing.ecosystem.076", "Arquivos", "Files");
+  register("landing.ecosystem.077", "Documentos e referências", "Documents and references");
+  register("landing.ecosystem.078", "Notas", "Notes");
+  register("landing.ecosystem.079", "Ideias que merecem ficar", "Ideas worth keeping");
+  register("landing.ecosystem.080", "Internet", "Internet");
+  register("landing.ecosystem.081", "Pesquisa e descoberta", "Research and discovery");
+  register("landing.ecosystem.082", "Projetos", "Projects");
+  register("landing.ecosystem.083", "Trabalho com contexto", "Work with context");
+  register("landing.ecosystem.084", "Activity", "Activity");
+  register("landing.ecosystem.085", "O percurso do seu trabalho", "The journey of your work");
+  register("landing.ecosystem.086", "Utilitários", "Utilities");
+  register("landing.ecosystem.087", "Calculadora, Relógio e Conversor", "Calculator, Clock and Converter");
+  register("landing.ecosystem.088", "Criação e mídia", "Creation and media");
+  register("landing.ecosystem.089", "Imagens, PDF, Mídia e Desenho", "Images, PDF, Media and Drawing");
+  register("landing.ecosystem.090", "Ferramentas", "Tools");
+  register("landing.ecosystem.091", "Cores, Texto e Mapa de Caracteres", "Colors, Text and Character Map");
+  register("landing.ecosystem.092", "Portfólio em desenvolvimento. Os aplicativos incluídos e os recursos disponíveis variam conforme o modo e a versão publicada.", "Portfolio in development. Included apps and available features vary by mode and published release.");
+  register("landing.ecosystem.093", "Um lugar para desenvolver", "A place to develop");
+  register("landing.ecosystem.094", "o que vem depois.", "what comes next.");
+  register("landing.ecosystem.095", "Arquivos, edição, Git, tarefas, checkpoints e prévias no contexto do projeto. O Studio participa do ecossistema de Projetos, com ferramentas autorizadas e liberdade de escolha de provedor de IA.", "Files, editing, Git, tasks, checkpoints and previews in your project context. Studio participates in the Projects ecosystem, with authorized tools and freedom to choose an AI provider.");
+  register("landing.ecosystem.096", "IDEIA", "IDEA");
+  register("landing.ecosystem.097", "PROJETO", "PROJECT");
+  register("landing.ecosystem.098", "CRIAÇÃO", "CREATION");
+  register("landing.ecosystem.099", "Em desenvolvimento para OrdaX OS e Windows. Recursos e integrações evoluem por ambiente.", "In development for OrdaX OS and Windows. Features and integrations evolve for each environment.");
+  register("landing.ecosystem.100", "LOJA ORDAX", "ORDAX STORE");
+  register("landing.ecosystem.101", "Seu OrdaX pode", "Your OrdaX can");
+  register("landing.ecosystem.102", "ganhar possibilidades.", "gain new possibilities.");
+  register("landing.ecosystem.103", "Descobrir aplicativos, acompanhar instalações e gerenciar atualizações em um lugar. A Loja apresenta os componentes; o sistema verifica e autoriza a instalação.", "Discover apps, track installations and manage updates in one place. The Store presents components; the system verifies and authorizes installation.");
+  register("landing.ecosystem.104", "Descoberta de aplicativos", "App discovery");
+  register("landing.ecosystem.105", "Instalação e gerenciamento", "Installation and management");
+  register("landing.ecosystem.106", "Atualizações de componentes", "Component updates");
+  register("landing.ecosystem.107", "Experiência em evolução. Modelos, conectores e extensões fazem parte da direção futura, conforme forem liberados.", "An evolving experience. Models, connectors and extensions are part of the future direction, as they become available.");
+  register("landing.ecosystem.108", "UM ORDAX, VÁRIAS FORMAS DE ACESSAR", "ONE ORDAX, MANY WAYS TO ACCESS IT");
+  register("landing.ecosystem.109", "O mesmo universo.", "The same universe.");
+  register("landing.ecosystem.110", "Mais caminhos até ele.", "More ways to reach it.");
+  register("landing.ecosystem.111", "Computador, navegador e telefone fazem parte da mesma direção: sua identidade, seus Spaces e seus projetos acompanhando você. Cada modo tem seu próprio ritmo de disponibilidade.", "Computer, browser and phone share one direction: your identity, Spaces and projects following you. Each mode has its own availability timeline.");
+  register("landing.ecosystem.112", "Inicie o computador por um USB preparado pelo OrdaX Creator.", "Start your computer from a USB prepared with OrdaX Creator.");
+  register("landing.ecosystem.113", "Em homologação", "Under validation");
+  register("landing.ecosystem.114", "Conhecer o caminho USB", "Explore the USB path");
+  register("landing.ecosystem.115", "A experiência OrdaX no navegador, com acesso sujeito à liberação.", "The OrdaX experience in your browser, with access subject to availability.");
+  register("landing.ecosystem.116", "Consultar acesso ao Web", "Check Web access");
+  register("landing.ecosystem.117", "A direção para Android e iPhone, com uma experiência adaptada à tela.", "The direction for Android and iPhone, with an experience adapted to the screen.");
+  register("landing.ecosystem.118", "Mais uma forma de acessar o ecossistema no computador.", "Another way to access the ecosystem on your computer.");
+  register("landing.ecosystem.119", "O sistema no disco interno. Instalação pública ainda não liberada.", "The system on your internal drive. Public installation is not yet enabled.");
+  register("landing.ecosystem.120", "A continuidade completa entre dispositivos ainda está em desenvolvimento. A conexão entre notebook e telefone nesta página é uma simulação, não uma sincronização de conta.", "Full continuity across devices is still in development. The connection between the laptop and phone on this page is a simulation, not account synchronization.");
+  register("landing.ecosystem.121", "COMEÇAR PELO USB", "START WITH USB");
+  register("landing.ecosystem.122", "Seu computador.", "Your computer.");
+  register("landing.ecosystem.123", "Um novo ambiente.", "A new environment.");
+  register("landing.ecosystem.124", "OrdaX OS é o sistema operacional do ecossistema. O caminho público inicial é o USB, com preparação guiada pelo Creator e versões oficiais disponibilizadas na página de download.", "OrdaX OS is the operating system of the ecosystem. The initial public path is USB, with preparation guided by Creator and official releases listed on the download page.");
+  register("landing.ecosystem.125", "Ver preparação e downloads", "View preparation and downloads");
+  register("landing.ecosystem.126", "Prepare seu USB.", "Prepare your USB.");
+  register("landing.ecosystem.127", "Consulte uma versão autorizada e siga as orientações do OrdaX Creator para preparar a mídia.", "Find an authorized release and follow OrdaX Creator guidance to prepare your media.");
+  register("landing.ecosystem.128", "Inicie o OrdaX.", "Start OrdaX.");
+  register("landing.ecosystem.129", "Inicie um computador compatível pelo USB e siga as orientações de configuração.", "Boot a compatible computer from USB and follow the setup instructions.");
+  register("landing.ecosystem.130", "Faça o espaço ser seu.", "Make the space your own.");
+  register("landing.ecosystem.131", "Explore o sistema, seus aplicativos e projetos. Conta online é opcional para o uso básico pelo USB.", "Explore the system, its apps and projects. An online account is optional for basic USB use.");
+  register("landing.ecosystem.132", "CONFIANÇA NO DIA A DIA", "EVERYDAY CONFIDENCE");
+  register("landing.ecosystem.133", "Evoluir, com você", "Evolving, with you");
+  register("landing.ecosystem.134", "no controle.", "in control.");
+  register("landing.ecosystem.135", "Permissões, separação de dados e recuperação fazem parte da base do OrdaX. As proteções evoluem junto com a validação do sistema nos dispositivos compatíveis.", "Permissions, data separation and recovery are part of the OrdaX foundation. Protections evolve alongside system validation on compatible devices.");
+  register("landing.ecosystem.136", "Ações autorizadas.", "Authorized actions.");
+  register("landing.ecosystem.137", "Acesso a ferramentas e dados deve respeitar o que você permite, inclusive quando há inteligência artificial envolvida.", "Access to tools and data must respect what you permit, including when artificial intelligence is involved.");
+  register("landing.ecosystem.138", "Atualizações verificadas.", "Verified updates.");
+  register("landing.ecosystem.139", "O sistema verifica componentes oficiais antes de ativá-los. A evolução de um componente não precisa exigir a troca de todo o ambiente.", "The system verifies official components before activating them. Evolving a component does not have to mean replacing the whole environment.");
+  register("landing.ecosystem.140", "Um caminho para voltar.", "A way back.");
+  register("landing.ecosystem.141", "Recuperação e retorno à versão conhecida fazem parte do projeto. Falhas em componentes opcionais devem ficar isoladas para preservar o funcionamento do sistema.", "Recovery and returning to a known version are part of the design. Failures in optional components should remain isolated to preserve system operation.");
+  register("landing.ecosystem.142", "ANTES DE COMEÇAR", "BEFORE YOU START");
+  register("landing.ecosystem.143", "Pode perguntar.", "Good questions.");
+  register("landing.ecosystem.144", "Preciso criar uma conta?", "Do I need an account?");
+  register("landing.ecosystem.145", "Não para o uso básico do OrdaX OS pelo USB. A Conta OrdaX é o caminho para os serviços de identidade e recursos conectados que estiverem disponíveis. Entrar ou criar uma conta acontece nas páginas próprias, fora da demonstração.", "Not for basic OrdaX OS use from USB. OrdaX Account provides access to identity services and connected features as they become available. Sign-in and registration happen on their own pages, outside the demo.");
+  register("landing.ecosystem.146", "Preciso estar sempre conectado?", "Do I always need to be online?");
+  register("landing.ecosystem.147", "A aquisição inicial do sistema e o download de atualizações podem precisar de rede. Depois de uma versão verificada estar disponível no dispositivo, o sistema prevê inicialização offline. Recursos online continuam dependendo de conexão.", "Initial system acquisition and update downloads may require a network. Once a verified release is available on the device, the system supports offline startup. Online features still require a connection.");
+  register("landing.ecosystem.148", "Já posso instalar no disco do computador?", "Can I install it on my computer drive yet?");
+  register("landing.ecosystem.149", "A instalação pública do OrdaX OS — Nativo ainda não está liberada. O caminho público inicial é o USB. Consulte a página de download para saber quais versões e orientações estão autorizadas.", "Public installation of OrdaX OS — Native is not enabled yet. The initial public path is USB. Check the download page for authorized releases and guidance.");
+  register("landing.ecosystem.150", "Tudo o que aparece na demonstração está disponível?", "Is everything in the demo available?");
+  register("landing.ecosystem.151", "A demonstração apresenta a experiência com dados fictícios, respostas de IA predefinidas e continuidade simulada. Aplicativos e recursos são liberados conforme a evolução de cada modo. Ela não cria conta, não executa modelos e não altera um dispositivo real.", "The demo presents the experience with fictional data, preset AI responses and simulated continuity. Apps and features are released as each mode evolves. It does not create an account, run models or change a real device.");
+  register("landing.ecosystem.152", "OrdaX serve só para empresas?", "Is OrdaX only for businesses?");
+  register("landing.ecosystem.153", "Não. Organizar arquivos, estudar, criar, planejar e desenvolver projetos também fazem parte da proposta. Spaces profissionais expandem a experiência para negócios e equipes, sem tornar uma empresa requisito para usar o sistema.", "No. Organizing files, studying, creating, planning and developing projects are also part of the experience. Professional Spaces extend it to businesses and teams without requiring a business to use the system.");
+  register("landing.ecosystem.154", "IDEIAS ORGANIZAM REALIDADES", "IDEAS ORGANIZE REALITIES");
+  register("landing.ecosystem.155", "O próximo espaço", "The next space");
+  register("landing.ecosystem.156", "é o seu.", "is yours.");
+  register("landing.ecosystem.157", "Conheça a experiência hoje. Acompanhe os caminhos para começar.", "Explore the experience today. Discover the ways to get started.");
+  register("landing.ecosystem.158", "Preparação e downloads", "Preparation and downloads");
+  register("landing.ecosystem.159", "Já tem uma conta? Acesse a Conta OrdaX.", "Already have an account? Open OrdaX Account.");
+  register("landing.ecosystem.160", "Um universo para sua vida e seu trabalho.", "A universe for your life and work.");
+  register("landing.ecosystem.161", "Conta", "Account");
+
+  // BEGIN GENERATED SURFACE COPY
+  register("surface.c8c3ec3b054e", "OrdaX", "OrdaX");
+  register("surface.224ea01e4a29", "Aura", "Aura");
+  register("surface.67a12f4a2644", "Perfis profissionais", "Professional profiles");
+  register("surface.70feed55e97f", "Loja", "Store");
+  register("surface.1fdff273ce1e", "Entrar na conta", "Sign in to account");
+  register("surface.a984b0db8c70", "Conectar conta", "Connect account");
+  register("surface.fe4982c42f5f", "Inteligência", "Intelligence");
+  register("surface.019b096ef090", "Editor 3D", "3D Editor");
+  register("surface.180efe2ab526", "SEUS AMBIENTES, CONECTADOS", "YOUR ENVIRONMENTS, CONNECTED");
+  register("surface.a308840fa486", "Seu trabalho, seus produtos e seus projetos em um lugar.", "Your work, products and projects in one place.");
+  register("surface.daaa681c3048", "Criar novo espaço", "Create new space");
+  register("surface.7743aeb4e682", "ESPAÇO EM USO", "SPACE IN USE");
+  register("surface.84c0539f149a", "Abrir espaço", "Open Space");
+  register("surface.0a1e5cf1617e", "Achegue-se", "Achegue-se");
+  register("surface.40e49271ddad", "Operação", "Operation");
+  register("surface.ddfe7700c37c", "Empresas, serviços e oportunidades locais.", "Local companies, services and opportunities.");
+  register("surface.d2eb5402c79f", "Salvador · BA", "Salvador · BA");
+  register("surface.3ca286d80e86", "Você + 8 pessoas", "You + 8 people");
+  register("surface.06fd415dc5e1", "Usuários", "Users");
+  register("surface.f3a24756e6cb", "↑ 18% no período", "↑ 18% this period");
+  register("surface.009ab28fee18", "Empresas", "Companies");
+  register("surface.0136fe3a75db", "↑ 24% no período", "↑ 24% this period");
+  register("surface.07d0b754cc7c", "Solicitações", "Requests");
+  register("surface.683685af5d25", "Para acompanhar", "To follow up");
+  register("surface.eedb9699d23d", "Empresas aguardando revisão", "Companies awaiting review");
+  register("surface.d633bc5eb238", "23 empresas precisam da sua atenção.", "23 companies need your attention.");
+  register("surface.23c0ed4ee4a7", "Seus espaços", "Your spaces");
+  register("surface.bd02b9a7d71d", "Todos", "All");
+  register("surface.ad2c8ba9ac94", "Favoritos", "Favorites");
+  register("surface.3068eba03d59", "Recentes", "Recent");
+  register("surface.cb1b248516da", "Pizzaria", "Pizzeria");
+  register("surface.fe02f48e2819", "Pizzaria Bella Napoli", "Pizzaria Bella Napoli");
+  register("surface.5ffa64841719", "Sabor italiano no seu bairro.", "Italian flavor in your neighborhood.");
+  register("surface.b2e9b96da04b", "Salvador · BA · Pituba", "Salvador · BA · Pituba");
+  register("surface.5def8de73634", "Pedidos hoje", "Orders today");
+  register("surface.27a5b3f6ee03", "↑ 12% no período", "↑ 12% this period");
+  register("surface.524fb32d963b", "Mesas ocupadas", "Occupied tables");
+  register("surface.d93205bc7d68", "8 / 12", "8 / 12");
+  register("surface.d9f8409c1d63", "67% em uso", "67% in use");
+  register("surface.3974e9d81102", "Faturamento hoje", "Revenue today");
+  register("surface.54b834663c4a", "R$ 1.842", "R$ 1,842");
+  register("surface.52bfe584a5fc", "Delivery", "Delivery");
+  register("surface.ffe9dc8daa68", "Oficina 3D", "3D Workshop");
+  register("surface.9857eaee0af6", "Do primeiro esboço ao objeto.", "From the first sketch to the object.");
+  register("surface.d86393bc38de", "Pedidos", "Orders");
+  register("surface.63d901571613", "↑ 33% no período", "↑ 33% this period");
+  register("surface.332d6d25f725", "Impressoras", "Printers");
+  register("surface.37896e32735f", "4 / 6", "4 / 6");
+  register("surface.8fccd1a93d6a", "Modelos", "Models");
+  register("surface.4ffd397d40f7", "Estúdio", "Studio");
+  register("surface.1907fa10f537", "Criação", "Creation");
+  register("surface.d022b9e58213", "Ideias que ganham forma.", "Ideas taking shape.");
+  register("surface.066b5780b403", "Pessoas", "People");
+  register("surface.a27ec31655b7", "No Space", "In the Space");
+  register("surface.9186818c6a85", "Próximo encontro", "Next meeting");
+  register("surface.fa2886e55e46", "Revisão de referências", "Reference review");
+  register("surface.57651ede105c", "Projetos, código e ferramentas em um lugar.", "Projects, code and tools in one place.");
+  register("surface.c59ed64c3fa6", "PRs abertos", "Open PRs");
+  register("surface.3efde7a2f9d2", "Para revisar", "To review");
+  register("surface.6a3fe8876b56", "Builds", "Builds");
+  register("surface.5c5bd98e9e2c", "Em dia", "Up to date");
+  register("surface.0634b39a62e1", "Última execução concluída", "Last run completed");
+  register("surface.921c00753a99", "Outros espaços", "Other spaces");
+  register("surface.7931ae1b8c6c", "OrdaX Site", "OrdaX Site");
+  register("surface.fba62d9ba460", "Site institucional e experiências públicas.", "Corporate site and public experiences.");
+  register("surface.4750d7502d99", "STLForge", "STLForge");
+  register("surface.24b4b8ecc894", "Um catálogo para dar forma às ideias.", "A catalog to shape ideas.");
+  register("surface.be3ad54f2f4a", "Seu ritmo. Seu espaço.", "Your pace. Your space.");
+  register("surface.849fe8dc8c7c", "Projetos pessoais", "Personal projects");
+  register("surface.4aed9debd0ca", "Ideias e experimentos no seu tempo.", "Ideas and experiments at your pace.");
+  register("surface.b74b8eda2bee", "Seu contexto tem limites claros.", "Your context has clear boundaries.");
+  register("surface.8bb3f54d3882", "Pessoas, ferramentas e permissões próprias em cada espaço.", "People, tools and permissions for each space.");
+  register("surface.4169b9bc323d", "Ver privacidade", "View privacy");
+  register("surface.9b99805faf33", "Disponível", "Available");
+  register("surface.1df7d3084b40", "PLA preto abaixo do estoque mínimo.", "Black PLA below minimum stock.");
+  register("surface.a50162d0cb13", "3 pedidos aguardando conclusão.", "3 orders awaiting completion.");
+  register("surface.ddfbeb04d75a", "Ver análise completa", "View full analysis");
+  register("surface.b1902f6f772d", "Atividade recente", "Recent activity");
+  register("surface.6240cde90c92", "Ver todas", "View all");
+  register("surface.cdaf3f27efa3", "Novo pedido #1083", "New order #1083");
+  register("surface.dcc0af1d64f1", "Empresa aguardando revisão", "Company awaiting review");
+  register("surface.c6bbe4df6cf3", "Impressão concluída", "Print completed");
+  register("surface.c8916a9152f8", "Publicação concluída", "Publication completed");
+  register("surface.9358a47fc9c8", "Novo modelo publicado", "New model published");
+  register("surface.1f4c2326865b", "Modelos de espaços", "Space templates");
+  register("surface.e30fbc949891", "Ver todos", "View all");
+  register("surface.80013d92ad58", "Negócio local", "Local business");
+  register("surface.02d9be75b85e", "E-commerce", "E-commerce");
+  register("surface.639e98b23848", "Impressão 3D", "3D Printing");
+  register("surface.f3fb2db6a10a", "Site / Plataforma", "Site / Platform");
+  register("surface.a19efb971ab4", "Uso pessoal", "Personal use");
+  register("surface.967bcf34a913", "Adicionar", "Add");
+  register("surface.d03e41baf842", "Uso e limite de armazenamento indisponíveis.", "Storage usage and limit unavailable.");
+  register("surface.477def827a83", "Seu trabalho, suas ferramentas e seus espaços. Tudo começa aqui.", "Your work, your tools and your spaces. Start here.");
+  register("surface.b590d47ebe8d", "NO SEU RITMO", "AT YOUR OWN PACE");
+  register("surface.66de043a87ff", "Um lugar para começar.", "A place to begin.");
+  register("surface.4f4b2244ac0b", "E continuar.", "And pick up again.");
+  register("surface.6d15f59df0d1", "Abra suas ferramentas, encontre seus arquivos", "Open your tools, find your files");
+  register("surface.a50c93e7b420", "e dê espaço à próxima ideia.", "and make room for the next idea.");
+  register("surface.e1a558cec483", "Loja e recursos", "Store and resources");
+  register("surface.6af3ef6ba0a1", "Exemplo", "Example");
+  register("surface.7d29239e60f5", "Planejado", "Planned");
+  register("surface.49a586ddbb8a", "Rede e Wi-Fi", "Network and Wi-Fi");
+  register("surface.ddcd378ecaa7", "Conexão, rede protegida e uso offline.", "Connection, secure networks and offline use.");
+  register("surface.195c60bb2325", "Áudio", "Audio");
+  register("surface.fb499a13e34a", "Escolha a saída de áudio e ajuste o volume.", "Choose audio output and adjust volume.");
+  register("surface.3be6bb65bdfc", "Controles prontos · saída física requer validação", "Controls ready · physical output requires validation");
+  register("surface.2d31efc9c2ed", "Tela", "Display");
+  register("surface.1c84b52a82f2", "Ajuste o tamanho dos elementos e o brilho da tela.", "Adjust element size and display brightness.");
+  register("surface.75b931baddfa", "Escala pronta · controles do monitor pendentes", "Scaling ready · monitor controls pending");
+  register("surface.bd1f7a9a4d4b", "Teclado e idioma", "Keyboard and language");
+  register("surface.4b891392f43c", "Escolha seu idioma e o layout do teclado.", "Choose your language and keyboard layout.");
+  register("surface.409a3921ba1c", "Região, data e hora", "Region, date and time");
+  register("surface.e99ebe90c820", "Defina seu fuso horário e formato de data.", "Set your time zone and date format.");
+  register("surface.aab235a5acca", "Bateria e energia", "Battery and power");
+  register("surface.ffe336c7d528", "Acompanhe a carga e escolha como usar a energia.", "Monitor battery charge and choose how to use power.");
+  register("surface.5942b834a145", "USB, volumes, capacidade compartilhada e persistência.", "USB, volumes, shared capacity and persistence.");
+  register("surface.f665bbe086cd", "Usuários e conta", "Users and account");
+  register("surface.5e0107ac1f0d", "Gerencie o acesso ao dispositivo e à sua conta.", "Manage access to the device and your account.");
+  register("surface.5497c43149ac", "Permissões por capacidade e fontes da Intelligence.", "Capability permissions and Intelligence sources.");
+  register("surface.ba117bb5689f", "Segurança e recuperação", "Security and recovery");
+  register("surface.228880350abc", "Sessão, imagem conhecida e caminho seguro de recuperação.", "Session, known image and a safe recovery path.");
+  register("surface.a1f09a31ad36", "Atualizações", "Updates");
+  register("surface.3674862c7599", "Consultar, verificar, preparar, ativar e recuperar.", "Check, verify, prepare, activate and recover.");
+  register("surface.337d8f8e868f", "Acessibilidade", "Accessibility");
+  register("surface.e194a887edf5", "Melhore a leitura e reduza as animações.", "Improve readability and reduce animation.");
+  register("surface.a40f57d20fc5", "OrdaX USB", "OrdaX USB");
+  register("surface.29a26f05617d", "Ajuste o tamanho da interface neste dispositivo. Controles físicos dependem do suporte do host.", "Adjust the interface size on this device. Physical controls depend on host support.");
+  register("surface.aa5cb1b412a5", "Escala da interface", "Interface scale");
+  register("surface.0e50627ed28c", "Ajuste a escala da interface neste dispositivo sem alterar o zoom do navegador. Automático considera a largura e a altura úteis; a escolha é local e não sincroniza com a Conta.", "Adjust the Surface scale on this device without changing browser zoom. Automatic considers both available width and height; this choice stays local and is not synced to Account.");
+  register("surface.b803f24d52ed", "Automático", "Automatic");
+  register("surface.c617f19e1a86", "Compacto", "Compact");
+  register("surface.0758c00e6ea0", "Padrão", "Standard");
+  register("surface.789b0f7fb962", "Confortável", "Comfortable");
+  register("surface.45fbe99b103c", "Grande", "Large");
+  register("surface.fd231bd3c557", "Saída do sistema e volume desta sessão.", "System output and volume for this session.");
+  register("surface.83d0d814f360", "Continuidade entre dispositivos", "Continuity across devices");
+  register("surface.a0e6c1e59152", "Escolha como seu trabalho acompanha você.", "Choose how your work follows you.");
+  register("surface.7cfb945aa92e", "Contraste", "Contrast");
+  register("surface.0b90a7cb184d", "Reforce separadores, texto secundário e foco dentro da Surface sem alterar o tema escolhido.", "Strengthen separators, secondary text, and focus inside the Surface without changing the selected theme.");
+  register("surface.2d4b63464c38", "Reforçado", "Enhanced");
+  register("surface.d6a1e793bc4c", "Movimento", "Motion");
+  register("surface.bbcbcfd7d52d", "Reduza animações e transições não essenciais da Surface.", "Reduce non-essential Surface animations and transitions.");
+  register("surface.381a60f991ae", "Reduzido", "Reduced");
+  register("surface.243cf75e8126", "Tamanho do texto", "Text size");
+  register("surface.c10ed19b4334", "Aumente a escala tipográfica da Surface sem alterar o zoom do navegador ou do sistema.", "Increase Surface text scale without changing browser or system zoom.");
+  register("surface.539522d79385", "Muito grande", "Extra large");
+  register("surface.ee70956e2d21", "Estado do sistema", "System status");
+  register("surface.02f98a4621b2", "Continuidade", "Continuity");
+  register("surface.ddfe38802540", "Arquivos recentes", "Recent files");
+  register("surface.dff6624256ba", "Atividades", "Activity");
+  register("surface.a802e71ee477", "Sincronização", "Sync");
+  register("surface.5c9cb6831931", "Abrir meu perfil", "Open my profile");
+  register("surface.921504f8b41f", "Expandir sidebar", "Expand sidebar");
+  register("surface.c38f981d84e4", "Abrir área de trabalho", "Open desktop");
+  register("surface.5d4a502a9f61", "Buscar espaços por nome, perfil ou local", "Search spaces by name, Profile or location");
+  register("surface.eb9b2ff46c87", "Buscar espaços", "Search spaces");
+  register("surface.e2489033d1b2", "Filtrar espaços", "Filter spaces");
+  register("surface.669fdef01782", "Contexto dos espaços", "Space context");
+  register("surface.e61fd5d70b8d", "Sua central OrdaX OS", "Your OrdaX OS home");
+  register("surface.5f4754991bbc", "Intelligence contextual", "Contextual Intelligence");
+  register("surface.e0459b8dc4cf", "Uma ideia, uma tarefa, um próximo passo…", "An idea, a task, a next step…");
+  // END GENERATED SURFACE COPY
+  STATIC_PAIRS.forEach(([ptBR, enUS], index) => {
+    register(`static.${String(index + 1).padStart(4, "0")}`, ptBR, enUS);
+  });
+  Object.entries(SEMANTIC).forEach(([id, pair]) => register(id, pair[0], pair[1]));
+
+  window.OrdaXPublicI18nCatalog = Object.freeze({
+    schema: "prototype-ordax.public-site-localization/1",
+    sourceLocale: SOURCE_LOCALE,
+    supportedLocales: SUPPORTED_LOCALES,
+    messages: Object.freeze({
+      "pt-BR": Object.freeze(messages["pt-BR"]),
+      "en-US": Object.freeze(messages["en-US"]),
+    }),
+    sourceIndex: Object.freeze(sourceIndex),
+  });
+})();
