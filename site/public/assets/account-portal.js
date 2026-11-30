@@ -1740,18 +1740,28 @@
     ${relatedAreas(["dispositivos", "privacidade"], "Acesso e privacidade")}`;
   }
   function devices() {
-    return `${sessionSection({ related: "seguranca" })}
-    <section class="settings-section device-list" aria-labelledby="devices-heading">
-      ${panelHeading("Computadores OrdaX MCP", { id: "devices-heading", iconName: "devices", tone: "cyan", end: mcpDevicesStatus === "ready" ? '<span class="status-tag is-verified">Verificado</span>' : capabilityBadge("osDevices") })}
-      <p class="panel-description">${tx("Veja computadores registrados na Platform. Presença online não significa permissão de controle remoto.")}</p>
-      <p class="device-scope">${tx("Identidade do dispositivo, saúde do Runtime e grants dos aplicativos são estados distintos.")}</p>
-      ${mcpDeviceRecords()}
-      ${mcpAuthorityPanel()}
-      ${mcpProjectPanel()}
-      ${mcpGithubPanel()}
-      <p class="device-revoke-note" id="device-revoke-note">${icon("info")}${tx("Revogar um grant OAuth não desliga nem remove o computador. A ação exige confirmação e verificação pela Platform.")}</p>
-      <div class="panel-actions device-actions">${link("integracoes", "", "text-link", `${tx("Ver autorizações de aplicativos")}${icon("arrow-right")}`)}${link("atividade", "", "text-link", `${tx(byId.get("atividade").title)}${icon("arrow-right")}`)}</div>
-    </section>${relatedAreas(["seguranca", "atividade"], "Proteção e histórico da conta")}`;
+    const sessionContent = session.status === "anonymous"
+      ? `<section class="settings-section device-list" aria-labelledby="devices-heading">
+          ${panelHeading("Computadores OrdaX MCP", { id: "devices-heading", iconName: "devices", tone: "cyan" })}
+          <div class="empty-state" role="status">
+            <span class="empty-icon">${icon("lock")}</span>
+            <h3>${tx("Entre na sua Conta OrdaX")}</h3>
+            <p>${tx("A lista de computadores e suas autorizações só fica disponível depois que você entrar. Nenhum dispositivo foi consultado ou presumido.")}</p>
+            <a class="button primary" href="/login/">${tx("Entrar na conta")}</a>
+          </div>
+        </section>`
+      : `<section class="settings-section device-list" aria-labelledby="devices-heading">
+          ${panelHeading("Computadores OrdaX MCP", { id: "devices-heading", iconName: "devices", tone: "cyan", end: mcpDevicesStatus === "ready" ? '<span class="status-tag is-verified">Verificado</span>' : capabilityBadge("osDevices") })}
+          <p class="panel-description">${tx("Veja computadores registrados na Platform. Presença online não significa permissão de controle remoto.")}</p>
+          <p class="device-scope">${tx("Identidade do dispositivo, saúde do Runtime e grants dos aplicativos são estados distintos.")}</p>
+          ${mcpDeviceRecords()}
+          ${mcpAuthorityPanel()}
+          ${mcpProjectPanel()}
+          ${mcpGithubPanel()}
+          <p class="device-revoke-note" id="device-revoke-note">${icon("info")}${tx("Revogar um grant OAuth não desliga nem remove o computador. A ação exige confirmação e verificação pela Platform.")}</p>
+          <div class="panel-actions device-actions">${link("integracoes", "", "text-link", `${tx("Ver autorizações de aplicativos")}${icon("arrow-right")}`)}${link("atividade", "", "text-link", `${tx(byId.get("atividade").title)}${icon("arrow-right")}`)}</div>
+        </section>${relatedAreas(["seguranca", "atividade"], "Proteção e histórico da conta")}`;
+    return `${sessionSection({ related: "seguranca" })}${sessionContent}`;
   }
   async function downloadAccountData() {
     if (!signedIn() || session.dataExportEnabled !== true || accountExportBusy) return;
