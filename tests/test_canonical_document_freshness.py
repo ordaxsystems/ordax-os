@@ -134,6 +134,16 @@ class CanonicalDocumentFreshnessTests(unittest.TestCase):
         self.assertEqual(assignment(promotion, "CANONICAL_STABLE_GRAPHICAL_MODE"), "PENDING")
         self.assertEqual(assignment(promotion, "PUBLIC_PHYSICAL_APPLY"), "NO")
 
+    def test_one_off_owner_git_probe_is_archived_outside_runtime_tree(self):
+        retired_runtime_marker = ROOT / "system" / "UPDATE-DELIVERY-PROBE-2026-10-20.md"
+        historical_evidence = source(
+            "docs/evidence/owner-dev-git-delivery-probe-2026-10-20.md"
+        )
+        self.assertFalse(retired_runtime_marker.exists())
+        self.assertIn("EVID\u00caNCIA HIST\u00d3RICA", historical_evidence)
+        self.assertIn("20/10/2026", historical_evidence)
+        self.assertIn("n\u00e3o comprovam uma atualiza\u00e7\u00e3o ou boot posterior", historical_evidence)
+
     def test_obsolete_runtime_builders_cannot_return_as_instructions(self):
         index = source("docs/CURRENT-STATE.md")
         self.assertIn("Não restaurar bootstrap/dev-base/build.py", index)

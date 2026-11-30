@@ -1,3 +1,5 @@
+> **EVIDÊNCIA HISTÓRICA — NÃO É PROVA DO ESTADO ATUAL.** Este marcador de entrega pontual foi retirado de `system/` em 2026-11-30 porque não possui consumidor de runtime. O SHA, a descoberta e a instalação registrados abaixo pertencem somente ao teste de 20/10/2026; não comprovam uma atualização ou boot posterior.
+
 # OrdaX Owner Dev - verificacao de entrega pelo Git Pull (20/10/2026)
 
 Esta testemunha documental permite verificar uma atualizacao Git real do canal owner-development USB.
