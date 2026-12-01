@@ -587,7 +587,7 @@ The OrdaX MCP session may project the live Forge App catalog and internally rout
 
 Continue using the existing Forge App state and the existing PostgreSQL gateway/action records. Do not port Forge Tasks, dependencies, leases, messages, project memory or receipts into `ordax_core.OrchestratorStore`/Runtime SQLite. The Runtime local orchestrator is a different local contract and must not become a second remote Task authority. Do not create a second database, coordinator, scheduler, queue or task schema to bridge the two systems.
 
-The OrdaX MCP OAuth client must have its own owner-scoped instance binding. Reuse the existing explicit list/select flow and compare-and-swap semantics; do not silently transfer an old OAuth client's binding or infer authorization from a shared account. Existing old-client bindings and receipts remain historical evidence until their own retention policy applies; never rewrite or delete them as part of endpoint cutover.
+The OrdaX MCP OAuth client must have its own owner-scoped instance binding. Reuse the existing explicit list/select flow and compare-and-swap semantics; do not silently transfer an old OAuth client's binding or infer authorization from a shared account. Before the first real Forge read, the Owner must also authorize the existing least-privilege `forge-app-read` profile for the exact OrdaX Product MCP OAuth client and selected device. Do not copy or transfer the old Forge MCP client's read grant. This profile is distinct from `full-computer-control` and from per-repository Runtime read/write/process grants. Existing old-client bindings and receipts remain historical evidence until their own retention policy applies; never rewrite or delete them as part of endpoint cutover.
 
 ### Cutover and retirement
 
