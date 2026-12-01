@@ -2,7 +2,7 @@
 
 Status: CANONICAL FOR PROTOTYPE
 
-## One product, supported and future execution modes
+## One product, four user-facing modes and reserved runtime profiles
 
 OrdaX is one product with one identity, one Surface, one application model and shared synchronized state.
 
@@ -10,11 +10,10 @@ OrdaX is one product with one identity, one Surface, one application model and s
 OrdaX Web
    -> OrdaX Mobile (Android / iPhone; Tablet por layout responsivo)
    -> OrdaX Desktop
-   -> OrdaX OS — USB
-   -> OrdaX OS — Native Disk (future identity only; unavailable)
+   -> OrdaX OS — official USB image
 ```
 
-These are capability targets, not separate products or forks. The stable internal IDs remain `web`, `mobile`, `desktop`, `usb` and `native-disk`; native-disk is reserved for a future installed runtime and has no active installer or distribution path. The public names and version ownership are defined once in `system/contracts/product-family.mjs` (registered by `docs/contracts/branding.json`); the machine-readable capability policy stays in `docs/contracts/product-capabilities.json`.
+These are capability targets, not separate products or forks. The user-facing modes are Web, Mobile, Desktop and one OrdaX OS. Internal runtime IDs remain `web`, `mobile`, `desktop`, `usb` and `native-disk`; `native-disk` is a reserved boot identity, not a separate edition or install option. The public names and version ownership are defined once in `system/contracts/product-family.mjs` (registered by `docs/contracts/branding.json`); the machine-readable capability policy stays in `docs/contracts/product-capabilities.json`.
 
 **OrdaX OS** is the bootable operating system. USB is the implemented boot/runtime path; Native Disk is reserved as a future execution identity, not an implemented installation variant. **OrdaX Mobile** is an Android/iOS client app, not a mobile operating system. **OrdaX Tablet** may be a responsive presentation of the same Mobile mode; it does not create a sixth mode or another app source. **OrdaX Studio** is an application distributed through the Apps owner, not an execution mode. The public portal is not OrdaX Web.
 
@@ -59,7 +58,7 @@ Boots the real OrdaX operating system from removable media. It owns the machine 
 
 ### Runtime mode identity
 
-USB and Native Disk deliberately share the same signed `system.tar`, Surface source and Native adapter. Their execution mode is **not** inferred from bus type, filesystem layout or the presence of an installer helper.
+The USB-booted OS and the reserved `native-disk` runtime profile share the same signed `system.tar`, Surface source and Native adapter. The profile is a technical boot identity only: no disk installer, target selector or media writer is available. Execution mode is not inferred from bus type or filesystem layout.
 
 The OS uses the same computer/notebook form factor across Central,
 the desktop workspace and app windows. They must not switch to phone/tablet
@@ -259,7 +258,6 @@ OrdaX Web / Mobile
   -> optionally create OrdaX USB inside Desktop
   -> boot OrdaX USB
   -> restore synchronized environment
-  -> Native Disk installation is not available; no install action exists
 ```
 
 The goal is continuity of identity, Surface, apps and safe synchronized user state across every tier while keeping each environment's authority boundary explicit.

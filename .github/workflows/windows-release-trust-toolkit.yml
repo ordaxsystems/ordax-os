@@ -26,9 +26,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout canonical source
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Install pinned Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
@@ -107,7 +108,7 @@ jobs:
           Write-Host "TRUST_TOOLKIT_SOURCE_COMMIT=$env:GITHUB_SHA"
 
       - name: Upload trust-only toolkit
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ordax-release-trust-toolkit-${{ github.sha }}
           path: ${{ runner.temp }}/ordax-release-trust-toolkit.zip

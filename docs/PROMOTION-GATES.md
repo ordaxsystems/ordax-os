@@ -257,14 +257,13 @@ CODEX_REQUIRED=NO
 
 The target Owner/Development notebook has already completed the end-to-end `main -> Git update -> Surface reload -> visible change` round trip and later returned to the original UI through a second live-safe update. Guardian/supervisor health and valid-candidate preflight were also physically exercised. This closes the Git-first **development** loop; it does not make Git an acceptable Stable/MVP user update channel. Stable/MVP release/delta acquisition and its production health/rollback path remain separate pending gates.
 
-## Gate 11 - User continuity Web -> USB -> native disk
+## Gate 11 - User continuity Web -> OrdaX OS booted from USB
 
 ```text
 ACCOUNT_CONTINUITY=CONTRACT_DEFINED
 SYNC_POLICY=CONTRACT_DEFINED
 WEB_TO_USB_CONTINUITY=PENDING
 DEVICE_SECRETS_STAY_LOCAL=PASS_BY_CONTRACT
-NATIVE_DISK_INSTALL=DEFERRED_NO_INSTALLER
 ```
 
 ## Gate 12 - Recovery after failure

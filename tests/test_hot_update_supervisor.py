@@ -538,7 +538,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn("-p pool.ntp.org", text)
         self.assertIn("TIME_SYNC_PID=$!", text)
         self.assertIn('"$POWER_BROKER_PID" "$KEYBOARD_SESSION_RESTART_BROKER_PID"', text)
-        self.assertIn('"$NATIVE_INSTALL_BROKER_PID" "$NETWORK_BROKER_PID" "$TIME_SYNC_PID"', text)
+        self.assertIn('"$NETWORK_BROKER_PID" "$TIME_SYNC_PID"', text)
         self.assertIn("quiesce_surface_children()", text)
         self.assertIn("quiesce_surface_children\n", text.split("cleanup() {", 1)[1])
         self.assertIn("automatic time synchronization unavailable; continuing Surface startup", text)

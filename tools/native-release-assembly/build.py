@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SYSTEM = ROOT / "system"
 RUNTIME_COMPONENT_CHANNEL = ROOT / "tools" / "runtime-component-channel"
 PROVENANCE_RELATIVE = Path("system/.ordax/native-release-tools.json")
-SCHEMA = "prototype-ordax.native-release-assembly/2"
+SCHEMA = "prototype-ordax.native-release-assembly/3"
 
 HELPERS = (
     {

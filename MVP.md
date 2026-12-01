@@ -33,7 +33,7 @@ O equilíbrio obrigatório é:
 
 **Decisão de execução:** OS, Desktop, Surface, Apps, Site e Intelligence podem avançar simultaneamente quando não existe dependência causal. A sincronização ocorre no ponto real de composição, publicação, instalação ou adoção de contrato/artefato. Nenhum canal precisa esperar outro apenas por ordem histórica de roadmap.
 
-Cada canal mantém seu próprio critério de produto real. Para o **Desktop Windows**, continuam válidos os critérios antes definidos: instalador canônico realmente executado; Surface/OS/proveniência confirmados; Conta/Space quando o fluxo exigir; Loja com catálogo verificado; pelo menos um app real instalado/aberto/atualizado/removido quando essa jornada for declarada; atualização/recovery comprovados; prova física proporcional. Para **USB/Native**, conclusão exige seus próprios artefatos, boot/health/recovery e autorização física quando aplicável. Source/CI isolados não substituem nenhuma dessas provas.
+Cada canal mantém seu próprio critério de produto real. Para o **Desktop Windows**, continuam válidos os critérios antes definidos: instalador canônico realmente executado; Surface/OS/proveniência confirmados; Conta/Space quando o fluxo exigir; Loja com catálogo verificado; pelo menos um app real instalado/aberto/atualizado/removido quando essa jornada for declarada; atualização/recovery comprovados; prova física proporcional. Para o **OrdaX OS**, conclusão exige os artefatos canônicos, boot, health e recovery do runtime. O instalador Native e o gravador próprio foram retirados por ADR-032; a distribuição física futura depende da imagem oficial completa e assinada, ainda não disponível. Source/CI isolados não substituem provas do produto.
 
 **Integração entre repos:** `ordax-desktop` consome a composição OrdaX/OS; `ordax-surface`, `ordax-apps` e `ordax-intelligence` produzem componentes; `ordax-site` publica apresentação/distribuição pública. Dependências transitivas não são pinadas novamente pelos consumidores. Ver ADR-031 e `docs/DEVELOPMENT-WORKFLOW.md`.
 
@@ -93,11 +93,10 @@ O OrdaX é um produto com modos de capacidade compartilhando o mesmo domínio e 
 OrdaX Web
 OrdaX Mobile
 OrdaX Desktop
-OrdaX OS — USB
-OrdaX OS — Native Disk (identidade futura, indisponível)
+OrdaX OS — imagem oficial para USB
 ```
 
-Não criar forks permanentes, backends paralelos ou domínios distintos para resolver diferenças de ambiente.
+O perfil interno native-disk permanece reservado no runtime; não é uma edição, instalador ou entrega de produto. Não criar forks permanentes, backends paralelos ou domínios distintos para resolver diferenças de ambiente.
 
 Diferenças legítimas pertencem a adapters, capabilities, profiles, configuração, canal de distribuição e políticas de autorização.
 

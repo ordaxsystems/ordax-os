@@ -13,6 +13,7 @@ on:
       - 'docs/contracts/portable-v4-signing-handoff.json'
       - 'tests/test_release_v4_signing_runbook.py'
       - 'tests/test_canonical_v4_operator_inputs.py'
+      - 'tests/test_canonical_v4_operator_receipt.py'
       - 'tests/test_canonical_v4_proof_receipt.py'
       - '.github/workflows/portable-release-image.yml'
       - '.github/workflows/independent-surface-runtime.yml'
@@ -28,6 +29,7 @@ on:
       - 'docs/contracts/portable-v4-signing-handoff.json'
       - 'tests/test_release_v4_signing_runbook.py'
       - 'tests/test_canonical_v4_operator_inputs.py'
+      - 'tests/test_canonical_v4_operator_receipt.py'
       - 'tests/test_canonical_v4_proof_receipt.py'
       - '.github/workflows/portable-release-image.yml'
       - '.github/workflows/independent-surface-runtime.yml'
@@ -53,7 +55,9 @@ jobs:
           python-version: '3.12'
           check-latest: false
       - name: Exercise canonical receipt with Windows PowerShell and PowerShell Core
-        run: python -m unittest discover -s tests -p 'test_canonical_v4_proof_receipt.py' -v
+        run: |
+          python -m unittest discover -s tests -p 'test_canonical_v4_operator_receipt.py' -v
+          python -m unittest discover -s tests -p 'test_canonical_v4_proof_receipt.py' -v
 
   signing-tooling:
     runs-on: ubuntu-24.04

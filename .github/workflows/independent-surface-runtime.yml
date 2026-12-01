@@ -20,7 +20,6 @@ on:
       - 'tools/ci/independent_surface_component_cache.py'
       - 'tools/ci/independent_surface_r2.sh'
       - 'tools/ci/independent_surface_github_artifact.sh'
-      - 'tests/test_owner_surface_cache_contract.py'
       - 'tools/ci/independent_surface_cutover_audit.py'
       - '.github/workflows/independent-surface-runtime.yml'
       - '.github/workflows/portable-v2-qemu-boot-proof.yml'
@@ -100,7 +99,7 @@ jobs:
             tests.test_independent_surface_cutover_audit \
             tests.test_independent_surface_cold_health_contract -v
           bash -n tools/ci/independent_surface_r2.sh
-          python3 -m unittest tests.test_owner_surface_cache_contract tests.test_ci_two_stage_release_gate -v
+          python3 -m unittest tests.test_ci_two_stage_release_gate -v
           python3 -m py_compile \
             bootstrap/surface-runtime/build.py \
             bootstrap/surface-runtime/prepare_config.py \

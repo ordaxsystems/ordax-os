@@ -162,7 +162,7 @@ SEPARATE_HOME_PARTITION=NO
 
 `ORDAX-DATA` e target-capacity-specific e e criado pelo Creator; ele nao pertence ao seed assinado/capacity-independent. Nao reintroduzir uma particao `ORDAX-HOME` ou `ORDAX-PLATFORM` sem decisao arquitetural registrada.
 
-## 5. Um produto, cinco modos
+## 5. Um produto, quatro modos de acesso e profiles internos
 
 ```text
 OrdaX Web
@@ -172,7 +172,7 @@ OrdaX Web
  -> OrdaX OS — Nativo (SSD/HD)
 ```
 
-Sao modos de capacidade do mesmo produto, nao forks. Nomes publicos e vinculo de versoes: `system/contracts/product-family.mjs`; IDs de modo permanecem `web`, `mobile`, `desktop`, `usb`, `native-disk`. Tablet nao e um sexto modo; Studio e app. Nao inventar versao de APK/Web/Desktop nao publicado.
+Sao modos de capacidade do mesmo produto, nao forks. Nomes publicos e vinculo de versoes: `system/contracts/product-family.mjs`; IDs internos permanecem `web`, `mobile`, `desktop`, `usb`, `native-disk`. `native-disk` e identidade tecnica reservada de runtime, nao instalador nem edicao anunciada. O OrdaX OS tem uma unica direcao de distribuicao por imagem oficial assinada para USB; gravacao futura por ferramenta externa como Rufus. Tablet nao e um sexto modo; Studio e app. Nao inventar versao de APK/Web/Desktop nao publicado.
 
 A Surface **visual** tem SSOT em `ordaxsystems/ordax-os/main`, versionada diretamente em `system/surface/ui/` e `system/surface/workspace/`, com o mesmo commit do host Native, serviços e composição. O contrato `docs/contracts/surface-source.json` exige `same-commit` sem repositório externo. Os aplicativos pertencem aos respectivos owners. Diferencas de ambiente vivem apenas em adapters de capacidade.
 

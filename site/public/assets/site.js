@@ -1702,6 +1702,69 @@
     return true;
   }
 
+  function renderPublicDownloadCatalog(catalog) {
+    if (!validCatalog(catalog)) {
+      throw new Error("invalid-public-release-catalog");
+    }
+
+    const list = document.querySelector("[data-download-list]");
+    if (!list) return 0;
+    list.replaceChildren();
+
+    let rendered = 0;
+    for (const release of catalog.releases) {
+      if (!release || typeof release.version !== "string") continue;
+      const card = document.createElement("article");
+      card.className = "release-card";
+
+      const header = document.createElement("div");
+      header.className = "release-card-header";
+      const title = document.createElement("h2");
+      title.textContent = release.version;
+      const meta = document.createElement("p");
+      meta.textContent = String(release.channel) + " · " + String(release.published_at);
+      header.append(title, meta);
+
+      const targets = document.createElement("div");
+      targets.className = "release-target-list";
+      for (const target of release.targets) {
+        const row = releaseTargetNode(target);
+        if (!row) throw new Error("invalid-public-release-target");
+        targets.append(row);
+      }
+      card.append(header, targets);
+      list.append(card);
+      rendered += 1;
+    }
+    return rendered;
+  }
+
+  async function initDownloads(config) {
+    try {
+      const catalog = await loadPublicCatalog(config);
+      const count = renderPublicDownloadCatalog(catalog);
+      if (count === 0) {
+        setStatus(
+          "[data-download-status]",
+          t("download.empty.title"),
+          t("download.empty.detail")
+        );
+        return;
+      }
+      setStatus(
+        "[data-download-status]",
+        t("download.ready.title"),
+        t("download.ready.detail")
+      );
+    } catch {
+      setStatus(
+        "[data-download-status]",
+        t("download.error.title"),
+        t("download.error.detail")
+      );
+    }
+  }
+
   function renderComplianceCatalog(catalog) {
     if (!validCatalog(catalog)) {
       throw new Error("invalid-public-release-catalog");
@@ -1876,7 +1939,7 @@
     } else if (page === "web") {
       await renderWebEntry(config);
     } else if (page === "download") {
-      // No public OS USB image is currently available; this page is status-only.
+      await initDownloads(config);
     } else if (page === "licencas") {
       await initCompliance(config);
     } else if (

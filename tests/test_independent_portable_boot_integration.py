@@ -81,7 +81,7 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
         self.assertNotIn('bootstrap/stable-base/build.py', official)
         self.assertIn('bootstrap/independent-base/build.py build', official)
         self.assertIn('case "$ORDAX_BASE_PROOF_SOURCE" in independent) ;; *)', official)
-        self.assertIn("(inputs.independent_base_profile || 'minimal') == 'stable-mvp'", official)
+        self.assertIn("(inputs.base_source || 'independent') == 'independent' && inputs.independent_base_profile == 'stable-mvp'", official)
         self.assertIn("uses: ./.github/workflows/portable-v2-qemu-boot-proof.yml",
                       experimental)
         self.assertIn("base_source: independent", experimental)

@@ -38,11 +38,16 @@
         <p class="desktop-integrity-note"><strong>Antes de instalar:</strong> o instalador de homologação ainda não é uma release pública com assinatura de distribuição. Não desative proteções do Windows para executá-lo. A Aura local e os aplicativos externos dependem de seus próprios gates e podem não estar totalmente disponíveis. Uma versão pública aparecerá apenas quando aprovada pelo publicador oficial.</p>
       </section>
       <section id="usb-distribution" class="usb-distribution-status" aria-labelledby="usb-distribution-title">
-        <p class="eyebrow">DISTRIBUIÇÃO EM PREPARAÇÃO</p>
+        <p class="eyebrow" data-i18n="download.distributionStatus">DISTRIBUIÇÃO EM PREPARAÇÃO</p>
         <h2 id="usb-distribution-title">OrdaX OS por USB</h2>
-        <p>O aplicativo OrdaX Creator e o gravador próprio foram aposentados. A direção futura é publicar uma única imagem oficial completa, assinada e verificável, que poderá ser gravada com uma ferramenta externa como Rufus.</p>
-        <p><strong>A imagem completa ainda não está disponível.</strong> O arquivo de bootstrap atual não é uma instalação completa e não deve ser gravado como se fosse o sistema pronto.</p>
-        <p>O download e a orientação de instalação serão publicados somente depois de a imagem, a inicialização UEFI, a integridade, a recuperação e a compatibilidade com diferentes capacidades de USB estarem comprovadas.</p>
+        <p data-i18n="download.mediaRetirement">O gravador próprio do OrdaX foi removido. A distribuição futura usará uma única imagem oficial completa, assinada e verificável, gravada com ferramenta externa como Rufus.</p>
+        <p data-i18n="download.imageNotAvailableDetails">A imagem completa ainda não está disponível. O arquivo de bootstrap atual não é uma instalação completa e não deve ser gravado como se fosse o sistema pronto.</p>
+        <p data-i18n="download.publicationGate">O download e a orientação de instalação serão publicados somente depois de a imagem, a inicialização UEFI, a integridade, a recuperação e a compatibilidade com diferentes capacidades de USB estarem comprovadas.</p>
+        <section class="status-panel" data-download-status aria-live="polite">
+          <strong>Nenhuma release pública disponível</strong>
+          <p>Os downloads aparecerão aqui quando uma release for autorizada para publicação.</p>
+        </section>
+        <div class="release-list" data-download-list aria-label="Releases públicas verificadas"></div>
       </section>
     </div>
   </main>

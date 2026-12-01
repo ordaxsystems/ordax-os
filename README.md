@@ -36,7 +36,7 @@ Planos não definem estado nem autorizam implementação por si: prevalecem cód
 
 ## Um produto, modos evolutivos
 
-**Família oficial de nomes:** OrdaX Web (navegador), OrdaX Mobile (Android/iOS, com layout para tablet), OrdaX Desktop (aplicativo para PC) e **OrdaX OS** (boot/runtime atual por USB; Native Disk permanece reservado e indisponível). OrdaX Studio é aplicativo, não uma sexta edição. O owner executável de nomes e versões por modo é [`system/contracts/product-family.mjs`](system/contracts/product-family.mjs); a política de disponibilidade e releases continua separada em seus contratos próprios. Não atribuir a clientes ainda não publicados uma versão imaginária.
+**Família oficial de nomes:** OrdaX Web (navegador), OrdaX Mobile (Android/iOS, com layout para tablet), OrdaX Desktop (aplicativo para PC) e **OrdaX OS** (um único sistema, distribuído futuramente como imagem oficial completa e assinada para USB). OrdaX Studio é aplicativo, não uma sexta edição. O owner executável de nomes e versões por modo é [`system/contracts/product-family.mjs`](system/contracts/product-family.mjs); a política de disponibilidade e releases continua separada em seus contratos próprios. Não atribuir a clientes ainda não publicados uma versão imaginária.
 
 A arquitetura do produto preserva os modos Web, Mobile, Desktop e OS sem forks; instalação física e imagem de distribuição continuam adiadas por ADR-032.
 
