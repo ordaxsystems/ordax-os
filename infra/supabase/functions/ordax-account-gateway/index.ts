@@ -1796,36 +1796,6 @@ Deno.serve(async (req: Request) => {
           "A seleção não foi confirmada. Consulte a sessão novamente.");
       }
     }
-    // A revocation is an explicit browser action, never a GET, CORS, image
-    // request or prompt-triggered method. Fail closed without same-origin
-    // browser provenance; the signed public service bridge is not sufficient.
-    // Trust only the OIDC-verified service context carried through the
-    // authenticated bridge; x-forwarded-host is not stable at Supabase ingress.
-    if (!publicSiteRequest(req) || !verifyTrustedPublicRequestContext(req).ok) {
-      return error(403, "mcp-owner-csrf-denied", "Origem da revogação não autorizada.");
-    }
-    if (url.search !== "" || (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase() !== "application/json") {
-      return error(400, "mcp-owner-revoke-invalid", "Solicitação de revogação inválida.");
-    }
-    let revokeRequest;
-    try {
-      const raw = await boundedBody(req);
-      if (raw.length > 1024) throw new Error("mcp-owner-revoke-too-large");
-      revokeRequest = JSON.parse(raw);
-    } catch {
-      return error(400, "mcp-owner-revoke-invalid", "Solicitação de revogação inválida.");
-    }
-    if (!parseAccountOwnerRevoke(revokeRequest))
-      return error(400, "mcp-owner-revoke-invalid", "Confirme o dispositivo e a autorização exatos.");
-    try {
-      return json(200, await revokeAccountOwnerGrant(session.access, revokeRequest), session.cookies);
-    } catch {
-      // An ambiguous DELETE is never repeated automatically or reported as
-      // success. The next explicit Owner read reflects canonical state.
-      return error(503, "mcp-owner-revoke-unconfirmed", "Não foi possível confirmar a revogação.");
-    }
-  }
-
   if (path === ACCOUNT_MCP_USAGE_PATH && req.method === "GET") {
     const session = await authenticated(req);
     if (!session.user || !session.access) {
