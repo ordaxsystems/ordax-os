@@ -21,6 +21,7 @@
 | Surface | system/surface/bin/ordax-surface, docs/contracts/surface-source.json quando realmente consumido | Identidade da composição, runtime e heartbeat reais |
 | Runtime MCP | ordaxsystems/ordax-runtime e seus consumidores no OS | Sessão, catálogo de capacidades, transport e grants verificáveis |
 | Identidade e grants | ordaxsystems/ordax-platform | Atestação da autoridade; presença não equivale a permissão |
+| Conta MCP pública | site/public/assets/account-portal.js, lib/account-proxy-core.mjs, infra/supabase/functions/ordax-account-gateway | Inventário de dispositivos, autoridade por dispositivo/app e revogação; rotas e limites em docs/PUBLIC-SITE.md |
 
 ## Arquitetura que não deve regredir
 

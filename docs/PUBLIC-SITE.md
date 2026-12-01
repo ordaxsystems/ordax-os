@@ -216,6 +216,24 @@ Testes de fonte, bridge/isolamento, validação de respostas e
 apresentação fazem parte do Public Site Candidate. Isso **não**
 comprova implantação, ativação das flags, coleta real nem E2E público.
 
+## Console MCP de dispositivos na Conta
+
+A administração remota de dispositivos MCP é uma superfície autenticada da Conta. A apresentação permanece no Site; sessão, autorização e revogação permanecem no gateway/Platform. Não existe uma segunda autoridade no navegador.
+
+Rotas públicas permitidas pelo bridge:
+
+| Método | Rota | Responsabilidade |
+| --- | --- | --- |
+| GET | /account/mcp/devices | Inventário dos computadores vinculados |
+| GET | /account/mcp/authority?device_id=UUID | Apps/clientes e autoridade do dispositivo exato |
+| POST | /account/mcp/revoke | Revogar a autorização do app selecionado |
+| POST | /account/mcp/device-revoke | Revogar o computador exato e suas concessões |
+
+A tela apresenta somente nome, estado Online/Offline e apps. A revogação de app ou computador exige confirmação explícita. A revogação do computador valida o UUID solicitado, confere recibo do owner e confirma por nova leitura que o dispositivo deixou o inventário. Expiração de consentimento não equivale a revogação; itens expirados continuam visíveis para limpeza.
+
+As rotas antigas /account/mcp/central-targets, /account/mcp/project-onboarding e /account/mcp/github/repository-candidates foram retiradas da superfície pública e devem responder como não suportadas. Não recriar seletores, proxies ou telas para esses fluxos no portal. Contratos internos da Platform não são automaticamente endpoints públicos.
+
+Implementação integrada na main pelo PR #2684. A aposentadoria do Creator e do instalador físico foi integrada pelo PR #2683. A prova anônima de produção confirma 401 em /account/mcp/devices (rota protegida) e 404 unsupported-account-route nas três rotas aposentadas; essa prova não substitui E2E autenticado no navegador.
 ## Build e validação
 
 O source e o builder do Site vivem apenas em `ordax-os/main:site/`. Os artefatos DEV de Marca e Meridian são gerados da **mesma revisão Git do OS** pelo produtor canônico, sob `site/contracts/dev-artifact-lock.json` v3, conferindo origem Git, hashes e inventário; não clonar ou baixar releases do repositório histórico. Na raiz do monorepo:

@@ -98,7 +98,7 @@ Para mudanças cross-repo, **comece por `AGENTS.md`, o owner e o contrato aplic�
 | Release trust ceremony | `docs/RELEASE-TRUST-CEREMONY.md` |
 | Release pipeline/channel/manifest | `docs/RELEASE-PIPELINE.md`, `docs/RELEASE-CHANNEL.md`, `docs/RELEASE-MANIFEST.md` |
 | Release bundle / portable image compatibility boundary | `docs/RELEASE-BUNDLE.md` |
-| Public site | `docs/PUBLIC-SITE.md` |
+| Public site, identidade pública, Conta e console MCP de dispositivos | `docs/PUBLIC-SITE.md` + `docs/PUBLIC-LEGAL-READINESS.md` |
 | Meridian visual identity / Surface source ownership | `docs/DESKTOP-IDENTITY.md` |
 | Internet first-party app boundary | `docs/INTERNET-APP.md` |
 | Storage | `docs/STORAGE-ARCHITECTURE.md` |
