@@ -17,6 +17,7 @@ const activationBody = source.slice(activationStart + "    async activateMcpDevi
 function harness(session, transport) {
   return new Function("loadJson", "initial", `let sessionView = initial;
     return { read: async function(signal) {${body}
+    }, activate: async function(input,signal) {${activationBody}
     }, change(next) { sessionView = next; } };`)(transport, session);
 }
 // Execute the original path gate from site.js. Tests of the Account port
