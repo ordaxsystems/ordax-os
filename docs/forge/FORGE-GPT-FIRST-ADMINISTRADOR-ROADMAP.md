@@ -198,8 +198,6 @@ Chat GPT C ─┘           │
 
 > **Snapshot superado:** o role `creator` abaixo pertencia ao manifesto observado em 22/11/2026. ADR-032 (30/11/2026) aposentou o produto e removeu esse role do contrato atual. Este checkpoint preserva evidência histórica; não descreve a topologia vigente. A autoridade atual é `docs/contracts/repository-ownership.json`, que não declara owner Creator.
 
-> **Superseded snapshot:** the `creator` role below belonged to the manifest observed on 22/11/2026. ADR-032 (30/11/2026) retired the product and removed that role from the current contract. This checkpoint preserves historical evidence only; it does not describe current topology. The authority is `docs/contracts/repository-ownership.json`, which declares no Creator owner.
-
 **Código em `ordax-apps/main@b3fd4f203d63db23f320658c5b14de65cb889deb`, instalação Windows DEV executada e consulta MCP real confirmada.** Origem de autoridade: manifesto **único** `ordax-os/main:docs/contracts/repository-ownership.json`; sem cópia do manifesto no Forge.
 
 - **Causa raiz:** o Forge lia o arquivo do checkout físico `Documents/GitHub/ordax-os`, que estava em branch antiga `fix/desktop-direct-win32-power-reader-20261118` (`03705619d`) com oito mapeamentos de repositórios. O manifesto remoto integra `surface`, `public_site`, `creator` e `desktop` com `platform` no mesmo `ordaxsystems/ordax-os`. O parser anterior rejeitava roles diferentes que compartilhassem a mesma URL Git.
