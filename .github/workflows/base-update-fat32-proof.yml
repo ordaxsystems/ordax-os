@@ -5,8 +5,8 @@ on:
     branches: [main]
     paths:
       - 'bootstrap/base-update/**'
-      - 'bootstrap/initramfs/**'
       - '!bootstrap/base-update/owner-development/**'
+      - 'bootstrap/initramfs/**'
       - 'bootstrap/release-acquisition/**'
       - 'system/services/base-update/*.py'
       - 'tools/release-manifest/**'
@@ -22,8 +22,8 @@ on:
   pull_request:
     paths:
       - 'bootstrap/base-update/**'
-      - 'bootstrap/initramfs/**'
       - '!bootstrap/base-update/owner-development/**'
+      - 'bootstrap/initramfs/**'
       - 'bootstrap/release-acquisition/**'
       - 'system/services/base-update/*.py'
       - 'tools/release-manifest/**'
