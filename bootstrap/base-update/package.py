@@ -27,7 +27,9 @@ def regular(path: Path, label: str) -> Path:
         raise PackageError(f"{label} must be a non-empty regular non-symlink file")
     return path
 
-def read_provenance(path: Path, schema: str, commit: str, label: str) -> dict:
+def read_provenance(path: Path, schema: str, commit: str, label: str,
+                    reuse_receipt: Path | None = None,
+                    component: str | None = None) -> dict:
     regular(path, f"{label} provenance")
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -35,11 +37,37 @@ def read_provenance(path: Path, schema: str, commit: str, label: str) -> dict:
         raise PackageError(f"{label} provenance is invalid JSON") from exc
     if not isinstance(value, dict) or value.get("$schema") != schema:
         raise PackageError(f"{label} provenance schema mismatch")
-    if value.get("source_commit") != commit:
-        raise PackageError(f"{label} provenance source commit mismatch")
     artifacts = value.get("artifacts")
     if not isinstance(artifacts, dict) or not artifacts:
         raise PackageError(f"{label} provenance artifact map is missing")
+    if value.get("source_commit") != commit:
+        if reuse_receipt is None or component is None:
+            raise PackageError(f"{label} provenance source commit mismatch")
+        regular(reuse_receipt, f"{label} component reuse receipt")
+        try:
+            receipt = json.loads(reuse_receipt.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise PackageError(f"{label} component reuse receipt is invalid JSON") from exc
+        declared = receipt.get("artifacts")
+        if (receipt.get("$schema") != "prototype-ordax.portable-component-reuse/1"
+                or receipt.get("status") != "verified"
+                or receipt.get("component") != component
+                or receipt.get("integration_source_commit") != commit
+                or receipt.get("build_source_commit") != value.get("source_commit")
+                or receipt.get("provenance_rewritten") is not False
+                or receipt.get("reused") is not True
+                or not isinstance(receipt.get("input_fingerprint"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", receipt["input_fingerprint"])
+                or not isinstance(receipt.get("execution_environment"), str)
+                or not receipt["execution_environment"]
+                or not isinstance(declared, dict) or not declared):
+            raise PackageError(f"{label} component reuse receipt does not bind verified bytes to integration commit")
+        for name, record in declared.items():
+            if (not isinstance(name, str) or not isinstance(record, dict)
+                    or not isinstance(record.get("sha256"), str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", record["sha256"])
+                    or not isinstance(record.get("size"), int) or record["size"] < 0):
+                raise PackageError(f"{label} component reuse receipt artifact record is invalid")
     return value
 
 def require_artifact_digest(provenance: dict, path: Path, label: str,
@@ -56,7 +84,9 @@ def require_artifact_digest(provenance: dict, path: Path, label: str,
 
 def build_package(stable_base: Path, kernel: Path, initramfs: Path,
                   stable_provenance: Path, kernel_provenance: Path,
-                  initramfs_provenance: Path, out: Path, source_commit: str) -> dict:
+                  initramfs_provenance: Path, out: Path, source_commit: str,
+                  stable_reuse_receipt: Path | None = None,
+                  kernel_reuse_receipt: Path | None = None) -> dict:
     if not COMMIT.fullmatch(source_commit):
         raise PackageError("source commit must be lowercase 40-hex")
     stable_base, kernel, initramfs = (
@@ -65,7 +95,8 @@ def build_package(stable_base: Path, kernel: Path, initramfs: Path,
         regular(initramfs, "initramfs image"),
     )
     stable = read_provenance(stable_provenance,
-        "prototype-ordax.independent-base-provenance/1", source_commit, "Stable Base")
+        "prototype-ordax.independent-base-provenance/1", source_commit, "Stable Base",
+        stable_reuse_receipt, "independent-base-stable")
     if stable.get("status") != "candidate-build-only" or stable.get("profile") != "stable-mvp":
         raise PackageError("Stable Base must be the exact stable-mvp candidate")
     stable_sha = require_artifact_digest(stable, stable_base, "Stable Base", "independent-base.erofs")
@@ -74,7 +105,8 @@ def build_package(stable_base: Path, kernel: Path, initramfs: Path,
         if stream.read(4) != bytes((0xe2, 0xe1, 0xf5, 0xe0)):
             raise PackageError("Stable Base candidate is not EROFS")
     kernel_info = read_provenance(kernel_provenance,
-        "prototype-ordax.kernel-provenance/1", source_commit, "kernel")
+        "prototype-ordax.kernel-provenance/1", source_commit, "kernel",
+        kernel_reuse_receipt, "kernel")
     kernel_sha = require_artifact_digest(kernel_info, kernel, "kernel")
     initramfs_info = read_provenance(initramfs_provenance,
         "prototype-ordax.initramfs-provenance/1", source_commit, "initramfs")
@@ -163,11 +195,14 @@ def main() -> int:
                  "kernel-provenance", "initramfs-provenance", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
+    parser.add_argument("--stable-reuse-receipt", type=Path)
+    parser.add_argument("--kernel-reuse-receipt", type=Path)
     args = parser.parse_args()
     try:
         print(json.dumps(build_package(args.stable_base, args.kernel, args.initramfs,
             args.stable_provenance, args.kernel_provenance, args.initramfs_provenance,
-            args.out, args.source_commit), sort_keys=True, indent=2))
+            args.out, args.source_commit, args.stable_reuse_receipt,
+            args.kernel_reuse_receipt), sort_keys=True, indent=2))
         return 0
     except (PackageError, OSError, tarfile.TarError) as exc:
         print(f"base-update-package: ERROR: {exc}", file=sys.stderr)
