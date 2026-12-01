@@ -7,7 +7,7 @@ import {
 } from "../_shared/auth_rate_limit.mjs";
 import { readBoundedBody } from "../_shared/bounded_body.mjs";
 import { ACCOUNT_MCP_USAGE_PATH, readAccountMcpUsage } from "../_shared/account_mcp_usage.mjs";
-import { ACCOUNT_MCP_DEVICES_PATH, ACCOUNT_MCP_AUTHORITY_PATH, ACCOUNT_MCP_REVOKE_PATH, ACCOUNT_MCP_DEVICE_REVOKE_PATH, ACCOUNT_MCP_DEVICE_ACTIVATION_PATH, ACCOUNT_MCP_REAUTHORIZE_PATH, ACCOUNT_MCP_DEVICE_GRANTS_PATH, ACCOUNT_MCP_PROJECT_GRANTS_PATH, ACCOUNT_MCP_CENTRAL_TARGETS_PATH, ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH, ACCOUNT_MCP_PROJECT_ONBOARDING_PATH, ACCOUNT_MCP_PROJECTS_PATH, ACCOUNT_MCP_PROJECT_BINDING_INTENTS_PATH, ACCOUNT_MCP_GITHUB_CHALLENGES_PATH, ACCOUNT_MCP_GITHUB_CALLBACK_PATH, ACCOUNT_MCP_GITHUB_CANDIDATES_PATH, ACCOUNT_MCP_GITHUB_SELECTIONS_PATH, isOwnerUuid, readAccountOwnerDevices, readAccountOwnerAuthority, revokeAccountOwnerDevice, activateAccountOwnerDevice, parseAccountOwnerDeviceActivation, revokeAccountOwnerGrant, parseAccountOwnerRevoke, reauthorizeAccountOwnerGrant, parseAccountOwnerProfileReauthorization, createAccountOwnerDeviceDevGrant, parseAccountOwnerDeviceDevGrant, createAccountOwnerProjectGrant, parseAccountOwnerProjectGrant, readAccountOwnerCentralTargets, readAccountOwnerCentralSelections, selectAccountOwnerCentralDevice, parseAccountOwnerCentralSelection, readAccountOwnerProjectOnboarding, createAccountOwnerProject, parseAccountOwnerProjectCreate, createAccountOwnerProjectBindingIntent, parseAccountOwnerProjectBindingIntent, startAccountOwnerGithubAuthorization, parseAccountOwnerGithubAuthorizationStart, completeAccountOwnerGithubAuthorization, parseAccountOwnerGithubCallback, readAccountOwnerGithubCandidates, selectAccountOwnerGithubRepository, parseAccountOwnerGithubSelection } from "../_shared/account_mcp_owner.mjs";
+import { ACCOUNT_MCP_DEVICES_PATH, ACCOUNT_MCP_AUTHORITY_PATH, ACCOUNT_MCP_DEVICE_REVOKE_PATH, ACCOUNT_MCP_DEVICE_ACTIVATION_PATH, ACCOUNT_MCP_PROJECT_GRANTS_PATH, ACCOUNT_MCP_CENTRAL_TARGETS_PATH, ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH, ACCOUNT_MCP_PROJECT_ONBOARDING_PATH, ACCOUNT_MCP_PROJECTS_PATH, ACCOUNT_MCP_PROJECT_BINDING_INTENTS_PATH, ACCOUNT_MCP_GITHUB_CHALLENGES_PATH, ACCOUNT_MCP_GITHUB_CALLBACK_PATH, ACCOUNT_MCP_GITHUB_CANDIDATES_PATH, ACCOUNT_MCP_GITHUB_SELECTIONS_PATH, isOwnerUuid, readAccountOwnerDevices, readAccountOwnerAuthority, revokeAccountOwnerDevice, activateAccountOwnerDevice, parseAccountOwnerDeviceActivation, createAccountOwnerProjectGrant, parseAccountOwnerProjectGrant, readAccountOwnerCentralTargets, readAccountOwnerCentralSelections, selectAccountOwnerCentralDevice, parseAccountOwnerCentralSelection, readAccountOwnerProjectOnboarding, createAccountOwnerProject, parseAccountOwnerProjectCreate, createAccountOwnerProjectBindingIntent, parseAccountOwnerProjectBindingIntent, startAccountOwnerGithubAuthorization, parseAccountOwnerGithubAuthorizationStart, completeAccountOwnerGithubAuthorization, parseAccountOwnerGithubCallback, readAccountOwnerGithubCandidates, selectAccountOwnerGithubRepository, parseAccountOwnerGithubSelection } from "../_shared/account_mcp_owner.mjs";
 import { verifyTrustedPublicRequestContext } from "../ordax-public-account-gateway/public_request_context.mjs";
 import { accountPrivilegedRpc } from "../_shared/account_privileged_rpc.mjs";
 import { revokeSupabaseLocalSession } from "../_shared/account_local_signout.mjs";
@@ -1391,16 +1391,13 @@ Deno.serve(async (req: Request) => {
     return json(200, data, session.cookies);
   }
 
-  // Owner devices/grants use the same Supabase Account session as MCP usage.
-  // Browser never receives the Product bearer. This is a fixed allowlisted
-  // transport to the single MCP Owner authority; no local grant store.
+  // Owner computer access is activated once per device in Account. The
+  // Platform remains the only grant writer; no per-tool/profile mutation is
+  // exposed through this browser gateway.
   if ((path === ACCOUNT_MCP_DEVICES_PATH && req.method === "GET")
       || (path === ACCOUNT_MCP_AUTHORITY_PATH && req.method === "GET")
-      || (path === ACCOUNT_MCP_REVOKE_PATH && req.method === "POST")
       || (path === ACCOUNT_MCP_DEVICE_REVOKE_PATH && req.method === "POST")
       || (path === ACCOUNT_MCP_DEVICE_ACTIVATION_PATH && req.method === "POST")
-      || (path === ACCOUNT_MCP_REAUTHORIZE_PATH && req.method === "POST")
-      || (path === ACCOUNT_MCP_DEVICE_GRANTS_PATH && req.method === "POST")
       || (path === ACCOUNT_MCP_PROJECT_GRANTS_PATH && req.method === "POST")
       || (path === ACCOUNT_MCP_CENTRAL_TARGETS_PATH && req.method === "GET")
       || (path === ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH && ["GET","POST"].includes(req.method))
@@ -1423,9 +1420,9 @@ Deno.serve(async (req: Request) => {
     }
     // Code and SQL can be deployed independently without opening the public
     // Owner console before its authenticated gateway E2E is approved.
-    // The signed-in Owner device console is a canonical Account capability.
-    // Project/GitHub remain separately gated; DEV grants still require one
-    // explicit signed Owner POST, OAuth consent and exact Platform readback.
+    // Inventory, single computer activation and device-level revocation are
+    // the only public computer-authority operations. Project/GitHub onboarding
+    // remains a separate business workflow, not computer permission.
     if (!isReleasedOwnerDeviceConsoleRoute(req.method, path)
         && Deno.env.get("ORDAX_MCP_OWNER_ACCOUNT_ENABLED") !== "1") {
       return error(503, "mcp-owner-console-unavailable", "A administração MCP ainda não está disponível.");
@@ -1566,41 +1563,6 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    if (path === ACCOUNT_MCP_REAUTHORIZE_PATH) {
-      // Reauthorization can only refresh a device-scoped grant that already
-      // exists. Browser never submits profile_key, capabilities, scope or expiry;
-      // those are derived from the canonical grant read before the one mutation.
-      if (!publicSiteRequest(req) || !verifyTrustedPublicRequestContext(req).ok) {
-        return error(403, "mcp-owner-csrf-denied",
-          "Origem da reautorização MCP não autorizada.");
-      }
-      if (url.search !== ""
-          || (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase()
-            !== "application/json") {
-        return error(400, "mcp-owner-reauthorize-invalid", "Solicitação inválida.");
-      }
-      let reauthorization;
-      try {
-        const raw=await boundedBody(req);
-        if (raw.length>1024) throw new Error("mcp-owner-reauthorize-too-large");
-        reauthorization=JSON.parse(raw);
-      } catch {
-        return error(400, "mcp-owner-reauthorize-invalid", "Solicitação inválida.");
-      }
-      if (!parseAccountOwnerProfileReauthorization(reauthorization)) {
-        return error(400, "mcp-owner-reauthorize-invalid",
-          "Confirme exatamente a autorização existente.");
-      }
-      try {
-        return json(200,await reauthorizeAccountOwnerGrant(
-          session.access,reauthorization,
-        ),session.cookies);
-      } catch {
-        return error(503, "mcp-owner-reauthorize-unconfirmed",
-          "A reautorização não foi confirmada. Consulte as autorizações antes de tentar novamente.");
-      }
-    }
-
     if (path === ACCOUNT_MCP_DEVICE_ACTIVATION_PATH) {
       // One Account activation authorizes the full computer capability set
       // for all already-consented OAuth clients on this exact device.
@@ -1626,35 +1588,6 @@ Deno.serve(async (req: Request) => {
         // Re-read and activate again after uncertainty; never blindly replay a grant POST.
         return error(503,"mcp-owner-device-activation-unconfirmed",
           "Não foi possível confirmar a ativação. Atualize o estado do computador antes de repetir.");
-      }
-    }
-
-    if (path === ACCOUNT_MCP_DEVICE_GRANTS_PATH) {
-      // Explicit, signed Owner session plus CSRF. No browser-issued grants,
-      // device identity inheritance or automatic elevation during discovery.
-      if (!publicSiteRequest(req) || !verifyTrustedPublicRequestContext(req).ok)
-        return error(403,"mcp-owner-csrf-denied","Origem da autorização MCP não autorizada.");
-      if (url.search!=="" || (req.headers.get("content-type") ?? "")
-          .split(";")[0].trim().toLowerCase()!=="application/json")
-        return error(400,"mcp-owner-device-dev-grant-invalid","Solicitação inválida.");
-      let input;
-      try {
-        const body=await boundedBody(req);
-        if (body.length>1024) throw Error("oversized");
-        input=JSON.parse(body);
-      } catch {
-        return error(400,"mcp-owner-device-dev-grant-invalid","Solicitação inválida.");
-      }
-      if (!parseAccountOwnerDeviceDevGrant(input))
-        return error(400,"mcp-owner-device-dev-grant-invalid",
-          "Confirme o dispositivo, cliente OAuth e perfil DEV.");
-      try {
-        return json(200,await createAccountOwnerDeviceDevGrant(session.access,input),
-          session.cookies);
-      } catch {
-        // Never retry an uncertain Owner POST; verify with a fresh authority read.
-        return error(503,"mcp-owner-device-dev-grant-unconfirmed",
-          "Autorização não confirmada. Consulte os grants antes de tentar novamente.");
       }
     }
 
