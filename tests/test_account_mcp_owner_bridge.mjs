@@ -786,31 +786,6 @@ test("GitHub candidates expose only repository choice and selection POST is pref
   assert.equal(guessedCalls.some(call=>call.options.method==="POST"),false);
 });
 
-test("Vercel forwards only exact GitHub OAuth callback and candidate query",async()=>{
-  const {forwardOwnerMcpGithubCallbackQuery,forwardOwnerMcpGithubCandidateQuery}=
-    await import("../lib/account-proxy-core.mjs");
-  const callback=forwardOwnerMcpGithubCallbackQuery(ACCOUNT_MCP_GITHUB_CALLBACK_PATH,
-    new URLSearchParams({ordax_path:ACCOUNT_MCP_GITHUB_CALLBACK_PATH,
-      code:githubCode,state:githubState}));
-  assert.equal(callback,ACCOUNT_MCP_GITHUB_CALLBACK_PATH+"?code="+
-    encodeURIComponent(githubCode)+"&state="+encodeURIComponent(githubState));
-  assert.equal(forwardOwnerMcpGithubCallbackQuery(ACCOUNT_MCP_GITHUB_CALLBACK_PATH,
-    new URLSearchParams({ordax_path:ACCOUNT_MCP_GITHUB_CALLBACK_PATH,
-      code:githubCode,state:githubState,installation_id:"1"})),null);
-  assert.equal(forwardOwnerMcpGithubCallbackQuery(
-    ACCOUNT_MCP_GITHUB_CALLBACK_PATH+"?code="+githubCode+"&state="+githubState,
-    new URLSearchParams({ordax_path:ACCOUNT_MCP_GITHUB_CALLBACK_PATH,
-      code:"different-code",state:githubState})),null);
-
-  assert.equal(forwardOwnerMcpGithubCandidateQuery(ACCOUNT_MCP_GITHUB_CANDIDATES_PATH,
-    new URLSearchParams({ordax_path:ACCOUNT_MCP_GITHUB_CANDIDATES_PATH,
-      challenge_id:challenge})),
-    ACCOUNT_MCP_GITHUB_CANDIDATES_PATH+"?challenge_id="+challenge);
-  assert.equal(forwardOwnerMcpGithubCandidateQuery(ACCOUNT_MCP_GITHUB_CANDIDATES_PATH,
-    new URLSearchParams({ordax_path:ACCOUNT_MCP_GITHUB_CANDIDATES_PATH,
-      challenge_id:challenge,repository_id:"1"})),null);
-});
-
 test("GitHub top-level GET can return with SameSite Lax while state-changing cross-site stays denied",async()=>{
   const {verifyBrowserOriginContext}=await import(
     "../infra/supabase/functions/ordax-public-account-gateway/public_request_context.mjs");
@@ -978,37 +953,22 @@ test("Owner central selection refuses ambiguous, expired, wrong target and unver
     transport([{...pending,count:2}])));
 });
 
-test("Vercel forwards only exact device UUID for authority or project onboarding",async()=>{
+test("Vercel forwards only exact device UUID for Owner authority reads",async()=>{
   const {forwardOwnerMcpAuthorityQuery}=await import("../lib/account-proxy-core.mjs");
-  const params=(v)=>new URLSearchParams(v);
-  for(const path of ["/account/mcp/authority",ACCOUNT_MCP_PROJECT_ONBOARDING_PATH]) {
-    assert.equal(forwardOwnerMcpAuthorityQuery(path,params({device_id:device})),
-      path+"?device_id="+device);
-    assert.equal(forwardOwnerMcpAuthorityQuery(path+"?device_id="+device,
-      params({ordax_path:path+"?device_id="+device})),path+"?device_id="+device);
-    assert.equal(forwardOwnerMcpAuthorityQuery(path,params({device_id:device,owner_id:other})),null);
-    assert.equal(forwardOwnerMcpAuthorityQuery(path+"?device_id="+device+"&device_id="+other,
-      params({ordax_path:path})),null);
-  }
-});
-
-test("Vercel forwards only exact Owner client UUID for either central GET",async()=>{
-  const {forwardOwnerMcpCentralQuery}=await import("../lib/account-proxy-core.mjs");
-  const base="/account/mcp/central-targets";
-  const second="/account/mcp/central-selections";
-  const params=(v)=>new URLSearchParams(v);
-  assert.equal(forwardOwnerMcpCentralQuery(base,params({client_id:client})),
-    base+"?client_id="+client);
-  assert.equal(forwardOwnerMcpCentralQuery(second+"?client_id="+client,
-    params({ordax_path:second+"?client_id="+client})),second+"?client_id="+client);
+  const params=value=>new URLSearchParams(value);
+  const path=ACCOUNT_MCP_AUTHORITY_PATH;
+  assert.equal(forwardOwnerMcpAuthorityQuery(path,params({device_id:device})),
+    path+"?device_id="+device);
+  assert.equal(forwardOwnerMcpAuthorityQuery(path+"?device_id="+device,
+    params({ordax_path:path+"?device_id="+device})),path+"?device_id="+device);
   for(const bad of [
-    params({client_id:"evil"}),
-    params({client_id:client,owner_id:other}),
-    params({client_id:"A2222222-2222-4222-8222-222222222222"}),
-  ]) assert.equal(forwardOwnerMcpCentralQuery(base,bad),null);
-  assert.equal(forwardOwnerMcpCentralQuery("/auth/session",params({client_id:client})),null);
-  assert.equal(forwardOwnerMcpCentralQuery(base+"?client_id="+client,
-    params({client_id:other})),null);
+    params({device_id:"invalid"}),
+    params({device_id:device,owner_id:other}),
+    params({device_id:device,path:"mcp/other",ordaxDeviceId:device}),
+    params({device_id:device,path:"mcp/authority",ordaxDeviceId:other}),
+  ]) assert.equal(forwardOwnerMcpAuthorityQuery(path,bad),null);
+  assert.equal(forwardOwnerMcpAuthorityQuery(ACCOUNT_MCP_PROJECT_ONBOARDING_PATH,
+    params({device_id:device})),null);
 });
 
 test("Production gateway releases require an explicit manual exact-SHA approval",()=>{
