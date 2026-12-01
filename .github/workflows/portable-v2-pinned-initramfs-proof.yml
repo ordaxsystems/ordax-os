@@ -12,6 +12,8 @@ on:
       - 'bootstrap/stable-base/**'
       - 'bootstrap/base-update/package.py'
       - 'tests/test_base_update_package.py'
+      - 'bootstrap/base-update/package.py'
+      - 'tests/test_base_update_package.py'
       - 'bootstrap/independent-base/**'
       - 'tools/ci/portable_component_cache.py'
       - 'bootstrap/initramfs/**'
@@ -34,6 +36,8 @@ on:
       - '!bootstrap/kernel/candidate_pipeline.py'
       - '!bootstrap/kernel/update_engine.py'
       - 'bootstrap/stable-base/**'
+      - 'bootstrap/base-update/package.py'
+      - 'tests/test_base_update_package.py'
       - 'bootstrap/independent-base/**'
       - 'tools/ci/portable_component_cache.py'
       - 'bootstrap/initramfs/**'
@@ -410,6 +414,13 @@ jobs:
           PY
           )"
           mkdir -p "$work/base-update"
+          cp --reflink=auto "$kernel_image" "$work/base-update/vmlinuz"
+          cp --reflink=auto "$work/initramfs/initramfs.cpio.gz" "$work/base-update/initramfs.cpio.gz"
+          cp "$RUNNER_TEMP/ordax-independent/provenance.json" "$work/base-update/stable-base-provenance.json"
+          cp "$kernel_dir/kernel-provenance.json" "$work/base-update/kernel-provenance.json"
+          cp "$work/initramfs/initramfs-provenance.json" "$work/base-update/initramfs-provenance.json"
+          cmp "$kernel_image" "$work/base-update/vmlinuz"
+          cmp "$work/initramfs/initramfs.cpio.gz" "$work/base-update/initramfs.cpio.gz"
           python3 bootstrap/base-update/package.py build \\
             --stable-base "$work/stable-base/stable-base.erofs" \\
             --kernel "$kernel_image" \\
@@ -497,6 +508,6 @@ jobs:
           name: portable-v2-pinned-initramfs-proof-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
             ${{ runner.temp }}/portable-v2-pinned/metadata/
-            ${{ runner.temp }}/portable-v2-pinned/base-update/system.tar
+            ${{ runner.temp }}/portable-v2-pinned/base-update/
           if-no-files-found: error
           retention-days: 14
