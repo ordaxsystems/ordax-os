@@ -143,9 +143,16 @@ executável de todo app; a composição nativa em produção permanece fail-clos
 5. Provar E2E: ações entre dois apps e dois Spaces não podem cruzar dados;
    remoção/revogação impede novas ações; receipt é ligado a caller, device,
    Space, project, capability e request_id; evitar retry cego após timeout.
-6. A execução remota com terminal nativo permanece uma capability
-   especialmente sensível: nunca deriva de `full_access` local e nunca torna
-   a automação do teclado uma forma alternativa de shell.
+6. Terminal device-wide, processos e automação gráfica pertencem ao mesmo
+   grant `full-computer-control`, ativado uma vez na Conta para o dispositivo.
+   Não existe consentimento adicional por ação nem `full_access` local. O
+   terminal executa como o usuário Windows atual, sem elevar UAC; o sistema
+   operacional, suas ACLs e as credenciais/arquivos de revogação do Runtime
+   continuam protegidos.
 
-Esta fronteira NÃO cria um segundo MCP, Runtime, serviço de autorizações ou
-Store, nem ativa um shell geral no OS.
+A ativação explícita do computador na Conta habilita o conjunto device-wide
+canônico do MCP, inclusive terminal nativo, edição de arquivos, processos e
+controle de janelas. A execução só ocorre no dispositivo atestado e enquanto
+o grant da Platform estiver ativo; não cria um segundo MCP, Runtime, serviço
+de autorização ou Store. O terminal não recebe elevação administrativa e o
+Runtime preserva os arquivos privados necessários à identidade e revogação.
