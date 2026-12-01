@@ -10,6 +10,8 @@ on:
       - '!bootstrap/kernel/candidate_pipeline.py'
       - '!bootstrap/kernel/update_engine.py'
       - 'bootstrap/stable-base/**'
+      - 'bootstrap/base-update/package.py'
+      - 'tests/test_base_update_package.py'
       - 'bootstrap/independent-base/**'
       - 'tools/ci/portable_component_cache.py'
       - 'bootstrap/initramfs/**'
@@ -74,7 +76,7 @@ jobs:
       - name: Validate pinned-initramfs and Stable contracts without producing artifacts
         run: |
           set -euo pipefail
-          python -m unittest tests.test_portable_v2_pinned_initramfs_proof_contract tests.test_initramfs_upstream_authentication -v
+          python -m unittest tests.test_portable_v2_pinned_initramfs_proof_contract tests.test_initramfs_upstream_authentication tests.test_base_update_package -v
           python bootstrap/initramfs/build.py check
           python bootstrap/independent-base/build.py check --profile stable-mvp
 
@@ -126,6 +128,8 @@ jobs:
           set -euo pipefail
           python -m unittest tests.test_portable_v2_pinned_initramfs_proof_contract -v
           python -m unittest tests.test_initramfs_upstream_authentication -v
+          python -m unittest tests.test_base_update_package -v
+          python -m py_compile bootstrap/base-update/package.py
           python bootstrap/initramfs/build.py check
           python bootstrap/independent-base/build.py check --profile stable-mvp
 
@@ -387,6 +391,51 @@ jobs:
           print('PORTABLE_V2_PHYSICAL_AUTHORIZED=NO')
           PY
 
+      - name: Assemble unsigned Base Update v2 candidate package
+        env:
+          ORDAX_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/portable-v2-pinned"
+          kernel_dir="$RUNNER_TEMP/portable-v2-qemu/kernel"
+          kernel_image="$(python3 - "$kernel_dir/kernel-provenance.json" "$kernel_dir" <<'PY'
+          import json, pathlib, sys
+          provenance = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+          root = pathlib.Path(sys.argv[2])
+          names = [name for name in provenance.get('artifacts', {})
+                   if name.startswith('vmlinuz-') and (root / name).is_file()]
+          if len(names) != 1:
+              raise SystemExit('kernel provenance must identify exactly one vmlinuz artifact')
+          print(root / names[0])
+          PY
+          )"
+          mkdir -p "$work/base-update"
+          python3 bootstrap/base-update/package.py build \\
+            --stable-base "$work/stable-base/stable-base.erofs" \\
+            --kernel "$kernel_image" \\
+            --initramfs "$work/initramfs/initramfs.cpio.gz" \\
+            --stable-provenance "$RUNNER_TEMP/ordax-independent/provenance.json" \\
+            --kernel-provenance "$kernel_dir/kernel-provenance.json" \\
+            --initramfs-provenance "$work/initramfs/initramfs-provenance.json" \\
+            --source-commit "$ORDAX_SOURCE_COMMIT" \\
+            --out "$work/base-update/system.tar" \\
+            > "$work/metadata/base-update-package.json"
+          test -s "$work/base-update/system.tar"
+          python3 - "$work/metadata/base-update-package.json" <<'PY'
+          import json, pathlib, sys
+          result = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+          assert result['status'] == 'candidate-package-built-only'
+          assert result['manifest_schema'] == 'prototype-ordax.release-manifest/1'
+          assert result['candidate_schema'] == 'prototype-ordax.base-update-candidate/2'
+          assert result['signed'] is False
+          assert result['published'] is False
+          assert result['activation_authorized'] is False
+          assert result['physical_write_authorized'] is False
+          print('BASE_UPDATE_V2_PACKAGE_ASSEMBLED=PASS')
+          print('BASE_UPDATE_V2_SIGNED=NO')
+          print('BASE_UPDATE_V2_PUBLISHED=NO')
+          PY
+
       - name: Prove exact pins accept real artifacts and reject tampering
         run: |
           set -euo pipefail
@@ -442,10 +491,12 @@ jobs:
           echo 'PHYSICAL_DEVICE_TOUCHED=NO'
           echo 'PHYSICAL_WRITE_AUTHORIZED=NO'
 
-      - name: Upload proof metadata only
+      - name: Upload proof metadata and unsigned Base Update candidate package
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: portable-v2-pinned-initramfs-proof-${{ github.event.pull_request.head.sha || github.sha }}
-          path: ${{ runner.temp }}/portable-v2-pinned/metadata/
+          path: |
+            ${{ runner.temp }}/portable-v2-pinned/metadata/
+            ${{ runner.temp }}/portable-v2-pinned/base-update/system.tar
           if-no-files-found: error
           retention-days: 14
