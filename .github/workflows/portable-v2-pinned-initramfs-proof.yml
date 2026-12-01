@@ -449,6 +449,26 @@ jobs:
           print('BASE_UPDATE_V2_PUBLISHED=NO')
           PY
 
+          python3 - "$work/metadata/base-update-package.json" "$work" <<'PY'
+          import hashlib, json, pathlib, sys
+          result = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+          work = pathlib.Path(sys.argv[2])
+          pairs = (
+              (work / 'stable-base/stable-base.erofs', 'stable_base_sha256'),
+              (work / 'base-update/vmlinuz', 'kernel_sha256'),
+              (work / 'base-update/initramfs.cpio.gz', 'initramfs_sha256'),
+              (work / 'base-update/system.tar', 'system_tar_sha256'),
+          )
+          for path, key in pairs:
+              h = hashlib.sha256()
+              with path.open('rb') as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                      h.update(chunk)
+              if h.hexdigest() != result[key]:
+                  raise SystemExit(f'candidate bundle bytes differ from signed descriptor input: {key}')
+          print('BASE_UPDATE_BUNDLE_HASHES_VERIFIED=PASS')
+          PY
+
       - name: Prove exact pins accept real artifacts and reject tampering
         run: |
           set -euo pipefail
