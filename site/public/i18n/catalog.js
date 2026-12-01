@@ -1828,7 +1828,6 @@
   register("landing.ecosystem.146", "Preciso estar sempre conectado?", "Do I always need to be online?");
   register("landing.ecosystem.147", "A aquisição inicial do sistema e o download de atualizações podem precisar de rede. Depois de uma versão verificada estar disponível no dispositivo, o sistema prevê inicialização offline. Recursos online continuam dependendo de conexão.", "Initial system acquisition and update downloads may require a network. Once a verified release is available on the device, the system supports offline startup. Online features still require a connection.");
   register("landing.ecosystem.148", "Já posso instalar no disco do computador?", "Can I install it on my computer drive yet?");
-  register("landing.ecosystem.149", "A instalação pública do OrdaX OS — Nativo ainda não está liberada. O caminho público inicial é o USB. Consulte a página de download para saber quais versões e orientações estão autorizadas.", "Public installation of OrdaX OS — Native is not enabled yet. The initial public path is USB. Check the download page for authorized releases and guidance.");
   register("landing.ecosystem.150", "Tudo o que aparece na demonstração está disponível?", "Is everything in the demo available?");
   register("landing.ecosystem.151", "A demonstração apresenta a experiência com dados fictícios, respostas de IA predefinidas e continuidade simulada. Aplicativos e recursos são liberados conforme a evolução de cada modo. Ela não cria conta, não executa modelos e não altera um dispositivo real.", "The demo presents the experience with fictional data, preset AI responses and simulated continuity. Apps and features are released as each mode evolves. It does not create an account, run models or change a real device.");
   register("landing.ecosystem.152", "OrdaX serve só para empresas?", "Is OrdaX only for businesses?");
@@ -2026,4 +2025,3 @@
     sourceIndex: Object.freeze(sourceIndex),
   });
 })();
-                                                                                                                                                                                                             

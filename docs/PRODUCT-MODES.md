@@ -255,8 +255,9 @@ A user can gain capability without changing product identity:
 OrdaX Web / Mobile
   -> sign in and restore synchronized environment
   -> optionally install OrdaX Desktop
-  -> optionally create OrdaX USB inside Desktop
-  -> boot OrdaX USB
+  -> when available, obtain the complete signed OrdaX OS image
+  -> write the image to USB with an external tool such as Rufus
+  -> boot OrdaX OS from USB
   -> restore synchronized environment
 ```
 
