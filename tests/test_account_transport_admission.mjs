@@ -90,7 +90,6 @@ test("Owner device console releases inventory, single activation and device revo
   const allowed=[
     ["GET","/account/mcp/devices"],
     ["GET","/account/mcp/authority"],
-    ["POST","/account/mcp/revoke"],
     ["POST","/account/mcp/device-revoke"],
     ["POST","/account/mcp/device-activate"],
   ];
@@ -107,6 +106,7 @@ test("Owner device console releases inventory, single activation and device revo
     ["POST","/account/mcp/project-onboarding/projects"],
     ["POST","/account/mcp/project-onboarding/device-binding-intents"],
     ["POST","/account/mcp/project-grants"],
+    ["POST","/account/mcp/revoke"],
     ["POST","/account/mcp/device-grants"],
     ["POST","/account/mcp/reauthorize"],
     ["GET","/account/mcp/central-targets"],
