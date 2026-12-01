@@ -478,8 +478,8 @@ test("signed module read alone cannot authorize Store install without Native pro
   };
   for (const operation of ["install", "update"]) {
     const projection = entry({
-      appId: "assistant",
-      title: "Aura",
+      appId: "studio",
+      title: "Studio",
       state: operation === "install" ? "available" : "installed",
       installedVersion: operation === "install" ? null : "0.4.2",
       availableVersion: "0.4.3",
@@ -489,12 +489,12 @@ test("signed module read alone cannot authorize Store install without Native pro
     });
     const runtime = service({
       projection: ready(projection),
-      verified: verifiedReady([verifiedEntry({appId:"assistant"})]),
+      verified: verifiedReady([verifiedEntry({appId:"studio"})]),
       executeLifecycle,
     });
     const ask = request(operation, {
-      appId:"assistant",
-      requestId:"store:" + operation + ":assistant:module-gate",
+      appId:"studio",
+      requestId:"store:" + operation + ":studio:module-gate",
     });
     const denied = await runtime.requestLifecycle(ask);
     assert.equal(denied.state,"rejected");
