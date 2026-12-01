@@ -56,7 +56,8 @@ The real runtime is reproducibly proven in CI and the Portable v2 boot handoff n
 **Distribution default:** The future Stable/MVP official-image plan includes the exact
 signed `local-ai-runtime.erofs`, independently of `system.erofs`. The default
 user experience must include Aura inference in the first offline boot; no
-first-run model download, model selection or optional Creator omission. The
+first-run model download, model selection, or installation-time option to omit
+system Intelligence is provided. The
 Owner/Development USB uses another seed/acquisition path and is **not yet
 physically proven** to have its model preinstalled.
 

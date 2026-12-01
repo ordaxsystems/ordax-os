@@ -12,8 +12,8 @@ if ([string]::IsNullOrWhiteSpace($PrivateKeyPath)) {
     if ([string]::IsNullOrWhiteSpace($env:USERPROFILE)) {
         throw 'USERPROFILE is unavailable; provide -PrivateKeyPath explicitly.'
     }
-    # Keep this identical to Initialize-OrdaXReleaseTrust.ps1 and the Creator
-    # publisher finalizer. LOCALAPPDATA can traverse Windows reparse/junction
+    # Keep this identical to Initialize-OrdaXReleaseTrust.ps1. LOCALAPPDATA can
+    # traverse Windows reparse/junction
     # aliases that the release signer intentionally refuses for private keys.
     $PrivateKeyPath = Join-Path $env:USERPROFILE 'OrdaX-Private\release-signing\ordax-release-private.pem'
 }
