@@ -168,7 +168,10 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
             official,
         )
         self.assertIn('[ "$ORDAX_PROOF_EVENT" != workflow_dispatch ]', official)
-        self.assertIn("inputs.independent_base_profile != 'stable-mvp'", official)
+        self.assertIn("if: steps.kernel-cache.outputs.cache-hit != 'true'", official)
+        self.assertNotIn("Require existing verified kernel for Stable/MVP proof", official)
+        self.assertIn("independent_base_profile:", official)
+        self.assertIn("options: [minimal, stable-mvp]", official)
         self.assertIn("ORDAX_STABLE_MVP_HARDWARE_RECEIPTS=VERIFIED", official)
         self.assertIn("default: minimal", experimental)
         self.assertNotIn("stable-mvp-signed-boot", experimental)
