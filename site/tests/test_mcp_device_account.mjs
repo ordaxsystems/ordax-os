@@ -34,7 +34,6 @@ test("same-origin gate exposes only exact MCP computer console routes",()=>{
   assert.equal(sameOriginPath("/account/mcp/devices","POST"),false);
   assert.equal(sameOriginPath(authority,"GET"),true);
   assert.equal(sameOriginPath(authority,"POST"),false);
-  assert.equal(sameOriginPath("/account/mcp/revoke","POST"),true);
   assert.equal(sameOriginPath("/account/mcp/device-revoke","POST"),true);
   assert.equal(sameOriginPath("/account/mcp/device-activate","POST"),true);
   assert.equal(sameOriginPath("/account/mcp/device-activate","GET"),false);
@@ -59,12 +58,12 @@ test("same-origin gate exposes only exact MCP computer console routes",()=>{
   assert.equal(sameOriginPath("/auth/session","GET"),true);
 });
 
-test("Account JSON transport exposes only app and computer revocation as MCP mutations",()=>{
+test("Account JSON transport exposes only full activation and device revocation as computer mutations",()=>{
   assert.match(source,/if \(!sameOriginPath\(path, method\)\) throw new Error\("api-path-invalid"\)/);
-  for(const route of ["/account/mcp/revoke","/account/mcp/device-revoke","/account/mcp/device-activate"])
+  for(const route of ["/account/mcp/device-revoke","/account/mcp/device-activate"])
     assert.equal(source.includes('"'+route+'"'),true,route);
   for(const route of [
-    "/account/mcp/project-grants","/account/mcp/device-grants","/account/mcp/reauthorize",
+    "/account/mcp/revoke","/account/mcp/project-grants","/account/mcp/device-grants","/account/mcp/reauthorize",
     "/account/mcp/central-selections","/account/mcp/project-onboarding/projects",
     "/account/mcp/project-onboarding/device-binding-intents",
     "/account/mcp/github/authorization-challenges","/account/mcp/github/repository-selections",
@@ -78,7 +77,55 @@ const first = {
 };
 const good = {ok:true,schema:"ordax.owner-mcp-devices/1",count:1,devices:[first]};
 
-const activationReceipt={ok:true,schema:"ordax.owner-mcp-device-activation/1",\n  activated:true,device_id:first.device_id,client_count:2,granted_count:1,\n  already_active_count:1,capability_count:49};\n\ntest("signed-in Account activates one full computer grant through the exact route",async()=>{\n  const calls=[];\n  const h=harness({status:"authenticated"},async(...args)=>{calls.push(args);return activationReceipt;});\n  const input={device_id:first.device_id,confirm:"activate_computer"};\n  assert.deepEqual(await h.activate(input),activationReceipt);\n  assert.equal(calls.length,1);\n  assert.equal(calls[0][0],"/account/mcp/device-activate");\n  assert.equal(calls[0][2].method,"POST");\n  assert.deepEqual(calls[0][2].jsonBody,input);\n});\n\ntest("activation client rejects anonymous users, malformed inputs and incomplete receipts",async()=>{\n  const anonymous=harness({status:"anonymous"},async()=>{throw Error("must-not-fetch");});\n  await assert.rejects(anonymous.activate({device_id:first.device_id,confirm:"activate_computer"}),\n    /public-account-session-required/);\n  const signed=harness({status:"authenticated"},async()=>activationReceipt);\n  for(const input of [\n    {device_id:first.device_id,confirm:"yes"},\n    {device_id:first.device_id,confirm:"activate_computer",profile_key:"computer-observe"},\n    {device_id:"invalid",confirm:"activate_computer"},\n  ]) await assert.rejects(signed.activate(input),/mcp-owner-device-activation-invalid/);\n  for(const invalid of [\n    {...activationReceipt,capability_count:48},\n    {...activationReceipt,already_active_count:0},\n    {...activationReceipt,device_id:"another-device"},\n    {...activationReceipt,granted_count:2},\n    {...activationReceipt,activated:false},\n  ]) {\n    const bad=harness({status:"authenticated"},async()=>invalid);\n    await assert.rejects(bad.activate({device_id:first.device_id,confirm:"activate_computer"}),\n      /mcp-owner-device-activation-unconfirmed/);\n  }\n});\n\ntest("activation receipt from a superseded Account session is discarded",async()=>{\n  let finish;\n  const waiting=new Promise(resolve=>{finish=resolve;});\n  const h=harness({status:"authenticated"},()=>waiting);\n  const pending=h.activate({device_id:first.device_id,confirm:"activate_computer"});\n  h.change({status:"authenticated"});\n  finish(activationReceipt);\n  await assert.rejects(pending,/public-account-session-changed/);\n});\n\ntest("signed-in Account reads bounded same-origin device route without product tokens", async () => {
+const activationReceipt={ok:true,schema:"ordax.owner-mcp-device-activation/1",
+  activated:true,device_id:first.device_id,client_count:2,granted_count:1,
+  already_active_count:1,capability_count:49};
+
+test("signed-in Account activates one full computer grant through the exact route",async()=>{
+  const calls=[];
+  const h=harness({status:"authenticated"},async(...args)=>{calls.push(args);return activationReceipt;});
+  const input={device_id:first.device_id,confirm:"activate_computer"};
+  assert.deepEqual(await h.activate(input),activationReceipt);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][0],"/account/mcp/device-activate");
+  assert.equal(calls[0][2].method,"POST");
+  assert.deepEqual(calls[0][2].jsonBody,input);
+});
+
+test("activation client rejects anonymous users, malformed inputs and incomplete receipts",async()=>{
+  const anonymous=harness({status:"anonymous"},async()=>{throw Error("must-not-fetch");});
+  await assert.rejects(anonymous.activate({device_id:first.device_id,confirm:"activate_computer"}),
+    /public-account-session-required/);
+  const signed=harness({status:"authenticated"},async()=>activationReceipt);
+  for(const input of [
+    {device_id:first.device_id,confirm:"yes"},
+    {device_id:first.device_id,confirm:"activate_computer",profile_key:"computer-observe"},
+    {device_id:"invalid",confirm:"activate_computer"},
+  ]) await assert.rejects(signed.activate(input),/mcp-owner-device-activation-invalid/);
+  for(const invalid of [
+    {...activationReceipt,capability_count:48},
+    {...activationReceipt,already_active_count:0},
+    {...activationReceipt,device_id:"another-device"},
+    {...activationReceipt,granted_count:2},
+    {...activationReceipt,activated:false},
+  ]) {
+    const bad=harness({status:"authenticated"},async()=>invalid);
+    await assert.rejects(bad.activate({device_id:first.device_id,confirm:"activate_computer"}),
+      /mcp-owner-device-activation-unconfirmed/);
+  }
+});
+
+test("activation receipt from a superseded Account session is discarded",async()=>{
+  let finish;
+  const waiting=new Promise(resolve=>{finish=resolve;});
+  const h=harness({status:"authenticated"},()=>waiting);
+  const pending=h.activate({device_id:first.device_id,confirm:"activate_computer"});
+  h.change({status:"authenticated"});
+  finish(activationReceipt);
+  await assert.rejects(pending,/public-account-session-changed/);
+});
+
+test("signed-in Account reads bounded same-origin device route without product tokens", async () => {
   let calls = [];
   const h = harness({status:"authenticated"},async (...args) => {calls.push(args);return good;});
   assert.deepEqual(await h.read(),good);
@@ -174,17 +221,11 @@ test("computer revoke rejects anonymous, malformed and superseded receipts",asyn
 
 const authorityStart = source.indexOf("    async readMcpAuthority(deviceId, signal) {");
 const authorityEnd = source.indexOf("\n    },\n    async revokeMcpGrant(input, signal) {", authorityStart);
-const revokeStart = source.indexOf("    async revokeMcpGrant(input, signal) {");
-const revokeEnd = source.indexOf("\n    },\n    async readMcpDevices(signal) {", revokeStart);
-assert.ok(authorityStart > 0 && authorityEnd > authorityStart);
-assert.ok(revokeStart > 0 && revokeEnd > revokeStart);
 function ownerHarness(session, loadJson) {
   const authorityBody = source.slice(authorityStart + "    async readMcpAuthority(deviceId, signal) {".length, authorityEnd);
-  const revokeBody = source.slice(revokeStart + "    async revokeMcpGrant(input, signal) {".length, revokeEnd);
   const program = [
     "let sessionView=initial; return {",
     "authority: async function(deviceId,signal) {"+authorityBody+"},",
-    "revoke: async function(input,signal) {"+revokeBody+"},",
     "change(next) {sessionView=next}",
     "};",
   ].join("\n");
@@ -232,24 +273,6 @@ test("Account grant inspection is scoped to one UUID, rejects forgery and duplic
     "absent rollout scope is never inferred as Project authority");
 });
 
-test("Revocation is an explicit same-origin POST and rejects unconfirmed outcomes", async () => {
-  const input={device_id:first.device_id,client_id:client,grant_group_id:group,confirm:"revogar"};
-  let calls=[];
-  const h=ownerHarness({status:"authenticated"},async (...args)=>{
-    calls.push(args);
-    return {ok:true,schema:"ordax.owner-mcp-revocation/1",revoked:true,
-      device_id:first.device_id,client_id:client,grant_group_id:group};
-  });
-  assert.equal((await h.revoke(input)).revoked,true);
-  assert.equal(calls.length,1);
-  assert.equal(calls[0][0],"/account/mcp/revoke");
-  assert.equal(calls[0][2].method,"POST");
-  assert.deepEqual(calls[0][2].jsonBody,input);
-  await assert.rejects(h.revoke({...input,confirm:"yes"}),/mcp-owner-revoke-invalid/);
-  await assert.rejects(ownerHarness({status:"authenticated"},async()=>({ok:true})).revoke(input),/mcp-owner-revoke-unconfirmed/);
-  await assert.rejects(ownerHarness({status:"anonymous"},async()=>{throw Error("unexpected");}).revoke(input),/public-account-session-required/);
-});
-
 test("Late grant/revocation responses cannot authorize a superseded Account session", async () => {
   let resolve;
   const waiting=new Promise(r=>{resolve=r});
@@ -261,20 +284,20 @@ test("Late grant/revocation responses cannot authorize a superseded Account sess
 });
 
 
-test("MCP app and computer revocations require exact confirmation and read-back",()=>{
+test("Computer portal requires explicit activation and device-level revocation",()=>{
   const portal=readFileSync(new URL("../public/assets/account-portal.js",import.meta.url),"utf8");
-  const appStart=portal.indexOf("  async function revokeMcpApp(control) {");
-  const computerStart=portal.indexOf("  async function revokeMcpComputer(control) {");
-  const devicesStart=portal.indexOf("  async function loadMcpDevices() {");
-  assert.ok(appStart>=0 && computerStart>appStart && devicesStart>computerStart);
-  const app=portal.slice(appStart,computerStart),computer=portal.slice(computerStart,devicesStart);
-  assert.match(app,/window\.confirm\(/);
-  assert.match(app,/await account\.revokeMcpGrant\(/);
-  assert.match(app,/await account\.readMcpAuthority\(deviceId\)/);
-  assert.match(app,/mcp-owner-app-revoke-not-reflected/);
-  assert.match(computer,/window\.confirm\(/);
-  assert.match(computer,/await account\.revokeMcpDevice\(/);
-  assert.ok(computer.indexOf("await account.revokeMcpDevice(")<computer.indexOf("mcpDevices=(mcpDevices||[]).filter"));
+  const activation=portal.indexOf("  async function activateMcpComputer(control) {");
+  const computer=portal.indexOf("  async function revokeMcpComputer(control) {");
+  const devices=portal.indexOf("  async function loadMcpDevices() {");
+  assert.ok(activation>=0 && computer>activation && devices>computer);
+  const grant=portal.slice(activation,computer);
+  const revoke=portal.slice(computer,devices);
+  assert.match(grant,/window\.confirm\(/);
+  assert.match(grant,/await account\.activateMcpDevice\(/);
+  assert.match(grant,/await account\.readMcpAuthority\(deviceId\)/);
+  assert.match(revoke,/window\.confirm\(/);
+  assert.match(revoke,/await account\.revokeMcpDevice\(/);
+  assert.doesNotMatch(portal,/revokeMcpApp|revokeMcpGrant/);
 });
 
 test("loading a device authority cannot replace it during revocation",async()=>{
