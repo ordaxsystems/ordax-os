@@ -58,7 +58,7 @@ class CandidateVerifierTests(unittest.TestCase):
             "stable_activation_authorized": False,
             "independent_base_abi_ready": False,
             "independent_base_abi_blockers": ["external-dynamic-elf-interpreter",
-                "external-shared-libraries", "alpine-build-provenance",
+                "external-shared-libraries", "buildroot-build-provenance-unverified",
                 "embedded-python-runtime-closure-unverified"],
             "elf_interpreter": "/lib/ld-musl-x86_64.so.1",
             "elf_needed_libraries": ["libc.musl-x86_64.so.1", "libz.so.1"],

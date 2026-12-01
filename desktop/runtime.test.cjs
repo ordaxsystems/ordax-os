@@ -156,7 +156,7 @@ test('NSIS app-running detection uses the bounded tasklist fallback instead of s
   assert.ok(!/customCheckAppRunning[\s\S]*Get-CimInstance/.test(nsisScript));
 });
 
-test('Windows package excludes Linux-only Alpine package declaration without dropping the shared Native tree', () => {
+test('Windows package excludes the retired Linux package manifest without dropping the shared Native tree', () => {
   const resources = require('./package.json').build.extraResources;
   const system = resources.filter(item => item.to === 'runtime-template/system');
   assert.equal(system.length, 1);

@@ -200,7 +200,7 @@
   },
   "next_gate": {
     "id": "stable-base-signed-update-integration",
-    "description": "Promote the Stable/MVP Base only after its Alpine source digest and exact APK package set are pinned, then connect signed kernel/initramfs/rootfs delivery to the existing A/B health/rollback machinery without enabling the Owner/Development Git candidate channel.",
+    "description": "Promote the Stable/MVP Base only after its pinned Buildroot source, selected package graph, and exact rootfs artifact are verified, then connect signed kernel/initramfs/rootfs delivery to the existing A/B health/rollback machinery without enabling the Owner/Development Git candidate channel.",
     "implemented": false
   },
   "update_delivery_selection": {

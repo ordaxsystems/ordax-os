@@ -75,6 +75,18 @@ LIGHT_EXACT = {
     "tools/ci/independent_surface_component_cache.py",
     "tools/ci/independent_surface_cutover_audit.py",
     "tools/ci/portable_qemu_impact.py",
+    # These changes are outside the Surface EROFS byte owners: rate-limit CI,
+    # desktop packaging tests, distribution metadata, retired package evidence,
+    # device-agent source locks, and their focused verifier tests.
+    ".github/workflows/public-auth-rate-limit-v1-proof.yml",
+    "desktop/runtime.test.cjs",
+    "docs/contracts/distribution-profiles.json",
+    "docs/evidence/surface-media-audio-package-resolution-2026-10-22.json",
+    "docs/evidence/surface-media-package-resolution-2026-10-22.json",
+    "docs/evidence/surface-runtime-apk-lock-resolution-2026-11-01.json",
+    "system/services/device-agent/studio-runtime-source-lock.json",
+    "tests/test_native_product_candidate_verifier.py",
+    "tests/test_studio_runtime_source_lock.mjs",
     # These scripts only validate/coordinate immutable external source locks;
     # neither can alter Buildroot, EROFS contents or the Surface producer.
     ".github/workflows/external-source-lock-integration.yml",
