@@ -492,7 +492,7 @@ build proves a released Desktop, Web login, Space creation UI, or Profile Pack.
 
 ## ADR-030 - First usable integrated Windows delivery before independent USB completion (2026-11-06)
 
-> **Creator references superseded by ADR-032 (2026-11-30):** the current OS has no Creator owner, physical writer or Native disk installer. Windows/Surface/Apps/Site ownership below remains historical context only where those paths have since moved.
+> **Creator and Native-disk installation scope superseded by ADR-032 (2026-11-30):** the current OS has no Creator owner, physical writer or Native disk installer. The old Native whole-disk installation target is no longer an active launch capability. Windows/Surface/Apps/Site ownership below remains historical context only where those paths have since moved.
 
 > **Owner update (2026-11-21):** the separate Desktop, Surface and Site repository roles described in this historical decision were superseded by same-commit modules in `ordax-os/main`. The physical Windows installer acceptance criteria below remain mandatory. See `docs/contracts/repository-ownership.json`.
 

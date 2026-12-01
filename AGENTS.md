@@ -160,7 +160,7 @@ PREPARED_DATA=ORDAX-DATA
 SEPARATE_HOME_PARTITION=NO
 ```
 
-`ORDAX-DATA` e target-capacity-specific e e criado pelo Creator; ele nao pertence ao seed assinado/capacity-independent. Nao reintroduzir uma particao `ORDAX-HOME` ou `ORDAX-PLATFORM` sem decisao arquitetural registrada.
+`ORDAX-DATA` pertence ao layout-alvo Portable USB v2, não ao seed bootstrap assinado e independente de capacidade. Não há writer OrdaX que materialize esse layout no momento. Não reintroduzir uma partição `ORDAX-HOME` ou `ORDAX-PLATFORM` sem decisão arquitetural registrada.
 
 ## 5. Um produto, quatro modos de acesso e profiles internos
 
@@ -169,7 +169,7 @@ OrdaX Web
  -> OrdaX Mobile (Android / iPhone; Tablet responsivo)
  -> OrdaX Desktop
  -> OrdaX OS — USB
- -> OrdaX OS — Nativo (SSD/HD)
+ -> OrdaX OS — imagem oficial para USB
 ```
 
 Sao modos de capacidade do mesmo produto, nao forks. Nomes publicos e vinculo de versoes: `system/contracts/product-family.mjs`; IDs internos permanecem `web`, `mobile`, `desktop`, `usb`, `native-disk`. `native-disk` e identidade tecnica reservada de runtime, nao instalador nem edicao anunciada. O OrdaX OS tem uma unica direcao de distribuicao por imagem oficial assinada para USB; gravacao futura por ferramenta externa como Rufus. Tablet nao e um sexto modo; Studio e app. Nao inventar versao de APK/Web/Desktop nao publicado.

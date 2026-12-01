@@ -34,15 +34,14 @@ A versão do produto, a Entrega, o SHA técnico e a versão de cada componente *
 
 ## Família OrdaX e versão por plataforma
 
-Os nomes públicos são resolvidos exclusivamente pelo contrato executável `system/contracts/product-family.mjs`, referenciado por `docs/contracts/branding.json` e conferido contra os cinco IDs do `foundation.json`. Não renomear os IDs técnicos `web`, `mobile`, `desktop`, `usb` e `native-disk` ou criar árvores de apps por plataforma.
+Os nomes públicos são resolvidos exclusivamente pelo contrato executável `system/contracts/product-family.mjs`, referenciado por `docs/contracts/branding.json` e conferido contra os IDs internos do `foundation.json`. Não renomear os IDs técnicos `web`, `mobile`, `desktop`, `usb` e `native-disk` ou criar árvores de apps por plataforma. `native-disk` é profile técnico reservado, não nome público nem modalidade de instalação.
 
 | Identidade pública | Versão e atualização |
 |---|---|
 | **OrdaX Web** | release/deploy Web próprio; sem versão declarada até existir publicação verificável |
 | **OrdaX Mobile** | aplicativo Android/iOS; versão do pacote/app próprio, sem presumir APK publicado |
 | **OrdaX Desktop** | app instalado no host, com pacote/atualizador próprio e assinatura quando houver release |
-| **OrdaX OS — USB** | versão do produto OS; Entrega, Base e release assinada continuam identidades diferentes |
-| **OrdaX OS — Nativo** | **a mesma versão de OrdaX OS do USB**, pois compartilham sistema/release; modo de instalação distinto |
+| **OrdaX OS** | uma única versão do produto OS; Entrega, Base e release assinada continuam identidades diferentes; distribuição futura por imagem oficial completa e assinada para USB |
 
 O `OrdaX Tablet` é layout da modalidade Mobile, não versão ou artefato independente; `OrdaX Studio` é um app com seu próprio owner/manifests e não um modo adicional. A mesma Conta e Surface não forçam o mesmo SemVer de todos os clientes. A versão atual `0.1.0` é **do protótipo de OS**, não uma versão implicitamente publicada de Web, APK ou Desktop. Não prefixar `v1.0` por marketing, não reutilizar números de PR e não derivar a presença de download da definição de marca.
 
