@@ -36,6 +36,7 @@ test("same-origin gate exposes only exact MCP computer console routes",()=>{
   assert.equal(sameOriginPath(authority,"GET"),true);
   assert.equal(sameOriginPath(authority,"POST"),false);
   assert.equal(sameOriginPath("/account/mcp/revoke","POST"),false);
+  assert.equal(sameOriginPath("/account/mcp/revoke","POST"),false);
   assert.equal(sameOriginPath("/account/mcp/device-revoke","POST"),true);
   assert.equal(sameOriginPath("/account/mcp/device-activate","POST"),true);
   assert.equal(sameOriginPath("/account/mcp/device-activate","GET"),false);
