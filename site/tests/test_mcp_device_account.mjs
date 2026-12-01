@@ -34,6 +34,7 @@ test("same-origin gate exposes only exact MCP computer console routes",()=>{
   assert.equal(sameOriginPath("/account/mcp/devices","POST"),false);
   assert.equal(sameOriginPath(authority,"GET"),true);
   assert.equal(sameOriginPath(authority,"POST"),false);
+  assert.equal(sameOriginPath("/account/mcp/revoke","POST"),false);
   assert.equal(sameOriginPath("/account/mcp/device-revoke","POST"),true);
   assert.equal(sameOriginPath("/account/mcp/device-activate","POST"),true);
   assert.equal(sameOriginPath("/account/mcp/device-activate","GET"),false);
@@ -41,7 +42,7 @@ test("same-origin gate exposes only exact MCP computer console routes",()=>{
     "/account/mcp/central-targets","/account/mcp/central-selections",
     "/account/mcp/project-onboarding","/account/mcp/project-onboarding/projects",
     "/account/mcp/project-onboarding/device-binding-intents","/account/mcp/project-grants",
-    "/account/mcp/device-grants","/account/mcp/reauthorize","/account/mcp/github",
+    "/account/mcp/revoke","/account/mcp/device-grants","/account/mcp/reauthorize","/account/mcp/github",
     "/account/mcp/github/authorization-challenges","/account/mcp/github/repository-candidates",
     "/account/mcp/github/repository-selections",
   ]) {
@@ -220,7 +221,7 @@ test("computer revoke rejects anonymous, malformed and superseded receipts",asyn
 });
 
 const authorityStart = source.indexOf("    async readMcpAuthority(deviceId, signal) {");
-const authorityEnd = source.indexOf("\n    },\n    async revokeMcpGrant(input, signal) {", authorityStart);
+const authorityEnd = source.indexOf("\n    },\n    async activateMcpDevice(input, signal) {", authorityStart);
 function ownerHarness(session, loadJson) {
   const authorityBody = source.slice(authorityStart + "    async readMcpAuthority(deviceId, signal) {".length, authorityEnd);
   const program = [
