@@ -42,7 +42,7 @@ Para clientes ChatGPT e integrações externas do usuário, existe um único ser
 
 O Forge continua sendo um aplicativo do owner `ordax-apps`: conserva seu catálogo App-owned, interface, protocolo interno, executor, estado de projeto/Task e recibos. A Platform hospeda o gateway interno e conserva as ações/recibos PostgreSQL já existentes; o Runtime nativo continua como executor local do Forge. A integração usa a identidade OAuth OrdaX conectada, seleção explícita de instância e os mesmos fences/recibos. Não copiar Tasks para o SQLite do Runtime nem criar uma segunda fila.
 
-A rota externa histórica `forge-mcp.ordax.com.br/mcp` deixa de ser uma conexão suportada; clientes devem usar OrdaX MCP e atualizar as ferramentas. Isso não autoriza apagar instâncias, projetos, Tasks, SQLite, auditoria ou recibos anteriores. A retirada dos registros históricos e dos dados do Forge exige um processo separado e explícito.
+A rota MCP externa histórica `https://forge-mcp.ordax.com.br/mcp` deixa de ser uma conexão suportada; clientes devem usar OrdaX MCP e atualizar as ferramentas. O mesmo hostname permanece, temporariamente, como transporte interno autenticado do executor nativo do Forge (`/v1/forge/instance/*`, `/health` e `/ready`); não desativar seu DNS/Worker ou rotas nativas até que o owner Runtime conclua eventual migração desse transporte. Isso não autoriza apagar instâncias, projetos, Tasks, SQLite, auditoria ou recibos anteriores.
 
 Essa integração é específica do Forge e **não** ativa um broker genérico para execução de qualquer aplicativo. Os gates de identidade de pacote, Space, capability, permissão local, grant remoto e receipt continuam obrigatórios para cada capacidade nativa.
 
