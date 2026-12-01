@@ -52,6 +52,23 @@ class BaseUpdatePackageTests(unittest.TestCase):
             "$schema": "prototype-ordax.initramfs-provenance/1",
             "source_commit": COMMIT, "artifacts": {"initramfs.cpio.gz": sha(self.initramfs)},
         })
+        self.stable_receipt = self.root / "stable-reuse.json"
+        self.kernel_receipt = self.root / "kernel-reuse.json"
+        def receipt(component, provenance_commit, artifact_path, artifact_name):
+            write_json(self.root / f"{component}-reuse.json", {
+                "$schema": "prototype-ordax.portable-component-reuse/1",
+                "status": "verified", "component": component,
+                "input_fingerprint": "c" * 64,
+                "execution_environment": "Linux/X64/ubuntu24/test",
+                "build_source_commit": provenance_commit,
+                "integration_source_commit": COMMIT,
+                "reused": True, "provenance_rewritten": False,
+                "artifacts": {artifact_name: {
+                    "sha256": sha(artifact_path), "size": artifact_path.stat().st_size,
+                }},
+            })
+        receipt("independent-base-stable", COMMIT, self.base, "independent-base.erofs")
+        receipt("kernel", COMMIT, self.kernel, "vmlinuz-test")
         self.out = self.root / "system.tar"
 
     def tearDown(self):
@@ -61,7 +78,7 @@ class BaseUpdatePackageTests(unittest.TestCase):
         return PACKAGE.build_package(
             self.base, self.kernel, self.initramfs,
             self.stable_prov, self.kernel_prov, self.initramfs_prov,
-            self.out, COMMIT,
+            self.out, COMMIT, self.stable_receipt, self.kernel_receipt,
         )
 
     def test_builds_exact_v2_descriptor_and_deterministic_member_set(self):
@@ -102,6 +119,27 @@ class BaseUpdatePackageTests(unittest.TestCase):
         with self.assertRaisesRegex(PACKAGE.PackageError, "provenance"):
             self.build()
 
+    def test_accepts_cached_components_with_verified_current_integration_receipts(self):
+        old_commit = "b" * 40
+        for path in (self.stable_prov, self.kernel_prov):
+            value = json.loads(path.read_text())
+            value["source_commit"] = old_commit
+            write_json(path, value)
+        for path in (self.stable_receipt, self.kernel_receipt):
+            value = json.loads(path.read_text())
+            value["build_source_commit"] = old_commit
+            write_json(path, value)
+        result = self.build()
+        self.assertEqual(result["source_commit"], COMMIT)
+        self.assertEqual(result["status"], "candidate-package-built-only")
+
+    def test_rejects_reuse_receipt_for_another_integration_commit(self):
+        value = json.loads(self.stable_receipt.read_text())
+        value["integration_source_commit"] = "d" * 40
+        write_json(self.stable_receipt, value)
+        with self.assertRaisesRegex(PACKAGE.PackageError, "reuse receipt"):
+            self.build()
+
     def test_stager_accepts_assembled_signed_archive_shape(self):
         self.build()
         stage_path = ROOT / "bootstrap/base-update/stage.py"
@@ -123,7 +161,7 @@ class BaseUpdatePackageTests(unittest.TestCase):
         PACKAGE.build_package(
             self.base, self.kernel, self.initramfs,
             self.stable_prov, self.kernel_prov, self.initramfs_prov,
-            second, COMMIT,
+            second, COMMIT, self.stable_receipt, self.kernel_receipt,
         )
         self.assertEqual(self.out.read_bytes(), second.read_bytes())
 
