@@ -12,6 +12,7 @@
     ["Não foi possível confirmar a ativação completa. O estado foi atualizado; confira o acesso e tente novamente se necessário.", "Full activation could not be confirmed. The status was refreshed; check access and try again if needed."],
     ["Ativação não confirmada. Atualize o estado do computador antes de repetir.", "Activation was not confirmed. Refresh the computer status before trying again."],
     ["Computadores OrdaX MCP","OrdaX MCP computers"],
+    ["Acesso MCP","MCP access"],
     ["Estado","State"],
     ["Consultando computadores","Checking computers"],
     ["Computadores indisponíveis","Computers unavailable"],
