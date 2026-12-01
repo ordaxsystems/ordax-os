@@ -15,7 +15,7 @@ NEWROOT=/newroot
 CAPSULE_IMAGE="$ESP_MOUNT/ordax/bootstrap/bootstrap.erofs"
 TRUST_ANCHOR="$ESP_MOUNT/ordax/bootstrap/trust/release-ed25519.json"
 STATE_IMAGE="$DATA_MOUNT/.ordax/state/persistent-state.img"
-STABLE_BASE_IMAGE="$DATA_MOUNT/.ordax/base/stable-base.erofs"
+STABLE_BASE_IMAGE=
 PORTABLE_ROOT="$DATA_MOUNT/.ordax"
 
 SURFACE_RUNTIME_LOWER=/run/ordax/lower/surface-runtime
@@ -145,7 +145,11 @@ mount -t exfat -o rw,nodev,nosuid "$DATA_DEVICE" "$DATA_MOUNT" ||
     rescue "cannot mount ORDAX-DATA"
 
 /sbin/ordax-portable-base-verify verify ||
-    rescue "Stable Base does not match the fixed initramfs pin"
+    rescue "Stable Base does not match the content-addressed initramfs pin"
+
+STABLE_BASE_DIGEST="$(/bin/busybox awk 'NR == 1 { print $1 }' /etc/ordax/portable-stable-base.sha256)"
+is_sha256 "$STABLE_BASE_DIGEST" || rescue "Stable Base pin digest is invalid"
+STABLE_BASE_IMAGE="$DATA_MOUNT/.ordax/base/sha256/$STABLE_BASE_DIGEST/stable-base.erofs"
 
 /sbin/ordax-portable-mount mount-state "$STATE_IMAGE" "$STATE_MOUNT" ||
     rescue "cannot mount persistent ext4 state"

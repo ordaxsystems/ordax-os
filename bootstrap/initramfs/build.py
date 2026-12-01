@@ -558,7 +558,7 @@ def portable_stable_base_pin(base: Path | None) -> dict:
     if base is None:
         return {
             "provided": False,
-            "expected_path": "/ordax-data/.ordax/base/stable-base.erofs",
+            "expected_path": None,
             "sha256": None,
             "pid1_enforced": False,
             "physical_boot_authorized": False,
@@ -577,10 +577,11 @@ def portable_stable_base_pin(base: Path | None) -> dict:
         magic = handle.read(4)
     if magic != bytes((0xe2, 0xe1, 0xf5, 0xe0)):
         raise BuildError("portable Stable Base does not contain an EROFS superblock")
+    digest = sha256_file(path)
     return {
         "provided": True,
-        "expected_path": "/ordax-data/.ordax/base/stable-base.erofs",
-        "sha256": sha256_file(path),
+        "expected_path": f"/ordax-data/.ordax/base/sha256/{digest}/stable-base.erofs",
+        "sha256": digest,
         "pid1_enforced": False,
         "physical_boot_authorized": False,
     }
@@ -595,7 +596,7 @@ def install_portable_stable_base_pin(rootfs: Path, pin: dict) -> None:
     target = rootfs / "etc" / "ordax" / "portable-stable-base.sha256"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
-        f"{digest}  /ordax-data/.ordax/base/stable-base.erofs\n",
+        f"{digest}  /ordax-data/.ordax/base/sha256/{digest}/stable-base.erofs\n",
         encoding="ascii",
     )
     os.chmod(target, 0o644)
@@ -884,7 +885,7 @@ def build(
             "helper_path": "/sbin/ordax-portable-base-verify",
             "source_sha256": sha256_file(portable_base_verify_source),
             "pin_path": "/etc/ordax/portable-stable-base.sha256",
-            "base_path": "/ordax-data/.ordax/base/stable-base.erofs",
+            "base_path": "content-addressed-from-initramfs-pin",
             "user_supplied_path_allowed": False,
             "hash_algorithm": "sha256",
             "mounts_base": False,
@@ -971,7 +972,8 @@ def verify(out_dir: Path) -> dict:
     stable_base_pin = provenance.get("portable_stable_base_pin", {})
     if stable_base_pin.get("provided") is True:
         if (
-            stable_base_pin.get("expected_path") != "/ordax-data/.ordax/base/stable-base.erofs"
+            stable_base_pin.get("expected_path")
+            != f"/ordax-data/.ordax/base/sha256/{stable_base_pin.get('sha256', '')}/stable-base.erofs"
             or not _SHA256.fullmatch(str(stable_base_pin.get("sha256", "")))
             or stable_base_pin.get("pid1_enforced") is not False
             or stable_base_pin.get("physical_boot_authorized") is not False
@@ -1078,7 +1080,7 @@ def verify(out_dir: Path) -> dict:
         base_verifier.get("installed") is not True
         or base_verifier.get("helper_path") != "/sbin/ordax-portable-base-verify"
         or base_verifier.get("pin_path") != "/etc/ordax/portable-stable-base.sha256"
-        or base_verifier.get("base_path") != "/ordax-data/.ordax/base/stable-base.erofs"
+        or base_verifier.get("base_path") != "content-addressed-from-initramfs-pin"
         or base_verifier.get("user_supplied_path_allowed") is not False
         or base_verifier.get("hash_algorithm") != "sha256"
         or base_verifier.get("mounts_base") is not False

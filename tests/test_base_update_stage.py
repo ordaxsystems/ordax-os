@@ -10,6 +10,7 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = ROOT / "bootstrap" / "base-update" / "stage.py"
@@ -23,29 +24,37 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def make_signed_release_fixture(root: Path):
+def make_signed_release_fixture(root: Path, stable_base: bool = False):
     commit = "a" * 40
-    kernel_sha = "b" * 64
-    initramfs_sha = "c" * 64
+    kernel_sha = digest(b"candidate-kernel-bytes")
+    initramfs_sha = digest(b"candidate-initramfs-bytes")
     releases_root = root / "releases"
     release_root = releases_root / commit
     artifact_root = release_root / "artifacts"
     artifact_root.mkdir(parents=True)
 
-    descriptor = json.dumps(
-        {
-            "$schema": "prototype-ordax.base-update-candidate/1",
-            "kernel_sha256": kernel_sha,
-            "initramfs_sha256": initramfs_sha,
-        },
-        separators=(",", ":"),
-    ).encode("utf-8")
+    stable_bytes = None
+    descriptor_document = {
+        "$schema": "prototype-ordax.base-update-candidate/2" if stable_base else "prototype-ordax.base-update-candidate/1",
+        "kernel_sha256": kernel_sha,
+        "initramfs_sha256": initramfs_sha,
+    }
+    if stable_base:
+        stable_bytes = bytearray(8192)
+        stable_bytes[1024:1028] = bytes((0xe2, 0xe1, 0xf5, 0xe0))
+        descriptor_document["stable_base_sha256"] = digest(bytes(stable_bytes))
+    descriptor = json.dumps(descriptor_document, separators=(",", ":")).encode("utf-8")
     archive_path = artifact_root / "system.tar"
     with tarfile.open(archive_path, mode="w") as archive:
         info = tarfile.TarInfo("system/base-update/candidate.json")
         info.size = len(descriptor)
         info.mode = 0o644
         archive.addfile(info, io.BytesIO(descriptor))
+        if stable_bytes is not None:
+            image_info = tarfile.TarInfo("system/base-update/stable-base.erofs")
+            image_info.size = len(stable_bytes)
+            image_info.mode = 0o644
+            archive.addfile(image_info, io.BytesIO(bytes(stable_bytes)))
 
     manifest = {
         "$schema": "prototype-ordax.release-manifest/1",
@@ -503,6 +512,96 @@ class BaseUpdateStageTests(unittest.TestCase):
                     "initramfs_sha256": initramfs_sha,
                 },
             )
+
+
+    def test_signed_v2_stable_base_is_staged_by_content_hash_and_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            agent, envelope, trust, releases, _archive, commit, kernel_sha, initramfs_sha = (
+                make_signed_release_fixture(root, stable_base=True)
+            )
+            with mock.patch.object(stage, "_verified_release_commit", return_value=commit):
+                candidate = stage.verified_candidate_from_release(envelope, trust, agent, releases)
+            self.assertEqual(candidate["kernel_sha256"], kernel_sha)
+            self.assertEqual(candidate["initramfs_sha256"], initramfs_sha)
+            self.assertRegex(candidate["stable_base_sha256"], r"^[0-9a-f]{64}$")
+
+            esp, kernel, initrd, _legacy_candidate = self.fixture(root)
+            data_root = root / "data"
+            data_root.mkdir()
+            with mock.patch.object(stage, "fsync_directory", return_value=None):
+                result = stage.stage(esp, "a", candidate, kernel, initrd, data_root)
+            expected = data_root / ".ordax" / "base" / "sha256" / candidate["stable_base_sha256"] / "stable-base.erofs"
+            self.assertEqual(Path(result["stable_base_target"]), expected)
+            self.assertTrue(expected.is_file())
+            self.assertEqual(digest(expected.read_bytes()), candidate["stable_base_sha256"])
+            self.assertEqual(expected.stat().st_nlink, 1)
+            self.assertTrue((esp / "loader/entries/ordax-candidate+01-00.conf").is_file())
+
+            previous_bytes = expected.read_bytes()
+            next_image = bytearray(8192)
+            next_image[0] = 1
+            next_image[1024:1028] = bytes((0xe2, 0xe1, 0xf5, 0xe0))
+            next_archive = root / "next-system.tar"
+            with tarfile.open(next_archive, mode="w") as archive:
+                info = tarfile.TarInfo("system/base-update/stable-base.erofs")
+                info.size = len(next_image)
+                info.mode = 0o644
+                archive.addfile(info, io.BytesIO(bytes(next_image)))
+            next_digest = digest(bytes(next_image))
+            with mock.patch.object(stage, "fsync_directory", return_value=None):
+                next_target = Path(stage._stage_content_addressed_stable_base(
+                    next_archive, next_digest, data_root
+                ))
+            self.assertNotEqual(next_target, expected)
+            self.assertEqual(expected.read_bytes(), previous_bytes)
+            self.assertEqual(digest(next_target.read_bytes()), next_digest)
+
+            expected.write_bytes(b"tampered")
+            with self.assertRaisesRegex(stage.StageError, "immutable matching content"):
+                stage._stage_content_addressed_stable_base(
+                    Path(candidate["system_tar_path"]), candidate["stable_base_sha256"], data_root
+                )
+
+    def test_signed_v2_descriptor_rejects_stable_base_hash_mismatch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            agent, envelope, trust, releases, _archive, _commit, _kernel, _initramfs = (
+                make_signed_release_fixture(root, stable_base=True)
+            )
+            release_root = releases / ("a" * 40)
+            archive_path = release_root / "artifacts" / "system.tar"
+            # The archive itself is still bound by the signed manifest; mutate both
+            # the descriptor and archive hash in a fixture envelope to exercise the
+            # inner image-to-descriptor binding rather than the outer signature.
+            with tarfile.open(archive_path, mode="r:*") as archive:
+                members = [(m, archive.extractfile(m).read() if m.isfile() else b"") for m in archive]
+            rewritten = []
+            for member, payload in members:
+                if member.name == "system/base-update/candidate.json":
+                    document = json.loads(payload)
+                    document["stable_base_sha256"] = "f" * 64
+                    payload = json.dumps(document, separators=(",", ":")).encode()
+                rewritten.append((member, payload))
+            with tarfile.open(archive_path, mode="w") as archive:
+                for member, payload in rewritten:
+                    member.size = len(payload)
+                    archive.addfile(member, io.BytesIO(payload))
+            manifest_path = release_root / "release-manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["artifacts"][0]["sha256"] = digest(archive_path.read_bytes())
+            manifest["artifacts"][0]["size"] = archive_path.stat().st_size
+            manifest_bytes = json.dumps(manifest, separators=(",", ":")).encode()
+            manifest_path.write_bytes(manifest_bytes)
+            envelope.write_text(json.dumps({
+                "$schema": "prototype-ordax.release-envelope/1",
+                "payload": base64.b64encode(manifest_bytes).decode(),
+                "signature": base64.b64encode(b"0" * 64).decode(),
+                "key_id": "ordax-prototype-release-v1",
+            }, separators=(",", ":")), encoding="utf-8")
+            with mock.patch.object(stage, "_verified_release_commit", return_value="a" * 40):
+                with self.assertRaisesRegex(stage.StageError, "digest differs from descriptor"):
+                    stage.verified_candidate_from_release(envelope, trust, agent, releases)
 
     def test_failed_canonical_release_verifier_is_fail_closed(self):
         with tempfile.TemporaryDirectory() as temporary:

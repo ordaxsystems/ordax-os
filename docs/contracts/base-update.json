@@ -163,7 +163,18 @@
     "materialization_precedes_esp_stage": true,
     "persisted_verified_envelope": "/ordax/releases/{release_sha}/release-envelope.json",
     "stager_must_use_persisted_verified_envelope": true,
-    "second_envelope_network_fetch_for_stage": false
+    "second_envelope_network_fetch_for_stage": false,
+    "candidate_descriptor_schemas": [
+      "prototype-ordax.base-update-candidate/1",
+      "prototype-ordax.base-update-candidate/2"
+    ],
+    "stable_base_v2_member": "system/base-update/stable-base.erofs",
+    "stable_base_v2_sha256_descriptor_field": "stable_base_sha256",
+    "stable_base_v2_erofs_superblock_required": true,
+    "stable_base_v2_data_target": "/ordax-data/.ordax/base/sha256/{stable_base_sha256}/stable-base.erofs",
+    "stable_base_v2_existing_generation_overwrite": false,
+    "stable_base_v2_install_before_candidate_marker": true,
+    "stable_base_v2_requires_mounted_data_root": true
   },
   "health": {
     "candidate_cmdline_identity_required": true,

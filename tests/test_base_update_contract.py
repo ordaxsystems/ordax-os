@@ -197,6 +197,20 @@ class BaseUpdateContractTests(unittest.TestCase):
             staging["signed_candidate_descriptor"],
             "system/base-update/candidate.json",
         )
+        self.assertEqual(staging["candidate_descriptor_schemas"], [
+            "prototype-ordax.base-update-candidate/1",
+            "prototype-ordax.base-update-candidate/2",
+        ])
+        self.assertEqual(staging["stable_base_v2_member"], "system/base-update/stable-base.erofs")
+        self.assertEqual(staging["stable_base_v2_sha256_descriptor_field"], "stable_base_sha256")
+        self.assertTrue(staging["stable_base_v2_erofs_superblock_required"])
+        self.assertEqual(
+            staging["stable_base_v2_data_target"],
+            "/ordax-data/.ordax/base/sha256/{stable_base_sha256}/stable-base.erofs",
+        )
+        self.assertFalse(staging["stable_base_v2_existing_generation_overwrite"])
+        self.assertTrue(staging["stable_base_v2_install_before_candidate_marker"])
+        self.assertTrue(staging["stable_base_v2_requires_mounted_data_root"])
         self.assertIn(" verify-envelope", staging["verifier"])
         self.assertNotIn("verify-base-update-envelope", staging["verifier"])
 

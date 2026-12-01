@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'bootstrap/base-update/**'
+      - 'bootstrap/initramfs/**'
       - '!bootstrap/base-update/owner-development/**'
       - 'bootstrap/release-acquisition/**'
       - 'system/services/base-update/*.py'
@@ -16,10 +17,12 @@ on:
       - '!tools/release-signing/README.md'
       - 'docs/contracts/base-update.json'
       - 'tests/test_base_update_*.py'
+      - 'tests/test_initramfs_source_contract.py'
       - '.github/workflows/base-update-fat32-proof.yml'
   pull_request:
     paths:
       - 'bootstrap/base-update/**'
+      - 'bootstrap/initramfs/**'
       - '!bootstrap/base-update/owner-development/**'
       - 'bootstrap/release-acquisition/**'
       - 'system/services/base-update/*.py'
@@ -31,6 +34,7 @@ on:
       - '!tools/release-signing/README.md'
       - 'docs/contracts/base-update.json'
       - 'tests/test_base_update_*.py'
+      - 'tests/test_initramfs_source_contract.py'
       - '.github/workflows/base-update-fat32-proof.yml'
 
 permissions:
@@ -90,6 +94,7 @@ jobs:
           python -m unittest tests.test_base_update_contract -v
           python -m unittest tests.test_base_update_plan -v
           python -m unittest tests.test_base_update_stage -v
+          python -m unittest tests.test_initramfs_source_contract -v
           python -m unittest tests.test_base_update_activate -v
           python -m unittest tests.test_base_update_dev_stage -v
           python -m unittest tests.test_base_update_dev_physical_stage -v

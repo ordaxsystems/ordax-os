@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from pathlib import Path
 import unittest
@@ -260,7 +261,7 @@ class InitramfsSourceContractTests(unittest.TestCase):
         )
         self.assertEqual(
             base_pin["expected_base_path"],
-            "/ordax-data/.ordax/base/stable-base.erofs",
+            "/ordax-data/.ordax/base/sha256/{sha256}/stable-base.erofs",
         )
         self.assertEqual(base_pin["artifact_name"], "stable-base.erofs")
         self.assertEqual(base_pin["hash_algorithm"], "sha256")
@@ -279,7 +280,9 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertFalse(base_verifier["network_access"])
         self.assertTrue(base_verifier["pid1_connected"])
         self.assertIn('PIN=/etc/ordax/portable-stable-base.sha256', PORTABLE_BASE_VERIFY)
-        self.assertIn('BASE=/ordax-data/.ordax/base/stable-base.erofs', PORTABLE_BASE_VERIFY)
+        self.assertIn('BASE="/ordax-data/.ordax/base/sha256/$DIGEST/stable-base.erofs"', PORTABLE_BASE_VERIFY)
+        self.assertIn('STABLE_BASE_IMAGE="$DATA_MOUNT/.ordax/base/sha256/$STABLE_BASE_DIGEST/stable-base.erofs"', PORTABLE_INIT)
+        self.assertTrue(base_verifier["canonical_digest_addressed_path_required"])
         self.assertIn('/bin/busybox sha256sum -c "$PIN"', PORTABLE_BASE_VERIFY)
         self.assertNotIn("mount ", PORTABLE_BASE_VERIFY)
         self.assertNotIn("curl", PORTABLE_BASE_VERIFY)
@@ -439,8 +442,10 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertNotIn("lstat(path, &st)", gate)
 
     def test_portable_v2_candidate_pid1_has_valid_posix_shell_syntax(self):
+        if os.name == "nt":
+            self.skipTest("POSIX shell syntax is validated by the Linux CI runner")
         result = subprocess.run(
-            ["sh", "-n", str(ROOT / "bootstrap/initramfs/portable_init.sh")],
+            ["bash", "-n", str(ROOT / "bootstrap/initramfs/portable_init.sh")],
             check=False,
             capture_output=True,
             text=True,

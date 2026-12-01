@@ -31,13 +31,16 @@ COPY_CHUNK = 1024 * 1024
 RELEASE_ENVELOPE_SCHEMA = "prototype-ordax.release-envelope/1"
 RELEASE_MANIFEST_SCHEMA = "prototype-ordax.release-manifest/1"
 BASE_CANDIDATE_SCHEMA = "prototype-ordax.base-update-candidate/1"
+BASE_CANDIDATE_SCHEMA_V2 = "prototype-ordax.base-update-candidate/2"
 BASE_CANDIDATE_MEMBER = "system/base-update/candidate.json"
+STABLE_BASE_MEMBER = "system/base-update/stable-base.erofs"
 DEFAULT_RELEASE_AGENT = Path("/ordax/bootstrap/release-acquisition/ordax-release-agent")
 DEFAULT_TRUST = Path("/ordax/bootstrap/trust/release-ed25519.json")
 DEFAULT_RELEASES_ROOT = Path("/ordax/releases")
 MAX_ENVELOPE_BYTES = 1 << 20
 MAX_MANIFEST_BYTES = 512 << 10
 MAX_DESCRIPTOR_BYTES = 16 << 10
+MAX_STABLE_BASE_BYTES = 8 << 30
 LEGACY_KERNEL = Path("ordax/vmlinuz")
 LEGACY_INITRAMFS = Path("ordax/initrd.gz")
 CURRENT_ENTRY = Path("loader/entries/ordax.conf")
@@ -505,16 +508,16 @@ def _candidate_descriptor_from_signed_archive(
         raise StageError("verified system.tar digest differs from signed manifest")
 
     matches = []
+    stable_matches = []
     try:
         with tarfile.open(archive_path, mode="r:*") as archive:
             for member in archive:
-                if member.name != BASE_CANDIDATE_MEMBER:
-                    continue
-                matches.append(member)
-                if len(matches) > 1:
-                    raise StageError("signed system.tar contains duplicate base candidate descriptors")
+                if member.name == BASE_CANDIDATE_MEMBER:
+                    matches.append(member)
+                elif member.name == STABLE_BASE_MEMBER:
+                    stable_matches.append(member)
             if len(matches) != 1:
-                raise StageError("signed system.tar does not contain a base candidate descriptor")
+                raise StageError("signed system.tar must contain exactly one base candidate descriptor")
             member = matches[0]
             if not member.isfile() or member.size <= 0 or member.size > MAX_DESCRIPTOR_BYTES:
                 raise StageError("signed base candidate descriptor is not a bounded regular file")
@@ -530,15 +533,139 @@ def _candidate_descriptor_from_signed_archive(
     descriptor = _strict_json_document(
         descriptor_bytes, "signed base candidate descriptor", MAX_DESCRIPTOR_BYTES
     )
-    if set(descriptor) != {"$schema", "kernel_sha256", "initramfs_sha256"}:
-        raise StageError("signed base candidate descriptor has unexpected fields")
-    if descriptor.get("$schema") != BASE_CANDIDATE_SCHEMA:
+    schema = descriptor.get("$schema")
+    if schema == BASE_CANDIDATE_SCHEMA:
+        if set(descriptor) != {"$schema", "kernel_sha256", "initramfs_sha256"} or stable_matches:
+            raise StageError("signed v1 base candidate descriptor has unexpected content")
+    elif schema == BASE_CANDIDATE_SCHEMA_V2:
+        if set(descriptor) != {"$schema", "kernel_sha256", "initramfs_sha256", "stable_base_sha256"}:
+            raise StageError("signed v2 base candidate descriptor has unexpected fields")
+        if len(stable_matches) != 1:
+            raise StageError("signed v2 system.tar must contain exactly one Stable Base image")
+        stable_member = stable_matches[0]
+        if (
+            not stable_member.isfile()
+            or stable_member.size < 4096
+            or stable_member.size > MAX_STABLE_BASE_BYTES
+        ):
+            raise StageError("signed Stable Base image must be a bounded regular EROFS file")
+        with tarfile.open(archive_path, mode="r:*") as archive:
+            image = archive.extractfile(stable_member)
+            if image is None:
+                raise StageError("signed Stable Base image could not be read")
+            image_digest = hashlib.sha256()
+            prefix = image.read(1028)
+            if len(prefix) < 1028 or prefix[1024:1028] != bytes((0xe2, 0xe1, 0xf5, 0xe0)):
+                raise StageError("signed Stable Base image has no EROFS superblock")
+            image_digest.update(prefix)
+            for chunk in iter(lambda: image.read(COPY_CHUNK), b""):
+                image_digest.update(chunk)
+        if image_digest.hexdigest() != descriptor.get("stable_base_sha256"):
+            raise StageError("signed Stable Base image digest differs from descriptor")
+    else:
         raise StageError("signed base candidate descriptor schema is unsupported")
+
     for field in ("kernel_sha256", "initramfs_sha256"):
         value = descriptor.get(field)
         if not isinstance(value, str) or not _planner.SHA256_RE.fullmatch(value):
             raise StageError(f"signed base candidate descriptor {field} is invalid")
+    if schema == BASE_CANDIDATE_SCHEMA_V2:
+        value = descriptor.get("stable_base_sha256")
+        if not isinstance(value, str) or not _planner.SHA256_RE.fullmatch(value):
+            raise StageError("signed base candidate descriptor stable_base_sha256 is invalid")
     return descriptor
+
+
+def _stage_content_addressed_stable_base(
+    archive_path: Path, expected_sha256: str, data_root: Path
+) -> str:
+    archive_path = _require_regular_local_file(archive_path, "verified system.tar")
+    if not _planner.SHA256_RE.fullmatch(expected_sha256):
+        raise StageError("Stable Base content digest is invalid")
+    if data_root.is_symlink() or not data_root.is_dir():
+        raise StageError("DATA root must be an existing non-symlink directory")
+    data_root = data_root.resolve()
+    if not data_root.is_dir():
+        raise StageError("DATA root must be an existing non-symlink directory")
+    relative = Path(".ordax") / "base" / "sha256" / expected_sha256
+    target_dir = data_root / relative
+    current = data_root
+    generation_dir_created = False
+    for index, part in enumerate(relative.parts):
+        current = current / part
+        if current.exists() or current.is_symlink():
+            if current.is_symlink() or not current.is_dir():
+                raise StageError("content-addressed Stable Base path contains an unsafe component")
+        else:
+            current.mkdir()
+            if index == len(relative.parts) - 1:
+                generation_dir_created = True
+            fsync_directory(current.parent)
+    target = target_dir / "stable-base.erofs"
+    if target.exists() or target.is_symlink():
+        if target.is_symlink() or not target.is_file() or sha256_file(target) != expected_sha256:
+            raise StageError("existing content-addressed Stable Base is not immutable matching content")
+        with target.open("rb") as handle:
+            handle.seek(1024)
+            if handle.read(4) != bytes((0xe2, 0xe1, 0xf5, 0xe0)):
+                raise StageError("existing content-addressed Stable Base is not EROFS")
+        return str(target)
+    if not generation_dir_created:
+        raise StageError("incomplete immutable Stable Base generation directory already exists")
+
+    temporary = target_dir / f".stable-base.erofs.ordax-stage-{os.getpid()}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        with tarfile.open(archive_path, mode="r:*") as archive:
+            matches = [member for member in archive if member.name == STABLE_BASE_MEMBER]
+            if (
+                len(matches) != 1
+                or not matches[0].isfile()
+                or matches[0].size < 4096
+                or matches[0].size > MAX_STABLE_BASE_BYTES
+            ):
+                raise StageError("signed system.tar Stable Base member is missing, ambiguous, or out of bounds")
+            source = archive.extractfile(matches[0])
+            if source is None:
+                raise StageError("signed Stable Base member could not be opened")
+            descriptor = os.open(temporary, flags, ENTRY_MODE)
+            try:
+                digest = hashlib.sha256()
+                prefix = source.read(1028)
+                if len(prefix) < 1028 or prefix[1024:1028] != bytes((0xe2, 0xe1, 0xf5, 0xe0)):
+                    raise StageError("staged Stable Base is not EROFS")
+                digest.update(prefix)
+                view = memoryview(prefix)
+                while view:
+                    written = os.write(descriptor, view)
+                    if written <= 0:
+                        raise StageError("short write while staging Stable Base")
+                    view = view[written:]
+                for chunk in iter(lambda: source.read(COPY_CHUNK), b""):
+                    digest.update(chunk)
+                    view = memoryview(chunk)
+                    while view:
+                        written = os.write(descriptor, view)
+                        if written <= 0:
+                            raise StageError("short write while staging Stable Base")
+                        view = view[written:]
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        if digest.hexdigest() != expected_sha256:
+            raise StageError("staged Stable Base digest mismatch")
+        # The generation directory was created exclusively above. Rename within
+        # that new directory is atomic and does not require hard-link support
+        # (ORDAX-DATA is exFAT).
+        os.rename(temporary, target)
+        fsync_directory(target_dir)
+    except Exception:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+    return str(target)
 
 
 def verified_candidate_from_release(
@@ -562,16 +689,21 @@ def verified_candidate_from_release(
         raise StageError("stored release manifest differs from signed envelope payload")
 
     artifact = manifest["artifacts"][0]
+    archive_path = release_root / "artifacts" / "system.tar"
     descriptor = _candidate_descriptor_from_signed_archive(
-        release_root / "artifacts" / "system.tar",
+        archive_path,
         artifact["sha256"],
         artifact["size"],
     )
-    return {
+    candidate = {
         "release_sha": verified_commit,
         "kernel_sha256": descriptor["kernel_sha256"],
         "initramfs_sha256": descriptor["initramfs_sha256"],
     }
+    if descriptor["$schema"] == BASE_CANDIDATE_SCHEMA_V2:
+        candidate["stable_base_sha256"] = descriptor["stable_base_sha256"]
+        candidate["system_tar_path"] = str(archive_path)
+    return candidate
 
 
 def stage(
@@ -580,6 +712,7 @@ def stage(
     candidate: dict,
     kernel_source: Path,
     initramfs_source: Path,
+    data_root: Path | None = None,
 ) -> dict:
     esp_root = esp_root.resolve()
     if not esp_root.is_dir() or esp_root.is_symlink():
@@ -587,7 +720,20 @@ def stage(
 
     legacy_enrollment = active_slot == "legacy"
     planner_active_slot = "a" if legacy_enrollment else active_slot
-    plan = _planner.plan(planner_active_slot, candidate)
+    if not isinstance(candidate, dict):
+        raise StageError("candidate must be a verified object")
+    plan_candidate = {key: candidate.get(key) for key in (
+        "release_sha", "kernel_sha256", "initramfs_sha256"
+    )}
+    plan = _planner.plan(planner_active_slot, plan_candidate)
+    has_stable_base = "stable_base_sha256" in candidate
+    if has_stable_base and (
+        data_root is None or not isinstance(candidate.get("system_tar_path"), str)
+    ):
+        raise StageError("signed Stable Base candidate requires the mounted DATA root and verified system.tar")
+    if not has_stable_base and data_root is not None:
+        raise StageError("DATA root is only accepted for a signed Stable Base v2 candidate")
+    stable_base_target = None
     protected_before = snapshot_protected_files(esp_root)
     if any(value is None for value in protected_before.values()):
         raise StageError("known-good current/recovery entries must exist before staging")
@@ -663,6 +809,11 @@ def stage(
     if protected_after_artifacts != protected_before:
         raise StageError("protected boot entries changed during candidate staging")
 
+    if has_stable_base:
+        stable_base_target = _stage_content_addressed_stable_base(
+            Path(candidate["system_tar_path"]), candidate["stable_base_sha256"], data_root
+        )
+
     write_candidate_entry(esp_root, entry_target, plan)
     fsync_directory(esp_root)
 
@@ -672,7 +823,7 @@ def stage(
     if legacy_enrollment and _legacy_source_snapshot(esp_root) != legacy_before:
         raise StageError("legacy known-good source changed while staging candidate")
 
-    return {
+    result = {
         "$schema": "prototype-ordax.base-update-stage-result/1",
         "release_sha": plan["release_sha"],
         "active_slot": active_slot,
@@ -688,6 +839,9 @@ def stage(
         "efi_variable_written": False,
         "reboot_requested": False,
     }
+    if stable_base_target is not None:
+        result["stable_base_target"] = stable_base_target
+    return result
 
 
 def main() -> int:
@@ -697,6 +851,7 @@ def main() -> int:
     parser.add_argument("--envelope", type=Path, required=True)
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--initramfs", type=Path, required=True)
+    parser.add_argument("--data-root", type=Path)
     args = parser.parse_args()
     try:
         candidate = verified_candidate_from_release(
@@ -711,6 +866,7 @@ def main() -> int:
             candidate,
             args.kernel,
             args.initramfs,
+            args.data_root,
         )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
