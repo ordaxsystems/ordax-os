@@ -767,6 +767,7 @@ def validate_promoted_repository(
     recovery_envelope_sha = public["recovery_envelope_sha256"]
 
     minimal, policy = _load_repository_contracts(root)
+    minimal_sha = sha256_file(root / MINIMAL_PATH)
     if minimal.get("all_artifacts_resolved") is not True:
         raise PromotionError(
             "minimal bootstrap is not fully resolved after "

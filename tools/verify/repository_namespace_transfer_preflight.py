@@ -41,13 +41,15 @@ IMMUTABLE_HISTORICAL_PATHS = frozenset({
 })
 
 
+RETIRED_CONTRACT_PATHS = frozenset({"docs/contracts/physical-write-authorization.json"})
+
 NEGATIVE_AUTHORITY_FIXTURES = frozenset({
     "tools/verify/repository_namespace_transfer_preflight.py",
     "tests/test_repository_namespace_transfer_preflight.py",
 })
 
 def is_operational(path: str) -> bool:
-    if path in IMMUTABLE_HISTORICAL_PATHS or path in NEGATIVE_AUTHORITY_FIXTURES:
+    if path in IMMUTABLE_HISTORICAL_PATHS or path in RETIRED_CONTRACT_PATHS or path in NEGATIVE_AUTHORITY_FIXTURES:
         return False
     if path in ACTIVE_DOCS or path.startswith(ACTIVE_CONTRACT_PREFIX):
         return True

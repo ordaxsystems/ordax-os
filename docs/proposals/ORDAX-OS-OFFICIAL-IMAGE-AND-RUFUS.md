@@ -1,4 +1,5 @@
 # Distribuição futura do OrdaX OS por imagem oficial + Rufus
+Imagem oficial completa do OrdaX OS para USB: direção futura, ainda sem imagem publicada.
 
 **Status:** PROPOSTA FUTURA — NÃO IMPLEMENTADA, NÃO É GATE DE LANÇAMENTO E NÃO AUTORIZA GRAVAÇÃO FÍSICA.
 

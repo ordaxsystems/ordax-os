@@ -42,6 +42,6 @@
 
 ## Regras de comprovação antes de declarar conclusão
 
-O Pull bem-sucedido no Desktop não homologa o ambiente Native do notebook. Wi-Fi não prova HTTPS ou Git. Capturar fase do Pull, erro, espaço, checkout, ativação e recibo do Supervisor no próprio notebook. O seed RAW é apenas bootstrap; não há imagem completa nem writer USB OrdaX disponível após ADR-032.
+O Pull bem-sucedido no Desktop não homologa o ambiente Native do notebook. Wi-Fi não prova HTTPS ou Git. Capturar fase do Pull, erro, espaço, checkout, ativação e recibo do Supervisor no próprio notebook. O seed RAW é apenas bootstrap; não há imagem completa nem writer USB OrdaX disponível após ADR-032. Nenhum deles deve ser chamado de USB instalado.
 
 Referências operacionais: docs/DEVELOPMENT-WORKFLOW.md, código e testes no SHA inspecionado, manifestos publicados e recibos físicos. **Não acrescentar cronologias ou instruções oriundas de snapshots antigos neste índice.**

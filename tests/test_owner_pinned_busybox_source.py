@@ -67,7 +67,7 @@ class OwnerPinnedBusyBoxSourceTests(unittest.TestCase):
         net = (ROOT / "bootstrap/network/build.py").read_text(encoding="utf-8")
         self.assertIn('ROOT / "out" / "upstream" / "busybox"', init)
         self.assertIn('ROOT / "out" / "upstream" / "busybox"', net)
-        workflow = (ROOT / ".github/workflows/base-update-fat32-proof.yml").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/initramfs-candidate.yml").read_text(encoding="utf-8")
         self.assertIn("bootstrap/initramfs/build.py", workflow)
 
 
