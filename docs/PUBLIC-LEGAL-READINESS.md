@@ -53,5 +53,6 @@ O primeiro verifica a publicação real; os dois seguintes verificam os gates lo
 - Snapshots imutáveis: docs/contracts/public-legal-snapshots.json e tools/public-site/legal_snapshots.py
 - Arquitetura pública: docs/PUBLIC-SITE.md
 - Site e publicação: site/, tools/public-site/ e workflows .github/workflows/public-legal-*
+- `.github/workflows/public-legal-policy-activation.yml`: **único** workflow manual autorizado a ativar a política jurídica; exige execução na `main`, confirmação explícita e credencial server-only. Sua existência não substitui a aprovação humana nem libera a ativação enquanto os gates jurídicos permanecerem pendentes.
 
 Não criar uma segunda política de cadastro ou um novo registro de status.
