@@ -220,22 +220,22 @@ comprova implantação, ativação das flags, coleta real nem E2E público.
 
 A administração remota de dispositivos MCP é uma superfície autenticada da Conta. A apresentação permanece no Site; sessão, autorização e revogação permanecem no gateway/Platform. Não existe uma segunda autoridade no navegador.
 
-Rotas públicas permitidas pelo bridge:
+Rotas públicas permitidas pelo bridge (todas exigem sessão da Conta; mutações exigem ainda contexto same-origin/CSRF e confirmação explícita):
 
 | Método | Rota | Responsabilidade |
 | --- | --- | --- |
 | GET | /account/mcp/devices | Inventário dos computadores vinculados |
-| GET | /account/mcp/authority?device_id=UUID | Apps/clientes e autoridade do dispositivo exato |
-| POST | /account/mcp/revoke | Revogar a autorização do app selecionado |
+| GET | /account/mcp/authority?device_id=UUID | Apps/clientes e autoridade do computador exato |
+| POST | /account/mcp/device-activate | Ativar o conjunto de capacidades de computador para o DEV selecionado |
 | POST | /account/mcp/device-revoke | Revogar o computador exato e suas concessões |
 
-A tela apresenta somente nome, estado Online/Offline e apps. A revogação de app ou computador exige confirmação explícita. A revogação do computador valida o UUID solicitado, confere recibo do owner e confirma por nova leitura que o dispositivo deixou o inventário. Expiração de consentimento não equivale a revogação; itens expirados continuam visíveis para limpeza.
+A ativação é uma única decisão explícita do Owner para um computador DEV ativo. Ela só considera clientes OAuth que já deram consentimento para aquele dispositivo; a Platform continua sendo a única autoridade que emite grants e a ativação exige leitura posterior exata para ser confirmada. A repetição de uma ativação já concluída é idempotente. Não há endpoint público para criar grants por app, perfil ou projeto.
 
-As rotas antigas /account/mcp/central-targets, /account/mcp/project-onboarding e /account/mcp/github/repository-candidates foram retiradas da superfície pública e devem responder como não suportadas. Não recriar seletores, proxies ou telas para esses fluxos no portal. Contratos internos da Platform não são automaticamente endpoints públicos.
+A tela apresenta nome, estado Online/Offline, apps conectados e o estado de ativação. Ativar ou revogar exige confirmação explícita. A revogação valida o UUID solicitado, confere o recibo do Owner e confirma por nova leitura que o dispositivo deixou o inventário. Expiração de consentimento não equivale a revogação.
 
-Implementação integrada na main pelo PR #2684. A aposentadoria do Creator e do instalador físico foi integrada pelo PR #2683. A prova anônima de produção confirma 401 em /account/mcp/devices (rota protegida) e 404 unsupported-account-route nas três rotas aposentadas; essa prova não substitui E2E autenticado no navegador.
+Os caminhos antigos /account/mcp/revoke, /account/mcp/reauthorize, /account/mcp/device-grants, /account/mcp/central-targets, /account/mcp/project-onboarding e /account/mcp/github/repository-candidates não pertencem ao contrato público atual e devem permanecer não suportados. Não recriar seletores, proxies ou telas para esses fluxos no portal. Contratos internos da Platform não são automaticamente endpoints públicos.
 
-Regressão local em 2026-12-01: 102/102 testes Node passaram nos seis arquivos do console MCP, Owner bridge, transporte, Edge body e proxy Vercel; mais 10/10 testes Python do gateway Edge e 5/5 de provisioning/bridge. O ambiente não possui pytest; os dois arquivos Python foram executados diretamente e passaram. Smoke HTTP anônimo em produção repetiu 401 authentication-required na rota protegida e 404 unsupported-account-route nas três rotas aposentadas. E2E autenticado de navegador permanece não executado; não inferir sucesso autenticado desses testes ou do smoke anônimo.
+A prova negativa de release testa as rotas de inventário, autoridade, ativação e revogação nos dois gateways sem enviar sessão, cookie, identificador real ou payload válido. Ela comprova apenas que as rotas chegam à barreira correta; não substitui E2E autenticado de Owner no navegador nem comprova que uma ativação real foi concluída.
 ## Build e validação
 
 O source e o builder do Site vivem apenas em `ordax-os/main:site/`. Os artefatos DEV de Marca e Meridian são gerados da **mesma revisão Git do OS** pelo produtor canônico, sob `site/contracts/dev-artifact-lock.json` v3, conferindo origem Git, hashes e inventário; não clonar ou baixar releases do repositório histórico. Na raiz do monorepo:

@@ -11,6 +11,13 @@ export const RELEASE_NEGATIVE_CASES = Object.freeze({
     ["POST", "/account/profile/display-name"],
     ["POST", "/account/preferences/locale"],
     ["POST", "/account/preferences/communications"],
+    // Released Owner device routes must reach this gateway but remain behind
+    // the Account session. POST bodies stay deliberately invalid ({}) so no
+    // device can be activated or revoked by this unauthenticated proof.
+    ["GET", "/account/mcp/devices"],
+    ["GET", "/account/mcp/authority?device_id=00000000-0000-4000-8000-000000000001"],
+    ["POST", "/account/mcp/device-activate"],
+    ["POST", "/account/mcp/device-revoke"],
     // Owner central-session selection is authenticated even when its rollout
     // flag is enabled. These are unauthenticated negative probes only.
     ["GET", "/account/mcp/central-targets?client_id=00000000-0000-4000-8000-000000000001"],
@@ -22,6 +29,13 @@ export const RELEASE_NEGATIVE_CASES = Object.freeze({
     ["GET", "/account/export"],
     ["POST", "/account/preferences/locale"],
     ["POST", "/account/preferences/communications"],
+    // These Owner paths must pass the public route allowlist before OIDC is
+    // checked. An invalid POST body and no OIDC prove routing only; no user,
+    // cookie, grant, activation or revocation is supplied.
+    ["GET", "/account/mcp/devices"],
+    ["GET", "/account/mcp/authority?device_id=00000000-0000-4000-8000-000000000001"],
+    ["POST", "/account/mcp/device-activate"],
+    ["POST", "/account/mcp/device-revoke"],
   ]),
 });
 
