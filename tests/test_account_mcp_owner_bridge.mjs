@@ -172,6 +172,63 @@ test("Authority read ties every group to the requested device",async()=>{
   }]},device),null);
   assert.deepEqual(await readAccountOwnerAuthority(access,device,transport([authority])),result);
 });
+test("Account activation accepts only the exact selected computer confirmation",async()=>{
+  const input={device_id:device,confirm:"activate_computer"};
+  assert.deepEqual(parseAccountOwnerDeviceActivation(input),input);
+  for(const bad of [
+    {...input,confirm:"yes"},{...input,client_id:client},
+    {...input,profile_key:"computer-observe"},{...input,device_id:"bad"},
+  ]) assert.equal(parseAccountOwnerDeviceActivation(bad),null);
+  await assert.rejects(activateAccountOwnerDevice(access,{...input,confirm:"yes"},
+    transport([])),/activation-invalid/);
+});
+
+test("one Account activation grants all 49 computer capabilities and confirms Platform readback",async()=>{
+  const before={...authority,grant_groups:[]};
+  const created={...authority.grant_groups[0],
+    grant_group_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"};
+  const after={...authority,grant_groups:[created]};
+  const calls=[];
+  const result=await activateAccountOwnerDevice(access,
+    {device_id:device,confirm:"activate_computer"},transport([
+      {...inventory,devices:[{...row,channel:"stable-mvp"}]},before,
+      {ok:true,scope_kind:"device",grant_group_id:created.grant_group_id,capability_count:49},
+      after,
+    ],calls));
+  assert.deepEqual(result,{ok:true,schema:"ordax.owner-mcp-device-activation/1",
+    activated:true,device_id:device,client_count:1,granted_count:1,
+    already_active_count:0,capability_count:49});
+  assert.deepEqual(calls.map(call=>call.options.method),["GET","GET","POST","GET"]);
+  assert.deepEqual(JSON.parse(calls[2].options.body),{
+    device_id:device,client_id:client,profile_key:"full-computer-control",
+    space_id:null,project_id:null,valid_until:null,
+  });
+});
+
+test("repeated activation is idempotent and does not issue another grant",async()=>{
+  const calls=[];
+  const result=await activateAccountOwnerDevice(access,
+    {device_id:device,confirm:"activate_computer"},transport([inventory,authority,authority],calls));
+  assert.equal(result.granted_count,0);
+  assert.equal(result.already_active_count,1);
+  assert.deepEqual(calls.map(call=>call.options.method),["GET","GET","GET"]);
+});
+
+test("activation fails closed for inactive devices and without consented clients",async()=>{
+  const calls=[];
+  await assert.rejects(activateAccountOwnerDevice(access,
+    {device_id:device,confirm:"activate_computer"},
+    transport([{...inventory,devices:[{...row,state:"revoked"}]}],calls)),
+    /activation-target-invalid/);
+  assert.deepEqual(calls.map(call=>call.options.method),["GET"]);
+  const noClients={...authority,clients:[],grant_groups:[]};
+  const noClientCalls=[];
+  await assert.rejects(activateAccountOwnerDevice(access,
+    {device_id:device,confirm:"activate_computer"},transport([inventory,noClients],noClientCalls)),
+    /activation-no-consented-clients/);
+  assert.deepEqual(noClientCalls.map(call=>call.options.method),["GET","GET"]);
+});
+
 test("Owner DEV grants only a specific device/client through the canonical Platform",async()=>{
   const input={device_id:device,client_id:client,profile_key:"full-computer-control",
     confirm:"authorize_device_dev"};
