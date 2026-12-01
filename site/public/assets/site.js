@@ -930,7 +930,7 @@
           || !Number.isSafeInteger(value.granted_count) || value.granted_count<0
           || !Number.isSafeInteger(value.already_active_count) || value.already_active_count<0
           || value.granted_count+value.already_active_count!==value.client_count
-          || value.capability_count!==49)
+          || value.capability_count!==50)
         throw new Error("mcp-owner-device-activation-unconfirmed");
       if(owner!==sessionView || sessionView.status!=="authenticated")
         throw new Error("public-account-session-changed");
