@@ -158,6 +158,8 @@ class PortableV2PinnedInitramfsProofTests(unittest.TestCase):
             "--stable-provenance",
             "--kernel-provenance",
             "--initramfs-provenance",
+            "--stable-reuse-receipt",
+            "--kernel-reuse-receipt",
             "--source-commit",
             "BASE_UPDATE_V2_PACKAGE_ASSEMBLED=PASS",
             "BASE_UPDATE_V2_SIGNED=NO",
