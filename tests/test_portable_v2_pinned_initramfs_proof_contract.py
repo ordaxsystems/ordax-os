@@ -164,7 +164,7 @@ class PortableV2PinnedInitramfsProofTests(unittest.TestCase):
             "BASE_UPDATE_V2_PUBLISHED=NO",
         ):
             self.assertIn(required, block)
-        self.assertIn("base-update/system.tar", WORKFLOW[upload:])
+        self.assertIn("portable-v2-pinned/base-update/", WORKFLOW[upload:])
         self.assertNotIn("release-signing sign", block)
         self.assertNotIn("PhysicalDrive", block)
         self.assertNotIn("/dev/sd", block)
