@@ -423,7 +423,9 @@ Decision: **Every product capability with a substantive implementation already s
 
 Do not equate **scope** with **public availability**. Each capability must have one canonical owner, a coherent functional slice, verified compatibility, negative security tests where relevant, host-specific proof and an authorized release. A source file, PR, package candidate or signed manifest cannot, by itself, claim a usable feature. Unready capabilities remain safely unavailable and recorded with specific gates; improvements may be integrated before or after the first USB release without destabilizing its known-good path.
 
-Native installation is an **in-scope MVP engineering and homologation target**, using the existing Creator Core and shared `native-disk` profile. Initially whole-disk only, with exact-target identity, source-boot protection, explicit destructive confirmation, verified signed release, independent readback, actual UEFI boot without USB, first-boot health and recovery/rollback. It is **currently not implemented/authorized for physical APPLY**; neither documentation nor this ADR grants privileges or changes flags. Keep the current Stable runtime and public site USB-only until the Native path passes its independent gates. Promotion must update authoritative machine-readable contracts, consumer tests and operators' approvals atomically in an implementation PR. Never advertise install where the code cannot safely perform it.
+> **Historical scope superseded by ADR-032:** the following Native/Creator implementation target is retained only to preserve the original decision record. It is not an active MVP target, backlog item, source owner, installation path, or authorization. Do not implement it from this historical paragraph.
+
+~~Native installation is an **in-scope MVP engineering and homologation target**, using the existing Creator Core and shared `native-disk` profile. Initially whole-disk only, with exact-target identity, source-boot protection, explicit destructive confirmation, verified signed release, independent readback, actual UEFI boot without USB, first-boot health and recovery/rollback. It is **currently not implemented/authorized for physical APPLY**; neither documentation nor this ADR grants privileges or changes flags. Keep the current Stable runtime and public site USB-only until the Native path passes its independent gates. Promotion must update authoritative machine-readable contracts, consumer tests and operators' approvals atomically in an implementation PR. Never advertise install where the code cannot safely perform it.~~
 
 Release governance remains progressive: a safe USB candidate may be shipped while independent work is still in progress, but finishing that candidate does not silently close the full integration backlog. Features proven in their own environment can enter subsequent signed releases, including before a public launch. The work coordination issue must retain real blockers and evidence for every unfinished started capability.
 
@@ -510,7 +512,7 @@ build proves a released Desktop, Web login, Space creation UI, or Profile Pack.
 
 > **Update (2026-11-30):** the Creator owner, installer and media-writer flow were retired by ADR-032. Any previous Creator references below are historical composition context, not an active dependency or execution path.
 
-> **Partial supersession (2026-11-21):** this original cross-repo topology is historical for Desktop, Surface and public Site. They now reside respectively in `desktop/`, `system/surface/` and `site/` of `ordax-os/main`. The original independent-owner boundaries still apply to Runtime, Platform, Apps, Creator and other sources according to the **current ownership contract**. Do not resurrect retired checkouts or source locks.
+> **Partial supersession (2026-11-21):** this original cross-repo topology is historical for Desktop, Surface and public Site. They now reside respectively in `desktop/`, `system/surface/` and `site/` of `ordax-os/main`. The original independent-owner boundaries still apply to Runtime, Platform and Apps according to the **current ownership contract**. Creator was retired by ADR-032 and has no active owner role. Do not resurrect retired checkouts or source locks.
 
 **Decision:** OrdaX repositories remain separated by responsibility, but they form one product through versioned contracts, immutable artifacts and direct-dependency composition. Repository separation must reduce coordination, not create a distributed monolith that requires synchronized PRs across every owner.
 
@@ -526,7 +528,7 @@ Surface / Apps / Intelligence / capability owners
                     |
              verified candidate
               /             \
-       Desktop host       Creator media
+       Desktop host       Retired Creator media (historical)
 ```
 
 The public Site consumes authorized published catalog/assets and remains outside Native composition.
