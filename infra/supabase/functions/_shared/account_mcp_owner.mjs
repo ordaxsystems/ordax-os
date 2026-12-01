@@ -689,10 +689,7 @@ export async function createAccountOwnerProjectGrant(
 
 // One authenticated Owner decision for one active DEV device and OAuth client.
 // Canonical Platform profiles and PostgreSQL alone issue the actual grant.
-const OWNER_DEV_DEVICE_PROFILES=new Set([
-  "full-computer-control","ordax-surface-control","repository-catalog-read",
-  "device-blender-control",
-]);
+const OWNER_DEV_DEVICE_PROFILES=new Set(["full-computer-control"]);
 // One Account action activates full computer control for every already-consented
 // OAuth client attached to this exact device. Platform remains the only grant writer.
 export function parseAccountOwnerDeviceActivation(raw) {
@@ -821,7 +818,7 @@ export async function createAccountOwnerDeviceDevGrant(access,raw,fetcher=fetch)
   if (!isRecord(receipt) || receipt.ok!==true || !isOwnerUuid(receipt.grant_group_id)
       || receipt.scope_kind!=="device" || !Number.isSafeInteger(receipt.capability_count)
       || receipt.capability_count<1 || receipt.capability_count>256
-      || (input.profile_key==="repository-catalog-read" && receipt.capability_count!==1))
+      || receipt.capability_count!==49)
     throw Error("mcp-owner-device-dev-grant-unconfirmed");
   const after=await readAccountOwnerAuthority(access,input.device_id,fetcher);
   const granted=after.grant_groups.filter(g=>g.grant_group_id===receipt.grant_group_id
