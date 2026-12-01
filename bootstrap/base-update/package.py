@@ -40,9 +40,11 @@ def read_provenance(path: Path, schema: str, commit: str, label: str,
     artifacts = value.get("artifacts")
     if not isinstance(artifacts, dict) or not artifacts:
         raise PackageError(f"{label} provenance artifact map is missing")
-    if value.get("source_commit") != commit:
-        if reuse_receipt is None or component is None:
-            raise PackageError(f"{label} provenance source commit mismatch")
+    if value.get("source_commit") != commit and (reuse_receipt is None or component is None):
+        raise PackageError(f"{label} provenance source commit mismatch")
+    if reuse_receipt is not None:
+        if component is None:
+            raise PackageError(f"{label} component identity is required for reuse receipt validation")
         regular(reuse_receipt, f"{label} component reuse receipt")
         try:
             receipt = json.loads(reuse_receipt.read_text(encoding="utf-8"))
