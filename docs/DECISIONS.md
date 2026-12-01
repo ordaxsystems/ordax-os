@@ -569,3 +569,31 @@ The Creator-based Native disk-install workflow is not an active MVP implementati
 Reopen this subject only when a concrete distribution requirement exists. First prove a complete official image, capacity-safe layout/expansion, manifest and signature binding, removable-media readback, UEFI boot, first-boot health, offline reboot and recovery on disposable media. Only then decide whether Rufus is sufficient or whether one narrowly-scoped OrdaX component is unavoidable.
 
 Until those gates are met, the proposal remains documentation only. No Creator code, package, workflow, release, or second SSOT may be reintroduced.
+
+## ADR-033 - One public MCP entry point for ChatGPT (2026-12-01)
+
+**Status: ACCEPTED.** The only supported external MCP registration for the OrdaX user in ChatGPT is **OrdaX MCP**, at `https://mcp.ordax.com.br/mcp`. Do not expose a separate Forge MCP registration or create another versioned endpoint for the same user journey.
+
+### Ownership and implementation
+
+- **Platform** owns the public MCP protocol, OAuth identity, grants, instance routing, remote dispatch, PostgreSQL receipts and audit.
+- **Runtime** owns local device execution and the native Forge executor transport.
+- **Apps** owns the Forge product, UI, App-owned tool catalog, Task/project semantics and its internal `ordax.forge/1` contract.
+- **OS** owns the cross-repository boundary and this decision; it does not copy the implementation or task store from another owner.
+
+The OrdaX MCP session may project the live Forge App catalog and internally route Forge-owned tool calls through the existing Platform gateway. This is a single external interface, not generic app dispatch. It must preserve OAuth owner/client identity, explicit instance selection, live catalog digest validation, write retry correlation, Task/command claims, fencing, receipts and Runtime-side enforcement. The Forge App remains optional and removable; its capabilities do not become OS boot or authorization dependencies.
+
+### Single source of truth
+
+Continue using the existing Forge App state and the existing PostgreSQL gateway/action records. Do not port Forge Tasks, dependencies, leases, messages, project memory or receipts into `ordax_core.OrchestratorStore`/Runtime SQLite. The Runtime local orchestrator is a different local contract and must not become a second remote Task authority. Do not create a second database, coordinator, scheduler, queue or task schema to bridge the two systems.
+
+The OrdaX MCP OAuth client must have its own owner-scoped instance binding. Reuse the existing explicit list/select flow and compare-and-swap semantics; do not silently transfer an old OAuth client's binding or infer authorization from a shared account. Existing old-client bindings and receipts remain historical evidence until their own retention policy applies; never rewrite or delete them as part of endpoint cutover.
+
+### Cutover and retirement
+
+1. Publish the Forge App catalog and tool dispatch inside OrdaX MCP, with the exact same OAuth client, PostgreSQL authority and request correlation checks as the canonical endpoint.
+2. Prove one instance selection, read, write, idempotent retry, Task claim/fence, action status and failure reconciliation through OrdaX MCP, including a real authenticated Runtime executor.
+3. Verify that old outstanding requests are terminal or reconciled before disabling the old hostname. Do not replay uncertain commands.
+4. Retire `forge-mcp.ordax.com.br/mcp` as a user-facing connection and update the existing ChatGPT registration to OrdaX MCP. Keep App source, native executor, project data and historical receipts.
+
+No grant is broadened by merging catalogs. A successful OAuth session, catalog listing, target presence or queued receipt alone does not prove execution. Release/deployment and the real device E2E remain separate gates. Never delete the Forge App or its state as a side effect of retiring the second MCP registration.
