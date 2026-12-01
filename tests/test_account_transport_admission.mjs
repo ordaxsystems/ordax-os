@@ -86,18 +86,14 @@ test("pre-activation public Account capability is exact and read-only", () => {
   }
 });
 
-test("Owner device console is exact while Project/GitHub remain gated", () => {
-  const allowed = [
-    ["GET", "/account/mcp/devices"],
-    ["GET", "/account/mcp/authority"],
-    ["POST", "/account/mcp/revoke"],
-    ["POST", "/account/mcp/reauthorize"],
-    ["POST", "/account/mcp/device-grants"],
-    ["GET", "/account/mcp/central-targets"],
-    ["GET", "/account/mcp/central-selections"],
-    ["POST", "/account/mcp/central-selections"],
+test("Owner device console releases exactly four account-scoped operations",()=>{
+  const allowed=[
+    ["GET","/account/mcp/devices"],
+    ["GET","/account/mcp/authority"],
+    ["POST","/account/mcp/revoke"],
+    ["POST","/account/mcp/device-revoke"],
   ];
-  for (const [method,path] of allowed) {
+  for(const [method,path] of allowed) {
     assert.equal(isPublicBridgeRoute(method,path),true);
     assert.equal(isPublicMcpOwnerPreActivationRoute(method,path,true),true);
     assert.equal(isReleasedOwnerDeviceConsoleRoute(method,path),true);
@@ -105,28 +101,39 @@ test("Owner device console is exact while Project/GitHub remain gated", () => {
     assert.equal(isPublicMcpOwnerPreActivationRoute(method,path,undefined),true);
     assert.equal(isPublicAccountPreActivationRoute(method,path),false);
   }
-  // Project/GitHub actions are NOT part of device-console availability.
-  for (const [method,path] of [
+  const retired=[
     ["GET","/account/mcp/project-onboarding"],
+    ["POST","/account/mcp/project-onboarding/projects"],
+    ["POST","/account/mcp/project-onboarding/device-binding-intents"],
     ["POST","/account/mcp/project-grants"],
+    ["POST","/account/mcp/device-grants"],
+    ["POST","/account/mcp/reauthorize"],
+    ["GET","/account/mcp/central-targets"],
+    ["GET","/account/mcp/central-selections"],
+    ["POST","/account/mcp/central-selections"],
     ["POST","/account/mcp/github/authorization-challenges"],
-  ]) {
-    assert.equal(isReleasedOwnerDeviceConsoleRoute(method,path),false);
-    assert.equal(isPublicMcpOwnerPreActivationRoute(method,path,true),true);
-    assert.equal(isPublicMcpOwnerPreActivationRoute(method,path,false),false);
+    ["GET","/account/mcp/github/callback"],
+    ["GET","/account/mcp/github/repository-candidates"],
+    ["POST","/account/mcp/github/repository-selections"],
+  ];
+  for(const [method,path] of retired) {
+    assert.equal(isPublicBridgeRoute(method,path),false,method+" "+path);
+    assert.equal(isReleasedOwnerDeviceConsoleRoute(method,path),false,method+" "+path);
+    assert.equal(isPublicMcpOwnerPreActivationRoute(method,path,true),false,method+" "+path);
+    assert.equal(isPublicMcpOwnerPreActivationRoute(method,path,false),false,method+" "+path);
   }
-  for (const [method,path] of [
+  for(const [method,path] of [
     ["GET","/account/export"],["GET","/account/spaces"],
     ["POST","/auth/login"],["GET","/sync/snapshot"],
     ["POST","/account/close"],["GET","/account/usage/mcp"],
     ["GET","/account/mcp/devices/another"],["POST","/account/mcp/devices"],
-    ["POST","/account/mcp/central-targets"],["PUT","/account/mcp/central-selections"],
-    ["GET","/account/mcp/central-selections?client_id=test"],
-    ["GET","/account/mcp/admin"],["GET","/other/account/mcp/devices"],
+    ["PUT","/account/mcp/central-selections"],["GET","/account/mcp/admin"],
+    ["GET","/other/account/mcp/devices"],
   ]) {
     assert.equal(isPublicMcpOwnerPreActivationRoute(method,path,true),false,method+" "+path);
   }
 });
+
 
 test("Native privileged account, sync and network operations require verified Supabase session", async () => {
   for (const path of ["/account/export", "/account/spaces", "/sync/mutate", "/network/v2/messages/send"]) {

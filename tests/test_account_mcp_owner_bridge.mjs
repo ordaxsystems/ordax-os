@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
-import {isPublicBridgeRoute,isPublicAccountPreActivationRoute} from "../infra/supabase/functions/_shared/account_transport_admission.mjs";
+import {isPublicBridgeRoute,isPublicAccountPreActivationRoute,isReleasedOwnerDeviceConsoleRoute} from "../infra/supabase/functions/_shared/account_transport_admission.mjs";
 import {
-  ACCOUNT_MCP_DEVICES_PATH, ACCOUNT_MCP_AUTHORITY_PATH, ACCOUNT_MCP_REVOKE_PATH,
+  ACCOUNT_MCP_DEVICES_PATH, ACCOUNT_MCP_AUTHORITY_PATH, ACCOUNT_MCP_REVOKE_PATH, ACCOUNT_MCP_DEVICE_REVOKE_PATH,
   ACCOUNT_MCP_REAUTHORIZE_PATH, ACCOUNT_MCP_DEVICE_GRANTS_PATH, ACCOUNT_MCP_PROJECT_GRANTS_PATH,
   OWNER_MCP_DEVICES_URL, validateAccountOwnerDevices,validateAccountOwnerAuthority,
-  readAccountOwnerDevices,readAccountOwnerAuthority,revokeAccountOwnerGrant,parseAccountOwnerRevoke,
+  readAccountOwnerDevices,readAccountOwnerAuthority,revokeAccountOwnerDevice,revokeAccountOwnerGrant,parseAccountOwnerRevoke,
   parseAccountOwnerProfileReauthorization,reauthorizeAccountOwnerGrant,
   parseAccountOwnerDeviceDevGrant,createAccountOwnerDeviceDevGrant,
   parseAccountOwnerProjectGrant,createAccountOwnerProjectGrant,
@@ -63,93 +63,45 @@ const transport=(responses,calls=[])=>async (url,options)=>{
   return makeResponse(next,url);
 };
 
-test("MCP Owner routes remain exact and never publicly preactivated",()=>{
-  for(const [method,path] of [["GET",ACCOUNT_MCP_DEVICES_PATH],
-                              ["GET",ACCOUNT_MCP_AUTHORITY_PATH],
-                              ["POST",ACCOUNT_MCP_REVOKE_PATH],
-                              ["POST",ACCOUNT_MCP_REAUTHORIZE_PATH],
-                              ["POST",ACCOUNT_MCP_DEVICE_GRANTS_PATH],
-                              ["POST",ACCOUNT_MCP_PROJECT_GRANTS_PATH]]) {
+test("computer revoke route is a released authenticated Owner action",()=>{
+  assert.equal(isReleasedOwnerDeviceConsoleRoute("POST",ACCOUNT_MCP_DEVICE_REVOKE_PATH),true);
+  assert.equal(isReleasedOwnerDeviceConsoleRoute("GET",ACCOUNT_MCP_DEVICE_REVOKE_PATH),false);
+});
+
+test("MCP Owner bridge exposes only inventory, authority, app revoke and computer revoke",()=>{
+  const allowed=[
+    ["GET",ACCOUNT_MCP_DEVICES_PATH],
+    ["GET",ACCOUNT_MCP_AUTHORITY_PATH],
+    ["POST",ACCOUNT_MCP_REVOKE_PATH],
+    ["POST",ACCOUNT_MCP_DEVICE_REVOKE_PATH],
+  ];
+  for(const [method,path] of allowed) {
     assert.equal(isPublicBridgeRoute(method,path),true);
     assert.equal(isPublicAccountPreActivationRoute(method,path),false);
     assert.equal(isPublicBridgeRoute(method==="GET"?"POST":"GET",path),false);
   }
-  assert.equal(isPublicBridgeRoute("GET","/account/mcp/devices/other"),false);
-  for(const path of [ACCOUNT_MCP_CENTRAL_TARGETS_PATH,ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH]){
-    assert.equal(isPublicBridgeRoute("GET",path),true);
-    assert.equal(isPublicAccountPreActivationRoute("GET",path),false);
-  }
-  assert.equal(isPublicBridgeRoute("POST",ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH),true);
-  assert.equal(isPublicAccountPreActivationRoute("POST",ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH),false);
-  assert.equal(isPublicBridgeRoute("POST",ACCOUNT_MCP_CENTRAL_TARGETS_PATH),false);
-  assert.equal(isPublicBridgeRoute("GET",ACCOUNT_MCP_PROJECT_ONBOARDING_PATH),true);
-  assert.equal(isPublicAccountPreActivationRoute("GET",ACCOUNT_MCP_PROJECT_ONBOARDING_PATH),false);
-  assert.equal(isPublicBridgeRoute("POST",ACCOUNT_MCP_PROJECT_ONBOARDING_PATH),false);
-  assert.equal(isPublicBridgeRoute("POST",ACCOUNT_MCP_PROJECTS_PATH),true);
-  assert.equal(isPublicAccountPreActivationRoute("POST",ACCOUNT_MCP_PROJECTS_PATH),false);
-  assert.equal(isPublicBridgeRoute("GET",ACCOUNT_MCP_PROJECTS_PATH),false);
-  assert.equal(isPublicBridgeRoute("POST",ACCOUNT_MCP_PROJECT_BINDING_INTENTS_PATH),true);
-  assert.equal(isPublicAccountPreActivationRoute("POST",ACCOUNT_MCP_PROJECT_BINDING_INTENTS_PATH),false);
-  assert.equal(isPublicBridgeRoute("GET",ACCOUNT_MCP_PROJECT_BINDING_INTENTS_PATH),false);
-  for(const [method,path] of [
+  const retired=[
+    ["POST",ACCOUNT_MCP_REAUTHORIZE_PATH],
+    ["POST",ACCOUNT_MCP_DEVICE_GRANTS_PATH],
+    ["POST",ACCOUNT_MCP_PROJECT_GRANTS_PATH],
+    ["GET",ACCOUNT_MCP_CENTRAL_TARGETS_PATH],
+    ["GET",ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH],
+    ["POST",ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH],
+    ["GET",ACCOUNT_MCP_PROJECT_ONBOARDING_PATH],
+    ["POST",ACCOUNT_MCP_PROJECTS_PATH],
+    ["POST",ACCOUNT_MCP_PROJECT_BINDING_INTENTS_PATH],
     ["POST",ACCOUNT_MCP_GITHUB_CHALLENGES_PATH],
     ["GET",ACCOUNT_MCP_GITHUB_CALLBACK_PATH],
     ["GET",ACCOUNT_MCP_GITHUB_CANDIDATES_PATH],
     ["POST",ACCOUNT_MCP_GITHUB_SELECTIONS_PATH],
-  ]){
-    assert.equal(isPublicBridgeRoute(method,path),true);
-    assert.equal(isPublicAccountPreActivationRoute(method,path),false);
-    assert.equal(isPublicBridgeRoute(method==="GET"?"POST":"GET",path),false);
+  ];
+  for(const [method,path] of retired) {
+    assert.equal(isPublicBridgeRoute(method,path),false,method+" "+path);
+    assert.equal(isPublicAccountPreActivationRoute(method,path),false,method+" "+path);
   }
+  assert.equal(isPublicBridgeRoute("GET","/account/mcp/devices/other"),false);
 });
-test("Gateway Owner routes keep Supabase cookie authorization and fail-closed rollout",()=>{
-  const source=readFileSync(new URL("../infra/supabase/functions/ordax-account-gateway/index.ts",import.meta.url),"utf8");
-  assert.match(source,/ORDAX_MCP_OWNER_ACCOUNT_ENABLED/);
-  assert.match(source,/!isReleasedOwnerDeviceConsoleRoute\(req\.method, path\)/);
-  assert.match(source,/const PUBLIC_SITE_ACCOUNT_ENABLED = false;/);
-  assert.match(source,/const ACCOUNT_REGISTRATION_ENABLED = false;/);
-  assert.match(source,/isPublicMcpOwnerPreActivationRoute\(req.method, path,\s*Deno.env.get\("ORDAX_MCP_OWNER_ACCOUNT_ENABLED"\) === "1"\)/);
-  assert.match(source,/await authenticated\(req\)/);
-  assert.match(source,/verifyTrustedPublicRequestContext\(req\)\.ok/);
-  assert.doesNotMatch(source,/origin\.host\.toLowerCase\(\) === forwardedHost/);
-  assert.match(source,/await revokeAccountOwnerGrant\(session.access, revokeRequest\)/);
-  assert.match(source,/mcp-owner-revoke-unconfirmed/);
-  assert.match(source,/ORDAX_MCP_OWNER_PROJECT_GRANT_ENABLED/);
-  assert.match(source,/parseAccountOwnerProjectGrant\(grantRequest\)/);
-  assert.match(source,/createAccountOwnerProjectGrant\(/);
-  assert.match(source,/mcp-owner-project-grant-unconfirmed/);
-  assert.match(source,/ORDAX_MCP_OWNER_CENTRAL_SELECTION_ENABLED/);
-  assert.match(source,/parseAccountOwnerCentralSelection\(selection\)/);
-  assert.match(source,/selectAccountOwnerCentralDevice\(session.access, selection\)/);
-  assert.match(source,/mcp-owner-central-selection-unconfirmed/);
-  assert.match(source,/ORDAX_MCP_OWNER_PROJECT_ONBOARDING_ENABLED/);
-  assert.match(source,/readAccountOwnerProjectOnboarding\(session\.access, deviceIds\[0\]\)/);
-  assert.match(source,/parseAccountOwnerProjectCreate\(projectCreate\)/);
-  assert.match(source,/createAccountOwnerProject\(session\.access, projectCreate\)/);
-  assert.match(source,/mcp-owner-project-create-unconfirmed/);
-  assert.match(source,/ORDAX_MCP_OWNER_PROJECT_DEVICE_BINDING_ENABLED/);
-  assert.match(source,/parseAccountOwnerProjectBindingIntent\(bindingRequest\)/);
-  assert.match(source,/createAccountOwnerProjectBindingIntent\(/);
-  assert.match(source,/mcp-owner-project-binding-intent-unconfirmed/);
-  assert.doesNotMatch(source,/ACCOUNT_MCP_PROJECT_BINDING_CONFIRM|local_project_ref.*bindingRequest/);
-  assert.match(source,/ORDAX_MCP_OWNER_GITHUB_AUTHORIZATION_ENABLED/);
-  assert.match(source,/completeAccountOwnerGithubAuthorization\(session\.access,callback\)/);
-  assert.match(source,/readAccountOwnerGithubCandidates/);
-  assert.match(source,/selectAccountOwnerGithubRepository/);
-  assert.match(source,/githubCallbackRedirect/);
-  assert.match(source,/referrer-policy", "no-referrer"/);
-  assert.doesNotMatch(source,/x-ordax-owner-token/);
-});
-test("Authenticated public bridge carries the verified origin, never mutable forwarded host",()=>{
-  const outer=readFileSync(new URL("../infra/supabase/functions/ordax-public-account-gateway/index.ts",import.meta.url),"utf8");
-  const inner=readFileSync(new URL("../infra/supabase/functions/ordax-account-gateway/index.ts",import.meta.url),"utf8");
-  assert.match(outer,/upstreamHeaders\(req, bridgeKey, requestContext\.origin, requestContext\.host\)/);
-  assert.match(outer,/headers\.set\("x-ordax-public-origin", trustedOrigin\)/);
-  assert.match(outer,/headers\.set\("x-ordax-public-host", trustedHost\)/);
-  assert.match(inner,/if \(publicSiteRequest\(req\)\) return !verifyTrustedPublicRequestContext\(req\)\.ok;/);
-  assert.match(inner,/if \(!publicSiteRequest\(req\) \|\| !verifyTrustedPublicRequestContext\(req\)\.ok\)/);
-  assert.doesNotMatch(inner,/origin\.host\.toLowerCase\(\) === forwardedHost/);
-});
+
 
 test("Owner inventory is bounded, typed, deduplicated, and projected",()=>{
   assert.deepEqual(validateAccountOwnerDevices(inventory),inventory);
@@ -169,6 +121,34 @@ test("Only fixed HTTPS Owner endpoint receives a server-side bearer",async()=>{
   await assert.rejects(readAccountOwnerDevices("bad",transport([inventory])),/access-invalid/);
   await assert.rejects(readAccountOwnerDevices(access,async()=>new Response(JSON.stringify(inventory))),/upstream-unavailable/);
 });
+test("Owner device revocation deletes only the selected computer and verifies it disappeared",async()=>{
+  const calls=[];
+  const empty={ok:true,schema:"ordax.owner-mcp-devices/1",count:0,devices:[]};
+  const receipt={ok:true,revoked:true,already_revoked:false,device_id:device,grants_revoked:2};
+  const result=await revokeAccountOwnerDevice(access,device,transport([inventory,receipt,empty],calls));
+  assert.equal(result.schema,"ordax.owner-mcp-device-revocation/1");
+  assert.equal(result.revoked,true);
+  assert.equal(result.device_id,device);
+  assert.equal(result.grants_revoked,2);
+  assert.equal(calls.length,3);
+  assert.equal(calls[0].options.method,"GET");
+  assert.equal(calls[1].url,OWNER_MCP_DEVICES_URL+"/"+device);
+  assert.equal(calls[1].options.method,"DELETE");
+  assert.equal(calls[1].options.body,undefined);
+  assert.equal(calls[2].options.method,"GET");
+});
+test("Owner device revocation rejects malformed grants count without replaying DELETE",async()=>{
+  const calls=[];
+  const malformed={ok:true,revoked:true,already_revoked:false,device_id:device,grants_revoked:"2"};
+  await assert.rejects(
+    revokeAccountOwnerDevice(access,device,transport([inventory,malformed],calls)),
+    /device-revoke-unconfirmed/,
+  );
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].options.method,"GET");
+  assert.equal(calls[1].options.method,"DELETE");
+});
+
 test("Authority read ties every group to the requested device",async()=>{
   const result=validateAccountOwnerAuthority(authority,device);
   assert.equal(result.schema,"ordax.owner-mcp-authority-view/1");

@@ -5,6 +5,7 @@ import { readBoundedBody } from "./bounded_body.mjs";
 export const ACCOUNT_MCP_DEVICES_PATH = "/account/mcp/devices";
 export const ACCOUNT_MCP_AUTHORITY_PATH = "/account/mcp/authority";
 export const ACCOUNT_MCP_REVOKE_PATH = "/account/mcp/revoke";
+export const ACCOUNT_MCP_DEVICE_REVOKE_PATH = "/account/mcp/device-revoke";
 export const ACCOUNT_MCP_REAUTHORIZE_PATH = "/account/mcp/reauthorize";
 export const ACCOUNT_MCP_DEVICE_GRANTS_PATH = "/account/mcp/device-grants";
 export const ACCOUNT_MCP_PROJECT_GRANTS_PATH = "/account/mcp/project-grants";
@@ -131,6 +132,28 @@ export async function readAccountOwnerDevices(access, fetcher=fetch) {
   const verified = validateAccountOwnerDevices(value);
   if (!verified) throw new Error("mcp-owner-devices-invalid");
   return verified;
+}
+
+export async function revokeAccountOwnerDevice(access, deviceId, fetcher=fetch) {
+  if (!isOwnerUuid(deviceId)) throw new Error("mcp-owner-device-invalid");
+  const before = await readAccountOwnerDevices(access, fetcher);
+  if (!before.devices.some(item => item.device_id === deviceId && item.state === "active"))
+    throw new Error("mcp-owner-device-not-active");
+  const result = await ownerRequest(access, OWNER_MCP_DEVICES_URL + "/" + deviceId, "DELETE", fetcher);
+  if (!isRecord(result) || result.ok !== true || result.revoked !== true
+      || result.device_id !== deviceId
+      || !Number.isSafeInteger(result.grants_revoked) || result.grants_revoked < 0)
+    throw new Error("mcp-owner-device-revoke-unconfirmed");
+  const after = await readAccountOwnerDevices(access, fetcher);
+  if (after.devices.some(item => item.device_id === deviceId))
+    throw new Error("mcp-owner-device-revoke-unconfirmed");
+  return {
+    ok: true,
+    schema: "ordax.owner-mcp-device-revocation/1",
+    revoked: true,
+    device_id: deviceId,
+    grants_revoked: result.grants_revoked,
+  };
 }
 
 export async function readAccountOwnerAuthority(access, deviceId, fetcher=fetch) {
