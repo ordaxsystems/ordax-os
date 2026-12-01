@@ -423,15 +423,15 @@ jobs:
           cp "$work/initramfs/initramfs-provenance.json" "$work/base-update/initramfs-provenance.json"
           cmp "$kernel_image" "$work/base-update/vmlinuz"
           cmp "$work/initramfs/initramfs.cpio.gz" "$work/base-update/initramfs.cpio.gz"
-          python3 bootstrap/base-update/package.py build \\
-            --stable-base "$work/stable-base/stable-base.erofs" \\
-            --kernel "$kernel_image" \\
-            --initramfs "$work/initramfs/initramfs.cpio.gz" \\
-            --stable-provenance "$RUNNER_TEMP/ordax-independent/provenance.json" \\
-            --kernel-provenance "$kernel_dir/kernel-provenance.json" \\
-            --initramfs-provenance "$work/initramfs/initramfs-provenance.json" \\
-            --source-commit "$ORDAX_SOURCE_COMMIT" \\
-            --out "$work/base-update/system.tar" \\
+          python3 bootstrap/base-update/package.py build \
+            --stable-base "$work/stable-base/stable-base.erofs" \
+            --kernel "$kernel_image" \
+            --initramfs "$work/initramfs/initramfs.cpio.gz" \
+            --stable-provenance "$RUNNER_TEMP/ordax-independent/provenance.json" \
+            --kernel-provenance "$kernel_dir/kernel-provenance.json" \
+            --initramfs-provenance "$work/initramfs/initramfs-provenance.json" \
+            --source-commit "$ORDAX_SOURCE_COMMIT" \
+            --out "$work/base-update/system.tar" \
             > "$work/metadata/base-update-package.json"
           test -s "$work/base-update/system.tar"
           python3 - "$work/metadata/base-update-package.json" <<'PY'
