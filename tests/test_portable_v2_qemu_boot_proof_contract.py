@@ -280,6 +280,44 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
             independent.index("bootstrap/independent-base/build.py build"),
         )
 
+    def test_workflow_binds_canonical_surface_blobs_to_same_os_commit(self):
+        surface = json.loads(
+            (ROOT / "docs/contracts/surface-source.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(surface["status"], "canonical")
+        self.assertEqual(surface["source_repository"], "ordaxsystems/ordax-os")
+        self.assertEqual(surface["source_ref"], "same-commit")
+        self.assertEqual(surface["source_policy"], "tracked-git-blobs-only")
+        self.assertEqual(
+            surface["visual_source_paths"],
+            ["system/surface/ui", "system/surface/workspace"],
+        )
+        tracked = __import__("subprocess").check_output(
+            [
+                "git", "ls-files", "--",
+                *surface["visual_source_paths"],
+            ],
+            cwd=ROOT,
+            text=True,
+        ).splitlines()
+        self.assertTrue(tracked)
+        self.assertTrue(
+            all(
+                any(path.startswith(prefix + "/") for prefix in surface["visual_source_paths"])
+                for path in tracked
+            )
+        )
+        self.assertIn("The canonical Surface source is committed in the OS repository.", WORKFLOW)
+        self.assertIn('visual_paths = pin["visual_source_paths"]', WORKFLOW)
+        self.assertIn('"git", "ls-tree", "-r", "--name-only", "HEAD", "--",', WORKFLOW)
+        self.assertIn('assert receipt["os_commit"] == subprocess.check_output(', WORKFLOW)
+        self.assertIn('assert receipt["visual_paths"] == visual_paths', WORKFLOW)
+        self.assertIn('assert receipt["visual_file_count"] == len(tracked)', WORKFLOW)
+        self.assertIn("for visual in tracked:", WORKFLOW)
+        self.assertIn('assert names.count(visual) == 1, visual', WORKFLOW)
+        self.assertIn("QEMU_OS_VISUAL_SOURCE_SAME_COMMIT=PASS", WORKFLOW)
+        self.assertNotIn("QEMU_OS_VISUAL_TRACKED_BLOBS=ZERO", WORKFLOW)
+
     def test_workflow_builds_signed_release_real_base_capsule_and_pinned_initramfs(self):
         for marker in (
             "bootstrap/kernel/build.py build",
