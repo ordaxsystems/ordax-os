@@ -52,7 +52,7 @@ class BaseUpdatePackageTests(unittest.TestCase):
             "$schema": "prototype-ordax.initramfs-provenance/1",
             "source_commit": COMMIT, "artifacts": {"initramfs.cpio.gz": sha(self.initramfs)},
         })
-        self.stable_receipt = self.root / "stable-reuse.json"
+        self.stable_receipt = self.root / "independent-base-stable-reuse.json"
         self.kernel_receipt = self.root / "kernel-reuse.json"
         def receipt(component, provenance_commit, artifact_path, artifact_name):
             write_json(self.root / f"{component}-reuse.json", {
