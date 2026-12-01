@@ -234,6 +234,8 @@ A tela apresenta somente nome, estado Online/Offline e apps. A revogação de ap
 As rotas antigas /account/mcp/central-targets, /account/mcp/project-onboarding e /account/mcp/github/repository-candidates foram retiradas da superfície pública e devem responder como não suportadas. Não recriar seletores, proxies ou telas para esses fluxos no portal. Contratos internos da Platform não são automaticamente endpoints públicos.
 
 Implementação integrada na main pelo PR #2684. A aposentadoria do Creator e do instalador físico foi integrada pelo PR #2683. A prova anônima de produção confirma 401 em /account/mcp/devices (rota protegida) e 404 unsupported-account-route nas três rotas aposentadas; essa prova não substitui E2E autenticado no navegador.
+
+Regressão local em 2026-12-01: 102/102 testes Node passaram nos seis arquivos do console MCP, Owner bridge, transporte, Edge body e proxy Vercel; mais 10/10 testes Python do gateway Edge e 5/5 de provisioning/bridge. O ambiente não possui pytest; os dois arquivos Python foram executados diretamente e passaram. Smoke HTTP anônimo em produção repetiu 401 authentication-required na rota protegida e 404 unsupported-account-route nas três rotas aposentadas. E2E autenticado de navegador permanece não executado; não inferir sucesso autenticado desses testes ou do smoke anônimo.
 ## Build e validação
 
 O source e o builder do Site vivem apenas em `ordax-os/main:site/`. Os artefatos DEV de Marca e Meridian são gerados da **mesma revisão Git do OS** pelo produtor canônico, sob `site/contracts/dev-artifact-lock.json` v3, conferindo origem Git, hashes e inventário; não clonar ou baixar releases do repositório histórico. Na raiz do monorepo:
