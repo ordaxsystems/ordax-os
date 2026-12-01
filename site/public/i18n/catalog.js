@@ -1564,6 +1564,33 @@
   register("account.shared.connections", "Conexões da conta", "Account connections");
   register("account.shared.manageConnections", "Gerenciar conexões", "Manage connections");
   register("account.shared.revokeConnections", "Revogar conexões", "Revoke connections");
+  register("account.devices.confirmRevokeApp",
+    "Revogar {appName} neste computador ({deviceName})? Todas as autorizações desse aplicativo neste computador serão removidas. Outros computadores não serão afetados.",
+    "Revoke {appName} on this computer ({deviceName})? All authorizations for this app on this computer will be removed. Other computers will not be affected.");
+  register("account.devices.confirmRevokeComputer",
+    "Revogar o computador {deviceName} ({deviceId})? Todas as autorizações MCP desta conta neste computador serão removidas.",
+    "Revoke computer {deviceName} ({deviceId})? All MCP authorizations for this account on this computer will be removed.");
+  register("account.devices.actions", "Ações", "Actions");
+  register("account.devices.computer", "Computador", "Computer");
+  register("account.devices.app", "Aplicativo", "App");
+  register("account.devices.action", "Ação", "Action");
+  register("account.devices.connectedApps", "Aplicativos conectados", "Connected apps");
+  register("account.devices.loadingComputers", "Carregando computadores", "Loading computers");
+  register("account.devices.queryingDevices", "Consultando dispositivos.", "Checking devices.");
+  register("account.devices.queryFailed", "Não foi possível consultar os dispositivos.", "Could not retrieve devices.");
+  register("account.devices.emptyComputers", "Nenhum computador conectado", "No connected computers");
+  register("account.devices.emptyComputersDetail", "Os computadores conectados ao OrdaX MCP aparecerão aqui.", "Computers connected to OrdaX MCP will appear here.");
+  register("account.devices.anonymousDetail", "A lista de computadores conectados ao OrdaX MCP aparece depois que você entrar.", "The list of computers connected to OrdaX MCP appears after you sign in.");
+  register("account.devices.overview", "Computadores e aplicativos conectados ao OrdaX MCP.", "Computers and apps connected to OrdaX MCP.");
+  register("account.devices.revokeComputer", "Revogar computador", "Revoke computer");
+  register("account.devices.loadingApps", "Carregando aplicativos", "Loading apps");
+  register("account.devices.appsUnavailable", "Aplicativos indisponíveis", "Apps unavailable");
+  register("account.devices.expired", "Expirado", "Expired");
+  register("account.devices.emptyApps", "Nenhum aplicativo conectado neste computador.", "No apps are connected to this computer.");
+  register("account.devices.appRevoked", "Aplicativo desconectado.", "App disconnected.");
+  register("account.devices.appRevokeUnconfirmed", "Não foi possível confirmar a desconexão. Atualize a lista antes de tentar novamente.", "The disconnection could not be confirmed. Refresh the list before trying again.");
+  register("account.devices.computerRevoked", "Computador revogado.", "Computer revoked.");
+  register("account.devices.computerRevokeUnconfirmed", "Não foi possível confirmar a revogação. Atualize a lista.", "The revocation could not be confirmed. Refresh the list.");
 
   register("account.details.exportUsage", "Exportação de consumo", "Usage export");
   register("account.details.currentSubscription", "Assinatura atual", "Current subscription");

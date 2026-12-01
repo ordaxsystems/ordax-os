@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { productCookiesFromUpstream } from "../infra/supabase/functions/_shared/account_cookie_policy.mjs";
 
 import { PUBLIC_ACCOUNT_ORIGIN, PUBLIC_SIGNUP_REDIRECT, PUBLIC_CONFIRMATION_URL, PUBLIC_RECOVERY_VERIFY_URL, parseSignupConfirmation, parseRecoveryLink } from "../infra/supabase/functions/_shared/account_email_confirmation.mjs";
@@ -9,8 +10,6 @@ import {
   forwardPublicConfirmationQuery,
   forwardPublicRecoveryQuery,
   forwardOwnerMcpAuthorityQuery,
-  forwardOwnerMcpCentralQuery,
-  forwardOwnerMcpGithubCandidateQuery,
   normalizeProductPath,
   normalizePublicOrigin,
   normalizeTrustedEdgeAddress,
@@ -256,44 +255,45 @@ test("Owner device authority query survives Vercel rewrite with no arbitrary pas
   }
 });
 
-test("Owner Vercel query captures are forwarded only to matching exact MCP reads", async () => {
-  const client = "3529fbb0-c72a-4f79-bf4c-4f1243939a78";
+test("Vercel forwards only the exact device authority selector", async () => {
   const device = "51ad4baf-7805-499e-9c48-b89f52af1953";
-  const options = [
-    ["/account/mcp/central-targets","client_id",client,forwardOwnerMcpCentralQuery],
-    ["/account/mcp/central-selections","client_id",client,forwardOwnerMcpCentralQuery],
-    ["/account/mcp/authority","device_id",device,forwardOwnerMcpAuthorityQuery],
-    ["/account/mcp/project-onboarding","device_id",device,forwardOwnerMcpAuthorityQuery],
-    ["/account/mcp/github/repository-candidates","challenge_id",client,
-      forwardOwnerMcpGithubCandidateQuery],
-  ];
-  for (const [path,key,uuid,forward] of options) {
-    const query = new URLSearchParams({ordax_path:path,[key]:uuid});
-    assert.equal(forward(path,query),path+"?"+key+"="+uuid);
-    assert.equal(forward(path+"?"+key+"="+uuid,query),path+"?"+key+"="+uuid);
-    const capture = key === "client_id" ? "ordaxClientId"
-      : key === "device_id" ? "ordaxDeviceId" : "ordaxChallengeId";
-    const wildcard = path.slice("/account/".length);
-    const vercel = new URLSearchParams({ordax_path:path,[key]:uuid,
-      path:wildcard,[capture]:uuid});
-    assert.equal(forward(path,vercel),path+"?"+key+"="+uuid,
-      "valid Vercel route captures are transport metadata, never another grant");
-    assert.equal(forward(path,new URLSearchParams({ordax_path:path,[key]:uuid,
-      path:path,[capture]:uuid})),path+"?"+key+"="+uuid);
-    for(const forged of [
-      new URLSearchParams({ordax_path:path,[key]:uuid,path:"mcp/other",[capture]:uuid}),
-      new URLSearchParams({ordax_path:path,[key]:uuid,path:wildcard,[capture]:"11111111-1111-4111-8111-111111111111"}),
-      new URLSearchParams({ordax_path:path,[key]:uuid,path:wildcard,[capture]:uuid,owner_id:uuid}),
-      new URLSearchParams({ordax_path:path,[key]:uuid,path:wildcard,[capture]:uuid,
-        "request-path":"middleware"}),
-    ]) assert.equal(forward(path,forged),null,"unverified or unrelated route metadata must fail");
-    for (const bad of [
-      new URLSearchParams({ordax_path:path}),
-      new URLSearchParams({ordax_path:path,[key]:"not-a-uuid"}),
-      new URLSearchParams({ordax_path:path,[key]:uuid,owner_id:uuid}),
-      new URLSearchParams("ordax_path="+path+"&"+key+"="+uuid+"&"+key+"=11111111-1111-4111-8111-111111111111"),
-    ]) assert.equal(forward(path,bad),null);
+  const path = "/account/mcp/authority";
+  const query = new URLSearchParams({ordax_path:path,device_id:device});
+  assert.equal(forwardOwnerMcpAuthorityQuery(path,query),path+"?device_id="+device);
+  assert.equal(forwardOwnerMcpAuthorityQuery(
+    path+"?device_id="+device,
+    new URLSearchParams({ordax_path:path+"?device_id="+device}),
+  ),path+"?device_id="+device);
+  const capture = new URLSearchParams({
+    ordax_path:path,device_id:device,path:"mcp/authority",ordaxDeviceId:device,
+  });
+  assert.equal(forwardOwnerMcpAuthorityQuery(path,capture),path+"?device_id="+device);
+  for(const bad of [
+    new URLSearchParams({ordax_path:path}),
+    new URLSearchParams({ordax_path:path,device_id:"invalid"}),
+    new URLSearchParams({ordax_path:path,device_id:device,owner_id:device}),
+    new URLSearchParams("ordax_path="+path+"&device_id="+device+"&device_id=11111111-1111-4111-8111-111111111111"),
+    new URLSearchParams({ordax_path:path,device_id:device,path:"mcp/other",ordaxDeviceId:device}),
+    new URLSearchParams({ordax_path:path,device_id:device,path:"mcp/authority",ordaxDeviceId:"11111111-1111-4111-8111-111111111111"}),
+  ]) assert.equal(forwardOwnerMcpAuthorityQuery(path,bad),null);
+  for(const retired of [
+    "/account/mcp/central-targets",
+    "/account/mcp/central-selections",
+    "/account/mcp/project-onboarding",
+    "/account/mcp/github/repository-candidates",
+  ]) {
+    assert.equal(normalizeProductPath(retired,"GET"),null,retired);
+    assert.equal(forwardOwnerMcpAuthorityQuery(retired,query),null,retired);
   }
+  assert.equal(normalizeProductPath(path,"GET"),path);
+  assert.equal(normalizeProductPath(path,"POST"),null);
+  const vercel=JSON.parse(readFileSync(new URL("../vercel.json",import.meta.url),"utf8"));
+  const ownerRules=vercel.rewrites.filter(rule=>
+    rule.has?.some(item=>item.type==="query" && ["device_id","client_id","challenge_id"].includes(item.key)));
+  assert.equal(ownerRules.length,1);
+  assert.equal(ownerRules[0].source,path);
+  assert.equal(ownerRules[0].destination,
+    "/api/account-proxy?ordax_path=/account/mcp/authority&device_id=:ordaxDeviceId");
 });
 
 test("missing Owner selector emits only bounded routing categories, never input values", async () => {
@@ -302,7 +302,7 @@ test("missing Owner selector emits only bounded routing categories, never input 
   console.warn = (...parts) => events.push(parts);
   try {
     const req = new Request(PUBLIC_ORIGIN +
-      "/api/account-proxy?ordax_path=%2Faccount%2Fmcp%2Fcentral-targets" +
+      "/api/account-proxy?ordax_path=%2Faccount%2Fmcp%2Fauthority" +
       "&untrusted_source=SENSITIVE_PRIVATE_INPUT_123", {
         headers: {"x-forwarded-for":"203.0.113.15"},
       });
@@ -312,7 +312,7 @@ test("missing Owner selector emits only bounded routing categories, never input 
     assert.equal(events[0][0],"ordax.public_proxy.owner_query_denied");
     const data = JSON.parse(events[0][1]);
     assert.deepEqual(data,{
-      kind:"central",queryInRewrite:false,queryInEmbeddedPath:false,
+      kind:"device",queryInRewrite:false,queryInEmbeddedPath:false,
       unexpectedRewriteKey:true,repeatedRewritePath:false,
       otherSelectorInRewrite:false,rewriteKeyCount:2,
       hasWildcardCapture:false,hasNamedSelectorCapture:false,hasRequestPathMetadata:false,

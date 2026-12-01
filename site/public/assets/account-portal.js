@@ -215,21 +215,6 @@
     { id: "privacy", section: "privacidade", q: "Posso exportar ou excluir meus dados?", a: "Os controles ficam em Dados e privacidade. Para sua proteção, a exportação e a exclusão exigem uma conta autenticada e o serviço de privacidade conectado." }
   ]);
   const state = { section: "visao-geral", period: "month", activityPeriod: "month", tab: "overview", faq: "plan", helpQuery: "", searchQuery: "", dialog: null };
-  const githubReturn = (() => {
-    const url = new URL(window.location.href);
-    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-    const challenges = url.searchParams.getAll("mcp_github_challenge");
-    const statuses = url.searchParams.getAll("mcp_github");
-    const challenge = challenges.length === 1 && uuid.test(challenges[0]) ? challenges[0] : null;
-    const status = statuses.length === 1 && ["erro","indisponivel"].includes(statuses[0])
-      ? statuses[0] : null;
-    if (challenges.length || statuses.length) {
-      url.searchParams.delete("mcp_github_challenge");
-      url.searchParams.delete("mcp_github");
-      history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-    }
-    return { challenge, status };
-  })();
   let session = account.getSnapshot();
   // Pending profile mutations never move across an account-session boundary.
   let profileSaveBusy = false;
@@ -266,285 +251,12 @@
   let mcpRevoking = false;
   let mcpRevocationNotice = "";
 
-  let mcpProjectOnboarding = null;
-  let mcpProjectDevice = null;
-  let mcpProjectStatus = "unavailable";
-  let mcpProjectRevision = 0;
-  let mcpProjectCreating = false;
-  let mcpProjectBinding = false;
-  let mcpProjectBindingIntent = null;
-  let mcpProjectGrantCreating = false;
-  let mcpProjectGrantRevision = 0;
-  let mcpProjectNotice = "";
-
-  let mcpGithubChallenge = githubReturn.challenge;
-  let mcpGithubCandidates = null;
-  let mcpGithubStatus = githubReturn.challenge ? "unavailable" : "idle";
-  let mcpGithubRevision = 0;
-  let mcpGithubConnecting = false;
-  let mcpGithubSelecting = false;
-  let mcpGithubSession = null;
-  let mcpGithubNotice = githubReturn.status === "erro"
-    ? "A autorização GitHub não foi confirmada. Nenhuma conexão foi criada automaticamente."
-    : githubReturn.status === "indisponivel"
-      ? "A conexão GitHub ainda não está disponível."
-      : "";
-
-  let mcpCentralClient = null;
-  let mcpCentralTargets = null;
-  let mcpCentralSelections = null;
-  let mcpCentralStatus = "unavailable";
-  let mcpCentralRevision = 0;
-  let mcpCentralSelecting = false;
-  let mcpCentralNotice = "";
-
-  function resetMcpProjectOnboarding() {
-    mcpProjectRevision += 1;
-    mcpProjectOnboarding = null;
-    mcpProjectDevice = null;
-    mcpProjectStatus = "unavailable";
-    mcpProjectCreating = false;
-    mcpProjectBinding = false;
-    mcpProjectBindingIntent = null;
-    mcpProjectGrantCreating = false;
-    mcpProjectGrantRevision += 1;
-    mcpProjectNotice = "";
-  }
-
-  function resetMcpGithubSession() {
-    mcpGithubRevision += 1;
-    mcpGithubCandidates = null;
-    mcpGithubStatus = mcpGithubChallenge ? "unavailable" : "idle";
-    mcpGithubConnecting = false;
-    mcpGithubSelecting = false;
-  }
-
-  async function loadMcpGithubCandidates(challengeId = mcpGithubChallenge) {
-    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-    if (!signedIn() || mcpGithubConnecting || mcpGithubSelecting
-        || !uuid.test(challengeId || "")) return;
-    const revision = ++mcpGithubRevision, owner = session;
-    mcpGithubChallenge = challengeId;
-    mcpGithubCandidates = null;
-    mcpGithubStatus = "loading";
-    if (state.section === "dispositivos") renderContent();
-    try {
-      const value = await account.readMcpGithubCandidates(challengeId);
-      if (revision !== mcpGithubRevision || session !== owner || !signedIn()
-          || mcpGithubChallenge !== challengeId) return;
-      mcpGithubCandidates = value;
-      mcpGithubStatus = "ready";
-      mcpGithubNotice = value.repositories.length
-        ? "GitHub verificado. Escolha um dos repositórios confirmados pela Platform."
-        : "A autorização GitHub não retornou repositórios disponíveis para este projeto.";
-    } catch {
-      if (revision !== mcpGithubRevision || session !== owner || !signedIn()) return;
-      mcpGithubCandidates = null;
-      mcpGithubStatus = "unavailable";
-      mcpGithubNotice = "Os repositórios GitHub verificados não puderam ser consultados. Nenhuma seleção foi feita.";
-    }
-    if (state.section === "dispositivos") renderContent();
-  }
-
-  async function startMcpGithubAuthorization(control) {
-    if (mcpGithubConnecting || mcpGithubSelecting || mcpProjectCreating || mcpProjectBinding
-        || mcpProjectGrantCreating
-        || !signedIn() || mcpProjectStatus !== "ready" || !mcpProjectOnboarding
-        || mcpProjectOnboarding.onboarding_availability?.github_authorization_configured !== true) return;
-    const projectId = control.dataset.mcpGithubConnect;
-    const project = mcpProjectOnboarding.projects.find(item => item.project_id === projectId);
-    if (!project || !["needs_github_installation","needs_repository_selection"].includes(project.next_state))
-      return;
-    const revision = ++mcpGithubRevision, owner = session;
-    mcpGithubConnecting = true;
-    mcpGithubNotice = "";
-    renderContent();
-    try {
-      const result = await account.startMcpGithubAuthorization(projectId);
-      if (revision !== mcpGithubRevision || session !== owner || !signedIn()) return;
-      // Navigation only after the Account port has independently validated the
-      // fixed github.com OAuth URL, callback, state and PKCE parameters.
-      window.location.assign(result.authorization_url);
-    } catch {
-      if (revision !== mcpGithubRevision || session !== owner || !signedIn()) return;
-      mcpGithubNotice = "A autorização GitHub não foi iniciada. O projeto continua sem conexão.";
-      mcpGithubStatus = mcpGithubChallenge ? "unavailable" : "idle";
-      mcpGithubConnecting = false;
-      if (state.section === "dispositivos") renderContent();
-    }
-  }
-
-  async function selectMcpGithubRepository(form) {
-    if (mcpGithubSelecting || mcpGithubConnecting || mcpProjectBinding || mcpProjectGrantCreating
-        || !signedIn()
-        || mcpGithubStatus !== "ready" || !mcpGithubCandidates || !mcpGithubChallenge
-        || mcpProjectOnboarding?.onboarding_availability?.github_authorization_configured !== true)
-      return;
-    const repositoryId = String(new FormData(form).get("repository_id") ?? "");
-    const candidate = mcpGithubCandidates.repositories.find(
-      item => item.repository_id === repositoryId);
-    if (!candidate) return;
-    const revision = ++mcpGithubRevision, owner = session;
-    const challengeId = mcpGithubChallenge;
-    const projectId = mcpGithubCandidates.project_id;
-    const deviceId = mcpProjectDevice;
-    mcpGithubSelecting = true;
-    mcpGithubNotice = "";
-    renderContent();
-    try {
-      const selected = await account.selectMcpGithubRepository({
-        challenge_id:challengeId, repository_id:repositoryId, confirm:"select_repository",
-      });
-      if (revision !== mcpGithubRevision || session !== owner || !signedIn()) return;
-      if (selected.project_id !== projectId
-          || selected.repository_full_name !== candidate.repository_full_name
-          || selected.next_state !== "needs_device_binding")
-        throw new Error("mcp-github-selection-unconfirmed");
-      // If a device-scoped Project view is already open, reconcile against the
-      // canonical onboarding read. Never infer device binding from selection.
-      if (deviceId && deviceId === mcpAuthorityDevice) {
-        const confirmed = await account.readMcpProjectOnboarding(deviceId);
-        if (revision !== mcpGithubRevision || session !== owner || !signedIn()) return;
-        const project = confirmed.projects.find(item => item.project_id === projectId);
-        if (!project || project.repository_full_name !== candidate.repository_full_name
-            || project.next_state !== "needs_device_binding")
-          throw new Error("mcp-github-selection-not-reflected");
-        mcpProjectOnboarding = confirmed;
-        mcpProjectStatus = "ready";
-      }
-      mcpGithubCandidates = null;
-      mcpGithubStatus = "selected";
-      mcpGithubNotice = "Repositório GitHub verificado e conectado. O vínculo do dispositivo continua uma etapa separada.";
-    } catch {
-      if (revision !== mcpGithubRevision || session !== owner || !signedIn()) return;
-      // Never replay an uncertain repository-selection POST. When a device
-      // scope is available, reconcile only through the canonical Project read.
-      if (deviceId && deviceId === mcpAuthorityDevice) {
-        try {
-          const reconciled = await account.readMcpProjectOnboarding(deviceId);
-          if (revision !== mcpGithubRevision || session !== owner || !signedIn()) return;
-          mcpProjectOnboarding = reconciled;
-          mcpProjectStatus = "ready";
-        } catch { /* The uncertainty remains visible below. */ }
-      }
-      mcpGithubStatus = "unavailable";
-      mcpGithubNotice = "A seleção do repositório não foi confirmada. Consulte o projeto antes de tentar outra seleção.";
-    } finally {
-      if (revision === mcpGithubRevision && session === owner && signedIn()) {
-        mcpGithubSelecting = false;
-        if (state.section === "dispositivos") renderContent();
-      }
-    }
-  }
-
-  function resetMcpCentral() {
-    mcpCentralRevision += 1;
-    mcpCentralClient = null;
-    mcpCentralTargets = null;
-    mcpCentralSelections = null;
-    mcpCentralStatus = "unavailable";
-    mcpCentralSelecting = false;
-    mcpCentralNotice = "";
-  }
-
-  async function loadMcpCentralClient(clientId) {
-    if (!signedIn() || mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating
-        || mcpAuthorityStatus !== "ready" || !mcpAuthority
-        || !mcpAuthority.clients.some(c => c.client_id === clientId)
-        || !mcpAuthority.grant_groups.some(g => g.client_id === clientId
-          && g.client_consent_active && (!g.valid_until
-            || Date.parse(g.valid_until) > Date.now()))) return;
-    const revision = ++mcpCentralRevision, owner = session;
-    mcpCentralClient = clientId;
-    mcpCentralTargets = null;
-    mcpCentralSelections = null;
-    mcpCentralStatus = "loading";
-    mcpCentralNotice = "";
-    renderContent();
-    try {
-      const [targets, selections] = await Promise.all([
-        account.readMcpCentralTargets(clientId),
-        account.readMcpCentralSelections(clientId),
-      ]);
-      if (revision !== mcpCentralRevision || session !== owner || !signedIn()
-          || mcpAuthorityDevice !== mcpAuthority?.device_id) return;
-      mcpCentralTargets = targets;
-      mcpCentralSelections = selections;
-      mcpCentralStatus = "ready";
-    } catch {
-      if (revision !== mcpCentralRevision || session !== owner || !signedIn()) return;
-      mcpCentralTargets = null;
-      mcpCentralSelections = null;
-      mcpCentralStatus = "unavailable";
-    }
-    if (state.section === "dispositivos") renderContent();
-  }
-
-  async function selectMcpCentralDevice(control) {
-    if (mcpCentralSelecting || mcpRevoking || !signedIn()
-        || mcpAuthorityStatus !== "ready" || !mcpAuthority
-        || mcpCentralStatus !== "ready" || !mcpCentralTargets || !mcpCentralSelections
-        || mcpCentralClient !== control.dataset.mcpCentralSelect
-        || mcpCentralTargets.client_id !== mcpCentralClient
-        || mcpCentralSelections.client_id !== mcpCentralClient
-        || mcpCentralSelections.count !== 1) return;
-    const deviceId = mcpAuthorityDevice;
-    const ticket = mcpCentralSelections.pending_selections[0];
-    const available = mcpCentralTargets.targets.some(t =>
-      t.device_id === deviceId && t.reported_online && t.runtime_ready);
-    // expires_at belongs only to this pending Owner challenge. A confirmed
-    // conversation -> device binding is persistent in Platform and is never
-    // renewed, expired or auto-switched here because of heartbeat/offline state.
-    if (!available || !ticket || Date.parse(ticket.expires_at) <= Date.now()) return;
-    const device = mcpDevices?.find(d => d.device_id === deviceId);
-    const client = mcpAuthority.clients.find(c => c.client_id === mcpCentralClient);
-    // The challenge belongs to this conversation, not simply any OAuth client.
-    // Show the exact code and endpoint in the *first-party* Owner confirmation.
-    // No user reply inside ChatGPT is a device-selection authorization.
-    if (!window.confirm(
-      `${tx("Autorizar esta conversa para o dispositivo ou instalação OrdaX")} — ${client?.client_name || mcpCentralClient}
-      / ${device?.name || deviceId} (${deviceId})?\n\n${tx("Confira se este desafio é exatamente o mostrado pelo ChatGPT")}:
-      ${ticket.challenge_id}\n\n${tx("O Runtime precisará confirmar o vínculo. Esta ação não concede novas permissões. Depois da confirmação, a instalação escolhida não muda automaticamente quando fica offline ou reinicia.")}`
-    )) return;
-    const revision = ++mcpCentralRevision, owner = session;
-    const clientId = mcpCentralClient;
-    mcpCentralSelecting = true;
-    mcpCentralNotice = "";
-    renderContent();
-    try {
-      const selected = await account.selectMcpCentralDevice({
-        client_id:clientId, challenge_id:ticket.challenge_id,
-        device_id:deviceId, confirm:"selecionar",
-      });
-      if (revision !== mcpCentralRevision || session !== owner || !signedIn()
-          || mcpAuthorityDevice !== deviceId) return;
-      if (selected.status !== "pending" || selected.attested !== false
-          || selected.dispatch_authorized !== false)
-        throw new Error("mcp-central-unconfirmed");
-      mcpCentralNotice = "Vínculo solicitado. Aguarde confirmação do Runtime; controle remoto ainda não atestado.";
-      mcpCentralStatus = "pending";
-    } catch {
-      if (revision !== mcpCentralRevision || session !== owner || !signedIn()) return;
-      mcpCentralTargets = null;
-      mcpCentralSelections = null;
-      mcpCentralStatus = "unavailable";
-      mcpCentralNotice = "Seleção não confirmada. Consulte novamente antes de outra tentativa.";
-    } finally {
-      if (revision === mcpCentralRevision && session === owner && signedIn()) {
-        mcpCentralSelecting = false;
-        if (state.section === "dispositivos") renderContent();
-      }
-    }
-  }
-
   async function loadMcpAuthority(deviceId) {
-    // A denied/late selection must not invalidate an in-flight revocation.
-    // Advancing revision first would strand mcpRevoking=true in its finally.
-    if (!signedIn() || mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating
-        || mcpDevicesStatus !== "ready"
+    // Do not replace the selected device's app authority while a revoke is
+    // pending; the mutation owns its own post-revocation read-back.
+    if (!signedIn() || mcpRevoking || mcpDevicesStatus !== "ready"
         || !mcpDevices?.some(d => d.device_id === deviceId)) return;
     const revision = ++mcpAuthorityRevision;
-    resetMcpCentral();
     mcpAuthorityDevice = deviceId;
     mcpAuthority = null;
     mcpAuthorityStatus = "loading";
@@ -564,429 +276,74 @@
     if (state.section === "dispositivos") renderContent();
   }
 
-  async function loadMcpProjectOnboarding(deviceId) {
-    if (!signedIn() || mcpProjectCreating || mcpProjectBinding || mcpProjectGrantCreating
-        || mcpDevicesStatus !== "ready"
-        || !mcpDevices?.some(d => d.device_id === deviceId)) return;
-    const revision = ++mcpProjectRevision;
-    const owner = session;
-    mcpProjectDevice = deviceId;
-    mcpProjectOnboarding = null;
-    mcpProjectStatus = "loading";
-    mcpProjectNotice = "";
-    if (state.section === "dispositivos") renderContent();
-    try {
-      const value = await account.readMcpProjectOnboarding(deviceId);
-      if (revision !== mcpProjectRevision || session !== owner || !signedIn()
-          || mcpProjectDevice !== deviceId) return;
-      mcpProjectOnboarding = value;
-      mcpProjectStatus = "ready";
-      if (mcpProjectBindingIntent) {
-        const pending = value.projects.find(item =>
-          item.project_id === mcpProjectBindingIntent.project_id);
-        if (!pending || pending.next_state !== "needs_device_binding") {
-          mcpProjectBindingIntent = null;
-        }
-      }
-    } catch {
-      if (revision !== mcpProjectRevision || session !== owner || !signedIn()) return;
-      mcpProjectOnboarding = null;
-      mcpProjectStatus = "unavailable";
-    }
-    if (state.section === "dispositivos") renderContent();
-  }
-
-  async function createMcpProject(form) {
-    if (mcpProjectCreating || mcpProjectBinding || mcpProjectGrantCreating
-        || !signedIn() || mcpProjectStatus !== "ready"
-        || !mcpProjectOnboarding || !mcpProjectDevice
-        || mcpProjectDevice !== mcpAuthorityDevice) return;
-    const data = new FormData(form);
-    const spaceId = String(data.get("space_id") ?? "");
-    const name = String(data.get("name") ?? "").trim();
-    const kind = String(data.get("kind") ?? "");
-    const kinds = new Set(["general","development","creative","legal","business","research"]);
-    if (!mcpProjectOnboarding.spaces.some(space => space.space_id === spaceId)
-        || name.length < 1 || name.length > 120 || /[\u0000-\u001f\u007f]/.test(name)
-        || !kinds.has(kind)) return;
-    if (!window.confirm(
-      `${tx("Criar projeto MCP")} — ${name}?\n\n${tx("Criar o projeto não conecta GitHub, não vincula o dispositivo e não concede permissões.")}`
-    )) return;
-
-    const revision = ++mcpProjectRevision;
-    const owner = session;
-    const deviceId = mcpProjectDevice;
-    mcpProjectCreating = true;
-    mcpProjectNotice = "";
-    renderContent();
-    let posted = false;
-    try {
-      posted = true;
-      const created = await account.createMcpProject({
-        space_id:spaceId, name, kind, confirm:"create_project",
-      });
-      if (revision !== mcpProjectRevision || session !== owner || !signedIn()
-          || mcpProjectDevice !== deviceId) return;
-      const confirmed = await account.readMcpProjectOnboarding(deviceId);
-      if (revision !== mcpProjectRevision || session !== owner || !signedIn()) return;
-      if (!confirmed.projects.some(project => project.project_id === created.project_id
-          && project.space_id === spaceId))
-        throw new Error("mcp-owner-project-create-not-reflected");
-      mcpProjectOnboarding = confirmed;
-      mcpProjectStatus = "ready";
-      mcpProjectNotice = "Projeto criado e verificado. O próximo passo continua sendo conectar um repositório GitHub verificado.";
-    } catch {
-      if (revision !== mcpProjectRevision || session !== owner || !signedIn()) return;
-      if (posted) {
-        // Safe reconciliation only. Never replay an uncertain Project POST.
-        try {
-          const reconciled = await account.readMcpProjectOnboarding(deviceId);
-          if (revision !== mcpProjectRevision || session !== owner || !signedIn()) return;
-          mcpProjectOnboarding = reconciled;
-          mcpProjectStatus = "ready";
-          mcpProjectNotice = "O resultado da criação não foi confirmado. O estado foi consultado novamente; revise os projetos antes de tentar outra criação.";
-        } catch {
-          mcpProjectOnboarding = null;
-          mcpProjectStatus = "unavailable";
-          mcpProjectNotice = "A criação não foi confirmada e o estado atual não pôde ser consultado. Nenhuma nova tentativa será feita automaticamente.";
-        }
-      }
-    } finally {
-      if (revision === mcpProjectRevision && session === owner && signedIn()) {
-        mcpProjectCreating = false;
-        if (state.section === "dispositivos") renderContent();
-      }
-    }
-  }
-
-  async function requestMcpProjectDeviceBinding(control) {
-    if (mcpProjectBinding || mcpProjectCreating || mcpProjectGrantCreating
-        || mcpGithubConnecting || mcpGithubSelecting
-        || !signedIn() || mcpProjectStatus !== "ready" || !mcpProjectOnboarding
-        || !mcpProjectDevice || mcpProjectDevice !== mcpAuthorityDevice
-        || mcpProjectOnboarding.onboarding_availability?.project_device_binding_enabled !== true) return;
-    const projectId = control.dataset.mcpProjectBind;
-    const project = mcpProjectOnboarding.projects.find(item => item.project_id === projectId);
-    if (!project || project.next_state !== "needs_device_binding"
-        || !project.repository_full_name) return;
-    const deviceId = mcpProjectDevice;
-    const device = mcpDevices?.find(item => item.device_id === deviceId);
-    if (!device) return;
-    if (!window.confirm(
-      `${tx("Solicitar vínculo do projeto")} — ${project.name} / ${device.name}?\n\n${tx("A Conta apenas solicita o vínculo. O Runtime deste dispositivo precisa confirmar o projeto local; nenhuma permissão é concedida agora.")}`
-    )) return;
-
-    const revision = ++mcpProjectRevision;
-    const owner = session;
-    mcpProjectBinding = true;
-    mcpProjectNotice = "";
-    renderContent();
-    let posted = false;
-    try {
-      posted = true;
-      const intent = await account.requestMcpProjectDeviceBinding({
-        project_id:projectId,
-        device_id:deviceId,
-        confirm:"bind_project_device",
-      });
-      if (revision !== mcpProjectRevision || session !== owner || !signedIn()
-          || mcpProjectDevice !== deviceId) return;
-      mcpProjectBindingIntent = intent;
-      mcpProjectNotice = "Pedido de vínculo confirmado. O Runtime precisa reconhecer o projeto local e concluir o vínculo antes de qualquer grant.";
-    } catch {
-      if (revision !== mcpProjectRevision || session !== owner || !signedIn()) return;
-      if (posted) {
-        // Safe reconciliation only. Never replay an uncertain binding POST.
-        try {
-          const reconciled = await account.readMcpProjectOnboarding(deviceId);
-          if (revision !== mcpProjectRevision || session !== owner || !signedIn()) return;
-          mcpProjectOnboarding = reconciled;
-          mcpProjectStatus = "ready";
-          const current = reconciled.projects.find(item => item.project_id === projectId);
-          if (current?.next_state === "ready_without_grants") {
-            mcpProjectBindingIntent = null;
-            mcpProjectNotice = "Vínculo do dispositivo confirmado pela Platform. As autorizações de projeto continuam uma etapa explícita e separada.";
-          } else {
-            mcpProjectBindingIntent = null;
-            mcpProjectNotice = "O pedido de vínculo não foi confirmado. O estado foi consultado novamente; revise o projeto antes de outra tentativa.";
-          }
-        } catch {
-          mcpProjectOnboarding = null;
-          mcpProjectStatus = "unavailable";
-          mcpProjectBindingIntent = null;
-          mcpProjectNotice = "O pedido de vínculo não foi confirmado e o estado atual não pôde ser consultado. Nenhuma nova tentativa será feita automaticamente.";
-        }
-      }
-    } finally {
-      if (revision === mcpProjectRevision && session === owner && signedIn()) {
-        mcpProjectBinding = false;
-        if (state.section === "dispositivos") renderContent();
-      }
-    }
-  }
-
-  async function createMcpProjectGrant(form) {
-    if (mcpProjectGrantCreating || mcpProjectCreating || mcpProjectBinding
-        || mcpRevoking || mcpCentralSelecting || mcpGithubConnecting || mcpGithubSelecting
-        || !signedIn() || mcpProjectStatus !== "ready" || !mcpProjectOnboarding
-        || mcpAuthorityStatus !== "ready" || !mcpAuthority
-        || !mcpProjectDevice || mcpProjectDevice !== mcpAuthorityDevice) return;
-    const projectId = form.dataset.mcpProjectGrantForm;
-    const spaceId = form.dataset.mcpProjectSpace;
-    const project = mcpProjectOnboarding.projects.find(item =>
-      item.project_id === projectId && item.space_id === spaceId);
-    if (!project || project.next_state !== "ready_without_grants"
-        || project.space_device_execute !== true || project.project_device_bound !== true
-        || !project.repository_full_name) return;
-
-    const data = new FormData(form);
-    const clientId = String(data.get("client_id") ?? "");
-    const profileKey = String(data.get("profile_key") ?? "");
-    const unbounded = data.get("unbounded") === "on";
-    const localExpiry = String(data.get("valid_until") ?? "").trim();
-    const client = mcpAuthority.clients.find(item => item.client_id === clientId);
-    if (!client || !["project-native-terminal","project-native-process","project-blender-control","project-continuity"].includes(profileKey))
-      return;
-    let validUntil = null;
-    if (!unbounded) {
-      if (!localExpiry) {
-        mcpProjectNotice = "Escolha uma data de expiração ou marque Sem expiração.";
-        renderContent();
-        return;
-      }
-      const timestamp = Date.parse(localExpiry);
-      const now = Date.now();
-      if (!Number.isFinite(timestamp) || timestamp <= now
-          || timestamp > now + 365 * 24 * 60 * 60 * 1000) {
-        mcpProjectNotice = "A validade precisa estar no futuro e dentro de um ano.";
-        renderContent();
-        return;
-      }
-      validUntil = new Date(timestamp).toISOString();
-    }
-
-    const device = mcpDevices?.find(item => item.device_id === mcpProjectDevice);
-    const profileLabel = profileKey === "project-native-terminal"
-      ? tx("Terminal do projeto") : profileKey === "project-native-process"
-        ? tx("Processos do projeto") : profileKey === "project-continuity"
-          ? tx("Continuidade do projeto") : tx("Blender do projeto");
-    const expiryLabel = validUntil
-      ? new Date(validUntil).toLocaleString(i18n.getLocale()) : tx("Sem expiração");
-    if (!window.confirm(
-      `${tx("Autorizar ações do projeto")} — ${project.name}?\n\n${client.client_name} · ${profileLabel}\n${tx("Validade")}: ${expiryLabel}\n${device?.name || mcpProjectDevice}`
-    )) return;
-
-    const revision = ++mcpProjectGrantRevision;
-    const owner = session;
-    const deviceId = mcpProjectDevice;
-    mcpProjectGrantCreating = true;
-    mcpProjectNotice = "";
-    renderContent();
-    const expected = {
-      device_id:deviceId, client_id:clientId, space_id:spaceId, project_id:projectId,
-      profile_key:profileKey, valid_until:validUntil,
-    };
-    try {
-      const receipt = await account.createMcpProjectGrant({
-        ...expected, confirm:"authorize_project",
-      });
-      if (revision !== mcpProjectGrantRevision || session !== owner || !signedIn()
-          || mcpProjectDevice !== deviceId) return;
-      const confirmed = await account.readMcpAuthority(deviceId);
-      if (revision !== mcpProjectGrantRevision || session !== owner || !signedIn()) return;
-      const exact = confirmed.grant_groups.filter(group =>
-        group.grant_group_id === receipt.grant_group_id
-          && group.client_id === clientId && group.profile_key === profileKey
-          && group.scope_kind === "project" && group.space_id === spaceId
-          && group.project_id === projectId && group.client_consent_active
-          && (validUntil === null ? group.valid_until === null
-            : group.valid_until !== null
-              && Date.parse(group.valid_until) === Date.parse(validUntil)));
-      if (exact.length !== 1) throw new Error("mcp-project-grant-not-reflected");
-      mcpAuthority = confirmed;
-      mcpAuthorityStatus = "ready";
-      resetMcpCentral();
-      mcpProjectNotice = "Autorização do projeto criada e verificada na Platform.";
-    } catch {
-      if (revision !== mcpProjectGrantRevision || session !== owner || !signedIn()) return;
-      // Never replay an uncertain grant POST. Reconcile only by reading the
-      // canonical authority and accept success only for one exact scoped grant.
-      try {
-        const reconciled = await account.readMcpAuthority(deviceId);
-        if (revision !== mcpProjectGrantRevision || session !== owner || !signedIn()) return;
-        const matching = reconciled.grant_groups.filter(group =>
-          group.client_id === clientId && group.profile_key === profileKey
-            && group.scope_kind === "project" && group.space_id === spaceId
-            && group.project_id === projectId && group.client_consent_active
-            && (validUntil === null ? group.valid_until === null
-              : group.valid_until !== null
-                && Date.parse(group.valid_until) === Date.parse(validUntil)));
-        mcpAuthority = reconciled;
-        mcpAuthorityStatus = "ready";
-        resetMcpCentral();
-        mcpProjectNotice = matching.length === 1
-          ? "A resposta do POST foi incerta, mas a autorização exata foi confirmada pela leitura canônica."
-          : "A autorização não foi confirmada. O estado foi consultado novamente; revise antes de tentar outra ação.";
-      } catch {
-        mcpAuthority = null;
-        mcpAuthorityStatus = "unavailable";
-        mcpProjectNotice = "A autorização não foi confirmada e o estado atual não pôde ser consultado. Nenhuma nova tentativa será feita automaticamente.";
-      }
-    } finally {
-      if (revision === mcpProjectGrantRevision && session === owner && signedIn()) {
-        mcpProjectGrantCreating = false;
-        if (state.section === "dispositivos") renderContent();
-      }
-    }
-  }
-
-  async function authorizeMcpDeviceDevGrant(control) {
-    if (mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating
-        || !signedIn() || mcpAuthorityStatus!=="ready" || !mcpAuthority) return;
-    const deviceId=control.dataset.mcpDevice;
-    const clientId=control.dataset.mcpClient;
-    const profile=control.dataset.mcpProfile;
-    const device=mcpDevices?.find(d=>d.device_id===deviceId
-      && d.channel==="development" && d.state==="active");
-    const client=mcpAuthority.clients.find(c=>c.client_id===clientId);
-    if (!device || !client || deviceId!==mcpAuthorityDevice
-        || deviceId!==mcpAuthority.device_id
-        || !["full-computer-control","ordax-surface-control","repository-catalog-read","device-blender-control"].includes(profile)
-        || mcpAuthority.grant_groups.some(g=>g.client_id===clientId
-          && g.scope_kind==="device" && g.profile_key===profile)) return;
-    const label=profile==="full-computer-control" ? "controle completo do computador"
-      : profile==="repository-catalog-read" ? "leitura do catálogo de repositórios"
-        : profile==="device-blender-control"
-        ? "controle do Blender neste dispositivo"
-        : "controle da Surface";
-    if (!window.confirm(tx("Autorizar")+" "+label+" — "+client.client_name+" / "+
-      device.name+"?\n\n"+tx("Somente neste dispositivo DEV. Persistente até revogação, sem herdar privilégios de outros computadores."))) return;
+  async function revokeMcpApp(control) {
+    if (mcpRevoking || !signedIn() || mcpAuthorityStatus!=="ready" || !mcpAuthority) return;
+    const deviceId=control.dataset.mcpDevice, clientId=control.dataset.mcpClient;
+    if(deviceId!==mcpAuthorityDevice || deviceId!==mcpAuthority.device_id) return;
+    const groups=mcpAuthority.grant_groups.filter(g=>
+      g.client_id===clientId && g.client_consent_active);
+    if(!groups.length) return;
+    const client=mcpAuthority.clients.find(item=>item.client_id===clientId);
+    const device=mcpDevices?.find(item=>item.device_id===deviceId);
+    const appName=client?.client_name || clientId;
+    const deviceName=device?.name || deviceId;
+    if(!window.confirm(i18n.t("account.devices.confirmRevokeApp",{
+      appName,deviceName,
+    }))) return;
     const revision=++mcpAuthorityRevision;
     mcpRevoking=true;mcpRevocationNotice="";renderContent();
     try {
-      const receipt=await account.createMcpDeviceDevGrant({
-        device_id:deviceId,client_id:clientId,profile_key:profile,
-        confirm:"authorize_device_dev",
+      for(const group of groups) await account.revokeMcpGrant({
+        device_id:deviceId,client_id:clientId,grant_group_id:group.grant_group_id,confirm:"revogar",
       });
-      if (revision!==mcpAuthorityRevision || !signedIn()
-          || mcpAuthorityDevice!==deviceId) return;
+      if(revision!==mcpAuthorityRevision || !signedIn()) return;
       const confirmed=await account.readMcpAuthority(deviceId);
-      if (revision!==mcpAuthorityRevision || !signedIn()) return;
-      if (confirmed.grant_groups.filter(g=>g.grant_group_id===receipt.grant_group_id
-          && g.client_id===clientId && g.profile_key===profile
-          && g.scope_kind==="device" && g.client_consent_active===true).length!==1)
-        throw Error("mcp-owner-device-dev-grant-not-reflected");
-      mcpAuthority=confirmed;mcpAuthorityStatus="ready";resetMcpCentral();
-      mcpRevocationNotice="Autorização DEV confirmada na Platform para este dispositivo.";
+      if(revision!==mcpAuthorityRevision || !signedIn()) return;
+      if(confirmed.grant_groups.some(g=>g.client_id===clientId && g.client_consent_active))
+        throw Error("mcp-owner-app-revoke-not-reflected");
+      mcpAuthority=confirmed;mcpAuthorityStatus="ready";
+      mcpRevocationNotice="Aplicativo desconectado.";
     } catch {
-      if (revision!==mcpAuthorityRevision || !signedIn()) return;
+      if(revision!==mcpAuthorityRevision || !signedIn()) return;
       mcpAuthority=null;mcpAuthorityStatus="unavailable";
-      mcpRevocationNotice="Não foi possível confirmar o grant. Consulte novamente antes de tentar outra ação.";
+      mcpRevocationNotice="Não foi possível confirmar a desconexão. Atualize a lista antes de tentar novamente.";
     } finally {
-      if (revision===mcpAuthorityRevision && signedIn()) {
+      if(revision===mcpAuthorityRevision && signedIn()) {
         mcpRevoking=false;
-        if (state.section==="dispositivos") renderContent();
+        if(state.section==="dispositivos") renderContent();
       }
     }
   }
-
-  async function reauthorizeMcpDeviceGrant(control) {
-    if (mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating
-        || !signedIn() || mcpAuthorityStatus !== "ready" || !mcpAuthority) return;
-    const deviceId = control.dataset.mcpDevice;
-    const clientId = control.dataset.mcpClient;
-    const groupId = control.dataset.mcpGroup;
-    const grant = mcpAuthority.grant_groups.find(g => g.grant_group_id === groupId
-      && g.client_id === clientId && g.scope_kind === "device"
-      && g.client_consent_active === true);
-    if (deviceId !== mcpAuthorityDevice || deviceId !== mcpAuthority.device_id || !grant) return;
-    const device = mcpDevices?.find(d => d.device_id === deviceId);
-    const client = mcpAuthority.clients.find(c => c.client_id === clientId);
-    const clientName = client?.client_name || clientId;
-    if (!window.confirm(`${tx("Reautorizar perfil")} — ${clientName} / ${device?.name || deviceId}?\n\n${tx("A Platform aplicará novamente o mesmo perfil canônico atual. Nenhuma capability é escolhida no navegador.")}`)) return;
-    const revision = ++mcpAuthorityRevision;
-    mcpRevoking = true;
-    mcpRevocationNotice = "";
-    renderContent();
+  async function revokeMcpComputer(control) {
+    if(mcpRevoking || !signedIn() || mcpDevicesStatus!=="ready") return;
+    const deviceId=control.dataset.mcpDeviceId;
+    const device=mcpDevices?.find(item=>item.device_id===deviceId);
+    if(!device) return;
+    if(!window.confirm(i18n.t("account.devices.confirmRevokeComputer",{
+      deviceName:device.name,deviceId:device.device_id,
+    }))) return;
+    const revision=++mcpDevicesRevision;
+    mcpRevoking=true;mcpRevocationNotice="";renderContent();
     try {
-      const receipt = await account.reauthorizeMcpGrant({
-        device_id:deviceId, client_id:clientId, grant_group_id:groupId, confirm:"reauthorize",
-      });
-      if (revision !== mcpAuthorityRevision || !signedIn()
-          || mcpAuthorityDevice !== deviceId) return;
-      const confirmed = await account.readMcpAuthority(deviceId);
-      if (revision !== mcpAuthorityRevision || !signedIn()) return;
-      const replacement = confirmed.grant_groups.find(g =>
-        g.grant_group_id === receipt.grant_group_id && g.client_id === clientId
-          && g.profile_key === receipt.profile_key && g.scope_kind === "device");
-      if (!replacement || (receipt.grant_group_id !== groupId
-          && confirmed.grant_groups.some(g => g.grant_group_id === groupId)))
-        throw new Error("mcp-owner-reauthorize-not-reflected");
-      mcpAuthority = confirmed;
-      mcpAuthorityStatus = "ready";
-      resetMcpCentral();
-      mcpRevocationNotice = "Perfil reautorizado e verificado pela autoridade canônica.";
+      await account.revokeMcpDevice({device_id:deviceId});
+      if(revision!==mcpDevicesRevision || !signedIn()) return;
+      mcpDevices=(mcpDevices||[]).filter(item=>item.device_id!==deviceId);
+      if(mcpAuthorityDevice===deviceId) {
+        mcpAuthorityRevision++;mcpAuthority=null;mcpAuthorityDevice=null;
+        mcpAuthorityStatus="unavailable";mcpRevocationNotice="";
+      }
+      mcpRevocationNotice="Computador revogado.";
+      mcpDevicesStatus="ready";
     } catch {
-      if (revision !== mcpAuthorityRevision || !signedIn()) return;
-      mcpAuthority = null;
-      mcpAuthorityStatus = "unavailable";
-      mcpRevocationNotice = "A reautorização não foi confirmada. Consulte novamente antes de tentar outra ação.";
+      if(revision!==mcpDevicesRevision || !signedIn()) return;
+      mcpRevocationNotice="Não foi possível confirmar a revogação. Atualize a lista.";
     } finally {
-      if (revision === mcpAuthorityRevision && signedIn()) {
-        mcpRevoking = false;
-        if (state.section === "dispositivos") renderContent();
+      if(revision===mcpDevicesRevision && signedIn()) {
+        mcpRevoking=false;
+        if(state.section==="dispositivos") renderContent();
       }
     }
   }
-
-  async function revokeMcpDeviceGrant(control) {
-    if (mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating
-        || !signedIn() || mcpAuthorityStatus !== "ready" || !mcpAuthority) return;
-    const deviceId = control.dataset.mcpDevice;
-    const clientId = control.dataset.mcpClient;
-    const groupId = control.dataset.mcpGroup;
-    if (deviceId !== mcpAuthorityDevice || deviceId !== mcpAuthority.device_id
-        || !mcpAuthority.grant_groups.some(g => g.grant_group_id === groupId
-          && g.client_id === clientId)) return;
-    const device = mcpDevices?.find(d => d.device_id === deviceId);
-    const client = mcpAuthority.clients.find(c => c.client_id === clientId);
-    const clientName = client?.client_name || clientId;
-    // Native browser confirmation: the user, not a model or stale device row,
-    // initiates the exact grant mutation. No optimistic revoke or DELETE replay.
-    if (!window.confirm(`${tx("Revogar autorização")} — ${clientName} / ${device?.name || deviceId}?`)) return;
-    const revision = ++mcpAuthorityRevision;
-    mcpRevoking = true;
-    mcpRevocationNotice = "";
-    renderContent();
-    try {
-      await account.revokeMcpGrant({
-        device_id:deviceId, client_id:clientId, grant_group_id:groupId, confirm:"revogar",
-      });
-      if (revision !== mcpAuthorityRevision || !signedIn()
-          || mcpAuthorityDevice !== deviceId) return;
-      // Read back every group from the Platform. Never hide a row merely
-      // because the POST returned 200.
-      const confirmed = await account.readMcpAuthority(deviceId);
-      if (revision !== mcpAuthorityRevision || !signedIn()) return;
-      if (confirmed.grant_groups.some(g => g.grant_group_id === groupId && g.client_id === clientId))
-        throw new Error("mcp-owner-revoke-not-reflected");
-      mcpAuthority = confirmed;
-      mcpAuthorityStatus = "ready";
-      resetMcpCentral();
-      mcpRevocationNotice = "Autorização revogada e verificada.";
-    } catch {
-      if (revision !== mcpAuthorityRevision || !signedIn()) return;
-      mcpAuthority = null;
-      mcpAuthorityStatus = "unavailable";
-      mcpRevocationNotice = "A revogação não foi confirmada. Consulte novamente antes de tentar outra ação.";
-    } finally {
-      if (revision === mcpAuthorityRevision && signedIn()) {
-        mcpRevoking = false;
-        if (state.section === "dispositivos") renderContent();
-      }
-    }
-  }
-
   async function loadMcpDevices() {
     const revision = ++mcpDevicesRevision;
     if (!signedIn()) return;
@@ -1252,309 +609,44 @@
   }
   function mcpDeviceRecords() {
     if (mcpDevicesStatus !== "ready" || !mcpDevices) {
-      return pendingRecords({ caption: "Computadores OrdaX MCP", columns: ["Dispositivo", "Última atividade", "Estado", "Autorizações"],
-        title: mcpDevicesStatus === "loading" ? "Consultando computadores" : "Computadores indisponíveis",
-        description: mcpDevicesStatus === "loading" ? "Consultando a Platform." : "O cadastro não pôde ser verificado. Nenhum resultado será presumido.", iconName: "devices" });
+      return pendingRecords({ caption:"Computadores OrdaX MCP", columns:["Computador","Estado","Ações"],
+        title:mcpDevicesStatus === "loading" ? "Carregando computadores" : "Computadores indisponíveis",
+        description:mcpDevicesStatus === "loading" ? "Consultando dispositivos." : "Não foi possível consultar os dispositivos.",
+        iconName:"devices" });
     }
-    if (!mcpDevices.length) return empty("Nenhum computador registrado", "A Platform confirmou que esta conta não tem dispositivos cadastrados.", "devices", true);
-    return `<table class="records-table"><caption class="sr-only">${tx("Computadores OrdaX MCP")}</caption><thead><tr>${["Dispositivo", "Última atividade", "Estado", "Autorizações"].map(x => `<th scope="col">${tx(x)}</th>`).join("")}</tr></thead><tbody>${mcpDevices.map(device => {
-      const state = device.online ? device.runtime_ready ? "Online · Runtime pronto" : "Online · Runtime não confirmado" : "Offline";
-      const seen = device.last_seen_at ? new Date(device.last_seen_at).toLocaleString(i18n.getLocale()) : "Sem atividade registrada";
-      return `<tr><th scope="row"><strong>${esc(device.name)}</strong><small translate="no">${esc(device.device_id)}</small></th><td>${esc(seen)}</td><td><span class="status-tag${device.online && device.runtime_ready ? " is-verified" : ""}">${tx(state)}</span></td><td>${action("Autorizações", null, { disabled:mcpRevoking || mcpCentralSelecting || mcpProjectCreating || mcpProjectBinding || mcpProjectGrantCreating, small:true, data:`data-mcp-device="${esc(device.device_id)}"` })}</td></tr>`;
-    }).join("")}</tbody></table>`;
-  }
-  function mcpProjectPanel() {
-    if (!mcpAuthorityDevice) return "";
-    const device = mcpDevices?.find(d => d.device_id === mcpAuthorityDevice);
-    if (!device) return "";
-    const notice = mcpProjectNotice
-      ? `<p class="device-revoke-note" role="status">${icon("info")}${tx(mcpProjectNotice)}</p>` : "";
-    if (mcpProjectDevice !== mcpAuthorityDevice || mcpProjectStatus !== "ready"
-        || !mcpProjectOnboarding) {
-      const label = mcpProjectStatus === "loading" && mcpProjectDevice === mcpAuthorityDevice
-        ? "Consultando projetos" : "Projetos indisponíveis";
-      return `<section class="settings-section" aria-labelledby="mcp-projects-heading">
-        <h3 id="mcp-projects-heading">${tx("Projetos MCP")} · ${esc(device.name)}</h3>
-        <p role="status">${tx(label)}</p>${notice}</section>`;
-    }
-
-    const value = mcpProjectOnboarding;
-    const githubConfigured = value.onboarding_availability.github_authorization_configured === true;
-    const bindingEnabled = value.onboarding_availability.project_device_binding_enabled === true;
-    const stateLabels = {
-      needs_github_installation:"GitHub ainda não conectado",
-      needs_repository_selection:"Repositório ainda não selecionado",
-      needs_device_binding:"Dispositivo ainda não vinculado ao projeto",
-      ready_without_grants:"Pronto para autorizações explícitas",
-    };
-    const rows = value.projects.map(project => {
-      const githubReady = mcpGithubStatus === "ready"
-        && mcpGithubCandidates?.project_id === project.project_id;
-      const canAuthorize = ["needs_github_installation","needs_repository_selection"].includes(
-        project.next_state) && !githubReady;
-      const githubControl = canAuthorize
-        ? `<button type="button" class="button outline h-8"
-            data-mcp-github-connect="${esc(project.project_id)}"
-            ${!githubConfigured || mcpGithubConnecting || mcpGithubSelecting || mcpProjectCreating || mcpProjectBinding || mcpProjectGrantCreating ? "disabled" : ""}>
-            ${icon("globe")}${tx(project.next_state === "needs_repository_selection"
-              ? "Verificar GitHub novamente" : "Conectar GitHub")}</button>`
-        : "";
-      const pendingBinding = project.next_state === "needs_device_binding"
-        && mcpProjectBindingIntent?.project_id === project.project_id
-        && mcpProjectBindingIntent.device_id === mcpProjectDevice
-        && Date.parse(mcpProjectBindingIntent.expires_at) > Date.now();
-      const bindingControl = project.next_state === "needs_device_binding"
-        ? `<button type="button" class="button outline h-8"
-            data-mcp-project-bind="${esc(project.project_id)}"
-            ${mcpProjectBinding || mcpProjectCreating || mcpProjectGrantCreating
-              || mcpGithubConnecting || mcpGithubSelecting || pendingBinding || !bindingEnabled ? "disabled" : ""}>
-            ${icon("devices")}${tx(pendingBinding ? "Aguardando Runtime" : "Vincular a este dispositivo")}</button>`
-        : "";
-      const activeProjectGrants = mcpAuthorityStatus === "ready" && mcpAuthority
-        ? mcpAuthority.grant_groups.filter(group =>
-          group.scope_kind === "project"
-            && group.space_id === project.space_id
-            && group.project_id === project.project_id
-            && group.client_consent_active
-            && (group.valid_until === null || Date.parse(group.valid_until) > Date.now()))
-        : [];
-      const grantNames = activeProjectGrants.map(group =>
-        group.profile_key === "project-native-terminal" ? tx("Terminal do projeto")
-          : group.profile_key === "project-native-process" ? tx("Processos do projeto")
-            : group.profile_key === "project-blender-control" ? tx("Blender do projeto")
-              : group.profile_key === "project-continuity" ? tx("Continuidade do projeto")
-                : esc(group.profile_key));
-      const grantSummary = grantNames.length
-        ? `<small class="device-revoke-note">${tx("Autorizações ativas")}: ${grantNames.join(" · ")}</small>`
-        : "";
-      const grantClients = mcpAuthorityStatus === "ready" && mcpAuthority
-        ? mcpAuthority.clients : [];
-      // Duplicate display names are common; select the exact OAuth client.
-      const clientOptions = grantClients.map(client =>
-        `<option value="${esc(client.client_id)}">${esc(client.client_name)} · ${esc(client.client_id)}</option>`).join("");
-      const grantForm = project.next_state === "ready_without_grants" && clientOptions
-        ? `<form data-mcp-project-grant-form="${esc(project.project_id)}"
-            data-mcp-project-space="${esc(project.space_id)}" class="profile-field-group">
-            <div class="form-grid">
-              <label class="form-field"><span>${tx("Cliente OAuth")}</span>
-                <select name="client_id" required>${clientOptions}</select></label>
-              <label class="form-field"><span>${tx("Perfil de acesso")}</span>
-                <select name="profile_key" required>
-                  <option value="project-native-terminal">${tx("Terminal do projeto")}</option>
-                  <option value="project-native-process">${tx("Processos do projeto")}</option>
-                  <option value="project-blender-control">${tx("Blender do projeto")}</option>
-                  <option value="project-continuity">${tx("Continuidade do projeto")}</option>
-                </select></label>
-              <label class="form-field"><span>${tx("Validade")}</span>
-                <input name="valid_until" type="datetime-local" autocomplete="off"></label>
-              <label class="form-field"><span>${tx("Sem expiração")}</span>
-                <input name="unbounded" type="checkbox"></label>
-            </div>
-            <button type="submit" class="button outline h-8"
-              ${mcpProjectGrantCreating || mcpProjectCreating || mcpProjectBinding
-                || mcpGithubConnecting || mcpGithubSelecting || mcpRevoking ? "disabled" : ""}>
-              ${icon("shield")}${tx(mcpProjectGrantCreating ? "Autorizando" : "Autorizar ações")}</button>
-          </form>`
-        : project.next_state === "ready_without_grants"
-          ? `<small class="device-revoke-note">${tx("Nenhum cliente OAuth consentido está disponível para receber um grant de projeto.")}</small>`
-          : "";
-      return `<tr>
-        <th scope="row"><strong>${esc(project.name)}</strong><small translate="no">${esc(project.project_id)}</small></th>
-        <td>${esc(project.kind)}</td>
-        <td>${project.repository_full_name ? `<span translate="no">${esc(project.repository_full_name)}</span>` : tx("Nenhum repositório verificado")}</td>
-        <td><span class="status-tag">${tx(stateLabels[project.next_state] || project.next_state)}</span>
-          ${githubControl}${bindingControl}${grantSummary}${grantForm}</td>
-      </tr>`;
+    const notice=mcpRevocationNotice ? "<p class=\"device-revoke-note\" role=\"status\">"+icon("info")+tx(mcpRevocationNotice)+"</p>" : "";
+    if (!mcpDevices.length) return notice+empty("Nenhum computador conectado","Os computadores conectados ao OrdaX MCP aparecerão aqui.","devices",true);
+    const rows=mcpDevices.map(device => {
+      const state=device.online ? "Online" : "Offline";
+      const controls=action("Aplicativos",null,{disabled:mcpRevoking,small:true,data:"data-mcp-device=\""+esc(device.device_id)+"\""})+" "+action("Revogar computador","close",{disabled:mcpRevoking,small:true,data:"data-mcp-computer-revoke data-mcp-device-id=\""+esc(device.device_id)+"\""});
+      return "<tr><th scope=\"row\"><strong>"+esc(device.name)+"</strong></th><td><span class=\"status-tag"+(device.online ? " is-verified" : "")+"\">"+tx(state)+"</span></td><td>"+controls+"</td></tr>";
     }).join("");
-    const table = value.projects.length
-      ? `<table class="records-table"><caption class="sr-only">${tx("Projetos MCP")}</caption>
-        <thead><tr><th scope="col">${tx("Projeto")}</th><th scope="col">${tx("Tipo")}</th>
-        <th scope="col">${tx("GitHub")}</th><th scope="col">${tx("Próximo passo")}</th></tr></thead>
-        <tbody>${rows}</tbody></table>`
-      : `<p>${tx(value.next_state === "needs_project"
-          ? "Nenhum projeto foi criado neste Space."
-          : "Nenhum projeto MCP foi confirmado.")}</p>`;
-    const options = value.spaces.map(space =>
-      `<option value="${esc(space.space_id)}">${esc(space.name)} · ${esc(space.kind)}</option>`).join("");
-    const form = value.spaces.length ? `<form data-mcp-project-form class="profile-field-group">
-      <p class="panel-description">${tx("Criar um projeto apenas registra o escopo canônico. GitHub, vínculo do dispositivo e grants continuam etapas separadas.")}</p>
-      <div class="form-grid">
-        <label class="form-field"><span>${tx("Space")}</span><select name="space_id" required>${options}</select></label>
-        <label class="form-field"><span>${tx("Nome do projeto")}</span><input name="name" type="text" maxlength="120" required autocomplete="off" placeholder="${tx("Ex.: OrdaX Platform")}"></label>
-        <label class="form-field"><span>${tx("Tipo")}</span><select name="kind" required>
-          <option value="development">${tx("Desenvolvimento")}</option>
-          <option value="general">${tx("Geral")}</option>
-          <option value="creative">${tx("Criativo")}</option>
-          <option value="research">${tx("Pesquisa")}</option>
-          <option value="business">${tx("Negócios")}</option>
-          <option value="legal">${tx("Jurídico")}</option>
-        </select></label>
-      </div>
-      <div class="form-actions"><span>${icon("info")}${tx("Nenhuma permissão é concedida por esta criação.")}</span>
-        <button type="submit" class="button outline h-8"${mcpProjectCreating || mcpProjectBinding || mcpProjectGrantCreating ? " disabled" : ""}>${tx(mcpProjectCreating ? "Criando projeto" : "Criar projeto")}</button>
-      </div>
-    </form>` : `<p class="device-revoke-note">${icon("info")}${tx("Nenhum Space administrável foi confirmado. Crie ou recupere um Space antes de criar um projeto.")}</p>`;
-    const setupNotices = [
-      !githubConfigured
-        ? `<p class="device-revoke-note" role="status">${icon("info")}${tx("A conexão GitHub ainda não está disponível.")}</p>` : "",
-      !bindingEnabled
-        ? `<p class="device-revoke-note" role="status">${icon("info")}${tx("O vínculo de projetos ainda não está disponível na Platform.")}</p>` : "",
-    ].join("");
-    return `<section class="settings-section" aria-labelledby="mcp-projects-heading">
-      <h3 id="mcp-projects-heading">${tx("Projetos MCP")} · ${esc(device.name)}</h3>
-      <p class="panel-description">${tx("O estado abaixo vem da Platform. Um projeto sem GitHub verificado não autoriza execução remota.")}</p>
-      ${table}${form}${setupNotices}${notice}</section>`;
+    return notice+"<table class=\"records-table\"><caption class=\"sr-only\">"+tx("Computadores OrdaX MCP")+"</caption><thead><tr><th scope=\"col\">"+tx("Computador")+"</th><th scope=\"col\">"+tx("Estado")+"</th><th scope=\"col\">"+tx("Ações")+"</th></tr></thead><tbody>"+rows+"</tbody></table>";
   }
-
-  function mcpGithubPanel() {
-    if (!mcpGithubChallenge && !mcpGithubNotice) return "";
-    const notice = mcpGithubNotice
-      ? `<p class="device-revoke-note" role="status">${icon("info")}${tx(mcpGithubNotice)}</p>` : "";
-    if (mcpGithubStatus === "loading") {
-      return `<section class="settings-section" aria-labelledby="mcp-github-heading">
-        <h3 id="mcp-github-heading">${tx("GitHub do projeto")}</h3>
-        <p role="status">${tx("Consultando repositórios GitHub verificados")}</p>${notice}</section>`;
-    }
-    if (mcpGithubStatus !== "ready" || !mcpGithubCandidates) {
-      return notice ? `<section class="settings-section" aria-labelledby="mcp-github-heading">
-        <h3 id="mcp-github-heading">${tx("GitHub do projeto")}</h3>${notice}</section>` : "";
-    }
-    const repositories = mcpGithubCandidates.repositories;
-    const options = repositories.map(repository =>
-      `<option value="${esc(repository.repository_id)}">${esc(repository.repository_full_name)}
-        · ${esc(repository.installation_account_login)}</option>`).join("");
-    const selection = repositories.length
-      ? `<form data-mcp-github-selection class="profile-field-group">
-          <p class="panel-description">${tx("Escolha somente entre os repositórios que o GitHub confirmou para esta autorização.")}</p>
-          <label class="form-field"><span>${tx("Repositório GitHub")}</span>
-            <select name="repository_id" required>${options}</select></label>
-          <div class="form-actions">
-            <span>${icon("info")}${tx("Conectar o repositório não vincula um dispositivo nem concede grants.")}</span>
-            <button type="submit" class="button outline h-8"${mcpGithubSelecting ? " disabled" : ""}>
-              ${tx(mcpGithubSelecting ? "Conectando repositório" : "Conectar repositório")}</button>
-          </div>
-        </form>`
-      : `<p>${tx("Nenhum repositório foi confirmado pelo GitHub nesta autorização.")}</p>`;
-    return `<section class="settings-section" aria-labelledby="mcp-github-heading">
-      <h3 id="mcp-github-heading">${tx("GitHub do projeto")}</h3>
-      <p class="panel-description">${tx("A lista abaixo veio da Platform após verificação server-side no GitHub. IDs de instalação não são aceitos nesta tela.")}</p>
-      ${selection}${notice}</section>`;
-  }
-
   function mcpAuthorityPanel() {
     if (!mcpAuthorityDevice) return "";
-    const device = mcpDevices?.find(d => d.device_id === mcpAuthorityDevice);
+    const device=mcpDevices?.find(d=>d.device_id===mcpAuthorityDevice);
     if (!device) return "";
-    const status = mcpAuthorityStatus;
-    const notice = mcpRevocationNotice ? `<p class="device-revoke-note" role="status">${icon("info")}${tx(mcpRevocationNotice)}</p>` : "";
-    if (status !== "ready" || !mcpAuthority) {
-      return `<section class="settings-section" aria-labelledby="mcp-grants-heading">
-        <h3 id="mcp-grants-heading">${tx("Autorizações de aplicativos")} · ${esc(device.name)}</h3>
-        <p role="status">${tx(status === "loading" ? "Consultando autorizações" : "Autorizações indisponíveis")}</p>
-        ${notice}
-      </section>`;
+    const notice=mcpRevocationNotice ? "<p class=\"device-revoke-note\" role=\"status\">"+icon("info")+tx(mcpRevocationNotice)+"</p>" : "";
+    if(mcpAuthorityStatus!=="ready" || !mcpAuthority) {
+      return "<section class=\"settings-section\" aria-labelledby=\"mcp-apps-heading\"><h3 id=\"mcp-apps-heading\">"+tx("Aplicativos")+" · "+esc(device.name)+"</h3><p role=\"status\">"+tx(mcpAuthorityStatus==="loading" ? "Carregando aplicativos" : "Aplicativos indisponíveis")+"</p>"+notice+"</section>";
     }
-    const grants = mcpAuthority.grant_groups;
-    const rows = grants.map(grant => {
-      const oauthClient = mcpAuthority.clients.find(c => c.client_id === grant.client_id);
-      const label = oauthClient?.client_name || grant.client_id;
-      const expiry = grant.valid_until
-        ? new Date(grant.valid_until).toLocaleString(i18n.getLocale()) : tx("Sem prazo de expiração");
-      const revokedConsent = grant.client_consent_active ? "" : ` · ${tx("Consentimento OAuth inativo")}`;
-      const revokeControl = action("Revogar", "close", {
-        disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,
-        data:`data-mcp-revoke data-mcp-device="${esc(device.device_id)}" data-mcp-client="${esc(grant.client_id)}" data-mcp-group="${esc(grant.grant_group_id)}"`,
-      });
-      const reauthorizeControl = grant.scope_kind === "device" && grant.client_consent_active
-        ? action("Reautorizar", "shield", {
-            disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,
-            data:`data-mcp-reauthorize data-mcp-device="${esc(device.device_id)}" data-mcp-client="${esc(grant.client_id)}" data-mcp-group="${esc(grant.grant_group_id)}"`,
-          }) : "";
-      return `<tr><th scope="row"><strong>${esc(label)}</strong><small translate="no">${esc(grant.client_id)}</small></th>
-        <td>${esc(grant.profile_key)}${revokedConsent}</td><td>${esc(expiry)}</td><td>${reauthorizeControl}${revokeControl}</td></tr>`;
+    const activeClients=[...new Set(mcpAuthority.grant_groups
+      .filter(g=>g.client_consent_active).map(g=>g.client_id))];
+    const rows=activeClients.map(clientId=>{
+      const client=mcpAuthority.clients.find(c=>c.client_id===clientId);
+      const label=client?.client_name || clientId;
+      const groups=mcpAuthority.grant_groups.filter(g=>
+        g.client_id===clientId && g.client_consent_active);
+      const currentlyActive=groups.some(g=>!g.valid_until || Date.parse(g.valid_until)>Date.now());
+      const status=currentlyActive ? "Conectado" : "Expirado";
+      const button=action("Revogar","close",{small:true,disabled:mcpRevoking,data:"data-mcp-app-revoke data-mcp-device=\""+esc(device.device_id)+"\" data-mcp-client=\""+esc(clientId)+"\""});
+      return "<tr><th scope=\"row\"><strong>"+esc(label)+"</strong></th><td><span class=\"status-tag"+(currentlyActive ? " is-verified" : "")+"\">"+tx(status)+"</span></td><td>"+button+"</td></tr>";
     }).join("");
-    const table = grants.length ? `<table class="records-table"><caption class="sr-only">${tx("Autorizações de aplicativos")}</caption>
-      <thead><tr><th scope="col">${tx("Cliente OAuth")}</th><th scope="col">${tx("Perfil de acesso")}</th>
-      <th scope="col">${tx("Validade")}</th><th scope="col">${tx("Revogar")}</th></tr></thead><tbody>${rows}</tbody></table>`
-      : `<p>${tx("Nenhuma autorização ativa para este computador.")}</p>`;
-    const availableClients = mcpAuthority.clients.filter(c =>
-      grants.some(g => g.client_id === c.client_id && g.client_consent_active
-        && (!g.valid_until || Date.parse(g.valid_until) > Date.now())));
-    const centralButtons = availableClients.map(c =>
-      `<button type="button" class="button outline h-8"
-        data-mcp-central-client="${esc(c.client_id)}"${mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating ? " disabled" : ""}>
-        ${icon("plug")}${tx("Vínculo MCP")} · ${esc(c.client_name)}
-        <small translate="no">${esc(c.client_id)}</small></button>`).join("");
-    let centralDetail = "";
-    if (mcpCentralClient) {
-      const target = mcpCentralTargets?.targets.find(t =>
-        t.device_id === mcpAuthorityDevice && t.reported_online && t.runtime_ready);
-      const tickets = mcpCentralSelections?.pending_selections ?? [];
-      const ticket = tickets.length === 1 ? tickets[0] : null;
-      const ready = mcpCentralStatus === "ready" && target
-        && mcpCentralSelections?.count === 1 && ticket
-        && Date.parse(ticket.expires_at) > Date.now();
-      const challengeReceipt = mcpCentralStatus === "ready" && ticket
-        ? `<p class="panel-description"><strong>${tx("Desafio desta conversa — compare com o código do ChatGPT")}:</strong>
-          <code translate="no">${esc(ticket.challenge_id)}</code>
-          <small>${tx("Expira em")} ${esc(new Date(ticket.expires_at).toLocaleString(i18n.getLocale()))}</small></p>`
-        : "";
-      const description = mcpCentralStatus === "loading"
-        ? "Consultando desafios e computadores autorizados."
-        : mcpCentralStatus === "pending"
-          ? "Aguardando confirmação do Runtime."
-          : mcpCentralStatus === "ready"
-            ? !target
-              ? "Este dispositivo não possui grant de ação e Runtime elegível para este novo vínculo."
-              : !ticket
-                ? "Não existe um desafio único e válido aguardando seleção."
-                : "O dispositivo está elegível. Compare o código do desafio com o informado pelo ChatGPT antes de confirmar."
-            : "A criação de vínculo MCP está indisponível.";
-      centralDetail = `<div class="device-revoke-note" role="status">${tx(description)}
-        ${challengeReceipt}
-        ${ready ? action("Confirmar esta instalação para a conversa", "shield", {
-          disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating, small:true,
-          data:`data-mcp-central-select="${esc(mcpCentralClient)}"`,
-        }) : ""}</div>`;
-    }
-    const devButtons = device.channel==="development" && device.state==="active"
-      ? mcpAuthority.clients.map(client => {
-        const controls = ["full-computer-control","ordax-surface-control","repository-catalog-read","device-blender-control"].filter(profile=>
-          !grants.some(g=>g.client_id===client.client_id && g.scope_kind==="device"
-            && g.profile_key===profile)).map(profile=>
-          action(profile==="full-computer-control"
-            ? "Autorizar controle completo DEV"
-              : profile==="repository-catalog-read" ? "Autorizar catálogo de repositórios DEV"
-                : profile==="device-blender-control"
-                ? "Autorizar controle do Blender DEV"
-                : "Autorizar controle da Surface DEV",
-            "shield",{
-              disabled:mcpRevoking || mcpCentralSelecting || mcpProjectGrantCreating,
-              small:true,
-              data:'data-mcp-dev-grant data-mcp-device="'+esc(device.device_id)
-                +'" data-mcp-client="'+esc(client.client_id)
-                +'" data-mcp-profile="'+esc(profile)+'"',
-            })).join("");
-        return controls ? `<div class="profile-field-group">
-          <p class="device-revoke-note">${tx("Cliente OAuth")}: <strong>${esc(client.client_name)}</strong>
-            <code translate="no">${esc(client.client_id)}</code></p>
-          <div class="panel-actions">${controls}</div></div>` : "";
-      }).join("")
-      : "";
-    const devPanel = devButtons
-      ? '<section aria-label="'+esc(tx("Autorizações DEV"))+'">'+devButtons+'</section>'
-      : "";
-    const centralPanel = availableClients.length
-      ? `<div class="panel-actions" aria-label="${tx("Vínculo MCP Owner")}">
-        <p>${tx("Selecione o cliente OAuth autorizado somente para um desafio pendente. O vínculo confirmado persiste na Platform até revogação explícita; offline, heartbeat atrasado ou reinício não escolhem outra instalação.")}</p>
-        <div>${centralButtons}</div></div>${centralDetail}`
-      : "";
-    const centralNotice = mcpCentralNotice
-      ? `<p class="device-revoke-note" role="status">${icon("info")}${tx(mcpCentralNotice)}</p>` : "";
-    return `<section class="settings-section" aria-labelledby="mcp-grants-heading">
-      <h3 id="mcp-grants-heading">${tx("Autorizações de aplicativos")} · ${esc(device.name)}</h3>
-      <p class="panel-description">${tx("Reautorizar reaplica o mesmo perfil canônico atual; revogar remove apenas o grant selecionado, sem desconectar outros computadores.")}</p>
-      ${table}${devPanel}${centralPanel}${centralNotice}${notice}</section>`;
+    const table=activeClients.length
+      ? "<table class=\"records-table\"><caption class=\"sr-only\">"+tx("Aplicativos conectados")+"</caption><thead><tr><th scope=\"col\">"+tx("Aplicativo")+"</th><th scope=\"col\">"+tx("Estado")+"</th><th scope=\"col\">"+tx("Ação")+"</th></tr></thead><tbody>"+rows+"</tbody></table>"
+      : "<p>"+tx("Nenhum aplicativo conectado neste computador.")+"</p>";
+    return "<section class=\"settings-section\" aria-labelledby=\"mcp-apps-heading\"><h3 id=\"mcp-apps-heading\">"+tx("Aplicativos")+" · "+esc(device.name)+"</h3>"+table+notice+"</section>";
   }
   function field(label, placeholder, type = "text", capabilityId = "", { id = "", hint = "" } = {}) {
     const emailAvailable = capabilityId === "accountEmail" && capabilityState(capabilityId).status === "verified";
@@ -1746,21 +838,16 @@
           <div class="empty-state" role="status">
             <span class="empty-icon">${icon("lock")}</span>
             <h3>${tx("Entre na sua Conta OrdaX")}</h3>
-            <p>${tx("A lista de computadores e suas autorizações só fica disponível depois que você entrar. Nenhum dispositivo foi consultado ou presumido.")}</p>
+            <p>${tx("A lista de computadores conectados ao OrdaX MCP aparece depois que você entrar.")}</p>
             <a class="button primary" href="/login/">${tx("Entrar na conta")}</a>
           </div>
         </section>`
       : `<section class="settings-section device-list" aria-labelledby="devices-heading">
-          ${panelHeading("Computadores OrdaX MCP", { id: "devices-heading", iconName: "devices", tone: "cyan", end: mcpDevicesStatus === "ready" ? '<span class="status-tag is-verified">Verificado</span>' : capabilityBadge("osDevices") })}
-          <p class="panel-description">${tx("Veja computadores registrados na Platform. Presença online não significa permissão de controle remoto.")}</p>
-          <p class="device-scope">${tx("Identidade do dispositivo, saúde do Runtime e grants dos aplicativos são estados distintos.")}</p>
+          ${panelHeading("Computadores OrdaX MCP", { id: "devices-heading", iconName: "devices", tone: "cyan" })}
+          <p class="panel-description">${tx("Computadores e aplicativos conectados ao OrdaX MCP.")}</p>
           ${mcpDeviceRecords()}
           ${mcpAuthorityPanel()}
-          ${mcpProjectPanel()}
-          ${mcpGithubPanel()}
-          <p class="device-revoke-note" id="device-revoke-note">${icon("info")}${tx("Revogar um grant OAuth não desliga nem remove o computador. A ação exige confirmação e verificação pela Platform.")}</p>
-          <div class="panel-actions device-actions">${link("integracoes", "", "text-link", `${tx("Ver autorizações de aplicativos")}${icon("arrow-right")}`)}${link("atividade", "", "text-link", `${tx(byId.get("atividade").title)}${icon("arrow-right")}`)}</div>
-        </section>${relatedAreas(["seguranca", "atividade"], "Proteção e histórico da conta")}`;
+        </section>`;
     return `${sessionSection({ related: "seguranca" })}${sessionContent}`;
   }
   async function downloadAccountData() {
@@ -2005,14 +1092,9 @@
     if (!byId.has(requested)) requested = "visao-geral";
     const changed = requested !== state.section;
     state.section = requested;
-    if (changed && requested === "dispositivos" && signedIn()
-        && !mcpRevoking && !mcpCentralSelecting && !mcpProjectCreating && !mcpProjectBinding
-        && !mcpProjectGrantCreating && !mcpGithubConnecting && !mcpGithubSelecting) {
-      // In-flight Owner selection must retain its exact POST receipt. A
-      // section revisit cannot reset the revision and permit a second choice.
-      // A new idle visit must re-read the Platform, never show old Owner grants
-      // as if they were still active; no polling and no duplicate SSOT.
-      // An in-flight revoke keeps its revision and performs its own readback.
+    if (changed && requested === "dispositivos" && signedIn() && !mcpRevoking) {
+      // A new visit re-reads the Platform instead of showing stale device
+      // or app state. An in-flight revoke keeps its own revision and read-back.
       mcpDevicesRevision += 1;
       mcpDevices = null;
       mcpDevicesStatus = "unavailable";
@@ -2021,8 +1103,6 @@
       mcpAuthorityDevice = null;
       mcpAuthorityStatus = "unavailable";
       mcpRevocationNotice = "";
-      resetMcpProjectOnboarding();
-      resetMcpCentral();
     }
     closeMore();
     if (dialog.open) dialog.close();
@@ -2030,8 +1110,6 @@
     renderContent({ focus: !initial });
     if (["assinatura", "visao-geral"].includes(state.section) && signedIn() && subscriptionStatus === "unavailable") void loadSubscription();
     if (state.section === "dispositivos" && signedIn() && mcpDevicesStatus === "unavailable") void loadMcpDevices();
-    if (state.section === "dispositivos" && signedIn() && mcpGithubChallenge
-        && mcpGithubStatus === "unavailable") void loadMcpGithubCandidates();
     if (changed || !initial) window.scrollTo({ top: 0, behavior: "instant" });
     if (contentAnchor) document.getElementById("conteudo").focus({ preventScroll: true });
   }
@@ -2106,34 +1184,17 @@
     } else if (control.matches("[data-profile-save]")) {
       event.preventDefault();
       if (!layoutPreview) void saveDisplayName();
-    } else if (control.matches("[data-mcp-project-bind]")) {
+    } else if (control.matches("[data-mcp-computer-revoke]")) {
       event.preventDefault();
-      if (!layoutPreview) void requestMcpProjectDeviceBinding(control);
-    } else if (control.matches("[data-mcp-github-connect]")) {
-      event.preventDefault();
-      if (!layoutPreview) void startMcpGithubAuthorization(control);
-    } else if (control.matches("[data-mcp-central-select]")) {
-      event.preventDefault();
-      if (!layoutPreview) void selectMcpCentralDevice(control);
-    } else if (control.matches("[data-mcp-central-client]")) {
-      event.preventDefault();
-      if (!layoutPreview) void loadMcpCentralClient(control.dataset.mcpCentralClient);
-    } else if (control.matches("[data-mcp-dev-grant]")) {
-      event.preventDefault();
-      if (!layoutPreview) void authorizeMcpDeviceDevGrant(control);
-    } else if (control.matches("[data-mcp-device]") &&
-        !control.matches("[data-mcp-revoke],[data-mcp-reauthorize]")) {
+      if (!layoutPreview) void revokeMcpComputer(control);
+    } else if (control.matches("[data-mcp-device]")) {
       event.preventDefault();
       if (!layoutPreview) {
         void loadMcpAuthority(control.dataset.mcpDevice);
-        void loadMcpProjectOnboarding(control.dataset.mcpDevice);
       }
-    } else if (control.matches("[data-mcp-reauthorize]")) {
+    } else if (control.matches("[data-mcp-app-revoke]")) {
       event.preventDefault();
-      if (!layoutPreview) void reauthorizeMcpDeviceGrant(control);
-    } else if (control.matches("[data-mcp-revoke]")) {
-      event.preventDefault();
-      if (!layoutPreview) void revokeMcpDeviceGrant(control);
+      if (!layoutPreview) void revokeMcpApp(control);
     } else if (control.matches("[data-refresh-session]")) { if (!layoutPreview) void account.refreshSession(); }
     else if (control.matches("[data-open-dialog]")) openDialog(control.dataset.openDialog);
     else if (control.matches("[data-close-dialog]")) dialog.close();
@@ -2167,24 +1228,6 @@
       if (dialog.open) dialog.close(); closeMore();
       if (control.getAttribute("href") === location.hash) route();
     }
-  });
-  document.addEventListener("submit", event => {
-    const grantForm = event.target?.closest?.("[data-mcp-project-grant-form]");
-    if (grantForm) {
-      event.preventDefault();
-      if (!layoutPreview) void createMcpProjectGrant(grantForm);
-      return;
-    }
-    const githubForm = event.target?.closest?.("[data-mcp-github-selection]");
-    if (githubForm) {
-      event.preventDefault();
-      if (!layoutPreview) void selectMcpGithubRepository(githubForm);
-      return;
-    }
-    const form = event.target?.closest?.("[data-mcp-project-form]");
-    if (!form) return;
-    event.preventDefault();
-    if (!layoutPreview) void createMcpProject(form);
   });
   document.addEventListener("input", event => {
     if (event.target.id === "dialog-search") { state.searchQuery = event.target.value; document.getElementById("search-results").innerHTML = searchResults(); updateSearchStatus(); }
@@ -2290,17 +1333,8 @@
         mcpAuthorityStatus = "unavailable";
         mcpRevoking = false;
         mcpRevocationNotice = "";
-        mcpProjectGrantCreating = false;
-        mcpProjectGrantRevision += 1;
-        resetMcpProjectOnboarding();
-        resetMcpCentral();
-        if (mcpGithubSession !== session) {
-          mcpGithubSession = session;
-          resetMcpGithubSession();
-        }
         if (signedIn() && state.section === "dispositivos") {
           void loadMcpDevices();
-          if (mcpGithubChallenge) void loadMcpGithubCandidates();
         }
       }
       renderSession();

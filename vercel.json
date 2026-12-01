@@ -69,7 +69,7 @@
       "destination": "/api/oauth-consent"
     },
     {
-      "source": "/account/:path*",
+      "source": "/account/mcp/authority",
       "has": [
         {
           "type": "query",
@@ -77,29 +77,7 @@
           "value": "(?<ordaxDeviceId>[^&]{1,200})"
         }
       ],
-      "destination": "/api/account-proxy?ordax_path=/account/:path*&device_id=:ordaxDeviceId"
-    },
-    {
-      "source": "/account/:path*",
-      "has": [
-        {
-          "type": "query",
-          "key": "client_id",
-          "value": "(?<ordaxClientId>[^&]{1,200})"
-        }
-      ],
-      "destination": "/api/account-proxy?ordax_path=/account/:path*&client_id=:ordaxClientId"
-    },
-    {
-      "source": "/account/:path*",
-      "has": [
-        {
-          "type": "query",
-          "key": "challenge_id",
-          "value": "(?<ordaxChallengeId>[^&]{1,200})"
-        }
-      ],
-      "destination": "/api/account-proxy?ordax_path=/account/:path*&challenge_id=:ordaxChallengeId"
+      "destination": "/api/account-proxy?ordax_path=/account/mcp/authority&device_id=:ordaxDeviceId"
     },
     {
       "source": "/auth/:path*",

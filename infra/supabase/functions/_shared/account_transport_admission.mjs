@@ -36,18 +36,7 @@ const PUBLIC_ACCOUNT_ROUTES = new Map([
   ["/account/mcp/devices", Object.freeze({ method: "GET", preActivation: false })],
   ["/account/mcp/authority", Object.freeze({ method: "GET", preActivation: false })],
   ["/account/mcp/revoke", Object.freeze({ method: "POST", preActivation: false })],
-  ["/account/mcp/reauthorize", Object.freeze({ method: "POST", preActivation: false })],
-  ["/account/mcp/device-grants", Object.freeze({ method: "POST", preActivation: false })],
-  ["/account/mcp/project-grants", Object.freeze({ method: "POST", preActivation: false })],
-  ["/account/mcp/central-targets", Object.freeze({ method: "GET", preActivation: false })],
-  ["/account/mcp/central-selections", Object.freeze({ method: "GET", preActivation: false })],
-  ["/account/mcp/project-onboarding", Object.freeze({ method: "GET", preActivation: false })],
-  ["/account/mcp/project-onboarding/projects", Object.freeze({ method: "POST", preActivation: false })],
-  ["/account/mcp/project-onboarding/device-binding-intents", Object.freeze({ method: "POST", preActivation: false })],
-  ["/account/mcp/github/authorization-challenges", Object.freeze({ method: "POST", preActivation: false })],
-  ["/account/mcp/github/callback", Object.freeze({ method: "GET", preActivation: false })],
-  ["/account/mcp/github/repository-candidates", Object.freeze({ method: "GET", preActivation: false })],
-  ["/account/mcp/github/repository-selections", Object.freeze({ method: "POST", preActivation: false })],
+  ["/account/mcp/device-revoke", Object.freeze({ method: "POST", preActivation: false })],
   ["/account/space-members", Object.freeze({ method: "GET", preActivation: true })],
   ["/account/space-actor-capability", Object.freeze({ method: "GET", preActivation: true })],
   ["/account/space-membership-actions", Object.freeze({ method: "POST", preActivation: false })],
@@ -66,30 +55,20 @@ export function isPublicBridgeRoute(method, pathname) {
       || pathname.length > 2048 || !pathname.startsWith("/")
       || pathname.includes("\\") || pathname.includes("\0")
       || pathname.includes("?") || pathname.includes("#")) return false;
-  if (pathname === "/account/mcp/central-selections" && method === "POST") return true;
   const exactAccountRoute = PUBLIC_ACCOUNT_ROUTES.get(pathname);
   if (exactAccountRoute) return exactAccountRoute.method === method;
   return PUBLIC_ALLOWED_PREFIXES.some(prefix => pathname.startsWith(prefix));
 }
 
-// The Owner MCP console may be released for *existing, authenticated*
-// accounts without enabling public account registration or unrelated Account
-// features. Derive the exact route/method list from the ONE public bridge
-// catalog, and require the separate Owner release flag at the caller.
-// Device inventory and Owner-controlled permissions are a core Account
-// capability for EXISTING authenticated users. The one shared transport
-// allowlist is still exact by method/path; the downstream Account session,
-// Platform Owner identity, per-device consent and CSRF remain mandatory.
-// No Project, GitHub, public registration or native root is released here.
+// The public Account computer console exposes only inventory, scoped app
+// authority and explicit app/computer revocation for existing authenticated
+// users. Project/GitHub/central onboarding remains outside this browser bridge.
+// Platform Owner identity, Account session and CSRF remain mandatory.
 const RELEASED_OWNER_DEVICE_ROUTES = new Set([
   "GET /account/mcp/devices",
   "GET /account/mcp/authority",
   "POST /account/mcp/revoke",
-  "POST /account/mcp/reauthorize",
-  "POST /account/mcp/device-grants",
-  "GET /account/mcp/central-targets",
-  "GET /account/mcp/central-selections",
-  "POST /account/mcp/central-selections",
+  "POST /account/mcp/device-revoke",
 ]);
 
 export function isReleasedOwnerDeviceConsoleRoute(method, pathname) {

@@ -11,14 +11,13 @@ const devices = source.slice(start, end);
 test("anonymous device page explains sign-in instead of reporting a false unavailable inventory", () => {
   assert.match(devices, /session\.status === "anonymous"/);
   assert.match(devices, /Entre na sua Conta OrdaX/);
-  assert.match(devices, /A lista de computadores e suas autorizações só fica disponível depois que você entrar/);
+  assert.match(devices, /A lista de computadores conectados ao OrdaX MCP aparece depois que você entrar/);
   assert.match(devices, /href="\/login\/"/);
-  assert.match(devices, /Nenhum dispositivo foi consultado ou presumido/);
 });
 
 test("authenticated device page retains the canonical Platform inventory and Owner controls", () => {
   assert.match(devices, /mcpDeviceRecords\(\)/);
   assert.match(devices, /mcpAuthorityPanel\(\)/);
-  assert.match(devices, /mcpProjectPanel\(\)/);
-  assert.match(devices, /mcpGithubPanel\(\)/);
+  assert.doesNotMatch(devices, /mcpProjectPanel|mcpGithubPanel|mcpProjectOnboarding/);
+  assert.doesNotMatch(source, /mcpProjectPanel|mcpGithubPanel|data-mcp-project|data-mcp-github/);
 });

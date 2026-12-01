@@ -7,7 +7,7 @@ import {
 } from "../_shared/auth_rate_limit.mjs";
 import { readBoundedBody } from "../_shared/bounded_body.mjs";
 import { ACCOUNT_MCP_USAGE_PATH, readAccountMcpUsage } from "../_shared/account_mcp_usage.mjs";
-import { ACCOUNT_MCP_DEVICES_PATH, ACCOUNT_MCP_AUTHORITY_PATH, ACCOUNT_MCP_REVOKE_PATH, ACCOUNT_MCP_REAUTHORIZE_PATH, ACCOUNT_MCP_DEVICE_GRANTS_PATH, ACCOUNT_MCP_PROJECT_GRANTS_PATH, ACCOUNT_MCP_CENTRAL_TARGETS_PATH, ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH, ACCOUNT_MCP_PROJECT_ONBOARDING_PATH, ACCOUNT_MCP_PROJECTS_PATH, ACCOUNT_MCP_PROJECT_BINDING_INTENTS_PATH, ACCOUNT_MCP_GITHUB_CHALLENGES_PATH, ACCOUNT_MCP_GITHUB_CALLBACK_PATH, ACCOUNT_MCP_GITHUB_CANDIDATES_PATH, ACCOUNT_MCP_GITHUB_SELECTIONS_PATH, isOwnerUuid, readAccountOwnerDevices, readAccountOwnerAuthority, revokeAccountOwnerGrant, parseAccountOwnerRevoke, reauthorizeAccountOwnerGrant, parseAccountOwnerProfileReauthorization, createAccountOwnerDeviceDevGrant, parseAccountOwnerDeviceDevGrant, createAccountOwnerProjectGrant, parseAccountOwnerProjectGrant, readAccountOwnerCentralTargets, readAccountOwnerCentralSelections, selectAccountOwnerCentralDevice, parseAccountOwnerCentralSelection, readAccountOwnerProjectOnboarding, createAccountOwnerProject, parseAccountOwnerProjectCreate, createAccountOwnerProjectBindingIntent, parseAccountOwnerProjectBindingIntent, startAccountOwnerGithubAuthorization, parseAccountOwnerGithubAuthorizationStart, completeAccountOwnerGithubAuthorization, parseAccountOwnerGithubCallback, readAccountOwnerGithubCandidates, selectAccountOwnerGithubRepository, parseAccountOwnerGithubSelection } from "../_shared/account_mcp_owner.mjs";
+import { ACCOUNT_MCP_DEVICES_PATH, ACCOUNT_MCP_AUTHORITY_PATH, ACCOUNT_MCP_REVOKE_PATH, ACCOUNT_MCP_DEVICE_REVOKE_PATH, ACCOUNT_MCP_REAUTHORIZE_PATH, ACCOUNT_MCP_DEVICE_GRANTS_PATH, ACCOUNT_MCP_PROJECT_GRANTS_PATH, ACCOUNT_MCP_CENTRAL_TARGETS_PATH, ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH, ACCOUNT_MCP_PROJECT_ONBOARDING_PATH, ACCOUNT_MCP_PROJECTS_PATH, ACCOUNT_MCP_PROJECT_BINDING_INTENTS_PATH, ACCOUNT_MCP_GITHUB_CHALLENGES_PATH, ACCOUNT_MCP_GITHUB_CALLBACK_PATH, ACCOUNT_MCP_GITHUB_CANDIDATES_PATH, ACCOUNT_MCP_GITHUB_SELECTIONS_PATH, isOwnerUuid, readAccountOwnerDevices, readAccountOwnerAuthority, revokeAccountOwnerDevice, revokeAccountOwnerGrant, parseAccountOwnerRevoke, reauthorizeAccountOwnerGrant, parseAccountOwnerProfileReauthorization, createAccountOwnerDeviceDevGrant, parseAccountOwnerDeviceDevGrant, createAccountOwnerProjectGrant, parseAccountOwnerProjectGrant, readAccountOwnerCentralTargets, readAccountOwnerCentralSelections, selectAccountOwnerCentralDevice, parseAccountOwnerCentralSelection, readAccountOwnerProjectOnboarding, createAccountOwnerProject, parseAccountOwnerProjectCreate, createAccountOwnerProjectBindingIntent, parseAccountOwnerProjectBindingIntent, startAccountOwnerGithubAuthorization, parseAccountOwnerGithubAuthorizationStart, completeAccountOwnerGithubAuthorization, parseAccountOwnerGithubCallback, readAccountOwnerGithubCandidates, selectAccountOwnerGithubRepository, parseAccountOwnerGithubSelection } from "../_shared/account_mcp_owner.mjs";
 import { verifyTrustedPublicRequestContext } from "../ordax-public-account-gateway/public_request_context.mjs";
 import { accountPrivilegedRpc } from "../_shared/account_privileged_rpc.mjs";
 import { revokeSupabaseLocalSession } from "../_shared/account_local_signout.mjs";
@@ -1397,6 +1397,7 @@ Deno.serve(async (req: Request) => {
   if ((path === ACCOUNT_MCP_DEVICES_PATH && req.method === "GET")
       || (path === ACCOUNT_MCP_AUTHORITY_PATH && req.method === "GET")
       || (path === ACCOUNT_MCP_REVOKE_PATH && req.method === "POST")
+      || (path === ACCOUNT_MCP_DEVICE_REVOKE_PATH && req.method === "POST")
       || (path === ACCOUNT_MCP_REAUTHORIZE_PATH && req.method === "POST")
       || (path === ACCOUNT_MCP_DEVICE_GRANTS_PATH && req.method === "POST")
       || (path === ACCOUNT_MCP_PROJECT_GRANTS_PATH && req.method === "POST")
@@ -1434,6 +1435,27 @@ Deno.serve(async (req: Request) => {
         return json(200, await readAccountOwnerDevices(session.access), session.cookies);
       } catch {
         return error(503, "mcp-owner-devices-unavailable", "Não foi possível consultar dispositivos MCP.");
+      }
+    }
+    if (path === ACCOUNT_MCP_DEVICE_REVOKE_PATH) {
+      if (!publicSiteRequest(req) || !verifyTrustedPublicRequestContext(req).ok)
+        return error(403,"mcp-owner-csrf-denied","Origem da revogação não autorizada.");
+      if (url.search !== "" || (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase() !== "application/json")
+        return error(400,"mcp-owner-device-revoke-invalid","Solicitação inválida.");
+      let input;
+      try {
+        const raw=await boundedBody(req);
+        if(raw.length>1024) throw new Error("too-large");
+        input=JSON.parse(raw);
+      } catch {
+        return error(400,"mcp-owner-device-revoke-invalid","Solicitação inválida.");
+      }
+      if (!input || Object.keys(input).join(",")!=="device_id" || !isOwnerUuid(input.device_id))
+        return error(400,"mcp-owner-device-revoke-invalid","Computador inválido.");
+      try {
+        return json(200,await revokeAccountOwnerDevice(session.access,input.device_id),session.cookies);
+      } catch {
+        return error(503,"mcp-owner-device-revoke-unconfirmed","Não foi possível confirmar a revogação do computador.");
       }
     }
     if (path === ACCOUNT_MCP_AUTHORITY_PATH) {

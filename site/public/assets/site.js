@@ -15,34 +15,14 @@
   const t = (messageId, variables) => i18n.t(messageId, variables);
 
   function sameOriginPath(value, method = "GET") {
-    // The central selection POST has no query; its GET sibling must carry
-    // exactly one OAuth client ID. Keep this distinction at the URL gate.
-    if (value === "/account/mcp/central-selections" && method === "POST") return true;
-    if (value === "/account/mcp/project-grants"
-        || value === "/account/mcp/device-grants"
-        || value === "/account/mcp/reauthorize") return method === "POST";
-    if (value === "/account/mcp/project-onboarding/projects"
-        || value === "/account/mcp/project-onboarding/device-binding-intents") {
+    if (typeof value !== "string") return false;
+    if (value === "/account/mcp/devices") return method === "GET";
+    if (value === "/account/mcp/revoke" || value === "/account/mcp/device-revoke")
       return method === "POST";
-    }
-    if (value === "/account/mcp/github/authorization-challenges"
-        || value === "/account/mcp/github/repository-selections") {
-      return method === "POST";
-    }
-    // Only the exact Owner device/OAuth-client/challenge reads accept a UUID query.
-    // Never allow arbitrary parameters, URL normalization or other Identity routes.
-    if (typeof value === "string" &&
-        /^[/]account[/]mcp[/](?:(?:authority|project-onboarding)[?]device_id|central-(?:targets|selections)[?]client_id|github[/]repository-candidates[?]challenge_id)=[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)) {
-      return true;
-    }
-    // These admin reads require exactly one scoped UUID, not a bare route.
-    if (["/account/mcp/authority","/account/mcp/project-onboarding",
-      "/account/mcp/central-targets","/account/mcp/central-selections",
-      "/account/mcp/github/repository-candidates"].includes(value)) return false;
-    // Keep browser links aligned with the Site catalog's canonical path gate.
-    // Disallow encoded separators/dots, traversals and URL normalization aliases.
+    if (/^\/account\/mcp\/authority\?device_id=[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value))
+      return method === "GET";
+    if (value === "/account/mcp" || value.startsWith("/account/mcp/")) return false;
     return (
-      typeof value === "string" &&
       /^\/[A-Za-z0-9._~/-]+$/.test(value) &&
       !value.includes("//") &&
       !value.split("/").some(part => part === "." || part === "..")
@@ -113,14 +93,7 @@
       "/account/preferences/locale",
       "/account/preferences/communications",
       "/account/mcp/revoke",
-      "/account/mcp/reauthorize",
-      "/account/mcp/device-grants",
-      "/account/mcp/project-grants",
-      "/account/mcp/central-selections",
-      "/account/mcp/project-onboarding/projects",
-      "/account/mcp/project-onboarding/device-binding-intents",
-      "/account/mcp/github/authorization-challenges",
-      "/account/mcp/github/repository-selections",
+      "/account/mcp/device-revoke",
     ].includes(path))) {
       throw new Error("api-method-not-allowed");
     }
@@ -913,124 +886,6 @@
         throw new Error("public-account-session-changed");
       return value;
     },
-    async createMcpProjectGrant(input, signal) {
-      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      // Exact Product Owner profile keys; project scope, grant and client consent remain server-authoritative.
-      const profiles = new Set(["project-native-terminal", "project-native-process", "project-blender-control", "project-continuity"]);
-      const owner = sessionView;
-      if (owner.status !== "authenticated") throw new Error("public-account-session-required");
-      if (!input || Object.keys(input).sort().join(",")
-          !== "client_id,confirm,device_id,profile_key,project_id,space_id,valid_until"
-          || !uuid.test(input.device_id) || !uuid.test(input.client_id)
-          || !uuid.test(input.space_id) || !uuid.test(input.project_id)
-          || !profiles.has(input.profile_key) || input.confirm !== "authorize_project")
-        throw new Error("mcp-owner-project-grant-invalid");
-      let validUntil = null;
-      if (input.valid_until !== null) {
-        if (typeof input.valid_until !== "string" || input.valid_until.length > 64)
-          throw new Error("mcp-owner-project-grant-invalid");
-        const timestamp = Date.parse(input.valid_until);
-        const now = Date.now();
-        if (!Number.isFinite(timestamp) || timestamp <= now
-            || timestamp > now + 365 * 24 * 60 * 60 * 1000)
-          throw new Error("mcp-owner-project-grant-invalid");
-        validUntil = new Date(timestamp).toISOString();
-      }
-      const canonical = {
-        device_id: input.device_id,
-        client_id: input.client_id,
-        space_id: input.space_id,
-        project_id: input.project_id,
-        profile_key: input.profile_key,
-        valid_until: validUntil,
-        confirm: "authorize_project",
-      };
-      const value = await loadJson("/account/mcp/project-grants", signal,
-        { maxBytes: 4096, method: "POST", jsonBody: canonical });
-      const sameExpiry = (a, b) => a === null || b === null
-        ? a === b : Date.parse(a) === Date.parse(b);
-      if (!value || value.ok !== true || value.schema !== "ordax.owner-project-grant/1"
-          || !uuid.test(value.grant_group_id)
-          || value.device_id !== canonical.device_id || value.client_id !== canonical.client_id
-          || value.space_id !== canonical.space_id || value.project_id !== canonical.project_id
-          || value.profile_key !== canonical.profile_key
-          || !sameExpiry(value.valid_until, canonical.valid_until))
-        throw new Error("mcp-owner-project-grant-unconfirmed");
-      if (owner !== sessionView || sessionView.status !== "authenticated")
-        throw new Error("public-account-session-changed");
-      return {
-        ok: true,
-        schema: "ordax.owner-project-grant/1",
-        grant_group_id: value.grant_group_id,
-        device_id: canonical.device_id,
-        client_id: canonical.client_id,
-        space_id: canonical.space_id,
-        project_id: canonical.project_id,
-        profile_key: canonical.profile_key,
-        valid_until: canonical.valid_until,
-      };
-    },
-    async createMcpDeviceDevGrant(input, signal) {
-      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const owner=sessionView;
-      if (owner.status!=="authenticated") throw Error("public-account-session-required");
-      if (!input || Object.keys(input).sort().join(",")!=="client_id,confirm,device_id,profile_key"
-          || !uuid.test(input.device_id) || !uuid.test(input.client_id)
-          || !["full-computer-control","ordax-surface-control","repository-catalog-read","device-blender-control"].includes(input.profile_key)
-          || input.confirm!=="authorize_device_dev")
-        throw Error("mcp-owner-device-dev-grant-invalid");
-      const value=await loadJson("/account/mcp/device-grants",signal,
-        {maxBytes:4096,method:"POST",jsonBody:input});
-      if (!value || value.ok!==true || value.schema!=="ordax.owner-device-dev-grant/1"
-          || !uuid.test(value.grant_group_id)
-          || value.device_id!==input.device_id || value.client_id!==input.client_id
-          || value.profile_key!==input.profile_key || value.valid_until!==null
-          || !Number.isSafeInteger(value.capability_count)
-          || value.capability_count<1 || value.capability_count>256
-          || (input.profile_key==="repository-catalog-read" && value.capability_count!==1))
-        throw Error("mcp-owner-device-dev-grant-unconfirmed");
-      if (owner!==sessionView || sessionView.status!=="authenticated")
-        throw Error("public-account-session-changed");
-      // Return only the exact confirmed Owner receipt; never expose backend
-      // fields, capability internals, paths, or tokens to the public UI.
-      return {
-        ok:true,schema:"ordax.owner-device-dev-grant/1",
-        grant_group_id:value.grant_group_id,device_id:input.device_id,
-        client_id:input.client_id,profile_key:input.profile_key,
-        valid_until:null,capability_count:value.capability_count,
-      };
-    },
-    async reauthorizeMcpGrant(input, signal) {
-      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const owner = sessionView;
-      if (owner.status !== "authenticated") throw new Error("public-account-session-required");
-      if (!input || Object.keys(input).sort().join(",") !== "client_id,confirm,device_id,grant_group_id"
-          || !uuid.test(input.device_id) || !uuid.test(input.client_id)
-          || !uuid.test(input.grant_group_id) || input.confirm !== "reauthorize")
-        throw new Error("mcp-owner-reauthorize-invalid");
-      const value = await loadJson("/account/mcp/reauthorize", signal,
-        { maxBytes: 4096, method: "POST", jsonBody: input });
-      if (!value || value.ok !== true
-          || value.schema !== "ordax.owner-profile-reauthorization/1"
-          || value.device_id !== input.device_id || value.client_id !== input.client_id
-          || value.previous_grant_group_id !== input.grant_group_id
-          || !uuid.test(value.grant_group_id)
-          || typeof value.profile_key !== "string"
-          || !/^[a-z][a-z0-9._-]{1,79}$/.test(value.profile_key)
-          || !(value.valid_until === null || (typeof value.valid_until === "string"
-            && Number.isFinite(Date.parse(value.valid_until))))
-          || !Number.isSafeInteger(value.capability_count) || value.capability_count < 1)
-        throw new Error("mcp-owner-reauthorize-unconfirmed");
-      if (owner !== sessionView || sessionView.status !== "authenticated")
-        throw new Error("public-account-session-changed");
-      return {
-        ok:true,schema:"ordax.owner-profile-reauthorization/1",
-        device_id:value.device_id,client_id:value.client_id,
-        previous_grant_group_id:value.previous_grant_group_id,
-        grant_group_id:value.grant_group_id,profile_key:value.profile_key,
-        valid_until:value.valid_until,capability_count:value.capability_count,
-      };
-    },
     async revokeMcpGrant(input, signal) {
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
       const owner = sessionView;
@@ -1051,268 +906,6 @@
         throw new Error("public-account-session-changed");
       return value;
     },
-    async readMcpCentralTargets(clientId, signal) {
-      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const owner=sessionView;
-      if(owner.status!=="authenticated")throw Error("public-account-session-required");
-      if(!uuid.test(clientId))throw Error("mcp-owner-client-invalid");
-      const value=await loadJson("/account/mcp/central-targets?client_id="+clientId,signal,
-        {maxBytes:8192});
-      if(!value||value.ok!==true||value.schema!=="ordax.owner-central-targets/1"
-          ||value.client_id!==clientId||value.attested!==false
-          ||value.dispatch_authorized!==false
-          ||!Number.isSafeInteger(value.eligible_device_count)
-          ||value.eligible_device_count<0||value.eligible_device_count>25
-          ||!Array.isArray(value.targets)||value.targets.length!==value.eligible_device_count
-          ||new Set(value.targets.map(t=>t?.device_id)).size!==value.targets.length
-          ||!value.targets.every(t=>t&&uuid.test(t.device_id)
-            &&typeof t.reported_online==="boolean"&&typeof t.runtime_ready==="boolean"))
-        throw Error("mcp-owner-central-targets-invalid");
-      if(owner!==sessionView||sessionView.status!=="authenticated")
-        throw Error("public-account-session-changed");
-      return value;
-    },
-    async readMcpCentralSelections(clientId, signal) {
-      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const owner=sessionView;
-      if(owner.status!=="authenticated")throw Error("public-account-session-required");
-      if(!uuid.test(clientId))throw Error("mcp-owner-client-invalid");
-      const value=await loadJson("/account/mcp/central-selections?client_id="+clientId,
-        signal,{maxBytes:8192});
-      if(!value||value.ok!==true||value.schema!=="ordax.owner-central-selections/1"
-          ||value.client_id!==clientId||value.attested!==false
-          ||value.dispatch_authorized!==false
-          ||!Number.isSafeInteger(value.count)||value.count<0||value.count>25
-          ||!Array.isArray(value.pending_selections)
-          ||value.pending_selections.length!==value.count
-          ||new Set(value.pending_selections.map(t=>t?.challenge_id)).size!==value.count
-          ||!value.pending_selections.every(t=>t&&uuid.test(t.challenge_id)
-            &&typeof t.created_at==="string"&&Number.isFinite(Date.parse(t.created_at))
-            &&typeof t.expires_at==="string"&&Number.isFinite(Date.parse(t.expires_at))))
-        throw Error("mcp-owner-central-selections-invalid");
-      if(owner!==sessionView||sessionView.status!=="authenticated")
-        throw Error("public-account-session-changed");
-      return value;
-    },
-    async selectMcpCentralDevice(input, signal) {
-      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const owner=sessionView;
-      if(owner.status!=="authenticated")throw Error("public-account-session-required");
-      if(!input||Object.keys(input).sort().join(",")
-          !=="challenge_id,client_id,confirm,device_id"
-          ||!uuid.test(input.client_id)||!uuid.test(input.challenge_id)
-          ||!uuid.test(input.device_id)||input.confirm!=="selecionar")
-        throw Error("mcp-owner-central-selection-invalid");
-      const value=await loadJson("/account/mcp/central-selections",signal,
-        {maxBytes:4096,method:"POST",jsonBody:input});
-      if(!value||value.ok!==true
-          ||value.schema!=="ordax.owner-central-device-selection/1"
-          ||value.status!=="pending"||value.client_id!==input.client_id
-          ||value.device_id!==input.device_id||value.challenge_id!==input.challenge_id
-          ||value.attested!==false||value.dispatch_authorized!==false
-          ||typeof value.expires_at!=="string"||!Number.isFinite(Date.parse(value.expires_at)))
-        throw Error("mcp-owner-central-selection-unconfirmed");
-      if(owner!==sessionView||sessionView.status!=="authenticated")
-        throw Error("public-account-session-changed");
-      return value;
-    },
-    async readMcpProjectOnboarding(deviceId, signal) {
-      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const kinds=new Set(["general","development","creative","legal","business","research"]);
-      const states=new Set(["needs_github_installation","needs_repository_selection",
-        "needs_device_binding","ready_without_grants"]);
-      const rootStates=new Set(["needs_space","needs_project"]);
-      const repository=/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
-      const owner=sessionView;
-      if(owner.status!=="authenticated")throw Error("public-account-session-required");
-      if(!uuid.test(deviceId))throw Error("mcp-owner-device-invalid");
-      const value=await loadJson("/account/mcp/project-onboarding?device_id="+deviceId,signal,
-        {maxBytes:128*1024});
-      const spaces=value?.spaces,projects=value?.projects;
-      const availability=value?.onboarding_availability;
-      if(!value||value.ok!==true||value.schema!=="ordax.owner-project-onboarding-view/1"
-          ||value.device_id!==deviceId
-          ||!availability||typeof availability.github_authorization_configured!=="boolean"
-          ||typeof availability.project_device_binding_enabled!=="boolean"
-          ||!Array.isArray(spaces)||spaces.length>64
-          ||!Array.isArray(projects)||projects.length>512
-          ||new Set(spaces.map(s=>s?.space_id)).size!==spaces.length
-          ||new Set(projects.map(p=>p?.project_id)).size!==projects.length
-          ||!spaces.every(s=>s&&uuid.test(s.space_id)&&typeof s.name==="string"
-            &&s.name.length>0&&s.name.length<=120&&typeof s.kind==="string"
-            &&s.kind.length>0&&s.kind.length<=80&&s.state==="active")
-          ||!projects.every(p=>p&&uuid.test(p.project_id)&&uuid.test(p.space_id)
-            &&spaces.some(s=>s.space_id===p.space_id)&&typeof p.name==="string"
-            &&p.name.length>0&&p.name.length<=120&&kinds.has(p.kind)&&p.state==="active"
-            &&Number.isSafeInteger(p.github_connection_count)&&p.github_connection_count>=0
-            &&typeof p.space_device_execute==="boolean"&&typeof p.project_device_bound==="boolean"
-            &&states.has(p.next_state)
-            &&(p.repository_full_name===null||(typeof p.repository_full_name==="string"
-              &&p.repository_full_name.length<=220&&repository.test(p.repository_full_name)))
-            &&((p.github_connection_count===1)===(p.repository_full_name!==null)))
-          ||!(value.next_state===null||rootStates.has(value.next_state))
-          ||(value.next_state==="needs_space"&&spaces.length!==0)
-          ||(value.next_state==="needs_project"&&(spaces.length===0||projects.length!==0))
-          ||(value.next_state===null&&(spaces.length===0||projects.length===0)))
-        throw Error("mcp-owner-project-onboarding-invalid");
-      if(owner!==sessionView||sessionView.status!=="authenticated")
-        throw Error("public-account-session-changed");
-      return value;
-    },
-    async createMcpProject(input, signal) {
-      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const kinds=new Set(["general","development","creative","legal","business","research"]);
-      const owner=sessionView;
-      if(owner.status!=="authenticated")throw Error("public-account-session-required");
-      if(!input||Object.keys(input).sort().join(",")!=="confirm,kind,name,space_id"
-          ||!uuid.test(input.space_id)||!kinds.has(input.kind)
-          ||typeof input.name!=="string"||input.name.trim().length<1
-          ||input.name.trim().length>120||/[\u0000-\u001f\u007f]/.test(input.name)
-          ||input.confirm!=="create_project")
-        throw Error("mcp-owner-project-create-invalid");
-      const request={space_id:input.space_id,name:input.name.trim(),
-        kind:input.kind,confirm:"create_project"};
-      const value=await loadJson("/account/mcp/project-onboarding/projects",signal,
-        {maxBytes:4096,method:"POST",jsonBody:request});
-      if(!value||value.ok!==true||value.schema!=="ordax.owner-project-created/1"
-          ||!uuid.test(value.project_id)||value.space_id!==request.space_id
-          ||value.state!=="active"||value.next_state!=="needs_github_installation")
-        throw Error("mcp-owner-project-create-unconfirmed");
-      if(owner!==sessionView||sessionView.status!=="authenticated")
-        throw Error("public-account-session-changed");
-      return value;
-    },
-    async requestMcpProjectDeviceBinding(input, signal) {
-      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const owner=sessionView;
-      if(owner.status!=="authenticated")throw Error("public-account-session-required");
-      if(!input||Object.keys(input).sort().join(",")!=="confirm,device_id,project_id"
-          ||!uuid.test(input.project_id)||!uuid.test(input.device_id)
-          ||input.confirm!=="bind_project_device")
-        throw Error("mcp-owner-project-binding-intent-invalid");
-      const value=await loadJson("/account/mcp/project-onboarding/device-binding-intents",signal,
-        {maxBytes:4096,method:"POST",jsonBody:input});
-      if(!value||value.ok!==true
-          ||value.schema!=="ordax.owner-project-device-binding-intent/1"
-          ||!uuid.test(value.intent_id)
-          ||value.project_id!==input.project_id||value.device_id!==input.device_id
-          ||typeof value.expires_at!=="string"||!Number.isFinite(Date.parse(value.expires_at))
-          ||value.next_state!=="awaiting_device_confirmation")
-        throw Error("mcp-owner-project-binding-intent-unconfirmed");
-      if(owner!==sessionView||sessionView.status!=="authenticated")
-        throw Error("public-account-session-changed");
-      return {
-        ok:true,
-        schema:"ordax.owner-project-device-binding-intent/1",
-        intent_id:value.intent_id,
-        project_id:value.project_id,
-        device_id:value.device_id,
-        expires_at:value.expires_at,
-        next_state:"awaiting_device_confirmation",
-      };
-    },
-    async startMcpGithubAuthorization(projectId, signal) {
-      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const owner=sessionView;
-      if(owner.status!=="authenticated")throw Error("public-account-session-required");
-      if(!uuid.test(projectId))throw Error("mcp-owner-github-project-invalid");
-      const value=await loadJson("/account/mcp/github/authorization-challenges",signal,
-        {maxBytes:8192,method:"POST",jsonBody:{project_id:projectId,confirm:"connect_github"}});
-      if(!value||value.ok!==true
-          ||value.schema!=="ordax.owner-github-authorization-challenge/1"
-          ||!uuid.test(value.challenge_id)||value.project_id!==projectId
-          ||typeof value.expires_at!=="string"||!Number.isFinite(Date.parse(value.expires_at)))
-        throw Error("mcp-owner-github-start-unconfirmed");
-      let authorization,install;
-      try {
-        authorization=new URL(value.authorization_url);
-        install=new URL(value.install_url);
-      } catch { throw Error("mcp-owner-github-start-unconfirmed"); }
-      const expected=new Set(["allow_signup","client_id","code_challenge","code_challenge_method",
-        "prompt","redirect_uri","state"]);
-      const stateValue=authorization.searchParams.get("state")||"";
-      let callback;
-      try { callback=new URL(authorization.searchParams.get("redirect_uri")||""); }
-      catch { throw Error("mcp-owner-github-start-unconfirmed"); }
-      if(authorization.protocol!=="https:"||authorization.hostname!=="github.com"
-          ||authorization.port||authorization.pathname!=="/login/oauth/authorize"
-          ||authorization.username||authorization.password||authorization.hash
-          ||authorization.searchParams.size!==expected.size
-          ||[...authorization.searchParams.keys()].some(key=>!expected.has(key))
-          ||!/^[A-Za-z0-9_.-]{8,160}$/.test(authorization.searchParams.get("client_id")||"")
-          ||!/^[A-Za-z0-9_-]{43}$/.test(authorization.searchParams.get("code_challenge")||"")
-          ||authorization.searchParams.get("code_challenge_method")!=="S256"
-          ||callback.protocol!=="https:"||callback.hostname!=="ordax.com.br"||callback.port
-          ||callback.pathname!=="/account/mcp/github/callback"
-          ||callback.search||callback.hash||callback.username||callback.password
-          ||authorization.searchParams.get("allow_signup")!=="false"
-          ||authorization.searchParams.get("prompt")!=="select_account"
-          ||!new RegExp("^"+value.challenge_id.replace(/-/g,"\\-")+"\\.[A-Za-z0-9_-]{43}$")
-            .test(stateValue)
-          ||install.protocol!=="https:"||install.hostname!=="github.com"||install.port
-          ||!/^[/]apps[/][A-Za-z0-9-]+[/]installations[/]new$/.test(install.pathname)
-          ||install.search||install.hash||install.username||install.password)
-        throw Error("mcp-owner-github-start-unconfirmed");
-      if(owner!==sessionView||sessionView.status!=="authenticated")
-        throw Error("public-account-session-changed");
-      return {...value,authorization_url:authorization.toString(),install_url:install.toString()};
-    },
-    async readMcpGithubCandidates(challengeId, signal) {
-      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const providerId=/^[1-9][0-9]{0,18}$/;
-      const repository=/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
-      const login=/^[A-Za-z0-9-]{1,100}$/;
-      const owner=sessionView;
-      if(owner.status!=="authenticated")throw Error("public-account-session-required");
-      if(!uuid.test(challengeId))throw Error("mcp-owner-github-challenge-invalid");
-      const value=await loadJson("/account/mcp/github/repository-candidates?challenge_id="+challengeId,
-        signal,{maxBytes:128*1024});
-      if(!value||value.ok!==true||value.schema!=="ordax.owner-github-repository-candidates/1"
-          ||value.challenge_id!==challengeId||!uuid.test(value.project_id)
-          ||!Array.isArray(value.repositories)||value.repositories.length>500
-          ||new Set(value.repositories.map(r=>r?.repository_id)).size!==value.repositories.length
-          ||!value.repositories.every(r=>r&&providerId.test(r.repository_id)
-            &&BigInt(r.repository_id)<=9223372036854775807n
-            &&typeof r.repository_full_name==="string"&&r.repository_full_name.length<=200
-            &&repository.test(r.repository_full_name)
-            &&(r.default_branch===null||(typeof r.default_branch==="string"
-              &&r.default_branch.length>=1&&r.default_branch.length<=255
-              &&!/[\u0000-\u001f\u007f]/.test(r.default_branch)))
-            &&typeof r.installation_account_login==="string"&&login.test(r.installation_account_login))
-          ||typeof value.expires_at!=="string"||!Number.isFinite(Date.parse(value.expires_at)))
-        throw Error("mcp-owner-github-candidates-invalid");
-      if(owner!==sessionView||sessionView.status!=="authenticated")
-        throw Error("public-account-session-changed");
-      return value;
-    },
-    async selectMcpGithubRepository(input, signal) {
-      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const providerId=/^[1-9][0-9]{0,18}$/;
-      const repository=/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
-      const owner=sessionView;
-      if(owner.status!=="authenticated")throw Error("public-account-session-required");
-      if(!input||Object.keys(input).sort().join(",")!=="challenge_id,confirm,repository_id"
-          ||!uuid.test(input.challenge_id)||!providerId.test(input.repository_id)
-          ||BigInt(input.repository_id)>9223372036854775807n
-          ||input.confirm!=="select_repository")
-        throw Error("mcp-owner-github-selection-invalid");
-      const value=await loadJson("/account/mcp/github/repository-selections",signal,
-        {maxBytes:8192,method:"POST",jsonBody:input});
-      if(!value||value.ok!==true||value.schema!=="ordax.owner-github-repository-selected/1"
-          ||value.challenge_id!==input.challenge_id||!uuid.test(value.connection_id)
-          ||!uuid.test(value.project_id)||value.repository_id!==input.repository_id
-          ||typeof value.repository_full_name!=="string"||value.repository_full_name.length>200
-          ||!repository.test(value.repository_full_name)
-          ||!(value.default_branch===null||(typeof value.default_branch==="string"
-            &&value.default_branch.length>=1&&value.default_branch.length<=255
-            &&!/[\u0000-\u001f\u007f]/.test(value.default_branch)))
-          ||value.state!=="active"||value.next_state!=="needs_device_binding")
-        throw Error("mcp-owner-github-selection-unconfirmed");
-      if(owner!==sessionView||sessionView.status!=="authenticated")
-        throw Error("public-account-session-changed");
-      return value;
-    },
-    // Reuse Account's authenticated same-origin transport: no Product tokens in JS.
     async readMcpDevices(signal) {
       const owner = sessionView;
       if (owner.status !== "authenticated") throw new Error("public-account-session-required");
@@ -1342,6 +935,22 @@
       sessionObservers.add(observer);
       try { observer(sessionView); } catch { console.error("public-account-view-failed"); }
       return () => sessionObservers.delete(observer);
+    },
+    async revokeMcpDevice(input, signal) {
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      const owner=sessionView;
+      if(owner.status!=="authenticated") throw new Error("public-account-session-required");
+      if(!input || Object.keys(input).join(",")!=="device_id" || !uuid.test(input.device_id))
+        throw new Error("mcp-owner-device-revoke-invalid");
+      const value=await loadJson("/account/mcp/device-revoke",signal,
+        {maxBytes:4096,method:"POST",jsonBody:input});
+      if(!value || value.ok!==true || value.schema!=="ordax.owner-mcp-device-revocation/1"
+          || value.revoked!==true || value.device_id!==input.device_id
+          || !Number.isSafeInteger(value.grants_revoked) || value.grants_revoked<0)
+        throw new Error("mcp-owner-device-revoke-unconfirmed");
+      if(owner!==sessionView || sessionView.status!=="authenticated")
+        throw new Error("public-account-session-changed");
+      return value;
     },
     bindProfileMenu(trigger, options) {
       return attachProfileMenu(trigger, { accountRoute: options?.accountRoute, publicView: sessionView });
