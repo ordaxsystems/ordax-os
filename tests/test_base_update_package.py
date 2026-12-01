@@ -102,6 +102,31 @@ class BaseUpdatePackageTests(unittest.TestCase):
         with self.assertRaisesRegex(PACKAGE.PackageError, "provenance"):
             self.build()
 
+    def test_stager_accepts_assembled_signed_archive_shape(self):
+        self.build()
+        stage_path = ROOT / "bootstrap/base-update/stage.py"
+        stage_spec = importlib.util.spec_from_file_location("ordax_base_update_stage", stage_path)
+        stage = importlib.util.module_from_spec(stage_spec)
+        assert stage_spec.loader is not None
+        stage_spec.loader.exec_module(stage)
+        candidate = stage._candidate_descriptor_from_signed_archive(
+            self.out, sha(self.out), self.out.stat().st_size
+        )
+        self.assertEqual(candidate["$schema"], "prototype-ordax.base-update-candidate/2")
+        self.assertEqual(candidate["stable_base_sha256"], sha(self.base))
+        self.assertEqual(candidate["kernel_sha256"], sha(self.kernel))
+        self.assertEqual(candidate["initramfs_sha256"], sha(self.initramfs))
+
+    def test_package_bytes_are_reproducible(self):
+        self.build()
+        second = self.root / "second-system.tar"
+        PACKAGE.build_package(
+            self.base, self.kernel, self.initramfs,
+            self.stable_prov, self.kernel_prov, self.initramfs_prov,
+            second, COMMIT,
+        )
+        self.assertEqual(self.out.read_bytes(), second.read_bytes())
+
     def test_refuses_to_overwrite_existing_system_tar(self):
         self.out.write_bytes(b"protected")
         with self.assertRaisesRegex(PACKAGE.PackageError, "overwrite"):
