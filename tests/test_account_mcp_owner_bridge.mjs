@@ -190,12 +190,12 @@ test("one Account activation grants all 49 computer capabilities and confirms Pl
   const result=await activateAccountOwnerDevice(access,
     {device_id:device,confirm:"activate_computer"},transport([
       {...inventory,devices:[{...row,channel:"stable-mvp"}]},before,
-      {ok:true,scope_kind:"device",grant_group_id:created.grant_group_id,capability_count:49},
+      {ok:true,scope_kind:"device",grant_group_id:created.grant_group_id,capability_count:50},
       after,
     ],calls));
   assert.deepEqual(result,{ok:true,schema:"ordax.owner-mcp-device-activation/1",
     activated:true,device_id:device,client_count:1,granted_count:1,
-    already_active_count:0,capability_count:49});
+    already_active_count:0,capability_count:50});
   assert.deepEqual(calls.map(call=>call.options.method),["GET","GET","POST","GET"]);
   assert.deepEqual(JSON.parse(calls[2].options.body),{
     device_id:device,client_id:client,profile_key:"full-computer-control",
