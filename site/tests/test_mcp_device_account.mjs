@@ -7,8 +7,12 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("../public/assets/site.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const start = source.indexOf("    async readMcpDevices(signal) {");
 const end = source.indexOf("\n    },\n    subscribe(observer)", start);
+const activationStart = source.indexOf("    async activateMcpDevice(input, signal) {");
+const activationEnd = source.indexOf("\n    },\n    async revokeMcpDevice", activationStart);
 assert.ok(start > 0 && end > start, "Account MCP device port missing");
+assert.ok(activationStart > 0 && activationEnd > activationStart, "Account computer activation port missing");
 const body = source.slice(start + "    async readMcpDevices(signal) {".length, end);
+const activationBody = source.slice(activationStart + "    async activateMcpDevice(input, signal) {".length, activationEnd);
 
 function harness(session, transport) {
   return new Function("loadJson", "initial", `let sessionView = initial;
@@ -32,6 +36,8 @@ test("same-origin gate exposes only exact MCP computer console routes",()=>{
   assert.equal(sameOriginPath(authority,"POST"),false);
   assert.equal(sameOriginPath("/account/mcp/revoke","POST"),true);
   assert.equal(sameOriginPath("/account/mcp/device-revoke","POST"),true);
+  assert.equal(sameOriginPath("/account/mcp/device-activate","POST"),true);
+  assert.equal(sameOriginPath("/account/mcp/device-activate","GET"),false);
   for(const route of [
     "/account/mcp/central-targets","/account/mcp/central-selections",
     "/account/mcp/project-onboarding","/account/mcp/project-onboarding/projects",
@@ -55,7 +61,7 @@ test("same-origin gate exposes only exact MCP computer console routes",()=>{
 
 test("Account JSON transport exposes only app and computer revocation as MCP mutations",()=>{
   assert.match(source,/if \(!sameOriginPath\(path, method\)\) throw new Error\("api-path-invalid"\)/);
-  for(const route of ["/account/mcp/revoke","/account/mcp/device-revoke"])
+  for(const route of ["/account/mcp/revoke","/account/mcp/device-revoke","/account/mcp/device-activate"])
     assert.equal(source.includes('"'+route+'"'),true,route);
   for(const route of [
     "/account/mcp/project-grants","/account/mcp/device-grants","/account/mcp/reauthorize",
