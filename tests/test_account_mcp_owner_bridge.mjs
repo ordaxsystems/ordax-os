@@ -3,12 +3,11 @@ import test from "node:test";
 import {readFileSync} from "node:fs";
 import {isPublicBridgeRoute,isPublicAccountPreActivationRoute,isReleasedOwnerDeviceConsoleRoute} from "../infra/supabase/functions/_shared/account_transport_admission.mjs";
 import {
-  ACCOUNT_MCP_DEVICES_PATH, ACCOUNT_MCP_AUTHORITY_PATH, ACCOUNT_MCP_REVOKE_PATH, ACCOUNT_MCP_DEVICE_REVOKE_PATH,
-  ACCOUNT_MCP_REAUTHORIZE_PATH, ACCOUNT_MCP_DEVICE_GRANTS_PATH, ACCOUNT_MCP_PROJECT_GRANTS_PATH,
+  ACCOUNT_MCP_DEVICES_PATH, ACCOUNT_MCP_AUTHORITY_PATH, ACCOUNT_MCP_DEVICE_REVOKE_PATH,
+  ACCOUNT_MCP_DEVICE_ACTIVATION_PATH, ACCOUNT_MCP_PROJECT_GRANTS_PATH,
   OWNER_MCP_DEVICES_URL, validateAccountOwnerDevices,validateAccountOwnerAuthority,
-  readAccountOwnerDevices,readAccountOwnerAuthority,revokeAccountOwnerDevice,revokeAccountOwnerGrant,parseAccountOwnerRevoke,
-  parseAccountOwnerProfileReauthorization,reauthorizeAccountOwnerGrant,
-  parseAccountOwnerDeviceDevGrant,createAccountOwnerDeviceDevGrant,
+  readAccountOwnerDevices,readAccountOwnerAuthority,revokeAccountOwnerDevice,revokeAccountOwnerGrant,
+  parseAccountOwnerDeviceActivation,activateAccountOwnerDevice,
   parseAccountOwnerProjectGrant,createAccountOwnerProjectGrant,
   ACCOUNT_MCP_CENTRAL_TARGETS_PATH,ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH,
   readAccountOwnerCentralTargets,readAccountOwnerCentralSelections,
@@ -65,15 +64,16 @@ const transport=(responses,calls=[])=>async (url,options)=>{
 
 test("computer revoke route is a released authenticated Owner action",()=>{
   assert.equal(isReleasedOwnerDeviceConsoleRoute("POST",ACCOUNT_MCP_DEVICE_REVOKE_PATH),true);
+  assert.equal(isReleasedOwnerDeviceConsoleRoute("POST",ACCOUNT_MCP_DEVICE_ACTIVATION_PATH),true);
   assert.equal(isReleasedOwnerDeviceConsoleRoute("GET",ACCOUNT_MCP_DEVICE_REVOKE_PATH),false);
 });
 
-test("MCP Owner bridge exposes only inventory, authority, app revoke and computer revoke",()=>{
+test("MCP Owner bridge exposes only inventory, authority, activation and computer revoke",()=>{
   const allowed=[
     ["GET",ACCOUNT_MCP_DEVICES_PATH],
     ["GET",ACCOUNT_MCP_AUTHORITY_PATH],
-    ["POST",ACCOUNT_MCP_REVOKE_PATH],
     ["POST",ACCOUNT_MCP_DEVICE_REVOKE_PATH],
+    ["POST",ACCOUNT_MCP_DEVICE_ACTIVATION_PATH],
   ];
   for(const [method,path] of allowed) {
     assert.equal(isPublicBridgeRoute(method,path),true);
@@ -81,8 +81,9 @@ test("MCP Owner bridge exposes only inventory, authority, app revoke and compute
     assert.equal(isPublicBridgeRoute(method==="GET"?"POST":"GET",path),false);
   }
   const retired=[
-    ["POST",ACCOUNT_MCP_REAUTHORIZE_PATH],
-    ["POST",ACCOUNT_MCP_DEVICE_GRANTS_PATH],
+    ["POST","/account/mcp/revoke"],
+    ["POST","/account/mcp/reauthorize"],
+    ["POST","/account/mcp/device-grants"],
     ["POST",ACCOUNT_MCP_PROJECT_GRANTS_PATH],
     ["GET",ACCOUNT_MCP_CENTRAL_TARGETS_PATH],
     ["GET",ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH],
@@ -169,30 +170,32 @@ test("Authority read ties every group to the requested device",async()=>{
   }]},device),null);
   assert.deepEqual(await readAccountOwnerAuthority(access,device,transport([authority])),result);
 });
-test("Owner DEV grants only a specific device/client through the canonical Platform",async()=>{
-  const input={device_id:device,client_id:client,profile_key:"full-computer-control",
-    confirm:"authorize_device_dev"};
-  assert.deepEqual(parseAccountOwnerDeviceDevGrant(input),{
-    device_id:device,client_id:client,profile_key:"full-computer-control",
-  });
+test("Account activation accepts only the exact selected computer confirmation",async()=>{
+  const input={device_id:device,confirm:"activate_computer"};
+  assert.deepEqual(parseAccountOwnerDeviceActivation(input),input);
   for(const bad of [
-    {...input,confirm:"ok"}, {...input,profile_key:"project-native-terminal"},
-    {...input,capabilities:["computer.terminal_exec"]},
-    {...input,valid_until:null}, {...input,device_id:"bad"},
-  ]) assert.equal(parseAccountOwnerDeviceDevGrant(bad),null);
-  const existing={...authority.grant_groups[0],profile_key:"computer-observe"};
+    {...input,confirm:"yes"},{...input,client_id:client},
+    {...input,profile_key:"computer-observe"},{...input,device_id:"bad"},
+  ]) assert.equal(parseAccountOwnerDeviceActivation(bad),null);
+  await assert.rejects(activateAccountOwnerDevice(access,{...input,confirm:"yes"},
+    transport([])),/activation-invalid/);
+});
+
+test("one Account activation grants all 49 computer capabilities and confirms Platform readback",async()=>{
+  const before={...authority,grant_groups:[]};
   const created={...authority.grant_groups[0],
     grant_group_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"};
-  const before={...authority,grant_groups:[existing]};
-  const after={...authority,grant_groups:[existing,created]};
+  const after={...authority,grant_groups:[created]};
   const calls=[];
-  const receipt=await createAccountOwnerDeviceDevGrant(access,input,transport([
-    inventory,before,{ok:true,scope_kind:"device",
-      grant_group_id:created.grant_group_id,capability_count:38},after,
-  ],calls));
-  assert.deepEqual(receipt,{ok:true,schema:"ordax.owner-device-dev-grant/1",
-    device_id:device,client_id:client,profile_key:"full-computer-control",
-    grant_group_id:created.grant_group_id,capability_count:38,valid_until:null});
+  const result=await activateAccountOwnerDevice(access,
+    {device_id:device,confirm:"activate_computer"},transport([
+      {...inventory,devices:[{...row,channel:"stable-mvp"}]},before,
+      {ok:true,scope_kind:"device",grant_group_id:created.grant_group_id,capability_count:50},
+      after,
+    ],calls));
+  assert.deepEqual(result,{ok:true,schema:"ordax.owner-mcp-device-activation/1",
+    activated:true,device_id:device,client_count:1,granted_count:1,
+    already_active_count:0,capability_count:50});
   assert.deepEqual(calls.map(call=>call.options.method),["GET","GET","POST","GET"]);
   assert.deepEqual(JSON.parse(calls[2].options.body),{
     device_id:device,client_id:client,profile_key:"full-computer-control",
@@ -200,143 +203,28 @@ test("Owner DEV grants only a specific device/client through the canonical Platf
   });
 });
 
-test("Owner DEV device grants refuse Stable, duplicates and nonconsented clients",async()=>{
-  const input={device_id:device,client_id:client,profile_key:"ordax-surface-control",
-    confirm:"authorize_device_dev"};
-  let calls=[];
-  await assert.rejects(createAccountOwnerDeviceDevGrant(access,input,
-    transport([{...inventory,devices:[{...row,channel:"stable-mvp"}]}],calls)));
-  assert.equal(calls.length,1);
-  calls=[];
-  const prior={...authority,grant_groups:[{...authority.grant_groups[0],
-    profile_key:"ordax-surface-control"}]};
-  await assert.rejects(createAccountOwnerDeviceDevGrant(access,input,
-    transport([inventory,prior],calls)));
-  assert.deepEqual(calls.map(call=>call.options.method),["GET","GET"]);
-  calls=[];
-  await assert.rejects(createAccountOwnerDeviceDevGrant(access,input,
-    transport([inventory,{...authority,clients:[]}],calls)));
-  assert.deepEqual(calls.map(call=>call.options.method),["GET","GET"]);
-});
-
-test("repository catalog DEV grant uses the existing confirmed device Owner flow",async()=>{
-  const input={device_id:device,client_id:client,
-    profile_key:"repository-catalog-read",confirm:"authorize_device_dev"};
-  assert.deepEqual(parseAccountOwnerDeviceDevGrant(input),{
-    device_id:device,client_id:client,profile_key:"repository-catalog-read",
-  });
-  const created={...authority.grant_groups[0],profile_key:"repository-catalog-read",
-    grant_group_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"};
-  const after={...authority,grant_groups:[...authority.grant_groups,created]};
+test("repeated activation is idempotent and does not issue another grant",async()=>{
   const calls=[];
-  const result=await createAccountOwnerDeviceDevGrant(access,input,
-    transport([inventory,authority,{ok:true,scope_kind:"device",
-      grant_group_id:created.grant_group_id,capability_count:1},after],calls));
-  assert.equal(result.profile_key,"repository-catalog-read");
-  assert.equal(result.capability_count,1);
-  assert.deepEqual(calls.map(c=>c.options.method),["GET","GET","POST","GET"]);
-  assert.deepEqual(JSON.parse(calls[2].options.body),{
-    device_id:device,client_id:client,profile_key:"repository-catalog-read",
-    space_id:null,project_id:null,valid_until:null,
-  });
-  assert.equal(calls.filter(c=>c.options.method==="POST").length,1);
-  for(const wrong of [0,2,5]) {
-    const badCalls=[];
-    await assert.rejects(createAccountOwnerDeviceDevGrant(access,input,
-      transport([inventory,authority,{ok:true,scope_kind:"device",
-        grant_group_id:created.grant_group_id,capability_count:wrong}],badCalls)),
-      /grant-unconfirmed/);
-    assert.deepEqual(badCalls.map(c=>c.options.method),["GET","GET","POST"]);
-  }
-  const duplicate={...authority,grant_groups:[...authority.grant_groups,created]};
-  const duplicateCalls=[];
-  await assert.rejects(createAccountOwnerDeviceDevGrant(access,input,
-    transport([inventory,duplicate],duplicateCalls)),/already-exists/);
-  assert.deepEqual(duplicateCalls.map(c=>c.options.method),["GET","GET"]);
+  const result=await activateAccountOwnerDevice(access,
+    {device_id:device,confirm:"activate_computer"},transport([inventory,authority,authority],calls));
+  assert.equal(result.granted_count,0);
+  assert.equal(result.already_active_count,1);
+  assert.deepEqual(calls.map(call=>call.options.method),["GET","GET","GET"]);
 });
 
-test("device Blender control uses the existing isolated Owner device grant",async()=>{
-  const input={device_id:device,client_id:client,profile_key:"device-blender-control",
-    confirm:"authorize_device_dev"};
-  assert.deepEqual(parseAccountOwnerDeviceDevGrant(input),{
-    device_id:device,client_id:client,profile_key:"device-blender-control",
-  });
-  const created={...authority.grant_groups[0],profile_key:"device-blender-control",
-    grant_group_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"};
-  const after={...authority,grant_groups:[...authority.grant_groups,created]};
+test("activation fails closed for inactive devices and without consented clients",async()=>{
   const calls=[];
-  const result=await createAccountOwnerDeviceDevGrant(access,input,
-    transport([inventory,authority,{ok:true,scope_kind:"device",
-      grant_group_id:created.grant_group_id,capability_count:10},after],calls));
-  assert.equal(result.profile_key,"device-blender-control");
-  assert.equal(result.capability_count,10);
-  assert.deepEqual(calls.map(c=>c.options.method),["GET","GET","POST","GET"]);
-  assert.deepEqual(JSON.parse(calls[2].options.body),{
-    device_id:device,client_id:client,profile_key:"device-blender-control",
-    space_id:null,project_id:null,valid_until:null,
-  });
-  const duplicate={...authority,grant_groups:[...authority.grant_groups,created]};
-  await assert.rejects(createAccountOwnerDeviceDevGrant(access,input,
-    transport([inventory,duplicate])),/already-exists/);
-});
-
-test("Device profile reauthorization derives the canonical profile from one existing grant",async()=>{
-  const input={device_id:device,client_id:client,grant_group_id:group,confirm:"reauthorize"};
-  assert.deepEqual(parseAccountOwnerProfileReauthorization(input),{
-    device_id:device,client_id:client,grant_group_id:group,
-  });
-  assert.equal(parseAccountOwnerProfileReauthorization({...input,profile_key:"full-computer-control"}),null);
-  assert.equal(parseAccountOwnerProfileReauthorization({...input,confirm:"yes"}),null);
-  const nextGroup="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  const unrelated={...authority.grant_groups[0],
-    grant_group_id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",profile_key:"mcp-discovery"};
-  const before={...authority,grant_groups:[authority.grant_groups[0],unrelated]};
-  const replacement={...authority.grant_groups[0],grant_group_id:nextGroup};
-  const after={...authority,grant_groups:[replacement,unrelated]};
-  const calls=[];
-  const result=await reauthorizeAccountOwnerGrant(access,input,transport([
-    before,{ok:true,grant_group_id:nextGroup,capability_count:40,scope_kind:"device"},after,
-  ],calls));
-  assert.deepEqual(result,{ok:true,schema:"ordax.owner-profile-reauthorization/1",
-    device_id:device,client_id:client,previous_grant_group_id:group,
-    grant_group_id:nextGroup,profile_key:"full-computer-control",valid_until:null,
-    capability_count:40});
-  assert.deepEqual(calls.map(call=>call.options.method),["GET","POST","GET"]);
-  assert.deepEqual(JSON.parse(calls[1].options.body),{
-    device_id:device,client_id:client,profile_key:"full-computer-control",
-    space_id:null,project_id:null,valid_until:null,
-  });
-});
-
-test("Device profile reauthorization fails closed before or after the single mutation",async()=>{
-  const input={device_id:device,client_id:client,grant_group_id:group,confirm:"reauthorize"};
-  for(const ineligible of [
-    {...authority,grant_groups:[]},
-    {...authority,grant_groups:[{...authority.grant_groups[0],scope_kind:"project",space_id:space,project_id:project}]},
-    {...authority,grant_groups:[{...authority.grant_groups[0],client_consent_active:false}]},
-  ]){
-    const calls=[];
-    await assert.rejects(reauthorizeAccountOwnerGrant(access,input,transport([ineligible],calls)));
-    assert.deepEqual(calls.map(call=>call.options.method),["GET"]);
-  }
-  let posts=0;
-  const uncertain=async(url,options)=>{
-    if(options.method==="GET") return makeResponse(authority,url);
-    posts+=1; throw Error("uncertain");
-  };
-  await assert.rejects(reauthorizeAccountOwnerGrant(access,input,uncertain));
-  assert.equal(posts,1,"uncertain reauthorization must never replay POST");
-  const nextGroup="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  const unrelated={...authority.grant_groups[0],
-    grant_group_id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",profile_key:"mcp-discovery"};
-  const before={...authority,grant_groups:[authority.grant_groups[0],unrelated]};
-  const badAfter={...authority,grant_groups:[
-    {...authority.grant_groups[0],grant_group_id:nextGroup},
-    {...unrelated,profile_key:"full-computer-control"},
-  ]};
-  await assert.rejects(reauthorizeAccountOwnerGrant(access,input,transport([
-    before,{ok:true,grant_group_id:nextGroup,capability_count:40,scope_kind:"device"},badAfter,
-  ])),/isolation-unverified/);
+  await assert.rejects(activateAccountOwnerDevice(access,
+    {device_id:device,confirm:"activate_computer"},
+    transport([{...inventory,devices:[{...row,state:"revoked"}]}],calls)),
+    /activation-target-invalid/);
+  assert.deepEqual(calls.map(call=>call.options.method),["GET"]);
+  const noClients={...authority,clients:[],grant_groups:[]};
+  const noClientCalls=[];
+  await assert.rejects(activateAccountOwnerDevice(access,
+    {device_id:device,confirm:"activate_computer"},transport([inventory,noClients],noClientCalls)),
+    /activation-no-consented-clients/);
+  assert.deepEqual(noClientCalls.map(call=>call.options.method),["GET","GET"]);
 });
 
 test("Project grant parser is explicit, bounded and limited to canonical Native Project profiles",()=>{
@@ -804,13 +692,9 @@ test("Old grant with withdrawn OAuth consent is still visible to Owner for revoc
   assert.equal(result.grant_groups[0].client_consent_active,false);
 });
 test("Explicit revoke targets exactly one group, checks authority before and after",async()=>{
-  const input={device_id:device,client_id:client,grant_group_id:group,confirm:"revogar"};
-  assert.deepEqual(parseAccountOwnerRevoke(input),
-    {device_id:device,client_id:client,grant_group_id:group});
-  assert.equal(parseAccountOwnerRevoke({...input,confirm:"yes"}),null);
-  assert.equal(parseAccountOwnerRevoke({...input,owner_id:device}),null);
+  const input={device_id:device,client_id:client,grant_group_id:group};
   const calls=[];
-  const result=await revokeAccountOwnerGrant(access,input,
+  const result=await revokeAccountOwnerGrant(access,input.device_id,input.client_id,input.grant_group_id,
     transport([authority,{ok:true},{...authority,grant_groups:[]}],calls));
   assert.equal(result.revoked,true);
   assert.deepEqual(calls.map(call=>call.options.method),["GET","DELETE","GET"]);
@@ -818,7 +702,7 @@ test("Explicit revoke targets exactly one group, checks authority before and aft
     "https://mcp.ordax.com.br/v3/owner/remote-grant-groups/"+group+"?client_id="+client);
 });
 test("Isolated revoke proves every unrelated grant survives, including another OAuth client",async()=>{
-  const input={device_id:device,client_id:client,grant_group_id:group,confirm:"revogar"};
+  const input={device_id:device,client_id:client,grant_group_id:group};
   const otherClient="66666666-6666-4666-8666-666666666666";
   const extraSame={...authority.grant_groups[0],
     grant_group_id:"55555555-5555-4555-8555-555555555555",profile_key:"mcp-discovery"};
@@ -828,7 +712,7 @@ test("Isolated revoke proves every unrelated grant survives, including another O
   const before={...authority,grant_groups:[authority.grant_groups[0],extraSame,extraOther]};
   const after={...before,grant_groups:[extraSame,extraOther]};
   const successCalls=[];
-  const confirmed=await revokeAccountOwnerGrant(access,input,
+  const confirmed=await revokeAccountOwnerGrant(access,input.device_id,input.client_id,input.grant_group_id,
     transport([before,{ok:true},after],successCalls));
   assert.equal(confirmed.revoked,true);
   assert.equal(successCalls.filter(call=>call.options.method==="DELETE").length,1);
@@ -842,28 +726,28 @@ test("Isolated revoke proves every unrelated grant survives, including another O
     {...after,grant_groups:[extraSame,{...extraOther,client_consent_active:false}]},
   ]){
     const calls=[];
-    await assert.rejects(revokeAccountOwnerGrant(access,input,
+    await assert.rejects(revokeAccountOwnerGrant(access,input.device_id,input.client_id,input.grant_group_id,
       transport([before,{ok:true},invalidAfter],calls)),/revoke-isolation-unverified/);
     assert.equal(calls.filter(call=>call.options.method==="DELETE").length,1);
   }
   const reused={...after,grant_groups:[...after.grant_groups,
     {...authority.grant_groups[0],client_id:otherClient}]};
-  await assert.rejects(revokeAccountOwnerGrant(access,input,
+  await assert.rejects(revokeAccountOwnerGrant(access,input.device_id,input.client_id,input.grant_group_id,
     transport([before,{ok:true},reused])),/revoke-unconfirmed/);
 });
 
 test("Stale and cross-device groups fail before DELETE",async()=>{
-  const input={device_id:device,client_id:client,grant_group_id:group,confirm:"revogar"};
+  const input={device_id:device,client_id:client,grant_group_id:group};
   for(const invalid of [{...authority,grant_groups:[]},{...authority,device_id:other}]){
     const calls=[];
-    await assert.rejects(revokeAccountOwnerGrant(access,input,transport([invalid],calls)));
+    await assert.rejects(revokeAccountOwnerGrant(access,input.device_id,input.client_id,input.grant_group_id,transport([invalid],calls)));
     assert.equal(calls.length,1);
   }
 });
 test("Ambiguous or unverifiable revocation does not replay DELETE",async()=>{
-  const input={device_id:device,client_id:client,grant_group_id:group,confirm:"revogar"};
+  const input={device_id:device,client_id:client,grant_group_id:group};
   const calls=[];
-  await assert.rejects(revokeAccountOwnerGrant(access,input,
+  await assert.rejects(revokeAccountOwnerGrant(access,input.device_id,input.client_id,input.grant_group_id,
     transport([authority,{ok:true},authority],calls)),/revoke-unconfirmed/);
   assert.equal(calls.filter(call=>call.options.method==="DELETE").length,1);
 });

@@ -35,8 +35,8 @@ const PUBLIC_ACCOUNT_ROUTES = new Map([
   ["/account/usage/mcp", Object.freeze({ method: "GET", preActivation: false })],
   ["/account/mcp/devices", Object.freeze({ method: "GET", preActivation: false })],
   ["/account/mcp/authority", Object.freeze({ method: "GET", preActivation: false })],
-  ["/account/mcp/revoke", Object.freeze({ method: "POST", preActivation: false })],
   ["/account/mcp/device-revoke", Object.freeze({ method: "POST", preActivation: false })],
+  ["/account/mcp/device-activate", Object.freeze({ method: "POST", preActivation: false })],
   ["/account/space-members", Object.freeze({ method: "GET", preActivation: true })],
   ["/account/space-actor-capability", Object.freeze({ method: "GET", preActivation: true })],
   ["/account/space-membership-actions", Object.freeze({ method: "POST", preActivation: false })],
@@ -60,15 +60,15 @@ export function isPublicBridgeRoute(method, pathname) {
   return PUBLIC_ALLOWED_PREFIXES.some(prefix => pathname.startsWith(prefix));
 }
 
-// The public Account computer console exposes only inventory, scoped app
-// authority and explicit app/computer revocation for existing authenticated
-// users. Project/GitHub/central onboarding remains outside this browser bridge.
+// The public Account computer console exposes device inventory, one explicit
+// full-computer activation and device-level revocation. There is no per-tool,
+// per-app or per-profile computer-grant mutation route.
 // Platform Owner identity, Account session and CSRF remain mandatory.
 const RELEASED_OWNER_DEVICE_ROUTES = new Set([
   "GET /account/mcp/devices",
   "GET /account/mcp/authority",
-  "POST /account/mcp/revoke",
   "POST /account/mcp/device-revoke",
+  "POST /account/mcp/device-activate",
 ]);
 
 export function isReleasedOwnerDeviceConsoleRoute(method, pathname) {

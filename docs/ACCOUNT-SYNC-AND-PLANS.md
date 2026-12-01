@@ -306,9 +306,8 @@ de devices, GitHub installation ou estado de projeto paralelos.
 
 - `GET /account/mcp/devices`;
 - `GET /account/mcp/authority?device_id=UUID`;
-- `POST /account/mcp/revoke`;
-- `POST /account/mcp/reauthorize`;
-- `POST /account/mcp/device-grants`;
+- `POST /account/mcp/device-activate`;
+- `POST /account/mcp/device-revoke`;
 - `POST /account/mcp/project-grants`;
 - `GET /account/mcp/central-targets?client_id=UUID`;
 - `GET /account/mcp/central-selections?client_id=UUID`;
@@ -321,47 +320,50 @@ de devices, GitHub installation ou estado de projeto paralelos.
 - `GET /account/mcp/github/repository-candidates?challenge_id=UUID`;
 - `POST /account/mcp/github/repository-selections`.
 
-**Console Owner de dispositivos publicado na Conta autenticada (2026-11-22).**
-O catálogo único `account_transport_admission.mjs` admite somente métodos
-e caminhos exatos para o **dispositivo pertencente ao Owner**:
-inventário (`GET /account/mcp/devices`), grants (`GET /account/mcp/authority`),
-concessão DEV, reautorização e revogação (`POST /account/mcp/device-grants`,
-`/reauthorize`, `/revoke`), além de seleção de conversa
-(`/central-targets`, `/central-selections`).
+**Console Owner de dispositivos — ativação única do computador (revisão 2026-12-01).**
+O catálogo único `account_transport_admission.mjs` admite, para o computador
+pertencente ao Owner, somente inventário, consulta de autoridade, ativação
+completa e revogação por dispositivo:
 
-Nenhuma dessas rotas é anônima: o gateway exige sessão Supabase autenticada,
-identidade Owner verificada pela Platform e, para as mutações, consentimento
-OAuth, origem/CSRF e confirmação explícita. A concessão
-`full-computer-control` exige um dispositivo `development` cadastrado,
-sem herdar o grant do Windows e sem concessão automática.
+- `GET /account/mcp/devices` e `GET /account/mcp/authority?device_id=UUID`;
+- `POST /account/mcp/device-activate`: uma confirmação explícita ativa o
+  computador selecionado;
+- `POST /account/mcp/device-revoke`: encerra toda a autoridade daquele
+  computador e impede novos despachos.
 
-**Concessão de continuidade MCP — extensão do contrato DEV (22/11/2026).**
-As duas operações de concessão **já existentes** no Account Gateway
-passam a aceitar, sob confirmação explícita do Owner, somente os perfis
-adicionais necessários para a continuidade entre conversas:
+Login isolado não concede acesso ao computador. Depois de autenticar-se,
+o Owner ativa o dispositivo uma única vez na Conta. A Conta consulta os
+clientes OAuth já conectados e consentidos naquele dispositivo; a Platform
+cria e confirma um único perfil `full-computer-control` device-wide para cada
+cliente elegível. O perfil reúne todas as 50 ações locais do computador:
+arquivos/diretórios, leitura/edição/transferência, terminal, processos,
+clipboard, janelas, entrada gráfica, ações Blender tipadas e descoberta do
+catálogo local. Stable e DEV usam o mesmo catálogo de controle do computador.
 
-- `repository-catalog-read`: `POST /account/mcp/device-grants` no dispositivo
-  `development` do Owner, para o cliente OAuth consentido. É um grant de
-  dispositivo, leitura apenas, com exatamente uma capability
-  `workspace.repository_catalog`.
-- `device-blender-control`: `POST /account/mcp/device-grants` no dispositivo
-  `development` do Owner, para o cliente OAuth consentido. Concede as dez
-  operacoes Blender explicitamente listadas pela Platform (`computer.blender_*`),
-  somente neste dispositivo; nao herda controle geral do computador e nao
-  se converte em `project-blender-control`.
-- `project-continuity`: `POST /account/mcp/project-grants` depois de
-  `ready_without_grants` no vínculo verificado entre Space, Project,
-  Git repository e Device. É um grant **de projeto** com exatamente
-  cinco capabilities: `agent.project_briefing`, `continuity.get`,
-  `continuity.update`, `handoff.get` e `handoff.create`.
+Não existe concessão separada por terminal, processo, arquivo, aplicativo,
+clipboard, Blender ou catálogo, nem toggle local `Full Access`, variável de
+ambiente ou configuração em arquivo que possa conceder ou bloquear o MCP.
+O Runtime usa o contexto assinado do despacho e o ID exato do dispositivo;
+sem grant completo ou depois da revogação, a política efetiva fica desativada.
+A revogação é device-wide e encerra os grants dos clientes conectados daquele
+dispositivo. A Conta não mantém ACL nem autorização paralela: a Platform
+continua sendo a autoridade que emite e valida os grants.
 
-Os pedidos passam pelos validadores de sessão autenticada, origem/CSRF,
-client UUID, dev channel, escopo e prova de vínculo já existentes;
-o gateway faz **um POST** ao Owner da Platform e verifica recibo/grant e
-isolamento dos demais grants. Nunca converte `full-computer-control` em
-`project-continuity`, não cria grant local e não faz retry de mutação
-incerta. O catálogo de capacidades e sua emissão continuam sendo
-autoridade exclusiva de `ordax-platform`.
+A ativação respeita o consentimento OAuth já existente para conectar cada
+cliente MCP; ela não cria uma sessão OAuth, não compartilha grants entre
+clientes e não ativa outros dispositivos. As permissões reais do usuário
+Windows, UAC e ACLs do sistema operacional continuam valendo, sem elevação
+automática para Administrador/SYSTEM. Os arquivos privados que guardam
+credenciais, identidade do dispositivo e autoridade de revogação permanecem
+protegidos contra alteração pelo próprio canal MCP.
+
+**Project continuity continua distinta do controle do computador.**
+`project-continuity` e os perfis `project-native-terminal` /
+`project-native-process` tratam de escopo e recursos de um Project já vinculado
+a Space, repositório e Device. Eles não são uma segunda permissão para controlar
+o computador; as ações locais device-wide são autorizadas pela ativação única
+`full-computer-control`. A seleção de conversa, onboarding Project e
+autorização GitHub continuam sendo fluxos de negócio independentes.
 
 **Código integrado não é concessão nem deploy:** respeitar os gates
 existentes `ORDAX_MCP_OWNER_DEVICE_GRANT_ENABLED` e

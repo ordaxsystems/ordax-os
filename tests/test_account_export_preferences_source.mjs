@@ -43,7 +43,7 @@ test("replacement preserves existing security-definer executor and grants",()=>{
 });
 test("gateway reuses existing own-subject RPC and unchanged browser schema",()=>{
   const start=gateway.indexOf('if (path === "/account/export" && req.method === "GET")');
-  const end=gateway.indexOf("// Owner devices/grants use the same Supabase Account session",start);
+  const end=gateway.indexOf("// Owner computer access is activated once per device in Account.",start);
   assert.ok(start>=0&&end>start);
   const route=gateway.slice(start,end);
   assert.match(route,/const session = await authenticated\(req\)/);

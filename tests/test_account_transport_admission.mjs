@@ -86,12 +86,12 @@ test("pre-activation public Account capability is exact and read-only", () => {
   }
 });
 
-test("Owner device console releases exactly four account-scoped operations",()=>{
+test("Owner device console releases inventory, single activation and device revocation",()=>{
   const allowed=[
     ["GET","/account/mcp/devices"],
     ["GET","/account/mcp/authority"],
-    ["POST","/account/mcp/revoke"],
     ["POST","/account/mcp/device-revoke"],
+    ["POST","/account/mcp/device-activate"],
   ];
   for(const [method,path] of allowed) {
     assert.equal(isPublicBridgeRoute(method,path),true);
@@ -106,6 +106,7 @@ test("Owner device console releases exactly four account-scoped operations",()=>
     ["POST","/account/mcp/project-onboarding/projects"],
     ["POST","/account/mcp/project-onboarding/device-binding-intents"],
     ["POST","/account/mcp/project-grants"],
+    ["POST","/account/mcp/revoke"],
     ["POST","/account/mcp/device-grants"],
     ["POST","/account/mcp/reauthorize"],
     ["GET","/account/mcp/central-targets"],

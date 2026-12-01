@@ -312,9 +312,9 @@ test("verified DEV component gets canonical Windows computer handlers without in
   assert.equal((await sup.reconcile()).state,"running");
   assert.equal(childEnvironment.ORDAX_RUNTIME_HOST_PROFILE,"ordax-desktop");
   assert.equal(childEnvironment.ORDAX_DESKTOP_DEV_MCP,"1");
-  assert.equal(childEnvironment.ORDAX_COMPUTER_ACCESS_ENABLED,"1");
-  assert.equal(childEnvironment.ORDAX_COMPUTER_FULL_ACCESS,"1");
-  assert.equal(childEnvironment.ORDAX_COMPUTER_FULL_FILESYSTEM,"1");
+  assert.equal(childEnvironment.ORDAX_COMPUTER_ACCESS_ENABLED,undefined);
+  assert.equal(childEnvironment.ORDAX_COMPUTER_FULL_ACCESS,undefined);
+  assert.equal(childEnvironment.ORDAX_COMPUTER_FULL_FILESYSTEM,undefined);
   assert.equal(childEnvironment.ORDAX_COMPUTER_ALLOWED_ROOTS,undefined);
   assert.equal(childEnvironment.ORDAX_AGENT_STATE_DIR,
     join(f.userData,"native-state","product-runtime"));
@@ -441,7 +441,7 @@ test("opted-in, hash-pinned DEV candidate starts ONE canonical scoped process",a
  assert.equal(settings.env.ORDAX_COMPUTER_FULL_ACCESS,"1");
   assert.equal(settings.env.ORDAX_AGENT_STATE_DIR,f.state);
   assert.equal(settings.env.ORDAX_MCP_DEV,undefined);
-  assert.equal(settings.env.ORDAX_COMPUTER_FULL_ACCESS,"1");
+  assert.equal(settings.env.ORDAX_COMPUTER_FULL_ACCESS,undefined);
   assert.equal(settings.env.NODE_OPTIONS,undefined);
    assert.equal(settings.env.ELECTRON_RUN_AS_NODE,undefined);
   assert.equal(settings.env.UNRELATED,"safe");

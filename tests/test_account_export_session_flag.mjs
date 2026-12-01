@@ -13,7 +13,7 @@ test("Account export is advertised only under the public Account release gate",(
 });
 test("export owner remains existing authenticated own-subject RPC, no new authority",()=>{
   const start=gateway.indexOf('if (path === "/account/export" && req.method === "GET")');
-  const end=gateway.indexOf("// Owner devices/grants use the same Supabase Account session",start);
+  const end=gateway.indexOf("// Owner computer access is activated once per device in Account.",start);
   assert.ok(start>=0&&end>start);
   const route=gateway.slice(start,end);
   assert.match(route,/const session = await authenticated\(req\)/);

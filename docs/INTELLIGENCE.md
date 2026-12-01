@@ -26,8 +26,10 @@ O **Product MCP é uma porta de entrada autorizada de clientes de IA externos**,
 uma segunda IA ou inferência para a Surface. O ChatGPT usa o MCP do
 `ordax-platform`; o OrdaX Intelligence (`ordax.intelligence/1`) e seu model
 router continuam sendo os serviços do sistema para modelos, contexto, Memory
-e compreensão de capacidades. Nem o login na Conta OrdaX nem uma mensagem de
-um modelo geram autorizações de dispositivo.
+e compreensão de capacidades. O login na Conta OrdaX, isoladamente, não
+ativa o computador. O Owner concede a única autorização de controle local ao
+confirmar **Ativar computador** para o dispositivo exato; essa ativação
+emite o grant completo do MCP na Platform até revogação do dispositivo.
 
 O OS Owner/Development USB já reutiliza o login Native e
 `ProductDeviceIdentityStore` para matricular uma identidade de dispositivo

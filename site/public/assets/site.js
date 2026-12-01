@@ -17,8 +17,7 @@
   function sameOriginPath(value, method = "GET") {
     if (typeof value !== "string") return false;
     if (value === "/account/mcp/devices") return method === "GET";
-    if (value === "/account/mcp/revoke" || value === "/account/mcp/device-revoke")
-      return method === "POST";
+    if (value === "/account/mcp/device-revoke" || value === "/account/mcp/device-activate") return method === "POST";
     if (/^\/account\/mcp\/authority\?device_id=[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value))
       return method === "GET";
     if (value === "/account/mcp" || value.startsWith("/account/mcp/")) return false;
@@ -92,8 +91,8 @@
       "/account/profile/display-name",
       "/account/preferences/locale",
       "/account/preferences/communications",
-      "/account/mcp/revoke",
       "/account/mcp/device-revoke",
+      "/account/mcp/device-activate",
     ].includes(path))) {
       throw new Error("api-method-not-allowed");
     }
@@ -886,26 +885,6 @@
         throw new Error("public-account-session-changed");
       return value;
     },
-    async revokeMcpGrant(input, signal) {
-      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const owner = sessionView;
-      if (owner.status !== "authenticated") throw new Error("public-account-session-required");
-      if (!input || Object.keys(input).sort().join(",") !== "client_id,confirm,device_id,grant_group_id"
-          || !uuid.test(input.device_id) || !uuid.test(input.client_id)
-          || !uuid.test(input.grant_group_id) || input.confirm !== "revogar")
-        throw new Error("mcp-owner-revoke-invalid");
-      // Same-origin HttpOnly cookies, browser Origin and Fetch Metadata only;
-      // the Product bearer remains inside the authenticated Account gateway.
-      const value = await loadJson("/account/mcp/revoke", signal,
-        { maxBytes: 4096, method: "POST", jsonBody: input });
-      if (!value || value.ok !== true || value.schema !== "ordax.owner-mcp-revocation/1"
-          || value.revoked !== true || value.device_id !== input.device_id
-          || value.client_id !== input.client_id || value.grant_group_id !== input.grant_group_id)
-        throw new Error("mcp-owner-revoke-unconfirmed");
-      if (owner !== sessionView || sessionView.status !== "authenticated")
-        throw new Error("public-account-session-changed");
-      return value;
-    },
     async readMcpDevices(signal) {
       const owner = sessionView;
       if (owner.status !== "authenticated") throw new Error("public-account-session-required");
@@ -935,6 +914,27 @@
       sessionObservers.add(observer);
       try { observer(sessionView); } catch { console.error("public-account-view-failed"); }
       return () => sessionObservers.delete(observer);
+    },
+    async activateMcpDevice(input, signal) {
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      const owner=sessionView;
+      if(owner.status!=="authenticated") throw new Error("public-account-session-required");
+      if(!input || Object.keys(input).sort().join(",")!=="confirm,device_id"
+          || !uuid.test(input.device_id) || input.confirm!=="activate_computer")
+        throw new Error("mcp-owner-device-activation-invalid");
+      const value=await loadJson("/account/mcp/device-activate",signal,
+        {maxBytes:4096,method:"POST",jsonBody:input});
+      if(!value || value.ok!==true || value.schema!=="ordax.owner-mcp-device-activation/1"
+          || value.activated!==true || value.device_id!==input.device_id
+          || !Number.isSafeInteger(value.client_count) || value.client_count<1
+          || !Number.isSafeInteger(value.granted_count) || value.granted_count<0
+          || !Number.isSafeInteger(value.already_active_count) || value.already_active_count<0
+          || value.granted_count+value.already_active_count!==value.client_count
+          || value.capability_count!==50)
+        throw new Error("mcp-owner-device-activation-unconfirmed");
+      if(owner!==sessionView || sessionView.status!=="authenticated")
+        throw new Error("public-account-session-changed");
+      return value;
     },
     async revokeMcpDevice(input, signal) {
       const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

@@ -4,10 +4,8 @@ import { readBoundedBody } from "./bounded_body.mjs";
 
 export const ACCOUNT_MCP_DEVICES_PATH = "/account/mcp/devices";
 export const ACCOUNT_MCP_AUTHORITY_PATH = "/account/mcp/authority";
-export const ACCOUNT_MCP_REVOKE_PATH = "/account/mcp/revoke";
 export const ACCOUNT_MCP_DEVICE_REVOKE_PATH = "/account/mcp/device-revoke";
-export const ACCOUNT_MCP_REAUTHORIZE_PATH = "/account/mcp/reauthorize";
-export const ACCOUNT_MCP_DEVICE_GRANTS_PATH = "/account/mcp/device-grants";
+export const ACCOUNT_MCP_DEVICE_ACTIVATION_PATH = "/account/mcp/device-activate";
 export const ACCOUNT_MCP_PROJECT_GRANTS_PATH = "/account/mcp/project-grants";
 export const ACCOUNT_MCP_CENTRAL_TARGETS_PATH = "/account/mcp/central-targets";
 export const ACCOUNT_MCP_CENTRAL_SELECTIONS_PATH = "/account/mcp/central-selections";
@@ -688,124 +686,108 @@ export async function createAccountOwnerProjectGrant(
 
 // One authenticated Owner decision for one active DEV device and OAuth client.
 // Canonical Platform profiles and PostgreSQL alone issue the actual grant.
-const OWNER_DEV_DEVICE_PROFILES=new Set([
-  "full-computer-control","ordax-surface-control","repository-catalog-read",
-  "device-blender-control",
-]);
-export function parseAccountOwnerDeviceDevGrant(raw) {
-  if (!isRecord(raw) || Object.keys(raw).sort().join(",")!=="client_id,confirm,device_id,profile_key"
-      || !isOwnerUuid(raw.device_id) || !isOwnerUuid(raw.client_id)
-      || !OWNER_DEV_DEVICE_PROFILES.has(raw.profile_key)
-      || raw.confirm!=="authorize_device_dev") return null;
-  return {device_id:raw.device_id,client_id:raw.client_id,profile_key:raw.profile_key};
+// One Account action activates full computer control for every already-consented
+// OAuth client attached to this exact device. Platform remains the only grant writer.
+export function parseAccountOwnerDeviceActivation(raw) {
+  if (!isRecord(raw) || Object.keys(raw).sort().join(",") !== "confirm,device_id"
+      || !isOwnerUuid(raw.device_id) || raw.confirm !== "activate_computer") return null;
+  return {device_id:raw.device_id,confirm:"activate_computer"};
 }
-export async function createAccountOwnerDeviceDevGrant(access,raw,fetcher=fetch) {
-  const input=parseAccountOwnerDeviceDevGrant(raw);
-  if (!input) throw Error("mcp-owner-device-dev-grant-invalid");
+
+export async function activateAccountOwnerDevice(access, raw, fetcher=fetch) {
+  const input=parseAccountOwnerDeviceActivation(raw);
+  if (!input) throw Error("mcp-owner-device-activation-invalid");
   const devices=await readAccountOwnerDevices(access,fetcher);
-  if (!devices.devices.some(d=>d.device_id===input.device_id
-      && d.channel==="development" && d.state==="active"))
-    throw Error("mcp-owner-device-dev-target-invalid");
-  const before=await readAccountOwnerAuthority(access,input.device_id,fetcher);
-  if (!before.clients.some(c=>c.client_id===input.client_id))
-    throw Error("mcp-owner-device-dev-client-not-consented");
-  if (before.grant_groups.some(g=>g.client_id===input.client_id
-      && g.profile_key===input.profile_key && g.scope_kind==="device"))
-    throw Error("mcp-owner-device-dev-profile-already-exists");
-  const receipt=await ownerRequest(access,OWNER_MCP_GRANTS_URL,"POST",fetcher,{
-    device_id:input.device_id,client_id:input.client_id,
-    profile_key:input.profile_key,space_id:null,project_id:null,valid_until:null,
-  });
-  if (!isRecord(receipt) || receipt.ok!==true || !isOwnerUuid(receipt.grant_group_id)
-      || receipt.scope_kind!=="device" || !Number.isSafeInteger(receipt.capability_count)
-      || receipt.capability_count<1 || receipt.capability_count>256
-      || (input.profile_key==="repository-catalog-read" && receipt.capability_count!==1))
-    throw Error("mcp-owner-device-dev-grant-unconfirmed");
-  const after=await readAccountOwnerAuthority(access,input.device_id,fetcher);
-  const granted=after.grant_groups.filter(g=>g.grant_group_id===receipt.grant_group_id
-    && g.client_id===input.client_id && g.profile_key===input.profile_key
-    && g.scope_kind==="device" && g.space_id===null && g.project_id===null
-    && g.valid_until===null && g.client_consent_active===true);
-  if (granted.length!==1 || after.grant_groups.length!==before.grant_groups.length+1)
-    throw Error("mcp-owner-device-dev-grant-unconfirmed");
-  const unchanged=new Map(after.grant_groups.map(g=>[g.grant_group_id,g]));
-  for(const previous of before.grant_groups)
-    if (!unchanged.has(previous.grant_group_id)
-        || !sameGrantIdentity(previous,unchanged.get(previous.grant_group_id)))
-      throw Error("mcp-owner-device-dev-isolation-unverified");
-  return {ok:true,schema:"ordax.owner-device-dev-grant/1",
-    device_id:input.device_id,client_id:input.client_id,
-    profile_key:input.profile_key,grant_group_id:receipt.grant_group_id,
-    capability_count:receipt.capability_count,valid_until:null};
-}
+  const device=devices.devices.find(item=>item.device_id===input.device_id);
+  if (!device || device.state!=="active")
+    throw Error("mcp-owner-device-activation-target-invalid");
 
-export function parseAccountOwnerProfileReauthorization(value) {
-  if (!isRecord(value)
-      || Object.keys(value).sort().join(",") !== "client_id,confirm,device_id,grant_group_id"
-      || !isOwnerUuid(value.device_id) || !isOwnerUuid(value.client_id)
-      || !isOwnerUuid(value.grant_group_id) || value.confirm !== "reauthorize") return null;
-  return {device_id:value.device_id,client_id:value.client_id,
-    grant_group_id:value.grant_group_id};
-}
-
-export async function reauthorizeAccountOwnerGrant(access, raw, fetcher=fetch) {
-  const input=parseAccountOwnerProfileReauthorization(raw);
-  if (!input) throw new Error("mcp-owner-reauthorize-request-invalid");
   const before=await readAccountOwnerAuthority(access,input.device_id,fetcher);
-  const selected=before.grant_groups.filter(group =>
-    group.grant_group_id===input.grant_group_id && group.client_id===input.client_id);
-  if (selected.length!==1 || selected[0].scope_kind!=="device"
-      || selected[0].client_consent_active!==true)
-    throw new Error("mcp-owner-reauthorize-not-eligible");
-  const target=selected[0];
-  const sameProfile=before.grant_groups.filter(group => group.client_id===input.client_id
-    && group.profile_key===target.profile_key && group.scope_kind==="device");
-  if (sameProfile.length!==1 || sameProfile[0].grant_group_id!==target.grant_group_id)
-    throw new Error("mcp-owner-reauthorize-ambiguous");
-  const receipt=await ownerRequest(access,OWNER_MCP_GRANTS_URL,"POST",fetcher,{
-    device_id:input.device_id,client_id:input.client_id,profile_key:target.profile_key,
-    space_id:null,project_id:null,valid_until:target.valid_until,
-  });
-  if (!isRecord(receipt) || receipt.ok!==true || !isOwnerUuid(receipt.grant_group_id)
-      || receipt.scope_kind!=="device" || !Number.isSafeInteger(receipt.capability_count)
-      || receipt.capability_count<1 || receipt.capability_count>256)
-    throw new Error("mcp-owner-reauthorize-unconfirmed");
-  const after=await readAccountOwnerAuthority(access,input.device_id,fetcher);
-  const replacement=after.grant_groups.filter(group => group.grant_group_id===receipt.grant_group_id
-    && group.client_id===input.client_id && group.profile_key===target.profile_key
-    && group.scope_kind==="device" && group.space_id===null && group.project_id===null
-    && group.client_consent_active===true && sameGrantExpiry(group.valid_until,target.valid_until));
-  if (replacement.length!==1 || after.grant_groups.length!==before.grant_groups.length)
-    throw new Error("mcp-owner-reauthorize-unconfirmed");
-  const preserved=new Map(after.grant_groups.map(group=>[group.grant_group_id,group]));
-  for (const group of before.grant_groups) {
-    if (group.grant_group_id===target.grant_group_id) continue;
-    const current=preserved.get(group.grant_group_id);
-    if (!current || !sameGrantIdentity(current,group))
-      throw new Error("mcp-owner-reauthorize-isolation-unverified");
+  if (!before.clients.length)
+    throw Error("mcp-owner-device-activation-no-consented-clients");
+
+  const existing=new Map();
+  for (const client of before.clients) {
+    const groups=before.grant_groups.filter(group =>
+      group.client_id===client.client_id && group.profile_key==="full-computer-control"
+      && group.scope_kind==="device");
+    if (groups.length>1) throw Error("mcp-owner-device-activation-ambiguous");
+    existing.set(client.client_id,groups[0] ?? null);
   }
-  if (receipt.grant_group_id!==target.grant_group_id
-      && after.grant_groups.some(group=>group.grant_group_id===target.grant_group_id))
-    throw new Error("mcp-owner-reauthorize-old-grant-retained");
-  return {ok:true,schema:"ordax.owner-profile-reauthorization/1",
-    device_id:input.device_id,client_id:input.client_id,
-    previous_grant_group_id:target.grant_group_id,grant_group_id:receipt.grant_group_id,
-    profile_key:target.profile_key,valid_until:target.valid_until,
-    capability_count:receipt.capability_count};
+
+  const expiredGrantIds=new Set();
+  for (const [clientId,group] of existing) {
+    if (!group) continue;
+    if (group.client_consent_active!==true)
+      throw Error("mcp-owner-device-activation-oauth-consent-required");
+    if (group.valid_until!==null && Date.parse(group.valid_until)<=Date.now()) {
+      // A prior expired group is removed only as part of this explicit
+      // activation; a failed create leaves the device without stale authority.
+      await revokeAccountOwnerGrant(access,input.device_id,clientId,group.grant_group_id,fetcher);
+      expiredGrantIds.add(group.grant_group_id);
+    }
+  }
+
+  let grantedCount=0;
+  let alreadyActiveCount=0;
+  for (const client of before.clients) {
+    const group=existing.get(client.client_id);
+    if (group && !expiredGrantIds.has(group.grant_group_id)) {
+      alreadyActiveCount++;
+      continue;
+    }
+    // Never blindly retry an uncertain POST. A subsequent user activation
+    // reads the Owner authority first and safely skips already-created grants.
+    const receipt=await ownerRequest(access,OWNER_MCP_GRANTS_URL,"POST",fetcher,{
+      device_id:input.device_id,client_id:client.client_id,
+      profile_key:"full-computer-control",space_id:null,project_id:null,valid_until:null,
+    });
+    if (!isRecord(receipt) || receipt.ok!==true || !isOwnerUuid(receipt.grant_group_id)
+        || receipt.scope_kind!=="device" || receipt.capability_count!==50)
+      throw Error("mcp-owner-device-activation-grant-unconfirmed");
+    grantedCount++;
+  }
+
+  const after=await readAccountOwnerAuthority(access,input.device_id,fetcher);
+  const byId=new Map(after.grant_groups.map(group=>[group.grant_group_id,group]));
+  for (const client of before.clients) {
+    const active=after.grant_groups.filter(group=>group.client_id===client.client_id
+      && group.profile_key==="full-computer-control" && group.scope_kind==="device"
+      && group.space_id===null && group.project_id===null
+      && group.client_consent_active===true
+      && (group.valid_until===null || Date.parse(group.valid_until)>Date.now()));
+    if (active.length!==1)
+      throw Error("mcp-owner-device-activation-readback-failed");
+  }
+
+  for (const previous of before.grant_groups) {
+    if (expiredGrantIds.has(previous.grant_group_id)) continue;
+    const current=byId.get(previous.grant_group_id);
+    if (!current || !sameGrantIdentity(previous,current))
+      throw Error("mcp-owner-device-activation-isolation-unverified");
+  }
+  const created=after.grant_groups.filter(group=>
+    !before.grant_groups.some(previous=>previous.grant_group_id===group.grant_group_id));
+  if (created.length!==grantedCount || created.some(group=>
+      group.profile_key!=="full-computer-control" || group.client_consent_active!==true
+      || group.scope_kind!=="device" || group.space_id!==null || group.project_id!==null
+      || group.valid_until!==null))
+    throw Error("mcp-owner-device-activation-isolation-unverified");
+  if (after.grant_groups.length!==before.grant_groups.length-expiredGrantIds.size+grantedCount)
+    throw Error("mcp-owner-device-activation-isolation-unverified");
+
+  return {
+    ok:true,schema:"ordax.owner-mcp-device-activation/1",activated:true,
+    device_id:input.device_id,client_count:before.clients.length,
+    granted_count:grantedCount,already_active_count:alreadyActiveCount,
+    capability_count:50,
+  };
 }
 
-export function parseAccountOwnerRevoke(value) {
-  if (!isRecord(value)
-      || Object.keys(value).sort().join(",") !== "client_id,confirm,device_id,grant_group_id"
-      || !isOwnerUuid(value.device_id) || !isOwnerUuid(value.client_id)
-      || !isOwnerUuid(value.grant_group_id) || value.confirm !== "revogar") return null;
-  return {device_id:value.device_id, client_id:value.client_id,
-    grant_group_id:value.grant_group_id};
-}
-
-export async function revokeAccountOwnerGrant(access, raw, fetcher=fetch) {
-  const input = parseAccountOwnerRevoke(raw);
-  if (!input) throw new Error("mcp-owner-revoke-request-invalid");
+export async function revokeAccountOwnerGrant(access, deviceId, clientId, grantGroupId, fetcher=fetch) {
+  if (!isOwnerUuid(deviceId) || !isOwnerUuid(clientId) || !isOwnerUuid(grantGroupId))
+    throw new Error("mcp-owner-revoke-request-invalid");
+  const input = {device_id:deviceId,client_id:clientId,grant_group_id:grantGroupId};
   // A caller-supplied group/client/device triple never proves grant ownership.
   const before = await readAccountOwnerAuthority(access, input.device_id, fetcher);
   if (before.grant_groups.filter(g => g.client_id === input.client_id
