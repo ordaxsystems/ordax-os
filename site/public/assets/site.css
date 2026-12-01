@@ -1501,7 +1501,7 @@ html body[data-page] footer.site-footer nav {
   }
 }
 
-/* Shared public layout rules retained after retiring the old Creator download flow. */
+/* Shared public layout rules. */
 @media (max-width: 1050px) {
   .release-ribbon { grid-template-columns: 1fr; }
   .release-ribbon > div {

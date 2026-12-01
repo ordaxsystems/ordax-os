@@ -35,13 +35,13 @@ const active = {
 {
   const catalog = createProfilePackCatalog({
     rows: [
-      { ...active, slug: "creator", title: "Creator", version: 2 },
+      { ...active, slug: "content-creation", title: "Content creation", version: 2 },
       active,
     ],
   });
   assert.equal(assertProfilePackCatalogPort(catalog), catalog);
   assert.equal(catalog.schema, "ordax.profile-pack-catalog/1");
-  assert.deepEqual(catalog.list().map((entry) => entry.slug), ["creator", "developer"]);
+  assert.deepEqual(catalog.list().map((entry) => entry.slug), ["content-creation", "developer"]);
   const developer = catalog.get("developer", 1);
   assert.equal(developer.schema, "ordax.profile-pack-catalog-entry/1");
   assert.equal(developer.spaceKind, "professional");
