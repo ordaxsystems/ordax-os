@@ -71,6 +71,23 @@ class IndependentSurfaceImpactTests(unittest.TestCase):
         self.assertFalse(result.required)
         self.assertEqual(result.reasons, ("contract-only",))
 
+    def test_alpine_cleanup_metadata_and_tests_do_not_rebuild_surface(self):
+        paths = (
+            ".github/workflows/public-auth-rate-limit-v1-proof.yml",
+            "desktop/runtime.test.cjs",
+            "docs/contracts/distribution-profiles.json",
+            "docs/evidence/surface-media-audio-package-resolution-2026-10-22.json",
+            "docs/evidence/surface-media-package-resolution-2026-10-22.json",
+            "docs/evidence/surface-runtime-apk-lock-resolution-2026-11-01.json",
+            "system/services/apps/README.md",
+            "system/services/device-agent/studio-runtime-source-lock.json",
+            "tests/test_native_product_candidate_verifier.py",
+            "tests/test_studio_runtime_source_lock.mjs",
+        )
+        result = self.mod.classify_paths(paths)
+        self.assertFalse(result.required)
+        self.assertEqual(result.reasons, ("contract-only",))
+
     def test_base_transport_and_existing_usb_updates_do_not_rebuild_surface(self):
         paths = (
             ".github/workflows/dev-base-channel.yml",
