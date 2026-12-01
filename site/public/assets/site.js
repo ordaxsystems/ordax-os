@@ -91,8 +91,8 @@
       "/account/profile/display-name",
       "/account/preferences/locale",
       "/account/preferences/communications",
-      "/account/mcp/revoke",
       "/account/mcp/device-revoke",
+      "/account/mcp/device-activate",
     ].includes(path))) {
       throw new Error("api-method-not-allowed");
     }
