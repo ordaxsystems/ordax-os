@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/canonical-v4-verified-publication.yml"
 PUBLICATION = ROOT / "docs/contracts/canonical-v4-publication-request.json"
 ACTIVE = ROOT / "docs/contracts/canonical-v4-signing-request-active.json"
-PHYSICAL = ROOT / "docs/contracts/physical-write-authorization.json"
+PROPOSAL = ROOT / "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md"
 REPO = "ordaxsystems/ordax-os"
 
 
@@ -22,7 +22,6 @@ class SignedPublicationWorkflowContractTests(unittest.TestCase):
     def setUp(self):
         self.request = json.loads(PUBLICATION.read_text(encoding="utf-8"))
         self.active = json.loads(ACTIVE.read_text(encoding="utf-8"))
-        self.physical = json.loads(PHYSICAL.read_text(encoding="utf-8"))
         self.yaml = WORKFLOW.read_text(encoding="utf-8")
 
     def test_frozen_commit_and_exact_tag_match_active_ssot(self):
@@ -51,16 +50,15 @@ class SignedPublicationWorkflowContractTests(unittest.TestCase):
         data = subprocess.check_output(["git", "-C", str(ROOT), "show", "HEAD:" + path])
         self.assertEqual(hashlib.sha256(data).hexdigest(), self.request["release_envelope_sha256"])
 
-    def test_v4_publication_cannot_grant_or_revoke_physical_consent(self):
-        state = self.physical["status"]
-        self.assertIn(state, {"blocked-explicit-physical-authorization-pending", "authorized"})
-        permitted = state == "authorized"
-        self.assertIs(self.physical["physical_write_allowed"], permitted)
-        self.assertIs(self.physical["explicit_owner_authorization"], permitted)
-        # Release publication itself cannot prove a physical write or owner consent.
+    def test_v4_publication_is_not_a_physical_media_write(self):
         for field in ("publication_performed", "release_activated",
                       "physical_write_authorized", "physical_write_performed"):
             self.assertIs(self.request[field], False)
+        proposal = PROPOSAL.read_text(encoding="utf-8")
+        self.assertIn("imagem oficial", proposal.lower())
+        self.assertIn("instalação completa", proposal.lower())
+        self.assertIn("Rufus", proposal)
+        self.assertFalse((ROOT / "docs/contracts/physical-write-authorization.json").exists())
 
     def test_workflow_is_manual_only_and_uses_exact_core_owners(self):
         self.assertIn("  workflow_dispatch:", self.yaml)
@@ -86,6 +84,7 @@ class SignedPublicationWorkflowContractTests(unittest.TestCase):
         self.assertNotIn("gh release upload", self.yaml)
         self.assertNotIn("signing-private", self.yaml)
 
+    @unittest.skipUnless(shutil.which("jq"), "jq is required on the Ubuntu workflow runner")
     def test_live_operator_preflight_must_refuse_inactive_status(self):
         self.assertLess(
             self.yaml.index("operator-live-probe.json"),
@@ -120,6 +119,7 @@ class SignedPublicationWorkflowContractTests(unittest.TestCase):
                 )
                 self.assertEqual(check.returncode == 0, expected, check.stderr)
 
+    @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq and bash are required on the Ubuntu workflow runner")
     def test_publish_requires_official_main_and_verify_mode_is_read_only(self):
         self.assertIn("default: verify", self.yaml)
         self.assertIn("if: ${{ inputs.mode == 'publish' }}", self.yaml)

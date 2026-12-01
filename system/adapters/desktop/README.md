@@ -32,7 +32,6 @@ The adapter may implement these capability families:
 - desktop application version and signed updater state;
 - OrdaX release download and cryptographic verification;
 - removable-device discovery;
-- explicit OrdaX USB creation and post-write verification;
 - bootable-device pairing, diagnostics and recovery assistance.
 
 Every capability must declare whether it is:
@@ -46,11 +45,9 @@ Every capability must declare whether it is:
 
 The OS-side Windows Store transport is owned by this adapter (`verified-store-catalog-host.mjs`, `store-lifecycle-host.mjs` and `store-artifact-transport.mjs`) and consumes the canonical [Store services and verified projection](../../services/apps/README.md). It reuses the signed catalog, generated package policy and runtime-component lifecycle; it must not become a second Store, catalog, updater or installation authority. The Windows host/shell/package delivery remains owned by `ordaxsystems/ordax-os/desktop`.
 
-## Creator boundary
+## Physical-media boundary
 
-Creator is a single independent product module in `ordaxsystems/ordax-os/creator/`, governed by `ordax-os/main`. The historical `ordaxsystems/ordax-creator` repository is archived and is never a source or binary dependency. Desktop may expose or launch the Creator experience, but this adapter does not own Creator Core, media policy or physical-write authorization.
-
-The direct dependency is a verified OrdaX media/candidate contract. Creator validates the authorized artifact, requests explicit target consent and performs its own bounded write/readback path. Do not rebuild Creator or duplicate its device policy inside this adapter.
+Creator and its physical writer were retired under ADR-032. This adapter does not ship a USB writer, installer, raw-disk API or media-preparation flow. The future complete-image + external-tool direction is documented in `docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md`; it is not implemented or ready for distribution.
 
 ## Update separation
 

@@ -98,7 +98,6 @@ web-client
 mobile-client
 desktop-client
 native-system-release
-creator
 manifests
 ```
 
@@ -140,82 +139,13 @@ Buildroot output tree per fingerprint and can resume unfinished packages. Public
 PRs use hosted runners. The producer logs compiler cache hit and miss counters
 before and after compilation.
 
-The Owner USB Creator CI uses the same exact Git diff impact decision on PRs
-and on integrated `main` pushes. An exact visual-only source-pin advancement,
-Windows-only Host change or specifically verified workflow routing change
-uses a lightweight contract gate; it does not produce or publish a USB image.
-Any unknown changed path, change to Creator's build/publish body, unverified
-Surface source lock, changed kernel/initramfs/Supervisor or stale/missing Git
-base **fails closed** to the full Owner USB producer. `workflow_dispatch`
-always requires full Owner USB proof. Workflow changes are checked against
-an exact reviewable governance template and the unchanged physical-producer
-body. This prevents CI governance merges from invoking the known-broken
-legacy Alpine/APK Surface builder merely because the Creator YAML changed,
-without weakening physical release requirements.
+The Creator application, media Core and physical writer were retired by ADR-032. No Creator-specific CI producer, release channel, packaging job, or rolling USB freshness check remains active.
 
-### Owner/Development Git Pull is not a Creator build dependency
+Owner/Development Git Pull continues only on media that already exist. The installed ordax-pull updates the canonical checkout and hands health, activation and rollback to the existing Supervisor. It does not create new media or depend on a Windows installer.
 
-`bootstrap/dev-base/ordax-pull` updates an **already installed** Owner/Dev
-Linux checkout. The standalone Creator only consumes the Pull when **producing
-new physical USB media**, including seeding the initial Git checkout with
-`--seed-from-local`. The installed updater never invokes the Creator.
+The first-media distribution direction is one complete, reproducible, signed official image written by an external utility such as Rufus. It is not implemented yet. The one structural proposal is docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md. The bootstrap seed and disposable RAW/QEMU tests are not a full distribution image.
 
-For changes limited to the already installed Git-owned Pull, local runner,
-main watcher and helper refresh scripts (plus their tests, documentation and
-approved non-producer contracts), the existing `Owner Development Preflight`
-validates source, queue, rollback and recovery behavior.
-`tools/ci/creator_owner_impact.py` suppresses the redundant **Creator
-USB build-and-publish job on PR and main pushes**. Mixed changes affecting
-boot init, Base, Supervisor, native binaries, physical media or unknown
-owners still require the existing USB proof. Existing verified media is
-reused; installed helpers receive the new source via Git. Manual Creator
-dispatch still forces full proof for explicitly requested new media. See [the central DEV policy](DEVELOPMENT-WORKFLOW.md#urgente--dev-direto-e-compilação-por-necessidade-2026-11-21).
-
-The policy is recorded in
-`docs/contracts/build-autonomy.json#owner_dev_pull_ci`, with ownership and
-runtime boundaries remaining in
-`docs/contracts/distribution-profiles.json#profiles.owner-development`.
-
-### Publication freshness of the rolling Creator USB release
-
-The Owner/Dev Creator channel publishes mutable assets at
-`creator-owner-prototype`, while each built ZIP is bound to its immutable OS
-source SHA. Serialized GitHub Actions builds are **not** sufficient proof that
-an older completed job may clobber that rolling channel: the official `main`
-may advance during compilation or offline QEMU proof.
-
-`tools/ci/creator_owner_publish_freshness.py` is the sole freshness decision
-owner. It validates the official repository origin and exact checked-out SHA,
-reads the latest `main` Git SHA, fetches that immutable revision and proves
-ancestry. Using the existing Creator producer-impact classifier, it allows
-the candidate only when the latest main has the **same revision** or has
-advanced exclusively through **non-producer** changes. A newer kernel, boot,
-Base, Native/USB source or unknown change makes the older candidate obsolete.
-
-The check is performed twice: before admitting an expensive queued
-`main` build, and again immediately before the release asset upload.
-Superseded jobs skip work/publication; inaccessible Git refs, unverified
-ancestry, unexpected source identity or network errors fail closed.
-Prebuilt candidate review, manual Creator invocation, cryptographic trust,
-QEMU/boot proof and cleanup are unaffected. Running builds are not
-cancelled, and no additional scheduler or publication authority is created.
-
-SSOT: `docs/contracts/build-autonomy.json#owner_dev_pull_ci.creator_main_freshness`.
-This prevents *known-stale* releases but does not claim GitHub's mutable
-multi-asset upload is an atomic cross-asset transaction. The published
-`creator-owner-update.json` receipt and ZIP/hash verification remain
-mandatory.
-
-The Portable/QEMU causal impact policy treats changes to the standalone Creator
-workflow routing and its contract tests as CI governance, not as changes to the
-Portable boot artifact. Creator still runs its own full USB/boot tests when its
-workflow or real image inputs change. A kernel, initramfs, graphical runtime,
-Native boot launcher, Portable QEMU workflow, unverified Surface source pin,
-or unknown owner must continue to trigger the Portable/QEMU heavy proof.
-The source lock can bypass that heavy proof only after an exact commit-level
-verification that its change is visual-only; Surface source and Windows
-consumer gates remain mandatory. This separates build-time impact from
-product installation and distribution authority.
+Portable/QEMU CI remains a non-destructive proof of the source-owned boot handoff. No impact classifier may treat it as proof of physical USB installation or physical media authorization.
 
 This lets future targets and features be added without turning every commit into a kernel/full-product rebuild. The `public-site` artifact is owned by `tools/public-site/build.py` and its contract in `docs/contracts/public-site.json`; it is intentionally distinct from the `web-client` product mode.
 
@@ -270,7 +200,7 @@ Codex can still be useful for optional parallel review, hardware-local investiga
 
 Repository/CI autonomy does not mean a cloud agent can physically press keys, change firmware settings, or write a USB attached to a user's computer without an authorized device-side/host-side tool.
 
-Physical operations are performed through OrdaX Creator or another explicitly authorized local mechanism. The Creator consumes signed/hashed artifacts generated from repository source; it does not invent or compile them locally for the end user.
+No OrdaX physical-media writer or installer exists after ADR-032. A future complete image may be written with an external tool only after the OS release pipeline proves the full signed image, readback, boot and recovery.
 
 Therefore:
 
@@ -287,23 +217,19 @@ If CI is unavailable, source must remain reproducible from the versioned build r
 
 ## Direct dependency and transitive composition
 
-Repository separation is an ownership boundary, not permission for every consumer to rebuild or pin every upstream repository.
-
 - A producer builds and validates its own artifact/source.
-- A composition owner selects the exact compatible revision or verified artifact of its **direct** dependency.
-- A downstream delivery owner consumes the composed candidate and its provenance instead of reopening all transitive source dependencies.
-- An unchanged upstream artifact must be reused by identity/hash. Rebuilding it only because another repository changed is not valid work.
-- A Surface-only change does not compile kernel/USB. An OS adoption of a new Surface revision runs the applicable composition gates. Desktop packaging runs when a new Desktop candidate is actually requested. Creator consumes the resulting verified media and does not become an OS builder.
+- A composition owner selects the exact compatible revision or verified artifact of its direct dependency.
+- A downstream delivery owner consumes the composed candidate and provenance instead of reopening all transitive source dependencies.
+- An unchanged upstream artifact is reused by identity/hash. Rebuilding it only because another repository changed is not valid work.
+- A Surface-only change does not compile kernel/USB. OS adoption of a new Surface revision runs applicable composition gates. Desktop packaging runs when a new Desktop candidate is requested.
 
-For Native product delivery, `ordax-os` is the composition owner. Its existing source locks, component catalog/channel contracts and release manifest remain the machine-readable authorities; this section does not introduce a second BOM.
+## Desktop/Web independent of physical image distribution (2026-11-30)
 
-## Desktop/Web independent of Creator and USB (2026-10-31)
+This is an artifact and release gate boundary, not a product fork:
 
-This is an artifact and release gate boundary, **not a fork of the product**:
+- **Desktop Windows:** Electron/NSIS remains owned by desktop/. Desktop consumes exact, provenance-bearing OS composition from the same commit. It never builds a USB image, Buildroot, kernel or initramfs for a Windows-only change.
+- **OrdaX Web:** system/composition/web/ consumes the canonical Surface Web/Chromium source. It does not consume OS boot artifacts or a physical installation image. Shared Account/Platform semantics remain authoritative; no shadow backend is allowed.
+- **OS Native runtime / USB boot:** system/composition/native/, adapters/native and adapters/web remain OS runtime owners. Changes to them require their current source/contract tests and applicable disposable boot proof. No physical writer or Creator proof exists after ADR-032.
+- **CI ownership:** docs/contracts/build-autonomy.json#client_build_independence and the current independent Surface/Site impact tools define the client-only skip rules. The retired tools/ci/creator_owner_impact.py and the relevant client/Portable impact tests are not active authorities. Unknown or mixed changes remain fail-closed and must not skip relevant owner tests.
 
-- **Desktop Windows:** Electron and its NSIS build policy are owned by `desktop/` in `ordaxsystems/ordax-os`; Native adapters `tools/windows-emulator/` and `system/adapters/desktop/` remain distinct modules in the same OS and are validated through the existing single Windows NSIS producer. The Desktop consumes the exact, provenance-bearing OrdaX/OS composition of the same Git commit. The Surface revision is `same-commit`; Desktop must not maintain a competing Surface pin. It never consumes or builds a Creator USB image, Buildroot, kernel or initramfs to deliver Windows-only code.
-- **OrdaX Web:** `system/composition/web/` is owned by Surface Web/Chromium client gates. It does not consume Creator, Native Linux releases, or USB installation. Shared Account/Platform semantics remain authoritative; no shadow backend is allowed.
-- **Shared Native / USB:** `system/composition/native/`, `system/adapters/native/`, `system/adapters/web/` (also imported by Native), shared nontrivial contracts, system runtime/hosts and boot/USB producer sources remain fail-closed. A change to `system/composition/native/main.mjs` is **not Windows-only** merely because a runtime branch checks `windowsDesktopHost`; it still reaches the USB entrypoint and requires a valid Native/Creator proof or a real architectural refactor.
-- **CI ownership:** `tools/ci/creator_owner_impact.py` recognizes only the exact client-exclusive roots and reviewed pure client contracts/tests. Web/Windows still run their respective builds and tests. Unknown or mixed deltas trigger the USB producer; the classifier cannot replace product tests, disable required checks or claim runtime availability.
-
-The executable build graph SSOT is `docs/contracts/build-autonomy.json#client_build_independence`; the Python impact classifier and `tests/test_creator_owner_impact.py` verify routing. Expensive USB gates must not be coupled to a Desktop/Web-only PR. A one-time shared Native entrypoint migration remains a genuinely shared change; it may not be relabeled merely to save CI time.
+The OS owns runtime composition and release assembly. A signed runtime release is not a Native disk installer or a USB image. Distribution media remains deferred by ADR-032 and the single image + Rufus proposal.

@@ -139,7 +139,6 @@ class KernelBuildEnvironmentContractTests(unittest.TestCase):
         # the signed ca-certificates package is installed, then withdrawn.
         workflows = (
             "kernel-pinned-environment.yml",
-            "native-esp-candidate.yml",
             "native-initramfs-environment.yml",
             "native-initramfs-candidate.yml",
         )

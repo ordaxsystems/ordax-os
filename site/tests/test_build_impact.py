@@ -71,11 +71,11 @@ class SiteVercelImpactTests(unittest.TestCase):
 
     def test_canonical_visual_changes_cannot_be_skipped(self):
         self.assertFalse(build_impact.may_skip_vercel((
-            "creator/core/portable_update.go",
+            "retired-writer/legacy-update.go",
             "system/surface/ui/tokens.css",
         )))
         self.assertTrue(build_impact.may_skip_vercel((
-            "creator/core/portable_update.go",
+            "retired-writer/legacy-update.go",
             "system/surface/runtime/native_host_server.py",
         )))
 

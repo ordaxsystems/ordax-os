@@ -65,12 +65,10 @@ class OwnerPinnedBusyBoxSourceTests(unittest.TestCase):
     def test_ci_and_both_consumers_share_one_digest_verified_cache(self):
         init = (ROOT / "bootstrap/initramfs/build.py").read_text(encoding="utf-8")
         net = (ROOT / "bootstrap/network/build.py").read_text(encoding="utf-8")
-        workflow = (ROOT / ".github/workflows/creator-owner-dev-git.yml").read_text(encoding="utf-8")
-        cache = 'ROOT / "out" / "upstream" / "busybox"'
-        self.assertIn(cache, init)
-        self.assertIn(cache, net)
-        self.assertIn("path: out/upstream/busybox", workflow)
-        self.assertIn("hashFiles('bootstrap/initramfs/source.json')", workflow)
+        self.assertIn('ROOT / "out" / "upstream" / "busybox"', init)
+        self.assertIn('ROOT / "out" / "upstream" / "busybox"', net)
+        workflow = (ROOT / ".github/workflows/initramfs-candidate.yml").read_text(encoding="utf-8")
+        self.assertIn("bootstrap/initramfs/build.py", workflow)
 
 
 if __name__ == "__main__":

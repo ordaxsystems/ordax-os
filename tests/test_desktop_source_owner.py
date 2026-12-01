@@ -62,8 +62,6 @@ class DesktopSourceOwnerTests(unittest.TestCase):
         self.assertIsNotNone(match, "Release drift guard needs explicit owner allowlist")
         allowed = re.compile(match.group(1))
         for path in (
-            "creator/cmd/ordax-creator-app/usb_git_update_windows.go",
-            ".github/workflows/creator-owner-release.yml",
             "site/app/page.tsx",
             "tools/public-site/activate_account_legal_policy.py",
             "tests/test_account_legal_policy_activation.py",

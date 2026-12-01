@@ -72,7 +72,7 @@ def validated_environment(value: str, label: str = "cache environment") -> str:
 
 
 def environment() -> str:
-    # EROFS provenance describes the *producer* environment. The Creator
+    # EROFS provenance describes the *producer* environment. The OS release pipeline
     # and QEMU consumers may run on independent hosted runner images, but
     # must resolve the same exact producer fingerprint and verify its bytes.
     producer = os.environ.get("ORDAX_SURFACE_PRODUCER_ENVIRONMENT", "").strip()

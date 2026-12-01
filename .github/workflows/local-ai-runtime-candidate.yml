@@ -65,8 +65,11 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
+          # Keep the runner-provided binutils pinned by source-lock.json.
+          # Installing "binutils" here would upgrade the exact runner package
+          # before the fail-closed toolchain check can validate it.
           sudo apt-get install -y --no-install-recommends \
-            binutils cmake curl erofs-utils g++ git iproute2 libc6-dev ninja-build openssl util-linux
+            cmake curl erofs-utils g++ git iproute2 libc6-dev ninja-build openssl util-linux
 
       - name: Verify exact Linux inference build toolchain before compilation
         run: |

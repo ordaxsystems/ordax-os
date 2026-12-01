@@ -91,7 +91,7 @@ PROVISION_VERIFY=PASS
 PHYSICAL_WRITE_AUTHORIZED=NO
 ```
 
-This gate is proven against the capacity-independent **bootstrap seed** through an ephemeral regular RAW representation plus Creator Core staging and `tools/creator/proof/disposable_media.py`. It does not describe the final prepared USB geometry and does not authorize a physical write. The final Creator-prepared target is governed separately by `docs/contracts/physical-prepared-media.json` and includes target-capacity-specific `ORDAX-DATA`.
+This gate is proven against the capacity-independent **bootstrap seed** through an ephemeral regular RAW representation, exact source artifact staging, GPT/filesystem creation and byte/hash readback. It validates the two-partition bootstrap input only; it does not describe or provide the future complete distribution image and does not authorize a physical write. The former three-partition prepared-media contract and writer were retired under ADR-032; the Portable v2 layout remains an architecture contract and disposable proof target, not an active installation format.
 
 ## Gate 4 - Boot artifact and bootstrap proof
 
@@ -120,69 +120,31 @@ REMOTE_CONTROL_DEPENDENCY=NO
 
 The Owner/Development USB physically boots the pinned kernel path on the target notebook. The first governed Stable/MVP USB also reached real UEFI/kernel boot before the post-boot hardening merged in PR #588. That is valid historical Stable/MVP evidence, but it does not prove the current hardened `main` bytes. The canonical current-main kernel/boot gate therefore remains pending a non-destructive physical retest of a separately authorized future candidate; CI OVMF proof does not substitute for that retest.
 
-## Gate 5 - OrdaX Creator host independence and target safety
+## Gate 5 - Host independence and retirement of the OrdaX writer
+
+The OrdaX Creator product, Windows installer, Core, disk-target discovery and physical writer were retired by ADR-032. No replacement OrdaX writer or installer is active.
 
 ```text
-CREATOR_SHARED_CORE=PASS
-WINDOWS_WITHOUT_WSL=PASS
+CREATOR_PRODUCT=RETIRED_ADR_032
+CREATOR_CORE=REMOVED_FROM_ACTIVE_SOURCE
+ORDAX_PHYSICAL_USB_WRITER=NONE
+ORDAX_NATIVE_DISK_INSTALLER=NONE
 HOST_POLICY_FORKS=NO
 END_USER_KERNEL_TOOLCHAIN_REQUIRED=NO
-CREATOR_VERIFY=PASS
-CREATOR_STAGE_TREE_TRANSACTIONAL=PASS
-CREATOR_MINIMAL_PAYLOAD_ONLY=PASS
-WINDOWS_USB_TARGET_DISCOVERY=PASS
-WINDOWS_FIXED_MEDIA_USB_DISCOVERY=PASS
-USB_TRANSPORT_VERIFICATION=PASS
-WINDOWS_SYSTEM_DISK_EXCLUSION=PASS
-TARGET_CONFIRMATION_TOKEN=PASS
-TARGET_IDENTITY_RECOMPUTED_AT_CONFIRMATION=PASS
-TARGET_REENUMERATION=PASS
-BLOCKED_RAW_DISK_PLAN=PASS_SCHEMA_V2
-INTERNAL_RAW_WRITER_ORCHESTRATION=PASS_FAKE_BACKEND_ONLY
-RAW_WRITE_READBACK_SHA256=PASS_FAKE_BACKEND_ONLY
-INTERNAL_TARGET_VOLUME_LEASE=PASS
-WINDOWS_READ_ONLY_PHYSICALDRIVE_HANDLE_PROBE=PASS
-WINDOWS_VOLUME_EXTENT_INVENTORY=PASS
-WINDOWS_TARGET_VOLUME_ISOLATION=PASS
-WINDOWS_RAW_BACKEND_BUILD_TAG=ordax_raw_backend
-WINDOWS_RAW_BACKEND_BUILD_TAG_ISOLATION=PASS
-WINDOWS_RAW_BACKEND_IN_PUBLIC_BUILD=NO
-WINDOWS_VOLUME_LOCK_DISMOUNT_PRIMITIVES=PASS_TAGGED_UNBOUND
-WINDOWS_WRITABLE_PHYSICALDRIVE_HANDLE=PASS_TAGGED_UNBOUND
-WINDOWS_PROCESS_ELEVATION_PROBE=PASS_TAGGED_UNBOUND
-WINDOWS_NATIVE_RAW_DISK_BACKEND=PASS_TAGGED_UNBOUND
-WINDOWS_NATIVE_HOST_TESTS=PASS
-WINDOWS_PROTOTYPE_TOOLKIT=PASS
-PORTABLE_PHYSICAL_WRITER=PASS_TAGGED_INTERNAL
-PORTABLE_PHYSICAL_WRITER_LAYOUT=ORDAX-ESP_FAT32_PLUS_ORDAX-DATA_EXFAT
-PORTABLE_PHYSICAL_WRITER_OPERATION_COUNT=39
-PORTABLE_PHYSICAL_WRITER_ARTIFACT_COUNT=17
-PORTABLE_PHYSICAL_WRITER_PER_ARTIFACT_READBACK=SHA256_PLUS_SIZE
-PORTABLE_PHYSICAL_WRITER_WHOLE_DISK_RAW=NO
-PORTABLE_PHYSICAL_WRITER_UAC_REQUIRED=YES
-PORTABLE_PHYSICAL_WRITER_LIVE_TARGET_REVALIDATION=YES
-CREATOR_PUBLIC_BINARY_LINKS_NATIVE_RAW_BACKEND=NO
-CREATOR_PUBLIC_PHYSICAL_APPLY=NO
 PHYSICAL_WRITE_AUTHORIZED=NO
 ```
 
-The target helper may accept Win32 removable or fixed media only when the mapped PhysicalDrive reports USB transport. The physical disk hosting the running Windows installation is always excluded. Target confirmation recomputes the token from the current identity instead of trusting a stored token. The Windows adapter re-proves target identity on exact raw-device handles, maps every Windows volume through physical extents and rejects cross-disk/spanned ownership.
+The existing OS build, boot and release owners remain independent of any media-writing utility. The external writer proposed for a future complete image (Rufus or an equivalent image-writing utility) will only copy the official image bytes to the target selected by the user. It will not become an OrdaX release authority, trust authority, source owner, updater or runtime dependency.
 
-The final Portable writer now reuses the hardened Windows destructive boundary but no longer depends on a target-sized whole-disk RAW image. Creator Core owns the exact 39-operation plan: write a two-partition GPT, format `ORDAX-ESP` as FAT32 and `ORDAX-DATA` as exFAT, materialize 17 exact artifacts including the content-addressed Local AI runtime plus its release reference, flush, re-read all 17 artifacts by SHA-256+size, and verify final geometry/labels/capacity. The tagged Windows runtime revalidates the USB identity during destructive phases, requires UAC elevation, holds source artifact handles during apply, syncs each destination, and fails closed on the first mismatch.
+## Gate 6 - Complete official image and external USB distribution
 
-CI proves both sides of this boundary: the normal Windows build excludes the tagged destructive files and the public `ordax-creator.exe` does not depend on `tools/creator/host/windows`; separately, native Windows CI compiles/tests the tagged Portable writer and proves its unbound `prepare-portable`/`apply-portable` commands remain unauthorized. The implementation is therefore present without becoming a public capability: `public_physical_apply_implemented=false` and `physical_write_authorized=false` remain mandatory until canonical trust and the separate physical-promotion contract are resolved.
+**DEFERRED — NO COMPLETE IMAGE OR ORDA X WRITER AVAILABLE**
 
-## Gate 6 - Physical USB reprovisioning
+The current bootstrap seed is not a full OS installation image. The previous Creator-prepared three-partition USB and its 17-artifact materialization flow are retired. The source-controlled Portable v2/QEMU handoff remains a non-destructive boot/storage candidate; it is not a physically promoted image and does not authorize a USB write.
 
-This gate is destructive and requires explicit user authorization at execution time.
-
-Before evaluating destructive readiness, the Stable/MVP product must also pass the
-source functional-closure audit implemented by `tools/creator/pre_usb_nova_ordax_audit.py`
-against the canonical contracts and source listed below. Physical write readiness is
-therefore intentionally stricter than boot/media readiness.
+Product/source requirements that remain applicable to Stable/MVP are independent of the media writer:
 
 ```text
-PRE_USB_NOVA_ORDAX_AUDIT=REQUIRED
 INTELLIGENCE_REAL_SYSTEM_CONSUMER=REQUIRED
 LOCAL_SESSION_LOCK_POLICY=REQUIRED
 LOCAL_SESSION_LOCK_IMPLEMENTATION=REQUIRED
@@ -194,79 +156,24 @@ SUPPORTED_HARDWARE_MATRIX=REQUIRED
 SIGNED_RELEASE_V4_WITH_LOCAL_AI=REQUIRED
 ```
 
-These are product/source gates. They never imply target selection, UAC, destructive
-consent or physical-write authority.
+The future distribution contract is documented only in `docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md`. Before an image can be announced or supplied for Rufus, the OS must produce one complete, deterministic and signed image containing the boot layout, exact verified release and initial persistent state. It must pass capacity-safe layout/expansion, manifest/hash binding, disposable-media readback, UEFI boot, first-run health, offline reboot and recovery.
 
-
-The source-controlled preflight distinguishes three boundaries without weakening the destructive gate:
-
-- while the canonical v4 aggregate proof is missing or unbound, `pre_authorization_ready=false` and owner consent is not reachable;
-- after `canonical-v4-release-proof.json` is validated and bound to the exact trust/source commit/manifest/envelope/artifact identities, `pre_authorization_ready=true` may expose the separate owner-consent preflight, but **no destructive candidate may be materialized yet**;
-- `ready=true` exists only after explicit owner authorization and exact trust/bootstrap/Portable/canonical-release-proof bindings all match current source.
-
-`pre_authorization_ready` is diagnostic only. It never implies `physical_write_allowed`, never creates a writer artifact, and never substitutes for target-specific confirmation or UAC at execution time.
-
-The Stable/MVP physical payload is a 17-artifact `release-manifest/4` shape. The exact v4 candidate at `b924ff8d74d1761232381ae3f9604bba17497cfd` was previously authorized for one controlled physical proof. That authorization was used to create the first governed Stable/MVP USB; the writer completed 17/17 artifact readback and the media reached real UEFI boot on the target notebook. After the physical boot exposed product-level gaps and the writer/source context changed during the resulting hardening, that prior proof/authorization became historical. The replacement Stable v4 candidate `03f88eeaf382a59aaefbcf4943d0639d2730741b` has now been signed, published as a prerelease, materialized over public HTTPS and aggregated using the original Step 7. Its verified receipt is bound with the existing Creator owner, advancing only to `blocked-explicit-physical-authorization-pending`, with `canonical_v4_release_proof_bound=true`, `physical_write_allowed=false` and `explicit_owner_authorization=false`. No fresh destructive operation is authorized for the current candidate.
-
-The operator-controlled historical flow produced `canonical-v4-release-proof.json` from the verified signed handoff plus canonical HTTPS materialization receipt. The non-destructive `tools/creator/bind_canonical_v4_release_proof.py` command validated that public receipt against the pinned trust, required exact v4 artifact identities and safe false physical/activation flags, copied only the public receipt into `docs/evidence/`, and bound its SHA-256/source commit/manifest/envelope identity into authorization schema v3. That proof made explicit owner authorization reachable for the earlier physical pass. The old source/proof is superseded and may not reopen owner consent. The current post-hardening proof is separately verified and bound; the binder refuses a different proof in the POST_PROOF state unless the authorization is deliberately reset to the pre-proof gate. Binding does not authorize USB writes.
-
-The source-controlled `tools/creator/authorize_physical_write.py` command removes manual JSON editing from the later consent step. Its `check` mode is read-only and now refuses to proceed unless the canonical v4 proof is valid and exactly bound. Its `authorize` mode is permitted only after pre-authorization readiness and exact bindings are proven, requires the exact Stable/MVP scope + release sequence + explicit authorization phrase, and changes only the authorization contract. Neither proof binding nor owner authorization opens a physical device or invokes the writer.
-
-Before any new write:
+Current distribution state:
 
 ```text
-TARGET_IDENTITY=PASS
-TARGET_REENUMERATION_IMMEDIATELY_BEFORE_WRITE=REQUIRED
-TARGET_HANDLE_IDENTITY_PROOF=PASS
-TARGET_VOLUME_EXTENT_INVENTORY=PASS
-TARGET_VOLUME_ISOLATION=PASS
-TARGET_VOLUME_LEASE_POLICY=PASS
-RAW_BACKEND_BUILD_TAG_ISOLATION=PASS
-TARGET_VOLUME_LOCK_DISMOUNT_PRIMITIVES=PASS_TAGGED_UNBOUND
-WRITABLE_PHYSICALDRIVE_HANDLE=PASS_TAGGED_UNBOUND
-PROCESS_ELEVATION_PROBE=PASS_TAGGED_UNBOUND
-NATIVE_WINDOWS_RAW_DISK_BACKEND=PASS_TAGGED_UNBOUND
-RAW_BACKEND_IN_PUBLIC_BUILD=NO
-PUBLIC_PHYSICAL_APPLY=NO
-SOURCE_LAYOUT_CONTRACT=PASS
-MINIMAL_BOOTSTRAP_ALL_ARTIFACTS_RESOLVED=YES
 CANONICAL_RELEASE_TRUST=PASS_CANONICAL_PUBLIC_ANCHOR_PINNED
-CANONICAL_TRUST_TOOLKIT=PASS_MAIN_PUSH_PROVENANCE_ELIGIBLE
-CANONICAL_TRUST_TOOLKIT_LOCAL_PREFLIGHT=PASS_OPERATOR_2026_09_21
-CANONICAL_KEY_MATERIAL_GENERATED=YES_LOCAL_RECOVERY_VERIFIED
-RELEASE_AGENT_HASH_ADDRESSED_ASSET=PASS_MAIN_PUBLISHED
-RELEASE_AGENT_CANONICAL_SHA256=550df685679f1bf15a636729960fe6fc3ffc1afda1a346214ce96716f7170a66
-RELEASE_AGENT_LEGACY_SEED_SHA256=721f8a3fcec1ccfd2dd75c4d633ff2efd960909287c5e11fcf9abf19e5372740
-PINNED_BOOT_BUILD_ENVIRONMENT=PASS
-DISPOSABLE_LAYOUT_TEST=PASS
-FULL_BOOTSTRAP_BYTE_COMPLETE_PROOF=PASS_MAIN_CANONICAL_TRUST
-DESTRUCTIVE_OPERATION_EXPLICITLY_AUTHORIZED=NO
+COMPLETE_OFFICIAL_IMAGE_AVAILABLE=NO
+OFFICIAL_IMAGE_BUILD_AND_PUBLICATION=NOT_IMPLEMENTED
+EXTERNAL_WRITER_TARGET=RUFUS_AFTER_IMAGE_VALIDATION
+ORDAX_PHYSICAL_WRITER=NONE
+ORDAX_NATIVE_INSTALLER=NONE
+PUBLIC_PHYSICAL_APPLY=NO
+PHYSICAL_WRITE_AUTHORIZED=NO
 ```
 
-`PASS_TAGGED_UNBOUND` is not an authorization state. It means the implementation exists only behind the explicit internal `ordax_raw_backend` build tag, is excluded from public builds and has no public apply route. A previous explicitly authorized physical proof does not create standing authority for another write. The post-hardening v4 proof is now bound, but **no new physical-media mutation is permitted** until the exact current context receives separate explicit owner authorization and the target-specific confirmation/UAC/readback gates pass.
+The previous controlled Stable/MVP USB write and its 17/17 artifact readback and pre-hardening UEFI boot remain historical evidence. They do not authorize a new write and do not prove the current hardened `main`. The canonical current-main hardware retest remains a separate pending gate below.
 
-Historical physical evidence and current-main retest state:
-
-```text
-PRIOR_STABLE_MVP_USB_WRITE=PASS_AUTHORIZED_CONTROLLED_PROOF
-PRIOR_STABLE_MVP_ARTIFACT_READBACK=PASS_17_OF_17
-PRIOR_STABLE_MVP_UEFI_BOOT=PASS_PHYSICAL_PRE_HARDENING
-CURRENT_MAIN_PHYSICAL_GPT_VERIFY=PENDING_NEW_AUTHORIZED_CANDIDATE
-CURRENT_MAIN_PHYSICAL_FILESYSTEM_VERIFY=PENDING_NEW_AUTHORIZED_CANDIDATE
-CURRENT_MAIN_BOOT_ARTIFACT_HASH_VERIFY=PENDING_NEW_AUTHORIZED_CANDIDATE
-CURRENT_MAIN_PHYSICAL_PAYLOAD_MATCHES_MANIFEST=PENDING_NEW_AUTHORIZED_CANDIDATE
-UNAPPROVED_FULL_SYSTEM_PRESEED=NO
-```
-
-Current authorization status:
-
-```text
-PHYSICAL_USB_WRITE_HISTORY=YES_PRIOR_CONTROLLED_PROOF
-PHYSICAL_LAYOUT_CHANGED_HISTORY=YES_PRIOR_CONTROLLED_PROOF
-CURRENT_CANONICAL_V4_RELEASE_PROOF=PASS_SIGNED_HTTPS_MATERIALIZED_AND_BOUND
-DESTRUCTIVE_AUTHORIZATION=NO_FRESH_AUTHORIZATION
-POST_588_PHYSICAL_REWRITE_AUTHORIZED=NO
-```
+No CI build, QEMU proof, signed release, historical writer receipt or documentation change authorizes a physical operation. The OS release trust, image integrity, target choice and physical writing remain separate responsibilities; the external writer must never be embedded into or reimplemented by OrdaX.
 
 ## Gate 7 - Physical notebook bootstrap
 
@@ -351,14 +258,13 @@ CODEX_REQUIRED=NO
 
 The target Owner/Development notebook has already completed the end-to-end `main -> Git update -> Surface reload -> visible change` round trip and later returned to the original UI through a second live-safe update. Guardian/supervisor health and valid-candidate preflight were also physically exercised. This closes the Git-first **development** loop; it does not make Git an acceptable Stable/MVP user update channel. Stable/MVP release/delta acquisition and its production health/rollback path remain separate pending gates.
 
-## Gate 11 - User continuity Web -> USB -> native disk
+## Gate 11 - User continuity Web -> OrdaX OS booted from USB
 
 ```text
 ACCOUNT_CONTINUITY=CONTRACT_DEFINED
 SYNC_POLICY=CONTRACT_DEFINED
 WEB_TO_USB_CONTINUITY=PENDING
 DEVICE_SECRETS_STAY_LOCAL=PASS_BY_CONTRACT
-NATIVE_DISK_INSTALL=PENDING
 ```
 
 ## Gate 12 - Recovery after failure

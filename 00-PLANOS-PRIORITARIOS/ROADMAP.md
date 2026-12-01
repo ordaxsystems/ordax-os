@@ -12,30 +12,20 @@ Este roadmap não impõe “Desktop primeiro”, “USB primeiro” nem outra fi
 Durante esse modelo:
 
 - planos P1/P2/P3 permanecem documentados e não abrem implementação por estarem `READY`;
-- trabalho já ativo no OS/USB, Desktop, Surface, Apps, Creator, Site ou Intelligence continua no seu owner sem esperar outros canais;
+- trabalho já ativo no OS, Desktop, Surface, Apps, Site ou Intelligence continua no seu owner sem esperar outros canais;
 - alterações sem causalidade cross-repo não disparam builds/gates pesados de outro owner;
 - um gate físico continua exigindo autorização específica, mas sua existência não bloqueia desenvolvimento independente;
 - mudanças de prioridade operacional devem aparecer em `MVP.md`, nos owners/contratos correspondentes ou no estado real de PRs - não em `docs/CURRENT-STATE.md` nem em snapshot datado deste roadmap. Atualize o índice somente quando seus links/pontos de entrada mudarem.
 
-## Gates USB/Native — preservados e acionados pelo owner/gate atual
+## Distribuição física — adiada por ADR-032
 
-Os requisitos abaixo permanecem preservados no baseline e continuam exigindo suas provas **quando houver liberação específica da etapa física**. A numeração e os gates históricos não autorizam builds, QEMU, Creator ou aplicação física por si sós; executar somente quando houver causalidade e owner/gate atual.
-
-1. **Stable/MVP físico USB:** consentimento explícito válido para o contexto corrente, seleção segura do alvo, escrita autorizada e prova física exigida pelo contrato atual.
-2. **Boot/recovery/cold-health canônicos:** validar o ciclo físico real quando o owner canônico ainda o exigir, sem substituir por mock/synthetic proof.
-3. **Surface smoke físico:** executar o harness source-controlled quando ainda pendente e encerrar com evidência canônica `FAIL=0`.
-4. **Modo gráfico/Secure Boot e demais provas físicas pendentes:** fechar somente quando permanecerem pendentes nos owners canônicos atuais e com evidência no hardware aplicável.
-5. **NATIVE-001 — USB → Native whole-disk:** continuar a infraestrutura já existente até APPLY físico autorizado, release materialization, boot sem USB, first-boot health, known-good e recovery, **sem criar novo instalador e sem relaxar flags fail-closed**.
-6. **Hardware mínimo do modelo Native anunciado:** quando necessário ao claim de produto, áudio e suspend/resume deixam de ser "extras" para aquele hardware específico e passam a integrar a homologação real do modelo; não generalizar suporte para outras máquinas.
-7. **Profiles profissionais já exigidos pelo MVP:** fechar somente os recortes seguros de `pizzaria-br@1` e `impressao-3d-br@1` definidos pelos owners atuais de Profile/MVP; isso **não** promove OrdaX Food ou OrdaX Fabrication comerciais completos para P0.
+Não há writer USB nem instalador Native ativo. O seed atual é apenas bootstrap, não uma imagem completa. Nenhuma gravação física ou distribuição por Rufus está disponível. Reabrir somente quando a imagem oficial completa e assinada existir, conforme a proposta única.
 
 ### FOUNDATION-001 — integridade/SSOT quando exigida pelo owner atual
 
-Roteiro de auditoria, SSOT, limpeza de legado comprovado, boot/Supervisor, atualização transacional, Creator/USB e provas está em `plans/FOUNDATION-001-OS-ARCHITECTURE-CONSOLIDATION.md`. É **handoff interagentes**, não um novo instalador, atualizador, gate de release ou source de estado; preserva somente o contexto ainda útil do antigo `EXEC-000` e **não duplica** `NATIVE-001`. Execute apenas defeitos e fechamento já exigidos pelos owners MVP, com testes e evidências por fase; nenhuma autorização de escrita física é concedida.
 
-Fonte de execução: `MVP.md` + `docs/PROMOTION-GATES.md` + `docs/NATIVE-INSTALLATION.md` + owners/contratos correntes + source e recibos do destino + PRs vivos. Use `docs/CURRENT-STATE.md` somente para localizar os pontos de entrada; não é registro de execução. O antigo [snapshot de execução de 02/10](https://github.com/ordaxsystems/ordax-os/blob/ba81a08db707d032464ae18e521073ef7e416f4f/PLANO-00-ESTADO-ATUAL-E-PRIORIDADES.md) foi retirado da árvore ativa; não é overlay de prioridades atual.
+Fonte de execução: `MVP.md` + `docs/PROMOTION-GATES.md` + owners/contratos correntes + source e recibos do destino + PRs vivos. Use `docs/CURRENT-STATE.md` somente para localizar os pontos de entrada; não é registro de execução. O antigo [snapshot de execução de 02/10](https://github.com/ordaxsystems/ordax-os/blob/ba81a08db707d032464ae18e521073ef7e416f4f/PLANO-00-ESTADO-ATUAL-E-PRIORIDADES.md) foi retirado da árvore ativa; não é overlay de prioridades atual.
 
-### NATIVE-001 — implementação preservada para etapa física posterior
 
 - **Status documental:** READY
 - **Elegibilidade:** EXECUTION-ELIGIBLE somente nos recortes que um owner/gate atual já exige
@@ -45,18 +35,9 @@ Fonte de execução: `MVP.md` + `docs/PROMOTION-GATES.md` + `docs/NATIVE-INSTALL
 Objetivo de produto:
 
 ```text
-Creator/release
- -> USB Stable
- -> usar OrdaX sem alterar disco interno
- -> Instalar OrdaX
- -> disco inteiro explicitamente selecionado
- -> release Stable assinada
- -> boot sem USB
- -> first-boot health
- -> known-good/recovery
+Distribuição física adiada por ADR-032; não existe writer/installer ativo. Consulte somente a proposta oficial de imagem + Rufus.
 ```
 
-Plano detalhado: `plans/NATIVE-001-USB-TO-NATIVE-MVP-CLOSURE.md`.
 
 ## Planos preservados — execução condicionada à janela/owner contemporâneos
 
@@ -154,7 +135,7 @@ A proposta histórica `plans/ACHEGUESE-002-ORDAX-DEVELOPER-SPACE.md` permanece a
 ### HARDWARE-001 — Hardware, Drivers e Hardware Packs
 
 - **Status documental:** READY
-- **Execução agora:** **DEFERRED FOR EXECUTION**, salvo recorte que NATIVE-001/owner do MVP já exigir
+- **Execução agora:** **DEFERRED FOR EXECUTION**, salvo lacuna de suporte de hardware exigida pelo produto anunciado
 - **Prioridade preservada:** P1
 
 Evoluir hardware packs assinados/exact-match para Hardware & Drivers com health/rollback.
@@ -239,8 +220,7 @@ trabalho autorizado agora
 P0 AGORA
 1. Stable/MVP físico corrente
 2. boot/recovery/cold-health/Surface físicos
-3. NATIVE-001: USB -> SSD/NVMe/HDD whole-disk
-4. hardware mínimo do modelo Native anunciado
+4. hardware mínimo de modelos oficialmente suportados
 5. fechar somente os recortes de pizzaria-br@1 e impressao-3d-br@1 já exigidos pelo MVP
 
 APÓS FECHAR O MVP — REVALIDAR P1
@@ -288,7 +268,7 @@ Um item só se torna `EXECUTION-ELIGIBLE` quando existir razão objetiva registr
 
 Um chat/agente não pode promover sua própria frente, criar tarefa de implementação ou transformar pesquisa em escopo de MVP por iniciativa própria.
 
-- NATIVE-001 não autoriza flags/escrita física sem contracts/gates.
+- ADR-032 encerra Creator e instalação Native; a proposta de imagem/Rufus não é autorização nem implementação.
 - DEV-001 não transforma Studio em Space nem membership em acesso automático a Git/CI/deploy/providers.
 - FAB/FOOD não inflam Profile Packs mínimos do MVP.
 - IDENTITY/REL não autorizam rollout público nem handling de dado sensível só porque os planos existem.

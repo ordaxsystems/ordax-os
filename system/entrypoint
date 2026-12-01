@@ -533,8 +533,8 @@ owner_usb_auxiliary_partitions_quiesced() {
     [ "$disk_prefix" != "$root_device" ] || return 1
     esp_sys=/sys/class/block/${disk_prefix##*/}1/dev
     data_sys=/sys/class/block/${disk_prefix##*/}3/dev
-    # The canonical capacity-independent Creator seed has partitions 1+2;
-    # the authorized prepared Owner USB adds partition 3 (ORDAX-DATA).
+    # The capacity-independent bootstrap seed has partitions 1+2;
+    # an already provisioned Owner USB may also carry partition 3 (ORDAX-DATA).
     # Never demand DATA from the seed, but prove it whenever enumerated.
     [ -f "$esp_sys" ] || return 1
     esp_id=$(/bin/busybox cat "$esp_sys" 2>/dev/null) || return 1

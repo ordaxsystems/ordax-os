@@ -216,7 +216,7 @@ Selection should consider:
 - TRIM/discard support;
 - conservative device class and, later, bounded performance measurement.
 
-The Creator must not assume that every device on USB is slow or that every non-USB device is fast.
+Any future storage preparation must not assume that every device on USB is slow or that every non-USB device is fast. No physical media writer is currently implemented.
 
 ## Space management without rigid partitions
 
@@ -315,7 +315,7 @@ Adopted as the basis for the portable OrdaX model, combined with signed immutabl
 
 ## Current prototype and migration
 
-The current Creator work that produces:
+The retired transitional USB preparation path used to produce:
 
 ```text
 ORDAX-ESP
@@ -325,7 +325,7 @@ ORDAX-DATA
 
 is now classified as a **transitional physical proof**, not the long-term portable storage contract.
 
-It may still be used for the immediate real-hardware boot proof because changing boot media geometry and debugging the boot failure simultaneously would make diagnosis harder. It must not be promoted as the stable final architecture.
+It is no longer an active media-preparation path. Its layout and receipts remain historical evidence only and must not be used to prepare or distribute a new device.
 
 The next storage migration should replace the fixed portable `ORDAX` system partition with the file-based immutable system model described here, after the current physical boot path is proven.
 

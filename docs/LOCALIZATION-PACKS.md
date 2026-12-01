@@ -2,7 +2,7 @@
 
 ## Product rule
 
-Localization is component-scoped. The operating system owns the user's preferred system locale and the fallback policy; each app, service, Creator surface or public-site artifact owns the messages it renders.
+Localization is component-scoped. The operating system owns the user's preferred system locale and the fallback policy; each app, service or public-site artifact owns the messages it renders.
 
 PT-BR remains the source/default locale for the current MVP. en-US is a launch locale. Additional locales do not need to appear in every component at the same time, and adding a locale to one app must never imply that the complete Surface supports that locale.
 
@@ -71,7 +71,6 @@ Surface        pt-BR en-US
 Files          pt-BR en-US
 Notes          pt-BR en-US + optional zh-Hans
 3D Print app   pt-BR en-US + optional zh-Hans ja-JP
-Creator        pt-BR en-US
 ```
 
 A component with `bundled-only` pack policy cannot declare optional installable locales and cannot match an external localization release.
@@ -107,7 +106,7 @@ Result         = Notes uses en-US, then pt-BR only if en-US is unavailable
 A language pack belongs to one component version. It cannot silently override unrelated apps. This keeps failure domains aligned with OrdaX modularity:
 
 - an app translation defect cannot break boot;
-- a Creator translation update cannot replace Surface strings;
+- an app translation update cannot replace Surface strings;
 - the public site remains independent from the product Web/Surface runtime;
 - a new app can support a locale before the rest of the system does;
 - translation corrections can be released without forcing a boot-critical Base A/B update.
@@ -164,7 +163,7 @@ The content pack contains text resources. The release descriptor contains integr
 
 ## Product boundaries
 
-The shared Surface, Creator and public site are separate localization owners. They may consume the same localization policy/contracts, but the public site must not import the Surface runtime and Creator must not depend on Surface rendering for its safety prompts.
+The shared Surface and public site are separate localization owners. They may consume the same localization policy/contracts, but the public site must not import the Surface runtime.
 
 Translations belong to product owners, never platform forks:
 
@@ -200,4 +199,4 @@ Cryptographic signature verification is an update-path gate, not a function of t
 
 The existing Surface catalogs are already split by functional owner. First-party app definitions now project their localization metadata through the shared component-localization contract rather than maintaining a second validator inside the app contract.
 
-Creator and `public-site` remain separate localization owners. They may adopt the same content/release schemas without importing Surface runtime code.
+First-party app localization and `public-site` remain separate localization owners. They may adopt the same content/release schemas without importing Surface runtime code.

@@ -9,7 +9,7 @@ WINDOWS = ROOT / "tools" / "release-signing" / "windows"
 INITIALIZER = WINDOWS / "Initialize-OrdaXReleaseTrust.ps1"
 FINALIZER = WINDOWS / "Complete-OrdaXReleaseTrust.ps1"
 WRAPPER = WINDOWS / "3-Verify-OrdaXTrustRecovery.cmd"
-TOOLKIT_WORKFLOW = ROOT / ".github" / "workflows" / "windows-prototype-toolkit.yml"
+TOOLKIT_WORKFLOW = ROOT / ".github" / "workflows" / "windows-release-trust-toolkit.yml"
 
 
 class ReleaseTrustRecoveryProofTests(unittest.TestCase):
@@ -86,8 +86,9 @@ class ReleaseTrustRecoveryProofTests(unittest.TestCase):
         self.assertIn("Complete-OrdaXReleaseTrust.ps1", workflow)
         self.assertIn("3-Verify-OrdaXTrustRecovery.cmd", workflow)
         self.assertIn("trust_recovery_finalizer", workflow)
-        self.assertIn("promote_public_trust.py", workflow)
-        self.assertIn("public_trust_promoter", workflow)
+        self.assertIn("prototype-ordax.windows-release-trust-toolkit/1", workflow)
+        self.assertNotIn("creator", workflow.lower())
+        self.assertNotIn("physical-write-authorization", workflow)
 
     def test_initializer_still_stops_before_public_anchor_promotion(self):
         text = INITIALIZER.read_text(encoding="utf-8")

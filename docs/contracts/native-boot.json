@@ -1,6 +1,6 @@
 {
   "$schema": "prototype-ordax.native-boot/1",
-  "status": "contract-defined-initramfs-build-pending",
+  "status": "architecture-reference-only-no-installer",
   "product_mode": "native-disk",
   "shared_kernel": true,
   "separate_native_kernel": false,
@@ -136,7 +136,7 @@
     "kernel_prerequisite_ci": "pass-resolved-config",
     "native_initramfs_artifact": "pass-candidate",
     "disposable_unlock_mount_proof": "pending",
-    "qemu_uefi_boot_proof": "pending-ci-execution",
+    "qemu_uefi_boot_proof": "not-scheduled-without-native-installer",
     "physical_native_boot_proof": "pending",
     "physical_apply_authorized": false,
     "environment_observation": "pass",
@@ -173,7 +173,6 @@
       "candidate_artifact_size": 6676736,
       "result": "pass"
     },
-    "qemu_uefi_boot_proof_contract": "docs/contracts/native-qemu-boot-proof.json",
     "qemu_ci_only": true,
     "qemu_required_for_end_users": false
   },
@@ -190,6 +189,7 @@
   "product_scope": "post-mvp-foundation",
   "mvp_blocker": false,
   "mvp_user_facing": false,
-  "foundation_retained": true,
-  "physical_write_authorized": false
+  "foundation_retained": false,
+  "physical_write_authorized": false,
+  "distribution_writer": "none-retired"
 }

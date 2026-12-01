@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Canonical SSOT for immutable, verified Surface EROFS transfers to/from R2.
-# Both Independent Surface and Creator use this transport and the same
+# Independent Surface and OS release composition use this transport and the same
 # independent_surface_component_cache.py checksum/fingerprint verifier.
 set -euo pipefail
 operation=${1:?usage: independent_surface_r2.sh restore|publish}

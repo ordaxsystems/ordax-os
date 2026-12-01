@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 from pathlib import Path
 import subprocess
 import unittest
@@ -23,6 +25,7 @@ CONTRACT = json.loads(
 
 
 class StableRuntimeProfileTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "POSIX shell syntax validation runs on Linux CI")
     def test_shell_boundaries_remain_syntax_valid(self):
         for path in (
             BOOTSTRAP,
@@ -154,12 +157,8 @@ class StableRuntimeProfileTests(unittest.TestCase):
         self.assertIn('PRODUCT_MODE=${ORDAX_PRODUCT_MODE:-}', text)
         self.assertIn('--product-mode "$PRODUCT_MODE"', text)
         self.assertIn('--distribution-profile "$DISTRIBUTION_PROFILE"', text)
-        self.assertIn('--native-install-capability "$NATIVE_INSTALL_CAPABILITY"', text)
-        self.assertIn('[ "$PRODUCT_MODE" = "usb" ] || return 0', text)
-        self.assertIn(
-            '[ "$DISTRIBUTION_PROFILE" = "stable-mvp" ] && NATIVE_INSTALL_CAPABILITY=disabled',
-            text,
-        )
+        self.assertNotIn("--native-install-capability", text)
+        self.assertNotIn("NATIVE_INSTALL_CAPABILITY", text)
         self.assertIn(
             '[ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0',
             text,
@@ -264,7 +263,7 @@ class StableRuntimeProfileTests(unittest.TestCase):
     def test_contract_marks_signed_polling_materialization_and_portable_activation(self):
         stable = CONTRACT["profiles"]["stable-mvp"]
         self.assertEqual(stable["mvp_execution_mode"], "usb-only")
-        self.assertFalse(stable["native_install_capability_enabled"])
+        self.assertNotIn("native_install_capability_enabled", stable)
         self.assertFalse(stable["internal_disk_destructive_write_allowed"])
         self.assertTrue(stable["runtime_profile_selection_implemented"])
         self.assertEqual(stable["runtime_layout_default"], "legacy-tree")

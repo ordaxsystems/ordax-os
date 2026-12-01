@@ -431,10 +431,9 @@
     ["COMEÇA PELO USB", "IT STARTS WITH USB"],
     ["Seu computador.", "Your computer."],
     ["Uma nova perspectiva.", "A new perspective."],
-    ["O primeiro OrdaX Stable/MVP é pensado para rodar diretamente pelo pendrive. O OrdaX Creator prepara o USB, e você inicia o sistema por ele.", "The first OrdaX Stable/MVP is designed to run directly from a USB drive. OrdaX Creator prepares the USB, and you boot the system from it."],
-    ["Conhecer a preparação do USB", "Learn how to prepare the USB"],
+    ["A imagem oficial completa do OrdaX para USB ainda está em preparação; o seed atual é somente bootstrap.", "The complete official OrdaX USB image is still being prepared; the current seed is bootstrap only."],
+    ["Conhecer o estado da distribuição USB", "View USB distribution status"],
     ["Downloads públicos aparecem somente quando uma release autorizada estiver disponível.", "Public downloads appear only when an authorized release is available."],
-    ["OrdaX OS — USB", "OrdaX OS — USB"],
     ["Foco do Stable/MVP", "Stable/MVP focus"],
     ["Em preparação", "In preparation"],
     ["OrdaX Web e OrdaX Mobile", "OrdaX Web and OrdaX Mobile"],
@@ -443,9 +442,6 @@
     ["OrdaX Desktop", "OrdaX Desktop"],
     ["Mais um modo de acesso", "Another access mode"],
     ["Futuro", "Future"],
-    ["OrdaX OS — Nativo", "OrdaX OS — Native"],
-    ["Instalação no disco interno", "Installation on the internal drive"],
-    ["pós-MVP", "post-MVP"],
     ["IDEIAS ORGANIZAM REALIDADES", "IDEAS ORGANIZE REALITIES"],
     ["O próximo espaço", "The next space"],
     ["é o seu.", "is yours."],
@@ -483,28 +479,24 @@
     ["Como testar no Windows","How to test on Windows"],
 
     ["Download — OrdaX", "Download — OrdaX"],
-    ["Conheça o OrdaX Creator e o caminho para preparar seu pendrive com uma release Stable autorizada.", "Learn about OrdaX Creator and the path to prepare your USB drive with an authorized Stable release."],
-    ["OrdaX Creator e disponibilidade", "OrdaX Creator and availability"],
+    ["A distribuição do OrdaX OS por uma imagem oficial completa ainda está em preparação.", "OrdaX OS distribution through a complete official image is still being prepared."],
+    ["OrdaX OS por USB", "OrdaX OS on USB"],
     ["Downloads públicos autorizados", "Authorized public downloads"],
     ["Antes de preparar", "Before preparing"],
     ["ORDA X / PREPARAR USB", "ORDA X / PREPARE USB"],
     ["Seu OrdaX", "Your OrdaX"],
     ["começa no USB.", "starts on USB."],
-    ["Baixe o Creator. Prepare uma mídia verificada.", "Download Creator. Prepare verified media."],
     ["Inicie o sistema pelo pendrive.", "Boot the system from the USB drive."],
     ["Conhecer a preparação", "Learn about preparation"],
     ["STABLE/MVP · EM PREPARAÇÃO", "STABLE/MVP · IN PREPARATION"],
     ["Imagem conceitual", "Concept image"],
     ["O PRIMEIRO PASSO", "THE FIRST STEP"],
-    ["OrdaX Creator", "OrdaX Creator"],
     ["Um app para preparar seu USB.", "An app to prepare your USB drive."],
-    ["O Creator seleciona uma release Stable autorizada, verifica seus arquivos e prepara o pendrive para iniciar o OrdaX.", "Creator selects an authorized Stable release, verifies its files, and prepares the USB drive to boot OrdaX."],
     ["Consultando disponibilidade pública", "Checking public availability"],
     ["Os downloads aparecem aqui quando houver uma publicação autorizada.", "Downloads appear here when an authorized publication is available."],
     ["Ative JavaScript para consultar o catálogo. Nenhum download pode ser exibido sem verificar sua disponibilidade.", "Enable JavaScript to check the catalog. No download can be shown without verifying its availability."],
     ["Compatibilidade, tamanho e integridade acompanham cada arquivo publicado.", "Compatibility, size, and integrity information accompany every published file."],
     ["A release Stable", "The Stable release"],
-    ["vai dentro do Creator.", "is selected inside Creator."],
     ["Uma preparação guiada, do arquivo oficial ao primeiro boot.", "A guided preparation flow, from the official file to the first boot."],
     ["Origem verificada", "Verified origin"],
     ["A assinatura da release é conferida antes da preparação.", "The release signature is checked before preparation."],
@@ -515,22 +507,17 @@
     ["EM TRÊS PASSOS", "IN THREE STEPS"],
     ["Do download ao primeiro boot.", "From download to first boot."],
     ["SIMPLES. SEGURO. PORTÁTIL.", "SIMPLE. SECURE. PORTABLE."],
-    ["Baixar o Creator", "Download Creator"],
-    ["Quando disponível, baixe o Creator compatível com seu computador pelo catálogo oficial.", "When available, download the Creator version compatible with your computer from the official catalog."],
     ["Os detalhes do arquivo acompanham a publicação.", "File details accompany the publication."],
     ["Conferir e preparar o USB", "Verify and prepare the USB"],
-    ["Abra o Creator, selecione a release e confira a identidade e a capacidade do pendrive.", "Open Creator, select the release, and verify the USB drive identity and capacity."],
     ["A preparação apaga o conteúdo do USB escolhido. Confirme somente o dispositivo correto.", "Preparation erases the contents of the selected USB drive. Confirm only the correct device."],
     ["Iniciar e usar pelo pendrive", "Boot and use from the USB drive"],
     ["Depois da gravação e verificação, reinicie o computador e selecione o USB no menu de boot.", "After writing and verification, restart the computer and select the USB drive from the boot menu."],
     ["O primeiro uso oferece conta e rede opcionais.", "First use offers optional account and network setup."],
     ["A preparação apaga o pendrive escolhido.", "Preparation erases the selected USB drive."],
-    ["Salve seus arquivos antes. O Creator não oferece instalação no disco interno; a preparação não altera o SSD/NVMe/HD interno.", "Back up your files first. Creator does not offer installation to the internal drive; preparation does not modify the internal SSD/NVMe/HDD."],
     ["Entrar é opcional", "Signing in is optional"],
     ["Download e primeiro uso não exigem conta online.", "Download and first use do not require an online account."],
     ["Conhecer o acesso à conta ↗", "Learn about account access ↗"],
     ["Integridade antes da gravação", "Integrity before writing"],
-    ["Assinatura, SHA-256 e tamanho vinculam a release aos arquivos oficiais. O Creator verifica esses dados antes de preparar o USB.", "Signature, SHA-256, and size bind the release to the official files. Creator verifies this data before preparing the USB."],
     ["Licenças e código-fonte", "Licenses and source code"],
     ["Seu sistema. Novas possibilidades.", "Your system. New possibilities."],
 
@@ -1800,22 +1787,26 @@
   register("landing.ecosystem.109", "O mesmo universo.", "The same universe.");
   register("landing.ecosystem.110", "Mais caminhos até ele.", "More ways to reach it.");
   register("landing.ecosystem.111", "Computador, navegador e telefone fazem parte da mesma direção: sua identidade, seus Spaces e seus projetos acompanhando você. Cada modo tem seu próprio ritmo de disponibilidade.", "Computer, browser and phone share one direction: your identity, Spaces and projects following you. Each mode has its own availability timeline.");
-  register("landing.ecosystem.112", "Inicie o computador por um USB preparado pelo OrdaX Creator.", "Start your computer from a USB prepared with OrdaX Creator.");
+  register("landing.ecosystem.osImageTitle", "OrdaX OS — imagem oficial", "OrdaX OS — official image");
+  register("landing.ecosystem.osImageCopy", "A imagem oficial completa e assinada está em preparação. Quando publicada, será gravada com uma ferramenta externa, como Rufus.", "The complete signed official image is being prepared. Once published, it will be written with an external tool such as Rufus.");
+  register("landing.ecosystem.osImageStatus", "Em preparação", "In preparation");
+  register("landing.ecosystem.osImageLink", "Ver preparação da imagem", "View image preparation");
+  register("landing.faq.osImage.question", "Como vou preparar o OrdaX OS?", "How will I prepare OrdaX OS?");
+  register("landing.faq.osImage.answer", "Quando a imagem oficial completa e assinada estiver disponível, ela poderá ser gravada em USB com uma ferramenta externa, como Rufus. O bootstrap atual não é a imagem final.", "When the complete signed official image is available, it can be written to USB with an external tool such as Rufus. The current bootstrap is not the final image.");
   register("landing.ecosystem.113", "Em homologação", "Under validation");
   register("landing.ecosystem.114", "Conhecer o caminho USB", "Explore the USB path");
   register("landing.ecosystem.115", "A experiência OrdaX no navegador, com acesso sujeito à liberação.", "The OrdaX experience in your browser, with access subject to availability.");
   register("landing.ecosystem.116", "Consultar acesso ao Web", "Check Web access");
   register("landing.ecosystem.117", "A direção para Android e iPhone, com uma experiência adaptada à tela.", "The direction for Android and iPhone, with an experience adapted to the screen.");
   register("landing.ecosystem.118", "Mais uma forma de acessar o ecossistema no computador.", "Another way to access the ecosystem on your computer.");
-  register("landing.ecosystem.119", "O sistema no disco interno. Instalação pública ainda não liberada.", "The system on your internal drive. Public installation is not yet enabled.");
   register("landing.ecosystem.120", "A continuidade completa entre dispositivos ainda está em desenvolvimento. A conexão entre notebook e telefone nesta página é uma simulação, não uma sincronização de conta.", "Full continuity across devices is still in development. The connection between the laptop and phone on this page is a simulation, not account synchronization.");
   register("landing.ecosystem.121", "COMEÇAR PELO USB", "START WITH USB");
   register("landing.ecosystem.122", "Seu computador.", "Your computer.");
   register("landing.ecosystem.123", "Um novo ambiente.", "A new environment.");
-  register("landing.ecosystem.124", "OrdaX OS é o sistema operacional do ecossistema. O caminho público inicial é o USB, com preparação guiada pelo Creator e versões oficiais disponibilizadas na página de download.", "OrdaX OS is the operating system of the ecosystem. The initial public path is USB, with preparation guided by Creator and official releases listed on the download page.");
+  register("landing.ecosystem.124", "OrdaX OS é o sistema operacional do ecossistema. A imagem oficial completa para USB ainda está em preparação.", "OrdaX OS is the operating system of the ecosystem. The complete official USB image is still being prepared.");
   register("landing.ecosystem.125", "Ver preparação e downloads", "View preparation and downloads");
   register("landing.ecosystem.126", "Prepare seu USB.", "Prepare your USB.");
-  register("landing.ecosystem.127", "Consulte uma versão autorizada e siga as orientações do OrdaX Creator para preparar a mídia.", "Find an authorized release and follow OrdaX Creator guidance to prepare your media.");
+  register("landing.ecosystem.127", "A imagem completa será disponibilizada depois da validação de integridade, inicialização e recuperação.", "The complete image will be published after integrity, boot, and recovery validation.");
   register("landing.ecosystem.128", "Inicie o OrdaX.", "Start OrdaX.");
   register("landing.ecosystem.129", "Inicie um computador compatível pelo USB e siga as orientações de configuração.", "Boot a compatible computer from USB and follow the setup instructions.");
   register("landing.ecosystem.130", "Faça o espaço ser seu.", "Make the space your own.");
@@ -1837,7 +1828,6 @@
   register("landing.ecosystem.146", "Preciso estar sempre conectado?", "Do I always need to be online?");
   register("landing.ecosystem.147", "A aquisição inicial do sistema e o download de atualizações podem precisar de rede. Depois de uma versão verificada estar disponível no dispositivo, o sistema prevê inicialização offline. Recursos online continuam dependendo de conexão.", "Initial system acquisition and update downloads may require a network. Once a verified release is available on the device, the system supports offline startup. Online features still require a connection.");
   register("landing.ecosystem.148", "Já posso instalar no disco do computador?", "Can I install it on my computer drive yet?");
-  register("landing.ecosystem.149", "A instalação pública do OrdaX OS — Nativo ainda não está liberada. O caminho público inicial é o USB. Consulte a página de download para saber quais versões e orientações estão autorizadas.", "Public installation of OrdaX OS — Native is not enabled yet. The initial public path is USB. Check the download page for authorized releases and guidance.");
   register("landing.ecosystem.150", "Tudo o que aparece na demonstração está disponível?", "Is everything in the demo available?");
   register("landing.ecosystem.151", "A demonstração apresenta a experiência com dados fictícios, respostas de IA predefinidas e continuidade simulada. Aplicativos e recursos são liberados conforme a evolução de cada modo. Ela não cria conta, não executa modelos e não altera um dispositivo real.", "The demo presents the experience with fictional data, preset AI responses and simulated continuity. Apps and features are released as each mode evolves. It does not create an account, run models or change a real device.");
   register("landing.ecosystem.152", "OrdaX serve só para empresas?", "Is OrdaX only for businesses?");
@@ -1847,6 +1837,10 @@
   register("landing.ecosystem.156", "é o seu.", "is yours.");
   register("landing.ecosystem.157", "Conheça a experiência hoje. Acompanhe os caminhos para começar.", "Explore the experience today. Discover the ways to get started.");
   register("landing.ecosystem.158", "Preparação e downloads", "Preparation and downloads");
+  register("download.distributionStatus", "DISTRIBUIÇÃO EM PREPARAÇÃO", "DISTRIBUTION IN PREPARATION");
+  register("download.mediaRetirement", "O gravador próprio do OrdaX foi removido. A distribuição futura usará uma única imagem oficial completa, assinada e verificável, gravada com ferramenta externa como Rufus.", "The OrdaX-owned writer has been retired. Future distribution will use a single complete, signed and verifiable official image, written with an external tool such as Rufus.");
+  register("download.imageNotAvailableDetails", "A imagem completa ainda não está disponível. O arquivo de bootstrap atual não é uma instalação completa e não deve ser gravado como se fosse o sistema pronto.", "The complete image is not available yet. The current bootstrap file is not a complete installation and must not be written as though it were the finished system.");
+  register("download.publicationGate", "O download e a orientação de instalação serão publicados somente depois de a imagem, a inicialização UEFI, a integridade, a recuperação e a compatibilidade com diferentes capacidades de USB estarem comprovadas.", "The download and installation instructions will be published only after the image, UEFI startup, integrity, recovery and compatibility across USB capacities have been verified.");
   register("landing.ecosystem.159", "Já tem uma conta? Acesse a Conta OrdaX.", "Already have an account? Open OrdaX Account.");
   register("landing.ecosystem.160", "Um universo para sua vida e seu trabalho.", "A universe for your life and work.");
   register("landing.ecosystem.161", "Conta", "Account");

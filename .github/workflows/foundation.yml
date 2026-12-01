@@ -17,6 +17,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Fetch exact Foundation comparison commits
         shell: bash
@@ -28,11 +29,11 @@ jobs:
           set -euo pipefail
           if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
              [[ ! "$BASE_SHA" =~ ^0{40}$ ]]; then
-            git fetch --no-tags --depth=1 origin "$BASE_SHA" || true
+            git fetch --no-tags origin "$BASE_SHA" || true
           fi
           if [[ "$EVENT_NAME" == pull_request &&
                 "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            git fetch --no-tags --depth=1 origin "$HEAD_SHA" || true
+            git fetch --no-tags origin "$HEAD_SHA" || true
           fi
 
       - name: Select Foundation suites from the canonical graph and exact delta

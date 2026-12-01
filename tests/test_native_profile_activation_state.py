@@ -407,7 +407,7 @@ class NativeProfileActivationStateTests(unittest.TestCase):
         self.assertIn("if self.path == PROFILE_ACTIVATION_STATE_PATH:", host)
         self.assertIn("if parsed_path == PROFILE_ACTIVATION_COMMAND_PATH:", host)
         self.assertIn("execute_profile_activation_command", host)
-        self.assertIn('self.distribution_profile == "owner-development"', host)
+        self.assertIn('self.server.distribution_profile == "owner-development"', host)
         self.assertNotIn("activate_profile(", host)
         self.assertNotIn("deactivate_profile(", host)
         self.assertNotIn("rollback_profile(", host)

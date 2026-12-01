@@ -3,7 +3,7 @@
 
 The promoter consumes only public ceremony outputs, re-verifies the recovered
 Ed25519 signing proof, pins the public trust anchor, resolves the minimal
-bootstrap trust group and computes physical-authorization bindings. It never
+bootstrap trust group. It never
 accepts a private key and never enables physical writes.
 """
 
@@ -31,10 +31,7 @@ EVIDENCE_SCHEMA = "prototype-ordax.release-trust-ceremony-evidence/1"
 ENVELOPE_SCHEMA = "prototype-ordax.release-envelope/1"
 POLICY_SCHEMA = "prototype-ordax.release-trust-policy/1"
 MINIMAL_SCHEMA = "prototype-ordax.minimal-bootstrap/4"
-AUTH_SCHEMA = "prototype-ordax.physical-write-authorization/3"
-PORTABLE_USB_SCHEMA = "prototype-ordax.portable-usb-v2/1"
-CREATOR_PORTABLE_SCHEMA = "prototype-ordax.creator-portable-media-plan/1"
-RESULT_SCHEMA = "prototype-ordax.release-trust-public-promotion/2"
+RESULT_SCHEMA = "prototype-ordax.release-trust-public-promotion/3"
 KEY_ID = "ordax-prototype-release-v1"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -52,9 +49,6 @@ RECOVERY_ENVELOPE_REPOSITORY_PATH = Path(
 )
 MINIMAL_PATH = Path("docs/contracts/minimal-bootstrap.json")
 POLICY_PATH = Path("docs/contracts/release-trust-policy.json")
-AUTH_PATH = Path("docs/contracts/physical-write-authorization.json")
-PORTABLE_USB_PATH = Path("docs/contracts/portable-usb-v2.json")
-CREATOR_PORTABLE_PATH = Path("docs/contracts/creator-portable-media-plan.json")
 
 TRUST_KEYS = {"$schema", "key_id", "public_key_base64"}
 EVIDENCE_KEYS = {
@@ -599,72 +593,18 @@ def apply_repository_promotion_zip(
         )
 
 
-def _load_repository_contracts(
-    root: Path,
-) -> tuple[
-    dict[str, Any],
-    dict[str, Any],
-    dict[str, Any],
-    dict[str, Any],
-]:
-    minimal = load_json(
-        root / MINIMAL_PATH, "minimal bootstrap contract"
-    )
-    policy = load_json(
-        root / POLICY_PATH, "release trust policy"
-    )
-    authorization = load_json(
-        root / AUTH_PATH, "physical write authorization"
-    )
-    portable = load_json(
-        root / PORTABLE_USB_PATH, "portable USB contract"
-    )
-    creator_portable = load_json(
-        root / CREATOR_PORTABLE_PATH, "Creator portable media contract"
-    )
-
+def _load_repository_contracts(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    minimal = load_json(root / MINIMAL_PATH, "minimal bootstrap contract")
+    policy = load_json(root / POLICY_PATH, "release trust policy")
     if minimal.get("$schema") != MINIMAL_SCHEMA:
         raise PromotionError("minimal bootstrap schema is invalid")
     if policy.get("$schema") != POLICY_SCHEMA:
         raise PromotionError("release trust policy schema is invalid")
-    if authorization.get("$schema") != AUTH_SCHEMA:
-        raise PromotionError(
-            "physical write authorization schema is invalid"
-        )
-    if portable.get("$schema") != PORTABLE_USB_SCHEMA:
-        raise PromotionError("portable USB schema is invalid")
-    if creator_portable.get("$schema") != CREATOR_PORTABLE_SCHEMA:
-        raise PromotionError("Creator portable media schema is invalid")
-    if portable.get("physical_write_authorized") is not False:
-        raise PromotionError("portable USB policy must remain non-destructive")
-    if creator_portable.get("physical_write_authorized") is not False:
-        raise PromotionError(
-            "Creator portable media policy must remain non-destructive"
-        )
     if minimal.get("physical_write_allowed") is not False:
-        raise PromotionError(
-            "minimal bootstrap must remain non-destructive"
-        )
-    if authorization.get("physical_write_allowed") is not False:
-        raise PromotionError(
-            "public trust promotion refuses an already-authorized "
-            "physical write"
-        )
-    if authorization.get("explicit_owner_authorization") is not False:
-        raise PromotionError(
-            "public trust promotion requires fresh Stable/MVP owner "
-            "authorization after trust is pinned"
-        )
-    if authorization.get("authorization_context_sha256") not in (None, ""):
-        raise PromotionError(
-            "public trust promotion requires the physical authorization "
-            "source context to remain unset before owner consent"
-        )
+        raise PromotionError("minimal bootstrap must remain non-destructive")
     if policy.get("canonical_key_id") != KEY_ID:
-        raise PromotionError(
-            "release trust policy canonical key_id is invalid"
-        )
-    return minimal, policy, authorization, portable, creator_portable
+        raise PromotionError("release trust policy canonical key_id is invalid")
+    return minimal, policy
 
 
 def prepare_repository_promotion(
@@ -682,9 +622,7 @@ def prepare_repository_promotion(
     proof_manifest_sha = public["proof_manifest_sha256"]
     recovery_envelope_sha = public["recovery_envelope_sha256"]
 
-    minimal, policy, authorization, _portable, _creator_portable = (
-        _load_repository_contracts(root)
-    )
+    minimal, policy = _load_repository_contracts(root)
 
     groups = minimal.get("artifact_groups")
     if not isinstance(groups, list) or not groups:
@@ -772,51 +710,11 @@ def prepare_repository_promotion(
         raise PromotionError(
             "release trust policy gates are invalid"
         )
-    if "physical_write_allowed" in gates:
-        raise PromotionError(
-            "release trust policy must not carry a physical-write gate"
-        )
-    if gates.get("physical_authorization_eligible") not in (False, True):
-        raise PromotionError(
-            "release trust policy eligibility gate is invalid"
-        )
+    gates.pop("physical_authorization_eligible", None)
     gates["key_material_generated"] = True
     gates["public_anchor_pinned"] = True
     gates["minimal_bootstrap_resolved"] = True
-    gates["physical_authorization_eligible"] = True
     policy_bytes = json_bytes(promoted_policy)
-
-    promoted_authorization = copy.deepcopy(authorization)
-    promoted_authorization[
-        "status"
-    ] = "blocked-canonical-v4-release-proof-pending"
-    promoted_authorization["physical_write_allowed"] = False
-    bindings = promoted_authorization.get("bindings")
-    if not isinstance(bindings, dict):
-        raise PromotionError(
-            "physical authorization bindings are invalid"
-        )
-    portable_sha = sha256_file(root / PORTABLE_USB_PATH)
-    creator_portable_sha = sha256_file(root / CREATOR_PORTABLE_PATH)
-    bindings["minimal_bootstrap_sha256"] = minimal_sha
-    bindings["release_trust_sha256"] = trust_sha
-    bindings["portable_usb_contract_sha256"] = portable_sha
-    bindings["creator_portable_media_contract_sha256"] = creator_portable_sha
-    bindings["canonical_v4_release_proof_sha256"] = None
-    release_binding = promoted_authorization.get("release_binding")
-    if not isinstance(release_binding, dict):
-        raise PromotionError("physical authorization release binding is invalid")
-    release_binding.update(
-        {
-            "proof_path": "docs/evidence/canonical-v4-release-proof.json",
-            "proof_schema": "prototype-ordax.portable-v4-canonical-release-proof/1",
-            "source_commit": None,
-            "canonical_envelope_url": None,
-            "release_manifest_sha256": None,
-            "release_envelope_sha256": None,
-        }
-    )
-    auth_bytes = json_bytes(promoted_authorization)
 
     return {
         "$schema": RESULT_SCHEMA,
@@ -827,10 +725,7 @@ def prepare_repository_promotion(
         "proof_manifest_sha256": proof_manifest_sha,
         "recovery_envelope_sha256": recovery_envelope_sha,
         "minimal_bootstrap_sha256": minimal_sha,
-        "portable_usb_contract_sha256": portable_sha,
-        "creator_portable_media_contract_sha256": creator_portable_sha,
         "physical_write_allowed": False,
-        "physical_authorization_eligible": True,
         "outputs": {
             TRUST_REPOSITORY_PATH.as_posix(): public[
                 "trust_bytes"
@@ -846,7 +741,6 @@ def prepare_repository_promotion(
             ],
             MINIMAL_PATH.as_posix(): minimal_bytes,
             POLICY_PATH.as_posix(): policy_bytes,
-            AUTH_PATH.as_posix(): auth_bytes,
         },
     }
 
@@ -872,9 +766,8 @@ def validate_promoted_repository(
     proof_manifest_sha = public["proof_manifest_sha256"]
     recovery_envelope_sha = public["recovery_envelope_sha256"]
 
-    minimal, policy, authorization, _portable, _creator_portable = (
-        _load_repository_contracts(root)
-    )
+    minimal, policy = _load_repository_contracts(root)
+    minimal_sha = sha256_file(root / MINIMAL_PATH)
     if minimal.get("all_artifacts_resolved") is not True:
         raise PromotionError(
             "minimal bootstrap is not fully resolved after "
@@ -925,12 +818,9 @@ def validate_promoted_repository(
         "key_material_generated": True,
         "public_anchor_pinned": True,
         "minimal_bootstrap_resolved": True,
-        "physical_authorization_eligible": True,
     }
     if gates != expected_gates:
-        raise PromotionError(
-            "release trust policy gates are not in the promoted state"
-        )
+        raise PromotionError("release trust policy gates are not in the promoted state")
     if policy.get("status") != "canonical-public-trust-pinned":
         raise PromotionError(
             "release trust policy status is not promoted"
@@ -961,54 +851,7 @@ def validate_promoted_repository(
                 f"release trust policy public binding is invalid: {key}"
             )
 
-    if authorization.get("physical_write_allowed") is not False:
-        raise PromotionError(
-            "physical write authorization was unexpectedly enabled"
-        )
-    if authorization.get("explicit_owner_authorization") is not False:
-        raise PromotionError(
-            "physical owner authorization was unexpectedly carried "
-            "through public trust promotion"
-        )
-    if authorization.get("authorization_context_sha256") not in (None, ""):
-        raise PromotionError(
-            "physical authorization source context was unexpectedly "
-            "carried through public trust promotion"
-        )
-    if (
-        authorization.get("status")
-        != "blocked-canonical-v4-release-proof-pending"
-    ):
-        raise PromotionError(
-            "physical write authorization status is unexpected "
-            "after trust promotion"
-        )
-    bindings = authorization.get("bindings")
-    minimal_sha = sha256_file(root / MINIMAL_PATH)
-    portable_sha = sha256_file(root / PORTABLE_USB_PATH)
-    creator_portable_sha = sha256_file(root / CREATOR_PORTABLE_PATH)
-    if bindings != {
-        "minimal_bootstrap_sha256": minimal_sha,
-        "release_trust_sha256": trust_sha,
-        "portable_usb_contract_sha256": portable_sha,
-        "creator_portable_media_contract_sha256": creator_portable_sha,
-        "canonical_v4_release_proof_sha256": None,
-    }:
-        raise PromotionError(
-            "physical write authorization public bindings are invalid"
-        )
-    release_binding = authorization.get("release_binding")
-    if release_binding != {
-        "proof_path": "docs/evidence/canonical-v4-release-proof.json",
-        "proof_schema": "prototype-ordax.portable-v4-canonical-release-proof/1",
-        "source_commit": None,
-        "canonical_envelope_url": None,
-        "release_manifest_sha256": None,
-        "release_envelope_sha256": None,
-    }:
-        raise PromotionError(
-            "physical write authorization release binding is invalid after trust promotion"
-        )
+
 
     return {
         "$schema": RESULT_SCHEMA,
@@ -1019,10 +862,7 @@ def validate_promoted_repository(
         "proof_manifest_sha256": proof_manifest_sha,
         "recovery_envelope_sha256": recovery_envelope_sha,
         "minimal_bootstrap_sha256": minimal_sha,
-        "portable_usb_contract_sha256": portable_sha,
-        "creator_portable_media_contract_sha256": creator_portable_sha,
         "physical_write_allowed": False,
-        "physical_authorization_eligible": True,
     }
 
 

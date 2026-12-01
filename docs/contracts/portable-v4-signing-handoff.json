@@ -102,18 +102,6 @@
     "physical_write_performed": false,
     "canonical_envelope_url_required": true
   },
-  "physical_authorization_handoff": {
-    "canonical_release_proof_required": true,
-    "canonical_release_proof_path": "docs/evidence/canonical-v4-release-proof.json",
-    "proof_binding_tool": "tools/creator/bind_canonical_v4_release_proof.py",
-    "authorization_contract": "docs/contracts/physical-write-authorization.json",
-    "authorization_contract_schema": "prototype-ordax.physical-write-authorization/3",
-    "owner_authorization_preflight": "tools/creator/authorize_physical_write.py check",
-    "proof_must_be_bound_before_owner_authorization": true,
-    "physical_target_selection_performed": false,
-    "physical_write_authorized": false,
-    "physical_write_performed": false
-  },
   "operator_artifact_receipt_schema": "prototype-ordax.canonical-v4-operator-artifact/1",
   "operator_input_boundary": {
     "receipt_required_for_each_manual_builder": true,
@@ -125,5 +113,12 @@
     "signing_performed": false,
     "physical_write_authorized": false,
     "physical_write_performed": false
+  },
+  "physical_media_distribution": {
+    "status": "deferred-proposal-only",
+    "proposal": "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md",
+    "complete_image_available": false,
+    "physical_write_performed": false,
+    "physical_write_authorized": false
   }
 }

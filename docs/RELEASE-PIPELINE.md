@@ -2,7 +2,7 @@
 
 Status: CI PROOF ONLY — NOT A PRODUCTION RELEASE OR PHYSICAL AUTHORIZATION
 
-The release pipeline is intentionally split into small owners with independent validation. The Native assembly step is a build-time composition owner, not a new runtime channel:
+The release pipeline is intentionally split into small owners with independent validation. OS runtime assembly is a build-time composition owner, not a new runtime channel:
 
 ```text
 shared system source + pinned Native/Surface/AI inputs
@@ -16,7 +16,7 @@ shared system source + pinned Native/Surface/AI inputs
  -> verify-portable-v4-exact
  -> Stable boot handoff with read-only Surface + AI runtime mounts
  -> disposable boot proof
- -> separate physical-write authorization gate
+ -> non-physical release proof (no media writer)
 ```
 
 The v4 signed-handoff publication staging boundary is documented in [`docs/CANONICAL-V4-PUBLICATION-STAGING.md`](CANONICAL-V4-PUBLICATION-STAGING.md). It is a derived, read-only admission plan and does not publish, activate or authorize physical media by itself.
@@ -24,22 +24,21 @@ The v4 signed-handoff publication staging boundary is documented in [`docs/CANON
 The v1 `system.tar` pipeline remains supported as a legacy compatibility path and
 is not silently reinterpreted as v4.
 
-## Native release assembly
+## OS runtime release assembly
 
-The OS owns the Native services and execution source under `system/`; the shared **visual** source is tracked in `ordaxsystems/ordax-os/main`. The source assembly step `tools/surface-source/assemble.py` creates a disposable `system/` tree by preserving the same OS commit and verifying its tracked visual UI/Workspace blobs (see `docs/contracts/surface-source.json`). Native-only prebuilt executables required by the USB/Native capability boundary are then injected into this **same staged tree** by `tools/native-release-assembly/build.py --system-source .../system` before bundling. The Native assembler rechecks the same OS commit identity and every visual source byte against the assembly receipt.
+The OS owns the Native services and execution source under `system/`; the shared **visual** source is tracked in `ordaxsystems/ordax-os/main`. The source assembly step `tools/surface-source/assemble.py` creates a disposable `system/` tree by preserving the same OS commit and verifying its tracked visual UI/Workspace blobs (see `docs/contracts/surface-source.json`). Native-only prebuilt executables required by the OS runtime capability boundary are then injected into this **same staged tree** by `tools/native-release-assembly/build.py --system-source .../system` before bundling. The Native assembler rechecks the same OS commit identity and every visual source byte against the assembly receipt.
 
-The Native release assembly currently adds exactly two contracted binaries:
+The OS runtime release assembly adds one contracted binary:
 
 ```text
-system/bin/ordax-native-install-targets
 system/bin/ordax-runtime-component-channel
 ```
 
-The first remains the read-only Native install target/plan helper. The second is the runtime-component signature verifier and activation-state owner used by the future `component-slot` path; it has no component publishing authority and receives no private signing key.
+The runtime-component signature verifier and activation-state owner supports the `component-slot` path; it has no component publishing authority and receives no private signing key. The Native installation target helper was retired under ADR-032.
 
 CI cross-compiles both as static `linux/amd64` binaries, records SHA-256/size/mode/source package/source commit in `system/.ordax/native-release-tools.json`, proves repeat-byte identity across two independent assemblies, and then the ordinary deterministic bundler includes those bytes in the same signed `system.tar`.
 
-There is no separate helper download channel and no compilation on the user's device. Because both helpers are inside `system.tar`, their executable bytes are covered by the same whole-system release manifest hash and Ed25519 envelope. Runtime-component package authenticity remains a separate component-trust domain; the whole-OS signature does not authorize a component package. Native physical APPLY and component publication remain unauthorized.
+There is no separate helper download channel and no compilation on the user's device. Because both helpers are inside `system.tar`, their executable bytes are covered by the same whole-system release manifest hash and Ed25519 envelope. Runtime-component package authenticity remains a separate component-trust domain; the whole-OS signature does not authorize a component package. No Native disk installer or physical APPLY path exists. Component publication remains separately unauthorized.
 
 ## CI integration proof
 
@@ -60,7 +59,7 @@ The proof deliberately does **not**:
 - satisfy `bootstrap-release-trust`;
 - publish a GitHub Release;
 - move the canonical `latest` release pointer;
-- authorize Creator APPLY;
+- authorize a physical-media APPLY path;
 - write or repartition physical media.
 
 ## Production boundary
@@ -90,4 +89,4 @@ The ordinary deterministic `system.tar` test asserts full byte identity between 
 
 The portable-v2 candidate pipeline now reuses the OS-owned Intelligence materializer **after** the Surface materializer. Its normalized `system.tar` includes the complete portable source graph pinned in `docs/contracts/intelligence-source.json`, replacing five old implementation bodies with public-contract wrappers only. CI verifies the lock, provenance, bytes and wrapper size before building and independently validating two bit-identical read-only `system.erofs` images. The Intelligence receipt is included in the metadata artifact.
 
-This remains a **candidate-only** v2 image: activation and physical media authorization stay disabled. Stable v4 signed acquisition, Creator Owner/Dev Supervisor source staging, QEMU boot and physical USB tests require separate verification; a successful image build cannot imply those are complete.
+This remains a **candidate-only** v2 image: activation and physical media authorization stay disabled. Stable v4 signed acquisition, Supervisor source staging and QEMU boot require separate verification; physical media distribution is deferred by ADR-032; a successful image build cannot imply those are complete.

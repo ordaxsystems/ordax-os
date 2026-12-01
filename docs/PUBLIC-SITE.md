@@ -175,11 +175,9 @@ Fluxo público do MVP:
 
 ```text
 site público
-  -> OrdaX Creator autorizado
-  -> release Stable/MVP autorizada
-  -> verificação de integridade/confiança
-  -> confirmação destrutiva do USB correto
-  -> preparação e verificação do USB
+  -> release oficial completa, depois de homologada
+  -> imagem assinada e verificada pelo OS
+  -> ferramenta externa (ex.: Rufus) grava a imagem
   -> boot e execução direta do USB
 ```
 
@@ -228,7 +226,7 @@ python3 -m unittest discover -s site/tests -q
 node --test site/tests/*.mjs
 ```
 
-A produção `ordax-os-public` compõe o Site no mesmo commit via `tools/vercel/build.py`. O antigo staging `ordax-site` está **pausado** e não constitui outra autoridade ativa. Se voltar a ser necessário, reconectar primeiro a `ordax-os/main`, configurar corretamente origem/Identity e somente depois despausar. Não reconstruir kernel, USB ou Creator por mudança exclusiva do Site.
+A produção `ordax-os-public` compõe o Site no mesmo commit via `tools/vercel/build.py`. O antigo staging `ordax-site` está **pausado** e não constitui outra autoridade ativa. Se voltar a ser necessário, reconectar primeiro a `ordax-os/main`, configurar corretamente origem/Identity e somente depois despausar. Não reconstruir kernel ou imagem USB por mudança exclusiva do Site.
 
 Um bundle público válido não habilita Conta integral, cadastro, downloads nem promoção Stable; os gates de segurança e identidade são independentes. Estado operacional e provas reais: `site/docs/HANDOFF.md`.
 

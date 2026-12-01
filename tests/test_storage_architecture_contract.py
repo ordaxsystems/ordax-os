@@ -88,7 +88,7 @@ class StorageArchitectureContractTest(unittest.TestCase):
     def test_portable_v2_proof_contract_matches_durable_profile_without_authorizing_write(self):
         contract = self.portable_v2
         self.assertEqual(contract["$schema"], "prototype-ordax.portable-usb-v2/1")
-        self.assertEqual(contract["status"], "disposable-proof-only")
+        self.assertEqual(contract["status"], "architecture-reference-only")
         self.assertFalse(contract["physical_write_authorized"])
         self.assertFalse(contract["physical_device_paths_allowed"])
         self.assertFalse(contract["bootable_proven"])

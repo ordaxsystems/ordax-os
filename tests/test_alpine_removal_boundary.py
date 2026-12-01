@@ -47,10 +47,7 @@ class AlpineRemovalBoundaryTests(unittest.TestCase):
         inputs = json.loads((ROOT / "platform/compliance/declared-inputs.json").read_text(encoding="utf-8"))["inputs"]
         self.assertFalse(any(item["id"].startswith("alpine-") for item in inputs))
 
-    def test_creator_and_local_ai_do_not_restore_apk(self):
-        creator = (ROOT / ".github/workflows/creator-owner-dev-git.yml").read_text(encoding="utf-8")
-        self.assertNotIn("bootstrap/dev-base/build.py", creator)
-        self.assertNotIn("apk add", creator)
+    def test_runtime_and_local_ai_do_not_restore_apk(self):
         runtime = (ROOT / "bootstrap/surface-runtime/source.json").read_text(encoding="utf-8")
         self.assertIn('"package_manager_in_runtime_allowed": false', runtime)
         self.assertNotIn('"apk_package_lock"', runtime)
@@ -59,39 +56,12 @@ class AlpineRemovalBoundaryTests(unittest.TestCase):
         self.assertIn("LOCAL_AI_REAL_INFERENCE=PASS", ai)
         self.assertIn("LOCAL_AI_UNAUTHENTICATED_COMPLETION=DENIED", ai)
 
-    def test_physical_release_stable_cache_fails_before_kernel_build(self):
-        # No expensive kernel/capsule build when the exact signed-release
-        # Buildroot component is absent, invalid or belongs to another commit.
-        workflow = (ROOT / ".github/workflows/first-physical-usb-payload.yml").read_text(encoding="utf-8")
-        legacy = workflow.index("      - name: Block historical Alpine signed sources before any physical build")
-        authorization = workflow.index("      - name: Validate authorization, commits and target geometry")
-        kernel = workflow.index("      - name: Build and verify exact kernel")
-        fingerprint = workflow.index("      - name: Resolve exact Stable component fingerprint from authorized release")
-        restore = workflow.index("      - name: Restore exact signed-release Buildroot Stable component")
-        verify = workflow.index("      - name: Verify exact authorized Buildroot Stable Base without rebuilding")
-        capsule = workflow.index("      - name: Build and verify exact bootstrap capsule")
-        self.assertLess(legacy, authorization)
-        self.assertLess(authorization, fingerprint)
-        self.assertLess(fingerprint, restore)
-        self.assertLess(restore, verify)
-        self.assertLess(verify, kernel)
-        self.assertLess(kernel, capsule)
-        cache_check = workflow[verify:kernel]
-        self.assertIn('if [ "$ORDAX_STABLE_CACHE_HIT" != true ]; then', cache_check)
-        self.assertIn('mkdir -p "$work/metadata"', cache_check)
-        self.assertIn('bootstrap/independent-base/build.py verify', cache_check)
-        self.assertIn('portable_component_cache.py verify', cache_check)
-        self.assertIn('fsck.erofs "$work/stable-base/stable-base.erofs"', cache_check)
-        self.assertNotIn("bootstrap/independent-base/build.py build", cache_check)
-
-    def test_physical_legacy_release_is_blocked_before_build(self):
-        workflow = (ROOT / ".github/workflows/first-physical-usb-payload.yml").read_text(encoding="utf-8")
-        self.assertIn("Block historical Alpine signed sources before any physical build", workflow)
-        self.assertLess(workflow.index("Block historical Alpine signed sources"), workflow.index("Build and verify exact kernel"))
-        self.assertIn("Verify exact authorized Buildroot Stable Base without rebuilding", workflow)
-        self.assertIn("--component independent-base-stable", workflow)
-        self.assertIn("--integration-commit", workflow)
-        self.assertNotIn("bootstrap/stable-base/build.py", workflow)
+    def test_future_image_proposal_does_not_reintroduce_alpine_or_package_install(self):
+        proposal = (ROOT / "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md").read_text(encoding="utf-8")
+        self.assertIn("imagem oficial completa", proposal.lower())
+        self.assertIn("Rufus", proposal)
+        self.assertNotIn("apk add", proposal)
+        self.assertFalse((ROOT / ".github/workflows/first-physical-usb-payload.yml").exists())
 
 
 if __name__ == "__main__":

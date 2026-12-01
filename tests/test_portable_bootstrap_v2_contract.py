@@ -21,7 +21,7 @@ class PortableBootstrapV2ContractTests(unittest.TestCase):
         first = CONTRACT["first_boot"]
         self.assertFalse(first["network_required"])
         self.assertTrue(first["offline_capable_required"])
-        self.assertTrue(first["creator_must_preseed_verified_release"])
+        self.assertTrue(first["official_image_must_preseed_verified_release"])
         self.assertEqual(first["release_schema"], "prototype-ordax.release-manifest/3")
         self.assertEqual(
             first["compatible_release_schemas"],
@@ -82,18 +82,19 @@ class PortableBootstrapV2ContractTests(unittest.TestCase):
         self.assertTrue(trust["trust_anchor_must_be_bootstrap_owned"])
         self.assertFalse(trust["runtime_tamper_resistance_without_secure_boot_claimed"])
 
-    def test_creator_remains_usb_only_and_physical_apply_stays_blocked(self):
-        creator = CONTRACT["creator"]
-        self.assertTrue(creator["same_creator_core_required"])
-        self.assertEqual(creator["portable_storage_planner"], "PlanPortableTargetStorage")
-        self.assertTrue(creator["preseed_release_before_success"])
-        self.assertTrue(creator["preseed_persistent_state_before_success"])
-        self.assertTrue(creator["post_write_readback_required"])
-        self.assertFalse(creator["internal_disk_write_allowed"])
-        self.assertFalse(creator["native_install_exposed"])
-        self.assertFalse(creator["physical_apply_enabled"])
+    def test_external_image_distribution_is_deferred_and_no_writer_exists(self):
+        distribution = CONTRACT["image_distribution"]
+        self.assertEqual(distribution["status"], "deferred-complete-official-image")
+        self.assertFalse(distribution["complete_image_available"])
+        self.assertEqual(distribution["external_writer"], "rufus-class-tool")
+        self.assertTrue(distribution["image_must_include_verified_release_and_initial_persistent_state"])
+        self.assertFalse(distribution["ordax_physical_writer_enabled"])
         self.assertFalse(CONTRACT["physical_write_authorized"])
         self.assertFalse(CONTRACT["physical_boot_proven"])
+        proposal = ROOT / "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md"
+        self.assertTrue(proposal.is_file())
+        self.assertFalse((ROOT / "creator").exists())
+        self.assertFalse((ROOT / "tools/creator").exists())
 
     def test_initramfs_helpers_are_connected_to_candidate_pid1_without_extra_authority(self):
         helpers = CONTRACT["initramfs_helpers"]
@@ -178,7 +179,9 @@ class PortableBootstrapV2ContractTests(unittest.TestCase):
     def test_transitional_contract_is_not_silently_reinterpreted(self):
         migration = CONTRACT["migration"]
         self.assertTrue(migration["transitional_minimal_bootstrap_contract_unchanged"])
-        self.assertTrue(migration["transitional_three_partition_writer_unchanged"])
+        self.assertNotIn("transitional_three_partition_writer_unchanged", migration)
+        self.assertFalse(CONTRACT["image_distribution"]["complete_image_available"])
+        self.assertFalse(CONTRACT["image_distribution"]["ordax_physical_writer_enabled"])
         self.assertFalse(migration["portable_v2_writer_migration_implemented"])
         self.assertTrue(migration["portable_v2_pid1_integration_implemented"])
         self.assertFalse(migration["public_physical_promotion_allowed"])

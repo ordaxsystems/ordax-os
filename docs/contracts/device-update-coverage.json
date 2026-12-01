@@ -129,21 +129,11 @@
       "source_roots": [
         "boot/esp/EFI/BOOT"
       ],
-      "development_delivery": "creator-or-recovery-maintenance",
+      "development_delivery": "future-official-image-reprovisioning",
       "activation": "physical-esp-loader-replacement",
       "usb_rewrite_required": "currently-yes-for-loader-byte-change",
       "reboot_required": true,
       "self_update_gap": true
-    },
-    {
-      "id": "creator",
-      "source_roots": [
-        "tools/creator"
-      ],
-      "development_delivery": "repository-ci-desktop-tooling",
-      "activation": "host-tool-update",
-      "usb_rewrite_required": false,
-      "reboot_required": false
     }
   ],
   "branding": {

@@ -1,10 +1,9 @@
 {
-  "$schema": "prototype-ordax.native-release-assembly/2",
+  "$schema": "prototype-ordax.native-release-assembly/3",
   "status": "canonical-build-recipe",
   "recipe": "tools/native-release-assembly/build.py",
   "source_inputs": [
     "system/",
-    "docs/contracts/native-release-assembly.json#creator_source",
     "tools/runtime-component-channel/go.mod",
     "tools/runtime-component-channel/*.go"
   ],
@@ -16,7 +15,6 @@
   "output": {
     "staged_system_root": "<out>/system",
     "helper_paths": [
-      "system/bin/ordax-native-install-targets",
       "system/bin/ordax-runtime-component-channel"
     ],
     "provenance_path": "system/.ordax/native-release-tools.json",
@@ -24,16 +22,6 @@
     "final_artifact": "system.tar"
   },
   "helpers": [
-    {
-      "path": "system/bin/ordax-native-install-targets",
-      "role": "native-install-read-only-target-discovery",
-      "physical_apply_implemented": false,
-      "physical_apply_authorized": false,
-      "component_publish_authorized": false,
-      "sha256_required": true,
-      "size_required": true,
-      "mode": "0755"
-    },
     {
       "path": "system/bin/ordax-runtime-component-channel",
       "role": "runtime-component-verifier-and-activation-state-owner",
@@ -52,15 +40,6 @@
     "covered_by_system_tar_signature": true,
     "canonical_release_protocol_unchanged": true,
     "component_trust_domain_remains_separate": true
-  },
-  "creator_source": {
-    "repository": "ordaxsystems/ordax-os",
-    "module": "github.com/ordaxsystems/ordax-os/creator",
-    "helper_package": "./cmd/ordax-creator-native-targets",
-    "physical_apply_authorized": false,
-    "publisher_authority": "ordaxsystems/ordax-os",
-    "windows_app_publisher": "ordaxsystems/ordax-os",
-    "path": "creator"
   },
   "intelligence_source": {
     "owner": "ordaxsystems/ordax-os",

@@ -116,7 +116,7 @@ Canonical product/tooling logic is portable and shared. Thin host adapters are a
 
 QEMU is optional test infrastructure, never source authority or a product prerequisite.
 
-## ADR-013 - OrdaX Creator is the single provisioning product
+## ADR-013 - OrdaX Creator is the single provisioning product (SUPERSEDED by ADR-032, 2026-11-30)
 
 Decision: users create USB media and later native installations through one OrdaX Creator product with a shared policy/core.
 
@@ -417,6 +417,8 @@ without creating a second agent stack or coupling OrdaX to one model/provider.
 
 ## ADR-026 - Integrated MVP scope is distinct from per-release availability (2026-10-08)
 
+> **Partial supersession by ADR-032 (2026-11-30):** the Creator application, physical writer and associated Native-install path were retired. Do not treat their historical implementation or launch scope as active work. A future official image + Rufus direction is documented separately and remains unimplemented.
+
 Decision: **Every product capability with a substantive implementation already started belongs in the integrated MVP consolidation inventory**, across OrdaX OS, Apps, Runtime and Platform. No artificial rule pushes started work to "post-MVP" merely to close an issue or ship a narrow USB release. This includes the existing Native SSD/NVMe/HDD installation foundation, alongside boot, Creator, Account, Intelligence, Memory, Profiles/Spaces, Store/apps, Studio, site, platform and update/recovery.
 
 Do not equate **scope** with **public availability**. Each capability must have one canonical owner, a coherent functional slice, verified compatibility, negative security tests where relevant, host-specific proof and an authorized release. A source file, PR, package candidate or signed manifest cannot, by itself, claim a usable feature. Unready capabilities remain safely unavailable and recorded with specific gates; improvements may be integrated before or after the first USB release without destabilizing its known-good path.
@@ -464,6 +466,8 @@ Machine-readable/versioned contracts: `system/contracts/space-experience.mjs` an
 
 ## ADR-029 - Client delivery must not depend on USB Creator (2026-10-31)
 
+> **Owner/tooling status superseded by ADR-032 (2026-11-30):** this decision remains historical architecture policy. The Creator-specific impact classifier and its tests were removed with Creator; current client-only impact is owned by the independent Surface/Site tools and their current contracts.
+
 Decision: OrdaX Desktop Windows and OrdaX Web are independent delivery
 artifacts. Their changes use their own installer/Native Windows or Chromium Web
 build and verification paths, without a dependency on Creator, Buildroot,
@@ -488,6 +492,8 @@ build proves a released Desktop, Web login, Space creation UI, or Profile Pack.
 
 ## ADR-030 - First usable integrated Windows delivery before independent USB completion (2026-11-06)
 
+> **Creator and Native-disk installation scope superseded by ADR-032 (2026-11-30):** the current OS has no Creator owner, physical writer or Native disk installer. The old Native whole-disk installation target is no longer an active launch capability. Windows/Surface/Apps/Site ownership below remains historical context only where those paths have since moved.
+
 > **Owner update (2026-11-21):** the separate Desktop, Surface and Site repository roles described in this historical decision were superseded by same-commit modules in `ordax-os/main`. The physical Windows installer acceptance criteria below remain mandatory. See `docs/contracts/repository-ownership.json`.
 
 > **Operational sequencing superseded on 2026-11-13.** The Windows acceptance criteria below remain valid for declaring the Desktop channel usable, but Windows is no longer a global prerequisite or priority queue for OS/USB, Surface, Apps, Creator, Site or Intelligence. ADR-031 and the current `MVP.md` define parallel owner execution and synchronization only at real adoption points.
@@ -501,6 +507,8 @@ build proves a released Desktop, Web login, Space creation UI, or Profile Pack.
 **Scope retained:** USB, Native disk, Runtime/MCP and already started product capabilities remain in their current owners and baseline. They are not prerequisites for an independent Windows release unless they are part of that release's declared user journey or a real safety dependency. Security, isolation, signing, authorization, honest status, update and rollback/recovery gates cannot be deferred merely to claim launch. Keep proof receipts in the responsible owner and `docs/evidence/` when appropriate; use `docs/CURRENT-STATE.md` only to navigate to those sources. `MVP.md` remains the single scope/acceptance SSOT, not another roadmap or per-repository MVP.
 
 ## ADR-031 - Repository separation is ownership; product integration is composition (2026-11-13)
+
+> **Update (2026-11-30):** the Creator owner, installer and media-writer flow were retired by ADR-032. Any previous Creator references below are historical composition context, not an active dependency or execution path.
 
 > **Partial supersession (2026-11-21):** this original cross-repo topology is historical for Desktop, Surface and public Site. They now reside respectively in `desktop/`, `system/surface/` and `site/` of `ordax-os/main`. The original independent-owner boundaries still apply to Runtime, Platform, Apps, Creator and other sources according to the **current ownership contract**. Do not resurrect retired checkouts or source locks.
 
@@ -523,10 +531,39 @@ Surface / Apps / Intelligence / capability owners
 
 The public Site consumes authorized published catalog/assets and remains outside Native composition.
 
-**Direct-dependency rule:** a consumer pins only the direct dependency it actually composes. A transitive component must not be pinned again by every downstream consumer. Therefore Desktop consumes the OrdaX/OS composition candidate rather than independently integrating Surface; Creator consumes verified media rather than rebuilding OS components; Surface consumes capability ports rather than implementations; Apps publish packages/catalog entries rather than source copies.
+**Direct-dependency rule:** a consumer pins only the direct dependency it actually composes. A transitive component must not be pinned again by every downstream consumer. Therefore Desktop consumes the OrdaX/OS composition candidate rather than independently integrating Surface; Surface consumes capability ports rather than implementations; Apps publish packages/catalog entries rather than source copies.
 
 **Operational consequence:** independent owners advance in parallel and synchronize only when a new contract/artifact/revision is adopted. Compatible producer changes do not force immediate consumer PRs. Incompatible changes require a versioned contract transition and explicit adoption. No forced identical repository HEADs, source mirroring, manual Web-to-device ports or cascade PRs for bookkeeping.
 
 **Completion consequence:** implementation, integration, deliverability and product acceptance are distinct states. Merge/CI is not proof of installed Desktop, booted USB or installed app. Conversely, a local source change is not required to perform unrelated physical/release gates.
 
 Existing machine-readable contracts remain authoritative: `docs/contracts/repository-ownership.json`, source locks such as `docs/contracts/surface-source.json`, component/package/channel contracts, build-autonomy contract and signed release manifests. This ADR defines their cross-repository composition rule and creates no second manifest.
+
+## ADR-032 - Retire OrdaX Creator and defer official image distribution (2026-11-30)
+
+**Status: ACCEPTED. Supersedes ADR-013 and the Creator/Native-install portion of ADR-026.**
+
+### Decision
+
+Retire the OrdaX Creator product from the active OrdaX OS source. Remove its standalone Windows app, Go Core, media-consumer channels, physical writer, Native-install path, Creator-only release/signing tools, contracts, tests, workflows and installation documentation. No active Creator owner, application package, updater, publisher or disk-writer implementation remains.
+
+Do not replace it with another OrdaX writer or installer. Keep one structural future proposal only: docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md.
+
+The intended future distribution is a single complete, reproducible, signed OrdaX OS image, written by the user with an external tool such as Rufus. That image does not exist as a complete, physically validated installation artifact today. The existing bootstrap seed is not a full installation image and must not be advertised as Rufus-ready.
+
+### Responsibilities retained in the OS
+
+- ordax-os/main remains the single source for OS boot, storage/runtime composition, release recipes, public trust policy and signed release manifests.
+- The OS must verify signed release identity and integrity before activation.
+- system/supervisor remains the only owner for update transaction, health, known-good, activation, rollback and recovery after boot.
+- The external image-writing utility does not become an OrdaX source owner, release authority, trust authority, updater or runtime dependency.
+
+### Scope retired
+
+The Creator-based Native disk-install workflow is not an active MVP implementation target. Do not restore creator.native-install, creator.usb-media, host.raw-disk, the Native install broker, or a second raw-disk writer as part of the current product. Any future SSD/NVMe/HDD installation requires a separate decision and proven product requirement; it is not implied by this retirement.
+
+### Re-entry criteria
+
+Reopen this subject only when a concrete distribution requirement exists. First prove a complete official image, capacity-safe layout/expansion, manifest and signature binding, removable-media readback, UEFI boot, first-boot health, offline reboot and recovery on disposable media. Only then decide whether Rufus is sufficient or whether one narrowly-scoped OrdaX component is unavoidable.
+
+Until those gates are met, the proposal remains documentation only. No Creator code, package, workflow, release, or second SSOT may be reintroduced.

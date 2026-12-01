@@ -4,7 +4,6 @@ set -eu
 SYSTEM_ROOT=${ORDAX_SYSTEM_ROOT:-}
 DISTRIBUTION_PROFILE=${ORDAX_DISTRIBUTION_PROFILE:-owner-development}
 PRODUCT_MODE=${ORDAX_PRODUCT_MODE:-}
-NATIVE_INSTALL_CAPABILITY=${ORDAX_NATIVE_INSTALL_CAPABILITY:-disabled}
 ACCOUNT_GATEWAY_ORIGIN=${ORDAX_ACCOUNT_GATEWAY_ORIGIN:-}
 ACCOUNT_GATEWAY_CONFIG=$SYSTEM_ROOT/services/account/gateway-base-url
 SOURCE_SHA_HINT=${ORDAX_SOURCE_SHA:-}
@@ -43,13 +42,6 @@ NETWORK_SCAN_RAW=$SESSION_DIR/network-scan.raw
 NETWORK_LINK_RAW=$SESSION_DIR/network-link.raw
 NETWORK_SAVED_SSID=$SESSION_DIR/network-saved-ssid
 NETWORK_BROKER_SOURCE=$SYSTEM_ROOT/surface/runtime/network_broker.sh
-NATIVE_INSTALL_BROKER_SOURCE=$SYSTEM_ROOT/surface/runtime/native_install_broker.sh
-NATIVE_INSTALL_HELPER=$SYSTEM_ROOT/bin/ordax-native-install-targets
-NATIVE_INSTALL_LOG=$SESSION_DIR/native-install-broker.log
-NATIVE_INSTALL_CONTROL=$SESSION_DIR/native-install-control
-NATIVE_INSTALL_REQUEST=$SESSION_DIR/native-install-request
-NATIVE_INSTALL_RESPONSE=$SESSION_DIR/native-install-response
-NATIVE_INSTALL_SNAPSHOT=$SESSION_DIR/native-install-targets.json
 POWER_REQUEST=$SESSION_DIR/power-request
 HOST_POWER_REQUEST=${ORDAX_HOST_POWER_REQUEST:-/run/ordax-update/host-power-request}
 KEYBOARD_SESSION_RESTART_REQUEST=$SESSION_DIR/keyboard-session-restart-request
@@ -75,7 +67,6 @@ GRAPHICS_PID=""
 POWER_BROKER_PID=""
 KEYBOARD_SESSION_RESTART_BROKER_PID=""
 NETWORK_BROKER_PID=""
-NATIVE_INSTALL_BROKER_PID=""
 TIME_SYNC_PID=""
 DEV_BOUND=0
 PROC_BOUND=0
@@ -96,7 +87,6 @@ chmod 700 "$SESSION_DIR" "$PERSISTENT_NATIVE_STATE" "$PERSISTENT_USER_HOME" "$RE
 : > "$HOST_LOG"
 : > "$TIME_SYNC_LOG"
 : > "$NETWORK_LOG"
-: > "$NATIVE_INSTALL_LOG"
 rm -f "$RUNTIME_PROOF_CONTEXT" >/dev/null 2>&1 || true
 
 valid_account_gateway_base_url() {
@@ -136,15 +126,6 @@ case "$PRODUCT_MODE" in
     usb|native-disk) ;;
     *) echo "ordax-surface: product mode identity is missing or invalid" >&2; exit 1 ;;
 esac
-
-case "$NATIVE_INSTALL_CAPABILITY" in
-    disabled|post-mvp-preview) ;;
-    *) NATIVE_INSTALL_CAPABILITY=disabled ;;
-esac
-
-# Stable/MVP is USB-only. Native installation remains compiled/testable
-# foundation, but the public profile cannot activate its broker or token.
-[ "$DISTRIBUTION_PROFILE" = "stable-mvp" ] && NATIVE_INSTALL_CAPABILITY=disabled
 
 # Runtime identity must be proven by the boot owner before launching
 # optional agents, chroot services or a graphical shell on either profile.
@@ -406,7 +387,7 @@ terminate_child() {
 # Only PIDs started by this launcher are eligible; never kill by process name.
 quiesce_surface_children() {
     owned_pids=""
-    for child_pid in "$NATIVE_INSTALL_BROKER_PID" "$NETWORK_BROKER_PID" "$TIME_SYNC_PID" \
+    for child_pid in "$NETWORK_BROKER_PID" "$TIME_SYNC_PID" \
                      "$POWER_BROKER_PID" "$KEYBOARD_SESSION_RESTART_BROKER_PID" \
                      "$GRAPHICS_PID" "$HTTP_PID"; do
         case "$child_pid" in
@@ -580,14 +561,12 @@ remove_stale_seatd_socket() {
 cleanup() {
     rm -f "$RUNTIME_PROOF_CONTEXT" >/dev/null 2>&1 || true
     quiesce_surface_children
-    NATIVE_INSTALL_BROKER_PID=""
     NETWORK_BROKER_PID=""
     TIME_SYNC_PID=""
     POWER_BROKER_PID=""
     KEYBOARD_SESSION_RESTART_BROKER_PID=""
     GRAPHICS_PID=""
     HTTP_PID=""
-    rm -f "$NATIVE_INSTALL_CONTROL" "$NATIVE_INSTALL_REQUEST" "$NATIVE_INSTALL_RESPONSE" "$NATIVE_INSTALL_SNAPSHOT" >/dev/null 2>&1 || true
     rm -f "$NETWORK_CONTROL" "$NETWORK_REQUEST" "$NETWORK_RESPONSE" "$NETWORK_SCAN_RAW" "$NETWORK_LINK_RAW" "$NETWORK_SAVED_SSID" >/dev/null 2>&1 || true
     rm -f "$POWER_REQUEST" "$KEYBOARD_SESSION_RESTART_REQUEST" >/dev/null 2>&1 || true
     if ! reap_stale_runtime_processes; then
@@ -1083,32 +1062,6 @@ start_network_broker() {
     return 1
 }
 
-start_native_install_broker() {
-    [ "$NATIVE_INSTALL_CAPABILITY" = "post-mvp-preview" ] || return 0
-    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
-    [ "$PRODUCT_MODE" = "usb" ] || return 0
-    [ -f "$NATIVE_INSTALL_BROKER_SOURCE" ] && [ ! -L "$NATIVE_INSTALL_BROKER_SOURCE" ] || return 1
-    [ -x "$NATIVE_INSTALL_HELPER" ] && [ ! -L "$NATIVE_INSTALL_HELPER" ] || {
-        echo "ordax-surface: signed Native install helper unavailable; installer remains disabled" >>"$NATIVE_INSTALL_LOG"
-        return 0
-    }
-
-    rm -f "$NATIVE_INSTALL_CONTROL" "$NATIVE_INSTALL_REQUEST" "$NATIVE_INSTALL_RESPONSE" "$NATIVE_INSTALL_SNAPSHOT" >/dev/null 2>&1 || true
-    ORDAX_NATIVE_INSTALL_SESSION_DIR="$SESSION_DIR" \
-    ORDAX_NATIVE_INSTALL_HELPER="$NATIVE_INSTALL_HELPER" \
-        /bin/sh "$NATIVE_INSTALL_BROKER_SOURCE" >>"$NATIVE_INSTALL_LOG" 2>&1 &
-    NATIVE_INSTALL_BROKER_PID=$!
-
-    remaining=20
-    while [ "$remaining" -gt 0 ]; do
-        kill -0 "$NATIVE_INSTALL_BROKER_PID" >/dev/null 2>&1 || return 1
-        [ -p "$NATIVE_INSTALL_CONTROL" ] && return 0
-        /bin/busybox sleep 0.1
-        remaining=$((remaining - 1))
-    done
-    return 1
-}
-
 supervise_time_sync_agent() (
     # The clock must recover AFTER network readiness. Launching ntpd once
     # before a saved Wi-Fi connection exists could leave the 2015 RTC intact
@@ -1422,7 +1375,6 @@ ensure_base_telemetry_agent || echo "ordax-surface: base telemetry bootstrap fai
 ensure_rescue_agent || echo "ordax-surface: rescue agent bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
 start_time_sync_agent || echo "ordax-surface: automatic time synchronization unavailable; continuing Surface startup" >>"$HOST_LOG"
 start_network_broker || echo "ordax-surface: native Wi-Fi management broker unavailable; continuing without network management" >>"$HOST_LOG"
-start_native_install_broker || echo "ordax-surface: Native install discovery broker unavailable; installer remains disabled" >>"$HOST_LOG"
 [ -f "$SYSTEM_ROOT/composition/native/index.html" ] || fallback_with_reason "native Surface composition is missing: $SYSTEM_ROOT/composition/native/index.html"
 [ -f "$SYSTEM_ROOT/surface/runtime/native_host_server.py" ] || fallback_with_reason "native Surface host server is missing: $SYSTEM_ROOT/surface/runtime/native_host_server.py"
 [ -f "$SYSTEM_ROOT/surface/runtime/native_app_data_runtime.py" ] || fallback_with_reason "private App Data Native runtime is missing: $SYSTEM_ROOT/surface/runtime/native_app_data_runtime.py"
@@ -1464,7 +1416,6 @@ export ORDAX_SURFACE_MODE=native-graphical
     --user-root /var/lib/ordax-user --power-request /run/ordax-surface/power-request \
     --product-mode "$PRODUCT_MODE" \
     --distribution-profile "$DISTRIBUTION_PROFILE" \
-    --native-install-capability "$NATIVE_INSTALL_CAPABILITY" \
     --component-channel-bin /srv/ordax-system/bin/ordax-runtime-component-channel \
     --component-trust /srv/ordax-system/trust/runtime-components-ed25519.json \
     --component-slot-root /var/lib/ordax/components \

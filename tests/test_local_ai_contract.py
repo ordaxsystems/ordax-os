@@ -24,8 +24,8 @@ class LocalAiContractTests(unittest.TestCase):
         self.assertTrue(contract["runtime"]["exact_model_artifact_pinned"])
         self.assertEqual(contract["runtime"]["source_lock"], "system/services/local-ai/source-lock.json")
         self.assertTrue(contract["runtime"]["exact_engine_artifact_pinned"])
-        self.assertFalse(contract["creator_toggle"]["user_may_disable"])
-        self.assertFalse(contract["creator_toggle"]["exposed_as_install_omission_toggle"])
+        self.assertFalse(contract["install_selection_policy"]["user_may_disable"])
+        self.assertFalse(contract["install_selection_policy"]["exposed_as_install_omission_toggle"])
         self.assertTrue(contract["mvp_policy"]["mandatory"])
         self.assertEqual(contract["migration"]["system_intelligence_contract"], "ordax.intelligence/1")
         self.assertTrue(contract["mvp_policy"]["failure_must_not_block_surface"])
@@ -82,6 +82,21 @@ class LocalAiContractTests(unittest.TestCase):
         self.assertFalse(lock["runtime_security"]["agent_mode_enabled"])
         self.assertFalse(lock["runtime_security"]["mcp_proxy_enabled"])
         self.assertFalse(lock["runtime_security"]["runtime_model_download_allowed"])
+
+    def test_linux_toolchain_lock_does_not_upgrade_runner_binutils(self):
+        workflow = (ROOT / ".github/workflows/local-ai-runtime-candidate.yml").read_text(
+            encoding="utf-8"
+        )
+        dependency_step = workflow.split(
+            "- name: Install bounded local AI build dependencies", 1
+        )[1].split("- name: Verify exact Linux inference build toolchain", 1)[0]
+        self.assertIn("Keep the runner-provided binutils pinned by source-lock.json", dependency_step)
+        self.assertNotRegex(dependency_step, r"(?m)^\s+binutils(?:\s|$)")
+        verification_step = workflow.split(
+            "- name: Verify exact Linux inference build toolchain", 1
+        )[1].split("- name:", 1)[0]
+        self.assertIn('query_package("binutils")', verification_step)
+        self.assertIn("if actual != pinned:", verification_step)
 
     def test_windows_proof_inputs_are_lf_pinned_across_git_checkouts(self):
         attributes = ATTRIBUTES.read_text(encoding="utf-8").splitlines()

@@ -162,7 +162,7 @@
       "major": 1,
       "name": "component-localization",
       "schema": "prototype-ordax.component-localization/1",
-      "source_git_blob": "9e72bcbf8b89a6d3f089331dcbbdc5d3c543a020",
+      "source_git_blob": "55b4f78d0dfa40eace73f8401e3e87258d3d5b91",
       "source_path": "system/contracts/localization-pack.mjs"
     },
     {
@@ -288,14 +288,14 @@
       "major": 1,
       "name": "localization-pack",
       "schema": "prototype-ordax.localization-pack/1",
-      "source_git_blob": "9e72bcbf8b89a6d3f089331dcbbdc5d3c543a020",
+      "source_git_blob": "55b4f78d0dfa40eace73f8401e3e87258d3d5b91",
       "source_path": "system/contracts/localization-pack.mjs"
     },
     {
       "major": 1,
       "name": "localization-pack-release",
       "schema": "prototype-ordax.localization-pack-release/1",
-      "source_git_blob": "9e72bcbf8b89a6d3f089331dcbbdc5d3c543a020",
+      "source_git_blob": "55b4f78d0dfa40eace73f8401e3e87258d3d5b91",
       "source_path": "system/contracts/localization-pack.mjs"
     },
     {
@@ -470,21 +470,21 @@
       "major": 1,
       "name": "space-selection",
       "schema": "ordax.space-selection/1",
-      "source_git_blob": "047106b36d733452c27a88d145c3aa7e465112d0",
+      "source_git_blob": "516f8bfcd2fde42f449930220407a3d155a86b33",
       "source_path": "system/contracts/space-selection.mjs"
     },
     {
       "major": 1,
       "name": "space-selection-record",
       "schema": "ordax.space-selection-record/1",
-      "source_git_blob": "047106b36d733452c27a88d145c3aa7e465112d0",
+      "source_git_blob": "516f8bfcd2fde42f449930220407a3d155a86b33",
       "source_path": "system/contracts/space-selection.mjs"
     },
     {
       "major": 1,
       "name": "space-selection-store",
       "schema": "ordax.space-selection-store/1",
-      "source_git_blob": "047106b36d733452c27a88d145c3aa7e465112d0",
+      "source_git_blob": "516f8bfcd2fde42f449930220407a3d155a86b33",
       "source_path": "system/contracts/space-selection.mjs"
     },
     {

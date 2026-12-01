@@ -125,23 +125,19 @@ physical-media proof and authorization.
 
 This distinction is mandatory: reproducibility proves what bytes are built; it does not grant permission to mutate a physical USB device.
 
-## Creator payload handoff
+## Kernel artifact provenance and release boundary
 
-A successful kernel CI output is an input to the deterministic Creator payload, not a direct physical-media source path.
+A successful kernel CI output remains an immutable candidate with its SHA-256 and provenance. The canonical release pipeline consumes exact verified bytes and binds them through the signed release manifest; no Creator payload assembler or physical-media writer exists after ADR-032.
 
 ```text
-kernel CI output
+kernel CI candidate
  -> SHA-256 + provenance
- -> exact bzImage copied into Creator payload
- -> bundle-relative source_path pinned in media manifest
- -> Creator Core re-hashes local payload bytes
- -> disposable two-partition boot proof
- -> later explicit destructive authorization
+ -> canonical release assembly consumes exact bzImage bytes
+ -> signed release manifest binds artifact identity
+ -> disposable QEMU boot proof validates the kernel/initramfs pair
 ```
 
-Workflow artifact IDs, runner paths and `out/` paths are provenance only. They must never appear as runtime `source_path` values in the canonical physical media contract.
-
-The payload assembler must preserve the exact proven bytes. Rebuilding the kernel implicitly while assembling the payload is forbidden; rebuilds belong to the kernel candidate pipeline and must produce new provenance.
+Workflow artifact IDs, runner paths and out/ paths are provenance only. The release pipeline must preserve exact proven bytes and must not rebuild the kernel while assembling a candidate.
 
 ## Isolated TPM2 configuration candidate (not shipped)
 
@@ -166,9 +162,7 @@ The optional overlay must be a regular file within the kernel config owner
 and cannot overwrite selectors from the canonical fragment. The builder
 verifies Kconfig acceptance of **every** requested symbol after olddefconfig,
 and emits a provenance record with the overlay SHA-256 and
-`candidate-config-overlay-unpromotable` status. The default
-builder/fragment, Creator and A/B SHA-256 pins, signed release and physical
-USB/Native installation stay unchanged. The dedicated CI workflow verifies
+`candidate-config-overlay-unpromotable` status. The default builder/fragment, source-bound kernel SHA-256 pins and signed release stay unchanged. No USB writer or Native installer exists. The dedicated CI workflow verifies
 the real candidate build; its output is only experimental evidence, not a
 release candidate admitted for physical installation.
 
@@ -177,40 +171,6 @@ dictionary-attack protections, measured boot, safe migration of a portable
 USB between host TPMs, successful account unlock, or physical cold boot.
 `short_pin_reboot_gate.enabled` remains false until independent
 hardware/account proofs and a separately reviewed canonical rebind.
-
-## Kernel SHA rebind admission (read-only)
-
-The canonical kernel output remains owned by `bootstrap/kernel/build.py`, with
-`bootstrap/kernel/verify.py` responsible for the SHA256SUMS/provenance/byte proof.
-Before proposing to change the Creator and A/B kernel pins, run:
-
-```sh
-python bootstrap/kernel/rebind_preflight.py \
-  --first /path/to/first/exact-build \
-  --second /path/to/independent/repeat-build \
-  --source-commit EXACT_40_HEX_REVIEWED_BUILD_HEAD \
-  --out /path/to/new-kernel-rebind-proposal.json
-```
-
-Both input directories must contain complete and independently created verified
-kernel candidates: three bytes-on-disk artifacts, SHA256SUMS and
-kernel-provenance.json. The preflight rejects stale source-contract/fragment
-hashes, unverified upstream authentication, missing pinned environment,
-different build contents, alias/hardlink reuse, or disagreement between
-`docs/contracts/minimal-bootstrap.json` and
-`system/base-update/candidate.json`.
-
-Two distinct directories and matching checksums do **not** attest separate build
-executions. An external, exact-source pinned-CI repeat-build receipt remains a
-mandatory release prerequisite; the preflight explicitly reports that it has
-not independently established this fact.
-
-**The proposal does not authorize or perform a rebind.** It is an input for
-later reviewed canonical artifact replacement, byte-complete Creator build,
-offline release signing and QEMU/physical proof. Historical hashes in
-`docs/contracts/kernel-build-environment.json` are evidence and must **not**
-be rewritten to silence build failures. No private signing key is touched,
-and the checked-in Creator manifest remains unchanged by this command.
 
 ## Prototype decision
 

@@ -1,6 +1,5 @@
 """Execute the public receipt boundary with fixtures, never private signing keys."""
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -20,19 +19,6 @@ class CanonicalProofReceiptTests(unittest.TestCase):
         trust = root / "bootstrap/trust/release-ed25519.json"
         trust.parent.mkdir(parents=True)
         shutil.copyfile(ROOT / "bootstrap/trust/release-ed25519.json", trust)
-        auth = root / "docs/contracts/physical-write-authorization.json"
-        auth.parent.mkdir(parents=True)
-        shutil.copyfile(ROOT / "docs/contracts/physical-write-authorization.json", auth)
-        authorization = json.loads(auth.read_text(encoding="utf-8"))
-        authorization["status"] = "blocked-canonical-v4-release-proof-pending"
-        authorization["requirements"]["canonical_v4_release_proof_bound"] = False
-        authorization["physical_write_allowed"] = False
-        authorization["explicit_owner_authorization"] = False
-        authorization["authorization_context_sha256"] = None
-        authorization["bindings"]["canonical_v4_release_proof_sha256"] = None
-        for name in ("source_commit", "canonical_envelope_url", "release_manifest_sha256", "release_envelope_sha256"):
-            authorization["release_binding"][name] = None
-        auth.write_text(json.dumps(authorization, indent=2) + "\n", encoding="utf-8")
         common = dict(source_commit="b" * 40,
                       canonical_trust_sha256=hashlib.sha256(trust.read_bytes()).hexdigest(),
                       release_manifest_sha256="1" * 64, release_envelope_sha256="2" * 64,
@@ -64,10 +50,7 @@ class CanonicalProofReceiptTests(unittest.TestCase):
         ], capture_output=True, timeout=30,
             env={key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"})
 
-    def test_real_shell_output_binds_without_encoding_rewrite(self):
-        spec = importlib.util.spec_from_file_location("receipt_binding", ROOT / "tools/creator/bind_canonical_v4_release_proof.py")
-        binding = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(binding)
+    def test_real_shell_output_is_canonical_non_activating_release_receipt(self):
         for shell in SHELLS:
             with self.subTest(shell=shell), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -79,10 +62,20 @@ class CanonicalProofReceiptTests(unittest.TestCase):
                 payload = proof.read_bytes()
                 self.assertFalse(payload.startswith(b"\xef\xbb\xbf"), "receipt must be UTF-8 without BOM")
                 self.assertNotIn(b"\r", payload, "receipt line endings must be canonical LF")
-                bound = binding.bind(root, proof)
-                self.assertEqual(bound["proof_sha256"], hashlib.sha256(payload).hexdigest())
-                self.assertEqual((root / binding.DESTINATION_PATH).read_bytes(), payload)
-                self.assertFalse(bound["physical_write_authorized"])
+                receipt = json.loads(payload.decode("utf-8"))
+                self.assertEqual(receipt["source_commit"], "b" * 40)
+                self.assertEqual(
+                    receipt["signed_handoff_receipt_sha256"],
+                    hashlib.sha256((root / "signed.json").read_bytes()).hexdigest(),
+                )
+                self.assertEqual(
+                    receipt["canonical_materialization_receipt_sha256"],
+                    hashlib.sha256((root / "material.json").read_bytes()).hexdigest(),
+                )
+                self.assertFalse(receipt["release_activated"])
+                self.assertFalse(receipt["physical_target_selected"])
+                self.assertFalse(receipt["physical_write_authorized"])
+                self.assertFalse(receipt["physical_write_performed"])
 
     def test_malformed_receipt_values_never_produce_proof(self):
         cases = [("release_activated", "False"), ("release_activated", 0),

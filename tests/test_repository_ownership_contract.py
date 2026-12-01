@@ -12,7 +12,7 @@ class RepositoryOwnershipContractTests(unittest.TestCase):
 
     def test_canonical_modules_include_same_repo_surface_visual_owner(self):
         repos = self.contract["repositories"]
-        self.assertEqual(set(repos), {"platform", "surface", "apps", "runtime", "control_plane", "public_site", "creator", "desktop"})
+        self.assertEqual(set(repos), {"platform", "surface", "apps", "runtime", "control_plane", "public_site", "desktop"})
         self.assertEqual(repos["public_site"]["repo"], "ordaxsystems/ordax-os")
         self.assertIn("public-site-static-build-and-i18n", repos["public_site"]["owns"])
         self.assertIn("identity-backend", repos["public_site"]["must_not_own"])
@@ -36,7 +36,7 @@ class RepositoryOwnershipContractTests(unittest.TestCase):
         )
         repos = self.contract["repositories"]
         active = {record["repo"] for record in repos.values()}
-        self.assertEqual(len(active), len(repos) - 4)
+        self.assertEqual(active, {"ordaxsystems/ordax-os", "ordaxsystems/ordax-apps", "ordaxsystems/ordax-runtime", "ordaxsystems/ordax-platform"})
         self.assertEqual(source["source_repository"], "ordaxsystems/ordax-os")
         self.assertIn(source["source_repository"], active)
         self.assertEqual(source["source_revision"], "same-os-commit")
@@ -71,22 +71,12 @@ class RepositoryOwnershipContractTests(unittest.TestCase):
         self.assertEqual(workflow.count("      - 'system/surface/ui/**'"), 2)
         self.assertEqual(workflow.count("      - 'system/surface/workspace/**'"), 2)
 
-    def test_creator_is_independent_consumer_not_os_media_producer(self):
+    def test_creator_owner_is_retired_from_the_active_repository_map(self):
         repos = self.contract["repositories"]
-        creator = repos["creator"]
-        self.assertEqual(creator["repo"], "ordaxsystems/ordax-os")
-        source = json.loads((ROOT / "docs/contracts/native-release-assembly.json").read_text(encoding="utf-8"))["creator_source"]
-        self.assertEqual(source["repository"], creator["repo"])
-        self.assertEqual(source["path"], "creator")
-        self.assertEqual(source["module"], "github.com/ordaxsystems/ordax-os/creator")
-        self.assertIn("creator-media-verification-core", creator["owns"])
-        self.assertIn("creator-windows-ui-and-host-adapters", creator["owns"])
-        self.assertIn("os-media-proof-producers", creator["must_not_own"])
-        self.assertIn("os-release-and-signing-authority", creator["must_not_own"])
-        self.assertIn("physical-write-authorization", creator["must_not_own"])
-        self.assertIn("boot", repos["platform"]["owns"])
-        self.assertIn("package-lifecycle", repos["platform"]["owns"])
-        self.assertNotIn("creator-media-verification-core", repos["platform"]["owns"])
+        self.assertNotIn("creator", repos)
+        proposal = ROOT / "docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md"
+        self.assertTrue(proposal.is_file())
+        self.assertFalse((ROOT / "creator").exists())
 
     def test_studio_runtime_and_control_plane_have_distinct_owners(self):
         repos = self.contract["repositories"]
@@ -141,7 +131,7 @@ class RepositoryOwnershipContractTests(unittest.TestCase):
         active = document.split("## Fluxos oficiais", 1)[1].split(
             "## Regra para o legado mcp-blender", 1
         )[0]
-        for role in ("platform", "apps", "runtime", "control_plane", "surface", "public_site", "creator", "desktop"):
+        for role in ("platform", "apps", "runtime", "control_plane", "surface", "public_site", "desktop"):
             self.assertIn(self.contract["repositories"][role]["repo"], active)
         # Use the historical repository identity from the canonical migration
         # record rather than hard-coding an obsolete operational name inside

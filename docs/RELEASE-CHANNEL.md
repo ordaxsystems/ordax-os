@@ -69,7 +69,7 @@ update, sign a release or change Base/ESP/boot behavior.
    preserve userdata, local offline known-good boot and existing A/B gates.
 6. **Promotion:** run unit, integration, release signing, interruption, health,
    rollback and QEMU tests; then separately prove USB Dev and Stable physical
-   recovery. A CI green check does not authorize Creator writes or public
+   recovery. A CI green check does not authorize physical-media writes or public
    release promotion.
 
 **No fake feature:** the current stage does **not** make either gated method
@@ -170,28 +170,9 @@ active Dev transport remains Git-first, with no runtime method selector.
 This auditable boundary precedes a distinct disposable mixed-profile
 QEMU boot and Supervisor cold-health/rollback proof.
 
-### Signed Portable QEMU on the transitional Dev partition geometry
+### Signed Portable QEMU on the canonical Portable v2 layout
 
-The **existing** `bootstrap/portable-v2/qemu_boot.py` has an explicit,
-non-default `--dev-transitional-geometry` proof. It derives the ESP and
-ORDAX-ext4 size minima from the canonical
-`docs/contracts/physical-prepared-media.json`, creates a **disposable sparse
-5 GiB RAW**, and formats `ORDAX-ESP` (FAT32), `ORDAX` (ext4) and
-`ORDAX-DATA` (exFAT). The intermediate ORDAX partition is intentionally
-**empty**: it is not a preseeded Git checkout. The signed v4 Portable runtime,
-bootstrap capsule, exact Base, Ed25519 trust and persistent-state image reuse
-the existing materialization and QEMU PID1/Surface proof.
-
-The new stable-base CI step must obtain the *real* Portable PID1 and Surface
-handoff markers on that three-partition disk with network disabled, then
-destroy the disposable RAW. A successful result proves **only** the Portable
-boot's compatibility with the Dev-style partition geometry; it does not prove
-a Git-first Owner boot on that same disk, an EFI one-shot boot entry, a
-boot-profile selector, Git fallback after failed signed boot, Secure Boot,
-physical USB migration, or consent/reboot behavior. These are separate
-mandatory mixed-profile QEMU/physical gates. It changes no Creator default,
-no Supervisor transport, no `ordax-pull`, no physical partition table or
-current/known-good boot authority.
+The existing `bootstrap/portable-v2/qemu_boot.py` builds a **disposable sparse RAW** from `docs/contracts/portable-usb-v2.json`: `ORDAX-ESP` (FAT32) and `ORDAX-DATA` (exFAT). It validates the signed release, bootstrap capsule, persistent-state image and runtime handoff without opening a physical disk. The retired three-partition Owner/Development geometry is no longer a supported CI profile. This proof does not authorize a USB write or make the current seed a complete distribution image.
 
 ### Native one-shot state handoff proof (development CI, no physical activation)
 
@@ -328,7 +309,7 @@ Expected schema:
 }
 ```
 
-The corresponding private key must never be committed to Git, embedded in Creator/USB media, bundled in Desktop, or published as an artifact.
+The corresponding private key must never be committed to Git, embedded in removable media or bundled in Desktop, or published as an artifact.
 
 Current state:
 

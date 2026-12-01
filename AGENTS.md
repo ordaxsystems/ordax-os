@@ -9,7 +9,7 @@ Separação de repositórios significa **ownership separado, produto único**. `
 Regras obrigatórias:
 - `ordaxsystems/ordax-os` é o compositor Native e owner dos módulos internos `desktop/`, `site/` e Surface, sem duplicar implementações dos owners ainda externos.
 - `desktop/` neste monorepo é o único owner do host/shell/NSIS Windows; consome a composição Native/Surface do mesmo commit OS, sem checkout ou pin externos do Desktop.
-- Consumidor fixa apenas dependência direta. Desktop consome a composição OrdaX/OS; não mantém pin separado da Surface. Creator consome mídia verificada; não recompila upstream.
+- Consumidor fixa apenas dependência direta. Desktop consome a composição OrdaX/OS; não mantém pin separado da Surface. A gravação inicial será feita por ferramenta externa somente após existir uma imagem oficial completa; o OS não mantém gravador próprio.
 - Surface e Intelligence pertencem ao mesmo commit de `ordax-os/main`, em `system/surface/` e `system/intelligence/`. Apps permanece owner independente; não existe pin ou checkout Git externo de Intelligence.
 - Owners independentes avançam em paralelo. Sincronizar somente no ponto de adoção de contrato/artefato/revisão.
 - Não usar SHA, PR, evidência ou estado datado em README/plano como instrução vigente se o contrato/source atual divergir.
@@ -58,7 +58,7 @@ Antes de alterar Intelligence, chat, plugins, MCP, Studio ou a UI global do Orda
 - Nao criar caminhos paralelos para a mesma responsabilidade.
 - Codex nao e source authority, build authority ou release authority.
 
-Para geometria fisica, os contratos machine-readable vencem texto historico: `docs/contracts/physical-media.json` define o seed bootstrap independente de capacidade e `docs/contracts/physical-prepared-media.json` define o USB fisico final preparado pelo Creator.
+Para geometria do seed bootstrap, `docs/contracts/physical-media.json` continua descrevendo somente a mídia mínima de bootstrap. O layout completo de distribuição por imagem + Rufus é apenas proposta futura em `docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md`; não há imagem completa homologada.
 
 ## 3. Leitura proporcional ao impacto (sem auditoria integral obrigatoria)
 
@@ -106,7 +106,7 @@ O hub de planejamento e **nao canonico**. Ele separa maturidade documental de el
 
 Se `MVP.md`, um contrato ou outro owner canônico já exigir uma capacidade, o trabalho pertence a esse owner. `docs/CURRENT-STATE.md` apenas ajuda a localizar a fonte; não exige nem prova uma capacidade. O plano correspondente não cria uma segunda fila nem uma segunda autoridade.
 
-**Fundação arquitetural, boot, atualizações e Creator:** para retomar a auditoria/consolidação entre agentes sem depender de histórico de conversa, consulte [`FOUNDATION-001`](00-PLANOS-PRIORITARIOS/plans/FOUNDATION-001-OS-ARCHITECTURE-CONSOLIDATION.md) após a leitura canônica e do roadmap. É roteiro/handoff, não novo SSOT, nem consentimento para gravação física; revalide sempre o source e as PRs.
+**Fundação arquitetural, boot e atualizações:** para retomar a auditoria/consolidação entre agentes sem depender de histórico de conversa, consulte [`FOUNDATION-001`](00-PLANOS-PRIORITARIOS/plans/FOUNDATION-001-OS-ARCHITECTURE-CONSOLIDATION.md) após a leitura canônica e do roadmap. É roteiro/handoff, não novo SSOT, nem consentimento para gravação física; revalide sempre o source e as PRs.
 
 ### Plano funcional da Surface e dos aplicativos
 
@@ -142,8 +142,7 @@ Não reintroduzir `sites/public/`, `tools/public-site/build.py`, `contracts/cano
 O alvo Stable/MVP é [Portable v2](docs/contracts/portable-usb-v2.json):
 `ORDAX-ESP` FAT32 de 512 MiB para boot e recuperação e `ORDAX-DATA`
 exFAT no espaço restante. As imagens EROFS e a imagem ext4 de estado
-persistente ficam em `ORDAX-DATA/.ordax`. O Creator instala e recria
-a mídia. A atualização normal é feita dentro do OrdaX pelo Supervisor.
+persistente ficam em `ORDAX-DATA/.ordax`. A distribuição externa por imagem oficial + Rufus permanece proposta futura; não há instalador ou gravador OrdaX ativo. A atualização normal, depois do primeiro boot, permanece dentro do OrdaX pelo Supervisor.
 
 O seed e a mídia de três partições abaixo descrevem apenas os fluxos
 anteriores de bootstrap e DEV, que ainda têm instalações em uso:
@@ -153,7 +152,7 @@ BOOTSTRAP_SEED_PARTITIONS=2
 SEED_ESP=ORDAX-ESP
 SEED_MAIN=ORDAX
 
-PREPARED_USB_PARTITIONS=3
+PREPARED_USB_WRITER=NONE
 PREPARED_ESP=ORDAX-ESP
 PREPARED_MAIN=ORDAX
 PREPARED_DATA=ORDAX-DATA
@@ -161,19 +160,19 @@ PREPARED_DATA=ORDAX-DATA
 SEPARATE_HOME_PARTITION=NO
 ```
 
-`ORDAX-DATA` e target-capacity-specific e e criado pelo Creator; ele nao pertence ao seed assinado/capacity-independent. Nao reintroduzir uma particao `ORDAX-HOME` ou `ORDAX-PLATFORM` sem decisao arquitetural registrada.
+`ORDAX-DATA` pertence ao layout-alvo Portable USB v2, não ao seed bootstrap assinado e independente de capacidade. Não há writer OrdaX que materialize esse layout no momento. Não reintroduzir uma partição `ORDAX-HOME` ou `ORDAX-PLATFORM` sem decisão arquitetural registrada.
 
-## 5. Um produto, cinco modos
+## 5. Um produto, quatro modos de acesso e profiles internos
 
 ```text
 OrdaX Web
  -> OrdaX Mobile (Android / iPhone; Tablet responsivo)
  -> OrdaX Desktop
  -> OrdaX OS — USB
- -> OrdaX OS — Nativo (SSD/HD)
+ -> OrdaX OS — imagem oficial para USB
 ```
 
-Sao modos de capacidade do mesmo produto, nao forks. Nomes publicos e vinculo de versoes: `system/contracts/product-family.mjs`; IDs de modo permanecem `web`, `mobile`, `desktop`, `usb`, `native-disk`. Tablet nao e um sexto modo; Studio e app. Nao inventar versao de APK/Web/Desktop nao publicado.
+Sao modos de capacidade do mesmo produto, nao forks. Nomes publicos e vinculo de versoes: `system/contracts/product-family.mjs`; IDs internos permanecem `web`, `mobile`, `desktop`, `usb`, `native-disk`. `native-disk` e identidade tecnica reservada de runtime, nao instalador nem edicao anunciada. O OrdaX OS tem uma unica direcao de distribuicao por imagem oficial assinada para USB; gravacao futura por ferramenta externa como Rufus. Tablet nao e um sexto modo; Studio e app. Nao inventar versao de APK/Web/Desktop nao publicado.
 
 A Surface **visual** tem SSOT em `ordaxsystems/ordax-os/main`, versionada diretamente em `system/surface/ui/` e `system/surface/workspace/`, com o mesmo commit do host Native, serviços e composição. O contrato `docs/contracts/surface-source.json` exige `same-commit` sem repositório externo. Os aplicativos pertencem aos respectivos owners. Diferencas de ambiente vivem apenas em adapters de capacidade.
 
@@ -226,7 +225,7 @@ source em main
  -> artefato
 ```
 
-Isso inclui kernel, initramfs, bootstrap, Surface e OrdaX Creator.
+Isso inclui kernel, initramfs, bootstrap, Surface e composição Native.
 
 Regras:
 
@@ -324,9 +323,7 @@ Antes de formatar ou escrever em pendrive/notebook:
 7. somente depois aplicar;
 8. verificar leitura/hashes/layout depois da escrita.
 
-O token de confirmacao do Creator deve estar ligado a identidade atual do USB, incluindo capacidade fisica medida. Uma autorizacao de escrita RAW deve ainda estar ligada ao SHA-256 e tamanho exato da imagem, e uma imagem de disco completa deve ter exatamente o mesmo tamanho do `PhysicalDrive` confirmado quando esse for o plano ativo.
-
-OrdaX Creator deve consumir artefatos preconstruidos e verificados; o usuario final nao compila kernel para instalar o sistema.
+Não existe gravador ou instalador OrdaX ativo. O seed bootstrap atual não é uma imagem completa pronta para Rufus. A proposta futura deve produzir uma única imagem reproduzível, assinada e verificada antes de qualquer anúncio de distribuição.
 
 ## 14. Qualidade
 
@@ -341,13 +338,13 @@ OrdaX Creator deve consumir artefatos preconstruidos e verificados; o usuario fi
 
 ## 15. Estado atual
 
-O clean-room ja possui receitas e provas para kernel, initramfs, rede minima, release acquisition, release bundle, Creator Core, descoberta segura de alvo Windows e composicao descartavel de midia. O `system/` real tambem possui um entrypoint compartilhado e bundling deterministico.
+O clean-room ja possui receitas e provas para kernel, initramfs, rede minima, release acquisition, release bundle e composições descartáveis de boot/armazenamento. O `system/` real tambem possui um entrypoint compartilhado e bundling deterministico.
 
 O ambiente do kernel esta fechado por prova repetida: imagem OCI por digest, snapshot APT, pacotes fixados e os tres artefatos do kernel reproduziram hashes identicos em execucoes independentes. Esse fato nao autoriza por si so uso fisico.
 
 O owner/development Git-first tambem possui base com Git nativo, rede e firmware selecionado; o runtime usa partial+sparse checkout de `system/`, `git pull --ff-only` e rollback fixado entre reboots ate pull explicito. Isso e um perfil de desenvolvimento e nao substitui a trust canonical signed-release.
 
-O Creator Windows ja mede a capacidade real do `PhysicalDrive`, inclui essa capacidade no token de confirmacao, verifica imagem RAW por tamanho/hash e possui uma autorizacao destrutiva calculada sobre alvo + imagem/plano. O backend nativo Win32 de escrita RAW ja existe e e testado internamente, mas sua autorizacao/publicacao permanece separada dos gates canonicos.
+O código do Creator e seu publicador físico foram retirados da árvore ativa. A gravação inicial por imagem externa ainda não está implementada; o OS continua responsável por confiar, verificar e ativar a release depois do boot.
 
 A prova byte-completa com confianca efemera tambem passou para o bootstrap seed. A chave privada efemera e a imagem RAW foram destruidas antes do upload; somente metadados de prova foram preservados. O anchor Ed25519 canonico ja foi gerado, recuperado criptograficamente, promovido e pinado; o full-bootstrap canonical-trust proof tambem passou. Esses fatos nao autorizam por si so promocao fisica.
 
@@ -361,7 +358,7 @@ graphical Surface smoke and known-good/rollback evidence on supported hardware
 Secure Boot evidence or an explicit MVP support policy that does not overclaim it
 ```
 
-A permissao de escrita fisica deve continuar obedecendo os contratos/gates atuais; nao inferir autorizacao apenas porque o Creator owner/development gera uma imagem ou executavel.
+Não há autorização de gravação física concedida por este repositório. A ferramenta externa de gravação, quando escolhida pelo usuário, não substitui assinatura, verificação de integridade, boot ou recuperação do OS.
 
 O menor caminho canonical continua:
 

@@ -14,7 +14,6 @@ FORBIDDEN_IMPLEMENTATION_MARKERS = (
     "adapters/mobile",
     "adapters/desktop",
     "adapters/native",
-    "tools/creator/host",
 )
 
 
@@ -103,13 +102,14 @@ class ModuleBoundariesContractTests(unittest.TestCase):
         self.assertFalse(contract["evolution"]["composition_specific_ui_fork_allowed"])
         self.assertTrue(contract["evolution"]["new_execution_target_adds_wiring_not_shared_product_copy"])
 
-    def test_creator_and_bootstrap_stay_outside_shared_product_policy(self):
-        external = self.load()["external_boundaries"]
-        self.assertFalse(external["creator"]["shared_surface_direct_dependency_allowed"])
-        self.assertFalse(external["creator"]["shared_apps_direct_dependency_allowed"])
-        self.assertEqual(external["creator"]["desktop_access"], "explicit creator capability contract only")
+    def test_retired_creator_is_absent_and_bootstrap_stays_outside_shared_policy(self):
+        contract = self.load()
+        external = contract["external_boundaries"]
+        self.assertNotIn("creator", external)
         self.assertFalse(external["bootstrap"]["shared_product_source_dependency_allowed"])
         self.assertTrue(external["bootstrap"]["verified_runtime_handoff_allowed"])
+        self.assertFalse((ROOT / "creator").exists())
+        self.assertFalse((ROOT / "tools/creator").exists())
 
     def test_evolution_prefers_contracts_over_permanent_bridges(self):
         evolution = self.load()["evolution"]

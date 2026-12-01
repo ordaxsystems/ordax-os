@@ -415,7 +415,7 @@ test('only Electron shell changes skip Native compilation, while unknown owners 
     'desktop/window-layout.cjs','desktop/native-grant-frame.cjs',
     'desktop/installer.nsh','desktop/package.json','desktop/dev-update.cjs',
     'desktop/background-lifecycle.test.cjs','desktop/dev-update.test.cjs',
-    'desktop/docs/CUTOVER-2026-11-21.md','creator/tools/usb_preflight.py',
+    'desktop/docs/CUTOVER-2026-11-21.md'
   ];
   const nul=String.fromCharCode(0);
   const diff=paths=>paths.join(nul)+nul;
@@ -447,14 +447,13 @@ test('official Electron-only main never stages Native and a later Native change 
   for(const path of [
     'desktop/main.cjs','desktop/background-lifecycle.cjs',
     'desktop/package.json','desktop/dev-update.test.cjs',
-    'creator/tools/usb_preflight.py',
   ]){
     const target=join(f.source,...path.split('/'));
     mkdirSync(require('node:path').dirname(target),{recursive:true});
-    writeFileSync(target,'verified separate Electron/Creator source');
+    writeFileSync(target,'verified separate Electron/Site source');
   }
   gitCli(['add','.'],f.source);
-  gitCli(['commit','-qm','Electron-only main with Creator change'],f.source);
+  gitCli(['commit','-qm','Electron-only main with Site change'],f.source);
   const shellSha=gitCli(['rev-parse','HEAD'],f.source);
   let builds=0,clones=0;
   const runGit=async(...args)=>{
@@ -487,7 +486,7 @@ test('docs and CI-only main commits preserve bundled Native runtime without rela
   installVerifiedBundledFixture(f,f.first);
   const path=join(f.source,'docs','BUILD-AUTONOMY.md');
   mkdirSync(join(f.source,'docs'),{recursive:true});
-  writeFileSync(path,'Creator policy change: no Windows Native bytes');
+  writeFileSync(path,'Retired installer policy change: no Windows Native bytes');
   gitCli(['add','.'],f.source);
   gitCli(['commit','-qm','CI-only freshness policy'],f.source);
   const ciSha=gitCli(['rev-parse','HEAD'],f.source);
@@ -530,8 +529,8 @@ test('active Git runtime survives CI-only main changes, but Native and contracts
   assert.equal(readState(f.userData).activeSha,f.first);
 
   mkdirSync(join(f.source,'tools','ci'),{recursive:true});
-  writeFileSync(join(f.source,'tools','ci','creator_owner_impact.py'),'# CI-only producer classifier');
-  gitCli(['add','.'],f.source);gitCli(['commit','-qm','Creator CI-only'],f.source);
+  writeFileSync(join(f.source,'tools','ci','portable_qemu_impact.py'),'# CI-only producer classifier');
+  gitCli(['add','.'],f.source);gitCli(['commit','-qm','Portable QEMU CI-only'],f.source);
   const ciSha=gitCli(['rev-parse','HEAD'],f.source);
   let builds=0,clones=0;
   const runGit=async(...args)=>{if(args[0].includes('clone'))clones++;return f.offlineGit(...args);};
@@ -554,8 +553,6 @@ test('active Git runtime survives CI-only main changes, but Native and contracts
     'infra/supabase/functions/ordax-account-gateway/index.ts',
     'infra/supabase/product/migrations/20261118163000_account_export_preferences_v1.sql',
     'tools/account/prove_gateway_negative_boundary.mjs',
-    'creator/cmd/ordax-creator-app/usb_git_update_windows.go',
-    'creator/tools/owner_local_sync.py',
     'site/app/page.tsx',
     'desktop/docs/CUTOVER-2026-11-21.md',
     'system/adapters/desktop/README.md',

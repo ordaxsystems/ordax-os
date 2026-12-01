@@ -249,7 +249,7 @@ PHYSICAL_WRITE_ALLOWED=YES
 
 Publication still requires a reviewed signing workflow. Production activation
 still requires pending probation execution, runtime health, atomic promote and
-rollback proof. Physical USB authorization remains a completely separate gate.
+rollback proof. No OrdaX physical-media writer or authorization flow exists after ADR-032.
 
 ## Repository public promotion
 

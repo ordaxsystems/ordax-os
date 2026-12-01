@@ -260,7 +260,11 @@ class IndependentHeavyWorkflowTests(unittest.TestCase):
         self.assertIn('--rootfs "$RUNNER_TEMP/ordax-independent/rootfs.tar"', text)
         self.assertIn('--provenance "$RUNNER_TEMP/ordax-independent/provenance.json"', text)
         self.assertIn('--expected-commit "$ORDAX_SOURCE_COMMIT"', text)
-        self.assertIn("dev-channel-rootfs-compatibility.json", text)
+        self.assertIn(
+            '--receipt "$RUNNER_TEMP/portable-v2-qemu/metadata/dev-channel-rootfs-compatibility.json"',
+            text,
+        )
+        self.assertNotIn('--receipt "$RUNNER_TEMP/ordax-independent/', text)
         self.assertNotIn("dev-base-channel/build.py publish", text)
         self.assertNotIn("publish-channel", text)
 
@@ -268,7 +272,8 @@ class IndependentHeavyWorkflowTests(unittest.TestCase):
         text = self.text()
         self.assertIn("kernel-module-selection.json", text)
         self.assertIn("firmware-coverage.json", text)
-        self.assertIn("dev-channel-rootfs-compatibility.json", text)
+        self.assertIn("portable-v2-qemu/metadata/dev-channel-rootfs-compatibility.json", text)
+        self.assertIn("portable-v2-qemu/metadata/dev-base-storage-measurements.json", text)
         self.assertIn("kernel-component-reuse.json", text)
         self.assertIn("provenance.json", text)
         upload = text[text.index("- name: Upload candidate/provenance and observed QEMU result") :]

@@ -15,9 +15,7 @@ on:
       - 'tests/test_native_release_surface_source.py'
       - 'tests/test_surface_source_assembly.py'
       - 'tools/runtime-component-channel/**'
-      - '.github/actions/resolve-creator-source/**'
       - 'docs/contracts/native-release-assembly.json'
-      - 'tests/test_native_release_creator_source.py'
       - 'tools/release-manifest/**'
       - 'tools/release-signing/**'
       - 'tools/verify/current_release_trust.py'
@@ -41,9 +39,7 @@ on:
       - 'tests/test_native_release_surface_source.py'
       - 'tests/test_surface_source_assembly.py'
       - 'tools/runtime-component-channel/**'
-      - '.github/actions/resolve-creator-source/**'
       - 'docs/contracts/native-release-assembly.json'
-      - 'tests/test_native_release_creator_source.py'
       - 'tools/release-manifest/**'
       - 'tools/release-signing/**'
       - 'tools/verify/current_release_trust.py'
@@ -78,7 +74,6 @@ jobs:
         run: |
           python -m unittest tests.test_portable_v4_ai_handoff_contract -v
           python -m unittest tests.test_native_release_assembly_contract -v
-          python -m unittest tests.test_native_release_creator_source -v
           python -m unittest tests.test_native_release_surface_source tests.test_surface_source_assembly -v
           python -m unittest tests.test_build_autonomy_contract -v
 
@@ -90,9 +85,6 @@ jobs:
           (cd tools/release-manifest && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ../../out/release-pipeline/ordax-release-manifest .)
           (cd tools/release-signing && go test -count=1 ./... && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ../../out/release-pipeline/ordax-release-signing .)
           (cd bootstrap/release-acquisition && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o ../../out/release-pipeline/ordax-release-agent .)
-
-      - name: Resolve exact standalone Creator source for Native helper (read-only)
-        uses: ./.github/actions/resolve-creator-source
 
       - name: Assemble single external Surface for Native signed release candidate
         uses: ./.github/actions/assemble-surface
@@ -114,12 +106,11 @@ jobs:
           source_b="$work/source-b"
           mkdir -p "$work"
 
-          python tools/native-release-assembly/build.py assemble --out "$source_a" --system-source "$RUNNER_TEMP/ordax-assembled-intelligence/system" --creator-source "$ORDAX_CREATOR_NATIVE_SOURCE" --require-intelligence | tee "$work/assemble-a.json"
+          python tools/native-release-assembly/build.py assemble --out "$source_a" --system-source "$RUNNER_TEMP/ordax-assembled-intelligence/system" --require-intelligence | tee "$work/assemble-a.json"
           python tools/native-release-assembly/build.py verify --root "$source_a" --require-intelligence | tee "$work/verify-a.json"
-          python tools/native-release-assembly/build.py assemble --out "$source_b" --system-source "$RUNNER_TEMP/ordax-assembled-intelligence/system" --creator-source "$ORDAX_CREATOR_NATIVE_SOURCE" --require-intelligence | tee "$work/assemble-b.json"
+          python tools/native-release-assembly/build.py assemble --out "$source_b" --system-source "$RUNNER_TEMP/ordax-assembled-intelligence/system" --require-intelligence | tee "$work/assemble-b.json"
           python tools/native-release-assembly/build.py verify --root "$source_b" --require-intelligence | tee "$work/verify-b.json"
 
-          cmp "$source_a/system/bin/ordax-native-install-targets" "$source_b/system/bin/ordax-native-install-targets"
           cmp "$source_a/system/bin/ordax-runtime-component-channel" "$source_b/system/bin/ordax-runtime-component-channel"
           cmp "$source_a/system/.ordax/native-release-tools.json" "$source_b/system/.ordax/native-release-tools.json"
           cmp "$source_a/system/surface/source-provenance.json" "$source_b/system/surface/source-provenance.json"
@@ -139,7 +130,6 @@ jobs:
                   'system/entrypoint': 0o755,
                   'system/surface/entrypoint': 0o755,
                   'system/surface/bin/ordax-surface': 0o755,
-                  'system/bin/ordax-native-install-targets': 0o755,
                   'system/bin/ordax-runtime-component-channel': 0o755,
                   'system/.ordax/native-release-tools.json': 0o644,
                   'system/intelligence/source-provenance.json': 0o644,
@@ -158,10 +148,10 @@ jobs:
                   .read()
                   .decode('utf-8')
               )
-              assert provenance['$schema'] == 'prototype-ordax.native-release-assembly/2'
+              assert provenance['$schema'] == 'prototype-ordax.native-release-assembly/3'
               assert provenance['physical_apply_authorized'] is False
               assert provenance['component_publish_authorized'] is False
-              assert len(provenance['injected_tools']) == 2
+              assert len(provenance['injected_tools']) == 1
               from hashlib import sha1
               import subprocess
               policy=json.loads(pathlib.Path('docs/contracts/intelligence-source.json').read_text())
@@ -185,20 +175,14 @@ jobs:
                   actual=sha1(b'blob '+str(len(payload)).encode()+b'\0'+payload).hexdigest()
                   assert actual==blob,(key,actual,blob)
               tools = {tool['path']: tool for tool in provenance['injected_tools']}
-              install = tools['system/bin/ordax-native-install-targets']
-              assert install['role'] == 'native-install-read-only-target-discovery'
-              assert install['physical_apply_authorized'] is False
-              assert install['component_publish_authorized'] is False
               component = tools['system/bin/ordax-runtime-component-channel']
               assert component['role'] == 'runtime-component-verifier-and-activation-state-owner'
               assert component['physical_apply_authorized'] is False
               assert component['component_publish_authorized'] is False
           print('NATIVE_RELEASE_ASSEMBLY=PASS')
           print('REAL_SYSTEM_BUNDLE=PASS')
-          print('NATIVE_INSTALL_HELPER_SIGNING_SCOPE=SYSTEM_TAR')
           print('RUNTIME_COMPONENT_VERIFIER_SIGNING_SCOPE=SYSTEM_TAR')
           print('RUNTIME_COMPONENT_PUBLISH_AUTHORIZED=NO')
-          print('NATIVE_INSTALL_PHYSICAL_APPLY_AUTHORIZED=NO')
           PY
 
       - name: Prove source to signed envelope compatibility

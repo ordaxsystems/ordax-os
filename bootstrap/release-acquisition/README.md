@@ -88,24 +88,22 @@ The CI pins Go 1.27.1, runs the protocol regression suite, builds with `CGO_ENAB
 
 No candidate is automatically authorized for physical USB use.
 
-## Creator payload boundary
+## Signed release verification and materialization boundary
 
-The CI output is a candidate input to the OrdaX Creator payload; it is never a direct permission to write physical media.
-
-The payload assembler copies the exact verified `ordax-release-agent` bytes into its bundle-relative release-agent location. The canonical media manifest then pins the SHA-256 of those copied bytes. Before a future physical `apply`, Creator Core hashes the assembled local file again and rejects any mismatch, traversal, symlink substitution or missing file.
+The CI output is a candidate release-agent artifact. Its provenance and the signed release manifest bind the exact release-agent, system and runtime bytes. The release agent independently verifies envelope signature, repository identity, source commit, artifact names, sizes and SHA-256 before materialization.
 
 ```text
 release-agent CI candidate
  -> verified candidate SHA-256 + provenance
- -> deterministic Creator payload
- -> bundle-relative source_path
- -> Creator Core local SHA-256 recheck
- -> disposable media proof
- -> explicit destructive authorization
- -> physical write
+ -> signed release manifest binds artifact roles and hashes
+ -> release agent verifies exact signed envelope and artifact bytes
+ -> materialize immutable release without activation
+ -> Supervisor owns activation, health and rollback
 ```
 
-Temporary CI runner paths and workflow artifact IDs are evidence/provenance only; they are never runtime `source_path` values in the physical media contract.
+The release agent does not assemble a Creator payload, select a physical disk, partition media or authorize a physical write. Materialization is non-activating unless a separate Supervisor transaction explicitly requests activation under its own policy.
+
+Temporary CI runner paths and workflow artifact IDs are evidence/provenance only; they are never runtime source_path values. No physical media writer or installer exists after ADR-032.
 
 ## CLI
 
@@ -208,7 +206,7 @@ policy, anti-downgrade and health gates: possession of a valid signature
 A host/Windows tool may **transport** those signed bytes to removable media,
 but it must still independently identify the intended disk, preserve the data,
 check write/readback, and safely detach it. This CLI does not perform partition
-repair, Creator reflashing or hardware identity checks. In particular a bundle
+filesystem repair or hardware identity checks. In particular a bundle
 stored on the same corrupt ext4 cannot recover that filesystem: the recovery
 runtime must be bootable independently of the damaged state partition.
 This capability is a software/CI gate of issue #2005, **not** physical USB

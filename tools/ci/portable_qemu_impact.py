@@ -67,12 +67,6 @@ OWNER_DEVELOPMENT_LIGHT_PREFIXES = (
     "bootstrap/base-update/owner-development/",
 )
 CI_GOVERNANCE_LIGHT_EXACT = {
-    # Creator USB workflow routing and its contract tests do not produce
-    # Portable boot artifacts. The Creator still executes its own full USB gates.
-    ".github/workflows/creator-owner-dev-git.yml",
-    "tests/test_creator_owner_external_source.py",
-    "tools/ci/creator_owner_impact.py",
-    "tests/test_creator_owner_impact.py",
     ".github/workflows/account-memory-local-continuity-flush.yml",
     ".github/workflows/account-memory-protected-mutations.yml",
     ".github/workflows/account-memory-sync-foundation.yml",
@@ -81,7 +75,6 @@ CI_GOVERNANCE_LIGHT_EXACT = {
     ".github/workflows/first-party-app-delivery.yml",
     ".github/workflows/intelligence-foundation.yml",
     ".github/workflows/native-intelligence-service-foundation.yml",
-    ".github/workflows/pre-usb-nova-ordax-audit.yml",
     ".github/workflows/runtime-component-candidate.yml",
     ".github/workflows/app-sdk-contract.yml",
     ".github/workflows/notes-externalization-boundary.yml",

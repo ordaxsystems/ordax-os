@@ -97,7 +97,6 @@ class NativeStoreLifecycleHostTests(unittest.TestCase):
             network_session_dir=str(self.session_dir),
             product_mode="usb",
             distribution_profile="owner-development",
-            native_install_capability="disabled",
             component_channel_bin=str(self.root / "component-channel"),
             component_trust_path=str(self.root / "trust.json"),
             component_slot_root=str(self.slots),

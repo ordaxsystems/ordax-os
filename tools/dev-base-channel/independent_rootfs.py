@@ -245,7 +245,7 @@ def materialize(
             )
         _verify_seed_tree(temporary)
         # mkdtemp creates the staging root as 0700. The installed rootfs
-        # must be traversable by the unprivileged Creator build user, while
+        # must be traversable by the unprivileged build process, while
         # atomic publication and verified inner file modes remain unchanged.
         os.chmod(temporary, 0o755)
         os.replace(temporary, destination)

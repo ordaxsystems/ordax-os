@@ -127,21 +127,6 @@
       "security_boundary": "read-only-power-supply-observability"
     },
     {
-      "id": "creator.usb-media",
-      "owner": "system/adapters/desktop",
-      "security_boundary": "explicit-privileged-capability"
-    },
-    {
-      "id": "creator.native-install",
-      "owner": "system/adapters/native",
-      "security_boundary": "native-installer-only-explicit-destructive-authorization"
-    },
-    {
-      "id": "host.raw-disk",
-      "owner": "tools/creator/host",
-      "security_boundary": "destructive-explicit-authorization"
-    },
-    {
       "id": "system.release-activation",
       "owner": "system/adapters/native",
       "security_boundary": "verified-release-only"
@@ -169,12 +154,9 @@
       ],
       "privileged_capabilities": [],
       "forbidden_capabilities": [
-        "creator.usb-media",
-        "host.raw-disk",
         "system.release-activation",
         "system.recovery",
         "system.boot-control",
-        "creator.native-install",
         "session.local-lock"
       ]
     },
@@ -190,12 +172,9 @@
       ],
       "privileged_capabilities": [],
       "forbidden_capabilities": [
-        "creator.usb-media",
-        "host.raw-disk",
         "system.release-activation",
         "system.recovery",
         "system.boot-control",
-        "creator.native-install",
         "session.local-lock"
       ]
     },
@@ -209,16 +188,11 @@
         "network.https",
         "storage.secure-device"
       ],
-      "privileged_capabilities": [
-        "creator.usb-media",
-        "host.raw-disk"
-      ],
-      "privileged_boundary": "creator-only-explicit-user-authorization",
+      "privileged_capabilities": [],
       "forbidden_capabilities": [
         "system.release-activation",
         "system.recovery",
         "system.boot-control",
-        "creator.native-install",
         "session.local-lock"
       ]
     },
@@ -244,12 +218,8 @@
         "system.recovery",
         "system.boot-control"
       ],
-      "privileged_capabilities": [
-        "creator.native-install",
-        "host.raw-disk"
-      ],
-      "forbidden_capabilities": [],
-      "privileged_boundary": "native-installer-only-explicit-user-authorization"
+      "privileged_capabilities": [],
+      "forbidden_capabilities": []
     },
     {
       "id": "native-disk",
@@ -274,9 +244,7 @@
         "system.boot-control"
       ],
       "privileged_capabilities": [],
-      "forbidden_capabilities": [
-        "creator.native-install"
-      ]
+      "forbidden_capabilities": []
     }
   ],
   "extension_rules": [

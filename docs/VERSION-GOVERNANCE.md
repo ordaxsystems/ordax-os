@@ -21,7 +21,6 @@ Isso evita um conflito artificial: duas PRs independentes podem avançar simulta
 | OrdaX OS / composição Native | `system/contracts/product-version.mjs` | Avança no ponto explícito de composição/candidato, não em toda PR |
 | Apps first-party | manifesto do app em `ordax-apps` | A versão acompanha artefato/pacote do app, não coordena o OS |
 | Desktop | candidato/release do owner Desktop | Consome uma composição OrdaX/OS exata; não replica versão da Surface |
-| Creator | versão do aplicativo Creator | Consome mídia OrdaX verificada; não herda versão de cada upstream |
 | Surface | revisão source por SHA/proveniência | A adoção Native é selecionada pelo lock do OS |
 | Intelligence e demais componentes | manifesto/revisão do próprio owner | O OS adota por contrato quando necessário |
 

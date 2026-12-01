@@ -17,6 +17,6 @@ com prova do mesmo OS SHA. O corte físico Windows foi comprovado pelo
 workflow #44980537772 e pela instalação real com Surface Native pronta.
 Mudanças de código do shell Electron exigem um novo NSIS validado; o conteúdo
 Native/Surface DEV é atualizado pelo Git, sem reinstalar o shell por rotina.
-Alterações exclusivas de Creator, Site e documentação não devem recompilar Native.
+Alterações exclusivas de Site e documentação não devem recompilar Native.
 
 Auditoria de corte e evidências físicas: [docs/CUTOVER-2026-11-21.md](docs/CUTOVER-2026-11-21.md).

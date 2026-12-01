@@ -791,7 +791,7 @@ class NativeNetworkManagementTests(unittest.TestCase):
         # separately authorized features. The Wi-Fi IPC must never gain
         # shell/terminal execution authority; verify the actual boundary.
         network_queue = server.split("def queue_network_broker_request(", 1)[1].split(
-            "\ndef native_install_broker_paths(", 1
+            "\ndef _bounded_history_lines(", 1
         )[0]
         for forbidden in ("subprocess", "os.system", "/bin/sh -c", "Popen("):
             self.assertNotIn(forbidden, network_queue)

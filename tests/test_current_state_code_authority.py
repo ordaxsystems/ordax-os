@@ -25,8 +25,6 @@ class CurrentStateIndexTests(unittest.TestCase):
             "bootstrap/dev-base/ordax-pull",
             "system/supervisor",
             "desktop/dev-update.cjs",
-            "creator/core/storage_image.go",
-            "creator/cmd/ordax-creator/main.go",
         ):
             with self.subTest(path=name):
                 self.assertIn(name, text)

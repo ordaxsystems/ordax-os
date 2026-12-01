@@ -4,7 +4,7 @@ Status: CANONICAL FOR PROTOTYPE
 
 ## Goal
 
-Prove a minimal, reproducible OrdaX that boots independently, reaches the selected acquisition channel, and composes one product across Web, Mobile, Desktop, USB and native disk from a **verified multi-repository source graph** with one owner per responsibility.
+Prove a minimal, reproducible OrdaX that boots independently, reaches the selected acquisition channel, and composes one product across Web, Mobile, Desktop and USB from a **verified multi-repository source graph** with one owner per responsibility.
 
 ## Core invariant
 
@@ -16,7 +16,7 @@ RUNNING_KERNEL_SELF_REPLACEMENT=NO
 USB_SOURCE_AUTHORITY=NO
 NOTEBOOK_SOURCE_AUTHORITY=NO
 BOOTSTRAP_SEED_PARTITIONS=2
-PREPARED_USB_PARTITIONS=3
+PREPARED_USB_WRITER=NONE
 SEPARATE_HOME_PARTITION=NO
 ONE_PRODUCT_FIVE_MODES=YES
 SINGLE_SURFACE_SOURCE=YES
@@ -34,14 +34,14 @@ CUSTOM_CRYPTO_ALLOWED=NO
 
 `SINGLE_SURFACE_SOURCE=YES` and `SINGLE_APPLICATION_SOURCE=YES` mean **one canonical owner/source per component**, not that those bytes must be tracked in `ordax-os` or share the same Git HEAD.
 
-`BOOTSTRAP_SEED_PARTITIONS=2` and `PREPARED_USB_PARTITIONS=3` describe different artifacts and are not contradictory:
+`BOOTSTRAP_SEED_PARTITIONS=2` and `PREPARED_USB_WRITER=NONE` describe different artifacts and are not contradictory:
 
 - the capacity-independent bootstrap seed contains only `ORDAX-ESP` + `ORDAX`;
-- the final physical USB prepared by the Creator contains `ORDAX-ESP` + `ORDAX` + `ORDAX-DATA`;
-- `ORDAX-DATA` is target-capacity-specific portable user data created by the Creator and is not part of the signed bootstrap seed;
+- the former three-partition Creator-prepared USB is retired and remains historical evidence only;
+- the future Portable v2 target uses `ORDAX-ESP` + `ORDAX-DATA`, but no complete image or physical writer is available today;
 - `/ordax/home` remains a logical path inside `ORDAX`; there is no separate HOME partition.
 
-The machine-readable contracts are authoritative for exact geometry: `docs/contracts/physical-media.json` owns the two-partition bootstrap seed and `docs/contracts/physical-prepared-media.json` owns the three-partition prepared target.
+The machine-readable contracts describe the two-partition bootstrap seed (`docs/contracts/physical-media.json`) and the intended two-partition Portable v2 data layout (`docs/contracts/portable-usb-v2.json`). Neither provides a physical writer or authorizes media writes.
 
 ## Acquisition profiles
 
@@ -69,7 +69,7 @@ Rules:
 
 - Git is physically present in the development base;
 - a complete source checkout is never preseeded into the USB image;
-- the Owner/Development Creator may preload the exact clean bounded sparse runtime/control checkout for its own `source_commit`, using the same Git metadata and paths owned by `ordax-pull`;
+- an already provisioned Owner/Development checkout may reuse verified local runtime/control cache; the canonical update path remains `ordax-pull`;
 - when no valid preload exists, first acquisition uses a partial+sparse clone of runtime source plus the bounded Base-update/helper control plane;
 - later updates validate the remote fast-forward, prepare a clean checkout and switch the disposable Git-controlled tree atomically;
 - local checkout modifications are diagnosed and replaced by a clean validated cache instead of becoming source authority;
@@ -82,7 +82,7 @@ Rules:
 - development-rootfs/package changes use the same exact-commit candidate identity and materialize a versioned rootfs; the selector is slot-coupled and ready for the matching one-shot A/B boot, while wiring the development candidate into ESP staging/arming remains an explicit physical gate;
 - the seed development Base remains the local known-good fallback; the UEFI fallback loader remains a separate physical self-update gap.
 
-This profile is a development mechanism and may use explicitly marked ephemeral prototype trust for Creator provenance. It does not replace canonical release trust.
+This profile is a development mechanism and may use explicitly marked ephemeral prototype trust for development-source provenance. It does not replace canonical release trust.
 
 ### Canonical signed-release profile
 
@@ -124,9 +124,9 @@ ordax-os/
                                       |
                                       v
                           verified OrdaX candidate
-                           /                    \
-                    ordax-os/desktop/      ordax-creator
-                    Windows host/NSIS      media consumer
+                           |
+                    ordax-os/desktop/
+                    Windows host/NSIS
 ```
 
 There must not be separate Web, Mobile, Desktop or native forks of Surface/application logic. **Single source means one canonical owner for each component, not one Git repository.** Downstream consumers pin only direct dependencies and record the transitive provenance supplied by the composed candidate.

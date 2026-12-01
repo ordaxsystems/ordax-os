@@ -56,36 +56,18 @@ class ProductCapabilitiesContractTests(unittest.TestCase):
             referenced = set().union(*groups)
             self.assertTrue(referenced <= defined, f"undefined capability in {mode['id']}")
 
-    def test_privilege_boundaries_fail_closed(self):
+    def test_retired_media_writer_capabilities_are_absent(self):
         contract = self.load(CAPABILITIES)
-        by_mode = {mode["id"]: mode for mode in contract["modes"]}
-        for mode_id in ("web", "mobile"):
-            forbidden = set(by_mode[mode_id]["forbidden_capabilities"])
-            self.assertIn("host.raw-disk", forbidden)
-            self.assertIn("creator.usb-media", forbidden)
-            self.assertIn("creator.native-install", forbidden)
-            self.assertEqual(by_mode[mode_id]["privileged_capabilities"], [])
-        desktop = by_mode["desktop"]
-        self.assertEqual(
-            set(desktop["privileged_capabilities"]),
-            {"creator.usb-media", "host.raw-disk"},
-        )
-        self.assertEqual(desktop["privileged_boundary"], "creator-only-explicit-user-authorization")
-        self.assertIn("creator.native-install", desktop["forbidden_capabilities"])
-
-        usb = by_mode["usb"]
-        self.assertEqual(
-            set(usb["privileged_capabilities"]),
-            {"creator.native-install", "host.raw-disk"},
-        )
-        self.assertEqual(
-            usb["privileged_boundary"],
-            "native-installer-only-explicit-user-authorization",
-        )
-        self.assertNotIn("creator.native-install", usb["baseline_capabilities"])
-
-        native_disk = by_mode["native-disk"]
-        self.assertIn("creator.native-install", native_disk["forbidden_capabilities"])
+        capability_ids = {entry["id"] for entry in contract["capabilities"]}
+        self.assertFalse({"creator.usb-media", "creator.native-install", "host.raw-disk"} & capability_ids)
+        for mode in contract["modes"]:
+            self.assertEqual(mode["privileged_capabilities"], [], mode["id"])
+            for group in ("baseline_capabilities", "forbidden_capabilities"):
+                self.assertFalse(
+                    {"creator.usb-media", "creator.native-install", "host.raw-disk"}
+                    & set(mode[group]),
+                    mode["id"],
+                )
 
     def test_extension_policy_is_additive_and_versioned(self):
         contract = self.load(CAPABILITIES)

@@ -38,8 +38,7 @@
       "base_update_owner": "system/services/base-update/agent.sh",
       "diagnostic_source_sha_visible": true,
       "branch_pr_repository_details_allowed_in_diagnostics": true,
-      "public_release_authorization_required_for_daily_development": false,
-      "creator_workflow": ".github/workflows/creator-owner-dev-git.yml"
+      "public_release_authorization_required_for_daily_development": false
     },
     "stable-mvp": {
       "audience": "end-user",
@@ -58,7 +57,6 @@
       "known_good_preservation_required": true,
       "base_ab_health_rollback_required": true,
       "git_branch_pr_details_in_normal_ux": false,
-      "creator_is_primary_media_path": true,
       "public_site_contract": "docs/contracts/public-site.json",
       "production_release_published": false,
       "runtime_profile_selection_implemented": true,
@@ -78,7 +76,7 @@
       "signed_release_discovery_source_implemented": true,
       "signed_release_discovery_physical_agent_ready": false,
       "signed_release_discovery_physical_agent_target_sha256": "721f8a3fcec1ccfd2dd75c4d633ff2efd960909287c5e11fcf9abf19e5372740",
-      "signed_release_discovery_physical_agent_delivery": "hash-addressed-release-agent-refresh-or-new-creator-media",
+      "signed_release_discovery_physical_agent_delivery": "hash-addressed-release-agent-refresh",
       "signed_release_discovery_asset_published": true,
       "signed_release_discovery_asset_sha256": "721f8a3fcec1ccfd2dd75c4d633ff2efd960909287c5e11fcf9abf19e5372740",
       "signed_release_seed_media_includes_inspect": true,
@@ -134,13 +132,10 @@
       "guardian_refresh_required_after_current_swap": true,
       "runtime_update_known_good_preserved": true,
       "mvp_execution_mode": "usb-only",
-      "native_install_capability_enabled": false,
       "internal_disk_destructive_write_allowed": false,
       "dual_boot_available": false,
       "automatic_partition_resize_available": false,
       "manual_partition_editor_available": false,
-      "native_install_foundation_retained": true,
-      "native_install_activation_phase": "mvp-after-physical-acceptance",
       "runtime_layout_default": "legacy-tree",
       "runtime_layouts_supported": [
         "legacy-tree",
@@ -178,7 +173,11 @@
       "portable_v3_activation_state_root": "/state/ordax/portable-release",
       "portable_v3_activation_physical_proven": false,
       "stable_base_buildroot_source_pinned": true,
-      "stable_base_signed_release_equivalence_proven": false
+      "stable_base_signed_release_equivalence_proven": false,
+      "usb_distribution_status": "deferred-complete-official-image",
+      "complete_official_usb_image_available": false,
+      "external_writer_target": "rufus-class-tool-after-image-validation",
+      "physical_image_write_by_ordax_enabled": false
     }
   },
   "invariants": {

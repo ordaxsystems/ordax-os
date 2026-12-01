@@ -36,7 +36,7 @@ sem nova autoridade de release, sem memória paralela.
 
 Uma proposta que altere **somente** `bootstrap/kernel/candidates/**` e os
 scripts de geração/prova de candidatos **não** precisa recompilar o kernel
-atualmente ativo em onze workflows. Os workflows de Stable, Portable, Creator,
+atualmente ativo em onze workflows. Os workflows de Stable, Portable,
 Native, QEMU e reprodução continuam a observar `bootstrap/kernel/**`, mas
 excluem esses três caminhos exclusivos de propostas. Ao modificar o source
 canônico, o builder, uma configuração ou um consumidor real, as provas integrais

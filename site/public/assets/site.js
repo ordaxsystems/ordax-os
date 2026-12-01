@@ -1702,22 +1702,18 @@
     return true;
   }
 
-  function renderCatalog(catalog) {
+  function renderPublicDownloadCatalog(catalog) {
     if (!validCatalog(catalog)) {
       throw new Error("invalid-public-release-catalog");
     }
 
-    const list = document.querySelector("[data-release-list]");
+    const list = document.querySelector("[data-download-list]");
     if (!list) return 0;
     list.replaceChildren();
 
     let rendered = 0;
     for (const release of catalog.releases) {
-      if (!release || typeof release.version !== "string" || !Array.isArray(release.targets)) continue;
-
-      const compliance = releaseComplianceNode(release.compliance);
-      if (!compliance) continue;
-
+      if (!release || typeof release.version !== "string") continue;
       const card = document.createElement("article");
       card.className = "release-card";
 
@@ -1726,27 +1722,47 @@
       const title = document.createElement("h2");
       title.textContent = release.version;
       const meta = document.createElement("p");
-      const channel = typeof release.channel === "string" ? release.channel : "public";
-      const date = typeof release.published_at === "string" ? ` · ${release.published_at}` : "";
-      meta.textContent = `${channel}${date}`;
+      meta.textContent = String(release.channel) + " · " + String(release.published_at);
       header.append(title, meta);
-      card.append(header);
 
-      let targetCount = 0;
+      const targets = document.createElement("div");
+      targets.className = "release-target-list";
       for (const target of release.targets) {
         const row = releaseTargetNode(target);
-        if (!row) continue;
-        card.append(row);
-        targetCount += 1;
+        if (!row) throw new Error("invalid-public-release-target");
+        targets.append(row);
       }
-
-      if (targetCount > 0) {
-        card.append(compliance);
-        list.append(card);
-        rendered += 1;
-      }
+      card.append(header, targets);
+      list.append(card);
+      rendered += 1;
     }
     return rendered;
+  }
+
+  async function initDownloads(config) {
+    try {
+      const catalog = await loadPublicCatalog(config);
+      const count = renderPublicDownloadCatalog(catalog);
+      if (count === 0) {
+        setStatus(
+          "[data-download-status]",
+          t("download.empty.title"),
+          t("download.empty.detail")
+        );
+        return;
+      }
+      setStatus(
+        "[data-download-status]",
+        t("download.ready.title"),
+        t("download.ready.detail")
+      );
+    } catch {
+      setStatus(
+        "[data-download-status]",
+        t("download.error.title"),
+        t("download.error.detail")
+      );
+    }
   }
 
   function renderComplianceCatalog(catalog) {
@@ -1848,32 +1864,6 @@
     return catalog;
   }
 
-  async function initDownload(config) {
-    try {
-      const catalog = await loadPublicCatalog(config);
-      const count = renderCatalog(catalog);
-      if (count === 0) {
-        setStatus(
-          "[data-download-status]",
-          t("download.empty.title"),
-          t("download.empty.detail")
-        );
-        return;
-      }
-      setStatus(
-        "[data-download-status]",
-        t("download.ready.title"),
-        t("download.ready.detail")
-      );
-    } catch {
-      setStatus(
-        "[data-download-status]",
-        t("download.error.title"),
-        t("download.error.detail")
-      );
-    }
-  }
-
   async function initCompliance(config) {
     try {
       const catalog = await loadPublicCatalog(config);
@@ -1949,7 +1939,7 @@
     } else if (page === "web") {
       await renderWebEntry(config);
     } else if (page === "download") {
-      await initDownload(config);
+      await initDownloads(config);
     } else if (page === "licencas") {
       await initCompliance(config);
     } else if (

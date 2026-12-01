@@ -127,7 +127,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    # Serialize first cold-cache Owner Buildroot build with Creator/Surface.
+    # Serialize first cold-cache Owner Buildroot build with Surface.
     # After the first verified save, later consumers can reuse the same bytes.
     concurrency:
       group: ordax-surface-producer-${{ github.event.pull_request.number || github.ref }}
@@ -478,7 +478,7 @@ jobs:
             --provenance "$RUNNER_TEMP/ordax-independent/provenance.json" \
             --expected-commit "$ORDAX_SOURCE_COMMIT" \
             --reuse-receipt "$RUNNER_TEMP/portable-v2-qemu/metadata/independent-owner-component-reuse.json" \
-            --receipt "$RUNNER_TEMP/ordax-independent/dev-channel-rootfs-compatibility.json"
+            --receipt "$RUNNER_TEMP/portable-v2-qemu/metadata/dev-channel-rootfs-compatibility.json"
       - name: Measure compressed DEV download and rollback-safe install footprint
         if: env.ORDAX_INDEPENDENT_PROFILE == 'owner-development'
         env:
@@ -489,7 +489,7 @@ jobs:
             --source-commit "$ORDAX_SOURCE_COMMIT" \
             --rootfs-dir "$RUNNER_TEMP/ordax-independent" \
             --owner-reuse-receipt "$RUNNER_TEMP/portable-v2-qemu/metadata/independent-owner-component-reuse.json" \
-            --receipt "$RUNNER_TEMP/ordax-independent/dev-base-storage-measurements.json"
+            --receipt "$RUNNER_TEMP/portable-v2-qemu/metadata/dev-base-storage-measurements.json"
       - name: QEMU real kernel, EROFS and ext4 persistence/recovery
         run: |
           python3 bootstrap/independent-base/qemu_proof.py \
@@ -506,8 +506,8 @@ jobs:
             ${{ runner.temp }}/ordax-independent/kernel-module-selection.json
             ${{ runner.temp }}/ordax-independent/kernel-module-parity.json
             ${{ runner.temp }}/ordax-independent/firmware-coverage.json
-            ${{ runner.temp }}/ordax-independent/dev-channel-rootfs-compatibility.json
-            ${{ runner.temp }}/ordax-independent/dev-base-storage-measurements.json
+            ${{ runner.temp }}/portable-v2-qemu/metadata/dev-channel-rootfs-compatibility.json
+            ${{ runner.temp }}/portable-v2-qemu/metadata/dev-base-storage-measurements.json
             ${{ runner.temp }}/ordax-independent/independent-base.erofs
             ${{ runner.temp }}/ordax-independent/rootfs.cpio.gz
             ${{ runner.temp }}/portable-v2-qemu/kernel/kernel-provenance.json

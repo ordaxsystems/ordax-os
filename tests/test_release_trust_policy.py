@@ -64,11 +64,10 @@ class ReleaseTrustPolicyTests(unittest.TestCase):
         self.assertEqual(
             prerequisites,
             [
-                "portable_runtime_v3_direct_kernel_proven",
-                "portable_runtime_v3_uefi_ovmf_proven",
-                "portable_v3_one_shot_failure_fallback_proven",
-                "portable_writer_v2_implemented_fail_closed",
-                "physical_authorization_still_fail_closed",
+                "publisher-private-key-custody-ready",
+                "offline-encrypted-backup-verified",
+                "public-trust-anchor-verified",
+                "minimal-bootstrap-trust-group-resolved",
             ],
         )
 
@@ -134,7 +133,7 @@ class ReleaseTrustPolicyTests(unittest.TestCase):
         self.assertTrue(gates["key_material_generated"])
         self.assertTrue(gates["public_anchor_pinned"])
         self.assertTrue(gates["minimal_bootstrap_resolved"])
-        self.assertTrue(gates["physical_authorization_eligible"])
+        self.assertNotIn("physical_authorization_eligible", gates)
         self.assertNotIn("physical_write_allowed", gates)
         self.assertTrue(TRUST_PATH.is_file())
         self.assertEqual(

@@ -31,7 +31,6 @@ class HeavyWorkflowPathScopeTests(unittest.TestCase):
             "first-party-app-delivery.yml",
             "intelligence-foundation.yml",
             "native-intelligence-service-foundation.yml",
-            "pre-usb-nova-ordax-audit.yml",
             "runtime-component-candidate.yml",
         )
         for name in domain_workflows:

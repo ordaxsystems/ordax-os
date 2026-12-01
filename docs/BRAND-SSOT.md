@@ -137,8 +137,7 @@ exclusiva pelos tokens de identidade.
 ## Downloads públicos — SSOT visual (09/10/2026)
 
 A página `/download/` passa a consumir os tokens da Surface em seus
-materiais principais: superfícies do Creator, status do catálogo, botão de
-publicação, cartões do preparo e alerta de apagamento de dados do USB. O
+A antiga jornada do Creator — status de catálogo, cartões de preparação e alerta de apagamento do USB — foi aposentada. A seção USB agora é apenas informativa e declara que a imagem completa ainda está em preparação. O
 aviso de risco usa `--ordax-warning` e `--ordax-warning-bg`. Gradientes
 transparentes utilizam `color-mix` sobre a paleta canônica.
 

@@ -166,7 +166,7 @@ class OwnerUsbSuperblockSealTests(unittest.TestCase):
             0,
         )
 
-    def test_prepared_three_partition_data_readonly_is_supported(self) -> None:
+    def test_additional_readonly_data_mount_is_supported(self) -> None:
         self.assertEqual(
             self._probe_auxiliary_partitions(
                 major_minor="8:35", vfs="ro", superblock="ro",
@@ -175,17 +175,16 @@ class OwnerUsbSuperblockSealTests(unittest.TestCase):
             0,
         )
 
-    def test_seed_and_prepared_partition_counts_come_from_canonical_contracts(self) -> None:
-        seed = json.loads(
-            (GUARDIAN.parents[1] / "docs/contracts/physical-media.json").read_text(encoding="utf-8")
-        )
-        prepared = json.loads(
-            (GUARDIAN.parents[1] / "docs/contracts/physical-prepared-media.json").read_text(encoding="utf-8")
-        )
+    def test_seed_and_portable_v2_layouts_are_two_partition_contracts(self) -> None:
+        root = GUARDIAN.parents[1]
+        seed = json.loads((root / "docs/contracts/physical-media.json").read_text(encoding="utf-8"))
+        portable = json.loads((root / "docs/contracts/portable-usb-v2.json").read_text(encoding="utf-8"))
         self.assertEqual([p["index"] for p in seed["partitions"]], [1, 2])
-        self.assertEqual([p["index"] for p in prepared["partitions"]], [1, 2, 3])
+        self.assertEqual([p["index"] for p in portable["partitions"]], [1, 2])
         self.assertEqual(seed["partitions"][1]["filesystem_label"], "ORDAX")
-        self.assertEqual(prepared["partitions"][2]["filesystem_label"], "ORDAX-DATA")
+        self.assertEqual(portable["partitions"][1]["filesystem_label"], "ORDAX-DATA")
+        self.assertFalse(portable["physical_write_authorized"])
+        self.assertFalse(portable["physical_device_paths_allowed"])
 
     def test_all_aliases_and_superblock_readonly_pass(self) -> None:
         self.assertEqual(self._probe_mounts("ro,relatime"), 0)

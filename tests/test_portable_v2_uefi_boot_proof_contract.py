@@ -23,20 +23,41 @@ class PortableV2UEFIBootProofTests(unittest.TestCase):
         self.assertFalse(CONTRACT["public_physical_promotion_allowed"])
         self.assertEqual(
             CONTRACT["release_manifest_schema"],
-            "prototype-ordax.release-manifest/3",
+            "prototype-ordax.release-manifest/4",
         )
         self.assertTrue(CONTRACT["surface_runtime_required"])
         self.assertTrue(CONTRACT["surface_runtime_content_addressed"])
-        self.assertEqual(CONTRACT["last_proven_source_commit"], "b9e1b164d7510f2dfc7572e473642b8fb885fa8c")
-        self.assertEqual(CONTRACT["proof_artifact_sha256"], "0f5b922cb3f24c1c339e7c0c5f4abe9d9b72322ee1da527aee6f54fc65fc730c")
+        self.assertEqual(CONTRACT["last_proven_source_commit"], "c67ed87c5424f9990e8bbc170a7a8d9978355189")
+        self.assertEqual(CONTRACT["last_proven_workflow_run_id"], 46552928714)
+        self.assertEqual(CONTRACT["proof_artifact_id"], 15444158215)
+        self.assertEqual(CONTRACT["last_proven_release_manifest_schema_version"], 4)
+        self.assertTrue(CONTRACT["last_proven_local_ai_runtime_required"])
+        self.assertTrue(CONTRACT["last_proven_checks_all_passed"])
+        self.assertEqual(
+            CONTRACT["last_proven_local_ai_runtime_sha256"],
+            "6fc19f2a61b67c104019681f15926c59e8b2a8d31b62ce065a9f286484f318e5",
+        )
+        self.assertTrue(CONTRACT["last_proven_workflow_run_url"].endswith("/46552928714"))
+        self.assertEqual(CONTRACT["proof_artifact_sha256"], "d57e517476549f5240e51d799f8f1df5d2c3bbc0b163607607122e15454f2d6a")
         self.assertEqual(
             CONTRACT["last_proven_surface_runtime_sha256"],
-            "5b44729139777b610c300864d6f41c0580a3d6ca0b694b8dc53e38f505f99236",
+            "021101527124ab5569c7ad3d9c138aa0a191a91d8b98cf5fa56d67c887484603",
         )
         self.assertFalse(CONTRACT["last_proven_network_required_for_first_boot"])
         self.assertFalse(CONTRACT["last_proven_physical_target_device_touched"])
         self.assertFalse(CONTRACT["last_proven_guest_disk_retained"])
         self.assertFalse(CONTRACT["last_proven_ovmf_vars_retained"])
+        self.assertFalse(CONTRACT["last_proven_secure_boot"])
+        self.assertFalse(CONTRACT["last_proven_physical_usb_boot"])
+        self.assertFalse(CONTRACT["last_proven_public_physical_promotion_allowed"])
+        self.assertEqual(
+            CONTRACT["required_serial_markers"][-3:],
+            [
+                "ORDAX_LOCAL_AI_RUNTIME_HANDOFF=VERIFIED",
+                "ORDAX_LOCAL_AI_RUNTIME_SHA256=<exact-local-ai-runtime-sha256>",
+                "ORDAX_LOCAL_AI_BACKEND=STARTED",
+            ],
+        )
 
     def test_loader_entries_are_portable_only(self):
         normal = (ROOT / CONTRACT["loader"]["normal_entry"]).read_text(encoding="utf-8")

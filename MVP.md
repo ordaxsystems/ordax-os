@@ -4,7 +4,7 @@ Status: CANÔNICO PARA ESCOPO DE LANÇAMENTO
 
 > Compatibilidade documental: o arquivo continua se chamando `MVP.md` porque esse caminho é referenciado por agentes, contratos, documentação e histórico. **“MVP” como redução artificial do produto não é a estratégia ativa.** O fechamento operacional é feito por jornadas completas e independentes por owner/canal, com sincronização somente onde houver dependência real. Quando documentos antigos, nomes de profiles, contratos ou identificadores técnicos usarem `MVP`/`stable-mvp`, leia-os como nomenclatura histórica ou identificador de compatibilidade até uma migração específica, e não como autorização para reduzir o produto ou impor uma fila global.
 
-Este arquivo define **o que pertence ao ciclo de lançamento do OrdaX**. Leia-o antes de trabalhar em lançamento, USB, Creator, Native, Surface, apps, Conta, Spaces, Intelligence, Studio, Runtime, Web, Mobile, Platform, distribuição ou monetização.
+Este arquivo define **o que pertence ao ciclo de lançamento do OrdaX**. Leia-o antes de trabalhar em lançamento, USB, Native, Surface, apps, Conta, Spaces, Intelligence, Studio, Runtime, Web, Mobile, Platform, distribuição ou monetização.
 
 `docs/CURRENT-STATE.md` é somente um índice para encontrar o código e as autoridades de cada capacidade; **não contém estado comprovado, pins ou recibos atuais**. O que existe, foi habilitado e foi provado deve ser conferido no código executado, contratos consumidos, artefatos publicados e recibos do destino na revisão exata. Este arquivo define escopo e política; não transforma implementação incompleta em `PASS`.
 
@@ -31,11 +31,11 @@ O equilíbrio obrigatório é:
 
 ## Modelo de fechamento operacional — jornadas paralelas por owner (2026-11-13)
 
-**Decisão de execução:** OS/USB, Desktop, Surface, Apps, Creator, Site e Intelligence podem avançar simultaneamente quando não existe dependência causal. A sincronização ocorre no ponto real de composição, publicação, instalação ou adoção de contrato/artefato. Nenhum canal precisa esperar outro apenas por ordem histórica de roadmap.
+**Decisão de execução:** OS, Desktop, Surface, Apps, Site e Intelligence podem avançar simultaneamente quando não existe dependência causal. A sincronização ocorre no ponto real de composição, publicação, instalação ou adoção de contrato/artefato. Nenhum canal precisa esperar outro apenas por ordem histórica de roadmap.
 
-Cada canal mantém seu próprio critério de produto real. Para o **Desktop Windows**, continuam válidos os critérios antes definidos: instalador canônico realmente executado; Surface/OS/proveniência confirmados; Conta/Space quando o fluxo exigir; Loja com catálogo verificado; pelo menos um app real instalado/aberto/atualizado/removido quando essa jornada for declarada; atualização/recovery comprovados; prova física proporcional. Para **USB/Native**, conclusão exige seus próprios artefatos, boot/health/recovery e autorização física quando aplicável. Source/CI isolados não substituem nenhuma dessas provas.
+Cada canal mantém seu próprio critério de produto real. Para o **Desktop Windows**, continuam válidos os critérios antes definidos: instalador canônico realmente executado; Surface/OS/proveniência confirmados; Conta/Space quando o fluxo exigir; Loja com catálogo verificado; pelo menos um app real instalado/aberto/atualizado/removido quando essa jornada for declarada; atualização/recovery comprovados; prova física proporcional. Para o **OrdaX OS**, conclusão exige os artefatos canônicos, boot, health e recovery do runtime. O instalador Native e o gravador próprio foram retirados por ADR-032; a distribuição física futura depende da imagem oficial completa e assinada, ainda não disponível. Source/CI isolados não substituem provas do produto.
 
-**Integração entre repos:** `ordax-desktop` consome a composição OrdaX/OS; `ordax-surface`, `ordax-apps` e `ordax-intelligence` produzem componentes; `ordax-creator` consome mídia verificada; `ordax-site` publica apresentação/distribuição pública. Dependências transitivas não são pinadas novamente pelos consumidores. Ver ADR-031 e `docs/DEVELOPMENT-WORKFLOW.md`.
+**Integração entre repos:** `ordax-desktop` consome a composição OrdaX/OS; `ordax-surface`, `ordax-apps` e `ordax-intelligence` produzem componentes; `ordax-site` publica apresentação/distribuição pública. Dependências transitivas não são pinadas novamente pelos consumidores. Ver ADR-031 e `docs/DEVELOPMENT-WORKFLOW.md`.
 
 Priorizar integração vertical funcional em cada jornada em vez de polimento, auditorias, documentação ou infraestrutura repetitivos. Executar primeiro no owner correto, validar proporcionalmente e integrar com gates aplicáveis. Nenhum atalho revoga assinatura, autenticação, autorização, integridade, update/recovery ou critérios do canal. Provas ficam como recibos no owner do artefato/canal e em `docs/evidence/` quando aplicável; `docs/CURRENT-STATE.md` apenas aponta para os owners e caminhos de comprovação.
 
@@ -46,7 +46,7 @@ Uma capacidade pertence ao Baseline de Lançamento quando pelo menos uma das con
 1. existe implementação efetivamente iniciada no owner canônico;
 2. a capacidade já aparece em um fluxo real entregue ou em construção para o usuário;
 3. outra capacidade já iniciada depende dela para funcionar corretamente;
-4. já foi assumida como parte do produto em contrato, owner, Surface, app, Creator, Runtime, Platform ou documentação canônica;
+4. já foi assumida como parte do produto em contrato, owner, Surface, app, Runtime, Platform ou documentação canônica;
 5. sua ausência deixaria um fluxo iniciado incompleto, enganoso, inseguro ou estruturalmente provisório;
 6. uma referência de produto aprovada revela a necessidade de uma capacidade coerente com o OrdaX e a decisão de produto é incorporá-la ao sistema real.
 
@@ -93,15 +93,14 @@ O OrdaX é um produto com modos de capacidade compartilhando o mesmo domínio e 
 OrdaX Web
 OrdaX Mobile
 OrdaX Desktop
-OrdaX OS — USB
-OrdaX OS — Nativo (SSD/HD/NVMe)
+OrdaX OS — imagem oficial para USB
 ```
 
-Não criar forks permanentes, backends paralelos ou domínios distintos para resolver diferenças de ambiente.
+O perfil interno native-disk permanece reservado no runtime; não é uma edição, instalador ou entrega de produto. Não criar forks permanentes, backends paralelos ou domínios distintos para resolver diferenças de ambiente.
 
 Diferenças legítimas pertencem a adapters, capabilities, profiles, configuração, canal de distribuição e políticas de autorização.
 
-Uma modalidade não precisa bloquear outra quando são independentes. Exemplo: o USB pode ser lançado quando seus próprios gates passarem mesmo que Native em disco ainda esteja em homologação. Isso não retira Native do Baseline de Lançamento se sua implementação já foi iniciada.
+Uma modalidade não precisa bloquear outra quando são independentes. O modo USB pode evoluir no seu owner sem depender de uma instalação em disco. Native Disk foi retirado do Baseline de Lançamento por ADR-032; não manter uma etapa de instalação pendente como bloqueador.
 
 ## 6. Owner / Development e Stable
 
@@ -222,17 +221,17 @@ Quando o produto permitir uso offline, a indisponibilidade da nuvem não pode tr
 
 Fluxos de login, cadastro, recuperação, PIN/senha local, privacidade, idioma, teclado, região e rede que já estiverem iniciados devem ser concluídos nos owners correspondentes, e não removidos para reduzir escopo.
 
-## 11. USB, Native e Creator
+## 11. USB, Native e distribuição por imagem
 
 O USB é um modo de produto utilizável e não deve ser tratado apenas como instalador transitório.
 
-O Creator continua sendo o caminho normal de preparação do USB Stable e deve operar sobre releases verificadas conforme os contratos atuais.
+O aplicativo OrdaX Creator e o gravador físico próprio foram retirados. A direção futura é distribuir uma imagem oficial completa, assinada e verificável, gravada por ferramenta externa como Rufus. Essa imagem ainda não está disponível: o seed atual é somente bootstrap e não comprova instalação completa, boot físico ou recuperação.
 
-Native em SSD/NVMe/HD permanece parte do Baseline de Lançamento porque sua implementação já foi iniciada, mas sua **disponibilidade pública** depende de provas reais de seleção segura de alvo, escrita, boot, criptografia quando aplicável, persistência, atualização, rollback e recovery.
+A única proposta futura está em docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md. Ela não é implementação nem gate de lançamento. O OS continuará responsável pela verificação da release, boot, armazenamento, Supervisor, atualização, rollback e recovery. Nenhuma instalação Native em SSD/NVMe/HD é declarada disponível por esta mudança.
 
-Nunca usar uma opção de UI ou mudança documental para contornar gates destrutivos de disco.
+Native em SSD/NVMe/HD permanece sem disponibilidade pública. Retirar o Creator também retira a implementação de preparação/instalação Native associada; qualquer retomada exige uma proposta e homologação próprias, sem reintroduzir um segundo instalador ou updater.
 
-Dual boot, resize automático e preservação de instalações existentes só entram quando houver decisão explícita, contratos e provas correspondentes; não são inferidos pela existência do modo Native.
+Não usar uma opção de UI ou mudança documental para contornar integridade de imagem, identificação de mídia, preservação de dados ou provas de boot e recovery.
 
 ## 12. Surface, Apps, Intelligence, Spaces, Studio, Runtime e Platform
 
@@ -359,7 +358,6 @@ Consultar sempre, conforme a frente:
 - `docs/PROMOTION-GATES.md`;
 - `docs/DECISIONS.md`;
 - `docs/ACCOUNT-SYNC-AND-PLANS.md`;
-- `docs/NATIVE-INSTALLATION.md`;
 - `docs/PHYSICAL-MEDIA.md`;
 - `docs/PUBLIC-SITE.md`;
 - contratos machine-readable correspondentes em `docs/contracts/`.

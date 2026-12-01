@@ -36,11 +36,12 @@ IGNORED_SUFFIXES = (".pack", ".png", ".jpg", ".jpeg", ".gif", ".pdf", ".zip", ".
 # owner would falsify old signing/physical authorization evidence.
 IMMUTABLE_HISTORICAL_PATHS = frozenset({
     "docs/contracts/canonical-v4-signing-request.json",
-    "docs/contracts/physical-write-authorization.json",
     "system/profile-content-sources/developer-core/v0.1.0/manifest.json",
     "bootstrap/surface-runtime/APK-LOCK-DRIFT-2026-10-08.md",
 })
 
+
+RETIRED_CONTRACT_PATHS = frozenset({"docs/contracts/physical-write-authorization.json"})
 
 NEGATIVE_AUTHORITY_FIXTURES = frozenset({
     "tools/verify/repository_namespace_transfer_preflight.py",
@@ -48,7 +49,7 @@ NEGATIVE_AUTHORITY_FIXTURES = frozenset({
 })
 
 def is_operational(path: str) -> bool:
-    if path in IMMUTABLE_HISTORICAL_PATHS or path in NEGATIVE_AUTHORITY_FIXTURES:
+    if path in IMMUTABLE_HISTORICAL_PATHS or path in RETIRED_CONTRACT_PATHS or path in NEGATIVE_AUTHORITY_FIXTURES:
         return False
     if path in ACTIVE_DOCS or path.startswith(ACTIVE_CONTRACT_PREFIX):
         return True

@@ -17,8 +17,6 @@ docs/contracts/minimal-bootstrap.json text eol=lf
 sdk/app-sdk-v1/bundle.json text eol=lf
 sdk/app-sdk-v1/bundle.sha256 text eol=lf
 docs/contracts/portable-usb-v2.json text eol=lf
-docs/contracts/creator-portable-media-plan.json text eol=lf
-tools/creator/physical_promotion.py text eol=lf
 
 # The proof producer emits canonical LF and the promotion contract binds its bytes.
 docs/evidence/canonical-v4-release-proof.json text eol=lf

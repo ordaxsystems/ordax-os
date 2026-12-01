@@ -108,13 +108,6 @@
     "native"
   ],
   "external_boundaries": {
-    "creator": {
-      "root": "tools/creator",
-      "shared_surface_direct_dependency_allowed": false,
-      "shared_apps_direct_dependency_allowed": false,
-      "system_source_direct_import_allowed": false,
-      "desktop_access": "explicit creator capability contract only"
-    },
     "bootstrap": {
       "root": "bootstrap",
       "shared_product_source_dependency_allowed": false,

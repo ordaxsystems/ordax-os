@@ -31,9 +31,7 @@ SCHEMA = "prototype-ordax.portable-v2-qemu-boot-proof-result/1"
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 DISK_BYTES = 3 * 1024 * 1024 * 1024
-DEV_GEOMETRY_DISK_BYTES = 5 * 1024 * 1024 * 1024
 ROOT = Path(__file__).resolve().parents[2]
-OWNER_MEDIA_CONTRACT = ROOT / "docs/contracts/physical-prepared-media.json"
 PORTABLE_MEDIA_CONTRACT = ROOT / "docs/contracts/portable-usb-v2.json"
 ESP_BYTES = 512 * 1024 * 1024
 SUCCESS = "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED"
@@ -352,27 +350,17 @@ def validate_inputs(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def qemu_media_layout(dev_geometry: bool) -> tuple[int, int, int, list[dict[str, Any]]]:
-    """Read the selected canonical Creator/Portable GPT layout exactly once.
-
-    The Dev ORDAX ext4 partition is intentionally empty. This function only
-    defines a disposable boot fixture, never a physical writer authorization.
-    """
-    contract_path = OWNER_MEDIA_CONTRACT if dev_geometry else PORTABLE_MEDIA_CONTRACT
-    contract = load_json(contract_path, "canonical QEMU media contract")
+def qemu_media_layout() -> tuple[int, int, int, list[dict[str, Any]]]:
+    """Read the canonical Portable USB v2 layout for a disposable QEMU disk."""
+    contract = load_json(PORTABLE_MEDIA_CONTRACT, "canonical QEMU media contract")
     parts = contract.get("partitions")
-    expected_names = (
-        ["ORDAX-ESP", "ORDAX", "ORDAX-DATA"] if dev_geometry
-        else ["ORDAX-ESP", "ORDAX-DATA"]
-    )
-    expected_fs = (
-        ["fat32", "ext4", "exfat"] if dev_geometry else ["fat32", "exfat"]
-    )
-    if not isinstance(parts, list) or len(parts) != len(expected_names):
+    expected_names = ["ORDAX-ESP", "ORDAX-DATA"]
+    expected_fs = ["fat32", "exfat"]
+    if not isinstance(parts, list) or len(parts) != 2:
         raise ProofError("canonical QEMU partition count changed")
     if (
         [p.get("name") for p in parts] != expected_names
-        or [p.get("index") for p in parts] != list(range(1, len(parts) + 1))
+        or [p.get("index") for p in parts] != [1, 2]
         or [p.get("filesystem") for p in parts] != expected_fs
         or any(p.get("filesystem_label") != p.get("name") for p in parts)
         or any(
@@ -384,65 +372,25 @@ def qemu_media_layout(dev_geometry: bool) -> tuple[int, int, int, list[dict[str,
         or len({p["gpt_type_guid"] for p in parts}) != len(parts)
     ):
         raise ProofError("canonical QEMU partition identity or filesystem drift")
-
     esp = parts[0]
     if (esp.get("start_lba") != 2048
             or type(esp.get("size_bytes")) is not int
-            or esp["size_bytes"] % (1024 * 1024) != 0):
+            or esp["size_bytes"] != ESP_BYTES):
         raise ProofError("canonical QEMU ESP geometry changed")
-    if dev_geometry:
-        if (
-            contract.get("$schema") != "prototype-ordax.physical-prepared-media/1"
-            or contract.get("physical_write_authorized_by_this_contract") is not False
-            or contract.get("partition_table") != "gpt"
-            or contract.get("logical_sector_bytes") != 512
-            or esp["size_bytes"] != 256 * 1024 * 1024
-        ):
-            raise ProofError("transitional media contract is not an authorized geometry fixture")
-        owner, data = parts[1:]
-        policy = owner.get("size_policy")
-        if (
-            owner.get("start_lba") != 526336
-            or not isinstance(policy, dict)
-            or policy.get("mode") != "bounded-adaptive"
-            or data.get("size_policy") != "fill-remaining-usable-after-aligned-ORDAX"
-        ):
-            raise ProofError("transitional partition order or ESP geometry changed")
-        owner_bytes = policy.get("minimum_bytes")
-        minimum_data = data.get("minimum_bytes")
-        if (type(owner_bytes) is not int or type(minimum_data) is not int
-                or owner_bytes < 2 * 1024 * 1024 * 1024
-                or minimum_data < 1024 * 1024 * 1024
-                or owner_bytes % (1024 * 1024) != 0
-                or DEV_GEOMETRY_DISK_BYTES <= (
-                    (esp["start_lba"] * 512) + esp["size_bytes"]
-                    + owner_bytes + minimum_data + 1024 * 1024
-                )):
-            raise ProofError("transitional geometry lacks safe QEMU payload capacity")
-        return (DEV_GEOMETRY_DISK_BYTES, esp["size_bytes"], owner_bytes, parts)
-
     if (
         contract.get("$schema") != "prototype-ordax.portable-usb-v2/1"
         or contract.get("physical_write_authorized") is not False
         or contract.get("physical_device_paths_allowed") is not False
         or contract.get("logical_sector_bytes") != 512
         or contract.get("target_bytes") != DISK_BYTES
-        or esp["size_bytes"] != ESP_BYTES
         or parts[1].get("size_policy") != "fill-all-remaining-usable-capacity"
     ):
         raise ProofError("final Portable media contract no longer matches QEMU fixture")
     return (DISK_BYTES, esp["size_bytes"], 0, parts)
 
 
-def dev_transitional_geometry() -> tuple[int, int, int]:
-    """Compatibility accessor for the validated Owner/Dev geometry contract."""
-    disk_bytes, esp_bytes, owner_bytes, _ = qemu_media_layout(True)
-    return (disk_bytes, esp_bytes, owner_bytes)
-
-
 def stage_disk(args: argparse.Namespace, inputs: dict[str, Any], work: Path) -> Path:
-    dev_geometry = bool(getattr(args, "dev_transitional_geometry", False))
-    disk_bytes, esp_bytes, owner_bytes, partitions = qemu_media_layout(dev_geometry)
+    disk_bytes, esp_bytes, _owner_bytes, partitions = qemu_media_layout()
     esp_spec = partitions[0]
     data_spec = partitions[-1]
     disk = work / "portable-v2-qemu.raw"
@@ -458,15 +406,6 @@ def stage_disk(args: argparse.Namespace, inputs: dict[str, Any], work: Path) -> 
         f"--change-name=1:{esp_spec['name']}",
         str(disk),
     ])
-    if dev_geometry:
-        owner_spec = partitions[1]
-        run([
-            "sgdisk",
-            f"--new=2:{owner_spec['start_lba']}:+{owner_bytes // (1024 * 1024)}M",
-            f"--typecode=2:{owner_spec['gpt_type_guid']}",
-            f"--change-name=2:{owner_spec['name']}",
-            str(disk),
-        ])
     data_index = data_spec["index"]
     run([
         "sgdisk",
@@ -496,10 +435,6 @@ def stage_disk(args: argparse.Namespace, inputs: dict[str, Any], work: Path) -> 
         # the stale-node removal race when a loop number is rapidly reused.
         wait_block(esp)
         run(["mkfs.vfat", "-F", "32", "-n", esp_spec["filesystem_label"], str(esp)])
-        if dev_geometry:
-            owner_partition = Path(loop + "p2")
-            wait_block(owner_partition)
-            run(["mkfs.ext4", "-F", "-q", "-L", owner_spec["filesystem_label"], str(owner_partition)])
         wait_block(data)
         run(["mkfs.exfat", "-L", data_spec["filesystem_label"], str(data)])
 
@@ -880,13 +815,10 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
     inputs = validate_inputs(args)
     work = Path(tempfile.mkdtemp(prefix="ordax-portable-v2-qemu-"))
     disk: Path | None = None
-    dev_geometry = bool(getattr(args, "dev_transitional_geometry", False))
-    if dev_geometry and getattr(args, "previous_commit", None):
-        raise ProofError("Dev geometry gate is baseline only; no mixed-profile recovery claim")
     checks = {
         "real_pinned_inputs_bound": True,
         "regular_sparse_guest_disk_only": False,
-        ("dev_transitional_three_partition_layout" if dev_geometry else "final_two_partition_layout"): False,
+        "final_two_partition_layout": False,
         "portable_pid1_handoff_marker": False,
         "stable_init_handoff_marker": False,
         "activation_state_durable_marker": False,
@@ -909,7 +841,7 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
     try:
         disk = stage_disk(args, inputs, work)
         checks["regular_sparse_guest_disk_only"] = True
-        checks["dev_transitional_three_partition_layout" if dev_geometry else "final_two_partition_layout"] = True
+        checks["final_two_partition_layout"] = True
         activation = None
         if args.previous_commit:
             first_serial, first_checks = boot_qemu_expected(
@@ -1070,17 +1002,14 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
             "owner_git_boot_proven": False,
             "owner_git_fallback_proven": False,
             "boot_mode_switch_proven": False,
-            "portable_on_transitional_dev_geometry_proven": dev_geometry,
+            "portable_on_transitional_dev_geometry_proven": False,
             "armed_candidate_one_shot_proven": bool(activation),
             "activation_one_shot": activation,
             "serial_markers": serial_markers,
             "guest_disk": {
                 "sha256_before_destruction": disk_sha,
                 "retained": False,
-                "layout": (
-                    ["ORDAX-ESP", "ORDAX", "ORDAX-DATA"]
-                    if dev_geometry else ["ORDAX-ESP", "ORDAX-DATA"]
-                ),
+                "layout": ["ORDAX-ESP", "ORDAX-DATA"],
                 "intermediate_ordax_contains_owner_checkout": False,
             },
             "artifacts": {
@@ -1120,10 +1049,6 @@ def main() -> int:
     parser.add_argument("--trust", required=True, type=Path)
     parser.add_argument("--source-commit", required=True)
     parser.add_argument("--previous-commit")
-    parser.add_argument(
-        "--dev-transitional-geometry", action="store_true",
-        help="boot signed Portable on disposable Dev-style 3-partition geometry; no Owner Git handoff",
-    )
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     for name in (

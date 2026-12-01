@@ -26,7 +26,6 @@
   "first_boot": {
     "network_required": false,
     "offline_capable_required": true,
-    "creator_must_preseed_verified_release": true,
     "release_schema": "prototype-ordax.release-manifest/3",
     "release_bundle_layout": ".ordax/releases/<source_commit>/{system.erofs,surface-runtime.sha256,release-manifest.json,release-envelope.json}",
     "persistent_state_image": ".ordax/state/persistent-state.img",
@@ -50,7 +49,8 @@
     "stable_boot_package_install_allowed": false,
     "initial_rejected_absent": true,
     "update_activation_mode": "signed-one-shot-next-reboot-cold-health",
-    "physical_update_activation_proven": false
+    "physical_update_activation_proven": false,
+    "official_image_must_preseed_verified_release": true
   },
   "esp_substrate": {
     "system_or_apps_preinstalled": false,
@@ -123,18 +123,6 @@
     "runtime_tamper_resistance_without_secure_boot_claimed": false,
     "note": "Release signing protects the release protocol; hardware-rooted boot-chain integrity is not claimed until Secure Boot or an equivalent measured/verified boot boundary is implemented."
   },
-  "creator": {
-    "same_creator_core_required": true,
-    "portable_storage_planner": "PlanPortableTargetStorage",
-    "preseed_release_before_success": true,
-    "preseed_persistent_state_before_success": true,
-    "post_write_readback_required": true,
-    "internal_disk_write_allowed": false,
-    "native_install_exposed": false,
-    "physical_apply_enabled": false,
-    "preseed_surface_runtime_before_success": true,
-    "surface_runtime_content_addressed": true
-  },
   "boot_sequence_target": [
     "uefi-load-from-ORDAX-ESP",
     "kernel-initramfs",
@@ -155,7 +143,6 @@
   ],
   "migration": {
     "transitional_minimal_bootstrap_contract_unchanged": true,
-    "transitional_three_partition_writer_unchanged": true,
     "portable_v2_writer_migration_implemented": false,
     "portable_v2_pid1_integration_implemented": true,
     "public_physical_promotion_allowed": false,
@@ -302,5 +289,13 @@
     "secure_boot_proven": false,
     "physical_boot_proven": false,
     "public_physical_promotion_allowed": false
+  },
+  "official_image_must_preseed_verified_release": true,
+  "image_distribution": {
+    "status": "deferred-complete-official-image",
+    "complete_image_available": false,
+    "external_writer": "rufus-class-tool",
+    "image_must_include_verified_release_and_initial_persistent_state": true,
+    "ordax_physical_writer_enabled": false
   }
 }

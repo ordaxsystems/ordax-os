@@ -9,7 +9,7 @@
 - **Owner canônico:** Surface/System/Files/Preferences/Diagnostics/Update owners existentes; este plano não cria novos owners por padrão
 - **Base factual:** `main` atual revalidada; `docs/DESKTOP-IDENTITY.md`, `docs/CURRENT-STATE.md`, repository ownership e Files/Preferences/Diagnostics/Update contracts
 - **Relatórios de apoio:** comparação de experiência cotidiana com Spaced Linux em 2026-10-14
-- **Dependências:** NATIVE-001 para instalação; HARDWARE-001 para driver packs; existing Surface/Files/Diagnostics/Update capabilities
+- **Dependências:** HARDWARE-001 para driver packs; existing Surface/Files/Diagnostics/Update capabilities
 
 ## Problema
 
@@ -82,7 +82,7 @@ Surface
 ### Parcialmente implementado
 
 - Updates possuem engine/canais/estado mais maduros que a apresentação ao usuário comum;
-- Ajuda existe de forma distribuída em docs/Creator/system copy, não como experiência unificada dentro da Surface;
+- Ajuda existe de forma distribuída em documentação e cópias canônicas do sistema, não como experiência unificada dentro da Surface;
 - hardware status/diagnostics existem em partes, mas o painel final depende de HARDWARE-001;
 - mobile/device file handoff possui contratos, não uma jornada cotidiana equivalente a conectar telefone por USB.
 
@@ -262,7 +262,7 @@ A maior parte é desenvolvimento local/desktop. Protocolos e bibliotecas externo
 
 ## Relação com outros planos
 
-- `NATIVE-001`: fecha instalação e hardware mínimo; este plano melhora uso diário depois.
+- `ADR-032`: instalação Native/Creator foi retirada; este plano trata somente da experiência Desktop em execução.
 - `HARDWARE-001`: owner da instalação/rollback de packs; aqui só existe navegação/apresentação integrada.
 - `MODE-001`: futuramente adiciona Cloud/Device sources ao mesmo modelo de Files; não bloquear providers locais esperando Web.
 - `SURFACE-001`: continua owner funcional da Surface; este plano não redesenha shell.

@@ -151,7 +151,7 @@ source but exclude the physical writer signer (`cmd/ordax-physical-release-signi
 Windows ceremony scripts, public trust promoter and this README. In particular,
 `.github/workflows/local-ai-runtime-candidate.yml` proves signed-v4 materialization
 using the canonical Go signer, not the physical writer signer. A physical-signing-only
-change must run its own `release-signing`, `release-pipeline` and Creator safety
+change must run its own `release-signing`, `release-pipeline` and physical-media retirement/safety
 checks without needlessly compiling the local AI EROFS twice. The exclusions follow
 the existing `tests/test_release_signing_heavy_workflow_scope.py` policy; changes to
 the canonical signer itself still trigger the heavyweight proofs.

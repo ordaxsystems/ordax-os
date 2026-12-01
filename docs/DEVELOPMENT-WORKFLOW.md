@@ -7,19 +7,19 @@ Status: CANONICAL FOR PROTOTYPE
 
 **Regra transversal para todos os repositórios OrdaX:** editar → aplicar → executar → observar → corrigir. Trabalhar diretamente na main dos repositórios DEV quando autorizada; preservar as proteções atuais de ordax-runtime e os controles de promoção Stable/MVP. Não criar branches, PRs, builds, auditorias ou testes gerais por rotina. Validar só o impacto real. Documentação não dispara compilação. Git é a recuperação de código, não de dados pessoais ou partições.
 
-Plano de execução: (1) remover builds de USB acionados por alterações de source atualizável; (2) separar fundação binária (kernel, drivers, bootloader, interpretadores, WebKit/bibliotecas) em artefatos independentes, reutilizando binários compatíveis; (3) tornar o checkout Git DEV no USB editável e persistente, com aplicação direta e reinício seletivo; (4) usar o mesmo Update Engine em ordax-pull e Creator, sem rebuild de mídia por rotina; (5) reduzir CI de todos os owners a validação causal, reservar homologação completa para mudanças que a exigem e promoções Stable/MVP. Não confundir DEV com produção; preservar autorização de dispositivos, dados, integridade e histórico. Esta é a política central, não copiar para outros repos.
+Plano de execução: (1) remover builds de USB acionados por alterações de source atualizável; (2) separar fundação binária (kernel, drivers, bootloader, interpretadores, WebKit/bibliotecas) em artefatos independentes, reutilizando binários compatíveis; (3) tornar o checkout Git DEV no USB editável e persistente, com aplicação direta e reinício seletivo; (4) usar o mesmo Update Engine em ordax-pull e Supervisor, sem rebuild de mídia por rotina; (5) reduzir CI de todos os owners a validação causal, reservar homologação completa para mudanças que a exigem e promoções Stable/MVP. Não confundir DEV com produção; preservar autorização de dispositivos, dados, integridade e histórico. Esta é a política central, não copiar para outros repos.
 
 **Prova física de atualização DEV:** para testar apenas o recebimento de uma revisão Git, registrar o SHA ativo no dispositivo, conferir o HEAD remoto de `main` e solicitar a atualização pelo mecanismo canônico (`ordax-pull` ou Ajustes). Confirmar separadamente descoberta, aplicação e SHA ativo após o ciclo de saúde; presença de um commit no GitHub, download ou CI verde não comprovam ativação física. Uma revisão exclusivamente documental é suficiente para testar a descoberta de HEAD, mas não comprova atualização de binários ou reinício de serviços. Não recompilar a base ou regravar a mídia para essa prova sem impacto causal.
 
 ## Autonomia operacional transversal — Owner/Development (2026-11-19)
 
-**Regra única para todo o ecossistema OrdaX, inclusive novos repositórios.** Enquanto o destino for um dispositivo/instalação **Owner/Development** autorizado, privilegiar operação contínua, implementação imediata e automação real. Esta regra abrange OS, Desktop, Runtime, MCP, Platform, Surface, Apps/Forge, Creator, Site e os serviços do produto. Não significa publicar o perfil DEV nem criar outra autoridade técnica: cada owner implementa seu próprio comportamento pelo contrato existente, sem duplicar a política de execução.
+**Regra única para todo o ecossistema OrdaX, inclusive novos repositórios.** Enquanto o destino for um dispositivo/instalação **Owner/Development** autorizado, privilegiar operação contínua, implementação imediata e automação real. Esta regra abrange OS, Desktop, Runtime, MCP, Platform, Surface, Apps/Forge, Site e os serviços do produto. Não significa publicar o perfil DEV nem criar outra autoridade técnica: cada owner implementa seu próprio comportamento pelo contrato existente, sem duplicar a política de execução.
 
 **Experiência DEV esperada:**
 - **Autorização reutilizável:** depois da escolha explícita do proprietário para uma instalação, computador, cliente e escopo, reutilizar o vínculo/grant persistente até revogação ou mudança material de capacidades. Não exigir confirmação por clique, comando, arquivo, tarefa, nova conversa ou reinício quando a operação já está coberta pela autorização; exibir com precisão quando houver uma aprovação realmente nova. Não confundir *presença*, *descoberta* e *permissão de executar*.
 - **Capacidades reais:** oferecer terminal, arquivos, processos, UI, atualização, instalação e diagnóstico que o destino DEV já implementa, pelo executor/contrato canônico. Remover allowlists redundantes e exigências artificiais somente dentro das permissões que o proprietário efetivamente concedeu. Não criar segundo executor, banco, grant, prompt de consentimento ou fallback silencioso para suprir uma lacuna.
 - **Continuidade automática:** iniciar/recuperar Runtime e serviços pelo Supervisor/host correto, preservar configuração e destino atestados e reaproveitar resultados válidos entre sessões. Falhas operacionais recuperáveis devem produzir ação ou erro específico, não solicitação repetitiva de aprovação, simulação de sucesso ou redefinição do dispositivo.
-- **Entrega rápida:** implementar a menor correção funcional no owner correto, usar Git como SSOT de código, reutilizar artefatos e cache, executar apenas testes ligados ao diff e integrar à `main` após os gates aplicáveis. Não converter mudanças client-only em rebuild do kernel, Creator, USB ou QEMU sem dependência real.
+- **Entrega rápida:** implementar a menor correção funcional no owner correto, usar Git como SSOT de código, reutilizar artefatos e cache, executar apenas testes ligados ao diff e integrar à `main` após os gates aplicáveis. Não converter mudanças client-only em rebuild do kernel, USB ou QEMU sem dependência real.
 - **Recuperação adequada:** commits e rollback permitem recuperar código e releases verificáveis, mas **Git não recupera** dados de usuário, bancos, credenciais ou mídia física. Operações destrutivas nesses recursos exigem identidade de destino, escopo e preflight próprios; não presumir autorização com base no uso de um computador de desenvolvimento.
 
 **Fronteira obrigatória:** `owner-development` já é o perfil de distribuição canônico em `docs/contracts/distribution-profiles.json`; `stable-mvp` é independente. Este documento é a regra operacional *transversal*, não um grant executável. Platform continua a autoridade de OAuth, vínculo de dispositivo e grants; Runtime/host controla acesso local e valida ações; OS/Supervisor controla lifecycle; cada owner mantém seus contratos de entrega. Autorizações externas do ChatGPT, GitHub, Windows/UAC, provedores e limites legais não podem ser removidas pelo código OrdaX. Não desabilitar segurança/atestado, isolamento entre usuários, integridade, recuperação, proteções atuais da `main` de `ordax-runtime` ou gates de publicação Stable/MVP. Nos demais repositórios, o proprietário autorizou remover requisitos administrativos de PR, aprovação e checks bloqueantes desnecessários para DEV, sem alterar permissões externas ou a publicação Stable. Nunca permitir que uma configuração DEV conceda acesso a ambiente público, contas de terceiros ou instalações não autorizadas.
@@ -58,7 +58,7 @@ Plano de execução: (1) remover builds de USB acionados por alterações de sou
 - **Sem preparação infinita:** uma verificação objetiva de estado/owner deve produzir uma alteração ou identificar um impedimento comprovado. Não reiniciar a mesma auditoria após um resultado sem mudança no source ou no ambiente.
 - **Sem trabalho artificial:** não criar planos, RFCs, novos testes, workflows, relatórios, branches, PRs ou arquivos de evidência só para demonstrar diligência. Usar os instrumentos existentes; criar um novo apenas se a entrega ou uma obrigação concreta exigir.
 - **Sem efeito cascata:** falha fora do diff não autoriza migrar a missão para outros domínios. Corrigir no owner certo quando for dependência real; caso contrário, manter escopo e registrar apenas o bloqueio indispensável.
-- **Sem recompilar por hábito:** mudanças em client/Surface não disparam kernel/USB/Creator/QEMU por padrão; cache e resultados imutáveis aprovados devem ser reaproveitados.
+- **Sem recompilar por hábito:** mudanças em client/Surface não disparam kernel/USB/QEMU por padrão; cache e resultados imutáveis aprovados devem ser reaproveitados.
 - **Sem parar em análise:** ao descobrir a causa de um defeito em escopo, corrigir o código existente; não substituir a correção por explicação, issue ou documentação.
 - **Sem concluir por aparência:** só marcar entregue quando existir diff/artefato real, validação proporcional e integração/publicação requerida; caso a proteção da main ou gate exigido impeça, informar PR, estado e único bloqueio verificável.
 - **Em pedidos de continuação:** retomar a última mudança incompleta no mesmo owner/PR; não abrir etapa lateral nem reiniciar a investigação sem evidência nova.
@@ -74,12 +74,12 @@ A separação de repositórios **separa ownership e ciclos de desenvolvimento; n
 
 ### Regra de dependência direta
 
-- Surface visual e workspace pertencem a ordax-os, no mesmo commit Git dos servicos nativos. Desktop, Creator e apps nao selecionam um segundo repo ou SHA visual.
+- Surface visual e workspace pertencem a ordax-os, no mesmo commit Git dos servicos nativos. Desktop e apps não selecionam um segundo repo ou SHA visual.
 - `ordax-apps` publica componentes/pacotes e catálogo pelos contratos existentes. A Surface apresenta estado e ações através dos ports do produto; não importa source de apps nem se torna autoridade de instalação.
 - Intelligence pertence a `system/intelligence/` do próprio `ordax-os`, no mesmo commit da composição Native. Não clonar, sincronizar nem fixar SHA de `ordax-intelligence` em builds ou instalação.
 - ordax-os e o compositor Native: host, servicos, Surface, lifecycle, contratos e verificacao de fontes externas restantes. A Surface pertence ao proprio OS.
 - `desktop/` no `ordax-os` consome **a composição/candidato OrdaX verificável do mesmo commit** para o host Windows. Não integra Surface, Apps ou Intelligence separadamente quando esses componentes já são transitivamente selecionados pela composição do OS.
-- `ordax-creator` consome artefatos de mídia OrdaX já produzidos e verificados. Não recompila kernel, Surface, Runtime, Apps ou Base para o usuário final.
+- `` consome artefatos de mídia OrdaX já produzidos e verificados. Não recompila kernel, Surface, Runtime, Apps ou Base para o usuário final.
 - O Site público pertence ao módulo site/ do próprio ordax-os, com o mesmo commit Git e builder local. Consome somente catálogos e artefatos autorizados pelos owners e não participa da composição Native. A publicação Vercel mantém seu projeto e seus gates.
 - Runtime/Control Plane permanecem owners independentes de suas capacidades e são consumidos por contratos públicos; composição nunca autoriza duplicar dispatcher, grants, OAuth ou controle local em outro repositório.
 
@@ -90,11 +90,10 @@ A separação de repositórios **separa ownership e ciclos de desenvolvimento; n
 Trabalhos independentes avançam simultaneamente. Um owner só espera outro no ponto em que realmente precisa consumir um novo contrato/artefato/revisão. Não transformar a existência de repositórios separados em uma fila global.
 
 Exemplos:
-- uma correção visual na Surface pode ser implementada e validada sem Desktop, Creator, kernel ou USB;
+- uma correção visual na Surface pode ser implementada e validada sem Desktop, kernel ou USB;
 - Mudancas visuais na Surface usam o mesmo commit do OS e somente os gates de composicao aplicaveis.
 - o Desktop só precisa de nova execução quando houver intenção de produzir/validar um novo pacote Desktop com aquela composição;
-- o Creator só entra quando houver novo artefato de mídia a consumir;
-- uma mudança isolada em Forge/app não exige alteração de Surface/OS se os contratos existentes já bastarem.
+- - uma mudança isolada em Forge/app não exige alteração de Surface/OS se os contratos existentes já bastarem.
 
 ### Estados de conclusão
 
@@ -346,21 +345,9 @@ If a future product requirement justifies Remote Core or another remote-manageme
 
 See `docs/REMOTE-CONTROL.md` and ADR-007.
 
-## OrdaX Creator development
+## Distribuição futura por imagem + Rufus
 
-`tools/creator/` exposes one shared product core.
-
-Platform-specific code is limited to adapters needed for host APIs:
-
-```text
-tools/creator/platform/windows/
-tools/creator/platform/linux/
-tools/creator/platform/macos/
-```
-
-These adapters do not own layout policy, artifact choice, verification rules or user-visible product behavior.
-
-End users must not need WSL, QEMU or a kernel toolchain to create/install OrdaX. The Creator consumes prebuilt verified artifacts and keeps destructive disk access behind a narrow, explicit host boundary.
+O Creator e o gravador próprio foram retirados. Não existe fluxo OrdaX de gravação de USB ativo. A proposta futura de imagem oficial completa e gravação externa está em docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md; não é trabalho operacional até existir decisão explícita de retomada.
 
 ## Evidence
 

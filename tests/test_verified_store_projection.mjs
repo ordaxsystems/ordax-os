@@ -315,13 +315,14 @@ test("calculator signed module read and probation permit only verified Store pro
   projection.destroy();
 });
 
-test("Aura derives its displayed title from verified catalog but cannot install without probation", async () => {
+test("Aura derives its verified title but stays blocked when the Native probation host is unavailable", async () => {
   const projection = createVerifiedAppStoreProjection({
     verifiedCatalogPort: catalogPort(ready([
       candidate("assistant", "0.1.2", "Aura"),
     ])).port,
     componentSource: source(),
     fetchImpl: fetchFrom({ assistant: metadata("assistant") }),
+    probationHostReady: false,
   });
   await projection.refresh();
   const snapshot = projection.port.getSnapshot();
@@ -330,7 +331,7 @@ test("Aura derives its displayed title from verified catalog but cannot install 
   assert.ok(aura);
   assert.equal(aura.title, "Aura");
   assert.equal(aura.state, "blocked");
-  assert.equal(aura.blockedReason, "runtime-probation-unavailable");
+  assert.equal(aura.blockedReason, "runtime-probation-host-unavailable");
   assert.equal(aura.installable, false);
   assert.equal(aura.updatable, false);
   assert.equal(aura.artifactIdentityVerified, true);
@@ -659,18 +660,18 @@ test("destroy aborts outstanding Native queries and invalid timeouts fail closed
 
 
 test("Native probation gate blocks upgrades without blocking verified uninstall", async () => {
-  const catalog = catalogPort(ready([candidate("assistant", "0.4.3", "Aura")]));
+  const catalog = catalogPort(ready([candidate("studio", "0.4.3", "Studio")]));
   const projection = createVerifiedAppStoreProjection({
     verifiedCatalogPort: catalog.port,
     componentSource: source(),
     fetchImpl: fetchFrom({
-      assistant: metadata("assistant", {
+      studio: metadata("studio", {
         source: "slot", version: "0.4.2", sourceCommit: "a".repeat(40),
       }),
     }),
   });
   await projection.refresh();
-  const value = projection.port.getSnapshot().entries.find((item) => item.appId === "assistant");
+  const value = projection.port.getSnapshot().entries.find((item) => item.appId === "studio");
   assert.equal(value.state, "blocked");
   assert.equal(value.blockedReason, "runtime-probation-unavailable");
   assert.equal(value.installedVersion, "0.4.2");
