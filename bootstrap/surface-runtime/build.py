@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the one canonical OrdaX Surface runtime using Buildroot/musl.
+"""Build the one canonical Alpine-free OrdaX Surface runtime using Buildroot.
 
 Physical media and Stable publication remain separately gated.
 """
