@@ -48,6 +48,8 @@ O primeiro verifica a publicação real; os dois seguintes verificam os gates lo
 
 ## Autoridades
 
+O workflow `.github/workflows/public-legal-policy-activation.yml`: **único** fluxo autorizado para ativar a política jurídica pública; não executar em PRs ou previews.
+
 - Revisão humana: docs/legal/review/APROVACAO-E-ATIVACAO.md
 - Contrato de readiness: docs/contracts/public-legal-readiness.json
 - Snapshots imutáveis: docs/contracts/public-legal-snapshots.json e tools/public-site/legal_snapshots.py
