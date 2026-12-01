@@ -165,6 +165,9 @@ class PortableV2PinnedInitramfsProofTests(unittest.TestCase):
         ):
             self.assertIn(required, block)
         self.assertIn("portable-v2-pinned/base-update/", WORKFLOW[upload:])
+        self.assertIn("BASE_UPDATE_BUNDLE_HASHES_VERIFIED=PASS", WORKFLOW)
+        self.assertIn("'base-update/vmlinuz'", WORKFLOW)
+        self.assertIn("'base-update/initramfs.cpio.gz'", WORKFLOW)
         self.assertNotIn("release-signing sign", block)
         self.assertNotIn("PhysicalDrive", block)
         self.assertNotIn("/dev/sd", block)
