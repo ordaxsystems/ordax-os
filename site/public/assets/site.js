@@ -885,26 +885,6 @@
         throw new Error("public-account-session-changed");
       return value;
     },
-    async revokeMcpGrant(input, signal) {
-      const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-      const owner = sessionView;
-      if (owner.status !== "authenticated") throw new Error("public-account-session-required");
-      if (!input || Object.keys(input).sort().join(",") !== "client_id,confirm,device_id,grant_group_id"
-          || !uuid.test(input.device_id) || !uuid.test(input.client_id)
-          || !uuid.test(input.grant_group_id) || input.confirm !== "revogar")
-        throw new Error("mcp-owner-revoke-invalid");
-      // Same-origin HttpOnly cookies, browser Origin and Fetch Metadata only;
-      // the Product bearer remains inside the authenticated Account gateway.
-      const value = await loadJson("/account/mcp/revoke", signal,
-        { maxBytes: 4096, method: "POST", jsonBody: input });
-      if (!value || value.ok !== true || value.schema !== "ordax.owner-mcp-revocation/1"
-          || value.revoked !== true || value.device_id !== input.device_id
-          || value.client_id !== input.client_id || value.grant_group_id !== input.grant_group_id)
-        throw new Error("mcp-owner-revoke-unconfirmed");
-      if (owner !== sessionView || sessionView.status !== "authenticated")
-        throw new Error("public-account-session-changed");
-      return value;
-    },
     async readMcpDevices(signal) {
       const owner = sessionView;
       if (owner.status !== "authenticated") throw new Error("public-account-session-required");
