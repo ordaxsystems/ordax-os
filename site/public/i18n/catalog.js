@@ -13,6 +13,7 @@
     ["Ativação não confirmada. Atualize o estado do computador antes de repetir.", "Activation was not confirmed. Refresh the computer status before trying again."],
     ["Computadores OrdaX MCP","OrdaX MCP computers"],
     ["Acesso MCP","MCP access"],
+    ["Acesso do computador","Computer access"],
     ["Estado","State"],
     ["Consultando computadores","Checking computers"],
     ["Computadores indisponíveis","Computers unavailable"],
