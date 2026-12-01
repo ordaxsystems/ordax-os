@@ -214,6 +214,35 @@ class BaseUpdateContractTests(unittest.TestCase):
         self.assertIn(" verify-envelope", staging["verifier"])
         self.assertNotIn("verify-base-update-envelope", staging["verifier"])
 
+    def test_v2_package_producer_is_source_bound_and_non_promoting(self):
+        staging = CONTRACT["staging"]
+        self.assertEqual(
+            staging["candidate_package_producer"],
+            "bootstrap/base-update/package.py build",
+        )
+        self.assertEqual(
+            staging["candidate_package_schema"],
+            "prototype-ordax.base-update-candidate/2",
+        )
+        self.assertEqual(staging["candidate_package_member_set"], [
+            "system/base-update/candidate.json",
+            "system/base-update/stable-base.erofs",
+        ])
+        self.assertTrue(staging["candidate_package_requires_same_source_commit"])
+        self.assertEqual(staging["candidate_package_stable_profile_only"], "stable-mvp")
+        self.assertEqual(staging["candidate_package_provenance_inputs"], [
+            "prototype-ordax.independent-base-provenance/1",
+            "prototype-ordax.kernel-provenance/1",
+            "prototype-ordax.initramfs-provenance/1",
+        ])
+        self.assertFalse(staging["candidate_package_kernel_and_initramfs_bytes_in_tar"])
+        self.assertTrue(staging["candidate_package_kernel_and_initramfs_separately_delivered"])
+        self.assertTrue(staging["candidate_package_kernel_and_initramfs_hashes_signed_in_descriptor"])
+        self.assertFalse(staging["candidate_package_signed_by_builder"])
+        self.assertFalse(staging["candidate_package_published_by_builder"])
+        self.assertFalse(staging["candidate_package_activation_authorized"])
+        self.assertFalse(staging["candidate_package_physical_write_authorized"])
+
     def test_signed_release_is_materialized_without_current_activation_before_staging(self):
         staging = CONTRACT["staging"]
         self.assertEqual(
