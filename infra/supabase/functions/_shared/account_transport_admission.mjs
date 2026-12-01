@@ -37,6 +37,7 @@ const PUBLIC_ACCOUNT_ROUTES = new Map([
   ["/account/mcp/authority", Object.freeze({ method: "GET", preActivation: false })],
   ["/account/mcp/revoke", Object.freeze({ method: "POST", preActivation: false })],
   ["/account/mcp/device-revoke", Object.freeze({ method: "POST", preActivation: false })],
+  ["/account/mcp/device-activate", Object.freeze({ method: "POST", preActivation: false })],
   ["/account/space-members", Object.freeze({ method: "GET", preActivation: true })],
   ["/account/space-actor-capability", Object.freeze({ method: "GET", preActivation: true })],
   ["/account/space-membership-actions", Object.freeze({ method: "POST", preActivation: false })],
@@ -69,6 +70,7 @@ const RELEASED_OWNER_DEVICE_ROUTES = new Set([
   "GET /account/mcp/authority",
   "POST /account/mcp/revoke",
   "POST /account/mcp/device-revoke",
+  "POST /account/mcp/device-activate",
 ]);
 
 export function isReleasedOwnerDeviceConsoleRoute(method, pathname) {
