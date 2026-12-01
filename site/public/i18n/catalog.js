@@ -14,6 +14,8 @@
     ["Computadores OrdaX MCP","OrdaX MCP computers"],
     ["Acesso MCP","MCP access"],
     ["Acesso","Access"],
+    ["Aplicativo conectado","Connected app"],
+    ["Computador totalmente ativado","Computer fully activated"],
     ["Acesso do computador","Computer access"],
     ["Acesso não ativado","Access not activated"],
     ["Acesso dos aplicativos ao computador","App access to this computer"],
