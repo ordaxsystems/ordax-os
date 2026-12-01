@@ -134,6 +134,30 @@ on:
       - 'tests/test_portable_qemu_impact.py'
       - '.github/workflows/portable-v2-qemu-boot-proof.yml'
   workflow_dispatch:
+    inputs:
+      base_source:
+        description: 'independent Buildroot candidate only'
+        type: choice
+        options: [independent]
+        required: true
+        default: independent
+      independent_base_profile:
+        description: 'Explicit proof profile; stable-mvp remains non-promotable'
+        type: choice
+        options: [minimal, stable-mvp]
+        required: true
+        default: minimal
+      surface_source:
+        description: 'Canonical Surface source'
+        type: choice
+        options: [stable, independent]
+        required: true
+        default: stable
+      force_run:
+        description: 'Force the complete Portable/QEMU proof'
+        type: boolean
+        required: true
+        default: true
   workflow_call:
     inputs:
       base_source:
