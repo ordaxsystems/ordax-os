@@ -43,6 +43,17 @@ Uma futura imagem de distribuição deverá:
 
 O Portable USB v2 pode servir como referência de layout durante o desenho, mas sua prova descartável não equivale a layout físico homologado ou imagem completa publicada.
 
+## Limites atuais que impedem a imagem completa
+
+O código de prova Portable v2 não é um gerador de distribuição:
+
+- tools/portable-release-image/build.py produz somente o system.erofs imutável a partir do bundle normalizado.
+- bootstrap/portable-v2/qemu_boot.py monta um disco RAW descartável de tamanho fixo, definido pelo contrato de teste (3 GiB), com ESP FAT32 e dados exFAT. O runner QEMU e o runner UEFI removem o disco ao terminar; não publicam nem preservam uma imagem.
+- O release usado na prova QEMU é assinado com chave efêmera de CI. Essa assinatura comprova o caminho de boot do candidato, mas não substitui a assinatura oficial vinculada à custódia canônica.
+- O código atual contém expansão online do ext4 usado pelo estado persistente, mas não contém um responsável pela expansão da partição e do filesystem exFAT de dados. Assim, uma imagem fixa não pode prometer uso seguro de pendrives maiores nem deixar o espaço excedente implicitamente inacessível.
+
+Consequências: não reutilizar stage_disk como escritor de release, não publicar o RAW de QEMU como imagem oficial e não declarar capacidade variável concluída. A implementação da imagem completa depende de um desenho verificável de expansão exFAT e do fechamento da validação de assinatura com a chave canônica. O Rufus continua externo; nenhuma dessas etapas autoriza gravação física.
+
 ## Fluxo futuro pretendido
 
 ordax-os/main
