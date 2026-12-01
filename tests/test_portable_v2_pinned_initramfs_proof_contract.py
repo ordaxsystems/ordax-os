@@ -40,6 +40,7 @@ class PortableV2PinnedInitramfsProofTests(unittest.TestCase):
 
     def test_workflow_builds_real_inputs_and_same_initramfs_pins(self):
         self.assertIn("bootstrap/portable-v2/capsule/build.py build", WORKFLOW)
+        self.assertIn("bootstrap/base-update/package.py build", WORKFLOW)
         self.assertIn("bootstrap/independent-base/build.py verify", WORKFLOW)
         self.assertIn("--profile stable-mvp", WORKFLOW)
         self.assertIn("portable_component_cache.py fingerprints", WORKFLOW)
@@ -138,6 +139,35 @@ class PortableV2PinnedInitramfsProofTests(unittest.TestCase):
         self.assertIn('portable_component_cache.py verify', stable_block)
         self.assertIn('fsck.erofs "$work/stable-base/stable-base.erofs"', stable_block)
         self.assertNotIn("bootstrap/independent-base/build.py build", stable_block)
+
+    def test_base_update_package_is_bound_to_exact_three_producer_receipts(self):
+        assemble = WORKFLOW.index(
+            "      - name: Assemble unsigned Base Update v2 candidate package"
+        )
+        tamper = WORKFLOW.index(
+            "      - name: Prove exact pins accept real artifacts and reject tampering"
+        )
+        upload = WORKFLOW.index(
+            "      - name: Upload proof metadata and unsigned Base Update candidate package"
+        )
+        self.assertLess(assemble, tamper)
+        self.assertLess(tamper, upload)
+        block = WORKFLOW[assemble:tamper]
+        for required in (
+            "bootstrap/base-update/package.py build",
+            "--stable-provenance",
+            "--kernel-provenance",
+            "--initramfs-provenance",
+            "--source-commit",
+            "BASE_UPDATE_V2_PACKAGE_ASSEMBLED=PASS",
+            "BASE_UPDATE_V2_SIGNED=NO",
+            "BASE_UPDATE_V2_PUBLISHED=NO",
+        ):
+            self.assertIn(required, block)
+        self.assertIn("base-update/system.tar", WORKFLOW[upload:])
+        self.assertNotIn("release-signing sign", block)
+        self.assertNotIn("PhysicalDrive", block)
+        self.assertNotIn("/dev/sd", block)
 
     def test_workflow_requires_tamper_rejection_without_qemu_or_physical_device(self):
         self.assertIn("CAPSULE_TAMPER_REJECTED=YES", WORKFLOW)
