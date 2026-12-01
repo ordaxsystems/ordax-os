@@ -71,8 +71,17 @@ def read_provenance(path: Path, schema: str, commit: str, label: str,
     return value
 
 def require_artifact_digest(provenance: dict, path: Path, label: str,
-                            expected_name: str | None = None) -> str:
+                            expected_name: str | None = None,
+                            reuse_receipt: Path | None = None) -> str:
     actual = digest(path)
+    if reuse_receipt is not None:
+        receipt = json.loads(reuse_receipt.read_text(encoding="utf-8"))
+        records = receipt.get("artifacts", {})
+        matches = [record for record in records.values()
+                   if isinstance(record, dict) and record.get("sha256") == actual
+                   and record.get("size") == path.stat().st_size]
+        if len(matches) != 1:
+            raise PackageError(f"{label} bytes are not uniquely bound by the component reuse receipt")
     artifacts = provenance["artifacts"]
     matches = [name for name, value in artifacts.items() if value == actual]
     if expected_name is not None:
@@ -99,7 +108,7 @@ def build_package(stable_base: Path, kernel: Path, initramfs: Path,
         stable_reuse_receipt, "independent-base-stable")
     if stable.get("status") != "candidate-build-only" or stable.get("profile") != "stable-mvp":
         raise PackageError("Stable Base must be the exact stable-mvp candidate")
-    stable_sha = require_artifact_digest(stable, stable_base, "Stable Base", "independent-base.erofs")
+    stable_sha = require_artifact_digest(stable, stable_base, "Stable Base", "independent-base.erofs", stable_reuse_receipt)
     with stable_base.open("rb") as stream:
         stream.seek(1024)
         if stream.read(4) != bytes((0xe2, 0xe1, 0xf5, 0xe0)):
@@ -107,7 +116,7 @@ def build_package(stable_base: Path, kernel: Path, initramfs: Path,
     kernel_info = read_provenance(kernel_provenance,
         "prototype-ordax.kernel-provenance/1", source_commit, "kernel",
         kernel_reuse_receipt, "kernel")
-    kernel_sha = require_artifact_digest(kernel_info, kernel, "kernel")
+    kernel_sha = require_artifact_digest(kernel_info, kernel, "kernel", reuse_receipt=kernel_reuse_receipt)
     initramfs_info = read_provenance(initramfs_provenance,
         "prototype-ordax.initramfs-provenance/1", source_commit, "initramfs")
     initramfs_sha = require_artifact_digest(initramfs_info, initramfs, "initramfs", "initramfs.cpio.gz")
