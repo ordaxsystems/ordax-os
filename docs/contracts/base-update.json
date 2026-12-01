@@ -174,7 +174,27 @@
     "stable_base_v2_data_target": "/ordax-data/.ordax/base/sha256/{stable_base_sha256}/stable-base.erofs",
     "stable_base_v2_existing_generation_overwrite": false,
     "stable_base_v2_install_before_candidate_marker": true,
-    "stable_base_v2_requires_mounted_data_root": true
+    "stable_base_v2_requires_mounted_data_root": true,
+    "candidate_package_producer": "bootstrap/base-update/package.py build",
+    "candidate_package_schema": "prototype-ordax.base-update-candidate/2",
+    "candidate_package_member_set": [
+      "system/base-update/candidate.json",
+      "system/base-update/stable-base.erofs"
+    ],
+    "candidate_package_requires_same_source_commit": true,
+    "candidate_package_stable_profile_only": "stable-mvp",
+    "candidate_package_provenance_inputs": [
+      "prototype-ordax.independent-base-provenance/1",
+      "prototype-ordax.kernel-provenance/1",
+      "prototype-ordax.initramfs-provenance/1"
+    ],
+    "candidate_package_kernel_and_initramfs_bytes_in_tar": false,
+    "candidate_package_kernel_and_initramfs_separately_delivered": true,
+    "candidate_package_kernel_and_initramfs_hashes_signed_in_descriptor": true,
+    "candidate_package_signed_by_builder": false,
+    "candidate_package_published_by_builder": false,
+    "candidate_package_activation_authorized": false,
+    "candidate_package_physical_write_authorized": false
   },
   "health": {
     "candidate_cmdline_identity_required": true,
