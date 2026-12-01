@@ -15,7 +15,7 @@ OrdaX Web
 
 These are capability targets, not separate products or forks. The user-facing modes are Web, Mobile, Desktop and one OrdaX OS. Internal runtime IDs remain `web`, `mobile`, `desktop`, `usb` and `native-disk`; `native-disk` is a reserved boot identity, not a separate edition or install option. The public names and version ownership are defined once in `system/contracts/product-family.mjs` (registered by `docs/contracts/branding.json`); the machine-readable capability policy stays in `docs/contracts/product-capabilities.json`.
 
-**OrdaX OS** is the bootable operating system. USB is the implemented boot/runtime path; Native Disk is reserved as a future execution identity, not an implemented installation variant. **OrdaX Mobile** is an Android/iOS client app, not a mobile operating system. **OrdaX Tablet** may be a responsive presentation of the same Mobile mode; it does not create a sixth mode or another app source. **OrdaX Studio** is an application distributed through the Apps owner, not an execution mode. The public portal is not OrdaX Web.
+**OrdaX OS** is the bootable operating system. It has one public distribution identity: the complete signed image, intended to be written to USB with an external tool when available. The internal native-disk marker remains only as a reserved technical boot profile; no installer or separate edition is offered. **OrdaX Mobile** is an Android/iOS client app, not a mobile operating system. **OrdaX Tablet** may be a responsive presentation of the same Mobile mode; it does not create a sixth mode or another app source. **OrdaX Studio** is an application distributed through the Apps owner, not an execution mode. The public portal is not OrdaX Web.
 
 Version numbering is not inferred from platform names. The OS modes share the real prototype version from `system/contracts/product-version.mjs`. Web, Mobile and Desktop may advance their own package/deployment versions independently **when their actual verified artifacts exist**; this contract assigns no hypothetical APK, desktop installer or Web release version. Availability and public download authorization remain with the respective release owners, not branding.
 
@@ -85,9 +85,9 @@ The bootstrap exports that value as `ORDAX_PRODUCT_MODE`; guardian, supervisor a
 
 The `native-disk` marker is reserved for a future distribution design. No current OrdaX tool writes it onto an installed target.
 
-### 5. OrdaX OS — Native Disk — future identity only
+### Internal runtime profile — native-disk (not a public mode)
 
-No Native disk installer, target selector or whole-disk APPLY implementation exists. The Creator-based path was removed under ADR-032. Do not present Native disk installation as an MVP feature; any future return requires a separate product decision and a complete signed image.
+The native-disk marker is retained only for internal runtime compatibility and its source-level tests. It is not a product edition, installation target, public download, or launch gate. Creator and the whole-disk installer were removed under ADR-032.
 
 ## One account across all devices
 
