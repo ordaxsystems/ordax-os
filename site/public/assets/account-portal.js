@@ -276,37 +276,48 @@
     if (state.section === "dispositivos") renderContent();
   }
 
-  async function revokeMcpApp(control) {
-    if (mcpRevoking || !signedIn() || mcpAuthorityStatus!=="ready" || !mcpAuthority) return;
-    const deviceId=control.dataset.mcpDevice, clientId=control.dataset.mcpClient;
-    if(deviceId!==mcpAuthorityDevice || deviceId!==mcpAuthority.device_id) return;
-    const groups=mcpAuthority.grant_groups.filter(g=>
-      g.client_id===clientId && g.client_consent_active);
-    if(!groups.length) return;
-    const client=mcpAuthority.clients.find(item=>item.client_id===clientId);
+  async function activateMcpComputer(control) {
+    if(mcpRevoking || !signedIn() || mcpDevicesStatus!=="ready"
+        || mcpAuthorityStatus!=="ready" || !mcpAuthority) return;
+    const deviceId=control.dataset.mcpDeviceId;
     const device=mcpDevices?.find(item=>item.device_id===deviceId);
-    const appName=client?.client_name || clientId;
-    const deviceName=device?.name || deviceId;
-    if(!window.confirm(i18n.t("account.devices.confirmRevokeApp",{
-      appName,deviceName,
-    }))) return;
+    if(!device || device.state!=="active"
+        || mcpAuthorityDevice!==deviceId || mcpAuthority.device_id!==deviceId) return;
+    if(!window.confirm(i18n.fromSource(
+      "Ativar este computador concederá ao MCP acesso amplo aos arquivos e pastas acessíveis pela sua sessão, terminal, processos, aplicativos, janelas e área de transferência. O acesso respeita os privilégios do seu usuário no sistema operacional e não eleva o UAC. A revogação deste computador encerra o acesso remoto."
+    ))) return;
     const revision=++mcpAuthorityRevision;
     mcpRevoking=true;mcpRevocationNotice="";renderContent();
     try {
-      for(const group of groups) await account.revokeMcpGrant({
-        device_id:deviceId,client_id:clientId,grant_group_id:group.grant_group_id,confirm:"revogar",
-      });
+      await account.activateMcpDevice({device_id:deviceId,confirm:"activate_computer"});
       if(revision!==mcpAuthorityRevision || !signedIn()) return;
       const confirmed=await account.readMcpAuthority(deviceId);
       if(revision!==mcpAuthorityRevision || !signedIn()) return;
-      if(confirmed.grant_groups.some(g=>g.client_id===clientId && g.client_consent_active))
-        throw Error("mcp-owner-app-revoke-not-reflected");
-      mcpAuthority=confirmed;mcpAuthorityStatus="ready";
-      mcpRevocationNotice="Aplicativo desconectado.";
+      const fullyActivated=confirmed.clients.every(client=>
+        confirmed.grant_groups.filter(group=>group.client_id===client.client_id
+          && group.profile_key==="full-computer-control"
+          && group.scope_kind==="device" && group.space_id===null
+          && group.project_id===null && group.client_consent_active===true
+          && (group.valid_until===null || Date.parse(group.valid_until)>Date.now())).length===1
+      );
+      if(!confirmed.clients.length || !fullyActivated)
+        throw Error("mcp-owner-device-activation-readback-failed");
+      mcpAuthority=confirmed;
+      mcpAuthorityStatus="ready";
+      mcpRevocationNotice="Controle completo do computador ativado.";
     } catch {
       if(revision!==mcpAuthorityRevision || !signedIn()) return;
-      mcpAuthority=null;mcpAuthorityStatus="unavailable";
-      mcpRevocationNotice="Não foi possível confirmar a desconexão. Atualize a lista antes de tentar novamente.";
+      try {
+        const current=await account.readMcpAuthority(deviceId);
+        if(revision!==mcpAuthorityRevision || !signedIn()) return;
+        mcpAuthority=current;
+        mcpAuthorityStatus="ready";
+        mcpRevocationNotice="Não foi possível confirmar a ativação completa. O estado foi atualizado; confira o acesso e tente novamente se necessário.";
+      } catch {
+        mcpAuthority=null;
+        mcpAuthorityStatus="unavailable";
+        mcpRevocationNotice="Ativação não confirmada. Atualize o estado do computador antes de repetir.";
+      }
     } finally {
       if(revision===mcpAuthorityRevision && signedIn()) {
         mcpRevoking=false;
@@ -627,26 +638,32 @@
     if (!mcpAuthorityDevice) return "";
     const device=mcpDevices?.find(d=>d.device_id===mcpAuthorityDevice);
     if (!device) return "";
-    const notice=mcpRevocationNotice ? "<p class=\"device-revoke-note\" role=\"status\">"+icon("info")+tx(mcpRevocationNotice)+"</p>" : "";
+    const notice=mcpRevocationNotice ? "<p class=\\"device-revoke-note\\" role=\\"status\\">"+icon("info")+tx(mcpRevocationNotice)+"</p>" : "";
     if(mcpAuthorityStatus!=="ready" || !mcpAuthority) {
-      return "<section class=\"settings-section\" aria-labelledby=\"mcp-apps-heading\"><h3 id=\"mcp-apps-heading\">"+tx("Aplicativos")+" · "+esc(device.name)+"</h3><p role=\"status\">"+tx(mcpAuthorityStatus==="loading" ? "Carregando aplicativos" : "Aplicativos indisponíveis")+"</p>"+notice+"</section>";
+      return "<section class=\\"settings-section\\" aria-labelledby=\\"mcp-apps-heading\\"><h3 id=\\"mcp-apps-heading\\">"+tx("Acesso do computador")+" · "+esc(device.name)+"</h3><p role=\\"status\\">"+tx(mcpAuthorityStatus==="loading" ? "Consultando estado do acesso" : "Estado do acesso indisponível")+"</p>"+notice+"</section>";
     }
-    const activeClients=[...new Set(mcpAuthority.grant_groups
-      .filter(g=>g.client_consent_active).map(g=>g.client_id))];
-    const rows=activeClients.map(clientId=>{
-      const client=mcpAuthority.clients.find(c=>c.client_id===clientId);
-      const label=client?.client_name || clientId;
-      const groups=mcpAuthority.grant_groups.filter(g=>
-        g.client_id===clientId && g.client_consent_active);
-      const currentlyActive=groups.some(g=>!g.valid_until || Date.parse(g.valid_until)>Date.now());
-      const status=currentlyActive ? "Conectado" : "Expirado";
-      const button=action("Revogar","close",{small:true,disabled:mcpRevoking,data:"data-mcp-app-revoke data-mcp-device=\""+esc(device.device_id)+"\" data-mcp-client=\""+esc(clientId)+"\""});
-      return "<tr><th scope=\"row\"><strong>"+esc(label)+"</strong></th><td><span class=\"status-tag"+(currentlyActive ? " is-verified" : "")+"\">"+tx(status)+"</span></td><td>"+button+"</td></tr>";
+    const clients=mcpAuthority.clients;
+    const clientStatus=client=>{
+      const grants=mcpAuthority.grant_groups.filter(group=>group.client_id===client.client_id
+        && group.profile_key==="full-computer-control" && group.scope_kind==="device"
+        && group.space_id===null && group.project_id===null);
+      const active=grants.filter(group=>group.client_consent_active===true
+        && (group.valid_until===null || Date.parse(group.valid_until)>Date.now()));
+      return active.length===1 ? "Controle completo ativado" : "Acesso não ativado";
+    };
+    const allActivated=clients.length>0 && clients.every(client=>clientStatus(client)==="Controle completo ativado");
+    const rows=clients.map(client=>{
+      const status=clientStatus(client);
+      const active=status==="Controle completo ativado";
+      return "<tr><th scope=\\"row\\"><strong>"+esc(client.client_name || client.client_id)+"</strong></th><td><span class=\\"status-tag"+(active ? " is-verified" : "")+"\\">"+tx(status)+"</span></td></tr>";
     }).join("");
-    const table=activeClients.length
-      ? "<table class=\"records-table\"><caption class=\"sr-only\">"+tx("Aplicativos conectados")+"</caption><thead><tr><th scope=\"col\">"+tx("Aplicativo")+"</th><th scope=\"col\">"+tx("Estado")+"</th><th scope=\"col\">"+tx("Ação")+"</th></tr></thead><tbody>"+rows+"</tbody></table>"
-      : "<p>"+tx("Nenhum aplicativo conectado neste computador.")+"</p>";
-    return "<section class=\"settings-section\" aria-labelledby=\"mcp-apps-heading\"><h3 id=\"mcp-apps-heading\">"+tx("Aplicativos")+" · "+esc(device.name)+"</h3>"+table+notice+"</section>";
+    const table=clients.length
+      ? "<table class=\\"records-table\\"><caption class=\\"sr-only\\">"+tx("Acesso dos aplicativos ao computador")+"</caption><thead><tr><th scope=\\"col\\">"+tx("Aplicativo conectado")+"</th><th scope=\\"col\\">"+tx("Acesso")+"</th></tr></thead><tbody>"+rows+"</tbody></table>"
+      : "<p>"+tx("Nenhum aplicativo OrdaX conectado a este computador. Conecte um aplicativo antes de ativar o acesso.")+"</p>";
+    const explanation="<p>"+tx("Uma única ativação libera as operações de computador disponíveis ao MCP: arquivos, terminal, processos, aplicativos, janelas, clipboard e ferramentas locais tipadas. Não há permissões adicionais por operação.")+"</p>";
+    const activate=allActivated ? "<p class=\\"status-tag is-verified\\">"+icon("shield")+tx("Computador totalmente ativado")+"</p>"
+      : clients.length ? action(mcpRevoking ? "Ativando..." : "Ativar computador","shield-check",{disabled:mcpRevoking,small:false,data:"data-mcp-device-activate data-mcp-device-id=\\""+esc(device.device_id)+"\\""}) : "";
+    return "<section class=\\"settings-section\\" aria-labelledby=\\"mcp-apps-heading\\"><h3 id=\\"mcp-apps-heading\\">"+tx("Acesso do computador")+" · "+esc(device.name)+"</h3>"+explanation+table+activate+notice+"</section>";
   }
   function field(label, placeholder, type = "text", capabilityId = "", { id = "", hint = "" } = {}) {
     const emailAvailable = capabilityId === "accountEmail" && capabilityState(capabilityId).status === "verified";
@@ -1192,9 +1209,9 @@
       if (!layoutPreview) {
         void loadMcpAuthority(control.dataset.mcpDevice);
       }
-    } else if (control.matches("[data-mcp-app-revoke]")) {
+    } else if (control.matches("[data-mcp-device-activate]")) {
       event.preventDefault();
-      if (!layoutPreview) void revokeMcpApp(control);
+      if (!layoutPreview) void activateMcpComputer(control);
     } else if (control.matches("[data-refresh-session]")) { if (!layoutPreview) void account.refreshSession(); }
     else if (control.matches("[data-open-dialog]")) openDialog(control.dataset.openDialog);
     else if (control.matches("[data-close-dialog]")) dialog.close();
