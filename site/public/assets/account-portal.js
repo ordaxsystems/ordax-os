@@ -287,10 +287,9 @@
     const device=mcpDevices?.find(item=>item.device_id===deviceId);
     const appName=client?.client_name || clientId;
     const deviceName=device?.name || deviceId;
-    if(!window.confirm(
-      "Revogar " + appName + " neste computador (" + deviceName +
-      ")? Todas as autorizações desse aplicativo neste computador serão removidas. Outros computadores não serão afetados."
-    )) return;
+    if(!window.confirm(i18n.t("account.devices.confirmRevokeApp",{
+      appName,deviceName,
+    }))) return;
     const revision=++mcpAuthorityRevision;
     mcpRevoking=true;mcpRevocationNotice="";renderContent();
     try {
@@ -320,10 +319,9 @@
     const deviceId=control.dataset.mcpDeviceId;
     const device=mcpDevices?.find(item=>item.device_id===deviceId);
     if(!device) return;
-    if(!window.confirm(
-      "Revogar o computador " + device.name + " (" + device.device_id +
-      ")? Todas as autorizações MCP desta conta neste computador serão removidas."
-    )) return;
+    if(!window.confirm(i18n.t("account.devices.confirmRevokeComputer",{
+      deviceName:device.name,deviceId:device.device_id,
+    }))) return;
     const revision=++mcpDevicesRevision;
     mcpRevoking=true;mcpRevocationNotice="";renderContent();
     try {
