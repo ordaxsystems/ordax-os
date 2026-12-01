@@ -89,7 +89,7 @@ jobs:
           test "${ORDAX_VERIFIED_RUNNER_ENVIRONMENT:-}" = github-hosted
           test "$RUNNER_OS" = Linux
           echo 'ORDAX_SURFACE_RUNNER_CONTEXT=VERIFIED_GITHUB_HOSTED'
-      - name: Validate Alpine-free Surface migration contract
+      - name: Validate canonical Buildroot/musl Surface runtime contract
         run: |
           python3 -m unittest \
             tests.test_independent_surface_runtime \

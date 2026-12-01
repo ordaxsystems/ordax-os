@@ -3247,7 +3247,7 @@ def _renameat2_noreplace_between(
                 raise FileExistsError(error_number, os.strerror(error_number), new_name)
             raise OSError(error_number, os.strerror(error_number), new_name)
 
-    # Alpine's musl libc may omit the renameat2 wrapper even though its Linux
+    # Some musl libc environments may omit the renameat2 wrapper even though the Linux
     # kernel supports the operation. Use the x86_64 syscall directly (the only
     # architecture currently shipped for the Native USB), preserving the
     # kernel's atomic RENAME_NOREPLACE behavior. Unknown platforms fail closed.
@@ -3787,7 +3787,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
     server_version = "OrdaXNativeHost/1"
 
     def guess_type(self, path: str) -> str:
-        # ES module MIME must not depend on Alpine/Python's optional mime.types.
+        # ES module MIME must not depend on Python's optional mime.types.
         # The canonical HTTP handler already enforces request origin and paths.
         if path.lower().endswith((".mjs", ".js")):
             return "text/javascript"
