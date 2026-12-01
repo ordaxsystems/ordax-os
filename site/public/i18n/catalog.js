@@ -17,7 +17,7 @@
     ["Acesso não ativado","Access not activated"],
     ["Acesso dos aplicativos ao computador","App access to this computer"],
     ["Nenhum aplicativo OrdaX conectado a este computador. Conecte um aplicativo antes de ativar o acesso.","No OrdaX app is connected to this computer. Connect an app before activating access."],
-    ["Uma única ativação libera as operações de computador disponíveis ao MCP: arquivos, terminal, processos, aplicativos, janelas, clipboard e ferramentas locais tipadas. Não há permissões adicionais por operação.","A single activation enables the computer operations available to MCP: files, terminal, processes, applications, windows, clipboard, and typed local tools. No additional permissions are required per operation."]
+    ["Uma única ativação libera as operações de computador disponíveis ao MCP: arquivos, terminal, processos, aplicativos, janelas, clipboard e ferramentas locais tipadas. Não há permissões adicionais por operação.","A single activation enables the computer operations available to MCP: files, terminal, processes, applications, windows, clipboard, and typed local tools. No additional permissions are required per operation."],
     ["Estado","State"],
     ["Consultando estado do acesso","Checking access status"],
     ["Estado do acesso indisponível","Access status unavailable"],
