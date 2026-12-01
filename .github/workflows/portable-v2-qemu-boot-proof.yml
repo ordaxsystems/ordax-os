@@ -523,18 +523,11 @@ jobs:
           path: ${{ runner.temp }}/portable-v2-qemu/kernel
           key: ordax-portable-component-v1-${{ runner.os }}-${{ runner.arch }}-kernel-${{ steps.component-fingerprints.outputs.kernel }}
 
-      - name: Require existing verified kernel for Stable/MVP proof
-        if: ${{ (inputs.base_source || 'independent') == 'independent' && inputs.independent_base_profile == 'stable-mvp' }}
-        env:
-          ORDAX_KERNEL_CACHE_HIT: ${{ steps.kernel-cache.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          if [ "$ORDAX_KERNEL_CACHE_HIT" != true ]; then
-            echo 'Stable/MVP proof requires verified kernel cache; no implicit kernel rebuild' >&2
-            exit 1
-          fi
+      # A cache miss is a build condition, not a reason to bypass proof.
+      # Stable/MVP must use the same canonical kernel producer as every other
+      # profile; the resulting bytes are verified and receipted before use.
       - name: Build exact kernel and kernel modules on cache miss
-        if: steps.kernel-cache.outputs.cache-hit != 'true' && inputs.independent_base_profile != 'stable-mvp'
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
         env:
           ORDAX_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
@@ -576,7 +569,7 @@ jobs:
             --receipt "$work/metadata/kernel-component-reuse.json"
 
       - name: Save verified kernel component
-        if: steps.kernel-cache.outputs.cache-hit != 'true' && inputs.independent_base_profile != 'stable-mvp'
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/portable-v2-qemu/kernel
