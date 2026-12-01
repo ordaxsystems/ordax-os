@@ -138,7 +138,7 @@ jobs:
           base_pin = provenance['portable_stable_base_pin']
           assert base_pin['provided'] is True
           assert base_pin['sha256'] == hashlib.sha256(base.read_bytes()).hexdigest()
-          assert base_pin['expected_path'] == '/ordax-data/.ordax/base/stable-base.erofs'
+          assert base_pin['expected_path'] == f"/ordax-data/.ordax/base/sha256/{base_pin['sha256']}/stable-base.erofs"
           assert base_pin['pid1_enforced'] is False
           assert base_pin['physical_boot_authorized'] is False
 
@@ -154,7 +154,8 @@ jobs:
           work="$RUNNER_TEMP/portable-pin"
           rootfs="$work/initramfs-work/rootfs"
           expected="$rootfs/ordax-esp/ordax/bootstrap/bootstrap.erofs"
-          base_expected="$rootfs/ordax-data/.ordax/base/stable-base.erofs"
+          base_digest="$(sha256sum "$work/stable-base.erofs" | awk '{print $1}')"
+          base_expected="$rootfs/ordax-data/.ordax/base/sha256/$base_digest/stable-base.erofs"
           mkdir -p "$(dirname "$expected")" "$(dirname "$base_expected")" "$work/capsule-mount"
           cp "$work/bootstrap.erofs" "$expected"
           cp "$work/stable-base.erofs" "$base_expected"

@@ -71,6 +71,9 @@ class PortableV2PinnedInitramfsProofTests(unittest.TestCase):
         self.assertIn("portable_stable_base_pin", WORKFLOW)
         self.assertIn("ordax-portable-capsule-verify verify", WORKFLOW)
         self.assertIn("ordax-portable-base-verify verify", WORKFLOW)
+        self.assertIn("/ordax-data/.ordax/base/sha256/", WORKFLOW)
+        self.assertIn('base_expected="$root/ordax-data/.ordax/base/sha256/$base_digest/stable-base.erofs"', WORKFLOW)
+        self.assertNotIn("/ordax-data/.ordax/base/stable-base.erofs", WORKFLOW)
 
     def test_stable_cache_is_verified_before_expensive_artifact_builds(self):
         # A missing exact Stable cache must block before Go capsule or kernel

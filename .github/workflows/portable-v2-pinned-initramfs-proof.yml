@@ -356,7 +356,7 @@ jobs:
 
           assert base_pin['provided'] is True
           assert base_pin['sha256'] == base_sha
-          assert base_pin['expected_path'] == '/ordax-data/.ordax/base/stable-base.erofs'
+          assert base_pin['expected_path'] == f"/ordax-data/.ordax/base/sha256/{base_sha}/stable-base.erofs"
           assert base_pin['pid1_enforced'] is False
           assert base_pin['physical_boot_authorized'] is False
 
@@ -371,7 +371,7 @@ jobs:
               capsule_sha + '  /ordax-esp/ordax/bootstrap/bootstrap.erofs\n'
           )
           assert base_line == (
-              base_sha + '  /ordax-data/.ordax/base/stable-base.erofs\n'
+              base_sha + f'  /ordax-data/.ordax/base/sha256/{base_sha}/stable-base.erofs\n'
           )
 
           candidate = provenance['portable_candidate_pid1']
@@ -393,13 +393,14 @@ jobs:
           work="$RUNNER_TEMP/portable-v2-pinned"
           root="$work/initramfs-work/rootfs"
 
+          base_digest="$(sha256sum "$work/stable-base/stable-base.erofs" | awk '{print $1}')"
+          base_expected="$root/ordax-data/.ordax/base/sha256/$base_digest/stable-base.erofs"
           sudo mkdir -p \
             "$root/ordax-esp/ordax/bootstrap" \
-            "$root/ordax-data/.ordax/base"
+            "$(dirname "$base_expected")"
           sudo cp --reflink=auto "$work/capsule/bootstrap.erofs" \
             "$root/ordax-esp/ordax/bootstrap/bootstrap.erofs"
-          sudo cp --reflink=auto "$work/stable-base/stable-base.erofs" \
-            "$root/ordax-data/.ordax/base/stable-base.erofs"
+          sudo cp --reflink=auto "$work/stable-base/stable-base.erofs" "$base_expected"
 
           sudo chroot "$root" /sbin/ordax-portable-capsule-verify verify
           sudo chroot "$root" /sbin/ordax-portable-base-verify verify
@@ -421,10 +422,10 @@ jobs:
           sudo chroot "$root" /sbin/ordax-portable-capsule-verify verify
 
           sudo cp --reflink=auto \
-            "$root/ordax-data/.ordax/base/stable-base.erofs" \
-            "$root/ordax-data/.ordax/base/stable-base.erofs.good"
+            "$base_expected" \
+            "$base_expected.good"
           printf X | sudo dd \
-            of="$root/ordax-data/.ordax/base/stable-base.erofs" \
+            of="$base_expected" \
             bs=1 seek=4096 conv=notrunc status=none
           if sudo chroot "$root" /sbin/ordax-portable-base-verify verify; then
             echo 'tampered Stable Base unexpectedly passed pin verification' >&2
@@ -432,8 +433,8 @@ jobs:
           fi
           echo 'STABLE_BASE_TAMPER_REJECTED=YES'
           sudo mv \
-            "$root/ordax-data/.ordax/base/stable-base.erofs.good" \
-            "$root/ordax-data/.ordax/base/stable-base.erofs"
+            "$base_expected.good" \
+            "$base_expected"
           sudo chroot "$root" /sbin/ordax-portable-base-verify verify
 
           echo 'PORTABLE_V2_PINNED_INITRAMFS_PROOF=PASS'

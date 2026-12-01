@@ -155,6 +155,22 @@ class PortableBootstrapV2ContractTests(unittest.TestCase):
         self.assertTrue(pid1["activation_helper_retained_after_switch_root"])
         self.assertFalse(pid1["physical_boot_authorized"])
 
+    def test_stable_base_storage_is_content_addressed_and_immutable(self):
+        base = CONTRACT["stable_base"]
+        self.assertEqual(
+            base["target_path"],
+            ".ordax/base/sha256/{sha256}/stable-base.erofs",
+        )
+        self.assertEqual(
+            base["expected_runtime_path"],
+            "/ordax-data/.ordax/base/sha256/{sha256}/stable-base.erofs",
+        )
+        self.assertEqual(
+            base["storage_path_strategy"],
+            "sha256-content-addressed-immutable-generation",
+        )
+        self.assertFalse(base["existing_generation_overwrite"])
+
     def test_boot_sequence_mounts_stable_base_before_immutable_system(self):
         sequence = CONTRACT["boot_sequence_target"]
         base = sequence.index(

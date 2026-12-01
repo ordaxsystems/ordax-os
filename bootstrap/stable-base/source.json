@@ -31,7 +31,7 @@
   "rootfs": {
     "format": "erofs",
     "artifact_name": "stable-base.erofs",
-    "target_path": ".ordax/base/stable-base.erofs",
+    "target_path": ".ordax/base/sha256/{sha256}/stable-base.erofs",
     "read_only": true,
     "compression": "lz4",
     "volume_label": "ORDAX-BASE",
@@ -53,7 +53,9 @@
       "sys",
       "dev",
       "root"
-    ]
+    ],
+    "storage_path_strategy": "sha256-content-addressed-immutable-generation",
+    "existing_generation_overwrite": false
   },
   "entrypoint": {
     "source": "bootstrap/stable-base/ordax-stable-init",

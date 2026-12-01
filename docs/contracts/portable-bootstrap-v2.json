@@ -235,7 +235,7 @@
   "stable_base": {
     "contract": "bootstrap/stable-base/source.json",
     "artifact_name": "stable-base.erofs",
-    "target_path": ".ordax/base/stable-base.erofs",
+    "target_path": ".ordax/base/sha256/{sha256}/stable-base.erofs",
     "candidate_builder_implemented": true,
     "complete_minimal_os_userspace": true,
     "git_client_embedded": false,
@@ -249,7 +249,7 @@
     "initramfs_hash_pin_implemented": true,
     "initramfs_hash_pin_candidate_only": true,
     "initramfs_hash_pin_default_candidate_build_enabled": false,
-    "expected_runtime_path": "/ordax-data/.ordax/base/stable-base.erofs",
+    "expected_runtime_path": "/ordax-data/.ordax/base/sha256/{sha256}/stable-base.erofs",
     "hash_verification_helper_installed": true,
     "hash_verification_helper_path": "/sbin/ordax-portable-base-verify",
     "hash_verification_helper_fixed_paths": true,
@@ -258,7 +258,9 @@
     "base_producer": "bootstrap/independent-base/build.py",
     "base_profile": "stable-mvp",
     "package_manager_in_runtime_allowed": false,
-    "signed_buildroot_release_proven": false
+    "signed_buildroot_release_proven": false,
+    "storage_path_strategy": "sha256-content-addressed-immutable-generation",
+    "existing_generation_overwrite": false
   },
   "pinned_initramfs_composition_proof": {
     "contract": "docs/contracts/portable-v2-pinned-initramfs-proof.json",

@@ -302,8 +302,12 @@ def validate_inputs(args: argparse.Namespace) -> dict[str, Any]:
         raise ProofError("initramfs does not contain a real Stable Base pin")
     if capsule_pin.get("sha256") != sha256_file(capsule):
         raise ProofError("initramfs capsule pin differs from staged capsule")
-    if base_pin.get("sha256") != sha256_file(base):
+    base_digest = sha256_file(base)
+    if base_pin.get("sha256") != base_digest:
         raise ProofError("initramfs Stable Base pin differs from staged base")
+    expected_base_path = f"/ordax-data/.ordax/base/sha256/{base_digest}/stable-base.erofs"
+    if base_pin.get("expected_path") != expected_base_path:
+        raise ProofError("initramfs Stable Base pin does not use the digest-addressed generation path")
     if capsule_pin.get("pid1_enforced") is not False or base_pin.get("pid1_enforced") is not False:
         raise ProofError("candidate pin provenance crossed its promotion boundary")
 
@@ -450,7 +454,7 @@ def stage_disk(args: argparse.Namespace, inputs: dict[str, Any], work: Path) -> 
         run(["mount.exfat-fuse", str(data), str(data_mount)])
         data_mounted = True
         internal = data_mount / ".ordax"
-        (internal / "base").mkdir(parents=True)
+        (internal / "base" / "sha256").mkdir(parents=True)
         (internal / "state").mkdir(parents=True)
         (internal / "releases").mkdir(parents=True)
         runtime_target = (
@@ -460,7 +464,11 @@ def stage_disk(args: argparse.Namespace, inputs: dict[str, Any], work: Path) -> 
             / inputs["runtime_sha256"]
         )
         runtime_target.mkdir(parents=True)
-        shutil.copyfile(inputs["stable_base"], internal / "base/stable-base.erofs")
+        stable_base_target = (
+            internal / "base" / "sha256" / sha256_file(inputs["stable_base"]) / "stable-base.erofs"
+        )
+        stable_base_target.parent.mkdir(parents=True)
+        shutil.copyfile(inputs["stable_base"], stable_base_target)
         shutil.copyfile(inputs["state_image"], internal / "state/persistent-state.img")
         shutil.copytree(
             inputs["candidate_release"],
