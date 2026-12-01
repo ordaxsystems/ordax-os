@@ -7,6 +7,7 @@
   const STATIC_PAIRS = [
     ["Planos e benefícios", "Plans and benefits"],
     ["Chamadas MCP observadas", "Observed MCP tool calls"],
+    ["Ativar este computador concederá ao MCP acesso amplo aos arquivos e pastas acessíveis pela sua sessão, terminal, processos, aplicativos, janelas e área de transferência. O acesso respeita os privilégios do seu usuário no sistema operacional e não eleva o UAC. A revogação deste computador encerra o acesso remoto.", "Activating this computer grants MCP broad access to files and folders accessible to your session, terminal, processes, applications, windows, and clipboard. Access respects your operating-system user privileges and does not elevate UAC. Revoking this computer ends remote access."],
     ["Computadores OrdaX MCP","OrdaX MCP computers"],
     ["Estado","State"],
     ["Consultando computadores","Checking computers"],
