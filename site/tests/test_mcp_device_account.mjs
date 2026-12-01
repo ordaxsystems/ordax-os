@@ -81,7 +81,7 @@ const good = {ok:true,schema:"ordax.owner-mcp-devices/1",count:1,devices:[first]
 
 const activationReceipt={ok:true,schema:"ordax.owner-mcp-device-activation/1",
   activated:true,device_id:first.device_id,client_count:2,granted_count:1,
-  already_active_count:1,capability_count:49};
+  already_active_count:1,capability_count:50};
 
 test("signed-in Account activates one full computer grant through the exact route",async()=>{
   const calls=[];
@@ -105,7 +105,7 @@ test("activation client rejects anonymous users, malformed inputs and incomplete
     {device_id:"invalid",confirm:"activate_computer"},
   ]) await assert.rejects(signed.activate(input),/mcp-owner-device-activation-invalid/);
   for(const invalid of [
-    {...activationReceipt,capability_count:48},
+    {...activationReceipt,capability_count:49},
     {...activationReceipt,already_active_count:0},
     {...activationReceipt,device_id:"another-device"},
     {...activationReceipt,granted_count:2},
