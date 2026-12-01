@@ -305,7 +305,7 @@ test("Computer portal requires explicit activation and device-level revocation",
 test("loading a device authority cannot replace it during revocation",async()=>{
   const portal=readFileSync(new URL("../public/assets/account-portal.js",import.meta.url),"utf8");
   const start=portal.indexOf("  async function loadMcpAuthority(deviceId) {");
-  const end=portal.indexOf("\n  async function revokeMcpApp(control) {",start);
+  const end=portal.indexOf("\n  async function activateMcpComputer(control) {",start);
   assert.ok(start>=0 && end>start);
   const body=portal.slice(start,end);
   const run=new Function("deviceId","answer",[
@@ -340,7 +340,7 @@ test("MCP device view contains only name, Online/Offline and direct actions",()=
   ].join("\n"));
   const offline=render([{...first,online:false,runtime_ready:true}],false);
   assert.match(offline,/Offline/);
-  assert.match(offline,/Aplicativos/);
+  assert.match(offline,/Acesso MCP/);
   assert.match(offline,/Revogar computador/);
   assert.doesNotMatch(offline,/Runtime|Autorizações|20:00/);
   const online=render([{...first,online:true}],false);
@@ -349,29 +349,28 @@ test("MCP device view contains only name, Online/Offline and direct actions",()=
   assert.match(render([first],true),/disabled/);
 });
 
-test("MCP app view groups by client and leaves expired consent revocable",()=>{
+test("MCP computer panel shows full activation once for the whole device",()=>{
   const portal=readFileSync(new URL("../public/assets/account-portal.js",import.meta.url),"utf8");
   const a=portal.indexOf("  function mcpAuthorityPanel() {");
   const b=portal.indexOf("\n  function field(",a);
   assert.ok(a>=0 && b>a);
-  const expiredClient="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const render=new Function("device","authority",[
     'const mcpAuthorityDevice=device.device_id,mcpDevices=[device],mcpAuthorityStatus="ready",mcpAuthority=authority,mcpRevocationNotice="",mcpRevoking=false;',
     'const tx=x=>String(x),esc=x=>String(x??""),icon=()=>"",action=(label,i,o)=>"<button "+(o.data||"")+">"+label+"</button>";',
     portal.slice(a,b),"return mcpAuthorityPanel();",
   ].join("\n"));
+  const expiredClient="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const html=render({device_id:first.device_id,name:"Windows OrdaX"},{clients:[
     {client_id:client,client_name:"ChatGPT"},{client_id:expiredClient,client_name:"Claude"},
   ],grant_groups:[
     {...groupItem,valid_until:null},
-    {...groupItem,grant_group_id:other,valid_until:"2020-01-01T00:00:00Z"},
-    {...groupItem,grant_group_id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab",
-      client_id:expiredClient,valid_until:"2020-01-01T00:00:00Z"},
+    {...groupItem,grant_group_id:other,client_id:expiredClient,valid_until:"2020-01-01T00:00:00Z"},
   ]});
   assert.equal((html.match(/ChatGPT/g)||[]).length,1);
   assert.equal((html.match(/Claude/g)||[]).length,1);
-  assert.equal((html.match(/data-mcp-app-revoke/g)||[]).length,2);
-  assert.match(html,/Conectado/);
-  assert.match(html,/Expirado/);
-  assert.doesNotMatch(html,/profile_key|valid_until|Validade/);
+  assert.match(html,/Controle completo ativado/);
+  assert.match(html,/Acesso não ativado/);
+  assert.match(html,/data-mcp-device-activate/);
+  assert.equal((html.match(/data-mcp-device-activate/g)||[]).length,1);
+  assert.doesNotMatch(html,/data-mcp-app-revoke|data-mcp-grant-revoke|profile_key|valid_until/);
 });
