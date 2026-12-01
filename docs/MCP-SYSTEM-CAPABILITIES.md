@@ -1,6 +1,6 @@
 # MCP e capacidades compartilhadas do OrdaX OS
 
-Status: **fronteira de arquitetura + preflight compartilhado implementado; despacho geral de apps NÃO ativado**.
+Status: **fronteira de arquitetura + preflight compartilhado implementado; OrdaX MCP é a única superfície MCP externa para ChatGPT; despacho geral de apps NÃO ativado**.
 
 ## Decisão de ownership
 
@@ -35,6 +35,16 @@ Cada consumidor tem identidade independente: **conta/actor + cliente OAuth
 externo ou appId instalado + deviceId + Space + projeto/escopo + capability
 + modo de acesso**. A identidade da IA, o nome do app, o manifesto de intents
 ou a presença na Loja não conferem permissão.
+
+## Superfície MCP externa única
+
+Para clientes ChatGPT e integrações externas do usuário, existe um único servidor MCP público: **OrdaX MCP**, em `https://mcp.ordax.com.br/mcp`, cujo owner é a Platform. O catálogo do Forge pode ser projetado dinamicamente dentro dessa sessão autenticada; isso não cria um segundo servidor, cadastro OAuth, endpoint público ou autoridade de grants.
+
+O Forge continua sendo um aplicativo do owner `ordax-apps`: conserva seu catálogo App-owned, interface, protocolo interno, executor, estado de projeto/Task e recibos. A Platform hospeda o gateway interno e conserva as ações/recibos PostgreSQL já existentes; o Runtime nativo continua como executor local do Forge. A integração usa a identidade OAuth OrdaX conectada, seleção explícita de instância e os mesmos fences/recibos. Não copiar Tasks para o SQLite do Runtime nem criar uma segunda fila.
+
+A rota externa histórica `forge-mcp.ordax.com.br/mcp` deixa de ser uma conexão suportada; clientes devem usar OrdaX MCP e atualizar as ferramentas. Isso não autoriza apagar instâncias, projetos, Tasks, SQLite, auditoria ou recibos anteriores. A retirada dos registros históricos e dos dados do Forge exige um processo separado e explícito.
+
+Essa integração é específica do Forge e **não** ativa um broker genérico para execução de qualquer aplicativo. Os gates de identidade de pacote, Space, capability, permissão local, grant remoto e receipt continuam obrigatórios para cada capacidade nativa.
 
 ## Responsabilidades
 
