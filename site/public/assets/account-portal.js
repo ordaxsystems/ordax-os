@@ -629,7 +629,7 @@
     if (!mcpDevices.length) return notice+empty("Nenhum computador conectado","Os computadores conectados ao OrdaX MCP aparecerão aqui.","devices",true);
     const rows=mcpDevices.map(device => {
       const state=device.online ? "Online" : "Offline";
-      const controls=action("Aplicativos",null,{disabled:mcpRevoking,small:true,data:"data-mcp-device=\""+esc(device.device_id)+"\""})+" "+action("Revogar computador","close",{disabled:mcpRevoking,small:true,data:"data-mcp-computer-revoke data-mcp-device-id=\""+esc(device.device_id)+"\""});
+      const controls=action("Acesso MCP",null,{disabled:mcpRevoking,small:true,data:"data-mcp-device=\""+esc(device.device_id)+"\""})+" "+action("Revogar computador","close",{disabled:mcpRevoking,small:true,data:"data-mcp-computer-revoke data-mcp-device-id=\""+esc(device.device_id)+"\""});
       return "<tr><th scope=\"row\"><strong>"+esc(device.name)+"</strong></th><td><span class=\"status-tag"+(device.online ? " is-verified" : "")+"\">"+tx(state)+"</span></td><td>"+controls+"</td></tr>";
     }).join("");
     return notice+"<table class=\"records-table\"><caption class=\"sr-only\">"+tx("Computadores OrdaX MCP")+"</caption><thead><tr><th scope=\"col\">"+tx("Computador")+"</th><th scope=\"col\">"+tx("Estado")+"</th><th scope=\"col\">"+tx("Ações")+"</th></tr></thead><tbody>"+rows+"</tbody></table>";
@@ -638,9 +638,9 @@
     if (!mcpAuthorityDevice) return "";
     const device=mcpDevices?.find(d=>d.device_id===mcpAuthorityDevice);
     if (!device) return "";
-    const notice=mcpRevocationNotice ? "<p class=\\"device-revoke-note\\" role=\\"status\\">"+icon("info")+tx(mcpRevocationNotice)+"</p>" : "";
+    const notice=mcpRevocationNotice ? "<p class=\"device-revoke-note\" role=\"status\">"+icon("info")+tx(mcpRevocationNotice)+"</p>" : "";
     if(mcpAuthorityStatus!=="ready" || !mcpAuthority) {
-      return "<section class=\\"settings-section\\" aria-labelledby=\\"mcp-apps-heading\\"><h3 id=\\"mcp-apps-heading\\">"+tx("Acesso do computador")+" · "+esc(device.name)+"</h3><p role=\\"status\\">"+tx(mcpAuthorityStatus==="loading" ? "Consultando estado do acesso" : "Estado do acesso indisponível")+"</p>"+notice+"</section>";
+      return "<section class=\"settings-section\" aria-labelledby=\"mcp-apps-heading\"><h3 id=\"mcp-apps-heading\">"+tx("Acesso do computador")+" · "+esc(device.name)+"</h3><p role=\"status\">"+tx(mcpAuthorityStatus==="loading" ? "Consultando estado do acesso" : "Estado do acesso indisponível")+"</p>"+notice+"</section>";
     }
     const clients=mcpAuthority.clients;
     const clientStatus=client=>{
@@ -655,15 +655,15 @@
     const rows=clients.map(client=>{
       const status=clientStatus(client);
       const active=status==="Controle completo ativado";
-      return "<tr><th scope=\\"row\\"><strong>"+esc(client.client_name || client.client_id)+"</strong></th><td><span class=\\"status-tag"+(active ? " is-verified" : "")+"\\">"+tx(status)+"</span></td></tr>";
+      return "<tr><th scope=\"row\"><strong>"+esc(client.client_name || client.client_id)+"</strong></th><td><span class=\"status-tag"+(active ? " is-verified" : "")+"\">"+tx(status)+"</span></td></tr>";
     }).join("");
     const table=clients.length
-      ? "<table class=\\"records-table\\"><caption class=\\"sr-only\\">"+tx("Acesso dos aplicativos ao computador")+"</caption><thead><tr><th scope=\\"col\\">"+tx("Aplicativo conectado")+"</th><th scope=\\"col\\">"+tx("Acesso")+"</th></tr></thead><tbody>"+rows+"</tbody></table>"
+      ? "<table class=\"records-table\"><caption class=\"sr-only\">"+tx("Acesso dos aplicativos ao computador")+"</caption><thead><tr><th scope=\"col\">"+tx("Aplicativo conectado")+"</th><th scope=\"col\">"+tx("Acesso")+"</th></tr></thead><tbody>"+rows+"</tbody></table>"
       : "<p>"+tx("Nenhum aplicativo OrdaX conectado a este computador. Conecte um aplicativo antes de ativar o acesso.")+"</p>";
     const explanation="<p>"+tx("Uma única ativação libera as operações de computador disponíveis ao MCP: arquivos, terminal, processos, aplicativos, janelas, clipboard e ferramentas locais tipadas. Não há permissões adicionais por operação.")+"</p>";
-    const activate=allActivated ? "<p class=\\"status-tag is-verified\\">"+icon("shield")+tx("Computador totalmente ativado")+"</p>"
-      : clients.length ? action(mcpRevoking ? "Ativando..." : "Ativar computador","shield-check",{disabled:mcpRevoking,small:false,data:"data-mcp-device-activate data-mcp-device-id=\\""+esc(device.device_id)+"\\""}) : "";
-    return "<section class=\\"settings-section\\" aria-labelledby=\\"mcp-apps-heading\\"><h3 id=\\"mcp-apps-heading\\">"+tx("Acesso do computador")+" · "+esc(device.name)+"</h3>"+explanation+table+activate+notice+"</section>";
+    const activate=allActivated ? "<p class=\"status-tag is-verified\">"+icon("shield")+tx("Computador totalmente ativado")+"</p>"
+      : clients.length ? action(mcpRevoking ? "Ativando..." : "Ativar computador","shield-check",{disabled:mcpRevoking,small:false,data:"data-mcp-device-activate data-mcp-device-id=\""+esc(device.device_id)+"\""}) : "";
+    return "<section class=\"settings-section\" aria-labelledby=\"mcp-apps-heading\"><h3 id=\"mcp-apps-heading\">"+tx("Acesso do computador")+" · "+esc(device.name)+"</h3>"+explanation+table+activate+notice+"</section>";
   }
   function field(label, placeholder, type = "text", capabilityId = "", { id = "", hint = "" } = {}) {
     const emailAvailable = capabilityId === "accountEmail" && capabilityState(capabilityId).status === "verified";
