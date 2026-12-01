@@ -50,6 +50,20 @@ class PortableComponentReuseWorkflowTests(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertIn(f"if: {condition}", self.step_block(step))
 
+        kernel_build = self.step_block("Build exact kernel and kernel modules on cache miss")
+        self.assertEqual(
+            kernel_build.splitlines()[1].strip(),
+            "if: steps.kernel-cache.outputs.cache-hit != 'true'",
+        )
+        self.assertNotIn("inputs.independent_base_profile != 'stable-mvp'", kernel_build)
+        kernel_save = self.step_block("Save verified kernel component")
+        self.assertEqual(
+            kernel_save.splitlines()[1].strip(),
+            "if: steps.kernel-cache.outputs.cache-hit != 'true'",
+        )
+        self.assertNotIn("inputs.independent_base_profile != 'stable-mvp'", kernel_save)
+        self.assertNotIn("Require existing verified kernel for Stable/MVP proof", self.workflow())
+
         surface = self.step_block("Verify and bind canonical Surface EROFS for QEMU")
         self.assertIn("(inputs.surface_source || 'stable') == 'stable'", surface)
         self.assertIn("independent_surface_component_cache.py verify", surface)
