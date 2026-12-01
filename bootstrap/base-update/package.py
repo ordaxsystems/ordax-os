@@ -127,6 +127,14 @@ def build_package(stable_base: Path, kernel: Path, initramfs: Path,
             descriptor_stream = archive.extractfile(members[0])
             if descriptor_stream is None or descriptor_stream.read() != descriptor_bytes:
                 raise PackageError("assembled candidate descriptor failed read-back")
+            image_stream = archive.extractfile(members[1])
+            if image_stream is None:
+                raise PackageError("assembled Stable Base image failed read-back")
+            image_hash = hashlib.sha256()
+            for chunk in iter(lambda: image_stream.read(CHUNK), b""):
+                image_hash.update(chunk)
+            if image_hash.hexdigest() != stable_sha:
+                raise PackageError("Stable Base bytes changed while assembling system.tar")
         os.link(temporary, out)
         temporary.unlink()
     except Exception:
