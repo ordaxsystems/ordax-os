@@ -30,17 +30,32 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
             CONTRACT["$schema"],
             "prototype-ordax.portable-v2-qemu-boot-proof/1",
         )
+        self.assertEqual(CONTRACT["status"], "runtime-v4-qemu-direct-kernel-proof-pass")
         self.assertEqual(CONTRACT["boot_mode"], "direct-kernel-candidate-only")
+        self.assertEqual(
+            CONTRACT["release_manifest_schema"],
+            "prototype-ordax.release-manifest/4",
+        )
+        self.assertEqual(CONTRACT["last_proven_source_commit"], "c67ed87c5424f9990e8bbc170a7a8d9978355189")
+        self.assertEqual(CONTRACT["last_proven_workflow_run_id"], 46552928714)
+        self.assertEqual(CONTRACT["proof_artifact_id"], 15444158215)
+        self.assertTrue(CONTRACT["last_proven_local_ai_runtime_required"])
+        self.assertTrue(CONTRACT["last_proven_checks_all_passed"])
+        self.assertTrue(CONTRACT["last_proven_workflow_run_url"].endswith("/46552928714"))
+        self.assertEqual(
+            CONTRACT["last_proven_local_ai_runtime_sha256"],
+            "6fc19f2a61b67c104019681f15926c59e8b2a8d31b62ce065a9f286484f318e5",
+        )
         self.assertFalse(CONTRACT["uefi_boot_proven"])
         self.assertTrue(CONTRACT["qemu_direct_kernel_boot_proven"])
         self.assertFalse(CONTRACT["physical_boot_proven"])
         self.assertFalse(CONTRACT["physical_write_authorized"])
         self.assertFalse(CONTRACT["physical_target_device_touched"])
-        self.assertEqual(CONTRACT["last_proven_source_commit"], "b9e1b164d7510f2dfc7572e473642b8fb885fa8c")
-        self.assertEqual(CONTRACT["proof_artifact_sha256"], "0f5b922cb3f24c1c339e7c0c5f4abe9d9b72322ee1da527aee6f54fc65fc730c")
+        self.assertEqual(CONTRACT["last_proven_source_commit"], "c67ed87c5424f9990e8bbc170a7a8d9978355189")
+        self.assertEqual(CONTRACT["proof_artifact_sha256"], "d57e517476549f5240e51d799f8f1df5d2c3bbc0b163607607122e15454f2d6a")
         self.assertEqual(
             CONTRACT["last_proven_surface_runtime_sha256"],
-            "5b44729139777b610c300864d6f41c0580a3d6ca0b694b8dc53e38f505f99236",
+            "021101527124ab5569c7ad3d9c138aa0a191a91d8b98cf5fa56d67c887484603",
         )
         self.assertFalse(CONTRACT["last_proven_network_required_for_first_boot"])
         self.assertFalse(CONTRACT["last_proven_physical_target_device_touched"])
@@ -48,6 +63,10 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
         self.assertEqual(CONTRACT["activation_transaction_scope"], "baseline-current-boot-only")
         self.assertFalse(CONTRACT["armed_candidate_one_shot_proven"])
         self.assertIn("unarmed-candidate-is-not-boot-authority", CONTRACT["required_checks"])
+        self.assertIn("signed-portable-release-v4", CONTRACT["required_real_artifacts"])
+        self.assertIn("content-addressed-local-ai-runtime-erofs", CONTRACT["required_real_artifacts"])
+        self.assertIn("ORDAX_PORTABLE_RELEASE_MANIFEST_SCHEMA=4", CONTRACT["required_serial_markers"])
+        self.assertIn("ORDAX_LOCAL_AI_BACKEND=STARTED", CONTRACT["required_serial_markers"])
         self.assertFalse(CONTRACT["promotion_effect"]["uefi_gate_still_required"])
         self.assertTrue(
             CONTRACT["promotion_effect"]["uefi_gate_satisfied_by_separate_contract"]
