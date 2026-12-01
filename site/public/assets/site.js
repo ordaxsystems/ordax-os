@@ -17,8 +17,7 @@
   function sameOriginPath(value, method = "GET") {
     if (typeof value !== "string") return false;
     if (value === "/account/mcp/devices") return method === "GET";
-    if (value === "/account/mcp/revoke" || value === "/account/mcp/device-revoke"
-        || value === "/account/mcp/device-activate") return method === "POST";
+    if (value === "/account/mcp/device-revoke" || value === "/account/mcp/device-activate") return method === "POST";
     if (/^\/account\/mcp\/authority\?device_id=[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value))
       return method === "GET";
     if (value === "/account/mcp" || value.startsWith("/account/mcp/")) return false;
