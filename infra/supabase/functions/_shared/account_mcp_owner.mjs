@@ -743,7 +743,7 @@ export async function activateAccountOwnerDevice(access, raw, fetcher=fetch) {
       profile_key:"full-computer-control",space_id:null,project_id:null,valid_until:null,
     });
     if (!isRecord(receipt) || receipt.ok!==true || !isOwnerUuid(receipt.grant_group_id)
-        || receipt.scope_kind!=="device" || receipt.capability_count!==49)
+        || receipt.scope_kind!=="device" || receipt.capability_count!==50)
       throw Error("mcp-owner-device-activation-grant-unconfirmed");
     grantedCount++;
   }
@@ -780,7 +780,7 @@ export async function activateAccountOwnerDevice(access, raw, fetcher=fetch) {
     ok:true,schema:"ordax.owner-mcp-device-activation/1",activated:true,
     device_id:input.device_id,client_count:before.clients.length,
     granted_count:grantedCount,already_active_count:alreadyActiveCount,
-    capability_count:49,
+    capability_count:50,
   };
 }
 
