@@ -430,6 +430,8 @@ jobs:
             --stable-provenance "$RUNNER_TEMP/ordax-independent/provenance.json" \
             --kernel-provenance "$kernel_dir/kernel-provenance.json" \
             --initramfs-provenance "$work/initramfs/initramfs-provenance.json" \
+            --stable-reuse-receipt "$work/metadata/stable-component-reuse.json" \
+            --kernel-reuse-receipt "$work/metadata/kernel-component-reuse.json" \
             --source-commit "$ORDAX_SOURCE_COMMIT" \
             --out "$work/base-update/system.tar" \
             > "$work/metadata/base-update-package.json"
