@@ -15,6 +15,8 @@
     ["Acesso MCP","MCP access"],
     ["Acesso do computador","Computer access"],
     ["Estado","State"],
+    ["Consultando estado do acesso","Checking access status"],
+    ["Estado do acesso indisponível","Access status unavailable"],
     ["Consultando computadores","Checking computers"],
     ["Computadores indisponíveis","Computers unavailable"],
     ["Consultando a Platform.","Checking the Platform."],
