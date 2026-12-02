@@ -104,6 +104,8 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
         self.assertEqual(official.count('proof_extra+=(--kernel-modules "$work/kernel/kernel-modules-$ORDAX_KERNEL_VERSION.tar")'), 2)
         portable_proof = (BASE / "portable_boot_proof.py").read_text()
         self.assertIn('source = ROOT / "bootstrap/independent-base/module_parity.py"', portable_proof)
+        self.assertIn('kernel_binding["kernel_modules_sha256"]', portable_proof)
+        self.assertNotIn('kernel_binding["kernel_module_archive_sha256"]', portable_proof)
         self.assertIn("module_policy.verify(", portable_proof)
         self.assertIn("module_policy.bind_base_provenance(", portable_proof)
         self.assertIn('"boot_kernel_modules_bound": kernel_binding is not None', (BASE / "portable_boot_proof.py").read_text())
