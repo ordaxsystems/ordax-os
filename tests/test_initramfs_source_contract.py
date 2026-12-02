@@ -113,6 +113,8 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertIn('"CONFIG_BUSYBOX": "y"', BUILDER)
         self.assertIn('"losetup"', BUILDER)
         self.assertIn('"CONFIG_LOSETUP": "y"', BUILDER)
+        self.assertIn('"awk"', BUILDER)
+        self.assertIn('"CONFIG_AWK": "y"', BUILDER)
         self.assertIn('"sha256sum"', BUILDER)
         self.assertIn('"CONFIG_SHA256SUM": "y"', BUILDER)
         self.assertIn('"CONFIG_FEATURE_MD5_SHA1_SUM_CHECK": "y"', BUILDER)
