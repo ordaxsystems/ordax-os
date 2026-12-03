@@ -365,7 +365,7 @@ static void grow_state_image(const char *state_image, const char *data_mount,
         }
     }
     if(ioctl(loop_fd,LOOP_SET_CAPACITY,0)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot refresh loop capacity");}
-    size_t capacity=0;
+    uint64_t capacity=0;
     if(ioctl(loop_fd,BLKGETSIZE64,&capacity)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot read refreshed loop capacity");}
     if((uint64_t)capacity!=(uint64_t)image_stat.st_size){
         close(loop_fd);close(image_fd);close(data_fd);fail("loop capacity differs from exact image length");
