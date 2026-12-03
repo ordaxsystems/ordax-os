@@ -217,6 +217,26 @@ static int is_loop_device_path(const char *path) {
     return 1;
 }
 
+static int zero_fill_state_range(int fd, uint64_t offset, uint64_t length) {
+    const size_t chunk_size = 1024U * 1024U;
+    unsigned char *zeros = calloc(1, chunk_size);
+    if (zeros == NULL) return -1;
+    while (length != 0) {
+        size_t wanted = length < chunk_size ? (size_t)length : chunk_size;
+        ssize_t written = pwrite(fd, zeros, wanted, (off_t)offset);
+        if (written < 0 && errno == EINTR) continue;
+        if (written <= 0) {
+            if (written == 0) errno = EIO;
+            free(zeros);
+            return -1;
+        }
+        offset += (uint64_t)written;
+        length -= (uint64_t)written;
+    }
+    free(zeros);
+    return 0;
+}
+
 static void grow_state_image(const char *state_image, const char *data_mount,
                              const char *loop_device, const char *state_mount) {
     if (strcmp(data_mount,"/ordax-data") != 0 ||
@@ -286,7 +306,25 @@ static void grow_state_image(const char *state_image, const char *data_mount,
         if(previous>(uint64_t)INT64_MAX-growth){close(loop_fd);close(image_fd);close(data_fd);fail("growth exceeds signed off_t");}
         uint64_t new_size=previous+growth;
         int rc=posix_fallocate(image_fd,(off_t)previous,(off_t)growth);
-        if(rc){
+        if(rc==EOPNOTSUPP||rc==ENOSYS||rc==EINVAL){
+            /* exFAT may not implement fallocate: materialize every new byte. */
+            if(ftruncate(image_fd,(off_t)new_size)!=0){
+                int saved=errno;
+                if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){
+                    close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot roll back unsupported preallocation");
+                }
+                close(loop_fd);close(image_fd);close(data_fd);errno=saved;
+                fail_errno("cannot extend state image for explicit zero allocation");
+            }
+            if(zero_fill_state_range(image_fd,previous,growth)!=0){
+                int saved=errno;
+                if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){
+                    close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot roll back partial zero allocation");
+                }
+                close(loop_fd);close(image_fd);close(data_fd);errno=saved;
+                fail_errno("cannot materialize state-image growth on exFAT");
+            }
+        }else if(rc){
             struct stat partial;
             if(fstat(image_fd,&partial)==0&&partial.st_size>(off_t)previous&&
                rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){

@@ -34,8 +34,12 @@ initramfs path; it is not a writer, installer, updater, or additional product.
    greater than the current length and no greater than available bytes less
    the reserve. If headroom is below the minimum chunk, leave the image size
    unchanged and continue to reconcile ext4 capacity.
-5. Extend the file without replacing it, sync the parent filesystem, and
-   verify its exact new size. Do not truncate or recreate the existing image.
+5. Preallocate the bounded tail with `posix_fallocate` where supported.
+   If exFAT reports that preallocation is unsupported, extend the file and
+   explicitly write zero-filled chunks across the new range so no sparse
+   holes remain. Sync the image and outer filesystem, verify exact size, and
+   re-check the reserve after allocation; roll back the file length if the
+   reserve would be consumed. Never replace or recreate the existing image.
 6. Verify the active loop binding with `LOOP_GET_STATUS64` against the
    image's device/inode, zero offset and unlimited size. Refresh capacity
    with `LOOP_SET_CAPACITY` and require the exposed bytes to equal the exact

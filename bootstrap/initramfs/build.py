@@ -205,6 +205,7 @@ def check_contract() -> dict:
         state_growth.get("free_space_reserve_bytes") != 536870912
         or state_growth.get("minimum_growth_chunk_bytes") != 67108864
         or state_growth.get("maximum_growth_chunk_bytes") != 268435456
+        or state_growth.get("allocation") != "posix-fallocate-or-explicit-zero-fill-before-ftruncate"
         or state_growth.get("recovery_growth") is not False
         or state_growth.get("physical_write_authorized") is not False
     ):

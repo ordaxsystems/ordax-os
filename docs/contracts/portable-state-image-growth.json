@@ -28,7 +28,7 @@
     "free_space_reserve_bytes": 536870912,
     "minimum_growth_chunk_bytes": 67108864,
     "maximum_growth_chunk_bytes": 268435456,
-    "allocation": "posix-fallocate-before-ftruncate",
+    "allocation": "posix-fallocate-or-explicit-zero-fill-before-ftruncate",
     "bounded_chunks": true,
     "overflow_checked": true,
     "no_growth_when_below_minimum_chunk": true
