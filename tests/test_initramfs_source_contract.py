@@ -73,7 +73,11 @@ class InitramfsSourceContractTests(unittest.TestCase):
 
     def test_growth_rollback_unit_is_wired_into_candidate_ci(self):
         rollback_test = (ROOT / "tests/portable_state_growth_rollback.c").read_text(encoding="utf-8")
-        self.assertIn("rollback_state_image(fd, fd, original_size)", rollback_test)
+        self.assertIn("rollback_state_image(fd, fd, (off_t)sizeof(original))", rollback_test)
+        self.assertIn("fail_truncate = 1", rollback_test)
+        self.assertIn("fail_sync = 1", rollback_test)
+        self.assertIn("fail_syncfs = 1", rollback_test)
+        self.assertIn("rollback_and_ftruncate_fsync_syncfs_failure_retries", rollback_test)
         self.assertIn("memcmp(actual, original", rollback_test)
         self.assertIn("Prove state-image rollback restores original file", INITRAMFS_WORKFLOW)
         self.assertIn("tests/portable_state_growth_rollback.c", INITRAMFS_WORKFLOW)
