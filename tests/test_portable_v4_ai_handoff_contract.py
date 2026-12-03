@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import shutil
 import subprocess
 import unittest
 
@@ -46,8 +47,11 @@ class PortableV4AiHandoffContractTests(unittest.TestCase):
 
     def test_stable_init_accepts_v4_and_degrades_ai_without_hiding_surface_failure(self):
         text = STABLE_INIT.read_text(encoding="utf-8")
+        shell = shutil.which("sh")
+        if shell is None:
+            self.skipTest("POSIX sh is unavailable on this host; exercised by Linux CI")
         result = subprocess.run(
-            ["sh", "-n", str(STABLE_INIT)],
+            [shell, "-n", str(STABLE_INIT)],
             check=False,
             capture_output=True,
             text=True,

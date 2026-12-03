@@ -36,7 +36,7 @@ The stable component retains its original provenance; the current OS commit is b
 
 | Artifact | Bytes | SHA-256 |
 |---|---:|---|
-| `independent-base.erofs` | 93,454,336 | `1ab90dfea8e8da8f9e6c923d0821b1334cb8f5ce966c6b790fc80254450bf56269` |
+| `independent-base.erofs` | 93,454,336 | `1ab90dfea8e8da8f9e6c923d0821b1334cb8f5ce966c6b790fc802544fb56269` |
 | `rootfs.tar` | 180,439,040 | `6c3233f6b673d72cf60688ec576526442d1018c7614bef7a83331b3f0b50fb84` |
 | `rootfs.cpio.gz` | 70,222,178 | `3f1711b0d4ba996960b2f281aee6541d9f7544d821d10a07cd06c52a1a112f90` |
 | Kernel `vmlinuz-6.6.158` | 10,576,896 | `16d1b7a190d7a11f748aa65fa7f6e940a0e7f5c79641f38bb2c98354918ec87f` |

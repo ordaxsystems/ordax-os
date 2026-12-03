@@ -27,9 +27,9 @@ class PortableV2UEFIBootProofTests(unittest.TestCase):
         )
         self.assertTrue(CONTRACT["surface_runtime_required"])
         self.assertTrue(CONTRACT["surface_runtime_content_addressed"])
-        self.assertEqual(CONTRACT["last_proven_source_commit"], "ef5d4cfa78c01a4224f81746b060a753b6e739ad")
-        self.assertEqual(CONTRACT["last_proven_workflow_run_id"], 46817071299)
-        self.assertEqual(CONTRACT["proof_artifact_id"], 15573024987)
+        self.assertEqual(CONTRACT["last_proven_source_commit"], "7edc5c0693222d43a40dbf3538df8b9f91803042")
+        self.assertEqual(CONTRACT["last_proven_workflow_run_id"], 47006293142)
+        self.assertEqual(CONTRACT["proof_artifact_id"], 15674752399)
         self.assertEqual(CONTRACT["last_proven_release_manifest_schema_version"], 4)
         self.assertTrue(CONTRACT["last_proven_local_ai_runtime_required"])
         self.assertTrue(CONTRACT["last_proven_checks_all_passed"])
@@ -37,8 +37,8 @@ class PortableV2UEFIBootProofTests(unittest.TestCase):
             CONTRACT["last_proven_local_ai_runtime_sha256"],
             "6fc19f2a61b67c104019681f15926c59e8b2a8d31b62ce065a9f286484f318e5",
         )
-        self.assertTrue(CONTRACT["last_proven_workflow_run_url"].endswith("/46817071299"))
-        self.assertEqual(CONTRACT["proof_artifact_sha256"], "aba4486d04b5f108f8c604075a65ec658581b14473f835ac993de45cbe540073")
+        self.assertTrue(CONTRACT["last_proven_workflow_run_url"].endswith("/47006293142"))
+        self.assertEqual(CONTRACT["proof_artifact_sha256"], "c949e03aeea3082e1fc0da884fa83520b4b3404af9fa9c98065fd70da9c4ce65")
         self.assertEqual(
             CONTRACT["last_proven_surface_runtime_sha256"],
             "021101527124ab5569c7ad3d9c138aa0a191a91d8b98cf5fa56d67c887484603",
@@ -74,17 +74,26 @@ class PortableV2UEFIBootProofTests(unittest.TestCase):
         self.assertIn("ordax.mode=recovery", recovery)
         self.assertNotIn("native-disk", normal)
 
-    def test_uefi_proof_points_to_the_historical_noncanonical_qemu_bundle(self):
-        alignment = CONTRACT["system_bundle_alignment"]
-        self.assertEqual(alignment["status"], "historical-qemu-bundle-pre-intelligence-provenance-alignment")
-        self.assertEqual(alignment["evidence_contract"], "docs/contracts/portable-v2-qemu-boot-proof.json")
-        self.assertFalse(alignment["matching_bundle_proven"])
-        self.assertEqual(alignment["canonical_portable_release_image_scope"], "mvp-portable-usb-v2-candidate-proof-only")
-        self.assertFalse(alignment["canonical_portable_release_image_handoff_connected"])
-        self.assertFalse(alignment["canonical_portable_release_image_publication_enabled"])
-        self.assertEqual(alignment["missing_entry_bytes"], 548)
-        self.assertFalse(alignment["canonical_alignment_reproven_after_remediation"])
-        self.assertEqual(CONTRACT["last_proven_system_erofs_sha256"], alignment["qemu_system_erofs_sha256"])
+    def test_uefi_proof_reproves_current_aligned_bundle_and_preserves_history(self):
+        historical = CONTRACT["historical_system_bundle_alignment"]
+        self.assertEqual(historical["status"], "historical-qemu-bundle-pre-intelligence-provenance-alignment")
+        self.assertEqual(historical["evidence_contract"], "docs/contracts/portable-v2-qemu-boot-proof.json")
+        self.assertFalse(historical["matching_bundle_proven"])
+        self.assertEqual(historical["missing_entry_bytes"], 548)
+        self.assertFalse(historical["canonical_alignment_reproven_after_remediation"])
+
+        current = CONTRACT["system_bundle_alignment"]
+        self.assertEqual(current["status"], "same-commit-byte-identical-qemu-and-canonical-portable-release-image")
+        self.assertEqual(current["qemu_profile"], "independent/stable-mvp")
+        self.assertEqual(current["source_commit"], "7edc5c0693222d43a40dbf3538df8b9f91803042")
+        self.assertTrue(current["matching_bundle_proven"])
+        self.assertTrue(current["canonical_alignment_reproven_after_remediation"])
+        self.assertEqual(current["qemu_proof"]["workflow_run_id"], 47006293142)
+        self.assertEqual(current["qemu_proof"]["artifact_id"], 15674752399)
+        self.assertEqual(current["qemu_proof"]["system_erofs_sha256"], "50a21d6221c7d449909a504837f287e82742c902e698ee4eddf3421e95d1c727")
+        self.assertEqual(CONTRACT["last_proven_system_erofs_sha256"], current["qemu_proof"]["system_erofs_sha256"])
+        self.assertEqual(CONTRACT["last_proven_base_profile"], "independent/stable-mvp")
+        self.assertTrue(CONTRACT["qemu_uefi_boot_proven"])
         self.assertFalse(CONTRACT["secure_boot_proven"])
         self.assertFalse(CONTRACT["physical_usb_boot_proven"])
         self.assertFalse(CONTRACT["physical_write_authorized"])

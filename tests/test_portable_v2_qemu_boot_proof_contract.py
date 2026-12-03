@@ -36,12 +36,12 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
             CONTRACT["release_manifest_schema"],
             "prototype-ordax.release-manifest/4",
         )
-        self.assertEqual(CONTRACT["last_proven_source_commit"], "ef5d4cfa78c01a4224f81746b060a753b6e739ad")
-        self.assertEqual(CONTRACT["last_proven_workflow_run_id"], 46817071299)
-        self.assertEqual(CONTRACT["proof_artifact_id"], 15573024987)
+        self.assertEqual(CONTRACT["last_proven_source_commit"], "7edc5c0693222d43a40dbf3538df8b9f91803042")
+        self.assertEqual(CONTRACT["last_proven_workflow_run_id"], 47006293142)
+        self.assertEqual(CONTRACT["proof_artifact_id"], 15674752399)
         self.assertTrue(CONTRACT["last_proven_local_ai_runtime_required"])
         self.assertTrue(CONTRACT["last_proven_checks_all_passed"])
-        self.assertTrue(CONTRACT["last_proven_workflow_run_url"].endswith("/46817071299"))
+        self.assertTrue(CONTRACT["last_proven_workflow_run_url"].endswith("/47006293142"))
         self.assertEqual(
             CONTRACT["last_proven_local_ai_runtime_sha256"],
             "6fc19f2a61b67c104019681f15926c59e8b2a8d31b62ce065a9f286484f318e5",
@@ -51,8 +51,8 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
         self.assertFalse(CONTRACT["physical_boot_proven"])
         self.assertFalse(CONTRACT["physical_write_authorized"])
         self.assertFalse(CONTRACT["physical_target_device_touched"])
-        self.assertEqual(CONTRACT["last_proven_source_commit"], "ef5d4cfa78c01a4224f81746b060a753b6e739ad")
-        self.assertEqual(CONTRACT["proof_artifact_sha256"], "aba4486d04b5f108f8c604075a65ec658581b14473f835ac993de45cbe540073")
+        self.assertEqual(CONTRACT["last_proven_source_commit"], "7edc5c0693222d43a40dbf3538df8b9f91803042")
+        self.assertEqual(CONTRACT["proof_artifact_sha256"], "c949e03aeea3082e1fc0da884fa83520b4b3404af9fa9c98065fd70da9c4ce65")
         self.assertEqual(
             CONTRACT["last_proven_surface_runtime_sha256"],
             "021101527124ab5569c7ad3d9c138aa0a191a91d8b98cf5fa56d67c887484603",
@@ -338,6 +338,27 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
         self.assertIn('assert names.count(visual) == 1, visual', WORKFLOW)
         self.assertIn("QEMU_OS_VISUAL_SOURCE_SAME_COMMIT=PASS", WORKFLOW)
         self.assertNotIn("QEMU_OS_VISUAL_TRACKED_BLOBS=ZERO", WORKFLOW)
+
+    def test_latest_stable_mvp_qemu_proof_reproves_canonical_system_bundle(self):
+        self.assertEqual(CONTRACT["last_proven_base_profile"], "independent/stable-mvp")
+        self.assertEqual(CONTRACT["last_proven_stable_base_sha256"], "38d1f015cb8e1cadf960fa91bd3f715e0bb215e324d7c5ce1abb6aa067d53e34")
+        self.assertEqual(CONTRACT["last_proven_initramfs_sha256"], "9455b587f036631fc8de85acbe44e40157732df384bd60f9258545fda20e90a0")
+        self.assertEqual(CONTRACT["last_proven_system_erofs_sha256"], "50a21d6221c7d449909a504837f287e82742c902e698ee4eddf3421e95d1c727")
+        alignment = CONTRACT["current_system_bundle_alignment"]
+        self.assertEqual(alignment["status"], "same-commit-byte-identical-qemu-and-canonical-portable-release-image")
+        self.assertEqual(alignment["source_commit"], "7edc5c0693222d43a40dbf3538df8b9f91803042")
+        self.assertEqual(alignment["qemu_profile"], "independent/stable-mvp")
+        self.assertTrue(alignment["matching_bundle_proven"])
+        self.assertTrue(alignment["canonical_alignment_reproven_after_remediation"])
+        self.assertEqual(alignment["qemu_proof"]["workflow_run_id"], 47006293142)
+        self.assertEqual(alignment["qemu_proof"]["artifact_id"], 15674752399)
+        self.assertEqual(alignment["qemu_proof"]["system_tar_sha256"], "8bbfc9ace4af6e3917ce67968db28453882e176228dd9eab4217fe4ea926fdee")
+        self.assertEqual(alignment["qemu_proof"]["system_erofs_sha256"], "50a21d6221c7d449909a504837f287e82742c902e698ee4eddf3421e95d1c727")
+        self.assertEqual(alignment["canonical_portable_release_image"]["workflow_run_id"], 47002184331)
+        self.assertFalse(alignment["canonical_portable_release_image_publication_enabled"])
+        self.assertFalse(CONTRACT["physical_write_authorized"])
+        self.assertFalse(CONTRACT["physical_boot_proven"])
+        self.assertFalse(CONTRACT["armed_candidate_one_shot_proven"])
 
     def test_historical_bundle_divergence_is_explicit_and_not_represented_as_aligned(self):
         alignment = CONTRACT["historical_system_bundle_alignment"]
