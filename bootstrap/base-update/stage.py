@@ -117,10 +117,6 @@ def ensure_private_parent(root: Path, target: Path) -> None:
         current = current.parent
 
 
-def atomic_copy(source: Path, target: Path, expected_sha256: str) -> None:
-    ensure_private_parent(target.parents[len(target.parts) - len(target.parts)], target)
-
-
 def _atomic_copy(esp_root: Path, source: Path, target: Path, expected_sha256: str) -> None:
     ensure_private_parent(esp_root, target)
     temporary = target.with_name(f".{target.name}.ordax-stage-{os.getpid()}")
