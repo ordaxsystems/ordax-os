@@ -41,7 +41,7 @@ jobs:
       - name: Install initramfs build and runtime-proof dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends make musl-tools binutils bzip2 e2fsprogs erofs-utils util-linux
+          sudo apt-get install -y --no-install-recommends make musl-tools binutils bzip2 e2fsprogs exfatprogs erofs-utils util-linux
 
       - name: Validate initramfs source contract
         run: python bootstrap/initramfs/build.py check
@@ -190,11 +190,25 @@ jobs:
             out/initramfs-work/ordax-grow-ext4 \
             out/initramfs-proof/ext4-growth-runtime-proof.json
 
+      - name: Prove bounded portable state-image growth on disposable exFAT/ext4
+        run: |
+          bash bootstrap/initramfs/prove_state_image_growth.sh \\
+            out/initramfs-work/ordax-grow-ext4 \\
+            out/initramfs-proof/state-image-growth-runtime-proof.json
+
       - name: Upload initramfs candidate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ordax-initramfs-${{ github.sha }}
           path: out/initramfs/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload portable state-image growth runtime proof
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-state-image-growth-runtime-proof-${{ github.sha }}
+          path: out/initramfs-proof/state-image-growth-runtime-proof.json
           if-no-files-found: error
           retention-days: 14
 

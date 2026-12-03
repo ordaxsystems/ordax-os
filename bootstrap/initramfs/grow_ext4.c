@@ -12,37 +12,24 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
-#include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 /* Pinned Linux UAPI layouts/constants used by the static musl initramfs. */
 #define LOOP_SET_CAPACITY 0x4C07
 #define LO_FLAGS_READ_ONLY 0x0001U
 struct ordax_loop_info64 {
-    uint64_t lo_device;
-    uint64_t lo_inode;
-    uint64_t lo_rdevice;
-    uint64_t lo_offset;
-    uint64_t lo_sizelimit;
-    uint32_t lo_number;
-    uint32_t lo_encrypt_type;
-    uint32_t lo_encrypt_key_size;
-    uint32_t lo_flags;
-    uint8_t lo_file_name[64];
-    uint8_t lo_crypt_name[64];
-    uint8_t lo_encrypt_key[32];
+    uint64_t lo_device, lo_inode, lo_rdevice, lo_offset, lo_sizelimit;
+    uint32_t lo_number, lo_encrypt_type, lo_encrypt_key_size, lo_flags;
+    uint8_t lo_file_name[64], lo_crypt_name[64], lo_encrypt_key[32];
     uint64_t lo_init[2];
 };
 #define LOOP_GET_STATUS64 _IOR(0x4C, 0x05, struct ordax_loop_info64)
 #define RESOLVE_NO_MAGICLINKS 0x02ULL
 #define RESOLVE_NO_SYMLINKS 0x04ULL
 #define RESOLVE_BENEATH 0x08ULL
-struct ordax_open_how {
-    uint64_t flags;
-    uint64_t mode;
-    uint64_t resolve;
-};
+struct ordax_open_how { uint64_t flags, mode, resolve; };
 _Static_assert(sizeof(struct ordax_loop_info64) == 232, "loop_info64 UAPI layout drift");
 _Static_assert(sizeof(struct ordax_open_how) == 24, "open_how UAPI layout drift");
 
@@ -232,8 +219,9 @@ static int is_loop_device_path(const char *path) {
 
 static void grow_state_image(const char *state_image, const char *data_mount,
                              const char *loop_device, const char *state_mount) {
-    if (strcmp(data_mount,"/ordax-data") || strcmp(state_image,"/ordax-data/.ordax/state/persistent-state.img") ||
-        strcmp(state_mount,"/state") || !is_loop_device_path(loop_device))
+    if (strcmp(data_mount,"/ordax-data") != 0 ||
+        strcmp(state_image,"/ordax-data/.ordax/state/persistent-state.img") != 0 ||
+        strcmp(state_mount,"/state") != 0 || !is_loop_device_path(loop_device))
         fail("portable state growth accepts only canonical fixed paths");
 
     int data_fd=open(data_mount,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
@@ -244,7 +232,8 @@ static void grow_state_image(const char *state_image, const char *data_mount,
 
     struct ordax_open_how how={.flags=O_RDWR|O_CLOEXEC|O_NOFOLLOW,
         .resolve=RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS|RESOLVE_NO_MAGICLINKS};
-    int image_fd=(int)syscall(SYS_openat2,data_fd,".ordax/state/persistent-state.img",&how,sizeof(how));
+    int image_fd=(int)syscall(SYS_openat2,data_fd,
+        ".ordax/state/persistent-state.img",&how,sizeof(how));
     if(image_fd<0){close(data_fd);fail_errno("cannot safely open fixed persistent-state image");}
     struct stat image_stat;
     if(fstat(image_fd,&image_stat)!=0){close(image_fd);close(data_fd);fail_errno("cannot inspect persistent-state image");}
@@ -299,65 +288,40 @@ static void grow_state_image(const char *state_image, const char *data_mount,
         int rc=posix_fallocate(image_fd,(off_t)previous,(off_t)growth);
         if(rc){
             struct stat partial;
-            if(fstat(image_fd,&partial)==0 && partial.st_size>(off_t)previous &&
+            if(fstat(image_fd,&partial)==0&&partial.st_size>(off_t)previous&&
                rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){
-                close(loop_fd);close(image_fd);close(data_fd);
-                fail_errno("cannot roll back partial state-image allocation");
+                close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot roll back partial state-image allocation");
             }
-            close(loop_fd);close(image_fd);close(data_fd);errno=rc;
-            fail_errno("cannot preallocate state image growth");
+            close(loop_fd);close(image_fd);close(data_fd);errno=rc;fail_errno("cannot preallocate state image growth");
         }
-        if(fstat(image_fd,&image_stat)!=0){
-            close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot inspect allocated state image");
-        }
+        if(fstat(image_fd,&image_stat)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot inspect allocated state image");}
         if((uint64_t)image_stat.st_size!=new_size){
-            if(image_stat.st_size>(off_t)previous &&
-               rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){
-                close(loop_fd);close(image_fd);close(data_fd);
-                fail_errno("cannot roll back unexpected state-image allocation size");
+            if(image_stat.st_size>(off_t)previous&&rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){
+                close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot roll back unexpected state-image allocation size");
             }
-            close(loop_fd);close(image_fd);close(data_fd);
-            fail("preallocation produced an unexpected state-image length");
+            close(loop_fd);close(image_fd);close(data_fd);fail("preallocation produced unexpected state-image length");
         }
         struct statvfs after_allocation;
         if(fstatvfs(data_fd,&after_allocation)!=0){
-            if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){
-                close(loop_fd);close(image_fd);close(data_fd);
-                fail_errno("cannot roll back state image after free-space inspection failure");
-            }
-            close(loop_fd);close(image_fd);close(data_fd);
-            fail_errno("cannot verify ORDAX-DATA reserve after allocation");
+            if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot roll back state image after free-space inspection failure");}
+            close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot verify ORDAX-DATA reserve after allocation");
         }
         uint64_t after_unit=(uint64_t)after_allocation.f_frsize;
-        if(!after_unit || (uint64_t)after_allocation.f_bavail>UINT64_MAX/after_unit){
-            if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){
-                close(loop_fd);close(image_fd);close(data_fd);
-                fail_errno("cannot roll back state image after invalid free-space result");
-            }
-            close(loop_fd);close(image_fd);close(data_fd);
-            fail("ORDAX-DATA post-allocation free-space values invalid");
+        if(!after_unit||(uint64_t)after_allocation.f_bavail>UINT64_MAX/after_unit){
+            if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot roll back state image after invalid free-space result");}
+            close(loop_fd);close(image_fd);close(data_fd);fail("ORDAX-DATA post-allocation free-space values invalid");
         }
         uint64_t free_after=(uint64_t)after_allocation.f_bavail*after_unit;
         if(free_after<STATE_GROW_RESERVE_BYTES){
-            if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){
-                close(loop_fd);close(image_fd);close(data_fd);
-                fail_errno("cannot roll back state image after reserve violation");
-            }
-            close(loop_fd);close(image_fd);close(data_fd);
-            fail("bounded allocation would consume the ORDAX-DATA reserve; image size rolled back");
+            if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot roll back state image after reserve violation");}
+            close(loop_fd);close(image_fd);close(data_fd);fail("bounded allocation would consume reserve; image size rolled back");
         }
         if(ftruncate(image_fd,(off_t)new_size)!=0){
             int saved=errno;
-            if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){
-                close(loop_fd);close(image_fd);close(data_fd);
-                fail_errno("cannot roll back failed state-image extension");
-            }
-            close(loop_fd);close(image_fd);close(data_fd);errno=saved;
-            fail_errno("cannot extend state image without replacement");
+            if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot roll back failed state-image extension");}
+            close(loop_fd);close(image_fd);close(data_fd);errno=saved;fail_errno("cannot extend state image without replacement");
         }
-        if(fsync(image_fd)!=0||syncfs(data_fd)!=0){
-            close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot sync state image growth");
-        }
+        if(fsync(image_fd)!=0||syncfs(data_fd)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot sync state image growth");}
         if(fstat(image_fd,&image_stat)!=0||(uint64_t)image_stat.st_size!=new_size){
             close(loop_fd);close(image_fd);close(data_fd);fail("state image size mismatch after growth");
         }
@@ -373,7 +337,8 @@ static void grow_state_image(const char *state_image, const char *data_mount,
     if(close(data_fd)!=0)fail_errno("cannot close ORDAX-DATA descriptor");
     printf("ORDAX_STATE_IMAGE_GROWTH=%s previous_bytes=%" PRIu64 " final_bytes=%" PRIu64
            " grew_bytes=%" PRIu64 " available_bytes=%" PRIu64 " reserve_bytes=%" PRIu64 "\n",
-           growth?"PASS":"NOT_NEEDED",previous,final_size,growth,available,STATE_GROW_RESERVE_BYTES);
+           growth?"PASS":"NOT_NEEDED",previous,final_size,growth,available,(uint64_t)STATE_GROW_RESERVE_BYTES);
+    if(fflush(stdout)!=0)fail_errno("cannot flush state-image growth receipt");
     execl("/sbin/ordax-grow-ext4","ordax-grow-ext4",loop_device,state_mount,(char *)NULL);
     fail_errno("cannot execute canonical online ext4 growth helper");
 }
@@ -501,3 +466,12 @@ int main(int argc, char **argv) {
          */
         if (unused_tail_blocks >= before.blocks_per_group ||
             final_blocks < before.first_data_block ||
+            ((final_blocks - before.first_data_block) % before.blocks_per_group) != 0) {
+            fail("online ext4 resize left an unexplained unused device tail");
+        }
+    }
+
+    printf("ORDAX_EXT4_GROWTH=PASS previous_blocks=%" PRIu64 " final_blocks=%" PRIu64 " target_blocks=%" PRIu64 " unused_tail_blocks=%" PRIu64 " block_size=%" PRIu64 " device_bytes=%" PRIu64 "\n",
+           current_blocks, final_blocks, target_blocks, unused_tail_blocks, before.block_size, device_bytes);
+    return 0;
+}
