@@ -155,6 +155,20 @@ class BaseUpdatePackageTests(unittest.TestCase):
         self.assertEqual(candidate["kernel_sha256"], sha(self.kernel))
         self.assertEqual(candidate["initramfs_sha256"], sha(self.initramfs))
 
+    def test_candidate_package_is_not_a_full_portable_system_release_bundle(self):
+        self.build()
+        image_spec = importlib.util.spec_from_file_location(
+            "ordax_portable_release_image_for_base_update_test",
+            ROOT / "tools/portable-release-image/build.py",
+        )
+        image_builder = importlib.util.module_from_spec(image_spec)
+        assert image_spec.loader is not None
+        image_spec.loader.exec_module(image_builder)
+        with self.assertRaisesRegex(
+            image_builder.ImageError, "missing executable system/entrypoint"
+        ):
+            image_builder.validate_tar(self.out)
+
     def test_package_bytes_are_reproducible(self):
         self.build()
         second = self.root / "second-system.tar"

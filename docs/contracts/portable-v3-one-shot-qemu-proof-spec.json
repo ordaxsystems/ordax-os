@@ -10,7 +10,10 @@
     "previous": "exact-pr-base-or-main-parent",
     "previous_source_tree_required": true,
     "same_ephemeral_ci_trust_required": true,
-    "content_addressed_surface_runtime_reuse_required": true
+    "content_addressed_surface_runtime_reuse_required": true,
+    "workflow_dispatch_previous_selection": "exact-merge-base-with-origin-main; if candidate equals origin/main HEAD, use its first parent",
+    "workflow_dispatch_origin_main_ref": "refs/remotes/origin/main",
+    "workflow_dispatch_requires_full_history": true
   },
   "required_sequence": [
     "build-and-sign-candidate-release-v3",

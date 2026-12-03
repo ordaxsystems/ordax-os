@@ -36,12 +36,12 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
             CONTRACT["release_manifest_schema"],
             "prototype-ordax.release-manifest/4",
         )
-        self.assertEqual(CONTRACT["last_proven_source_commit"], "c67ed87c5424f9990e8bbc170a7a8d9978355189")
-        self.assertEqual(CONTRACT["last_proven_workflow_run_id"], 46552928714)
-        self.assertEqual(CONTRACT["proof_artifact_id"], 15444158215)
+        self.assertEqual(CONTRACT["last_proven_source_commit"], "ef5d4cfa78c01a4224f81746b060a753b6e739ad")
+        self.assertEqual(CONTRACT["last_proven_workflow_run_id"], 46817071299)
+        self.assertEqual(CONTRACT["proof_artifact_id"], 15573024987)
         self.assertTrue(CONTRACT["last_proven_local_ai_runtime_required"])
         self.assertTrue(CONTRACT["last_proven_checks_all_passed"])
-        self.assertTrue(CONTRACT["last_proven_workflow_run_url"].endswith("/46552928714"))
+        self.assertTrue(CONTRACT["last_proven_workflow_run_url"].endswith("/46817071299"))
         self.assertEqual(
             CONTRACT["last_proven_local_ai_runtime_sha256"],
             "6fc19f2a61b67c104019681f15926c59e8b2a8d31b62ce065a9f286484f318e5",
@@ -51,8 +51,8 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
         self.assertFalse(CONTRACT["physical_boot_proven"])
         self.assertFalse(CONTRACT["physical_write_authorized"])
         self.assertFalse(CONTRACT["physical_target_device_touched"])
-        self.assertEqual(CONTRACT["last_proven_source_commit"], "c67ed87c5424f9990e8bbc170a7a8d9978355189")
-        self.assertEqual(CONTRACT["proof_artifact_sha256"], "d57e517476549f5240e51d799f8f1df5d2c3bbc0b163607607122e15454f2d6a")
+        self.assertEqual(CONTRACT["last_proven_source_commit"], "ef5d4cfa78c01a4224f81746b060a753b6e739ad")
+        self.assertEqual(CONTRACT["proof_artifact_sha256"], "aba4486d04b5f108f8c604075a65ec658581b14473f835ac993de45cbe540073")
         self.assertEqual(
             CONTRACT["last_proven_surface_runtime_sha256"],
             "021101527124ab5569c7ad3d9c138aa0a191a91d8b98cf5fa56d67c887484603",
@@ -339,6 +339,35 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
         self.assertIn("QEMU_OS_VISUAL_SOURCE_SAME_COMMIT=PASS", WORKFLOW)
         self.assertNotIn("QEMU_OS_VISUAL_TRACKED_BLOBS=ZERO", WORKFLOW)
 
+    def test_historical_bundle_divergence_is_explicit_and_not_represented_as_aligned(self):
+        alignment = CONTRACT["historical_system_bundle_alignment"]
+        self.assertEqual(alignment["status"], "historical-qemu-bundle-pre-intelligence-provenance-alignment")
+        self.assertFalse(alignment["matches"])
+        self.assertEqual(alignment["canonical_portable_release_image_scope"], "mvp-portable-usb-v2-candidate-proof-only")
+        self.assertFalse(alignment["canonical_portable_release_image_handoff_connected"])
+        self.assertFalse(alignment["canonical_portable_release_image_publication_enabled"])
+        self.assertEqual(alignment["qemu_proof"]["system_tar_sha256"], "5b2c066860a78c928f461a0c6a723a3513aa5b36e50520436ce744fce07f8198")
+        self.assertEqual(alignment["canonical_portable_release_image"]["system_tar_sha256"], "b23dd4f4649ac027a49e7685e71f5046fe4d901b2d35a64b52d4f7347ffdef91")
+        self.assertEqual(alignment["exact_difference"]["missing_entry_bytes"], 548)
+        self.assertFalse(alignment["canonical_alignment_reproven_after_remediation"])
+        self.assertTrue(alignment["qemu_workflow_remediation"]["in_bundle_receipt_must_be_verified"])
+
+    def test_qemu_uses_the_same_intelligence_composition_as_portable_release_image(self):
+        self.assertGreaterEqual(WORKFLOW.count(".github/actions/assemble-intelligence/**"), 2)
+        self.assertGreaterEqual(WORKFLOW.count("tools/intelligence/**"), 2)
+        self.assertGreaterEqual(WORKFLOW.count("docs/contracts/intelligence-source.json"), 2)
+        self.assertGreaterEqual(WORKFLOW.count("docs/contracts/portable-release-image.json"), 2)
+        self.assertGreaterEqual(WORKFLOW.count("tests/test_portable_release_image_contract.py"), 2)
+        self.assertIn("uses: ./.github/actions/assemble-intelligence", WORKFLOW)
+        self.assertIn("source-root: ${{ runner.temp }}/portable-v2-qemu/assembled-source", WORKFLOW)
+        self.assertIn("out-root: ${{ runner.temp }}/portable-v2-qemu/assembled-intelligence", WORKFLOW)
+        build = WORKFLOW.split("Build candidate v4 with local AI", 1)[1].split("Build pinned systemd-boot", 1)[0]
+        self.assertIn('--root "$work/assembled-intelligence"', build)
+        self.assertNotIn('--root "$work/assembled-source"', build)
+        self.assertIn('system/intelligence/source-provenance.json', build)
+        self.assertIn('assert names.count(intelligence_path) == 1', build)
+        self.assertIn('QEMU_INTELLIGENCE_SOURCE_SAME_COMMIT=PASS', build)
+
     def test_workflow_builds_signed_release_real_base_capsule_and_pinned_initramfs(self):
         for marker in (
             "bootstrap/kernel/build.py build",
@@ -346,6 +375,7 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
             "bootstrap/portable-v2/capsule/build.py build",
             "tools/portable-release-image/build.py build",
             "uses: ./.github/actions/prepare-verified-surface",
+            "uses: ./.github/actions/assemble-intelligence",
             "independent_surface_component_cache.py verify",
             "--manifest-schema 4",
             "--runtime-artifact",

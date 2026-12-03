@@ -1,0 +1,61 @@
+{
+  "$schema": "prototype-ordax.portable-v4-one-shot-qemu-candidate-evidence/1",
+  "status": "candidate-pass-not-gate-closing",
+  "source_commit": "ef5d4cfa78c01a4224f81746b060a753b6e739ad",
+  "workflow": ".github/workflows/portable-v2-qemu-boot-proof.yml",
+  "workflow_run_id": 46817071299,
+  "workflow_url": "https://github.com/ordaxsystems/ordax-os/actions/runs/46817071299",
+  "artifact": {
+    "id": 15573024987,
+    "name": "portable-v2-qemu-boot-proof-ef5d4cfa78c01a4224f81746b060a753b6e739ad",
+    "sha256": "aba4486d04b5f108f8c604075a65ec658581b14473f835ac993de45cbe540073",
+    "expires_at": "2026-12-16T23:35:21Z",
+    "locally_downloaded_and_sha256_verified": true
+  },
+  "activation_one_shot": {
+    "candidate_commit": "ef5d4cfa78c01a4224f81746b060a753b6e739ad",
+    "previous_commit": "9089c314c692b833d553035d04f885f2cc6a0f7b",
+    "candidate_manifest_schema": 4,
+    "previous_manifest_schema": 3,
+    "candidate_boot_count": 1,
+    "fallback_boot_count": 1,
+    "failure_fallback_proven": true,
+    "rejected_state_proven": true,
+    "candidate_file_removed": true,
+    "activation_transaction_removed": true,
+    "current_restored_to_previous": true,
+    "known_good_preserved_as_previous": true,
+    "guest_disk_destroyed": true
+  },
+  "previous_source_selection": {
+    "event": "workflow_dispatch",
+    "selection_used": "immediate-parent-of-feature-branch-commit",
+    "selected_previous_commit": "9089c314c692b833d553035d04f885f2cc6a0f7b",
+    "required_for_gate": "exact-pr-base-or-main-parent",
+    "pr_base_commit": "951eedc3868a1901a7b9a8ea282bd8aed1f679a3",
+    "origin_main_commit": "951eedc3868a1901a7b9a8ea282bd8aed1f679a3",
+    "main_merge_base": "951eedc3868a1901a7b9a8ea282bd8aed1f679a3",
+    "matches_required_previous_source": false,
+    "gate_closing_allowed": false
+  },
+  "limitations": {
+    "cold_health_commit_proven": false,
+    "physical_usb_boot_proven": false,
+    "secure_boot_proven": false,
+    "physical_known_good_proven": false,
+    "physical_rollback_proven": false,
+    "physical_target_device_touched": false,
+    "physical_write_authorized": false,
+    "public_physical_promotion_allowed": false
+  },
+  "remediation": {
+    "workflow_previous_commit_selection_fixed_locally": true,
+    "pull_request_uses_exact_base_sha": true,
+    "main_push_uses_exact_before_sha": true,
+    "manual_feature_dispatch_uses_main_merge_base": true,
+    "manual_main_head_dispatch_uses_first_parent": true,
+    "regression_test": "tests/test_portable_v3_one_shot_qemu_proof.py",
+    "exact_source_reproof_required_after_commit": true
+  },
+  "note": "QEMU proves the one-shot failure/fallback mechanism for this candidate and its immediate feature-branch parent. Because that parent is neither the PR base nor main's parent, this run does not close the specification's exact-previous-source gate. The historical proof is preserved as candidate evidence only."
+}

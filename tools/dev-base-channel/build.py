@@ -229,10 +229,15 @@ def measure_rootfs_transport(
         consumer._extract_compressed_rootfs(transport, installed, expected)
         consumer._verify_materialized_tree(installed)
         installed_logical_bytes, installed_allocated_bytes = _installed_tree_sizes(installed)
+        allocation_method = (
+            "st_blocks-times-512"
+            if hasattr(installed.stat(), "st_blocks")
+            else "logical-file-size-fallback"
+        )
         download_bytes = transport.stat().st_size
 
     measurement = {
-        "$schema": "prototype-ordax.dev-base-storage-measurement/1",
+        "$schema": "prototype-ordax.dev-base-storage-measurement/2",
         "status": "verified-canonical-consumer-materialization",
         "source_commit": source_commit,
         "raw_archive_bytes": raw_bytes,
@@ -241,9 +246,15 @@ def measure_rootfs_transport(
         "download_saved_percent": round((raw_bytes - download_bytes) * 100 / raw_bytes, 2),
         "installed_logical_bytes": installed_logical_bytes,
         "installed_allocated_bytes": installed_allocated_bytes,
-        # The old version remains available for rollback while the download
-        # and unpublished extraction coexist; this is the new-candidate peak.
-        "peak_candidate_bytes_with_rollback_preserved": download_bytes + installed_allocated_bytes,
+        "allocation_measurement_scope": "host-temporary-filesystem",
+        "allocation_measurement_method": allocation_method,
+        "target_device_allocation_proven": False,
+        # The previous slot remains available. These are the additional
+        # bytes needed for the new candidate download and staged extraction;
+        # they do not include the already-existing rollback slot.
+        "peak_new_candidate_bytes_while_previous_slot_preserved": (
+            download_bytes + installed_allocated_bytes
+        ),
         "previous_rollback_slot_included": False,
     }
     if receipt_path is not None:

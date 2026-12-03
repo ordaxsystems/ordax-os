@@ -6,6 +6,7 @@ QEMU = ROOT / "bootstrap" / "portable-v2" / "qemu_boot.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "portable-v2-qemu-boot-proof.yml"
 BASELINE = ROOT / "docs" / "contracts" / "portable-v2-qemu-boot-proof.json"
 SPEC = ROOT / "docs" / "contracts" / "portable-v3-one-shot-qemu-proof-spec.json"
+EVIDENCE = ROOT / "docs" / "evidence" / "portable-v4-one-shot-qemu-candidate-2026-12-02.json"
 
 
 class PortableV3OneShotQemuProofTests(unittest.TestCase):
@@ -56,6 +57,23 @@ class PortableV3OneShotQemuProofTests(unittest.TestCase):
         key_destroy = text.index('rm -f "$work/private.pem"')
         self.assertLess(previous_build, key_destroy)
 
+    def test_previous_source_matches_the_release_boundary_for_each_event(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('pull_request)', text)
+        self.assertIn('previous="${{ github.event.pull_request.base.sha }}"', text)
+        self.assertIn('push)', text)
+        self.assertIn('previous="${{ github.event.before }}"', text)
+        self.assertIn('workflow_dispatch)', text)
+        self.assertIn('git cat-file -e "refs/remotes/origin/main^{commit}"', text)
+        self.assertIn('main_ref="$(git rev-parse refs/remotes/origin/main)"', text)
+        self.assertIn('previous="$(git merge-base "$commit" "$main_ref")"', text)
+        self.assertIn('previous="$(git rev-parse "$commit^")"', text)
+        self.assertIn('previous_selection="exact-main-merge-base"', text)
+        self.assertIn('previous_selection="exact-main-parent"', text)
+        self.assertIn('git cat-file -e "$previous^{commit}"', text)
+        self.assertIn('ONE_SHOT_PREVIOUS_SELECTION=$previous_selection', text)
+        self.assertIn('ONE_SHOT_PREVIOUS_SOURCE=BLOCKED_INVALID_SELECTION', text)
+
     def test_one_shot_spec_keeps_ci_and_physical_boundaries_explicit(self):
         import json
 
@@ -68,6 +86,12 @@ class PortableV3OneShotQemuProofTests(unittest.TestCase):
         self.assertEqual(spec["proof_mode"], "armed-candidate-one-shot-fallback")
         self.assertTrue(spec["source_identity"]["previous_source_tree_required"])
         self.assertTrue(spec["source_identity"]["same_ephemeral_ci_trust_required"])
+        self.assertEqual(
+            spec["source_identity"]["workflow_dispatch_previous_selection"],
+            "exact-merge-base-with-origin-main; if candidate equals origin/main HEAD, use its first parent",
+        )
+        self.assertEqual(spec["source_identity"]["workflow_dispatch_origin_main_ref"], "refs/remotes/origin/main")
+        self.assertTrue(spec["source_identity"]["workflow_dispatch_requires_full_history"])
         self.assertEqual(spec["required_final_state"]["current"], "previous")
         self.assertEqual(spec["required_final_state"]["rejected"], "candidate")
         self.assertEqual(spec["required_final_state"]["candidate_file"], "absent")
@@ -92,6 +116,24 @@ class PortableV3OneShotQemuProofTests(unittest.TestCase):
         self.assertFalse(spec["promotion_effect"]["cold_health_commit_gate_closed"])
         self.assertFalse(spec["promotion_effect"]["physical_known_good_gate_closed"])
         self.assertFalse(spec["promotion_effect"]["physical_rollback_gate_closed"])
+    def test_historical_candidate_proof_does_not_close_exact_previous_source_gate(self):
+        import json
+
+        evidence = json.loads(EVIDENCE.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["status"], "candidate-pass-not-gate-closing")
+        self.assertTrue(evidence["activation_one_shot"]["failure_fallback_proven"])
+        self.assertEqual(evidence["activation_one_shot"]["candidate_boot_count"], 1)
+        self.assertEqual(evidence["activation_one_shot"]["fallback_boot_count"], 1)
+        self.assertNotEqual(
+            evidence["previous_source_selection"]["selected_previous_commit"],
+            evidence["previous_source_selection"]["pr_base_commit"],
+        )
+        self.assertFalse(evidence["previous_source_selection"]["matches_required_previous_source"])
+        self.assertFalse(evidence["previous_source_selection"]["gate_closing_allowed"])
+        self.assertTrue(evidence["remediation"]["exact_source_reproof_required_after_commit"])
+        self.assertFalse(evidence["limitations"]["physical_write_authorized"])
+        self.assertFalse(evidence["limitations"]["public_physical_promotion_allowed"])
+
     def test_baseline_contract_does_not_get_rewritten_as_one_shot_evidence(self):
         text = BASELINE.read_text(encoding="utf-8")
         self.assertIn('"activation_transaction_scope": "baseline-current-boot-only"', text)

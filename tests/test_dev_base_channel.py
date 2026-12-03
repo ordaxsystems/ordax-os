@@ -189,15 +189,22 @@ class DevBaseProducerTests(unittest.TestCase):
                 receipt_path=receipt,
             )
 
+            self.assertEqual(measured["$schema"], "prototype-ordax.dev-base-storage-measurement/2")
             raw = (rootfs_dir / "rootfs.tar").stat().st_size
             self.assertEqual(measured["raw_archive_bytes"], raw)
             self.assertLess(measured["download_bytes"], raw)
             self.assertGreater(measured["installed_logical_bytes"], 0)
             self.assertGreater(measured["installed_allocated_bytes"], 0)
             self.assertEqual(
-                measured["peak_candidate_bytes_with_rollback_preserved"],
+                measured["peak_new_candidate_bytes_while_previous_slot_preserved"],
                 measured["download_bytes"] + measured["installed_allocated_bytes"],
             )
+            self.assertEqual(measured["allocation_measurement_scope"], "host-temporary-filesystem")
+            self.assertIn(
+                measured["allocation_measurement_method"],
+                ("st_blocks-times-512", "logical-file-size-fallback"),
+            )
+            self.assertFalse(measured["target_device_allocation_proven"])
             self.assertFalse(measured["previous_rollback_slot_included"])
             self.assertEqual(json.loads(receipt.read_text(encoding="utf-8")), measured)
 

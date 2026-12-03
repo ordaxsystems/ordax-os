@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assemble signed Base Update v2 system.tar from verified build outputs."""
+"""Assemble an unsigned, candidate-only Base Update v2 archive from verified build outputs."""
 from __future__ import annotations
 import argparse, hashlib, json, os, re, stat, sys, tarfile, tempfile, io
 from pathlib import Path

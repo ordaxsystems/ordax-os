@@ -197,6 +197,17 @@ CONTROL_PLANE_REQUIRED=NO
 
 The target notebook has already booted both the Owner/Development USB and the first governed Stable/MVP USB through real UEFI. The Stable/MVP pass exposed the gaps addressed by PR #588, including physical Wi-Fi readiness, launch/window behavior, first-run layout and production boot presentation. Those observations are retained as pre-hardening product evidence only. Because #588 changes the candidate bytes and boot/runtime behavior, the current `main` still requires a separately authorized physical retest before `CANONICAL_NOTEBOOK_UEFI_BOOT_CURRENT_MAIN`, graphical mode, network readiness, cold-health, recovery or rollback can be promoted.
 
+### Independent Buildroot Owner/DEV and Stable/MVP evidence — 2026-12-02
+
+The exact source/integration commit ef5d4cfa78c01a4224f81746b060a753b6e739ad now has a successful Owner/Development Buildroot rootfs proof, real Dev Channel consumer validation, measured compressed transport/materialization, and disposable QEMU persistence/recovery proof. The profile-specific evidence is recorded in evidence/owner-development-rootfs-build-2026-12-02.md (Owner run 46991281124, artifact 15668177366) and evidence/stable-mvp-buildroot-qemu-candidate-2026-12-02.md (Stable/MVP run 46991372232, artifact 15668207498).
+
+The Owner rootfs is 57,978,880 bytes; the canonical compressed download is 24,552,080 bytes (57.65% smaller). The production Dev Channel consumer extracted and verified the candidate. The measured additional allocation for download plus staging, while retaining the previous rollback slot, was 83,640,976 bytes on the CI host filesystem. This is not a target-device allocation measurement.
+
+The Owner QEMU run completed first boot, persistent-state second boot, and corrupt-base fail-closed recovery (boot_count=3). A separate Stable/MVP run 46991372232, artifact 15668207498, also completed the three disposable QEMU scenarios. Its Stable Base bytes were reused from verified cache: producer provenance remains bound to build commit 40648486811bd587b2060d639429f4c8196f02b6, while the reuse receipt binds the unchanged component to integration commit ef5d4cfa78c01a4224f81746b060a753b6e739ad.
+
+These are source/CI candidate proofs only. Both QEMU result receipts explicitly keep official Portable v2 equivalence and physical boot false; Stable promotion and physical artifact authorization remain false. They do not prove signed release materialization, target-device allocation/performance, Secure Boot, cold-health, offline physical boot, physical rollback, or authorize USB writes.
+
+
 ## Gate 8 - First canonical network release acquisition and activation
 
 Required:

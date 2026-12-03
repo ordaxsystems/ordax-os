@@ -36,6 +36,11 @@ on:
       - 'docs/contracts/surface-source.json'
       - 'tools/surface-source/**'
       - '.github/actions/assemble-surface/**'
+      - '.github/actions/assemble-intelligence/**'
+      - 'tools/intelligence/**'
+      - 'docs/contracts/intelligence-source.json'
+      - 'docs/contracts/portable-release-image.json'
+      - 'tests/test_portable_release_image_contract.py'
       - 'tools/release-bundle/**'
       - 'tools/portable-release-image/**'
       - 'tools/release-manifest/**'
@@ -58,6 +63,7 @@ on:
       - 'tests/test_kernel_ci_env.py'
       - 'tests/test_portable_v2_uefi_boot_proof_contract.py'
       - 'tests/test_portable_v3_cold_health_qemu_proof.py'
+      - 'tests/test_portable_v3_one_shot_qemu_proof.py'
       - 'tests/test_stable_release_activation_transaction.py'
       - 'tests/test_portable_v4_ai_handoff_contract.py'
       - 'tests/test_portable_component_cache.py'
@@ -102,6 +108,11 @@ on:
       - 'docs/contracts/surface-source.json'
       - 'tools/surface-source/**'
       - '.github/actions/assemble-surface/**'
+      - '.github/actions/assemble-intelligence/**'
+      - 'tools/intelligence/**'
+      - 'docs/contracts/intelligence-source.json'
+      - 'docs/contracts/portable-release-image.json'
+      - 'tests/test_portable_release_image_contract.py'
       - 'tools/release-bundle/**'
       - 'tools/portable-release-image/**'
       - 'tools/release-manifest/**'
@@ -124,6 +135,7 @@ on:
       - 'tests/test_kernel_ci_env.py'
       - 'tests/test_portable_v2_uefi_boot_proof_contract.py'
       - 'tests/test_portable_v3_cold_health_qemu_proof.py'
+      - 'tests/test_portable_v3_one_shot_qemu_proof.py'
       - 'tests/test_stable_release_activation_transaction.py'
       - 'tests/test_portable_v4_ai_handoff_contract.py'
       - 'tests/test_portable_component_cache.py'
@@ -869,18 +881,54 @@ jobs:
         uses: ./.github/actions/assemble-surface
         with:
           out-root: ${{ runner.temp }}/portable-v2-qemu/assembled-source
+      - name: Compose same-commit Intelligence source into the QEMU system bundle
+        uses: ./.github/actions/assemble-intelligence
+        with:
+          source-root: ${{ runner.temp }}/portable-v2-qemu/assembled-source
+          out-root: ${{ runner.temp }}/portable-v2-qemu/assembled-intelligence
 
       - name: Build candidate v4 with local AI and previous signed portable release v3
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/portable-v2-qemu"
           commit="${{ github.event.pull_request.head.sha || github.sha }}"
-          previous="${{ github.event.pull_request.base.sha || github.event.before }}"
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              # The PR base SHA is the exact previous Stable release source.
+              previous="${{ github.event.pull_request.base.sha }}"
+              previous_selection="exact-pull-request-base"
+              ;;
+            push)
+              # On main, the push-before SHA is the exact previous release source.
+              previous="${{ github.event.before }}"
+              previous_selection="exact-main-push-before"
+              ;;
+            workflow_dispatch)
+              # Feature-branch dispatches compare against main merge-base, not
+              # the feature immediate parent. Dispatch on main HEAD uses its parent.
+              git cat-file -e "refs/remotes/origin/main^{commit}"
+              main_ref="$(git rev-parse refs/remotes/origin/main)"
+              if [ "$commit" = "$main_ref" ]; then
+                previous="$(git rev-parse "$commit^")"
+                previous_selection="exact-main-parent"
+              else
+                previous="$(git merge-base "$commit" "$main_ref")"
+                previous_selection="exact-main-merge-base"
+              fi
+              ;;
+            *)
+              echo "ONE_SHOT_PREVIOUS_SOURCE=BLOCKED_UNSUPPORTED_EVENT:$GITHUB_EVENT_NAME" >&2
+              exit 2
+              ;;
+          esac
           if ! printf '%s' "$previous" | grep -Eq '^[0-9a-f]{40}$' || [ "$previous" = "0000000000000000000000000000000000000000" ]; then
-            previous="$(git rev-parse "$commit^")"
+            echo "ONE_SHOT_PREVIOUS_SOURCE=BLOCKED_INVALID_SELECTION" >&2
+            exit 2
           fi
           test "$previous" != "$commit"
           git cat-file -e "$previous^{commit}"
+          echo "ONE_SHOT_PREVIOUS_SELECTION=$previous_selection"
+          echo "ONE_SHOT_PREVIOUS_COMMIT=$previous"
           printf '%s\n' "$previous" > "$work/previous-commit.txt"
           portable="$work/portable/.ordax"
           release="$portable/releases/$commit"
@@ -910,7 +958,7 @@ jobs:
           )
 
           "$work/bin/release-bundle" \
-            --root "$work/assembled-source" \
+            --root "$work/assembled-intelligence" \
             --out "$work/system.tar"
 
           # The canonical Surface source is committed in the OS repository.
@@ -953,8 +1001,17 @@ jobs:
                   "system/surface/workspace/presentation.mjs",
               ):
                   assert names.count(visual) == 1, visual
+              intelligence_path = "system/intelligence/source-provenance.json"
+              assert names.count(intelligence_path) == 1
+              intelligence_receipt = json.load(archive.extractfile(intelligence_path))
+              assert intelligence_receipt["source_repository"] == "ordaxsystems/ordax-os"
+              assert intelligence_receipt["source_commit"] == receipt["os_commit"]
+              assert intelligence_receipt["source_root"] == "system/intelligence"
+              assert intelligence_receipt["activation_authorized"] is False
+              assert intelligence_receipt["physical_apply_authorized"] is False
           print("QEMU_OS_VISUAL_SOURCE_SAME_COMMIT=PASS")
           print("QEMU_SIGNED_SYSTEM_SINGLE_SURFACE_OWNER=PASS")
+          print("QEMU_INTELLIGENCE_SOURCE_SAME_COMMIT=PASS")
           PY
           python tools/portable-release-image/build.py build \
             --tar "$work/system.tar" \

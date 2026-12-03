@@ -112,7 +112,7 @@ test("First Run lifecycle preserves owner-scoped Workspace identity subscription
   const native = await readFile(new URL("../system/composition/native/main.mjs", import.meta.url), "utf8");
   const workspace = native.indexOf("const unsubscribeWorkspaceIdentity = identitySession.subscribe");
   const firstRun = native.indexOf("let unsubscribeFirstRunUnlock = null;");
-  const pagehide = native.indexOf('window.addEventListener(\n    "pagehide"');
+  const pagehide = native.search(/window\.addEventListener\(\r?\n\s*"pagehide"/);
   assert.ok(workspace >= 0 && firstRun > workspace && pagehide > firstRun,
     "First Run must compose with the already-integrated owner-scoped Workspace lifecycle");
   const cleanup = native.slice(pagehide);

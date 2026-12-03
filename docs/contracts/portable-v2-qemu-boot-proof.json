@@ -83,10 +83,10 @@
     "uefi_gate_satisfied_by_separate_contract": true
   },
   "release_manifest_schema": "prototype-ordax.release-manifest/4",
-  "last_proven_source_commit": "c67ed87c5424f9990e8bbc170a7a8d9978355189",
-  "last_proven_at": "2026-12-01T02:03:42Z",
-  "last_proven_workflow_run_id": 46552928714,
-  "proof_artifact_sha256": "d57e517476549f5240e51d799f8f1df5d2c3bbc0b163607607122e15454f2d6a",
+  "last_proven_source_commit": "ef5d4cfa78c01a4224f81746b060a753b6e739ad",
+  "last_proven_at": "2026-12-02T05:35:21Z",
+  "last_proven_workflow_run_id": 46817071299,
+  "proof_artifact_sha256": "aba4486d04b5f108f8c604075a65ec658581b14473f835ac993de45cbe540073",
   "last_proven_surface_runtime_sha256": "021101527124ab5569c7ad3d9c138aa0a191a91d8b98cf5fa56d67c887484603",
   "last_proven_network_required_for_first_boot": false,
   "last_proven_physical_target_device_touched": false,
@@ -101,11 +101,62 @@
     "applies_to_future_proof_runs": true,
     "historical_last_proven_artifact_rewritten": false
   },
-  "proof_artifact_id": 15444158215,
-  "proof_artifact_name": "portable-v2-qemu-boot-proof-c67ed87c5424f9990e8bbc170a7a8d9978355189",
+  "proof_artifact_id": 15573024987,
+  "proof_artifact_name": "portable-v2-qemu-boot-proof-ef5d4cfa78c01a4224f81746b060a753b6e739ad",
   "last_proven_local_ai_runtime_sha256": "6fc19f2a61b67c104019681f15926c59e8b2a8d31b62ce065a9f286484f318e5",
   "last_proven_release_manifest_schema_version": 4,
   "last_proven_local_ai_runtime_required": true,
   "last_proven_checks_all_passed": true,
-  "last_proven_workflow_run_url": "https://github.com/ordaxsystems/ordax-os/actions/runs/46552928714"
+  "last_proven_workflow_run_url": "https://github.com/ordaxsystems/ordax-os/actions/runs/46817071299",
+  "last_proven_kernel_sha256": "16d1b7a190d7a11f748aa65fa7f6e940a0e7f5c79641f38b2c98354918ec87f",
+  "last_proven_initramfs_sha256": "e6c3f8f56ba57e2dae29966ca8c1c73e8405b3c846e8c2cd605a66583d8a60bf0",
+  "last_proven_capsule_sha256": "37d1ebe25c61dca6203b919bf3650a3d7a1adfe3afc9462a736b60050bbcd028",
+  "last_proven_stable_base_sha256": "1ab90dfea8e8da8f9e6c923d0821b1334cb8f5ce966c6b790fc802544fb56269",
+  "last_proven_system_erofs_sha256": "571d85ba3a3a3c3c0a1caebaf278b94e86eb3953ef5cc251046502d03b995e2c",
+  "last_proven_guest_disk_sha256": "3da5bc507fac1e784e48ea587f9359a977ac17c8575a672503d6a0a9390b58ca",
+  "historical_system_bundle_alignment": {
+    "schema": "ordax.portable-v4-system-bundle-alignment/1",
+    "status": "historical-qemu-bundle-pre-intelligence-provenance-alignment",
+    "source_commit": "ef5d4cfa78c01a4224f81746b060a753b6e739ad",
+    "qemu_proof": {
+      "workflow_run_id": 46817071299,
+      "artifact_id": 15573024987,
+      "system_tar_sha256": "5b2c066860a78c928f461a0c6a723a3513aa5b36e50520436ce744fce07f8198",
+      "system_tar_size": 10313728,
+      "entry_count": 1086,
+      "extracted_bytes": 9506010,
+      "system_erofs_sha256": "571d85ba3a3a3c3c0a1caebaf278b94e86eb3953ef5cc251046502d03b995e2c",
+      "intelligence_source_provenance_included": false
+    },
+    "canonical_portable_release_image": {
+      "workflow_run_id": 46994299815,
+      "proof_artifact_id": 15664858922,
+      "system_operator_artifact_id": 15665048684,
+      "system_tar_sha256": "b23dd4f4649ac027a49e7685e71f5046fe4d901b2d35a64b52d4f7347ffdef91",
+      "system_tar_size": 10315264,
+      "entry_count": 1087,
+      "extracted_bytes": 9506558,
+      "system_erofs_sha256": "9f101d7e56f542b774c2d9d65741eaa05c391e4ae0648cfd85b6b4f181002d2b",
+      "intelligence_source_provenance_included": true
+    },
+    "matches": false,
+    "exact_difference": {
+      "missing_entry": "system/intelligence/source-provenance.json",
+      "missing_entry_bytes": 548,
+      "entry_count_delta": 1,
+      "extracted_bytes_delta": 548,
+      "archive_size_delta": 1536
+    },
+    "qemu_workflow_remediation": {
+      "workflow": ".github/workflows/portable-v2-qemu-boot-proof.yml",
+      "compose_action": ".github/actions/assemble-intelligence",
+      "package_root": "assembled-intelligence",
+      "in_bundle_receipt_must_be_verified": true,
+      "regression_test": "tests/test_portable_v2_qemu_boot_proof_contract.py"
+    },
+    "canonical_alignment_reproven_after_remediation": false,
+    "canonical_portable_release_image_scope": "mvp-portable-usb-v2-candidate-proof-only",
+    "canonical_portable_release_image_handoff_connected": false,
+    "canonical_portable_release_image_publication_enabled": false
+  }
 }
