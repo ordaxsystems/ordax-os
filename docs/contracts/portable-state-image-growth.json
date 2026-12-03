@@ -1,6 +1,6 @@
 {
   "$schema": "prototype-ordax.portable-state-image-growth/1",
-  "status": "runtime-implementation-in-progress-unvalidated",
+  "status": "runtime-growth-and-qemu-uefi-proven; failure-injection-review-and-physical-gates-pending",
   "authority": [
     "docs/contracts/storage-architecture.json",
     "docs/contracts/portable-usb-v2.json"

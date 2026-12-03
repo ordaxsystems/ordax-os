@@ -1,6 +1,6 @@
 # Portable persistent-state image growth
 
-Status: RUNTIME IMPLEMENTATION IN PROGRESS — NOT YET PROVEN
+Status: RUNTIME GROWTH + QEMU UEFI PROOF PASS — FAILURE-INJECTION REVIEW AND PHYSICAL GATES PENDING
 
 Machine-readable architecture authority:
 - `docs/contracts/storage-architecture.json`
