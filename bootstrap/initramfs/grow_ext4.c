@@ -25,7 +25,7 @@ struct ordax_loop_info64 {
     uint8_t lo_file_name[64], lo_crypt_name[64], lo_encrypt_key[32];
     uint64_t lo_init[2];
 };
-#define LOOP_GET_STATUS64 _IOR(0x4C, 0x05, struct ordax_loop_info64)
+#define LOOP_GET_STATUS64 0x4C05
 #define RESOLVE_NO_MAGICLINKS 0x02ULL
 #define RESOLVE_NO_SYMLINKS 0x04ULL
 #define RESOLVE_BENEATH 0x08ULL

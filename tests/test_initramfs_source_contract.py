@@ -85,6 +85,7 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertIn("posix_fallocate", GROW_HELPER)
         self.assertLess(GROW_HELPER.index("posix_fallocate"), GROW_HELPER.index("ftruncate(image_fd,(off_t)new_size)"))
         self.assertIn("LOOP_GET_STATUS64", GROW_HELPER)
+        self.assertIn("#define LOOP_GET_STATUS64 0x4C05", GROW_HELPER)
         self.assertIn("LOOP_SET_CAPACITY", GROW_HELPER)
         self.assertIn("fflush(stdout)", GROW_HELPER)
         self.assertIn("struct ordax_loop_info64", GROW_HELPER)
