@@ -192,8 +192,8 @@ jobs:
 
       - name: Prove bounded portable state-image growth on disposable exFAT/ext4
         run: |
-          bash bootstrap/initramfs/prove_state_image_growth.sh \\
-            out/initramfs-work/ordax-grow-ext4 \\
+          bash bootstrap/initramfs/prove_state_image_growth.sh \
+            out/initramfs-work/ordax-grow-ext4 \
             out/initramfs-proof/state-image-growth-runtime-proof.json
 
       - name: Upload initramfs candidate
