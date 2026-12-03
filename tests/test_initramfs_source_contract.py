@@ -63,7 +63,7 @@ class InitramfsSourceContractTests(unittest.TestCase):
     def test_state_image_growth_runtime_proof_is_wired_and_uses_disposable_exfat(self):
         self.assertIn("mkfs.exfat", STATE_IMAGE_GROWTH_PROOF)
         self.assertIn("losetup --find --show", STATE_IMAGE_GROWTH_PROOF)
-        self.assertIn("posix_fallocate", STATE_IMAGE_GROWTH_PROOF)
+        self.assertIn("os.pwrite", STATE_IMAGE_GROWTH_PROOF)
         self.assertIn("resize2fs", STATE_IMAGE_GROWTH_PROOF)
         self.assertIn("wrong loop backing identity", STATE_IMAGE_GROWTH_PROOF)
         self.assertIn("ORDAX_STATE_IMAGE_GROWTH=PASS", STATE_IMAGE_GROWTH_PROOF)

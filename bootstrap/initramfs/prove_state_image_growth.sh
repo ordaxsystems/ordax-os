@@ -149,8 +149,15 @@ sudo python3 - "$FILLER" "$FILL_BYTES" <<'PY'
 import os, sys
 path, size = sys.argv[1], int(sys.argv[2])
 fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+zero = bytes(1024 * 1024)
+offset = 0
 try:
-    os.posix_fallocate(fd, 0, size)
+    while offset < size:
+        chunk = zero[:min(len(zero), size - offset)]
+        written = os.pwrite(fd, chunk, offset)
+        if written <= 0:
+            raise OSError("short write while filling disposable reserve fixture")
+        offset += written
     os.ftruncate(fd, size)
     os.fsync(fd)
 finally:
