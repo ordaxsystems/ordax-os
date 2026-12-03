@@ -71,6 +71,13 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertIn("exfatprogs", INITRAMFS_WORKFLOW)
         self.assertIn("state-image-growth-runtime-proof.json", INITRAMFS_WORKFLOW)
 
+    def test_growth_rollback_unit_is_wired_into_candidate_ci(self):
+        rollback_test = (ROOT / "tests/portable_state_growth_rollback.c").read_text(encoding="utf-8")
+        self.assertIn("rollback_state_image(fd, fd, original_size)", rollback_test)
+        self.assertIn("memcmp(actual, original", rollback_test)
+        self.assertIn("Prove state-image rollback restores original file", INITRAMFS_WORKFLOW)
+        self.assertIn("tests/portable_state_growth_rollback.c", INITRAMFS_WORKFLOW)
+
     def test_portable_state_image_growth_is_bounded_and_fail_closed(self):
         growth = CONTRACT["portable_v2_prerequisites"]["state_image_growth"]
         self.assertEqual(growth["fixed_image_path"], "/ordax-data/.ordax/state/persistent-state.img")

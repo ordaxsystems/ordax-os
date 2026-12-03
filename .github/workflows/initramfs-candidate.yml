@@ -6,12 +6,14 @@ on:
     paths:
       - "bootstrap/initramfs/**"
       - "tests/test_initramfs_source_contract.py"
+      - "tests/portable_state_growth_rollback.c"
       - "tests/test_initramfs_recovery_contract.py"
       - ".github/workflows/initramfs-candidate.yml"
   pull_request:
     paths:
       - "bootstrap/initramfs/**"
       - "tests/test_initramfs_source_contract.py"
+      - "tests/portable_state_growth_rollback.c"
       - "tests/test_initramfs_recovery_contract.py"
       - ".github/workflows/initramfs-candidate.yml"
   workflow_dispatch:
@@ -183,6 +185,13 @@ jobs:
           echo 'CANDIDATE_BOOT_AUTHORITY=NO'
           echo 'SIGNATURE_VERIFICATION_DELEGATED_TO_RELEASE_AGENT=YES'
           echo 'PID1_CONNECTED=NO'
+
+      - name: Prove state-image rollback restores original file
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -O2 \
+            tests/portable_state_growth_rollback.c \
+            -o out/portable-state-growth-rollback-test
+          out/portable-state-growth-rollback-test
 
       - name: Prove ext4 online growth and read-only refusal
         run: |
