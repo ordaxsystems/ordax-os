@@ -58,6 +58,28 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertFalse(recovery["filesystem_growth"])
         self.assertFalse(recovery["network_started"])
 
+    def test_portable_state_image_growth_is_bounded_and_fail_closed(self):
+        growth = CONTRACT["portable_v2_prerequisites"]["state_image_growth"]
+        self.assertEqual(growth["fixed_image_path"], "/ordax-data/.ordax/state/persistent-state.img")
+        self.assertEqual(growth["data_filesystem"], "exfat")
+        self.assertEqual(growth["inner_filesystem"], "ext4")
+        self.assertEqual(growth["free_space_reserve_bytes"], 512 * 1024 * 1024)
+        self.assertEqual(growth["minimum_growth_chunk_bytes"], 64 * 1024 * 1024)
+        self.assertEqual(growth["maximum_growth_chunk_bytes"], 256 * 1024 * 1024)
+        self.assertTrue(growth["normal_boot_only"])
+        self.assertFalse(growth["recovery_growth"])
+        self.assertFalse(growth["physical_write_authorized"])
+        self.assertIn("posix_fallocate", GROW_HELPER)
+        self.assertLess(GROW_HELPER.index("posix_fallocate"), GROW_HELPER.index("ftruncate(image_fd,(off_t)new_size)"))
+        self.assertIn("LOOP_GET_STATUS64", GROW_HELPER)
+        self.assertIn("LOOP_SET_CAPACITY", GROW_HELPER)
+        self.assertIn("RESOLVE_NO_SYMLINKS", GROW_HELPER)
+        self.assertIn("--grow-state-image", PORTABLE_INIT)
+        self.assertIn('mount -o remount,ro "$STATE_MOUNT"', PORTABLE_INIT)
+        recovery_start = PORTABLE_INIT.index('case "$RECOVERY_MODE" in')
+        recovery_end = PORTABLE_INIT.index("esac", recovery_start)
+        self.assertGreater(PORTABLE_INIT.index("--grow-state-image"), recovery_end)
+
     def test_pid1_understands_only_new_storage_handoff(self):
         self.assertIn("findfs LABEL=ORDAX", INIT)
         self.assertIn("mount -t ext4 -o ro,noload \"$ORDAX_DEVICE\" /ordax", INIT)

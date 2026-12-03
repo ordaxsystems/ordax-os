@@ -1,6 +1,6 @@
 {
   "$schema": "prototype-ordax.portable-state-image-growth/1",
-  "status": "design-contract-implementation-pending",
+  "status": "runtime-implementation-in-progress-unvalidated",
   "authority": [
     "docs/contracts/storage-architecture.json",
     "docs/contracts/portable-usb-v2.json"
@@ -25,6 +25,10 @@
   },
   "space_policy": {
     "preserve_free_space_reserve": true,
+    "free_space_reserve_bytes": 536870912,
+    "minimum_growth_chunk_bytes": 67108864,
+    "maximum_growth_chunk_bytes": 268435456,
+    "allocation": "posix-fallocate-before-ftruncate",
     "bounded_chunks": true,
     "overflow_checked": true,
     "no_growth_when_below_minimum_chunk": true

@@ -1,6 +1,6 @@
 # Portable persistent-state image growth
 
-Status: DESIGN CONTRACT — IMPLEMENTATION NOT YET ENABLED
+Status: RUNTIME IMPLEMENTATION IN PROGRESS — NOT YET PROVEN
 
 Machine-readable architecture authority:
 - `docs/contracts/storage-architecture.json`
@@ -27,17 +27,19 @@ initramfs path; it is not a writer, installer, updater, or additional product.
    without following symlinks. Require a regular, single-link file on the
    expected exFAT mount, and verify ext4 superblock identity and health.
 3. Determine usable ORDAX-DATA free bytes using filesystem-reported capacity.
-   Preserve a fixed minimum free-space reserve and account for allocation
-   granularity and metadata overhead. Never consume the reserve.
-4. Select a bounded growth chunk. The chosen new file length must be strictly
-   greater than the current length, no greater than current length plus the
-   configured chunk, and no greater than available bytes less the reserve.
-   If the headroom is below the minimum chunk, do nothing successfully.
+   Preserve the 512 MiB free-space reserve and account for exFAT allocation
+   granularity. Never consume the reserve.
+4. Select a bounded growth chunk of at most 256 MiB and at least 64 MiB after
+   allocation-unit rounding. The chosen new file length must be strictly
+   greater than the current length and no greater than available bytes less
+   the reserve. If headroom is below the minimum chunk, leave the image size
+   unchanged and continue to reconcile ext4 capacity.
 5. Extend the file without replacing it, sync the parent filesystem, and
    verify its exact new size. Do not truncate or recreate the existing image.
-6. Refresh the exact loop binding for this file (or detach and reattach only
-   after the ext4 mount has been cleanly unmounted). Verify the loop backing
-   file identity and exposed capacity before resizing ext4.
+6. Verify the active loop binding with `LOOP_GET_STATUS64` against the
+   image's device/inode, zero offset and unlimited size. Refresh capacity
+   with `LOOP_SET_CAPACITY` and require the exposed bytes to equal the exact
+   backing-file length before resizing ext4.
 7. Resize the mounted ext4 filesystem online to the verified loop capacity
    using the kernel ext4 resize interface already used by the canonical
    initramfs helper. Require ext4 health, correct mount/device identity, and
@@ -45,10 +47,10 @@ initramfs path; it is not a writer, installer, updater, or additional product.
 8. Sync the ext4 filesystem and outer exFAT filesystem. Re-read the ext4
    superblock and loop capacity. Require monotonic filesystem growth, no
    overrun, and only the documented ext4 final-group tail allowance.
-9. Emit machine-readable markers with previous/new image bytes, previous/new
-   ext4 blocks, reserve bytes, and result. Errors must leave the existing
-   image and activation metadata intact; normal boot may continue with the
-   previous valid capacity only when the filesystem remains healthy.
+9. Emit `ORDAX_STATE_IMAGE_GROWTH` with previous/new image bytes, allocated
+   chunk, free bytes and reserve; the canonical ext4 helper emits previous
+   and final ext4 blocks. On any growth/resize error, remount state read-only
+   and enter the local recovery shell without changing activation metadata.
 10. Never invoke growth during recovery. Corrupt or ambiguous state must enter
     read-only recovery, not auto-repair.
 
