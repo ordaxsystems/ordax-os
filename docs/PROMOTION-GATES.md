@@ -197,6 +197,15 @@ CONTROL_PLANE_REQUIRED=NO
 
 The target notebook has already booted both the Owner/Development USB and the first governed Stable/MVP USB through real UEFI. The Stable/MVP pass exposed the gaps addressed by PR #588, including physical Wi-Fi readiness, launch/window behavior, first-run layout and production boot presentation. Those observations are retained as pre-hardening product evidence only. Because #588 changes the candidate bytes and boot/runtime behavior, the current `main` still requires a separately authorized physical retest before `CANONICAL_NOTEBOOK_UEFI_BOOT_CURRENT_MAIN`, graphical mode, network readiness, cold-health, recovery or rollback can be promoted.
 
+### Portable v4 canonical bundle reproof — independent/minimal — 2026-12-02
+
+On exact source commit 7edc5c0693222d43a40dbf3538df8b9f91803042, the canonical Portable Release Image Candidate and the Portable/QEMU consumer now produce byte-identical `system.tar` and `system.erofs` after QEMU was aligned with the canonical same-commit Intelligence composition. The [profile-specific reproof record](evidence/portable-v4-qemu-bundle-reproof-2026-12-02.md) binds image run 47002184331 and QEMU run 47002176244.
+
+`system.tar` SHA-256: `8bbfc9ace4af6e3917ce67968db28453882e176228dd9eab4217fe4ea926fdee` (1,087 entries); `system.erofs` SHA-256: `50a21d6221c7d449909a504837f287e82742c902e698ee4eddf3421e95d1c727` (6,750,208 bytes). QEMU PID1, v4-to-v3 one-shot fallback, invalid-Ed25519 rollback/read-only rescue, and OVMF/systemd-boot UEFI all passed. Previous source for the one-shot test was the exact PR-base/main merge-base `951eedc3868a1901a7b9a8ea282bd8aed1f679a3`.
+
+**Scope:** this specific QEMU run used the `independent/minimal` Buildroot profile. It is not the `stable-mvp` base proof and does not establish Secure Boot, physical boot, cold-health, physical rollback, canonical signing/publication, or permission to write media. The separate explicit `stable-mvp` run remains tracked independently.
+
+
 ### Independent Buildroot Owner/DEV and Stable/MVP evidence — 2026-12-02
 
 The exact source/integration commit ef5d4cfa78c01a4224f81746b060a753b6e739ad now has a successful Owner/Development Buildroot rootfs proof, real Dev Channel consumer validation, measured compressed transport/materialization, and disposable QEMU persistence/recovery proof. The profile-specific evidence is recorded in evidence/owner-development-rootfs-build-2026-12-02.md (Owner run 46991281124, artifact 15668177366) and evidence/stable-mvp-buildroot-qemu-candidate-2026-12-02.md (Stable/MVP run 46991372232, artifact 15668207498).
