@@ -1,8 +1,6 @@
 #define _GNU_SOURCE
 
 #include <errno.h>
-#include <linux/loop.h>
-#include <linux/openat2.h>
 #include <fcntl.h>
 #include <inttypes.h>
 #include <stddef.h>
@@ -17,6 +15,36 @@
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <unistd.h>
+
+/* Pinned Linux UAPI layouts/constants used by the static musl initramfs. */
+#define LOOP_SET_CAPACITY 0x4C07
+#define LO_FLAGS_READ_ONLY 0x0001U
+struct ordax_loop_info64 {
+    uint64_t lo_device;
+    uint64_t lo_inode;
+    uint64_t lo_rdevice;
+    uint64_t lo_offset;
+    uint64_t lo_sizelimit;
+    uint32_t lo_number;
+    uint32_t lo_encrypt_type;
+    uint32_t lo_encrypt_key_size;
+    uint32_t lo_flags;
+    uint8_t lo_file_name[64];
+    uint8_t lo_crypt_name[64];
+    uint8_t lo_encrypt_key[32];
+    uint64_t lo_init[2];
+};
+#define LOOP_GET_STATUS64 _IOR(0x4C, 0x05, struct ordax_loop_info64)
+#define RESOLVE_NO_MAGICLINKS 0x02ULL
+#define RESOLVE_NO_SYMLINKS 0x04ULL
+#define RESOLVE_BENEATH 0x08ULL
+struct ordax_open_how {
+    uint64_t flags;
+    uint64_t mode;
+    uint64_t resolve;
+};
+_Static_assert(sizeof(struct ordax_loop_info64) == 232, "loop_info64 UAPI layout drift");
+_Static_assert(sizeof(struct ordax_open_how) == 24, "open_how UAPI layout drift");
 
 #ifndef EXT4_SUPER_MAGIC
 #define EXT4_SUPER_MAGIC 0xEF53
@@ -214,7 +242,7 @@ static void grow_state_image(const char *state_image, const char *data_mount,
     if(fstatfs(data_fd,&data_fs)!=0){close(data_fd);fail_errno("cannot inspect ORDAX-DATA filesystem");}
     if((unsigned long)data_fs.f_type!=EXFAT_SUPER_MAGIC){close(data_fd);fail("portable state backing store is not exFAT");}
 
-    struct open_how how={.flags=O_RDWR|O_CLOEXEC|O_NOFOLLOW,
+    struct ordax_open_how how={.flags=O_RDWR|O_CLOEXEC|O_NOFOLLOW,
         .resolve=RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS|RESOLVE_NO_MAGICLINKS};
     int image_fd=(int)syscall(SYS_openat2,data_fd,".ordax/state/persistent-state.img",&how,sizeof(how));
     if(image_fd<0){close(data_fd);fail_errno("cannot safely open fixed persistent-state image");}
@@ -231,7 +259,7 @@ static void grow_state_image(const char *state_image, const char *data_mount,
     struct stat loop_stat=require_block_device(loop_device);
     int loop_fd=open(loop_device,O_RDWR|O_CLOEXEC|O_NOFOLLOW);
     if(loop_fd<0){close(image_fd);close(data_fd);fail_errno("cannot open persistent-state loop device");}
-    struct loop_info64 binding;memset(&binding,0,sizeof(binding));
+    struct ordax_loop_info64 binding;memset(&binding,0,sizeof(binding));
     if(ioctl(loop_fd,LOOP_GET_STATUS64,&binding)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot inspect loop backing identity");}
     if(binding.lo_device!=(uint64_t)image_stat.st_dev||binding.lo_inode!=(uint64_t)image_stat.st_ino||
        binding.lo_offset!=0||binding.lo_sizelimit!=0||(binding.lo_flags&LO_FLAGS_READ_ONLY)){
