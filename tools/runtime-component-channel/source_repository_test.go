@@ -37,6 +37,8 @@ func TestCanonicalComponentSourceRepositoryPolicy(t *testing.T) {
 		{name: "unlisted platform component stays in OS repository", component: "settings", repository: sourceRepository, wantOK: true},
 		{name: "Internet is sourced from ordax-apps", component: "internet", repository: appsSourceRepository, wantOK: true},
 		{name: "Assistant is sourced from ordax-apps", component: "assistant", repository: appsSourceRepository, wantOK: true},
+		{name: "Catalog is sourced from ordax-apps", component: "catalog", repository: appsSourceRepository, wantOK: true},
+		{name: "Catalog cannot claim the old OS source", component: "catalog", repository: sourceRepository, wantOK: false},
 		{name: "Projects is sourced from ordax-apps", component: "projects", repository: appsSourceRepository, wantOK: true},
 		{name: "Activity is sourced from ordax-apps", component: "activity", repository: appsSourceRepository, wantOK: true},
 		{name: "Network is sourced from ordax-apps", component: "network", repository: appsSourceRepository, wantOK: true},
