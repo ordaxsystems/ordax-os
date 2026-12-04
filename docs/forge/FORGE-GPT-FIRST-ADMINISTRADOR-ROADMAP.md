@@ -1,9 +1,9 @@
 # Forge GPT-first — execução canônica e Administrador de Projeto
 
 
-## Direção vigente — Forge MCP independente, multichat e App passivo (22/11/2026)
+## Direção histórica — Forge MCP independente, multichat e App passivo (22/11/2026; supersedida para conectividade externa por ADR-033)
 
-**DECISÃO DO OWNER — PLANO EXECUTIVO CANÔNICO, PARA RETOMADA POR QUALQUER CHAT.** Esta seção prevalece sobre orientações históricas conflitantes de 20–21/11 e fases antigas deste arquivo. Continua sujeita aos contratos transversais de ownership, autorização, Runtime e Platform do OrdaX OS. É **arquitetura-alvo + roadmap**, não declaração de que tudo está entregue.
+**REGISTRO DA DECISÃO ORIGINAL DE 22/11/2026 — referência histórica de domínio e implementação.** Sua prescrição de uma conexão MCP independente foi supersedida por ADR-033 em 01/12/2026. Os contratos transversais de ownership, autorização, Runtime e Platform continuam prevalecendo. Este texto não é prova de entrega nem autorização de execução.
 
 **Objetivo:** o **Forge MCP é o único plano de controle do trabalho feito pelo Forge**. Várias conversas GPT conectadas ao Forge MCP compartilham o mesmo projeto, registram e assumem Tasks, publicam progresso e resultados e consultam o estado das demais instâncias. O **Forge App é apenas braço visual e de persistência física**: SQLite único, transações, leituras, projeções e interface. Não decide, despacha, executa terminal, chama GPT, coordena trabalhos ou inventa status. O GPT raciocina e chama ferramentas; o Forge MCP opera e registra; o App armazena e mostra. Não criar produto, Store, scheduler, executor, banco, worker pool ou serviço MCP paralelo.
 

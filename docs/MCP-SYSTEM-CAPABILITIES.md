@@ -1,6 +1,6 @@
 # MCP e capacidades compartilhadas do OrdaX OS
 
-Status: **fronteira de arquitetura + preflight compartilhado implementado; despacho geral de apps NÃO ativado**.
+Status: **fronteira de arquitetura + preflight compartilhado implementado; OrdaX MCP é a única superfície MCP externa para ChatGPT; despacho geral de apps NÃO ativado**.
 
 ## Decisão de ownership
 
@@ -35,6 +35,16 @@ Cada consumidor tem identidade independente: **conta/actor + cliente OAuth
 externo ou appId instalado + deviceId + Space + projeto/escopo + capability
 + modo de acesso**. A identidade da IA, o nome do app, o manifesto de intents
 ou a presença na Loja não conferem permissão.
+
+## Superfície MCP externa única
+
+Para clientes ChatGPT e integrações externas do usuário, existe um único servidor MCP público: **OrdaX MCP**, em `https://mcp.ordax.com.br/mcp`, cujo owner é a Platform. O catálogo do Forge pode ser projetado dinamicamente dentro dessa sessão autenticada; isso não cria um segundo servidor, cadastro OAuth, endpoint público ou autoridade de grants.
+
+O Forge continua sendo um aplicativo do owner `ordax-apps`: conserva seu catálogo App-owned, interface, protocolo interno, executor, estado de projeto/Task e recibos. A Platform hospeda o gateway interno e conserva as ações/recibos PostgreSQL já existentes; o Runtime nativo continua como executor local do Forge. A integração usa a identidade OAuth OrdaX conectada, seleção explícita de instância e os mesmos fences/recibos. Não copiar Tasks para o SQLite do Runtime nem criar uma segunda fila.
+
+O endpoint MCP público histórico `https://forge-mcp.ordax.com.br/mcp` e os caminhos OAuth discovery estão aposentados (`410`); o único servidor MCP do ChatGPT é `https://mcp.ordax.com.br/mcp`. Até a atualização física do cliente Forge estar comprovada, o hostname antigo mantém somente uma ponte temporária para as rotas nativas autenticadas `/v1/forge/instance/*`, roteadas ao mesmo gateway canônico; quaisquer outros caminhos respondem `410`. Remover essa compatibilidade em mudança separada após presença e receipts comprovados pela rota canônica. Não apagar instâncias, projetos, Tasks, SQLite, auditoria ou receipts.
+
+Essa integração é específica do Forge e **não** ativa um broker genérico para execução de qualquer aplicativo. Os gates de identidade de pacote, Space, capability, permissão local, grant remoto e receipt continuam obrigatórios para cada capacidade nativa.
 
 ## Responsabilidades
 
