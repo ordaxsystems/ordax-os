@@ -88,6 +88,15 @@ class NativeComponentSlotTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertEqual(generated, output)
+        # Catalog is registered for source metadata only; it must not gain Native execution or health authority.
+        metadata_ids = generated.split("NATIVE_MODULE_READ_COMPONENT_IDS", 1)[0]
+        self.assertIn('"catalog",', metadata_ids)
+        module_read_ids = generated.split("NATIVE_MODULE_READ_COMPONENT_IDS", 1)[1].split("NATIVE_HEALTH_MUTATION_COMPONENT_IDS", 1)[0]
+        self.assertNotIn('"catalog",', module_read_ids)
+        probation_ids = generated.split("NATIVE_PROBATION_COMPONENT_IDS", 1)[1].split("NATIVE_PENDING_DECISION_COMPONENT_IDS", 1)[0]
+        self.assertNotIn('"catalog",', probation_ids)
+        pending_ids = generated.split("NATIVE_PENDING_DECISION_COMPONENT_IDS", 1)[1].split("NATIVE_PROBATION_PROBE_MODE_BY_COMPONENT", 1)[0]
+        self.assertNotIn('"catalog",', pending_ids)
         surface = generator["render_surface_probation_policy"](policy)
         surface_output = (
             ROOT / "system/services/components/probation-policy.generated.mjs"
