@@ -10,6 +10,7 @@ var canonicalExternalComponentSourceRepositories = map[string]string{
 	"assistant": appsSourceRepository,
 	"calculator": appsSourceRepository,
 	"calendar": appsSourceRepository,
+	"catalog": appsSourceRepository,
 	"character-map": appsSourceRepository,
 	"clock": appsSourceRepository,
 	"colors": appsSourceRepository,
