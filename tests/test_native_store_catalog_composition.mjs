@@ -317,6 +317,10 @@ test("Native Store composition derives installability only from verified catalog
   assert.equal(calls.length, readsBefore, "First Run reuses existing Native metadata without refetch");
   assert.deepEqual(observations.map(item => item.componentId).sort(), [...listExternalFirstPartyComponentIds()].sort());
   assert.equal(observations.find(item => item.componentId === "notes").source, "absent");
+  assert.equal(observations.find(item => item.componentId === "catalog").source, "absent",
+    "Catalog receives only the read-only Native CURRENT metadata observation");
+  assert.equal(snapshot.entries.some(entry => entry.appId === "catalog"), false,
+    "metadata-only Catalog registration must not create a Store delivery entry");
   assert.equal(Object.isFrozen(observations), true);
   const nativeMetadataReads = () => calls.filter(
     (call) => String(call.url).includes("/__ordax/native/component-runtime"),
