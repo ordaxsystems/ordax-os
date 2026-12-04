@@ -853,6 +853,12 @@ jobs:
         with:
           out-root: ${{ runner.temp }}/portable-v2-qemu/assembled-source
 
+      - name: Compose same-commit Intelligence into the QEMU candidate system source
+        uses: ./.github/actions/assemble-intelligence
+        with:
+          source-root: ${{ runner.temp }}/portable-v2-qemu/assembled-source
+          out-root: ${{ runner.temp }}/portable-v2-qemu/assembled-intelligence
+
       - name: Build candidate v4 with local AI and previous signed portable release v3
         run: |
           set -euo pipefail
@@ -893,7 +899,7 @@ jobs:
           )
 
           "$work/bin/release-bundle" \
-            --root "$work/assembled-source" \
+            --root "$work/assembled-intelligence" \
             --out "$work/system.tar"
 
           # The canonical Surface source is committed in the OS repository.
@@ -1323,6 +1329,16 @@ jobs:
           print('PORTABLE_V2_PUBLIC_PROMOTION=NO')
           PY
 
+      - name: Upload exact QEMU-booted system image candidate
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: portable-v2-qemu-system-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/portable-v2-qemu/system.tar
+            ${{ runner.temp }}/portable-v2-qemu/metadata/release-image.json
+            ${{ runner.temp }}/portable-v2-qemu/portable/.ordax/releases/${{ github.event.pull_request.head.sha || github.sha }}/system.erofs
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload proof metadata only
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

@@ -22,6 +22,7 @@ on:
       - 'docs/RELEASE-BUNDLE.md'
       - 'tests/test_portable_release_image_contract.py'
       - '.github/workflows/portable-release-image.yml'
+      - '.github/workflows/portable-v2-qemu-boot-proof.yml'
   pull_request:
     paths:
       - 'tools/release-bundle/**'
@@ -42,6 +43,7 @@ on:
       - 'docs/RELEASE-BUNDLE.md'
       - 'tests/test_portable_release_image_contract.py'
       - '.github/workflows/portable-release-image.yml'
+      - '.github/workflows/portable-v2-qemu-boot-proof.yml'
   workflow_dispatch:
 
 permissions:
