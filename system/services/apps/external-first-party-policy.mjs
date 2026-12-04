@@ -10,6 +10,7 @@ export const EXTERNAL_FIRST_PARTY_SOURCE_REPOSITORY_BY_COMPONENT = Object.freeze
   "assistant": "ordaxsystems/ordax-apps",
   "calculator": "ordaxsystems/ordax-apps",
   "calendar": "ordaxsystems/ordax-apps",
+  "catalog": "ordaxsystems/ordax-apps",
   "character-map": "ordaxsystems/ordax-apps",
   "clock": "ordaxsystems/ordax-apps",
   "colors": "ordaxsystems/ordax-apps",

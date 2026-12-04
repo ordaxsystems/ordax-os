@@ -10,6 +10,7 @@ STORE_METADATA_COMPONENT_IDS = frozenset({
     "assistant",
     "calculator",
     "calendar",
+    "catalog",
     "character-map",
     "clock",
     "colors",
