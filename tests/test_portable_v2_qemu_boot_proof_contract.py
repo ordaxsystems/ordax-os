@@ -299,6 +299,29 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
             independent.index("bootstrap/independent-base/build.py build"),
         )
 
+    def test_qemu_release_bundle_uses_verified_same_commit_intelligence_assembly(self):
+        surface = WORKFLOW.index(
+            "uses: ./.github/actions/assemble-surface",
+            WORKFLOW.index("Assemble pinned Surface into the QEMU candidate system source"),
+        )
+        intelligence = WORKFLOW.index("uses: ./.github/actions/assemble-intelligence", surface)
+        candidate = WORKFLOW.index(
+            "Build candidate v4 with local AI and previous signed portable release v3",
+            intelligence,
+        )
+        self.assertLess(surface, intelligence)
+        self.assertLess(intelligence, candidate)
+        self.assertIn(
+            "source-root: ${{ runner.temp }}/portable-v2-qemu/assembled-source",
+            WORKFLOW,
+        )
+        self.assertIn(
+            "out-root: ${{ runner.temp }}/portable-v2-qemu/assembled-intelligence",
+            WORKFLOW,
+        )
+        self.assertIn('--root "$work/assembled-intelligence"', WORKFLOW)
+        self.assertNotIn('--root "$work/assembled-source"', WORKFLOW)
+
     def test_workflow_binds_canonical_surface_blobs_to_same_os_commit(self):
         surface = json.loads(
             (ROOT / "docs/contracts/surface-source.json").read_text(encoding="utf-8")
