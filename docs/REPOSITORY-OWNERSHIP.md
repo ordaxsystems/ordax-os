@@ -293,14 +293,15 @@ A exclusão só é permitida depois que:
 
 ## Estado operacional dos owners
 
-Atualizado em **2026-11-13**. Esta tabela resume roles; a autoridade executável continua em `docs/contracts/repository-ownership.json` e nos locks específicos de componentes.
+Atualizado em **2026-12-01**. Esta tabela resume roles; a autoridade executável continua em `docs/contracts/repository-ownership.json` e nos locks específicos de componentes.
 
 | Camada | Repositório canônico | Estado |
 | --- | --- | --- |
 | OrdaX OS / composição Native | `ordaxsystems/ordax-os` | canônico |
 | Desktop Windows host/packaging | `ordaxsystems/ordax-os/desktop/` | canônico; mesma revisão Git da composição OS |
 | Surface visual compartilhada | `ordaxsystems/ordax-os/system/surface/` | canônico; revisão `same-commit` do OS |
-| Apps first-party / Forge / Studio | `ordaxsystems/ordax-apps` | canônico |
+| Apps first-party / Studio | `ordaxsystems/ordax-apps` | canônico |
+| Forge App/Core/MCP/Forge Git | `ordaxsystems/forge` | canônico; owner independente |
 | Runtime / Device Host Windows | `ordaxsystems/ordax-runtime` | canônico |
 | Product MCP / Control Plane / connectors | `ordaxsystems/ordax-platform` | canônico |
 | Distribuição USB por imagem + ferramenta externa | docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md | proposta futura; não implementada |

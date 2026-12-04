@@ -19,6 +19,7 @@
 | Base e entrega | system/services/base-update/dev_stage.py e seu canal | Integridade, staging, ativação e recibos distintos |
 | Desktop Windows | desktop/dev-update.cjs, system/adapters/desktop/update-observation.mjs | Nova revisão ativa e saudável após reinício independente |
 | Surface | system/surface/bin/ordax-surface, docs/contracts/surface-source.json quando realmente consumido | Identidade da composição, runtime e heartbeat reais |
+| Forge App/Core, Forge MCP e Forge Git | ordaxsystems/forge (apps/forge e apps/forge-git) | Contratos, testes e CI no owner independente; validar compatibilidade com Runtime/Platform |
 | Runtime MCP | ordaxsystems/ordax-runtime e seus consumidores no OS | Sessão, catálogo de capacidades, transport e grants verificáveis |
 | Identidade e grants | ordaxsystems/ordax-platform | Atestação da autoridade; presença não equivale a permissão |
 | Conta MCP pública | site/public/assets/account-portal.js, lib/account-proxy-core.mjs, infra/supabase/functions/ordax-account-gateway | Inventário de dispositivos, autoridade por dispositivo/app e revogação; rotas e limites em docs/PUBLIC-SITE.md |
