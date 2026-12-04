@@ -322,6 +322,18 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
         self.assertIn('--root "$work/assembled-intelligence"', WORKFLOW)
         self.assertNotIn('--root "$work/assembled-source"', WORKFLOW)
 
+    def test_qemu_uploads_the_exact_booted_system_image_and_source_tar(self):
+        section = WORKFLOW.split(
+            "Upload exact QEMU-booted system image candidate",
+            1,
+        )[1].split("Upload proof metadata only", 1)[0]
+        self.assertIn("portable-v2-qemu/system.tar", section)
+        self.assertIn("portable-v2-qemu/metadata/release-image.json", section)
+        self.assertIn(
+            "portable-v2-qemu/portable/.ordax/releases/${{ github.event.pull_request.head.sha || github.sha }}/system.erofs",
+            section,
+        )
+        self.assertIn("retention-days: 14", section)
     def test_workflow_binds_canonical_surface_blobs_to_same_os_commit(self):
         surface = json.loads(
             (ROOT / "docs/contracts/surface-source.json").read_text(encoding="utf-8")
