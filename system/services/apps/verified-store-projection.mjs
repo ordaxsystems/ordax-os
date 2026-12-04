@@ -378,12 +378,34 @@ export function createVerifiedAppStoreProjection({
       const candidate = candidates.get(appId) ?? null;
       const policy = getFirstPartyAppDeliveryPolicy(appId);
       if (policy === null) {
-        return candidate === null ? null : blockedEntry({
-          appId,
-          title: candidate.title,
-          candidate,
-          reason: "first-party-delivery-policy-unavailable",
-        });
+        if (candidate !== null) {
+          return blockedEntry({
+            appId,
+            title: candidate.title,
+            candidate,
+            reason: "first-party-delivery-policy-unavailable",
+          });
+        }
+        // Source ownership can exist without Store delivery authority. Keep the
+        // Native CURRENT observation read-only for metadata-only registrations
+        // (for example Catalog), but never project them as Store entries.
+        try {
+          const raw = await readCurrentWithinDeadline({
+            fetchImpl,
+            metadataUrl: source.metadataUrl(appId, "current"),
+            appId,
+            signal,
+            timeoutMs: metadataTimeoutMs,
+          });
+          const current = validateComponentRuntimeMetadata(raw, {
+            componentId: appId,
+            state: "current",
+          });
+          observed.set(appId, current);
+        } catch {
+          // Metadata-only observation is optional and fails closed.
+        }
+        return null;
       }
 
       let current;
