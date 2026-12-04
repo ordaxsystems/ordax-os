@@ -134,5 +134,11 @@ class PortableReleaseImageContractTests(unittest.TestCase):
         self.assertIn("--root \"$RUNNER_TEMP/ordax-assembled-intelligence\"", workflow)
         self.assertIn("PORTABLE_EROFS_INTELLIGENCE_SAME_COMMIT=PASS", workflow)
 
+    def test_release_candidate_rebuilds_when_qemu_system_assembly_changes(self):
+        workflow = (ROOT / ".github/workflows/portable-release-image.yml").read_text(encoding="utf-8")
+        self.assertEqual(
+            workflow.count("'.github/workflows/portable-v2-qemu-boot-proof.yml'"),
+            2,
+        )
 if __name__ == "__main__":
     unittest.main()
