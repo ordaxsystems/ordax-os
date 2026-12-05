@@ -1,4 +1,4 @@
-#define _GNU_SOURCE
+﻿#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -11,6 +11,8 @@
 static int fail_truncate;
 static int fail_sync;
 static int fail_syncfs;
+static int fail_sync_once;
+static int fail_syncfs_once;
 
 static int wrapped_ftruncate(int fd, off_t length);
 static int wrapped_fsync(int fd);
@@ -35,6 +37,11 @@ static int wrapped_ftruncate(int fd, off_t length) {
 }
 
 static int wrapped_fsync(int fd) {
+    if (fail_sync_once) {
+        fail_sync_once = 0;
+        errno = EIO;
+        return -1;
+    }
     if (fail_sync) {
         errno = EIO;
         return -1;
@@ -43,6 +50,11 @@ static int wrapped_fsync(int fd) {
 }
 
 static int wrapped_syncfs(int fd) {
+    if (fail_syncfs_once) {
+        fail_syncfs_once = 0;
+        errno = EIO;
+        return -1;
+    }
     if (fail_syncfs) {
         errno = EIO;
         return -1;
@@ -82,6 +94,18 @@ int main(void) {
         rollback_state_image(fd, fd, (off_t)sizeof(original)) != 0 ||
         verify_original(fd) != 0) return 12;
 
+    /* A one-shot image fsync failure is reported only after rollback succeeds. */
+    if (setup_partial_growth(fd) != 0) return 24;
+    fail_sync_once = 1;
+    if (sync_state_image_growth(fd, fd, (off_t)sizeof(original)) == 0 ||
+        verify_original(fd) != 0) return 25;
+
+    /* A one-shot outer-filesystem sync failure also rolls back the growth. */
+    if (setup_partial_growth(fd) != 0) return 26;
+    fail_syncfs_once = 1;
+    if (sync_state_image_growth(fd, fd, (off_t)sizeof(original)) == 0 ||
+        verify_original(fd) != 0) return 27;
+
     /* Failed truncate leaves the expanded file intact; a retry must recover. */
     if (setup_partial_growth(fd) != 0) return 13;
     fail_truncate = 1;
@@ -111,3 +135,6 @@ int main(void) {
     puts("ORDAX_STATE_IMAGE_ROLLBACK_UNIT=PASS rollback_and_ftruncate_fsync_syncfs_failure_retries");
     return 0;
 }
+
+
+[executed on device: DESKTOP-4UFL03B (7d273a8b-fe66-4d07-b71a-a84b201fe555)]
