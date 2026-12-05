@@ -527,5 +527,3 @@ int main(int argc, char **argv) {
            current_blocks, final_blocks, target_blocks, unused_tail_blocks, before.block_size, device_bytes);
     return 0;
 }
-
-[executed on device: DESKTOP-4UFL03B (7d273a8b-fe66-4d07-b71a-a84b201fe555)]
