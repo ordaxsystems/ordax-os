@@ -208,6 +208,14 @@ static int rollback_state_image(int image_fd, int data_fd, off_t previous_size) 
     return 0;
 }
 
+static int sync_state_image_growth(int image_fd, int data_fd, off_t previous_size) {
+    if (fsync(image_fd) == 0 && syncfs(data_fd) == 0) return 0;
+    int sync_error = errno;
+    if (rollback_state_image(image_fd, data_fd, previous_size) != 0) return -1;
+    errno = sync_error;
+    return -1;
+}
+
 static int is_loop_device_path(const char *path) {
     const char prefix[] = "/dev/loop";
     if (strncmp(path, prefix, sizeof(prefix)-1) != 0) return 0;
@@ -359,9 +367,15 @@ static void grow_state_image(const char *state_image, const char *data_mount,
             if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot roll back failed state-image extension");}
             close(loop_fd);close(image_fd);close(data_fd);errno=saved;fail_errno("cannot extend state image without replacement");
         }
-        if(fsync(image_fd)!=0||syncfs(data_fd)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot sync state image growth");}
+        if(sync_state_image_growth(image_fd,data_fd,(off_t)previous)!=0){
+            close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot sync state image growth; rollback attempted");
+        }
         if(fstat(image_fd,&image_stat)!=0||(uint64_t)image_stat.st_size!=new_size){
-            close(loop_fd);close(image_fd);close(data_fd);fail("state image size mismatch after growth");
+            int saved=errno;
+            if(rollback_state_image(image_fd,data_fd,(off_t)previous)!=0){
+                close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot roll back state image after size verification failure");
+            }
+            close(loop_fd);close(image_fd);close(data_fd);errno=saved;fail("state image size mismatch after growth; rolled back");
         }
     }
     if(ioctl(loop_fd,LOOP_SET_CAPACITY,0)!=0){close(loop_fd);close(image_fd);close(data_fd);fail_errno("cannot refresh loop capacity");}
@@ -513,3 +527,5 @@ int main(int argc, char **argv) {
            current_blocks, final_blocks, target_blocks, unused_tail_blocks, before.block_size, device_bytes);
     return 0;
 }
+
+[executed on device: DESKTOP-4UFL03B (7d273a8b-fe66-4d07-b71a-a84b201fe555)]
