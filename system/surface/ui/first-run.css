@@ -1257,7 +1257,6 @@
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch[data-enabled="true"] { background:var(--ordax-concept-peach); }
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch[data-enabled="true"]::after { transform:translateX(30px); }
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-fixed { display:flex; align-items:center; gap:8px; color:#b6d3b6; font-weight:650; white-space:nowrap; }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-draft-note { margin:0; color:var(--ordax-concept-muted); font-size:.8rem; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-body { inset:clamp(115px,15vh,220px) clamp(24px,6.5vw,190px) clamp(150px,19vh,330px); display:block; overflow:visible; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-header { display:block; max-width:none; margin:0 0 26px; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-eyebrow { display:none; }
@@ -1329,20 +1328,6 @@
 }
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-ready-panel { min-height:0; }
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-ready-space { min-height:clamp(78px,7vw,120px); }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel { gap:12px; padding:clamp(18px,2vw,38px); }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-body { bottom:clamp(64px,8vh,112px); }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel { gap:8px; padding:16px; }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row {
-  grid-template-columns:40px minmax(0,1fr) auto; gap:8px; padding:5px 0;
-}
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-icon { width:40px; height:40px; border-radius:13px; }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-copy strong { font-size:clamp(.82rem,.95vw,1.15rem); line-height:1.25; }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-copy p { font-size:clamp(.7rem,.74vw,.9rem); line-height:1.2; }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch { width:54px; min-width:54px; min-height:34px; }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch::after { top:4px; left:4px; width:26px; height:26px; }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch[data-enabled="true"]::after { transform:translateX(20px); }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-fixed { gap:5px; font-size:.82rem; }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-draft-note { font-size:.7rem; line-height:1.4; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-count { white-space:nowrap; }
 
 @container (max-width: 1050px) {
@@ -1405,11 +1390,6 @@
   .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-summary dt,
   .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-summary dd { font-size:.8rem; }
   .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-ready-space { min-height:84px; padding:8px; font-size:.78rem; }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row { grid-template-columns:42px minmax(0,1fr) auto; gap:10px; }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-icon { width:42px; height:42px; }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch { width:54px; min-width:54px; min-height:34px; }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch::after { width:26px; height:26px; }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch[data-enabled="true"]::after { transform:translateX(20px); }
 }
 
 /* Small details from the concepts that remain useful in desktop layouts. */
@@ -1436,12 +1416,6 @@
   .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-prompt { gap:10px; padding:12px; border-radius:18px; }
   .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-aura-icon { width:40px; height:40px; border-radius:13px; }
   .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-describe { min-height:40px; padding:8px 10px; font-size:.7rem; }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-body { bottom:clamp(56px,7vh,84px); }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel { gap:6px; padding:12px; }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row { grid-template-columns:36px minmax(0,1fr) auto; gap:6px; padding:3px 0; }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-icon { width:36px; height:36px; border-radius:12px; }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-copy p { font-size:clamp(.68rem,.72vw,.86rem); }
-  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel { scrollbar-width:none; }
   .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-ready-panel { gap:7px; padding:12px; }
   .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-ready-panel > .ordax-first-run-panel-title {
     margin:0; padding-bottom:6px; font-size:1rem;
@@ -1610,4 +1584,199 @@
     min-height:32px; gap:6px; padding:5px 8px; font-size:.72rem;
   }
   .ordax-first-run[data-first-run-step="account"] .ordax-first-run-account-device svg { width:15px; height:15px; }
+}
+
+/* Keep a reachable back action on the final review without replacing its hero CTA. */
+.ordax-first-run[data-first-run-step="ready"] .ordax-first-run-footer {
+  display:flex; align-items:center; gap:12px; width:max-content;
+  inset:auto auto clamp(90px,11vh,190px) clamp(24px,6.7vw,194px);
+}
+.ordax-first-run[data-first-run-step="ready"] .ordax-first-run-footer .ordax-first-run-action:not(.ordax-first-run-action-primary)[data-first-run-action="back"] {
+  display:inline-flex; align-items:center; min-height:clamp(56px,6vh,72px); padding:12px 18px;
+  border-color:var(--ordax-concept-line); border-radius:18px; background:rgb(17 25 25 / 78%);
+  color:var(--ordax-concept-ink); white-space:nowrap;
+}
+@container (min-width:621px) and (max-width:1050px) {
+  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-footer {
+    inset-inline-start:28px; bottom:clamp(64px,8vh,100px); gap:8px;
+  }
+  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-footer [data-first-run-action="back"] { padding-inline:12px; }
+  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-footer .ordax-first-run-action-primary { padding-inline:14px; }
+}
+@container (max-width:620px) {
+  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-footer {
+    position:fixed; inset:auto 16px 18px; width:auto; gap:8px;
+  }
+  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-footer .ordax-first-run-action-primary {
+    flex:1; width:auto; min-width:0; padding-inline:12px;
+  }
+  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-footer [data-first-run-action="back"] {
+    min-height:52px; padding-inline:12px;
+  }
+}
+
+/* Aura layout follows the concept at desktop sizes and reflows before it gets cramped. */
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-body {
+  grid-template-columns:minmax(0,.95fr) minmax(500px,1.05fr);
+  grid-template-rows:min-content 1fr;
+  column-gap:clamp(48px,7vw,150px);
+  row-gap:0;
+  align-items:start;
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-header { align-self:start; }
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-header h1 {
+  font-size:clamp(3.3rem,3.8vw,7rem);
+  line-height:1;
+  letter-spacing:-.05em;
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-header p {
+  max-width:620px;
+  font-size:clamp(1.1rem,1.35vw,1.8rem);
+  line-height:1.45;
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-example {
+  margin-top:clamp(12px,1.2vw,24px);
+  padding:clamp(14px,1.25vw,24px) clamp(18px,2vw,42px);
+  font-size:clamp(1rem,1.1vw,1.5rem);
+  line-height:1.4;
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel {
+  align-self:start;
+  gap:12px;
+  padding:clamp(20px,2vw,38px);
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel h2 {
+  font-size:clamp(1.35rem,1.8vw,2.15rem);
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row {
+  grid-template-columns:clamp(44px,3.1vw,64px) minmax(0,1fr) auto;
+  gap:clamp(12px,1.2vw,24px);
+  padding:clamp(9px,.75vw,16px) 0;
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-icon {
+  width:clamp(44px,3.1vw,64px);
+  height:clamp(44px,3.1vw,64px);
+  border-radius:clamp(14px,1.2vw,22px);
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-copy { min-width:0; }
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-copy strong {
+  font-size:clamp(1rem,1.12vw,1.4rem);
+  line-height:1.25;
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-copy p {
+  font-size:clamp(.86rem,.95vw,1.15rem);
+  line-height:1.35;
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch {
+  width:clamp(46px,3.2vw,64px);
+  min-width:clamp(46px,3.2vw,64px);
+  min-height:clamp(30px,1.95vw,42px);
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch::after {
+  top:3px;
+  left:3px;
+  width:clamp(24px,1.46vw,36px);
+  height:clamp(24px,1.46vw,36px);
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch[data-enabled="true"]::after {
+  transform:translateX(calc(clamp(46px,3.2vw,64px) - clamp(24px,1.46vw,36px) - 6px));
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel > .ordax-first-run-footer {
+  gap:clamp(12px,1.4vw,24px);
+  margin-top:12px;
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel > .ordax-first-run-footer .ordax-first-run-action {
+  min-height:clamp(54px,3.6vw,72px);
+  border-radius:clamp(16px,1.2vw,24px);
+}
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel > .ordax-first-run-footer .ordax-first-run-action-primary {
+  flex:1;
+  min-width:0;
+}
+
+@container (min-width:621px) and (max-width:1050px) {
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-body {
+    inset:105px 28px 88px;
+    grid-template-columns:minmax(0,1fr);
+    grid-template-rows:auto auto auto;
+    gap:20px;
+    align-content:start;
+    overflow:auto;
+  }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-header,
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel,
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-example {
+    grid-column:1;
+    grid-row:auto;
+  }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel { max-height:none; overflow:visible; }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row {
+    grid-template-columns:44px minmax(0,1fr) auto;
+    gap:12px;
+    padding:10px 0;
+  }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-icon { width:44px; height:44px; }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-example { margin-top:0; }
+  /* The primary actions must stay reachable without a long scroll through the row list. */
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel > .ordax-first-run-footer {
+    position:sticky;
+    bottom:0;
+    z-index:2;
+    margin-top:16px;
+    padding-top:14px;
+    padding-bottom:4px;
+    background:linear-gradient(180deg,transparent,rgb(15 23 25 / 95%) 24%,rgb(15 23 25 / 98%) 60%);
+  }
+}
+
+@container (min-width:1051px) and (max-width:1320px) {
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-body {
+    inset:clamp(110px,14vh,180px) clamp(32px,5vw,72px) clamp(88px,10vh,150px);
+    grid-template-columns:minmax(0,.9fr) minmax(420px,1fr);
+    column-gap:clamp(28px,4vw,60px);
+  }
+}
+
+@container (min-width:1321px) {
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-body {
+    inset-block-start:clamp(135px,16.7vh,280px);
+    inset-block-end:clamp(72px,10vh,180px);
+    grid-template-columns:minmax(0,1.02fr) minmax(500px,1fr);
+    column-gap:clamp(110px,15vw,440px);
+  }
+}
+
+@container (max-width:620px) {
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-body {
+    inset:auto;
+    padding:30px 20px 120px;
+    grid-template-columns:minmax(0,1fr);
+    gap:18px;
+  }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-header h1 { font-size:clamp(2.7rem,11vw,4rem); }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel { gap:8px; padding:16px; }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel h2 { padding-bottom:8px; font-size:1.2rem; }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row {
+    grid-template-columns:36px minmax(0,1fr) auto;
+    gap:8px;
+    padding:8px 0;
+  }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-icon { width:36px; height:36px; border-radius:12px; }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-copy strong { font-size:.9rem; }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-copy p { font-size:.74rem; line-height:1.25; }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch {
+    width:44px;
+    min-width:44px;
+    min-height:28px;
+  }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch::after { top:3px; left:3px; width:22px; height:22px; }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch[data-enabled="true"]::after { transform:translateX(16px); }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-fixed { gap:4px; font-size:.7rem; }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel > .ordax-first-run-footer { gap:8px; margin-top:8px; }
+  .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel > .ordax-first-run-footer .ordax-first-run-action {
+    min-height:48px;
+    padding:8px 12px;
+    border-radius:14px;
+    font-size:.85rem;
+  }
 }
