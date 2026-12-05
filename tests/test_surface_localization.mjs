@@ -11,7 +11,13 @@ import {
   SURFACE_SOURCE_LOCALE,
   createSurfaceLocalization,
   surfaceCatalogCoverage,
+  translateSurfaceMessage,
 } from "../system/services/i18n/surface.mjs";
+import {
+  SURFACE_SHELL_SPANISH_MESSAGES,
+  SURFACE_SHELL_GERMAN_MESSAGES,
+  SURFACE_SHELL_FRENCH_MESSAGES,
+} from "../system/services/i18n/catalog/shell-locales.mjs";
 
 function preferenceRuntime(initialLocale = "pt-BR") {
   let snapshot = Object.freeze({
@@ -84,7 +90,7 @@ test("localization subscribers observe preference changes without owning another
   assert.equal(localization.getLocale(), "es-ES");
   assert.equal(
     localization.translate("surface.launcher.empty"),
-    "Nenhum aplicativo encontrado.",
+    "No se han encontrado aplicaciones.",
   );
 
   unsubscribe();
@@ -98,7 +104,31 @@ test("catalog coverage marks only launch-complete Surface locales", () => {
   assert.equal(surfaceCatalogCoverage("pt-BR").complete, true);
   assert.equal(surfaceCatalogCoverage("en-US").complete, true);
   for (const locale of SURFACE_COMPLETE_LOCALES) assert.equal(surfaceCatalogCoverage(locale).complete, true);
-  assert.equal(surfaceCatalogCoverage("es-ES").complete, false);
+  for (const locale of ["es-ES", "de-DE", "fr-FR"]) {
+    const coverage = surfaceCatalogCoverage(locale);
+    assert.equal(coverage.complete, false);
+    assert.equal(coverage.translated, 123, `${locale} includes boot plus reviewed shell strings`);
+  }
+});
+
+test("reviewed shell translations preserve canonical ids and interpolation contracts", () => {
+  const packs = {
+    "es-ES": SURFACE_SHELL_SPANISH_MESSAGES,
+    "de-DE": SURFACE_SHELL_GERMAN_MESSAGES,
+    "fr-FR": SURFACE_SHELL_FRENCH_MESSAGES,
+  };
+  for (const [locale, messages] of Object.entries(packs)) {
+    assert.equal(Object.keys(messages).length, 120, `${locale} shell pack size`);
+    for (const [messageId, translated] of Object.entries(messages)) {
+      assert.ok(translated.trim(), `${locale}/${messageId} is non-empty`);
+      const source = translateSurfaceMessage("pt-BR", messageId);
+      const placeholders = (value) => [...value.matchAll(/\\{([A-Za-z0-9_]+)\\}/g)]
+        .map((match) => match[1]).sort();
+      assert.deepEqual(placeholders(translated), placeholders(source), `${locale}/${messageId} placeholders`);
+      assert.equal(translateSurfaceMessage(locale, messageId), translated, `${locale}/${messageId} resolves`);
+    }
+    assert.equal(surfaceCatalogCoverage(locale).complete, false, `${locale} is not falsely marked complete`);
+  }
 });
 
 test("desktop shell is born in English when regional locale is English", () => {
@@ -115,6 +145,24 @@ test("desktop shell is born in English when regional locale is English", () => {
     /Aplicativos principais|>Arquivos<|>Seus arquivos<|Conectividade desconhecida/,
   );
   localization.dispose();
+});
+
+test("desktop shell renders the reviewed core chrome in Spanish, German and French", () => {
+  const cases = {
+    "es-ES": ["Aplicaciones principales", "Vista general"],
+    "de-DE": ["Hauptanwendungen", "Übersicht"],
+    "fr-FR": ["Applications principales", "Vue d’ensemble"],
+  };
+  for (const [locale, [railLabel, homeTitle]] of Object.entries(cases)) {
+    const localization = createSurfaceLocalization(preferenceRuntime(locale));
+    try {
+      const markup = createDesktopShellMarkup(localization);
+      assert.ok(markup.includes(`aria-label="${railLabel}"`), `${locale} rail label`);
+      assert.ok(markup.includes(homeTitle), `${locale} home title`);
+    } finally {
+      localization.dispose();
+    }
+  }
 });
 
 for (const locale of SURFACE_COMPLETE_LOCALES) {
@@ -274,12 +322,18 @@ test("thin Web boot catalog remains identical to the full localization owner", a
       assert.equal(translateSurfaceMessage(locale, id), catalog[id], `${locale} boot screen is localized`);
     }
   }
-  // es/de/fr cover only the boot screen; everything else keeps the source-locale fallback.
-  for (const locale of ["es-ES", "de-DE", "fr-FR"]) {
+  // Active shell controls use the reviewed locale pack; unreviewed Meridian
+  // demo copy continues to fall back to the canonical source string.
+  for (const [locale, expectedTitle] of Object.entries({
+    "es-ES": "Vista general",
+    "de-DE": "Übersicht",
+    "fr-FR": "Vue d’ensemble",
+  })) {
+    assert.equal(translateSurfaceMessage(locale, "shell.home.title"), expectedTitle);
     assert.equal(
-      translateSurfaceMessage(locale, "shell.home.title"),
-      translateSurfaceMessage("pt-BR", "shell.home.title"),
-      "Existing source-locale fallback is preserved outside the boot screen",
+      translateSurfaceMessage(locale, "meridian.text.0804"),
+      translateSurfaceMessage("pt-BR", "meridian.text.0804"),
+      `${locale} keeps unreviewed demo copy on the source fallback`,
     );
   }
   const main = await readFile(new URL("../system/composition/web/main.tsx", import.meta.url), "utf8");

@@ -12,10 +12,10 @@ export const SURFACE_BOOT_ENGLISH_MESSAGES = Object.freeze({
   "surface.boot.failed": "The interface could not be started",
 });
 
-// Boot-only coverage: these three locales are translated here (and merged
-// into surface.mjs's TABLES) so the boot screen matches the first-run
-// wizard's language set. The rest of the Surface shell catalog still falls
-// back to pt-BR for es-ES/de-DE/fr-FR until it gets the same treatment.
+// These three boot messages stay in a thin catalog for the Web entry's first
+// paint. The full Surface owner merges them with the reviewed active-shell
+// translations from catalog/shell-locales.mjs. Remaining catalog messages,
+// including unreviewed Meridian demonstration copy, still fall back to pt-BR.
 export const SURFACE_BOOT_SPANISH_MESSAGES = Object.freeze({
   "surface.boot.loadingSurface": "Cargando superficie…",
   "surface.boot.loadingApps": "Cargando aplicaciones…",
