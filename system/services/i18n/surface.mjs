@@ -1,6 +1,12 @@
 import {MERIDIAN_SOURCE_MESSAGES, MERIDIAN_ENGLISH_MESSAGES} from "./catalog/meridian.mjs";
 import { SIDEBAR_SOURCE_MESSAGES, SIDEBAR_ENGLISH_MESSAGES } from "./catalog/sidebar.mjs";
-import { SURFACE_BOOT_SOURCE_MESSAGES, SURFACE_BOOT_ENGLISH_MESSAGES } from "./catalog/boot.mjs";
+import {
+  SURFACE_BOOT_SOURCE_MESSAGES,
+  SURFACE_BOOT_ENGLISH_MESSAGES,
+  SURFACE_BOOT_SPANISH_MESSAGES,
+  SURFACE_BOOT_GERMAN_MESSAGES,
+  SURFACE_BOOT_FRENCH_MESSAGES,
+} from "./catalog/boot.mjs";
 import { LOCALIZATION_SCHEMA, assertLocalizationPort } from "../../contracts/localization.mjs";
 import { createLocaleProfile } from "../../contracts/locale-profile.mjs";
 import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.mjs";
@@ -552,9 +558,18 @@ const ENGLISH = Object.freeze({
   ...LOCAL_SESSION_ENGLISH_MESSAGES
 });
 
+// es-ES/de-DE/fr-FR are intentionally partial: only the boot-screen keys are
+// covered so far (see catalog/boot.mjs), matching the locales first-run lets
+// a person choose. Any other messageId in these locales falls back to the
+// pt-BR source string via translateSurfaceMessage, exactly as it did before
+// these entries existed. SURFACE_COMPLETE_LOCALES (near the top of this
+// file) is NOT updated to include them, since they are not fully translated.
 const TABLES = Object.freeze({
   [SURFACE_SOURCE_LOCALE]: SOURCE,
   [SURFACE_ENGLISH_TARGET_LOCALE]: ENGLISH,
+  "es-ES": Object.freeze({ ...SURFACE_BOOT_SPANISH_MESSAGES }),
+  "de-DE": Object.freeze({ ...SURFACE_BOOT_GERMAN_MESSAGES }),
+  "fr-FR": Object.freeze({ ...SURFACE_BOOT_FRENCH_MESSAGES }),
 });
 
 export function translateSurfaceMessage(locale, messageId, values = {}) {
