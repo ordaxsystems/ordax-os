@@ -18,6 +18,11 @@ import {
   SURFACE_SHELL_GERMAN_MESSAGES,
   SURFACE_SHELL_FRENCH_MESSAGES,
 } from "../system/services/i18n/catalog/shell-locales.mjs";
+import {
+  SURFACE_SETTINGS_PREFERENCE_SPANISH_MESSAGES,
+  SURFACE_SETTINGS_PREFERENCE_GERMAN_MESSAGES,
+  SURFACE_SETTINGS_PREFERENCE_FRENCH_MESSAGES,
+} from "../system/services/i18n/catalog/settings-preference-locales.mjs";
 
 function preferenceRuntime(initialLocale = "pt-BR") {
   let snapshot = Object.freeze({
@@ -107,18 +112,18 @@ test("catalog coverage marks only launch-complete Surface locales", () => {
   for (const locale of ["es-ES", "de-DE", "fr-FR"]) {
     const coverage = surfaceCatalogCoverage(locale);
     assert.equal(coverage.complete, false);
-    assert.equal(coverage.translated, 123, `${locale} includes boot plus reviewed shell strings`);
+    assert.equal(coverage.translated, 187, `${locale} includes boot, shell and preference strings`);
   }
 });
 
-test("reviewed shell translations preserve canonical ids and interpolation contracts", () => {
+test("reviewed shell and preference translations preserve canonical ids and interpolation contracts", () => {
   const packs = {
-    "es-ES": SURFACE_SHELL_SPANISH_MESSAGES,
-    "de-DE": SURFACE_SHELL_GERMAN_MESSAGES,
-    "fr-FR": SURFACE_SHELL_FRENCH_MESSAGES,
+    "es-ES": { ...SURFACE_SHELL_SPANISH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_SPANISH_MESSAGES },
+    "de-DE": { ...SURFACE_SHELL_GERMAN_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_GERMAN_MESSAGES },
+    "fr-FR": { ...SURFACE_SHELL_FRENCH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_FRENCH_MESSAGES },
   };
   for (const [locale, messages] of Object.entries(packs)) {
-    assert.equal(Object.keys(messages).length, 120, `${locale} shell pack size`);
+    assert.equal(Object.keys(messages).length, 184, `${locale} reviewed Surface pack size`);
     for (const [messageId, translated] of Object.entries(messages)) {
       assert.ok(translated.trim(), `${locale}/${messageId} is non-empty`);
       const source = translateSurfaceMessage("pt-BR", messageId);
