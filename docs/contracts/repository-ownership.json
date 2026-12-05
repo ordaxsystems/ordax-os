@@ -63,7 +63,12 @@
         "control-plane",
         "mcp-system-authority",
         "windows-mcp-installer",
-        "desktop-windows-shell"
+        "desktop-windows-shell",
+        "forge-product-source",
+        "forge-app-core",
+        "forge-project-mcp",
+        "forge-git-consumer",
+        "forge-product-ci-and-packaging"
       ]
     },
     "runtime": {
@@ -139,6 +144,30 @@
         "local-computer-control",
         "os-release-and-signing-authority"
       ]
+    },
+    "forge": {
+      "repo": "ordaxsystems/forge",
+      "owns": [
+        "forge-product-source",
+        "forge-app-core",
+        "forge-project-mcp",
+        "forge-git-consumer",
+        "forge-editions-pages-canvas",
+        "forge-task-run-memory-and-evidence",
+        "forge-product-ci-and-packaging"
+      ],
+      "must_not_own": [
+        "ordax-os-structural-services",
+        "identity",
+        "global-memory-authority",
+        "platform-grants",
+        "remote-oauth",
+        "control-plane",
+        "windows-device-host",
+        "computer-control-authority",
+        "runtime-owned-adapters",
+        "provider-connectors"
+      ]
     }
   },
   "legacy": {
@@ -169,7 +198,8 @@
     "windows_studio_is_optional_runtime_consumer": true,
     "windows_mcp_distribution_independent_of_studio": true,
     "desktop_consumes_os_composition_without_transitive_pins": true,
-    "desktop_shell_is_same_commit_os_module": true
+    "desktop_shell_is_same_commit_os_module": true,
+    "forge_product_has_independent_canonical_owner": true
   },
   "namespace_migration": {
     "status": "complete",

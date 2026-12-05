@@ -12,24 +12,24 @@ Este índice é o **roteador central de autoridade documental** de todo o ecossi
 
 1. Uma responsabilidade normativa = um documento/contrato proprietário; demais repos fazem referência por link, não por cópia ou paráfrase normativa concorrente.
 2. Quando existir contrato executável ou schema, ele prevalece sobre prosa conflitante. O código atual do owner e os testes/recibos determinam o comportamento implementado; planos e handoffs datados não representam status atual.
-3. A documentação do Desktop fica em `desktop/` e a do Site em `site/`, ambos na mesma `main` do OS. Os owners externos, como Runtime e Platform, continuam com documentação própria. O índice central aponta para cada autoridade.
+3. A documentação do Desktop fica em `desktop/` e a do Site em `site/`, ambos na mesma `main` do OS. Os owners externos, como Runtime, Platform e Forge, continuam com documentação própria. O índice central aponta para cada autoridade.
 4. Ao alterar contrato compartilhado: atualizar primeiro seu owner, validar consumidores compatíveis e corrigir referências afetadas. Não criar espelhos de contratos, novo repo de docs ou outra fila de migração.
 5. Links para arquivos removidos ou históricos devem ser substituídos pelo índice/estado canônico, sem destruir evidências históricas.
 
-**Diretório de documentação dos owners:** [Apps](https://github.com/ordaxsystems/ordax-apps/tree/main/docs) · [Runtime](https://github.com/ordaxsystems/ordax-runtime) · [Platform](https://github.com/ordaxsystems/ordax-platform) · [Desktop](https://github.com/ordaxsystems/ordax-os/tree/main/desktop) · [Surface](https://github.com/ordaxsystems/ordax-os/tree/main/system/surface) · [Site](https://github.com/ordaxsystems/ordax-os/tree/main/site).
+**Diretório de documentação dos owners:** [Apps](https://github.com/ordaxsystems/ordax-apps/tree/main/docs) · [Forge](https://github.com/ordaxsystems/forge/tree/main/docs) · [Runtime](https://github.com/ordaxsystems/ordax-runtime) · [Platform](https://github.com/ordaxsystems/ordax-platform) · [Desktop](https://github.com/ordaxsystems/ordax-os/tree/main/desktop) · [Surface](https://github.com/ordaxsystems/ordax-os/tree/main/system/surface) · [Site](https://github.com/ordaxsystems/ordax-os/tree/main/site).
 
 ## Regra de publicação documental — SSOT central, sem espelhos
 
 **O `ordax-os/docs/README.md` é o único ponto de descoberta e precedência das regras globais.** Qualquer nova regra que envolva dois ou mais repositórios, capabilities, segurança, grants, contratos públicos, update, release ou distribuição deve ser registrada no documento/contrato global existente indicado neste índice **antes** de ser aplicada a consumidores. Os demais repositórios **apontam por link** à regra; não republicam uma versão normativa do texto.
 
-Não confundir **documentação global de produto** com **documentação interna de implementação**. Código, schemas/API executáveis, testes, instruções de build, operações e documentos de design exclusivos de um componente permanecem no owner do componente. Esse material não tem precedência sobre política transversal; não há necessidade de replicar seus detalhes no OS. Quando uma regra nova tocar somente um componente, ela é local e não força atualização dos oito repositórios.
+Não confundir **documentação global de produto** com **documentação interna de implementação**. Código, schemas/API executáveis, testes, instruções de build, operações e documentos de design exclusivos de um componente permanecem no owner do componente. Esse material não tem precedência sobre política transversal; não há necessidade de replicar seus detalhes no OS. Quando uma regra nova tocar somente um componente, ela é local e não força atualização de todos os repositórios.
 
 **Mapa explícito de delegações locais (não são novos SSOT globais):**
 
 | Assunto | Autoridade transversal | Documentação local de implementação |
 | --- | --- | --- |
 | Apps / permissões / composição | [ownership](contracts/repository-ownership.json), [SDK](../sdk/app-sdk-v1/README.md) e [workflow](DEVELOPMENT-WORKFLOW.md) | [Apps](https://github.com/ordaxsystems/ordax-apps/tree/main/docs) |
-| Forge GPT-first / MCP / execução | [ownership](contracts/repository-ownership.json), [MCP](MCP-SYSTEM-CAPABILITIES.md), [fluxo de desenvolvimento](DEVELOPMENT-WORKFLOW.md) | [Forge: roteiro normativo central](forge/FORGE-GPT-FIRST-ADMINISTRADOR-ROADMAP.md); código, contratos e testes permanecem no Apps |
+| Forge GPT-first / MCP / execução | [ownership](contracts/repository-ownership.json), [MCP](MCP-SYSTEM-CAPABILITIES.md), [fluxo de desenvolvimento](DEVELOPMENT-WORKFLOW.md) | [Forge: roteiro normativo central](forge/FORGE-GPT-FIRST-ADMINISTRADOR-ROADMAP.md); [source, contratos, testes e CI](https://github.com/ordaxsystems/forge/tree/main/docs) pertencem a ordaxsystems/forge |
 | Runtime / ferramentas / acesso ao dispositivo | [remote control](REMOTE-CONTROL.md), [MCP](MCP-SYSTEM-CAPABILITIES.md), [ownership](contracts/repository-ownership.json) | [Runtime](https://github.com/ordaxsystems/ordax-runtime) |
 | OAuth / grants / dispatch remoto | [ownership](contracts/repository-ownership.json) e contratos de integração publicamente versionados | [Platform](https://github.com/ordaxsystems/ordax-platform) |
 | Surface / Desktop / Site | [ownership](contracts/repository-ownership.json), [composição](DEVELOPMENT-WORKFLOW.md), [releases](RELEASE-PIPELINE.md) | [Surface](https://github.com/ordaxsystems/ordax-os/tree/main/system/surface), [Desktop](https://github.com/ordaxsystems/ordax-os/tree/main/desktop), [Site](https://github.com/ordaxsystems/ordax-os/tree/main/site) |

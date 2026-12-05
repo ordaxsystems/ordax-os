@@ -12,7 +12,7 @@ class RepositoryOwnershipContractTests(unittest.TestCase):
 
     def test_canonical_modules_include_same_repo_surface_visual_owner(self):
         repos = self.contract["repositories"]
-        self.assertEqual(set(repos), {"platform", "surface", "apps", "runtime", "control_plane", "public_site", "desktop"})
+        self.assertEqual(set(repos), {"platform", "surface", "apps", "forge", "runtime", "control_plane", "public_site", "desktop"})
         self.assertEqual(repos["public_site"]["repo"], "ordaxsystems/ordax-os")
         self.assertIn("public-site-static-build-and-i18n", repos["public_site"]["owns"])
         self.assertIn("identity-backend", repos["public_site"]["must_not_own"])
@@ -36,7 +36,7 @@ class RepositoryOwnershipContractTests(unittest.TestCase):
         )
         repos = self.contract["repositories"]
         active = {record["repo"] for record in repos.values()}
-        self.assertEqual(active, {"ordaxsystems/ordax-os", "ordaxsystems/ordax-apps", "ordaxsystems/ordax-runtime", "ordaxsystems/ordax-platform"})
+        self.assertEqual(active, {"ordaxsystems/ordax-os", "ordaxsystems/ordax-apps", "ordaxsystems/forge", "ordaxsystems/ordax-runtime", "ordaxsystems/ordax-platform"})
         self.assertEqual(source["source_repository"], "ordaxsystems/ordax-os")
         self.assertIn(source["source_repository"], active)
         self.assertEqual(source["source_revision"], "same-os-commit")
