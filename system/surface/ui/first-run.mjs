@@ -1203,7 +1203,7 @@ export function mountFirstRunExperience(
       }
     } else {
       const label = step === "spaces"
-        ? "Continuar"
+        ? (selectedSpaces.size === 1 ? "Criar 1 Espaço" : `Criar ${selectedSpaces.size} Espaços`)
         : step === "ready"
         ? finishing ? "Salvando…" : productMode === "desktop" ? "Começar a usar o OrdaX" : "Entrar no OrdaX"
         : step === "welcome" ? "Começar"

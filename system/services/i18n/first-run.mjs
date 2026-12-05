@@ -1284,6 +1284,8 @@ function dynamic(locale, text) {
     if (chosenSpaces) return `${chosenSpaces[1]} selected`;
     const suggestedSpaces = text.match(/^(\d+) sugestões escolhidas; ainda não criadas$/);
     if (suggestedSpaces) return `${suggestedSpaces[1]} suggestions selected; not created yet`;
+    const createSpaces = text.match(/^Criar (\d+) Espaços?$/);
+    if (createSpaces) return `Create ${createSpaces[1]} Space${createSpaces[1] === "1" ? "" : "s"}`;
     if (text.startsWith("Senha de ")) return "Password for " + text.slice("Senha de ".length);
     if (text.startsWith("Conta autenticada como ")) return "Signed in as " + text.slice("Conta autenticada como ".length);
   }
@@ -1292,6 +1294,8 @@ function dynamic(locale, text) {
     if (chosenSpaces) return `${chosenSpaces[1]} seleccionados`;
     const suggestedSpaces = text.match(/^(\d+) sugestões escolhidas; ainda não criadas$/);
     if (suggestedSpaces) return `${suggestedSpaces[1]} sugerencias seleccionadas; aún no creadas`;
+    const createSpaces = text.match(/^Criar (\d+) Espaços?$/);
+    if (createSpaces) return `Crear ${createSpaces[1]} Espacio${createSpaces[1] === "1" ? "" : "s"}`;
     if (text.startsWith("Senha de ")) return "Contraseña de " + text.slice("Senha de ".length);
     if (text.startsWith("Conta autenticada como ")) return "Cuenta autenticada como " + text.slice("Conta autenticada como ".length);
   }
@@ -1300,6 +1304,8 @@ function dynamic(locale, text) {
     if (chosenSpaces) return `${chosenSpaces[1]} ausgewählt`;
     const suggestedSpaces = text.match(/^(\d+) sugestões escolhidas; ainda não criadas$/);
     if (suggestedSpaces) return `${suggestedSpaces[1]} Vorschläge ausgewählt; noch nicht erstellt`;
+    const createSpaces = text.match(/^Criar (\d+) Espaços?$/);
+    if (createSpaces) return createSpaces[1] === "1" ? "1 Bereich erstellen" : `${createSpaces[1]} Bereiche erstellen`;
     if (text.startsWith("Senha de ")) return "Passwort für " + text.slice("Senha de ".length);
     if (text.startsWith("Conta autenticada como ")) return "Angemeldet als " + text.slice("Conta autenticada como ".length);
   }
@@ -1308,6 +1314,8 @@ function dynamic(locale, text) {
     if (chosenSpaces) return `${chosenSpaces[1]} sélectionnés`;
     const suggestedSpaces = text.match(/^(\d+) sugestões escolhidas; ainda não criadas$/);
     if (suggestedSpaces) return `${suggestedSpaces[1]} suggestions sélectionnées ; pas encore créées`;
+    const createSpaces = text.match(/^Criar (\d+) Espaços?$/);
+    if (createSpaces) return `Créer ${createSpaces[1]} Espace${createSpaces[1] === "1" ? "" : "s"}`;
     if (text.startsWith("Senha de ")) return "Mot de passe pour " + text.slice("Senha de ".length);
     if (text.startsWith("Conta autenticada como ")) return "Connecté en tant que " + text.slice("Conta autenticada como ".length);
   }
