@@ -28,6 +28,11 @@ import {
   SURFACE_SETTINGS_SECTION_GERMAN_MESSAGES,
   SURFACE_SETTINGS_SECTION_FRENCH_MESSAGES,
 } from "../system/services/i18n/catalog/settings-section-locales.mjs";
+import {
+  SURFACE_SETTINGS_HOST_SPANISH_MESSAGES,
+  SURFACE_SETTINGS_HOST_GERMAN_MESSAGES,
+  SURFACE_SETTINGS_HOST_FRENCH_MESSAGES,
+} from "../system/services/i18n/catalog/settings-host-locales.mjs";
 
 function preferenceRuntime(initialLocale = "pt-BR") {
   let snapshot = Object.freeze({
@@ -117,18 +122,18 @@ test("catalog coverage marks only launch-complete Surface locales", () => {
   for (const locale of ["es-ES", "de-DE", "fr-FR"]) {
     const coverage = surfaceCatalogCoverage(locale);
     assert.equal(coverage.complete, false);
-    assert.equal(coverage.translated, 209, `${locale} includes boot, shell, settings and preference strings`);
+    assert.equal(coverage.translated, 265, `${locale} includes boot, shell, settings, preferences and host controls`);
   }
 });
 
-test("reviewed shell, settings and preference translations preserve canonical ids and interpolation contracts", () => {
+test("reviewed shell, settings and host-control translations preserve canonical ids and interpolation contracts", () => {
   const packs = {
-    "es-ES": { ...SURFACE_SHELL_SPANISH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_SPANISH_MESSAGES, ...SURFACE_SETTINGS_SECTION_SPANISH_MESSAGES },
-    "de-DE": { ...SURFACE_SHELL_GERMAN_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_GERMAN_MESSAGES, ...SURFACE_SETTINGS_SECTION_GERMAN_MESSAGES },
-    "fr-FR": { ...SURFACE_SHELL_FRENCH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_FRENCH_MESSAGES, ...SURFACE_SETTINGS_SECTION_FRENCH_MESSAGES },
+    "es-ES": { ...SURFACE_SHELL_SPANISH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_SPANISH_MESSAGES, ...SURFACE_SETTINGS_SECTION_SPANISH_MESSAGES, ...SURFACE_SETTINGS_HOST_SPANISH_MESSAGES },
+    "de-DE": { ...SURFACE_SHELL_GERMAN_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_GERMAN_MESSAGES, ...SURFACE_SETTINGS_SECTION_GERMAN_MESSAGES, ...SURFACE_SETTINGS_HOST_GERMAN_MESSAGES },
+    "fr-FR": { ...SURFACE_SHELL_FRENCH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_FRENCH_MESSAGES, ...SURFACE_SETTINGS_SECTION_FRENCH_MESSAGES, ...SURFACE_SETTINGS_HOST_FRENCH_MESSAGES },
   };
   for (const [locale, messages] of Object.entries(packs)) {
-    assert.equal(Object.keys(messages).length, 206, `${locale} reviewed Surface pack size`);
+    assert.equal(Object.keys(messages).length, 262, `${locale} reviewed Surface pack size`);
     for (const [messageId, translated] of Object.entries(messages)) {
       assert.ok(translated.trim(), `${locale}/${messageId} is non-empty`);
       const source = translateSurfaceMessage("pt-BR", messageId);
