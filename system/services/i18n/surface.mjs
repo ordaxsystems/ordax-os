@@ -32,6 +32,11 @@ import {
   SURFACE_NETWORK_GERMAN_MESSAGES,
   SURFACE_NETWORK_FRENCH_MESSAGES,
 } from "./catalog/network-locales.mjs";
+import {
+  SURFACE_NOTIFICATIONS_SPANISH_MESSAGES,
+  SURFACE_NOTIFICATIONS_GERMAN_MESSAGES,
+  SURFACE_NOTIFICATIONS_FRENCH_MESSAGES,
+} from "./catalog/notifications-locales.mjs";
 import { LOCALIZATION_SCHEMA, assertLocalizationPort } from "../../contracts/localization.mjs";
 import { createLocaleProfile } from "../../contracts/locale-profile.mjs";
 import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.mjs";
@@ -584,15 +589,15 @@ const ENGLISH = Object.freeze({
 });
 
 // The three additional locales remain partial until the full catalog is
-// reviewed. Boot, active shell controls, settings navigation/preferences,
-// physical display/audio/keyboard controls and network status/management are
-// translated; remaining messages, including demo-only Meridian copy, fall back.
+// reviewed. Boot, active shell controls, settings, physical host controls,
+// network status/management and notifications are translated; remaining
+// messages, including demo-only Meridian copy, use the source fallback.
 const TABLES = Object.freeze({
   [SURFACE_SOURCE_LOCALE]: SOURCE,
   [SURFACE_ENGLISH_TARGET_LOCALE]: ENGLISH,
-  "es-ES": Object.freeze({ ...SURFACE_BOOT_SPANISH_MESSAGES, ...SURFACE_SHELL_SPANISH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_SPANISH_MESSAGES, ...SURFACE_SETTINGS_SECTION_SPANISH_MESSAGES, ...SURFACE_SETTINGS_HOST_SPANISH_MESSAGES, ...SURFACE_NETWORK_SPANISH_MESSAGES }),
-  "de-DE": Object.freeze({ ...SURFACE_BOOT_GERMAN_MESSAGES, ...SURFACE_SHELL_GERMAN_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_GERMAN_MESSAGES, ...SURFACE_SETTINGS_SECTION_GERMAN_MESSAGES, ...SURFACE_SETTINGS_HOST_GERMAN_MESSAGES, ...SURFACE_NETWORK_GERMAN_MESSAGES }),
-  "fr-FR": Object.freeze({ ...SURFACE_BOOT_FRENCH_MESSAGES, ...SURFACE_SHELL_FRENCH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_FRENCH_MESSAGES, ...SURFACE_SETTINGS_SECTION_FRENCH_MESSAGES, ...SURFACE_SETTINGS_HOST_FRENCH_MESSAGES, ...SURFACE_NETWORK_FRENCH_MESSAGES }),
+  "es-ES": Object.freeze({ ...SURFACE_BOOT_SPANISH_MESSAGES, ...SURFACE_SHELL_SPANISH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_SPANISH_MESSAGES, ...SURFACE_SETTINGS_SECTION_SPANISH_MESSAGES, ...SURFACE_SETTINGS_HOST_SPANISH_MESSAGES, ...SURFACE_NETWORK_SPANISH_MESSAGES, ...SURFACE_NOTIFICATIONS_SPANISH_MESSAGES }),
+  "de-DE": Object.freeze({ ...SURFACE_BOOT_GERMAN_MESSAGES, ...SURFACE_SHELL_GERMAN_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_GERMAN_MESSAGES, ...SURFACE_SETTINGS_SECTION_GERMAN_MESSAGES, ...SURFACE_SETTINGS_HOST_GERMAN_MESSAGES, ...SURFACE_NETWORK_GERMAN_MESSAGES, ...SURFACE_NOTIFICATIONS_GERMAN_MESSAGES }),
+  "fr-FR": Object.freeze({ ...SURFACE_BOOT_FRENCH_MESSAGES, ...SURFACE_SHELL_FRENCH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_FRENCH_MESSAGES, ...SURFACE_SETTINGS_SECTION_FRENCH_MESSAGES, ...SURFACE_SETTINGS_HOST_FRENCH_MESSAGES, ...SURFACE_NETWORK_FRENCH_MESSAGES, ...SURFACE_NOTIFICATIONS_FRENCH_MESSAGES }),
 });
 
 export function translateSurfaceMessage(locale, messageId, values = {}) {
