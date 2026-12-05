@@ -135,6 +135,3 @@ int main(void) {
     puts("ORDAX_STATE_IMAGE_ROLLBACK_UNIT=PASS rollback_and_ftruncate_fsync_syncfs_failure_retries");
     return 0;
 }
-
-
-[executed on device: DESKTOP-4UFL03B (7d273a8b-fe66-4d07-b71a-a84b201fe555)]
