@@ -1444,75 +1444,6 @@
   .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-prompt p { flex-basis:calc(100% - 54px); }
   .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-describe { margin-inline-start:50px; }
 }
-@container (min-width: 621px) {
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-body {
-    inset:clamp(110px,15vh,220px) clamp(24px,6.5vw,190px) clamp(145px,18vh,190px);
-    display:flex; flex-direction:column; align-items:stretch; gap:18px; overflow:auto;
-  }
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-header {
-    flex:none; max-width:none; margin:0;
-  }
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-spaces {
-    flex:none; display:grid; gap:10px;
-  }
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-spaces-count {
-    position:static; justify-self:end; align-self:end; margin:0; text-align:right;
-  }
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-space-cards {
-    grid-template-columns:repeat(5,minmax(0,1fr)); gap:clamp(8px,1vw,20px);
-  }
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-space-card {
-    min-height:clamp(200px,32vh,570px); padding:clamp(10px,1.5vw,24px);
-  }
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-space-card[data-selected="true"] {
-    padding:clamp(7px,calc(1.5vw - 3px),21px);
-  }
-}
-@container (min-width: 1051px) {
-  .ordax-first-run[data-first-run-step="network"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-header h1 {
-    font-size:clamp(3rem,4vw,6rem);
-  }
-}
-@media (min-width: 621px) and (max-height: 820px) {
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-body {
-    inset:clamp(96px,13vh,200px) clamp(24px,6.5vw,190px) clamp(110px,14vh,150px); gap:12px;
-  }
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-space-card {
-    min-height:clamp(200px,29vh,240px);
-  }
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-spaces-prompt {
-    margin-top:10px; padding:10px 14px;
-  }
-  .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-spaces-aura-icon {
-    width:42px; height:42px; border-radius:14px;
-  }
-  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-body {
-    inset:clamp(88px,12vh,140px) clamp(24px,6.7vw,194px) clamp(76px,10vh,130px);
-  }
-  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-ready-panel {
-    gap:8px; padding:16px;
-  }
-  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-summary dt,
-  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-summary dd {
-    padding:4px 2px; line-height:1.25;
-  }
-  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-ready-space {
-    min-height:clamp(58px,8vh,84px); padding:8px; border-radius:12px;
-  }
-  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-system-terms,
-  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-essentials {
-    gap:6px; padding:9px 11px;
-  }
-  .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-system-terms-choice {
-    font-size:.78rem; line-height:1.35;
-  }
-}
-.ordax-first-run[data-first-run-step="network"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-body .ordax-first-run-header h1 {
-  font-size:clamp(2.7rem,4vw,6rem);
-}
-.ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-shell .ordax-first-run-card .ordax-first-run-body .ordax-first-run-header p {
-  max-width:none; font-size:clamp(1.05rem,1.35vw,1.65rem); line-height:1.35;
-}
 .ordax-first-run[data-first-run-step="network"] .ordax-first-run-network-unavailable {
   grid-template-columns:40px minmax(0,1fr); align-items:center; column-gap:14px; row-gap:5px;
   min-height:108px; padding:20px; border-inline-start-width:1px; background:rgb(244 239 222 / 9%);
@@ -1615,110 +1546,421 @@
   }
 }
 
-/* ── Aura · fidelity to the PrimeiroUso3 concept (1440×900) ──────────────────────────
-   Every selector carries the same `:not([data-first-run-step="welcome"])` prefix as the shared
-   first-run rules so it actually wins the cascade (earlier Aura overrides lost to them).
-   Sizes are the concept's pixels × --a, which is 1px at 1440×900 and scales with the window. */
+/* ════════════════════════════════════════════════════════════════════════════════════════
+   First Run · single source of truth for scale (desktop-first)
+   ────────────────────────────────────────────────────────────────────────────────────────
+   Every first-run screen sizes itself from these tokens, taken from the concept artboards
+   (PrimeiroUso*, 1440×900). --fr-u is 1px at 1440×900 and follows the window between 0.82px
+   and 1.5px, bounded by width and height so a screen never outgrows its viewport.
+   Screens pick roles (title, lead, heading, body…); breakpoints only redefine tokens/layout.
+   Selectors use the same `:not([data-first-run-step="welcome"])` weight as the shared
+   first-run rules so this section wins the cascade without !important.
+   ════════════════════════════════════════════════════════════════════════════════════════ */
+.ordax-first-run > .ordax-first-run-shell {
+  --fr-u:clamp(.82px, min(.069444cqw, .11111vh), 1.5px);
+
+  /* Type — each title size travels with its lead paragraph. */
+  --fr-type-display:calc(96 * var(--fr-u));      --fr-type-display-lead:calc(22 * var(--fr-u));
+  --fr-type-hero:calc(72 * var(--fr-u));         --fr-type-hero-lead:calc(20 * var(--fr-u));
+  --fr-type-title:calc(56 * var(--fr-u));        --fr-type-title-lead:calc(19 * var(--fr-u));
+  --fr-type-title-s:calc(46 * var(--fr-u));      --fr-type-title-s-lead:calc(17 * var(--fr-u));
+  --fr-type-card:calc(21 * var(--fr-u));
+  --fr-type-heading:calc(20 * var(--fr-u));
+  --fr-type-brand:calc(18 * var(--fr-u));
+  --fr-type-cta:calc(16 * var(--fr-u));
+  --fr-type-field:calc(15 * var(--fr-u));
+  --fr-type-body:calc(14 * var(--fr-u));
+  --fr-type-small:calc(13 * var(--fr-u));
+  --fr-type-caption:calc(12 * var(--fr-u));
+  --fr-type-overline:calc(11 * var(--fr-u));
+
+  /* Controls, icons, radii and spacing. */
+  --fr-ctl-xl:calc(56 * var(--fr-u));
+  --fr-ctl-l:calc(52 * var(--fr-u));
+  --fr-ctl:calc(50 * var(--fr-u));
+  --fr-ctl-m:calc(48 * var(--fr-u));
+  --fr-ctl-s:calc(40 * var(--fr-u));
+  --fr-icon-box:calc(40 * var(--fr-u));
+  --fr-icon:calc(18 * var(--fr-u));
+  --fr-emblem:calc(84 * var(--fr-u));
+  --fr-radius-panel:calc(26 * var(--fr-u));
+  --fr-radius-card:calc(22 * var(--fr-u));
+  --fr-radius-tile:calc(18 * var(--fr-u));
+  --fr-radius-ctl:calc(16 * var(--fr-u));
+  --fr-radius-field:calc(14 * var(--fr-u));
+  --fr-radius-chip:calc(12 * var(--fr-u));
+  --fr-space-xs:calc(6 * var(--fr-u));
+  --fr-space-s:calc(10 * var(--fr-u));
+  --fr-space-m:calc(12 * var(--fr-u));
+  --fr-space-l:calc(16 * var(--fr-u));
+  --fr-space-xl:calc(22 * var(--fr-u));
+
+  /* Page layout. */
+  --fr-bar-h:calc(94 * var(--fr-u));
+  --fr-bar-x:calc(56 * var(--fr-u));
+  --fr-foot-y:calc(30 * var(--fr-u));
+  --fr-page-x:calc(96 * var(--fr-u));
+  --fr-page-top:calc(150 * var(--fr-u));
+  --fr-page-bottom:calc(84 * var(--fr-u));
+  --fr-hero-w:calc(520 * var(--fr-u));
+  --fr-hero-offset:calc(40 * var(--fr-u));
+  --fr-panel-w:calc(500 * var(--fr-u));
+  --fr-panel-pad:calc(24 * var(--fr-u)) calc(26 * var(--fr-u));
+
+  /* Surfaces. */
+  --fr-ink:#f6f3e7;
+  --fr-lead-ink:#dfe4f2;
+  --fr-muted:#cfc6b8;
+  --fr-peach:#e7a17f;
+  --fr-peach-ink:#ffd9c4;
+  --fr-safe:#b9d9b5;
+  --fr-glass:#141b17a6;
+  --fr-glass-line:#ffffff24;
+  --fr-line:#ffffff1a;
+  --fr-fill:#ffffff14;
+  --fr-fill-strong:#ffffff1f;
+}
+
+/* ── Top bar and page footer (all screens) ─────────────────────────────────────────────── */
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-progress,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-progress {
+  height:var(--fr-bar-h); min-height:0; padding:0 var(--fr-bar-x); gap:calc(24 * var(--fr-u));
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-brand strong,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-brand strong {
+  font-size:var(--fr-type-brand); font-weight:700; letter-spacing:-.02em;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-brand-mark,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-brand-mark { gap:var(--fr-space-s); }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-brand-globe,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-brand-globe svg,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-brand-globe,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-brand-globe svg {
+  width:calc(22 * var(--fr-u)); height:calc(22 * var(--fr-u));
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps {
+  justify-content:flex-end; gap:var(--fr-space-xl);
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps li,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps li,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps li[data-state="current"],
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps li[data-state="current"] {
+  min-height:calc(26 * var(--fr-u)); padding:0 0 0 calc(36 * var(--fr-u));
+  font-size:var(--fr-type-small); line-height:1.2;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps li[data-state="current"],
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps li[data-state="current"] { font-weight:600; }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps li::before,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps li::before {
+  top:50%; inset-inline-start:0; transform:translateY(-50%);
+  width:calc(26 * var(--fr-u)); height:calc(26 * var(--fr-u)); font-size:var(--fr-type-caption); font-weight:700;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps li[data-state]::before,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps li[data-state]::before {
+  font-size:var(--fr-type-caption);
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-guidance,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-guidance {
+  inset:auto var(--fr-bar-x) var(--fr-foot-y) auto; font-size:var(--fr-type-small);
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-welcome-meta,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-welcome-meta {
+  inset:auto auto var(--fr-foot-y) var(--fr-bar-x); gap:calc(14 * var(--fr-u)); font-size:var(--fr-type-small);
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-welcome-meta span,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-welcome-meta span { gap:calc(8 * var(--fr-u)); }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-welcome-meta svg,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-welcome-meta svg {
+  width:calc(15 * var(--fr-u)); height:calc(15 * var(--fr-u));
+}
+
+/* ── Hero roles: each screen chooses a title tier; size and lead follow from it ────────── */
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
+  --fr-title:var(--fr-type-title); --fr-lead:var(--fr-type-title-lead);
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
+  --fr-title:var(--fr-type-title-s); --fr-lead:var(--fr-type-title-s-lead);
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
+  --fr-title:var(--fr-type-hero); --fr-lead:var(--fr-type-hero-lead);
+}
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-body {
+  --fr-title:var(--fr-type-display); --fr-lead:var(--fr-type-display-lead);
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-header h1,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-header h1 {
+  max-width:none; margin:0; color:var(--fr-ink);
+  font-size:var(--fr-title); font-weight:600; letter-spacing:-.035em; line-height:1.02; text-wrap:balance;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-header p,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-header p {
+  max-width:none; margin:0; color:var(--fr-lead-ink);
+  font-size:var(--fr-lead); line-height:1.5; text-wrap:pretty;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-eyebrow {
+  display:block; color:var(--fr-peach);
+  font-size:var(--fr-type-small); font-weight:600; letter-spacing:.08em; text-transform:uppercase;
+}
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-eyebrow,
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-eyebrow,
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-eyebrow { display:none; }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-emblem {
+  display:grid; place-items:center; flex:none;
+  width:var(--fr-emblem); height:var(--fr-emblem); margin:0;
+  border-radius:var(--fr-radius-panel); font-size:calc(40 * var(--fr-u));
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-emblem svg {
+  width:calc(40 * var(--fr-u)); height:calc(40 * var(--fr-u)); stroke-width:2;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-emblem {
+  background:#a44426; color:#fffaf5;
+  box-shadow:0 0 0 calc(10 * var(--fr-u)) #a444262e, 0 0 calc(80 * var(--fr-u)) #e7a17f66;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-ready-emblem {
+  background:var(--fr-ink); color:#272e2b;
+  box-shadow:0 0 0 calc(10 * var(--fr-u)) #f6f3e71f;
+}
+
+/* ── Panel screens (Rede, Conta, Proteção, Aura, Pronto): hero left, glass panel right ─── */
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
+  inset:var(--fr-page-top) var(--fr-page-x) var(--fr-page-bottom);
+  display:grid;
+  grid-template-columns:minmax(0, var(--fr-hero-w)) minmax(24px, 1fr) minmax(0, var(--fr-panel-w));
+  grid-template-rows:auto 1fr;
+  column-gap:0; row-gap:0; align-items:start; align-content:start;
+  overflow:auto;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-header {
+  grid-column:1; grid-row:1; align-self:start;
+  display:flex; flex-direction:column; align-items:flex-start; gap:var(--fr-space-l);
+  max-width:none; margin:var(--fr-hero-offset) 0 0;
+}
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-body,
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
+  --fr-hero-offset:calc(20 * var(--fr-u));
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel {
+  grid-column:3; grid-row:1 / span 2; align-self:start;
+  box-sizing:border-box; width:100%; max-height:none; min-height:0; overflow:visible;
+  display:flex; flex-direction:column; gap:var(--fr-space-m);
+  margin:0; padding:var(--fr-panel-pad);
+  border:1px solid var(--fr-glass-line); border-radius:var(--fr-radius-panel);
+  background:var(--fr-glass); -webkit-backdrop-filter:blur(22px) saturate(140%); backdrop-filter:blur(22px) saturate(140%);
+  box-shadow:0 calc(30 * var(--fr-u)) calc(80 * var(--fr-u)) #000a;
+  color:var(--fr-ink); font-size:var(--fr-type-body); line-height:1.45;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel > .ordax-first-run-panel-title,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > h2 {
+  margin:0; padding:0; border:0; color:var(--fr-ink);
+  font-size:var(--fr-type-heading); font-weight:600; line-height:1.3; letter-spacing:normal;
+}
+
+/* Panel actions: Voltar (glass) · optional quiet action · primary takes the remaining width. */
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel > .ordax-first-run-footer,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer {
+  position:static; display:flex; flex-direction:row; flex-wrap:nowrap; align-items:stretch; justify-content:flex-start;
+  gap:var(--fr-space-s); min-height:0; margin:calc(4 * var(--fr-u)) 0 0; padding:0;
+  border:0; background:transparent;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel > .ordax-first-run-footer .ordax-first-run-action,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer .ordax-first-run-action {
+  display:inline-flex; align-items:center; justify-content:center; gap:calc(8 * var(--fr-u));
+  box-sizing:border-box; width:auto; height:var(--fr-ctl); min-height:0; min-width:0; margin:0;
+  padding:0 calc(18 * var(--fr-u)); border-radius:var(--fr-radius-ctl);
+  font-size:var(--fr-type-body); line-height:1; white-space:nowrap;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel > .ordax-first-run-footer .ordax-first-run-action[data-first-run-action="back"],
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer .ordax-first-run-action[data-first-run-action="back"] {
+  flex:none; margin-inline-end:0;
+  border:1px solid var(--fr-glass-line); background:var(--fr-glass); color:var(--fr-ink); font-weight:400;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel > .ordax-first-run-footer .ordax-first-run-action-quiet,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer .ordax-first-run-action-quiet {
+  flex:none; padding:0 calc(16 * var(--fr-u)); border:0; background:transparent; color:var(--fr-muted); font-weight:400;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel > .ordax-first-run-footer .ordax-first-run-action-primary,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer .ordax-first-run-action-primary {
+  flex:1; padding:0 calc(24 * var(--fr-u)); border:0; background:var(--fr-ink); color:#272e2b; font-weight:700;
+}
+
+/* Fields, notices and inline buttons used inside panels. */
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-form { gap:var(--fr-space-m); }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-field { gap:var(--fr-space-xs); }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-field > span,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-field > label,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-credentials .ordax-first-run-field > span {
+  color:var(--fr-muted); font-size:var(--fr-type-small); font-weight:400; letter-spacing:0; text-transform:none;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-field input,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-field select {
+  box-sizing:border-box; height:var(--fr-ctl-m); min-height:0; padding:0 calc(14 * var(--fr-u));
+  border:1px solid var(--fr-glass-line); border-radius:var(--fr-radius-field);
+  background:var(--fr-fill); color:var(--fr-ink); font:inherit; font-size:var(--fr-type-field);
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-password-row { gap:var(--fr-space-s); }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-password-row .ordax-first-run-action,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-form .ordax-first-run-action,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-account-actions .ordax-first-run-action {
+  height:var(--fr-ctl-s); min-height:0; padding:0 calc(14 * var(--fr-u));
+  border-radius:var(--fr-radius-chip); font-size:var(--fr-type-body);
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-status,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-note,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-error,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-empty,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-availability {
+  margin:0; padding:calc(12 * var(--fr-u)) calc(14 * var(--fr-u)); border-radius:var(--fr-radius-field);
+  font-size:var(--fr-type-small); line-height:1.45;
+}
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-availability > strong { font-size:var(--fr-type-body); font-weight:600; }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-availability p { font-size:var(--fr-type-small); }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-legal > strong { font-size:var(--fr-type-small); }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-legal > p,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-legal-links a,
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-legal-acceptance { font-size:var(--fr-type-caption); }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-legal {
+  gap:var(--fr-space-s); padding:calc(12 * var(--fr-u)) calc(14 * var(--fr-u)); border-radius:var(--fr-radius-field);
+}
+
+/* ── Rede ──────────────────────────────────────────────────────────────────────────────── */
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-toolbar {
+  margin:0; padding:0 0 var(--fr-space-m); gap:var(--fr-space-s); border:0; border-bottom:1px solid var(--fr-line);
+}
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-current { gap:calc(2 * var(--fr-u)); }
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-current span { color:var(--fr-muted); font-size:var(--fr-type-caption); }
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-current strong { font-size:var(--fr-type-field); font-weight:600; }
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-toolbar .ordax-first-run-action {
+  height:calc(32 * var(--fr-u)); min-height:0; padding:0 calc(12 * var(--fr-u));
+  border:1px solid var(--fr-glass-line); border-radius:calc(10 * var(--fr-u));
+  background:var(--fr-fill); color:var(--fr-ink); font-size:var(--fr-type-caption); font-weight:600;
+}
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-list { margin:0; gap:var(--fr-space-s); }
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-network-list .ordax-first-run-action {
+  min-height:var(--fr-ctl-xl); height:auto; padding:calc(9 * var(--fr-u)) calc(14 * var(--fr-u)); gap:calc(2 * var(--fr-u));
+  border:1px solid transparent; border-radius:var(--fr-radius-field);
+  background:var(--fr-fill); color:var(--fr-ink); font-size:var(--fr-type-body); font-weight:600;
+}
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-network-list .ordax-first-run-action[data-selected="true"] {
+  background:var(--fr-ink); color:#272e2b;
+}
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-list small { font-size:var(--fr-type-caption); font-weight:400; }
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-connect {
+  margin:0; padding:var(--fr-space-m) 0 0; gap:var(--fr-space-s); border-top:1px solid var(--fr-line);
+}
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-connect .ordax-first-run-action-primary {
+  height:var(--fr-ctl-s); min-height:0; padding:0 calc(14 * var(--fr-u)); border:0; border-radius:calc(11 * var(--fr-u));
+  background:var(--fr-peach); color:#291d17; font-size:var(--fr-type-body); font-weight:700;
+}
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-unavailable {
+  grid-template-columns:var(--fr-icon-box) minmax(0,1fr); column-gap:calc(14 * var(--fr-u)); row-gap:calc(4 * var(--fr-u));
+  min-height:0; padding:var(--fr-space-l); border-radius:var(--fr-radius-tile);
+}
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-unavailable-icon {
+  width:var(--fr-icon-box); height:var(--fr-icon-box); border-radius:var(--fr-radius-chip);
+}
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-unavailable-icon svg { width:calc(20 * var(--fr-u)); height:calc(20 * var(--fr-u)); }
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-unavailable > strong { font-size:var(--fr-type-body); }
+.ordax-first-run[data-first-run-step="network"]:not([data-first-run-step="welcome"]) .ordax-first-run-network-unavailable > p { font-size:var(--fr-type-small); }
+
+/* ── Conta ─────────────────────────────────────────────────────────────────────────────── */
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account-devices { gap:var(--fr-space-s); margin:0; }
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account-device {
+  min-height:0; gap:calc(8 * var(--fr-u)); padding:calc(8 * var(--fr-u)) calc(12 * var(--fr-u));
+  border:1px solid var(--fr-glass-line); border-radius:999px; background:var(--fr-glass); font-size:var(--fr-type-small);
+}
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account-device svg { width:calc(16 * var(--fr-u)); height:calc(16 * var(--fr-u)); }
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-local-choice,
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-sign-in,
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account {
+  gap:calc(14 * var(--fr-u)); margin:0; padding:var(--fr-space-l);
+  border:1px solid var(--fr-glass-line); border-radius:var(--fr-radius-tile); background:var(--fr-fill);
+}
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-local-copy { gap:calc(2 * var(--fr-u)); }
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-local-copy strong,
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-sign-in-heading,
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account-identity > strong {
+  font-size:var(--fr-type-field); font-weight:600;
+}
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-local-copy p,
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account-help,
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account p,
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account-link,
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account-documents summary {
+  margin:0; color:var(--fr-muted); font-size:var(--fr-type-small);
+}
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-connected { font-size:var(--fr-type-caption); }
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account-documents { margin:0; padding-top:var(--fr-space-m); }
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account-documents p { font-size:var(--fr-type-caption); }
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-account-actions { gap:var(--fr-space-s); margin:0; }
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-avatar {
+  width:var(--fr-ctl-m); height:var(--fr-ctl-m); font-size:var(--fr-type-heading);
+}
+.ordax-first-run[data-first-run-step="account"]:not([data-first-run-step="welcome"]) .ordax-first-run-form.ordax-first-run-credentials { gap:var(--fr-space-m); }
+
+/* ── Proteção ──────────────────────────────────────────────────────────────────────────── */
+.ordax-first-run[data-first-run-step="security"]:not([data-first-run-step="welcome"]) .ordax-first-run-security-help { margin:0; color:var(--fr-muted); font-size:var(--fr-type-small); }
+.ordax-first-run[data-first-run-step="security"]:not([data-first-run-step="welcome"]) .ordax-first-run-security-methods { gap:var(--fr-space-s); }
+.ordax-first-run[data-first-run-step="security"]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-security-method {
+  min-height:0; height:auto; padding:calc(14 * var(--fr-u)); gap:calc(8 * var(--fr-u));
+  border:0; border-radius:var(--fr-radius-ctl); background:var(--fr-fill); color:var(--fr-ink);
+  box-shadow:inset 0 0 0 1px var(--fr-glass-line); font-size:var(--fr-type-body); font-weight:600;
+}
+.ordax-first-run[data-first-run-step="security"]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-security-method[data-selected="true"] {
+  padding:calc(14 * var(--fr-u)); border:0; background:var(--fr-ink); color:#272e2b; box-shadow:inset 0 0 0 3px var(--fr-peach);
+}
+.ordax-first-run[data-first-run-step="security"]:not([data-first-run-step="welcome"]) .ordax-first-run-security-method strong { font-size:var(--fr-type-body); font-weight:600; }
+.ordax-first-run[data-first-run-step="security"]:not([data-first-run-step="welcome"]) .ordax-first-run-security-method > span:last-child { font-size:var(--fr-type-caption); font-weight:400; line-height:1.35; }
+.ordax-first-run[data-first-run-step="security"]:not([data-first-run-step="welcome"]) .ordax-first-run-security-method-icon { width:calc(24 * var(--fr-u)); height:calc(24 * var(--fr-u)); }
+.ordax-first-run[data-first-run-step="security"]:not([data-first-run-step="welcome"]) .ordax-first-run-security-method-icon svg { width:calc(20 * var(--fr-u)); height:calc(20 * var(--fr-u)); }
+.ordax-first-run[data-first-run-step="security"]:not([data-first-run-step="welcome"]) .ordax-first-run-security-panel .ordax-first-run-field input {
+  height:var(--fr-ctl-xl); font-size:calc(22 * var(--fr-u)); letter-spacing:.4em;
+}
+
+/* ── Aura ──────────────────────────────────────────────────────────────────────────────── */
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"])::before {
   background:linear-gradient(90deg,#070a14f2 0%,#070a14b3 50%,#070a1440 100%);
 }
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
-  --a:clamp(.82px, min(.069444cqw, .11111vh), 1.5px);
-  inset:calc(150 * var(--a)) calc(96 * var(--a)) calc(84 * var(--a));
-  display:grid;
-  grid-template-columns:minmax(0, calc(520 * var(--a))) minmax(24px, 1fr) minmax(0, calc(520 * var(--a)));
-  grid-template-rows:auto 1fr;
-  column-gap:0; row-gap:0;
-  align-items:start;
-  overflow:auto;
-}
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-header {
-  grid-column:1; grid-row:1; align-self:start;
-  display:flex; flex-direction:column; align-items:flex-start; gap:calc(18 * var(--a));
-  margin:calc(20 * var(--a)) 0 0; max-width:none;
-}
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-emblem {
-  display:grid; place-items:center; flex:none;
-  width:calc(84 * var(--a)); height:calc(84 * var(--a));
-  margin:0; border-radius:calc(26 * var(--a));
-  background:#a44426; color:#fffaf5;
-  box-shadow:0 0 0 calc(10 * var(--a)) #a444262e, 0 0 calc(80 * var(--a)) #e7a17f66;
-}
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-emblem svg {
-  width:calc(40 * var(--a)); height:calc(40 * var(--a)); stroke-width:2;
-}
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-header h1 {
-  margin:0; color:#f6f3e7;
-  font-size:calc(54 * var(--a)); font-weight:600; letter-spacing:-.035em; line-height:1.02;
-}
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-header p {
-  margin:0; max-width:none; color:#dfe4f2;
-  font-size:calc(19 * var(--a)); line-height:1.5;
-}
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-example {
   grid-column:1; grid-row:2; align-self:start;
-  margin:calc(18 * var(--a)) 0 0;
-  padding:calc(16 * var(--a)) calc(18 * var(--a));
-  border:1px solid #ffffff24; border-radius:calc(18 * var(--a));
-  background:#141b17a6; -webkit-backdrop-filter:blur(22px) saturate(140%); backdrop-filter:blur(22px) saturate(140%);
-  color:#e8e2d6; font-size:calc(15 * var(--a)); line-height:1.5;
+  margin:var(--fr-space-l) 0 0; padding:var(--fr-space-l) calc(18 * var(--fr-u));
+  border:1px solid var(--fr-glass-line); border-radius:var(--fr-radius-tile);
+  background:var(--fr-glass); -webkit-backdrop-filter:blur(22px) saturate(140%); backdrop-filter:blur(22px) saturate(140%);
+  color:#e8e2d6; font-size:var(--fr-type-field); line-height:1.5;
 }
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-example strong {
-  color:#ffd9c4; font-weight:600;
-}
-
-/* Panel */
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel {
-  grid-column:3; grid-row:1 / span 2; align-self:start;
-  box-sizing:border-box; width:100%; max-height:none; overflow:visible;
-  display:flex; flex-direction:column; gap:0;
-  padding:calc(22 * var(--a)) calc(26 * var(--a));
-  border:1px solid #ffffff24; border-radius:calc(26 * var(--a));
-  background:#141b17a6; -webkit-backdrop-filter:blur(22px) saturate(140%); backdrop-filter:blur(22px) saturate(140%);
-  box-shadow:0 calc(30 * var(--a)) calc(80 * var(--a)) #000a;
-}
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel h2 {
-  margin:0 0 calc(6 * var(--a)); padding:0; border:0; color:#f6f3e7;
-  font-size:calc(20 * var(--a)); font-weight:600; line-height:1.3; letter-spacing:normal;
-}
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-example strong { color:var(--fr-peach-ink); font-weight:600; }
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel { gap:0; }
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > h2 { margin-bottom:var(--fr-space-xs); }
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer { margin-top:var(--fr-space-l); }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-list { display:block; }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row {
-  display:grid; grid-template-columns:calc(40 * var(--a)) minmax(0,1fr) auto; align-items:center;
-  gap:calc(14 * var(--a)); padding:calc(14 * var(--a)) 0;
-  border:0; border-top:1px solid #ffffff1a;
+  display:grid; grid-template-columns:var(--fr-icon-box) minmax(0,1fr) auto; align-items:center;
+  gap:calc(14 * var(--fr-u)); padding:calc(14 * var(--fr-u)) 0; border:0; border-top:1px solid var(--fr-line);
 }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row-icon {
-  display:grid; place-items:center;
-  width:calc(40 * var(--a)); height:calc(40 * var(--a)); border-radius:calc(12 * var(--a));
-  background:#ffffff14; color:#f6f3e7;
+  display:grid; place-items:center; width:var(--fr-icon-box); height:var(--fr-icon-box);
+  border-radius:var(--fr-radius-chip); background:var(--fr-fill); color:var(--fr-ink);
 }
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row-icon svg {
-  width:calc(18 * var(--a)); height:calc(18 * var(--a)); stroke-width:2;
-}
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row-icon svg { width:var(--fr-icon); height:var(--fr-icon); stroke-width:2; }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row-copy { min-width:0; line-height:1.45; }
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row-copy strong {
-  display:block; color:#f6f3e7; font-size:calc(14 * var(--a)); font-weight:600; line-height:1.45;
-}
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row-copy p {
-  margin:0; color:#cfc6b8; font-size:calc(13 * var(--a)); line-height:1.45;
-}
-
-/* Switch: a real 46×28 toggle, not a restyled panel button. */
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row-copy strong { display:block; color:var(--fr-ink); font-size:var(--fr-type-body); font-weight:600; line-height:1.45; }
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row-copy p { margin:0; color:var(--fr-muted); font-size:var(--fr-type-small); line-height:1.45; }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel .ordax-first-run-action.ordax-first-run-switch {
   position:relative; flex:none; display:block; box-sizing:border-box;
-  width:calc(46 * var(--a)); min-width:0; height:calc(28 * var(--a)); min-height:0;
+  width:calc(46 * var(--fr-u)); min-width:0; height:calc(28 * var(--fr-u)); min-height:0;
   margin:0; padding:0; border:0; border-radius:999px;
   background:#ffffff33; box-shadow:none; font-size:0; line-height:0; cursor:pointer;
   transition:background-color .18s ease;
 }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel .ordax-first-run-action.ordax-first-run-switch::before { content:none; }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel .ordax-first-run-action.ordax-first-run-switch::after {
-  content:""; position:absolute; top:calc(3 * var(--a)); left:calc(3 * var(--a));
-  width:calc(22 * var(--a)); height:calc(22 * var(--a)); border-radius:50%; background:#fff;
+  content:""; position:absolute; top:calc(3 * var(--fr-u)); left:calc(3 * var(--fr-u));
+  width:calc(22 * var(--fr-u)); height:calc(22 * var(--fr-u)); border-radius:50%; background:#fff;
   transform:none; transition:transform .18s ease;
 }
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel .ordax-first-run-action.ordax-first-run-switch[data-enabled="true"] { background:#e7a17f; }
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel .ordax-first-run-action.ordax-first-run-switch[data-enabled="true"]::after { transform:translateX(calc(18 * var(--a))); }
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel .ordax-first-run-action.ordax-first-run-switch[data-enabled="true"] { background:var(--fr-peach); }
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel .ordax-first-run-action.ordax-first-run-switch[data-enabled="true"]::after { transform:translateX(calc(18 * var(--fr-u))); }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel .ordax-first-run-action.ordax-first-run-switch:hover { filter:brightness(1.08); }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel .ordax-first-run-action.ordax-first-run-switch:focus-visible { outline:2px solid var(--md-focus); outline-offset:3px; }
 @media (prefers-reduced-motion: reduce) {
@@ -1726,76 +1968,338 @@
   .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-switch::after { transition:none !important; }
 }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-fixed {
-  display:flex; align-items:center; gap:calc(6 * var(--a));
-  color:#b9d9b5; font-size:calc(12 * var(--a)); font-weight:400; white-space:nowrap;
+  display:flex; align-items:center; gap:var(--fr-space-xs);
+  color:var(--fr-safe); font-size:var(--fr-type-caption); font-weight:400; white-space:nowrap;
 }
 .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-lock-icon { display:inline-grid; place-items:center; }
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-lock-icon svg {
-  width:calc(13 * var(--a)); height:calc(13 * var(--a)); stroke-width:2;
+.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-lock-icon svg { width:calc(13 * var(--fr-u)); height:calc(13 * var(--fr-u)); stroke-width:2; }
+
+/* ── Pronto: hero with its CTA beneath, summary panel on the right ─────────────────────── */
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
+  --fr-hero-w:calc(600 * var(--fr-u));
+  --fr-hero-offset:calc(50 * var(--fr-u));
+  grid-template-rows:minmax(0,1fr); overflow:visible;
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-ready-panel {
+  grid-row:1; margin-top:calc(20 * var(--fr-u)); max-height:calc(100% - 20 * var(--fr-u)); overflow:auto;
+  gap:0; padding:calc(22 * var(--fr-u)) calc(24 * var(--fr-u)); scrollbar-width:thin;
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-ready-panel > .ordax-first-run-panel-title { margin-bottom:var(--fr-space-xs); }
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-summary {
+  grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr); margin:0; border:0; border-radius:0; background:transparent;
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-summary dt,
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-summary dd {
+  min-width:0; padding:calc(11 * var(--fr-u)) 0; border-bottom:1px solid var(--fr-line);
+  font-size:var(--fr-type-body); line-height:1.4;
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-summary dt { color:var(--fr-muted); }
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-summary dd { font-weight:600; text-align:right; }
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-ready-spaces-title {
+  margin:var(--fr-space-l) 0 var(--fr-space-s); color:var(--fr-muted);
+  font-size:var(--fr-type-overline); font-weight:600; letter-spacing:.08em; text-transform:uppercase;
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-ready-spaces { gap:var(--fr-space-s); }
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-ready-space {
+  min-height:calc(86 * var(--fr-u)); padding:calc(8 * var(--fr-u)) calc(10 * var(--fr-u));
+  border-radius:var(--fr-radius-field); font-size:var(--fr-type-small); font-weight:600;
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-system-terms,
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-essentials {
+  gap:var(--fr-space-xs); margin:var(--fr-space-m) 0 0; padding:calc(12 * var(--fr-u)) calc(14 * var(--fr-u));
+  border:1px solid var(--fr-line); border-radius:var(--fr-radius-field); background:var(--fr-fill);
+  font-size:var(--fr-type-small);
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-system-terms > strong,
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-essentials summary { font-size:var(--fr-type-small); }
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-terms-version,
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-terms-document summary,
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-terms-document small,
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-terms-document p,
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-system-terms-choice,
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-essentials p {
+  margin-top:0; font-size:var(--fr-type-caption); line-height:1.45;
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-system-terms-choice input {
+  width:calc(16 * var(--fr-u)); height:calc(16 * var(--fr-u)); margin-top:calc(1 * var(--fr-u));
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer {
+  position:absolute; inset:auto auto calc(281 * var(--fr-u)) var(--fr-page-x); width:max-content;
+  display:flex; align-items:center; gap:var(--fr-space-s); min-height:0; padding:0; border:0; background:transparent;
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer .ordax-first-run-action {
+  display:inline-flex; align-items:center; box-sizing:border-box;
+  height:var(--fr-ctl-xl); min-height:0; margin:0; padding:0 calc(20 * var(--fr-u));
+  border-radius:var(--fr-radius-tile); font-size:var(--fr-type-body); white-space:nowrap;
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer .ordax-first-run-action[data-first-run-action="back"] {
+  border:1px solid var(--fr-glass-line); background:var(--fr-glass); color:var(--fr-ink); font-weight:400;
+}
+.ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer .ordax-first-run-action-primary {
+  padding:0 calc(28 * var(--fr-u)); border:0; background:var(--fr-ink); color:#272e2b;
+  font-size:var(--fr-type-cta); font-weight:700;
+}
+/* On desktop the CTA sits right under the hero whatever the name's length (fallback: fixed offset above). */
+@container (min-width:1051px) {
+  @supports (anchor-name:--fr-ready-hero) {
+    .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-header { anchor-name:--fr-ready-hero; }
+    .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer {
+      top:calc(anchor(--fr-ready-hero bottom) + var(--fr-space-xl)); bottom:auto; left:anchor(--fr-ready-hero left);
+    }
+  }
 }
 
-/* Actions */
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer {
-  position:static; display:flex; flex-direction:row; flex-wrap:nowrap; align-items:stretch; justify-content:flex-start;
-  gap:calc(10 * var(--a)); min-height:0; margin:calc(16 * var(--a)) 0 0; padding:0;
-  border:0; background:transparent;
+/* ── Espaços: full-width header, five cards, Aura prompt, actions at the bottom ────────── */
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
+  inset:calc(128 * var(--fr-u)) var(--fr-page-x) calc(164 * var(--fr-u));
+  display:flex; flex-direction:column; align-items:stretch; gap:var(--fr-space-xl); overflow:auto;
 }
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer .ordax-first-run-action {
-  display:inline-flex; align-items:center; justify-content:center; gap:calc(8 * var(--a));
-  box-sizing:border-box; width:auto; height:calc(50 * var(--a)); min-height:0; min-width:0; margin:0;
-  padding:0 calc(18 * var(--a)); border-radius:calc(16 * var(--a));
-  font-size:calc(14 * var(--a)); line-height:1;
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-header {
+  flex:none; gap:var(--fr-space-s); margin:0; padding-inline-end:calc(160 * var(--fr-u));
 }
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer .ordax-first-run-action[data-first-run-action="back"] {
-  flex:none; margin-inline-end:0;
-  border:1px solid #ffffff24; background:#141b17a6; color:#f6f3e7; font-weight:400;
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces {
+  position:relative; flex:none; display:grid; gap:var(--fr-space-xl);
 }
-.ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer .ordax-first-run-action-primary {
-  flex:1; border:0; background:#f6f3e7; color:#272e2b; font-weight:700;
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-count {
+  position:absolute; top:auto; right:0; bottom:calc(100% + var(--fr-space-xl)); margin:0;
+  color:var(--fr-peach-ink); font-size:var(--fr-type-body); font-weight:600; white-space:nowrap;
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-cards {
+  display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:var(--fr-space-l);
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card,
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card[data-selected="true"] {
+  position:relative; box-sizing:border-box; height:calc(280 * var(--fr-u)); min-height:0; min-width:0;
+  display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-end; gap:calc(4 * var(--fr-u));
+  padding:0 calc(18 * var(--fr-u)) calc(18 * var(--fr-u));
+  border:0; border-radius:var(--fr-radius-card); box-shadow:inset 0 0 0 1px var(--fr-line);
+  color:var(--fr-ink); text-align:left;
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card[data-selected="true"] {
+  box-shadow:inset 0 0 0 3px var(--fr-peach);
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card strong {
+  font-size:var(--fr-type-card); font-weight:600; line-height:1.2;
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card > span:last-child {
+  color:#e1ded4; font-size:var(--fr-type-small); line-height:1.35;
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-marker,
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card[data-selected="true"] .ordax-first-run-space-marker {
+  top:calc(12 * var(--fr-u)); right:calc(12 * var(--fr-u));
+  width:calc(30 * var(--fr-u)); height:calc(30 * var(--fr-u)); font-size:var(--fr-type-body);
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-marker { border:2px solid rgb(255 255 255 / 55%); }
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card[data-selected="true"] .ordax-first-run-space-marker { border:0; }
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-prompt {
+  display:flex; align-items:center; gap:calc(14 * var(--fr-u)); margin:0;
+  padding:calc(14 * var(--fr-u)) calc(18 * var(--fr-u));
+  border:1px solid var(--fr-glass-line); border-radius:var(--fr-radius-tile);
+  background:var(--fr-glass); -webkit-backdrop-filter:blur(22px) saturate(140%); backdrop-filter:blur(22px) saturate(140%);
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-aura-icon {
+  width:calc(38 * var(--fr-u)); height:calc(38 * var(--fr-u)); border-radius:var(--fr-radius-chip);
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-aura-icon svg { width:var(--fr-icon); height:var(--fr-icon); }
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-prompt p { flex:1; margin:0; font-size:var(--fr-type-body); line-height:1.45; }
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-describe {
+  height:calc(38 * var(--fr-u)); min-height:0; padding:0 calc(14 * var(--fr-u));
+  border-radius:var(--fr-radius-chip); font-size:var(--fr-type-small);
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer {
+  position:absolute; inset:auto var(--fr-page-x) calc(92 * var(--fr-u)); width:auto;
+  display:flex; align-items:center; justify-content:space-between; gap:var(--fr-space-s);
+  min-height:0; padding:0; border:0; background:transparent;
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer .ordax-first-run-action {
+  display:inline-flex; align-items:center; box-sizing:border-box;
+  height:var(--fr-ctl); min-height:0; min-width:0; margin:0; padding:0 calc(20 * var(--fr-u));
+  border-radius:var(--fr-radius-ctl); font-size:var(--fr-type-body); white-space:nowrap;
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer .ordax-first-run-action[data-first-run-action="back"] {
+  border:1px solid var(--fr-glass-line); background:var(--fr-glass); color:var(--fr-ink); font-weight:400;
+}
+.ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer .ordax-first-run-action-primary {
+  padding:0 calc(24 * var(--fr-u)); border:0; background:var(--fr-ink); color:#272e2b; font-weight:700;
+}
+/* On desktop the actions follow the Aura prompt, as in the concept (fallback: pinned near the bottom). */
+@container (min-width:1051px) {
+  @supports (anchor-name:--fr-spaces) {
+    .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces { anchor-name:--fr-spaces; }
+    .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer {
+      top:calc(anchor(--fr-spaces bottom) + var(--fr-space-xl)); bottom:auto;
+    }
+  }
 }
 
-/* Medium windows: one column at concept scale; the actions stay pinned while the rows scroll. */
+/* ── Boas-vindas: display greeting left, language card right ──────────────────────────── */
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-body {
+  inset:0; box-sizing:border-box;
+  padding:calc(190 * var(--fr-u)) var(--fr-page-x) var(--fr-page-bottom);
+  grid-template-columns:minmax(0, calc(620 * var(--fr-u))) minmax(24px, 1fr) minmax(0, calc(440 * var(--fr-u)));
+  grid-template-rows:auto auto 1fr;
+  column-gap:0; row-gap:0; align-content:start; align-items:start;
+}
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-greetings {
+  grid-column:1; grid-row:1; display:flex; flex-wrap:wrap; gap:calc(18 * var(--fr-u)); margin:0;
+  color:var(--fr-muted); font-size:var(--fr-type-field); letter-spacing:0;
+}
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-header {
+  grid-column:1; grid-row:2; display:flex; flex-direction:column; gap:var(--fr-space-l);
+  max-width:none; margin:var(--fr-space-l) 0 0;
+}
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-welcome-settings {
+  grid-column:3; grid-row:1 / span 3; align-self:start;
+  box-sizing:border-box; width:100%; min-height:0; margin:calc(20 * var(--fr-u)) 0 0;
+  display:grid; gap:var(--fr-space-l); padding:calc(26 * var(--fr-u));
+  border:1px solid var(--fr-glass-line); border-radius:var(--fr-radius-panel);
+  background:var(--fr-glass); -webkit-backdrop-filter:blur(22px) saturate(140%); backdrop-filter:blur(22px) saturate(140%);
+  box-shadow:0 calc(30 * var(--fr-u)) calc(80 * var(--fr-u)) #0008;
+}
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-settings-title {
+  margin:0; color:var(--fr-ink); font-size:var(--fr-type-heading); font-weight:600; letter-spacing:normal;
+}
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-form { gap:var(--fr-space-l); }
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-field { gap:var(--fr-space-xs); }
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-field > span {
+  color:var(--fr-muted); font-size:var(--fr-type-small); font-weight:400; letter-spacing:0; text-transform:none;
+}
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-field select,
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-keyboard-summary {
+  box-sizing:border-box; height:var(--fr-ctl-m); min-height:0; padding:0 calc(14 * var(--fr-u));
+  border:1px solid transparent; border-radius:var(--fr-radius-field);
+  background:var(--fr-fill-strong); color:var(--fr-ink); font-size:var(--fr-type-field);
+}
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-locale select { padding-inline-end:calc(64 * var(--fr-u)); }
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-field-check {
+  inset-inline-end:calc(38 * var(--fr-u)); bottom:auto; top:calc(100% - var(--fr-ctl-m) / 2); transform:translateY(-50%);
+  font-size:var(--fr-type-small);
+}
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-keyboard > p { font-size:var(--fr-type-caption); }
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-welcome-settings .ordax-first-run-action-primary {
+  height:var(--fr-ctl-l); min-height:0; border-radius:var(--fr-radius-ctl);
+  font-size:var(--fr-type-field); font-weight:700;
+}
+.ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-voice-hint { font-size:var(--fr-type-caption); }
+
+/* ── Medium windows (621–1050): concept scale, one column, actions always reachable ───── */
 @container (min-width:621px) and (max-width:1050px) {
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
-    --a:1px;
-    inset:105px 28px 88px;
-    grid-template-columns:minmax(0,1fr);
-    grid-template-rows:auto auto auto;
-    row-gap:20px; align-content:start;
+  .ordax-first-run > .ordax-first-run-shell { --fr-u:1px; --fr-page-x:28px; --fr-bar-x:28px; --fr-bar-h:84px; }
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps,
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps { gap:8px; }
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps li:not([data-state="current"]),
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps li:not([data-state="current"]) {
+    padding-left:26px; font-size:0;
   }
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-header,
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-example,
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel {
-    grid-column:1; grid-row:auto; margin-top:0;
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
+    inset:105px 28px 88px; grid-template-columns:minmax(0,1fr); grid-template-rows:auto; row-gap:20px; overflow:auto;
   }
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer {
-    position:sticky; bottom:0; z-index:2;
-    margin-top:12px; padding:14px 0 2px;
-    background:linear-gradient(180deg,transparent,rgb(18 24 22 / 96%) 30%);
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-header { margin:0; }
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel,
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel,
+  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-example {
+    grid-column:1; grid-row:auto; margin:0;
   }
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel > .ordax-first-run-footer,
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel > .ordax-first-run-footer {
+    position:sticky; bottom:0; z-index:2; margin-top:4px; padding:14px 0 2px;
+    background:linear-gradient(180deg, transparent, rgb(18 24 22 / 96%) 30%);
+  }
+  .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-body { inset:105px 28px 160px; overflow:auto; }
+  .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-header { align-self:start; }
+  .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-ready-panel { max-height:none; overflow:visible; }
+  .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer { inset:auto auto 76px 28px; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-body { inset:105px 28px 150px; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-header { padding-inline-end:0; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-count { position:static; justify-self:end; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-cards { gap:8px; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card,
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card[data-selected="true"] {
+    height:200px; padding:0 12px 12px; border-radius:18px;
+  }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card strong { font-size:16px; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card > span:last-child { font-size:12px; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer { inset:auto 28px 76px; }
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-body {
+    padding:105px 28px 88px; grid-template-columns:minmax(0,1fr); grid-template-rows:auto; row-gap:20px;
+  }
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-greetings,
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-header,
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-welcome-settings {
+    grid-column:1; grid-row:auto; margin:0;
+  }
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-welcome-settings { max-width:520px; }
 }
 
-/* Phones */
+/* ── Phones (≤620): same roles, smaller title tiers, page scrolls, actions pinned ──────── */
 @container (max-width:620px) {
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
-    --a:1px;
-    inset:auto; padding:30px 20px 120px;
-    grid-template-columns:minmax(0,1fr); grid-template-rows:auto;
-    row-gap:18px;
+  .ordax-first-run > .ordax-first-run-shell {
+    --fr-u:1px; --fr-page-x:20px; --fr-bar-x:18px; --fr-bar-h:72px;
+    --fr-type-display:64px; --fr-type-display-lead:18px;
+    --fr-type-hero:48px;    --fr-type-hero-lead:17px;
+    --fr-type-title:40px;   --fr-type-title-lead:17px;
+    --fr-type-title-s:34px; --fr-type-title-s-lead:16px;
+    --fr-panel-pad:18px;
   }
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-header,
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-example,
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel {
-    grid-column:1; grid-row:auto; margin-top:0;
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps,
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps { gap:6px; }
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps li,
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps li,
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-steps li[data-state="current"],
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-steps li[data-state="current"] {
+    padding-left:26px; font-size:0;
   }
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-header { gap:14px; }
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-emblem { width:68px; height:68px; border-radius:22px; }
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-emblem svg { width:32px; height:32px; }
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-header h1 { font-size:clamp(2.4rem, 11cqw, 3.4rem); }
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-header p { font-size:1.05rem; }
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel { padding:18px; border-radius:22px; }
-  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row {
-    grid-template-columns:36px minmax(0,1fr) auto; gap:12px; padding:12px 0;
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
+    inset:auto; padding:28px 20px 120px; grid-template-columns:minmax(0,1fr); grid-template-rows:auto; row-gap:20px; overflow:visible;
   }
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-header { margin:0; }
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel,
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel,
+  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-example {
+    grid-column:1; grid-row:auto; margin:0;
+  }
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel,
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-panel { border-radius:22px; }
+  .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row { grid-template-columns:36px minmax(0,1fr) auto; gap:12px; padding:12px 0; }
   .ordax-first-run[data-first-run-step="aura"]:not([data-first-run-step="welcome"]) .ordax-first-run-aura-row-icon { width:36px; height:36px; border-radius:11px; }
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-emblem { width:68px; height:68px; border-radius:22px; }
+  .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-emblem svg { width:32px; height:32px; }
+  .ordax-first-run[data-first-run-step="security"]:not([data-first-run-step="welcome"]) .ordax-first-run-security-methods { grid-template-columns:minmax(0,1fr); }
+  .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-body { inset:auto; padding:28px 20px 120px; overflow:visible; }
+  .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-header { align-self:start; }
+  .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-ready-panel { max-height:none; overflow:visible; }
+  .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer,
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer {
+    position:fixed; inset:auto 12px 12px; width:auto; z-index:3;
+    flex-wrap:nowrap; padding:10px; border:1px solid var(--fr-glass-line); border-radius:22px;
+    background:rgb(14 20 18 / 86%); -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px);
+  }
+  .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer .ordax-first-run-action,
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer .ordax-first-run-action {
+    flex:none; width:auto; height:var(--fr-ctl);
+  }
+  .ordax-first-run[data-first-run-step="ready"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer .ordax-first-run-action-primary,
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-card > .ordax-first-run-footer .ordax-first-run-action-primary {
+    flex:1; justify-content:center; padding-inline:12px;
+  }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-body {
+    inset:auto; padding:28px 20px 120px; display:flex; overflow:visible;
+  }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-header { padding-inline-end:0; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-count { position:static; justify-self:end; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card,
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-space-card[data-selected="true"] { height:180px; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-prompt { flex-wrap:wrap; }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-prompt p { flex-basis:calc(100% - 52px); }
+  .ordax-first-run[data-first-run-step="spaces"]:not([data-first-run-step="welcome"]) .ordax-first-run-spaces-describe { margin-inline-start:52px; }
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-body {
+    padding:96px 20px 40px; grid-template-columns:minmax(0,1fr); grid-template-rows:auto; row-gap:18px;
+  }
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-greetings,
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-header,
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-welcome-settings {
+    grid-column:1; grid-row:auto; margin:0;
+  }
+  .ordax-first-run[data-first-run-step="welcome"]:not([data-first-run-step="network"]) .ordax-first-run-welcome-settings { padding:18px; border-radius:22px; }
 }
