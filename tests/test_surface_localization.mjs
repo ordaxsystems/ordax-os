@@ -250,15 +250,37 @@ test("shared Surface is wired to localization instead of hardcoded locale render
 });
 
 test("thin Web boot catalog remains identical to the full localization owner", async () => {
-  const { SURFACE_BOOT_SOURCE_MESSAGES, SURFACE_BOOT_ENGLISH_MESSAGES } =
-    await import("../system/services/i18n/catalog/boot.mjs");
+  const {
+    SURFACE_BOOT_SOURCE_MESSAGES,
+    SURFACE_BOOT_ENGLISH_MESSAGES,
+    SURFACE_BOOT_SPANISH_MESSAGES,
+    SURFACE_BOOT_GERMAN_MESSAGES,
+    SURFACE_BOOT_FRENCH_MESSAGES,
+  } = await import("../system/services/i18n/catalog/boot.mjs");
   const { translateSurfaceMessage } = await import("../system/services/i18n/surface.mjs");
-  assert.deepEqual(Object.keys(SURFACE_BOOT_SOURCE_MESSAGES), Object.keys(SURFACE_BOOT_ENGLISH_MESSAGES));
+  const bootLocales = {
+    "en-US": SURFACE_BOOT_ENGLISH_MESSAGES,
+    "es-ES": SURFACE_BOOT_SPANISH_MESSAGES,
+    "de-DE": SURFACE_BOOT_GERMAN_MESSAGES,
+    "fr-FR": SURFACE_BOOT_FRENCH_MESSAGES,
+  };
   assert.ok(Object.isFrozen(SURFACE_BOOT_SOURCE_MESSAGES));
+  for (const [locale, catalog] of Object.entries(bootLocales)) {
+    assert.deepEqual(Object.keys(catalog), Object.keys(SURFACE_BOOT_SOURCE_MESSAGES), `${locale} boot catalog has every boot message`);
+  }
   for (const [id, message] of Object.entries(SURFACE_BOOT_SOURCE_MESSAGES)) {
     assert.equal(translateSurfaceMessage("pt-BR", id), message);
-    assert.equal(translateSurfaceMessage("en-US", id), SURFACE_BOOT_ENGLISH_MESSAGES[id]);
-    assert.equal(translateSurfaceMessage("es-ES", id), message, "Existing source-locale fallback is preserved");
+    for (const [locale, catalog] of Object.entries(bootLocales)) {
+      assert.equal(translateSurfaceMessage(locale, id), catalog[id], `${locale} boot screen is localized`);
+    }
+  }
+  // es/de/fr cover only the boot screen; everything else keeps the source-locale fallback.
+  for (const locale of ["es-ES", "de-DE", "fr-FR"]) {
+    assert.equal(
+      translateSurfaceMessage(locale, "shell.home.title"),
+      translateSurfaceMessage("pt-BR", "shell.home.title"),
+      "Existing source-locale fallback is preserved outside the boot screen",
+    );
   }
   const main = await readFile(new URL("../system/composition/web/main.tsx", import.meta.url), "utf8");
   assert.ok(main.includes("services/i18n/catalog/boot.mjs"));
