@@ -12,7 +12,7 @@ test("first-run contract consumes the canonical runtime journey order", () => {
 });
 
 test("first-run journey identities and labels are unique and complete", () => {
-  assert.deepEqual(FIRST_RUN_STEP_IDS, ["welcome", "network", "account", "security", "ready"]);
+  assert.deepEqual(FIRST_RUN_STEP_IDS, ["welcome", "network", "account", "security", "spaces", "aura", "ready"]);
   assert.equal(new Set(FIRST_RUN_STEP_IDS).size, FIRST_RUN_STEP_IDS.length);
   assert.equal(new Set(FIRST_RUN_STEP_LABELS).size, FIRST_RUN_STEP_LABELS.length);
   assert.equal(FIRST_RUN_JOURNEY.length, FIRST_RUN_STEP_IDS.length);
@@ -27,6 +27,8 @@ test("optional and skippable semantics live with canonical step metadata", () =>
   assert.equal(getFirstRunStep("network").skippable, true);
   assert.equal(getFirstRunStep("security").optional, true);
   assert.equal(getFirstRunStep("account").optional, true);
+  assert.equal(getFirstRunStep("spaces").optional, true);
+  assert.equal(getFirstRunStep("aura").optional, true);
   assert.throws(() => getFirstRunStep("unknown"), /Unknown first-run step/);
 });
 
@@ -112,7 +114,11 @@ test("First Run lifecycle preserves owner-scoped Workspace identity subscription
   const native = await readFile(new URL("../system/composition/native/main.mjs", import.meta.url), "utf8");
   const workspace = native.indexOf("const unsubscribeWorkspaceIdentity = identitySession.subscribe");
   const firstRun = native.indexOf("let unsubscribeFirstRunUnlock = null;");
-  const pagehide = native.indexOf('window.addEventListener(\n    "pagehide"');
+  // Match across the call's line break tolerant of CRLF: a checkout with
+  // core.autocrlf=true (common on Windows) rewrites \n to \r\n here, and a
+  // literal '\n' in the needle would silently miss, making pagehide -> -1.
+  const pagehideMatch = native.match(/window\.addEventListener\(\s*"pagehide"/);
+  const pagehide = pagehideMatch ? pagehideMatch.index : -1;
   assert.ok(workspace >= 0 && firstRun > workspace && pagehide > firstRun,
     "First Run must compose with the already-integrated owner-scoped Workspace lifecycle");
   const cleanup = native.slice(pagehide);

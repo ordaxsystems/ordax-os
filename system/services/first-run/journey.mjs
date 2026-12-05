@@ -5,6 +5,8 @@ export const FIRST_RUN_JOURNEY = Object.freeze([
   Object.freeze({ id: "network", label: "Rede", domain: "network", skippable: true }),
   Object.freeze({ id: "account", label: "Conta", domain: "identity", optional: true }),
   Object.freeze({ id: "security", label: "Segurança", domain: "local-session", optional: true }),
+  Object.freeze({ id: "spaces", label: "Espaços", domain: "personalization", optional: true }),
+  Object.freeze({ id: "aura", label: "Aura", domain: "assistant-privacy", optional: true }),
   Object.freeze({ id: "ready", label: "Revisão", domain: "completion" }),
 ]);
 

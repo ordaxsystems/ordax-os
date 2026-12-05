@@ -56,6 +56,8 @@
     "network",
     "account",
     "security",
+    "spaces",
+    "aura",
     "ready"
   ],
   "presentation": {
@@ -65,6 +67,9 @@
     "responsive_desktop_only": true,
     "account_overview_pending_sections": ["profile", "subscription", "web-preferences"],
     "account_before_personalization": true,
+    "spaces_and_aura_drafts_are_session_only": true,
+    "spaces_are_not_provisioned_by_first_run": true,
+    "aura_draft_does_not_grant_capabilities": true,
     "network_before_account": true,
     "single_primary_action_per_step": true,
     "device_name_optional_in_final_review": true,

@@ -1,6 +1,6 @@
 export const FIRST_RUN_CURSOR_SCHEMA = "ordax.first-run-cursor/1";
 export const FIRST_RUN_CURSOR_STEPS = Object.freeze([
-  "welcome", "regional", "network", "security", "account",
+  "welcome", "regional", "network", "security", "account", "spaces", "aura",
 ]);
 
 const STEPS = new Set(FIRST_RUN_CURSOR_STEPS);
@@ -10,7 +10,7 @@ export function safeFirstRunResumeStep(step) {
   if (step === "regional") return "welcome";
   // No account selection, secrets or identity is persisted. Later stages must
   // re-enter the account step after a Surface restart.
-  if (["security", "privacy", "name", "ready"].includes(step)) return "account";
+  if (["security", "privacy", "name", "spaces", "aura", "ready"].includes(step)) return "account";
   return STEPS.has(step) ? step : "welcome";
 }
 
