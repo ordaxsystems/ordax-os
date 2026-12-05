@@ -10,6 +10,12 @@ import {
   recoverPreferenceSnapshot,
   setPreferenceValue,
 } from "../../services/preferences/catalog.mjs";
+import {
+  LAST_PRESENTATION_PREFERENCE_ID,
+  STARTUP_PRESENTATION_PREFERENCE_ID,
+  remembersLastPresentation,
+  resolveStartupPresentation,
+} from "../../services/preferences/workspace-presentation.mjs";
 
 function freezeWindow(windowState) {
   return Object.freeze({ ...windowState });
@@ -177,16 +183,20 @@ export function createSurfaceState(snapshot, preferenceSeed = {}, workspaceSeed 
   assertAppRuntimeCatalog(appCatalog);
   const safeSnapshot = validateSurfaceSnapshot(snapshot);
   const workspace = validateWorkspaceRecord(workspaceSeed);
+  const preferences = recoverPreferenceSnapshot(preferenceSeed);
+  // The opening view comes from the user's startup choice; the workspace record
+  // itself never stores presentation.
+  const presentation = resolveStartupPresentation(preferences);
   return freezeState({
     launcherOpen: false,
-    presentation: "central",
-    sidebarMode: defaultSidebarForPresentation("central"),
+    presentation,
+    sidebarMode: defaultSidebarForPresentation(presentation),
     connectivity: safeSnapshot.connectivity,
     capabilityIds: safeSnapshot.capabilityIds,
     activeAreaId: workspace.activeAreaId,
     nextAreaOrdinal: workspace.nextAreaOrdinal,
     areas: workspace.areas.map((area) => recoverArea(area, safeSnapshot.capabilityIds, appCatalog)),
-    preferences: recoverPreferenceSnapshot(preferenceSeed),
+    preferences,
   });
 }
 
@@ -345,7 +355,11 @@ export function reduceSurfaceState(state, action, appCatalog = defaultAppRuntime
       });
     case "workspace.presentation": {
       if (!["central", "desktop"].includes(action.value) || state.presentation === action.value) return state;
-      return freezeState({ ...state, presentation: action.value, sidebarMode: defaultSidebarForPresentation(action.value), launcherOpen: false });
+      // Only users who chose "last" get their switch recorded (and persisted).
+      const preferences = remembersLastPresentation(state.preferences)
+        ? setPreferenceValue(state.preferences, LAST_PRESENTATION_PREFERENCE_ID, action.value)
+        : state.preferences;
+      return freezeState({ ...state, presentation: action.value, sidebarMode: defaultSidebarForPresentation(action.value), launcherOpen: false, preferences });
     }
     case "workspace.sidebar": {
       if (!["collapsed", "expanded"].includes(action.value) || state.sidebarMode === action.value) return state;
@@ -362,11 +376,15 @@ export function reduceSurfaceState(state, action, appCatalog = defaultAppRuntime
       }), { launcherOpen: false });
     }
     case "preference.set": {
-      const preferences = setPreferenceValue(
+      let preferences = setPreferenceValue(
         state.preferences,
         action.preferenceId,
         action.value
       );
+      // Choosing "last" starts from the view the user is in right now.
+      if (action.preferenceId === STARTUP_PRESENTATION_PREFERENCE_ID && remembersLastPresentation(preferences)) {
+        preferences = setPreferenceValue(preferences, LAST_PRESENTATION_PREFERENCE_ID, state.presentation);
+      }
       return preferences === state.preferences
         ? state
         : freezeState({ ...state, preferences });

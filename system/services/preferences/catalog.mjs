@@ -12,9 +12,14 @@ import {
   regionalLocalePreference,
   regionalTimeZonePreference,
 } from "./regional.mjs";
+import {
+  lastPresentationPreference,
+  startupPresentationPreference,
+} from "./workspace-presentation.mjs";
 
 const DEFINITIONS = Object.freeze([
   appearancePreference,
+  startupPresentationPreference,
   displayScalePreference,
   memoryAutoCapturePreference,
   accessibilityContrastPreference,
@@ -24,6 +29,7 @@ const DEFINITIONS = Object.freeze([
   regionalTimeZonePreference,
   homeShortcutsPreference,
   colorPalettePreference,
+  lastPresentationPreference,
 ]);
 const BY_ID = new Map(DEFINITIONS.map((definition) => [definition.id, definition]));
 

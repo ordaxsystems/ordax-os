@@ -26,6 +26,8 @@ const REGIONAL_DEFAULTS = Object.freeze({
 function expectedPreferences(values = {}) {
   return {
     "appearance.theme": "light",
+    "workspace.startup-presentation": "central",
+    "workspace.last-presentation": "central",
     "display.scale": "automatic",
     "surface.color-palette": "standard",
     "memory.auto-capture": "on",

@@ -105,6 +105,25 @@ const PREFERENCE_PRESENTATION_IDS = Object.freeze({
       }),
     }),
   }),
+  "workspace.startup-presentation": Object.freeze({
+    label: "settings.preference.startup.label",
+    title: "settings.preference.startup.title",
+    description: "settings.preference.startup.description",
+    options: Object.freeze({
+      central: Object.freeze({
+        label: "settings.preference.startup.option.central",
+        description: "settings.preference.startup.option.central.description",
+      }),
+      desktop: Object.freeze({
+        label: "settings.preference.startup.option.desktop",
+        description: "settings.preference.startup.option.desktop.description",
+      }),
+      last: Object.freeze({
+        label: "settings.preference.startup.option.last",
+        description: "settings.preference.startup.option.last.description",
+      }),
+    }),
+  }),
   "display.scale": Object.freeze({
     label: "settings.preference.display.label",
     title: "settings.preference.display.title",
@@ -556,7 +575,7 @@ export function mountSettingsOverviewControls(
 
           const preview = node(documentObject, "span", "ordax-settings-theme-preview");
           preview.dataset.themePreview = option.value === "native" ? "dark" : option.value;
-          if (definition.id === "display.scale") preview.hidden = true;
+          if (definition.id === "display.scale" || definition.id === "workspace.startup-presentation") preview.hidden = true;
           if (themePreference) {
             preview.dataset.materialPreview = option.value === "light" ? "paper" : "ink";
             preview.dataset.ordaxPalette = option.value === "native" ? "native" : "standard";
