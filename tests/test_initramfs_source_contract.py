@@ -16,6 +16,8 @@ PORTABLE_CAPSULE_VERIFY = (ROOT / "bootstrap/initramfs/portable_capsule_verify.s
 PORTABLE_BASE_VERIFY = (ROOT / "bootstrap/initramfs/portable_base_verify.sh").read_text(encoding="utf-8")
 PORTABLE_INIT = (ROOT / "bootstrap/initramfs/portable_init.sh").read_text(encoding="utf-8")
 GROWTH_PROOF = (ROOT / "bootstrap/initramfs/prove_ext4_growth.sh").read_text(encoding="utf-8")
+STATE_IMAGE_GROWTH_PROOF = (ROOT / "bootstrap/initramfs/prove_state_image_growth.sh").read_text(encoding="utf-8")
+INITRAMFS_WORKFLOW = (ROOT / ".github/workflows/initramfs-candidate.yml").read_text(encoding="utf-8")
 
 
 class InitramfsSourceContractTests(unittest.TestCase):
@@ -57,6 +59,58 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertEqual(recovery["main_partition_mount"], "read-only")
         self.assertFalse(recovery["filesystem_growth"])
         self.assertFalse(recovery["network_started"])
+
+    def test_state_image_growth_runtime_proof_is_wired_and_uses_disposable_exfat(self):
+        self.assertIn("mkfs.exfat", STATE_IMAGE_GROWTH_PROOF)
+        self.assertIn("losetup --find --show", STATE_IMAGE_GROWTH_PROOF)
+        self.assertIn("os.pwrite", STATE_IMAGE_GROWTH_PROOF)
+        self.assertIn("resize2fs", STATE_IMAGE_GROWTH_PROOF)
+        self.assertIn("wrong loop backing identity", STATE_IMAGE_GROWTH_PROOF)
+        self.assertIn("ORDAX_STATE_IMAGE_GROWTH=PASS", STATE_IMAGE_GROWTH_PROOF)
+        self.assertIn("prove_state_image_growth.sh", INITRAMFS_WORKFLOW)
+        self.assertIn("exfatprogs", INITRAMFS_WORKFLOW)
+        self.assertIn("state-image-growth-runtime-proof.json", INITRAMFS_WORKFLOW)
+
+    def test_growth_rollback_unit_is_wired_into_candidate_ci(self):
+        rollback_test = (ROOT / "tests/portable_state_growth_rollback.c").read_text(encoding="utf-8")
+        self.assertIn("rollback_state_image(fd, fd, (off_t)sizeof(original))", rollback_test)
+        self.assertIn("fail_truncate = 1", rollback_test)
+        self.assertIn("fail_sync = 1", rollback_test)
+        self.assertIn("fail_syncfs = 1", rollback_test)
+        self.assertIn("rollback_and_ftruncate_fsync_syncfs_failure_retries", rollback_test)
+        self.assertIn("memcmp(actual, original", rollback_test)
+        self.assertIn("Prove state-image rollback restores original file", INITRAMFS_WORKFLOW)
+        self.assertIn("tests/portable_state_growth_rollback.c", INITRAMFS_WORKFLOW)
+
+    def test_portable_state_image_growth_is_bounded_and_fail_closed(self):
+        growth = CONTRACT["portable_v2_prerequisites"]["state_image_growth"]
+        self.assertEqual(growth["fixed_image_path"], "/ordax-data/.ordax/state/persistent-state.img")
+        self.assertEqual(growth["data_filesystem"], "exfat")
+        self.assertEqual(growth["inner_filesystem"], "ext4")
+        self.assertEqual(growth["free_space_reserve_bytes"], 512 * 1024 * 1024)
+        self.assertEqual(growth["minimum_growth_chunk_bytes"], 64 * 1024 * 1024)
+        self.assertEqual(growth["maximum_growth_chunk_bytes"], 256 * 1024 * 1024)
+        self.assertIn("explicit-zero-fill", growth["allocation"])
+        self.assertTrue(growth["normal_boot_only"])
+        self.assertFalse(growth["recovery_growth"])
+        self.assertFalse(growth["physical_write_authorized"])
+        self.assertIn("posix_fallocate", GROW_HELPER)
+        self.assertIn("zero_fill_state_range", GROW_HELPER)
+        self.assertIn("pwrite", GROW_HELPER)
+        self.assertLess(GROW_HELPER.index("posix_fallocate"), GROW_HELPER.index("ftruncate(image_fd,(off_t)new_size)"))
+        self.assertIn("LOOP_GET_STATUS64", GROW_HELPER)
+        self.assertIn("#define LOOP_GET_STATUS64 0x4C05", GROW_HELPER)
+        self.assertIn("LOOP_SET_CAPACITY", GROW_HELPER)
+        self.assertIn("fflush(stdout)", GROW_HELPER)
+        self.assertIn("struct ordax_loop_info64", GROW_HELPER)
+        self.assertNotIn("#include <linux/loop.h>", GROW_HELPER)
+        self.assertNotIn("#include <linux/openat2.h>", GROW_HELPER)
+        self.assertIn("RESOLVE_NO_SYMLINKS", GROW_HELPER)
+        self.assertIn("--grow-state-image", PORTABLE_INIT)
+        self.assertIn('mount -o remount,ro "$STATE_MOUNT"', PORTABLE_INIT)
+        recovery_start = PORTABLE_INIT.index('case "$RECOVERY_MODE" in')
+        recovery_end = PORTABLE_INIT.index("esac", recovery_start)
+        self.assertGreater(PORTABLE_INIT.index("--grow-state-image"), recovery_end)
 
     def test_pid1_understands_only_new_storage_handoff(self):
         self.assertIn("findfs LABEL=ORDAX", INIT)

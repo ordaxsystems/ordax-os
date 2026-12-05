@@ -1,0 +1,60 @@
+{
+  "$schema": "prototype-ordax.portable-state-image-growth/1",
+  "status": "runtime-growth-and-qemu-uefi-proven; failure-injection-review-and-physical-gates-pending",
+  "authority": [
+    "docs/contracts/storage-architecture.json",
+    "docs/contracts/portable-usb-v2.json"
+  ],
+  "target": {
+    "path": ".ordax/state/persistent-state.img",
+    "filesystem": "ext4",
+    "container_filesystem": "exfat",
+    "loop_mounted": true
+  },
+  "partition_resize": false,
+  "exfat_resize": false,
+  "growth_owner": "portable-initramfs-existing-mount-path",
+  "normal_boot_only": true,
+  "recovery_growth": false,
+  "mode": "bounded-file-growth-then-loop-capacity-refresh-then-online-ext4-growth",
+  "file_requirements": {
+    "regular": true,
+    "single_link": true,
+    "nofollow": true,
+    "fixed_path_below_verified_data_mount": true
+  },
+  "space_policy": {
+    "preserve_free_space_reserve": true,
+    "free_space_reserve_bytes": 536870912,
+    "minimum_growth_chunk_bytes": 67108864,
+    "maximum_growth_chunk_bytes": 268435456,
+    "allocation": "posix-fallocate-or-explicit-zero-fill-before-ftruncate",
+    "bounded_chunks": true,
+    "overflow_checked": true,
+    "no_growth_when_below_minimum_chunk": true
+  },
+  "loop_policy": {
+    "exact_backing_file_identity": true,
+    "capacity_refreshed_before_ext4_resize": true
+  },
+  "ext4_policy": {
+    "health_check_required": true,
+    "read_write_mount_required": true,
+    "online_resize": true,
+    "sync_before_success": true,
+    "bigalloc_supported": false
+  },
+  "failure_policy": "preserve-existing-image-and-activation-state; read-only-recovery-on-ambiguity-or-health-error",
+  "proof": {
+    "disposable_regular_raw_only": true,
+    "upstream_resize2fs_twin_oracle_required": true,
+    "preserve_existing_files_required": true,
+    "failure_injection_required": true,
+    "recovery_no_write_required": true
+  },
+  "physical_write_authorized": false,
+  "physical_boot_proven": false,
+  "official_image_available": false,
+  "rufus_is_external": true,
+  "no_creator_reintroduction": true
+}

@@ -292,6 +292,23 @@
       "cp",
       "chmod"
     ],
+    "state_image_growth": {
+      "helper_source": "bootstrap/initramfs/grow_ext4.c",
+      "helper_runtime_path": "/sbin/ordax-grow-ext4",
+      "fixed_image_path": "/ordax-data/.ordax/state/persistent-state.img",
+      "data_filesystem": "exfat",
+      "inner_filesystem": "ext4",
+      "free_space_reserve_bytes": 536870912,
+      "minimum_growth_chunk_bytes": 67108864,
+      "maximum_growth_chunk_bytes": 268435456,
+      "allocation": "posix-fallocate-or-explicit-zero-fill-before-ftruncate",
+      "loop_capacity_refresh": "LOOP_SET_CAPACITY",
+      "loop_backing_identity": "LOOP_GET_STATUS64-device-inode-offset-zero",
+      "normal_boot_only": true,
+      "recovery_growth": false,
+      "failure_policy": "remount-state-read-only-and-enter-recovery-shell",
+      "physical_write_authorized": false
+    },
     "partition_discovery": {
       "owner": "bootstrap/initramfs/portable_init.sh",
       "mechanism": "bounded-sysfs-partition-scan-with-busybox-blkid",

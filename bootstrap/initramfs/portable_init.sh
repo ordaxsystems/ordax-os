@@ -147,8 +147,20 @@ mount -t exfat -o rw,nodev,nosuid "$DATA_DEVICE" "$DATA_MOUNT" ||
 /sbin/ordax-portable-base-verify verify ||
     rescue "Stable Base does not match the fixed initramfs pin"
 
-/sbin/ordax-portable-mount mount-state "$STATE_IMAGE" "$STATE_MOUNT" ||
+STATE_LOOP_RECORD="$(/sbin/ordax-portable-mount mount-state "$STATE_IMAGE" "$STATE_MOUNT")" ||
     rescue "cannot mount persistent ext4 state"
+case "$STATE_LOOP_RECORD" in
+    ORDAX_PORTABLE_STATE_LOOP=/dev/loop[0-9]*)
+        STATE_LOOP=${STATE_LOOP_RECORD#ORDAX_PORTABLE_STATE_LOOP=}
+        ;;
+    *) rescue "portable state mount did not return an exact loop device" ;;
+esac
+echo "$STATE_LOOP_RECORD"
+if ! /sbin/ordax-grow-ext4 --grow-state-image "$STATE_IMAGE" "$DATA_MOUNT" "$STATE_LOOP" "$STATE_MOUNT"; then
+    mount -o remount,ro "$STATE_MOUNT" ||
+        rescue "cannot remount persistent state read-only after growth failure"
+    rescue "persistent-state image growth failed; state is now read-only"
+fi
 
 AGENT="$CAPSULE_MOUNT/bootstrap/release-acquisition/ordax-release-agent"
 cat "$AGENT" >/dev/null 2>&1 ||

@@ -199,6 +199,24 @@ def check_contract() -> dict:
     portable_base_verify_source = portable_base_verify_source_path()
     portable_init_source = portable_init_source_path()
     text = init.read_text(encoding="utf-8")
+    portable_text = portable_init_source.read_text(encoding="utf-8")
+    state_growth = contract["portable_v2_prerequisites"].get("state_image_growth")
+    if not isinstance(state_growth, dict) or (
+        state_growth.get("free_space_reserve_bytes") != 536870912
+        or state_growth.get("minimum_growth_chunk_bytes") != 67108864
+        or state_growth.get("maximum_growth_chunk_bytes") != 268435456
+        or state_growth.get("allocation") != "posix-fallocate-or-explicit-zero-fill-before-ftruncate"
+        or state_growth.get("recovery_growth") is not False
+        or state_growth.get("physical_write_authorized") is not False
+    ):
+        raise BuildError("portable state-image growth policy is missing or unsafe")
+    portable_growth_call = '/sbin/ordax-grow-ext4 --grow-state-image "$STATE_IMAGE" "$DATA_MOUNT" "$STATE_LOOP" "$STATE_MOUNT"'
+    if portable_growth_call not in portable_text:
+        raise BuildError("portable PID1 must invoke bounded state-image growth through the canonical ext4 helper")
+    recovery_start = portable_text.index('case "$RECOVERY_MODE" in')
+    recovery_end = portable_text.index("esac", recovery_start)
+    if portable_text.index("--grow-state-image") < recovery_end:
+        raise BuildError("portable recovery must exit before persistent-state image growth")
     forbidden = ("ORDAX-HOME", "ORDAX-PLATFORM", "sshd", "remote-core", "control-plane", "codex")
     found = [value for value in forbidden if value.lower() in text.lower()]
     if found:
