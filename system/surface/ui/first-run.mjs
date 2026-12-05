@@ -86,6 +86,16 @@ function signalLabel(dbm) {
   return "Sinal fraco";
 }
 
+const FIRST_RUN_HEADER_STEPS = Object.freeze([
+  Object.freeze({ id: "idioma", label: "Idioma" }),
+  Object.freeze({ id: "rede", label: "Rede" }),
+  Object.freeze({ id: "conta", label: "Conta" }),
+  Object.freeze({ id: "protecao", label: "Proteção" }),
+  Object.freeze({ id: "espacos", label: "Espaços" }),
+  Object.freeze({ id: "aura", label: "Aura" }),
+  Object.freeze({ id: "pronto", label: "Pronto" }),
+]);
+
 export function mountFirstRunExperience(
   root,
   {
@@ -116,7 +126,24 @@ export function mountFirstRunExperience(
     ? FIRST_RUN_JOURNEY.filter((step) => step.id !== "network" && step.id !== "name")
     : FIRST_RUN_JOURNEY;
   const STEPS = journey.map((step) => step.id);
-  const STEP_LABELS = journey.map((step) => step.label);
+  const headerStepByJourneyId = Object.freeze({
+    welcome: "idioma",
+    network: "rede",
+    account: "conta",
+    security: "protecao",
+    spaces: "espacos",
+    aura: "aura",
+    ready: "pronto",
+  });
+  const completedHeaderStepsByJourneyId = Object.freeze({
+    welcome: [],
+    network: ["idioma"],
+    account: ["idioma", "rede"],
+    security: ["idioma", "rede", "conta"],
+    spaces: ["idioma", "rede", "conta", "protecao"],
+    aura: ["idioma", "rede", "conta", "protecao", "espacos"],
+    ready: ["idioma", "rede", "conta", "protecao", "espacos", "aura"],
+  });
   const stepIndexFor = (id) => journey.findIndex((step) => step.id === id);
   const store = assertFirstRunStateStore(stateStore);
   const preferencePort = assertPreferenceRuntimePort(preferences);
@@ -168,6 +195,14 @@ export function mountFirstRunExperience(
       : isSupportedRegionalTimeZone(detectedTimeZone) ? detectedTimeZone : initial.timeZone,
     accountMode: null,
   };
+  const selectedSpaces = new Set(["work", "personal", "creation"]);
+  const auraDraft = {
+    processOnDevice: true,
+    readOpenedFiles: true,
+    summarizeNotifications: true,
+    useInternet: false,
+  };
+  let spacesMessage = "";
 
   syncFirstRunDocumentLocale(documentObject, draft.locale);
 
@@ -237,6 +272,7 @@ export function mountFirstRunExperience(
   let localSessionFeedbackTone = "information";
   let localSessionSecretDraft = "";
   let localSessionConfirmDraft = "";
+  let securityMethod = "pin";
   let deviceNameDraft = deviceProfileSnapshot?.displayName ?? "";
   let deviceNamePending = false;
   let deviceNameMessage = "";
@@ -298,25 +334,36 @@ export function mountFirstRunExperience(
     progress.replaceChildren();
     const brand = el(documentObject, "div", "ordax-first-run-brand");
     const mark = el(documentObject, "div", "ordax-first-run-brand-mark");
-    const symbol = el(documentObject, "img", "");
-    symbol.src = new URL("./brand/ordax-symbol.png", import.meta.url).href;
-    symbol.alt = "";
-    mark.append(symbol, el(documentObject, "strong", "", "OrdaX"));
+    const globe = el(documentObject, "span", "ordax-first-run-brand-globe");
+    globe.innerHTML = icon("globe", 20);
+    mark.append(globe, el(documentObject, "strong", "", "OrdaX"));
     brand.append(mark, el(documentObject, "span", "", "Primeiro uso"));
     const list = el(documentObject, "ol", "ordax-first-run-steps");
-    STEP_LABELS.forEach((label, index) => {
+    const activeJourneyStep = journey[stepIndex]?.id;
+    const currentHeaderStep = headerStepByJourneyId[activeJourneyStep] ?? "idioma";
+    const completedHeaderSteps = new Set(completedHeaderStepsByJourneyId[activeJourneyStep] ?? []);
+    FIRST_RUN_HEADER_STEPS.forEach(({ id, label }) => {
       const item = el(documentObject, "li", "", label);
-      item.dataset.state = index < stepIndex ? "done" : index === stepIndex ? "current" : "pending";
-      if (index === stepIndex) item.setAttribute("aria-current", "step");
+      item.dataset.state = id === currentHeaderStep ? "current" : completedHeaderSteps.has(id) ? "done" : "pending";
+      if (id === currentHeaderStep) item.setAttribute("aria-current", "step");
       list.append(item);
     });
     const guidance = el(documentObject, "p", "ordax-first-run-guidance",
-      "No seu ritmo. Você pode revisar suas escolhas antes de começar.");
-    progress.append(brand, list, guidance);
+      "Você pode mudar tudo isso depois em Ajustes.");
+    const bottomMeta = el(documentObject, "div", "ordax-first-run-welcome-meta");
+    const accessibility = el(documentObject, "span", "");
+    accessibility.innerHTML = icon("eye", 14);
+    accessibility.append(documentObject.createTextNode("Acessibilidade"));
+    const wifi = el(documentObject, "span", "");
+    wifi.innerHTML = icon("wifi", 14);
+    wifi.append(documentObject.createTextNode("Wi-Fi"));
+    bottomMeta.append(accessibility, wifi);
+    progress.append(brand, list);
+    shell.append(bottomMeta, guidance);
   };
 
   const localeField = () => {
-    const field = el(documentObject, "label", "ordax-first-run-field");
+    const field = el(documentObject, "label", "ordax-first-run-field ordax-first-run-locale");
     field.append(el(documentObject, "span", "", "Idioma"));
     const select = documentObject.createElement("select");
     select.dataset.firstRunLocale = "";
@@ -328,18 +375,36 @@ export function mountFirstRunExperience(
       select.append(option);
     });
     field.append(select);
+    const check = el(documentObject, "span", "ordax-first-run-field-check", "✓");
+    check.setAttribute("aria-hidden", "true");
+    field.append(check);
     return field;
+  };
+
+  const timeZoneOptionLabel = (entry) => {
+    const region = entry.value === "America/Bahia" ? "Salvador, Bahia" : entry.label;
+    let offset = "";
+    try {
+      const part = new Intl.DateTimeFormat("en", {
+        timeZone: entry.value,
+        timeZoneName: "shortOffset",
+      }).formatToParts(new Date()).find((item) => item.type === "timeZoneName")?.value;
+      offset = part?.replace(/^GMT$/, "UTC").replace(/^GMT([+-])/, "UTC$1").replace("-", "−") ?? "";
+    } catch {
+      offset = "";
+    }
+    return `${region}${offset ? ` · ${offset}` : ""}`;
   };
 
   const timeZoneField = () => {
     const field = el(documentObject, "label", "ordax-first-run-field");
-    field.append(el(documentObject, "span", "", "Fuso horário"));
+    field.append(el(documentObject, "span", "", "Região e fuso"));
     const zone = documentObject.createElement("select");
     zone.dataset.firstRunTimeZone = "";
     REGIONAL_TIME_ZONE_OPTIONS.forEach((entry) => {
       const option = documentObject.createElement("option");
       option.value = entry.value;
-      option.textContent = `${entry.label} · ${entry.value}`;
+      option.textContent = timeZoneOptionLabel(entry);
       option.selected = entry.value === draft.timeZone;
       zone.append(option);
     });
@@ -348,25 +413,36 @@ export function mountFirstRunExperience(
   };
 
   const renderWelcome = (body) => {
+    const greetings = el(documentObject, "p", "ordax-first-run-greetings", "Hello　Hola　Bonjour　Ciao");
+    greetings.setAttribute("aria-hidden", "true");
+    body.append(greetings);
     body.append(heading(
-      "Primeiro uso",
-      "Seu OrdaX começa aqui.",
-      "Escolha o idioma e prepare seu OrdaX para começar.",
+      "Boas-vindas",
+      "Olá.",
+      "Este é o seu OrdaX. Em alguns minutos ele fica com a sua cara, o seu idioma e os seus mundos.",
     ));
     const settings = el(documentObject, "section", "ordax-first-run-welcome-settings");
     settings.setAttribute("aria-label", translateFirstRunText(draft.locale, "Idioma e região"));
+    settings.append(el(documentObject, "h2", "ordax-first-run-settings-title", "Idioma e região"));
     const form = el(documentObject, "div", "ordax-first-run-form");
     form.append(localeField(), timeZoneField());
     settings.append(form);
+    renderKeyboardStatus(settings);
+    settings.append(el(documentObject, "p", "ordax-first-run-voice-hint",
+      "Também dá para configurar falando: diga “Aura, começar”."));
     body.append(settings);
-    renderKeyboardStatus(body);
   };
 
   const renderKeyboardStatus = (body) => {
     if (keyboardLayoutPort) {
       const status = el(documentObject, "details", "ordax-first-run-notice ordax-first-run-keyboard");
       status.dataset.firstRunKeyboardStatus = "";
-      status.append(el(documentObject, "summary", "", "Teclado físico"));
+      const summary = el(documentObject, "summary", "ordax-first-run-keyboard-summary", "Teclado");
+      const summaryValue = keyboardLayoutSnapshot
+        ? `${keyboardLayoutOption(keyboardLayoutSnapshot.configuredLayoutId)?.label ?? keyboardLayoutSnapshot.configuredLayoutId} · detectado`
+        : keyboardLayoutReadFailed ? "Não disponível" : "Detectando…";
+      summary.append(el(documentObject, "span", "ordax-first-run-keyboard-value", summaryValue));
+      status.append(summary);
       if (keyboardLayoutSnapshot) {
         const configured = keyboardLayoutOption(keyboardLayoutSnapshot.configuredLayoutId)?.label
           ?? keyboardLayoutSnapshot.configuredLayoutId;
@@ -403,21 +479,36 @@ export function mountFirstRunExperience(
         "Informação do host nativo. Este assistente ainda não altera o teclado.",
       ));
       body.append(status);
+    } else {
+      const status = el(documentObject, "div", "ordax-first-run-notice ordax-first-run-keyboard");
+      const summary = el(documentObject, "div", "ordax-first-run-keyboard-summary", "Teclado");
+      summary.append(el(documentObject, "span", "ordax-first-run-keyboard-value", "Não disponível"));
+      status.append(summary);
+      body.append(status);
     }
   };
 
   const renderNetwork = (body) => {
     body.append(heading(
-      "Rede",
+      "Etapa 2 · Rede",
       "Conecte seu OrdaX.",
-      "Escolha uma rede Wi-Fi para acessar os serviços online. Você também pode continuar offline e conectar depois em Ajustes.",
+      "Com internet, o sistema confere atualizações e você pode entrar na sua conta. Sem rede também funciona: dá para conectar depois.",
     ));
+    const panel = el(documentObject, "section", "ordax-first-run-step-panel ordax-first-run-network-panel");
+    panel.append(el(documentObject, "h2", "ordax-first-run-panel-title", "Redes Wi-Fi"));
     if (!capabilitySnapshot.networkManagement) {
-      body.append(availabilityPanel(
+      const unavailable = availabilityPanel(
         documentObject,
-        "Wi-Fi",
+        "Wi-Fi indisponível",
         "Não é possível configurar o Wi-Fi nesta sessão. Você pode continuar; nenhuma conexão será alterada.",
-      ));
+      );
+      unavailable.classList.add("ordax-first-run-network-unavailable");
+      const symbol = el(documentObject, "span", "ordax-first-run-network-unavailable-icon");
+      symbol.innerHTML = icon("wifi", 23);
+      symbol.setAttribute("aria-hidden", "true");
+      unavailable.prepend(symbol);
+      panel.append(unavailable);
+      body.append(panel);
       return;
     }
 
@@ -430,16 +521,19 @@ export function mountFirstRunExperience(
     const scan = action(documentObject, networkPending ? "Aguarde…" : "Procurar redes", "network-scan");
     scan.disabled = networkPending;
     toolbar.append(current, scan);
-    body.append(toolbar);
+    panel.append(toolbar);
 
     if (networkMessage) {
       const status = markSurfaceFeedback(
         el(documentObject, "p", "ordax-first-run-status", translateFirstRunText(draft.locale, networkMessage)),
         networkFeedbackTone);
       status.id = "ordax-first-run-network-feedback";
-      body.append(status);
+      panel.append(status);
     }
-    if (!networkSnapshot) return;
+    if (!networkSnapshot) {
+      body.append(panel);
+      return;
+    }
 
     const list = el(documentObject, "div", "ordax-first-run-network-list");
     const networks = [...networkSnapshot.networks]
@@ -462,7 +556,7 @@ export function mountFirstRunExperience(
       ));
       list.append(button);
     });
-    body.append(list);
+    panel.append(list);
 
     const selected = networkSnapshot.networks.find((entry) => entry.ssid === selectedSsid);
     if (selected && !selected.connected) {
@@ -492,29 +586,56 @@ export function mountFirstRunExperience(
       connect.dataset.firstRunSsid = selected.ssid;
       connect.disabled = networkPending;
       connectForm.append(passwordField, connect);
-      body.append(connectForm);
+      panel.append(connectForm);
     }
+    body.append(panel);
   };
 
   const renderSecurity = (body) => {
     body.append(heading(
-      "Segurança local",
-      "Proteja seu OrdaX.",
+      "Etapa 4 · Proteção",
+      "Só você entra aqui.",
       productMode === "desktop"
         ? "Use um PIN ou senha local para proteger o acesso ao OrdaX Desktop. Isso não criptografa os arquivos do computador."
         : "Use um PIN ou senha local para proteger a sessão do OrdaX. A credencial fica neste dispositivo e não criptografa os arquivos do pendrive.",
     ));
 
+    const panel = el(documentObject, "section", "ordax-first-run-step-panel ordax-first-run-security-panel");
+    panel.append(el(documentObject, "h2", "ordax-first-run-panel-title", "Como desbloquear"));
+    const methods = el(documentObject, "div", "ordax-first-run-security-methods");
+    const securityOptions = [
+      { id: "pin", icon: "lock", title: "PIN", detail: "6 dígitos, rápido no dia a dia." },
+      { id: "password", icon: "shield", title: "Senha", detail: "Mais longa, mais forte." },
+      { id: "phone", icon: "phone", title: "Celular", detail: "Aprova pelo celular." },
+    ];
+    for (const option of securityOptions) {
+      const method = action(documentObject, "", "security-method");
+      method.classList.add("ordax-first-run-security-method");
+      method.dataset.securityMethod = option.id;
+      const selected = securityMethod === option.id
+        && Boolean(capabilitySnapshot.localSession)
+        && !localSessionSnapshot?.credentialConfigured;
+      method.dataset.selected = String(selected);
+      method.setAttribute("aria-pressed", String(selected));
+      if (option.id === "phone") method.setAttribute("aria-label", "Celular, indisponível nesta versão");
+      if (!capabilitySnapshot.localSession || localSessionSnapshot?.credentialConfigured || option.id === "phone") method.disabled = true;
+      const methodIcon = el(documentObject, "span", "ordax-first-run-security-method-icon");
+      methodIcon.innerHTML = icon(option.icon, 23);
+      method.append(methodIcon, el(documentObject, "strong", "", option.title), el(documentObject, "span", "", option.detail));
+      methods.append(method);
+    }
+    panel.append(methods);
     if (productMode === "desktop") {
-      body.append(el(documentObject, "p", "ordax-first-run-security-help",
+      panel.append(el(documentObject, "p", "ordax-first-run-security-help",
         "Opcional: configure a proteção agora ou depois em Ajustes."));
     }
     if (!capabilitySnapshot.localSession || !localSessionSnapshot) {
-      body.append(availabilityPanel(
+      panel.append(availabilityPanel(
         documentObject,
         "Segurança local",
         "O bloqueio local não está disponível nesta sessão. Nenhum PIN ou senha será criado ao continuar.",
       ));
+      body.append(panel);
       return;
     }
 
@@ -524,20 +645,23 @@ export function mountFirstRunExperience(
         el(documentObject, "strong", "", "Bloqueio local configurado"),
         el(documentObject, "p", "", "Na próxima inicialização, use seu PIN ou senha local para desbloquear o OrdaX."),
       );
-      body.append(configured);
+      panel.append(configured);
+      body.append(panel);
       return;
     }
 
     const form = el(documentObject, "div", "ordax-first-run-form");
+    const pinMethod = securityMethod === "pin";
     const secretField = el(documentObject, "label", "ordax-first-run-field");
-    secretField.append(el(documentObject, "span", "", "PIN ou senha local"));
+    secretField.append(el(documentObject, "span", "", pinMethod ? "Crie o PIN" : "Crie a senha"));
     const secret = documentObject.createElement("input");
     secret.type = "password";
     secret.autocomplete = "new-password";
     secret.minLength = 6;
-    secret.maxLength = 128;
+    secret.maxLength = pinMethod ? 6 : 128;
+    if (pinMethod) secret.inputMode = "numeric";
     secret.value = localSessionSecretDraft;
-    secret.placeholder = translateFirstRunText(draft.locale, "PIN ou senha local");
+    secret.placeholder = translateFirstRunText(draft.locale, pinMethod ? "6 dígitos" : "Mínimo de 6 caracteres");
     secret.dataset.firstRunLocalSessionSecret = "";
     if (localSessionMessage) secret.setAttribute("aria-describedby", "ordax-first-run-local-feedback");
     if (localSessionValidationInvalid) secret.setAttribute("aria-invalid", "true");
@@ -545,37 +669,38 @@ export function mountFirstRunExperience(
     secretField.append(secret);
 
     const confirmField = el(documentObject, "label", "ordax-first-run-field");
-    confirmField.append(el(documentObject, "span", "", "Confirmar PIN ou senha"));
+    confirmField.append(el(documentObject, "span", "", pinMethod ? "Confirme o PIN" : "Confirme a senha"));
     const confirm = documentObject.createElement("input");
     confirm.type = "password";
     confirm.autocomplete = "new-password";
     confirm.minLength = 6;
-    confirm.maxLength = 128;
+    confirm.maxLength = pinMethod ? 6 : 128;
+    if (pinMethod) confirm.inputMode = "numeric";
     confirm.value = localSessionConfirmDraft;
-    confirm.placeholder = translateFirstRunText(draft.locale, "Confirmar PIN ou senha");
+    confirm.placeholder = translateFirstRunText(draft.locale, pinMethod ? "Repita os 6 dígitos" : "Repita a senha");
     confirm.dataset.firstRunLocalSessionConfirm = "";
     if (localSessionMessage) confirm.setAttribute("aria-describedby", "ordax-first-run-local-feedback");
     if (localSessionValidationInvalid) confirm.setAttribute("aria-invalid", "true");
     confirm.disabled = localSessionPending;
     confirmField.append(confirm);
     form.append(secretField, confirmField);
-    body.append(form);
+    panel.append(form);
 
-    body.append(el(
+    panel.append(el(
       documentObject,
       "p",
       "ordax-first-run-note",
-      "Use pelo menos 6 caracteres e repita exatamente a mesma credencial.",
+      pinMethod ? "Use 6 dígitos e repita exatamente o mesmo PIN." : "Use pelo menos 6 caracteres e repita exatamente a mesma senha.",
     ));
     if (productMode === "usb") {
-      body.append(el(
+      panel.append(el(
         documentObject,
         "p",
         "ordax-first-run-note",
         "Para manter a Conta OrdaX conectada após reiniciar o USB, use uma senha local forte com pelo menos 16 caracteres. PIN curto desbloqueia apenas a tela.",
       ));
     }
-    body.append(el(
+    panel.append(el(
       documentObject,
       "p",
       "ordax-first-run-note",
@@ -585,20 +710,33 @@ export function mountFirstRunExperience(
       const status = markSurfaceFeedback(
         el(documentObject, "p", "ordax-first-run-status", localSessionMessage), localSessionFeedbackTone);
       status.id = "ordax-first-run-local-feedback";
-      body.append(status);
+      panel.append(status);
     }
+    body.append(panel);
   };
 
   const renderAccount = (body) => {
     const signedIn = sessionSnapshot.state === "signed-in";
     const registering = identityFormMode === "register" && capabilitySnapshot.identityRegister;
-    body.append(heading(
-      "Conta OrdaX",
-      signedIn ? "Sua Conta OrdaX." : registering ? "Crie sua conta." : productMode === "desktop" ? "Como deseja começar?" : "Entre na sua conta.",
+    const hero = heading(
+      "Etapa 3 · Conta",
+      "Seu OrdaX, em todo lugar.",
       signedIn
         ? "Confira a conta que será usada neste OrdaX e continue a configuração."
         : productMode === "desktop" ? "Use o Desktop sem conta ou entre na sua Conta OrdaX." : "Entre com a mesma conta que você usa na Web. Se preferir, configure agora e entre depois.",
-    ));
+    );
+    const devices = el(documentObject, "div", "ordax-first-run-account-devices");
+    for (const [name, label] of [["desktop", "Notebook"], ["phone", "Celular"], ["globe", "Web"]]) {
+      const device = el(documentObject, "span", "ordax-first-run-account-device");
+      device.innerHTML = icon(name, 18);
+      device.append(documentObject.createTextNode(label));
+      devices.append(device);
+    }
+    hero.append(devices);
+    body.append(hero);
+    const panel = el(documentObject, "section", "ordax-first-run-step-panel ordax-first-run-account-panel");
+    panel.append(el(documentObject, "h2", "ordax-first-run-panel-title",
+      signedIn ? "Conta conectada" : registering ? "Criar conta" : "Como deseja começar?"));
     if (productMode === "desktop" && !signedIn) {
       const choice = el(documentObject, "section", "ordax-first-run-local-choice");
       choice.setAttribute("aria-label", translateFirstRunText(draft.locale, "Usar sem conta"));
@@ -611,7 +749,7 @@ export function mountFirstRunExperience(
       local.classList.add("ordax-first-run-local-choice-action");
       local.disabled = identityPending !== null;
       choice.append(description, local);
-      body.append(choice);
+      panel.append(choice);
     }
     if (signedIn) {
       const state = el(documentObject, "article", "ordax-first-run-account");
@@ -628,20 +766,20 @@ export function mountFirstRunExperience(
         identity.append(email);
       }
       state.append(avatar, identity);
-      body.append(state);
+      panel.append(state);
       // Keep account management accessible without a second setup dashboard.
       const manage = el(documentObject, "a", "ordax-first-run-account-link", "Abrir Minha conta na Web");
       manage.href = "https://ordax.com.br/conta/";
       manage.target = "_blank";
       manage.rel = "noopener noreferrer";
-      body.append(manage);
-      body.append(el(documentObject, "p", "ordax-first-run-account-help",
+      panel.append(manage);
+      panel.append(el(documentObject, "p", "ordax-first-run-account-help",
         "Sua conta está identificada. Agora você pode configurar a proteção local e revisar suas escolhas."));
       if (isIdentityActionSupported(actionsSnapshot, "sign-out")) {
         const change = action(documentObject, identityPending === "sign-out" ? "Saindo…" : "Usar outra conta", "account-switch");
         change.classList.add("ordax-first-run-action-quiet");
         change.disabled = identityPending !== null;
-        body.append(change);
+        panel.append(change);
       }
     } else if (sessionSnapshot.state === "signed-out" && capabilitySnapshot.identityCredentials) {
       const form = el(documentObject, "div", "ordax-first-run-form ordax-first-run-credentials");
@@ -715,15 +853,15 @@ export function mountFirstRunExperience(
             registering ? "Criar conta" : "Entrar com a Conta OrdaX"),
           form,
         );
-        body.append(login);
+        panel.append(login);
       } else {
-        body.append(form);
+        panel.append(form);
       }
       if (capabilitySnapshot.identityRegister) {
         const mode = action(documentObject, registering ? "Já tenho conta" : "Criar conta", "account-mode");
         mode.classList.add("ordax-first-run-action-quiet");
         mode.disabled = identityPending !== null;
-        body.append(mode);
+        panel.append(mode);
       } else if (hostedSignupAllowed) {
         const hostedRegistration = el(
           documentObject, "a", "ordax-first-run-action ordax-first-run-action-quiet", "Criar conta no site OrdaX",
@@ -732,15 +870,15 @@ export function mountFirstRunExperience(
         hostedRegistration.target = "_blank";
         hostedRegistration.rel = "noopener noreferrer";
         hostedRegistration.dataset.firstRunHostedSignup = "";
-        body.append(hostedRegistration);
-        body.append(el(documentObject, "p", "ordax-first-run-account-help",
+        panel.append(hostedRegistration);
+        panel.append(el(documentObject, "p", "ordax-first-run-account-help",
           "O cadastro é protegido pelo site oficial. Após confirmar seu e-mail, volte ao OrdaX e entre na sua conta. Você também pode continuar sem conta."));
       } else {
-        body.append(el(documentObject, "p", "ordax-first-run-account-help",
+        panel.append(el(documentObject, "p", "ordax-first-run-account-help",
           "Novos cadastros ainda não estão disponíveis. Entre em uma conta existente ou continue sem conta."));
       }
     } else {
-      body.append(availabilityPanel(documentObject, "Conta indisponível no momento",
+      panel.append(availabilityPanel(documentObject, "Conta indisponível no momento",
         "Verifique sua conexão e tente novamente. Você também pode terminar a configuração sem conta."));
       const retry = action(documentObject, identityAvailabilityPending ? "Verificando conta…" : "Tentar novamente", "account-refresh");
       retry.disabled = identityAvailabilityPending || identityPending !== null;
@@ -751,7 +889,7 @@ export function mountFirstRunExperience(
         network.disabled = identityPending !== null;
         recovery.append(network);
       }
-      body.append(recovery);
+      panel.append(recovery);
     }
     if (!registering) {
       const legal = el(documentObject, "details", "ordax-first-run-account-documents");
@@ -771,62 +909,150 @@ export function mountFirstRunExperience(
         links.append(link);
       }
       legal.append(links, el(documentObject, "p", "", "Consulte os documentos da Conta OrdaX. As opções de Memória e privacidade do dispositivo ficam em Ajustes e nos recursos correspondentes."));
-      body.append(legal);
+      panel.append(legal);
     }
     // First Run asks only for identity. Profile, plan and sync live in Account/Settings.
     if (identityAvailabilityPending) {
       const status = el(documentObject, "p", "ordax-first-run-status", "Verificando conta…");
       status.setAttribute("role", "status");
       status.setAttribute("aria-live", "polite");
-      body.append(status);
+      panel.append(status);
     }
     if (identityMessage) {
       const status = markSurfaceFeedback(
         el(documentObject, "p", "ordax-first-run-status", identityMessage), identityFeedbackTone);
       status.id = "ordax-first-run-identity-feedback";
-      body.append(status);
+      panel.append(status);
     }
+    body.append(panel);
   };
-  const renderName = (body) => {
+  // Note: there is no standalone "device name" step in FIRST_RUN_JOURNEY
+  // (it only has welcome/network/account/security/spaces/aura/ready, as
+  // pinned by tests/test_first_run_journey_ssot.mjs). Device naming is
+  // asked inline on the Ready step below; it is never its own page.
+
+  const renderSpaces = (body) => {
     body.append(heading(
-      "Nome do dispositivo",
-      "Seu dispositivo.",
-      "Dê um nome fácil de reconhecer ao seu dispositivo. Você pode alterá-lo depois em Ajustes.",
+      "Etapa 5 · Espaços",
+      "Como você vai usar o OrdaX?",
+      "Cada escolha vira um Espaço, com seus apps, arquivos e memória da Aura separados.",
     ));
-    if (!capabilitySnapshot.deviceProfile || !deviceProfilePort || !deviceProfileSnapshot) {
-      body.append(availabilityPanel(
-        documentObject,
-        "Nome do dispositivo",
-        "O nome do dispositivo está indisponível agora. O OrdaX manterá o nome já gerenciado pelo sistema.",
-      ));
-      return;
+    const gallery = el(documentObject, "section", "ordax-first-run-spaces");
+    gallery.setAttribute("aria-label", translateFirstRunText(draft.locale, "Escolha seus Espaços"));
+    const count = el(documentObject, "strong", "ordax-first-run-spaces-count", `${selectedSpaces.size} escolhidos`);
+    gallery.append(count);
+    const cards = el(documentObject, "div", "ordax-first-run-space-cards");
+    const options = [
+      { id: "work", title: "Trabalho", description: "Clientes, projetos e o Forge.", image: "ordax-web-wallpaper.jpg" },
+      { id: "personal", title: "Pessoal", description: "Fotos, música e a casa.", image: "demo-salvador-3.jpg" },
+      { id: "creation", title: "Criação", description: "Design, fotografia e som.", image: "demo-salvador-2.jpg" },
+      { id: "study", title: "Estudo", description: "Cursos, leituras e anotações.", image: "ordax-landscape.jpg" },
+      { id: "family", title: "Família", description: "Compartilhado com quem você convidar.", image: "demo-salvador-1.jpg" },
+    ];
+    for (const option of options) {
+      const selected = selectedSpaces.has(option.id);
+      const card = action(documentObject, "", "spaces-toggle");
+      card.classList.add("ordax-first-run-space-card");
+      card.dataset.spaceId = option.id;
+      card.dataset.selected = String(selected);
+      card.setAttribute("aria-pressed", String(selected));
+      card.style.backgroundImage = `linear-gradient(180deg, transparent 30%, rgb(8 14 15 / 86%) 100%), url("${new URL(`../workspace/assets/${option.image}`, import.meta.url).href}")`;
+      const marker = el(documentObject, "span", "ordax-first-run-space-marker", selected ? "✓" : "");
+      marker.setAttribute("aria-hidden", "true");
+      card.append(marker, el(documentObject, "strong", "", option.title), el(documentObject, "span", "", option.description));
+      cards.append(card);
     }
-    const field = el(documentObject, "label", "ordax-first-run-field");
-    field.append(el(documentObject, "span", "", "Nome do dispositivo"));
-    const input = documentObject.createElement("input");
-    input.type = "text";
-    input.maxLength = 120;
-    input.autocomplete = "off";
-    input.value = deviceNameDraft;
-    input.disabled = deviceNamePending;
-    input.dataset.firstRunDeviceName = "";
-    field.append(input);
-    body.append(field);
-    if (deviceNameMessage) {
-      const message = el(documentObject, "p", "ordax-first-run-note", deviceNameMessage);
-      message.setAttribute("role", "status");
-      body.append(message);
+    gallery.append(cards);
+    const prompt = el(documentObject, "div", "ordax-first-run-spaces-prompt");
+    const promptIcon = el(documentObject, "span", "ordax-first-run-spaces-aura-icon");
+    promptIcon.innerHTML = icon("aura", 22);
+    prompt.append(
+      promptIcon,
+      el(documentObject, "p", "", "Prefere descrever? A entrada por voz ainda não está disponível nesta jornada."),
+    );
+    const describe = action(documentObject, "Descrever minha rotina", "spaces-describe");
+    describe.classList.add("ordax-first-run-spaces-describe");
+    describe.disabled = true;
+    describe.title = "Entrada por voz ainda não está disponível";
+    prompt.append(describe);
+    gallery.append(prompt);
+    if (spacesMessage) gallery.append(el(documentObject, "p", "ordax-first-run-note", spacesMessage));
+    body.append(gallery);
+  };
+
+  const renderAura = (body) => {
+    const hero = heading(
+      "Etapa 6 · Aura e privacidade",
+      "Esta é a Aura.",
+      "Ela resume, procura, organiza e faz por você dentro do OrdaX. Você decide até onde ela vai.",
+    );
+    const emblem = el(documentObject, "span", "ordax-first-run-step-emblem ordax-first-run-aura-emblem");
+    emblem.innerHTML = icon("aura", 38);
+    emblem.setAttribute("aria-hidden", "true");
+    hero.prepend(emblem);
+    body.append(hero);
+    const example = el(documentObject, "div", "ordax-first-run-aura-example");
+    example.append(
+      el(documentObject, "strong", "", "Experimente:"),
+      documentObject.createTextNode(" “Aura, organize as fotos do celular por lugar.”"),
+    );
+    body.append(example);
+    const panel = el(documentObject, "section", "ordax-first-run-aura-panel");
+    panel.append(el(documentObject, "h2", "", "O que a Aura pode fazer"));
+    const rows = [
+      { id: "processOnDevice", icon: "desktop", title: "Processar neste dispositivo", detail: "Quando possível, nada sai da sua máquina.", type: "toggle" },
+      { id: "spaceMemory", icon: "central", title: "Memória separada por Espaço", detail: "O que ela aprende no Trabalho não aparece no Pessoal.", value: "sempre", type: "fixed" },
+      { id: "readOpenedFiles", icon: "file", title: "Ler arquivos que você abrir", detail: "Outros arquivos sempre pedem permissão.", type: "toggle" },
+      { id: "summarizeNotifications", icon: "bell", title: "Resumir notificações", detail: "Agrupa o que pode esperar.", type: "toggle" },
+      { id: "useInternet", icon: "globe", title: "Usar a internet para responder", detail: "Mostra as fontes de cada resposta.", type: "toggle" },
+      { id: "externalActions", icon: "shield", title: "Enviar algo para fora", detail: "Mensagens, compras e envios sempre pedem você.", value: "sempre", type: "fixed" },
+    ];
+    const list = el(documentObject, "div", "ordax-first-run-aura-list");
+    for (const row of rows) {
+      const item = el(documentObject, "div", "ordax-first-run-aura-row");
+      const itemIcon = el(documentObject, "span", "ordax-first-run-aura-row-icon");
+      itemIcon.innerHTML = icon(row.icon, 20);
+      const copy = el(documentObject, "div", "ordax-first-run-aura-row-copy");
+      copy.append(el(documentObject, "strong", "", row.title), el(documentObject, "p", "", row.detail));
+      let control;
+      if (row.type === "fixed") {
+        control = el(documentObject, "span", "ordax-first-run-aura-fixed", row.value);
+        const lockIcon = el(documentObject, "span", "ordax-first-run-aura-lock-icon");
+        lockIcon.innerHTML = icon("lock", 14);
+        control.insertBefore(lockIcon, control.firstChild);
+      } else {
+        const enabled = auraDraft[row.id] === true;
+        control = action(documentObject, "", "aura-toggle");
+        control.classList.add("ordax-first-run-switch");
+        control.dataset.auraSetting = row.id;
+        control.dataset.enabled = String(enabled);
+        control.setAttribute("role", "switch");
+        control.setAttribute("aria-checked", String(enabled));
+        control.setAttribute("aria-label", translateFirstRunText(draft.locale, row.title));
+      }
+      item.append(itemIcon, copy, control);
+      list.append(item);
     }
+    panel.append(list);
+    panel.append(el(documentObject, "p", "ordax-first-run-aura-draft-note",
+      "Estas opções são uma prévia desta jornada. Elas não concedem acesso nem alteram permissões do sistema."));
+    body.append(panel);
   };
 
   const renderReady = (body) => {
-    body.append(heading(
+    const hero = heading(
       "Tudo pronto",
       "Tudo pronto.",
       productMode === "desktop"
         ? "Confira suas escolhas para começar a usar o OrdaX Desktop."
         : "Confira suas escolhas. Ao concluir, o OrdaX registra a configuração neste pendrive.",
-    ));
+    );
+    const emblem = el(documentObject, "span", "ordax-first-run-step-emblem ordax-first-run-ready-emblem", "✓");
+    emblem.setAttribute("aria-hidden", "true");
+    hero.prepend(emblem);
+    body.append(hero);
+    const panel = el(documentObject, "section", "ordax-first-run-step-panel ordax-first-run-ready-panel");
+    panel.append(el(documentObject, "h2", "ordax-first-run-panel-title", "Seu OrdaX"));
     const summary = el(documentObject, "dl", "ordax-first-run-summary");
     const localeLabel = REGIONAL_LOCALE_OPTIONS.find((entry) => entry.value === draft.locale)?.label ?? draft.locale;
     [
@@ -834,12 +1060,28 @@ export function mountFirstRunExperience(
       ["Fuso", draft.timeZone],
       ["Bloqueio", localSessionSnapshot?.credentialConfigured ? "PIN/senha local" : "Não configurado"],
       ["Conta", draft.accountMode === "identity" ? sessionSnapshot.displayName : "Somente local"],
+      ["Espaços", `${selectedSpaces.size} sugestões escolhidas; ainda não criadas`],
+      ["Aura", "Prévia de preferências; permissões inalteradas"],
       ...(STEPS.includes("name") ? [["Dispositivo", deviceProfileSnapshot?.displayName ?? "Nome gerenciado pelo sistema"]] : []),
       ["Execução", productMode === "desktop" ? "OrdaX Desktop" : productMode === "native-disk" ? "OrdaX instalado" : "Pendrive USB"],
     ].forEach(([key, value]) => {
       summary.append(el(documentObject, "dt", "", key), el(documentObject, "dd", "", value));
     });
-    body.append(summary);
+    panel.append(summary);
+    const preview = el(documentObject, "div", "ordax-first-run-ready-spaces");
+    for (const option of [
+      { id: "work", title: "Trabalho", image: "ordax-web-wallpaper.jpg" },
+      { id: "personal", title: "Pessoal", image: "demo-salvador-3.jpg" },
+      { id: "creation", title: "Criação", image: "demo-salvador-2.jpg" },
+      { id: "study", title: "Estudo", image: "ordax-landscape.jpg" },
+      { id: "family", title: "Família", image: "demo-salvador-1.jpg" },
+    ]) {
+      if (!selectedSpaces.has(option.id)) continue;
+      const tile = el(documentObject, "div", "ordax-first-run-ready-space", option.title);
+      tile.style.backgroundImage = `linear-gradient(0deg,rgb(7 13 17 / 72%),transparent 75%), url("${new URL(`../workspace/assets/${option.image}`, import.meta.url).href}")`;
+      preview.append(tile);
+    }
+    panel.append(el(documentObject, "strong", "ordax-first-run-ready-spaces-title", "Seus Espaços"), preview);
     if (!STEPS.includes("name") && capabilitySnapshot.deviceProfile && deviceProfilePort && deviceProfileSnapshot) {
       const field = el(documentObject, "label", "ordax-first-run-field");
       field.append(el(documentObject, "span", "", "Nome do dispositivo (opcional)"));
@@ -851,7 +1093,7 @@ export function mountFirstRunExperience(
       input.dataset.firstRunDeviceName = "";
       input.disabled = finishing;
       field.append(input);
-      body.append(field);
+      panel.append(field);
     }
     const terms = el(documentObject, "section", "ordax-first-run-system-terms");
     terms.setAttribute("aria-labelledby", "ordax-system-terms-title");
@@ -877,7 +1119,7 @@ export function mountFirstRunExperience(
     checkbox.setAttribute("aria-describedby", version.id);
     choice.append(checkbox, el(documentObject, "span", "", "Li e aceito os Termos de Uso do OrdaX OS nesta versão provisória."));
     terms.append(title, version, document, choice);
-    body.append(terms);
+    panel.append(terms);
     if (firstRunAppSelection !== null) {
       const appSummary = el(documentObject, "details", "ordax-first-run-essentials");
       appSummary.dataset.firstRunEssentials = "";
@@ -895,13 +1137,14 @@ export function mountFirstRunExperience(
       appSummary.append(el(documentObject, "p", "",
         "Esta lista é informativa e não instala aplicativos. Aplicativos integrados fora do catálogo verificado não entram nesta contagem."
       ));
-      body.append(appSummary);
+      panel.append(appSummary);
     }
     if (completionError) {
       const error = el(documentObject, "p", "ordax-first-run-error", completionError);
       error.setAttribute("role", "alert");
-      body.append(error);
+      panel.append(error);
     }
+    body.append(panel);
   };
 
   const render = () => {
@@ -920,7 +1163,8 @@ export function mountFirstRunExperience(
     else if (step === "network") renderNetwork(body);
     else if (step === "security") renderSecurity(body);
     else if (step === "account") renderAccount(body);
-    else if (step === "name") renderName(body);
+    else if (step === "spaces") renderSpaces(body);
+    else if (step === "aura") renderAura(body);
     else renderReady(body);
 
     const footer = el(documentObject, "footer", "ordax-first-run-footer");
@@ -958,15 +1202,27 @@ export function mountFirstRunExperience(
         footer.append(primary);
       }
     } else {
-      const label = step === "ready"
+      const label = step === "spaces"
+        ? "Continuar"
+        : step === "ready"
         ? finishing ? "Salvando…" : productMode === "desktop" ? "Começar a usar o OrdaX" : "Entrar no OrdaX"
-        : step === "welcome" ? "Vamos começar"
+        : step === "welcome" ? "Começar"
         : step === "network" && !networkSnapshot?.currentSsid ? "Continuar offline" : "Continuar";
       const next = action(documentObject, label, step === "ready" ? "finish" : "next", true);
       next.disabled = finishing || busy || (step === "ready" && !systemTermsAccepted);
       footer.append(next);
     }
-    card.append(body, footer);
+    if (step === "welcome") {
+      body.querySelector(".ordax-first-run-welcome-settings")?.append(footer);
+      card.append(body);
+    } else if (["network", "account", "security", "aura"].includes(step)) {
+      body.querySelector(".ordax-first-run-step-panel, .ordax-first-run-aura-panel")?.append(footer);
+      card.append(body);
+    } else if (step === "ready") {
+      card.append(body, footer);
+    } else {
+      card.append(body, footer);
+    }
     if (sameStep) restoreFirstRunReadingState(body, previousReading);
     const rail = progress.querySelector(".ordax-first-run-steps");
     if (rail) rail.scrollLeft = previousRailScroll;
@@ -1120,15 +1376,15 @@ export function mountFirstRunExperience(
       go(stepIndex + 1);
       return;
     }
-    if (
-      localSessionSecretDraft.length < 6
-      || localSessionSecretDraft !== localSessionConfirmDraft
-    ) {
+    const invalidPin = securityMethod === "pin" && !/^\d{6}$/.test(localSessionSecretDraft);
+    if (invalidPin || localSessionSecretDraft.length < 6 || localSessionSecretDraft !== localSessionConfirmDraft) {
       localSessionValidationInvalid = true;
       localSessionFeedbackTone = "attention";
-      localSessionMessage = "Use pelo menos 6 caracteres e repita exatamente a mesma credencial.";
+      localSessionMessage = securityMethod === "pin"
+        ? "Use exatamente 6 dígitos e repita o mesmo PIN."
+        : "Use pelo menos 6 caracteres e repita exatamente a mesma senha.";
       render();
-      overlay.querySelector(localSessionSecretDraft.length < 6
+      overlay.querySelector(invalidPin || localSessionSecretDraft.length < 6
         ? "[data-first-run-local-session-secret]"
         : "[data-first-run-local-session-confirm]")?.focus({ preventScroll: true });
       return;
@@ -1168,45 +1424,6 @@ export function mountFirstRunExperience(
     } finally {
       if (!destroyed) {
         localSessionPending = false;
-        render();
-      }
-    }
-  };
-
-  const continueDeviceName = async () => {
-    if (destroyed || deviceNamePending) return;
-    if (!deviceProfilePort || !deviceProfileSnapshot) {
-      go(stepIndex + 1);
-      return;
-    }
-    const nextName = deviceNameDraft.trim().replace(/\s+/g, " ");
-    if (!nextName) {
-      deviceNameMessage = "Digite um nome para identificar este dispositivo.";
-      render();
-      return;
-    }
-    if (nextName === deviceProfileSnapshot.displayName) {
-      deviceNameDraft = nextName;
-      deviceNameMessage = "";
-      go(stepIndex + 1);
-      return;
-    }
-    deviceNamePending = true;
-    deviceNameMessage = "Salvando nome do dispositivo…";
-    render();
-    try {
-      deviceProfileSnapshot = await deviceProfilePort.rename(nextName);
-      if (destroyed) return;
-      deviceNameDraft = deviceProfileSnapshot.displayName;
-      deviceNameMessage = "";
-      go(stepIndex + 1);
-    } catch {
-      if (destroyed) return;
-      deviceNameMessage = "Não foi possível salvar o nome do dispositivo. O assistente continua aberto sem simular a alteração.";
-      render();
-    } finally {
-      if (!destroyed) {
-        deviceNamePending = false;
         render();
       }
     }
@@ -1438,8 +1655,28 @@ export function mountFirstRunExperience(
     if (!button || !overlay.contains(button) || button.disabled) return;
     const kind = button.dataset.firstRunAction;
     if (kind === "back") go(stepIndex - 1);
+    else if (kind === "security-method") {
+      if (!["pin", "password"].includes(button.dataset.securityMethod)) return;
+      securityMethod = button.dataset.securityMethod;
+      localSessionValidationInvalid = false;
+      localSessionMessage = "";
+      render();
+      overlay.querySelector(`[data-security-method="${securityMethod}"]`)?.focus({ preventScroll: true });
+    }
+    else if (kind === "spaces-toggle") {
+      const id = button.dataset.spaceId;
+      if (!id) return;
+      if (selectedSpaces.has(id)) selectedSpaces.delete(id);
+      else selectedSpaces.add(id);
+      spacesMessage = "";
+      render();
+    } else if (kind === "aura-toggle") {
+      const id = button.dataset.auraSetting;
+      if (!Object.prototype.hasOwnProperty.call(auraDraft, id)) return;
+      auraDraft[id] = !auraDraft[id];
+      render();
+    }
     else if (kind === "next" && STEPS[stepIndex] === "security") void continueSecurity();
-    else if (kind === "next" && STEPS[stepIndex] === "name") void continueDeviceName();
     else if (kind === "next") go(stepIndex + 1);
     else if (kind === "finish") void finish();
     else if (kind === "network-scan") void refreshNetwork(true);
