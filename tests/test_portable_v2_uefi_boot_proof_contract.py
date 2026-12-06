@@ -88,6 +88,8 @@ class PortableV2UEFIBootProofTests(unittest.TestCase):
         self.assertIn("if: github.event_name == 'workflow_dispatch'", WORKFLOW)
         self.assertIn("ordax-usb-dev-candidate.img", WORKFLOW)
         self.assertIn("retention-days: 7", WORKFLOW)
+        self.assertIn("independent_base_profile:", WORKFLOW)
+        self.assertIn("default: stable-mvp", WORKFLOW)
         self.assertNotIn("PhysicalDrive", SCRIPT)
         self.assertNotIn("/dev/sd", SCRIPT)
 
