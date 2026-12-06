@@ -27,6 +27,7 @@ class PortableV2UEFIBootProofTests(unittest.TestCase):
         self.assertEqual(export["trust_anchor_type"], "ci-generated-ephemeral")
         self.assertEqual(export["distribution_scope"], "internal-development-candidate")
         self.assertFalse(export["public_release"])
+        self.assertFalse(export["updates_authorized"])
         self.assertFalse(export["secure_boot_proven"])
         self.assertFalse(export["physical_usb_boot_proven"])
         self.assertFalse(export["physical_write_authorized"])
@@ -82,6 +83,7 @@ class PortableV2UEFIBootProofTests(unittest.TestCase):
             "ci-generated-ephemeral",
             "internal-development-candidate",
             "physical_write_authorized",
+            "updates_authorized",
             "qemu_uefi_boot_proven",
         ):
             self.assertIn(marker, SCRIPT)
