@@ -1352,7 +1352,12 @@ jobs:
           import hashlib, json, pathlib, sys
           proof_path, image_path, receipt_path = map(pathlib.Path, sys.argv[1:])
           proof=json.loads(proof_path.read_text(encoding="utf-8"))
-          image=image_path.read_bytes()
+          digest_obj=hashlib.sha256()
+          size=0
+          with image_path.open("rb") as stream:
+              for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                  digest_obj.update(chunk)
+                  size += len(chunk)
           exported=proof.get("exported_disk")
           assert isinstance(exported, dict)
           assert exported["format"] == "raw-disk-image"
@@ -1364,8 +1369,8 @@ jobs:
           assert exported["physical_usb_boot_proven"] is False
           assert exported["secure_boot_proven"] is False
           assert exported["physical_write_authorized"] is False
-          assert len(image) == exported["size_bytes"]
-          digest=hashlib.sha256(image).hexdigest()
+          assert size == exported["size_bytes"]
+          digest=digest_obj.hexdigest()
           assert digest == exported["sha256"]
           receipt={
               "$schema":"prototype-ordax.usb-dev-image-candidate/1",
@@ -1373,7 +1378,7 @@ jobs:
               "file":image_path.name,
               "format":"raw-disk-image",
               "sha256":digest,
-              "size_bytes":len(image),
+              "size_bytes":size,
               "source_commit":proof["source_commit"],
               "release_manifest_schema":4,
               "trust_key_id":exported["trust_key_id"],
