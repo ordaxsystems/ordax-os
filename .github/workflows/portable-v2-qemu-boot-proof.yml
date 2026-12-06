@@ -1294,7 +1294,7 @@ jobs:
           export_args=()
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             mkdir -p "$work/usb-image"
-            export_args=(--export-disk "$work/usb-image/ordax-usb-dev-candidate.raw")
+            export_args=(--export-disk "$work/usb-image/ordax-usb-dev-candidate.img")
           fi
           sudo -E python3 bootstrap/portable-v2/uefi_boot.py \
             --kernel "$work/kernel/vmlinuz-$ORDAX_KERNEL_VERSION" \
@@ -1346,7 +1346,7 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/portable-v2-qemu"
-          image="$work/usb-image/ordax-usb-dev-candidate.raw"
+          image="$work/usb-image/ordax-usb-dev-candidate.img"
           proof="$work/uefi-proof/proof.json"
           test -s "$image"
           python - "$proof" "$image" "$work/usb-image/receipt.json" <<'PY'
@@ -1407,7 +1407,7 @@ jobs:
         with:
           name: ordax-usb-dev-raw-image-candidate-${{ github.sha }}
           path: |
-            ${{ runner.temp }}/portable-v2-qemu/usb-image/ordax-usb-dev-candidate.raw
+            ${{ runner.temp }}/portable-v2-qemu/usb-image/ordax-usb-dev-candidate.img
             ${{ runner.temp }}/portable-v2-qemu/usb-image/receipt.json
             ${{ runner.temp }}/portable-v2-qemu/usb-image/SHA256SUMS
           if-no-files-found: error
