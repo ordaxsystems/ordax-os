@@ -108,6 +108,7 @@ def export_disk_candidate(
     *,
     trust_path: Path,
     source_commit: str,
+    release_manifest_schema: int,
     work: Path,
 ) -> dict[str, Any]:
     """Export a pristine raw disk copy for an internal, QEMU-verified Dev candidate.
@@ -116,6 +117,10 @@ def export_disk_candidate(
     ephemeral signing key and embeds its public trust file on the ESP. The image
     must never be labeled Stable, Secure-Boot verified, or physically proven.
     """
+    if source.is_symlink() or trust_path.is_symlink():
+        raise ProofError("USB image source and trust must not be symlinks")
+    if direct.COMMIT_RE.fullmatch(source_commit) is None or release_manifest_schema != 4:
+        raise ProofError("USB image export requires an exact commit and portable release-manifest/4")
     source = regular(source, "pristine QEMU disk for export", minimum=1024 * 1024)
     destination = destination.absolute()
     work = work.resolve()
@@ -124,8 +129,8 @@ def export_disk_candidate(
     if str(destination).startswith("/dev/") or work in destination.parents:
         raise ProofError("USB image export must be a new regular file outside the disposable work directory")
     parent = destination.parent
-    if parent.is_symlink() or not parent.is_dir():
-        raise ProofError("USB image export parent must be an existing real directory")
+    if not parent.is_dir() or any(part.is_symlink() for part in parent.parents) or parent.is_symlink():
+        raise ProofError("USB image export parent and ancestors must be real directories")
     if destination == source or source in destination.parents:
         raise ProofError("USB image export destination overlaps its source")
     trust_path = regular(trust_path, "ephemeral QEMU release trust", minimum=2)
@@ -149,7 +154,7 @@ def export_disk_candidate(
             "sha256": exported_sha,
             "size_bytes": exported.stat().st_size,
             "source_commit": source_commit,
-            "release_manifest_schema": 4,
+            "release_manifest_schema": release_manifest_schema,
             "trust_key_id": key_id,
             "trust_anchor_type": "ci-generated-ephemeral",
             "distribution_scope": "internal-development-candidate",
@@ -367,7 +372,7 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
         if args.export_disk is not None:
             exported_disk_info = export_disk_candidate(
                 disk, args.export_disk, trust_path=args.trust,
-                source_commit=args.source_commit, work=work,
+                source_commit=args.source_commit,\n                release_manifest_schema=inputs["manifest_schema"], work=work,
             )
         _, vars_sha, qemu_checks = boot_ovmf(
             disk,
