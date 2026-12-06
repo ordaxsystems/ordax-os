@@ -372,7 +372,8 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
         if args.export_disk is not None:
             exported_disk_info = export_disk_candidate(
                 disk, args.export_disk, trust_path=args.trust,
-                source_commit=args.source_commit,\n                release_manifest_schema=inputs["manifest_schema"], work=work,
+                source_commit=args.source_commit,
+                release_manifest_schema=inputs["manifest_schema"], work=work,
             )
         _, vars_sha, qemu_checks = boot_ovmf(
             disk,
