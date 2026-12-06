@@ -141,7 +141,7 @@ on:
         description: "Canonical independent base profile for the manual proof"
         type: choice
         options: [minimal, stable-mvp]
-        default: stable-mvp
+        default: minimal
         required: true
   workflow_call:
     inputs:
