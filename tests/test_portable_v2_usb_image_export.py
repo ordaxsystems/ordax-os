@@ -71,6 +71,7 @@ class PortableV2USBImageExportTests(unittest.TestCase):
         self.assertEqual(receipt["trust_anchor_type"], "ci-generated-ephemeral")
         self.assertEqual(receipt["distribution_scope"], "internal-development-candidate")
         self.assertFalse(receipt["public_release"])
+        self.assertFalse(receipt["updates_authorized"])
         self.assertFalse(receipt["secure_boot_proven"])
         self.assertFalse(receipt["physical_usb_boot_proven"])
         self.assertFalse(receipt["physical_write_authorized"])
