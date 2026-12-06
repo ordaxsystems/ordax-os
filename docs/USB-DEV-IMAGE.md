@@ -16,5 +16,5 @@ The candidate contains the canonical Portable v2 GPT layout (`ORDAX-ESP` and `OR
 
 - The current raw image is 3 GiB. It fits an 8 GB USB, but the extra capacity is not automatically expanded into `ORDAX-DATA`; the backup GPT header remains at the image end. Do not resize/expand manually until a supported expansion path is implemented.
 - QEMU/OVMF boot is proven by the workflow; physical USB boot is not yet proven.
-- The release trust key is generated for the CI proof and embedded in the candidate. This is for controlled Dev testing only, not a trusted Stable update channel or public release.
+- The release trust key is generated for the CI proof and embedded in the candidate. The receipt sets `updates_authorized=false`; this is for controlled Dev testing only, not a trusted Stable update channel or public release.
 - No Creator or legacy physical writer is used. CI never writes to a physical device.
