@@ -136,6 +136,13 @@ on:
       - 'tests/test_portable_qemu_impact.py'
       - '.github/workflows/portable-v2-qemu-boot-proof.yml'
   workflow_dispatch:
+    inputs:
+      independent_base_profile:
+        description: "Canonical independent base profile for the manual proof"
+        type: choice
+        options: [minimal, stable-mvp]
+        default: stable-mvp
+        required: true
   workflow_call:
     inputs:
       base_source:
