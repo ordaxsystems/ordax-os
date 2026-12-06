@@ -101,6 +101,68 @@ def validate_loader(loader_conf: Path, normal_entry: Path, recovery_entry: Path)
         raise ProofError("portable recovery entry does not request read-only recovery")
 
 
+
+def export_disk_candidate(
+    source: Path,
+    destination: Path,
+    *,
+    trust_path: Path,
+    source_commit: str,
+    work: Path,
+) -> dict[str, Any]:
+    """Export a pristine raw disk copy for an internal, QEMU-verified Dev candidate.
+
+    This is deliberately not an official release: the QEMU workflow generates an
+    ephemeral signing key and embeds its public trust file on the ESP. The image
+    must never be labeled Stable, Secure-Boot verified, or physically proven.
+    """
+    source = regular(source, "pristine QEMU disk for export", minimum=1024 * 1024)
+    destination = destination.absolute()
+    work = work.resolve()
+    if destination.is_symlink() or destination.exists():
+        raise ProofError("USB image export destination already exists or is a symlink")
+    if str(destination).startswith("/dev/") or work in destination.parents:
+        raise ProofError("USB image export must be a new regular file outside the disposable work directory")
+    parent = destination.parent
+    if parent.is_symlink() or not parent.is_dir():
+        raise ProofError("USB image export parent must be an existing real directory")
+    if destination == source or source in destination.parents:
+        raise ProofError("USB image export destination overlaps its source")
+    trust_path = regular(trust_path, "ephemeral QEMU release trust", minimum=2)
+    try:
+        trust = json.loads(trust_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ProofError(f"cannot read QEMU release trust for image receipt: {exc}") from exc
+    key_id = trust.get("key_id")
+    if not isinstance(key_id, str) or not key_id.strip():
+        raise ProofError("QEMU release trust has no key_id")
+    run(["cp", "--sparse=always", "--", str(source), str(destination)])
+    try:
+        exported = regular(destination, "exported raw USB image", minimum=source.stat().st_size)
+        source_sha = direct.sha256_file(source)
+        exported_sha = direct.sha256_file(exported)
+        if exported.stat().st_size != source.stat().st_size or exported_sha != source_sha:
+            raise ProofError("exported raw USB image differs from the pristine QEMU disk")
+        return {
+            "file": destination.name,
+            "format": "raw-disk-image",
+            "sha256": exported_sha,
+            "size_bytes": exported.stat().st_size,
+            "source_commit": source_commit,
+            "release_manifest_schema": 4,
+            "trust_key_id": key_id,
+            "trust_anchor_type": "ci-generated-ephemeral",
+            "distribution_scope": "internal-development-candidate",
+            "public_release": False,
+            "secure_boot_proven": False,
+            "physical_usb_boot_proven": False,
+            "physical_write_authorized": False,
+            "qemu_uefi_boot_proven": False,
+        }
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+
 def stage_uefi(disk: Path, *, bootloader: Path, kernel: Path, initramfs: Path, loader_conf: Path, normal_entry: Path, recovery_entry: Path, work: Path) -> None:
     loop = ""
     mounted = False
