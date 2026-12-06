@@ -1377,6 +1377,7 @@ jobs:
           assert exported["physical_usb_boot_proven"] is False
           assert exported["secure_boot_proven"] is False
           assert exported["physical_write_authorized"] is False
+          assert exported["updates_authorized"] is False
           assert size == exported["size_bytes"]
           digest=digest_obj.hexdigest()
           assert digest == exported["sha256"]
