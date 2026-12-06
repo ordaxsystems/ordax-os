@@ -10,7 +10,7 @@ The candidate contains the canonical Portable v2 GPT layout (`ORDAX-ESP` and `OR
 2. Verify `receipt.json` and the image SHA-256 before writing. The image must match the receipt's `source_commit`, `size_bytes`, and `sha256`.
 3. Open Rufus, select the `.img` file, and select only the intended removable USB. Check the device capacity/model before proceeding.
 4. Start the write. If Rufus asks for image mode, choose **DD mode**. This erases the selected USB.
-5. Boot the USB using the machine's UEFI boot menu. Secure Boot is not supported/proven by this candidate; disable it for this development test.
+5. Boot the USB using the machine's UEFI boot menu. Secure Boot has not been proven; disable it for this development test.
 
 ## Limits
 
