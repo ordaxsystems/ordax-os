@@ -54,7 +54,13 @@ class PortableV2USBImageExportTests(unittest.TestCase):
         )
 
     def test_exports_exact_pristine_raw_disk_with_nonrelease_receipt(self):
-        receipt = self.export()
+        def copy_file(argv):
+            self.assertEqual(argv[:3], ["cp", "--sparse=always", "--"])
+            shutil.copyfile(argv[-2], argv[-1])
+            return subprocess.CompletedProcess(argv, 0)
+
+        with patch.object(UEFI, "run", side_effect=copy_file):
+            receipt = self.export()
         self.assertTrue(self.destination.is_file())
         self.assertEqual(self.destination.stat().st_size, self.source.stat().st_size)
         self.assertEqual(UEFI.direct.sha256_file(self.destination), UEFI.direct.sha256_file(self.source))
