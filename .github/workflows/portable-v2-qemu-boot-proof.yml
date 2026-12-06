@@ -1397,6 +1397,7 @@ jobs:
               "secure_boot_proven":False,
               "physical_write_authorized":False,
               "public_release":False,
+              "updates_authorized":False,
               "note":"For controlled development testing only; not a Stable release or trusted update channel."
           }
           receipt_path.write_text(json.dumps(receipt,indent=2,sort_keys=True)+"\n",encoding="utf-8")
