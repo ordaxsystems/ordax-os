@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readdirSync,readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {MERIDIAN_SOURCE_MESSAGES,MERIDIAN_ENGLISH_MESSAGES} from '../system/services/i18n/catalog/meridian.mjs';
 import {translateSurfaceMessage} from '../system/services/i18n/surface.mjs';
 import {createJourneyScenarios} from '../system/surface/ui/journeys/scenarios.mjs';
@@ -9,6 +12,18 @@ import {newStoryboard,moveStoryboard} from '../system/surface/ui/journeys/naviga
 import {createSpaceExamples} from '../system/surface/ui/spaces/presentation/examples.mjs';
 import {createSpacesView} from '../system/surface/ui/spaces/presentation/view.mjs';
 import {mountSettingsJourneys} from '../system/surface/ui/journeys/settings-mount.mjs';
+
+test('Meridian catalog contains only ids referenced by Surface presentation code',()=>{
+ const root=fileURLToPath(new URL('../system/surface/ui/',import.meta.url));
+ const walk=directory=>readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?walk(join(directory,entry.name)):[join(directory,entry.name)]);
+ const used=new Set();
+ for(const file of walk(root).filter(file=>/\.(mjs|js)$/.test(file))){
+  const source=readFileSync(file,'utf8');
+  for(const match of source.matchAll(/meridian\.(?:text|native|common)\.\d{4}/g))used.add(match[0]);
+ }
+ for(const id of ['meridian.native.workspace','meridian.common.items','meridian.common.draft','meridian.common.drafts'])used.add(id);
+ assert.deepEqual([...Object.keys(MERIDIAN_SOURCE_MESSAGES)].sort(),[...used].sort());
+});
 
 test('Meridian copy belongs to the existing exact bilingual Surface catalog',()=>{
  assert.deepEqual(Object.keys(MERIDIAN_ENGLISH_MESSAGES),Object.keys(MERIDIAN_SOURCE_MESSAGES));
