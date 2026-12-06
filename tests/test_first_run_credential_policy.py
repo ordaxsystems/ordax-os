@@ -5,7 +5,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 FIRST_RUN = ROOT / "system" / "surface" / "ui" / "first-run.mjs"
 I18N = ROOT / "system" / "services" / "i18n" / "first-run.mjs"
-POLICY_TEXT = "Use pelo menos 6 caracteres e repita exatamente a mesma credencial."
+POLICY_TEXT = "Use pelo menos 6 caracteres e repita exatamente a mesma senha."
+LOCALIZED_POLICY_TEXT = "Use pelo menos 6 caracteres e repita exatamente a mesma credencial."
 OPTIONAL_TEXT = "Deixe os dois campos vazios para continuar sem bloqueio autenticado. Você poderá configurar depois em Ajustes."
 
 
@@ -33,7 +34,7 @@ class FirstRunCredentialPolicyTests(unittest.TestCase):
 
     def test_existing_policy_copy_remains_localized(self):
         translations = I18N.read_text(encoding="utf-8")
-        self.assertGreaterEqual(translations.count(f'"{POLICY_TEXT}"'), 2)
+        self.assertGreaterEqual(translations.count(f'"{LOCALIZED_POLICY_TEXT}"'), 2)
         self.assertIn("Use at least 6 characters and enter exactly the same credential twice.", translations)
         self.assertIn("Usa al menos 6 caracteres y repite exactamente la misma credencial.", translations)
 
