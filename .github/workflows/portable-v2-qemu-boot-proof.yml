@@ -124,6 +124,7 @@ on:
       - 'tests/test_portable_qemu_kernel_source_ssot.py'
       - 'tests/test_kernel_ci_env.py'
       - 'tests/test_portable_v2_uefi_boot_proof_contract.py'
+      - 'tests/test_portable_v2_usb_image_export.py'
       - 'tests/test_portable_v3_cold_health_qemu_proof.py'
       - 'tests/test_stable_release_activation_transaction.py'
       - 'tests/test_portable_v4_ai_handoff_contract.py'
