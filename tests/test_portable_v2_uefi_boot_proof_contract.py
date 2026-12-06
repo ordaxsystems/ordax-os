@@ -10,11 +10,28 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = json.loads((ROOT / "docs/contracts/portable-v2-uefi-boot-proof.json").read_text(encoding="utf-8"))
 SCRIPT = (ROOT / "bootstrap/portable-v2/uefi_boot.py").read_text(encoding="utf-8")
+WORKFLOW = (ROOT / ".github/workflows/portable-v2-qemu-boot-proof.yml").read_text(encoding="utf-8")
 
 
 class PortableV2UEFIBootProofTests(unittest.TestCase):
     def test_contract_records_uefi_proof_without_claiming_secure_or_physical_boot(self):
         self.assertEqual(CONTRACT["$schema"], "prototype-ordax.portable-v2-uefi-boot-proof/1")
+        export = CONTRACT["internal_dev_image_export"]
+        self.assertTrue(export["supported"])
+        self.assertEqual(export["owner"], "bootstrap/portable-v2/uefi_boot.py")
+        self.assertEqual(export["format"], "raw-disk-image")
+        self.assertTrue(export["export_only_on_manual_workflow_dispatch"])
+        self.assertTrue(export["export_pristine_disk_before_qemu_boot"])
+        self.assertTrue(export["require_exact_size_and_sha256"])
+        self.assertTrue(export["require_qemu_uefi_boot_pass"])
+        self.assertEqual(export["trust_anchor_type"], "ci-generated-ephemeral")
+        self.assertEqual(export["distribution_scope"], "internal-development-candidate")
+        self.assertFalse(export["public_release"])
+        self.assertFalse(export["updates_authorized"])
+        self.assertFalse(export["secure_boot_proven"])
+        self.assertFalse(export["physical_usb_boot_proven"])
+        self.assertFalse(export["physical_write_authorized"])
+        self.assertEqual(export["artifact_retention_days"], 7)
         self.assertEqual(CONTRACT["firmware"], "ovmf-non-secure-boot-ci-only")
         self.assertFalse(CONTRACT["secure_boot_proven"])
         self.assertTrue(CONTRACT["qemu_uefi_boot_proven"])
@@ -58,6 +75,25 @@ class PortableV2UEFIBootProofTests(unittest.TestCase):
                 "ORDAX_LOCAL_AI_BACKEND=STARTED",
             ],
         )
+
+    def test_internal_usb_image_export_is_manual_only_and_not_a_release(self):
+        for marker in (
+            "def export_disk_candidate(",
+            "--export-disk",
+            "ci-generated-ephemeral",
+            "internal-development-candidate",
+            "physical_write_authorized",
+            "updates_authorized",
+            "qemu_uefi_boot_proven",
+        ):
+            self.assertIn(marker, SCRIPT)
+        self.assertIn("if: github.event_name == 'workflow_dispatch'", WORKFLOW)
+        self.assertIn("ordax-usb-dev-candidate.img", WORKFLOW)
+        self.assertIn("retention-days: 7", WORKFLOW)
+        self.assertIn("independent_base_profile:", WORKFLOW)
+        self.assertIn("default: minimal", WORKFLOW)
+        self.assertNotIn("PhysicalDrive", SCRIPT)
+        self.assertNotIn("/dev/sd", SCRIPT)
 
     def test_loader_entries_are_portable_only(self):
         normal = (ROOT / CONTRACT["loader"]["normal_entry"]).read_text(encoding="utf-8")

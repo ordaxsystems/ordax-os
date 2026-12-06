@@ -74,5 +74,22 @@
   "last_proven_physical_usb_boot": false,
   "last_proven_public_physical_promotion_allowed": false,
   "last_proven_checks_all_passed": true,
-  "last_proven_workflow_run_url": "https://github.com/ordaxsystems/ordax-os/actions/runs/46552928714"
+  "last_proven_workflow_run_url": "https://github.com/ordaxsystems/ordax-os/actions/runs/46552928714",
+  "internal_dev_image_export": {
+    "supported": true,
+    "owner": "bootstrap/portable-v2/uefi_boot.py",
+    "format": "raw-disk-image",
+    "export_only_on_manual_workflow_dispatch": true,
+    "export_pristine_disk_before_qemu_boot": true,
+    "require_exact_size_and_sha256": true,
+    "require_qemu_uefi_boot_pass": true,
+    "trust_anchor_type": "ci-generated-ephemeral",
+    "distribution_scope": "internal-development-candidate",
+    "public_release": false,
+    "secure_boot_proven": false,
+    "physical_usb_boot_proven": false,
+    "physical_write_authorized": false,
+    "artifact_retention_days": 7,
+    "updates_authorized": false
+  }
 }

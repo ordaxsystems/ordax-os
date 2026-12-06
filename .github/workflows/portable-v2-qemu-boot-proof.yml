@@ -57,6 +57,7 @@ on:
       - 'tests/test_portable_qemu_kernel_source_ssot.py'
       - 'tests/test_kernel_ci_env.py'
       - 'tests/test_portable_v2_uefi_boot_proof_contract.py'
+      - 'tests/test_portable_v2_usb_image_export.py'
       - 'tests/test_portable_v3_cold_health_qemu_proof.py'
       - 'tests/test_stable_release_activation_transaction.py'
       - 'tests/test_portable_v4_ai_handoff_contract.py'
@@ -123,6 +124,7 @@ on:
       - 'tests/test_portable_qemu_kernel_source_ssot.py'
       - 'tests/test_kernel_ci_env.py'
       - 'tests/test_portable_v2_uefi_boot_proof_contract.py'
+      - 'tests/test_portable_v2_usb_image_export.py'
       - 'tests/test_portable_v3_cold_health_qemu_proof.py'
       - 'tests/test_stable_release_activation_transaction.py'
       - 'tests/test_portable_v4_ai_handoff_contract.py'
@@ -134,6 +136,13 @@ on:
       - 'tests/test_portable_qemu_impact.py'
       - '.github/workflows/portable-v2-qemu-boot-proof.yml'
   workflow_dispatch:
+    inputs:
+      independent_base_profile:
+        description: "Canonical independent base profile for the manual proof"
+        type: choice
+        options: [minimal, stable-mvp]
+        default: minimal
+        required: true
   workflow_call:
     inputs:
       base_source:
@@ -1281,6 +1290,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m unittest tests.test_portable_v2_uefi_boot_proof_contract -v
+          python -m unittest tests.test_portable_v2_usb_image_export -v
 
       - name: Boot same portable-v2 disk through OVMF and systemd-boot
         run: |
@@ -1288,6 +1298,11 @@ jobs:
           work="$RUNNER_TEMP/portable-v2-qemu"
           rm -rf "$work/uefi-proof"
           mkdir -p "$work/uefi-proof"
+          export_args=()
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            mkdir -p "$work/usb-image"
+            export_args=(--export-disk "$work/usb-image/ordax-usb-dev-candidate.img")
+          fi
           sudo -E python3 bootstrap/portable-v2/uefi_boot.py \
             --kernel "$work/kernel/vmlinuz-$ORDAX_KERNEL_VERSION" \
             --initramfs "$work/initramfs/initramfs.cpio.gz" \
@@ -1302,8 +1317,12 @@ jobs:
             --loader-conf boot/portable-v2/loader/loader.conf \
             --normal-entry boot/portable-v2/loader/entries/ordax-portable.conf \
             --recovery-entry boot/portable-v2/loader/entries/ordax-portable-recovery.conf \
-            --out "$work/uefi-proof/proof.json"
+            --out "$work/uefi-proof/proof.json" \
+            "${export_args[@]}"
           sudo chown -R "$(id -u):$(id -g)" "$work/uefi-proof"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            sudo chown -R "$(id -u):$(id -g)" "$work/usb-image"
+          fi
 
           python - "$work/uefi-proof/proof.json" <<'PY'
           import json, pathlib, sys
@@ -1328,6 +1347,80 @@ jobs:
           print('PORTABLE_V2_PHYSICAL_BOOT_PROVEN=NO')
           print('PORTABLE_V2_PUBLIC_PROMOTION=NO')
           PY
+
+      - name: Validate exported USB Dev raw image candidate
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/portable-v2-qemu"
+          image="$work/usb-image/ordax-usb-dev-candidate.img"
+          proof="$work/uefi-proof/proof.json"
+          test -s "$image"
+          python - "$proof" "$image" "$work/usb-image/receipt.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          proof_path, image_path, receipt_path = map(pathlib.Path, sys.argv[1:])
+          proof=json.loads(proof_path.read_text(encoding="utf-8"))
+          digest_obj=hashlib.sha256()
+          size=0
+          with image_path.open("rb") as stream:
+              for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                  digest_obj.update(chunk)
+                  size += len(chunk)
+          exported=proof.get("exported_disk")
+          assert isinstance(exported, dict)
+          assert exported["format"] == "raw-disk-image"
+          assert exported["source_commit"] == proof["source_commit"]
+          assert exported["release_manifest_schema"] == 4
+          assert exported["trust_anchor_type"] == "ci-generated-ephemeral"
+          assert exported["distribution_scope"] == "internal-development-candidate"
+          assert exported["qemu_uefi_boot_proven"] is True
+          assert exported["physical_usb_boot_proven"] is False
+          assert exported["secure_boot_proven"] is False
+          assert exported["physical_write_authorized"] is False
+          assert exported["updates_authorized"] is False
+          assert size == exported["size_bytes"]
+          digest=digest_obj.hexdigest()
+          assert digest == exported["sha256"]
+          receipt={
+              "$schema":"prototype-ordax.usb-dev-image-candidate/1",
+              "status":"qemu-uefi-verified-internal-dev-candidate",
+              "file":image_path.name,
+              "format":"raw-disk-image",
+              "sha256":digest,
+              "size_bytes":size,
+              "source_commit":proof["source_commit"],
+              "release_manifest_schema":4,
+              "trust_key_id":exported["trust_key_id"],
+              "trust_anchor_type":"ci-generated-ephemeral",
+              "distribution_scope":"internal-development-candidate",
+              "qemu_uefi_boot_proven":True,
+              "physical_usb_boot_proven":False,
+              "secure_boot_proven":False,
+              "physical_write_authorized":False,
+              "public_release":False,
+              "updates_authorized":False,
+              "note":"For controlled development testing only; not a Stable release or trusted update channel."
+          }
+          receipt_path.write_text(json.dumps(receipt,indent=2,sort_keys=True)+"\n",encoding="utf-8")
+          print("ORDAX_USB_DEV_RAW_IMAGE_CANDIDATE=VERIFIED")
+          print("PUBLIC_STABLE_RELEASE=NO")
+          print("PHYSICAL_USB_BOOT_PROVEN=NO")
+          PY
+          sha256sum "$image" > "$work/usb-image/SHA256SUMS"
+          sgdisk --verify "$image"
+          sgdisk --print "$image"
+
+      - name: Upload internal USB Dev raw image candidate
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-usb-dev-raw-image-candidate-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/portable-v2-qemu/usb-image/ordax-usb-dev-candidate.img
+            ${{ runner.temp }}/portable-v2-qemu/usb-image/receipt.json
+            ${{ runner.temp }}/portable-v2-qemu/usb-image/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload exact QEMU-booted system image candidate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

@@ -101,6 +101,74 @@ def validate_loader(loader_conf: Path, normal_entry: Path, recovery_entry: Path)
         raise ProofError("portable recovery entry does not request read-only recovery")
 
 
+
+def export_disk_candidate(
+    source: Path,
+    destination: Path,
+    *,
+    trust_path: Path,
+    source_commit: str,
+    release_manifest_schema: int,
+    work: Path,
+) -> dict[str, Any]:
+    """Export a pristine raw disk copy for an internal, QEMU-verified Dev candidate.
+
+    This is deliberately not an official release: the QEMU workflow generates an
+    ephemeral signing key and embeds its public trust file on the ESP. The image
+    must never be labeled Stable, Secure-Boot verified, or physically proven.
+    """
+    if source.is_symlink() or trust_path.is_symlink():
+        raise ProofError("USB image source and trust must not be symlinks")
+    if direct.COMMIT_RE.fullmatch(source_commit) is None or release_manifest_schema != 4:
+        raise ProofError("USB image export requires an exact commit and portable release-manifest/4")
+    source = regular(source, "pristine QEMU disk for export", minimum=1024 * 1024)
+    destination = destination.absolute()
+    work = work.resolve()
+    if destination.is_symlink() or destination.exists():
+        raise ProofError("USB image export destination already exists or is a symlink")
+    if str(destination).startswith("/dev/") or work in destination.parents:
+        raise ProofError("USB image export must be a new regular file outside the disposable work directory")
+    parent = destination.parent
+    if not parent.is_dir() or any(part.is_symlink() for part in parent.parents) or parent.is_symlink():
+        raise ProofError("USB image export parent and ancestors must be real directories")
+    if destination == source or source in destination.parents:
+        raise ProofError("USB image export destination overlaps its source")
+    trust_path = regular(trust_path, "ephemeral QEMU release trust", minimum=2)
+    try:
+        trust = json.loads(trust_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ProofError(f"cannot read QEMU release trust for image receipt: {exc}") from exc
+    key_id = trust.get("key_id")
+    if not isinstance(key_id, str) or not key_id.strip():
+        raise ProofError("QEMU release trust has no key_id")
+    run(["cp", "--sparse=always", "--", str(source), str(destination)])
+    try:
+        exported = regular(destination, "exported raw USB image", minimum=source.stat().st_size)
+        source_sha = direct.sha256_file(source)
+        exported_sha = direct.sha256_file(exported)
+        if exported.stat().st_size != source.stat().st_size or exported_sha != source_sha:
+            raise ProofError("exported raw USB image differs from the pristine QEMU disk")
+        return {
+            "file": destination.name,
+            "format": "raw-disk-image",
+            "sha256": exported_sha,
+            "size_bytes": exported.stat().st_size,
+            "source_commit": source_commit,
+            "release_manifest_schema": release_manifest_schema,
+            "trust_key_id": key_id,
+            "trust_anchor_type": "ci-generated-ephemeral",
+            "distribution_scope": "internal-development-candidate",
+            "public_release": False,
+            "updates_authorized": False,
+            "secure_boot_proven": False,
+            "physical_usb_boot_proven": False,
+            "physical_write_authorized": False,
+            "qemu_uefi_boot_proven": False,
+        }
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
+
 def stage_uefi(disk: Path, *, bootloader: Path, kernel: Path, initramfs: Path, loader_conf: Path, normal_entry: Path, recovery_entry: Path, work: Path) -> None:
     loop = ""
     mounted = False
@@ -285,6 +353,8 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
         "ovmf_vars_destroyed": False,
     }
     vars_sha = ""
+    exported_disk_info: dict[str, Any] | None = None
+    proof_success = False
     try:
         disk = direct.stage_disk(args, inputs, work)
         checks["final_two_partition_layout"] = True
@@ -300,6 +370,12 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
         )
         checks["fallback_efi_path_staged"] = True
         checks["dedicated_portable_loader_entries_staged"] = True
+        if args.export_disk is not None:
+            exported_disk_info = export_disk_candidate(
+                disk, args.export_disk, trust_path=args.trust,
+                source_commit=args.source_commit,
+                release_manifest_schema=inputs["manifest_schema"], work=work,
+            )
         _, vars_sha, qemu_checks = boot_ovmf(
             disk,
             release_info=inputs["candidate"],
@@ -308,6 +384,8 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
             work=work,
         )
         checks.update(qemu_checks)
+        if exported_disk_info is not None:
+            exported_disk_info["qemu_uefi_boot_proven"] = True
 
         disk_sha = direct.sha256_file(disk)
         disk.unlink()
@@ -332,7 +410,8 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
             "physical_write_authorized": False,
             "network_required_for_first_boot": False,
             "candidate_pid1_default_changed": False,
-            "guest_disk": {"sha256_before_destruction": disk_sha, "retained": False, "layout": ["ORDAX-ESP", "ORDAX-DATA"]},
+            "guest_disk": {"sha256_after_qemu_before_destruction": disk_sha, "retained": False, "layout": ["ORDAX-ESP", "ORDAX-DATA"]},
+            "exported_disk": exported_disk_info,
             "ovmf_vars": {"sha256_before_destruction": vars_sha, "retained": False},
             "artifacts": {
                 "systemd_boot_sha256": direct.sha256_file(bootloader),
@@ -371,8 +450,11 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
         }
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        proof_success = True
         return result
     finally:
+        if not proof_success and args.export_disk is not None:
+            args.export_disk.unlink(missing_ok=True)
         if disk is not None and disk.exists():
             disk.unlink()
         (work / "OVMF_VARS.fd").unlink(missing_ok=True)
@@ -395,7 +477,10 @@ def main() -> int:
     parser.add_argument("--normal-entry", required=True, type=Path)
     parser.add_argument("--recovery-entry", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--export-disk", type=Path, help="optional pristine raw disk image export; internal QEMU-only Dev candidate")
     args = parser.parse_args()
+    if args.export_disk is not None:
+        args.export_disk = args.export_disk.resolve()
     for name in (
         "kernel", "initramfs", "initramfs_provenance", "capsule", "stable_base",
         "state_image", "portable_root", "trust", "bootloader", "loader_conf",
