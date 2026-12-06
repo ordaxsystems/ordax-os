@@ -89,6 +89,7 @@
     "secure_boot_proven": false,
     "physical_usb_boot_proven": false,
     "physical_write_authorized": false,
-    "artifact_retention_days": 7
+    "artifact_retention_days": 7,
+    "updates_authorized": false
   }
 }
