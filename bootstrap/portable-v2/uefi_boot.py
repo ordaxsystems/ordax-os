@@ -159,6 +159,7 @@ def export_disk_candidate(
             "trust_anchor_type": "ci-generated-ephemeral",
             "distribution_scope": "internal-development-candidate",
             "public_release": False,
+            "updates_authorized": False,
             "secure_boot_proven": False,
             "physical_usb_boot_proven": False,
             "physical_write_authorized": False,
