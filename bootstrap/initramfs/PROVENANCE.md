@@ -67,9 +67,12 @@ it as /sbin/ordax-boot-status. Portable PID1 copies those exact bytes to
 /run/ordax/bootstrap-tools/ordax-boot-status before switch_root; Stable Init
 consumes that retained copy rather than carrying a second logger.
 
-The helper writes machine-readable boot markers to /dev/kmsg at informational
-priority. Linux printk fans those messages out to registered consoles, so the
+The helper writes machine-readable boot markers to /dev/kmsg at notice
+priority (5), which remains visible with the direct-QEMU console loglevel
+of 6. Linux printk fans those messages out to registered consoles, so the
 physical tty0 remains last and owns /dev/console, while serial ttyS0 remains
-available to capture CI/QEMU proof markers. Failure to publish a marker is
+available to capture CI/QEMU proof markers. Portable PID1 keeps devtmpfs at
+/dev until its final markers are emitted, then moves that same mount into
+Stable Base immediately before switch_root. Failure to publish a marker is
 reported to /dev/console and is non-boot-critical; QEMU/UEFI proof still fails
 when required serial markers are absent.

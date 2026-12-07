@@ -423,7 +423,6 @@ mount --move "$ESP_MOUNT" "$NEWROOT/ordax-esp" ||
     rescue "cannot move ORDAX-ESP into Stable Base"
 mount --move /proc "$NEWROOT/proc" || rescue "cannot move /proc"
 mount --move /sys "$NEWROOT/sys" || rescue "cannot move /sys"
-mount --move /dev "$NEWROOT/dev" || rescue "cannot move /dev"
 
 export ORDAX_DISTRIBUTION_PROFILE=stable-mvp
 export ORDAX_PRODUCT_MODE=usb
@@ -463,6 +462,11 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
         /sbin/ordax-boot-status "ORDAX_LOCAL_AI_RUNTIME_HANDOFF=DEGRADED" || true
     fi
 fi
+
+# Keep the initramfs devtmpfs mounted at /dev until Portable PID1 has
+# emitted every kernel-console handoff marker. Move that same devtmpfs into
+# Stable Base only after marker publication, so both PID1s share /dev/kmsg.
+mount --move /dev "$NEWROOT/dev" || rescue "cannot move /dev"
 
 # BusyBox switch_root requires PID 1; a child invocation is rejected.
 exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init

@@ -562,6 +562,8 @@ class InitramfsSourceContractTests(unittest.TestCase):
             "/run/ordax/bootstrap-tools/ordax-boot-status",
         )
         self.assertEqual(boot_status["logging_sink"], "/dev/kmsg")
+        self.assertEqual(boot_status["kernel_log_priority"], 5)
+        self.assertEqual(boot_status["direct_qemu_console_loglevel"], 6)
         self.assertEqual(boot_status["required_busybox_applets"], ["echo"])
         self.assertTrue(boot_status["kernel_console_fanout"])
         self.assertTrue(boot_status["retained_across_switch_root"])
@@ -621,7 +623,7 @@ class InitramfsSourceContractTests(unittest.TestCase):
             "bootstrap/stable-base/ordax-stable-init",
         ])
         self.assertIn('if [ ! -c /dev/kmsg ]; then', BOOT_STATUS_HELPER)
-        self.assertIn('echo "<6>$message" >/dev/kmsg', BOOT_STATUS_HELPER)
+        self.assertIn('echo "<5>$message" >/dev/kmsg', BOOT_STATUS_HELPER)
         self.assertNotIn("printf", BOOT_STATUS_HELPER)
         self.assertIn('CONFIG_ECHO": "y"', BUILDER)
         self.assertIn('"echo"', BUILDER)
@@ -644,6 +646,13 @@ class InitramfsSourceContractTests(unittest.TestCase):
             '/sbin/ordax-boot-status "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED" || true',
             PORTABLE_INIT,
         )
+        dev_move = 'mount --move /dev "$NEWROOT/dev" || rescue "cannot move /dev"'
+        handoff_marker = '/sbin/ordax-boot-status "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED" || true'
+        switch_root = 'exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init'
+        self.assertLess(PORTABLE_INIT.index(handoff_marker), PORTABLE_INIT.index(dev_move))
+        self.assertLess(PORTABLE_INIT.index(dev_move), PORTABLE_INIT.index(switch_root))
+        qemu_boot = (ROOT / "bootstrap/portable-v2/qemu_boot.py").read_text(encoding="utf-8")
+        self.assertIn("loglevel=6", qemu_boot)
         self.assertIn(
             '/sbin/ordax-boot-status "ORDAX_PORTABLE_ACTIVATION_STATE_DURABLE=YES" || true',
             PORTABLE_INIT,

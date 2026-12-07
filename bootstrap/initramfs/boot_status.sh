@@ -12,4 +12,4 @@ if [ ! -c /dev/kmsg ]; then
     exit 1
 fi
 
-echo "<6>$message" >/dev/kmsg
+echo "<5>$message" >/dev/kmsg

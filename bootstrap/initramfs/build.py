@@ -217,6 +217,8 @@ def check_contract() -> dict:
         or status_contract.get("runtime_path") != "/sbin/ordax-boot-status"
         or status_contract.get("retained_runtime_path") != "/run/ordax/bootstrap-tools/ordax-boot-status"
         or status_contract.get("logging_sink") != "/dev/kmsg"
+        or status_contract.get("kernel_log_priority") != 5
+        or status_contract.get("direct_qemu_console_loglevel") != 6
         or status_contract.get("required_busybox_applets") != ["echo"]
         or "echo" not in REQUIRED_APPLETS
         or REQUESTED_CONFIG.get("CONFIG_ECHO") != "y"
@@ -233,8 +235,13 @@ def check_contract() -> dict:
     portable_text = portable_init_source.read_text(encoding="utf-8")
     boot_status_text = boot_status_source.read_text(encoding="utf-8")
     stable_text = stable_init_source.read_text(encoding="utf-8")
+    qemu_boot_source = ROOT / "bootstrap" / "portable-v2" / "qemu_boot.py"
+    if qemu_boot_source.is_symlink() or not qemu_boot_source.is_file():
+        raise BuildError("canonical QEMU boot proof source is missing or unsafe")
+    qemu_boot_text = qemu_boot_source.read_text(encoding="utf-8")
     if (
-        'echo "<6>$message" >/dev/kmsg' not in boot_status_text
+        'echo "<5>$message" >/dev/kmsg' not in boot_status_text
+        or "loglevel=6" not in qemu_boot_text
         or "printf" in boot_status_text
         or ">/dev/kmsg" not in boot_status_text
         or 'if [ ! -c /dev/kmsg ]; then' not in boot_status_text
@@ -252,6 +259,17 @@ def check_contract() -> dict:
         or '"$BOOT_STATUS_HELPER" "ORDAX_STABLE_INIT_HANDOFF=VERIFIED" || true' not in stable_text
     ):
         raise BuildError("Stable Init must consume the retained canonical boot-status helper")
+    portable_handoff_marker = '/sbin/ordax-boot-status "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED" || true'
+    portable_dev_move = 'mount --move /dev "$NEWROOT/dev" || rescue "cannot move /dev"'
+    portable_switch_root = 'exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init'
+    try:
+        marker_offset = portable_text.index(portable_handoff_marker)
+        dev_move_offset = portable_text.index(portable_dev_move)
+        switch_root_offset = portable_text.index(portable_switch_root)
+    except ValueError as exc:
+        raise BuildError("Portable PID1 must retain /dev until final kernel-console marker publication") from exc
+    if not marker_offset < dev_move_offset < switch_root_offset:
+        raise BuildError("Portable PID1 must publish handoff markers before moving devtmpfs and switch_root")
     state_growth = contract["portable_v2_prerequisites"].get("state_image_growth")
     if not isinstance(state_growth, dict) or (
         state_growth.get("free_space_reserve_bytes") != 536870912
@@ -946,6 +964,8 @@ def build(
             "source_sha256": sha256_file(boot_status_source),
             "retained_runtime_path": "/run/ordax/bootstrap-tools/ordax-boot-status",
             "logging_sink": "/dev/kmsg",
+            "kernel_log_priority": 5,
+            "direct_qemu_console_loglevel": 6,
             "required_busybox_applets": ["echo"],
             "kernel_console_fanout": True,
             "non_boot_critical": True,
@@ -1145,6 +1165,8 @@ def verify(out_dir: Path) -> dict:
         or boot_status.get("helper_path") != "/sbin/ordax-boot-status"
         or boot_status.get("retained_runtime_path") != "/run/ordax/bootstrap-tools/ordax-boot-status"
         or boot_status.get("logging_sink") != "/dev/kmsg"
+        or boot_status.get("kernel_log_priority") != 5
+        or boot_status.get("direct_qemu_console_loglevel") != 6
         or boot_status.get("required_busybox_applets") != ["echo"]
         or boot_status.get("kernel_console_fanout") is not True
         or boot_status.get("non_boot_critical") is not True

@@ -297,6 +297,8 @@
       "runtime_path": "/sbin/ordax-boot-status",
       "retained_runtime_path": "/run/ordax/bootstrap-tools/ordax-boot-status",
       "logging_sink": "/dev/kmsg",
+      "kernel_log_priority": 5,
+      "direct_qemu_console_loglevel": 6,
       "required_busybox_applets": [
         "echo"
       ],
