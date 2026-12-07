@@ -459,5 +459,5 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     fi
 fi
 
-/bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init ||
-    rescue "switch_root could not start Stable Base init"
+# BusyBox switch_root requires PID 1; a child invocation is rejected.
+exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init
