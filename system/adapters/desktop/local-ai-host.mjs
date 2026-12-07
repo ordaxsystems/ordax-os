@@ -11,6 +11,7 @@ import {
   LOCAL_AI_MAX_PROMPT_CHARS, LOCAL_AI_MAX_OUTPUT_TOKENS,
   LOCAL_AI_MAX_SYSTEM_PROMPT_CHARS,
 } from "../../contracts/local-ai.mjs";
+import { validateIntelligenceSnapshot } from "../../contracts/intelligence.mjs";
 
 const ROUTES = new Map([
   ["/__ordax/native/local-ai/health", ["GET", "/health"]],
@@ -439,5 +440,29 @@ export function createDesktopLocalAiMiddleware({
       await rm(secretDirectory, { recursive: true, force: true });
     secret = null;
   };
-  return { middleware, dispose };
+  // Native Intelligence snapshot for the MCP, from the same verified
+  // package identity the engine itself runs (source-lock SSOT: engine id
+  // and model id, never hand-copied). No second status source: starting
+  // means degraded, a live verified engine means ready (busy while a
+  // completion is in flight), a failed or disposed engine means error.
+  // The bridge further degrades this while the Surface is not reporting
+  // and marks it busy while an MCP consult is pending.
+  const getSnapshot = () => {
+    const engineId = model?.engineId ?? null;
+    const modelId = model?.modelId ?? null;
+    if (disposed || failed)
+      return validateIntelligenceSnapshot({ state: "error",
+        inferenceAvailable: false, engineId, modelId,
+        authority: "none", toolExecution: false });
+    if (recycling || !starting || !model || !child ||
+        child.exitCode !== null || child.signalCode != null)
+      return validateIntelligenceSnapshot({ state: "degraded",
+        inferenceAvailable: false, engineId, modelId,
+        authority: "none", toolExecution: false });
+    return validateIntelligenceSnapshot({
+      state: activeCompletions > 0 ? "busy" : "ready",
+      inferenceAvailable: true, engineId, modelId,
+      authority: "none", toolExecution: false });
+  };
+  return { middleware, dispose, getSnapshot };
 }

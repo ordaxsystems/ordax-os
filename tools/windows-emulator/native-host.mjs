@@ -271,6 +271,10 @@ export function nativeEmulatorPlugin(stateDirectory, { desktopHost = false, acco
         server.middlewares.use(createDesktopBuiltAssetsMiddleware(process.env.ORDAX_DESKTOP_ASSETS_ROOT));
       }
       if (localSession)server.middlewares.use(localSession.middleware);
+      // The Intelligence bridge snapshot reads this same verified engine;
+      // without a mounted Local AI host the snapshot stays unavailable
+      // instead of inventing an engine identity.
+      let localAiSnapshot = null;
       if (desktopHost && process.platform === "win32" && userData &&
           process.env.ORDAX_DESKTOP_LOCAL_AI_ROOT &&
           /^[0-9a-f]{64}$/.test(process.env.ORDAX_DESKTOP_LOCAL_AI_TOKEN ?? "")) {
@@ -280,6 +284,7 @@ export function nativeEmulatorPlugin(stateDirectory, { desktopHost = false, acco
           token: process.env.ORDAX_DESKTOP_LOCAL_AI_TOKEN,
           sessionLocked: localSession?.readLocked ?? null,
         });
+        localAiSnapshot = localAi.getSnapshot;
         server.middlewares.use(localAi.middleware);
         process.once("exit", () => { void localAi.dispose(); });
       }
@@ -377,11 +382,14 @@ export function nativeEmulatorPlugin(stateDirectory, { desktopHost = false, acco
         server.middlewares.use(surfaceBridge.middleware);
         // This is only an authenticated peer transport into the SAME Aura
         // Intelligence port in the mounted Surface, not another inference
-        // engine, Memory service, Model Router or executor.
+        // engine, Memory service, Model Router or executor. The snapshot
+        // route serves the same verified engine state so the Runtime can
+        // check Aura readiness before consulting.
         const intelligenceBridge=createDesktopIntelligenceRuntimeBridge({
           reportToken:process.env.ORDAX_DESKTOP_SURFACE_REPORT_TOKEN,
           runtimeToken:bridgeRuntimeToken,
           isSurfaceReady:surfaceBridge.isSurfaceReady,
+          getIntelligenceSnapshot:localAiSnapshot,
         });
         server.middlewares.use(intelligenceBridge.middleware);
         server.httpServer?.once?.("close",()=>intelligenceBridge.dispose());

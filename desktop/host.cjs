@@ -5,6 +5,7 @@ const { existsSync } = require('node:fs');
 const net = require('node:net');
 const http = require('node:http');
 const { createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
+const { DESKTOP_HEALTH_STAGES } = require('./desktop-health.cjs');
 function freePort() {
   return new Promise((resolve,reject) => {
     const server=net.createServer();
@@ -49,7 +50,17 @@ function hasHostExited(child) {
   return child.exitCode!==null || child.signalCode!==null;
 }
 async function startHost({root,template=root,stateDirectory,userData,log,builtAssetsRoot=null,
-  fileToken,localSessionToken,nativeSessionToken,diagnosticToken,deviceProfileToken,stateToken,networkToken,observationToken,surfaceReportToken,displayToken,localAiToken,sourceSha="",powerHelperPath=null,signal=null}) {
+  fileToken,localSessionToken,nativeSessionToken,diagnosticToken,deviceProfileToken,stateToken,networkToken,observationToken,surfaceReportToken,displayToken,localAiToken,sourceSha="",powerHelperPath=null,signal=null,onStage=null}) {
+  if(onStage!==null && typeof onStage!=='function')
+    throw TypeError('Desktop Native host stage observer must be a function');
+  // A health observer must never fail the boot. Stage names come from the
+  // same desktop-health constants the recorder validates, so a bad name is
+  // a programming error caught by tests, not a boot failure.
+  const emitStage=(stage,detail)=>{
+    if(typeof onStage!=='function')return;
+    try{onStage(stage,detail);}
+    catch(error){log('Desktop health stage failed: '+String(error?.message??error));}
+  };
   if(typeof fileToken!=="string" || !/^[0-9a-f]{64}$/.test(fileToken))
     throw TypeError("OrdaX Desktop Files require per-launch authorization");
   if(typeof localSessionToken!=="string" || !/^[0-9a-f]{64}$/.test(localSessionToken) ||
@@ -79,6 +90,7 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
   // older installed fallback without the Native runner still uses Vite;
   // no unverified candidate or development checkout gains a new boot path.
   const staticHost=Boolean(builtAssetsRoot && existsSync(installedNative));
+  const mode=staticHost?'installed':'vite-fallback';
   // Old Git candidates may predate the compiled Native listener. Preserve
   // rollback by mounting the verified offline compiler only for those Vite
   // fallback versions, never for a normal compiled boot.
@@ -139,6 +151,8 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
       runtimeReadyAt=Date.now();
       log((staticHost?'Installed Native':'Vite fallback')+
         ' listener-ready after '+Math.round((runtimeReadyAt-startedAt)/1000)+'s');
+      emitStage(DESKTOP_HEALTH_STAGES.HOST_LISTENER_READY,{mode,
+        seconds:Math.round((runtimeReadyAt-startedAt)/1000)});
     }
   });
   child.stderr.on('data',b=>log('runtime: '+String(b).trim()));
@@ -166,11 +180,16 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
         if(signal?.aborted)break;
         log((staticHost?'Installed Native':'Vite fallback')+
           ' http-ready after '+Math.round((Date.now()-startedAt)/1000)+'s; probes='+probes);
-        return {child,url:'http://127.0.0.1:'+port,template};
+        emitStage(DESKTOP_HEALTH_STAGES.HOST_HTTP_READY,{mode,
+          seconds:Math.round((Date.now()-startedAt)/1000),probes});
+        return {child,url:'http://127.0.0.1:'+port,template,mode};
       }
       await new Promise(resolve=>setTimeout(resolve,350));
     }
   } catch(error) {
+    emitStage(DESKTOP_HEALTH_STAGES.HOST_FAILED,{mode,
+      stage:runtimeReadyAt===null?'not reached':'ready',probes,
+      reason:'error',error:String(error?.message??error).slice(0,300)});
     stopHost(child,template);
     throw error;
   } finally {
@@ -178,6 +197,11 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
   }
   const cancelled=signal?.aborted;
   const exited=hasHostExited(child);
+  emitStage(DESKTOP_HEALTH_STAGES.HOST_FAILED,{mode,
+    stage:runtimeReadyAt===null?'not reached':'ready',probes,
+    reason:cancelled?'cancelled':launchError?'launch-error':exited?'exited':'not-ready',
+    code:exited?(child.signalCode??child.exitCode??null):null,
+    launchCode:launchError?(launchError.code||'SPAWN_ERROR'):null});
   stopHost(child,template);
   throw Error(cancelled
     ? 'Desktop Native startup cancelled by shutdown'

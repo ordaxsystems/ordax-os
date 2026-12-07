@@ -7,9 +7,9 @@
   "scripts": {
     "start": "electron .",
     "dev:local": "node local-dev.cjs",
-    "test": "node --test background-lifecycle.test.cjs power-helper.test.cjs standalone-stage.test.cjs local-dev.test.cjs window-layout.test.cjs dev-update.test.cjs host-recovery.test.cjs host-startup.test.cjs native-grant-frame.test.cjs browser-host.test.cjs pe-dependency-audit.test.cjs materialize-local-ai.test.cjs",
+    "test": "node --test background-lifecycle.test.cjs power-helper.test.cjs standalone-stage.test.cjs local-dev.test.cjs window-layout.test.cjs dev-update.test.cjs host-recovery.test.cjs host-startup.test.cjs desktop-health.test.cjs native-grant-frame.test.cjs browser-host.test.cjs pe-dependency-audit.test.cjs materialize-local-ai.test.cjs",
     "dist:win": "electron-builder --win nsis --x64",
-    "test:portable": "node --test background-lifecycle.test.cjs power-helper.test.cjs standalone-stage.test.cjs local-dev.test.cjs window-layout.test.cjs dev-update.test.cjs host-recovery.test.cjs host-startup.test.cjs native-grant-frame.test.cjs browser-host.test.cjs pe-dependency-audit.test.cjs materialize-local-ai.test.cjs"
+    "test:portable": "node --test background-lifecycle.test.cjs power-helper.test.cjs standalone-stage.test.cjs local-dev.test.cjs window-layout.test.cjs dev-update.test.cjs host-recovery.test.cjs host-startup.test.cjs desktop-health.test.cjs native-grant-frame.test.cjs browser-host.test.cjs pe-dependency-audit.test.cjs materialize-local-ai.test.cjs"
   },
   "devDependencies": {
     "electron": "^40.0.0",
@@ -30,6 +30,7 @@
       "runtime.cjs",
       "checkout.cjs",
       "dev-update.cjs",
+      "desktop-health.cjs",
       "git-cleanup.cjs",
       "host.cjs",
       "native-grant-frame.cjs",

@@ -1,7 +1,18 @@
 // A transport projection of the OS-owned Native Intelligence service.
 // No second model, router, Memory, inference client or action executor lives here.
+//
+// Context decision (P0 #8): the MCP consult may carry bounded context, up to
+// the limits of the Intelligence contract (16 items, 64 KiB total). The
+// transport used to require context:[] with no documented security reason;
+// the request is already loopback-only, grant-gated by the per-boot Product
+// token, and re-validated item by item by validateIntelligenceRequest
+// (scope enum, per-item and total bounds). The model stays consultative
+// (authority none, no tool execution), so context is data for one answer,
+// never an instruction to the host. Identity and Space binding are a
+// separate envelope concern owned by the Native service, not by this array.
 import {randomBytes, timingSafeEqual} from "node:crypto";
-import {validateIntelligenceRequest,validateIntelligenceResponse}
+import {validateIntelligenceRequest,validateIntelligenceResponse,
+  validateIntelligenceSnapshot}
   from "../../contracts/intelligence.mjs";
 import {NATIVE_INTELLIGENCE_SERVICE_RESPONSE_SCHEMA}
   from "../../services/intelligence/native-service.mjs";
@@ -10,6 +21,7 @@ import {
   DESKTOP_INTELLIGENCE_REQUEST_PATH,
   DESKTOP_INTELLIGENCE_COMMAND_PATH,
   DESKTOP_INTELLIGENCE_RESULT_PATH,
+  DESKTOP_INTELLIGENCE_SNAPSHOT_PATH,
   DESKTOP_INTELLIGENCE_REQUEST_SCHEMA,
   DESKTOP_INTELLIGENCE_COMMAND_SCHEMA,
   DESKTOP_INTELLIGENCE_RESULT_SCHEMA,
@@ -17,7 +29,8 @@ import {
 } from "../../contracts/desktop-intelligence.mjs";
 export {
   DESKTOP_INTELLIGENCE_REQUEST_PATH, DESKTOP_INTELLIGENCE_COMMAND_PATH,
-  DESKTOP_INTELLIGENCE_RESULT_PATH, DESKTOP_INTELLIGENCE_REQUEST_SCHEMA,
+  DESKTOP_INTELLIGENCE_RESULT_PATH, DESKTOP_INTELLIGENCE_SNAPSHOT_PATH,
+  DESKTOP_INTELLIGENCE_REQUEST_SCHEMA,
   DESKTOP_INTELLIGENCE_COMMAND_SCHEMA, DESKTOP_INTELLIGENCE_RESULT_SCHEMA,
   DESKTOP_INTELLIGENCE_REPLY_SCHEMA,
 } from "../../contracts/desktop-intelligence.mjs";
@@ -27,6 +40,10 @@ const ID=/^[a-f0-9]{32}$/;
 const LOOPBACK=new Set(["127.0.0.1","::1","::ffff:127.0.0.1"]);
 const COMMAND_WAIT_MS=1300;
 const CONSULT_DEADLINE_MS=125000;
+// Worst valid contract envelope: 32 KiB prompt + 64 KiB context + item
+// ids/provenance and JSON framing. Still a hard bound, like the Local AI
+// host's 256 KiB request limit; anything larger is not a valid request.
+const INTELLIGENCE_REQUEST_BODY_LIMIT=262144;
 function exact(value,keys) {
   return value!==null && typeof value==="object" && !Array.isArray(value)
     && Object.keys(value).length===keys.length && keys.every(key=>key in value);
@@ -35,10 +52,12 @@ function exact(value,keys) {
 export function createDesktopIntelligenceRuntimeBridge({
   reportToken,runtimeToken,isSurfaceReady,now=Date.now,
   randomBytesImpl=randomBytes,setTimeoutImpl=setTimeout,clearTimeoutImpl=clearTimeout,
+  getIntelligenceSnapshot=null,
 }={}) {
   if(!TOKEN.test(reportToken??"") || !TOKEN.test(runtimeToken??"") ||
      reportToken===runtimeToken || typeof isSurfaceReady!=="function" ||
-     typeof now!=="function" || typeof randomBytesImpl!=="function")
+     typeof now!=="function" || typeof randomBytesImpl!=="function" ||
+     (getIntelligenceSnapshot!==null && typeof getIntelligenceSnapshot!=="function"))
     throw new TypeError("OrdaX Intelligence requires distinct current Native Surface and Product grants");
   const reporterKey=Buffer.from(reportToken,"hex");
   const productKey=Buffer.from(runtimeToken,"hex");
@@ -80,16 +99,44 @@ export function createDesktopIntelligenceRuntimeBridge({
       requestId:command.id,request:command.request};
   };
 
+  // Effective consultability for the MCP: the Native engine snapshot,
+  // degraded while the Surface is not reporting (a consult would 503)
+  // and busy while a consult is already pending. Identity (engineId,
+  // modelId) is preserved in every state; inferenceAvailable follows the
+  // Intelligence contract invariant, re-validated before serving.
+  const effectiveSnapshot=()=>{
+    if(typeof getIntelligenceSnapshot!=="function")return null;
+    let snapshot;
+    try{snapshot=getIntelligenceSnapshot();}
+    catch{return null;}
+    if(!snapshot)return null;
+    try{snapshot=validateIntelligenceSnapshot(snapshot);}
+    catch{return null;}
+    if(pending&&(snapshot.state==="ready"||snapshot.state==="busy"))
+      snapshot={...snapshot,state:"busy",inferenceAvailable:true};
+    else if(!isSurfaceReady()&&(snapshot.state==="ready"||snapshot.state==="busy"))
+      snapshot={...snapshot,state:"degraded",inferenceAvailable:false};
+    try{return validateIntelligenceSnapshot(snapshot);}
+    catch{return null;}
+  };
+
   function middleware(req,res,next){
     const route=String(req.url??"").split("?")[0];
     if(![DESKTOP_INTELLIGENCE_REQUEST_PATH,DESKTOP_INTELLIGENCE_COMMAND_PATH,
-      DESKTOP_INTELLIGENCE_RESULT_PATH].includes(route))return next();
+      DESKTOP_INTELLIGENCE_RESULT_PATH,DESKTOP_INTELLIGENCE_SNAPSHOT_PATH].includes(route))return next();
     if(disposed||req.url!==route||!LOOPBACK.has(req.socket?.remoteAddress))
       return reply(res,403,{error:"Native Intelligence transport denied"});
-    const isProduct=route===DESKTOP_INTELLIGENCE_REQUEST_PATH;
+    const isProduct=route===DESKTOP_INTELLIGENCE_REQUEST_PATH||
+      route===DESKTOP_INTELLIGENCE_SNAPSHOT_PATH;
     if(!authenticated(req,isProduct?"x-ordax-product-bridge-token":
       "x-ordax-surface-report-token",isProduct?productKey:reporterKey))
       return reply(res,401,{error:"Current Native grant required"});
+    if(route===DESKTOP_INTELLIGENCE_SNAPSHOT_PATH){
+      if(req.method!=="GET")return reply(res,405,{error:"Unsupported method"});
+      const snapshot=effectiveSnapshot();
+      if(!snapshot)return reply(res,503,{error:"Native Intelligence snapshot unavailable"});
+      return reply(res,200,snapshot);
+    }
     if(isProduct){
       if(req.method!=="POST")return reply(res,405,{error:"Unsupported method"});
       if(!String(req.headers["content-type"]??"").toLowerCase().startsWith("application/json"))
@@ -98,12 +145,11 @@ export function createDesktopIntelligenceRuntimeBridge({
       if(pending)return reply(res,409,{error:"Native Intelligence already processing an MCP request"});
       void(async()=>{
         let body;
-        try{body=await readBody(req)}
+        try{body=await readBody(req,INTELLIGENCE_REQUEST_BODY_LIMIT)}
         catch{return reply(res,400,{error:"Invalid bounded Intelligence request"})}
         if(!exact(body,["schema","request"])||
            body.schema!==DESKTOP_INTELLIGENCE_REQUEST_SCHEMA ||
-           !exact(body.request,["intent","prompt","context","maxTokens"])||
-           !Array.isArray(body.request.context)||body.request.context.length!==0)
+           !exact(body.request,["intent","prompt","context","maxTokens"]))
           return reply(res,400,{error:"Native Intelligence request contract invalid"});
         let request;
         try{request=validateIntelligenceRequest(body.request)}
