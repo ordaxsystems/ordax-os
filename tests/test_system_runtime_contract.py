@@ -138,22 +138,26 @@ class SystemRuntimeContractTests(unittest.TestCase):
 
             function = function.replace("/bin/busybox", str(busybox))
             harness = root / "pid1-recovery-test.sh"
-            harness.write_text(
-                "#!/bin/sh\n"
-                "set -eu\n"
-                f"RECOVERY_ENTRYPOINT='{recovery}'\n"
-                f"GUARDIAN_LOG='{log_path}'\n"
-                f"SUPERVISOR_PID_FILE='{root / 'supervisor.pid'}'\n"
-                f"GUARDIAN_PID_FILE='{root / 'guardian.pid'}'\n"
-                "HOST_POWER_REQUEST='unused'\n"
-                "log() { echo \"$*\" >> \"$GUARDIAN_LOG\"; }\n",
-                "terminate_supervisor() { :; }\n"
-                "stop_acpi_button_listener() { :; }\n"
-                "close_host_power_channel() { :; }\n"
-                "fail_closed() {\n" + function + "\n}\n"
-                + "fail_closed 'test failure'\n",
-                encoding="utf-8",
-            )
+            harness_text = "\n".join(
+                [
+                    "#!/bin/sh",
+                    "set -eu",
+                    f"RECOVERY_ENTRYPOINT='{recovery}'",
+                    f"GUARDIAN_LOG='{log_path}'",
+                    f"SUPERVISOR_PID_FILE='{root / 'supervisor.pid'}'",
+                    f"GUARDIAN_PID_FILE='{root / 'guardian.pid'}'",
+                    "HOST_POWER_REQUEST='unused'",
+                    'log() { echo "$*" >> "$GUARDIAN_LOG"; }',
+                    "terminate_supervisor() { :; }",
+                    "stop_acpi_button_listener() { :; }",
+                    "close_host_power_channel() { :; }",
+                    "fail_closed() {",
+                    function,
+                    "}",
+                    "fail_closed 'test failure'",
+                ]
+            ) + "\n"
+            harness.write_text(harness_text, encoding="utf-8")
             process = subprocess.Popen(
                 ["/bin/sh", str(harness)],
                 stdout=subprocess.PIPE,
