@@ -25,20 +25,45 @@ SURFACE_RUNTIME_ROOT=/run/ordax/runtime/native-surface/rootfs
 AI_RUNTIME_ROOT=/run/ordax/runtime/local-ai
 RUNTIME_STATE_HELPER=/run/ordax/bootstrap-tools/ordax-portable-state
 
-rescue() {
-    echo "ordax-portable-init: entering local read-only recovery shell: $*" > /dev/console
-    echo "No network or automatic mutation is started from this recovery path." > /dev/console
-    exec /bin/busybox sh </dev/console >/dev/console 2>&1
+# PID 1 recovery must survive the recovery shell itself exiting (for example,
+# when /dev/console is unavailable or the shell cannot acquire its tty). Never
+# let a child-shell failure return from this loop and kill the kernel's init.
+recovery_shell_loop() {
+    recovery_reason=$1
+    trap - EXIT
+    while :; do
+        if [ -c /dev/console ]; then
+            if /bin/busybox sh -i </dev/console >/dev/console 2>&1; then
+                recovery_status=0
+            else
+                recovery_status=$?
+            fi
+        else
+            if /bin/busybox sh -i; then
+                recovery_status=0
+            else
+                recovery_status=$?
+            fi
+        fi
+        echo "ordax-portable-init: recovery shell exited status=$recovery_status; PID1 remains alive ($recovery_reason)" > /dev/console 2>&1 || true
+        /bin/busybox sleep 1 || :
+    done
 }
 
-# PID 1 must never silently exit on an unhandled command failure. Keep the
-# failure visible on the physical console and leave a local shell available.
+rescue() {
+    recovery_reason=$*
+    echo "ordax-portable-init: entering local read-only recovery shell: $recovery_reason" > /dev/console 2>&1 || true
+    echo "No network or automatic mutation is started from this recovery path." > /dev/console 2>&1 || true
+    recovery_shell_loop "$recovery_reason"
+}
+
+# Any unexpected completion is fatal to normal boot, including status zero:
+# PID 1 must transition to a persistent recovery loop rather than exit.
 pid1_exit_guard() {
     status=$?
-    [ "$status" -eq 0 ] && return
     trap - EXIT
-    echo "ordax-portable-init: unexpected PID1 exit status=$status; entering recovery shell" > /dev/console
-    exec /bin/busybox sh </dev/console >/dev/console 2>&1
+    echo "ordax-portable-init: unexpected PID1 exit status=$status; entering recovery shell" > /dev/console 2>&1 || true
+    recovery_shell_loop "unexpected PID1 exit status=$status"
 }
 trap pid1_exit_guard EXIT
 
@@ -61,7 +86,8 @@ is_sha256() {
 mkdir -p \
     /proc /sys /dev /run \
     "$ESP_MOUNT" "$DATA_MOUNT" "$STATE_MOUNT" "$CAPSULE_MOUNT" \
-    "$BASE_MOUNT" "$RELEASE_MOUNT" "$NEWROOT"
+    "$BASE_MOUNT" "$RELEASE_MOUNT" "$NEWROOT" ||
+    rescue "cannot create initramfs mountpoint directories"
 mount -t proc proc /proc || rescue "cannot mount /proc"
 mount -t sysfs sysfs /sys || rescue "cannot mount /sys"
 mount -t devtmpfs devtmpfs /dev || rescue "cannot mount /dev"
@@ -314,7 +340,8 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "3" ] || [ "$SELECTED_MANIFEST_SCHEMA" = "4" 
         "$SURFACE_RUNTIME_LOWER" \
         "$SURFACE_RUNTIME_UPPER" \
         "$SURFACE_RUNTIME_WORK" \
-        "$SURFACE_RUNTIME_ROOT"
+        "$SURFACE_RUNTIME_ROOT" ||
+        rescue "cannot create Surface runtime mountpoint directories"
     /sbin/ordax-portable-mount mount-surface-runtime \
         "$SURFACE_RUNTIME_IMAGE" \
         "$SURFACE_RUNTIME_LOWER" \
@@ -326,7 +353,8 @@ fi
 
 if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     AI_RUNTIME_IMAGE="$PORTABLE_ROOT/ai-runtimes/sha256/$SELECTED_AI_RUNTIME_SHA256/local-ai-runtime.erofs"
-    mkdir -p "$AI_RUNTIME_ROOT"
+    mkdir -p "$AI_RUNTIME_ROOT" ||
+        rescue "cannot create local AI runtime mountpoint"
     if /sbin/ordax-portable-mount mount-ai-runtime \
         "$AI_RUNTIME_IMAGE" \
         "$AI_RUNTIME_ROOT"; then
@@ -337,12 +365,14 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     fi
 fi
 
-mkdir -p "$BASE_MOUNT" "$NEWROOT" "$RELEASE_MOUNT"
+mkdir -p "$BASE_MOUNT" "$NEWROOT" "$RELEASE_MOUNT" ||
+    rescue "cannot create Stable Base composition mountpoints"
 /sbin/ordax-portable-mount mount-base \
     "$STABLE_BASE_IMAGE" "$STATE_MOUNT" "$BASE_MOUNT" "$NEWROOT" ||
     rescue "cannot compose verified Stable Base runtime"
 
-mkdir -p "$NEWROOT/system"
+mkdir -p "$NEWROOT/system" ||
+    rescue "cannot create product system mountpoint"
 /sbin/ordax-portable-mount mount-system \
     "$PORTABLE_ROOT/releases/$SELECTED_COMMIT/system.erofs" \
     "$RELEASE_MOUNT" \
@@ -357,7 +387,8 @@ mkdir -p \
     "$NEWROOT/state" \
     "$NEWROOT/ordax-data" \
     "$NEWROOT/ordax-esp" \
-    "$NEWROOT/ordax/bootstrap"
+    "$NEWROOT/ordax/bootstrap" ||
+    rescue "cannot create Stable Base handoff mountpoints"
 
 mount --move /run "$NEWROOT/run" ||
     rescue "cannot move /run into Stable Base"
@@ -428,4 +459,5 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     fi
 fi
 
-exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init
+/bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init ||
+    rescue "switch_root could not start Stable Base init"
