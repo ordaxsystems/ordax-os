@@ -66,6 +66,7 @@ test('Desktop health recorder publishes version, SHAs, host and boot stages with
   assert.deepEqual(published.native, { state: 'ready' });
   assert.deepEqual(published.surface, { state: 'ready' });
   assert.equal(published.window, null);
+  assert.equal(published.instance, null);
   assert.deepEqual(published.stages.map(entry => entry.stage),
     ['boot-start', 'surface-ready']);
   assert.ok(published.stages.every(entry => entry.at === '2026-12-07T10:00:00.000Z'));
@@ -73,6 +74,19 @@ test('Desktop health recorder publishes version, SHAs, host and boot stages with
   assert.deepEqual(validateDesktopHealth(published), published);
   assert.equal(existsSync(join(userData, DESKTOP_HEALTH_FILENAME + '.tmp')), false,
     'the atomic write leaves no temp file behind');
+});
+
+test('Desktop health recorder publishes the instance binding', t => {
+  const { health, read } = recorder(t);
+  assert.equal(health.record(DESKTOP_HEALTH_STAGES.BOOT_START), true);
+  assert.equal(read().instance, null);
+  const binding = { instanceId: '123e4567-e89b-42d3-a456-426614174000',
+    catalogDigest: 'a'.repeat(64), createdAt: '2026-12-07T10:00:00.000Z' };
+  assert.equal(health.update({ instance: binding }), true);
+  assert.deepEqual(read().instance, binding);
+  assert.equal(health.update({ instance: { ...binding, instanceId: 'no' } }), false);
+  assert.deepEqual(read().instance, binding,
+    'a bad binding never replaces the good one');
 });
 
 test('Desktop health recorder carries the live window snapshot on every write', t => {
@@ -124,7 +138,8 @@ test('Desktop health validation rejects tampered snapshots and bad window handle
     schema: DESKTOP_HEALTH_SCHEMA, app: 'OrdaX OS Desktop Dev',
     version: '0.1.0-alpha.21', pid: 8024, activeSha: SHA, sourceSha: null,
     host: null, native: { state: 'starting' }, surface: { state: 'starting' },
-    window: WINDOW, stages: [], updatedAt: '2026-12-07T10:00:00.000Z',
+    window: WINDOW, instance: null, stages: [],
+    updatedAt: '2026-12-07T10:00:00.000Z',
   };
   assert.deepEqual(validateDesktopHealth(valid), valid);
   assert.throws(() => validateDesktopHealth({ ...valid, schema: 'ordax.other/1' }));
@@ -142,6 +157,15 @@ test('Desktop health validation rejects tampered snapshots and bad window handle
   assert.throws(() => validateDesktopHealth({
     ...valid, host: { url: 'http://127.0.0.1:61030', port: 99999, mode: 'installed', pid: 1 },
   }));
+  assert.throws(() => validateDesktopHealth({
+    ...valid, instance: { instanceId: 'no', catalogDigest: 'a'.repeat(64),
+      createdAt: '2026-12-07T10:00:00.000Z' },
+  }));
+  assert.deepEqual(validateDesktopHealth({
+    ...valid, instance: { instanceId: '123e4567-e89b-42d3-a456-426614174000',
+      catalogDigest: 'a'.repeat(64), createdAt: '2026-12-07T10:00:00.000Z' },
+  }).instance, { instanceId: '123e4567-e89b-42d3-a456-426614174000',
+    catalogDigest: 'a'.repeat(64), createdAt: '2026-12-07T10:00:00.000Z' });
 });
 
 test('Desktop health constructor fails fast on programming errors, not in production', t => {

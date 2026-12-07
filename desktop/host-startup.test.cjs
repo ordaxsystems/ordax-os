@@ -412,7 +412,7 @@ test('Electron refuses to exit with an unconfirmed Native process tree and retri
   assert.ok(beginShutdown>0 && start>beginShutdown && end>start);
   const shutdown=runInNewContext('('+source.slice(beginShutdown,start).trim()+')');
   for(const confirmed of [false,true]){
-    const events=[],messages=[],timers=[],dialogs=[];
+    const events=[],messages=[],timers=[],dialogs=[],instanceEvents=[];
     let onBeforeQuit,logClosed=0,treeCalls=0;
     const requestQuit=()=>onBeforeQuit({preventDefault:()=>events.push('prevented')});
     const context={
@@ -423,6 +423,7 @@ test('Electron refuses to exit with an unconfirmed Native process tree and retri
       nativeBootAbort:{abort:()=>{}},disarmNativeHostExit:null,
       initialUpdateTimer:null,updateTimer:null,activationTimer:null,
       browserHost:null,health:null,DESKTOP_HEALTH_STAGES,
+      instance:{record:(event)=>instanceEvents.push(event)},
       runtime:{child:{pid:28737},template:'verified'},
       stream:{end:()=>{logClosed++;}},
       stopHost:()=>{treeCalls++;return confirmed},
@@ -449,10 +450,12 @@ test('Electron refuses to exit with an unconfirmed Native process tree and retri
       assert.equal(timers.length,0,'no infinite retry loop');
       assert.equal(dialogs.length,1,'owner sees an explicit shutdown blocker');
       assert.equal(logClosed,0);
+      assert.deepEqual(instanceEvents,[],'deferred shutdown must not end the instance');
     }else{
       assert.equal(context.runtime,null);
       assert.equal(timers.length,0);
       assert.equal(dialogs.length,0);
+      assert.deepEqual(instanceEvents,['instance-ended'],'confirmed shutdown ends the instance once');
     }
   }
 });
@@ -506,6 +509,13 @@ test('Desktop health recorder is wired through the Electron boot path',()=>{
   const source=readFileSync(join(__dirname,'main.cjs'),'utf8');
   assert.match(source,/require\('\.\/desktop-health\.cjs'\)/,
     'one health recorder owns desktop-health.json');
+  assert.match(source,/require\('\.\/desktop-instance\.cjs'\)/,
+    'one instance module owns the binding');
+  assert.match(source,/instance=createDesktopInstance\(\{userData,app:app\.getName\(\),/);
+  assert.match(source,/health\.update\(\{instance: instance\.getBinding\(\)\}\)/);
+  assert.match(source,/instanceBinding:instance\?\.getBinding\(\) \?\? null/);
+  assert.match(source,/instance\?\.record\('host-bound',/);
+  assert.match(source,/instance\?\.record\('instance-ended',/);
   assert.match(source,/log\('Desktop version '\+app\.getVersion\(\)\)/,
     'the version is logged on every boot');
   assert.match(source,/health=createDesktopHealthRecorder\(\{userData,app:app\.getName\(\),/,
@@ -538,7 +548,9 @@ test('Desktop health recorder is wired through the Electron boot path',()=>{
 function installedChildScript() {
   return 'import http from "node:http";\n' +
     'import {createHmac} from "node:crypto";\n' +
+    'import {writeFileSync} from "node:fs";\n' +
     'console.log("Desktop native host ready on loopback");\n' +
+    'writeFileSync("instance-env.json",JSON.stringify({instanceId:process.env.ORDAX_DESKTOP_INSTANCE_ID??"",catalogDigest:process.env.ORDAX_DESKTOP_CATALOG_DIGEST??"",createdAt:process.env.ORDAX_DESKTOP_INSTANCE_CREATED_AT??""}));\n' +
     'const token=process.env.ORDAX_DESKTOP_NATIVE_SESSION_TOKEN;\n' +
     'const server=http.createServer((req,res)=>{\n' +
     '  if(req.url==="/__ordax/desktop-host-ready"){\n' +
@@ -612,6 +624,23 @@ test('installed Native boot reports listener-ready and http-ready stages with pr
   assert.ok(Number.isInteger(stages[1].detail.probes) && stages[1].detail.probes>=1,
     'http-ready reports how many readiness probes ran');
   assert.ok(Number.isInteger(stages[0].detail.seconds) && stages[0].detail.seconds>=0);
+});
+
+test('installed Native host receives the Desktop instance binding',async t=>{
+  const {root,attachChild}=await installedRoot(t);
+  const binding={instanceId:'123e4567-e89b-42d3-a456-426614174000',
+    catalogDigest:'a'.repeat(64),createdAt:'2026-12-07T10:00:00.000Z'};
+  const result=await startHost(hostOptions(root,hostTokens(),{instanceBinding:binding}));
+  attachChild(result.child);
+  assert.deepEqual(result.instanceBinding,binding);
+  assert.deepEqual(JSON.parse(readFileSync(join(root,'instance-env.json'),'utf8')),binding);
+  await assert.rejects(startHost(hostOptions(root,hostTokens(),
+    {instanceBinding:{instanceId:'no',catalogDigest:'a'.repeat(64),
+      createdAt:'2026-12-07T10:00:00.000Z'}})),
+    /instance binding is invalid/);
+  await assert.rejects(startHost(hostOptions(root,hostTokens(),
+    {instanceBinding:{instanceId:binding.instanceId}})),
+    /instance binding is invalid/);
 });
 
 test('a throwing health observer never fails the Native boot',async t=>{

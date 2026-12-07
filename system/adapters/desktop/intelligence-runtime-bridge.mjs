@@ -52,12 +52,13 @@ function exact(value,keys) {
 export function createDesktopIntelligenceRuntimeBridge({
   reportToken,runtimeToken,isSurfaceReady,now=Date.now,
   randomBytesImpl=randomBytes,setTimeoutImpl=setTimeout,clearTimeoutImpl=clearTimeout,
-  getIntelligenceSnapshot=null,
+  getIntelligenceSnapshot=null,recordLedgerEvent=null,
 }={}) {
   if(!TOKEN.test(reportToken??"") || !TOKEN.test(runtimeToken??"") ||
      reportToken===runtimeToken || typeof isSurfaceReady!=="function" ||
      typeof now!=="function" || typeof randomBytesImpl!=="function" ||
-     (getIntelligenceSnapshot!==null && typeof getIntelligenceSnapshot!=="function"))
+     (getIntelligenceSnapshot!==null && typeof getIntelligenceSnapshot!=="function") ||
+     (recordLedgerEvent!==null && typeof recordLedgerEvent!=="function"))
     throw new TypeError("OrdaX Intelligence requires distinct current Native Surface and Product grants");
   const reporterKey=Buffer.from(reportToken,"hex");
   const productKey=Buffer.from(runtimeToken,"hex");
@@ -85,6 +86,8 @@ export function createDesktopIntelligenceRuntimeBridge({
   };
   const settle=(command,status,body)=>{
     if(pending!==command)return false;
+    recordConsult(body?.outcome==="completed"?"completed":"failed",command,
+      body?.outcome??"unknown");
     pending=null;
     clearTimeoutImpl(command.timeout);
     command.response.off("close",command.onClose);
@@ -118,6 +121,24 @@ export function createDesktopIntelligenceRuntimeBridge({
       snapshot={...snapshot,state:"degraded",inferenceAvailable:false};
     try{return validateIntelligenceSnapshot(snapshot);}
     catch{return null;}
+  };
+
+  // Consult receipt anchor for the instance ledger (P0 #4/#8): the ledger
+  // records ids, intent, outcome and duration — never the prompt or the
+  // answer. A failing ledger must never fail the consult, so every call
+  // is guarded. The snapshot supplies engine/model identity at settle time.
+  const recordConsult=(state,command,outcome)=>{
+    if(typeof recordLedgerEvent!=="function")return;
+    let snapshot=null;
+    try{snapshot=effectiveSnapshot();}catch{}
+    try{
+      recordLedgerEvent("intelligence-consult",{
+        requestId:command.id,intent:command.request.intent,state,
+        ...(outcome!==null?{outcome}:{}),
+        durationMs:Math.max(0,now()-(command.startedAt??now())),
+        engineId:snapshot?.engineId??null,modelId:snapshot?.modelId??null,
+      });
+    }catch{}
   };
 
   function middleware(req,res,next){
@@ -158,9 +179,12 @@ export function createDesktopIntelligenceRuntimeBridge({
         let id;
         try{id=randomBytesImpl(16).toString("hex")}catch{}
         if(!ID.test(id??""))return reply(res,503,{error:"Native Intelligence correlation unavailable"});
-        const command={id,request,response:res,claimed:false,timeout:null,onClose:null};
+        const command={id,request,response:res,claimed:false,timeout:null,onClose:null,
+          startedAt:now()};
         pending=command;
+        recordConsult("accepted",command,null);
         command.onClose=()=>{if(pending===command&&!res.writableEnded){
+          recordConsult("failed",command,"unknown");
           pending=null;clearTimeoutImpl(command.timeout);
         }};
         res.once("close",command.onClose);

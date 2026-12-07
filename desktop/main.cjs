@@ -10,6 +10,7 @@ const { resolveTemplate, runtimeStateDirectory } = require('./runtime.cjs');
 const { chooseBootVersion, confirmHealthy, rejectCandidate, stageMain, desktopFirstRunComplete, createDesktopIdleActivation, createDesktopWindowIdleTracker, readState, retireHealthyPrevious, unpin } = require('./dev-update.cjs');
 const { startHost, stopHost, watchHostAfterReady, canAutoRelaunchHost } = require('./host.cjs');
 const { createDesktopHealthRecorder, DESKTOP_HEALTH_STAGES } = require('./desktop-health.cjs');
+const { createDesktopInstance } = require('./desktop-instance.cjs');
 const { readDesktopWindowLayout,desktopMinimumWindowSize,
   reconcileDesktopWindowDisplayChange,readDesktopWindowPreference,
   fitDesktopWindowPreference,
@@ -17,7 +18,7 @@ const { readDesktopWindowLayout,desktopMinimumWindowSize,
 const { verifyBundledNativeReceipt } = require('./native-build.cjs');
 const { resolveInstalledPowerHelper } = require('./power-helper.cjs');
 const { isTrustedNativeRequest,isNativeStateRoute } = require('./native-grant-frame.cjs');
-let window=null, runtime=null, stream=null, browserHost=null, backgroundLifecycle=null, nativeSurfaceMounted=false, initialUpdateTimer=null, updateTimer=null, activationTimer=null, staging=false, idleActivation=null, health=null;
+let window=null, runtime=null, stream=null, browserHost=null, backgroundLifecycle=null, nativeSurfaceMounted=false, initialUpdateTimer=null, updateTimer=null, activationTimer=null, staging=false, idleActivation=null, health=null, instance=null;
 let quitting=false,disarmNativeHostExit=null;
 let nativeShutdownRetryTimer=null,nativeShutdownRetryCount=0;
 const nativeBootAbort=new AbortController();
@@ -695,6 +696,7 @@ app.on('before-quit',event=>{
     clearTimeout(nativeShutdownRetryTimer);
     nativeShutdownRetryTimer=null;
   }
+  if(nativeStopConfirmed) instance?.record('instance-ended',{reason:shutdownReason});
 });
 app.on('window-all-closed',()=>{
   if(shutdownReason==='unclassified') shutdownReason='all-windows-closed';
@@ -711,6 +713,18 @@ app.whenReady().then(async()=>{
   health=createDesktopHealthRecorder({userData,app:app.getName(),
     version:app.getVersion(),pid:process.pid,log,readWindow:readDesktopWindowSnapshot});
   health.record(DESKTOP_HEALTH_STAGES.BOOT_START);
+  // One Desktop instance per boot: the binding (instance id + catalog
+  // digest) is published in desktop-health.json and passed to the Native
+  // host, so the MCP can tell which instance serves which capabilities.
+  // A failure here is observability only and must never fail the boot.
+  try {
+    instance=createDesktopInstance({userData,app:app.getName(),
+      version:app.getVersion(),pid:process.pid,log});
+    instance.record('instance-created');
+    health.update({instance: instance.getBinding()});
+  } catch (error) {
+    log('Desktop instance unavailable: ' + error.message);
+  }
   // Restore the same OS-owned window across restarts. The current screen
   // work areas clamp saved positions after resolution or monitor changes.
   const primary=screen.getPrimaryDisplay();
@@ -904,7 +918,8 @@ app.whenReady().then(async()=>{
       runtime=await startHost({root,template,stateDirectory:runtimeStateDirectory(userData),userData,log,fileToken,localSessionToken,nativeSessionToken,diagnosticToken,deviceProfileToken,stateToken,networkToken,observationToken,surfaceReportToken,displayToken,localAiToken,sourceSha:sourceOf(selected),
          builtAssetsRoot:nativeBuiltAssetsFor(root,template),
          powerHelperPath,signal:nativeBootAbort.signal,
-         onStage:(stage,detail)=>health.record(stage,detail)});
+         onStage:(stage,detail)=>health.record(stage,detail),
+         instanceBinding:instance?.getBinding() ?? null});
       if(nativeBootAbort.signal.aborted)throw Error('Desktop Native startup cancelled by shutdown');
       bindNativeOrigin(runtime.url);
       authorizeDesktopFileRequests(window,runtime.url,fileToken,localSessionToken,nativeSessionToken,deviceProfileToken,stateToken,observationToken,localAiToken,surfaceReportToken);
@@ -921,6 +936,8 @@ app.whenReady().then(async()=>{
         mode:runtime.mode,pid:runtime.child?.pid??null},
         native:{state:'ready'},surface:{state:'ready'}});
       health.record(DESKTOP_HEALTH_STAGES.SURFACE_READY);
+      instance?.record('host-bound',{url:runtime.url,port:Number(new URL(runtime.url).port),
+        mode:runtime.mode,pid:runtime.child?.pid??null});
       if(nativeBootAbort.signal.aborted)throw Error('Desktop Native startup cancelled by shutdown');
       if(selected.trial) {
         confirmHealthy(userData,selected.sha);
@@ -948,7 +965,8 @@ app.whenReady().then(async()=>{
       runtime=await startHost({root,template,stateDirectory:runtimeStateDirectory(userData),userData,log,fileToken,localSessionToken,nativeSessionToken,diagnosticToken,deviceProfileToken,stateToken,networkToken,observationToken,surfaceReportToken,displayToken,localAiToken,sourceSha:sourceOf(fallback),
          builtAssetsRoot:nativeBuiltAssetsFor(root,template),
          powerHelperPath,signal:nativeBootAbort.signal,
-         onStage:(stage,detail)=>health.record(stage,detail)});
+         onStage:(stage,detail)=>health.record(stage,detail),
+         instanceBinding:instance?.getBinding() ?? null});
        if(nativeBootAbort.signal.aborted)throw Error('Desktop Native startup cancelled by shutdown');
       bindNativeOrigin(runtime.url);
       authorizeDesktopFileRequests(window,runtime.url,fileToken,localSessionToken,nativeSessionToken,deviceProfileToken,stateToken,observationToken,localAiToken,surfaceReportToken);
@@ -966,6 +984,8 @@ app.whenReady().then(async()=>{
         mode:runtime.mode,pid:runtime.child?.pid??null},
         native:{state:'ready'},surface:{state:'ready'}});
       health.record(DESKTOP_HEALTH_STAGES.SURFACE_READY);
+      instance?.record('host-bound',{url:runtime.url,port:Number(new URL(runtime.url).port),
+        mode:runtime.mode,pid:runtime.child?.pid??null});
     }
     if(nativeBootAbort.signal.aborted)throw Error('Desktop Native startup cancelled by shutdown');
     monitorNativeHost(runtime.child);

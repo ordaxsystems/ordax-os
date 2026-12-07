@@ -1,5 +1,6 @@
 // Development host for Native contracts. Account authority stays in the HTTPS gateway.
 import { mkdir, lstat, open, readFile, rename, unlink } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { randomUUID, timingSafeEqual, randomBytes } from "node:crypto";
 import { readDesktopNetworkStatus } from "../../system/adapters/desktop/network-status.mjs";
@@ -385,11 +386,29 @@ export function nativeEmulatorPlugin(stateDirectory, { desktopHost = false, acco
         // engine, Memory service, Model Router or executor. The snapshot
         // route serves the same verified engine state so the Runtime can
         // check Aura readiness before consulting.
+        // Instance binding for the Intelligence ledger: the Electron main
+        // process passes the per-boot binding through the environment.
+        // Any failure degrades to "no ledger" instead of breaking the bridge.
+        let recordLedgerEvent=null;
+        try{
+          const {openDesktopInstanceLedger,validateDesktopInstanceBinding}=
+            createRequire(import.meta.url)("../../desktop/desktop-instance.cjs");
+          const binding=validateDesktopInstanceBinding({
+            instanceId:process.env.ORDAX_DESKTOP_INSTANCE_ID??"",
+            catalogDigest:process.env.ORDAX_DESKTOP_CATALOG_DIGEST??"",
+            createdAt:process.env.ORDAX_DESKTOP_INSTANCE_CREATED_AT??"",
+          });
+          if(binding && userData){
+            const ledger=openDesktopInstanceLedger({userData,binding,log:()=>{}});
+            recordLedgerEvent=(kind,detail)=>ledger.record(kind,detail);
+          }
+        }catch{}
         const intelligenceBridge=createDesktopIntelligenceRuntimeBridge({
           reportToken:process.env.ORDAX_DESKTOP_SURFACE_REPORT_TOKEN,
           runtimeToken:bridgeRuntimeToken,
           isSurfaceReady:surfaceBridge.isSurfaceReady,
           getIntelligenceSnapshot:localAiSnapshot,
+          recordLedgerEvent,
         });
         server.middlewares.use(intelligenceBridge.middleware);
         server.httpServer?.once?.("close",()=>intelligenceBridge.dispose());

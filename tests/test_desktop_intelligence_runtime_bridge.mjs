@@ -22,10 +22,10 @@ const request=()=>({
   request:{intent:"ask",prompt:"Resuma o trabalho em andamento",
     context:[],maxTokens:64},
 });
-async function harness(callback,{ready=true,getIntelligenceSnapshot=null}={}){
+async function harness(callback,{ready=true,getIntelligenceSnapshot=null,recordLedgerEvent=null}={}){
   const bridge=createDesktopIntelligenceRuntimeBridge({
     reportToken:reporterToken,runtimeToken,isSurfaceReady:()=>ready,
-    getIntelligenceSnapshot,
+    getIntelligenceSnapshot,recordLedgerEvent,
   });
   const server=createServer((req,res)=>bridge.middleware(req,res,()=>{
     res.writeHead(404);res.end();
@@ -211,4 +211,49 @@ test("Native Intelligence failure reports unknown, never a simulated successful 
       requestId:command.requestId,outcome:"unknown",error:"unavailable",
     });
   });
+});
+
+test("Desktop Intelligence consult writes an instance ledger receipt",async()=>{
+  const events=[];
+  const snapshot={schema:"ordax.intelligence/1",state:"ready",
+    inferenceAvailable:true,engineId:"llama.cpp-7ab4ee7b",
+    modelId:"qwen3.5-0.8b-q4_0",authority:"none",toolExecution:false};
+  await harness(async({post,origin})=>{
+    const pending=post(REQUEST,request(),runtimeToken);
+    const get=()=>fetch(origin+COMMAND,{headers:headers(reporterToken,true),
+      signal:AbortSignal.timeout(4000)});
+    const command=await (await get()).json();
+    const result=await post(RESULT,{
+      schema:DESKTOP_INTELLIGENCE_RESULT_SCHEMA,
+      requestId:command.requestId,ok:true,response:{
+        schema:"ordax.native-intelligence-service-response/1",
+        requestId:command.requestId,
+        context:{subjectId:"subject-1",spaceId:null,projectId:null},
+        response:{schema:"ordax.intelligence-response/1",
+          text:"Respondeu pelo motor único",engineId:"llama-verified",
+          modelId:"local-verified",authority:"none"},
+      },
+    },reporterToken,true);
+    assert.equal(result.status,200);
+    const completed=await pending;
+    assert.equal(completed.status,200);
+    assert.equal((await completed.json()).outcome,"completed");
+  },{getIntelligenceSnapshot:()=>snapshot,
+    recordLedgerEvent:(kind,detail)=>events.push({kind,...detail})});
+  assert.deepEqual(events.map(entry=>entry.state),["accepted","completed"]);
+  assert.ok(events.every(entry=>entry.kind==="intelligence-consult" &&
+    entry.requestId && entry.intent==="ask"));
+  assert.equal(events[1].outcome,"completed");
+  assert.equal(events[1].engineId,"llama.cpp-7ab4ee7b");
+  assert.equal(events[1].modelId,"qwen3.5-0.8b-q4_0");
+  assert.ok(Number.isInteger(events[1].durationMs) && events[1].durationMs>=0);
+  assert.ok(!JSON.stringify(events).match(/Resuma o trabalho/),
+    "the ledger receipt never carries the prompt");
+});
+
+test("Desktop Intelligence bridge rejects a non-function ledger recorder",()=>{
+  assert.throws(()=>createDesktopIntelligenceRuntimeBridge({
+    reportToken:reporterToken,runtimeToken,isSurfaceReady:()=>true,
+    recordLedgerEvent:"no",
+  }),/distinct current Native Surface and Product grants/);
 });

@@ -18,6 +18,7 @@
 // host.cjs or a test.
 const { join } = require('node:path');
 const { writeFileSync, renameSync, rmSync } = require('node:fs');
+const { validateDesktopInstanceBinding } = require('./desktop-instance.cjs');
 
 const DESKTOP_HEALTH_SCHEMA = 'ordax.desktop-health/1';
 const DESKTOP_HEALTH_FILENAME = 'desktop-health.json';
@@ -147,8 +148,8 @@ function validateDesktopHealth(value) {
       value.stages.length > DESKTOP_HEALTH_MAX_STAGES)
     throw Error('Invalid Desktop health snapshot');
   const keys = Object.keys(value);
-  if (keys.length !== 12 || !['schema', 'app', 'version', 'pid', 'activeSha',
-    'sourceSha', 'host', 'native', 'surface', 'window', 'stages',
+  if (keys.length !== 13 || !['schema', 'app', 'version', 'pid', 'activeSha',
+    'sourceSha', 'host', 'native', 'surface', 'window', 'instance', 'stages',
     'updatedAt'].every(k => keys.includes(k)))
     throw Error('Invalid Desktop health snapshot');
   return Object.freeze({
@@ -162,6 +163,7 @@ function validateDesktopHealth(value) {
     native: validateStateField(value.native, NATIVE_STATES, 'native'),
     surface: validateStateField(value.surface, SURFACE_STATES, 'surface'),
     window: validateWindow(value.window),
+    instance: validateDesktopInstanceBinding(value.instance),
     stages: Object.freeze(value.stages.map(validateStage)),
     updatedAt: value.updatedAt,
   });
@@ -200,6 +202,7 @@ function createDesktopHealthRecorder({
     native: { state: 'starting' },
     surface: { state: 'starting' },
     window: null,
+    instance: null,
     stages: [],
     updatedAt: new Date(now()).toISOString(),
   };
@@ -283,6 +286,7 @@ function createDesktopHealthRecorder({
       ['native', value => validateStateField(value, NATIVE_STATES, 'native')],
       ['surface', value => validateStateField(value, SURFACE_STATES, 'surface')],
       ['window', validateWindow],
+      ['instance', validateDesktopInstanceBinding],
     ]) {
       if (!(key in patch)) continue;
       try {
@@ -293,7 +297,8 @@ function createDesktopHealthRecorder({
       }
     }
     const unknown = Object.keys(patch).filter(key =>
-      !['activeSha', 'sourceSha', 'host', 'native', 'surface', 'window'].includes(key));
+      !['activeSha', 'sourceSha', 'host', 'native', 'surface', 'window',
+        'instance'].includes(key));
     if (unknown.length) log('Desktop health update ignored unknown fields: ' + unknown.join(','));
     if (!changed) return false;
     return write();

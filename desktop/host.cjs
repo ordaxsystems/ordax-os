@@ -6,6 +6,7 @@ const net = require('node:net');
 const http = require('node:http');
 const { createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
 const { DESKTOP_HEALTH_STAGES } = require('./desktop-health.cjs');
+const { validateDesktopInstanceBinding } = require('./desktop-instance.cjs');
 function freePort() {
   return new Promise((resolve,reject) => {
     const server=net.createServer();
@@ -50,7 +51,7 @@ function hasHostExited(child) {
   return child.exitCode!==null || child.signalCode!==null;
 }
 async function startHost({root,template=root,stateDirectory,userData,log,builtAssetsRoot=null,
-  fileToken,localSessionToken,nativeSessionToken,diagnosticToken,deviceProfileToken,stateToken,networkToken,observationToken,surfaceReportToken,displayToken,localAiToken,sourceSha="",powerHelperPath=null,signal=null,onStage=null}) {
+  fileToken,localSessionToken,nativeSessionToken,diagnosticToken,deviceProfileToken,stateToken,networkToken,observationToken,surfaceReportToken,displayToken,localAiToken,sourceSha="",powerHelperPath=null,signal=null,onStage=null,instanceBinding=null}) {
   if(onStage!==null && typeof onStage!=='function')
     throw TypeError('Desktop Native host stage observer must be a function');
   // A health observer must never fail the boot. Stage names come from the
@@ -61,6 +62,14 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
     try{onStage(stage,detail);}
     catch(error){log('Desktop health stage failed: '+String(error?.message??error));}
   };
+  // The instance binding crosses into the Native host child through the
+  // environment, like the per-launch tokens: all three fields together or
+  // none. A half binding is a programming error, not a degraded boot.
+  let binding=null;
+  if(instanceBinding!==null && instanceBinding!==undefined){
+    try{binding=validateDesktopInstanceBinding(instanceBinding);}
+    catch{throw TypeError('Desktop instance binding is invalid');}
+  }
   if(typeof fileToken!=="string" || !/^[0-9a-f]{64}$/.test(fileToken))
     throw TypeError("OrdaX Desktop Files require per-launch authorization");
   if(typeof localSessionToken!=="string" || !/^[0-9a-f]{64}$/.test(localSessionToken) ||
@@ -126,6 +135,9 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
       ORDAX_DESKTOP_COMPONENT_VERIFIER_ROOT:template,
       ORDAX_DESKTOP_DISPLAY_TOKEN:displayToken,
       ORDAX_DESKTOP_RENDERED_SOURCE_SHA:sourceSha,
+      ORDAX_DESKTOP_INSTANCE_ID:binding?.instanceId??'',
+      ORDAX_DESKTOP_CATALOG_DIGEST:binding?.catalogDigest??'',
+      ORDAX_DESKTOP_INSTANCE_CREATED_AT:binding?.createdAt??'',
       // Explicit child-only proof that this is unversioned source execution,
       // never a packaged/staged candidate. It authorizes only an ephemeral
       // Native session; diagnostics still cannot be persisted without a SHA.
@@ -182,7 +194,7 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
           ' http-ready after '+Math.round((Date.now()-startedAt)/1000)+'s; probes='+probes);
         emitStage(DESKTOP_HEALTH_STAGES.HOST_HTTP_READY,{mode,
           seconds:Math.round((Date.now()-startedAt)/1000),probes});
-        return {child,url:'http://127.0.0.1:'+port,template,mode};
+        return {child,url:'http://127.0.0.1:'+port,template,mode,instanceBinding:binding};
       }
       await new Promise(resolve=>setTimeout(resolve,350));
     }
