@@ -133,6 +133,18 @@ test('Desktop health recorder never fails the boot on invalid stages, fields or 
     'a credential-looking stage detail never reaches the snapshot');
 });
 
+test('Desktop health stage detail cannot clobber the stage name or timestamp', t => {
+  const { health, read } = recorder(t);
+  assert.equal(health.record(DESKTOP_HEALTH_STAGES.HOST_FAILED,
+    { stage: 'not reached', reason: 'exited', code: 1 }), true);
+  const published = read();
+  assert.equal(published.stages.length, 1);
+  assert.equal(published.stages[0].stage, 'host-failed');
+  assert.equal(published.stages[0].at, '2026-12-07T10:00:00.000Z');
+  assert.equal(published.stages[0].reason, 'exited');
+  assert.equal(published.stages[0].code, 1);
+});
+
 test('Desktop health validation rejects tampered snapshots and bad window handles', () => {
   const valid = {
     schema: DESKTOP_HEALTH_SCHEMA, app: 'OrdaX OS Desktop Dev',
