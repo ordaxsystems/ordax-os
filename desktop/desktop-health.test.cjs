@@ -89,6 +89,23 @@ test('Desktop health recorder publishes the instance binding', t => {
     'a bad binding never replaces the good one');
 });
 
+test('Desktop health recorder publishes the login attestation', t => {
+  const { health, read } = recorder(t);
+  assert.equal(health.record(DESKTOP_HEALTH_STAGES.BOOT_START), true);
+  assert.equal(read().session, null);
+  const session = { schema: 'ordax.desktop-session/1', accountAuthenticated: true,
+    pinUnlocked: false, subjectFingerprint: 'c'.repeat(64),
+    attestedAt: '2026-12-07T10:00:00.000Z' };
+  assert.equal(health.update({ session }), true);
+  assert.deepEqual(read().session, session);
+  assert.equal(health.update({ session: { ...session, subjectFingerprint: 'no' } }), false);
+  assert.deepEqual(read().session, session,
+    'a bad attestation never replaces the good one');
+  assert.equal(health.update({ session: { ...session, email: 'owner@example.invalid' } }), false);
+  assert.deepEqual(read().session, session,
+    'personal data never reaches the snapshot');
+});
+
 test('Desktop health recorder carries the live window snapshot on every write', t => {
   const current = { ...WINDOW };
   const { health, read, timers } = recorder(t, { readWindow: () => ({ ...current }) });
@@ -138,7 +155,7 @@ test('Desktop health validation rejects tampered snapshots and bad window handle
     schema: DESKTOP_HEALTH_SCHEMA, app: 'OrdaX OS Desktop Dev',
     version: '0.1.0-alpha.21', pid: 8024, activeSha: SHA, sourceSha: null,
     host: null, native: { state: 'starting' }, surface: { state: 'starting' },
-    window: WINDOW, instance: null, stages: [],
+    window: WINDOW, instance: null, session: null, stages: [],
     updatedAt: '2026-12-07T10:00:00.000Z',
   };
   assert.deepEqual(validateDesktopHealth(valid), valid);
@@ -166,6 +183,18 @@ test('Desktop health validation rejects tampered snapshots and bad window handle
       catalogDigest: 'a'.repeat(64), createdAt: '2026-12-07T10:00:00.000Z' },
   }).instance, { instanceId: '123e4567-e89b-42d3-a456-426614174000',
     catalogDigest: 'a'.repeat(64), createdAt: '2026-12-07T10:00:00.000Z' });
+  assert.throws(() => validateDesktopHealth({
+    ...valid, session: { schema: 'ordax.desktop-session/1',
+      accountAuthenticated: true, pinUnlocked: true,
+      subjectFingerprint: 'not-a-fingerprint', attestedAt: '2026-12-07T10:00:00.000Z' },
+  }));
+  assert.deepEqual(validateDesktopHealth({
+    ...valid, session: { schema: 'ordax.desktop-session/1',
+      accountAuthenticated: true, pinUnlocked: false,
+      subjectFingerprint: 'c'.repeat(64), attestedAt: '2026-12-07T10:00:00.000Z' },
+  }).session, { schema: 'ordax.desktop-session/1',
+    accountAuthenticated: true, pinUnlocked: false,
+    subjectFingerprint: 'c'.repeat(64), attestedAt: '2026-12-07T10:00:00.000Z' });
 });
 
 test('Desktop health constructor fails fast on programming errors, not in production', t => {

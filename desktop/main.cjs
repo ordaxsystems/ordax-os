@@ -11,6 +11,7 @@ const { chooseBootVersion, confirmHealthy, rejectCandidate, stageMain, desktopFi
 const { startHost, stopHost, watchHostAfterReady, canAutoRelaunchHost } = require('./host.cjs');
 const { createDesktopHealthRecorder, DESKTOP_HEALTH_STAGES } = require('./desktop-health.cjs');
 const { createDesktopInstance } = require('./desktop-instance.cjs');
+const { createDesktopSessionAttestation } = require('./desktop-session.cjs');
 const { readDesktopWindowLayout,desktopMinimumWindowSize,
   reconcileDesktopWindowDisplayChange,readDesktopWindowPreference,
   fitDesktopWindowPreference,
@@ -18,7 +19,7 @@ const { readDesktopWindowLayout,desktopMinimumWindowSize,
 const { verifyBundledNativeReceipt } = require('./native-build.cjs');
 const { resolveInstalledPowerHelper } = require('./power-helper.cjs');
 const { isTrustedNativeRequest,isNativeStateRoute } = require('./native-grant-frame.cjs');
-let window=null, runtime=null, stream=null, browserHost=null, backgroundLifecycle=null, nativeSurfaceMounted=false, initialUpdateTimer=null, updateTimer=null, activationTimer=null, staging=false, idleActivation=null, health=null, instance=null;
+let window=null, runtime=null, stream=null, browserHost=null, backgroundLifecycle=null, nativeSurfaceMounted=false, initialUpdateTimer=null, updateTimer=null, activationTimer=null, sessionRefreshTimer=null, staging=false, idleActivation=null, health=null, instance=null;
 let quitting=false,disarmNativeHostExit=null;
 let nativeShutdownRetryTimer=null,nativeShutdownRetryCount=0;
 const nativeBootAbort=new AbortController();
@@ -654,6 +655,7 @@ app.on('before-quit',event=>{
       if(initialUpdateTimer){clearTimeout(initialUpdateTimer);initialUpdateTimer=null;}
       if(updateTimer){clearInterval(updateTimer);updateTimer=null;}
       if(activationTimer){clearInterval(activationTimer);activationTimer=null;}
+      if(sessionRefreshTimer){clearInterval(sessionRefreshTimer);sessionRefreshTimer=null;}
     }],
     ['dispose-browser',()=>{browserHost?.dispose();browserHost=null;}],
     ['stop-native',()=>{
@@ -989,6 +991,32 @@ app.whenReady().then(async()=>{
     }
     if(nativeBootAbort.signal.aborted)throw Error('Desktop Native startup cancelled by shutdown');
     monitorNativeHost(runtime.child);
+    // Publish the Desktop login attestation (D2) in desktop-health.json: the
+    // account session and the local PIN session, read from the Native host
+    // loopback. Refresh on boot, every 60 s and on window show; a logout
+    // becomes visible to the Runtime (and through it to the gateway) within
+    // a minute. A failure here is observability only and never fails the boot.
+    let desktopSession = null;
+    try {
+      desktopSession = createDesktopSessionAttestation({
+        getNativeUrl: () => runtime?.url ?? null,
+        getLocalSessionToken: () => localSessionToken, log,
+      });
+    } catch (error) {
+      log('Desktop session attestation unavailable: ' + error.message);
+    }
+    const refreshDesktopSession = () => {
+      if (!desktopSession || quitting || !runtime?.url) return;
+      void desktopSession.read().then(attestation => {
+        health.update({ session: attestation });
+      }).catch(error => {
+        log('Desktop session attestation refresh failed: ' + error.message);
+      });
+    };
+    refreshDesktopSession();
+    sessionRefreshTimer = setInterval(refreshDesktopSession, 60 * 1000);
+    sessionRefreshTimer.unref?.();
+    window.on('show', refreshDesktopSession);
     // Migrate the earlier two-version Dev journal only after an exact,
     // already-verified active Native boot is healthy. An in-flight candidate
     // keeps its known-good active source until confirmation.

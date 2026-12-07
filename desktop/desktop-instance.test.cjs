@@ -197,7 +197,7 @@ test('Desktop instance ledger and health snapshot reject the same credential key
     schema: 'ordax.desktop-health/1', app: 'OrdaX OS Desktop Dev',
     version: '0.1.0-alpha.21', pid: 8024, activeSha: null, sourceSha: null,
     host: null, native: { state: 'starting' }, surface: { state: 'starting' },
-    window: null, instance: null, stages: [],
+    window: null, instance: null, session: null, stages: [],
     updatedAt: '2026-12-07T10:00:00.000Z',
   };
   for (const key of Object.keys(bad)) {
