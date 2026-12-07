@@ -151,7 +151,7 @@ class SystemRuntimeContractTests(unittest.TestCase):
                 "stop_acpi_button_listener() { :; }\n"
                 "close_host_power_channel() { :; }\n"
                 "fail_closed() {\n" + function + "\n}\n"
-                "fail_closed 'test failure'\n",
+                + "fail_closed 'test failure'\n",
                 encoding="utf-8",
             )
             process = subprocess.Popen(
