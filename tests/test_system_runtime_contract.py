@@ -1,5 +1,6 @@
 import os
 import re
+import signal
 from pathlib import Path
 import stat
 import subprocess
@@ -90,6 +91,20 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertIn("PID1 remains alive", fail_closed)
         self.assertNotIn('exec "$RECOVERY_ENTRYPOINT"', fail_closed)
         self.assertNotIn("exit 1", fail_closed)
+        self.assertIn("trap pid1_early_exit_guard EXIT", text)
+        self.assertIn("trap pid1_exit_guard EXIT", text)
+        self.assertIn("pid1_quiescent_wait()", text)
+        self.assertNotIn("trap cleanup EXIT", text)
+        self.assertNotIn("exit 0", text)
+        self.assertNotIn("exit 1", text)
+        terminate = text.split("terminate() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("cleanup", terminate)
+        self.assertIn("pid1_quiescent_wait", terminate)
+        self.assertNotIn("exit", terminate)
+        self.assertIn(
+            'pid1_quiescent_wait "Guardian PID1 reached STOPPING after host power transition"',
+            text,
+        )
         self.assertIn("supervisor heartbeat stale", text)
         self.assertIn("BASE_HEARTBEAT_FILE=$BASE_UPDATE_STATE_DIR/base-heartbeat.json", text)
         self.assertIn("BASE_BOOT_ID_FILE=$UPDATE_RUN_DIR/base-boot-id", text)
@@ -109,14 +124,33 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertNotIn("https://", text)
         self.assertIn("SURFACE_ENTRYPOINT=$SYSTEM_ROOT/surface/entrypoint", supervisor)
 
+    def _assert_pid1_process_stays_alive(self, harness: Path):
+        process = subprocess.Popen(
+            ["/bin/sh", str(harness)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                process.wait(timeout=2.5)
+            self.assertIsNone(process.poll(), "PID1 exited after its guard/recovery returned")
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+            process.communicate(timeout=2)
+
     @unittest.skipIf(os.name == "nt", "PID1 recovery process test requires POSIX shell")
     def test_fail_closed_recovery_never_exits_pid1(self):
         text = SYSTEM_ENTRYPOINT.read_text(encoding="utf-8")
         function = text.split("fail_closed() {", 1)[1].split("\n}\n", 1)[0]
+        exit_guard = text.split("pid1_exit_guard() {", 1)[1].split("\n}\n", 1)[0]
         self.assertNotIn('exec "$RECOVERY_ENTRYPOINT"', function)
         self.assertNotIn("exit 1", function)
         self.assertIn("while :; do", function)
         self.assertIn("PID1 remains alive", function)
+        self.assertIn("trap - EXIT HUP INT TERM", exit_guard)
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -137,6 +171,7 @@ class SystemRuntimeContractTests(unittest.TestCase):
             recovery.chmod(0o755)
 
             function = function.replace("/bin/busybox", str(busybox))
+            exit_guard = exit_guard.replace("/bin/busybox", str(busybox))
             harness = root / "pid1-recovery-test.sh"
             harness_text = "\n".join(
                 [
@@ -154,27 +189,55 @@ class SystemRuntimeContractTests(unittest.TestCase):
                     "fail_closed() {",
                     function,
                     "}",
-                    "fail_closed 'test failure'",
+                    "pid1_exit_guard() {",
+                    exit_guard,
+                    "}",
+                    "trap pid1_exit_guard EXIT",
+                    "exit 0",
                 ]
             ) + "\n"
             harness.write_text(harness_text, encoding="utf-8")
-            process = subprocess.Popen(
-                ["/bin/sh", str(harness)],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
-            try:
-                with self.assertRaises(subprocess.TimeoutExpired):
-                    process.wait(timeout=2.5)
-                self.assertIsNone(process.poll(), "PID1 exited after recovery returned")
-            finally:
-                if process.poll() is None:
-                    process.kill()
-                process.communicate(timeout=2)
+            self._assert_pid1_process_stays_alive(harness)
 
             log = log_path.read_text(encoding="utf-8")
             self.assertIn("recovery entrypoint returned status=1; PID1 remains alive", log)
+            self.assertIn("unexpected Guardian PID1 exit status=0", log)
+
+    @unittest.skipIf(os.name == "nt", "PID1 recovery process test requires POSIX shell")
+    def test_guardian_early_exit_guard_keeps_pid1_alive(self):
+        text = SYSTEM_ENTRYPOINT.read_text(encoding="utf-8")
+        function = text.split("pid1_early_exit_guard() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("while :; do", function)
+        self.assertIn("PID1 remains alive", function)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            busybox = root / "busybox"
+            busybox.write_text(
+                "#!/bin/sh\n"
+                "case \"$1\" in\n"
+                "  sleep) /bin/sleep \"$2\" ;;\n"
+                "  sh) exit 0 ;;\n"
+                "  *) exit 1 ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            busybox.chmod(0o755)
+            function = function.replace("/bin/busybox", str(busybox))
+            harness = root / "pid1-early-exit-test.sh"
+            harness_text = "\n".join(
+                [
+                    "#!/bin/sh",
+                    "set -eu",
+                    "pid1_early_exit_guard() {",
+                    function,
+                    "}",
+                    "trap pid1_early_exit_guard EXIT",
+                    "exit 0",
+                ]
+            ) + "\n"
+            harness.write_text(harness_text, encoding="utf-8")
+            self._assert_pid1_process_stays_alive(harness)
 
     def test_surface_entrypoint_owns_only_surface_handoff(self):
         text = SURFACE_ENTRYPOINT.read_text(encoding="utf-8")
