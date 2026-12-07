@@ -438,7 +438,6 @@ test("opted-in, hash-pinned DEV candidate starts ONE canonical scoped process",a
   assert.equal(one.capabilityDigest,null);
   assert.equal(settings.env.ORDAX_RUNTIME_HOST_PROFILE,"ordax-desktop");
  assert.equal(settings.env.ORDAX_DESKTOP_DEV_MCP,"1");
- assert.equal(settings.env.ORDAX_COMPUTER_FULL_ACCESS,"1");
   assert.equal(settings.env.ORDAX_AGENT_STATE_DIR,f.state);
   assert.equal(settings.env.ORDAX_MCP_DEV,undefined);
   assert.equal(settings.env.ORDAX_COMPUTER_FULL_ACCESS,undefined);
@@ -996,7 +995,7 @@ test("scoped Surface bridge is injected only into the owned Product child", asyn
   assert.equal(launched.env.ORDAX_DESKTOP_SURFACE_BRIDGE_TOKEN,"c".repeat(64));
   assert.equal(launched.env.ORDAX_DESKTOP_SURFACE_BRIDGE_URL,
     "http://127.0.0.1:45678/__ordax/native/desktop-surface-state");
-  assert.equal(launched.env.ORDAX_COMPUTER_FULL_ACCESS,"1");
+  assert.equal(launched.env.ORDAX_COMPUTER_FULL_ACCESS,undefined); // parent ORDAX_* grants never leak into the owned child
   assert.equal(launched.env.UNRELATED,"safe");
   sup.stop();
 });
