@@ -37,10 +37,11 @@ pid1_exit_guard() {
     status=$?
     [ "$status" -eq 0 ] && return
     trap - EXIT
-    echo "ordax-portable-init: unexpected PID1 exit status=$status; entering recovery shell" > /dev/console
+    echo "ordax-portable-init: unexpected PID1 exit status=$status stage=${BOOT_STAGE:-unknown}; entering recovery shell" > /dev/console
     exec /bin/busybox sh </dev/console >/dev/console 2>&1
 }
 trap pid1_exit_guard EXIT
+BOOT_STAGE=initramfs-mountpoint-setup
 
 is_sha() {
     value=${1:-}
@@ -61,7 +62,8 @@ is_sha256() {
 mkdir -p \
     /proc /sys /dev /run \
     "$ESP_MOUNT" "$DATA_MOUNT" "$STATE_MOUNT" "$CAPSULE_MOUNT" \
-    "$BASE_MOUNT" "$RELEASE_MOUNT" "$NEWROOT"
+    "$BASE_MOUNT" "$RELEASE_MOUNT" "$NEWROOT" ||
+    rescue "cannot create initramfs mountpoint directories"
 mount -t proc proc /proc || rescue "cannot mount /proc"
 mount -t sysfs sysfs /sys || rescue "cannot mount /sys"
 mount -t devtmpfs devtmpfs /dev || rescue "cannot mount /dev"
@@ -129,11 +131,14 @@ resolve_portable_devices() {
     return 1
 }
 
+BOOT_STAGE=portable-device-discovery
 resolve_portable_devices /sys/block /dev ||
     rescue "missing, duplicated, or mismatched ORDAX-ESP/ORDAX-DATA volumes"
+BOOT_STAGE=esp-read-only-mount
 mount -t vfat -o ro,nodev,nosuid "$ESP_DEVICE" "$ESP_MOUNT" ||
     rescue "cannot mount ORDAX-ESP read-only"
 
+BOOT_STAGE=bootstrap-capsule-verification
 /sbin/ordax-portable-capsule-verify verify ||
     rescue "bootstrap capsule does not match the fixed initramfs pin"
 /sbin/ordax-portable-mount mount-capsule "$CAPSULE_IMAGE" "$CAPSULE_MOUNT" ||
@@ -152,12 +157,14 @@ case "$RECOVERY_MODE" in
         ;;
 esac
 
+BOOT_STAGE=ordax-data-mount
 mount -t exfat -o rw,nodev,nosuid "$DATA_DEVICE" "$DATA_MOUNT" ||
     rescue "cannot mount ORDAX-DATA"
 
 /sbin/ordax-portable-base-verify verify ||
     rescue "Stable Base does not match the fixed initramfs pin"
 
+BOOT_STAGE=persistent-state-mount
 STATE_LOOP_RECORD="$(/sbin/ordax-portable-mount mount-state "$STATE_IMAGE" "$STATE_MOUNT")" ||
     rescue "cannot mount persistent ext4 state"
 case "$STATE_LOOP_RECORD" in
@@ -299,6 +306,7 @@ select_verified_release() {
     [ "$fallback_commit" != "$commit" ] || return 1
     verify_selected_release known-good "$fallback_commit"
 }
+BOOT_STAGE=release-selection-and-verification
 select_verified_release ||
     rescue "no candidate/current/known-good release is safely selectable and exactly verified"
 
@@ -314,7 +322,8 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "3" ] || [ "$SELECTED_MANIFEST_SCHEMA" = "4" 
         "$SURFACE_RUNTIME_LOWER" \
         "$SURFACE_RUNTIME_UPPER" \
         "$SURFACE_RUNTIME_WORK" \
-        "$SURFACE_RUNTIME_ROOT"
+        "$SURFACE_RUNTIME_ROOT" ||
+        rescue "cannot create Surface runtime mountpoint directories"
     /sbin/ordax-portable-mount mount-surface-runtime \
         "$SURFACE_RUNTIME_IMAGE" \
         "$SURFACE_RUNTIME_LOWER" \
@@ -326,7 +335,8 @@ fi
 
 if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     AI_RUNTIME_IMAGE="$PORTABLE_ROOT/ai-runtimes/sha256/$SELECTED_AI_RUNTIME_SHA256/local-ai-runtime.erofs"
-    mkdir -p "$AI_RUNTIME_ROOT"
+    mkdir -p "$AI_RUNTIME_ROOT" ||
+        rescue "cannot create local AI runtime mountpoint"
     if /sbin/ordax-portable-mount mount-ai-runtime \
         "$AI_RUNTIME_IMAGE" \
         "$AI_RUNTIME_ROOT"; then
@@ -337,12 +347,15 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     fi
 fi
 
-mkdir -p "$BASE_MOUNT" "$NEWROOT" "$RELEASE_MOUNT"
+BOOT_STAGE=stable-base-composition
+mkdir -p "$BASE_MOUNT" "$NEWROOT" "$RELEASE_MOUNT" ||
+    rescue "cannot create Stable Base composition mountpoints"
 /sbin/ordax-portable-mount mount-base \
     "$STABLE_BASE_IMAGE" "$STATE_MOUNT" "$BASE_MOUNT" "$NEWROOT" ||
     rescue "cannot compose verified Stable Base runtime"
 
-mkdir -p "$NEWROOT/system"
+mkdir -p "$NEWROOT/system" ||
+    rescue "cannot create product system mountpoint"
 /sbin/ordax-portable-mount mount-system \
     "$PORTABLE_ROOT/releases/$SELECTED_COMMIT/system.erofs" \
     "$RELEASE_MOUNT" \
@@ -357,15 +370,18 @@ mkdir -p \
     "$NEWROOT/state" \
     "$NEWROOT/ordax-data" \
     "$NEWROOT/ordax-esp" \
-    "$NEWROOT/ordax/bootstrap"
+    "$NEWROOT/ordax/bootstrap" ||
+    rescue "cannot create Stable Base handoff mountpoints"
 
+BOOT_STAGE=mount-handoff
 mount --move /run "$NEWROOT/run" ||
     rescue "cannot move /run into Stable Base"
 
 mkdir -p \
     "$NEWROOT/run/ordax/lower/base" \
     "$NEWROOT/run/ordax/lower/release" \
-    "$NEWROOT/run/ordax/lower/capsule"
+    "$NEWROOT/run/ordax/lower/capsule" ||
+    rescue "cannot create Stable Base lower mountpoints"
 
 mount --move "$BASE_MOUNT" "$NEWROOT/run/ordax/lower/base" ||
     rescue "cannot retain Stable Base lower mount"
@@ -428,4 +444,6 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     fi
 fi
 
-exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init
+BOOT_STAGE=switch-root
+/bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init ||
+    rescue "switch_root could not start Stable Base init"
