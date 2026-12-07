@@ -221,7 +221,7 @@ export function createDesktopShellMarkup(localization) {
         <section class="ordax-desktop" aria-labelledby="surface-home-title">
           <div class="ordax-home-panel" data-central-presentation>
             <div class="ordax-home-intro">
-              <div class="ordax-home-intro-heading"><p class="ordax-area-kicker" data-area-kicker>${t("surface.area.label", { ordinal: "01" })}</p><h1 id="surface-home-title" class="ordax-home-title" data-home-greeting>${t("shell.home.greeting.morning")}</h1></div>
+              <div class="ordax-home-intro-heading"><p class="ordax-home-date" data-ordax-home-date></p><p class="ordax-area-kicker" data-area-kicker>${t("surface.area.label", { ordinal: "01" })}</p><p class="ordax-home-clock"><time data-ordax-home-clock>--:--</time></p><h1 id="surface-home-title" class="ordax-home-title" data-home-greeting>${t("shell.home.greeting.morning")}</h1></div>
               <button type="button" class="ordax-home-search" data-navigation-menu-toggle aria-controls="ordax-native-navigation" aria-expanded="false"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.search}</span><span data-home-copy="shell.home.preview.search">${t("shell.home.preview.search")}</span><kbd>Ctrl K</kbd></button>
               <p class="ordax-home-tagline" data-home-tagline>${t("shell.home.tagline")}</p>
             </div>
@@ -236,12 +236,14 @@ export function createDesktopShellMarkup(localization) {
                 <button type="button" class="ordax-home-action" data-quick-panel-toggle="network" aria-controls="ordax-quick-network" aria-expanded="false"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.networkWifi}</span><span data-home-copy="home.quick.network">${t("home.quick.network")}</span></button>
               </div>
             </section>
-            <section class="ordax-home-running ordax-home-widget" data-home-running-windows aria-labelledby="ordax-home-running-title" hidden>
-              <div class="ordax-home-section-heading"><h2 id="ordax-home-running-title" data-home-copy="home.windows.title">${t("home.windows.title")}</h2></div>
-              <div class="ordax-home-running-list" data-home-running-list></div>
-            </section>
-            ${concept.status}
-            ${concept.currentSpace}
+            <aside class="ordax-home-aside" data-home-aside aria-label="${t("shell.home.session.aria")}">
+              <section class="ordax-home-running ordax-home-widget" data-home-running-windows aria-labelledby="ordax-home-running-title" hidden>
+                <div class="ordax-home-section-heading"><h2 id="ordax-home-running-title" data-home-copy="home.windows.title">${t("home.windows.title")}</h2></div>
+                <div class="ordax-home-running-list" data-home-running-list></div>
+              </section>
+              ${concept.status}
+              ${concept.currentSpace}
+            </aside>
             <section class="ordax-home-explore" aria-labelledby="ordax-home-explore-title">
               <div class="ordax-home-section-heading"><h2 id="ordax-home-explore-title" data-home-copy="shell.home.explore.title">${t("shell.home.explore.title")}</h2><p data-home-copy="shell.home.explore.description">${t("shell.home.explore.description")}</p></div>
               <div class="ordax-home-destination-grid">${homeDestinationCards(localization, t)}</div>
@@ -534,6 +536,9 @@ export function mountDesktopClock(
   const quickDateNode = root.querySelector("[data-ordax-quick-date]");
   const timeZoneNode = root.querySelector("[data-ordax-timezone]");
   const greetingNode = root.querySelector("[data-home-greeting]");
+  // The Central hero shows the same verified clock as the tray, in its own size.
+  const homeTimeNode = root.querySelector("[data-ordax-home-clock]");
+  const homeDateNode = root.querySelector("[data-ordax-home-date]");
   if (!trayTimeNode || !quickTimeNode || !quickDateNode || !timeZoneNode) {
     throw new Error("OrdaX desktop clock requires navigation and quick date/time nodes");
   }
@@ -543,6 +548,7 @@ export function mountDesktopClock(
   let formattingKey = null;
   let timeFormatter = null;
   let dateFormatter = null;
+  let homeDateFormatter = null;
   const render = () => {
     const { locale, timeZone } = regionalSettings(preferencePort?.getSnapshot() ?? {});
     const nextKey = JSON.stringify([locale, timeZone]);
@@ -552,6 +558,9 @@ export function mountDesktopClock(
       });
       dateFormatter = new Intl.DateTimeFormat(locale, {
         timeZone, weekday: "long", day: "2-digit", month: "long", year: "numeric",
+      });
+      homeDateFormatter = new Intl.DateTimeFormat(locale, {
+        timeZone, weekday: "long", day: "numeric", month: "long",
       });
       formattingKey = nextKey;
     }
@@ -565,6 +574,11 @@ export function mountDesktopClock(
     const formattedTime = timeFormatter.format(now);
     trayTimeNode.textContent = formattedTime;
     quickTimeNode.textContent = formattedTime;
+    if (homeTimeNode) {
+      homeTimeNode.textContent = formattedTime;
+      homeTimeNode.setAttribute("datetime", now.toISOString());
+    }
+    if (homeDateNode) homeDateNode.textContent = homeDateFormatter.format(now);
     quickDateNode.textContent = dateFormatter.format(now);
     timeZoneNode.textContent = timeZone;
     const isoNow = now.toISOString();

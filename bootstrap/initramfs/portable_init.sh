@@ -25,23 +25,47 @@ SURFACE_RUNTIME_ROOT=/run/ordax/runtime/native-surface/rootfs
 AI_RUNTIME_ROOT=/run/ordax/runtime/local-ai
 RUNTIME_STATE_HELPER=/run/ordax/bootstrap-tools/ordax-portable-state
 
-rescue() {
-    echo "ordax-portable-init: entering local read-only recovery shell: $*" > /dev/console
-    echo "No network or automatic mutation is started from this recovery path." > /dev/console
-    exec /bin/busybox sh </dev/console >/dev/console 2>&1
+# PID 1 recovery must survive the recovery shell itself exiting (for example,
+# when /dev/console is unavailable or the shell cannot acquire its tty). Never
+# let a child-shell failure return from this loop and kill the kernel's init.
+recovery_shell_loop() {
+    recovery_reason=$1
+    trap - EXIT
+    while :; do
+        if [ -c /dev/console ]; then
+            if /bin/busybox sh -i </dev/console >/dev/console 2>&1; then
+                recovery_status=0
+            else
+                recovery_status=$?
+            fi
+        else
+            if /bin/busybox sh -i; then
+                recovery_status=0
+            else
+                recovery_status=$?
+            fi
+        fi
+        echo "ordax-portable-init: recovery shell exited status=$recovery_status; PID1 remains alive ($recovery_reason)" > /dev/console 2>&1 || true
+        /bin/busybox sleep 1 || :
+    done
 }
 
-# PID 1 must never silently exit on an unhandled command failure. Keep the
-# failure visible on the physical console and leave a local shell available.
+rescue() {
+    recovery_reason=$*
+    echo "ordax-portable-init: entering local read-only recovery shell stage=${BOOT_STAGE:-unknown}: $recovery_reason" > /dev/console 2>&1 || true
+    echo "No network or automatic mutation is started from this recovery path." > /dev/console 2>&1 || true
+    recovery_shell_loop "$recovery_reason"
+}
+
+# Any unexpected completion is fatal to normal boot, including status zero:
+# PID 1 must transition to a persistent recovery loop rather than exit.
 pid1_exit_guard() {
     status=$?
-    [ "$status" -eq 0 ] && return
     trap - EXIT
-    echo "ordax-portable-init: unexpected PID1 exit status=$status stage=${BOOT_STAGE:-unknown}; entering recovery shell" > /dev/console
-    exec /bin/busybox sh </dev/console >/dev/console 2>&1
+    echo "ordax-portable-init: unexpected PID1 exit status=$status stage=${BOOT_STAGE:-unknown}; entering recovery shell" > /dev/console 2>&1 || true
+    recovery_shell_loop "unexpected PID1 exit status=$status stage=${BOOT_STAGE:-unknown}"
 }
 trap pid1_exit_guard EXIT
-BOOT_STAGE=initramfs-mountpoint-setup
 
 is_sha() {
     value=${1:-}
@@ -59,6 +83,7 @@ is_sha256() {
     esac
 }
 
+BOOT_STAGE=initramfs-mountpoint-setup
 mkdir -p \
     /proc /sys /dev /run \
     "$ESP_MOUNT" "$DATA_MOUNT" "$STATE_MOUNT" "$CAPSULE_MOUNT" \
@@ -69,6 +94,7 @@ mount -t sysfs sysfs /sys || rescue "cannot mount /sys"
 mount -t devtmpfs devtmpfs /dev || rescue "cannot mount /dev"
 mount -t tmpfs -o mode=0755 tmpfs /run || rescue "cannot mount /run"
 
+BOOT_STAGE=bootstrap-tools-retention
 mkdir -p /run/ordax/bootstrap-tools ||
     rescue "cannot create runtime bootstrap-tools directory"
 /bin/busybox cp /sbin/ordax-portable-state "$RUNTIME_STATE_HELPER" ||
@@ -161,6 +187,7 @@ BOOT_STAGE=ordax-data-mount
 mount -t exfat -o rw,nodev,nosuid "$DATA_DEVICE" "$DATA_MOUNT" ||
     rescue "cannot mount ORDAX-DATA"
 
+BOOT_STAGE=stable-base-pin-verification
 /sbin/ordax-portable-base-verify verify ||
     rescue "Stable Base does not match the fixed initramfs pin"
 
@@ -317,6 +344,7 @@ sync || rescue "cannot durably flush portable activation state"
 echo "ORDAX_PORTABLE_ACTIVATION_STATE_DURABLE=YES"
 
 if [ "$SELECTED_MANIFEST_SCHEMA" = "3" ] || [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
+    BOOT_STAGE=surface-runtime-mount
     SURFACE_RUNTIME_IMAGE="$PORTABLE_ROOT/runtimes/sha256/$SELECTED_SURFACE_RUNTIME_SHA256/native-surface-runtime.erofs"
     mkdir -p \
         "$SURFACE_RUNTIME_LOWER" \
@@ -334,6 +362,7 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "3" ] || [ "$SELECTED_MANIFEST_SCHEMA" = "4" 
 fi
 
 if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
+    BOOT_STAGE=local-ai-runtime-mount
     AI_RUNTIME_IMAGE="$PORTABLE_ROOT/ai-runtimes/sha256/$SELECTED_AI_RUNTIME_SHA256/local-ai-runtime.erofs"
     mkdir -p "$AI_RUNTIME_ROOT" ||
         rescue "cannot create local AI runtime mountpoint"
@@ -354,6 +383,7 @@ mkdir -p "$BASE_MOUNT" "$NEWROOT" "$RELEASE_MOUNT" ||
     "$STABLE_BASE_IMAGE" "$STATE_MOUNT" "$BASE_MOUNT" "$NEWROOT" ||
     rescue "cannot compose verified Stable Base runtime"
 
+BOOT_STAGE=product-system-mount
 mkdir -p "$NEWROOT/system" ||
     rescue "cannot create product system mountpoint"
 /sbin/ordax-portable-mount mount-system \
@@ -362,6 +392,7 @@ mkdir -p "$NEWROOT/system" ||
     "$NEWROOT/system" ||
     rescue "cannot mount exactly verified product system release"
 
+BOOT_STAGE=stable-base-handoff-mountpoints
 mkdir -p \
     "$NEWROOT/proc" \
     "$NEWROOT/sys" \
@@ -377,6 +408,7 @@ BOOT_STAGE=mount-handoff
 mount --move /run "$NEWROOT/run" ||
     rescue "cannot move /run into Stable Base"
 
+BOOT_STAGE=lower-mount-retention
 mkdir -p \
     "$NEWROOT/run/ordax/lower/base" \
     "$NEWROOT/run/ordax/lower/release" \
@@ -390,11 +422,13 @@ mount --move "$RELEASE_MOUNT" "$NEWROOT/run/ordax/lower/release" ||
 mount --move "$CAPSULE_MOUNT" "$NEWROOT/run/ordax/lower/capsule" ||
     rescue "cannot retain bootstrap capsule lower mount"
 
+BOOT_STAGE=verified-bootstrap-exposure
 mount -o bind,ro "$NEWROOT/run/ordax/lower/capsule/bootstrap" "$NEWROOT/ordax/bootstrap" ||
     rescue "cannot expose verified bootstrap support tree"
 mount -o remount,bind,ro,nodev,nosuid "$NEWROOT/ordax/bootstrap" ||
     rescue "cannot enforce read-only bootstrap support tree"
 
+BOOT_STAGE=state-and-device-handoff
 mount --move "$STATE_MOUNT" "$NEWROOT/state" ||
     rescue "cannot move persistent state into Stable Base"
 mount --move "$DATA_MOUNT" "$NEWROOT/ordax-data" ||
@@ -405,6 +439,7 @@ mount --move /proc "$NEWROOT/proc" || rescue "cannot move /proc"
 mount --move /sys "$NEWROOT/sys" || rescue "cannot move /sys"
 mount --move /dev "$NEWROOT/dev" || rescue "cannot move /dev"
 
+BOOT_STAGE=pid1-environment-handoff
 export ORDAX_DISTRIBUTION_PROFILE=stable-mvp
 export ORDAX_PRODUCT_MODE=usb
 export ORDAX_STABLE_LAYOUT=portable-v2
@@ -445,5 +480,5 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
 fi
 
 BOOT_STAGE=switch-root
-/bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init ||
-    rescue "switch_root could not start Stable Base init"
+# BusyBox switch_root requires PID 1; a child invocation is rejected.
+exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init

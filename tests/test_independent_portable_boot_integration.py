@@ -19,6 +19,13 @@ INITRAMFS = ROOT / "bootstrap/initramfs"
 
 
 class IndependentPortableBootIntegrationTest(unittest.TestCase):
+    def test_stable_kernel_module_digest_uses_canonical_parity_receipt_field(self):
+        proof = (BASE / "portable_boot_proof.py").read_text()
+        parity = (BASE / "module_parity.py").read_text()
+        self.assertIn('"kernel_modules_sha256": digest(kernel_modules)', parity)
+        self.assertIn('kernel_binding["kernel_modules_sha256"]', proof)
+        self.assertNotIn('kernel_binding["kernel_module_archive_sha256"]', proof)
+
     def test_canonical_pid1_mount_and_signed_selection_are_not_forked(self):
         script = (BASE / "portable_boot_proof.py").read_text()
         for marker in (

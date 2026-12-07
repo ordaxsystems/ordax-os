@@ -5,9 +5,29 @@ PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
 
 fail() {
-    echo "ordax-stable-init: $*" >&2
-    exit 1
+    reason=$*
+    # Stable Init is PID 1 after switch_root. Never exit on a failed
+    # precondition; keep a local recovery shell supervised by this process.
+    trap - EXIT
+    trap ':' HUP INT TERM
+    printf 'ordax-stable-init: %s; entering local recovery shell\n' "$reason" >/dev/console 2>&1 || true
+    while :; do
+        if [ -c /dev/console ]; then
+            /bin/busybox sh -i </dev/console >/dev/console 2>&1 || true
+        else
+            /bin/busybox sh -i || true
+        fi
+        printf 'ordax-stable-init: recovery shell exited; PID1 remains alive (%s)\n' "$reason" >/dev/console 2>&1 || true
+        /bin/busybox sleep 1 || true
+    done
 }
+
+pid1_exit_guard() {
+    status=$?
+    trap - EXIT
+    fail "unexpected PID1 exit status=$status"
+}
+trap pid1_exit_guard EXIT
 
 is_sha() {
     value=${1:-}

@@ -571,13 +571,47 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertIn('ORDAX_LOCAL_AI_RUNTIME_MODE=verified-erofs-read-only', PORTABLE_INIT)
         self.assertIn('ORDAX_LOCAL_AI_RUNTIME_HANDOFF=VERIFIED', PORTABLE_INIT)
         self.assertIn('ORDAX_LOCAL_AI_RUNTIME_HANDOFF=DEGRADED', PORTABLE_INIT)
-        self.assertIn('/bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init ||', PORTABLE_INIT)
-        self.assertNotIn('exec /bin/busybox switch_root', PORTABLE_INIT)
-        self.assertIn("stage=${BOOT_STAGE:-unknown}", PORTABLE_INIT)
-        self.assertIn("cannot create initramfs mountpoint directories", PORTABLE_INIT)
-        self.assertIn("cannot create Stable Base handoff mountpoints", PORTABLE_INIT)
+        self.assertIn('exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init', PORTABLE_INIT)
+        self.assertIn('BusyBox switch_root requires PID 1', PORTABLE_INIT)
+        self.assertNotIn('/bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init ||', PORTABLE_INIT)
+        self.assertIn('cannot create initramfs mountpoint directories', PORTABLE_INIT)
+        self.assertIn('cannot create Stable Base handoff mountpoints', PORTABLE_INIT)
         self.assertIn('trap pid1_exit_guard EXIT', PORTABLE_INIT)
-        self.assertIn('exec /bin/busybox sh </dev/console >/dev/console 2>&1', PORTABLE_INIT)
+        self.assertIn('recovery_shell_loop() {', PORTABLE_INIT)
+        self.assertIn('while :; do', PORTABLE_INIT)
+        self.assertIn('/bin/busybox sh -i </dev/console >/dev/console 2>&1', PORTABLE_INIT)
+        self.assertIn('if /bin/busybox sh -i </dev/console >/dev/console 2>&1; then', PORTABLE_INIT)
+        self.assertIn('if /bin/busybox sh -i; then', PORTABLE_INIT)
+        self.assertIn('/bin/busybox sleep 1 || :', PORTABLE_INIT)
+        self.assertIn('stage=${BOOT_STAGE:-unknown}', PORTABLE_INIT)
+        self.assertIn('recovery_shell_loop "unexpected PID1 exit status=$status stage=${BOOT_STAGE:-unknown}"', PORTABLE_INIT)
+        self.assertIn('stage=${BOOT_STAGE:-unknown}: $recovery_reason', PORTABLE_INIT)
+        stages = (
+            "initramfs-mountpoint-setup",
+            "portable-device-discovery",
+            "esp-read-only-mount",
+            "bootstrap-capsule-verification",
+            "ordax-data-mount",
+            "persistent-state-mount",
+            "release-selection-and-verification",
+            "stable-base-composition",
+            "product-system-mount",
+            "mount-handoff",
+            "lower-mount-retention",
+            "switch-root",
+        )
+        for stage in stages:
+            self.assertIn("BOOT_STAGE=" + stage, PORTABLE_INIT)
+        self.assertLess(
+            PORTABLE_INIT.index("BOOT_STAGE=portable-device-discovery"),
+            PORTABLE_INIT.index("resolve_portable_devices /sys/block /dev"),
+        )
+        self.assertLess(
+            PORTABLE_INIT.index("BOOT_STAGE=switch-root"),
+            PORTABLE_INIT.index('exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init'),
+        )
+        self.assertIn("cannot create Stable Base lower mountpoints", PORTABLE_INIT)
+        self.assertNotIn('[ "$status" -eq 0 ] && return', PORTABLE_INIT)
         self.assertNotIn('materialize-portable', PORTABLE_INIT)
         self.assertIn('current|known-good|candidate', PORTABLE_INIT)
         self.assertNotIn('ordax-portable-init', INIT)

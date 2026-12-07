@@ -253,7 +253,7 @@ def prove(args: argparse.Namespace) -> dict:
         "base_build_source_commit": receipt.get("source_commit"),
         "boot_kernel_modules_bound": kernel_binding is not None,
         "boot_kernel_module_archive_sha256": (
-            kernel_binding["kernel_module_archive_sha256"] if kernel_binding else None
+            kernel_binding["kernel_modules_sha256"] if kernel_binding else None
         ),
         "independent_base_sha256": digest(candidate),
         "original_ext4_image_sha256": source_state_sha256,

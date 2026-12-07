@@ -74,7 +74,13 @@ class SurfaceUiContractTests(unittest.TestCase):
         section = source.split("export function mountDesktopClock(", 1)[1]
         self.assertIn("const nextKey = JSON.stringify([locale, timeZone]);", section)
         self.assertIn("if (nextKey !== formattingKey)", section)
-        self.assertEqual(section.count("new Intl.DateTimeFormat("), 2)
+        # Every formatter is built inside the cache block, so a clock tick allocates none.
+        cache_block = section.split("if (nextKey !== formattingKey)", 1)[1].split("formattingKey = nextKey;", 1)[0]
+        self.assertGreaterEqual(cache_block.count("new Intl.DateTimeFormat("), 2)
+        self.assertEqual(
+            section.count("new Intl.DateTimeFormat("),
+            cache_block.count("new Intl.DateTimeFormat("),
+        )
         self.assertIn("timeFormatter.format(now)", section)
         self.assertIn("dateFormatter.format(now)", section)
         self.assertIn("preferencePort?.subscribe(render)", section)

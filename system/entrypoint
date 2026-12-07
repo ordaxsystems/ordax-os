@@ -1,6 +1,26 @@
 #!/bin/sh
 set -eu
 
+# PID 1 protection is installed before startup filesystem operations.
+# If any early command exits, retain PID 1 and offer only local recovery.
+pid1_early_exit_guard() {
+    status=$?
+    trap - EXIT HUP INT TERM
+    trap ':' HUP INT TERM
+    printf 'ordax-guardian: early PID1 exit status=%s; entering local recovery\n' "$status" >/dev/console 2>&1 || true
+    while :; do
+        if [ -c /dev/console ]; then
+            /bin/busybox sh -i </dev/console >/dev/console 2>&1 || true
+        else
+            /bin/busybox sh -i || true
+        fi
+        printf 'ordax-guardian: early recovery shell exited; PID1 remains alive (%s)\n' "$status" >/dev/console 2>&1 || true
+        /bin/busybox sleep 1 || true
+    done
+}
+trap pid1_early_exit_guard EXIT
+trap ':' HUP INT TERM
+
 SYSTEM_ROOT=${0%/*}
 SYSTEM_ENTRYPOINT=$SYSTEM_ROOT/entrypoint
 SUPERVISOR=$SYSTEM_ROOT/supervisor
@@ -911,30 +931,57 @@ wait_guardian_interval() {
 
 cleanup() {
     STOPPING=1
-    stop_acpi_button_listener
-    terminate_supervisor
-    close_host_power_channel
+    stop_acpi_button_listener || true
+    terminate_supervisor || true
+    close_host_power_channel || true
     rm -f "$SUPERVISOR_PID_FILE" "$GUARDIAN_PID_FILE" >/dev/null 2>&1 || true
+}
+
+pid1_quiescent_wait() {
+    reason=$*
+    trap - EXIT HUP INT TERM
+    log "$reason; PID1 remains alive in quiescent wait" || true
+    while :; do
+        /bin/busybox sleep 1 || true
+    done
 }
 
 terminate() {
     trap - EXIT HUP INT TERM
-    cleanup
-    exit 0
+    cleanup || true
+    pid1_quiescent_wait "Guardian PID1 received termination signal"
 }
 
 fail_closed() {
     reason=$1
-    log "$reason"
-    terminate_supervisor
-    stop_acpi_button_listener
+    # PID 1 must survive every recovery-shell exit or startup failure.
+    trap - EXIT
+    trap ':' HUP INT TERM
+    log "$reason" || true
+    terminate_supervisor || true
+    stop_acpi_button_listener || true
     rm -f "$SUPERVISOR_PID_FILE" "$GUARDIAN_PID_FILE" >/dev/null 2>&1 || true
-    close_host_power_channel
-    if [ -x "$RECOVERY_ENTRYPOINT" ]; then
-        trap - EXIT HUP INT TERM
-        exec "$RECOVERY_ENTRYPOINT"
-    fi
-    exit 1
+    close_host_power_channel || true
+
+    while :; do
+        recovery_rc=127
+        if [ -x "$RECOVERY_ENTRYPOINT" ]; then
+            recovery_rc=0
+            "$RECOVERY_ENTRYPOINT" || recovery_rc=$?
+        fi
+        log "fail-closed recovery entrypoint returned status=$recovery_rc; PID1 remains alive" || true
+        printf 'ordax-guardian: recovery returned status=%s; PID1 remains alive\n' "$recovery_rc" >/dev/console 2>&1 || true
+
+        if [ "$recovery_rc" -ne 0 ]; then
+            log "recovery entrypoint unavailable or failed; opening local shell" || true
+            if [ -c /dev/console ]; then
+                /bin/busybox sh -i </dev/console >/dev/console 2>&1 || true
+            else
+                /bin/busybox sh -i || true
+            fi
+        fi
+        /bin/busybox sleep 1 || true
+    done
 }
 
 start_supervisor() {
@@ -1010,7 +1057,12 @@ if [ "$DISTRIBUTION_PROFILE" = "stable-mvp" ]; then
     export ORDAX_SOURCE_SHA
 fi
 
-trap cleanup EXIT
+pid1_exit_guard() {
+    status=$?
+    trap - EXIT HUP INT TERM
+    fail_closed "unexpected Guardian PID1 exit status=$status"
+}
+trap pid1_exit_guard EXIT
 trap terminate HUP INT TERM
 
 prepare_host_power_channel || fail_closed "host power request channel could not be initialized"
@@ -1033,7 +1085,7 @@ while :; do
             perform_host_power_transition "$HOST_POWER_ACTION" || true
             continue
         fi
-        [ "$STOPPING" -eq 0 ] || exit 0
+        [ "$STOPPING" -eq 0 ] || pid1_quiescent_wait "Guardian PID1 reached STOPPING after host power transition"
 
         now=$(epoch_now)
         heartbeat=$(state_epoch)
