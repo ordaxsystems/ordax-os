@@ -90,6 +90,9 @@ def validate_loader(loader_conf: Path, normal_entry: Path, recovery_entry: Path)
     for marker in required:
         if marker not in normal:
             raise ProofError(f"portable normal loader entry is missing {marker!r}")
+    console_order = "console=ttyS0,115200n8 console=tty0"
+    if console_order not in normal:
+        raise ProofError("portable normal boot must keep tty0 last while retaining the serial console")
     for marker in ("native-disk", "installer", "ordax.mode=recovery"):
         if marker in normal:
             raise ProofError(f"portable normal loader entry contains forbidden marker {marker!r}")
@@ -97,6 +100,8 @@ def validate_loader(loader_conf: Path, normal_entry: Path, recovery_entry: Path)
     for marker in required:
         if marker not in recovery:
             raise ProofError(f"portable recovery loader entry is missing {marker!r}")
+    if console_order not in recovery:
+        raise ProofError("portable recovery boot must keep tty0 last while retaining the serial console")
     if "ordax.mode=recovery" not in recovery:
         raise ProofError("portable recovery entry does not request read-only recovery")
 
