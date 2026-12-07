@@ -1,6 +1,10 @@
 import json
+import os
 from pathlib import Path
 import re
+import signal
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,6 +85,62 @@ class StableHardwareBaselineContractTests(unittest.TestCase):
         self.assertTrue(extension["signed_component_slot_required"])
         self.assertTrue(extension["known_good_and_rollback_required"])
         self.assertFalse(extension["driver_pack_presence_is_support_claim"])
+
+    def test_stable_init_failure_policy_keeps_pid1_alive(self):
+        text = INIT.read_text(encoding="utf-8")
+        function = text.split("fail() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertNotIn("exit 1", function)
+        self.assertIn("while :; do", function)
+        self.assertIn("PID1 remains alive", function)
+        self.assertIn("trap pid1_exit_guard EXIT", text)
+        self.assertNotIn("exec /bin/busybox sh", function)
+
+    @unittest.skipIf(os.name == "nt", "PID1 process simulation requires POSIX shell")
+    def test_stable_init_pid1_survives_recovery_shell_exit(self):
+        text = INIT.read_text(encoding="utf-8")
+        function = text.split("fail() {", 1)[1].split("\n}\n", 1)[0]
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            busybox = root / "busybox"
+            busybox.write_text(
+                "#!/bin/sh\n"
+                "case \"$1\" in\n"
+                "  sleep) /bin/sleep \"$2\" ;;\n"
+                "  sh) exit 0 ;;\n"
+                "  *) exit 1 ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            busybox.chmod(0o755)
+            function = function.replace("/bin/busybox", str(busybox))
+            harness = root / "stable-init-pid1-test.sh"
+            harness_text = "\n".join(
+                [
+                    "#!/bin/sh",
+                    "set -eu",
+                    "fail() {",
+                    function,
+                    "}",
+                    "fail 'test failure'",
+                ]
+            ) + "\n"
+            harness.write_text(harness_text, encoding="utf-8")
+            process = subprocess.Popen(
+                ["/bin/sh", str(harness)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+            )
+            try:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    process.wait(timeout=2.5)
+                self.assertIsNone(process.poll(), "Stable Init PID1 exited after recovery shell returned")
+            finally:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGKILL)
+                process.communicate(timeout=2)
 
     def test_stable_base_size_and_buildroot_only_source_remain_fail_closed(self):
         source = self.load_json(SOURCE)
