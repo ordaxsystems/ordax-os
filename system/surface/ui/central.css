@@ -1,0 +1,283 @@
+/* ════════════════════════════════════════════════════════════════════════════════════════
+   Central · the concept look (canvas board "Início com barra lateral")
+   ────────────────────────────────────────────────────────────────────────────────────────
+   The Central opens over the wallpaper, with a floating glass sidebar, a clock-led hero,
+   a column of glass cards on the right and "continue where you left off" across the bottom.
+   Everything here is scoped to the Native shell while the Central is the visible view, so
+   the desktop presentation, windows and every app keep their own styling.
+   The palette is the concept's, shared with First Run.
+   ════════════════════════════════════════════════════════════════════════════════════════ */
+.ordax-shell.meridian-native-workspace:has([data-central-presentation]:not([hidden])) {
+  --ct-ink:#f6f3e7;
+  --ct-lead:#dfe4f2;
+  --ct-muted:#cfc6b8;
+  --ct-peach:#e7a17f;
+  --ct-peach-ink:#ffd9c4;
+  --ct-clay:#a44426;
+  --ct-safe:#b9d9b5;
+  --ct-glass:rgb(20 27 23 / 65%);
+  --ct-glass-strong:rgb(18 24 21 / 82%);
+  --ct-glass-line:rgb(255 255 255 / 14%);
+  --ct-line:rgb(255 255 255 / 10%);
+  --ct-fill:rgb(255 255 255 / 8%);
+  --ct-fill-strong:rgb(255 255 255 / 12%);
+  --ct-blur:blur(22px) saturate(140%);
+  background:#121a16;
+}
+
+/* The wallpaper the Central hid: now it is the page, under a gradient that keeps text legible. */
+.meridian-native-workspace .ordax-workspace:has([data-central-presentation]:not([hidden]))::before {
+  opacity:1;
+  background:
+    linear-gradient(90deg, rgb(14 20 17 / 94%) 0%, rgb(14 20 17 / 78%) 32%, rgb(14 20 17 / 42%) 58%, rgb(14 20 17 / 10%) 78%),
+    linear-gradient(0deg, rgb(14 20 17 / 92%) 0%, rgb(14 20 17 / 0%) 46%),
+    url("../workspace/assets/ordax-web-wallpaper.jpg") center / cover no-repeat;
+}
+.meridian-native-workspace .ordax-workspace:has([data-central-presentation]:not([hidden])) .ordax-desktop {
+  position:relative; z-index:1; background:transparent;
+}
+
+/* ── The sidebar floats as one glass card ─────────────────────────────────────────────── */
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail {
+  margin:12px 0 12px 12px;
+  border:1px solid var(--ct-glass-line);
+  border-radius:24px;
+  background:var(--ct-glass);
+  -webkit-backdrop-filter:var(--ct-blur);
+  backdrop-filter:var(--ct-blur);
+  box-shadow:0 24px 60px rgb(0 0 0 / 45%);
+  color:var(--ct-ink);
+  overflow:hidden;
+}
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail :is(.brand-name, .brand-sub) { color:var(--ct-ink); }
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail .brand-sub { color:var(--ct-muted); }
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail :is(.ordax-rail-button, .os-nav-item, .meridian-menu-item) {
+  color:var(--ct-lead);
+}
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail :is(.ordax-rail-button, .os-nav-item):is(:hover, :focus-visible) {
+  background:var(--ct-fill); color:var(--ct-ink);
+}
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail :is(.ordax-rail-button, .os-nav-item)[aria-current="page"],
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail :is(.ordax-rail-button, .os-nav-item)[data-active="true"] {
+  background:var(--ct-ink); color:#272e2b;
+}
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail .meridian-nav-label { color:rgb(246 243 231 / 55%); }
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail .meridian-rail-context {
+  border-color:var(--ct-line); color:var(--ct-muted);
+}
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail .meridian-rail-context [data-native-context-title] { color:var(--ct-ink); }
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail .meridian-rail-utilities > button { color:var(--ct-muted); }
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail .meridian-rail-utilities > button:hover { background:var(--ct-fill); color:var(--ct-ink); }
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail :is(.sidebar-account-slot, .sidebar-auxiliary) { border-color:var(--ct-line); }
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail .ordax-sidebar-toggle { color:var(--ct-muted); }
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-rail .ordax-sidebar-toggle:hover { background:var(--ct-fill); color:var(--ct-ink); }
+
+/* ── The taskbar joins the same glass ─────────────────────────────────────────────────── */
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-statusbar {
+  border-top:1px solid var(--ct-line);
+  background:var(--ct-glass-strong);
+  -webkit-backdrop-filter:var(--ct-blur);
+  backdrop-filter:var(--ct-blur);
+  color:var(--ct-ink);
+}
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-statusbar :is(.ordax-dock-shortcut, .ordax-tray-item, .ordax-presentation-toggle, .ordax-native-theme-toggle, .ordax-window-button) {
+  color:var(--ct-lead);
+}
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-statusbar :is(.ordax-dock-shortcut, .ordax-tray-item, .ordax-presentation-toggle, .ordax-native-theme-toggle):is(:hover, :focus-visible) {
+  background:var(--ct-fill); color:var(--ct-ink);
+}
+.meridian-native-workspace:has([data-central-presentation]:not([hidden])) > .ordax-statusbar .ordax-tray-label { color:var(--ct-muted); }
+
+/* ── The page: hero on the left, a column of cards on the right, resume across the foot ─ */
+.meridian-native-workspace .ordax-home-panel {
+  grid-template-columns:minmax(0, 1fr) clamp(19rem, 26cqi, 24rem);
+  grid-template-areas:
+    "intro   aside"
+    "quick   aside"
+    "attention aside"
+    "resume  resume"
+    "files   files"
+    "ecosystem ecosystem"
+    "session session";
+  align-content:start;
+  gap:clamp(1rem, 1.6cqi, 1.75rem);
+  width:min(116rem, 100%);
+  padding:clamp(1.25rem, 2cqi, 2.5rem) clamp(1.25rem, 2.4cqi, 2.5rem) var(--md-home-page-bottom);
+  color:var(--ct-ink);
+}
+.meridian-native-workspace .ordax-home-panel:not(:has([data-home-continuation])) {
+  grid-template-areas:
+    "intro   aside"
+    "quick   aside"
+    "attention aside"
+    "files   files"
+    "ecosystem ecosystem"
+    "session session";
+}
+.meridian-native-workspace .ordax-home-aside {
+  grid-area:aside; align-self:start; min-width:0;
+  display:flex; flex-direction:column; gap:clamp(.75rem, 1.1cqi, 1rem);
+}
+
+/* Hero: date, clock, greeting, what the day looks like, then the Aura bar. */
+.meridian-native-workspace .ordax-home-intro {
+  grid-area:intro; display:flex; flex-direction:column; align-items:flex-start; min-width:0;
+  gap:0; margin-top:clamp(.5rem, 2.4cqi, 2.5rem);
+}
+/* The concept reads greeting → what today looks like → the Aura bar. */
+.meridian-native-workspace .ordax-home-intro-heading { order:0; }
+.meridian-native-workspace .ordax-home-tagline { order:1; }
+.meridian-native-workspace .ordax-home-search { order:2; }
+.meridian-native-workspace .ordax-home-intro .ordax-area-kicker { display:none; }
+.meridian-native-workspace .ordax-home-date {
+  margin:0; color:#e8dccb; font-size:clamp(.8125rem, 1.05cqi, .95rem);
+  font-weight:500; letter-spacing:.08em; text-transform:uppercase;
+}
+.meridian-native-workspace .ordax-home-clock {
+  margin:.25rem 0 0; color:var(--ct-ink);
+  font-size:clamp(3.75rem, 9.2cqi, 8.25rem); font-weight:300; line-height:1; letter-spacing:-.05em;
+  font-variant-numeric:tabular-nums;
+}
+.meridian-native-workspace .ordax-home-title {
+  overflow:visible; margin:clamp(.375rem, .6cqi, .75rem) 0 0; color:var(--ct-ink);
+  font-size:clamp(1.5rem, 2.4cqi, 2.125rem); font-weight:600; letter-spacing:-.02em;
+  line-height:1.1; white-space:normal; text-overflow:clip;
+}
+.meridian-native-workspace .ordax-home-tagline {
+  overflow:visible; max-width:36rem; margin:.5rem 0 0; color:#e8e2d6;
+  font-size:clamp(.9375rem, 1.2cqi, 1.0625rem); line-height:1.5;
+  white-space:normal; text-overflow:clip;
+}
+
+/* The Aura bar is the concept's one big invitation: ask, search or open anything. */
+.meridian-native-workspace .ordax-home-search {
+  gap:.875rem; width:min(100%, 40rem); min-height:clamp(3.5rem, 4.6cqi, 4rem);
+  margin-top:clamp(1rem, 2.4cqi, 2.25rem); padding:.5rem .625rem .5rem 1rem;
+  border:1px solid var(--ct-glass-line); border-radius:20px;
+  background:var(--ct-glass);
+  -webkit-backdrop-filter:var(--ct-blur); backdrop-filter:var(--ct-blur);
+  box-shadow:0 20px 50px rgb(0 0 0 / 40%);
+  color:#e8e2d6; font-size:clamp(.9375rem, 1.2cqi, 1.0625rem);
+}
+.meridian-native-workspace .ordax-home-search:is(:hover, :focus-visible) { border-color:rgb(255 255 255 / 28%); color:var(--ct-ink); }
+.meridian-native-workspace .ordax-home-search .ordax-rail-icon {
+  flex:0 0 auto; display:grid; place-items:center;
+  width:clamp(2.25rem, 2.9cqi, 2.5rem); height:clamp(2.25rem, 2.9cqi, 2.5rem);
+  padding:0; border-radius:13px; background:var(--ct-clay); color:#fffaf5;
+  box-shadow:0 0 0 6px rgb(164 68 38 / 20%);
+}
+.meridian-native-workspace .ordax-home-search .ordax-rail-icon svg { width:1.25rem; height:1.25rem; }
+.meridian-native-workspace .ordax-home-search kbd {
+  padding:.3125rem .5rem; border:1px solid rgb(255 255 255 / 20%); border-radius:7px;
+  background:transparent; color:var(--ct-muted); font-size:.75rem;
+}
+
+/* The quick row reads as the concept's suggestion chips. */
+.meridian-native-workspace .ordax-home-actions { grid-area:quick; min-width:0; }
+.meridian-native-workspace .ordax-home-actions .ordax-home-section-heading { margin-bottom:.625rem; }
+.meridian-native-workspace .ordax-home-action-grid {
+  display:flex; flex-wrap:wrap; gap:.5rem; grid-template-columns:none;
+}
+.meridian-native-workspace .ordax-home-action {
+  width:auto; min-height:2.25rem; padding:0 .875rem;
+  border:1px solid var(--ct-glass-line); border-radius:999px;
+  background:var(--ct-glass); color:var(--ct-ink); font-size:.8125rem;
+  -webkit-backdrop-filter:var(--ct-blur); backdrop-filter:var(--ct-blur);
+}
+.meridian-native-workspace .ordax-home-action:is(:hover, :focus-visible) { background:var(--ct-fill-strong); border-color:rgb(255 255 255 / 26%); }
+.meridian-native-workspace .ordax-home-action .ordax-rail-icon {
+  width:1.125rem; height:1.125rem; padding:0; border-radius:0; background:none; color:var(--ct-peach);
+}
+
+/* ── Glass cards: what is happening now, the device's state, the current Space ────────── */
+.meridian-native-workspace .ordax-home-widget,
+.meridian-native-workspace .ordax-home-panel > .ordax-space,
+.meridian-native-workspace .ordax-home-explore,
+.meridian-native-workspace .meridian-session-strip {
+  border:1px solid var(--ct-glass-line); border-radius:22px;
+  background:var(--ct-glass);
+  -webkit-backdrop-filter:var(--ct-blur); backdrop-filter:var(--ct-blur);
+  box-shadow:0 20px 50px rgb(0 0 0 / 28%);
+  color:var(--ct-ink);
+}
+.meridian-native-workspace .ordax-home-widget { padding:1.125rem 1.25rem; }
+.meridian-native-workspace .ordax-home-aside > * { grid-area:auto; align-self:stretch; }
+.meridian-native-workspace .ordax-home-section-heading h2 { color:var(--ct-ink); font-size:.9375rem; font-weight:600; }
+.meridian-native-workspace .ordax-home-section-heading p,
+.meridian-native-workspace .ordax-home-note { color:var(--ct-muted); }
+.meridian-native-workspace .ordax-home-section-heading > button { color:var(--ct-peach-ink); }
+.meridian-native-workspace .ordax-home-status-connection { background:rgb(185 217 181 / 18%); color:var(--ct-safe); }
+.meridian-native-workspace .ordax-home-status-connection[data-state="attention"],
+.meridian-native-workspace .ordax-home-status-connection[data-state="loading"],
+.meridian-native-workspace .ordax-home-status-connection[data-state="partial"],
+.meridian-native-workspace .ordax-home-status-connection[data-state="unavailable"] { background:rgb(231 161 127 / 20%); color:var(--ct-peach-ink); }
+.meridian-native-workspace .ordax-home-status-toggle {
+  border-color:var(--ct-glass-line); background:var(--ct-fill); color:var(--ct-ink);
+}
+.meridian-native-workspace .ordax-home-status-toggle:hover { border-color:var(--ct-peach); }
+.meridian-native-workspace .ordax-home-status-list > button { border-bottom-color:var(--ct-line); color:var(--ct-ink); }
+.meridian-native-workspace .ordax-home-status-list .ordax-rail-icon { background:var(--ct-fill); color:var(--ct-ink); }
+.meridian-native-workspace .ordax-home-status-list small { color:var(--ct-muted); }
+.meridian-native-workspace .ordax-home-status-list small[data-state="success"] { color:var(--ct-safe); }
+.meridian-native-workspace .ordax-home-space-identity,
+.meridian-native-workspace .ordax-home-running-list > * ,
+.meridian-native-workspace .ordax-home-destination,
+.meridian-native-workspace .ordax-space-link {
+  border-color:var(--ct-glass-line); background:var(--ct-fill); color:var(--ct-ink);
+}
+.meridian-native-workspace :is(.ordax-home-space-identity, .ordax-home-destination, .ordax-space-link):is(:hover, :focus-visible) {
+  border-color:rgb(255 255 255 / 26%); background:var(--ct-fill-strong);
+}
+.meridian-native-workspace :is(.ordax-home-space-identity, .ordax-home-destination, .ordax-space-link) small,
+.meridian-native-workspace :is(.ordax-home-destination, .ordax-space-link) .ordax-space-arrow { color:var(--ct-muted); }
+.meridian-native-workspace :is(.ordax-home-destination, .ordax-space-link, .ordax-home-space-identity) .ordax-rail-icon,
+.meridian-native-workspace .ordax-space-icon { background:var(--ct-fill); color:var(--ct-peach); }
+
+/* "Continue de onde parou" runs across the foot, as in the concept. */
+.meridian-native-workspace .ordax-home-panel > .ordax-space[data-home-continuation] { grid-area:resume; }
+.meridian-native-workspace .ordax-home-panel > .ordax-space[data-home-pending] { grid-area:attention; }
+.meridian-native-workspace .ordax-home-panel > .ordax-space:not([data-home-continuation]):not([data-home-pending]) { grid-area:files; }
+.meridian-native-workspace .ordax-home-panel > .ordax-space {
+  padding:1.125rem 1.25rem; gap:.625rem 1rem;
+}
+.meridian-native-workspace .ordax-home-panel > .ordax-space[data-home-continuation] {
+  grid-template-columns:repeat(auto-fit, minmax(13rem, 1fr));
+}
+.meridian-native-workspace .ordax-home-panel .ordax-section-kicker { color:var(--ct-ink); }
+.meridian-native-workspace .ordax-home-explore { grid-area:ecosystem; padding:1.125rem 1.25rem; }
+.meridian-native-workspace .meridian-session-strip { grid-area:session; padding:.75rem 1rem; color:var(--ct-muted); }
+.meridian-native-workspace .meridian-session-strip button { color:var(--ct-lead); }
+.meridian-native-workspace .meridian-session-strip button:hover { color:var(--ct-ink); }
+.meridian-native-workspace .ordax-home-panel button:focus-visible,
+.meridian-native-workspace .ordax-home-panel input:focus-visible { outline:2px solid var(--ct-peach); outline-offset:3px; }
+
+/* ── Narrower windows: one column, the cards follow the hero ──────────────────────────── */
+@container meridian-native-home (max-width: 68rem) {
+  .meridian-native-workspace .ordax-home-panel,
+  .meridian-native-workspace .ordax-home-panel:not(:has([data-home-continuation])) {
+    grid-template-columns:minmax(0, 1fr);
+    grid-template-areas:"intro" "quick" "aside" "attention" "resume" "files" "ecosystem" "session";
+  }
+  .meridian-native-workspace .ordax-home-aside { flex-direction:row; flex-wrap:wrap; }
+  .meridian-native-workspace .ordax-home-aside > * { flex:1 1 20rem; }
+}
+@container meridian-native-home (max-width: 40rem) {
+  .meridian-native-workspace .ordax-home-aside { flex-direction:column; }
+  .meridian-native-workspace .ordax-home-search { width:100%; }
+  .meridian-native-workspace .ordax-home-clock { font-size:clamp(3rem, 16cqi, 4.5rem); }
+  /* Each state reads as label over value instead of two columns fighting for the width. */
+  .meridian-native-workspace .ordax-home-status-list > button { grid-template-columns:1.875rem minmax(0, 1fr); row-gap:.125rem; }
+  .meridian-native-workspace .ordax-home-status-list small { grid-column:2; max-width:none; text-align:start; }
+}
+
+/* High contrast keeps the same layout and drops the translucency. */
+[data-ordax-contrast="high"] .meridian-native-workspace:has([data-central-presentation]:not([hidden])) {
+  --ct-glass:rgb(12 17 15 / 96%);
+  --ct-glass-strong:rgb(12 17 15 / 98%);
+  --ct-glass-line:rgb(255 255 255 / 42%);
+  --ct-line:rgb(255 255 255 / 32%);
+  --ct-muted:#e6e1d4;
+}
+[data-ordax-contrast="high"] .meridian-native-workspace .ordax-workspace:has([data-central-presentation]:not([hidden]))::before {
+  background:linear-gradient(0deg, #0b100e, #0b100e);
+}
