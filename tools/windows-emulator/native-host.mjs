@@ -1,5 +1,6 @@
 // Development host for Native contracts. Account authority stays in the HTTPS gateway.
 import { mkdir, lstat, open, readFile, rename, unlink } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { randomUUID, timingSafeEqual, randomBytes } from "node:crypto";
 import { readDesktopNetworkStatus } from "../../system/adapters/desktop/network-status.mjs";
@@ -271,6 +272,10 @@ export function nativeEmulatorPlugin(stateDirectory, { desktopHost = false, acco
         server.middlewares.use(createDesktopBuiltAssetsMiddleware(process.env.ORDAX_DESKTOP_ASSETS_ROOT));
       }
       if (localSession)server.middlewares.use(localSession.middleware);
+      // The Intelligence bridge snapshot reads this same verified engine;
+      // without a mounted Local AI host the snapshot stays unavailable
+      // instead of inventing an engine identity.
+      let localAiSnapshot = null;
       if (desktopHost && process.platform === "win32" && userData &&
           process.env.ORDAX_DESKTOP_LOCAL_AI_ROOT &&
           /^[0-9a-f]{64}$/.test(process.env.ORDAX_DESKTOP_LOCAL_AI_TOKEN ?? "")) {
@@ -280,6 +285,7 @@ export function nativeEmulatorPlugin(stateDirectory, { desktopHost = false, acco
           token: process.env.ORDAX_DESKTOP_LOCAL_AI_TOKEN,
           sessionLocked: localSession?.readLocked ?? null,
         });
+        localAiSnapshot = localAi.getSnapshot;
         server.middlewares.use(localAi.middleware);
         process.once("exit", () => { void localAi.dispose(); });
       }
@@ -377,11 +383,32 @@ export function nativeEmulatorPlugin(stateDirectory, { desktopHost = false, acco
         server.middlewares.use(surfaceBridge.middleware);
         // This is only an authenticated peer transport into the SAME Aura
         // Intelligence port in the mounted Surface, not another inference
-        // engine, Memory service, Model Router or executor.
+        // engine, Memory service, Model Router or executor. The snapshot
+        // route serves the same verified engine state so the Runtime can
+        // check Aura readiness before consulting.
+        // Instance binding for the Intelligence ledger: the Electron main
+        // process passes the per-boot binding through the environment.
+        // Any failure degrades to "no ledger" instead of breaking the bridge.
+        let recordLedgerEvent=null;
+        try{
+          const {openDesktopInstanceLedger,validateDesktopInstanceBinding}=
+            createRequire(import.meta.url)("../../desktop/desktop-instance.cjs");
+          const binding=validateDesktopInstanceBinding({
+            instanceId:process.env.ORDAX_DESKTOP_INSTANCE_ID??"",
+            catalogDigest:process.env.ORDAX_DESKTOP_CATALOG_DIGEST??"",
+            createdAt:process.env.ORDAX_DESKTOP_INSTANCE_CREATED_AT??"",
+          });
+          if(binding && userData){
+            const ledger=openDesktopInstanceLedger({userData,binding,log:()=>{}});
+            recordLedgerEvent=(kind,detail)=>ledger.record(kind,detail);
+          }
+        }catch{}
         const intelligenceBridge=createDesktopIntelligenceRuntimeBridge({
           reportToken:process.env.ORDAX_DESKTOP_SURFACE_REPORT_TOKEN,
           runtimeToken:bridgeRuntimeToken,
           isSurfaceReady:surfaceBridge.isSurfaceReady,
+          getIntelligenceSnapshot:localAiSnapshot,
+          recordLedgerEvent,
         });
         server.middlewares.use(intelligenceBridge.middleware);
         server.httpServer?.once?.("close",()=>intelligenceBridge.dispose());

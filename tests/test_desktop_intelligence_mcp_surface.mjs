@@ -100,3 +100,59 @@ test("Native service derives current identity and refuses signed-out MCP consult
   assert.equal(called,false);
   client.dispose();
 });
+
+test("Desktop MCP consultation carries contract-bounded context through the same Aura port",async()=>{
+  let received=null;
+  const intelligence={
+    schema:INTELLIGENCE_PORT_SCHEMA,
+    getSnapshot:()=>({schema:INTELLIGENCE_PORT_SCHEMA,state:"ready",inferenceAvailable:true,
+      engineId:"shared-engine",modelId:"shared-model",authority:"none",toolExecution:false}),
+    subscribe:()=>()=>{},
+    async respond(request){
+      received=request;
+      return {schema:INTELLIGENCE_RESPONSE_SCHEMA,text:"Com contexto da MCP",
+        engineId:"shared-engine",modelId:"shared-model",authority:"none"};
+    },
+  };
+  const bridge=createDesktopIntelligenceRuntimeBridge({
+    reportToken:reporterToken,runtimeToken,isSurfaceReady:()=>true,
+  });
+  const server=createServer((req,res)=>bridge.middleware(req,res,()=>{res.writeHead(404);res.end()}));
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+  const origin="http://127.0.0.1:"+server.address().port;
+  const windowRef={
+    fetch(path,options={}){
+      return fetch(origin+path,{...options,headers:{
+        ...options.headers,"X-OrdaX-Surface-Report-Token":reporterToken,
+      }});
+    },
+    setInterval,clearInterval,
+  };
+  const renderer=mountNativeDesktopIntelligenceMcp({
+    windowRef,intelligencePort:intelligence,identitySessionPort:identity(),
+    spaceSelectionPort:space(),
+  });
+  try{
+    const context=[
+      {id:"note-1",scope:"system",text:"Projeto Tonecos em andamento",provenance:"mcp-note"},
+      {id:"doc-1",scope:"document",text:"Prazo: dezembro",provenance:"mcp-note"},
+    ];
+    const result=await fetch(origin+DESKTOP_INTELLIGENCE_REQUEST_PATH,{
+      method:"POST",headers:{"Content-Type":"application/json",
+        "X-OrdaX-Product-Bridge-Token":runtimeToken},
+      body:JSON.stringify({schema:DESKTOP_INTELLIGENCE_REQUEST_SCHEMA,
+        request:{intent:"ask",prompt:"Como está o projeto?",context,maxTokens:64}}),
+      signal:AbortSignal.timeout(5000),
+    });
+    assert.equal(result.status,200);
+    const receipt=await result.json();
+    assert.equal(receipt.outcome,"completed");
+    assert.equal(receipt.response.text,"Com contexto da MCP");
+    assert.deepEqual(received.context,context,
+      "the Surface service forwards bounded MCP context to Aura, unmodified");
+  }finally{
+    renderer.dispose();
+    bridge.dispose();
+    await new Promise(resolve=>server.close(resolve));
+  }
+});

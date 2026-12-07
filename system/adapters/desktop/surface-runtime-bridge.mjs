@@ -25,6 +25,10 @@ const SCHEMA = "ordax.desktop-surface-state/1";
 const COMMAND_SCHEMA = "ordax.desktop-surface-command/1";
 const PROJECT_LINKS_SCHEMA = "ordax.desktop-project-links/1";
 
+export const DESKTOP_SURFACE_STATE_SCHEMA = SCHEMA;
+export const DESKTOP_SURFACE_COMMAND_SCHEMA = COMMAND_SCHEMA;
+export const DESKTOP_SURFACE_PROJECT_LINKS_SCHEMA = PROJECT_LINKS_SCHEMA;
+
 export function createDesktopSurfaceRuntimeBridge({
   reportToken,runtimeToken,now=Date.now,onFirstReport=()=>{},
   onFirstCommandPoll=()=>{},

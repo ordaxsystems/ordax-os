@@ -80,7 +80,7 @@ function trustedIdentity(lock) {
   if (!VC_RUNTIME_FILES.every(name => runtimeFiles.has(name))) {
     throw Error("Incomplete Windows VC143 runtime pins");
   }
-  return { model: lock.model, files: [...pinned.values(), ...runtimeFiles.values()] };
+  return { model: lock.model, engineId: lock.engine.id, files: [...pinned.values(), ...runtimeFiles.values()] };
 }
 
 async function realDirectory(path) {
@@ -136,6 +136,7 @@ export async function verifyWindowsLocalAiPackage(packageRoot, { readLock = asyn
   return Object.freeze({
     executable: join(engine, "llama-server.exe"),
     engineDirectory: engine,
+    engineId: pinned.engineId,
     modelFile,
     modelId: pinned.model.id,
   });

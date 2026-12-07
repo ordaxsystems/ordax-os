@@ -9,6 +9,8 @@ const { mkdirSync, createWriteStream, existsSync, readFileSync } = require('node
 const { resolveTemplate, runtimeStateDirectory } = require('./runtime.cjs');
 const { chooseBootVersion, confirmHealthy, rejectCandidate, stageMain, desktopFirstRunComplete, createDesktopIdleActivation, createDesktopWindowIdleTracker, readState, retireHealthyPrevious, unpin } = require('./dev-update.cjs');
 const { startHost, stopHost, watchHostAfterReady, canAutoRelaunchHost } = require('./host.cjs');
+const { createDesktopHealthRecorder, DESKTOP_HEALTH_STAGES } = require('./desktop-health.cjs');
+const { createDesktopInstance } = require('./desktop-instance.cjs');
 const { readDesktopWindowLayout,desktopMinimumWindowSize,
   reconcileDesktopWindowDisplayChange,readDesktopWindowPreference,
   fitDesktopWindowPreference,
@@ -16,7 +18,7 @@ const { readDesktopWindowLayout,desktopMinimumWindowSize,
 const { verifyBundledNativeReceipt } = require('./native-build.cjs');
 const { resolveInstalledPowerHelper } = require('./power-helper.cjs');
 const { isTrustedNativeRequest,isNativeStateRoute } = require('./native-grant-frame.cjs');
-let window=null, runtime=null, stream=null, browserHost=null, backgroundLifecycle=null, nativeSurfaceMounted=false, initialUpdateTimer=null, updateTimer=null, activationTimer=null, staging=false, idleActivation=null;
+let window=null, runtime=null, stream=null, browserHost=null, backgroundLifecycle=null, nativeSurfaceMounted=false, initialUpdateTimer=null, updateTimer=null, activationTimer=null, staging=false, idleActivation=null, health=null, instance=null;
 let quitting=false,disarmNativeHostExit=null;
 let nativeShutdownRetryTimer=null,nativeShutdownRetryCount=0;
 const nativeBootAbort=new AbortController();
@@ -548,6 +550,9 @@ function monitorNativeHost(child) {
       nativeSurfaceMounted=false;
       log('Native host exited unexpectedly after readiness: '+
         String(signal??code??'unknown'));
+      health?.update({native:{state:'exited'},surface:{state:'starting'}});
+      health?.record(DESKTOP_HEALTH_STAGES.HOST_EXITED,
+        {code:code??null,signal:signal??null});
       // The OS-owned Product supervisor has no cross-process orphan proof.
       // If the Device identity directory exists, fail closed rather than
       // relaunching a second Product agent after its parent crashed.
@@ -574,6 +579,37 @@ function monitorNativeHost(child) {
       status('O serviço Native encerrou. Reinicie o OrdaX Desktop para tentar novamente.');
     },
   });
+}
+// Live window state for desktop-health.json, so the MCP discovers the
+// window by its native handle instead of guessing by title. The handle
+// comes from Electron itself (BrowserWindow.getNativeWindowHandle); the
+// snapshot is best-effort and never throws into the boot path.
+function readDesktopWindowSnapshot() {
+  if (!window || window.isDestroyed()) return null;
+  let hwnd = null;
+  try {
+    const handle = window.getNativeWindowHandle();
+    if (Buffer.isBuffer(handle) && handle.length >= 4) {
+      const value = handle.length >= 8
+        ? handle.readBigUInt64LE(0) : BigInt(handle.readUInt32LE(0));
+      if (value !== 0n) hwnd = '0x' + value.toString(16).toUpperCase();
+    }
+  } catch {}
+  let bounds = null, normalBounds = null;
+  try {
+    const current = window.getBounds();
+    bounds = { x: current.x, y: current.y, width: current.width, height: current.height };
+  } catch {}
+  try {
+    const normal = window.getNormalBounds();
+    normalBounds = { x: normal.x, y: normal.y, width: normal.width, height: normal.height };
+  } catch {}
+  return {
+    hwnd, pid: process.pid,
+    visible: window.isVisible(), minimized: window.isMinimized(),
+    maximized: window.isMaximized(), fullscreen: window.isFullScreen(),
+    focused: window.isFocused(), bounds, normalBounds,
+  };
 }
 // Shutdown is a single Electron-owned transaction. A throwing Chromium
 // teardown must never skip the exact Native child or leave update timers
@@ -606,6 +642,7 @@ app.on('before-quit',event=>{
   // explicit quit must never be logged as an unexplained termination.
   if(shutdownReason==='unclassified') shutdownReason='application-quit';
   log('Desktop shutdown requested: '+shutdownReason);
+  health?.record(DESKTOP_HEALTH_STAGES.SHUTDOWN_REQUESTED,{reason:shutdownReason});
   quitting=true;
   let nativeStopConfirmed=true;
   runDesktopShutdownStages([
@@ -659,6 +696,7 @@ app.on('before-quit',event=>{
     clearTimeout(nativeShutdownRetryTimer);
     nativeShutdownRetryTimer=null;
   }
+  if(nativeStopConfirmed) instance?.record('instance-ended',{reason:shutdownReason});
 });
 app.on('window-all-closed',()=>{
   if(shutdownReason==='unclassified') shutdownReason='all-windows-closed';
@@ -669,6 +707,24 @@ app.whenReady().then(async()=>{
   const userData=app.getPath('userData');
   mkdirSync(userData,{recursive:true});
   stream=createWriteStream(join(userData,'desktop.log'),{flags:'a'});
+  // The version is the first health fact: log it on every boot and publish
+  // it in desktop-health.json, so the MCP can read it without opening a window.
+  log('Desktop version '+app.getVersion());
+  health=createDesktopHealthRecorder({userData,app:app.getName(),
+    version:app.getVersion(),pid:process.pid,log,readWindow:readDesktopWindowSnapshot});
+  health.record(DESKTOP_HEALTH_STAGES.BOOT_START);
+  // One Desktop instance per boot: the binding (instance id + catalog
+  // digest) is published in desktop-health.json and passed to the Native
+  // host, so the MCP can tell which instance serves which capabilities.
+  // A failure here is observability only and must never fail the boot.
+  try {
+    instance=createDesktopInstance({userData,app:app.getName(),
+      version:app.getVersion(),pid:process.pid,log});
+    instance.record('instance-created');
+    health.update({instance: instance.getBinding()});
+  } catch (error) {
+    log('Desktop instance unavailable: ' + error.message);
+  }
   // Restore the same OS-owned window across restarts. The current screen
   // work areas clamp saved positions after resolution or monitor changes.
   const primary=screen.getPrimaryDisplay();
@@ -701,6 +757,12 @@ app.whenReady().then(async()=>{
     geometry.markDisplayAdjustment(savedWindow.bounds);
   for(const event of ['move','resize','maximize','unmaximize'])
     window.on(event,geometry.schedule);
+  // The health snapshot carries the live window state; refresh it on every
+  // visibility change (debounced inside the recorder) so the MCP never
+  // reads a stale handle, bounds or focus state.
+  for(const event of ['move','resize','maximize','unmaximize','minimize',
+    'restore','show','hide','focus','blur'])
+    window.on(event,()=>health?.requestWindowRefresh());
   // Respond to monitor unplug, RDP resize, DPI/work-area changes while
   // the Desktop remains open. This belongs to the Electron window shell,
   // not to the Surface layout or the Product Runtime.
@@ -842,26 +904,45 @@ app.whenReady().then(async()=>{
       throw Error('Packaged Desktop source provenance unavailable');
     const sourceOf=selection=>selection.sha??bundledSourceSha;
     const nativeUrl=(base,sha)=>base+PRODUCT+(sha?'?source='+sha:'');
+    // The dev-update state is the SSOT for activeSha; the mounted source
+    // may be the bundled receipt instead of a Git candidate.
+    try {
+      health.update({activeSha:readState(userData).activeSha??null,
+        sourceSha:sourceOf(selected)||null});
+    }catch(error){
+      log('Desktop health active source unavailable: '+error.message);
+    }
     let root=selected.root;
     try {
       log(root===template?'Bundled OrdaX Surface':'Verified Git-managed OrdaX Surface');
       runtime=await startHost({root,template,stateDirectory:runtimeStateDirectory(userData),userData,log,fileToken,localSessionToken,nativeSessionToken,diagnosticToken,deviceProfileToken,stateToken,networkToken,observationToken,surfaceReportToken,displayToken,localAiToken,sourceSha:sourceOf(selected),
          builtAssetsRoot:nativeBuiltAssetsFor(root,template),
-         powerHelperPath,signal:nativeBootAbort.signal});
+         powerHelperPath,signal:nativeBootAbort.signal,
+         onStage:(stage,detail)=>health.record(stage,detail),
+         instanceBinding:instance?.getBinding() ?? null});
       if(nativeBootAbort.signal.aborted)throw Error('Desktop Native startup cancelled by shutdown');
       bindNativeOrigin(runtime.url);
       authorizeDesktopFileRequests(window,runtime.url,fileToken,localSessionToken,nativeSessionToken,deviceProfileToken,stateToken,observationToken,localAiToken,surfaceReportToken);
       await window.loadURL(nativeUrl(runtime.url,sourceOf(selected)));
       await assertNativeShellMounted(window);
+      health.update({surface:{state:'mounted'}});
+      health.record(DESKTOP_HEALTH_STAGES.SURFACE_MOUNTED);
       await assertDesktopInternetSmoke(window,browserHost);
       await assertDesktopFileSpaceSmoke(window);
       await assertDesktopLocalAiSmoke(window);
       log('Native shell mounted and ready: '+runtime.url);
       log('Native Surface ready: '+runtime.url);
+      health.update({host:{url:runtime.url,port:Number(new URL(runtime.url).port),
+        mode:runtime.mode,pid:runtime.child?.pid??null},
+        native:{state:'ready'},surface:{state:'ready'}});
+      health.record(DESKTOP_HEALTH_STAGES.SURFACE_READY);
+      instance?.record('host-bound',{url:runtime.url,port:Number(new URL(runtime.url).port),
+        mode:runtime.mode,pid:runtime.child?.pid??null});
       if(nativeBootAbort.signal.aborted)throw Error('Desktop Native startup cancelled by shutdown');
       if(selected.trial) {
         confirmHealthy(userData,selected.sha);
         log('Desktop Dev candidate committed healthy: '+selected.sha);
+        health.record(DESKTOP_HEALTH_STAGES.CANDIDATE_COMMITTED,{sha:selected.sha});
       }
       nativeSurfaceMounted=true;
     } catch(error) {
@@ -883,17 +964,28 @@ app.whenReady().then(async()=>{
       root=fallback.root;
       runtime=await startHost({root,template,stateDirectory:runtimeStateDirectory(userData),userData,log,fileToken,localSessionToken,nativeSessionToken,diagnosticToken,deviceProfileToken,stateToken,networkToken,observationToken,surfaceReportToken,displayToken,localAiToken,sourceSha:sourceOf(fallback),
          builtAssetsRoot:nativeBuiltAssetsFor(root,template),
-         powerHelperPath,signal:nativeBootAbort.signal});
+         powerHelperPath,signal:nativeBootAbort.signal,
+         onStage:(stage,detail)=>health.record(stage,detail),
+         instanceBinding:instance?.getBinding() ?? null});
        if(nativeBootAbort.signal.aborted)throw Error('Desktop Native startup cancelled by shutdown');
       bindNativeOrigin(runtime.url);
       authorizeDesktopFileRequests(window,runtime.url,fileToken,localSessionToken,nativeSessionToken,deviceProfileToken,stateToken,observationToken,localAiToken,surfaceReportToken);
       await window.loadURL(nativeUrl(runtime.url,sourceOf(fallback)));
       await assertNativeShellMounted(window);
+      health.update({surface:{state:'mounted'}});
+      health.record(DESKTOP_HEALTH_STAGES.SURFACE_MOUNTED);
       await assertDesktopInternetSmoke(window,browserHost);
       await assertDesktopFileSpaceSmoke(window);
       await assertDesktopLocalAiSmoke(window);
       log('Native shell mounted and ready after rollback: '+runtime.url);
       log('Native Surface ready after rollback: '+runtime.url);
+      health.update({sourceSha:sourceOf(fallback)||null,
+        host:{url:runtime.url,port:Number(new URL(runtime.url).port),
+        mode:runtime.mode,pid:runtime.child?.pid??null},
+        native:{state:'ready'},surface:{state:'ready'}});
+      health.record(DESKTOP_HEALTH_STAGES.SURFACE_READY);
+      instance?.record('host-bound',{url:runtime.url,port:Number(new URL(runtime.url).port),
+        mode:runtime.mode,pid:runtime.child?.pid??null});
     }
     if(nativeBootAbort.signal.aborted)throw Error('Desktop Native startup cancelled by shutdown');
     monitorNativeHost(runtime.child);
@@ -958,6 +1050,8 @@ app.whenReady().then(async()=>{
     disarmNativeHostExit=null;
     if(nativeBootAbort.signal.aborted)return; // The splash window has already closed.
     log('Startup failed: '+error.message);
+    health?.update({native:{state:'failed'},surface:{state:'failed'}});
+    health?.record(DESKTOP_HEALTH_STAGES.BOOT_FAILED,{error:error.message.slice(0,300)});
     status('Falha ao iniciar: '+error.message+'. Verifique os logs no menu OrdaX.');
   }
 }).catch(e=>{

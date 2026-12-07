@@ -13,6 +13,7 @@ const TOKEN = "b".repeat(64);
 const model = Object.freeze({
   executable: "C:/verified/engine/llama-server.exe",
   engineDirectory: "C:/verified/engine",
+  engineId: "llama.cpp",
   modelFile: "C:/verified/models/model.gguf",
   modelId: "qwen3.5-0.8b-q4_0",
 });
@@ -501,4 +502,46 @@ test("Windows Aura recovers a signaled backend once without duplicate engine or 
   assert.equal(spawned.length,2,"no uncontrolled restart loop");
   assert.equal(verified,2,"no unnecessary repackaging/reverification storm");
   assert.equal(killedExited,0);
+});
+
+test("Local AI snapshot reports the same verified engine identity, degraded before start and ready after", async t => {
+  const h = await runningServer(t);
+  const expected = {
+    schema: "ordax.intelligence/1",
+    state: "degraded",
+    inferenceAvailable: false,
+    // No verified package yet: no engine identity to report, never a guess.
+    engineId: null,
+    modelId: null,
+    authority: "none",
+    toolExecution: false,
+  };
+  assert.deepEqual(h.handle.getSnapshot(), expected,
+    "starting without a live engine is degraded, never ready");
+  for (let n = 0; n < 80; n++) {
+    if ((await fetch(h.base + "/__ordax/native/local-ai/health", opts)).status === 200) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.deepEqual(h.handle.getSnapshot(),
+    {...expected, state: "ready", inferenceAvailable: true,
+      engineId: "llama.cpp", modelId: "qwen3.5-0.8b-q4_0"},
+    "a live verified engine reports ready with the source-lock engine and model ids");
+});
+
+test("Local AI snapshot fails closed on a corrupt package and after dispose", async t => {
+  const h = await runningServer(t, { corrupt: true });
+  assert.equal((await fetch(h.base + "/__ordax/native/local-ai/health", opts)).status, 503);
+  let failed = h.handle.getSnapshot();
+  for (let n = 0; n < 80 && failed.state !== "error"; n++) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+    failed = h.handle.getSnapshot();
+  }
+  assert.equal(failed.state, "error");
+  assert.equal(failed.inferenceAvailable, false);
+  assert.equal(failed.engineId, null,
+    "a corrupt package has no verified engine identity to report");
+  assert.equal(failed.modelId, null);
+  await h.handle.dispose();
+  assert.equal(h.handle.getSnapshot().state, "error");
+  assert.equal(h.handle.getSnapshot().inferenceAvailable, false);
 });
