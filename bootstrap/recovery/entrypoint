@@ -21,5 +21,5 @@ echo "No network, remote access or automatic mutation is started in recovery."
 if [ "$OWNER_DEV_MANUAL_TOOLS" -eq 1 ]; then
     echo "Owner/Development manual maintenance: ordax-pull, then ordax-run."
 fi
-echo "Type 'exit' to leave the shell; reboot the machine afterwards."
+echo "Type 'exit' to return to the local recovery supervisor; recovery will reopen until reboot."
 exec sh

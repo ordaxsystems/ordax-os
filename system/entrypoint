@@ -925,16 +925,34 @@ terminate() {
 
 fail_closed() {
     reason=$1
-    log "$reason"
-    terminate_supervisor
-    stop_acpi_button_listener
+    # PID 1 must survive every recovery-shell exit or startup failure.
+    trap - EXIT
+    trap ':' HUP INT TERM
+    log "$reason" || true
+    terminate_supervisor || true
+    stop_acpi_button_listener || true
     rm -f "$SUPERVISOR_PID_FILE" "$GUARDIAN_PID_FILE" >/dev/null 2>&1 || true
-    close_host_power_channel
-    if [ -x "$RECOVERY_ENTRYPOINT" ]; then
-        trap - EXIT HUP INT TERM
-        exec "$RECOVERY_ENTRYPOINT"
-    fi
-    exit 1
+    close_host_power_channel || true
+
+    while :; do
+        recovery_rc=127
+        if [ -x "$RECOVERY_ENTRYPOINT" ]; then
+            recovery_rc=0
+            "$RECOVERY_ENTRYPOINT" || recovery_rc=$?
+        fi
+        log "fail-closed recovery entrypoint returned status=$recovery_rc; PID1 remains alive" || true
+        printf 'ordax-guardian: recovery returned status=%s; PID1 remains alive\n' "$recovery_rc" >/dev/console 2>&1 || true
+
+        if [ "$recovery_rc" -ne 0 ]; then
+            log "recovery entrypoint unavailable or failed; opening local shell" || true
+            if [ -c /dev/console ]; then
+                /bin/busybox sh -i </dev/console >/dev/console 2>&1 || true
+            else
+                /bin/busybox sh -i || true
+            fi
+        fi
+        /bin/busybox sleep 1 || true
+    done
 }
 
 start_supervisor() {

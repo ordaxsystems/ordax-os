@@ -4,6 +4,7 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,6 +85,11 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertIn("/ordax/bootstrap/recovery/entrypoint", text)
         self.assertIn("start_supervisor()", text)
         self.assertIn("terminate_supervisor()", text)
+        fail_closed = text.split("fail_closed() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("while :; do", fail_closed)
+        self.assertIn("PID1 remains alive", fail_closed)
+        self.assertNotIn('exec "$RECOVERY_ENTRYPOINT"', fail_closed)
+        self.assertNotIn("exit 1", fail_closed)
         self.assertIn("supervisor heartbeat stale", text)
         self.assertIn("BASE_HEARTBEAT_FILE=$BASE_UPDATE_STATE_DIR/base-heartbeat.json", text)
         self.assertIn("BASE_BOOT_ID_FILE=$UPDATE_RUN_DIR/base-boot-id", text)
@@ -102,6 +108,69 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertNotIn("http://", text)
         self.assertNotIn("https://", text)
         self.assertIn("SURFACE_ENTRYPOINT=$SYSTEM_ROOT/surface/entrypoint", supervisor)
+
+    @unittest.skipIf(os.name == "nt", "PID1 recovery process test requires POSIX shell")
+    def test_fail_closed_recovery_never_exits_pid1(self):
+        text = SYSTEM_ENTRYPOINT.read_text(encoding="utf-8")
+        function = text.split("fail_closed() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertNotIn('exec "$RECOVERY_ENTRYPOINT"', function)
+        self.assertNotIn("exit 1", function)
+        self.assertIn("while :; do", function)
+        self.assertIn("PID1 remains alive", function)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            busybox = root / "busybox"
+            recovery = root / "recovery-entrypoint"
+            log_path = root / "guardian.log"
+            busybox.write_text(
+                "#!/bin/sh\n"
+                "case \"$1\" in\n"
+                "  sleep) /bin/sleep \"$2\" ;;\n"
+                "  sh) exit 0 ;;\n"
+                "  *) exit 1 ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            busybox.chmod(0o755)
+            recovery.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            recovery.chmod(0o755)
+
+            function = function.replace("/bin/busybox", str(busybox))
+            harness = root / "pid1-recovery-test.sh"
+            harness.write_text(
+                "#!/bin/sh\n"
+                "set -eu\n"
+                f"RECOVERY_ENTRYPOINT='{recovery}'\n"
+                f"GUARDIAN_LOG='{log_path}'\n"
+                f"SUPERVISOR_PID_FILE='{root / 'supervisor.pid'}'\n"
+                f"GUARDIAN_PID_FILE='{root / 'guardian.pid'}'\n"
+                "HOST_POWER_REQUEST='unused'\n"
+                "log() { echo \"$*\" >> \"$GUARDIAN_LOG\"; }\n",
+                "terminate_supervisor() { :; }\n"
+                "stop_acpi_button_listener() { :; }\n"
+                "close_host_power_channel() { :; }\n"
+                "fail_closed() {\n" + function + "\n}\n"
+                "fail_closed 'test failure'\n",
+                encoding="utf-8",
+            )
+            process = subprocess.Popen(
+                ["/bin/sh", str(harness)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    process.wait(timeout=2.5)
+                self.assertIsNone(process.poll(), "PID1 exited after recovery returned")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                process.communicate(timeout=2)
+
+            log = log_path.read_text(encoding="utf-8")
+            self.assertIn("recovery entrypoint returned status=1; PID1 remains alive", log)
 
     def test_surface_entrypoint_owns_only_surface_handoff(self):
         text = SURFACE_ENTRYPOINT.read_text(encoding="utf-8")
