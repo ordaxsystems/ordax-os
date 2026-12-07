@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const http=require('node:http');
 const {runInNewContext}=require('node:vm');
 const {isReady,freePort,startHost,stopHost}=require('./host.cjs');
+const {DESKTOP_HEALTH_STAGES}=require('./desktop-health.cjs');
 const {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync}=require('node:fs');
 const {join}=require('node:path');
 const {tmpdir}=require('node:os');
@@ -411,7 +412,7 @@ test('Electron refuses to exit with an unconfirmed Native process tree and retri
   assert.ok(beginShutdown>0 && start>beginShutdown && end>start);
   const shutdown=runInNewContext('('+source.slice(beginShutdown,start).trim()+')');
   for(const confirmed of [false,true]){
-    const events=[],messages=[],timers=[],dialogs=[];
+    const events=[],messages=[],timers=[],dialogs=[],instanceEvents=[];
     let onBeforeQuit,logClosed=0,treeCalls=0;
     const requestQuit=()=>onBeforeQuit({preventDefault:()=>events.push('prevented')});
     const context={
@@ -421,7 +422,8 @@ test('Electron refuses to exit with an unconfirmed Native process tree and retri
       nativeShutdownRetryTimer:null,nativeShutdownRetryCount:0,
       nativeBootAbort:{abort:()=>{}},disarmNativeHostExit:null,
       initialUpdateTimer:null,updateTimer:null,activationTimer:null,
-      browserHost:null,
+      browserHost:null,health:null,DESKTOP_HEALTH_STAGES,
+      instance:{record:(event)=>instanceEvents.push(event)},
       runtime:{child:{pid:28737},template:'verified'},
       stream:{end:()=>{logClosed++;}},
       stopHost:()=>{treeCalls++;return confirmed},
@@ -448,10 +450,12 @@ test('Electron refuses to exit with an unconfirmed Native process tree and retri
       assert.equal(timers.length,0,'no infinite retry loop');
       assert.equal(dialogs.length,1,'owner sees an explicit shutdown blocker');
       assert.equal(logClosed,0);
+      assert.deepEqual(instanceEvents,[],'deferred shutdown must not end the instance');
     }else{
       assert.equal(context.runtime,null);
       assert.equal(timers.length,0);
       assert.equal(dialogs.length,0);
+      assert.deepEqual(instanceEvents,['instance-ended'],'confirmed shutdown ends the instance once');
     }
   }
 });
@@ -499,4 +503,181 @@ test('Electron shutdown records the slow native stage and isolates a failed diag
   ],()=>{throw Error('logger closed');},{clock:()=>0}));
   assert.equal(stages.at(-1),'native-after-log-failure',
     'logging failure cannot disable shutdown stage isolation');
+});
+
+test('Desktop health recorder is wired through the Electron boot path',()=>{
+  const source=readFileSync(join(__dirname,'main.cjs'),'utf8');
+  assert.match(source,/require\('\.\/desktop-health\.cjs'\)/,
+    'one health recorder owns desktop-health.json');
+  assert.match(source,/require\('\.\/desktop-instance\.cjs'\)/,
+    'one instance module owns the binding');
+  assert.match(source,/instance=createDesktopInstance\(\{userData,app:app\.getName\(\),/);
+  assert.match(source,/health\.update\(\{instance: instance\.getBinding\(\)\}\)/);
+  assert.match(source,/instanceBinding:instance\?\.getBinding\(\) \?\? null/);
+  assert.match(source,/instance\?\.record\('host-bound',/);
+  assert.match(source,/instance\?\.record\('instance-ended',/);
+  assert.match(source,/log\('Desktop version '\+app\.getVersion\(\)\)/,
+    'the version is logged on every boot');
+  assert.match(source,/health=createDesktopHealthRecorder\(\{userData,app:app\.getName\(\),/,
+    'health identity derives from the running app, never a hand copy');
+  assert.match(source,/readWindow:readDesktopWindowSnapshot/,
+    'the health snapshot carries the live window state');
+  assert.match(source,/health\.record\(DESKTOP_HEALTH_STAGES\.BOOT_START\)/);
+  assert.match(source,/health\?\.record\(DESKTOP_HEALTH_STAGES\.HOST_EXITED,/,
+    'a dead Native host degrades the published health');
+  assert.match(source,/health\?\.record\(DESKTOP_HEALTH_STAGES\.SHUTDOWN_REQUESTED,/);
+  assert.match(source,/health\.update\(\{activeSha:readState\(userData\)\.activeSha\?\?null,/,
+    'activeSha derives from the dev-update state, the single source of truth');
+  assert.equal((source.match(/onStage:\(stage,detail\)=>health\.record\(stage,detail\)/g)||[]).length,2,
+    'both candidate and rollback host boots report stages to the same recorder');
+  assert.match(source,/health\.record\(DESKTOP_HEALTH_STAGES\.SURFACE_MOUNTED\)/);
+  assert.match(source,/health\.update\(\{host:\{url:runtime\.url,port:Number\(new URL\(runtime\.url\)\.port\),/,
+    'the published host port derives from the started Native URL');
+  assert.match(source,/mode:runtime\.mode,/);
+  assert.match(source,/health\.record\(DESKTOP_HEALTH_STAGES\.SURFACE_READY\)/);
+  assert.match(source,/health\.record\(DESKTOP_HEALTH_STAGES\.CANDIDATE_COMMITTED,\{sha:selected\.sha\}\)/);
+  assert.match(source,/health\?\.record\(DESKTOP_HEALTH_STAGES\.BOOT_FAILED,/);
+  assert.match(source,/window\.on\(event,\(\)=>health\?\.requestWindowRefresh\(\)\)/,
+    'window visibility changes refresh the published window state');
+  assert.match(source,/function readDesktopWindowSnapshot\(\) \{/,
+    'the window snapshot is read from the live Electron window');
+  assert.match(source,/getNativeWindowHandle\(\)/,
+    'the MCP discovers the window by native handle, never by title');
+});
+
+function installedChildScript() {
+  return 'import http from "node:http";\n' +
+    'import {createHmac} from "node:crypto";\n' +
+    'import {writeFileSync} from "node:fs";\n' +
+    'console.log("Desktop native host ready on loopback");\n' +
+    'writeFileSync("instance-env.json",JSON.stringify({instanceId:process.env.ORDAX_DESKTOP_INSTANCE_ID??"",catalogDigest:process.env.ORDAX_DESKTOP_CATALOG_DIGEST??"",createdAt:process.env.ORDAX_DESKTOP_INSTANCE_CREATED_AT??""}));\n' +
+    'const token=process.env.ORDAX_DESKTOP_NATIVE_SESSION_TOKEN;\n' +
+    'const server=http.createServer((req,res)=>{\n' +
+    '  if(req.url==="/__ordax/desktop-host-ready"){\n' +
+    '    const challenge=req.headers["x-ordax-desktop-ready-challenge"];\n' +
+    '    const proof=createHmac("sha256",Buffer.from(token,"hex"))\n' +
+    '      .update("ordax.desktop.native-ready/1:"+challenge).digest("hex");\n' +
+    '    res.writeHead(200,{"X-Ordax-Desktop-Ready-Proof":proof});\n' +
+    '    return res.end();\n' +
+    '  }\n' +
+    '  res.writeHead(404);res.end();\n' +
+    '});\n' +
+    'server.listen(Number(process.env.ORDAX_EMULATOR_PORT),"127.0.0.1");\n' +
+    'setInterval(()=>{},1000);\n';
+}
+function hostTokens() {
+  return ['a','b','c','d','e','f','1','2','3','4','5'].map(x=>x.repeat(64));
+}
+async function installedRoot(t) {
+  const root=mkdtempSync(join(tmpdir(),'ordax-native-health-stage-'));
+  let child=null;
+  // One cleanup hook only, registered first so it runs after any later
+  // hook: kill the forked child AND wait for its exit before removing the
+  // fixture directory. The child runs with cwd=root (host.cjs fork), and
+  // Windows refuses to remove a live process's working directory, so a
+  // fire-and-forget kill followed by an immediate rmSync fails with EPERM
+  // there (Linux allows it, which is why this only failed on the PC).
+  t.after(async()=>{
+    if(child&&child.exitCode===null&&child.signalCode===null){
+      const waitExit=ms=>Promise.race([
+        new Promise(resolve=>child.once('exit',resolve)),
+        new Promise(resolve=>setTimeout(resolve,ms)),
+      ]);
+      try{child.kill('SIGTERM');}catch{}
+      await waitExit(5000);
+      if(child.exitCode===null&&child.signalCode===null){
+        try{child.kill('SIGKILL');}catch{}
+        await waitExit(5000);
+      }
+    }
+    rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});
+  });
+  const target=join(root,'tools','windows-emulator');
+  mkdirSync(target,{recursive:true});
+  writeFileSync(join(target,'desktop-native-server.mjs'),installedChildScript(),'utf8');
+  return {root,attachChild(next){child=next;}};
+}
+function hostOptions(root,tokens,extra={}) {
+  return {root,template:root,stateDirectory:root,userData:root,log:()=>{},
+    builtAssetsRoot:root,
+    fileToken:tokens[0],localSessionToken:tokens[1],
+    nativeSessionToken:tokens[2],diagnosticToken:tokens[3],
+    deviceProfileToken:tokens[4],stateToken:tokens[5],
+    networkToken:tokens[6],observationToken:tokens[7],
+    displayToken:tokens[8],localAiToken:tokens[9],surfaceReportToken:tokens[10],
+    ...extra};
+}
+
+test('installed Native boot reports listener-ready and http-ready stages with probe counts',async t=>{
+  const {root,attachChild}=await installedRoot(t);
+  const stages=[];
+  const result=await startHost(hostOptions(root,hostTokens(),{
+    onStage:(stage,detail)=>stages.push({stage,detail}),
+  }));
+  attachChild(result.child);
+  assert.equal(result.mode,'installed');
+  assert.match(result.url,/^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.deepEqual(stages.map(entry=>entry.stage),
+    ['host-listener-ready','host-http-ready']);
+  assert.equal(stages[0].detail.mode,'installed');
+  assert.equal(stages[1].detail.mode,'installed');
+  assert.ok(Number.isInteger(stages[1].detail.probes) && stages[1].detail.probes>=1,
+    'http-ready reports how many readiness probes ran');
+  assert.ok(Number.isInteger(stages[0].detail.seconds) && stages[0].detail.seconds>=0);
+});
+
+test('installed Native host receives the Desktop instance binding',async t=>{
+  const {root,attachChild}=await installedRoot(t);
+  const binding={instanceId:'123e4567-e89b-42d3-a456-426614174000',
+    catalogDigest:'a'.repeat(64),createdAt:'2026-12-07T10:00:00.000Z'};
+  const result=await startHost(hostOptions(root,hostTokens(),{instanceBinding:binding}));
+  attachChild(result.child);
+  assert.deepEqual(result.instanceBinding,binding);
+  assert.deepEqual(JSON.parse(readFileSync(join(root,'instance-env.json'),'utf8')),binding);
+  await assert.rejects(startHost(hostOptions(root,hostTokens(),
+    {instanceBinding:{instanceId:'no',catalogDigest:'a'.repeat(64),
+      createdAt:'2026-12-07T10:00:00.000Z'}})),
+    /instance binding is invalid/);
+  await assert.rejects(startHost(hostOptions(root,hostTokens(),
+    {instanceBinding:{instanceId:binding.instanceId}})),
+    /instance binding is invalid/);
+});
+
+test('a throwing health observer never fails the Native boot',async t=>{
+  const {root,attachChild}=await installedRoot(t);
+  const stages=[];
+  const result=await startHost(hostOptions(root,hostTokens(),{
+    onStage:(stage,detail)=>{
+      stages.push(stage);
+      if(stage==='host-listener-ready')throw Error('observer down');
+    },
+  }));
+  attachChild(result.child);
+  assert.deepEqual(stages,['host-listener-ready','host-http-ready'],
+    'both stages are still observed after the first observer throws');
+});
+
+test('failed Native boot reports which stage was reached and how many probes ran',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'ordax-native-health-failed-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const target=join(root,'tools','windows-emulator');
+  mkdirSync(target,{recursive:true});
+  writeFileSync(join(target,'desktop-native-server.mjs'),
+    'process.kill(process.pid, "SIGTERM");\n','utf8');
+  const stages=[];
+  await assert.rejects(startHost(hostOptions(root,hostTokens(),{
+    onStage:(stage,detail)=>stages.push({stage,detail}),
+  })),/Canonical Native server exited before HTTP readiness: (SIGTERM|1|143)/);
+  assert.equal(stages.length,1);
+  assert.equal(stages[0].stage,'host-failed');
+  assert.equal(stages[0].detail.mode,'installed');
+  assert.equal(stages[0].detail.stage,'not reached');
+  assert.equal(stages[0].detail.reason,'exited');
+  assert.ok(Number.isInteger(stages[0].detail.probes));
+});
+
+test('Native host stage observer must be a function when provided',async()=>{
+  const tokens=hostTokens();
+  await assert.rejects(startHost(hostOptions('missing',tokens,{onStage:'not-a-function'})),
+    /stage observer must be a function/);
 });
