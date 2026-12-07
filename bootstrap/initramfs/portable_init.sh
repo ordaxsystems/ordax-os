@@ -26,10 +26,21 @@ AI_RUNTIME_ROOT=/run/ordax/runtime/local-ai
 RUNTIME_STATE_HELPER=/run/ordax/bootstrap-tools/ordax-portable-state
 
 rescue() {
-    echo "ordax-portable-init: entering local read-only recovery shell: $*" >&2
-    echo "No network or automatic mutation is started from this recovery path." >&2
-    exec sh
+    echo "ordax-portable-init: entering local read-only recovery shell: $*" > /dev/console
+    echo "No network or automatic mutation is started from this recovery path." > /dev/console
+    exec /bin/busybox sh </dev/console >/dev/console 2>&1
 }
+
+# PID 1 must never silently exit on an unhandled command failure. Keep the
+# failure visible on the physical console and leave a local shell available.
+pid1_exit_guard() {
+    status=$?
+    [ "$status" -eq 0 ] && return
+    trap - EXIT
+    echo "ordax-portable-init: unexpected PID1 exit status=$status; entering recovery shell" > /dev/console
+    exec /bin/busybox sh </dev/console >/dev/console 2>&1
+}
+trap pid1_exit_guard EXIT
 
 is_sha() {
     value=${1:-}
@@ -417,4 +428,4 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     fi
 fi
 
-exec switch_root "$NEWROOT" /sbin/ordax-stable-init
+exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init
