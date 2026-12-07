@@ -297,6 +297,9 @@
       "runtime_path": "/sbin/ordax-boot-status",
       "retained_runtime_path": "/run/ordax/bootstrap-tools/ordax-boot-status",
       "logging_sink": "/dev/kmsg",
+      "required_busybox_applets": [
+        "echo"
+      ],
       "kernel_console_fanout": true,
       "shared_consumers": [
         "bootstrap/initramfs/portable_init.sh",

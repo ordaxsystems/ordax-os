@@ -217,6 +217,9 @@ def check_contract() -> dict:
         or status_contract.get("runtime_path") != "/sbin/ordax-boot-status"
         or status_contract.get("retained_runtime_path") != "/run/ordax/bootstrap-tools/ordax-boot-status"
         or status_contract.get("logging_sink") != "/dev/kmsg"
+        or status_contract.get("required_busybox_applets") != ["echo"]
+        or "echo" not in REQUIRED_APPLETS
+        or REQUESTED_CONFIG.get("CONFIG_ECHO") != "y"
         or status_contract.get("kernel_console_fanout") is not True
         or status_contract.get("retained_across_switch_root") is not True
         or status_contract.get("non_boot_critical") is not True
@@ -231,7 +234,8 @@ def check_contract() -> dict:
     boot_status_text = boot_status_source.read_text(encoding="utf-8")
     stable_text = stable_init_source.read_text(encoding="utf-8")
     if (
-        "printf '<6>%s" not in boot_status_text
+        'echo "<6>$message" >/dev/kmsg' not in boot_status_text
+        or "printf" in boot_status_text
         or ">/dev/kmsg" not in boot_status_text
         or 'if [ ! -c /dev/kmsg ]; then' not in boot_status_text
         or '>/dev/console 2>&1 || :' not in boot_status_text
@@ -942,6 +946,7 @@ def build(
             "source_sha256": sha256_file(boot_status_source),
             "retained_runtime_path": "/run/ordax/bootstrap-tools/ordax-boot-status",
             "logging_sink": "/dev/kmsg",
+            "required_busybox_applets": ["echo"],
             "kernel_console_fanout": True,
             "non_boot_critical": True,
         },
@@ -1140,6 +1145,7 @@ def verify(out_dir: Path) -> dict:
         or boot_status.get("helper_path") != "/sbin/ordax-boot-status"
         or boot_status.get("retained_runtime_path") != "/run/ordax/bootstrap-tools/ordax-boot-status"
         or boot_status.get("logging_sink") != "/dev/kmsg"
+        or boot_status.get("required_busybox_applets") != ["echo"]
         or boot_status.get("kernel_console_fanout") is not True
         or boot_status.get("non_boot_critical") is not True
         or not _SHA256.fullmatch(str(boot_status.get("source_sha256", "")))

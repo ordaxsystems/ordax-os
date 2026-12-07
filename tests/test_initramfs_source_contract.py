@@ -562,6 +562,7 @@ class InitramfsSourceContractTests(unittest.TestCase):
             "/run/ordax/bootstrap-tools/ordax-boot-status",
         )
         self.assertEqual(boot_status["logging_sink"], "/dev/kmsg")
+        self.assertEqual(boot_status["required_busybox_applets"], ["echo"])
         self.assertTrue(boot_status["kernel_console_fanout"])
         self.assertTrue(boot_status["retained_across_switch_root"])
         self.assertTrue(boot_status["non_boot_critical"])
@@ -620,9 +621,11 @@ class InitramfsSourceContractTests(unittest.TestCase):
             "bootstrap/stable-base/ordax-stable-init",
         ])
         self.assertIn('if [ ! -c /dev/kmsg ]; then', BOOT_STATUS_HELPER)
-        self.assertIn("printf '<6>%s\\n' \"$message\" >/dev/kmsg", BOOT_STATUS_HELPER)
+        self.assertIn('echo "<6>$message" >/dev/kmsg', BOOT_STATUS_HELPER)
+        self.assertNotIn("printf", BOOT_STATUS_HELPER)
+        self.assertIn('CONFIG_ECHO": "y"', BUILDER)
+        self.assertIn('"echo"', BUILDER)
         self.assertIn('>/dev/console 2>&1 || :', BOOT_STATUS_HELPER)
-        self.assertNotIn('echo "$message"', BOOT_STATUS_HELPER)
 
         self.assertIn(
             'RUNTIME_BOOT_STATUS_HELPER=/run/ordax/bootstrap-tools/ordax-boot-status',
