@@ -44,9 +44,11 @@ to the Desktop — it does not copy Forge code.
   rejects any stage/detail key that looks like one, and the file is written
   atomically (temp + rename, mode 0600).
 
-The MCP reads this file with its existing computer file tools. No new
-action, no token, no window: if the Desktop is alive, the file is fresh
-(`updatedAt` + `stages`); if it is stale, the Desktop did not boot cleanly.
+The Runtime 1.32.0 Desktop-health reader consumes this same file during the
+existing authenticated Product heartbeat. It does not introduce a new action,
+token, endpoint or window. It accepts only a fresh `updatedAt` snapshot and
+extracts the allowlisted instance/session fields; stale or malformed data
+becomes unknown without failing device heartbeat.
 
 ### `desktop-instance-ledger.jsonl` (same directory)
 
@@ -107,6 +109,12 @@ schema ids still match their contract files.
    (`{schema: ordax.desktop-intelligence-reply/1, requestId, outcome,
    response|error}`); the ledger line is the Desktop-side anchor for it,
    correlated by `requestId`.
+5. The Runtime reads the fixed `%APPDATA%\OrdaX OS Desktop Dev\desktop-health.json`
+   path, validates schema/freshness and forwards `instance_id` and
+   `catalog_digest` with the Desktop session fields in the same authenticated
+   heartbeat. It does not trust arbitrary paths or metadata supplied by MCP
+   clients. The Platform's single canonical presence row is the SSOT for
+   `ordax_targets`.
 
 ## What this is NOT
 
@@ -114,9 +122,19 @@ schema ids still match their contract files.
   it authorizes nothing. Grants still come from the Platform per client.
 - Not a second Desktop catalog. The Runtime gateway owns the MCP tool
   catalog; this digest covers only what the Desktop itself implements.
-  The Runtime side (projecting `instanceId`/`catalogDigest` into
-  `ordax_targets` and binding consult receipts there) is separate work
-  in `ordax-runtime`, not in this repo.
+  Device Agent 1.32.0 (`ordax-runtime` package 0.4.9) forwards
+  `instanceId`/`catalogDigest` through the existing heartbeat. Platform PR
+  #479 consolidated that identity with Desktop-session metadata and projects
+  both in `ordax_targets`. These values are observations, never grants or
+  authorization.
+
 - Not a session. The instance dies with the process; the next boot is a
   new instance with a new id and the same digest (unless the catalog
   changed).
+
+## Runtime and Platform status
+
+- Device Agent minimum: `1.32.0` (`ordax-runtime` package `0.4.9`).
+- The Runtime reader rejects stale/oversized/reparse-point snapshots and emits only the instance/session allowlist. Absence or invalid metadata is non-fatal to heartbeat.
+- Platform PR #479 is merged and production deployed. It removed the duplicate PostgreSQL heartbeat overloads and restored the combined `ordax_targets` projection.
+- The installed 1.31.0 agent remains compatible but does not publish these optional fields; the metadata appears after the 1.32.0 Runtime is released and installed.

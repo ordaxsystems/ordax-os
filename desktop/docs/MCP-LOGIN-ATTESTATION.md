@@ -6,9 +6,12 @@ segue desligada por padrão. Ligá-la é decisão do dono (D2).
 ## O que é
 
 O Desktop atesta o próprio login — conta autenticada e PIN desbloqueado — e
-publica o atestado em `desktop-health.json`. O Runtime o transporta no
-heartbeat/presence. O gateway o armazena, o projeta em `ordax_targets` e,
-só com a flag ligada, o exige antes de enfileirar qualquer ação de dispositivo.
+publica o atestado em `desktop-health.json`. O Device Agent 1.32.0 do
+`ordax-runtime` lê o snapshot canônico e encaminha apenas os campos permitidos
+no heartbeat autenticado já existente. O Platform armazena o estado na linha
+canônica de presença e o projeta em `ordax_targets`. Ele continua sendo
+observação: só vira pré-requisito de ação quando o dono habilita
+`PRODUCT_DESKTOP_LOGIN_REQUIRED`.
 
 ## Forma canônica — `ordax.desktop-session/1`
 
@@ -37,9 +40,13 @@ chave `session`, `null` no boot até o primeiro refresh).
   subjectFingerprint:null`. Um PIN ilegível é travado, nunca assumido
   desbloqueado.
 - **Cadência:** refresh no boot (após o host Native pronto), a cada 60 s e no
-  `show` da janela. Um logout vira `accountAuthenticated:false` em no máximo
-  60 s no arquivo; o gateway só aceita atestados com no máximo 10 min no
-  enqueue (flag ligada).
+  `show` da janela. Um logout vira `accountAuthenticated:false` no arquivo.
+  O Runtime só lê snapshots com `updatedAt` de até 180 s; a sessão só é
+  encaminhada quando `attestedAt` tem até 10 min. O gateway repete a validação
+  de forma independente antes de qualquer uso.
+- **Falha isolada:** arquivo ausente, stale ou inválido não derruba o heartbeat.
+  Metadados inválidos viram `null`; um bloco válido não é descartado porque o
+  outro bloco está inválido.
 - **Sem quebra:** com a flag desligada (padrão) nada muda no MCP. O atestado
   é só observação (`ordax_targets` passa a mostrar `desktop_session`).
 
@@ -49,25 +56,34 @@ chave `session`, `null` no boot até o primeiro refresh).
 |---|---|---|
 | Produzir | Desktop | `desktop/desktop-session.cjs` + `desktop/main.cjs` |
 | Publicar | Desktop | `desktop/desktop-health.cjs` (`session`) |
-| Transportar | Runtime | lê `desktop-health.json`, inclui `desktop_session` no heartbeat/presence — PR de follow-up, ver abaixo |
-| Armazenar/projetar | Gateway | migration `*_product_desktop_session_attestation_v1.sql`, `product_device_presence.ts`, `product_device_transport.ts`, `product_postgres_store.ts`, `mcp_http.ts` (`sanitizeTargets`) |
+| Transportar | Runtime 1.32.0 | `ordax_dev_agent/desktop_health_metadata.py` lê o snapshot limitado e encaminha `desktop_session` no heartbeat autenticado existente |
+| Armazenar/projetar | Platform | schema canônico único de heartbeat/presence e `ordax_targets`; PR #479 consolidou sessão + instância e removeu as assinaturas SQL concorrentes |
 | Fiscalizar | Gateway | `product_mcp_attested_device_action.ts` (flag `PRODUCT_DESKTOP_LOGIN_REQUIRED=enabled`) + `product_desktop_session.ts` (validador canônico) |
 
-## Follow-up obrigatório — Runtime
+## Runtime — integrado
 
-Sem ele o atestado nunca chega ao gateway: o Runtime precisa ler o bloco
-`session` de `%APPDATA%\OrdaX OS Desktop Dev\desktop-health.json` e incluí-lo
-como `desktop_session` no heartbeat e no presence POST, como está, sem
-inventar valores; ausente/inválido → `null`. Fica fora deste PR de propósito:
-o caminho de presence do Runtime está sendo mexido agora pelo PR do P0 #4
-(`feat/mcp-catalog-ssot-desktop-instance`); juntar os dois evita conflito de
-merge. O leitor do Runtime deve tolerar a chave `session` no snapshot (e as
-demais chaves futuras) — nunca validar o snapshot por contagem exata de chaves.
+O transporte está integrado em `ordax-runtime`:
+- Device Agent mínimo: `1.32.0`.
+- Distribuição Python: `0.4.9`.
+- Leitor: `ordax_dev_agent/desktop_health_metadata.py`.
+- O Runtime lê apenas o caminho fixo em `%APPDATA%`, limita o arquivo a 64 KiB,
+  rejeita reparse points/links, JSON duplicado, schema incorreto e snapshots
+  stale. Aceita chaves futuras no objeto raiz, mas só encaminha a allowlist.
+- `instance_id`, `catalog_digest` e `desktop_session` seguem juntos no
+  heartbeat autenticado existente; não há segundo endpoint, segundo SQL RPC,
+  token novo ou fonte paralela de autorização.
+- Runtime antigo, arquivo ausente ou metadados inválidos continuam operando:
+  os campos ausentes ficam `null`, sem tornar o device offline.
+
+A instalação da versão 1.32.0 é necessária para que os campos apareçam na
+presença real do dispositivo; o servidor permanece compatível com 1.31.0.
 
 ## Decisões pendentes do dono
 
 1. Ligar `PRODUCT_DESKTOP_LOGIN_REQUIRED` (login passa a ser pré-requisito)?
-2. Janela de frescor no enqueue: 10 min (proposto) ou outra?
-3. O PIN travado bloqueia o MCP junto com a conta deslogada, ou só a conta?
-4. O atestado vale para leituras também, ou só para writes? (MVP: todas as
-   device actions passam pelo handler atestado; discovery continua aberto.)
+   Continua desligada por padrão.
+2. O frescor efetivo está fixado em 10 min no gateway e no Runtime.
+3. O gate atual exige `account_authenticated=true` e sessão fresca. O campo
+   `pin_unlocked` é armazenado/projetado, mas ainda não é condição de bloqueio.
+4. Com a flag ligada, o gate atual cobre as device actions que passam pelo
+   handler atestado; discovery continua fora desse gate.
