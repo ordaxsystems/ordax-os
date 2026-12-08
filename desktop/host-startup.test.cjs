@@ -3,8 +3,8 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const http=require('node:http');
 const {runInNewContext}=require('node:vm');
-const {isReady,freePort,startHost,stopHost}=require('./host.cjs');
-const {DESKTOP_HEALTH_STAGES}=require('./desktop-health.cjs');
+const {isReady,freePort,startHost,stopHost,formatColdStartFailure}=require('./host.cjs');
+const {DESKTOP_HEALTH_STAGES,createDesktopHealthRecorder}=require('./desktop-health.cjs');
 const {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync}=require('node:fs');
 const {join}=require('node:path');
 const {tmpdir}=require('node:os');
@@ -671,7 +671,7 @@ test('failed Native boot reports which stage was reached and how many probes ran
   assert.equal(stages.length,1);
   assert.equal(stages[0].stage,'host-failed');
   assert.equal(stages[0].detail.mode,'installed');
-  assert.equal(stages[0].detail.stage,'not reached');
+  assert.equal(stages[0].detail.reached,'not reached');
   assert.equal(stages[0].detail.reason,'exited');
   assert.ok(Number.isInteger(stages[0].detail.probes));
 });
@@ -680,4 +680,101 @@ test('Native host stage observer must be a function when provided',async()=>{
   const tokens=hostTokens();
   await assert.rejects(startHost(hostOptions('missing',tokens,{onStage:'not-a-function'})),
     /stage observer must be a function/);
+});
+
+test('cold-start failure text names probes, deadline, silence and last heartbeat',()=>{
+  assert.equal(formatColdStartFailure({
+    mode:'installed-host',stage:'not reached',probes:171,seconds:60,
+    deadline:'absolute',childSilentSeconds:60,lastHeartbeat:null,
+  }), 'Canonical Native server not ready within bounded cold start (installed-host stage: not reached; probes=171; elapsed=60s; deadline=absolute; child silent 60s; last heartbeat: none)');
+  assert.match(formatColdStartFailure({
+    mode:'installed-host',stage:'ready',probes:12,seconds:45,
+    deadline:'ready-grace',childSilentSeconds:3,lastHeartbeat:'configure-server-start',
+  }), /deadline=ready-grace; child silent 3s; last heartbeat: configure-server-start\)$/);
+});
+
+test('failed Native boot reports the last child heartbeat and output in the host-failed stage',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'ordax-native-health-heartbeat-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const target=join(root,'tools','windows-emulator');
+  mkdirSync(target,{recursive:true});
+  writeFileSync(join(target,'desktop-native-server.mjs'),
+    'console.log("Desktop native heartbeat: configure-server-start after 12ms");\n' +
+    'console.log("custom child line for diagnostics");\n' +
+    'setTimeout(()=>process.exit(3),300);\n','utf8');
+  const stages=[];
+  await assert.rejects(startHost(hostOptions(root,hostTokens(),{
+    onStage:(stage,detail)=>stages.push({stage,detail}),
+  })),/Canonical Native server exited before HTTP readiness: 3/);
+  assert.equal(stages.length,1);
+  assert.equal(stages[0].stage,'host-failed');
+  assert.equal(stages[0].detail.reason,'exited');
+  assert.equal(stages[0].detail.deadline,null);
+  assert.equal(stages[0].detail.lastHeartbeat,'configure-server-start');
+  assert.ok(stages[0].detail.childOutputLines>=2,
+    'heartbeat and custom line are both counted');
+  assert.equal(stages[0].detail.lastChildLine,'custom child line for diagnostics');
+  assert.ok(Number.isInteger(stages[0].detail.seconds) && stages[0].detail.seconds>=0);
+});
+
+test('silent Native child triggers the cold-start watchdog log instead of failing silently',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'ordax-native-watchdog-'));
+  const marker=join(root,'native-child.pid');
+  const adapter=join(root,'system','adapters','desktop');
+  mkdirSync(adapter,{recursive:true});
+  writeFileSync(join(adapter,'owned-process-tree.cjs'),
+    "module.exports.stopOwnedWindowsProcessTree=pid=>{"+
+    "try{process.kill(pid,'SIGTERM');return true}catch{return false}};\n");
+  const target=join(root,'tools','windows-emulator');
+  mkdirSync(target,{recursive:true});
+  writeFileSync(join(target,'desktop-native-server.mjs'),
+    'import {writeFileSync} from "node:fs";\n' +
+    'writeFileSync('+JSON.stringify(marker)+',String(process.pid));\n' +
+    'setInterval(()=>{},1000);\n');
+  const logs=[];
+  let pid=null;
+  const controller=new AbortController();
+  t.after(()=>{
+    controller.abort();
+    if(pid){try{process.kill(pid,'SIGTERM');}catch{}}
+    rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+  });
+  const pending=startHost(hostOptions(root,hostTokens(),{
+    log:message=>logs.push(message),
+    signal:controller.signal,
+    coldStartWatchdogMs:200,
+  }));
+  for(let i=0;i<100 && !logs.some(line=>line.includes('cold start waiting'));i++){
+    if(require('node:fs').existsSync(marker))pid=Number(readFileSync(marker,'utf8'));
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  assert.ok(logs.some(line=>line.includes('cold start waiting')),
+    'a silent child must log its waiting state while the boot is still bounded');
+  assert.ok(logs.some(line=>/child silent \d+s; last heartbeat: none/.test(line)),
+    'the watchdog line names the silence and the missing heartbeat');
+  controller.abort();
+  await assert.rejects(pending,/Desktop Native startup cancelled by shutdown/);
+});
+
+test('failed Native boot publishes the heartbeat detail in the health snapshot',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'ordax-native-health-publish-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const target=join(root,'tools','windows-emulator');
+  mkdirSync(target,{recursive:true});
+  writeFileSync(join(target,'desktop-native-server.mjs'),
+    'console.log("Desktop native heartbeat: configure-server-start after 12ms");\n' +
+    'setTimeout(()=>process.exit(3),300);\n','utf8');
+  const health=createDesktopHealthRecorder({userData:root,
+    app:'OrdaX OS Desktop Dev',version:'0.1.0-alpha.21',pid:process.pid,log:()=>{}});
+  await assert.rejects(startHost(hostOptions(root,hostTokens(),{
+    onStage:(stage,detail)=>health.record(stage,detail),
+  })),/Canonical Native server exited before HTTP readiness: 3/);
+  const failed=health.getSnapshot().stages
+    .find(entry=>entry.stage==='host-failed');
+  assert.ok(failed,'host-failed must be published in the snapshot');
+  assert.equal(failed.lastHeartbeat,'configure-server-start');
+  assert.equal(failed.reached,'not reached');
+  assert.ok(failed.childOutputLines>=1);
+  assert.equal(failed.deadline,null);
+  assert.equal(failed.reason,'exited');
 });

@@ -7,6 +7,24 @@ const http = require('node:http');
 const { createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
 const { DESKTOP_HEALTH_STAGES } = require('./desktop-health.cjs');
 const { validateDesktopInstanceBinding } = require('./desktop-instance.cjs');
+// Cold-start heartbeat, one owner for the line format and the failure text.
+// On 07/12/2026 the installed Native child stayed silent for 60 s — no
+// output, no exit, no error — and the parent could not tell a blocked event
+// loop from an async stall. The child prints `Desktop native heartbeat:
+// <stage> after <ms>ms` at every boot stage (and `waiting <stage>` every
+// 5 s while a stage is still running); the parent parses the last stage
+// here and reports it in the failure, the stage detail and the log.
+const NATIVE_HEARTBEAT_LINE = /^Desktop native heartbeat: (?:waiting )?([A-Za-z0-9-]+) after \d+ms$/;
+const CHILD_LAST_LINE_MAX_CHARS = 200;
+// The failure text is the splash message and the BOOT_FAILED health detail
+// (truncated to 300 chars there), so the facts that identify the failure
+// come first and the canonical prefix never changes.
+function formatColdStartFailure({mode, stage, probes, seconds, deadline, childSilentSeconds, lastHeartbeat}) {
+  return 'Canonical Native server not ready within bounded cold start (' +
+    mode + ' stage: ' + stage +
+    '; probes=' + probes + '; elapsed=' + seconds + 's; deadline=' + deadline +
+    '; child silent ' + childSilentSeconds + 's; last heartbeat: ' + (lastHeartbeat ?? 'none') + ')';
+}
 function freePort() {
   return new Promise((resolve,reject) => {
     const server=net.createServer();
@@ -51,9 +69,11 @@ function hasHostExited(child) {
   return child.exitCode!==null || child.signalCode!==null;
 }
 async function startHost({root,template=root,stateDirectory,userData,log,builtAssetsRoot=null,
-  fileToken,localSessionToken,nativeSessionToken,diagnosticToken,deviceProfileToken,stateToken,networkToken,observationToken,surfaceReportToken,displayToken,localAiToken,sourceSha="",powerHelperPath=null,signal=null,onStage=null,instanceBinding=null}) {
+  fileToken,localSessionToken,nativeSessionToken,diagnosticToken,deviceProfileToken,stateToken,networkToken,observationToken,surfaceReportToken,displayToken,localAiToken,sourceSha="",powerHelperPath=null,signal=null,onStage=null,instanceBinding=null,coldStartWatchdogMs=15000}) {
   if(onStage!==null && typeof onStage!=='function')
     throw TypeError('Desktop Native host stage observer must be a function');
+  if(!Number.isSafeInteger(coldStartWatchdogMs) || coldStartWatchdogMs<=0)
+    throw TypeError('Desktop Native cold-start watchdog must be a positive number of milliseconds');
   // A health observer must never fail the boot. Stage names come from the
   // same desktop-health constants the recorder validates, so a bad name is
   // a programming error caught by tests, not a boot failure.
@@ -154,20 +174,55 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
   if(signal?.aborted)cancelPending();
   const startedAt=Date.now();
   let runtimeReadyAt=null;
-  child.stdout.on('data',b=>{
-    const line=String(b);
-    log('runtime: '+line.trim());
-    const ready=staticHost ? /Desktop native host ready on loopback/.test(line) :
-      /ready in/i.test(line);
-    if(runtimeReadyAt===null && ready){
-      runtimeReadyAt=Date.now();
-      log((staticHost?'Installed Native':'Vite fallback')+
-        ' listener-ready after '+Math.round((runtimeReadyAt-startedAt)/1000)+'s');
-      emitStage(DESKTOP_HEALTH_STAGES.HOST_LISTENER_READY,{mode,
-        seconds:Math.round((runtimeReadyAt-startedAt)/1000)});
+  // Child output is the only evidence of what the Native host did before a
+  // cold-start failure. Count every line, remember the last one and the last
+  // heartbeat stage, so the failure names the exact point the child reached.
+  let childOutputLines=0;
+  let lastChildOutputAt=startedAt;
+  let lastChildLine=null;
+  let lastHeartbeatStage=null;
+  const splitChildChunk=(buffer,remainder)=>{
+    const text=remainder.value+String(buffer);
+    const lines=text.split(/\r?\n/);
+    remainder.value=lines.pop();
+    return lines;
+  };
+  const observeChildLine=(line,fromStdout)=>{
+    const trimmed=line.trim();
+    if(!trimmed)return;
+    childOutputLines++;
+    lastChildOutputAt=Date.now();
+    lastChildLine=trimmed.slice(0,CHILD_LAST_LINE_MAX_CHARS);
+    if(fromStdout){
+      const heartbeat=NATIVE_HEARTBEAT_LINE.exec(trimmed);
+      if(heartbeat)lastHeartbeatStage=heartbeat[1];
     }
+    log('runtime: '+trimmed);
+  };
+  const stdoutRemainder={value:''};
+  const stderrRemainder={value:''};
+  const isReadyLine=(line)=>staticHost
+    ? /Desktop native host ready on loopback/.test(line)
+    : /ready in/i.test(line);
+  const markListenerReady=()=>{
+    runtimeReadyAt=Date.now();
+    log((staticHost?'Installed Native':'Vite fallback')+
+      ' listener-ready after '+Math.round((runtimeReadyAt-startedAt)/1000)+'s');
+    emitStage(DESKTOP_HEALTH_STAGES.HOST_LISTENER_READY,{mode,
+      seconds:Math.round((runtimeReadyAt-startedAt)/1000)});
+  };
+  child.stdout.on('data',b=>{
+    for(const line of splitChildChunk(b,stdoutRemainder)){
+      observeChildLine(line,true);
+      if(runtimeReadyAt===null && isReadyLine(line))markListenerReady();
+    }
+    // A ready marker without a trailing newline is still a ready host;
+    // the buffered fragment is logged when the line completes.
+    if(runtimeReadyAt===null && isReadyLine(stdoutRemainder.value))markListenerReady();
   });
-  child.stderr.on('data',b=>log('runtime: '+String(b).trim()));
+  child.stderr.on('data',b=>{
+    for(const line of splitChildChunk(b,stderrRemainder))observeChildLine(line,false);
+  });
   let launchError=null;
   child.on('error',e=>{
     launchError=e;
@@ -180,6 +235,33 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
   const processDeadline=startedAt+(staticHost?45000:120000);
   const absoluteDeadline=startedAt+(staticHost?60000:150000);
   let probes=0;
+  // The cold-start watchdog names the silence while it is happening: a
+  // future hang leaves one line per interval in desktop.log instead of a
+  // single failure 60 s later with no evidence in between. Deadlines are
+  // unchanged: 45 s process / 60 s absolute for the installed host.
+  let lastWatchdogLogAt=startedAt;
+  const flushChildRemainders=()=>{
+    for(const [remainder,fromStdout] of [[stdoutRemainder,true],[stderrRemainder,false]]){
+      if(remainder.value.trim())observeChildLine(remainder.value,fromStdout);
+      remainder.value='';
+    }
+  };
+  const deadlineKind=()=>runtimeReadyAt!==null
+    ? (Date.now()>=absoluteDeadline?'absolute':'ready-grace')
+    : (Date.now()>=absoluteDeadline?'absolute':'process');
+  const coldStartDetail=(reason,extra={})=>({
+    mode,
+    reached:runtimeReadyAt===null?'not reached':'ready',
+    probes,
+    reason,
+    seconds:Math.round((Date.now()-startedAt)/1000),
+    deadline:reason==='not-ready'?deadlineKind():null,
+    childOutputLines,
+    childSilentSeconds:Math.round((Date.now()-lastChildOutputAt)/1000),
+    lastHeartbeat:lastHeartbeatStage,
+    lastChildLine,
+    ...extra,
+  });
   try {
     while(!signal?.aborted && !hasHostExited(child) && launchError===null) {
       const deadline=runtimeReadyAt===null
@@ -197,11 +279,20 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
         return {child,url:'http://127.0.0.1:'+port,template,mode,instanceBinding:binding};
       }
       await new Promise(resolve=>setTimeout(resolve,350));
+      const silenceMs=Date.now()-lastChildOutputAt;
+      if(silenceMs>=coldStartWatchdogMs &&
+         Date.now()-lastWatchdogLogAt>=coldStartWatchdogMs){
+        lastWatchdogLogAt=Date.now();
+        log((staticHost?'Installed Native':'Vite fallback')+
+          ' cold start waiting: '+Math.round((Date.now()-startedAt)/1000)+
+          's elapsed; probes='+probes+'; child silent '+
+          Math.round(silenceMs/1000)+'s; last heartbeat: '+(lastHeartbeatStage??'none'));
+      }
     }
   } catch(error) {
-    emitStage(DESKTOP_HEALTH_STAGES.HOST_FAILED,{mode,
-      stage:runtimeReadyAt===null?'not reached':'ready',probes,
-      reason:'error',error:String(error?.message??error).slice(0,300)});
+    flushChildRemainders();
+    emitStage(DESKTOP_HEALTH_STAGES.HOST_FAILED,
+      coldStartDetail('error',{error:String(error?.message??error).slice(0,300)}));
     stopHost(child,template);
     throw error;
   } finally {
@@ -209,11 +300,12 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
   }
   const cancelled=signal?.aborted;
   const exited=hasHostExited(child);
-  emitStage(DESKTOP_HEALTH_STAGES.HOST_FAILED,{mode,
-    stage:runtimeReadyAt===null?'not reached':'ready',probes,
-    reason:cancelled?'cancelled':launchError?'launch-error':exited?'exited':'not-ready',
-    code:exited?(child.signalCode??child.exitCode??null):null,
-    launchCode:launchError?(launchError.code||'SPAWN_ERROR'):null});
+  flushChildRemainders();
+  const reason=cancelled?'cancelled':launchError?'launch-error':exited?'exited':'not-ready';
+  emitStage(DESKTOP_HEALTH_STAGES.HOST_FAILED,
+    coldStartDetail(reason,{
+      code:exited?(child.signalCode??child.exitCode??null):null,
+      launchCode:launchError?(launchError.code||'SPAWN_ERROR'):null}));
   stopHost(child,template);
   throw Error(cancelled
     ? 'Desktop Native startup cancelled by shutdown'
@@ -222,9 +314,14 @@ async function startHost({root,template=root,stateDirectory,userData,log,builtAs
     : exited
       ? 'Canonical Native server exited before HTTP readiness: '+
           (child.signalCode||child.exitCode)
-      : 'Canonical Native server not ready within bounded cold start ('+
-        (staticHost?'installed-host':'vite-fallback')+' stage: '+
-        (runtimeReadyAt===null?'not reached':'ready')+')');
+      : formatColdStartFailure({
+          mode:staticHost?'installed-host':'vite-fallback',
+          stage:runtimeReadyAt===null?'not reached':'ready',
+          probes,
+          seconds:Math.round((Date.now()-startedAt)/1000),
+          deadline:deadlineKind(),
+          childSilentSeconds:Math.round((Date.now()-lastChildOutputAt)/1000),
+          lastHeartbeat:lastHeartbeatStage}));
 }
 // Detect a Native host that dies after successful boot. Only the current host
 // can request recovery; deliberate shutdown, rollback and stale children cannot.
@@ -280,4 +377,4 @@ function stopHost(child,template=null) {
   try { child.kill('SIGTERM'); } catch {}
   return false;
 }
-module.exports={startHost,stopHost,freePort,isReady,watchHostAfterReady,canAutoRelaunchHost};
+module.exports={startHost,stopHost,freePort,isReady,watchHostAfterReady,canAutoRelaunchHost,formatColdStartFailure};
