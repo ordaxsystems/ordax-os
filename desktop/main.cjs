@@ -973,6 +973,14 @@ app.whenReady().then(async()=>{
       if(selected.trial) {
         confirmHealthy(userData,selected.sha);
         log('Desktop Dev candidate committed healthy: '+selected.sha);
+        // The commit rewrites the dev-update state, the single source of
+        // truth for activeSha; republish it now, or the snapshot keeps
+        // naming the previous build until the next boot.
+        try {
+          health.update({activeSha:readState(userData).activeSha??null});
+        }catch(error){
+          log('Desktop health active source unavailable: '+error.message);
+        }
         health.record(DESKTOP_HEALTH_STAGES.CANDIDATE_COMMITTED,{sha:selected.sha});
       }
       nativeSurfaceMounted=true;

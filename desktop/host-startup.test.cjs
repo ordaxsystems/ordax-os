@@ -528,6 +528,13 @@ test('Desktop health recorder is wired through the Electron boot path',()=>{
   assert.match(source,/health\?\.record\(DESKTOP_HEALTH_STAGES\.SHUTDOWN_REQUESTED,/);
   assert.match(source,/health\.update\(\{activeSha:readState\(userData\)\.activeSha\?\?null,/,
     'activeSha derives from the dev-update state, the single source of truth');
+  assert.equal((source.match(/health\.update\(\{activeSha:readState\(userData\)\.activeSha\?\?null/g)||[]).length,2,
+    'activeSha is republished from the dev-update state at boot and at candidate commit');
+  const confirmIndex=source.indexOf('confirmHealthy(userData,selected.sha);');
+  const republishIndex=source.indexOf('health.update({activeSha:readState(userData).activeSha??null});',confirmIndex);
+  const committedIndex=source.indexOf('health.record(DESKTOP_HEALTH_STAGES.CANDIDATE_COMMITTED,{sha:selected.sha});',confirmIndex);
+  assert.ok(confirmIndex!==-1&&republishIndex>confirmIndex&&committedIndex>republishIndex,
+    'the candidate commit republishes activeSha before recording the commit stage');
   assert.equal((source.match(/onStage:\(stage,detail\)=>health\.record\(stage,detail\)/g)||[]).length,2,
     'both candidate and rollback host boots report stages to the same recorder');
   assert.match(source,/health\.record\(DESKTOP_HEALTH_STAGES\.SURFACE_MOUNTED\)/);
