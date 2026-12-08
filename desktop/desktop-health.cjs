@@ -7,8 +7,9 @@
 // No second channel, no token: this snapshot never carries launch tokens,
 // observation tokens, cookies or any credential, only the app identity,
 // source SHAs, loopback host address, live window state, the login
-// attestation (account + PIN, subject as a SHA-256 fingerprint) and boot
-// stages with timestamps.
+// attestation (account + PIN, subject as a SHA-256 fingerprint), the
+// previous-instance unclean-shutdown report (instance id + last known
+// event, no credentials) and boot stages with timestamps.
 //
 // The window entry mirrors the Forge binding principle (instance + versioned
 // state): the live window is identified by its native handle, owning PID and
@@ -19,7 +20,7 @@
 // host.cjs or a test.
 const { join } = require('node:path');
 const { writeFileSync, renameSync, rmSync } = require('node:fs');
-const { validateDesktopInstanceBinding } = require('./desktop-instance.cjs');
+const { validateDesktopInstanceBinding, LEDGER_KINDS } = require('./desktop-instance.cjs');
 const { validateDesktopSession } = require('./desktop-session.cjs');
 
 const DESKTOP_HEALTH_SCHEMA = 'ordax.desktop-health/1';
@@ -47,6 +48,7 @@ const SURFACE_STATES = new Set(['starting', 'mounted', 'ready', 'failed']);
 const HOST_MODES = new Set(['installed', 'vite-fallback']);
 
 const SHA40 = /^[0-9a-f]{40}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const VERSION = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const LOOPBACK_URL = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/;
 const HWND = /^0x[0-9A-F]+$/;
@@ -137,6 +139,22 @@ function validateStage(value) {
   assertJsonSafe(detail);
   return Object.freeze({ stage: value.stage, at: value.at, ...detail });
 }
+// The previous-instance report is the boot-time verdict of
+// detectPreviousInstanceUnclean (desktop-main-heartbeat.cjs): null when
+// the previous instance ended cleanly or there was none, otherwise the
+// instance id plus the last event it is known to have written. It carries
+// no credential and no log line, only ids and timestamps.
+function validatePreviousInstanceUnclean(value) {
+  if (value === null) return null;
+  if (!isPlainObject(value) || Object.keys(value).length !== 4 ||
+      typeof value.instanceId !== 'string' || !UUID.test(value.instanceId) ||
+      typeof value.lastEventKind !== 'string' || !LEDGER_KINDS.has(value.lastEventKind) ||
+      !isIsoString(value.lastEventAt) || !isIsoString(value.detectedAt))
+    throw Error('Invalid Desktop previous instance report');
+  return Object.freeze({ instanceId: value.instanceId,
+    lastEventKind: value.lastEventKind, lastEventAt: value.lastEventAt,
+    detectedAt: value.detectedAt });
+}
 function validateDesktopHealth(value) {
   if (!isPlainObject(value) || value.schema !== DESKTOP_HEALTH_SCHEMA ||
       typeof value.app !== 'string' || !value.app ||
@@ -150,9 +168,9 @@ function validateDesktopHealth(value) {
       value.stages.length > DESKTOP_HEALTH_MAX_STAGES)
     throw Error('Invalid Desktop health snapshot');
   const keys = Object.keys(value);
-  if (keys.length !== 14 || !['schema', 'app', 'version', 'pid', 'activeSha',
+  if (keys.length !== 15 || !['schema', 'app', 'version', 'pid', 'activeSha',
     'sourceSha', 'host', 'native', 'surface', 'window', 'instance', 'session',
-    'stages', 'updatedAt'].every(k => keys.includes(k)))
+    'previousInstanceUnclean', 'stages', 'updatedAt'].every(k => keys.includes(k)))
     throw Error('Invalid Desktop health snapshot');
   return Object.freeze({
     schema: DESKTOP_HEALTH_SCHEMA,
@@ -167,6 +185,7 @@ function validateDesktopHealth(value) {
     window: validateWindow(value.window),
     instance: validateDesktopInstanceBinding(value.instance),
     session: validateDesktopSession(value.session),
+    previousInstanceUnclean: validatePreviousInstanceUnclean(value.previousInstanceUnclean),
     stages: Object.freeze(value.stages.map(validateStage)),
     updatedAt: value.updatedAt,
   });
@@ -207,6 +226,7 @@ function createDesktopHealthRecorder({
     window: null,
     instance: null,
     session: null,
+    previousInstanceUnclean: null,
     stages: [],
     updatedAt: new Date(now()).toISOString(),
   };
@@ -296,6 +316,7 @@ function createDesktopHealthRecorder({
       ['window', validateWindow],
       ['instance', validateDesktopInstanceBinding],
       ['session', validateDesktopSession],
+      ['previousInstanceUnclean', validatePreviousInstanceUnclean],
     ]) {
       if (!(key in patch)) continue;
       try {
@@ -307,7 +328,7 @@ function createDesktopHealthRecorder({
     }
     const unknown = Object.keys(patch).filter(key =>
       !['activeSha', 'sourceSha', 'host', 'native', 'surface', 'window',
-        'instance', 'session'].includes(key));
+        'instance', 'session', 'previousInstanceUnclean'].includes(key));
     if (unknown.length) log('Desktop health update ignored unknown fields: ' + unknown.join(','));
     if (!changed) return false;
     return write();
@@ -333,5 +354,6 @@ module.exports = {
   DESKTOP_HEALTH_MAX_STAGES,
   DESKTOP_HEALTH_STAGES,
   validateDesktopHealth,
+  validatePreviousInstanceUnclean,
   createDesktopHealthRecorder,
 };

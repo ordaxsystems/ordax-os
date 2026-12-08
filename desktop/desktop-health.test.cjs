@@ -67,6 +67,7 @@ test('Desktop health recorder publishes version, SHAs, host and boot stages with
   assert.deepEqual(published.surface, { state: 'ready' });
   assert.equal(published.window, null);
   assert.equal(published.instance, null);
+  assert.equal(published.previousInstanceUnclean, null);
   assert.deepEqual(published.stages.map(entry => entry.stage),
     ['boot-start', 'surface-ready']);
   assert.ok(published.stages.every(entry => entry.at === '2026-12-07T10:00:00.000Z'));
@@ -104,6 +105,26 @@ test('Desktop health recorder publishes the login attestation', t => {
   assert.equal(health.update({ session: { ...session, email: 'owner@example.invalid' } }), false);
   assert.deepEqual(read().session, session,
     'personal data never reaches the snapshot');
+});
+
+test('Desktop health recorder publishes the previous instance unclean report', t => {
+  const { health, read } = recorder(t);
+  assert.equal(health.record(DESKTOP_HEALTH_STAGES.BOOT_START), true);
+  assert.equal(read().previousInstanceUnclean, null);
+  const report = { instanceId: 'eeb7aa0e-80da-46b9-bcef-b5f8634e1c61',
+    lastEventKind: 'host-bound', lastEventAt: '2026-12-07T23:46:02.000Z',
+    detectedAt: '2026-12-08T06:00:00.000Z' };
+  assert.equal(health.update({ previousInstanceUnclean: report }), true);
+  assert.deepEqual(read().previousInstanceUnclean, report);
+  assert.equal(health.update({ previousInstanceUnclean: { ...report, instanceId: 'no' } }), false);
+  assert.deepEqual(read().previousInstanceUnclean, report,
+    'a bad report never replaces the good one');
+  assert.equal(health.update({ previousInstanceUnclean: { ...report, lastEventKind: 'crashed' } }), false);
+  assert.deepEqual(read().previousInstanceUnclean, report,
+    'only a real ledger kind is accepted');
+  assert.equal(health.update({ previousInstanceUnclean: null }), true);
+  assert.equal(read().previousInstanceUnclean, null,
+    'a clean boot clears the report');
 });
 
 test('Desktop health recorder carries the live window snapshot on every write', t => {
@@ -167,7 +188,8 @@ test('Desktop health validation rejects tampered snapshots and bad window handle
     schema: DESKTOP_HEALTH_SCHEMA, app: 'OrdaX OS Desktop Dev',
     version: '0.1.0-alpha.21', pid: 8024, activeSha: SHA, sourceSha: null,
     host: null, native: { state: 'starting' }, surface: { state: 'starting' },
-    window: WINDOW, instance: null, session: null, stages: [],
+    window: WINDOW, instance: null, session: null,
+    previousInstanceUnclean: null, stages: [],
     updatedAt: '2026-12-07T10:00:00.000Z',
   };
   assert.deepEqual(validateDesktopHealth(valid), valid);
@@ -207,6 +229,23 @@ test('Desktop health validation rejects tampered snapshots and bad window handle
   }).session, { schema: 'ordax.desktop-session/1',
     accountAuthenticated: true, pinUnlocked: false,
     subjectFingerprint: 'c'.repeat(64), attestedAt: '2026-12-07T10:00:00.000Z' });
+  assert.throws(() => validateDesktopHealth({
+    ...valid, previousInstanceUnclean: { instanceId: 'no',
+      lastEventKind: 'host-bound', lastEventAt: '2026-12-07T23:46:02.000Z',
+      detectedAt: '2026-12-08T06:00:00.000Z' },
+  }));
+  assert.throws(() => validateDesktopHealth({
+    ...valid, previousInstanceUnclean: { instanceId: 'eeb7aa0e-80da-46b9-bcef-b5f8634e1c61',
+      lastEventKind: 'crashed', lastEventAt: '2026-12-07T23:46:02.000Z',
+      detectedAt: '2026-12-08T06:00:00.000Z' },
+  }));
+  assert.deepEqual(validateDesktopHealth({
+    ...valid, previousInstanceUnclean: { instanceId: 'eeb7aa0e-80da-46b9-bcef-b5f8634e1c61',
+      lastEventKind: 'host-bound', lastEventAt: '2026-12-07T23:46:02.000Z',
+      detectedAt: '2026-12-08T06:00:00.000Z' },
+  }).previousInstanceUnclean, { instanceId: 'eeb7aa0e-80da-46b9-bcef-b5f8634e1c61',
+    lastEventKind: 'host-bound', lastEventAt: '2026-12-07T23:46:02.000Z',
+    detectedAt: '2026-12-08T06:00:00.000Z' });
 });
 
 test('Desktop health constructor fails fast on programming errors, not in production', t => {
