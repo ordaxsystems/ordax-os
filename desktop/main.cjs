@@ -11,6 +11,7 @@ const { chooseBootVersion, confirmHealthy, rejectCandidate, stageMain, desktopFi
 const { startHost, stopHost, watchHostAfterReady, canAutoRelaunchHost } = require('./host.cjs');
 const { createDesktopHealthRecorder, DESKTOP_HEALTH_STAGES } = require('./desktop-health.cjs');
 const { createDesktopInstance } = require('./desktop-instance.cjs');
+const { createDesktopMainHeartbeat, detectPreviousInstanceUnclean } = require('./desktop-main-heartbeat.cjs');
 const { createDesktopSessionAttestation } = require('./desktop-session.cjs');
 const { readDesktopWindowLayout,desktopMinimumWindowSize,
   reconcileDesktopWindowDisplayChange,readDesktopWindowPreference,
@@ -19,7 +20,7 @@ const { readDesktopWindowLayout,desktopMinimumWindowSize,
 const { verifyBundledNativeReceipt } = require('./native-build.cjs');
 const { resolveInstalledPowerHelper } = require('./power-helper.cjs');
 const { isTrustedNativeRequest,isNativeStateRoute } = require('./native-grant-frame.cjs');
-let window=null, runtime=null, stream=null, browserHost=null, backgroundLifecycle=null, nativeSurfaceMounted=false, initialUpdateTimer=null, updateTimer=null, activationTimer=null, sessionRefreshTimer=null, staging=false, idleActivation=null, health=null, instance=null;
+let window=null, runtime=null, stream=null, browserHost=null, backgroundLifecycle=null, nativeSurfaceMounted=false, initialUpdateTimer=null, updateTimer=null, activationTimer=null, sessionRefreshTimer=null, staging=false, idleActivation=null, health=null, instance=null, mainHeartbeat=null;
 let quitting=false,disarmNativeHostExit=null;
 let nativeShutdownRetryTimer=null,nativeShutdownRetryCount=0;
 const nativeBootAbort=new AbortController();
@@ -647,6 +648,7 @@ app.on('before-quit',event=>{
   quitting=true;
   let nativeStopConfirmed=true;
   runDesktopShutdownStages([
+    ['stop-main-heartbeat',()=>{mainHeartbeat?.stop();mainHeartbeat=null;}],
     ['abort-native-boot',()=>nativeBootAbort.abort()],
     ['disarm-native-watch',()=>{
       disarmNativeHostExit?.();disarmNativeHostExit=null;
@@ -726,6 +728,33 @@ app.whenReady().then(async()=>{
     health.update({instance: instance.getBinding()});
   } catch (error) {
     log('Desktop instance unavailable: ' + error.message);
+  }
+  // The main process itself needs a pulse in desktop.log: a missing pulse
+  // after a missing instance-ended is the only evidence of an unclean
+  // death. Detection and heartbeat are observability only and must never
+  // fail the boot.
+  try {
+    const previous=detectPreviousInstanceUnclean({userData,
+      currentInstanceId:instance?.instanceId??null,log});
+    if(previous.unclean){
+      log('Desktop previous instance ended without shutdown: instance='+
+        previous.instanceId+' lastEvent='+previous.lastEventKind+
+        ' at='+previous.lastEventAt);
+      health.update({previousInstanceUnclean:{
+        instanceId:previous.instanceId,lastEventKind:previous.lastEventKind,
+        lastEventAt:previous.lastEventAt,detectedAt:previous.detectedAt}});
+    }else{
+      log('Desktop previous instance check: '+previous.reason);
+    }
+  } catch (error) {
+    log('Desktop previous instance check unavailable: ' + error.message);
+  }
+  try {
+    mainHeartbeat=createDesktopMainHeartbeat({log,
+      instanceId:instance?.instanceId??null,pid:process.pid});
+    mainHeartbeat.start();
+  } catch (error) {
+    log('Desktop main heartbeat unavailable: ' + error.message);
   }
   // Restore the same OS-owned window across restarts. The current screen
   // work areas clamp saved positions after resolution or monitor changes.
