@@ -292,6 +292,24 @@
       "cp",
       "chmod"
     ],
+    "boot_status_helper": {
+      "source": "bootstrap/initramfs/boot_status.sh",
+      "runtime_path": "/sbin/ordax-boot-status",
+      "retained_runtime_path": "/run/ordax/bootstrap-tools/ordax-boot-status",
+      "logging_sink": "/dev/kmsg",
+      "kernel_log_priority": 5,
+      "direct_qemu_console_loglevel": 6,
+      "required_busybox_applets": [
+        "echo"
+      ],
+      "kernel_console_fanout": true,
+      "shared_consumers": [
+        "bootstrap/initramfs/portable_init.sh",
+        "bootstrap/stable-base/ordax-stable-init"
+      ],
+      "retained_across_switch_root": true,
+      "non_boot_critical": true
+    },
     "state_image_growth": {
       "helper_source": "bootstrap/initramfs/grow_ext4.c",
       "helper_runtime_path": "/sbin/ordax-grow-ext4",

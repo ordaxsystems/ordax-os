@@ -15,6 +15,8 @@ PORTABLE_MOUNT_HELPER = (ROOT / "bootstrap/initramfs/portable_mount.c").read_tex
 PORTABLE_CAPSULE_VERIFY = (ROOT / "bootstrap/initramfs/portable_capsule_verify.sh").read_text(encoding="utf-8")
 PORTABLE_BASE_VERIFY = (ROOT / "bootstrap/initramfs/portable_base_verify.sh").read_text(encoding="utf-8")
 PORTABLE_INIT = (ROOT / "bootstrap/initramfs/portable_init.sh").read_text(encoding="utf-8")
+BOOT_STATUS_HELPER = (ROOT / "bootstrap/initramfs/boot_status.sh").read_text(encoding="utf-8")
+STABLE_INIT = (ROOT / "bootstrap/stable-base/ordax-stable-init").read_text(encoding="utf-8")
 GROWTH_PROOF = (ROOT / "bootstrap/initramfs/prove_ext4_growth.sh").read_text(encoding="utf-8")
 STATE_IMAGE_GROWTH_PROOF = (ROOT / "bootstrap/initramfs/prove_state_image_growth.sh").read_text(encoding="utf-8")
 INITRAMFS_WORKFLOW = (ROOT / ".github/workflows/initramfs-candidate.yml").read_text(encoding="utf-8")
@@ -492,14 +494,20 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertIn("st.st_size > 0", gate)
         self.assertNotIn("lstat(path, &st)", gate)
 
-    def test_portable_v2_candidate_pid1_has_valid_posix_shell_syntax(self):
-        result = subprocess.run(
-            ["sh", "-n", str(ROOT / "bootstrap/initramfs/portable_init.sh")],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+    def test_portable_v2_candidate_pid1_and_shared_boot_status_helper_have_valid_posix_shell_syntax(self):
+        for path in (
+            ROOT / "bootstrap/initramfs/portable_init.sh",
+            ROOT / "bootstrap/initramfs/boot_status.sh",
+            ROOT / "bootstrap/stable-base/ordax-stable-init",
+        ):
+            with self.subTest(path=str(path)):
+                result = subprocess.run(
+                    ["sh", "-n", str(path)],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
             'mount -o bind,ro "$NEWROOT/run/ordax/lower/capsule/bootstrap" "$NEWROOT/ordax/bootstrap"',
             PORTABLE_INIT,
@@ -546,6 +554,23 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertFalse(pid1["pid1_promotion_allowed"])
         self.assertFalse(pid1["physical_boot_authorized"])
 
+        boot_status = portable["boot_status_helper"]
+        self.assertEqual(boot_status["source"], "bootstrap/initramfs/boot_status.sh")
+        self.assertEqual(boot_status["runtime_path"], "/sbin/ordax-boot-status")
+        self.assertEqual(
+            boot_status["retained_runtime_path"],
+            "/run/ordax/bootstrap-tools/ordax-boot-status",
+        )
+        self.assertEqual(boot_status["logging_sink"], "/dev/kmsg")
+        self.assertEqual(boot_status["kernel_log_priority"], 5)
+        self.assertEqual(boot_status["direct_qemu_console_loglevel"], 6)
+        self.assertEqual(boot_status["required_busybox_applets"], ["echo"])
+        self.assertTrue(boot_status["kernel_console_fanout"])
+        self.assertTrue(boot_status["retained_across_switch_root"])
+        self.assertTrue(boot_status["non_boot_critical"])
+        self.assertIn('boot_status_install = rootfs / "sbin" / "ordax-boot-status"', BUILDER)
+        self.assertIn('"portable_boot_status_helper": {', BUILDER)
+
         self.assertIn('resolve_portable_devices /sys/block /dev', PORTABLE_INIT)
         self.assertIn('blkid "$device"', PORTABLE_INIT)
         self.assertIn('LABEL="ORDAX-ESP"', PORTABLE_INIT)
@@ -590,6 +615,66 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertNotIn('ordax-portable-init', INIT)
         self.assertIn('findfs LABEL=ORDAX', INIT)
         self.assertNotIn('findfs LABEL=ORDAX-DATA', INIT)
+
+    def test_portable_and_stable_pid1_share_one_kernel_console_boot_status_helper(self):
+        boot_status = CONTRACT["portable_v2_prerequisites"]["boot_status_helper"]
+        self.assertEqual(boot_status["shared_consumers"], [
+            "bootstrap/initramfs/portable_init.sh",
+            "bootstrap/stable-base/ordax-stable-init",
+        ])
+        self.assertIn('if [ ! -c /dev/kmsg ]; then', BOOT_STATUS_HELPER)
+        self.assertIn('echo "<5>$message" >/dev/kmsg', BOOT_STATUS_HELPER)
+        self.assertNotIn("printf", BOOT_STATUS_HELPER)
+        self.assertIn('CONFIG_ECHO": "y"', BUILDER)
+        self.assertIn('"echo"', BUILDER)
+        self.assertIn('>/dev/console 2>&1 || :', BOOT_STATUS_HELPER)
+
+        self.assertIn(
+            'RUNTIME_BOOT_STATUS_HELPER=/run/ordax/bootstrap-tools/ordax-boot-status',
+            PORTABLE_INIT,
+        )
+        self.assertIn(
+            '/bin/busybox cp /sbin/ordax-boot-status "$RUNTIME_BOOT_STATUS_HELPER"',
+            PORTABLE_INIT,
+        )
+        self.assertIn(
+            '/bin/busybox chmod 0555 "$RUNTIME_BOOT_STATUS_HELPER"',
+            PORTABLE_INIT,
+        )
+        self.assertNotRegex(PORTABLE_INIT, r'(?m)^\s*echo "ORDAX_')
+        self.assertIn(
+            '/sbin/ordax-boot-status "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED" || true',
+            PORTABLE_INIT,
+        )
+        dev_move = 'mount --move /dev "$NEWROOT/dev" || rescue "cannot move /dev"'
+        handoff_marker = '/sbin/ordax-boot-status "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED" || true'
+        switch_root = 'exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init'
+        self.assertLess(PORTABLE_INIT.index(handoff_marker), PORTABLE_INIT.index(dev_move))
+        self.assertLess(PORTABLE_INIT.index(dev_move), PORTABLE_INIT.index(switch_root))
+        qemu_boot = (ROOT / "bootstrap/portable-v2/qemu_boot.py").read_text(encoding="utf-8")
+        self.assertIn("loglevel=6", qemu_boot)
+        self.assertIn(
+            '/sbin/ordax-boot-status "ORDAX_PORTABLE_ACTIVATION_STATE_DURABLE=YES" || true',
+            PORTABLE_INIT,
+        )
+        self.assertIn(
+            '/sbin/ordax-boot-status "$STATE_LOOP_RECORD" || true',
+            PORTABLE_INIT,
+        )
+
+        self.assertIn(
+            'BOOT_STATUS_HELPER=/run/ordax/bootstrap-tools/ordax-boot-status',
+            STABLE_INIT,
+        )
+        self.assertNotRegex(STABLE_INIT, r'(?m)^\s*echo "ORDAX_')
+        self.assertIn(
+            '"$BOOT_STATUS_HELPER" "ORDAX_STABLE_INIT_HANDOFF=VERIFIED" || true',
+            STABLE_INIT,
+        )
+        self.assertIn(
+            '"$BOOT_STATUS_HELPER" "ORDAX_LOCAL_AI_BACKEND=STARTED" || true',
+            STABLE_INIT,
+        )
 
     def test_physical_use_remains_fail_closed(self):
         self.assertFalse(CONTRACT["build"]["physical_artifact_authorized"])

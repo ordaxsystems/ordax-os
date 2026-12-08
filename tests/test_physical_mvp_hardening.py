@@ -35,8 +35,9 @@ class PhysicalMvpHardeningTests(unittest.TestCase):
     def test_portable_boot_keeps_serial_and_physical_console_with_distinct_normal_and_recovery_policy(self):
         normal = NORMAL_BOOT.read_text(encoding="utf-8")
         recovery = RECOVERY_BOOT.read_text(encoding="utf-8")
-        self.assertIn("console=tty0 console=ttyS0,115200n8", normal)
-        self.assertLess(normal.index("console=tty0"), normal.index("console=ttyS0,115200n8"))
+        # tty0 last binds /dev/console to the physical virtual terminal.
+        self.assertIn("console=ttyS0,115200n8 console=tty0", normal)
+        self.assertLess(normal.index("console=ttyS0,115200n8"), normal.index("console=tty0"))
         self.assertIn("rdinit=/sbin/ordax-portable-init", normal)
         self.assertNotIn("quiet", normal)
         self.assertIn("loglevel=7", normal)

@@ -57,3 +57,22 @@ The pipeline may not silently rebuild or mutate the archive during assembly. If 
 ## Promotion gate
 
 A successful CI build is still a candidate until the build environment is pinned and the resulting kernel + initramfs pair passes disposable boot tests. No OrdaX physical-media writer or destructive provisioning path exists after ADR-032.
+
+
+## Shared boot-status console fan-out
+
+Portable v2 PID1 and Stable Init use one source-controlled helper:
+bootstrap/initramfs/boot_status.sh. The canonical initramfs builder installs
+it as /sbin/ordax-boot-status. Portable PID1 copies those exact bytes to
+/run/ordax/bootstrap-tools/ordax-boot-status before switch_root; Stable Init
+consumes that retained copy rather than carrying a second logger.
+
+The helper writes machine-readable boot markers to /dev/kmsg at notice
+priority (5), which remains visible with the direct-QEMU console loglevel
+of 6. Linux printk fans those messages out to registered consoles, so the
+physical tty0 remains last and owns /dev/console, while serial ttyS0 remains
+available to capture CI/QEMU proof markers. Portable PID1 keeps devtmpfs at
+/dev until its final markers are emitted, then moves that same mount into
+Stable Base immediately before switch_root. Failure to publish a marker is
+reported to /dev/console and is non-boot-critical; QEMU/UEFI proof still fails
+when required serial markers are absent.
