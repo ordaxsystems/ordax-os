@@ -6,8 +6,9 @@
 // through it the MCP) reads that file with its existing computer file tools.
 // No second channel, no token: this snapshot never carries launch tokens,
 // observation tokens, cookies or any credential, only the app identity,
-// source SHAs, loopback host address, live window state and boot stages
-// with timestamps.
+// source SHAs, loopback host address, live window state, the login
+// attestation (account + PIN, subject as a SHA-256 fingerprint) and boot
+// stages with timestamps.
 //
 // The window entry mirrors the Forge binding principle (instance + versioned
 // state): the live window is identified by its native handle, owning PID and
@@ -19,6 +20,7 @@
 const { join } = require('node:path');
 const { writeFileSync, renameSync, rmSync } = require('node:fs');
 const { validateDesktopInstanceBinding } = require('./desktop-instance.cjs');
+const { validateDesktopSession } = require('./desktop-session.cjs');
 
 const DESKTOP_HEALTH_SCHEMA = 'ordax.desktop-health/1';
 const DESKTOP_HEALTH_FILENAME = 'desktop-health.json';
@@ -148,9 +150,9 @@ function validateDesktopHealth(value) {
       value.stages.length > DESKTOP_HEALTH_MAX_STAGES)
     throw Error('Invalid Desktop health snapshot');
   const keys = Object.keys(value);
-  if (keys.length !== 13 || !['schema', 'app', 'version', 'pid', 'activeSha',
-    'sourceSha', 'host', 'native', 'surface', 'window', 'instance', 'stages',
-    'updatedAt'].every(k => keys.includes(k)))
+  if (keys.length !== 14 || !['schema', 'app', 'version', 'pid', 'activeSha',
+    'sourceSha', 'host', 'native', 'surface', 'window', 'instance', 'session',
+    'stages', 'updatedAt'].every(k => keys.includes(k)))
     throw Error('Invalid Desktop health snapshot');
   return Object.freeze({
     schema: DESKTOP_HEALTH_SCHEMA,
@@ -164,6 +166,7 @@ function validateDesktopHealth(value) {
     surface: validateStateField(value.surface, SURFACE_STATES, 'surface'),
     window: validateWindow(value.window),
     instance: validateDesktopInstanceBinding(value.instance),
+    session: validateDesktopSession(value.session),
     stages: Object.freeze(value.stages.map(validateStage)),
     updatedAt: value.updatedAt,
   });
@@ -203,6 +206,7 @@ function createDesktopHealthRecorder({
     surface: { state: 'starting' },
     window: null,
     instance: null,
+    session: null,
     stages: [],
     updatedAt: new Date(now()).toISOString(),
   };
@@ -251,9 +255,13 @@ function createDesktopHealthRecorder({
       log('Desktop health stage ignored: ' + String(stage));
       return false;
     }
+    // The stage name and timestamp are authoritative: a detail key must
+    // never clobber them. The host-failed detail used to carry its own
+    // `stage` field ('not reached'), which overwrote the stage name and
+    // silently dropped every real host failure from the snapshot.
     let entry;
     try {
-      entry = validateStage({ stage, at: isoNow(), ...(isPlainObject(detail) ? detail : {}) });
+      entry = validateStage({ ...(isPlainObject(detail) ? detail : {}), stage, at: isoNow() });
     } catch (error) {
       log('Desktop health stage ignored: ' + String(error?.message ?? error));
       return false;
@@ -287,6 +295,7 @@ function createDesktopHealthRecorder({
       ['surface', value => validateStateField(value, SURFACE_STATES, 'surface')],
       ['window', validateWindow],
       ['instance', validateDesktopInstanceBinding],
+      ['session', validateDesktopSession],
     ]) {
       if (!(key in patch)) continue;
       try {
@@ -298,7 +307,7 @@ function createDesktopHealthRecorder({
     }
     const unknown = Object.keys(patch).filter(key =>
       !['activeSha', 'sourceSha', 'host', 'native', 'surface', 'window',
-        'instance'].includes(key));
+        'instance', 'session'].includes(key));
     if (unknown.length) log('Desktop health update ignored unknown fields: ' + unknown.join(','));
     if (!changed) return false;
     return write();

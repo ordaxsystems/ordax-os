@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -214,4 +215,75 @@ test("source-only system middleware denies path escapes and unsupported files", 
   assert.equal((await fetch(base+"/system/contracts/.env")).status,404);
   assert.equal((await fetch(base+"/system/contracts/%5c..%5cproof.json")).status,404);
   assert.equal((await fetch(base+"/__ordax/native/update")).status,418);
+});
+
+test("installed Native host prints a cold-start heartbeat before the ready line", { timeout: 60000 }, async t => {
+  // The 07/12/2026 boot failed with the child silent for 60 s. The heartbeat
+  // stages are the only evidence of how far the child got before listen.
+  const root = resolve(import.meta.dirname, "../..");
+  const dir = mkdtempSync(join(tmpdir(), "ordax-native-heartbeat-"));
+  const built = join(dir, "built");
+  mkdirSync(join(built, "system", "composition", "native"), { recursive: true });
+  mkdirSync(join(built, "assets"));
+  writeFileSync(join(built, "system", "composition", "native", "index.html"),
+    "<!doctype html><title>Verified compiled Native</title>");
+  writeFileSync(join(built, "assets", "index-aBc123.js"), "export const ready = true;");
+  const probe = createServer();
+  await new Promise(resolve => probe.listen(0, "127.0.0.1", resolve));
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const child = spawn(process.execPath, [
+    join(root, "tools", "windows-emulator", "desktop-native-server.mjs"),
+  ], {
+    cwd: root,
+    env: {
+      ...process.env, ...tokens,
+      ORDAX_DESKTOP_HOST: "1", ORDAX_DESKTOP_UPDATE_USER_DATA: dir,
+      ORDAX_DESKTOP_ASSETS_ROOT: built,
+      ORDAX_DESKTOP_COMPONENT_VERIFIER_ROOT: root,
+      ORDAX_DESKTOP_LOCAL_AI_ROOT: join(dir, "missing-local-ai-runtime"),
+      ORDAX_EMULATOR_PORT: String(port),
+      ORDAX_EMULATOR_STATE_DIR: join(dir, "state"),
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "", stderr = "";
+  child.stdout.on("data", b => { stdout += String(b); });
+  child.stderr.on("data", b => { stderr += String(b); });
+  t.after(() => {
+    try { child.kill("SIGTERM"); } catch {}
+    try { child.kill("SIGKILL"); } catch {}
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const ready = await new Promise(resolve => {
+    const timer = setTimeout(() => resolve(false), 45000);
+    const check = () => {
+      if (stdout.includes("Desktop native host ready on loopback")) {
+        clearTimeout(timer);
+        resolve(true);
+      } else {
+        setTimeout(check, 100);
+      }
+    };
+    child.once("exit", () => { clearTimeout(timer); resolve(false); });
+    check();
+  });
+  assert.equal(ready, true, "child must reach ready; stderr: " + stderr.slice(0, 500));
+  const lines = stdout.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const stages = lines
+    .filter(l => l.startsWith("Desktop native heartbeat: "))
+    .map(l => l.replace(/^Desktop native heartbeat: (?:waiting )?/, "").replace(/ after \d+ms$/, ""));
+  const expected = ["start", "gateway-url-read", "configure-server-start", "configure-server-done", "listen-start"];
+  let at = 0;
+  for (const stage of stages) {
+    if (stage === expected[at]) at++;
+  }
+  assert.equal(at, expected.length,
+    "heartbeat stages must fire in order, got: " + stages.join(","));
+  assert.ok(lines.includes("Desktop native host ready on loopback"));
+  child.kill("SIGTERM");
+  await new Promise(resolve => {
+    const timer = setTimeout(resolve, 5000);
+    child.once("exit", () => { clearTimeout(timer); resolve(); });
+  });
 });
