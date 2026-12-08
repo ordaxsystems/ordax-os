@@ -115,7 +115,7 @@ class KernelAuthenticationGateTests(unittest.TestCase):
             self.load()
         with self.assertRaisesRegex(BUILDER.BuildError, "requires a signed upstream OpenPGP policy"):
             BUILDER.authenticate_upstream_archive(
-                self.source, self.work / "linux-6.6.52.tar.xz", Path(self.tmp.name)
+                self.source, Path(self.tmp.name) / "linux-6.6.52.tar.xz", Path(self.tmp.name)
             )
 
     def test_pinned_authentication_input_reuses_cache_without_network(self):
