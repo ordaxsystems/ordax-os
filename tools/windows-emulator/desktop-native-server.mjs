@@ -9,6 +9,39 @@ import { resolve, join, sep, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nativeEmulatorPlugin } from "./native-host.mjs";
 
+// Cold-start heartbeat. On 07/12/2026 the installed Native child stayed
+// silent for 60 s — no output, no exit, no error — and the parent could not
+// tell a blocked event loop from an async stall. Every boot stage writes one
+// timestamped line to stdout, which the parent logs as `runtime: ...`; a
+// 5 s watchdog line proves the loop is alive while a stage is still
+// running. Heartbeat output never fails the boot: a dead stdout is ignored.
+const HEARTBEAT_PREFIX = "Desktop native heartbeat: ";
+const HEARTBEAT_INTERVAL_MS = 5000;
+function createNativeHeartbeat() {
+  const startedAt = Date.now();
+  let lastStage = "start";
+  let timer = null;
+  const emit = (stage) => {
+    lastStage = stage;
+    try {
+      process.stdout.write(`${HEARTBEAT_PREFIX}${stage} after ${Date.now() - startedAt}ms\n`);
+    } catch {}
+  };
+  const startWatchdog = () => {
+    if (timer !== null) return;
+    timer = setInterval(() => {
+      try {
+        process.stdout.write(`${HEARTBEAT_PREFIX}waiting ${lastStage} after ${Date.now() - startedAt}ms\n`);
+      } catch {}
+    }, HEARTBEAT_INTERVAL_MS);
+    timer.unref?.();
+  };
+  const stop = () => {
+    if (timer !== null) { clearInterval(timer); timer = null; }
+  };
+  return Object.freeze({ emit, startWatchdog, stop });
+}
+
 const TYPE = Object.freeze({
   ".mjs":"text/javascript; charset=utf-8", ".js":"text/javascript; charset=utf-8",
   ".css":"text/css; charset=utf-8", ".json":"application/json; charset=utf-8",
@@ -58,7 +91,7 @@ export function createDesktopStaticMiddleware(root) {
   };
 }
 
-export function createDesktopNativeServer({root,stateDirectory,accountGatewayOrigin}){
+export function createDesktopNativeServer({root,stateDirectory,accountGatewayOrigin,heartbeat=null}){
   if(typeof root!=="string"||!root || typeof stateDirectory!=="string"||!stateDirectory)
     throw TypeError("Installed Native root and persistent state directory required");
   if(process.env.ORDAX_DESKTOP_HOST!=="1"||
@@ -76,9 +109,11 @@ export function createDesktopNativeServer({root,stateDirectory,accountGatewayOri
   const middleware=[];
   // The one Native plugin owns routes and all Electron grants. Reuse its
   // existing registration; do not fork accounts, files, observations or UI.
+  heartbeat?.emit("configure-server-start");
   nativeEmulatorPlugin(stateDirectory,{
     desktopHost:true,accountGatewayOrigin,
   }).configureServer({middlewares:{use(fn){middleware.push(fn);}}});
+  heartbeat?.emit("configure-server-done");
   middleware.push(createDesktopStaticMiddleware(root));
   const server=createServer((req,res)=>{
     if(req.url?.split("?")[0]==="/__ordax/desktop-host-ready"){
@@ -121,22 +156,28 @@ export function createDesktopNativeServer({root,stateDirectory,accountGatewayOri
 }
 
 async function main(){
+  const heartbeat=createNativeHeartbeat();
+  heartbeat.emit("start");
+  heartbeat.startWatchdog();
   const port=Number(process.env.ORDAX_EMULATOR_PORT);
   if(!Number.isInteger(port)||port<1||port>65535)
     throw TypeError("Invalid Desktop loopback port");
   const root=process.cwd();
   const accountGatewayOrigin=readFileSync(resolve(root,
     "system/services/account/gateway-base-url"),"utf8").trim();
+  heartbeat.emit("gateway-url-read");
   const server=createDesktopNativeServer({root,
-    stateDirectory:process.env.ORDAX_EMULATOR_STATE_DIR,accountGatewayOrigin});
+    stateDirectory:process.env.ORDAX_EMULATOR_STATE_DIR,accountGatewayOrigin,heartbeat});
   server.on("error",error=>{
     process.stderr.write("Desktop Native listener failure: "+error.message+"\n");
     process.exitCode=1;
   });
+  heartbeat.emit("listen-start");
   await new Promise((resolveListen,reject)=>{
     server.once("error",reject);
     server.listen(port,"127.0.0.1",resolveListen);
   });
+  heartbeat.stop();
   process.stdout.write("Desktop native host ready on loopback\n");
   const close=()=>server.close(()=>{});
   process.once("SIGINT",close);process.once("SIGTERM",close);

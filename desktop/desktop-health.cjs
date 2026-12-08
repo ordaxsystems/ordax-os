@@ -251,9 +251,13 @@ function createDesktopHealthRecorder({
       log('Desktop health stage ignored: ' + String(stage));
       return false;
     }
+    // The stage name and timestamp are authoritative: a detail key must
+    // never clobber them. The host-failed detail used to carry its own
+    // `stage` field ('not reached'), which overwrote the stage name and
+    // silently dropped every real host failure from the snapshot.
     let entry;
     try {
-      entry = validateStage({ stage, at: isoNow(), ...(isPlainObject(detail) ? detail : {}) });
+      entry = validateStage({ ...(isPlainObject(detail) ? detail : {}), stage, at: isoNow() });
     } catch (error) {
       log('Desktop health stage ignored: ' + String(error?.message ?? error));
       return false;
