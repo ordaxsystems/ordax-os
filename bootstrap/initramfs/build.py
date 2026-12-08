@@ -962,6 +962,28 @@ def build(
     return provenance
 
 
+def validate_kernel_uapi_authentication(kernel_uapi: dict, canonical_kernel: dict) -> None:
+    """Bind initramfs UAPI headers to the exact authenticated kernel source."""
+    signature_policy = canonical_kernel.get("upstream_signature")
+    upstream_auth = kernel_uapi.get("upstream_authentication")
+    if not isinstance(signature_policy, dict) or not isinstance(upstream_auth, dict):
+        raise BuildError("initramfs UAPI lacks authenticated upstream source provenance")
+
+    fingerprint = signature_policy.get("trusted_primary_fingerprint")
+    if (
+        signature_policy.get("algorithm") != "openpgp-detached-tar"
+        or not isinstance(fingerprint, str)
+        or len(fingerprint) != 40
+        or any(character not in "0123456789ABCDEF" for character in fingerprint)
+        or upstream_auth.get("status") != "verified"
+        or upstream_auth.get("trusted_primary_fingerprint") != fingerprint
+        or upstream_auth.get("kernel_version") != canonical_kernel.get("version")
+        or upstream_auth.get("archive_sha256") != canonical_kernel.get("archive_sha256")
+        or upstream_auth.get("source_contract_sha256") != sha256_file(KERNEL_BUILD.SOURCE_CONTRACT)
+    ):
+        raise BuildError("initramfs UAPI lacks authenticated upstream source provenance")
+
+
 def verify(out_dir: Path) -> dict:
     out_dir = out_dir.resolve()
     manifest = out_dir / "SHA256SUMS"
@@ -1008,25 +1030,7 @@ def verify(out_dir: Path) -> dict:
         raise BuildError("initramfs provenance is missing the canonical ext4 health policy")
     kernel_uapi = provenance.get("kernel_uapi", {})
     canonical_kernel = KERNEL_BUILD.load_contract()
-    signature_policy = canonical_kernel.get("upstream_signature")
-    upstream_auth = kernel_uapi.get("upstream_authentication")
-    if signature_policy is not None:
-        if (
-            not isinstance(upstream_auth, dict)
-            or upstream_auth.get("status") != "verified"
-            or upstream_auth.get("trusted_primary_fingerprint")
-            != signature_policy["trusted_primary_fingerprint"]
-            or upstream_auth.get("kernel_version") != canonical_kernel["version"]
-            or upstream_auth.get("archive_sha256") != canonical_kernel["archive_sha256"]
-            or upstream_auth.get("source_contract_sha256")
-            != sha256_file(KERNEL_BUILD.SOURCE_CONTRACT)
-        ):
-            raise BuildError("initramfs UAPI lacks authenticated upstream source provenance")
-    elif upstream_auth is not None and upstream_auth != {
-        "status": "legacy-unsigned-6.6.52-only",
-        "verified": False,
-    }:
-        raise BuildError("initramfs UAPI historical source authentication state is invalid")
+    validate_kernel_uapi_authentication(kernel_uapi, canonical_kernel)
     if (
         kernel_uapi.get("kernel_version") != load_contract()["portable_v2_prerequisites"]["kernel_uapi_version"]
         or not _SHA256.fullmatch(str(kernel_uapi.get("kernel_archive_sha256", "")))

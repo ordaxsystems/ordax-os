@@ -100,18 +100,23 @@ class KernelAuthenticationGateTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_existing_exact_legacy_source_remains_supported(self):
+    def test_exact_historical_unsigned_pin_is_rejected(self):
         self.source.update(
             {
-                "version": BUILDER.LEGACY_UNSIGNED_PIN[0],
-                "archive_sha256": BUILDER.LEGACY_UNSIGNED_PIN[1],
-                "archive_url": BUILDER.LEGACY_UNSIGNED_PIN[2],
-                "signature_url": BUILDER.LEGACY_UNSIGNED_PIN[3],
+                "version": "6.6.52",
+                "archive_sha256": "1591ab348399d4aa53121158525056a69c8cf0fe0e90935b0095e9a58e37b4b8",
+                "archive_url": PREFIX + "linux-6.6.52.tar.xz",
+                "signature_url": PREFIX + "linux-6.6.52.tar.sign",
             }
         )
         del self.source["upstream_signature"]
         self.set_contract()
-        self.assertEqual(self.load()["version"], "6.6.52")
+        with self.assertRaisesRegex(BUILDER.BuildError, "requires a signed upstream OpenPGP policy"):
+            self.load()
+        with self.assertRaisesRegex(BUILDER.BuildError, "requires a signed upstream OpenPGP policy"):
+            BUILDER.authenticate_upstream_archive(
+                self.source, self.work / "linux-6.6.52.tar.xz", Path(self.tmp.name)
+            )
 
     def test_pinned_authentication_input_reuses_cache_without_network(self):
         import io
