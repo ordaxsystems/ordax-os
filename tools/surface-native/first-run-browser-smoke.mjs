@@ -309,6 +309,24 @@ async function scenario(modules,css,origin) {
  await click('finish');
  checks.desktopUsesSameDurableReceipt=desktop.state.completed && desktop.writes.length===1;
 
+ // Switching the welcome language must re-render the whole wizard,
+ // including the progress rail, in the chosen language. The catalog
+ // audit only proves the strings exist; this proves the rail shows them.
+ const localeRail=await fixture();
+ const localeRailWizard=mountFirstRunExperience(root,localeRail.ports);
+ const railLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim());
+ checks.railStartsInPortuguese=railLabels().join(',')==='Idioma,Rede,Conta,Proteção,Espaços,Aura,Pronto'
+  && document.documentElement.lang==='pt-BR';
+ const localeSelect=document.querySelector('[data-first-run-locale]');
+ if(!localeSelect)throw Error('Missing welcome language selector');
+ localeSelect.value='en-US';
+ localeSelect.dispatchEvent(new Event('change',{bubbles:true}));
+ await delay();
+ checks.localeSwitchTranslatesRail=railLabels().join(',')==='Language,Network,Account,Protection,Spaces,Aura,Ready'
+  && document.documentElement.lang==='en-US'
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome';
+ localeRailWizard.destroy();
+
  const offline=await fixture();
  const first=mountFirstRunExperience(root,offline.ports);
  checks.offlineWizardShown=first.shown===true && !!document.querySelector('.ordax-first-run');
