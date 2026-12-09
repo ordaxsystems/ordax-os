@@ -664,6 +664,49 @@ async function scenario(modules,css,origin) {
  checks.passwordCompletesWithoutPersistingSecret=passwordFixture.state.completed && passwordFixture.writes.length===1
   && !JSON.stringify(passwordFixture.writes).includes('senha-forte-1');
 
+ // PIN (#2715) and Spaces (#2714) were only proved in native/USB mode.
+ // Desktop has its own security copy ("Opcional: configure a proteção
+ // agora ou depois em Ajustes.") and skips the network step, so the
+ // same two flows must be walked in productMode 'desktop'.
+ const desktopPin=await fixture({localSession:true});
+ mountFirstRunExperience(root,{...desktopPin.ports,productMode:'desktop'});
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='account')throw Error('Missing desktop account step');
+ await click('account-local');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing desktop security step');
+ checks.desktopPinShowsDesktopHelp=document.querySelector('.ordax-first-run-body')?.textContent.includes('Opcional: configure a proteção agora ou depois em Ajustes.')
+  && document.querySelector('.ordax-first-run-body')?.textContent.includes('OrdaX Desktop');
+ typeSecret(secretField(),'123456');
+ typeSecret(confirmField(),'123456');
+ await click('next');
+ checks.desktopPinSetupAdvancesToSpaces=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='spaces'
+  && desktopPin.localSessionConfigureCalls===1 && desktopPin.localSessionConfigured===true;
+ await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Desktop security must lead to final review through spaces and aura');
+ checks.desktopPinReceiptShowsConfiguredLock=receiptValue('Bloqueio')==='PIN/senha local';
+ await click('finish');
+ checks.desktopPinCompletesWithoutPersistingSecret=desktopPin.state.completed && desktopPin.writes.length===1
+  && !JSON.stringify(desktopPin.writes).includes('123456');
+
+ const desktopSpaces=await fixture();
+ mountFirstRunExperience(root,{...desktopSpaces.ports,productMode:'desktop'});
+ await click('next');
+ await click('account-local');
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing desktop spaces step');
+ const desktopSpaceCount=()=>document.querySelector('.ordax-first-run-spaces-count')?.textContent.trim()??'';
+ const desktopStudyCard=()=>document.querySelector('[data-space-id="study"]');
+ if(!desktopStudyCard())throw Error('Missing desktop study space card');
+ desktopStudyCard().click();await delay();
+ checks.desktopSpacesTogglesCount=desktopSpaceCount()==='4 escolhidos'
+  && desktopStudyCard()?.getAttribute('aria-pressed')==='true';
+ await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Desktop spaces must lead to final review through aura');
+ checks.desktopSpacesReachesReceipt=receiptValue('Espaços')==='4 sugestões escolhidas; ainda não criadas'
+  && [...document.querySelectorAll('.ordax-first-run-ready-space')].map((tile)=>tile.textContent.trim()).join(',')==='Trabalho,Pessoal,Criação,Estudo';
+ await click('finish');
+ checks.desktopSpacesCompletesWithFour=desktopSpaces.state.completed && desktopSpaces.writes.length===1;
+
  const offline=await fixture();
  const first=mountFirstRunExperience(root,offline.ports);
  checks.offlineWizardShown=first.shown===true && !!document.querySelector('.ordax-first-run');
