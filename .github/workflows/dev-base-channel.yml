@@ -604,7 +604,7 @@ jobs:
       - name: Install pinned systemd-boot Python build dependency
         run: |
           set -euo pipefail
-          python3 -m pip install --disable-pip-version-check 'Jinja2==3.1.6'
+          python3 -m pip install --disable-pip-version-check 'Jinja2==3.1.6' 'pyelftools==0.32'
 
       - name: Build and verify pinned systemd-boot
         run: |
