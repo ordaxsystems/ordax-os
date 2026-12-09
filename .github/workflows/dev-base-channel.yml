@@ -193,7 +193,7 @@ jobs:
       (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.outputs.publish == 'true') ||
       (github.event_name == 'workflow_dispatch' &&
       inputs.owner_validation_pr != '' &&
-      github.actor == 'ordaxos-admin')
+      (github.actor == 'ordaxos-admin' || github.actor == 'washingtonmsdj'))
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -555,7 +555,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' &&
       inputs.owner_validation_pr != '' &&
-      github.actor == 'ordaxos-admin' &&
+      (github.actor == 'ordaxos-admin' || github.actor == 'washingtonmsdj') &&
       needs.publish.result == 'success'
     needs: publish
     runs-on: ubuntu-24.04
