@@ -149,12 +149,14 @@ async function scenario(modules,css,origin) {
   let localSessionConfigured=localSessionStartsConfigured,localSessionConfigureCalls=0;
   const localSessionListeners=new Set();
   const localSessionSnapshot=()=>({schema:'ordax.local-session/1',state:'unlocked',credentialConfigured:localSessionConfigured,canLock:localSessionConfigured,protectionScope:'surface-session-not-storage-encryption'});
+  let localSessionConfigureFails=false;
   const localSessionPort=localSession?{
    schema:'ordax.local-session/1',
    getSnapshot:localSessionSnapshot,
    subscribe(listener){localSessionListeners.add(listener);listener(localSessionSnapshot());return ()=>localSessionListeners.delete(listener);},
    async configureCredential(secret){
     localSessionConfigureCalls+=1;
+    if(localSessionConfigureFails)throw Error('Local session authority rejected the credential');
     if(typeof secret!=='string'||secret.length<6)throw Error('Local session secret must contain at least 6 characters');
     localSessionConfigured=true;
     const snapshot=localSessionSnapshot();
@@ -172,7 +174,7 @@ async function scenario(modules,css,origin) {
    get localSessionConfigureCalls(){return localSessionConfigureCalls;},
    releaseIdentityProbe(){releaseIdentityProbe?.();releaseIdentityProbe=null;},
    async freshStateStore(){return createNativeFirstRunStateStore(transport);},
-   failSave(v){fail=v;},onRefresh(next){refreshSession=next;},session(next){session=next;for(const fn of listeners)fn(next);}};
+   failSave(v){fail=v;},failConfigure(v){localSessionConfigureFails=v;},onRefresh(next){refreshSession=next;},session(next){session=next;for(const fn of listeners)fn(next);}};
  }
  async function reachAccount(){
   if(!document.querySelector('[data-first-run-locale]'))throw Error('Missing welcome language selector');
@@ -653,6 +655,27 @@ async function scenario(modules,css,origin) {
  checks.configuredCredentialReceiptShowsLock=receiptValue('Bloqueio')==='PIN/senha local';
  await click('finish');
  checks.configuredCredentialCompletes=configuredFixture.state.completed && configuredFixture.writes.length===1;
+
+ // configureCredential rejecting is the other unproved branch of
+ // continueSecurity: the wizard must show the error, stay on the
+ // security step and save nothing — and it must recover when the
+ // fields are left empty afterwards.
+ const failingFixture=await fixture({localSession:true});
+ failingFixture.failConfigure(true);
+ const failingWizard=mountFirstRunExperience(root,failingFixture.ports);
+ await reachAccount();
+ await click('account-local');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing failing security step');
+ typeSecret(secretField(),'123456');
+ typeSecret(confirmField(),'123456');
+ await click('next');await delay();
+ checks.failedConfigureShowsError=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
+  && document.querySelector('#ordax-first-run-local-feedback')?.textContent.includes('Não foi possível criar a credencial local. Nenhuma senha foi salva no First Run.');
+ checks.failedConfigureStaysOnSecurity=failingFixture.localSessionConfigureCalls===1
+  && failingFixture.localSessionConfigured===false && failingFixture.writes.length===0;
+ await click('next');
+ checks.failedConfigureThenEmptyAdvances=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='spaces';
+ failingWizard.destroy();
 
  // The PIN proof covered one security method; the password method is a
  // separate branch (length validation, no digit rule) and was never
