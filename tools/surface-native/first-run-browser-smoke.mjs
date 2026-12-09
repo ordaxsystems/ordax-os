@@ -93,7 +93,7 @@ async function scenario(modules,css,origin) {
   b.click();await delay();
  };
  const defaultState=()=>({schema:'ordax.first-run-state/1',completed:false,locale:'pt-BR',timeZone:'America/Bahia',accountMode:null});
- async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false}={}) {
+ async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false}={}) {
   let state=defaultState(),session=identity?{state:'signed-in',subjectId:'owner-A',displayName:'Proof User'}:signedOut?{state:'signed-out'}:{state:'unavailable'};
   let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set();let prefs={};
   let reads=0,posts=0;
@@ -142,9 +142,34 @@ async function scenario(modules,css,origin) {
      registrationEnabled:false,publicRegistrationEnabled:publicSignupEnabled,
    };},
   }:null;
-  return {ports:{stateStore,preferences,identitySession,identityActions,identityCredentials},
+  // A disposable local-session authority: it validates the secret like the
+  // real host must, then publishes the configured snapshot. The wizard
+  // re-reads getSnapshot after configureCredential, so the port also
+  // notifies its listeners on every change.
+  let localSessionConfigured=false,localSessionConfigureCalls=0;
+  const localSessionListeners=new Set();
+  const localSessionSnapshot=()=>({schema:'ordax.local-session/1',state:'unlocked',credentialConfigured:localSessionConfigured,canLock:localSessionConfigured,protectionScope:'surface-session-not-storage-encryption'});
+  const localSessionPort=localSession?{
+   schema:'ordax.local-session/1',
+   getSnapshot:localSessionSnapshot,
+   subscribe(listener){localSessionListeners.add(listener);listener(localSessionSnapshot());return ()=>localSessionListeners.delete(listener);},
+   async configureCredential(secret){
+    localSessionConfigureCalls+=1;
+    if(typeof secret!=='string'||secret.length<6)throw Error('Local session secret must contain at least 6 characters');
+    localSessionConfigured=true;
+    const snapshot=localSessionSnapshot();
+    for(const listener of localSessionListeners)listener(snapshot);
+    return snapshot;
+   },
+   async removeCredential(){localSessionConfigured=false;const snapshot=localSessionSnapshot();for(const listener of localSessionListeners)listener(snapshot);return snapshot;},
+   async lock(){return localSessionSnapshot();},
+   async unlock(){return localSessionSnapshot();},
+  }:null;
+  return {ports:{stateStore,preferences,identitySession,identityActions,identityCredentials,localSession:localSessionPort},
    get state(){return state;},get writes(){return writes;},get prefs(){return prefs;},
    get reads(){return reads;},get posts(){return posts;},
+   get localSessionConfigured(){return localSessionConfigured;},
+   get localSessionConfigureCalls(){return localSessionConfigureCalls;},
    releaseIdentityProbe(){releaseIdentityProbe?.();releaseIdentityProbe=null;},
    async freshStateStore(){return createNativeFirstRunStateStore(transport);},
    failSave(v){fail=v;},onRefresh(next){refreshSession=next;},session(next){session=next;for(const fn of listeners)fn(next);}};
@@ -385,6 +410,43 @@ async function scenario(modules,css,origin) {
  checks.spaceSelectionStartsFreshForNextWizard=spaceCount()==='3 escolhidos'
   && studyCard()?.getAttribute('aria-pressed')==='false';
  spaceFreshWizard.destroy();
+
+ // The smoke walked the security step but never configured a credential:
+ // without a local-session port the step only shows the unavailable panel.
+ // With a port, setting a PIN must configure it through the port and the
+ // final review must show the lock as configured, without ever persisting
+ // the secret itself in the first-run state.
+ const pinFixture=await fixture({localSession:true});
+ mountFirstRunExperience(root,pinFixture.ports);
+ await reachAccount();
+ await click('account-local');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing security step');
+ const pinMethod=document.querySelector('[data-security-method="pin"]');
+ const secretField=()=>document.querySelector('[data-first-run-local-session-secret]');
+ const confirmField=()=>document.querySelector('[data-first-run-local-session-confirm]');
+ checks.pinSetupOffered=pinMethod!==null && !pinMethod.disabled
+  && pinMethod.getAttribute('aria-pressed')==='true'
+  && secretField()!==null && confirmField()!==null
+  && document.querySelector('[data-security-method="phone"]')?.disabled===true
+  && !document.querySelector('.ordax-first-run-body')?.textContent.includes('não está disponível nesta sessão');
+ const typeSecret=(field,value)=>{field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));};
+ typeSecret(secretField(),'123456');
+ typeSecret(confirmField(),'654321');
+ await click('next');
+ checks.pinMismatchStaysOnSecurity=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
+  && document.querySelector('#ordax-first-run-local-feedback')?.textContent.includes('Use exatamente 6 dígitos e repita o mesmo PIN.')
+  && pinFixture.localSessionConfigureCalls===0;
+ typeSecret(confirmField(),'123456');
+ await click('next');
+ checks.pinSetupAdvancesToSpaces=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='spaces'
+  && pinFixture.localSessionConfigureCalls===1 && pinFixture.localSessionConfigured===true;
+ await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Security must lead to final review through spaces and aura');
+ const lockTerm=[...document.querySelectorAll('.ordax-first-run-summary dt')].find((term)=>term.textContent.trim()==='Bloqueio');
+ checks.pinReceiptShowsConfiguredLock=lockTerm?.nextElementSibling?.textContent.trim()==='PIN/senha local';
+ await click('finish');
+ checks.pinCompletesWithoutPersistingSecret=pinFixture.state.completed && pinFixture.writes.length===1
+  && !JSON.stringify(pinFixture.writes).includes('123456');
 
  const offline=await fixture();
  const first=mountFirstRunExperience(root,offline.ports);
