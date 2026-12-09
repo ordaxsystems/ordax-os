@@ -93,7 +93,7 @@ async function scenario(modules,css,origin) {
   b.click();await delay();
  };
  const defaultState=()=>({schema:'ordax.first-run-state/1',completed:false,locale:'pt-BR',timeZone:'America/Bahia',accountMode:null});
- async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false}={}) {
+ async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false}={}) {
   let state=defaultState(),session=identity?{state:'signed-in',subjectId:'owner-A',displayName:'Proof User'}:signedOut?{state:'signed-out'}:{state:'unavailable'};
   let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set();let prefs={};
   let reads=0,posts=0;
@@ -146,7 +146,7 @@ async function scenario(modules,css,origin) {
   // real host must, then publishes the configured snapshot. The wizard
   // re-reads getSnapshot after configureCredential, so the port also
   // notifies its listeners on every change.
-  let localSessionConfigured=false,localSessionConfigureCalls=0;
+  let localSessionConfigured=localSessionStartsConfigured,localSessionConfigureCalls=0;
   const localSessionListeners=new Set();
   const localSessionSnapshot=()=>({schema:'ordax.local-session/1',state:'unlocked',credentialConfigured:localSessionConfigured,canLock:localSessionConfigured,protectionScope:'surface-session-not-storage-encryption'});
   const localSessionPort=localSession?{
@@ -630,6 +630,29 @@ async function scenario(modules,css,origin) {
  await click('finish');
  checks.pinCompletesWithoutPersistingSecret=pinFixture.state.completed && pinFixture.writes.length===1
   && !JSON.stringify(pinFixture.writes).includes('123456');
+
+ // With a credential already configured, the security step shows the
+ // configured panel instead of the form: the methods are disabled, no
+ // secret fields exist, and continuing advances without calling
+ // configureCredential at all.
+ const configuredFixture=await fixture({localSession:true,localSessionStartsConfigured:true});
+ mountFirstRunExperience(root,configuredFixture.ports);
+ await reachAccount();
+ await click('account-local');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing configured security step');
+ checks.configuredCredentialShowsPanel=document.querySelector('.ordax-first-run-body')?.textContent.includes('Bloqueio local configurado')
+  && document.querySelector('.ordax-first-run-body')?.textContent.includes('Na próxima inicialização, use seu PIN ou senha local para desbloquear o OrdaX.');
+ checks.configuredCredentialDisablesMethods=['pin','password','phone'].every((method)=>document.querySelector('[data-security-method="'+method+'"]')?.disabled===true)
+  && document.querySelector('[data-first-run-local-session-secret]')===null
+  && document.querySelector('[data-first-run-local-session-confirm]')===null;
+ await click('next');
+ checks.configuredCredentialAdvancesWithoutConfigure=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='spaces'
+  && configuredFixture.localSessionConfigureCalls===0;
+ await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Configured security must lead to final review through spaces and aura');
+ checks.configuredCredentialReceiptShowsLock=receiptValue('Bloqueio')==='PIN/senha local';
+ await click('finish');
+ checks.configuredCredentialCompletes=configuredFixture.state.completed && configuredFixture.writes.length===1;
 
  // The PIN proof covered one security method; the password method is a
  // separate branch (length validation, no digit rule) and was never
