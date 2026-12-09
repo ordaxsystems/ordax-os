@@ -528,3 +528,127 @@ jobs:
           echo 'DEV_BASE_ACTIVATION=INACTIVE_SLOT_NEXT_BOOT'
           echo 'DEV_BASE_ROOTFS_CANDIDATE=YES'
           echo 'DEV_BASE_ROOTFS_ACTIVATION=SLOT_COUPLED_ONE_SHOT'
+
+  owner-usb-dev-image:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.publish_owner_candidate == true &&
+      github.actor == 'ordaxos-admin' &&
+      needs.publish.result == 'success'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: ordax-owner-usb-dev-image-${{ github.sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact Owner candidate source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Install image assembly and UEFI proof dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            binutils bc bison bzip2 cmake curl dosfstools dwarves e2fsprogs \
+            exfat-fuse exfatprogs file flex gcc-13 g++ gdisk git gperf \
+            iproute2 kmod libblkid-dev libcap-dev libelf-dev liblz4-dev \
+            liblzma-dev libmount-dev libpcre2-dev libssl-dev libzstd-dev \
+            make meson musl-tools ninja-build openssl ovmf perl pkg-config \
+            qemu-system-x86 util-linux xz-utils
+
+      - name: Download immutable exact-commit development Base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          mkdir -p "$work/candidate"
+          gh release download "ordax-dev-base-${GITHUB_SHA}" \
+            --repo "$GITHUB_REPOSITORY" --dir "$work/candidate"
+          python3 tools/dev-base-channel/build.py verify --out-dir "$work/candidate"
+
+      - name: Build and verify pinned systemd-boot
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          python3 boot/esp/build.py check
+          test ! -e "$work/esp-work"
+          test ! -e "$work/esp-out"
+          python3 boot/esp/build.py build \
+            --work-dir "$work/esp-work" --out-dir "$work/esp-out"
+          python3 boot/esp/build.py verify --out-dir "$work/esp-out"
+
+      - name: Validate Owner USB Dev contract and regression tests
+        run: |
+          set -euo pipefail
+          python3 tools/owner-usb-dev-image/build.py check
+          python3 bootstrap/initramfs/build.py check
+          python3 -m unittest -v \
+            tests.test_owner_usb_dev_image \
+            tests.test_initramfs_source_contract \
+            tests.test_portable_component_cache
+
+      - name: Assemble Owner USB Dev raw image as a regular file
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          sudo -E python3 tools/owner-usb-dev-image/build.py build \
+            --candidate-dir "$work/candidate" \
+            --source-repo "$GITHUB_WORKSPACE" \
+            --bootloader "$work/esp-out/systemd-bootx64.efi" \
+            --source-commit "$GITHUB_SHA" \
+            --out-dir "$work/image"
+          sudo chown -R "$(id -u):$(id -g)" "$work/image"
+          python3 tools/owner-usb-dev-image/build.py verify \
+            --image "$work/image/ordax-owner-usb-dev.img" \
+            --receipt "$work/image/ordax-owner-usb-dev.receipt.json" \
+            --source-commit "$GITHUB_SHA"
+
+      - name: Prove disposable USB UEFI boot through OVMF
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          python3 tools/owner-usb-dev-image/prove_boot.py \
+            --image "$work/image/ordax-owner-usb-dev.img" \
+            --receipt "$work/image/ordax-owner-usb-dev.receipt.json" \
+            --source-commit "$GITHUB_SHA" \
+            --out "$work/image/owner-usb-dev-qemu-boot-proof.json"
+
+      - name: Upload QEMU-proven Owner USB Dev image
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-owner-usb-dev-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.img
+            ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.receipt.json
+            ${{ runner.temp }}/owner-usb-dev/image/SHA256SUMS
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-boot-proof.json
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload failed Owner USB Dev diagnostics
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-owner-usb-dev-diagnostics-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-boot-proof.json
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
+            ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.receipt.json
+          if-no-files-found: ignore
+          retention-days: 7
