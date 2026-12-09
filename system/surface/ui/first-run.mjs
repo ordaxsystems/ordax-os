@@ -135,15 +135,6 @@ export function mountFirstRunExperience(
     aura: "aura",
     ready: "pronto",
   });
-  const completedHeaderStepsByJourneyId = Object.freeze({
-    welcome: [],
-    network: ["idioma"],
-    account: ["idioma", "rede"],
-    security: ["idioma", "rede", "conta"],
-    spaces: ["idioma", "rede", "conta", "protecao"],
-    aura: ["idioma", "rede", "conta", "protecao", "espacos"],
-    ready: ["idioma", "rede", "conta", "protecao", "espacos", "aura"],
-  });
   const stepIndexFor = (id) => journey.findIndex((step) => step.id === id);
   const store = assertFirstRunStateStore(stateStore);
   const preferencePort = assertPreferenceRuntimePort(preferences);
@@ -341,8 +332,15 @@ export function mountFirstRunExperience(
     const list = el(documentObject, "ol", "ordax-first-run-steps");
     const activeJourneyStep = journey[stepIndex]?.id;
     const currentHeaderStep = headerStepByJourneyId[activeJourneyStep] ?? "idioma";
-    const completedHeaderSteps = new Set(completedHeaderStepsByJourneyId[activeJourneyStep] ?? []);
-    FIRST_RUN_HEADER_STEPS.forEach(({ id, label }) => {
+    // The rail shows only the steps of the active journey. Desktop has no
+    // network step (Windows manages connectivity), so "Rede" must not appear
+    // there — and must not be marked done for a step the journey never visits.
+    const headerSteps = FIRST_RUN_HEADER_STEPS.filter(({ id }) =>
+      journey.some((step) => headerStepByJourneyId[step.id] === id));
+    const completedHeaderSteps = new Set(
+      (Number.isInteger(stepIndex) ? journey.slice(0, stepIndex) : [])
+        .map((step) => headerStepByJourneyId[step.id]));
+    headerSteps.forEach(({ id, label }) => {
       const item = el(documentObject, "li", "", label);
       item.dataset.state = id === currentHeaderStep ? "current" : completedHeaderSteps.has(id) ? "done" : "pending";
       if (id === currentHeaderStep) item.setAttribute("aria-current", "step");

@@ -295,9 +295,11 @@ async function scenario(modules,css,origin) {
  mountFirstRunExperience(root,{...desktop.ports,productMode:'desktop'});
  await click('next');
  checks.desktopSkipsSystemNetworkSetup=
-   document.querySelectorAll('.ordax-first-run-steps li').length===7
+   document.querySelectorAll('.ordax-first-run-steps li').length===6
    && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
-   && !document.querySelector('[data-first-run-action="account-network"]');
+   && !document.querySelector('[data-first-run-action="account-network"]')
+   && ![...document.querySelectorAll('.ordax-first-run-steps li')].some((item) => item.textContent.trim()==='Rede')
+   && [...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item) => item.textContent.trim()).join(',')==='Idioma';
  await click('account-local');
  checks.desktopSecurityHasNoUSB=!document.querySelector('.ordax-first-run-body')?.textContent.includes('pendrive')
    && document.querySelector('.ordax-first-run-body')?.textContent.includes('OrdaX Desktop');
