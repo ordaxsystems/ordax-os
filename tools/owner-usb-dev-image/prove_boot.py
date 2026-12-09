@@ -69,7 +69,7 @@ def prove(image: Path, receipt: Path, source_commit: str, output: Path) -> dict:
             "-drive", f"if=pflash,format=raw,file={vars_copy}",
             "-device", "qemu-xhci,id=xhci",
             "-drive", f"if=none,id=ordaxusb,file={disk},format=raw,cache=none",
-            "-device", "usb-storage,drive=ordaxusb,bootindex=1,bus=xhci.0",
+            "-device", "usb-storage,drive=ordaxusb,bootindex=1,bus=xhci.0,removable=on",
             "-boot", "order=c,menu=off",
             "-display", "none",
             "-serial", f"file:{serial_log}",
