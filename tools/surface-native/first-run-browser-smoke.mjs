@@ -348,6 +348,44 @@ async function scenario(modules,css,origin) {
   && [...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>item.textContent.trim()).join(',')==='Language';
  desktopLocaleWizard.destroy();
 
+ // The smoke walks spaces and aura but never selects a space: the gallery
+ // toggle and the receipt line for spaces were unproven. Selecting a space
+ // must update the count and the final review; the shared selection is
+ // restored afterwards so later scenarios start from the default three.
+ const spaceSelection=await fixture();
+ mountFirstRunExperience(root,spaceSelection.ports);
+ await reachAccount();
+ await click('account-local');
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing spaces step');
+ const spaceCount=()=>document.querySelector('.ordax-first-run-spaces-count')?.textContent.trim()??'';
+ const studyCard=()=>document.querySelector('[data-space-id="study"]');
+ checks.spaceSelectionStartsWithThree=spaceCount()==='3 escolhidos'
+  && studyCard()?.getAttribute('aria-pressed')==='false';
+ if(!studyCard())throw Error('Missing study space card');
+ studyCard().click();await delay();
+ checks.spaceSelectionTogglesCount=spaceCount()==='4 escolhidos'
+  && studyCard()?.getAttribute('aria-pressed')==='true';
+ await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Spaces must lead to final review through aura');
+ const spacesTerm=[...document.querySelectorAll('.ordax-first-run-summary dt')].find((term)=>term.textContent.trim()==='Espaços');
+ checks.spaceSelectionReachesReceipt=spacesTerm?.nextElementSibling?.textContent.trim()==='4 sugestões escolhidas; ainda não criadas'
+  && [...document.querySelectorAll('.ordax-first-run-ready-space')].map((tile)=>tile.textContent.trim()).join(',')==='Trabalho,Pessoal,Criação,Estudo';
+ await click('finish');
+ checks.spaceSelectionCompletesWithFour=spaceSelection.state.completed && spaceSelection.writes.length===1;
+ // The selection lives inside each mount, not in shared module state: a
+ // fresh wizard starts from the default three, even after the previous one
+ // finished with four selected.
+ const spaceFresh=await fixture();
+ const spaceFreshWizard=mountFirstRunExperience(root,spaceFresh.ports);
+ await reachAccount();
+ await click('account-local');
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing spaces step');
+ checks.spaceSelectionStartsFreshForNextWizard=spaceCount()==='3 escolhidos'
+  && studyCard()?.getAttribute('aria-pressed')==='false';
+ spaceFreshWizard.destroy();
+
  const offline=await fixture();
  const first=mountFirstRunExperience(root,offline.ports);
  checks.offlineWizardShown=first.shown===true && !!document.querySelector('.ordax-first-run');
