@@ -698,6 +698,36 @@ async function scenario(modules,css,origin) {
  await finishLocal();
  checks.localModeStillWorks=identity.state.completed && identity.state.accountMode==='local-only';
 
+ // The four secondary account controls were never clicked: switch away
+ // from a signed-in account, refresh the availability probe, go back to
+ // Network, and show/hide the sign-in password.
+ const secondary=await fixture({identity:true});
+ mountFirstRunExperience(root,secondary.ports);await reachAccount();
+ if(!get('account-switch'))throw Error('Missing account-switch control');
+ await click('account-switch');await delay();
+ checks.accountSwitchReturnsToLocalAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && !!get('account-local') && get('account-switch')===null && !secondary.state.completed && secondary.writes.length===0;
+ if(!get('account-refresh'))throw Error('Missing account-refresh control');
+ await click('account-refresh');await delay();
+ checks.accountRefreshKeepsAccountStep=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && !!get('account-refresh') && !!get('account-local');
+ if(!get('account-network'))throw Error('Missing account-network control');
+ await click('account-network');
+ checks.accountNetworkReturnsToNetwork=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network';
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='account')throw Error('Network must lead back to account');
+
+ const signinForm=await fixture({signedOut:true});
+ mountFirstRunExperience(root,signinForm.ports);await reachAccount();
+ const passwordField=()=>document.querySelector('[data-first-run-identity-password]');
+ if(!passwordField())throw Error('Missing identity password field');
+ const passwordStartsHidden=passwordField().type==='password' && get('account-password')?.getAttribute('aria-pressed')==='false';
+ await click('account-password');
+ const passwordShown=passwordField().type==='text' && get('account-password')?.getAttribute('aria-pressed')==='true';
+ await click('account-password');
+ checks.accountPasswordTogglesVisibility=passwordStartsHidden && passwordShown
+  && passwordField().type==='password' && get('account-password')?.getAttribute('aria-pressed')==='false';
+
  const current=await fixture({identity:true});
  mountFirstRunExperience(root,current.ports);await reachAccount();
  await click('account-identity');await click('next');await click('next');await click('next');await click('finish');
