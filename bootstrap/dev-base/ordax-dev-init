@@ -181,12 +181,24 @@ cmdline_value() {
 
 rootfs_version_valid() {
     source_sha=$1
-    is_commit_sha "$source_sha" || return 1
+    if ! is_commit_sha "$source_sha"; then
+        printf 'OrdaX: rootfs slot commit identity is invalid: %s\\n' "$source_sha" >&2
+        return 1
+    fi
     root=$ROOTFS_VERSIONS_ROOT/$source_sha
-    [ -d "$root" ] && [ ! -L "$root" ] || return 1
-    [ -f "$root/.ordax-rootfs-commit" ] && [ ! -L "$root/.ordax-rootfs-commit" ] || return 1
+    if [ ! -d "$root" ] || [ -L "$root" ]; then
+        printf 'OrdaX: rootfs version directory missing or unsafe: %s\\n' "$root" >&2
+        return 1
+    fi
+    if [ ! -f "$root/.ordax-rootfs-commit" ] || [ -L "$root/.ordax-rootfs-commit" ]; then
+        printf 'OrdaX: rootfs version marker missing or unsafe: %s\\n' "$root/.ordax-rootfs-commit" >&2
+        return 1
+    fi
     marker=$(cat "$root/.ordax-rootfs-commit" 2>/dev/null || true)
-    [ "$marker" = "$source_sha" ] || return 1
+    if [ "$marker" != "$source_sha" ]; then
+        printf 'OrdaX: rootfs version marker mismatch: expected=%s actual=%s\\n' "$source_sha" "$marker" >&2
+        return 1
+    fi
     for required in bin/busybox bin/sh usr/bin/git sbin/ordax-dev-init usr/local/bin/ordax-run; do
         path=$root/$required
         if [ -L "$path" ]; then
@@ -196,10 +208,16 @@ rootfs_version_valid() {
             link=$(/bin/busybox readlink "$path" 2>/dev/null || true)
             case "$required:$link" in
                 bin/sh:busybox) path=$root/bin/busybox ;;
-                *) return 1 ;;
+                *)
+                    printf 'OrdaX: required rootfs executable has forbidden symlink: %s -> %s\\n' "$required" "$link" >&2
+                    return 1
+                    ;;
             esac
         fi
-        [ -f "$path" ] && [ ! -L "$path" ] && [ -x "$path" ] || return 1
+        if [ ! -f "$path" ] || [ -L "$path" ] || [ ! -x "$path" ]; then
+            printf 'OrdaX: required rootfs executable missing or not executable: %s\\n' "$required" >&2
+            return 1
+        fi
     done
     return 0
 }
