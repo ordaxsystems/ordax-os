@@ -604,6 +604,21 @@ async function scenario(modules,css,origin) {
  checks.pinMismatchStaysOnSecurity=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
   && document.querySelector('#ordax-first-run-local-feedback')?.textContent.includes('Use exatamente 6 dígitos e repita o mesmo PIN.')
   && pinFixture.localSessionConfigureCalls===0;
+ // A short or non-numeric PIN takes the invalidPin branch: same message as
+ // a mismatch, but the focus goes to the secret field instead of confirm.
+ typeSecret(secretField(),'123');
+ typeSecret(confirmField(),'123');
+ await click('next');
+ checks.pinShortStaysOnSecurity=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
+  && document.querySelector('#ordax-first-run-local-feedback')?.textContent.includes('Use exatamente 6 dígitos e repita o mesmo PIN.')
+  && document.activeElement===secretField() && pinFixture.localSessionConfigureCalls===0;
+ typeSecret(secretField(),'abcdef');
+ typeSecret(confirmField(),'abcdef');
+ await click('next');
+ checks.pinNonNumericStaysOnSecurity=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
+  && document.querySelector('#ordax-first-run-local-feedback')?.textContent.includes('Use exatamente 6 dígitos e repita o mesmo PIN.')
+  && document.activeElement===secretField() && pinFixture.localSessionConfigureCalls===0;
+ typeSecret(secretField(),'123456');
  typeSecret(confirmField(),'123456');
  await click('next');
  checks.pinSetupAdvancesToSpaces=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='spaces'
