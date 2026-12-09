@@ -14,3 +14,6 @@ CONFIG_PRINTF=y
 CONFIG_AWK=y
 # Base init records boot state atomically with mv.
 CONFIG_MV=y
+# Base init resolves the canonical /bin/sh -> busybox link with busybox
+# readlink; without it slot validation rejects a valid rootfs as forbidden.
+CONFIG_READLINK=y
