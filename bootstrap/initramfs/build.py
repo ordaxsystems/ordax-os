@@ -55,7 +55,7 @@ _SAFE_VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 REQUIRED_APPLETS = {
     "blkid", "cat", "chmod", "cp", "echo", "findfs", "losetup", "mkdir", "mount",
     "poweroff", "reboot", "sh", "sha256sum", "sleep", "switch_root", "sync", "test", "awk",
-    "[", "umount",
+    "[", "umount", "mv",
 }
 REQUESTED_CONFIG = {
     "CONFIG_BUSYBOX": "y",
@@ -72,6 +72,7 @@ REQUESTED_CONFIG = {
     "CONFIG_FINDFS": "y",
     "CONFIG_LOSETUP": "y",
     "CONFIG_MKDIR": "y",
+    "CONFIG_MV": "y",
     "CONFIG_MOUNT": "y",
     "CONFIG_FEATURE_MOUNT_FLAGS": "y",
     "CONFIG_FEATURE_MOUNT_LOOP": "y",
