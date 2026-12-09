@@ -327,6 +327,27 @@ async function scenario(modules,css,origin) {
   && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome';
  localeRailWizard.destroy();
 
+ // The Desktop rail was proven in Portuguese (#2711) and the native rail
+ // was proven translated (#2712); the Desktop rail in English was not.
+ // On Desktop the rail must stay at 6 items with no Network step, and the
+ // done step must read Language once the account step is reached.
+ const desktopLocale=await fixture();
+ const desktopLocaleWizard=mountFirstRunExperience(root,{...desktopLocale.ports,productMode:'desktop'});
+ checks.desktopRailStartsInPortuguese=railLabels().join(',')==='Idioma,Conta,Proteção,Espaços,Aura,Pronto'
+  && document.documentElement.lang==='pt-BR';
+ const desktopLocaleSelect=document.querySelector('[data-first-run-locale]');
+ if(!desktopLocaleSelect)throw Error('Missing welcome language selector');
+ desktopLocaleSelect.value='en-US';
+ desktopLocaleSelect.dispatchEvent(new Event('change',{bubbles:true}));
+ await delay();
+ checks.desktopRailTranslatesOnLocaleSwitch=railLabels().join(',')==='Language,Account,Protection,Spaces,Aura,Ready'
+  && document.documentElement.lang==='en-US'
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome';
+ await click('next');
+ checks.desktopRailDoneStepTranslates=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && [...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>item.textContent.trim()).join(',')==='Language';
+ desktopLocaleWizard.destroy();
+
  const offline=await fixture();
  const first=mountFirstRunExperience(root,offline.ports);
  checks.offlineWizardShown=first.shown===true && !!document.querySelector('.ordax-first-run');
