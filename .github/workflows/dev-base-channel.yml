@@ -601,6 +601,11 @@ jobs:
           python3 tools/dev-base-channel/build.py verify \
             --out-dir "${{ runner.temp }}/owner-usb-dev/candidate"
 
+      - name: Install pinned systemd-boot Python build dependency
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check 'Jinja2==3.1.6'
+
       - name: Build and verify pinned systemd-boot
         run: |
           set -euo pipefail
