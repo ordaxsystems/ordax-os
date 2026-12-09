@@ -123,6 +123,13 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn('run(busybox, "printf", "%s", "ordax-printf-proof")', builder)
 
+    def test_owner_rootfs_slot_validation_accepts_only_in_tree_executable_symlinks(self) -> None:
+        init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(encoding="utf-8")
+        self.assertIn('/bin/busybox readlink -f "$root/$required"', init)
+        self.assertIn('case "$resolved" in\n            "$root"/*) ;;', init)
+        self.assertIn('[ -f "$resolved" ] && [ -x "$resolved" ] || return 1', init)
+        self.assertNotIn('[ -x "$root/$required" ] && [ ! -L "$root/$required" ]', init)
+
     def test_owner_target_verifies_runtime_busybox_command_closure(self) -> None:
         builder = BUILD.read_text(encoding="utf-8")
         for applet in (
