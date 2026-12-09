@@ -391,6 +391,12 @@ async function scenario(modules,css,origin) {
  studyCard().click();await delay();
  checks.spaceSelectionTogglesCount=spaceCount()==='4 escolhidos'
   && studyCard()?.getAttribute('aria-pressed')==='true';
+ // The voice/describe control is disabled by design: it must stay visibly
+ // unavailable on the spaces step, with the help text explaining why.
+ checks.voiceButtonDisabledByDesign=get('spaces-describe')!==null
+  && get('spaces-describe').disabled
+  && get('spaces-describe').title==='Entrada por voz ainda não está disponível';
+ checks.voiceHelpTextVisible=document.querySelector('.ordax-first-run-spaces-prompt p')?.textContent.trim()==='Prefere descrever? A entrada por voz ainda não está disponível nesta jornada.';
  await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Spaces must lead to final review through aura');
  const spacesTerm=[...document.querySelectorAll('.ordax-first-run-summary dt')].find((term)=>term.textContent.trim()==='Espaços');
