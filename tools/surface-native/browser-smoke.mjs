@@ -23,6 +23,9 @@ const CSS_FILES = [
   'system/surface/ui/sidebar-hints.css',
   'system/surface/ui/sidebar-layout.css',
   'system/surface/ui/brand/symbol.css',
+  // Last, as in system/composition/native/index.html: the Central
+  // concept wins the cascade over identity.css.
+  'system/surface/ui/central.css',
 ];
 const COMPONENT_ASSET_FILES = Object.freeze({});
 
@@ -111,7 +114,8 @@ async function loadStyles(bundleDir) {
       const asset = resolveModule(bundleDir, path, match[1]);
       const mediaType = asset.endsWith('.svg') ? 'image/svg+xml'
         : asset.endsWith('.woff2') ? 'font/woff2'
-        : asset.endsWith('.png') ? 'image/png' : null;
+        : asset.endsWith('.png') ? 'image/png'
+        : asset.endsWith('.jpg') || asset.endsWith('.jpeg') ? 'image/jpeg' : null;
       if (!mediaType) throw new Error(`unsupported local CSS asset: ${asset}`);
       const bytes = await readFile(join(bundleDir, asset));
       css = css.replace(match[0], `url("data:${mediaType};base64,${bytes.toString('base64')}")`);
@@ -125,13 +129,13 @@ async function loadStyles(bundleDir) {
 // base64 inside a declaration. The private proof page owns the Blob lifetime.
 function injectedStylesExpression(styles) {
   return `(() => {
-    const localPngUrls = new Map();
-    return (${JSON.stringify(styles)}).replace(/url\\("data:image\\/png;base64,([^\"]+)"\\)/g, (_, encoded) => {
-      if (!localPngUrls.has(encoded)) {
+    const localRasterUrls = new Map();
+    return (${JSON.stringify(styles)}).replace(/url\\("data:image\\/(png|jpeg);base64,([^\"]+)"\\)/g, (_, subtype, encoded) => {
+      if (!localRasterUrls.has(encoded)) {
         const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
-        localPngUrls.set(encoded, URL.createObjectURL(new Blob([bytes], { type: 'image/png' })));
+        localRasterUrls.set(encoded, URL.createObjectURL(new Blob([bytes], { type: 'image/' + subtype })));
       }
-      return 'url("' + localPngUrls.get(encoded) + '")';
+      return 'url("' + localRasterUrls.get(encoded) + '")';
     });
   })()`;
 }
