@@ -209,6 +209,8 @@ test("every Portuguese first-run UI literal has localized copy in every first-ru
     "Conectar",
     "Documentos vigentes",
     "Continuar",
+    "6 dígitos",
+    "Mínimo de 6 caracteres",
   ]);
   for (const locale of FIRST_RUN_TRANSLATION_LOCALES) {
     const missing = candidates.filter((value) => {
