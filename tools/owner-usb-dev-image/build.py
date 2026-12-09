@@ -296,9 +296,16 @@ def extract_rootfs(transport: Path, destination: Path, source_commit: str, bindi
         raise ImageError(f"canonical Owner rootfs materialization failed: {exc}") from exc
     (destination / ".ordax-rootfs-commit").write_text(source_commit + "\n", encoding="ascii")
     required = ("bin/busybox", "bin/sh", "usr/bin/git", "sbin/ordax-dev-init", "usr/local/bin/ordax-pull", "usr/local/bin/ordax-run")
+    root = destination.resolve(strict=True)
     for relative in required:
         path = destination / relative
-        if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+        try:
+            resolved = path.resolve(strict=True)
+            resolved.relative_to(root)
+            metadata = resolved.stat()
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ImageError(f"materialized Owner rootfs is missing or escaping executable: {relative}") from exc
+        if not resolved.is_file() or not os.access(resolved, os.X_OK):
             raise ImageError(f"materialized Owner rootfs is missing executable: {relative}")
 
 
