@@ -142,6 +142,24 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertIn('exec "$RECOVERY_BOOTSTRAP_PATH"', INIT)
         self.assertIn('if ! /sbin/ordax-grow-ext4 "$ORDAX_DEVICE" /ordax; then', INIT)
 
+    def test_owner_dev_handoff_is_profile_gated_and_uses_versioned_rootfs(self):
+        owner = CONTRACT["owner_development_handoff"]
+        self.assertEqual(owner["cmdline_token"], "ordax.distribution_profile=owner-development")
+        self.assertEqual(owner["entrypoint_runtime_path"], "/sbin/ordax-dev-init")
+        self.assertEqual(owner["rootfs_version_root"], "/versions")
+        self.assertEqual(owner["rootfs_slot_selection"], "/state/ordax/base-update/rootfs/slot-a")
+        self.assertFalse(owner["network_inside_fixed_initramfs"])
+        self.assertFalse(owner["physical_boot_authorized"])
+        self.assertFalse(owner["physical_write_authorized"])
+
+        self.assertIn('case "$OWNER_DEVELOPMENT" in', INIT)
+        self.assertIn("1) owner_development_handoff ;;", INIT)
+        self.assertIn('mount -o bind "/ordax/$directory" "/$directory"', INIT)
+        self.assertIn("exec /sbin/ordax-dev-init", INIT)
+        self.assertLess(INIT.index("exec /sbin/ordax-dev-init"), INIT.index('exec "$BOOTSTRAP_PATH"'))
+        self.assertIn('owner_dev_init_install = rootfs / "sbin" / "ordax-dev-init"', BUILDER)
+        self.assertIn('"owner_development_handoff": {', BUILDER)
+
     def test_owner_dev_bootstrap_does_not_require_unbuilt_shell_features(self):
         self.assertNotIn("[ -", DEV_BOOTSTRAP)
         self.assertNotIn("test -", DEV_BOOTSTRAP)
