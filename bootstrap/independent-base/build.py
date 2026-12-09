@@ -873,6 +873,8 @@ def verify_target(target: Path, profile: str) -> dict:
     # Presence in the applet list is not enough: the official handoff uses
     # stat -c and timeout -k, so exercise those exact feature interfaces.
     busybox = str(target / "bin/busybox")
+    if run(busybox, "printf", "%s", "ordax-printf-proof") != "ordax-printf-proof":
+        raise BaseError("BusyBox printf applet failed its real target execution proof")
     with tempfile.TemporaryDirectory(prefix="ordax-busybox-handoff-") as temp_dir:
         marker = Path(temp_dir) / "local-ai-key-mode"
         marker.write_text("test\n", encoding="ascii")

@@ -5,6 +5,12 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 HOME=/root
 export PATH HOME
 
+# BusyBox ash in the minimal profile may omit its printf shell builtin.
+# Route all init diagnostics/formatting to the verified BusyBox applet.
+printf() {
+    /bin/busybox printf "$@"
+}
+
 WORKTREE=${ORDAX_WORKTREE:-/workspace/ordax}
 WORKSPACE_DIR=${ORDAX_WORKSPACE_DIR:-${WORKTREE%/*}}
 STATE_DIR=${ORDAX_STATE_DIR:-/state/ordax}
