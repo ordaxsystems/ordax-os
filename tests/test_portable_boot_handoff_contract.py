@@ -199,11 +199,13 @@ class PortableBootHandoffContractTests(unittest.TestCase):
         self.assertIn('"chmod"', applets)
         self.assertIn('"awk"', applets)
         self.assertIn('"readlink"', applets)
+        self.assertIn('"pivot_root"', applets)
         self.assertIn('"CONFIG_AWK": "y"', initramfs)
         self.assertIn('"CONFIG_LOSETUP": "y"', initramfs)
         self.assertIn('"CONFIG_FEATURE_MOUNT_LOOP": "y"', initramfs)
         self.assertIn('"CONFIG_FEATURE_VOLUMEID_EXFAT": "y"', initramfs)
         self.assertIn('"CONFIG_READLINK": "y"', initramfs)
+        self.assertIn('"CONFIG_PIVOT_ROOT": "y"', initramfs)
 
     def test_storage_contract_still_blocks_real_boot_promotion(self):
         storage = json.loads(STORAGE.read_text(encoding="utf-8"))
