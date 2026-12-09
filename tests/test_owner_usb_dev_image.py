@@ -63,6 +63,13 @@ class OwnerUsbDevImageContractTests(unittest.TestCase):
             with self.assertRaises(IMAGE.ImageError):
                 IMAGE.verify_partition_table(Path("unused.img"), layout)
 
+    def test_canonical_rootfs_consumer_is_loaded_for_materialization(self):
+        consumer = IMAGE.load_rootfs_consumer()
+        self.assertTrue(callable(consumer._validate_rootfs_archive))
+        self.assertTrue(callable(consumer.verify_rootfs_content))
+        self.assertTrue(callable(consumer._extract_compressed_rootfs))
+        self.assertTrue(callable(consumer._verify_materialized_tree))
+
     def test_base_candidate_commit_mismatch_fails_before_asset_use(self):
         with tempfile.TemporaryDirectory() as temporary:
             candidate = Path(temporary)
