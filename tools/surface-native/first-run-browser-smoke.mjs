@@ -487,6 +487,26 @@ async function scenario(modules,css,origin) {
  checks.receiptShowsDesktopExecution=receiptValue('Execução')==='OrdaX Desktop';
  await click('finish');
 
+ // The welcome step has two selectors and only the language one was
+ // ever proved. Changing the time zone must update the draft, reach the
+ // receipt and be saved as a preference. Unlike the language switch,
+ // the zone change does not re-render the wizard — the select keeps its
+ // value in place.
+ const timeZoneFixture=await fixture();
+ mountFirstRunExperience(root,timeZoneFixture.ports);
+ const timeZoneSelect=document.querySelector('[data-first-run-time-zone]');
+ timeZoneSelect.value='America/Manaus';
+ timeZoneSelect.dispatchEvent(new Event('change',{bubbles:true}));
+ checks.timeZoneSelectionKeepsChoice=document.querySelector('[data-first-run-time-zone]')?.value==='America/Manaus';
+ await reachAccount();
+ await click('account-local');
+ await click('next');await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
+ checks.timeZoneSelectionReachesReceipt=receiptValue('Fuso')==='America/Manaus';
+ await click('finish');
+ checks.timeZoneSelectionPersists=timeZoneFixture.prefs['regional.time-zone']==='America/Manaus' && timeZoneFixture.prefs['regional.locale']==='pt-BR';
+ checks.timeZoneSelectionCompletes=timeZoneFixture.state.completed && timeZoneFixture.writes.length===1;
+
  // The smoke walked the security step but never configured a credential:
  // without a local-session port the step only shows the unavailable panel.
  // With a port, setting a PIN must configure it through the port and the
