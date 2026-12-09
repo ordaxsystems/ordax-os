@@ -445,6 +445,48 @@ async function scenario(modules,css,origin) {
  await click('finish');
  checks.backThenForwardCompletes=backFixture.state.completed && backFixture.writes.length===1;
 
+ // The final review is the last place the user checks their choices
+ // before finishing, but only two of its lines were ever read (Espaços
+ // and Bloqueio). The other five — Idioma, Fuso, Conta, Aura and
+ // Execução — must match the choices made in the flow, in the offline,
+ // identity and Desktop variants.
+ const receiptValue=(term)=>[...document.querySelectorAll('.ordax-first-run-summary dt')].find((item)=>item.textContent.trim()===term)?.nextElementSibling?.textContent.trim()??'';
+ const receiptOffline=await fixture();
+ mountFirstRunExperience(root,receiptOffline.ports);
+ await reachAccount();
+ await click('account-local');
+ await click('next');await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
+ // A fresh mount prefers the machine's detected time zone when it is one
+ // of the five supported Brazilian zones (contract
+ // system/contracts/first-run-state-store.mjs); otherwise it falls back
+ // to the initial America/Bahia. The receipt must show that same value,
+ // not a hardcoded zone — on this PC America/Sao_Paulo, on a UTC runner
+ // America/Bahia.
+ const detectedTimeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+ const expectedTimeZone=['America/Bahia','America/Sao_Paulo','America/Manaus','America/Rio_Branco','America/Noronha'].includes(detectedTimeZone)?detectedTimeZone:'America/Bahia';
+ checks.receiptShowsLocale=receiptValue('Idioma')==='Português (Brasil)';
+ checks.receiptShowsDetectedTimeZone=receiptValue('Fuso')===expectedTimeZone;
+ checks.receiptShowsLocalAccount=receiptValue('Conta')==='Somente local';
+ checks.receiptShowsAuraPreviewAndUsbExecution=receiptValue('Aura')==='Prévia de preferências; permissões inalteradas' && receiptValue('Execução')==='Pendrive USB';
+ await click('finish');
+ const receiptIdentity=await fixture({identity:true});
+ mountFirstRunExperience(root,receiptIdentity.ports);
+ await reachAccount();
+ await click('account-identity');
+ await click('next');await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
+ checks.receiptShowsIdentityAccount=receiptValue('Conta')==='Proof User';
+ await click('finish');
+ const receiptDesktop=await fixture();
+ mountFirstRunExperience(root,{...receiptDesktop.ports,productMode:'desktop'});
+ await click('next');
+ await click('account-local');
+ await click('next');await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
+ checks.receiptShowsDesktopExecution=receiptValue('Execução')==='OrdaX Desktop';
+ await click('finish');
+
  // The smoke walked the security step but never configured a credential:
  // without a local-session port the step only shows the unavailable panel.
  // With a port, setting a PIN must configure it through the port and the
