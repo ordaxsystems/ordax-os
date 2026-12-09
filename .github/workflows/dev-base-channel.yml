@@ -219,7 +219,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME:-}" = 'workflow_dispatch' ]; then
-            test "${GITHUB_ACTOR:-}" = 'ordaxos-admin'
+            [[ "${GITHUB_ACTOR:-}" == 'ordaxos-admin' || "${GITHUB_ACTOR:-}" == 'washingtonmsdj' ]]
             if [ "${GITHUB_REF:-}" = 'refs/heads/main' ]; then
               # Authorized manual backfill for a missing exact-main binary release.
               # Build nothing if the immutable exact SHA was already published.
