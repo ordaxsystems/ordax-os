@@ -117,7 +117,9 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
 
     def test_owner_init_routes_printf_to_verified_busybox_applet(self) -> None:
         init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(encoding="utf-8")
-        self.assertIn('printf() {\n    /bin/busybox printf "$@"\n}', init)
+        self.assertNotIn('/bin/busybox printf "$@"', init)
+        initramfs_builder = (ROOT / "bootstrap/initramfs/build.py").read_text(encoding="utf-8")
+        self.assertIn('"CONFIG_ASH_PRINTF": "y"', initramfs_builder)
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn('run(busybox, "printf", "%s", "ordax-printf-proof")', builder)
 

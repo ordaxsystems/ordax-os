@@ -61,6 +61,7 @@ REQUESTED_CONFIG = {
     "CONFIG_BUSYBOX": "y",
     "CONFIG_STATIC": "y",
     "CONFIG_ASH": "y",
+    "CONFIG_ASH_PRINTF": "y",
     "CONFIG_SH_IS_ASH": "y",
     "CONFIG_BLKID": "y",
     "CONFIG_CAT": "y",
