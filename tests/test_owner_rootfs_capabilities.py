@@ -31,6 +31,8 @@ class OwnerRootfsCapabilitiesTest(unittest.TestCase):
         self.assertNotIn("native_product_reconcile", inventory["commands"])
         self.assertNotIn("native_product_stop", inventory["commands"])
         self.assertIn("mktemp", inventory["busybox_applets"])
+        owner_fragment = ROOT / "bootstrap/independent-base/configs/owner-development.busybox.fragment"
+        self.assertIn("CONFIG_PRINTF=y", owner_fragment.read_text(encoding="utf-8").splitlines())
         self.assertIn("ordax-portable-mount", inventory["fixed_initramfs_commands"])
         self.assertEqual(
             capabilities.fixed_initramfs_commands(ROOT),

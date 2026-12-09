@@ -95,7 +95,7 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
             if line.strip() and not line.lstrip().startswith("#")
         ]
         self.assertEqual(lines, ["CONFIG_NTPD=y", "CONFIG_NSLOOKUP=y", "CONFIG_WGET=y",
-                                 "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y"])
+                                 "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y"])
         self.assertNotIn("CONFIG_TIMEOUT=y", lines)
         self.assertNotIn("CONFIG_IP=y", lines)
 
@@ -120,7 +120,7 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
         for applet in (
             "awk", "date", "df", "dirname", "head", "killall", "mv", "ntpd",
             "pivot_root", "reboot", "rm", "sed", "setsid", "stty", "tail",
-            "test", "touch", "wc", "flock", "nslookup", "wget", "blkid",
+            "test", "touch", "wc", "flock", "nslookup", "wget", "blkid", "printf",
         ):
             self.assertIn(f'"{applet}"', builder)
 
@@ -132,7 +132,7 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
         self.assertIn('selected["shared_fragment_config"]', text)
         self.assertIn('selected["fragment_config"]', text)
         self.assertIn('OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NTPD=y", "CONFIG_NSLOOKUP=y", "CONFIG_WGET=y",', text)
-        self.assertIn('"CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y")', text)
+        self.assertIn('"CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y")', text)
         self.assertIn("OWNER_BUSYBOX_FRAGMENT_CONFIG", text)
         self.assertNotIn("OWNER_FIRMWARE_CONFIG = (", text)
         self.assertNotIn("IWLWIFI_22000", text)

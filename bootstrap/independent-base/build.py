@@ -45,7 +45,7 @@ OWNER_BUSYBOX_FRAGMENT_CONFIG = (
 )
 BUSYBOX_HANDOFF_SYMBOLS = ("CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CONFIG_TIMEOUT=y", "CONFIG_FLOCK=y", "CONFIG_MKTEMP=y")
 OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NTPD=y", "CONFIG_NSLOOKUP=y", "CONFIG_WGET=y",
-                         "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y")
+                         "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y")
 SUPPORTED_PROFILES = ("minimal", "owner-development", "stable-mvp")
 # Component-private Python must not change any canonical OS boot profile.
 NATIVE_COMPONENT_PROFILE = "native-product-runtime"
@@ -863,7 +863,7 @@ def verify_target(target: Path, profile: str) -> dict:
         required_applets.update({
             "awk", "date", "df", "dirname", "head", "killall", "mv", "ntpd",
             "pivot_root", "reboot", "rm", "sed", "setsid", "stty", "tail",
-            "test", "touch", "wc", "nslookup", "wget", "blkid",
+            "test", "touch", "wc", "nslookup", "wget", "blkid", "printf",
         })
     missing = required_applets - applets
     if missing:
