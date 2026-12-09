@@ -188,15 +188,18 @@ rootfs_version_valid() {
     marker=$(cat "$root/.ordax-rootfs-commit" 2>/dev/null || true)
     [ "$marker" = "$source_sha" ] || return 1
     for required in bin/busybox bin/sh usr/bin/git sbin/ordax-dev-init usr/local/bin/ordax-run; do
-        # Buildroot commonly provides /bin/sh as a symlink to BusyBox. Accept
-        # only executable targets that resolve inside this exact version tree;
-        # rejecting every symlink made the canonical Owner rootfs unbootable.
-        resolved=$(/bin/busybox readlink -f "$root/$required" 2>/dev/null || true)
-        case "$resolved" in
-            "$root"/*) ;;
-            *) return 1 ;;
-        esac
-        [ -f "$resolved" ] && [ -x "$resolved" ] || return 1
+        path=$root/$required
+        if [ -L "$path" ]; then
+            # The only link allowed in the required executable set is the
+            # canonical Buildroot /bin/sh -> busybox link. Do not depend on
+            # optional readlink -f support in the minimal BusyBox build.
+            link=$(/bin/busybox readlink "$path" 2>/dev/null || true)
+            case "$required:$link" in
+                bin/sh:busybox) path=$root/bin/busybox ;;
+                *) return 1 ;;
+            esac
+        fi
+        [ -f "$path" ] && [ ! -L "$path" ] && [ -x "$path" ] || return 1
     done
     return 0
 }
