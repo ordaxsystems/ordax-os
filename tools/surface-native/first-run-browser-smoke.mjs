@@ -507,6 +507,31 @@ async function scenario(modules,css,origin) {
  checks.timeZoneSelectionPersists=timeZoneFixture.prefs['regional.time-zone']==='America/Manaus' && timeZoneFixture.prefs['regional.locale']==='pt-BR';
  checks.timeZoneSelectionCompletes=timeZoneFixture.state.completed && timeZoneFixture.writes.length===1;
 
+ // The Aura step was never interacted with. Its four switches are a
+ // preview only: auraDraft never leaves the wizard, so flipping a
+ // switch must change the switch, never the receipt line and never the
+ // durable state.
+ const auraFixture=await fixture();
+ mountFirstRunExperience(root,auraFixture.ports);
+ await reachAccount();
+ await click('account-local');
+ await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='aura')throw Error('Missing aura step');
+ const auraSwitch=(id)=>document.querySelector(`[data-aura-setting="${id}"]`);
+ checks.auraTogglesStartWithDefaults=auraSwitch('processOnDevice')?.getAttribute('aria-checked')==='true'
+  && auraSwitch('readOpenedFiles')?.getAttribute('aria-checked')==='true'
+  && auraSwitch('summarizeNotifications')?.getAttribute('aria-checked')==='true'
+  && auraSwitch('useInternet')?.getAttribute('aria-checked')==='false'
+  && [...document.querySelectorAll('.ordax-first-run-aura-fixed')].filter((item)=>item.textContent.includes('sempre')).length===2;
+ auraSwitch('useInternet').click();
+ checks.auraToggleFlipsState=auraSwitch('useInternet')?.getAttribute('aria-checked')==='true';
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
+ checks.auraToggleKeepsReceiptPreview=receiptValue('Aura')==='Prévia de preferências; permissões inalteradas';
+ await click('finish');
+ checks.auraDraftNeverPersists=auraFixture.state.completed && auraFixture.writes.length===1
+  && !['processOnDevice','readOpenedFiles','summarizeNotifications','useInternet'].some((key)=>Object.prototype.hasOwnProperty.call(auraFixture.state,key));
+
  // The smoke walked the security step but never configured a credential:
  // without a local-session port the step only shows the unavailable panel.
  // With a port, setting a PIN must configure it through the port and the
