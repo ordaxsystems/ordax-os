@@ -87,3 +87,18 @@ test('real Windows Chromium proof preserves its original failure and exits', {
     throw new Error('intentional browser-proof failure');
   }), /intentional browser-proof failure/);
 });
+
+test('real Windows Chromium proof cleans up its disposable profile', {
+  skip: process.platform !== 'win32' || !process.env.ORDAX_CHROME_BIN,
+  timeout: 120000,
+}, async () => {
+  // A passing proof must exit cleanly: the profile-scoped cleanup runs
+  // after every proof, and a lingering-but-exiting Chrome process must
+  // not fail it once the grace window has passed.
+  await runBrowser(async client => {
+    const result = await client.send('Runtime.evaluate', {
+      expression: '1+2', returnByValue: true,
+    });
+    assert.equal(result.result.value, 3);
+  });
+});
