@@ -122,7 +122,9 @@ def layout_for(size_bytes: int) -> dict:
     return {
         "image_size_bytes": size_bytes,
         "total_sectors": total,
+        "esp_start_sector": ESP_START,
         "esp_sectors": ESP_SECTORS,
+        "ordax_start_sector": ORDAX_START,
         "ordax_sectors": ordax_sectors,
         "ordax_size_bytes": ordax_sectors * SECTOR,
     }
