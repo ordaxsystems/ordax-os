@@ -140,6 +140,9 @@ def load_rootfs_consumer():
     if spec is None or spec.loader is None:
         raise ImageError("canonical rootfs consumer cannot be loaded")
     consumer = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = consumer
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     spec.loader.exec_module(consumer)
     return consumer
 
