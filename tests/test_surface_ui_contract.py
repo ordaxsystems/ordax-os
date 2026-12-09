@@ -66,6 +66,8 @@ POWER_I18N = ROOT / "system" / "services" / "i18n" / "catalog" / "power.mjs"
 BATTERY_QUICK_PANEL = SURFACE / "battery-quick-panel.mjs"
 HOST_CONTRACT = ROOT / "system" / "contracts" / "surface-host.mjs"
 WEB_WORKFLOW = ROOT / ".github" / "workflows" / "surface-web-candidate.yml"
+BROWSER_SMOKE = ROOT / "tools" / "surface-native" / "browser-smoke.mjs"
+NATIVE_INDEX = NATIVE_COMPOSITION / "index.html"
 
 
 class SurfaceUiContractTests(unittest.TestCase):
@@ -85,6 +87,22 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("dateFormatter.format(now)", section)
         self.assertIn("preferencePort?.subscribe(render)", section)
         self.assertIn("clock.clearInterval(timer)", section)
+
+    def test_native_browser_smoke_loads_central_home_styles(self):
+        # The Central home concept ships its layout in central.css, loaded
+        # last by the native composition so it wins the cascade over
+        # identity.css. The browser proof must load the same sheet in the
+        # same trailing position, or it keeps proving the pre-Central layout.
+        native_html = NATIVE_INDEX.read_text(encoding="utf-8")
+        self.assertLess(native_html.index("identity.css"), native_html.index("central.css"))
+        smoke = BROWSER_SMOKE.read_text(encoding="utf-8")
+        css_files = smoke.split("const CSS_FILES = [", 1)[1].split("];", 1)[0]
+        self.assertIn("'system/surface/ui/central.css'", css_files)
+        self.assertLess(css_files.index("identity.css"), css_files.index("central.css"))
+        # central.css references the wallpaper JPEG, and the proof inlines
+        # CSS url() assets as data URIs, so JPEG must be a supported type.
+        self.assertIn("image/jpeg", smoke)
+        self.assertIn("'.jpg'", smoke)
 
     def test_optional_system_data_reads_require_visible_relevant_section(self):
         source = SYSTEM_OVERVIEW_CONTROLS.read_text(encoding="utf-8")
