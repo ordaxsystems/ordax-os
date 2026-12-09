@@ -205,6 +205,8 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertIn('"CONFIG_CHMOD": "y"', BUILDER)
         self.assertIn('"cp"', BUILDER)
         self.assertIn('"chmod"', BUILDER)
+        self.assertIn('"readlink"', BUILDER)
+        self.assertIn('"CONFIG_READLINK": "y"', BUILDER)
         self.assertIn('"CONFIG_FEATURE_TEST_64": "y"', BUILDER)
         self.assertNotIn('"CONFIG_TEST2": "y"', BUILDER)
         self.assertIn('"test"', BUILDER)
