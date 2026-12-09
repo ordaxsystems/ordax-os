@@ -186,5 +186,37 @@ if ! /sbin/ordax-grow-ext4 "$ORDAX_DEVICE" /ordax; then
     echo "ordax-initramfs: warning: ORDAX filesystem could not grow to partition capacity; continuing with current verified filesystem" >&2
 fi
 
+owner_development_handoff() {
+    test -x /sbin/ordax-dev-init || rescue "Owner Development init is missing from fixed initramfs"
+
+    # Bind only the four persistent directories from the exact, already
+    # identity-verified ORDAX ext4 device. The rootfs selector and Git-first
+    # updater remain owned by ordax-dev-init after this handoff.
+    for directory in state workspace home versions; do
+        test -d "/ordax/$directory" && test ! -L "/ordax/$directory" ||
+            rescue "Owner Development persistent directory is missing or unsafe: $directory"
+        mkdir -p "/$directory" || rescue "cannot create Owner Development mountpoint: $directory"
+        test -d "/$directory" && test ! -L "/$directory" ||
+            rescue "Owner Development mountpoint is unsafe: $directory"
+        mount -o bind "/ordax/$directory" "/$directory" ||
+            rescue "cannot bind Owner Development persistent directory: $directory"
+    done
+
+    ORDAX_DISTRIBUTION_PROFILE=owner-development
+    ORDAX_WORKTREE=/workspace/ordax
+    ORDAX_STATE_DIR=/state/ordax
+    ORDAX_NETWORK_STATE_DIR=/state/network
+    ORDAX_DEV_VERSION_ROOT=/versions
+    export ORDAX_DISTRIBUTION_PROFILE ORDAX_WORKTREE ORDAX_STATE_DIR
+    export ORDAX_NETWORK_STATE_DIR ORDAX_DEV_VERSION_ROOT
+
+    echo "ORDAX_OWNER_DEV_HANDOFF=READY"
+    exec /sbin/ordax-dev-init
+}
+
+case "$OWNER_DEVELOPMENT" in
+    1) owner_development_handoff ;;
+esac
+
 cat "$BOOTSTRAP_PATH" >/dev/null 2>&1 || rescue "bootstrap entrypoint is missing or unreadable: $BOOTSTRAP_PATH"
 exec "$BOOTSTRAP_PATH"
