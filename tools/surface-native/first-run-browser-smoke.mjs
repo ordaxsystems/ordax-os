@@ -702,7 +702,7 @@ async function scenario(modules,css,origin) {
  // from a signed-in account, refresh the availability probe, go back to
  // Network, and show/hide the sign-in password.
  const secondary=await fixture({identity:true});
- mountFirstRunExperience(root,secondary.ports);await reachAccount();
+ const secondaryWizard=mountFirstRunExperience(root,secondary.ports);await reachAccount();
  if(!get('account-switch'))throw Error('Missing account-switch control');
  await click('account-switch');await delay();
  checks.accountSwitchReturnsToLocalAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
@@ -716,9 +716,10 @@ async function scenario(modules,css,origin) {
  checks.accountNetworkReturnsToNetwork=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network';
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='account')throw Error('Network must lead back to account');
+ secondaryWizard.destroy();
 
  const signinForm=await fixture({signedOut:true});
- mountFirstRunExperience(root,signinForm.ports);await reachAccount();
+ const signinWizard=mountFirstRunExperience(root,signinForm.ports);await reachAccount();
  const passwordField=()=>document.querySelector('[data-first-run-identity-password]');
  if(!passwordField())throw Error('Missing identity password field');
  const passwordStartsHidden=passwordField().type==='password' && get('account-password')?.getAttribute('aria-pressed')==='false';
@@ -727,6 +728,7 @@ async function scenario(modules,css,origin) {
  await click('account-password');
  checks.accountPasswordTogglesVisibility=passwordStartsHidden && passwordShown
   && passwordField().type==='password' && get('account-password')?.getAttribute('aria-pressed')==='false';
+ signinWizard.destroy();
 
  const current=await fixture({identity:true});
  mountFirstRunExperience(root,current.ports);await reachAccount();
