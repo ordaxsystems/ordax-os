@@ -12,3 +12,5 @@ CONFIG_FEATURE_VOLUMEID_EXFAT=y
 CONFIG_PRINTF=y
 # Owner boot health and console identity probes use BusyBox awk.
 CONFIG_AWK=y
+# Base init records boot state atomically with mv.
+CONFIG_MV=y
