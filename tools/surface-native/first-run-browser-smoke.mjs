@@ -581,6 +581,20 @@ async function scenario(modules,css,origin) {
  await click('finish');
  checks.englishFlowCompletes=englishFlow.state.completed && englishFlow.writes.length===1;
 
+ // The smoke walks through the network step but never asserts it:
+ // without a network-management port the step only shows the
+ // unavailable panel, and the flow must still continue offline.
+ const networkUnavailable=await fixture();
+ const networkUnavailableFirst=mountFirstRunExperience(root,networkUnavailable.ports);
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='network')throw Error('Missing network step');
+ checks.networkUnavailablePanelShown=document.querySelector('.ordax-first-run-network-unavailable')?.textContent.includes('Wi-Fi indisponível')
+  && document.querySelector('.ordax-first-run-network-unavailable')?.textContent.includes('Você pode continuar; nenhuma conexão será alterada.')
+  && !document.querySelector('[data-first-run-action="network-scan"]');
+ await click('next');
+ checks.networkUnavailableContinuesOffline=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account';
+ networkUnavailableFirst.destroy();
+
  // The smoke walked the security step but never configured a credential:
  // without a local-session port the step only shows the unavailable panel.
  // With a port, setting a PIN must configure it through the port and the
