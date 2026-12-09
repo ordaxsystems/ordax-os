@@ -157,9 +157,13 @@ async function scenario(modules,css,origin) {
  }
  async function finishLocal(){
   await click('account-local');
+  // The canonical journey (FIRST_RUN_JOURNEY) walks security -> spaces ->
+  // aura -> ready; the optional spaces/aura steps are walked, not skipped.
+  await click('next');
+  await click('next');
   await click('next');
   if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')
-    throw Error('Security must lead directly to final review');
+    throw Error('Security must lead to final review through spaces and aura');
   await click('finish');
  }
  const checks={};
@@ -267,7 +271,7 @@ async function scenario(modules,css,origin) {
    },
  };
  mountFirstRunExperience(root,{...named.ports,deviceProfile:profile});
- await reachAccount();await click('account-local');await click('next');
+ await reachAccount();await click('account-local');await click('next');await click('next');await click('next');
  const nameField=document.querySelector('[data-first-run-device-name]');
  checks.optionalDeviceNameInFinalReview=!!nameField
    && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='ready';
@@ -291,13 +295,13 @@ async function scenario(modules,css,origin) {
  mountFirstRunExperience(root,{...desktop.ports,productMode:'desktop'});
  await click('next');
  checks.desktopSkipsSystemNetworkSetup=
-   document.querySelectorAll('.ordax-first-run-steps li').length===4
+   document.querySelectorAll('.ordax-first-run-steps li').length===7
    && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
    && !document.querySelector('[data-first-run-action="account-network"]');
  await click('account-local');
  checks.desktopSecurityHasNoUSB=!document.querySelector('.ordax-first-run-body')?.textContent.includes('pendrive')
    && document.querySelector('.ordax-first-run-body')?.textContent.includes('OrdaX Desktop');
- await click('next');
+ await click('next');await click('next');await click('next');
  checks.desktopReviewHasNoUSB=!document.querySelector('.ordax-first-run-body')?.textContent.includes('pendrive')
    && document.querySelector('.ordax-first-run-body')?.textContent.includes('OrdaX Desktop');
  await click('finish');
@@ -306,7 +310,7 @@ async function scenario(modules,css,origin) {
  const offline=await fixture();
  const first=mountFirstRunExperience(root,offline.ports);
  checks.offlineWizardShown=first.shown===true && !!document.querySelector('.ordax-first-run');
- checks.fiveStepNativeJourney=document.querySelectorAll('.ordax-first-run-steps li').length===5;
+ checks.sevenStepNativeJourney=document.querySelectorAll('.ordax-first-run-steps li').length===7;
  checks.modalAccessibility=document.querySelector('.ordax-first-run')?.getAttribute('aria-modal')==='true';
  await reachAccount();await finishLocal();
  checks.offlineReceipt=offline.state.completed && offline.state.accountMode==='local-only';
@@ -339,14 +343,14 @@ async function scenario(modules,css,origin) {
 
  const current=await fixture({identity:true});
  mountFirstRunExperience(root,current.ports);await reachAccount();
- await click('account-identity');await click('next');await click('finish');
+ await click('account-identity');await click('next');await click('next');await click('next');await click('finish');
  checks.activeIdentityReceipt=current.state.completed && current.state.accountMode==='identity'
   && !Object.prototype.hasOwnProperty.call(current.state,'subjectId')
   && current.writes.length===1 && !document.querySelector('.ordax-first-run');
 
  const expired=await fixture({identity:true});
  mountFirstRunExperience(root,expired.ports);await reachAccount();
- await click('account-identity');await click('next');
+ await click('account-identity');await click('next');await click('next');await click('next');
  expired.onRefresh({state:'signed-in',subjectId:'owner-B',displayName:'Other Proof User'});
  await click('finish');
  checks.refreshChangedOwnerReturnsToAccount=!!get('account-local')
