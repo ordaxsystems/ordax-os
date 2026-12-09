@@ -125,7 +125,10 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
 
     def test_owner_rootfs_slot_validation_accepts_only_in_tree_executable_symlinks(self) -> None:
         init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(encoding="utf-8")
-        self.assertIn('/bin/busybox readlink -f "$root/$required"', init)
+        self.assertIn('link=$(/bin/busybox readlink "$path"', init)
+        self.assertIn('bin/sh:busybox) path=$root/bin/busybox', init)
+        self.assertIn('[ -f "$path" ] && [ ! -L "$path" ] && [ -x "$path" ]', init)
+        self.assertNotIn('readlink -f "$root/$required"', init)
         self.assertIn('case "$resolved" in\n            "$root"/*) ;;', init)
         self.assertIn('[ -f "$resolved" ] && [ -x "$resolved" ] || return 1', init)
         self.assertNotIn('[ -x "$root/$required" ] && [ ! -L "$root/$required" ]', init)
