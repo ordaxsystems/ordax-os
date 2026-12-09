@@ -448,6 +448,39 @@ async function scenario(modules,css,origin) {
  checks.pinCompletesWithoutPersistingSecret=pinFixture.state.completed && pinFixture.writes.length===1
   && !JSON.stringify(pinFixture.writes).includes('123456');
 
+ // The PIN proof covered one security method; the password method is a
+ // separate branch (length validation, no digit rule) and was never
+ // exercised. Same fixture port, same receipt line.
+ const passwordFixture=await fixture({localSession:true});
+ mountFirstRunExperience(root,passwordFixture.ports);
+ await reachAccount();
+ await click('account-local');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing security step');
+ document.querySelector('[data-security-method="password"]').click();
+ await delay();
+ checks.passwordMethodSwitchesForm=document.querySelector('[data-security-method="password"]')?.getAttribute('aria-pressed')==='true'
+  && document.querySelector('[data-security-method="pin"]')?.getAttribute('aria-pressed')==='false'
+  && secretField()?.placeholder==='Mínimo de 6 caracteres'
+  && confirmField()?.placeholder==='Repita a senha';
+ typeSecret(secretField(),'abc');
+ typeSecret(confirmField(),'abc');
+ await click('next');
+ checks.passwordTooShortStaysOnSecurity=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
+  && document.querySelector('#ordax-first-run-local-feedback')?.textContent.includes('Use pelo menos 6 caracteres e repita exatamente a mesma senha.')
+  && passwordFixture.localSessionConfigureCalls===0;
+ typeSecret(secretField(),'senha-forte-1');
+ typeSecret(confirmField(),'senha-forte-1');
+ await click('next');
+ checks.passwordSetupAdvancesToSpaces=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='spaces'
+  && passwordFixture.localSessionConfigureCalls===1 && passwordFixture.localSessionConfigured===true;
+ await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Security must lead to final review through spaces and aura');
+ const passwordLockTerm=[...document.querySelectorAll('.ordax-first-run-summary dt')].find((term)=>term.textContent.trim()==='Bloqueio');
+ checks.passwordReceiptShowsConfiguredLock=passwordLockTerm?.nextElementSibling?.textContent.trim()==='PIN/senha local';
+ await click('finish');
+ checks.passwordCompletesWithoutPersistingSecret=passwordFixture.state.completed && passwordFixture.writes.length===1
+  && !JSON.stringify(passwordFixture.writes).includes('senha-forte-1');
+
  const offline=await fixture();
  const first=mountFirstRunExperience(root,offline.ports);
  checks.offlineWizardShown=first.shown===true && !!document.querySelector('.ordax-first-run');
