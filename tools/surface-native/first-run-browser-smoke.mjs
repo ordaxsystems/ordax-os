@@ -411,6 +411,40 @@ async function scenario(modules,css,origin) {
   && studyCard()?.getAttribute('aria-pressed')==='false';
  spaceFreshWizard.destroy();
 
+ // The smoke only ever walked the wizard forward: nothing proved the back
+ // button keeps the user's choices. Going back from aura to spaces must
+ // keep the space selection, the rail must recompute its done steps, and
+ // going forward again must still complete with a single durable write.
+ const backFixture=await fixture();
+ mountFirstRunExperience(root,backFixture.ports);
+ await reachAccount();
+ await click('account-local');
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing spaces step');
+ const backSpaceCount=()=>document.querySelector('.ordax-first-run-spaces-count')?.textContent.trim()??'';
+ const backStudyCard=()=>document.querySelector('[data-space-id="study"]');
+ const backDoneLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>item.textContent.trim()).join(',');
+ if(!backStudyCard())throw Error('Missing study space card');
+ backStudyCard().click();await delay();
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='aura')throw Error('Missing aura step');
+ checks.backButtonPresentOnAura=get('back')!==null && !get('back').disabled;
+ await click('back');
+ checks.backFromAuraKeepsSpaceSelection=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='spaces'
+  && backSpaceCount()==='4 escolhidos'
+  && backStudyCard()?.getAttribute('aria-pressed')==='true';
+ await click('back');
+ checks.backFromSpacesReturnsToSecurity=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
+  && backDoneLabels()==='Idioma,Rede,Conta';
+ await click('next');
+ await click('next');
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Back then forward must reach final review');
+ const backSpacesTerm=[...document.querySelectorAll('.ordax-first-run-summary dt')].find((term)=>term.textContent.trim()==='Espaços');
+ checks.backThenForwardKeepsReceipt=backSpacesTerm?.nextElementSibling?.textContent.trim()==='4 sugestões escolhidas; ainda não criadas';
+ await click('finish');
+ checks.backThenForwardCompletes=backFixture.state.completed && backFixture.writes.length===1;
+
  // The smoke walked the security step but never configured a credential:
  // without a local-session port the step only shows the unavailable panel.
  // With a port, setting a PIN must configure it through the port and the
