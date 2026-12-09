@@ -532,6 +532,47 @@ async function scenario(modules,css,origin) {
  checks.auraDraftNeverPersists=auraFixture.state.completed && auraFixture.writes.length===1
   && !['processOnDevice','readOpenedFiles','summarizeNotifications','useInternet'].some((key)=>Object.prototype.hasOwnProperty.call(auraFixture.state,key));
 
+ // Portuguese is the source language and its flow is already proved
+ // step by step (76 assertions). English was only proved on the
+ // progress rail: the step bodies, the footer buttons and the final
+ // review in en-US were never read live. Switching the language must
+ // translate the whole flow, not just the rail.
+ const englishFlow=await fixture();
+ mountFirstRunExperience(root,englishFlow.ports);
+ const englishSelect=document.querySelector('[data-first-run-locale]');
+ if(!englishSelect)throw Error('Missing welcome language selector');
+ englishSelect.value='en-US';
+ englishSelect.dispatchEvent(new Event('change',{bubbles:true}));
+ await delay();
+ checks.englishWelcomeTranslates=document.querySelector('.ordax-first-run-body')?.textContent.includes('Hello.')
+  && document.querySelector('[data-first-run-action="next"]')?.textContent.trim()==='Get started'
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome';
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='network')throw Error('Missing network step');
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='account')throw Error('Missing account step');
+ checks.englishAccountTranslates=document.querySelector('[data-first-run-action="account-local"]')?.textContent.trim()==='Continue without an account';
+ await click('account-local');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing security step');
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing spaces step');
+ checks.englishSpacesTranslates=document.querySelector('.ordax-first-run-spaces-count')?.textContent.trim()==='3 selected'
+  && document.querySelector('[data-first-run-action="next"]')?.textContent.trim()==='Create 3 Spaces';
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='aura')throw Error('Missing aura step');
+ checks.englishAuraTranslates=document.querySelector('.ordax-first-run-body')?.textContent.includes('What Aura can do');
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
+ checks.englishReceiptTranslates=receiptValue('Language')==='English (United States)'
+  && receiptValue('Time zone')===expectedTimeZone
+  && receiptValue('Lock')==='Not configured'
+  && receiptValue('Account')==='Local only'
+  && receiptValue('Spaces')==='3 suggestions selected; not created yet'
+  && receiptValue('Aura')==='Preview of preferences; permissions unchanged'
+  && receiptValue('Run mode')==='USB drive';
+ await click('finish');
+ checks.englishFlowCompletes=englishFlow.state.completed && englishFlow.writes.length===1;
+
  // The smoke walked the security step but never configured a credential:
  // without a local-session port the step only shows the unavailable panel.
  // With a port, setting a PIN must configure it through the port and the
