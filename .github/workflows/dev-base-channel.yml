@@ -652,3 +652,34 @@ jobs:
             ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.receipt.json
           if-no-files-found: ignore
           retention-days: 7
+
+  owner-usb-dev-contract:
+    if: github.event_name == 'pull_request'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Validate Owner USB Dev contracts and tests
+        run: |
+          set -euo pipefail
+          python3 tools/owner-usb-dev-image/build.py check
+          python3 bootstrap/initramfs/build.py check
+          python3 -m py_compile tools/owner-usb-dev-image/build.py tools/owner-usb-dev-image/prove_boot.py
+          python3 -m unittest -v \
+            tests.test_owner_usb_dev_image \
+            tests.test_initramfs_source_contract \
+            tests.test_portable_component_cache
