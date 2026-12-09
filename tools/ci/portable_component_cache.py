@@ -99,6 +99,8 @@ HARDWARE_BASE_INPUTS = (
     "bootstrap/base/firmware_policy.py",
     "bootstrap/kernel/module_archive.py",
     "bootstrap/independent-base/module_parity.py",
+    "bootstrap/stable-base/ordax-stable-init",
+    "bootstrap/stable-base/source.json",
     "docs/contracts/hardware-support-matrix.json",
 )
 # The Stable/MVP and Owner/Development candidates consume the SAME verified
