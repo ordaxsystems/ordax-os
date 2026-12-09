@@ -93,7 +93,7 @@ async function scenario(modules,css,origin) {
   b.click();await delay();
  };
  const defaultState=()=>({schema:'ordax.first-run-state/1',completed:false,locale:'pt-BR',timeZone:'America/Bahia',accountMode:null});
- async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false}={}) {
+ async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false}={}) {
   let state=defaultState(),session=identity?{state:'signed-in',subjectId:'owner-A',displayName:'Proof User'}:signedOut?{state:'signed-out'}:{state:'unavailable'};
   let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set();let prefs={};
   let reads=0,posts=0;
@@ -167,11 +167,46 @@ async function scenario(modules,css,origin) {
    async lock(){return localSessionSnapshot();},
    async unlock(){return localSessionSnapshot();},
   }:null;
-  return {ports:{stateStore,preferences,identitySession,identityActions,identityCredentials,localSession:localSessionPort},
+  // A disposable network-management authority: two networks with distinct
+  // signal strength, one saved. connect() only accepts the right password
+  // for the selected SSID, like the real host must; a wrong password is
+  // rejected as a WPA authentication failure (409 + authentication-failed),
+  // which the wizard renders as its authentication message. The wizard
+  // re-renders from the snapshot each port call returns.
+  let networkScanCalls=0,networkConnectCalls=0,networkCurrentSsid=null;
+  const networkEntries=[
+   {ssid:"Casa-5G",signalDbm:-42,security:"wpa-psk",connected:false,saved:true},
+   {ssid:"Vizinho-2G",signalDbm:-71,security:"wpa-psk",connected:false,saved:false},
+  ];
+  const networkSnapshot=()=>({wifiInterface:"wlan0",currentSsid:networkCurrentSsid,savedSsid:"Casa-5G",
+   networks:networkEntries.map((entry)=>({...entry,connected:entry.ssid===networkCurrentSsid}))});
+  const networkPort=network?{
+   schema:"ordax.network-management/1",
+   async status(){return networkSnapshot();},
+   async scan(){networkScanCalls+=1;return networkSnapshot();},
+   async connect({ssid,password}){
+    networkConnectCalls+=1;
+    const entry=networkEntries.find((candidate)=>candidate.ssid===ssid);
+    if(!entry||password!=="senha-correta-8"){
+     const error=new Error("WPA authentication failed");
+     error.status=409;error.networkReason="authentication-failed";
+     throw error;
+    }
+    networkCurrentSsid=ssid;
+    return networkSnapshot();
+   },
+   async disconnect(){networkCurrentSsid=null;return networkSnapshot();},
+   async forget(){const entry=networkEntries.find((candidate)=>candidate.ssid==="Casa-5G");if(entry)entry.saved=false;return networkSnapshot();},
+   async reconnect(){return networkSnapshot();},
+  }:null;
+  return {ports:{stateStore,preferences,identitySession,identityActions,identityCredentials,localSession:localSessionPort,networkManagement:networkPort},
    get state(){return state;},get writes(){return writes;},get prefs(){return prefs;},
    get reads(){return reads;},get posts(){return posts;},
    get localSessionConfigured(){return localSessionConfigured;},
    get localSessionConfigureCalls(){return localSessionConfigureCalls;},
+   get networkScanCalls(){return networkScanCalls;},
+   get networkConnectCalls(){return networkConnectCalls;},
+   get networkCurrentSsid(){return networkCurrentSsid;},
    releaseIdentityProbe(){releaseIdentityProbe?.();releaseIdentityProbe=null;},
    async freshStateStore(){return createNativeFirstRunStateStore(transport);},
    failSave(v){fail=v;},failConfigure(v){localSessionConfigureFails=v;},onRefresh(next){refreshSession=next;},session(next){session=next;for(const fn of listeners)fn(next);}};
@@ -859,6 +894,56 @@ async function scenario(modules,css,origin) {
  checks.retryIsDurable=storage.state.completed && storage.writes.length===1 && !document.querySelector('.ordax-first-run');
  checks.failedWriteWasNotCached=storage.posts===2
   && (await storage.freshStateStore()).load().completed===true;
+
+ // The network step was only walked through: with a port, nothing proved
+ // the scan, the signal-ordered list, the password form, the reveal
+ // toggle, or a connect with the right and the wrong password.
+ const networkFixture=await fixture({network:true});
+ const networkFirst=mountFirstRunExperience(root,{...networkFixture.ports});
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='network')throw Error('Missing network step');
+ await delay();
+ const networkListOrder=()=>[...document.querySelectorAll('.ordax-first-run-network-list [data-first-run-action="network-select"]')].map((button)=>button.dataset.firstRunSsid).join(',');
+ const networkCurrent=()=>document.querySelector('.ordax-first-run-network-current')?.textContent??'';
+ const wifiPasswordField=()=>document.querySelector('[data-first-run-wifi-password]');
+ const typeWifiPassword=(value)=>{const field=wifiPasswordField();field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));};
+ const networkFeedback=()=>document.querySelector('#ordax-first-run-network-feedback')?.textContent??'';
+ checks.networkStatusListsNetworksInSignalOrder=networkListOrder()==='Casa-5G,Vizinho-2G'
+  && networkCurrent().includes('Sem rede conectada');
+ await click('network-scan');
+ await delay();
+ checks.networkScanRefreshesList=networkFixture.networkScanCalls===1
+  && networkFeedback()==='Redes Wi-Fi atualizadas.'
+  && networkListOrder()==='Casa-5G,Vizinho-2G';
+ document.querySelector('[data-first-run-ssid="Casa-5G"]').click();await delay();
+ checks.networkSelectOpensPasswordForm=wifiPasswordField()!==null
+  && document.querySelector('label[for="ordax-first-run-wifi-password"]')?.textContent==='Senha de Casa-5G'
+  && document.querySelector('[data-first-run-action="network-password"]')?.getAttribute('aria-pressed')==='false';
+ get('network-password').click();await delay();
+ checks.networkPasswordRevealTogglesType=wifiPasswordField()?.type==='text'
+  && document.querySelector('[data-first-run-action="network-password"]')?.getAttribute('aria-pressed')==='true';
+ get('network-password').click();await delay();
+ checks.networkPasswordRevealTogglesBack=wifiPasswordField()?.type==='password'
+  && document.querySelector('[data-first-run-action="network-password"]')?.getAttribute('aria-pressed')==='false';
+ typeWifiPassword('senha-errada');
+ await click('network-connect');
+ await delay();
+ checks.networkConnectWrongPasswordStaysOnNetwork=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network'
+  && networkFeedback().includes('não concluiu a autenticação WPA')
+  && networkFixture.networkCurrentSsid===null
+  && networkFixture.networkConnectCalls===1;
+ typeWifiPassword('senha-correta-8');
+ await click('network-connect');
+ await delay();
+ checks.networkConnectCorrectPasswordConnects=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network'
+  && networkFeedback()==='Wi-Fi conectado.'
+  && networkCurrent().includes('Conectado') && networkCurrent().includes('Casa-5G')
+  && networkFixture.networkCurrentSsid==='Casa-5G'
+  && networkFixture.networkConnectCalls===2
+  && document.querySelector('[data-first-run-ssid="Casa-5G"]')?.disabled===true;
+ await click('next');
+ checks.networkConnectedFlowReachesAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account';
+ networkFirst.destroy();
  // HTTP module URLs and the canonical image are disposed with the source server.
  const failed=Object.entries(checks).filter(([,pass])=>!pass).map(([name])=>name);
  return {passed:failed.length===0,assertions:Object.keys(checks).length,failed,checks};
