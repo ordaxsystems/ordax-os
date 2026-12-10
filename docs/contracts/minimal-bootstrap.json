@@ -146,7 +146,7 @@
         {
           "source_path": "bootstrap/network/udhcpc.script",
           "target_path": "/ordax/bootstrap/network/udhcpc.script",
-          "sha256": "3fbb9ed0cdf1df84e1bfffc6de5a2190e676dc3816a0a856b557b3da0500f5a0",
+          "sha256": "0dea53a681b9d1d3f989aceb02ed3995afbb663b91fc983d42f262ae7640d893",
           "mode": "0755",
           "logical_owner": "bootstrap-network",
           "reason": "Apply DHCP IPv4 route and resolver state without importing the legacy connectivity stack"

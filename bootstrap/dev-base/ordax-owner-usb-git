@@ -32,15 +32,23 @@ manifest=$source_dir/owner-git-bundle.txt
 bundle=$source_dir/ordax-main.bundle
 regular "$manifest" && regular "$bundle" ||
     fail 'manifest and Git bundle must be regular files'
-[ "$(wc -l < "$manifest" | tr -d '[:space:]')" = 5 ] ||
-    fail 'manifest must contain exactly five lines'
+manifest_lines=$(wc -l < "$manifest" | tr -d '[:space:]')
+case "$manifest_lines" in
+    5|6) ;;
+    *) fail 'manifest must contain five or six lines' ;;
+esac
 line1=$(sed -n '1p' "$manifest")
 line2=$(sed -n '2p' "$manifest")
 line3=$(sed -n '3p' "$manifest")
 line4=$(sed -n '4p' "$manifest")
 line5=$(sed -n '5p' "$manifest")
-[ "$line1" = 'schema=ordax.owner-dev-usb-git/1' ] &&
-    [ "$line2" = 'repository=ordaxsystems/ordax-os' ] ||
+line6=$(sed -n '6p' "$manifest")
+case "$line1" in
+    schema=ordax.owner-dev-usb-git/1) manifest_schema=1 ;;
+    schema=ordax.owner-dev-usb-git/2) manifest_schema=2 ;;
+    *) fail 'manifest source and schema do not match Owner Git' ;;
+esac
+[ "$line2" = 'repository=ordaxsystems/ordax-os' ] ||
     fail 'manifest source and schema do not match Owner Git'
 case "$line3" in source_commit=*) source_sha=${line3#source_commit=} ;; *) fail 'missing commit' ;; esac
 case "$line4" in bundle_sha256=*) expected_digest=${line4#bundle_sha256=} ;; *) fail 'missing digest' ;; esac
@@ -50,6 +58,28 @@ is_sha "$source_sha" && is_digest "$expected_digest" ||
 case "$expected_bytes" in ''|*[!0-9]*) fail 'invalid bundle size' ;; esac
 [ "$expected_bytes" -gt 0 ] && [ "$expected_bytes" -le 1000000000 ] ||
     fail 'offline Git bundle exceeds bounded data partition budget'
+# Schema v2 carries an Ed25519 signature over the five content lines,
+# base64-encoded (88 characters, 64 bytes decoded). Verification against
+# the pinned release anchor is NOT implemented yet: a v2 manifest is
+# accepted as transport exactly like v1, and its signature is reported
+# as unverified. It confers no activation authority; the Supervisor
+# still requires the remote SHA to match the imported candidate.
+signature_status=absent
+if [ "$manifest_schema" -eq 2 ]; then
+    case "$line6" in
+        signature=*) manifest_signature=${line6#signature=} ;;
+        *) fail 'signed manifest is missing its signature line' ;;
+    esac
+    case "$manifest_signature" in
+        ''|*[!A-Za-z0-9+/=]*) fail 'manifest signature is not base64' ;;
+    esac
+    [ "${#manifest_signature}" -eq 88 ] || fail 'manifest signature has the wrong length'
+    signature_bytes=$(printf '%s' "$manifest_signature" | base64 -d 2>/dev/null | wc -c | tr -d '[:space:]' || true)
+    [ "$signature_bytes" = 64 ] || fail 'manifest signature is not a 64-byte Ed25519 signature'
+    signature_status=unverified
+elif [ "$manifest_lines" -eq 6 ]; then
+    fail 'unsigned manifest must contain exactly five lines'
+fi
 [ "$(wc -c < "$bundle" | tr -d '[:space:]')" = "$expected_bytes" ] ||
     fail 'offline bundle size differs from manifest'
 
@@ -85,6 +115,7 @@ git -C "$worktree" bundle verify "$stage/ordax-main.bundle" >/dev/null 2>&1 ||
     fail 'Git bundle has invalid objects or unresolved prerequisites'
 if [ "$action" = inspect ]; then
     printf 'ORDAX_OFFLINE_SOURCE_SHA=%s\n' "$source_sha"
+    printf 'ORDAX_OFFLINE_SIGNATURE=%s\n' "$signature_status"
     exit 0
 fi
 
@@ -100,3 +131,4 @@ imported_sha=$(git -C "$worktree" rev-parse refs/ordax/offline/main) ||
 git -C "$worktree" merge-base --is-ancestor "$current_sha" "$source_sha" ||
     fail 'offline candidate is not fast-forward from current; live checkout preserved'
 printf 'ORDAX_OFFLINE_CANDIDATE_SHA=%s\n' "$source_sha"
+printf 'ORDAX_OFFLINE_SIGNATURE=%s\n' "$signature_status"

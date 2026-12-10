@@ -248,7 +248,12 @@ while :; do
         fi
     else
         status=$?
-        log "checagem da main indisponivel (status=$status); mantendo checkout local"
+        pull_phase=$(read_state_value "$RUN_DIR/pull-result")
+        case "$pull_phase" in
+            completed|rollback|helpers-pending|preflight|remote-discovery|remote-discovery-dns|remote-discovery-tls|remote-discovery-timeout|remote-discovery-connectivity|remote-discovery-auth|handoff-validation|handoff-metadata-gitdir|handoff-metadata-head|handoff-metadata-origin|handoff-metadata-branch|handoff-metadata-entrypoint|handoff-metadata-unknown|handoff-ref-mismatch|handoff-commit-unavailable|remote-fetch|candidate-objects|isolated-checkout|remote-clone|atomic-switch|candidate-validation|state-commit|helper-refresh) ;;
+            *) pull_phase=unknown ;;
+        esac
+        log "checagem da main indisponivel (status=$status phase=$pull_phase); mantendo checkout local"
     fi
     sleep_interval
 done

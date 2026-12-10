@@ -1,7 +1,7 @@
 {
   "$schema": "prototype-ordax.owner-usb-dev-image-source/1",
   "status": "internal-development-candidate",
-  "image_size_bytes": 7800000000,
+  "image_size_bytes": 2000000000,
   "sector_size_bytes": 512,
   "partition_layout": [
     {

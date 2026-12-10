@@ -13,6 +13,10 @@ BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
 BR2_PACKAGE_LINUX_FIRMWARE=y
 BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_7010=y
 BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_9271=y
+# MT76X2E also covers the USB driver: the pinned kernel 6.6 mt76x2u loader
+# (usb_mcu.c) and its MODULE_FIRMWARE declarations (usb.c) request the same
+# mt7662.bin / mt7662_rom_patch.bin as the PCIe driver. No MT76X2U option
+# exists in Buildroot, and none is needed: mt7662u.bin is never requested.
 BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT76X2E=y
 BR2_PACKAGE_LINUX_FIRMWARE_RTL_81XX=y
 BR2_PACKAGE_LINUX_FIRMWARE_RTL_87XX=y

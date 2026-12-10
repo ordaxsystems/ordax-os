@@ -9,16 +9,40 @@ RECOVERY_BOOTSTRAP_PATH=/ordax/bootstrap/recovery/entrypoint
 OWNER_ROOT_PROBE=/run/ordax-owner-root-probe
 OWNER_ESP_PROBE=/run/ordax-owner-esp-probe
 
-rescue() {
-    echo "ordax-initramfs: local recovery (no automatic filesystem repair): $*" >&2
-    echo "OrdaX cannot safely continue. Do not remove the USB until the host is fully powered off." >&2
-    echo "A previous software version cannot fix damaged ext4 metadata." >&2
-    echo "For offline repair, preserve a disk image first and check the unmounted filesystem." >&2
-    echo "Type 'poweroff -f' to shut down, or use the local shell for diagnosis." >&2
-    exec sh
+# Mirror boot diagnostics to the physical display (tty0) as well as the
+# serial console. On QEMU (-display none) /dev/tty0 is a harmless no-op;
+# on physical hardware it is the only visible output. Never fails the boot.
+# Uses test -c (not the bracket form): the fixed-initramfs contract test
+# forbids bracket conditionals in PID 1 (see test_initramfs_source_contract).
+say() {
+    printf '%s\n' "$*" >&2
+    if test -c /dev/tty0; then
+        printf '%s\n' "$*" >/dev/tty0 2>/dev/null || true
+    fi
 }
 
-mkdir -p /proc /sys /dev /run /ordax "$OWNER_ROOT_PROBE" "$OWNER_ESP_PROBE"
+rescue() {
+    # Clear the EXIT trap first: a failure inside recovery itself must
+    # exit instead of re-entering rescue() forever.
+    trap - EXIT
+    say "ordax-initramfs: local recovery (no automatic filesystem repair): $*"
+    say "OrdaX cannot safely continue. Do not remove the USB until the host is fully powered off."
+    say "A previous software version cannot fix damaged ext4 metadata."
+    say "For offline repair, preserve a disk image first and check the unmounted filesystem."
+    say "Type 'poweroff -f' to shut down, or use the local shell for diagnosis."
+    exec sh
+    # Reached only if no shell can start at all; nothing left to save.
+    exit 1
+}
+
+# Last-resort net for PID 1: ANY unexpected exit of this shell (a failed
+# exec, a set -e trip on an unguarded command, ...) lands in the local
+# recovery shell instead of a kernel panic. Successful execs replace the
+# process and never trigger the trap.
+trap 'rescue "initramfs init exited unexpectedly"' EXIT
+
+mkdir -p /proc /sys /dev /run /ordax "$OWNER_ROOT_PROBE" "$OWNER_ESP_PROBE" ||
+    rescue "cannot create initramfs mountpoints"
 mount -t proc proc /proc || rescue "cannot mount /proc"
 mount -t sysfs sysfs /sys || rescue "cannot mount /sys"
 mount -t devtmpfs devtmpfs /dev || rescue "cannot mount /dev"
@@ -161,10 +185,11 @@ esac
 
 enter_recovery() {
     reason=$1
-    echo "ordax-initramfs: $reason; opening read-only recovery" >&2
+    say "ordax-initramfs: $reason; opening read-only recovery"
     mount -t ext4 -o ro,noload "$ORDAX_DEVICE" /ordax || rescue "cannot mount ORDAX read-only"
     cat "$RECOVERY_BOOTSTRAP_PATH" >/dev/null 2>&1 || rescue "recovery entrypoint is missing or unreadable: $RECOVERY_BOOTSTRAP_PATH"
     exec "$RECOVERY_BOOTSTRAP_PATH"
+    rescue "cannot exec recovery entrypoint: $RECOVERY_BOOTSTRAP_PATH"
 }
 
 case "$RECOVERY_MODE" in
@@ -183,11 +208,12 @@ esac
 mount -t ext4 -o rw,errors=remount-ro "$ORDAX_DEVICE" /ordax ||
     rescue "cannot mount ORDAX ext4 read-write; offline filesystem check required"
 if ! /sbin/ordax-grow-ext4 "$ORDAX_DEVICE" /ordax; then
-    echo "ordax-initramfs: warning: ORDAX filesystem could not grow to partition capacity; continuing with current verified filesystem" >&2
+    say "ordax-initramfs: warning: ORDAX filesystem could not grow to partition capacity; continuing with current verified filesystem"
 fi
 
 owner_development_handoff() {
     test -x /sbin/ordax-dev-init || rescue "Owner Development init is missing from fixed initramfs"
+    test -x /bin/sh || rescue "Owner Development init interpreter is missing: /bin/sh"
 
     # Bind only the four persistent directories from the exact, already
     # identity-verified ORDAX ext4 device. The rootfs selector and Git-first
@@ -211,7 +237,11 @@ owner_development_handoff() {
     export ORDAX_NETWORK_STATE_DIR ORDAX_DEV_VERSION_ROOT
 
     echo "ORDAX_OWNER_DEV_HANDOFF=READY"
+    # Mirror the handoff marker to the physical display without touching
+    # the stdout marker prove_boot.py reads from the serial log.
+    printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/tty0 2>/dev/null || true
     exec /sbin/ordax-dev-init
+    rescue "cannot exec Owner Development init: /sbin/ordax-dev-init"
 }
 
 case "$OWNER_DEVELOPMENT" in
@@ -220,3 +250,4 @@ esac
 
 cat "$BOOTSTRAP_PATH" >/dev/null 2>&1 || rescue "bootstrap entrypoint is missing or unreadable: $BOOTSTRAP_PATH"
 exec "$BOOTSTRAP_PATH"
+rescue "cannot exec bootstrap entrypoint: $BOOTSTRAP_PATH"

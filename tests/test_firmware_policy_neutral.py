@@ -187,6 +187,67 @@ class NeutralFirmwarePolicyTests(unittest.TestCase):
             self.assertEqual(result["firmware_bytes_after"], 16)
             self.assertEqual(result["removed_bytes"], 4096)
 
+    def test_mt76x2u_coverage_uses_mediatek_mt76x2e_file_set(self) -> None:
+        # Kernel 6.6 mt76x2u declares firmware=mt7662.bin and
+        # firmware=mt7662_rom_patch.bin (usb.c MODULE_FIRMWARE). The
+        # Buildroot MT76X2E option installs exactly those two files
+        # under mediatek/, with top-level WHENCE aliases. Simulate
+        # that layout: coverage must pass and name both files.
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            module = (
+                root
+                / "lib/modules/6.6.158/kernel/drivers/net/wireless/mediatek/mt76/mt76x2/mt76x2u.ko"
+            )
+            module.parent.mkdir(parents=True)
+            module.write_bytes(
+                b"fixture\x00firmware=mt7662.bin\x00firmware=mt7662_rom_patch.bin\x00"
+            )
+            firmware = root / "lib/firmware"
+            (firmware / "mediatek").mkdir(parents=True)
+            (firmware / "mediatek/mt7662.bin").write_bytes(b"mt7662-firmware")
+            (firmware / "mediatek/mt7662_rom_patch.bin").write_bytes(b"mt7662-rom-patch")
+            try:
+                (firmware / "mt7662.bin").symlink_to("mediatek/mt7662.bin")
+                (firmware / "mt7662_rom_patch.bin").symlink_to(
+                    "mediatek/mt7662_rom_patch.bin"
+                )
+            except OSError as exc:
+                self.skipTest(f"symlink creation is unavailable: {exc}")
+            receipt = POLICY.coverage_receipt(root, log_prefix="ORDAX_TEST")
+            self.assertEqual(receipt["selected_firmware_count"], 2)
+            self.assertEqual(
+                sorted(entry["name"] for entry in receipt["files"]),
+                ["mt7662.bin", "mt7662_rom_patch.bin"],
+            )
+            self.assertTrue(
+                all(
+                    entry["source"].startswith("/lib/firmware/mediatek/")
+                    for entry in receipt["files"]
+                )
+            )
+
+    def test_mt76x2u_coverage_fails_without_top_level_firmware_alias(self) -> None:
+        # Same module and mediatek/ payload, but no top-level WHENCE
+        # aliases: the kernel requests the bare names, so coverage
+        # must fail closed instead of silently covering the module.
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            module = (
+                root
+                / "lib/modules/6.6.158/kernel/drivers/net/wireless/mediatek/mt76/mt76x2/mt76x2u.ko"
+            )
+            module.parent.mkdir(parents=True)
+            module.write_bytes(
+                b"fixture\x00firmware=mt7662.bin\x00firmware=mt7662_rom_patch.bin\x00"
+            )
+            firmware = root / "lib/firmware"
+            (firmware / "mediatek").mkdir(parents=True)
+            (firmware / "mediatek/mt7662.bin").write_bytes(b"mt7662-firmware")
+            (firmware / "mediatek/mt7662_rom_patch.bin").write_bytes(b"mt7662-rom-patch")
+            with self.assertRaises(POLICY.FirmwareSelectionError):
+                POLICY.coverage_receipt(root, log_prefix="ORDAX_TEST")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,12 +31,18 @@ Comandos disponíveis no sistema em execução:
 - ordax-pull: solicita atualização explícita a partir da main.
 - ordax-rollback: executa o rollback canônico pela entrada existente ordax-pull --rollback, sem criar outro mecanismo.
 - ordax-run: inicia a composição do OS depois de a revisão estar pronta.
+- ordax-pull --status: estado legível por máquina do Pull e do checkout (HEAD, main em cache, dirty, última fase, lock, transação); só leitura, sem rede nem escrita.
+- ordax-commit: confirma (`commit -m MENSAGEM [--all]`) ou guarda (`stash [-m MENSAGEM] [--all]`) as edições locais que travam boot e Pull; nunca descarta, reseta ou limpa nada.
 
 O resultado deve ser confirmado no dispositivo: SHA ativo, recibo do Supervisor, estado de saúde e ausência de transação pendente. Download, commit no GitHub ou CI verde não comprovam ativação física.
 
 ## Preservação e recuperação
 
 - Alterações locais rastreadas e não rastreadas são preservadas; conflitos interrompem a troca.
+- Edições locais podem ser resolvidas com `ordax-commit commit -m MENSAGEM` (vira commit local e desbloqueia o boot verificado; o Pull seguinte exige o push para `origin/main`) ou `ordax-commit stash` (guarda as edições e deixa o checkout limpo). `ordax-pull --status` mostra o estado antes de decidir.
+- Um boot com checkout sujo registra `recovery-dirty-checkout` em `boot-last.tsv` (e não `recovery-no-checkout`, reservado a checkout ausente ou inconsistente); o diagnóstico pós-boot distingue o caso recuperável por `commit`/`stash`.
+- Um checkout com metadados inválidos e commit local fora da main remota não é perdido: o Pull conclui a troca e preserva o checkout antigo em `.ordax-interrupted.<pid>` (com o commit e seus objetos); copie ou envie o commit a partir de lá antes de apagar.
+- Numa mídia já provisionada sem `ordax-commit` instalado, a recusa por checkout sujo extrai o helper do candidato já disponível para `/state/ordax/ordax-commit` e indica o caminho; o próximo Pull bem-sucedido instala o helper pelo caminho canônico.
 - Rollback usa o mecanismo existente e não apaga dados do usuário.
 - Uma revisão anterior conhecida permanece identificável pelo estado mantido em /state/ordax.
 - Problemas de rede, origem, integridade, espaço ou ancestralidade devem ser reportados como fase específica; não regravar mídia para mascarar uma falha recuperável do Pull.

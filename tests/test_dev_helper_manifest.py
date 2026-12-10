@@ -31,6 +31,7 @@ class DevHelperManifestContractTests(unittest.TestCase):
         self.assertGreaterEqual(len(entries), 9)
         sources = {source for source, _ in entries}
         self.assertIn("bootstrap/dev-base/ordax-main-watch", sources)
+        self.assertIn("bootstrap/dev-base/ordax-commit", sources)
         self.assertIn("bootstrap/base-update/owner-development/ordax-remote", sources)
 
     def test_installer_and_supervisor_consume_same_manifest(self):

@@ -22,6 +22,10 @@ on:
       - 'tools/ci/portable_component_cache.py'
       - 'tests/test_dev_base_channel.py'
       - 'tests/test_portable_component_cache.py'
+      - 'docs/contracts/owner-usb-dev-image.json'
+      - 'tools/owner-usb-dev-image/**'
+      - 'tests/test_owner_usb_dev_image.py'
+      - 'docs/USB-DEV-IMAGE.md'
       - '.github/workflows/dev-base-channel.yml'
   pull_request:
     paths:
@@ -43,6 +47,10 @@ on:
       - 'tools/ci/portable_component_cache.py'
       - 'tests/test_dev_base_channel.py'
       - 'tests/test_portable_component_cache.py'
+      - 'docs/contracts/owner-usb-dev-image.json'
+      - 'tools/owner-usb-dev-image/**'
+      - 'tests/test_owner_usb_dev_image.py'
+      - 'docs/USB-DEV-IMAGE.md'
       - '.github/workflows/dev-base-channel.yml'
   workflow_dispatch:
     inputs:

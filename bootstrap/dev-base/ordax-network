@@ -152,16 +152,107 @@ finish_network() {
     return 0
 }
 
+live_udhcpc_pid() {
+    # Echoes the pid of the live udhcpc daemon for $1, or nothing. A pidfile
+    # naming a dead process, a different program, or another interface's
+    # client is stale: it is removed and nothing is echoed. An unreadable
+    # or malformed pidfile fails closed (exit 1) so a second client is
+    # never started behind an unidentified daemon.
+    iface=$1
+    pidfile=/run/ordax-udhcpc-"$iface".pid
+    [ -s "$pidfile" ] || return 0
+    owner_pid=""
+    IFS= read -r owner_pid <"$pidfile" || return 1
+    case "$owner_pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    if [ -d "/proc/$owner_pid" ]; then
+        owner_cmd=$(tr '\0' ' ' <"/proc/$owner_pid/cmdline" 2>/dev/null || true)
+        case "$owner_cmd" in
+            *udhcpc*"-i $iface "*)
+                printf '%s' "$owner_pid"
+                return 0
+                ;;
+        esac
+    fi
+    # Dead owner, pid reuse by another program, or another interface's
+    # client: this pidfile is stale. The daemon for this interface always
+    # runs with "-i <iface>" in its cmdline, so a live udhcpc without it
+    # cannot be this interface's daemon.
+    rm -f "$pidfile"
+    return 0
+}
+
 try_dhcp() {
     iface=$1
+    pidfile=/run/ordax-udhcpc-"$iface".pid
     ip link set "$iface" up >/dev/null 2>&1 || return 1
     [ -x "$DHCP_SCRIPT" ] || return 1
+    # A live renewing daemon already owns this interface's lease: reuse it
+    # instead of starting a second client behind it. An unusable pidfile
+    # fails closed (live_udhcpc_pid exits 1).
+    if live_pid=$(live_udhcpc_pid "$iface"); then
+        if [ -n "$live_pid" ]; then
+            waited=0
+            while [ "$waited" -lt "$DHCP_TIMEOUT" ]; do
+                if ip -4 -o addr show dev "$iface" scope global 2>/dev/null | grep -q " inet "; then
+                    return 0
+                fi
+                sleep 1
+                waited=$((waited + 1))
+            done
+            return 1
+        fi
+    else
+        return 1
+    fi
+    # Stay as a background daemon after the first lease so the lease is
+    # renewed (bound/renew/deconfig hooks in the DHCP script). A one-shot
+    # client would leave a long-lived dev session with a lease that is
+    # never renewed and silently goes stale at expiry.
     /bin/busybox timeout -k 1 "$DHCP_TIMEOUT" \
-        udhcpc -n -q -t 2 -T 2 -i "$iface" -s "$DHCP_SCRIPT" >/dev/null 2>&1 || return 1
+        udhcpc -n -t 2 -T 2 -i "$iface" -s "$DHCP_SCRIPT" -p "$pidfile" >/dev/null 2>&1 || return 1
     ip -4 -o addr show dev "$iface" scope global 2>/dev/null | grep -q " inet "
 }
 
+have_live_dhcp_client() {
+    # Exit 0 when at least one interface holding a global IPv4 address
+    # has a live udhcpc daemon behind it. An address without a daemon is
+    # an orphan lease: it stays configured in the kernel but is never
+    # renewed, so it goes stale silently at expiry.
+    for netpath in /sys/class/net/*; do
+        [ -e "$netpath" ] || continue
+        iface=${netpath##*/}
+        [ "$iface" = lo ] && continue
+        ip -4 -o addr show dev "$iface" scope global 2>/dev/null | grep -q " inet " || continue
+        if live_pid=$(live_udhcpc_pid "$iface" 2>/dev/null); then
+            [ -n "$live_pid" ] && return 0
+        fi
+    done
+    return 1
+}
+
 if [ "$force_choose" -eq 0 ] && have_ipv4; then
+    if ! have_live_dhcp_client; then
+        # Orphan lease: an address is configured but no renewing daemon
+        # owns it (the daemon died, or the address predates ordax-network).
+        # Attach a daemon to the interface holding the address instead of
+        # exiting with a lease that will never renew. If adoption fails
+        # (no DHCP server answers, or the pidfile is unusable), keep the
+        # existing address and warn: breaking a working connection to fix
+        # a hypothetical is worse than a stale lease the operator can see.
+        for netpath in /sys/class/net/*; do
+            [ -e "$netpath" ] || continue
+            iface=${netpath##*/}
+            [ "$iface" = lo ] && continue
+            ip -4 -o addr show dev "$iface" scope global 2>/dev/null | grep -q " inet " || continue
+            if try_dhcp "$iface"; then
+                finish_network "$iface"
+                exit 0
+            fi
+        done
+        echo "ordax-network: rede ja disponivel, mas nenhum cliente DHCP vivo foi encontrado; o endereco atual nao sera renovado" >&2
+    fi
     echo "ordax-network: rede ja disponivel"
     finish_network existing
     exit 0
@@ -219,6 +310,27 @@ require_wifi_tools() {
 require_wifi_tools || exit 1
 ip link set "$wifi" up >/dev/null 2>&1 || true
 
+stop_udhcpc_client() {
+    # The renewing DHCP daemon must go before the address is flushed, or
+    # it re-adds the lease state behind the next client.
+    pidfile=/run/ordax-udhcpc-"$wifi".pid
+    [ -s "$pidfile" ] || return 0
+    if ! live_pid=$(live_udhcpc_pid "$wifi"); then
+        return 1
+    fi
+    [ -n "$live_pid" ] || return 0
+    kill "$live_pid" 2>/dev/null || return 1
+    remaining=5
+    while [ "$remaining" -gt 0 ]; do
+        [ -d "/proc/$live_pid" ] || break
+        sleep 1
+        remaining=$((remaining - 1))
+    done
+    [ -d "/proc/$live_pid" ] && return 1
+    rm -f "$pidfile"
+    return 0
+}
+
 stop_wifi_client() {
     # The Surface and First Run must share one WPA owner. Never kill every
     # supplicant or an unverified PID just because an old lock file survived.
@@ -248,6 +360,11 @@ stop_wifi_client() {
         fi
     fi
 
+    # The renewing DHCP daemon must go before the address is flushed, or it
+    # re-adds the lease state behind the next client.
+    if ! stop_udhcpc_client; then
+        return 1
+    fi
     rm -f "$WPA_PID_FILE"
     rm -rf "$WPA_CTRL_DIR"
     mkdir -p "$WPA_CTRL_DIR"

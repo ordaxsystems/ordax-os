@@ -1,0 +1,197 @@
+#!/bin/sh
+# Local Development commit/stash helper: the canonical way to resolve a
+# dirty checkout from the maintenance shell without hand-rolled Git.
+# It NEVER discards, resets, cleans, drops or force-pushes anything:
+# only `commit` and `stash` exist. A local commit unblocks the verified
+# boot (the checkout becomes clean) but ordax-pull still refuses until
+# the commit is pushed to origin/main.
+set -eu
+
+REPO_URL=${ORDAX_REPO_URL:-https://github.com/ordaxsystems/ordax-os.git}
+BRANCH=${ORDAX_REPO_BRANCH:-main}
+WORKTREE=${ORDAX_WORKTREE:-/workspace/ordax}
+STATE_DIR=${ORDAX_STATE_DIR:-/state/ordax}
+RUN_DIR=${ORDAX_UPDATE_RUN_DIR:-/run/ordax-update}
+PULL_LOCK_DIR=$RUN_DIR/pull.lock
+PINNED_FILE=$STATE_DIR/pinned-commit
+TRANSACTION_FILE=$STATE_DIR/pull-transaction.tsv
+
+usage() {
+    printf 'usage: ordax-commit commit -m MESSAGE [--all]\n' >&2
+    printf '       ordax-commit stash [-m MESSAGE] [--all]\n' >&2
+    printf '       ordax-commit --help\n' >&2
+    exit 2
+}
+
+is_sha() {
+    value=${1:-}
+    [ "${#value}" -eq 40 ] || return 1
+    case "$value" in
+        ''|*[!0-9a-f]*) return 1 ;;
+    esac
+}
+
+fail() {
+    echo "ordax-commit: $1" >&2
+    exit 1
+}
+
+# Count tracked vs untracked dirty entries without depending on grep:
+# the maintenance shell only guarantees Git and the shell itself.
+count_dirty() {
+    dirty_status=$(git -C "$WORKTREE" status --porcelain=v1 2>/dev/null || true)
+    if [ -z "$dirty_status" ]; then
+        printf '0 0\n'
+        return 0
+    fi
+    printf '%s\n' "$dirty_status" | {
+        tracked_dirty=0
+        untracked=0
+        while IFS= read -r dirty_line || [ -n "$dirty_line" ]; do
+            case "$dirty_line" in
+                '??'*) untracked=$((untracked + 1)) ;;
+                *) tracked_dirty=$((tracked_dirty + 1)) ;;
+            esac
+        done
+        printf '%s %s\n' "$tracked_dirty" "$untracked"
+    }
+}
+
+preflight() {
+    [ -d "$WORKTREE/.git" ] && [ ! -L "$WORKTREE/.git" ] || fail "checkout Git ausente em $WORKTREE; nada foi alterado"
+    head_sha=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
+    is_sha "$head_sha" || fail "HEAD invalido; nada foi alterado"
+    origin=$(git -C "$WORKTREE" remote get-url origin 2>/dev/null || true)
+    [ "$origin" = "$REPO_URL" ] || fail "origin divergente; nada foi alterado"
+    branch=$(git -C "$WORKTREE" symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+    [ "$branch" = "$BRANCH" ] || fail "branch divergente ou HEAD destacado; nada foi alterado"
+    [ -x "$WORKTREE/system/entrypoint" ] || fail "entrypoint ausente; nada foi alterado"
+    [ ! -e "$TRANSACTION_FILE" ] && [ ! -L "$TRANSACTION_FILE" ] || fail "transacao de Pull pendente; rode ordax-pull para reconciliar antes de confirmar"
+    [ ! -e "$PULL_LOCK_DIR" ] && [ ! -L "$PULL_LOCK_DIR" ] || fail "Pull em andamento ou lock pendente; rode ordax-pull para reconciliar antes de confirmar"
+    [ ! -s "$PINNED_FILE" ] || fail "rollback fixado ativo; rode ordax-pull para liberar o pin antes de confirmar"
+}
+
+do_commit() {
+    message=$1
+    include_all=$2
+    [ -n "$message" ] || fail "mensagem de commit vazia; use -m MESSAGE"
+    preflight
+    author_name=$(git -C "$WORKTREE" config user.name 2>/dev/null || true)
+    author_email=$(git -C "$WORKTREE" config user.email 2>/dev/null || true)
+    [ -n "$author_name" ] && [ -n "$author_email" ] || fail "identidade Git ausente; configure com: git -C $WORKTREE config user.name 'Seu Nome' && git -C $WORKTREE config user.email 'voce@exemplo'"
+    counts=$(count_dirty)
+    set -- $counts
+    tracked_dirty=$1
+    untracked=$2
+    if [ "$tracked_dirty" -eq 0 ] && [ "$untracked" -eq 0 ]; then
+        fail "nada para confirmar; checkout limpo"
+    fi
+    if [ "$tracked_dirty" -eq 0 ] && [ "$include_all" -eq 0 ]; then
+        fail "somente arquivos nao rastreados ($untracked); use --all para inclui-los ou git add para seleciona-los"
+    fi
+    if [ "$include_all" -eq 1 ]; then
+        git -C "$WORKTREE" add -A || fail "git add falhou; nada foi confirmado"
+    else
+        git -C "$WORKTREE" add -u || fail "git add falhou; nada foi confirmado"
+    fi
+    if git -C "$WORKTREE" diff --cached --quiet 2>/dev/null; then
+        fail "nada preparado para confirmar; nada foi confirmado"
+    fi
+    git -C "$WORKTREE" commit -m "$message" || fail "git commit falhou; nada foi confirmado"
+    new_sha=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
+    is_sha "$new_sha" || fail "HEAD invalido apos o commit; verifique com git status"
+    [ "$new_sha" != "$head_sha" ] || fail "commit nao avancou o HEAD; verifique com git status"
+    printf 'ORDAX_COMMIT_SHA=%s\n' "$new_sha"
+    printf 'ordax-commit: commit %s criado a partir de %s\n' "$new_sha" "$head_sha"
+    if [ "$untracked" -gt 0 ] && [ "$include_all" -eq 0 ]; then
+        printf 'ordax-commit: %s arquivo(s) nao rastreado(s) ficaram fora do commit; use --all ou git add\n' "$untracked"
+    fi
+    printf 'ordax-commit: boot verificado desbloqueado; ordax-pull recusara ate o push de %s para origin/%s\n' "$new_sha" "$BRANCH"
+}
+
+do_stash() {
+    message=$1
+    include_all=$2
+    preflight
+    counts=$(count_dirty)
+    set -- $counts
+    tracked_dirty=$1
+    untracked=$2
+    if [ "$tracked_dirty" -eq 0 ] && [ "$untracked" -eq 0 ]; then
+        fail "nada para guardar; checkout limpo"
+    fi
+    if [ "$tracked_dirty" -eq 0 ] && [ "$include_all" -eq 0 ]; then
+        fail "somente arquivos nao rastreados ($untracked); use --all para inclui-los ou git add para seleciona-los"
+    fi
+    if [ -z "$message" ]; then
+        short_head=$(git -C "$WORKTREE" rev-parse --short HEAD 2>/dev/null || true)
+        message="ordax-commit stash ${short_head:-$head_sha}"
+    fi
+    if [ "$include_all" -eq 1 ]; then
+        git -C "$WORKTREE" stash push -u -m "$message" || fail "git stash falhou; nada foi guardado"
+    else
+        git -C "$WORKTREE" stash push -m "$message" || fail "git stash falhou; nada foi guardado"
+    fi
+    after=$(count_dirty)
+    set -- $after
+    if [ "$include_all" -eq 1 ]; then
+        [ "$1" -eq 0 ] && [ "$2" -eq 0 ] || fail "stash incompleto; verifique com git status"
+    else
+        [ "$1" -eq 0 ] || fail "stash incompleto; verifique com git status"
+    fi
+    printf 'ordax-commit: edicoes guardadas em stash: %s\n' "$message"
+    printf 'ordax-commit: reapply com: git -C %s stash pop\n' "$WORKTREE"
+    printf 'ordax-commit: checkout limpo; boot verificado e ordax-pull desbloqueados\n'
+}
+
+COMMAND=${1:-}
+case "$COMMAND" in
+    --help|-h)
+        printf 'usage: ordax-commit commit -m MESSAGE [--all]\n'
+        printf '       ordax-commit stash [-m MESSAGE] [--all]\n'
+        printf '       ordax-commit --help\n'
+        exit 0
+        ;;
+    commit)
+        shift
+        message=""
+        include_all=0
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                -m)
+                    [ "$#" -ge 2 ] || usage
+                    message=$2
+                    shift 2
+                    ;;
+                --all)
+                    include_all=1
+                    shift
+                    ;;
+                *) usage ;;
+            esac
+        done
+        [ -n "$message" ] || usage
+        do_commit "$message" "$include_all"
+        ;;
+    stash)
+        shift
+        message=""
+        include_all=0
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                -m)
+                    [ "$#" -ge 2 ] || usage
+                    message=$2
+                    shift 2
+                    ;;
+                --all)
+                    include_all=1
+                    shift
+                    ;;
+                *) usage ;;
+            esac
+        done
+        do_stash "$message" "$include_all"
+        ;;
+    *) usage ;;
+esac
