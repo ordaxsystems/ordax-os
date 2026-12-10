@@ -1068,6 +1068,73 @@ async function scenario(modules,css,origin) {
  checks.wifiPasswordNeverPersists=networkFixture.state.completed && networkFixture.writes.length===1
   && !JSON.stringify(networkFixture.writes).includes('senha-correta-8');
  networkFirst.destroy();
+
+ // Leaving a step clears its drafts, and switching networks clears the
+ // typed password: go() wipes passwordDraft on leaving network and
+ // identityPasswordDraft/passwordVisible on leaving account.
+ const draftsNetwork=await fixture({network:true});
+ const draftsNetworkFirst=mountFirstRunExperience(root,{...draftsNetwork.ports});
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='network')throw Error('Missing network step for draft check');
+ await delay();
+ document.querySelector('[data-first-run-ssid="Casa-5G"]').click();await delay();
+ typeWifiPassword('senha-teste');
+ get('network-password').click();await delay();
+ if(wifiPasswordField()?.type!=='text')throw Error('Reveal must turn the Wi-Fi password visible before the switch check');
+ document.querySelector('[data-first-run-ssid="Vizinho-2G"]').click();await delay();
+ checks.networkSwitchClearsPassword=wifiPasswordField()?.value===''
+  && document.querySelector('label[for="ordax-first-run-wifi-password"]')?.textContent==='Senha de Vizinho-2G'
+  && document.querySelector('[data-first-run-action="network-password"]')?.getAttribute('aria-pressed')==='false';
+ document.querySelector('[data-first-run-ssid="Casa-5G"]').click();await delay();
+ typeWifiPassword('senha-teste');
+ await click('back');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='welcome')throw Error('Back from network must return to welcome');
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='network')throw Error('Forward from welcome must return to network');
+ await delay();
+ checks.networkDraftClearedOnLeave=wifiPasswordField()!==null
+  && wifiPasswordField().value===''
+  && document.querySelector('label[for="ordax-first-run-wifi-password"]')?.textContent==='Senha de Casa-5G';
+ draftsNetworkFirst.destroy();
+
+ const draftsAccount=await fixture({signedOut:true,workingCredentials:true});
+ const draftsAccountFirst=mountFirstRunExperience(root,draftsAccount.ports);
+ await reachAccount();await delay();
+ typeIdentity(identityPasswordField(),'senha-teste-2');
+ get('account-password').click();await delay();
+ if(identityPasswordField()?.type!=='text')throw Error('Reveal must turn the account password visible before the draft check');
+ await click('back');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='network')throw Error('Back from account must return to network');
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='account')throw Error('Forward from network must return to account');
+ await delay();
+ checks.accountDraftClearedOnLeave=identityPasswordField()?.value===''
+  && document.querySelector('[data-first-run-action="account-password"]')?.getAttribute('aria-pressed')==='false';
+ draftsAccountFirst.destroy();
+
+ // While the account probe is held, the step shows "Verificando conta…"
+ // and the footer is locked, while the local path stays available.
+ // The probe only starts for an unavailable session (go() refreshes
+ // availability on arrival at account only then), so the signed-out
+ // form is reached by changing the session mid-probe: unavailable
+ // opens the retry path, account-refresh starts the held probe, and
+ // the return to signed-out renders the sign-in form with the probe
+ // still pending.
+ const probePending=await fixture({signedOut:true,holdIdentityProbe:true});
+ const probePendingFirst=mountFirstRunExperience(root,probePending.ports);
+ await click('next');await click('next');
+ probePending.session({state:'unavailable'});await delay();
+ if(!get('account-refresh'))throw Error('Missing account-refresh control');
+ await click('account-refresh');await delay();
+ probePending.session({state:'signed-out'});await delay();
+ checks.accountProbeShowsVerifying=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && document.querySelector('.ordax-first-run-status[role="status"]')?.textContent.trim()==='Verificando conta…'
+  && get('back')?.disabled===true
+  && get('account-sign-in')?.disabled===true
+  && !!get('account-local') && !get('account-local').disabled;
+ probePending.releaseIdentityProbe();
+ await delay();
+ probePendingFirst.destroy();
  // HTTP module URLs and the canonical image are disposed with the source server.
  const failed=Object.entries(checks).filter(([,pass])=>!pass).map(([name])=>name);
  return {passed:failed.length===0,assertions:Object.keys(checks).length,failed,checks};
