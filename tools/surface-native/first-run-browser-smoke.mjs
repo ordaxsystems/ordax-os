@@ -93,7 +93,7 @@ async function scenario(modules,css,origin) {
   b.click();await delay();
  };
  const defaultState=()=>({schema:'ordax.first-run-state/1',completed:false,locale:'pt-BR',timeZone:'America/Bahia',accountMode:null});
- async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false}={}) {
+ async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false}={}) {
   let state=defaultState(),session=identity?{state:'signed-in',subjectId:'owner-A',displayName:'Proof User'}:signedOut?{state:'signed-out'}:{state:'unavailable'};
   let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set();let prefs={};
   let reads=0,posts=0;
@@ -131,6 +131,7 @@ async function scenario(modules,css,origin) {
   const identityActions={schema:'ordax.identity-actions/1',getSnapshot:()=>({supportedActions:session.state==='signed-in'?['sign-out']:session.state==='signed-out'?['sign-in']:[]}),
    subscribe(listener){listener(this.getSnapshot());return ()=>{};},async execute(action){
     if(action!=='sign-out')throw Error('unavailable proof identity');
+    if(signOutKeepsSession)return;
     session={state:'signed-out'};refreshSession=null;
     for(const listener of listeners)listener(session);
    }};
@@ -867,6 +868,23 @@ async function scenario(modules,css,origin) {
  checks.accountPasswordTogglesVisibility=passwordStartsHidden && passwordShown
   && passwordField().type==='password' && get('account-password')?.getAttribute('aria-pressed')==='false';
  signinWizard.destroy();
+
+ // A sign-out that resolves without clearing the session must surface the
+ // failure and keep the wizard on the account step, never advance as local.
+ const stuckSignOut=await fixture({identity:true,signOutKeepsSession:true});
+ const stuckSignOutFirst=mountFirstRunExperience(root,stuckSignOut.ports);await reachAccount();
+ const stuckSignOutFeedback=()=>document.querySelector('#ordax-first-run-identity-feedback')?.textContent??'';
+ await click('account-switch');
+ await delay();
+ checks.signOutFailureStaysOnAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && stuckSignOutFeedback()==='Não foi possível sair da conta. Tente novamente.'
+  && !!get('account-switch') && !stuckSignOut.state.completed && stuckSignOut.writes.length===0;
+ await click('account-local');
+ await delay();
+ checks.localSignOutFailureStaysOnAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && stuckSignOutFeedback()==='Não foi possível sair da conta. Tente novamente.'
+  && !stuckSignOut.state.completed && stuckSignOut.writes.length===0;
+ stuckSignOutFirst.destroy();
 
  const current=await fixture({identity:true});
  mountFirstRunExperience(root,current.ports);await reachAccount();
