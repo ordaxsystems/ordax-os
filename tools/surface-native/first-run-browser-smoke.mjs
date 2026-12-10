@@ -867,6 +867,10 @@ async function scenario(modules,css,origin) {
  get('account-mode').click();await delay();
  checks.accountModeTogglesBackToSignIn=document.querySelector('.ordax-first-run-panel-title')?.textContent==='Como deseja começar?'
   && !!get('account-sign-in');
+ await click('account-sign-in');
+ await delay();
+ checks.signInEmptyFieldsDoNothing=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && signInFixture.identitySignInCalls===0 && identityFeedback()==='';
  typeIdentity(identityEmailField(),'prova@ordax.com.br');
  typeIdentity(identityPasswordField(),'senha-errada');
  await click('account-sign-in');
@@ -1027,6 +1031,21 @@ async function scenario(modules,css,origin) {
  get('network-password').click();await delay();
  checks.networkPasswordRevealTogglesBack=wifiPasswordField()?.type==='password'
   && document.querySelector('[data-first-run-action="network-password"]')?.getAttribute('aria-pressed')==='false';
+ await click('network-connect');
+ await delay();
+ checks.networkEmptyPasswordValidated=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network'
+  && networkFeedback()==='Digite a senha da rede Wi-Fi.'
+  && wifiPasswordField()?.getAttribute('aria-invalid')==='true'
+  && document.activeElement===wifiPasswordField()
+  && networkFixture.networkConnectCalls===0;
+ typeWifiPassword('curta');
+ await click('network-connect');
+ await delay();
+ checks.networkShortPasswordValidated=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network'
+  && networkFeedback()==='A senha precisa ter de 8 a 63 bytes UTF-8 e não pode conter caracteres de controle.'
+  && wifiPasswordField()?.getAttribute('aria-invalid')==='true'
+  && document.activeElement===wifiPasswordField()
+  && networkFixture.networkConnectCalls===0;
  typeWifiPassword('senha-errada');
  await click('network-connect');
  await delay();
@@ -1045,6 +1064,9 @@ async function scenario(modules,css,origin) {
   && document.querySelector('[data-first-run-ssid="Casa-5G"]')?.disabled===true;
  await click('next');
  checks.networkConnectedFlowReachesAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account';
+ await finishLocal();
+ checks.wifiPasswordNeverPersists=networkFixture.state.completed && networkFixture.writes.length===1
+  && !JSON.stringify(networkFixture.writes).includes('senha-correta-8');
  networkFirst.destroy();
  // HTTP module URLs and the canonical image are disposed with the source server.
  const failed=Object.entries(checks).filter(([,pass])=>!pass).map(([name])=>name);
