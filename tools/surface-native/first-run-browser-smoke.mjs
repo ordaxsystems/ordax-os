@@ -939,6 +939,43 @@ async function scenario(modules,css,origin) {
  checks.signInAuthenticatedWithoutSessionToneIsAttention=document.querySelector('#ordax-first-run-identity-feedback')?.dataset.surfaceFeedbackTone==='attention';
  unconfirmedFirst.destroy();
 
+ // The sign-in was only proven in the native/USB mode. On Desktop the
+ // same form renders inside a "sign-in" section and the account step
+ // has its own "Usar sem conta" block; the flow must behave the same
+ // without the network step.
+ const desktopSignInFixture=await fixture({signedOut:true,workingCredentials:true,registerAction:true});
+ mountFirstRunExperience(root,{...desktopSignInFixture.ports,productMode:'desktop'});
+ await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='account')throw Error('Desktop must reach the account step without network');
+ const desktopLocalChoice=()=>document.querySelector('.ordax-first-run-local-choice');
+ checks.desktopSignInHasLocalChoiceBlock=desktopLocalChoice()?.getAttribute('aria-label')==='Usar sem conta'
+  && desktopLocalChoice()?.querySelector('strong')?.textContent==='Usar sem conta'
+  && desktopLocalChoice()?.querySelector('p')?.textContent==='Comece agora. Conecte sua conta depois em Ajustes.'
+  && !!desktopLocalChoice()?.querySelector('[data-first-run-action="account-local"]');
+ checks.desktopSignInFormInSection=document.querySelector('.ordax-first-run-sign-in h2')?.textContent==='Entrar com a Conta OrdaX'
+  && identityEmailField()!==null && identityPasswordField()!==null
+  && !!get('account-sign-in');
+ typeIdentity(identityEmailField(),'prova@ordax.com.br');
+ typeIdentity(identityPasswordField(),'senha-errada');
+ await click('account-sign-in');
+ await delay();
+ checks.desktopSignInWrongPasswordStaysOnAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && identityFeedback().includes('não pôde ser concluída')
+  && desktopSignInFixture.identitySignInCalls===1;
+ typeIdentity(identityPasswordField(),'senha-certa-1');
+ await click('account-sign-in');
+ await delay();
+ checks.desktopSignInPublishesSession=document.querySelector('.ordax-first-run-account-identity')?.textContent.includes('Proof User')
+  && desktopSignInFixture.identitySignInCalls===2;
+ await click('account-identity');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Desktop signed-in account must lead to security');
+ await click('next');await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Desktop signed-in account must lead to final review');
+ checks.desktopSignInReceiptShowsAccount=receiptValue('Conta')==='Proof User'
+  && receiptValue('Execução')==='OrdaX Desktop';
+ await click('finish');
+ checks.desktopSignInCompletesAsIdentity=desktopSignInFixture.state.completed && desktopSignInFixture.state.accountMode==='identity' && desktopSignInFixture.writes.length===1;
+
  const pendingAccountProbe=await fixture({holdIdentityProbe:true});
  const pendingAccountFirst=mountFirstRunExperience(root,pendingAccountProbe.ports);
  await click('next');await click('next');
