@@ -8,3 +8,12 @@ CONFIG_WGET=y
 # Owner USB sibling DATA identity is read-only; Stable remains unchanged.
 CONFIG_BLKID=y
 CONFIG_FEATURE_VOLUMEID_EXFAT=y
+# Owner init and recovery diagnostics require the BusyBox printf applet.
+CONFIG_PRINTF=y
+# Owner boot health and console identity probes use BusyBox awk.
+CONFIG_AWK=y
+# Base init records boot state atomically with mv.
+CONFIG_MV=y
+# Base init resolves the canonical /bin/sh -> busybox link with busybox
+# readlink; without it slot validation rejects a valid rootfs as forbidden.
+CONFIG_READLINK=y

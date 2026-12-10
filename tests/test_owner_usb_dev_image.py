@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILDER_PATH = ROOT / "tools/owner-usb-dev-image/build.py"
+SPEC = importlib.util.spec_from_file_location("ordax_owner_usb_dev_image_test", BUILDER_PATH)
+assert SPEC is not None and SPEC.loader is not None
+IMAGE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = IMAGE
+SPEC.loader.exec_module(IMAGE)
+
+
+class OwnerUsbDevImageContractTests(unittest.TestCase):
+    def test_contract_is_internal_two_partition_git_first_image(self):
+        contract = IMAGE.load_contract()
+        self.assertEqual(contract["image_size_bytes"], 7_800_000_000)
+        self.assertEqual([part["label"] for part in contract["partition_layout"]], ["ORDAX-ESP", "ORDAX"])
+        self.assertEqual(contract["rootfs_profile"], "owner-development")
+        self.assertEqual(contract["update_mechanism"], "ordax-pull-git-first")
+        self.assertFalse(contract["physical_boot_authorized"])
+        self.assertFalse(contract["physical_write_authorized"])
+        self.assertFalse(contract["public_release"])
+        self.assertFalse(contract["secure_boot_proven"])
+
+    def test_layout_is_sector_aligned_and_fills_ordax_partition(self):
+        layout = IMAGE.layout_for(7_800_000_000)
+        self.assertEqual(layout["image_size_bytes"] % 512, 0)
+        self.assertEqual(layout["esp_sectors"], 524288)
+        self.assertEqual(layout["ordax_start_sector"], 526336)
+        self.assertEqual(layout["total_sectors"] * 512, 7_800_000_000)
+        self.assertGreater(layout["ordax_sectors"], 10_000_000)
+        with self.assertRaises(IMAGE.ImageError):
+            IMAGE.layout_for(7_800_000_001)
+
+    def test_partition_table_accepts_only_canonical_two_partition_layout(self):
+        layout = IMAGE.layout_for(7_800_000_000)
+        table = {
+            "partitiontable": {
+                "label": "gpt",
+                "sectorsize": 512,
+                "partitions": [
+                    {"start": 2048, "size": 524288, "name": "ORDAX-ESP", "type": IMAGE.EFI_GUID},
+                    {"start": 526336, "size": layout["ordax_sectors"], "name": "ORDAX", "type": IMAGE.LINUX_GUID},
+                ],
+            }
+        }
+        with mock.patch.object(IMAGE, "run", side_effect=["", json.dumps(table)]):
+            result = IMAGE.verify_partition_table(Path("unused.img"), layout)
+        self.assertEqual(result["partition_count"], 2)
+        self.assertEqual(result["partitions"][1]["label"], "ORDAX")
+
+        table["partitiontable"]["partitions"].append(
+            {"start": 1, "size": 1, "name": "ORDAX-DATA", "type": IMAGE.LINUX_GUID}
+        )
+        with mock.patch.object(IMAGE, "run", side_effect=["", json.dumps(table)]):
+            with self.assertRaises(IMAGE.ImageError):
+                IMAGE.verify_partition_table(Path("unused.img"), layout)
+
+    def test_canonical_rootfs_consumer_is_loaded_for_materialization(self):
+        consumer = IMAGE.load_rootfs_consumer()
+        self.assertTrue(callable(consumer._validate_rootfs_archive))
+        self.assertTrue(callable(consumer.verify_rootfs_content))
+        self.assertTrue(callable(consumer._extract_compressed_rootfs))
+        self.assertTrue(callable(consumer._verify_materialized_tree))
+
+    def test_base_candidate_commit_mismatch_fails_before_asset_use(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary)
+            (candidate / "dev-base.json").write_text(
+                json.dumps({"source_commit": "1" * 40}), encoding="utf-8"
+            )
+            with mock.patch.object(IMAGE, "run", return_value=""):
+                with self.assertRaisesRegex(IMAGE.ImageError, "requested source commit"):
+                    IMAGE.candidate_inputs(candidate, "2" * 40)
+
+    def test_partition_and_disk_guids_are_stable_per_commit(self):
+        commit = "a" * 40
+        self.assertEqual(IMAGE.deterministic_uuid(commit, "disk"), IMAGE.deterministic_uuid(commit, "disk"))
+        self.assertNotEqual(IMAGE.deterministic_uuid(commit, "disk"), IMAGE.deterministic_uuid(commit, "partition-1"))
+        with self.assertRaises(IMAGE.ImageError):
+            IMAGE.deterministic_uuid("A" * 40, "disk")
+
+
+if __name__ == "__main__":
+    unittest.main()

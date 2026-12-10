@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 INIT = ROOT / "bootstrap/dev-base/ordax-dev-init"
-LOOP_START = "    for shared in state workspace home proc sys dev run; do\n"
+LOOP_START = "    for shared in state workspace home versions proc sys dev run; do\n"
 
 
 class DevRootfsMountHandoffTests(unittest.TestCase):
@@ -24,13 +24,13 @@ class DevRootfsMountHandoffTests(unittest.TestCase):
         loop = source.split(LOOP_START, 1)[1].split("\n    done", 1)[0]
         return LOOP_START + loop + "\n    done\n"
 
-    def test_shell_and_pivot_order(self) -> None:
+    def test_shell_and_switch_order(self) -> None:
         source = INIT.read_text(encoding="utf-8")
         subprocess.run(["/bin/sh", "-n", str(INIT)], check=True)
         self.assertLess(source.index("ensure_uefi_efivarfs\n"), source.index("select_development_rootfs\n"))
         self.assertLess(
             source.index(LOOP_START),
-            source.index('/bin/busybox pivot_root . .ordax-base'),
+            source.index('exec /bin/busybox switch_root "$root" /sbin/ordax-dev-init'),
         )
         self.assertIn('mount -o rbind "/$shared" "$root/$shared"', source)
         self.assertIn('mount -o bind "/$shared" "$root/$shared"', source)
@@ -162,7 +162,7 @@ class DevRootfsMountHandoffTests(unittest.TestCase):
     def test_efi_graphics_and_devices_keep_nested_mounts(self) -> None:
         result, records = self._run_mount_loop()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(len(records), 7)
+        self.assertEqual(len(records), 8)
         for shared in ("proc", "sys", "dev", "run"):
             with self.subTest(shared=shared):
                 self.assertTrue(
@@ -177,7 +177,7 @@ class DevRootfsMountHandoffTests(unittest.TestCase):
     def test_durable_directories_stay_nonrecursive(self) -> None:
         result, records = self._run_mount_loop()
         self.assertEqual(result.returncode, 0, result.stderr)
-        for shared in ("state", "workspace", "home"):
+        for shared in ("state", "workspace", "home", "versions"):
             with self.subTest(shared=shared):
                 self.assertTrue(
                     any(line.startswith(f"-o bind /{shared} ") for line in records),

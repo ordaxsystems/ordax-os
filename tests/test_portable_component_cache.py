@@ -245,6 +245,24 @@ class PortableComponentCacheTests(unittest.TestCase):
             fragment.write_text("CONFIG_TEST=n\\n", encoding="utf-8")
             self.assertNotEqual(initial, CACHE.component_fingerprint("independent-base-owner", root))
 
+    def test_owner_and_stable_base_fingerprints_track_canonical_handoff(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = self.owner_fixture(Path(td))
+            owner_initial = CACHE.component_fingerprint("independent-base-owner", root)
+            stable_initial = CACHE.component_fingerprint("independent-base-stable", root)
+
+            handoff = root / "bootstrap/stable-base/ordax-stable-init"
+            handoff.write_text("canonical handoff v2\\n", encoding="utf-8")
+            self.assertNotEqual(owner_initial, CACHE.component_fingerprint("independent-base-owner", root))
+            self.assertNotEqual(stable_initial, CACHE.component_fingerprint("independent-base-stable", root))
+
+            owner_after_handoff = CACHE.component_fingerprint("independent-base-owner", root)
+            stable_after_handoff = CACHE.component_fingerprint("independent-base-stable", root)
+            contract = root / "bootstrap/stable-base/source.json"
+            contract.write_text("stable source contract v2\\n", encoding="utf-8")
+            self.assertNotEqual(owner_after_handoff, CACHE.component_fingerprint("independent-base-owner", root))
+            self.assertNotEqual(stable_after_handoff, CACHE.component_fingerprint("independent-base-stable", root))
+
     def test_independent_base_post_image_change_invalidates_cache(self):
         with tempfile.TemporaryDirectory() as td:
             root = self.make_independent_root(Path(td))

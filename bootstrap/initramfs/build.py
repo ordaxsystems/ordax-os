@@ -54,13 +54,15 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 REQUIRED_APPLETS = {
     "blkid", "cat", "chmod", "cp", "echo", "findfs", "losetup", "mkdir", "mount",
-    "poweroff", "reboot", "sh", "sha256sum", "sleep", "switch_root", "sync", "test",
-    "[", "umount",
+    "poweroff", "reboot", "sh", "sha256sum", "sleep", "switch_root", "sync", "test", "awk",
+    "[", "umount", "mv", "readlink",
 }
 REQUESTED_CONFIG = {
     "CONFIG_BUSYBOX": "y",
     "CONFIG_STATIC": "y",
     "CONFIG_ASH": "y",
+    "CONFIG_ASH_PRINTF": "y",
+    "CONFIG_AWK": "y",
     "CONFIG_SH_IS_ASH": "y",
     "CONFIG_BLKID": "y",
     "CONFIG_CAT": "y",
@@ -70,10 +72,12 @@ REQUESTED_CONFIG = {
     "CONFIG_FINDFS": "y",
     "CONFIG_LOSETUP": "y",
     "CONFIG_MKDIR": "y",
+    "CONFIG_MV": "y",
     "CONFIG_MOUNT": "y",
     "CONFIG_FEATURE_MOUNT_FLAGS": "y",
     "CONFIG_FEATURE_MOUNT_LOOP": "y",
     "CONFIG_POWEROFF": "y",
+    "CONFIG_READLINK": "y",
     "CONFIG_REBOOT": "y",
     "CONFIG_SHA256SUM": "y",
     "CONFIG_FEATURE_MD5_SHA1_SUM_CHECK": "y",
@@ -147,6 +151,16 @@ def init_path(contract: dict) -> Path:
     return path
 
 
+def owner_dev_init_source_path() -> Path:
+    source = ROOT / "bootstrap/dev-base/ordax-dev-init"
+    if source.is_symlink() or not source.is_file():
+        raise BuildError("Owner Development init source is missing or unsafe")
+    path = source.resolve()
+    if ROOT.resolve() not in path.parents:
+        raise BuildError("Owner Development init source escapes repository")
+    return path
+
+
 def growth_helper_source_path() -> Path:
     path = GROW_HELPER_SOURCE.resolve()
     if ROOT.resolve() not in path.parents or not path.is_file() or path.is_symlink():
@@ -192,12 +206,43 @@ def portable_init_source_path() -> Path:
 def check_contract() -> dict:
     contract = load_contract()
     init = init_path(contract)
+    owner_dev_init = owner_dev_init_source_path()
+    owner_dev_init_text = owner_dev_init.read_text(encoding="utf-8")
     helper_source = growth_helper_source_path()
     portable_state_source = portable_state_helper_source_path()
     portable_mount_source = portable_mount_helper_source_path()
     portable_capsule_verify_source = portable_capsule_verify_source_path()
     portable_base_verify_source = portable_base_verify_source_path()
     portable_init_source = portable_init_source_path()
+    owner_dev_contract = contract.get("owner_development_handoff")
+    expected_owner_dev_contract = {
+        "cmdline_token": "ordax.distribution_profile=owner-development",
+        "entrypoint_source": "bootstrap/dev-base/ordax-dev-init",
+        "entrypoint_runtime_path": "/sbin/ordax-dev-init",
+        "persistent_bind_mounts": [
+            {"source": "/ordax/state", "target": "/state"},
+            {"source": "/ordax/workspace", "target": "/workspace"},
+            {"source": "/ordax/home", "target": "/home"},
+            {"source": "/ordax/versions", "target": "/versions"},
+        ],
+        "rootfs_version_root": "/versions",
+        "rootfs_slot_selection": "/state/ordax/base-update/rootfs/slot-a",
+        "network_inside_fixed_initramfs": False,
+        "physical_boot_authorized": False,
+        "physical_write_authorized": False,
+    }
+    if owner_dev_contract != expected_owner_dev_contract:
+        raise BuildError("Owner Development handoff contract is missing or unsafe")
+    required_owner_handoff = (
+        'case "$OWNER_DEVELOPMENT" in',
+        "1) owner_development_handoff ;;",
+        'mount -o bind "/ordax/$directory" "/$directory"',
+        "exec /sbin/ordax-dev-init",
+    )
+    if any(token not in init.read_text(encoding="utf-8") for token in required_owner_handoff):
+        raise BuildError("Owner Development PID1 handoff is not profile-gated or canonical")
+    if "select_development_rootfs" not in owner_dev_init_text or "activate_versioned_rootfs" not in owner_dev_init_text:
+        raise BuildError("Owner Development init does not own the versioned rootfs handoff")
     text = init.read_text(encoding="utf-8")
     portable_text = portable_init_source.read_text(encoding="utf-8")
     state_growth = contract["portable_v2_prerequisites"].get("state_image_growth")
@@ -249,6 +294,13 @@ def check_contract() -> dict:
         "busybox_archive_sha256": contract["busybox"]["archive_sha256"],
         "root_init": str(init.relative_to(ROOT)),
         "root_init_sha256": sha256_file(init),
+        "owner_development_handoff": {
+            "source": str(owner_dev_init.relative_to(ROOT)),
+            "source_sha256": sha256_file(owner_dev_init),
+            "runtime_path": "/sbin/ordax-dev-init",
+            "physical_boot_authorized": False,
+            "physical_write_authorized": False,
+        },
         "ext4_growth_helper_source": str(helper_source.relative_to(ROOT)),
         "ext4_growth_helper_source_sha256": sha256_file(helper_source),
         "portable_state_helper_source": str(portable_state_source.relative_to(ROOT)),
@@ -711,6 +763,7 @@ def build(
 ) -> dict:
     contract = load_contract()
     init = init_path(contract)
+    owner_dev_init_source = owner_dev_init_source_path()
     grow_source = growth_helper_source_path()
     capsule_pin = portable_capsule_pin(portable_bootstrap_capsule)
     stable_base_pin = portable_stable_base_pin(portable_stable_base)
@@ -773,6 +826,10 @@ def build(
         (rootfs / directory).mkdir(parents=True, exist_ok=True)
     shutil.copy2(init, rootfs / "init")
     os.chmod(rootfs / "init", 0o755)
+    owner_dev_init_install = rootfs / "sbin" / "ordax-dev-init"
+    owner_dev_init_install.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(owner_dev_init_source, owner_dev_init_install)
+    os.chmod(owner_dev_init_install, 0o755)
     install_portable_capsule_pin(rootfs, capsule_pin)
     install_portable_stable_base_pin(rootfs, stable_base_pin)
     grow_binary = work_dir / "ordax-grow-ext4"
@@ -839,6 +896,17 @@ def build(
             if key != "include"
         },
         "root_init_sha256": sha256_file(init),
+        "owner_development_handoff": {
+            "installed": True,
+            "helper_path": "/sbin/ordax-dev-init",
+            "source": str(owner_dev_init_source.relative_to(ROOT)),
+            "source_sha256": sha256_file(owner_dev_init_source),
+            "cmdline_token": "ordax.distribution_profile=owner-development",
+            "default_init": False,
+            "physical_boot_authorized": False,
+            "physical_write_authorized": False,
+            "network_inside_fixed_initramfs": False,
+        },
         "portable_bootstrap_capsule_pin": capsule_pin,
         "portable_stable_base_pin": stable_base_pin,
         "filesystem_health": {
@@ -974,6 +1042,20 @@ def verify(out_dir: Path) -> dict:
         raise BuildError(f"invalid initramfs provenance: {exc}") from exc
     if provenance.get("$schema") != "prototype-ordax.initramfs-provenance/1":
         raise BuildError("unexpected initramfs provenance schema")
+    owner_dev_source = owner_dev_init_source_path()
+    owner_dev_handoff = provenance.get("owner_development_handoff", {})
+    if (
+        owner_dev_handoff.get("installed") is not True
+        or owner_dev_handoff.get("helper_path") != "/sbin/ordax-dev-init"
+        or owner_dev_handoff.get("source") != str(owner_dev_source.relative_to(ROOT))
+        or owner_dev_handoff.get("source_sha256") != sha256_file(owner_dev_source)
+        or owner_dev_handoff.get("cmdline_token") != "ordax.distribution_profile=owner-development"
+        or owner_dev_handoff.get("default_init") is not False
+        or owner_dev_handoff.get("physical_boot_authorized") is not False
+        or owner_dev_handoff.get("physical_write_authorized") is not False
+        or owner_dev_handoff.get("network_inside_fixed_initramfs") is not False
+    ):
+        raise BuildError("initramfs Owner Development handoff provenance is invalid")
     capsule_pin = provenance.get("portable_bootstrap_capsule_pin", {})
     if capsule_pin.get("provided") is True:
         if (

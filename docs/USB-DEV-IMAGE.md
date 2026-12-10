@@ -1,20 +1,37 @@
-# OrdaX USB Dev image
+# OrdaX USB Dev images
 
-This document applies only to the internal Portable v2 raw-disk candidate produced by a manual QEMU/OVMF proof run. It is **not** a Stable/public release.
+This document covers two **internal development** artifacts. Neither is a Stable/public release. CI assembles regular image files only; it never writes to a physical USB device.
 
-The candidate contains the canonical Portable v2 GPT layout (`ORDAX-ESP` and `ORDAX-DATA`) and is exported from the pristine disk before QEMU boot. The artifact receipt and SHA-256 bind it to one source commit.
+## Owner Development image
 
-## Rufus
+The Owner Development artifact is named `ordax-owner-usb-dev.img` and is attached to a successful, owner-authorized `dev-base-channel` workflow run as `ordax-owner-usb-dev-<commit>`. It is retained for 7 days and is uploaded only after a disposable QEMU/OVMF USB-UEFI boot reaches the Owner Dev handoff, selects Base slot A, and verifies the preseeded local `main` checkout.
 
-1. Download the internal USB Dev raw-image artifact from the successful manual [Portable v2 QEMU Boot Proof](https://github.com/ordaxsystems/ordax-os/actions/workflows/portable-v2-qemu-boot-proof.yml) run. The artifact is retained for 7 days.
-2. Verify `receipt.json` and the image SHA-256 before writing. The image must match the receipt's `source_commit`, `size_bytes`, and `sha256`.
-3. Open Rufus, select the `.img` file, and select only the intended removable USB. Check the device capacity/model before proceeding.
-4. Start the write. If Rufus asks for image mode, choose **DD mode**. This erases the selected USB.
-5. Boot the USB using the machine's UEFI boot menu. Secure Boot has not been proven; disable it for this development test.
+The image is bound to one exact source commit and has this layout:
+
+| Partition | Format | Contents |
+| --- | --- | --- |
+| `ORDAX-ESP` | FAT32, 256 MiB | Pinned systemd-boot, kernel, initramfs, Owner Dev and recovery entries |
+| `ORDAX` | ext4, remaining image | Versioned Base slot A, clean Git workspace, persistent state, home and versions |
+
+There is **no third data partition**. The image is 7.8 GB (decimal), intended for an 8 GB USB drive; check the drive's actual capacity before writing. The default boot profile is Owner Development. The workspace is seeded on `main`, clean, with the canonical `https://github.com/ordaxsystems/ordax-os.git` origin. The Base and workspace are pinned to the same commit. The image contains `ordax-pull` for Git-first updates; network access is needed when fetching updates, not to verify the preseeded checkout on first boot.
+
+### Rufus installation
+
+1. Download the image, receipt, `SHA256SUMS`, and `owner-usb-dev-qemu-boot-proof.json` from the successful workflow artifact.
+2. Verify the image and receipt against `SHA256SUMS`. Confirm the receipt's `source_commit`, two-partition layout, and `physical_write_authorized=false`; confirm the proof reports QEMU USB-UEFI boot success.
+3. Open Rufus and select the exact removable USB you intend to erase. Check its model and capacity carefully.
+4. Select `ordax-owner-usb-dev.img` and write in **DD mode** if prompted. This erases the selected USB.
+5. Boot it from the machine's UEFI boot menu. Secure Boot and physical USB boot are not yet proven; disable Secure Boot for this development test.
+
+Do not flash an image from a failed workflow or without its receipt and QEMU proof. The build and proof use only disposable regular files; no physical device is accessed by CI.
+
+## Portable v2 image
+
+The separate Portable v2 raw-disk candidate uses the canonical `ORDAX-ESP` + `ORDAX-DATA` layout. Download it only from a successful manual [Portable v2 QEMU Boot Proof](https://github.com/ordaxsystems/ordax-os/actions/workflows/portable-v2-qemu-boot-proof.yml) run. It is not the Owner Development image and does not provide the Owner Dev `ordax-pull` workflow.
 
 ## Limits
 
-- The current raw image is 3 GiB. It fits an 8 GB USB, but the extra capacity is not automatically expanded into `ORDAX-DATA`; the backup GPT header remains at the image end. Do not resize/expand manually until a supported expansion path is implemented.
-- QEMU/OVMF boot is proven by the workflow; physical USB boot is not yet proven.
-- The release trust key is generated for the CI proof and embedded in the candidate. The receipt sets `updates_authorized=false`; this is for controlled Dev testing only, not a trusted Stable update channel or public release.
-- No Creator or legacy physical writer is used. CI never writes to a physical device.
+- QEMU/OVMF USB-UEFI boot is proven by CI; physical USB boot is not yet proven.
+- Secure Boot is not proven.
+- The Owner Development image is an internal candidate, not a trusted Stable update channel or public release.
+- No Creator, legacy physical writer, or automated physical-device write is used.

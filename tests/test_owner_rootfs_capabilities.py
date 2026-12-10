@@ -31,6 +31,13 @@ class OwnerRootfsCapabilitiesTest(unittest.TestCase):
         self.assertNotIn("native_product_reconcile", inventory["commands"])
         self.assertNotIn("native_product_stop", inventory["commands"])
         self.assertIn("mktemp", inventory["busybox_applets"])
+        owner_fragment = ROOT / "bootstrap/independent-base/configs/owner-development.busybox.fragment"
+        self.assertIn("CONFIG_PRINTF=y", owner_fragment.read_text(encoding="utf-8").splitlines())
+        # Base init resolves bin/sh via busybox readlink; the fragment must
+        # enable it or slot validation rejects a valid rootfs (run 48360056349).
+        self.assertIn("readlink", inventory["busybox_applets"])
+        self.assertIn("readlink", inventory["explicit_busybox_applets"])
+        self.assertIn("CONFIG_READLINK=y", owner_fragment.read_text(encoding="utf-8").splitlines())
         self.assertIn("ordax-portable-mount", inventory["fixed_initramfs_commands"])
         self.assertEqual(
             capabilities.fixed_initramfs_commands(ROOT),
@@ -40,7 +47,7 @@ class OwnerRootfsCapabilitiesTest(unittest.TestCase):
         self.assertTrue({
             "git", "ip", "iw", "wpa_supplicant", "wpa_cli", "wpa_passphrase",
             "udhcpc", "ntpd", "timeout", "stty", "setsid", "df",
-            "tr", "wc", "mount", "pivot_root", "switch_root", "sync", "reboot",
+            "tr", "wc", "mount", "switch_root", "sync", "reboot",
         }.issubset(commands))
 
     def test_sourced_native_lifecycle_functions_are_derived_not_allowlisted(self) -> None:
@@ -86,7 +93,7 @@ class OwnerRootfsCapabilitiesTest(unittest.TestCase):
         inventory = capabilities.owner_inventory(ROOT)
         explicit = set(inventory["explicit_busybox_applets"])
         self.assertTrue({
-            "ntpd", "timeout", "setsid", "test", "mount", "pivot_root",
+            "ntpd", "timeout", "setsid", "test", "mount", "switch_root",
             "reboot", "sync", "stat", "flock",
         }.issubset(explicit))
 

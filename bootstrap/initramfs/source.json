@@ -29,6 +29,22 @@
     "writable_mount_before_identity_proof": false,
     "stable_mvp_path_changed": false
   },
+  "owner_development_handoff": {
+    "cmdline_token": "ordax.distribution_profile=owner-development",
+    "entrypoint_source": "bootstrap/dev-base/ordax-dev-init",
+    "entrypoint_runtime_path": "/sbin/ordax-dev-init",
+    "persistent_bind_mounts": [
+      {"source": "/ordax/state", "target": "/state"},
+      {"source": "/ordax/workspace", "target": "/workspace"},
+      {"source": "/ordax/home", "target": "/home"},
+      {"source": "/ordax/versions", "target": "/versions"}
+    ],
+    "rootfs_version_root": "/versions",
+    "rootfs_slot_selection": "/state/ordax/base-update/rootfs/slot-a",
+    "network_inside_fixed_initramfs": false,
+    "physical_boot_authorized": false,
+    "physical_write_authorized": false
+  },
   "bootstrap_entrypoint": "/ordax/bootstrap/entrypoint",
   "storage_growth": {
     "normal_boot": "online-ext4-grow-only",

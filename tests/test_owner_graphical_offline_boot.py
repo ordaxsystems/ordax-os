@@ -48,12 +48,12 @@ class OwnerGraphicalOfflineBootTests(unittest.TestCase):
                 self.assertIn(".tmp.$$", source)
                 subprocess.run(["/bin/sh", "-n", str(ROOT / relative)], check=True)
 
-    def test_versioned_base_keeps_ephemeral_surface_mount_during_pivot(self):
+    def test_versioned_base_keeps_ephemeral_surface_mount_during_switch(self):
         code = INIT
-        self.assertIn("for shared in state workspace home proc sys dev run; do", code)
+        self.assertIn("for shared in state workspace home versions proc sys dev run; do", code)
         self.assertLess(
-            code.index("for shared in state workspace home proc sys dev run; do"),
-            code.index("/bin/busybox pivot_root . .ordax-base"),
+            code.index("for shared in state workspace home versions proc sys dev run; do"),
+            code.index('exec /bin/busybox switch_root "$root" /sbin/ordax-dev-init'),
         )
 
     def test_owner_virtio_renderer_is_driver_scoped_and_does_not_affect_stable(self):

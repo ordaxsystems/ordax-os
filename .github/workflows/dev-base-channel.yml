@@ -192,8 +192,8 @@ jobs:
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.outputs.publish == 'true') ||
       (github.event_name == 'workflow_dispatch' &&
-      inputs.publish_owner_candidate == true &&
-      github.actor == 'ordaxos-admin')
+      inputs.owner_validation_pr != '' &&
+      (github.actor == 'ordaxos-admin' || github.actor == 'washingtonmsdj'))
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -219,7 +219,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME:-}" = 'workflow_dispatch' ]; then
-            test "${GITHUB_ACTOR:-}" = 'ordaxos-admin'
+            [[ "${GITHUB_ACTOR:-}" == 'ordaxos-admin' || "${GITHUB_ACTOR:-}" == 'washingtonmsdj' ]]
             if [ "${GITHUB_REF:-}" = 'refs/heads/main' ]; then
               # Authorized manual backfill for a missing exact-main binary release.
               # Build nothing if the immutable exact SHA was already published.
@@ -287,6 +287,15 @@ jobs:
           fi
           # This job was admitted only after verify's fail-closed range gate.
           echo 'publish=true' >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = 'workflow_dispatch' ]; then
+            if [ "${{ inputs.publish_owner_candidate }}" = 'true' ]; then
+              echo 'release=true' >> "$GITHUB_OUTPUT"
+            else
+              echo 'release=false' >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo 'release=true' >> "$GITHUB_OUTPUT"
+          fi
           echo 'DEV_BASE_BYTES_CHANGED=true'
 
       - name: Set up Python
@@ -487,8 +496,21 @@ jobs:
             --out-dir out/dev-base
           python tools/dev-base-channel/build.py verify --out-dir out/dev-base
 
+      - name: Upload verified Base candidate for Owner USB image
+        if: steps.changes.outputs.publish == 'true' && github.event_name == 'workflow_dispatch' && inputs.owner_validation_pr != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-dev-base-candidate-${{ github.sha }}
+          path: |
+            out/dev-base/dev-base.json
+            out/dev-base/vmlinuz
+            out/dev-base/initrd.gz
+            out/dev-base/rootfs.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Publish immutable exact-commit Base candidate
-        if: steps.changes.outputs.publish == 'true'
+        if: steps.changes.outputs.publish == 'true' && steps.changes.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -528,3 +550,164 @@ jobs:
           echo 'DEV_BASE_ACTIVATION=INACTIVE_SLOT_NEXT_BOOT'
           echo 'DEV_BASE_ROOTFS_CANDIDATE=YES'
           echo 'DEV_BASE_ROOTFS_ACTIVATION=SLOT_COUPLED_ONE_SHOT'
+
+  owner-usb-dev-image:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.owner_validation_pr != '' &&
+      (github.actor == 'ordaxos-admin' || github.actor == 'washingtonmsdj') &&
+      needs.publish.result == 'success'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: ordax-owner-usb-dev-image-${{ github.sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact Owner candidate source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Install image assembly and UEFI proof dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            binutils bc bison bzip2 cmake curl dosfstools dwarves e2fsprogs \
+            exfat-fuse exfatprogs file flex gcc-13 g++ gdisk git gperf \
+            iproute2 kmod libblkid-dev libcap-dev libelf-dev liblz4-dev \
+            liblzma-dev libmount-dev libpcre2-dev libssl-dev libzstd-dev \
+            make meson musl-tools ninja-build openssl ovmf perl pkg-config \
+            qemu-system-x86 util-linux xz-utils
+
+      - name: Download same-run verified development Base candidate
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ordax-dev-base-candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/owner-usb-dev/candidate
+
+      - name: Verify downloaded development Base candidate
+        run: |
+          set -euo pipefail
+          python3 tools/dev-base-channel/build.py verify \
+            --out-dir "${{ runner.temp }}/owner-usb-dev/candidate"
+
+      - name: Install pinned systemd-boot Python build dependency
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check 'Jinja2==3.1.6' 'pyelftools==0.32'
+
+      - name: Build and verify pinned systemd-boot
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          python3 boot/esp/build.py check
+          test ! -e "$work/esp-work"
+          test ! -e "$work/esp-out"
+          python3 boot/esp/build.py build \
+            --work-dir "$work/esp-work" --out-dir "$work/esp-out"
+          python3 boot/esp/build.py verify --out-dir "$work/esp-out"
+
+      - name: Validate Owner USB Dev contract and regression tests
+        run: |
+          set -euo pipefail
+          python3 tools/owner-usb-dev-image/build.py check
+          python3 bootstrap/initramfs/build.py check
+          python3 -m unittest -v \
+            tests.test_owner_usb_dev_image \
+            tests.test_initramfs_source_contract \
+            tests.test_portable_component_cache
+
+      - name: Assemble Owner USB Dev raw image as a regular file
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          sudo -E python3 tools/owner-usb-dev-image/build.py build \
+            --candidate-dir "$work/candidate" \
+            --source-repo "$GITHUB_WORKSPACE" \
+            --bootloader "$work/esp-out/systemd-bootx64.efi" \
+            --source-commit "$GITHUB_SHA" \
+            --out-dir "$work/image"
+          sudo chown -R "$(id -u):$(id -g)" "$work/image"
+          python3 tools/owner-usb-dev-image/build.py verify \
+            --image "$work/image/ordax-owner-usb-dev.img" \
+            --receipt "$work/image/ordax-owner-usb-dev.receipt.json" \
+            --source-commit "$GITHUB_SHA"
+
+      - name: Prove disposable USB UEFI boot through OVMF
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          python3 tools/owner-usb-dev-image/prove_boot.py \
+            --image "$work/image/ordax-owner-usb-dev.img" \
+            --receipt "$work/image/ordax-owner-usb-dev.receipt.json" \
+            --source-commit "$GITHUB_SHA" \
+            --out "$work/image/owner-usb-dev-qemu-boot-proof.json"
+
+      - name: Upload QEMU-proven Owner USB Dev image
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-owner-usb-dev-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.img
+            ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.receipt.json
+            ${{ runner.temp }}/owner-usb-dev/image/SHA256SUMS
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-boot-proof.json
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload failed Owner USB Dev diagnostics
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-owner-usb-dev-diagnostics-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-boot-proof.json
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
+            ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.receipt.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  owner-usb-dev-contract:
+    if: github.event_name == 'pull_request'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Validate Owner USB Dev contracts and tests
+        run: |
+          set -euo pipefail
+          python3 tools/owner-usb-dev-image/build.py check
+          python3 bootstrap/initramfs/build.py check
+          python3 -m py_compile tools/owner-usb-dev-image/build.py tools/owner-usb-dev-image/prove_boot.py
+          python3 -m unittest -v \
+            tests.test_owner_usb_dev_image \
+            tests.test_initramfs_source_contract \
+            tests.test_portable_component_cache

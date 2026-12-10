@@ -6,7 +6,7 @@ HOME=/root
 export PATH HOME
 
 WORKTREE=${ORDAX_WORKTREE:-/workspace/ordax}
-WORKSPACE_DIR=${ORDAX_WORKSPACE_DIR:-$(dirname "$WORKTREE")}
+WORKSPACE_DIR=${ORDAX_WORKSPACE_DIR:-${WORKTREE%/*}}
 STATE_DIR=${ORDAX_STATE_DIR:-/state/ordax}
 NETWORK_STATE_DIR=${ORDAX_NETWORK_STATE_DIR:-/state/network}
 BIN_DIR=${ORDAX_BIN_DIR:-/usr/local/bin}
@@ -52,15 +52,9 @@ record_boot_handoff() {
     mode=$1
     source_sha=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || printf 'unknown')
     ended=$(/bin/busybox date +%s 2>/dev/null || printf '0')
+    # Initramfs ash is intentionally minimal and has arithmetic expansion disabled.
+    # Boot duration is diagnostic-only; keep handoff independent of shell math.
     elapsed=0
-    case "$BOOT_STARTED_EPOCH:$ended" in
-        *[!0-9:]*|'0:'*|*:0) elapsed=0 ;;
-        *)
-            if [ "$ended" -ge "$BOOT_STARTED_EPOCH" ] 2>/dev/null; then
-                elapsed=$((ended - BOOT_STARTED_EPOCH))
-            fi
-            ;;
-    esac
     temporary=$BOOT_METRICS_FILE.tmp.$$
     printf '%s\t%s\t%s\t%s\n' "$mode" "$elapsed" "$source_sha" "$ended" >"$temporary"
     mv -f "$temporary" "$BOOT_METRICS_FILE"
@@ -187,14 +181,43 @@ cmdline_value() {
 
 rootfs_version_valid() {
     source_sha=$1
-    is_commit_sha "$source_sha" || return 1
+    if ! is_commit_sha "$source_sha"; then
+        printf 'OrdaX: rootfs slot commit identity is invalid: %s\n' "$source_sha" >&2
+        return 1
+    fi
     root=$ROOTFS_VERSIONS_ROOT/$source_sha
-    [ -d "$root" ] && [ ! -L "$root" ] || return 1
-    [ -f "$root/.ordax-rootfs-commit" ] && [ ! -L "$root/.ordax-rootfs-commit" ] || return 1
+    if [ ! -d "$root" ] || [ -L "$root" ]; then
+        printf 'OrdaX: rootfs version directory missing or unsafe: %s\n' "$root" >&2
+        return 1
+    fi
+    if [ ! -f "$root/.ordax-rootfs-commit" ] || [ -L "$root/.ordax-rootfs-commit" ]; then
+        printf 'OrdaX: rootfs version marker missing or unsafe: %s\n' "$root/.ordax-rootfs-commit" >&2
+        return 1
+    fi
     marker=$(cat "$root/.ordax-rootfs-commit" 2>/dev/null || true)
-    [ "$marker" = "$source_sha" ] || return 1
+    if [ "$marker" != "$source_sha" ]; then
+        printf 'OrdaX: rootfs version marker mismatch: expected=%s actual=%s\n' "$source_sha" "$marker" >&2
+        return 1
+    fi
     for required in bin/busybox bin/sh usr/bin/git sbin/ordax-dev-init usr/local/bin/ordax-run; do
-        [ -x "$root/$required" ] && [ ! -L "$root/$required" ] || return 1
+        path=$root/$required
+        if [ -L "$path" ]; then
+            # The only link allowed in the required executable set is the
+            # canonical Buildroot /bin/sh -> busybox link. Do not depend on
+            # optional readlink -f support in the minimal BusyBox build.
+            link=$(/bin/busybox readlink "$path" 2>/dev/null || true)
+            case "$required:$link" in
+                bin/sh:busybox) path=$root/bin/busybox ;;
+                *)
+                    printf 'OrdaX: required rootfs executable has forbidden symlink: %s -> %s\n' "$required" "$link" >&2
+                    return 1
+                    ;;
+            esac
+        fi
+        if [ ! -f "$path" ] || [ -L "$path" ] || [ ! -x "$path" ]; then
+            printf 'OrdaX: required rootfs executable missing or not executable: %s\n' "$required" >&2
+            return 1
+        fi
     done
     return 0
 }
@@ -218,14 +241,13 @@ activate_versioned_rootfs() {
     root=$ROOTFS_VERSIONS_ROOT/$source_sha
 
     rootfs_version_valid "$source_sha" || return 1
-    mkdir -p "$root/.ordax-base"
     /bin/busybox mount -o bind "$root" "$root" || return 1
 
     # Retain nested mount trees across the A/B root pivot. A plain bind
     # copies only the top mount, hiding efivarfs below /sys, EROFS/overlay
     # runtime mounts below /run, devpts below /dev, and proc submounts.
     # Ordinary durable directories intentionally keep nonrecursive bind.
-    for shared in state workspace home proc sys dev run; do
+    for shared in state workspace home versions proc sys dev run; do
         mkdir -p "$root/$shared"
         case "$shared" in
             proc|sys|dev|run)
@@ -241,21 +263,18 @@ activate_versioned_rootfs() {
     ORDAX_DEV_ROOT_COMMIT=$source_sha
     ORDAX_DEV_ROOT_SLOT=$slot
     ORDAX_DEV_ROOT_MODE=$mode
-    ORDAX_DEV_VERSION_ROOT=/.ordax-base/versions
+    ORDAX_DEV_VERSION_ROOT=/versions
     export ORDAX_DEV_ROOT_SELECTED ORDAX_DEV_ROOT_COMMIT ORDAX_DEV_ROOT_SLOT
     export ORDAX_DEV_ROOT_MODE ORDAX_DEV_VERSION_ROOT
 
-    cd "$root" || return 1
-    /bin/busybox pivot_root . .ordax-base || return 1
-    cd /
-    if exec /sbin/ordax-dev-init; then
-        return 0
-    fi
-    if [ "$mode" = "candidate" ]; then
-        candidate_root_failure "init da Base candidata falhou apos a troca de raiz"
-    fi
-    printf 'Base versionada nao conseguiu reiniciar o init; entrando em manutencao local.\n' >&2
-    maintenance_shell
+    # pivot_root cannot run from the initial ramfs rootfs at all (it
+    # returns EINVAL when the current root is rootfs); switch_root is
+    # the documented replacement. Unlike pivot_root it dies instead of
+    # returning, so verify its preconditions first and keep the seed
+    # fallback for any violation.
+    [ "$$" -eq 1 ] || return 1
+    [ -f /init ] || return 1
+    exec /bin/busybox switch_root "$root" /sbin/ordax-dev-init
 }
 
 candidate_root_failure() {
@@ -274,7 +293,7 @@ select_development_rootfs() {
             printf 'Identidade da Base selecionada e invalida; usando recuperacao local.\n' >&2
             maintenance_shell
         }
-        ROOTFS_VERSIONS_ROOT=/.ordax-base/versions
+        ROOTFS_VERSIONS_ROOT=/versions
         ORDAX_DEV_VERSION_ROOT=$ROOTFS_VERSIONS_ROOT
         export ROOTFS_VERSIONS_ROOT ORDAX_DEV_VERSION_ROOT
         return 0

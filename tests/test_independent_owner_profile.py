@@ -95,7 +95,7 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
             if line.strip() and not line.lstrip().startswith("#")
         ]
         self.assertEqual(lines, ["CONFIG_NTPD=y", "CONFIG_NSLOOKUP=y", "CONFIG_WGET=y",
-                                 "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y"])
+                                 "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_MV=y", "CONFIG_READLINK=y"])
         self.assertNotIn("CONFIG_TIMEOUT=y", lines)
         self.assertNotIn("CONFIG_IP=y", lines)
 
@@ -115,12 +115,30 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
         builder = BUILD.read_text(encoding="utf-8")
         self.assertIn('"usr/sbin/wpa_cli": None', builder)
 
+    def test_owner_init_routes_printf_to_verified_busybox_applet(self) -> None:
+        init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(encoding="utf-8")
+        self.assertNotIn('/bin/busybox printf "$@"', init)
+        initramfs_builder = (ROOT / "bootstrap/initramfs/build.py").read_text(encoding="utf-8")
+        self.assertIn('"CONFIG_ASH_PRINTF": "y"', initramfs_builder)
+        builder = BUILD.read_text(encoding="utf-8")
+        self.assertIn('run(busybox, "printf", "%s", "ordax-printf-proof")', builder)
+
+    def test_owner_rootfs_slot_validation_accepts_only_in_tree_executable_symlinks(self) -> None:
+        init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(encoding="utf-8")
+        self.assertIn('link=$(/bin/busybox readlink "$path"', init)
+        self.assertIn('bin/sh:busybox) path=$root/bin/busybox', init)
+        self.assertIn('[ -f "$path" ] && [ ! -L "$path" ] && [ -x "$path" ]', init)
+        self.assertNotIn('readlink -f "$root/$required"', init)
+        self.assertIn('case "$resolved" in\n            "$root"/*) ;;', init)
+        self.assertIn('[ -f "$resolved" ] && [ -x "$resolved" ] || return 1', init)
+        self.assertNotIn('[ -x "$root/$required" ] && [ ! -L "$root/$required" ]', init)
+
     def test_owner_target_verifies_runtime_busybox_command_closure(self) -> None:
         builder = BUILD.read_text(encoding="utf-8")
         for applet in (
             "awk", "date", "df", "dirname", "head", "killall", "mv", "ntpd",
             "pivot_root", "reboot", "rm", "sed", "setsid", "stty", "tail",
-            "test", "touch", "wc", "flock", "nslookup", "wget", "blkid",
+            "test", "touch", "wc", "flock", "nslookup", "wget", "blkid", "printf",
         ):
             self.assertIn(f'"{applet}"', builder)
 
@@ -132,7 +150,7 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
         self.assertIn('selected["shared_fragment_config"]', text)
         self.assertIn('selected["fragment_config"]', text)
         self.assertIn('OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NTPD=y", "CONFIG_NSLOOKUP=y", "CONFIG_WGET=y",', text)
-        self.assertIn('"CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y")', text)
+        self.assertIn('"CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_MV=y", "CONFIG_READLINK=y")', text)
         self.assertIn("OWNER_BUSYBOX_FRAGMENT_CONFIG", text)
         self.assertNotIn("OWNER_FIRMWARE_CONFIG = (", text)
         self.assertNotIn("IWLWIFI_22000", text)

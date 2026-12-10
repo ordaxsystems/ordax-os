@@ -1,0 +1,33 @@
+{
+  "$schema": "prototype-ordax.owner-usb-dev-image-source/1",
+  "status": "internal-development-candidate",
+  "image_size_bytes": 7800000000,
+  "sector_size_bytes": 512,
+  "partition_layout": [
+    {
+      "index": 1,
+      "label": "ORDAX-ESP",
+      "filesystem": "vfat",
+      "start_sector": 2048,
+      "size_bytes": 268435456,
+      "type_guid": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+    },
+    {
+      "index": 2,
+      "label": "ORDAX",
+      "filesystem": "ext4",
+      "start_sector": 526336,
+      "size_bytes": "fill-to-last-usable-sector",
+      "type_guid": "0fc63daf-8483-4772-8e79-3d69d8477de4"
+    }
+  ],
+  "rootfs_profile": "owner-development",
+  "rootfs_slot": "a",
+  "source_commit_policy": "exact-main-commit",
+  "workspace_remote": "https://github.com/ordaxsystems/ordax-os.git",
+  "update_mechanism": "ordax-pull-git-first",
+  "physical_boot_authorized": false,
+  "physical_write_authorized": false,
+  "public_release": false,
+  "secure_boot_proven": false
+}

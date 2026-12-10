@@ -45,7 +45,7 @@ OWNER_BUSYBOX_FRAGMENT_CONFIG = (
 )
 BUSYBOX_HANDOFF_SYMBOLS = ("CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CONFIG_TIMEOUT=y", "CONFIG_FLOCK=y", "CONFIG_MKTEMP=y")
 OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NTPD=y", "CONFIG_NSLOOKUP=y", "CONFIG_WGET=y",
-                         "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y")
+                         "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_MV=y", "CONFIG_READLINK=y")
 SUPPORTED_PROFILES = ("minimal", "owner-development", "stable-mvp")
 # Component-private Python must not change any canonical OS boot profile.
 NATIVE_COMPONENT_PROFILE = "native-product-runtime"
@@ -863,7 +863,7 @@ def verify_target(target: Path, profile: str) -> dict:
         required_applets.update({
             "awk", "date", "df", "dirname", "head", "killall", "mv", "ntpd",
             "pivot_root", "reboot", "rm", "sed", "setsid", "stty", "tail",
-            "test", "touch", "wc", "nslookup", "wget", "blkid",
+            "test", "touch", "wc", "nslookup", "wget", "blkid", "printf",
         })
     missing = required_applets - applets
     if missing:
@@ -873,6 +873,8 @@ def verify_target(target: Path, profile: str) -> dict:
     # Presence in the applet list is not enough: the official handoff uses
     # stat -c and timeout -k, so exercise those exact feature interfaces.
     busybox = str(target / "bin/busybox")
+    if run(busybox, "printf", "%s", "ordax-printf-proof") != "ordax-printf-proof":
+        raise BaseError("BusyBox printf applet failed its real target execution proof")
     with tempfile.TemporaryDirectory(prefix="ordax-busybox-handoff-") as temp_dir:
         marker = Path(temp_dir) / "local-ai-key-mode"
         marker.write_text("test\n", encoding="ascii")
