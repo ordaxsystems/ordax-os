@@ -93,7 +93,7 @@ async function scenario(modules,css,origin) {
   b.click();await delay();
  };
  const defaultState=()=>({schema:'ordax.first-run-state/1',completed:false,locale:'pt-BR',timeZone:'America/Bahia',accountMode:null});
- async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false,workingCredentials=false,registerAction=false,networkStatusFails=false,networkScanFails=false}={}) {
+ async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false,workingCredentials=false,registerAction=false,networkStatusFails=false,networkScanFails=false,holdNetworkScan=false,holdNetworkConnect=false}={}) {
   let state=defaultState(),session=identity?{state:'signed-in',subjectId:'owner-A',displayName:'Proof User'}:signedOut?{state:'signed-out'}:{state:'unavailable'};
   let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set(),actionListeners=new Set();let prefs={};
   let reads=0,posts=0;
@@ -195,6 +195,7 @@ async function scenario(modules,css,origin) {
   // which the wizard renders as its authentication message. The wizard
   // re-renders from the snapshot each port call returns.
   let networkScanCalls=0,networkConnectCalls=0,networkCurrentSsid=null;
+  let releaseNetworkScan=null,releaseNetworkConnect=null;
   const networkEntries=[
    {ssid:"Casa-5G",signalDbm:-42,security:"wpa-psk",connected:false,saved:true},
    {ssid:"Vizinho-2G",signalDbm:-71,security:"wpa-psk",connected:false,saved:false},
@@ -204,9 +205,10 @@ async function scenario(modules,css,origin) {
   const networkPort=network?{
    schema:"ordax.network-management/1",
    async status(){if(networkStatusFails)throw new Error("Wi-Fi status read failed");return networkSnapshot();},
-   async scan(){networkScanCalls+=1;if(networkScanFails){const error=new Error("Wi-Fi scan failed");error.status=409;error.networkReason="scan-failed";throw error;}return networkSnapshot();},
+   async scan(){networkScanCalls+=1;if(holdNetworkScan)await new Promise((resolve)=>{releaseNetworkScan=resolve;});if(networkScanFails){const error=new Error("Wi-Fi scan failed");error.status=409;error.networkReason="scan-failed";throw error;}return networkSnapshot();},
    async connect({ssid,password}){
     networkConnectCalls+=1;
+    if(holdNetworkConnect)await new Promise((resolve)=>{releaseNetworkConnect=resolve;});
     const entry=networkEntries.find((candidate)=>candidate.ssid===ssid);
     if(!entry||password!=="senha-correta-8"){
      const error=new Error("WPA authentication failed");
@@ -230,6 +232,8 @@ async function scenario(modules,css,origin) {
    get networkCurrentSsid(){return networkCurrentSsid;},
    get identitySignInCalls(){return identitySignInCalls;},
    releaseIdentityProbe(){releaseIdentityProbe?.();releaseIdentityProbe=null;},
+   releaseNetworkScan(){releaseNetworkScan?.();releaseNetworkScan=null;},
+   releaseNetworkConnect(){releaseNetworkConnect?.();releaseNetworkConnect=null;},
    async freshStateStore(){return createNativeFirstRunStateStore(transport);},
    failSave(v){fail=v;},failConfigure(v){localSessionConfigureFails=v;},onRefresh(next){refreshSession=next;},session(next){session=next;for(const fn of listeners)fn(next);for(const fn of actionListeners)fn(identityActions.getSnapshot());}};
  }
@@ -1158,6 +1162,39 @@ async function scenario(modules,css,origin) {
   && networkFeedback()==='O adaptador Wi-Fi não conseguiu concluir a busca de redes.'
   && unscannableNetwork.networkScanCalls===1;
  unscannableNetworkFirst.destroy();
+
+ // While a scan or a connect is in flight the step shows "Aguarde…" and
+ // the controls stay disabled; when it resolves the step returns to normal.
+ const heldNetwork=await fixture({network:true,holdNetworkScan:true,holdNetworkConnect:true});
+ const heldNetworkFirst=mountFirstRunExperience(root,{...heldNetwork.ports});
+ await click('next');
+ await delay();
+ await click('network-scan');
+ checks.networkScanShowsWaiting=get('network-scan')?.textContent.trim()==='Aguarde…'
+  && get('network-scan')?.disabled===true
+  && networkFeedback()==='Procurando redes Wi-Fi…'
+  && document.querySelector('[data-first-run-ssid="Casa-5G"]')?.disabled===true;
+ heldNetwork.releaseNetworkScan();
+ await delay();
+ checks.networkScanResolvesAfterWaiting=networkFeedback()==='Redes Wi-Fi atualizadas.'
+  && get('network-scan')?.textContent.trim()==='Procurar redes'
+  && get('network-scan')?.disabled===false
+  && heldNetwork.networkScanCalls===1;
+ document.querySelector('[data-first-run-ssid="Casa-5G"]').click();await delay();
+ typeWifiPassword('senha-correta-8');
+ const connectClick=click('network-connect');
+ await delay();
+ checks.networkConnectShowsWaiting=networkFeedback()==='Conectando ao Wi-Fi…'
+  && wifiPasswordField()?.disabled===true
+  && document.querySelector('[data-first-run-action="network-password"]')?.disabled===true
+  && get('network-connect')?.disabled===true;
+ heldNetwork.releaseNetworkConnect();
+ await connectClick;
+ await delay();
+ checks.networkConnectResolvesAfterWaiting=networkFeedback()==='Wi-Fi conectado.'
+  && networkCurrent().includes('Conectado') && networkCurrent().includes('Casa-5G')
+  && heldNetwork.networkConnectCalls===1;
+ heldNetworkFirst.destroy();
  // HTTP module URLs and the canonical image are disposed with the source server.
  const failed=Object.entries(checks).filter(([,pass])=>!pass).map(([name])=>name);
  return {passed:failed.length===0,assertions:Object.keys(checks).length,failed,checks};
