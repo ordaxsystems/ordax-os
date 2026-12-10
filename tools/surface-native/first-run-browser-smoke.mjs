@@ -371,6 +371,37 @@ async function scenario(modules,css,origin) {
   && !!get('account-local');
  webEnabledWizard.destroy();
 
+ // A Native host bridge must receive the signup announcement instead of
+ // navigating the privileged Surface: the link click posts one message
+ // per click and the wizard stays on the account step.
+ const bridgeCalls=[];
+ const fakeBridge={isAvailable:()=>true,postMessage:(win,msg)=>{bridgeCalls.push(msg);}};
+ const bridged=await fixture({signedOut:true,publicSignupEnabled:true});
+ const bridgedWizard=mountFirstRunExperience(root,{...bridged.ports,hostedSignupBridge:fakeBridge});
+ await reachAccount();await delay();
+ const hostedSignupLink=()=>document.querySelector('[data-first-run-hosted-signup]');
+ if(!hostedSignupLink())throw Error('Missing hosted signup link');
+ hostedSignupLink().click();await delay();
+ checks.hostedSignupBridgeAnnouncesSignup=bridgeCalls.length===1
+  && bridgeCalls[0]?.type==='account.signup.open'
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account';
+ hostedSignupLink().click();await delay();
+ checks.hostedSignupBridgeAnnouncesEveryClick=bridgeCalls.length===2
+  && bridgeCalls[1]?.type==='account.signup.open'
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account';
+ bridgedWizard.destroy();
+
+ // A bridge that throws on postMessage must not break the wizard: the
+ // request returns false and the account step stays open.
+ const throwingBridge={isAvailable:()=>true,postMessage:()=>{throw Error('Bridge rejected the signup command');}};
+ const throwing=await fixture({signedOut:true,publicSignupEnabled:true});
+ const throwingWizard=mountFirstRunExperience(root,{...throwing.ports,hostedSignupBridge:throwingBridge});
+ await reachAccount();await delay();
+ if(!hostedSignupLink())throw Error('Missing hosted signup link');
+ hostedSignupLink().click();await delay();
+ checks.hostedSignupBridgeThrowKeepsWizardOpen=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && !!get('account-local') && !document.querySelector('.ordax-first-run-error');
+ throwingWizard.destroy();
 
  // The optional device name is confirmed by the canonical owner before any
  // first-use completion receipt. A failed rename must leave setup retryable.
