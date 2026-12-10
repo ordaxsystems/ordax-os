@@ -1022,6 +1022,35 @@ async function scenario(modules,css,origin) {
  await finishLocal();
  checks.lateLoginCompletesLocalOnly=lateLogin.state.completed && lateLogin.state.accountMode==='local-only' && lateLogin.writes.length===1;
 
+ // Revocation is step-independent (stepIndexFor("account") is
+ // unconditional), but it was only proved from security: the same
+ // session change must return the wizard to account from spaces
+ // and from ready, without completing or writing.
+ const revokedIdentityFeedback=()=>document.querySelector('#ordax-first-run-identity-feedback')?.textContent??'';
+ const revokedSpaces=await fixture({identity:true});
+ mountFirstRunExperience(root,revokedSpaces.ports);await reachAccount();
+ await click('account-identity');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Signed-in account must lead to spaces');
+ revokedSpaces.session({state:'signed-out'});await delay();
+ checks.revocationFromSpacesReturnsToAccount=!!get('account-local')
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && revokedIdentityFeedback().includes('A sessão da Conta OrdaX mudou')
+  && !revokedSpaces.state.completed && revokedSpaces.writes.length===0;
+ await finishLocal();
+ checks.revocationFromSpacesStillCompletesLocal=revokedSpaces.state.completed && revokedSpaces.state.accountMode==='local-only';
+
+ const revokedReady=await fixture({identity:true});
+ mountFirstRunExperience(root,revokedReady.ports);await reachAccount();
+ await click('account-identity');await click('next');await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Signed-in account must lead to final review');
+ revokedReady.session({state:'signed-out'});await delay();
+ checks.revocationFromReadyReturnsToAccount=!!get('account-local')
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && revokedIdentityFeedback().includes('A sessão da Conta OrdaX mudou')
+  && !revokedReady.state.completed && revokedReady.writes.length===0;
+ await finishLocal();
+ checks.revocationFromReadyStillCompletesLocal=revokedReady.state.completed && revokedReady.state.accountMode==='local-only';
+
  const current=await fixture({identity:true});
  mountFirstRunExperience(root,current.ports);await reachAccount();
  await click('account-identity');await click('next');await click('next');await click('next');await click('finish');
