@@ -95,7 +95,7 @@ async function scenario(modules,css,origin) {
  const defaultState=()=>({schema:'ordax.first-run-state/1',completed:false,locale:'pt-BR',timeZone:'America/Bahia',accountMode:null});
  async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false,workingCredentials=false,registerAction=false}={}) {
   let state=defaultState(),session=identity?{state:'signed-in',subjectId:'owner-A',displayName:'Proof User'}:signedOut?{state:'signed-out'}:{state:'unavailable'};
-  let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set();let prefs={};
+  let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set(),actionListeners=new Set();let prefs={};
   let reads=0,posts=0;
   // Disposable HTTP semantics; the real native JS adapter owns GET/POST handling.
   // Actual disk durability and native host authorization are tested separately.
@@ -129,11 +129,12 @@ async function scenario(modules,css,origin) {
     if(refreshSession)session=refreshSession;return session;
    }};
   const identityActions={schema:'ordax.identity-actions/1',getSnapshot:()=>({supportedActions:session.state==='signed-in'?['sign-out']:session.state==='signed-out'?['sign-in',...(registerAction?['register']:[])]:[]}),
-   subscribe(listener){listener(this.getSnapshot());return ()=>{};},async execute(action){
+   subscribe(listener){actionListeners.add(listener);listener(this.getSnapshot());return ()=>actionListeners.delete(listener);},async execute(action){
     if(action!=='sign-out')throw Error('unavailable proof identity');
     if(signOutKeepsSession)return;
     session={state:'signed-out'};refreshSession=null;
     for(const listener of listeners)listener(session);
+    for(const listener of actionListeners)listener(identityActions.getSnapshot());
    }};
   // A disposable identity-credentials authority that accepts one proof
   // account: sign-in publishes the signed-in session through the shared
@@ -230,7 +231,7 @@ async function scenario(modules,css,origin) {
    get identitySignInCalls(){return identitySignInCalls;},
    releaseIdentityProbe(){releaseIdentityProbe?.();releaseIdentityProbe=null;},
    async freshStateStore(){return createNativeFirstRunStateStore(transport);},
-   failSave(v){fail=v;},failConfigure(v){localSessionConfigureFails=v;},onRefresh(next){refreshSession=next;},session(next){session=next;for(const fn of listeners)fn(next);}};
+   failSave(v){fail=v;},failConfigure(v){localSessionConfigureFails=v;},onRefresh(next){refreshSession=next;},session(next){session=next;for(const fn of listeners)fn(next);for(const fn of actionListeners)fn(identityActions.getSnapshot());}};
  }
  async function reachAccount(){
   if(!document.querySelector('[data-first-run-locale]'))throw Error('Missing welcome language selector');
@@ -952,6 +953,22 @@ async function scenario(modules,css,origin) {
   && stuckSignOutFeedback()==='Não foi possível sair da conta. Tente novamente.'
   && !stuckSignOut.state.completed && stuckSignOut.writes.length===0;
  stuckSignOutFirst.destroy();
+
+ // A late online login must never silently turn a local-only choice
+ // into a signed-in setup: the wizard returns to account instead.
+ const lateLogin=await fixture();
+ mountFirstRunExperience(root,lateLogin.ports);
+ await reachAccount();
+ await click('account-local');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing security step after local-only choice');
+ lateLogin.session({state:'signed-in',subjectId:'owner-B',displayName:'Late User'});
+ await delay();
+ checks.lateLoginReturnsToAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && !!get('account-local')
+  && document.querySelector('#ordax-first-run-identity-feedback')?.textContent.trim()==='A sessão da Conta OrdaX mudou. Entre novamente ou continue sem conta.'
+  && !lateLogin.state.completed && lateLogin.writes.length===0;
+ await finishLocal();
+ checks.lateLoginCompletesLocalOnly=lateLogin.state.completed && lateLogin.state.accountMode==='local-only' && lateLogin.writes.length===1;
 
  const current=await fixture({identity:true});
  mountFirstRunExperience(root,current.ports);await reachAccount();
