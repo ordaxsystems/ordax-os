@@ -93,7 +93,7 @@ async function scenario(modules,css,origin) {
   b.click();await delay();
  };
  const defaultState=()=>({schema:'ordax.first-run-state/1',completed:false,locale:'pt-BR',timeZone:'America/Bahia',accountMode:null});
- async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false}={}) {
+ async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false,workingCredentials=false,registerAction=false}={}) {
   let state=defaultState(),session=identity?{state:'signed-in',subjectId:'owner-A',displayName:'Proof User'}:signedOut?{state:'signed-out'}:{state:'unavailable'};
   let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set();let prefs={};
   let reads=0,posts=0;
@@ -128,14 +128,33 @@ async function scenario(modules,css,origin) {
     if(holdIdentityProbe)await new Promise(resolve=>{releaseIdentityProbe=resolve;});
     if(refreshSession)session=refreshSession;return session;
    }};
-  const identityActions={schema:'ordax.identity-actions/1',getSnapshot:()=>({supportedActions:session.state==='signed-in'?['sign-out']:session.state==='signed-out'?['sign-in']:[]}),
+  const identityActions={schema:'ordax.identity-actions/1',getSnapshot:()=>({supportedActions:session.state==='signed-in'?['sign-out']:session.state==='signed-out'?['sign-in',...(registerAction?['register']:[])]:[]}),
    subscribe(listener){listener(this.getSnapshot());return ()=>{};},async execute(action){
     if(action!=='sign-out')throw Error('unavailable proof identity');
     if(signOutKeepsSession)return;
     session={state:'signed-out'};refreshSession=null;
     for(const listener of listeners)listener(session);
    }};
-  const identityCredentials=signedOut?{
+  // A disposable identity-credentials authority that accepts one proof
+  // account: sign-in publishes the signed-in session through the shared
+  // session closure (the wizard re-reads it via refresh()), a wrong
+  // password is rejected, and direct Native registration stays denied
+  // by policy — the production rule the hosted-signup proof already
+  // relies on.
+  let identitySignInCalls=0;
+  const workingCredentialsPort={
+   schema:'ordax.identity-credentials/1',
+   async signIn({email,password}){
+    identitySignInCalls+=1;
+    if(email!=="prova@ordax.com.br"||password!=="senha-certa-1")throw Error('Invalid OrdaX credentials');
+    session={state:'signed-in',subjectId:'owner-A',displayName:'Proof User',email:'prova@ordax.com.br'};
+    for(const listener of listeners)listener(session);
+    return {authenticated:true};
+   },
+   async register(){throw Error('Direct Native registration is denied by policy');},
+   async registrationPolicy(){return {registrationEnabled:false,publicRegistrationEnabled:true};},
+  };
+  const identityCredentials=workingCredentials?workingCredentialsPort:signedOut?{
    schema:'ordax.identity-credentials/1',
    async signIn(){throw Error('Sign-in cannot run during hosted-registration proof');},
    async register(){throw Error('Direct Native registration must not run during hosted-registration proof');},
@@ -208,6 +227,7 @@ async function scenario(modules,css,origin) {
    get networkScanCalls(){return networkScanCalls;},
    get networkConnectCalls(){return networkConnectCalls;},
    get networkCurrentSsid(){return networkCurrentSsid;},
+   get identitySignInCalls(){return identitySignInCalls;},
    releaseIdentityProbe(){releaseIdentityProbe?.();releaseIdentityProbe=null;},
    async freshStateStore(){return createNativeFirstRunStateStore(transport);},
    failSave(v){fail=v;},failConfigure(v){localSessionConfigureFails=v;},onRefresh(next){refreshSession=next;},session(next){session=next;for(const fn of listeners)fn(next);}};
@@ -818,6 +838,53 @@ async function scenario(modules,css,origin) {
  checks.noOobeReplay=mountFirstRunExperience(root,{...offline.ports,
   stateStore:await offline.freshStateStore()}).shown===false;
  checks.adapterTransportRoundTrip=offline.reads===2 && offline.posts===1;
+
+ // The smoke never completed a sign-in: the credentials port always
+ // rejected. With a working port, signing in must publish the session,
+ // show the connected account, and complete with accountMode identity.
+ // Direct Native registration stays denied by policy (the register
+ // button is present but disabled without a policy), so the toggle
+ // only proves the forms switch.
+ const signInFixture=await fixture({signedOut:true,workingCredentials:true,registerAction:true});
+ mountFirstRunExperience(root,signInFixture.ports);
+ await reachAccount();await delay();
+ const identityEmailField=()=>document.querySelector('[data-first-run-identity-email]');
+ const identityPasswordField=()=>document.querySelector('[data-first-run-identity-password]');
+ const typeIdentity=(field,value)=>{field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));};
+ const identityFeedback=()=>document.querySelector('#ordax-first-run-identity-feedback')?.textContent??'';
+ checks.signInFormShown=identityEmailField()!==null && identityPasswordField()!==null
+  && !!get('account-sign-in') && !!get('account-mode');
+ get('account-password').click();await delay();
+ checks.signInPasswordRevealTogglesType=identityPasswordField()?.type==='text'
+  && document.querySelector('[data-first-run-action="account-password"]')?.getAttribute('aria-pressed')==='true';
+ get('account-password').click();await delay();
+ checks.signInPasswordRevealTogglesBack=identityPasswordField()?.type==='password'
+  && document.querySelector('[data-first-run-action="account-password"]')?.getAttribute('aria-pressed')==='false';
+ get('account-mode').click();await delay();
+ checks.accountModeTogglesToRegister=document.querySelector('.ordax-first-run-panel-title')?.textContent==='Criar conta'
+  && !!get('account-register') && get('account-register').disabled;
+ get('account-mode').click();await delay();
+ checks.accountModeTogglesBackToSignIn=document.querySelector('.ordax-first-run-panel-title')?.textContent==='Como deseja começar?'
+  && !!get('account-sign-in');
+ typeIdentity(identityEmailField(),'prova@ordax.com.br');
+ typeIdentity(identityPasswordField(),'senha-errada');
+ await click('account-sign-in');
+ await delay();
+ checks.signInWrongPasswordStaysOnAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && identityFeedback().includes('não pôde ser concluída')
+  && signInFixture.identitySignInCalls===1;
+ typeIdentity(identityPasswordField(),'senha-certa-1');
+ await click('account-sign-in');
+ await delay();
+ checks.signInPublishesSession=document.querySelector('.ordax-first-run-account-identity')?.textContent.includes('Proof User')
+  && signInFixture.identitySignInCalls===2;
+ await click('account-identity');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Signed-in account must lead to security');
+ await click('next');await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Signed-in account must lead to final review');
+ checks.signInReceiptShowsAccount=receiptValue('Conta')==='Proof User';
+ await click('finish');
+ checks.signInCompletesAsIdentity=signInFixture.state.completed && signInFixture.state.accountMode==='identity' && signInFixture.writes.length===1;
 
  const pendingAccountProbe=await fixture({holdIdentityProbe:true});
  const pendingAccountFirst=mountFirstRunExperience(root,pendingAccountProbe.ports);
