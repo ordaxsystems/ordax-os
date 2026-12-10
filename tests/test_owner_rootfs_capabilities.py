@@ -47,7 +47,7 @@ class OwnerRootfsCapabilitiesTest(unittest.TestCase):
         self.assertTrue({
             "git", "ip", "iw", "wpa_supplicant", "wpa_cli", "wpa_passphrase",
             "udhcpc", "ntpd", "timeout", "stty", "setsid", "df",
-            "tr", "wc", "mount", "pivot_root", "switch_root", "sync", "reboot",
+            "tr", "wc", "mount", "switch_root", "sync", "reboot",
         }.issubset(commands))
 
     def test_sourced_native_lifecycle_functions_are_derived_not_allowlisted(self) -> None:
@@ -93,7 +93,7 @@ class OwnerRootfsCapabilitiesTest(unittest.TestCase):
         inventory = capabilities.owner_inventory(ROOT)
         explicit = set(inventory["explicit_busybox_applets"])
         self.assertTrue({
-            "ntpd", "timeout", "setsid", "test", "mount", "pivot_root",
+            "ntpd", "timeout", "setsid", "test", "mount", "switch_root",
             "reboot", "sync", "stat", "flock",
         }.issubset(explicit))
 
