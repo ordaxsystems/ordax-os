@@ -93,7 +93,7 @@ async function scenario(modules,css,origin) {
   b.click();await delay();
  };
  const defaultState=()=>({schema:'ordax.first-run-state/1',completed:false,locale:'pt-BR',timeZone:'America/Bahia',accountMode:null});
- async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false,workingCredentials=false,registerAction=false}={}) {
+ async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false,workingCredentials=false,registerAction=false,networkStatusFails=false,networkScanFails=false}={}) {
   let state=defaultState(),session=identity?{state:'signed-in',subjectId:'owner-A',displayName:'Proof User'}:signedOut?{state:'signed-out'}:{state:'unavailable'};
   let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set(),actionListeners=new Set();let prefs={};
   let reads=0,posts=0;
@@ -203,8 +203,8 @@ async function scenario(modules,css,origin) {
    networks:networkEntries.map((entry)=>({...entry,connected:entry.ssid===networkCurrentSsid}))});
   const networkPort=network?{
    schema:"ordax.network-management/1",
-   async status(){return networkSnapshot();},
-   async scan(){networkScanCalls+=1;return networkSnapshot();},
+   async status(){if(networkStatusFails)throw new Error("Wi-Fi status read failed");return networkSnapshot();},
+   async scan(){networkScanCalls+=1;if(networkScanFails){const error=new Error("Wi-Fi scan failed");error.status=409;error.networkReason="scan-failed";throw error;}return networkSnapshot();},
    async connect({ssid,password}){
     networkConnectCalls+=1;
     const entry=networkEntries.find((candidate)=>candidate.ssid===ssid);
@@ -1135,6 +1135,29 @@ async function scenario(modules,css,origin) {
  probePending.releaseIdentityProbe();
  await delay();
  probePendingFirst.destroy();
+
+ // A network port that fails to read or scan must surface the failure and
+ // keep the wizard usable: a status failure still lets the user continue
+ // offline, and a scan failure keeps the wizard on the network step.
+ const unreadableNetwork=await fixture({network:true,networkStatusFails:true});
+ const unreadableNetworkFirst=mountFirstRunExperience(root,{...unreadableNetwork.ports});
+ await click('next');
+ await delay();
+ checks.networkStatusFailureContinuesOffline=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network'
+  && networkFeedback()==='O Wi-Fi não pôde ser lido. Você pode continuar offline.';
+ await click('next');
+ checks.networkStatusFailureReachesAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account';
+ unreadableNetworkFirst.destroy();
+ const unscannableNetwork=await fixture({network:true,networkScanFails:true});
+ const unscannableNetworkFirst=mountFirstRunExperience(root,{...unscannableNetwork.ports});
+ await click('next');
+ await delay();
+ await click('network-scan');
+ await delay();
+ checks.networkScanFailureStaysOnNetwork=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network'
+  && networkFeedback()==='O adaptador Wi-Fi não conseguiu concluir a busca de redes.'
+  && unscannableNetwork.networkScanCalls===1;
+ unscannableNetworkFirst.destroy();
  // HTTP module URLs and the canonical image are disposed with the source server.
  const failed=Object.entries(checks).filter(([,pass])=>!pass).map(([name])=>name);
  return {passed:failed.length===0,assertions:Object.keys(checks).length,failed,checks};
