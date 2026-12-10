@@ -189,7 +189,7 @@ class DeviceUpdateCoverageTests(unittest.TestCase):
         self.assertIn("ordax.base_candidate", init)
         self.assertIn("ordax.base_slot", init)
         self.assertIn("ROOTFS_SELECTION_DIR=$STATE_DIR/base-update/rootfs", init)
-        self.assertIn('/bin/busybox pivot_root . .ordax-base', init)
+        self.assertIn('exec /bin/busybox switch_root "$root" /sbin/ordax-dev-init', init)
         self.assertIn('write_rootfs_slot_mapping "$base_slot" "$candidate_sha"', init)
         self.assertIn("preservando Base seed conhecida como boa", init)
 

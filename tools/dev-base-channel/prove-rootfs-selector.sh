@@ -65,6 +65,11 @@ install_seed_root() {
   install_busybox_root "$seed"
   cp "$DEV_INIT" "$seed/sbin/ordax-dev-init"
   chmod 0755 "$seed/sbin/ordax-dev-init"
+  # switch_root requires a regular /init in the old root (initramfs
+  # sanity check). It is never executed by this proof; the init under
+  # test is /sbin/ordax-dev-init.
+  cp "$ROOT/bootstrap/initramfs/root/init" "$seed/init"
+  chmod 0755 "$seed/init"
   printf '%s\n' "$cmdline" >"$seed/run/cmdline"
   mkdir -p "$seed/workspace/ordax/.git"
   write_file "$seed/workspace/ordax/system/entrypoint" 0755 \
@@ -109,10 +114,30 @@ install_candidate_root() {
 
 run_isolated_init() {
   local seed=$1
+  local sha=$2
   timeout 15s unshare --mount --pid --fork bash -euo pipefail -c '
     seed=$1
+    sha=$2
+    stage="$seed.stage"
+    mkdir -p "$stage"
     mount --make-rprivate /
-    mount --bind "$seed" "$seed"
+    # switch_root requires the old root to be ramfs/tmpfs and the new
+    # root to be on a different filesystem. Stage the host-built tree,
+    # mount a tmpfs over the seed, copy the tree into it, and bind the
+    # durable subtrees back from the host so their contents survive the
+    # namespace (and switch_root delete_contents, which skips other
+    # filesystems) and stay readable from the host afterwards.
+    mount --bind "$seed" "$stage"
+    mount -t tmpfs tmpfs "$seed"
+    cp -a "$stage/." "$seed/"
+    mount --bind "$stage/state" "$seed/state"
+    mount --bind "$stage/workspace" "$seed/workspace"
+    mount --bind "$stage/versions/$sha" "$seed/versions/$sha"
+    # No self-bind of $seed onto itself here: $seed is already a mount
+    # point (the tmpfs above), and a non-recursive bind would cover it
+    # with a fresh mount whose children do not include the durable
+    # sub-mounts above, hiding them from the chroot and making the
+    # candidate look like it is on the same filesystem as /.
     exec chroot "$seed" /bin/busybox env -i \
       PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
       HOME=/root \
@@ -124,7 +149,7 @@ run_isolated_init() {
       ORDAX_DEV_VERSION_ROOT=/versions \
       ORDAX_CMDLINE_FILE=/run/cmdline \
       /sbin/ordax-dev-init </dev/null
-  ' proof "$seed"
+  ' proof "$seed" "$sha"
 }
 
 SUCCESS_SEED="$TMP/success-seed"
@@ -133,7 +158,7 @@ install_seed_root \
   "quiet ordax.mode=normal ordax.base_slot=b ordax.base_candidate=$SOURCE_SHA"
 install_candidate_root "$SUCCESS_SEED/versions/$SOURCE_SHA" "$SOURCE_SHA"
 
-success_output="$(run_isolated_init "$SUCCESS_SEED" 2>&1)"
+success_output="$(run_isolated_init "$SUCCESS_SEED" "$SOURCE_SHA" 2>&1)"
 printf '%s\n' "$success_output"
 grep -Fq "Base candidata $SOURCE_SHA preparada no slot b; iniciando ensaio unico." <<<"$success_output"
 grep -Fxq "Checkout local verificado: $SOURCE_SHA" <<<"$success_output"
@@ -150,7 +175,7 @@ install_seed_root \
 install_candidate_root "$FAIL_SEED/versions/$SOURCE_SHA" "2222222222222222222222222222222222222222"
 
 set +e
-failure_output="$(run_isolated_init "$FAIL_SEED" 2>&1)"
+failure_output="$(run_isolated_init "$FAIL_SEED" "$SOURCE_SHA" 2>&1)"
 failure_rc=$?
 set -e
 printf '%s\n' "$failure_output"
