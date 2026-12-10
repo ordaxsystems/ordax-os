@@ -93,7 +93,7 @@ async function scenario(modules,css,origin) {
   b.click();await delay();
  };
  const defaultState=()=>({schema:'ordax.first-run-state/1',completed:false,locale:'pt-BR',timeZone:'America/Bahia',accountMode:null});
- async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false,workingCredentials=false,registerAction=false,networkStatusFails=false,networkScanFails=false,holdNetworkScan=false,holdNetworkConnect=false}={}) {
+ async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false,workingCredentials=false,registerAction=false,networkStatusFails=false,networkScanFails=false,holdNetworkScan=false,holdNetworkConnect=false,unconfirmedSignIn=false}={}) {
   let state=defaultState(),session=identity?{state:'signed-in',subjectId:'owner-A',displayName:'Proof User'}:signedOut?{state:'signed-out'}:{state:'unavailable'};
   let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set(),actionListeners=new Set();let prefs={};
   let reads=0,posts=0;
@@ -148,6 +148,9 @@ async function scenario(modules,css,origin) {
    async signIn({email,password}){
     identitySignInCalls+=1;
     if(email!=="prova@ordax.com.br"||password!=="senha-certa-1")throw Error('Invalid OrdaX credentials');
+    // Variant: the credentials resolve authenticated, but the session
+    // re-read still reports signed-out (the port never publishes it).
+    if(unconfirmedSignIn)return {authenticated:true};
     session={state:'signed-in',subjectId:'owner-A',displayName:'Proof User',email:'prova@ordax.com.br'};
     for(const listener of listeners)listener(session);
     return {authenticated:true};
@@ -918,6 +921,23 @@ async function scenario(modules,css,origin) {
  checks.signInReceiptShowsAccount=receiptValue('Conta')==='Proof User';
  await click('finish');
  checks.signInCompletesAsIdentity=signInFixture.state.completed && signInFixture.state.accountMode==='identity' && signInFixture.writes.length===1;
+
+ // A sign-in can resolve authenticated while the session re-read still
+ // reports signed-out: the wizard must say the session could not be
+ // confirmed, stay on the account step and keep local use available.
+ const unconfirmedFixture=await fixture({signedOut:true,workingCredentials:true,unconfirmedSignIn:true});
+ const unconfirmedFirst=mountFirstRunExperience(root,unconfirmedFixture.ports);
+ await reachAccount();await delay();
+ typeIdentity(identityEmailField(),'prova@ordax.com.br');
+ typeIdentity(identityPasswordField(),'senha-certa-1');
+ await click('account-sign-in');
+ await delay();
+ checks.signInAuthenticatedWithoutSessionStaysOnAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && identityFeedback().includes('Não foi possível confirmar a sessão')
+  && unconfirmedFixture.identitySignInCalls===1
+  && !!get('account-local') && !get('account-local').disabled;
+ checks.signInAuthenticatedWithoutSessionToneIsAttention=document.querySelector('#ordax-first-run-identity-feedback')?.dataset.surfaceFeedbackTone==='attention';
+ unconfirmedFirst.destroy();
 
  const pendingAccountProbe=await fixture({holdIdentityProbe:true});
  const pendingAccountFirst=mountFirstRunExperience(root,pendingAccountProbe.ports);
