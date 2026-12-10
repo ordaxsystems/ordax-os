@@ -1336,6 +1336,26 @@ async function scenario(modules,css,origin) {
   && networkCurrent().includes('Conectado') && networkCurrent().includes('Casa-5G')
   && heldNetwork.networkConnectCalls===1;
  heldNetworkFirst.destroy();
+
+ // The failed save was only proved for local-only setup. With a signed-in
+ // account the same finish path must verify the identity first, then show
+ // the save error, keep the wizard open with the account still signed in,
+ // and complete as identity once the save succeeds.
+ const identityStorage=await fixture({identity:true,failSave:true});
+ mountFirstRunExperience(root,identityStorage.ports);await reachAccount();
+ await click('account-identity');await click('next');await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Signed-in account must lead to final review');
+ await click('finish');await delay();
+ checks.failedSaveWithIdentityKeepsWizard=!!document.querySelector('.ordax-first-run-error') && !!get('finish')
+  && identityStorage.writes.length===0 && !identityStorage.state.completed
+  && document.querySelector('.ordax-first-run-error')?.textContent.includes('Não foi possível confirmar a gravação');
+ checks.failedSaveWithIdentityKeepsAccount=receiptValue('Conta')==='Proof User'
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='ready';
+ identityStorage.failSave(false);await click('finish');
+ checks.identityRetryAfterFailedSaveCompletes=identityStorage.state.completed
+  && identityStorage.state.accountMode==='identity' && identityStorage.writes.length===1
+  && !document.querySelector('.ordax-first-run');
+
  // HTTP module URLs and the canonical image are disposed with the source server.
  const failed=Object.entries(checks).filter(([,pass])=>!pass).map(([name])=>name);
  return {passed:failed.length===0,assertions:Object.keys(checks).length,failed,checks};
