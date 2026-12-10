@@ -320,6 +320,30 @@ async function scenario(modules,css,origin) {
   && cursorFixture.writes.length===0 && !cursorFixture.state.completed;
  resumedAccount.destroy();
 
+ // A resumed First Run with a network cursor mounts directly on the
+ // network step and issues the initial status read: safeFirstRunResumeStep
+ // passes "network" through (only later steps map back to account).
+ const resumeNetworkFixture=await fixture({network:true});
+ let resumeNetworkCheckpoint={schema:'ordax.first-run-cursor/1',step:'network'};
+ const resumeNetworkCursorPort={
+  schema:'ordax.first-run-cursor/1',
+  load(){return resumeNetworkCheckpoint;},
+  async save(step){resumeNetworkCheckpoint={...resumeNetworkCheckpoint,step};return resumeNetworkCheckpoint;},
+ };
+ const resumedNetwork=mountFirstRunExperience(root,{
+  ...resumeNetworkFixture.ports,resumeCursor:resumeNetworkCursorPort,
+ });
+ await delay();
+ const resumeNetworkListOrder=()=>[...document.querySelectorAll('.ordax-first-run-network-list [data-first-run-action="network-select"]')].map((button)=>button.dataset.firstRunSsid).join(',');
+ const resumeNetworkCurrent=()=>document.querySelector('.ordax-first-run-network-current')?.textContent??'';
+ checks.resumeNetworkMountsOnNetworkStep=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network'
+  && resumeNetworkListOrder()==='Casa-5G,Vizinho-2G'
+  && resumeNetworkCurrent().includes('Sem rede conectada')
+  && resumeNetworkFixture.networkScanCalls===0;
+ await click('next');
+ checks.resumeNetworkFlowContinuesToAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account';
+ resumedNetwork.destroy();
+
  const gated=await fixture({signedOut:true,publicSignupEnabled:false});
  const gatedWizard=mountFirstRunExperience(root,gated.ports);
  await reachAccount();await delay();
