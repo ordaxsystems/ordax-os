@@ -127,10 +127,13 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
         init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(encoding="utf-8")
         self.assertIn('link=$(/bin/busybox readlink "$path"', init)
         self.assertIn('bin/sh:busybox) path=$root/bin/busybox', init)
-        self.assertIn('[ -f "$path" ] && [ ! -L "$path" ] && [ -x "$path" ]', init)
+        # The init is stricter than a generic in-tree resolution: the only
+        # allowed link is bin/sh -> busybox, rewritten to the in-tree
+        # busybox path, and every required executable must then be a
+        # regular, non-symlink, executable file.
+        self.assertIn('if [ ! -f "$path" ] || [ -L "$path" ] || [ ! -x "$path" ]; then', init)
+        self.assertIn('required rootfs executable has forbidden symlink', init)
         self.assertNotIn('readlink -f "$root/$required"', init)
-        self.assertIn('case "$resolved" in\n            "$root"/*) ;;', init)
-        self.assertIn('[ -f "$resolved" ] && [ -x "$resolved" ] || return 1', init)
         self.assertNotIn('[ -x "$root/$required" ] && [ ! -L "$root/$required" ]', init)
 
     def test_owner_target_verifies_runtime_busybox_command_closure(self) -> None:
