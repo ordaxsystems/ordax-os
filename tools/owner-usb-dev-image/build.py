@@ -426,6 +426,9 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, destination)
             (mountpoint / "state/ordax/base-update/rootfs/slot-a").write_text(source_commit + "\n", encoding="ascii")
+            # ordax-run refuses to start without the recorded current
+            # commit; a fresh stick must boot offline on its seed.
+            (mountpoint / "state/ordax/current-commit").write_text(source_commit + "\n", encoding="ascii")
             normalize_tree_mtime(mountpoint / "workspace/ordax", epoch)
             normalize_tree_mtime(rootfs_version, epoch)
 
