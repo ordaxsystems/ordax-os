@@ -335,12 +335,12 @@ def install_loader(esp: Path, bootloader: Path, kernel: Path, initramfs: Path, e
     (esp / "loader/loader.conf").write_text("default ordax-dev.conf\ntimeout 3\neditor no\nconsole-mode keep\n", encoding="utf-8")
     (entries / "ordax-dev.conf").write_text(
         "title OrdaX Owner Development\nlinux /ordax/vmlinuz\ninitrd /ordax/initrd.gz\n"
-        "options console=tty0 console=ttyS0,115200n8 ordax.distribution_profile=owner-development ordax.base_slot=a\n",
+        "options console=ttyS0,115200n8 console=tty0 ordax.distribution_profile=owner-development ordax.base_slot=a\n",
         encoding="utf-8",
     )
     (entries / "ordax-dev-recovery.conf").write_text(
         "title OrdaX Owner Development Recovery\nlinux /ordax/vmlinuz\ninitrd /ordax/initrd.gz\n"
-        "options console=tty0 console=ttyS0,115200n8 ordax.mode=recovery ordax.distribution_profile=owner-development\n",
+        "options console=ttyS0,115200n8 console=tty0 ordax.mode=recovery ordax.distribution_profile=owner-development\n",
         encoding="utf-8",
     )
     normalize_tree_mtime(esp, epoch)

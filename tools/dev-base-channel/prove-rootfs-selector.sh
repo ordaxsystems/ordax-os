@@ -148,6 +148,7 @@ run_isolated_init() {
       ORDAX_BIN_DIR=/usr/local/bin \
       ORDAX_DEV_VERSION_ROOT=/versions \
       ORDAX_CMDLINE_FILE=/run/cmdline \
+      ORDAX_MAINTENANCE_ONCE=1 \
       /sbin/ordax-dev-init </dev/null
   ' proof "$seed" "$sha"
 }
