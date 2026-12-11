@@ -692,6 +692,17 @@ stage_candidate_release() {
     fi
     rm -f "$stage_archive"
 
+    # Normalize entrypoint exec bits in the staged tree: a candidate whose
+    # Git mode lost +x (e.g. pushed through a content-only API) must not
+    # brick first boot; the staged slot is ours to make executable.
+    for staged_entry in \
+        "$stage_dir/system/entrypoint" \
+        "$stage_dir/system/supervisor" \
+        "$stage_dir/system/surface/entrypoint" \
+        "$stage_dir/system/surface/bin/ordax-surface"; do
+        [ -f "$staged_entry" ] && /bin/busybox chmod +x "$staged_entry" 2>>"$UPDATE_LOG" || true
+    done
+
     # The same Owner Supervisor owns the exact cross-repository candidate.
     # Noncanonical Surface locks are rejected; a failed fetch or mismatched
     # Git SHA rejects this candidate BEFORE the live checkout is changed.

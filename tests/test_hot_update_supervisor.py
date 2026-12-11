@@ -454,6 +454,21 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
             text.index('ORDAX_EXPECTED_SHA="$checkout_target_sha"'),
         )
 
+    def test_staging_normalizes_entrypoint_exec_bits(self):
+        # Regression: a content-only push dropped +x from ordax-surface in
+        # Git (100755 -> 100644) and first-boot staging validation bricked
+        # the Surface. The staged slot must normalize entrypoint modes.
+        text = SYSTEM_SUPERVISOR.read_text(encoding="utf-8")
+        staging = text.split("stage_candidate_release() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('"$stage_dir/system/surface/bin/ordax-surface"', staging)
+        self.assertIn('/bin/busybox chmod +x "$staged_entry"', staging)
+        self.assertLess(
+            staging.index("chmod +x"),
+            staging.index("staged_release_tree_is_valid"),
+        )
+        surface = SYSTEM_SUPERVISOR.parent / "surface" / "bin" / "ordax-surface"
+        self.assertTrue(surface.stat().st_mode & 0o111)
+
     def test_runtime_neutral_update_does_not_materialize_a_release_slot(self):
         text = SYSTEM_SUPERVISOR.read_text(encoding="utf-8")
         staging = text.split("stage_candidate_release() {", 1)[1].split("\n}\n", 1)[0]
