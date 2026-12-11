@@ -30,9 +30,13 @@ rescue() {
     say "A previous software version cannot fix damaged ext4 metadata."
     say "For offline repair, preserve a disk image first and check the unmounted filesystem."
     say "Type 'poweroff -f' to shut down, or use the local shell for diagnosis."
-    exec sh
-    # Reached only if no shell can start at all; nothing left to save.
-    exit 1
+    # PID 1 must NEVER exit: a shell that ends (EOF on a console without a
+    # controlling TTY on physical hardware) panics the kernel with
+    # "Attempted to kill init". Respawn on /dev/console forever.
+    while true; do
+        setsid -c sh </dev/console >/dev/console 2>&1 || sh </dev/console >/dev/console 2>&1 || true
+        sleep 1
+    done
 }
 
 # Last-resort net for PID 1: ANY unexpected exit of this shell (a failed

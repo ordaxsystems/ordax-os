@@ -14,7 +14,7 @@ class DevelopmentRecoveryManualToolsTests(unittest.TestCase):
     def test_recovery_script_parses_and_remains_non_mutating(self):
         subprocess.run(["sh", "-n", str(SCRIPT)], check=True)
         self.assertIn("No network, remote access or automatic mutation is started in recovery.", SOURCE)
-        self.assertIn('exec sh', SOURCE)
+        self.assertIn('setsid -c sh </dev/console', SOURCE)
         self.assertIn('ORDAX_DISTRIBUTION_PROFILE:-}', SOURCE)
         self.assertIn('ORDAX_PRODUCT_MODE:-}', SOURCE)
         self.assertIn('[ -x /usr/local/bin/ordax-pull ]', SOURCE)

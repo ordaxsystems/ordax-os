@@ -201,9 +201,7 @@ class DevelopmentNetworkContractTest(unittest.TestCase):
     def test_maintenance_shell_reestablishes_controlling_tty(self) -> None:
         text = DEV_INIT.read_text(encoding="utf-8")
         self.assertIn('if /bin/busybox setsid --help >/dev/null 2>&1; then', text)
-        self.assertIn('if [ -r /dev/tty ] && /bin/busybox test -t 0 2>/dev/null; then', text)
-        self.assertIn('exec /bin/busybox setsid -c /bin/sh', text)
-        self.assertIn('exec /bin/busybox setsid /bin/sh', text)
+        self.assertIn('/bin/busybox setsid -c /bin/sh </dev/console >/dev/console 2>&1', text)
         self.assertIn("say 'Rede:         ordax-network", text)
 
     def test_mt76x2u_firmware_is_covered_by_mediatek_mt76x2e_option(self) -> None:

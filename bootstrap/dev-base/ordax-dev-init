@@ -190,15 +190,17 @@ maintenance_shell() {
     # switch_root leaves the development init attached to the console file
     # descriptors but without a controlling TTY. Re-establish one before
     # entering maintenance so job control and password echo handling work.
-    if /bin/busybox setsid --help >/dev/null 2>&1; then
-        if [ -r /dev/tty ] && /bin/busybox test -t 0 2>/dev/null; then
-            exec /bin/busybox setsid -c /bin/sh
+    # PID 1 must NEVER exit: a shell that ends (EOF on a console without a
+    # controlling TTY on physical hardware) panics the kernel with
+    # "Attempted to kill init". Respawn on /dev/console forever.
+    while true; do
+        if /bin/busybox setsid --help >/dev/null 2>&1; then
+            /bin/busybox setsid -c /bin/sh </dev/console >/dev/console 2>&1 || true
+        else
+            /bin/sh </dev/console >/dev/console 2>&1 || true
         fi
-        exec /bin/busybox setsid /bin/sh
-    fi
-    exec /bin/sh
-    # Reached only if no shell can start at all; nothing left to save.
-    exit 1
+        sleep 1
+    done
 }
 
 cmdline_value() {
