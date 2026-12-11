@@ -865,6 +865,11 @@ def verify_target(target: Path, profile: str) -> dict:
             "awk", "date", "df", "dirname", "head", "killall", "mv", "ntpd",
             "pivot_root", "reboot", "rm", "sed", "setsid", "stty", "tail",
             "test", "touch", "wc", "nslookup", "wget", "blkid", "printf",
+            # Every applet system/ and bootstrap/ scripts invoke directly;
+            # tests/test_busybox_applet_contract.py keeps this closure exact.
+            # (ip is deliberately absent: iproute2 owns /sbin/ip.)
+            "acpid", "chroot", "cmp", "cp", "cut", "find", "kill", "mkfifo",
+            "readlink", "sha256sum", "sort", "switch_root", "tar",
         })
     missing = required_applets - applets
     if missing:

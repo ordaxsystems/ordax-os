@@ -559,7 +559,7 @@ class NativeNetworkManagementTests(unittest.TestCase):
             "\n)\n\nstart_time_sync_agent()", 1
         )[0]
         self.assertLess(
-            section.index('/bin/busybox ip -4 addr show scope global'),
+            section.index('/sbin/ip -4 -o addr show scope global'),
             section.index('/bin/busybox ntpd -n'),
         )
         self.assertIn('wait "$ntp_pid"', section)
