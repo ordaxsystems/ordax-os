@@ -82,7 +82,14 @@ def load_contract() -> dict:
     if value.get("$schema") != "prototype-ordax.owner-usb-dev-image-source/1":
         raise ImageError("unexpected Owner USB Dev image contract schema")
     expected = {
-        "image_size_bytes": 2_000_000_000,
+        # 4 GB decimal: ESP 256 MiB + ORDAX ext4 holding the ~1 GiB Surface
+        # EROFS, rootfs slot A (<=320 MiB expanded), a future slot B, the
+        # next candidate staging in state (rootfs transport + Surface
+        # EROFS again), the seeded checkout and update headroom. The old
+        # 2 GB image had no room for the graphical runtime at all.
+        "image_size_bytes": 4_000_000_000,
+        "surface_runtime_path": "state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs",
+        "surface_runtime_pin_path": "state/ordax/runtime/native-surface/offline/owner-surface-runtime.sha256",
         "sector_size_bytes": SECTOR,
         "rootfs_profile": "owner-development",
         "rootfs_slot": "a",
@@ -169,7 +176,8 @@ def candidate_inputs(candidate_dir: Path, source_commit: str) -> tuple[dict, dic
     descriptor = json.loads(descriptor_path.read_text(encoding="utf-8"))
     if descriptor.get("source_commit") != source_commit:
         raise ImageError("development Base candidate is not bound to requested source commit")
-    expected = {"kernel": "vmlinuz", "initramfs": "initrd.gz", "rootfs_transport": "rootfs.tar.gz"}
+    expected = {"kernel": "vmlinuz", "initramfs": "initrd.gz", "rootfs_transport": "rootfs.tar.gz",
+                "surface_runtime": "native-surface-runtime.erofs"}
     paths = {"descriptor": descriptor_path}
     for key, filename in expected.items():
         binding = descriptor.get(key)
@@ -365,6 +373,35 @@ def verify_partition_table(image: Path, layout: dict) -> dict:
             ]}
 
 
+SURFACE_RUNTIME_RELATIVE = Path(
+    "state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs"
+)
+SURFACE_RUNTIME_PIN_RELATIVE = Path(
+    "state/ordax/runtime/native-surface/offline/owner-surface-runtime.sha256"
+)
+
+
+def install_surface_runtime(mountpoint: Path, source: Path, sha256: str) -> Path:
+    """Seed the verified graphical EROFS + sha256sum pin into ORDAX state.
+
+    The pin records the absolute on-device path so the initramfs handoff can
+    run ``sha256sum -c`` after binding /state, exactly like the dev
+    bootstrap pin. Without these bytes the Surface launcher fails closed.
+    """
+    if SHA256.fullmatch(sha256) is None:
+        raise ImageError("Surface runtime digest is invalid")
+    destination = mountpoint / SURFACE_RUNTIME_RELATIVE
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    if sha256_file(destination) != sha256:
+        raise ImageError("seeded Surface runtime differs from candidate binding")
+    pin = mountpoint / SURFACE_RUNTIME_PIN_RELATIVE
+    pin.write_text(
+        f"{sha256}  /{SURFACE_RUNTIME_RELATIVE.as_posix()}\n", encoding="ascii"
+    )
+    return destination
+
+
 def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source_commit: str, out_dir: Path) -> dict:
     contract = load_contract()
     require_root()
@@ -429,6 +466,11 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
             # ordax-run refuses to start without the recorded current
             # commit; a fresh stick must boot offline on its seed.
             (mountpoint / "state/ordax/current-commit").write_text(source_commit + "\n", encoding="ascii")
+            install_surface_runtime(
+                mountpoint,
+                inputs["surface_runtime"],
+                descriptor["surface_runtime"]["sha256"],
+            )
             normalize_tree_mtime(mountpoint / "workspace/ordax", epoch)
             normalize_tree_mtime(rootfs_version, epoch)
 
@@ -463,6 +505,7 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
                 name: {"sha256": sha256_file(path), "size": path.stat().st_size}
                 for name, path in (("dev-base.json", inputs["descriptor"]), ("vmlinuz", inputs["kernel"]),
                                     ("initrd.gz", inputs["initramfs"]), ("rootfs.tar.gz", inputs["rootfs_transport"]),
+                                    ("native-surface-runtime.erofs", inputs["surface_runtime"]),
                                     ("systemd-bootx64.efi", bootloader))
             },
             "partition_table": partition_receipt,
@@ -502,6 +545,14 @@ def verify_image(image: Path, receipt_path: Path, source_commit: str) -> dict:
         or workspace.get("sparse_checkout") is not False or workspace.get("credential_material") is not False
     ):
         raise ImageError("Owner USB Dev image receipt is invalid or authorizes a forbidden action")
+    artifacts = receipt.get("candidate_artifacts", {})
+    surface_artifact = artifacts.get("native-surface-runtime.erofs", {})
+    if (
+        SHA256.fullmatch(str(surface_artifact.get("sha256", ""))) is None
+        or not isinstance(surface_artifact.get("size"), int)
+        or surface_artifact.get("size", 0) <= 0
+    ):
+        raise ImageError("Owner USB Dev image receipt lacks the Surface runtime binding")
     if image.stat().st_size != layout["image_size_bytes"]:
         raise ImageError("Owner USB Dev image size differs from contract")
     table = verify_partition_table(image, layout)

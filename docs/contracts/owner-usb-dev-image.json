@@ -1,7 +1,7 @@
 {
   "$schema": "prototype-ordax.owner-usb-dev-image-source/1",
   "status": "internal-development-candidate",
-  "image_size_bytes": 2000000000,
+  "image_size_bytes": 4000000000,
   "sector_size_bytes": 512,
   "partition_layout": [
     {
@@ -29,5 +29,7 @@
   "physical_boot_authorized": false,
   "physical_write_authorized": false,
   "public_release": false,
-  "secure_boot_proven": false
+  "secure_boot_proven": false,
+  "surface_runtime_path": "state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs",
+  "surface_runtime_pin_path": "state/ordax/runtime/native-surface/offline/owner-surface-runtime.sha256"
 }

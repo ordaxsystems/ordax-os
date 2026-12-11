@@ -23,8 +23,10 @@ import tarfile
 import urllib.error
 import urllib.request
 
-SCHEMA = "prototype-ordax.dev-base-candidate/4"
+SCHEMA = "prototype-ordax.dev-base-candidate/5"
+PREVIOUS_SCHEMA = "prototype-ordax.dev-base-candidate/4"
 LEGACY_SCHEMA = "prototype-ordax.dev-base-candidate/3"
+COMPRESSED_SCHEMAS = {SCHEMA, PREVIOUS_SCHEMA}
 REPOSITORY = "ordaxsystems/ordax-os"
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -32,6 +34,7 @@ MAX_MANIFEST_BYTES = 64 * 1024
 MAX_KERNEL_BYTES = 64 * 1024 * 1024
 MAX_INITRAMFS_BYTES = 128 * 1024 * 1024
 MAX_ROOTFS_BYTES = 384 * 1024 * 1024
+MAX_SURFACE_RUNTIME_BYTES = 2 * 1024 * 1024 * 1024
 MAX_ROOTFS_EXPANDED_BYTES = 320 * 1024 * 1024
 MAX_ROOTFS_MEMBERS = 200_000
 ROOTFS_MARKER = ".ordax-rootfs-commit"
@@ -58,6 +61,7 @@ REQUIRED_ROOTFS_DIRS = (
 )
 DOWNLOAD_TIMEOUT_SECONDS = 45
 ROOTFS_DOWNLOAD_TIMEOUT_SECONDS = 180
+SURFACE_RUNTIME_DOWNLOAD_TIMEOUT_SECONDS = 900
 MAX_RESOLUTION_HISTORY = 4096
 MAX_PUBLISHED_REFS = 4096
 IMPACT_POLICY = Path(__file__).resolve().with_name("dev-impact.awk")
@@ -128,20 +132,23 @@ def _validate_rootfs_content(value: object) -> dict:
 
 def rootfs_transport_binding(manifest: dict) -> dict:
     """Return the downloaded asset binding for both current and legacy manifests."""
-    if manifest.get("$schema") == SCHEMA:
+    if manifest.get("$schema") in COMPRESSED_SCHEMAS:
         return manifest["rootfs_transport"]
     return manifest["rootfs"]
 
 
 def rootfs_is_compressed(manifest: dict) -> bool:
-    return manifest.get("$schema") == SCHEMA
+    return manifest.get("$schema") in COMPRESSED_SCHEMAS
 
 
 def rootfs_candidate_files(manifest: dict) -> tuple[str, ...]:
-    return (
+    files = [
         "dev-base.json", "vmlinuz", "initrd.gz",
         rootfs_transport_binding(manifest)["name"],
-    )
+    ]
+    if manifest.get("$schema") == SCHEMA:
+        files.append(manifest["surface_runtime"]["name"])
+    return tuple(files)
 
 
 def validate_manifest(value: object, expected_commit: str) -> dict:
@@ -160,8 +167,10 @@ def validate_manifest(value: object, expected_commit: str) -> dict:
     }
     if isinstance(value, dict) and value.get("$schema") == LEGACY_SCHEMA:
         expected = common | {"rootfs"}
-    elif isinstance(value, dict) and value.get("$schema") == SCHEMA:
+    elif isinstance(value, dict) and value.get("$schema") == PREVIOUS_SCHEMA:
         expected = common | {"rootfs", "rootfs_transport"}
+    elif isinstance(value, dict) and value.get("$schema") == SCHEMA:
+        expected = common | {"rootfs", "rootfs_transport", "surface_runtime"}
     else:
         raise DevBaseChannelError("unsupported development Base manifest")
     if not isinstance(value, dict) or set(value) != expected:
@@ -189,6 +198,12 @@ def validate_manifest(value: object, expected_commit: str) -> dict:
         _validate_rootfs_content(value["rootfs"])
         _validate_binding(value["rootfs_transport"], "rootfs.tar.gz", expected_commit)
         rootfs_content_size = value["rootfs"]["size"]
+        if value["$schema"] == SCHEMA:
+            _validate_binding(
+                value["surface_runtime"], "native-surface-runtime.erofs", expected_commit
+            )
+            if value["surface_runtime"]["size"] > MAX_SURFACE_RUNTIME_BYTES:
+                raise DevBaseChannelError("development Base Surface runtime exceeds size limit")
     if value["kernel"]["size"] > MAX_KERNEL_BYTES:
         raise DevBaseChannelError("development Base kernel exceeds size limit")
     if value["initramfs"]["size"] > MAX_INITRAMFS_BYTES:
@@ -791,10 +806,13 @@ def verify_materialized(path: Path, expected_commit: str) -> dict:
     if actual_names != expected_names:
         raise DevBaseChannelError("materialized development Base contains unexpected files")
 
-    for key, max_bytes in (
+    asset_checks = [
         ("kernel", MAX_KERNEL_BYTES),
         ("initramfs", MAX_INITRAMFS_BYTES),
-    ):
+    ]
+    if manifest.get("$schema") == SCHEMA:
+        asset_checks.append(("surface_runtime", MAX_SURFACE_RUNTIME_BYTES))
+    for key, max_bytes in asset_checks:
         binding = manifest[key]
         asset = path / binding["name"]
         metadata = asset.lstat()
@@ -1097,11 +1115,14 @@ def acquire(
     )
     committed = False
     try:
-        for key, max_bytes in (
+        acquire_checks = [
             ("kernel", MAX_KERNEL_BYTES),
             ("initramfs", MAX_INITRAMFS_BYTES),
             ("rootfs", MAX_ROOTFS_BYTES),
-        ):
+        ]
+        if manifest.get("$schema") == SCHEMA:
+            acquire_checks.append(("surface_runtime", MAX_SURFACE_RUNTIME_BYTES))
+        for key, max_bytes in acquire_checks:
             binding = (
                 rootfs_transport_binding(manifest)
                 if key == "rootfs" else manifest[key]
@@ -1111,10 +1132,14 @@ def acquire(
                 destination_root, target, binding, destination,
             )
             if not reused_asset:
-                if key == "rootfs":
+                if key in ("rootfs", "surface_runtime"):
                     _download_binding_to_path(
                         binding, destination, max_bytes, opener=opener,
-                        timeout_seconds=ROOTFS_DOWNLOAD_TIMEOUT_SECONDS,
+                        timeout_seconds=(
+                            ROOTFS_DOWNLOAD_TIMEOUT_SECONDS
+                            if key == "rootfs"
+                            else SURFACE_RUNTIME_DOWNLOAD_TIMEOUT_SECONDS
+                        ),
                     )
                 else:
                     payload = _fetch_bytes(binding["url"], max_bytes, opener=opener)

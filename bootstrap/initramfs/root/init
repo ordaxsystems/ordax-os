@@ -235,6 +235,44 @@ owner_development_handoff() {
             rescue "cannot bind Owner Development persistent directory: $directory"
     done
 
+    # The graphical Surface fails closed without the verified offline
+    # EROFS runtime handoff. The image seeds the runtime + sha256sum pin
+    # into state; verify and compose it here, before dev-init pivots into
+    # the versioned rootfs (its rbind of /run retains these mounts).
+    SURFACE_RUNTIME_IMAGE=/state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs
+    SURFACE_RUNTIME_PIN=/state/ordax/runtime/native-surface/offline/owner-surface-runtime.sha256
+    test -f "$SURFACE_RUNTIME_IMAGE" ||
+        rescue "Owner Development Surface runtime EROFS is missing: $SURFACE_RUNTIME_IMAGE"
+    test -f "$SURFACE_RUNTIME_PIN" ||
+        rescue "Owner Development Surface runtime pin is missing: $SURFACE_RUNTIME_PIN"
+    test -x /sbin/ordax-portable-mount ||
+        rescue "Owner Development Surface runtime mount helper is missing"
+    /bin/busybox sha256sum -c "$SURFACE_RUNTIME_PIN" >/dev/null 2>&1 ||
+        rescue "Owner Development Surface runtime SHA-256 mismatch"
+    set -- $(cat "$SURFACE_RUNTIME_PIN")
+    ORDAX_SURFACE_RUNTIME_SHA256=$1
+    mount -t tmpfs -o mode=0755 tmpfs /run ||
+        rescue "cannot mount ephemeral Owner runtime state"
+    mkdir -p /run/ordax/runtime/native-surface/lower \
+        /run/ordax/runtime/native-surface/upper \
+        /run/ordax/runtime/native-surface/work \
+        /run/ordax/runtime/native-surface/rootfs ||
+        rescue "cannot create Owner Surface runtime mountpoints"
+    /sbin/ordax-portable-mount mount-surface-runtime \
+        "$SURFACE_RUNTIME_IMAGE" \
+        /run/ordax/runtime/native-surface/lower \
+        /run/ordax/runtime/native-surface/upper \
+        /run/ordax/runtime/native-surface/work \
+        /run/ordax/runtime/native-surface/rootfs ||
+        rescue "cannot compose verified Owner Surface runtime EROFS and overlay"
+    ORDAX_SURFACE_RUNTIME_MODE=verified-erofs-overlay
+    ORDAX_SURFACE_RUNTIME_ROOT=/run/ordax/runtime/native-surface/rootfs
+    export ORDAX_SURFACE_RUNTIME_MODE ORDAX_SURFACE_RUNTIME_ROOT
+    export ORDAX_SURFACE_RUNTIME_SHA256
+    echo "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED"
+    printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" >/dev/tty0 2>/dev/null || true
+    printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" >/dev/ttyS0 2>/dev/null || true
+
     ORDAX_DISTRIBUTION_PROFILE=owner-development
     ORDAX_WORKTREE=/workspace/ordax
     ORDAX_STATE_DIR=/state/ordax

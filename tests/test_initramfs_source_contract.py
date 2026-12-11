@@ -156,6 +156,25 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertIn("1) owner_development_handoff ;;", INIT)
         self.assertIn('mount -o bind "/ordax/$directory" "/$directory"', INIT)
         self.assertIn("exec /sbin/ordax-dev-init", INIT)
+        # Graphical Surface handoff: verified EROFS composed in the
+        # initramfs, before dev-init, or the launcher fails closed.
+        self.assertIn(
+            "/state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs",
+            INIT,
+        )
+        self.assertIn("owner-surface-runtime.sha256", INIT)
+        self.assertIn('/bin/busybox sha256sum -c "$SURFACE_RUNTIME_PIN"', INIT)
+        self.assertIn("/sbin/ordax-portable-mount mount-surface-runtime", INIT)
+        self.assertIn("ORDAX_SURFACE_RUNTIME_MODE=verified-erofs-overlay", INIT)
+        self.assertIn(
+            "ORDAX_SURFACE_RUNTIME_ROOT=/run/ordax/runtime/native-surface/rootfs",
+            INIT,
+        )
+        self.assertIn("ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED", INIT)
+        self.assertLess(
+            INIT.index("ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED"),
+            INIT.index("exec /sbin/ordax-dev-init"),
+        )
         self.assertLess(INIT.index("exec /sbin/ordax-dev-init"), INIT.index('exec "$BOOTSTRAP_PATH"'))
         self.assertIn('owner_dev_init_install = rootfs / "sbin" / "ordax-dev-init"', BUILDER)
         self.assertIn('"owner_development_handoff": {', BUILDER)
@@ -494,7 +513,13 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertNotIn("ed25519", PORTABLE_MOUNT_HELPER.lower())
         self.assertNotIn("sha256", PORTABLE_MOUNT_HELPER.lower())
         self.assertNotIn("https://", PORTABLE_MOUNT_HELPER)
-        self.assertNotIn("ordax-portable-mount", INIT)
+        # PID 1 may use the mount helper only for the Owner Surface
+        # runtime composition; capsule/state/base/system authority stays
+        # with the portable handoff, never the fixed init.
+        self.assertEqual(INIT.count("ordax-portable-mount mount-surface-runtime"), 1)
+        for forbidden in ("mount-capsule", "mount-state", "mount-base",
+                          "mount-system", "mount-ai-runtime"):
+            self.assertNotIn(forbidden, INIT)
 
     def test_portable_surface_regular_file_gate_resolves_only_in_image_links(self):
         # Buildroot places eudev rules in /lib with a confined /usr/lib

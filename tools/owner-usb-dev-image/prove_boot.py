@@ -50,6 +50,8 @@ def prove(image: Path, receipt: Path, source_commit: str, output: Path) -> dict:
         "versioned_rootfs_slot_a": False,
         "local_checkout_main_clean": False,
         "ordax_pull_update_path_present": False,
+        "surface_runtime_handoff_verified": False,
+        "surface_runtime_mode_not_missing": False,
     }
     with tempfile.TemporaryDirectory(prefix="ordax-owner-usb-qemu-") as temp:
         work = Path(temp)
@@ -95,6 +97,15 @@ def prove(image: Path, receipt: Path, source_commit: str, output: Path) -> dict:
                     checks["local_checkout_main_clean"] = f"Checkout local verificado: {source_commit}" in log
                     checks["ordax_pull_update_path_present"] = (
                         checks["local_checkout_main_clean"] and "OrdaX Development Base" in log
+                    )
+                    checks["surface_runtime_handoff_verified"] = (
+                        "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" in log
+                    )
+                    # The exact failure seen on physical hardware: the
+                    # launcher must never again die on the missing mode.
+                    checks["surface_runtime_mode_not_missing"] = (
+                        checks["surface_runtime_handoff_verified"]
+                        and "verified offline EROFS mode is mandatory" not in log
                     )
                     if all(checks.values()):
                         break

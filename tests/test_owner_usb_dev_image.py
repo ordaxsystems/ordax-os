@@ -20,7 +20,7 @@ SPEC.loader.exec_module(IMAGE)
 class OwnerUsbDevImageContractTests(unittest.TestCase):
     def test_contract_is_internal_two_partition_git_first_image(self):
         contract = IMAGE.load_contract()
-        self.assertEqual(contract["image_size_bytes"], 2_000_000_000)
+        self.assertEqual(contract["image_size_bytes"], 4_000_000_000)
         self.assertEqual([part["label"] for part in contract["partition_layout"]], ["ORDAX-ESP", "ORDAX"])
         self.assertEqual(contract["rootfs_profile"], "owner-development")
         self.assertEqual(contract["update_mechanism"], "ordax-pull-git-first")
@@ -28,20 +28,28 @@ class OwnerUsbDevImageContractTests(unittest.TestCase):
         self.assertFalse(contract["physical_write_authorized"])
         self.assertFalse(contract["public_release"])
         self.assertFalse(contract["secure_boot_proven"])
+        self.assertEqual(
+            contract["surface_runtime_path"],
+            "state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs",
+        )
+        self.assertEqual(
+            contract["surface_runtime_pin_path"],
+            "state/ordax/runtime/native-surface/offline/owner-surface-runtime.sha256",
+        )
 
     def test_layout_is_sector_aligned_and_fills_ordax_partition(self):
-        layout = IMAGE.layout_for(2_000_000_000)
+        layout = IMAGE.layout_for(4_000_000_000)
         self.assertEqual(layout["image_size_bytes"] % 512, 0)
         self.assertEqual(layout["esp_sectors"], 524288)
         self.assertEqual(layout["ordax_start_sector"], 526336)
-        self.assertEqual(layout["total_sectors"] * 512, 2_000_000_000)
-        self.assertGreater(layout["ordax_sectors"], 3_000_000)
-        self.assertEqual(layout["ordax_sectors"], 3_379_881)
+        self.assertEqual(layout["total_sectors"] * 512, 4_000_000_000)
+        self.assertGreater(layout["ordax_sectors"], 7_000_000)
+        self.assertEqual(layout["ordax_sectors"], 7_286_131)
         with self.assertRaises(IMAGE.ImageError):
-            IMAGE.layout_for(2_000_000_001)
+            IMAGE.layout_for(4_000_000_001)
 
     def test_partition_table_accepts_only_canonical_two_partition_layout(self):
-        layout = IMAGE.layout_for(2_000_000_000)
+        layout = IMAGE.layout_for(4_000_000_000)
         table = {
             "partitiontable": {
                 "label": "gpt",
@@ -80,6 +88,28 @@ class OwnerUsbDevImageContractTests(unittest.TestCase):
             with mock.patch.object(IMAGE, "run", return_value=""):
                 with self.assertRaisesRegex(IMAGE.ImageError, "requested source commit"):
                     IMAGE.candidate_inputs(candidate, "2" * 40)
+
+    def test_surface_runtime_seed_writes_erofs_and_sha256sum_pin(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "native-surface-runtime.erofs"
+            payload = b"erofs-fixture-bytes\n"
+            source.write_bytes(payload)
+            digest = hashlib.sha256(payload).hexdigest()
+            mountpoint = root / "mnt"
+            mountpoint.mkdir()
+            destination = IMAGE.install_surface_runtime(mountpoint, source, digest)
+            self.assertEqual(destination.read_bytes(), payload)
+            pin = mountpoint / IMAGE.SURFACE_RUNTIME_PIN_RELATIVE
+            self.assertEqual(
+                pin.read_text(encoding="ascii"),
+                f"{digest}  /state/ordax/runtime/native-surface/offline/"
+                "native-surface-runtime.erofs\n",
+            )
+            with self.assertRaises(IMAGE.ImageError):
+                IMAGE.install_surface_runtime(mountpoint, source, "0" * 64)
 
     def test_partition_and_disk_guids_are_stable_per_commit(self):
         commit = "a" * 40

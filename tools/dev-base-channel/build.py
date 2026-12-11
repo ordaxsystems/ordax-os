@@ -15,13 +15,15 @@ import stat
 import sys
 import tempfile
 
-SCHEMA = "prototype-ordax.dev-base-candidate/4"
+SCHEMA = "prototype-ordax.dev-base-candidate/5"
 REPOSITORY = "ordaxsystems/ordax-os"
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 MAX_KERNEL_BYTES = 64 * 1024 * 1024
 MAX_INITRAMFS_BYTES = 128 * 1024 * 1024
 MAX_ROOTFS_BYTES = 384 * 1024 * 1024
+MAX_SURFACE_RUNTIME_BYTES = 2 * 1024 * 1024 * 1024
+SURFACE_RUNTIME_NAME = "native-surface-runtime.erofs"
 REQUIRED_ROOTFS_PATHS = (
     "bin/busybox",
     "bin/sh",
@@ -140,6 +142,73 @@ def validate_rootfs_source(
         "authenticated Independent Owner rootfs",
         MAX_ROOTFS_BYTES,
     )
+
+def validate_surface_source(
+    surface_dir: Path,
+    source_commit: str,
+    surface_reuse_receipt: Path | None = None,
+    *,
+    surface_consumer: bool = False,
+) -> Path:
+    """Accept only the canonical verified Independent Surface EROFS bytes.
+
+    The graphical runtime is part of the Base candidate: without it the
+    Owner stick boots to a Surface launcher that fails closed on the
+    missing verified EROFS handoff. Fresh bytes must be bound to the exact
+    source commit by provenance; reused bytes must additionally pass the
+    canonical component-cache verifier (fingerprint + every artifact hash)
+    against the integration commit, exactly like kernel/Owner reuse.
+    """
+    provenance = read_json(surface_dir / "provenance.json", "Surface runtime provenance")
+    if provenance.get("$schema") != "prototype-ordax.surface-runtime-provenance/1":
+        raise CandidateError("Surface runtime must use canonical provenance")
+    if provenance.get("status") != "candidate-not-promotable":
+        raise CandidateError("Surface runtime provenance status is invalid")
+    image_meta = provenance.get("image")
+    if not isinstance(image_meta, dict) or image_meta.get("name") != SURFACE_RUNTIME_NAME:
+        raise CandidateError("Surface runtime provenance image identity is invalid")
+    if image_meta.get("filesystem") != "erofs":
+        raise CandidateError("Surface runtime provenance filesystem is invalid")
+    image = regular_file(
+        surface_dir / SURFACE_RUNTIME_NAME,
+        "verified Independent Surface runtime",
+        MAX_SURFACE_RUNTIME_BYTES,
+    )
+    if image.stat().st_size != image_meta.get("size") or sha256_file(image) != image_meta.get("sha256"):
+        raise CandidateError("Surface runtime bytes differ from provenance")
+    if surface_reuse_receipt is None:
+        if provenance.get("source_commit") != source_commit:
+            raise CandidateError("fresh Surface runtime is not bound to exact source commit")
+        return image
+    verifier_path = (
+        Path(__file__).resolve().parents[2]
+        / "tools/ci/independent_surface_component_cache.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "ordax_dev_base_surface_cache", verifier_path
+    )
+    if spec is None or spec.loader is None:
+        raise CandidateError("canonical Surface cache verifier unavailable")
+    verifier = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(verifier)
+    claimed = read_json(surface_reuse_receipt, "Surface integration receipt")
+    reused = claimed.get("reused")
+    if type(reused) is not bool:
+        raise CandidateError("Surface integration receipt lacks reuse identity")
+    try:
+        verified = verifier.verify(
+            surface_dir,
+            source_commit,
+            surface_reuse_receipt,
+            cache_hit=reused,
+            consumer=surface_consumer,
+        )
+    except verifier.CacheError as exc:
+        raise CandidateError("Surface integration receipt verification failed: " + str(exc)) from exc
+    if verified.get("provenance_rewritten") is not False:
+        raise CandidateError("Surface origin must not be rewritten")
+    return image
+
 
 def verify_rootfs_transport(path: Path, content_binding: dict) -> None:
     """Verify the compressed transport and its exact Buildroot tar contents."""
@@ -328,6 +397,9 @@ def build(
     out_dir: Path,
     kernel_reuse_receipt: Path | None = None,
     owner_reuse_receipt: Path | None = None,
+    surface_dir: Path | None = None,
+    surface_reuse_receipt: Path | None = None,
+    surface_consumer: bool = False,
 ) -> dict:
     if SHA40_RE.fullmatch(source_commit) is None:
         raise CandidateError("source commit must be lowercase 40-hex")
@@ -384,6 +456,15 @@ def build(
         if verified.get("provenance_rewritten") is not False:
             raise CandidateError("Owner origin must not be rewritten")
     rootfs = validate_rootfs_source(rootfs_dir, source_commit, owner_reuse_receipt)
+    if surface_dir is None:
+        raise CandidateError(
+            "Surface runtime component is required: a Base without the "
+            "verified graphical EROFS cannot start the Surface"
+        )
+    surface_runtime = validate_surface_source(
+        surface_dir, source_commit, surface_reuse_receipt,
+        surface_consumer=surface_consumer,
+    )
 
     out_dir.mkdir(parents=True, exist_ok=True)
     for child in out_dir.iterdir():
@@ -392,6 +473,8 @@ def build(
     kernel_out = out_dir / "vmlinuz"
     initramfs_out = out_dir / "initrd.gz"
     rootfs_out = out_dir / "rootfs.tar.gz"
+    surface_out = out_dir / SURFACE_RUNTIME_NAME
+    shutil.copyfile(surface_runtime, surface_out)
     shutil.copyfile(kernel, kernel_out)
     shutil.copyfile(initramfs, initramfs_out)
     # Keep the Buildroot tar as the content identity, but publish only its
@@ -416,6 +499,7 @@ def build(
             "size": rootfs.stat().st_size,
         },
         "rootfs_transport": binding("rootfs.tar.gz", rootfs_out, source_commit),
+        "surface_runtime": binding(SURFACE_RUNTIME_NAME, surface_out, source_commit),
     }
     (out_dir / "dev-base.json").write_text(
         json.dumps(descriptor, indent=2, sort_keys=True) + "\n",
@@ -457,6 +541,7 @@ def validate_descriptor(value: object) -> dict:
         "initramfs",
         "rootfs",
         "rootfs_transport",
+        "surface_runtime",
     }
     if not isinstance(value, dict) or set(value) != expected:
         raise CandidateError("development Base descriptor fields are not canonical")
@@ -488,6 +573,9 @@ def validate_descriptor(value: object) -> dict:
             or content["size"] <= 0 or content["size"] > MAX_ROOTFS_BYTES):
         raise CandidateError("development Base rootfs content size is invalid")
     validate_binding(value["rootfs_transport"], "rootfs.tar.gz", source_commit)
+    validate_binding(value["surface_runtime"], SURFACE_RUNTIME_NAME, source_commit)
+    if value["surface_runtime"]["size"] > MAX_SURFACE_RUNTIME_BYTES:
+        raise CandidateError("development Base Surface runtime exceeds size limit")
     return value
 
 
@@ -498,6 +586,7 @@ def verify(out_dir: Path) -> dict:
     for key, max_bytes in (
         ("kernel", MAX_KERNEL_BYTES),
         ("initramfs", MAX_INITRAMFS_BYTES),
+        ("surface_runtime", MAX_SURFACE_RUNTIME_BYTES),
     ):
         item = descriptor[key]
         path = regular_file(
@@ -528,6 +617,9 @@ def main() -> int:
     build_parser.add_argument("--owner-reuse-receipt", type=Path)
     build_parser.add_argument("--initramfs-dir", type=Path, default=Path("out/initramfs"))
     build_parser.add_argument("--rootfs-dir", type=Path, default=Path("out/dev-rootfs"))
+    build_parser.add_argument("--surface-dir", type=Path, required=True)
+    build_parser.add_argument("--surface-reuse-receipt", type=Path)
+    build_parser.add_argument("--surface-consumer", action="store_true")
     build_parser.add_argument("--out-dir", type=Path, default=Path("out/dev-base"))
     measure_parser = sub.add_parser("measure-rootfs")
     measure_parser.add_argument("--source-commit", required=True)
@@ -549,6 +641,9 @@ def main() -> int:
                 owner_reuse_receipt=args.owner_reuse_receipt,
                 initramfs_dir=args.initramfs_dir,
                 rootfs_dir=args.rootfs_dir,
+                surface_dir=args.surface_dir,
+                surface_reuse_receipt=args.surface_reuse_receipt,
+                surface_consumer=args.surface_consumer,
                 out_dir=args.out_dir,
             )
             raw_bytes = result["rootfs"]["size"]

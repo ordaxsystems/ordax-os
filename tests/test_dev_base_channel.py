@@ -171,6 +171,26 @@ def write_provenance_fixture(root: Path, source_commit: str = SOURCE):
         encoding="utf-8",
     )
     rootfs_dir = write_rootfs_fixture(root, source_commit)
+    surface_dir = root / "surface-runtime"
+    surface_dir.mkdir()
+    surface = b"surface-runtime-erofs-bytes\n"
+    (surface_dir / "native-surface-runtime.erofs").write_bytes(surface)
+    (surface_dir / "provenance.json").write_text(
+        json.dumps(
+            {
+                "$schema": "prototype-ordax.surface-runtime-provenance/1",
+                "status": "candidate-not-promotable",
+                "source_commit": source_commit,
+                "image": {
+                    "name": "native-surface-runtime.erofs",
+                    "filesystem": "erofs",
+                    "sha256": hashlib.sha256(surface).hexdigest(),
+                    "size": len(surface),
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     return kernel_dir, initramfs_dir, rootfs_dir, kernel, initramfs
 
 
@@ -219,6 +239,7 @@ class DevBaseProducerTests(unittest.TestCase):
                 kernel_dir=kernel_dir,
                 initramfs_dir=initramfs_dir,
                 rootfs_dir=rootfs_dir,
+                surface_dir=root / "surface-runtime",
                 out_dir=output,
             )
             compressed = output / "rootfs.tar.gz"
@@ -446,6 +467,7 @@ class DevBaseProducerTests(unittest.TestCase):
                     kernel_dir=kernel_dir,
                     initramfs_dir=initramfs_dir,
                     rootfs_dir=rootfs_dir,
+                    surface_dir=root / "surface-runtime",
                     out_dir=root / "without-receipt",
                 )
 
@@ -460,6 +482,7 @@ class DevBaseProducerTests(unittest.TestCase):
                 kernel_dir=kernel_dir,
                 initramfs_dir=initramfs_dir,
                 rootfs_dir=rootfs_dir,
+                surface_dir=root / "surface-runtime",
                 kernel_reuse_receipt=receipt_path,
                 out_dir=root / "verified",
             )
@@ -482,6 +505,7 @@ class DevBaseProducerTests(unittest.TestCase):
                     kernel_dir=kernel_dir,
                     initramfs_dir=initramfs_dir,
                     rootfs_dir=rootfs_dir,
+                    surface_dir=root / "surface-runtime",
                     kernel_reuse_receipt=receipt_path,
                     out_dir=root / "wrong-receipt",
                 )
@@ -497,6 +521,7 @@ class DevBaseProducerTests(unittest.TestCase):
                     kernel_dir=kernel_dir,
                     initramfs_dir=initramfs_dir,
                     rootfs_dir=rootfs_dir,
+                    surface_dir=root / "surface-runtime",
                     kernel_reuse_receipt=receipt_path,
                     out_dir=root / "tampered-kernel",
                 )
@@ -580,6 +605,7 @@ class DevBaseProducerTests(unittest.TestCase):
                 kernel_dir=kernel_dir,
                 initramfs_dir=initramfs_dir,
                 rootfs_dir=rootfs_dir,
+                surface_dir=root / "surface-runtime",
                 out_dir=candidate,
             )
             materialized, reused = consumer.materialize_versioned_rootfs(
@@ -604,12 +630,13 @@ class DevBaseProducerTests(unittest.TestCase):
                 kernel_dir=kernel_dir,
                 initramfs_dir=initramfs_dir,
                 rootfs_dir=rootfs_dir,
+                surface_dir=root / "surface-runtime",
                 out_dir=out,
             )
 
             self.assertEqual(
                 descriptor["$schema"],
-                "prototype-ordax.dev-base-candidate/4",
+                "prototype-ordax.dev-base-candidate/5",
             )
             self.assertEqual(descriptor["source_commit"], SOURCE)
             self.assertEqual(descriptor["tag"], f"ordax-dev-base-{SOURCE}")
@@ -623,6 +650,10 @@ class DevBaseProducerTests(unittest.TestCase):
             self.assertEqual(descriptor["initramfs"]["name"], "initrd.gz")
             self.assertEqual(descriptor["rootfs"]["name"], "rootfs.tar")
             self.assertEqual(descriptor["rootfs_transport"]["name"], "rootfs.tar.gz")
+            self.assertEqual(
+                descriptor["surface_runtime"]["name"], "native-surface-runtime.erofs"
+            )
+            self.assertTrue((out / "native-surface-runtime.erofs").is_file())
             self.assertEqual((out / "vmlinuz").read_bytes(), kernel)
             self.assertEqual((out / "initrd.gz").read_bytes(), initramfs)
             self.assertTrue((out / "rootfs.tar.gz").is_file())
@@ -642,6 +673,7 @@ class DevBaseProducerTests(unittest.TestCase):
                 kernel_dir=kernel_dir,
                 initramfs_dir=initramfs_dir,
                 rootfs_dir=rootfs_dir,
+                surface_dir=root / "surface-runtime",
                 out_dir=first,
             )
             builder.build(
@@ -649,6 +681,7 @@ class DevBaseProducerTests(unittest.TestCase):
                 kernel_dir=kernel_dir,
                 initramfs_dir=initramfs_dir,
                 rootfs_dir=rootfs_dir,
+                surface_dir=root / "surface-runtime",
                 out_dir=second,
             )
 
@@ -675,6 +708,7 @@ class DevBaseProducerTests(unittest.TestCase):
                     kernel_dir=kernel_dir,
                     initramfs_dir=initramfs_dir,
                     rootfs_dir=wrong_rootfs / "dev-rootfs",
+                    surface_dir=root / "surface-runtime",
                     out_dir=root / "out",
                 )
 
@@ -686,6 +720,7 @@ class DevBaseConsumerTests(unittest.TestCase):
         initramfs: bytes,
         rootfs: bytes,
         source_commit: str = SOURCE,
+        surface: bytes = b"surface-runtime-erofs\n",
     ):
         tag = f"ordax-dev-base-{source_commit}"
         prefix = (
@@ -724,6 +759,12 @@ class DevBaseConsumerTests(unittest.TestCase):
                 "sha256": hashlib.sha256(gzip.compress(rootfs, compresslevel=6, mtime=0)).hexdigest(),
                 "size": len(gzip.compress(rootfs, compresslevel=6, mtime=0)),
             },
+            "surface_runtime": {
+                "name": "native-surface-runtime.erofs",
+                "url": f"{prefix}/native-surface-runtime.erofs",
+                "sha256": hashlib.sha256(surface).hexdigest(),
+                "size": len(surface),
+            },
         }
 
     def opener_for(
@@ -747,13 +788,16 @@ class DevBaseConsumerTests(unittest.TestCase):
             manifest["initramfs"]["url"]: initramfs,
             transport["url"]: rootfs_payload,
         }
+        if manifest.get("$schema") == consumer.SCHEMA:
+            payloads[manifest["surface_runtime"]["url"]] = b"surface-runtime-erofs\n"
 
         def open_url(url, timeout):
-            expected_timeout = (
-                consumer.ROOTFS_DOWNLOAD_TIMEOUT_SECONDS
-                if url == transport["url"]
-                else consumer.DOWNLOAD_TIMEOUT_SECONDS
-            )
+            if url == transport["url"]:
+                expected_timeout = consumer.ROOTFS_DOWNLOAD_TIMEOUT_SECONDS
+            elif manifest.get("surface_runtime", {}).get("url") == url:
+                expected_timeout = consumer.SURFACE_RUNTIME_DOWNLOAD_TIMEOUT_SECONDS
+            else:
+                expected_timeout = consumer.DOWNLOAD_TIMEOUT_SECONDS
             self.assertEqual(timeout, expected_timeout)
             return FakeResponse(url, payloads[url])
 
@@ -904,6 +948,7 @@ class DevBaseConsumerTests(unittest.TestCase):
             "sha256": hashlib.sha256(rootfs).hexdigest(), "size": len(rootfs),
         }
         manifest.pop("rootfs_transport")
+        manifest.pop("surface_runtime")
 
         with tempfile.TemporaryDirectory() as temporary:
             target, reused = consumer.acquire(
@@ -1018,6 +1063,7 @@ class DevBaseConsumerTests(unittest.TestCase):
             payloads = {
                 consumer.manifest_url(SOURCE): json.dumps(manifest).encode(),
                 manifest["kernel"]["url"]: kernel,
+                manifest["surface_runtime"]["url"]: b"surface-runtime-erofs\n",
             }
 
             def opener(url, timeout):
@@ -1138,6 +1184,7 @@ class DevBaseConsumerTests(unittest.TestCase):
                 descriptor["rootfs_transport"]["url"]: gzip.compress(
                     rootfs, compresslevel=6, mtime=0,
                 ),
+                descriptor["surface_runtime"]["url"]: b"surface-runtime-erofs\n",
             }
             requests = []
 
@@ -1283,6 +1330,7 @@ class DevBaseConsumerTests(unittest.TestCase):
                 kernel_dir=kernel_dir,
                 initramfs_dir=initramfs_dir,
                 rootfs_dir=rootfs_dir,
+                surface_dir=root / "surface-runtime",
                 out_dir=candidate,
             )
 
@@ -1327,7 +1375,8 @@ class DevBaseConsumerTests(unittest.TestCase):
             next_candidate = root / "next-candidate"
             builder.build(
                 source_commit=newer, kernel_dir=kernel_dir,
-                initramfs_dir=initramfs_dir, rootfs_dir=rootfs_dir, out_dir=next_candidate,
+                initramfs_dir=initramfs_dir, rootfs_dir=rootfs_dir,
+                surface_dir=root / "surface-runtime", out_dir=next_candidate,
             )
 
             def interrupt_after_partial_extract(_archive, destination, _expected):
