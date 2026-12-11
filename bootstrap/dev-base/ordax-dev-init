@@ -30,6 +30,12 @@ say() {
     if [ -c /dev/tty0 ]; then
         printf '%s\n' "$*" >/dev/tty0 2>/dev/null || true
     fi
+    if [ -c /dev/ttyS0 ]; then
+        printf '%s\n' "$*" >/dev/ttyS0 2>/dev/null || true
+    fi
+    if [ -c /dev/ttyS0 ]; then
+        printf '%s\n' "$*" >/dev/ttyS0 2>/dev/null || true
+    fi
 }
 
 say_err() {

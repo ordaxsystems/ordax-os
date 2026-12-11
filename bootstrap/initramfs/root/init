@@ -19,6 +19,9 @@ say() {
     if test -c /dev/tty0; then
         printf '%s\n' "$*" >/dev/tty0 2>/dev/null || true
     fi
+    if test -c /dev/ttyS0; then
+        printf '%s\n' "$*" >/dev/ttyS0 2>/dev/null || true
+    fi
 }
 
 rescue() {
@@ -244,6 +247,7 @@ owner_development_handoff() {
     # Mirror the handoff marker to the physical display without touching
     # the stdout marker prove_boot.py reads from the serial log.
     printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/tty0 2>/dev/null || true
+    printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/ttyS0 2>/dev/null || true
     exec /sbin/ordax-dev-init
     rescue "cannot exec Owner Development init: /sbin/ordax-dev-init"
 }
