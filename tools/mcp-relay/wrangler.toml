@@ -1,0 +1,11 @@
+name = "ordax-stick-mcp"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+[[durable_objects.bindings]]
+name = "STICK"
+class_name = "Stick"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Stick"]

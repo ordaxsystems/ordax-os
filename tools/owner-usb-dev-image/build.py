@@ -402,6 +402,24 @@ def install_surface_runtime(mountpoint: Path, source: Path, sha256: str) -> Path
     return destination
 
 
+def seed_mcp_key(mountpoint: Path) -> bool:
+    """Seed the pre-provisioned stick MCP key from the build environment.
+
+    The key comes from the ORDAX_STICK_MCP_KEY CI secret; it is never
+    printed, never written to the receipt, and absent secret simply
+    means the image ships with the MCP agent off (fail-soft).
+    """
+    key = os.environ.get("ORDAX_STICK_MCP_KEY", "").strip()
+    if len(key) < 32:
+        return False
+    destination = mountpoint / "state/ordax/mcp/key"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(key + "\n", encoding="ascii")
+    os.chmod(destination.parent, 0o700)
+    os.chmod(destination, 0o600)
+    return True
+
+
 def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source_commit: str, out_dir: Path) -> dict:
     contract = load_contract()
     require_root()
@@ -471,6 +489,7 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
                 inputs["surface_runtime"],
                 descriptor["surface_runtime"]["sha256"],
             )
+            seed_mcp_key(mountpoint)
             normalize_tree_mtime(mountpoint / "workspace/ordax", epoch)
             normalize_tree_mtime(rootfs_version, epoch)
 

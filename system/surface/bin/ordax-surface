@@ -17,6 +17,11 @@ RESCUE_DIR=$STATE_ROOT/rescue
 RESCUE_AGENT=$RESCUE_DIR/agent.sh
 RESCUE_LOG=$RESCUE_DIR/launcher.log
 RESCUE_PID_FILE=$RESCUE_DIR/agent.pid
+MCP_AGENT_SOURCE=$SYSTEM_ROOT/services/mcp-agent/agent.py
+MCP_AGENT_DIR=$STATE_ROOT/mcp
+MCP_AGENT=$MCP_AGENT_DIR/agent.py
+MCP_AGENT_LOG=$MCP_AGENT_DIR/launcher.log
+MCP_AGENT_PID_FILE=$MCP_AGENT_DIR/agent.pid
 BASE_TELEMETRY_SOURCE=$SYSTEM_ROOT/services/telemetry/base-agent.sh
 BASE_TELEMETRY_CONFIG_SOURCE=$SYSTEM_ROOT/services/telemetry/relay.json
 BASE_TELEMETRY_DIR=$STATE_ROOT/telemetry
@@ -307,6 +312,52 @@ rescue_agent_running() {
     pid=""
     [ -s "$RESCUE_PID_FILE" ] && IFS= read -r pid <"$RESCUE_PID_FILE" || true
     persistent_agent_pid_matches "$pid" "$RESCUE_AGENT"
+}
+
+mcp_agent_running() {
+    pid=""
+    [ -s "$MCP_AGENT_PID_FILE" ] && IFS= read -r pid <"$MCP_AGENT_PID_FILE" || true
+    persistent_agent_pid_matches "$pid" "$MCP_AGENT"
+}
+
+ensure_mcp_agent() {
+    # Owner tool: pre-provisioned key only, outbound long-poll, fail-soft.
+    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
+    mkdir -p "$MCP_AGENT_DIR" || return 1
+    chmod 700 "$MCP_AGENT_DIR" || return 1
+    [ -s "$MCP_AGENT_DIR/key" ] || {
+        echo "ordax-surface: stick MCP key absent; agent stays off" >>"$MCP_AGENT_LOG"
+        return 0
+    }
+    [ -f "$MCP_AGENT_SOURCE" ] || return 0
+    changed=1
+    if [ -f "$MCP_AGENT" ] && /bin/busybox cmp "$MCP_AGENT_SOURCE" "$MCP_AGENT" >/dev/null 2>&1; then
+        changed=0
+    fi
+    temporary=$MCP_AGENT.tmp.$$
+    cp "$MCP_AGENT_SOURCE" "$temporary" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+    chmod 700 "$temporary" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+    /bin/busybox mv -f "$temporary" "$MCP_AGENT" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+    if [ "$changed" -eq 1 ] && mcp_agent_running; then
+        pid=""
+        IFS= read -r pid <"$MCP_AGENT_PID_FILE" || true
+        terminate_child "$pid" "stick MCP agent"
+        rm -f "$MCP_AGENT_PID_FILE"
+    fi
+    mcp_agent_running && return 0
+    if [ -x /bin/setsid ]; then
+        /bin/setsid /usr/bin/python3 "$MCP_AGENT" >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
+    else
+        /usr/bin/python3 "$MCP_AGENT" >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
+    fi
+    echo $! >"$MCP_AGENT_PID_FILE"
+    /bin/busybox sleep 1
+    mcp_agent_running || {
+        echo "ordax-surface: stick MCP agent did not remain running" >>"$MCP_AGENT_LOG"
+        return 1
+    }
+    echo "ordax-surface: stick MCP agent is running" >>"$MCP_AGENT_LOG"
+    return 0
 }
 
 ensure_rescue_agent() {
@@ -1387,6 +1438,7 @@ prepare_input_stack() {
 reconcile_stale_power_request || echo "ordax-surface: stale power request reconciliation failed safely" >>"$HOST_LOG"
 ensure_base_telemetry_agent || echo "ordax-surface: base telemetry bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
 ensure_rescue_agent || echo "ordax-surface: rescue agent bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
+ensure_mcp_agent || echo "ordax-surface: stick MCP agent bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
 start_time_sync_agent || echo "ordax-surface: automatic time synchronization unavailable; continuing Surface startup" >>"$HOST_LOG"
 start_network_broker || echo "ordax-surface: native Wi-Fi management broker unavailable; continuing without network management" >>"$HOST_LOG"
 [ -f "$SYSTEM_ROOT/composition/native/index.html" ] || fallback_with_reason "native Surface composition is missing: $SYSTEM_ROOT/composition/native/index.html"
