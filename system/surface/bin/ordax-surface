@@ -1082,6 +1082,20 @@ supervise_time_sync_agent() (
             /bin/busybox sleep 5
             continue
         fi
+        # A broken RTC can boot days away from real time; the daemon only
+        # slews small offsets, so step once first (bounded, like
+        # ordax-network) or HTTPS/Git stay broken for the whole session.
+        if /bin/busybox timeout -k 1 10 /bin/busybox ntpd -q -n \
+            -p time.cloudflare.com \
+            -p time.google.com \
+            -p pool.ntp.org \
+            >>"$TIME_SYNC_LOG" 2>&1; then
+            echo "ordax-surface: clock stepped to network time" >>"$TIME_SYNC_LOG"
+        else
+            echo "ordax-surface: clock step failed; retrying after network recovery" >>"$TIME_SYNC_LOG"
+            /bin/busybox sleep 15
+            continue
+        fi
         /bin/busybox ntpd -n \
             -p time.cloudflare.com \
             -p time.google.com \

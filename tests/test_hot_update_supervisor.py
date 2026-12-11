@@ -533,6 +533,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         text = SURFACE_RUNTIME.read_text(encoding="utf-8")
         self.assertIn("start_time_sync_agent()", text)
         self.assertIn("/bin/busybox ntpd -n", text)
+        self.assertIn("ntpd -q -n", text)
         self.assertIn("-p time.cloudflare.com", text)
         self.assertIn("-p time.google.com", text)
         self.assertIn("-p pool.ntp.org", text)
