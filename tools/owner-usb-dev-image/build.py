@@ -82,7 +82,7 @@ def load_contract() -> dict:
     if value.get("$schema") != "prototype-ordax.owner-usb-dev-image-source/1":
         raise ImageError("unexpected Owner USB Dev image contract schema")
     expected = {
-        "image_size_bytes": 7_800_000_000,
+        "image_size_bytes": 2_000_000_000,
         "sector_size_bytes": SECTOR,
         "rootfs_profile": "owner-development",
         "rootfs_slot": "a",

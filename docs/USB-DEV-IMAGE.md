@@ -13,7 +13,7 @@ The image is bound to one exact source commit and has this layout:
 | `ORDAX-ESP` | FAT32, 256 MiB | Pinned systemd-boot, kernel, initramfs, Owner Dev and recovery entries |
 | `ORDAX` | ext4, remaining image | Versioned Base slot A, clean Git workspace, persistent state, home and versions |
 
-There is **no third data partition**. The image is 7.8 GB (decimal), intended for an 8 GB USB drive; check the drive's actual capacity before writing. The default boot profile is Owner Development. The workspace is seeded on `main`, clean, with the canonical `https://github.com/ordaxsystems/ordax-os.git` origin. The Base and workspace are pinned to the same commit. The image contains `ordax-pull` for Git-first updates; network access is needed when fetching updates, not to verify the preseeded checkout on first boot.
+There is **no third data partition**. The image is 2 GB (decimal), intended for a USB drive of at least 2 GB; check the drive's actual capacity before writing. The default boot profile is Owner Development. The workspace is seeded on `main`, clean, with the canonical `https://github.com/ordaxsystems/ordax-os.git` origin. The Base and workspace are pinned to the same commit. The image contains `ordax-pull` for Git-first updates; network access is needed when fetching updates, not to verify the preseeded checkout on first boot.
 
 ### Rufus installation
 
@@ -27,7 +27,7 @@ Do not flash an image from a failed workflow or without its receipt and QEMU pro
 
 ## Portable v2 image
 
-The separate Portable v2 raw-disk candidate uses the canonical `ORDAX-ESP` + `ORDAX-DATA` layout. Download it only from a successful manual [Portable v2 QEMU Boot Proof](https://github.com/ordaxsystems/ordax-os/actions/workflows/portable-v2-qemu-boot-proof.yml) run. It is not the Owner Development image and does not provide the Owner Dev `ordax-pull` workflow.
+The separate Portable v2 raw-disk candidate uses the canonical `ORDAX-ESP` + `ORDAX-DATA` layout. Download it only from a successful manual [Portable v2 QEMU Boot Proof](https://github.com/ordaxsystems/ordax-os/actions/workflows/portable-v2-qemu-boot-proof.yml) run. It is not the Owner Development image and does not provide the Owner Dev `ordax-pull` workflow. Its target device is 3 GiB (binary, `docs/contracts/portable-usb-v2.json`), a separate MVP target, not this 2 GB (decimal) Owner Development image.
 
 ## Limits
 

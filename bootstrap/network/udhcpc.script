@@ -5,15 +5,34 @@ NETBOX=/ordax/bootstrap/network/bin/netbox
 
 case "${1:-}" in
     deconfig)
-        "$NETBOX" ifconfig "$interface" 0.0.0.0
+        # Release every lease-owned state: address, default routes via this
+        # interface and the resolver file written by bound/renew. A stale
+        # default route or nameserver after lease loss would keep traffic
+        # and DNS pointed at a dead gateway. Each step is best-effort: a
+        # missing address or route must not abort the remaining cleanup.
+        "$NETBOX" ifconfig "$interface" 0.0.0.0 2>/dev/null || true
+        while "$NETBOX" route del default dev "$interface" >/dev/null 2>&1; do :; done
+        : > /etc/resolv.conf 2>/dev/null || true
         ;;
     bound|renew)
+        # Drop the previous lease address first: ifconfig replaces only the
+        # primary address, so a renew with a different IP could otherwise
+        # leave the old address behind on the interface. No address may be
+        # present yet (first bound), so a failed clear is benign.
+        "$NETBOX" ifconfig "$interface" 0.0.0.0 2>/dev/null || true
         "$NETBOX" ifconfig "$interface" "$ip" ${subnet:+netmask "$subnet"} ${broadcast:+broadcast "$broadcast"}
 
         while "$NETBOX" route del default dev "$interface" >/dev/null 2>&1; do :; done
+        # $router is preference-ordered: the first gateway is the preferred
+        # default route (metric 0). Extra gateways are kept as higher-metric
+        # fallbacks instead of being silently dropped, and never as
+        # equal-cost multipath, which would split traffic unpredictably.
+        # The kernel still uses the lowest metric first; there is no
+        # dead-gateway detection here.
+        metric=0
         for gateway in ${router:-}; do
-            "$NETBOX" route add default gw "$gateway" dev "$interface"
-            break
+            "$NETBOX" route add default gw "$gateway" dev "$interface" metric "$metric"
+            metric=$((metric + 10))
         done
 
         : > /etc/resolv.conf

@@ -133,6 +133,7 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             "ordax-main-watch",
             "ordax-pull",
             "ordax-rollback",
+            "ordax-commit",
             "ordax-run",
         ):
             script = dev_base / name
@@ -1041,6 +1042,94 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.assertFalse(pull_marker.exists())
         boot_metrics = (self.state / "boot-last.tsv").read_text(encoding="utf-8")
         self.assertTrue(boot_metrics.startswith("fast-graphical\t"))
+
+    def test_dirty_checkout_boot_records_dirty_mode_not_missing_checkout(self) -> None:
+        self._script(PULL)
+        # A present checkout with uncommitted edits: the verified boot
+        # refuses it, but it is neither absent nor broken.
+        dirty = self.worktree / "system/local-change.txt"
+        dirty.write_text("local\n", encoding="utf-8")
+
+        bin_dir = self.root / "dirty-boot-bin"
+        bin_dir.mkdir()
+        pull_marker = self.root / "dirty-pull-called"
+        runtime_marker = self.root / "dirty-runtime-called"
+        (bin_dir / "ordax-network").write_text(
+            "#!/bin/sh\nexit 0\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "ordax-pull").write_text(
+            f"#!/bin/sh\ntouch '{pull_marker}'\nexit 99\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "ordax-run").write_text(
+            f"#!/bin/sh\ntouch '{runtime_marker}'\nexit 42\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "ordax-rollback").write_text(
+            f"#!/bin/sh\nexec /bin/sh '{ROLLBACK}'\n",
+            encoding="utf-8",
+        )
+        for helper in bin_dir.iterdir():
+            helper.chmod(0o755)
+
+        env = self._env()
+        env.update(
+            {
+                "ORDAX_BIN_DIR": str(bin_dir),
+                "ORDAX_WORKSPACE_DIR": str(self.worktree.parent),
+                "ORDAX_NETWORK_STATE_DIR": str(self.root / "state/network"),
+            }
+        )
+        result = self._script(DEV_INIT, env=env)
+
+        self.assertIn("edicoes nao confirmadas", result.stderr)
+        self.assertNotIn("ausente ou inconsistente", result.stderr)
+        self.assertFalse(pull_marker.exists())
+        self.assertFalse(runtime_marker.exists())
+        boot_metrics = (self.state / "boot-last.tsv").read_text(encoding="utf-8")
+        self.assertTrue(boot_metrics.startswith("recovery-dirty-checkout\t"))
+
+    def test_absent_checkout_boot_keeps_missing_mode(self) -> None:
+        # No Pull has ever seeded the worktree: the checkout is absent,
+        # not dirty. The recovery handoff must keep the missing mode.
+        self.state.mkdir(parents=True, exist_ok=True)
+
+        bin_dir = self.root / "absent-boot-bin"
+        bin_dir.mkdir()
+        (bin_dir / "ordax-network").write_text(
+            "#!/bin/sh\nexit 0\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "ordax-pull").write_text(
+            "#!/bin/sh\nexit 99\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "ordax-run").write_text(
+            "#!/bin/sh\nexit 42\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "ordax-rollback").write_text(
+            f"#!/bin/sh\nexec /bin/sh '{ROLLBACK}'\n",
+            encoding="utf-8",
+        )
+        for helper in bin_dir.iterdir():
+            helper.chmod(0o755)
+
+        env = self._env()
+        env.update(
+            {
+                "ORDAX_BIN_DIR": str(bin_dir),
+                "ORDAX_WORKSPACE_DIR": str(self.worktree.parent),
+                "ORDAX_NETWORK_STATE_DIR": str(self.root / "state/network"),
+            }
+        )
+        result = self._script(DEV_INIT, env=env)
+
+        self.assertIn("ausente ou inconsistente", result.stderr)
+        self.assertNotIn("edicoes nao confirmadas", result.stderr)
+        boot_metrics = (self.state / "boot-last.tsv").read_text(encoding="utf-8")
+        self.assertTrue(boot_metrics.startswith("recovery-no-checkout\t"))
 
     def test_seed_boot_does_not_require_or_create_version_store(self) -> None:
         self._script(PULL)

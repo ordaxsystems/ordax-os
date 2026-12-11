@@ -13,14 +13,31 @@ BIN_DIR=${ORDAX_BIN_DIR:-/usr/local/bin}
 PINNED_FILE=$STATE_DIR/pinned-commit
 BOOT_REJECTED_FILE=$STATE_DIR/boot-rejected-commit
 BOOT_METRICS_FILE=$STATE_DIR/boot-last.tsv
-BOOT_NETWORK_LOG=$STATE_DIR/boot-network.log
-BOOT_STARTED_EPOCH=$(/bin/busybox date +%s 2>/dev/null || printf '0')
 ROOTFS_SELECTION_DIR=$STATE_DIR/base-update/rootfs
 ROOTFS_VERSIONS_ROOT=${ORDAX_DEV_VERSION_ROOT:-/versions}
 ROOTFS_SELECTED=${ORDAX_DEV_ROOT_SELECTED:-0}
 ROOTFS_SELECTED_COMMIT=${ORDAX_DEV_ROOT_COMMIT:-seed}
 CMDLINE_FILE=${ORDAX_CMDLINE_FILE:-/proc/cmdline}
 
+
+# Mirror boot diagnostics to the physical display (tty0) as well as the
+# serial console. On QEMU (-display none) /dev/tty0 is a harmless no-op;
+# on physical hardware it is the only visible output. Never fails the boot.
+# say() keeps stdout (the prove_boot.py markers stay on the serial log);
+# say_err() keeps stderr.
+say() {
+    printf '%s\n' "$*"
+    if [ -c /dev/tty0 ]; then
+        printf '%s\n' "$*" >/dev/tty0 2>/dev/null || true
+    fi
+}
+
+say_err() {
+    printf '%s\n' "$*" >&2
+    if [ -c /dev/tty0 ]; then
+        printf '%s\n' "$*" >/dev/tty0 2>/dev/null || true
+    fi
+}
 
 is_commit_sha() {
     value=$1
@@ -35,8 +52,8 @@ write_state() {
     destination=$1
     value=$2
     temporary=$destination.tmp.$$
-    printf '%s\n' "$value" >"$temporary"
-    mv -f "$temporary" "$destination"
+    printf '%s\n' "$value" >"$temporary" || return 1
+    mv -f "$temporary" "$destination" || return 1
 }
 
 local_checkout_bootable() {
@@ -52,12 +69,22 @@ record_boot_handoff() {
     mode=$1
     source_sha=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || printf 'unknown')
     ended=$(/bin/busybox date +%s 2>/dev/null || printf '0')
-    # Initramfs ash is intentionally minimal and has arithmetic expansion disabled.
-    # Boot duration is diagnostic-only; keep handoff independent of shell math.
-    elapsed=0
     temporary=$BOOT_METRICS_FILE.tmp.$$
-    printf '%s\t%s\t%s\t%s\n' "$mode" "$elapsed" "$source_sha" "$ended" >"$temporary"
-    mv -f "$temporary" "$BOOT_METRICS_FILE"
+    # boot-last.tsv has 3 columns: mode, source SHA, end epoch. The old
+    # elapsed column was always 0 (initramfs ash has no arithmetic) and no
+    # consumer reads it: the only repo-wide hits are the mode-prefix assert
+    # in test_dev_git_flow.py and the mode grep in prove-rootfs-selector.sh.
+    # Boot metrics are diagnostic-only: a failed stage/record must never
+    # kill PID 1, so this function always succeeds.
+    if ! printf '%s\t%s\t%s\n' "$mode" "$source_sha" "$ended" >"$temporary"; then
+        say_err 'OrdaX: cannot stage boot metrics; continuing without boot-last.tsv'
+        return 0
+    fi
+    if ! mv -f "$temporary" "$BOOT_METRICS_FILE"; then
+        say_err 'OrdaX: cannot record boot metrics; continuing without boot-last.tsv'
+        rm -f "$temporary" 2>/dev/null || true
+    fi
+    return 0
 }
 
 # Wi-Fi kernel modules are needed by First Run, not an early DHCP/Git session.
@@ -72,7 +99,7 @@ ensure_uefi_efivarfs() {
     # BIOS/non-UEFI boot must remain bootable for diagnostics/recovery.
     [ -d "$efi_root" ] || return 0
     if [ -L "$efi_root" ] || [ ! -d "$efivars" ] || [ -L "$efivars" ]; then
-        printf 'OrdaX: UEFI efivarfs path unavailable or unsafe; Base activation stays blocked.\\n' >&2
+        printf 'OrdaX: UEFI efivarfs path unavailable or unsafe; Base activation stays blocked.\n' >&2
         return 0
     fi
 
@@ -82,7 +109,7 @@ ensure_uefi_efivarfs() {
         return 0
     fi
     if ! /bin/busybox mount -t efivarfs efivarfs "$efivars"; then
-        printf 'OrdaX: cannot mount UEFI efivarfs; Base activation stays blocked.\\n' >&2
+        printf 'OrdaX: cannot mount UEFI efivarfs; Base activation stays blocked.\n' >&2
     fi
     return 0
 }
@@ -131,25 +158,34 @@ rebind_independent_console() {
 }
 start_local_surface() {
     record_boot_handoff "$1"
-    printf 'OrdaX: iniciando a Surface local sem internet...\n'
+    say 'OrdaX: iniciando a Surface local sem internet...'
     if "$BIN_DIR/ordax-run"; then
-        printf 'OrdaX: sessao grafica encerrada; manutencao disponivel.\n'
+        say 'OrdaX: sessao grafica encerrada; manutencao disponivel.'
     else
-        printf 'OrdaX: Surface falhou; checkout preservado. Use ordax-diagnose.\n' >&2
+        say_err 'OrdaX: Surface falhou; checkout preservado. Use ordax-diagnose.'
     fi
     maintenance_shell
 }
 
 maintenance_shell() {
-    printf '\nOrdaX Dev pronto.\n'
-    printf 'Repositorio: %s\n' "$WORKTREE"
-    printf 'Atualizar:    ordax-pull\n'
-    printf 'Runtime UI:   ordax-run (recuperacao manual)\n'
-    printf 'Voltar:       ordax-rollback\n'
-    printf 'Rede:         ordax-network\n'
-    printf 'Diagnostico:  ordax-diagnose (somente leitura)\n'
-    printf '\nModo de manutencao: o runtime nao iniciou; rede e atualizacao sao opcionais.\n'
-    printf 'Mudancas normais do OrdaX nao exigem regravar o pendrive.\n\n'
+    # Clear the EXIT trap first: a failure inside maintenance itself
+    # must exit instead of re-entering maintenance_shell() forever.
+    trap - EXIT
+    if [ -n "${1:-}" ]; then
+        say_err "OrdaX Dev: maintenance shell: $1"
+    fi
+    say ''
+    say 'OrdaX Dev pronto.'
+    say "Repositorio: $WORKTREE"
+    say 'Atualizar:    ordax-pull'
+    say 'Runtime UI:   ordax-run (recuperacao manual)'
+    say 'Voltar:       ordax-rollback'
+    say 'Rede:         ordax-network'
+    say 'Diagnostico:  ordax-diagnose (somente leitura)'
+    say ''
+    say 'Modo de manutencao: o runtime nao iniciou; rede e atualizacao sao opcionais.'
+    say 'Mudancas normais do OrdaX nao exigem regravar o pendrive.'
+    say ''
 
     # switch_root leaves the development init attached to the console file
     # descriptors but without a controlling TTY. Re-establish one before
@@ -161,6 +197,8 @@ maintenance_shell() {
         exec /bin/busybox setsid /bin/sh
     fi
     exec /bin/sh
+    # Reached only if no shell can start at all; nothing left to save.
+    exit 1
 }
 
 cmdline_value() {
@@ -230,7 +268,7 @@ write_rootfs_slot_mapping() {
         *) return 1 ;;
     esac
     is_commit_sha "$source_sha" || return 1
-    mkdir -p "$ROOTFS_SELECTION_DIR"
+    mkdir -p "$ROOTFS_SELECTION_DIR" || return 1
     write_state "$ROOTFS_SELECTION_DIR/slot-$slot" "$source_sha"
 }
 
@@ -248,7 +286,7 @@ activate_versioned_rootfs() {
     # runtime mounts below /run, devpts below /dev, and proc submounts.
     # Ordinary durable directories intentionally keep nonrecursive bind.
     for shared in state workspace home versions proc sys dev run; do
-        mkdir -p "$root/$shared"
+        mkdir -p "$root/$shared" || return 1
         case "$shared" in
             proc|sys|dev|run)
                 /bin/busybox mount -o rbind "/$shared" "$root/$shared" || return 1
@@ -275,12 +313,16 @@ activate_versioned_rootfs() {
     [ "$$" -eq 1 ] || return 1
     [ -f /init ] || return 1
     exec /bin/busybox switch_root "$root" /sbin/ordax-dev-init
+    # Reached only if the exec fails and this shell survives it; the
+    # EXIT trap covers the case where the shell exits instead.
+    return 1
 }
 
 candidate_root_failure() {
     message=$1
-    printf '\nFalha ao ativar Base candidata: %s\n' "$message" >&2
-    printf 'A candidata nao sera considerada saudavel; reiniciando para o slot conhecido como bom.\n' >&2
+    say_err ''
+    say_err "Falha ao ativar Base candidata: $message"
+    say_err 'A candidata nao sera considerada saudavel; reiniciando para o slot conhecido como bom.'
     /bin/busybox sync >/dev/null 2>&1 || true
     /bin/busybox sleep 1
     /bin/busybox reboot -f >/dev/null 2>&1 || maintenance_shell
@@ -290,7 +332,7 @@ candidate_root_failure() {
 select_development_rootfs() {
     if [ "$ROOTFS_SELECTED" = "1" ]; then
         is_commit_sha "$ROOTFS_SELECTED_COMMIT" || {
-            printf 'Identidade da Base selecionada e invalida; usando recuperacao local.\n' >&2
+            say_err 'Identidade da Base selecionada e invalida; usando recuperacao local.'
             maintenance_shell
         }
         ROOTFS_VERSIONS_ROOT=/versions
@@ -313,7 +355,7 @@ select_development_rootfs() {
         return 0
     fi
 
-    mkdir -p "$ROOTFS_SELECTION_DIR" "$ROOTFS_VERSIONS_ROOT"
+    mkdir -p "$ROOTFS_SELECTION_DIR" "$ROOTFS_VERSIONS_ROOT" || candidate_root_failure "cannot create rootfs selection directories"
 
     if [ -n "$candidate_sha" ]; then
         is_commit_sha "$candidate_sha" || candidate_root_failure "identidade de commit invalida"
@@ -336,13 +378,13 @@ select_development_rootfs() {
             if [ -s "$mapping" ] && [ ! -L "$mapping" ]; then
                 mapped_sha=$(cat "$mapping" 2>/dev/null || true)
                 if rootfs_version_valid "$mapped_sha"; then
-                    printf 'Base versionada conhecida como boa: %s (slot %s).\n' "$mapped_sha" "$base_slot"
+                    say "Base versionada conhecida como boa: $mapped_sha (slot $base_slot)."
                     activate_versioned_rootfs "$mapped_sha" "$base_slot" current || {
                         printf 'Base versionada nao pode ser ativada; preservando Base seed conhecida como boa.\n' >&2
                     }
                     return 0
                 fi
-                printf 'Mapeamento do slot %s nao e utilizavel; preservando Base seed conhecida como boa.\n' "$base_slot" >&2
+                say_err "Mapeamento do slot $base_slot nao e utilizavel; preservando Base seed conhecida como boa."
             fi
             ;;
     esac
@@ -353,7 +395,13 @@ select_development_rootfs() {
     export ORDAX_DEV_ROOT_COMMIT ORDAX_DEV_ROOT_MODE ORDAX_DEV_VERSION_ROOT
 }
 
-mkdir -p "$WORKSPACE_DIR" "$STATE_DIR" "$NETWORK_STATE_DIR" /home /run /tmp /root
+# Last-resort net for PID 1: ANY unexpected exit of this shell lands in the
+# maintenance shell instead of a kernel panic. Successful execs (switch_root,
+# the maintenance shell itself) replace the process and never trigger it.
+trap 'maintenance_shell "unexpected stage-1 exit"' EXIT
+
+mkdir -p "$WORKSPACE_DIR" "$STATE_DIR" "$NETWORK_STATE_DIR" /home /run /tmp /root ||
+    maintenance_shell "cannot create stage-1 directories"
 chmod 1777 /tmp 2>/dev/null || true
 ensure_uefi_efivarfs
 select_development_rootfs
@@ -373,7 +421,7 @@ if [ "$boot_pid" -eq 1 ]; then
 fi
 
 printf '\033[2J\033[H'
-printf 'OrdaX Development Base\n'
+say 'OrdaX Development Base'
 printf 'Kernel + drivers + network + Git\n\n'
 
 # Rollback pins start immediately. The running supervisor owns the remote retry:
@@ -387,8 +435,8 @@ if [ -s "$PINNED_FILE" ]; then
         start_local_surface pinned-graphical
     fi
 
-    printf 'Estado de rollback fixado inconsistente; mantendo modo de recuperacao.\n' >&2
-    printf 'PIN=%s HEAD=%s\n' "$pinned" "${current:-indisponivel}" >&2
+    say_err 'Estado de rollback fixado inconsistente; mantendo modo de recuperacao.'
+    say_err "PIN=$pinned HEAD=${current:-indisponivel}"
     maintenance_shell
 fi
 
@@ -396,14 +444,33 @@ fi
 # Neither wireless association nor a Git remote is allowed on this path.
 if local_checkout_bootable; then
     current=$(git -C "$WORKTREE" rev-parse HEAD)
-    printf 'Checkout local verificado: %s\n' "$current"
+    say "Checkout local verificado: $current"
     initialize_network_hardware
     start_local_surface fast-graphical
+fi
+dirty_checkout_recovery=0
+# A present checkout with uncommitted edits is neither absent nor broken:
+# name it explicitly instead of reporting it as missing or inconsistent.
+# The verified graphical boot still refuses a dirty checkout; the owner
+# tests edits with ordax-run --local or commits them first.
+if [ -d "$WORKTREE/.git" ] && [ -x "$WORKTREE/system/entrypoint" ] &&
+   dirty_sha=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null) &&
+   is_commit_sha "$dirty_sha" &&
+   dirty_status=$(git -C "$WORKTREE" status --porcelain 2>/dev/null) &&
+   [ -n "$dirty_status" ]; then
+    say_err "OrdaX: checkout local com edicoes nao confirmadas em $WORKTREE ($dirty_sha)."
+    say_err "OrdaX: Surface verificada indisponivel com edicoes locais; use ordax-run --local COMANDO para testar ou confirme as edicoes antes do boot verificado."
+    dirty_checkout_recovery=1
 fi
 
 # An absent or inconsistent checkout is a recovery condition. Do not
 # replace it with an automatic network-dependent boot transaction.
-printf 'OrdaX: checkout offline ausente ou inconsistente em %s.\n' "$WORKTREE" >&2
-record_boot_handoff recovery-no-checkout
+if [ "$dirty_checkout_recovery" -eq 1 ]; then
+    # A dirty checkout is recoverable, not missing.
+    record_boot_handoff recovery-dirty-checkout
+else
+    say_err "OrdaX: checkout offline ausente ou inconsistente em $WORKTREE."
+    record_boot_handoff recovery-no-checkout
+fi
 
 maintenance_shell

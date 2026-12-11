@@ -802,6 +802,7 @@ def verify_owner_target(target: Path) -> None:
         "usr/local/bin/ordax-checkout-exchange": None,
         "usr/local/bin/ordax-usb-mountattr": None,
         "usr/local/bin/ordax-rollback": ROOT / "bootstrap/dev-base/ordax-rollback",
+        "usr/local/bin/ordax-commit": ROOT / "bootstrap/dev-base/ordax-commit",
         "usr/local/bin/ordax-run": ROOT / "bootstrap/dev-base/ordax-run",
         "usr/local/bin/ordax-diagnose": ROOT / "bootstrap/dev-base/ordax-diagnose",
         "ordax/bootstrap/recovery/entrypoint": ROOT / "bootstrap/recovery/entrypoint",

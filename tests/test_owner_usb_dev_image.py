@@ -20,7 +20,7 @@ SPEC.loader.exec_module(IMAGE)
 class OwnerUsbDevImageContractTests(unittest.TestCase):
     def test_contract_is_internal_two_partition_git_first_image(self):
         contract = IMAGE.load_contract()
-        self.assertEqual(contract["image_size_bytes"], 7_800_000_000)
+        self.assertEqual(contract["image_size_bytes"], 2_000_000_000)
         self.assertEqual([part["label"] for part in contract["partition_layout"]], ["ORDAX-ESP", "ORDAX"])
         self.assertEqual(contract["rootfs_profile"], "owner-development")
         self.assertEqual(contract["update_mechanism"], "ordax-pull-git-first")
@@ -30,17 +30,18 @@ class OwnerUsbDevImageContractTests(unittest.TestCase):
         self.assertFalse(contract["secure_boot_proven"])
 
     def test_layout_is_sector_aligned_and_fills_ordax_partition(self):
-        layout = IMAGE.layout_for(7_800_000_000)
+        layout = IMAGE.layout_for(2_000_000_000)
         self.assertEqual(layout["image_size_bytes"] % 512, 0)
         self.assertEqual(layout["esp_sectors"], 524288)
         self.assertEqual(layout["ordax_start_sector"], 526336)
-        self.assertEqual(layout["total_sectors"] * 512, 7_800_000_000)
-        self.assertGreater(layout["ordax_sectors"], 10_000_000)
+        self.assertEqual(layout["total_sectors"] * 512, 2_000_000_000)
+        self.assertGreater(layout["ordax_sectors"], 3_000_000)
+        self.assertEqual(layout["ordax_sectors"], 3_379_881)
         with self.assertRaises(IMAGE.ImageError):
-            IMAGE.layout_for(7_800_000_001)
+            IMAGE.layout_for(2_000_000_001)
 
     def test_partition_table_accepts_only_canonical_two_partition_layout(self):
-        layout = IMAGE.layout_for(7_800_000_000)
+        layout = IMAGE.layout_for(2_000_000_000)
         table = {
             "partitiontable": {
                 "label": "gpt",

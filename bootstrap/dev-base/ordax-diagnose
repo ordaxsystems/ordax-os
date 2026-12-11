@@ -8,7 +8,8 @@ if [ "$#" -ne 0 ]; then
     exit 2
 fi
 
-WORKTREE=/workspace/ordax
+WORKTREE=${ORDAX_WORKTREE:-/workspace/ordax}
+DIRTY_CHECKOUT_DIR=${ORDAX_DIRTY_CHECKOUT_DIR:-/state/ordax/dirty-checkout}
 SURFACE_LOG=/run/ordax-surface/host.log
 GUARDIAN_LOG=/run/ordax-update/guardian.log
 HEALTH_MARKER=/run/ordax-update/healthy-sha
@@ -86,7 +87,7 @@ show_update_power_receipts() {
     if [ -f "$PULL_RESULT" ] && [ ! -L "$PULL_RESULT" ] && [ -r "$PULL_RESULT" ]; then
         IFS= read -r pull_phase <"$PULL_RESULT" || pull_phase=""
         case "$pull_phase" in
-            completed|helpers-pending|preflight|remote-discovery|remote-discovery-dns|remote-discovery-tls|remote-discovery-timeout|remote-discovery-connectivity|remote-discovery-auth|handoff-validation|handoff-metadata-gitdir|handoff-metadata-head|handoff-metadata-origin|handoff-metadata-branch|handoff-metadata-entrypoint|handoff-metadata-unknown|handoff-ref-mismatch|handoff-commit-unavailable|remote-fetch|candidate-objects|isolated-checkout|remote-clone|atomic-switch|candidate-validation|state-commit|helper-refresh)
+            completed|rollback|helpers-pending|preflight|remote-discovery|remote-discovery-dns|remote-discovery-tls|remote-discovery-timeout|remote-discovery-connectivity|remote-discovery-auth|handoff-validation|handoff-metadata-gitdir|handoff-metadata-head|handoff-metadata-origin|handoff-metadata-branch|handoff-metadata-entrypoint|handoff-metadata-unknown|handoff-ref-mismatch|handoff-commit-unavailable|remote-fetch|candidate-objects|isolated-checkout|remote-clone|atomic-switch|candidate-validation|state-commit|helper-refresh)
                 printf 'pull.last_phase=%s\n' "$pull_phase" ;;
             *) printf 'pull.last_phase=unknown\n' ;;
         esac
@@ -180,6 +181,45 @@ show_checkout_receipt_consistency() {
     printf 'pull.current_receipt_relation=%s\n' "$current_result"
     printf 'pull.helpers_receipt_relation=%s\n' "$helper_result"
 }
+show_checkout_dirty_state() {
+    # The verified boot and Pull both refuse a dirty checkout. Report the
+    # dirty state itself: the diagnostic must name it instead of only
+    # showing a clean SHA and an opaque pull phase.
+    if [ ! -d "$WORKTREE/.git" ] || [ ! -x /usr/bin/git ] || [ "$sha" = unavailable ]; then
+        printf 'checkout.dirty=unavailable\n'
+        printf 'checkout.dirty_files=unavailable\n'
+        printf 'checkout.dirty_untracked=unavailable\n'
+        printf 'checkout.dirty_patch=unavailable\n'
+        printf 'checkout.dirty_snapshot_dir=%s\n' "$DIRTY_CHECKOUT_DIR"
+        return 0
+    fi
+    dirty_status=$(/usr/bin/git -C "$WORKTREE" status --porcelain=v1 2>/dev/null || true)
+    if [ -z "$dirty_status" ]; then
+        printf 'checkout.dirty=no\n'
+        printf 'checkout.dirty_files=0\n'
+        printf 'checkout.dirty_untracked=0\n'
+    else
+        printf 'checkout.dirty=yes\n'
+        dirty_total=$(printf '%s\n' "$dirty_status" | /bin/busybox wc -l | /bin/busybox tr -d ' ' || true)
+        dirty_untracked=$(printf '%s\n' "$dirty_status" | /bin/busybox grep -c '^??' || true)
+        dirty_untracked=$(printf '%s' "$dirty_untracked" | /bin/busybox tr -d ' ' || true)
+        case "$dirty_total" in ''|*[!0-9]*) dirty_total= ;; esac
+        case "$dirty_untracked" in ''|*[!0-9]*) dirty_untracked= ;; esac
+        if [ -z "$dirty_total" ] || [ -z "$dirty_untracked" ]; then
+            printf 'checkout.dirty_files=unavailable\n'
+            printf 'checkout.dirty_untracked=unavailable\n'
+        else
+            printf 'checkout.dirty_files=%s\n' "$((dirty_total - dirty_untracked))"
+            printf 'checkout.dirty_untracked=%s\n' "$dirty_untracked"
+        fi
+    fi
+    if [ -f "$DIRTY_CHECKOUT_DIR/last-tracked-changes.patch" ] && [ ! -L "$DIRTY_CHECKOUT_DIR/last-tracked-changes.patch" ]; then
+        printf 'checkout.dirty_patch=present\n'
+    else
+        printf 'checkout.dirty_patch=absent\n'
+    fi
+    printf 'checkout.dirty_snapshot_dir=%s\n' "$DIRTY_CHECKOUT_DIR"
+}
 
 mark_if_log_contains() {
     name=$1
@@ -216,6 +256,7 @@ if [ "$(printf '%s' "$sha" | /bin/busybox wc -c)" -ne 40 ]; then sha=unavailable
 printf 'checkout.sha=%s\n' "$sha"
 show_cached_main
 show_checkout_receipt_consistency
+show_checkout_dirty_state
 show_fs root /
 show_fs state /state
 show_fs run /run

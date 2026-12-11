@@ -46,6 +46,20 @@ class NetworkBootstrapContractTest(unittest.TestCase):
         self.assertIn('"CONFIG_BASH_IS_NONE": "y"', builder)
         self.assertIn("unexpected applets expanded netbox surface", builder_lower)
 
+    def test_dhcp_script_clears_stale_lease_state(self):
+        dhcp = (NETWORK / "udhcpc.script").read_text(encoding="utf-8")
+        bound = dhcp.split("bound|renew)", 1)[1].split(";;", 1)[0]
+        deconfig = dhcp.split("deconfig)", 1)[1].split(";;", 1)[0]
+        self.assertIn('"$NETBOX" ifconfig "$interface" 0.0.0.0', bound)
+        self.assertLess(
+            bound.index('"$NETBOX" ifconfig "$interface" 0.0.0.0'),
+            bound.index('"$NETBOX" ifconfig "$interface" "$ip"'),
+        )
+        self.assertIn('while "$NETBOX" route del default dev "$interface"', deconfig)
+        self.assertIn(": > /etc/resolv.conf", deconfig)
+        self.assertIn('metric "$metric"', dhcp)
+        self.assertNotIn("break", bound)
+
     def test_runtime_sources_match_source_contract_hashes(self):
         runtime = SOURCE["runtime"]
         for path_key, hash_key in (("bring_up", "bring_up_sha256"), ("dhcp_script", "dhcp_script_sha256")):

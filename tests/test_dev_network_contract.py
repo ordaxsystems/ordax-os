@@ -204,7 +204,109 @@ class DevelopmentNetworkContractTest(unittest.TestCase):
         self.assertIn('if [ -r /dev/tty ] && /bin/busybox test -t 0 2>/dev/null; then', text)
         self.assertIn('exec /bin/busybox setsid -c /bin/sh', text)
         self.assertIn('exec /bin/busybox setsid /bin/sh', text)
-        self.assertIn("printf 'Rede:         ordax-network", text)
+        self.assertIn("say 'Rede:         ordax-network", text)
+
+    def test_mt76x2u_firmware_is_covered_by_mediatek_mt76x2e_option(self) -> None:
+        # Kernel 6.6 mt76x2u (usb_mcu.c, usb.c MODULE_FIRMWARE) requests
+        # mt7662.bin / mt7662_rom_patch.bin, the same two files the
+        # Buildroot MT76X2E option installs. No separate USB firmware
+        # option exists in Buildroot and none is needed; mt7662u.bin is
+        # never requested by the in-kernel driver.
+        fragment = (
+            ROOT / "bootstrap/independent-base/configs/wifi-hardware.fragment"
+        ).read_text(encoding="utf-8")
+        kernel = (
+            ROOT / "bootstrap/kernel/config/ordax.fragment"
+        ).read_text(encoding="utf-8")
+        text = NETWORK.read_text(encoding="utf-8")
+        self.assertEqual(
+            fragment.splitlines().count(
+                "BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT76X2E=y"
+            ),
+            1,
+        )
+        self.assertNotIn(
+            "BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT76X2U", fragment
+        )
+        self.assertIn("CONFIG_MT76x2U=m", kernel)
+        self.assertIn("mt76x2u", text)
+
+    def test_dhcp_client_stays_alive_to_renew_lease(self) -> None:
+        # udhcpc -q quits after the first lease, so a long-lived dev
+        # session would never renew it. The client must stay as a
+        # background daemon (tracked by pidfile) and a second run must
+        # reuse it instead of starting a duplicate client.
+        text = NETWORK.read_text(encoding="utf-8")
+        dhcp = text.split("\ntry_dhcp() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn(
+            'udhcpc -n -t 2 -T 2 -i "$iface" -s "$DHCP_SCRIPT" -p "$pidfile"',
+            dhcp,
+        )
+        self.assertNotIn("udhcpc -n -q", dhcp)
+        self.assertIn('live_udhcpc_pid "$iface"', dhcp)
+        self.assertIn('live_udhcpc_pid() {', text)
+        self.assertIn('pidfile=/run/ordax-udhcpc-"$iface".pid', text)
+        self.assertIn('stop_udhcpc_client() {', text)
+        wifi_client = text.split("\nstop_wifi_client() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("stop_udhcpc_client", wifi_client)
+        self.assertLess(
+            wifi_client.index("stop_udhcpc_client"),
+            wifi_client.index('ip addr flush dev "$wifi"'),
+        )
+
+    def test_mt76x2u_firmware_runtime_proof_script_is_pinned(self) -> None:
+        # The runtime proof (modinfo -F firmware + firmware file
+        # resolution on the built rootfs, live load check on the booted
+        # base) is a verifiable-by-reading artifact: pin its exact
+        # expectations so a future edit cannot silently widen them.
+        script = (
+            ROOT / "bootstrap/independent-base/prove_mt76x2u_firmware.sh"
+        ).read_text(encoding="utf-8")
+        self.assertIn("set -eu", script)
+        self.assertIn("modinfo -F firmware", script)
+        self.assertIn("mt7662.bin", script)
+        self.assertIn("mt7662_rom_patch.bin", script)
+        self.assertNotIn("mt7662u.bin", script)
+        self.assertIn("exit 2", script)
+        self.assertIn("mt7662.*failed", script)
+        self.assertIn("modprobe mt76x2u", script)
+        checklist = (
+            ROOT / "bootstrap/independent-base/prove-mt76x2u-firmware-checklist.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("prove_mt76x2u_firmware.sh", checklist)
+        self.assertIn("mt7662.bin", checklist)
+        self.assertIn("mt7662_rom_patch.bin", checklist)
+
+    def test_firmware_runtime_proof_script_is_syntactically_valid(self) -> None:
+        script = ROOT / "bootstrap/independent-base/prove_mt76x2u_firmware.sh"
+        subprocess.run(["/bin/sh", "-n", str(script)], check=True)
+
+    def test_early_return_adopts_orphan_lease_instead_of_exiting_without_a_renewing_client(self) -> None:
+        # have_ipv4 alone does not prove the lease is owned: the renewing
+        # daemon may have died (or the address may predate ordax-network),
+        # leaving an address that is never renewed. A re-run must attach
+        # a daemon to the addressed interface instead of exiting early,
+        # and must keep the working address (with a warning) when
+        # adoption fails instead of breaking connectivity.
+        text = NETWORK.read_text(encoding="utf-8")
+        helper = text.split("\nhave_live_dhcp_client() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('live_udhcpc_pid "$iface"', helper)
+        self.assertIn('ip -4 -o addr show dev "$iface" scope global', helper)
+        self.assertLess(
+            text.index("\nhave_live_dhcp_client() {"),
+            text.index('if [ "$force_choose" -eq 0 ] && have_ipv4; then'),
+        )
+        early = text.split(
+            'if [ "$force_choose" -eq 0 ] && have_ipv4; then', 1
+        )[1].split("finish_network existing", 1)[0]
+        self.assertIn("have_live_dhcp_client", early)
+        self.assertIn('try_dhcp "$iface"', early)
+        self.assertLess(
+            early.index("have_live_dhcp_client"),
+            early.index('try_dhcp "$iface"'),
+        )
+        self.assertIn("nenhum cliente DHCP vivo foi encontrado", early)
+        self.assertIn("rede ja disponivel", text)
 
 
 if __name__ == "__main__":
