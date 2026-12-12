@@ -338,7 +338,7 @@ class NativeAccountVaultTests(unittest.TestCase):
         self.assertIn("vault_path=ACCOUNT_VAULT_FILE", host)
         self.assertIn("self.server.account_gateway.unlock_local_session(secret)", host)
         self.assertIn("self.server.account_gateway.clear_local_session_vault()", host)
-        self.assertIn("if self.server.local_session_locked:\n                self._empty(423)", host)
+        self.assertIn("if getattr(self.server, \"local_session_locked\", False):", host)
         surface = (ROOT / "system" / "composition" / "native" / "main.mjs").read_text(encoding="utf-8")
         self.assertNotIn("session.vault", surface)
 
