@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 from pathlib import Path
 import unittest
 
@@ -146,6 +147,17 @@ class AreaTestsMatrixTests(unittest.TestCase):
         self.assertIn("python3 tools/ci/area_tests_run.py", text)
         self.assertIn("contents: read", text)
         self.assertNotIn("secrets.", text)
+        # A one-character typo in a pinned action SHA makes every matrix
+        # job fail at setup; the pin must match every other workflow.
+        pins = set()
+        for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
+            pins.update(
+                re.findall(
+                    r"actions/setup-python@([0-9a-f]{40})",
+                    workflow.read_text(encoding="utf-8"),
+                )
+            )
+        self.assertEqual(len(pins), 1, pins)
 
     def test_runner_expression_substitution(self):
         env = {"AREA_PR_BASE_SHA": "", "AREA_BEFORE": "abc123"}
