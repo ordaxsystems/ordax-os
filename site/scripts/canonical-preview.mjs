@@ -64,7 +64,7 @@ await build({configFile:false,root,plugins:[plugin,react(),tailwind()],
  resolve:{alias:{'@':resolve(root,'system/surface/workspace')}},
  build:{ssr:resolve(root,'site/scripts/canonical-preview-entry.tsx'),
  outDir:out,emptyOutDir:false,ssrEmitAssets:true,cssCodeSplit:false,
- rollupOptions:{output:{entryFileNames:'render.mjs'}}},logLevel:'warn'});
+ rollupOptions:{output:{entryFileNames:'render.mjs',inlineDynamicImports:true}}},logLevel:'warn'});
 const {renderMeridianPresentation}=await import(pathToFileURL(resolve(out,'render.mjs')).href);
 const preview=renderMeridianPresentation();
 await rm(resolve(out,'render.mjs'));
