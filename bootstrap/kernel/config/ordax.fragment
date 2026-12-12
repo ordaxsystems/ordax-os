@@ -499,6 +499,7 @@ CONFIG_LEDS_CLASS_MULTICOLOR=m
 # *::kbd_backlight LEDs never exist and brightness is firmware-fixed.
 # Built-in like the touch drivers: no coldplug claim needed.
 CONFIG_BACKLIGHT_CLASS_DEVICE=y
+CONFIG_X86_PLATFORM_DEVICES=y
 CONFIG_ACPI_WMI=y
 CONFIG_DELL_SMBIOS=y
 CONFIG_INPUT=y

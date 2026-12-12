@@ -110,11 +110,11 @@ class BrowserDownloadNativeTests(unittest.TestCase):
             self.assertEqual(host.events[-1]["status"],"downloading")
             item=host.downloads[id]
             self.assertTrue(item["path"].startswith(os.path.join(root,"Downloads")+"/"))
-            Path(item["path"]).write_bytes(b"okay")
+            Path(item["path"]).write_bytes(b"okay" + b"!" * 26)
             d.emit("created-destination",d.destination)
             d.emit("finished")
             self.assertEqual(host.events[-1]["status"],"saved")
-            self.assertEqual(Path(item["path"]).read_bytes(),b"okay")
+            self.assertEqual(Path(item["path"]).read_bytes(),b"okay" + b"!" * 26)
             self.assertEqual(len(host.downloads),0)
 
     def test_reject_untrusted_download_sources_and_excess_count(self):
