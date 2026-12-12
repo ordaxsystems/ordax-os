@@ -352,6 +352,7 @@ def inspect_rootfs_tar(rootfs_tar: Path, source: dict) -> dict:
         if path in {
             "usr/bin/cage", "usr/bin/python3", "usr/bin/Xwayland",
             "usr/bin/grim", "usr/bin/wlrctl", "usr/bin/wtype",
+            "usr/bin/wf-recorder",
             "usr/bin/seatd-launch", "sbin/udevd", "bin/busybox",
             "bin/sh", "bin/mount", "bin/umount",
         } and target.mode & 0o111 == 0:
@@ -401,6 +402,7 @@ GRAPHICAL_KCONFIG_REQUIRED = (
         "BR2_PACKAGE_ORDAX_WLRCTL=y",
         "BR2_PACKAGE_ORDAX_WTYPE=y",
         "BR2_PACKAGE_ORDAX_WL_CLIPBOARD=y",
+        "BR2_PACKAGE_ORDAX_WF_RECORDER=y",
         "BR2_PACKAGE_WEBKITGTK=y",
         "BR2_PACKAGE_WEBKITGTK_WAYLAND=y",
         "BR2_PACKAGE_LIBGTK3=y",

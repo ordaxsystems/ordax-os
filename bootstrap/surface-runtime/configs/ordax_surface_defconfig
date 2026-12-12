@@ -73,14 +73,21 @@ BR2_PACKAGE_XWAYLAND=y
 BR2_PACKAGE_SEATD=y
 BR2_PACKAGE_SEATD_DAEMON=y
 BR2_PACKAGE_CAGE=y
-# grim/wlrctl/wtype/wl-clipboard are absent from pinned Buildroot 2026.08,
-# vendored as a Buildroot external tree (bootstrap/surface-runtime/external,
-# pinned upstream + sha256 + license per package) for the MCP
-# screenshot/click/key/type_text tools and the system clipboard.
+# grim/wlrctl/wtype/wl-clipboard/wf-recorder are absent from pinned
+# Buildroot 2026.08, vendored as a Buildroot external tree
+# (bootstrap/surface-runtime/external, pinned upstream + sha256 +
+# license per package) for the MCP screenshot/click/key/type_text
+# tools, the system clipboard and owner screen recording.
+# wf-recorder's default codec is libx264: ffmpeg GPL + x264 verified
+# in pinned Buildroot (ffmpeg.mk enables libx264 only with both).
+BR2_PACKAGE_FFMPEG=y
+BR2_PACKAGE_FFMPEG_GPL=y
+BR2_PACKAGE_X264=y
 BR2_PACKAGE_ORDAX_GRIM=y
 BR2_PACKAGE_ORDAX_WLRCTL=y
 BR2_PACKAGE_ORDAX_WTYPE=y
 BR2_PACKAGE_ORDAX_WL_CLIPBOARD=y
+BR2_PACKAGE_ORDAX_WF_RECORDER=y
 BR2_PACKAGE_DEJAVU=y
 BR2_PACKAGE_HICOLOR_ICON_THEME=y
 BR2_PACKAGE_SHARED_MIME_INFO=y

@@ -200,7 +200,7 @@ export function createOwnerLocalInstallPort(windowRef = globalThis.window) {
   });
 }
 
-// Owner-direct system ports: terminal, backup/restore, clipboard,
+// Owner-direct system ports: terminal, backup/restore, clipboard, media,
 // Secure Boot status and local-app inventory. No account/entitlement gate;
 // the loopback host is the authority and fails honestly when unavailable.
 async function ownerJson(windowRef, path, body) {
@@ -233,6 +233,15 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       clear: () => ownerJson(windowRef, "/__ordax/native/clipboard", { action: "clear" }),
     }),
     secureBoot: () => ownerJson(windowRef, "/__ordax/native/secure-boot"),
+    media: Object.freeze({
+      inventory: () => ownerJson(windowRef, "/__ordax/native/owner-media"),
+      screenshot: (filename) => ownerJson(windowRef, "/__ordax/native/owner-media", { action: "screenshot", filename }),
+      recordStart: (filename) => ownerJson(windowRef, "/__ordax/native/owner-media", { action: "record-start", filename }),
+      recordStop: () => ownerJson(windowRef, "/__ordax/native/owner-media", { action: "record-stop" }),
+      shareStart: (directory) => ownerJson(windowRef, "/__ordax/native/owner-media", { action: "share-start", directory }),
+      shareStop: () => ownerJson(windowRef, "/__ordax/native/owner-media", { action: "share-stop" }),
+      appUpdates: () => ownerJson(windowRef, "/__ordax/native/owner-media", { action: "app-updates" }),
+    }),
     localApps: Object.freeze({
       list: () => ownerJson(windowRef, "/__ordax/native/store-local-apps"),
       uninstall: (appId) => ownerJson(windowRef, "/__ordax/native/store-local-uninstall", { appId }),

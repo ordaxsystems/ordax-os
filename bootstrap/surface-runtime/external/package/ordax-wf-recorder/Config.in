@@ -1,0 +1,14 @@
+config BR2_PACKAGE_ORDAX_WF_RECORDER
+	bool "ordax-wf-recorder (vendored wf-recorder screen recording)"
+	depends on BR2_PACKAGE_WAYLAND
+	depends on BR2_PACKAGE_MESA3D_GBM
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	select BR2_PACKAGE_FFMPEG
+	select BR2_PACKAGE_LIBDRM
+	help
+	  Vendored wf-recorder 0.6.0 (MIT): wlr-screencopy screen
+	  recording client for the owner media controls. Absent from
+	  pinned Buildroot 2026.08 (verified against the pinned
+	  tarball: no package/wf-recorder); upstream pinned in
+	  ordax-wf-recorder.mk. Default codec libx264 needs
+	  BR2_PACKAGE_FFMPEG_GPL + BR2_PACKAGE_X264 in the defconfig.

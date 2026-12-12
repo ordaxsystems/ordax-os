@@ -1,4 +1,4 @@
-"""Vendored grim/wtype/wlrctl/wl-clipboard Buildroot external package contract."""
+"""Vendored grim/wtype/wlrctl/wl-clipboard/wf-recorder external package contract."""
 import json
 import re
 import unittest
@@ -15,6 +15,11 @@ PKGS = {
     # against the pinned tarball), so it is vendored like the others.
     "ordax-wl-clipboard": (
         "ORDAX_WL_CLIPBOARD", "2.3.0", "GPL-3.0+", "COPYING", ("wl-copy", "wl-paste"),
+    ),
+    # wf-recorder is absent from pinned Buildroot 2026.08 (verified
+    # against the pinned tarball: no package/wf-recorder).
+    "ordax-wf-recorder": (
+        "ORDAX_WF_RECORDER", "0.6.0", "MIT", "LICENSE", ("wf-recorder",),
     ),
 }
 
@@ -52,7 +57,7 @@ class VendoredWaylandTools(unittest.TestCase):
         # External tree must reach both defconfig and build make calls.
         self.assertEqual(build.count("BR2_EXTERNAL="), 2)
         # No invented upstream Buildroot symbols.
-        self.assertNotRegex(defconfig, r"(?m)^BR2_PACKAGE_(GRIM|WLRCTL|WTYPE|WL_CLIPBOARD)=y$")
+        self.assertNotRegex(defconfig, r"(?m)^BR2_PACKAGE_(GRIM|WLRCTL|WTYPE|WL_CLIPBOARD|WF_RECORDER)=y$")
 
 
 if __name__ == "__main__":

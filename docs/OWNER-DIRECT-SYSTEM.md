@@ -1,7 +1,8 @@
 # Owner-direct system tools (sem barreiras)
 
 O pendrive do dono é ferramenta direta: terminal, backup/restore do
-`state/`, clipboard do sistema, Secure Boot informativo e apps locais
+`state/`, clipboard do sistema, mídia/captura/compartilhamento LAN, Secure Boot
+informativo e apps locais
 funcionam sem conta, sem entitlement e sem authority de catálogo. O host
 loopback (`native_host_server.py`) é a autoridade; falha é honesta e
 nomeada, nunca sucesso fingido.
@@ -13,6 +14,8 @@ nomeada, nunca sucesso fingido.
 | `POST /__ordax/native/terminal` | `{command}` → `{stdout, stderr, exitCode}` (30s, saída limitada). UI clicável/OSK na janela Sistema. |
 | `POST /__ordax/native/owner-backup` | `{action: export\|inspect\|restore, archive?}`. Export grava `state/ordax/backups/ordax-state-*.tar.gz` 0600 com manifesto sha256 (inclui chave/Wi-Fi/dados; exclui caches/tmp). Restore valida hash/traversal antes de tocar o destino e guarda rollback. Sem senha obrigatória — guarde o arquivo como guarda a chave. |
 | `GET/POST /__ordax/native/clipboard` | GET devolve status+texto; POST `{text}` copia, `{action:"clear"}` limpa. Backend Wayland `wl-copy`/`wl-paste` (vendorizado, cage expõe data-control); sem sessão/provider, `503` com `reason`. |
+| `GET /__ordax/native/owner-media` | Inventário câmera/microfone/alto-falantes (`/dev/video*`, ALSA pcm). |
+| `POST /__ordax/native/owner-media` | `{action: screenshot\|record-start\|record-stop\|share-start\|share-stop\|app-updates}`. Capturas em `state/ordax/captures/` (grim/wf-recorder vendorizados); share LAN somente leitura com token em `state/ordax/shared/` (ou diretório dentro do state); ferramenta ausente = erro nomeado. |
 | `GET /__ordax/native/secure-boot` | `enabled\|disabled\|unknown` via efivars, `blocksBoot:false` sempre. Imagem atual não assinada: ver `USB-DEV-IMAGE.md` § Secure Boot. |
 | `POST /__ordax/native/store-local-install` | Checkout `checkout:system/apps/<id>`, caminho local ou URL http/https `.zip`/`.tar.gz`, sempre `verified:false` + aviso. |
 | `GET /__ordax/native/store-local-apps` | Lista apps locais instalados (recibo ou não). |
@@ -24,7 +27,8 @@ nomeada, nunca sucesso fingido.
 - `system/surface/runtime/owner_local_apps.py`
 - `system/surface/runtime/system_clipboard.py` + `system/surface/workspace/lib/clipboard.mjs` (`copyText`/`pasteText`)
 - `system/surface/runtime/secure_boot_status.py`
-- `system/surface/ui/terminal-controls.mjs`
+- `system/surface/runtime/owner_media_share.py`
+- `system/surface/ui/terminal-controls.mjs` + `owner-media-controls.mjs` (labels `terminal.*`/`media.*` no catálogo i18n, 5 locales)
 - Portas JS: `createOwnerSystemPorts` em `system/composition/native/owner-direct.mjs`
 
 Prova física (clipboard no cage, terminal no notebook, restore em stick

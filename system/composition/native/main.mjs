@@ -177,6 +177,7 @@ import { mountNativeDesktopIntelligenceMcp } from "../../adapters/native/desktop
 import { mountSystemTrayQuickPanels } from "../../surface/ui/system-tray-quick-panels.mjs";
 import { mountUpdateControls } from "../../surface/ui/update-controls.mjs";
 import { mountTerminalControls } from "../../surface/ui/terminal-controls.mjs";
+import { mountOwnerMediaControls } from "../../surface/ui/owner-media-controls.mjs";
 
 async function optionalNativeProbe(label, factory) {
   try {
@@ -1304,16 +1305,14 @@ async function start() {
   const mountTerminalWhenReady = () => {
     const slot = root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
     if (!slot || terminalControls) return;
-    const labels = {
-      "terminal.title": "Terminal", "terminal.description": "Comandos do dono, sem conta. Toque num comando ou digite.",
-      "terminal.outputLabel": "Saída do terminal", "terminal.commonCommands": "Comandos comuns",
-      "terminal.inputLabel": "Comando", "terminal.placeholder": "digite um comando…",
-    };
+    // Labels from the i18n catalog (terminal.*/media.*, 5 locales).
+    const translate = (id, params) => surface.localization.translate(id, params);
     terminalControls = mountTerminalControls(slot, {
       documentObject: root.ownerDocument,
       port: ownerSystemPorts?.terminal ?? null,
-      translate: (id) => labels[id] ?? surface.localization.translate(id),
+      translate,
     });
+    mountOwnerMediaControls(slot, { documentObject: root.ownerDocument, translate });
   };
   mountTerminalWhenReady();
   const terminalObserver = new MutationObserver(mountTerminalWhenReady);

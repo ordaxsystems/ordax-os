@@ -117,6 +117,14 @@ from owner_state_backup import (
 )
 from secure_boot_status import secure_boot_status
 from owner_devices import installer_plan, owner_devices, print_text
+from owner_media_share import (
+    LanShare,
+    OwnerMediaError,
+    ScreenRecorder,
+    capture_screenshot,
+    check_app_updates,
+    media_inventory,
+)
 from system_clipboard import SystemClipboardError, WaylandSystemClipboard
 
 SESSION_PATH = "/__ordax/native/session"
@@ -204,6 +212,7 @@ SECURE_BOOT_PATH = "/__ordax/native/secure-boot"
 OWNER_DEVICES_PATH = "/__ordax/native/owner-devices"
 OWNER_PRINTER_PATH = "/__ordax/native/owner-printer"
 OWNER_INSTALLER_PLAN_PATH = "/__ordax/native/owner-installer-plan"
+OWNER_MEDIA_PATH = "/__ordax/native/owner-media"
 # Owner subject derives from the seeded stick key hash, never the raw key.
 # Host-side path first, then the same file seen from the runtime chroot.
 OWNER_MCP_KEY_FILES = ("/state/ordax/mcp/key", "/ordax/state/ordax/mcp/key")
@@ -505,6 +514,62 @@ def run_owner_terminal(command, *, cwd=None, timeout_seconds=30):
             "stderr": "tempo esgotado (30s)",
             "exitCode": 124,
         }
+
+
+def _owner_media_action(server, payload) -> dict:
+    """Owner media actions: screenshot/recording/LAN share/app updates.
+
+    Captures land in ``<state>/ordax/captures``; the LAN share serves
+    ``<state>/ordax/shared`` unless the owner names another directory
+    inside the state roots. Recorder/share live on the server object
+    so start/stop pair across requests. Every absent tool/device is a
+    named OwnerMediaError, never a fake success.
+    """
+    if not isinstance(payload, dict):
+        raise OwnerMediaError("owner-media-request-invalid", 400)
+    state_root = _owner_state_root(server)
+    captures = state_root / "ordax" / "captures"
+    action = payload.get("action")
+    if action == "screenshot":
+        return capture_screenshot(
+            captures, filename=payload.get("filename") or "screenshot.png")
+    if action == "record-start":
+        recorder = getattr(server, "owner_screen_recorder", None)
+        if recorder is None:
+            recorder = ScreenRecorder(captures)
+            server.owner_screen_recorder = recorder
+        return recorder.start(payload.get("filename") or "recording.mp4")
+    if action == "record-stop":
+        recorder = getattr(server, "owner_screen_recorder", None)
+        if recorder is None:
+            raise OwnerMediaError("screen-recording-not-running", 409)
+        return recorder.stop()
+    if action == "share-start":
+        share = getattr(server, "owner_lan_share", None)
+        if share is not None and share.thread is not None:
+            return share.start()
+        directory = payload.get("directory")
+        if directory is None:
+            target = state_root / "ordax" / "shared"
+            target.mkdir(parents=True, exist_ok=True)
+        elif isinstance(directory, str) and _within_roots(
+                Path(directory),
+                tuple(getattr(server, "owner_state_roots", OWNER_STATE_ROOTS))):
+            target = Path(directory)
+        else:
+            raise OwnerMediaError("lan-share-directory-outside-state", 403)
+        share = LanShare(target)
+        server.owner_lan_share = share
+        return share.start()
+    if action == "share-stop":
+        share = getattr(server, "owner_lan_share", None)
+        if share is None or share.thread is None:
+            raise OwnerMediaError("lan-share-not-running", 409)
+        return share.stop()
+    if action == "app-updates":
+        apps = list_local_apps(server.component_slot_root)["apps"]
+        return check_app_updates(apps)
+    raise OwnerMediaError("owner-media-action-invalid", 400)
 
 
 def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> dict:
@@ -4703,7 +4768,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(reply.status, payload)
             return
-        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, OWNER_DEVICES_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
+        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, OWNER_DEVICES_PATH, OWNER_MEDIA_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
             self._empty(403)
             return
         if parsed_path.startswith(COMPONENT_MODULE_PREFIX) and self.client_address[0] != "127.0.0.1":
@@ -4764,6 +4829,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path == OWNER_DEVICES_PATH:
             self._write_json(200, owner_devices())
+            return
+        if parsed_path == OWNER_MEDIA_PATH:
+            self._write_json(200, media_inventory())
             return
         if parsed_path == SYSTEM_CLIPBOARD_PATH:
             clipboard = getattr(self.server, "system_clipboard", None) or WaylandSystemClipboard()
@@ -5551,7 +5619,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(200, result)
             return
-        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_INSTALLER_PLAN_PATH}:
+        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH}:
             if self.client_address[0] != "127.0.0.1":
                 self._empty(403); return
             payload = self._read_json_body(262144) or {}
@@ -5572,6 +5640,8 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 elif parsed_path == OWNER_INSTALLER_PLAN_PATH:
                     result = installer_plan(payload.get("device"))
                     self._write_json(200 if result.get("ok") else 422, result)
+                elif parsed_path == OWNER_MEDIA_PATH:
+                    self._write_json(200, _owner_media_action(self.server, payload))
                 elif parsed_path == TERMINAL_PATH:
                     self._write_json(200, run_owner_terminal(payload.get("command"), cwd=_owner_state_root(self.server)))
                 else:
@@ -5589,6 +5659,8 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         self._write_json(200 if result.get("ok") else 422, result)
                     else:
                         self._write_json(400, {"ok": False, "reason": "backup-action-invalid"})
+            except OwnerMediaError as exc:
+                self._write_json(exc.status, {"state": "error", "reason": exc.reason})
             except OwnerLocalAppError as exc:
                 self._write_json(exc.status, {"state": "error", "reason": exc.reason, "verified": False})
             except SystemClipboardError as exc:

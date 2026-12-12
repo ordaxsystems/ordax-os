@@ -287,8 +287,8 @@ test("catalog coverage reports exact translation separately from launch-complete
   for (const locale of ["es-ES", "de-DE", "fr-FR"]) {
     const coverage = surfaceCatalogCoverage(locale);
     assert.equal(coverage.complete, true, `${locale} has exact catalog coverage`);
-    assert.equal(coverage.translated, 2572, `${locale} includes every Surface and Meridian message`);
-    assert.equal(coverage.total, 2572, `${locale} matches the canonical message set`);
+    assert.equal(coverage.translated, 2622, `${locale} includes every Surface and Meridian message`);
+    assert.equal(coverage.total, 2622, `${locale} matches the canonical message set`);
   }
 });
 
