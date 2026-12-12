@@ -14,7 +14,7 @@ Production `publisherId` must be derived from the verified package/install owner
 
 ## State model
 
-The v1 app-facing model is a bounded key/value partition of opaque bytes with a partition-wide monotonic revision. Every mutation is compare-and-swap against that revision. Hard protocol ceilings are safety bounds, not subscription quotas; production quota policy remains an owner decision below those ceilings.
+The v1 app-facing model is a bounded key/value partition of opaque bytes with a partition-wide monotonic revision. Every mutation is compare-and-swap against that revision. Hard protocol ceilings are safety bounds, not subscription quotas. Owner profile decision: the in-memory store defaults to those ceilings themselves (64 MiB per partition, 4096 keys, 1 MiB per value) — there is no lower 8 MiB product quota barring the owner's own apps; the ceiling is the disk-fill protection. A caller may still pass a smaller explicit quota.
 
 The Native owner does **not** rewrite a whole app snapshot for each change. Each hashed app partition contains a small authoritative manifest plus immutable SHA-256 content-addressed blobs. A mutation writes and verifies the new blob first and commits only by atomically replacing the manifest. Unreferenced blobs or temp files left by an interrupted write are never authoritative and are collected on a later successful mutation.
 

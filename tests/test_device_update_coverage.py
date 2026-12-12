@@ -94,8 +94,8 @@ class DeviceUpdateCoverageTests(unittest.TestCase):
             contract["boot_policy"]["network_initialization_owner"],
             "bootstrap/dev-base/ordax-network",
         )
-        self.assertNotIn('for module in iwlwifi rtl8xxxu mt76x2u ath9k_htc', init)
-        self.assertIn('for module in iwlwifi rtl8xxxu mt76x2u ath9k_htc', network)
+        self.assertNotIn('for module in iwlwifi rtl8xxxu mt76x2u ath9k_htc mt76x0u mt7921e mt7921u rtw88_8822bu rtw88_8821cu rtw88_8723du rtw88_8822ce rtw88_8821ce', init)
+        self.assertIn('for module in iwlwifi rtl8xxxu mt76x2u ath9k_htc mt76x0u mt7921e mt7921u rtw88_8822bu rtw88_8821cu rtw88_8723du rtw88_8822ce rtw88_8821ce', network)
         self.assertIn("load_network_modules", network)
         self.assertIn('"$BIN_DIR/ordax-network" --init-hardware', init)
         self.assertIn("start_local_surface fast-graphical", init)

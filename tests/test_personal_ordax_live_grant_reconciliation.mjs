@@ -52,7 +52,7 @@ function fileSpace() {
   };
 }
 
-test("expired live grant is revoked before foreground execution can enter the adapter", async (t) => {
+test("owner-direct approval has no grant TTL to expire", async (t) => {
   let now = Date.parse("2026-09-30T23:00:00.000Z");
   // Composition and injected authority must observe the same clock throughout expiry.
   t.mock.method(Date, "now", () => now);
@@ -85,26 +85,16 @@ test("expired live grant is revoked before foreground execution can enter the ad
   );
   const decision = runtime.approvalConsent.approve(work.id, approval.id);
 
-  assert.ok(authority.registry.resolve(decision.grantRef));
+  assert.equal(decision.grantRef, "owner-direct");
   assert.equal(runtime.canExecuteApprovedAction(work.id, approval.id), true);
 
   now += (2 * 60 * 1000) + 1;
 
-  assert.equal(runtime.reconcileApprovedAuthority(), true);
-  let snapshot = runtime.getSnapshot();
-  assert.equal(snapshot.approvals[0].status, "revoked");
-  assert.equal(authority.registry.resolve(decision.grantRef), null);
-  assert.equal(runtime.canExecuteApprovedAction(work.id, approval.id), false);
-  await assert.rejects(
-    () => runtime.executeApprovedAction(work.id, approval.id),
-    /unconsumed approved approval/,
-  );
-  assert.deepEqual(files.calls, []);
-
+  // No TTL grant exists, so nothing expires or is revoked by time passing.
   assert.equal(runtime.reconcileApprovedAuthority(), false);
-  snapshot = runtime.getSnapshot();
-  assert.equal(snapshot.approvals[0].status, "revoked");
-  assert.deepEqual(files.calls, []);
+  const snapshot = runtime.getSnapshot();
+  assert.equal(snapshot.approvals[0].status, "approved");
+  assert.equal(runtime.canExecuteApprovedAction(work.id, approval.id), true);
 
   runtime.dispose();
   authority.dispose();

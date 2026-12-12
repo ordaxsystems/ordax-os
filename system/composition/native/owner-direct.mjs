@@ -1,0 +1,201 @@
+import { IDENTITY_SESSION_SCHEMA } from "../../contracts/identity-session.mjs";
+import {
+  SPACES_PORT_SCHEMA,
+  SPACES_SNAPSHOT_SCHEMA,
+  validateSpacesSnapshot,
+} from "../../contracts/spaces.mjs";
+import { classifyLocalInstallSource } from "../../services/apps/verified-external-app-catalog.mjs";
+
+// Owner-direct composition wiring (sem barreiras): the owner's stick is a
+// direct tool. Local Memory/sync, Spaces and Store install must never wait
+// for an account session or a server entitlement decision.
+//
+// Subject source, in order:
+// 1. `ownerSubjectId` published by the native host session endpoint
+//    (derived host-side from the seeded stick key hash; never the raw key).
+// 2. A stable locally persisted subject for this device profile, used only
+//    when the host reports the owner USB product mode. This keeps local
+//    coordination partitioned and durable without inventing an account.
+// Without either, owner-direct stays off and the signed-in path is unchanged.
+
+export const OWNER_DIRECT_SCHEMA = "ordax.native-owner-direct/1";
+const SESSION_ENDPOINT = "/__ordax/native/session";
+const LOCAL_INSTALL_ENDPOINT = "/__ordax/native/store-local-install";
+const SUBJECT_STORAGE_KEY = "ordax.owner-subject-id.v1";
+export const OWNER_LOCAL_SPACE_ID = "owner-local-personal";
+
+function boundedSubject(value) {
+  return typeof value === "string"
+    && value.trim().length > 0
+    && value.length <= 160
+    && !value.includes("\0")
+    ? value.trim()
+    : null;
+}
+
+function persistedLocalSubject(windowRef) {
+  try {
+    const storage = windowRef?.localStorage;
+    if (!storage) return null;
+    const existing = boundedSubject(storage.getItem(SUBJECT_STORAGE_KEY));
+    if (existing) return existing;
+    const uuid = windowRef.crypto?.randomUUID?.()
+      ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    const subject = `owner-local-${uuid}`;
+    storage.setItem(SUBJECT_STORAGE_KEY, subject);
+    return subject;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveOwnerDirectIdentity(windowRef = globalThis.window) {
+  const off = Object.freeze({
+    schema: OWNER_DIRECT_SCHEMA,
+    ownerDirect: false,
+    ownerSubjectId: null,
+    source: null,
+  });
+  if (!windowRef || typeof windowRef.fetch !== "function") return off;
+  let session;
+  try {
+    const response = await windowRef.fetch(SESSION_ENDPOINT, {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (!response?.ok) return off;
+    session = await response.json();
+  } catch {
+    return off;
+  }
+  const hostSubject = boundedSubject(session?.ownerSubjectId);
+  if (hostSubject) {
+    return Object.freeze({
+      schema: OWNER_DIRECT_SCHEMA,
+      ownerDirect: true,
+      ownerSubjectId: hostSubject,
+      source: "host-key-hash",
+    });
+  }
+  if (session?.productMode === "usb") {
+    const localSubject = persistedLocalSubject(windowRef);
+    if (localSubject) {
+      return Object.freeze({
+        schema: OWNER_DIRECT_SCHEMA,
+        ownerDirect: true,
+        ownerSubjectId: localSubject,
+        source: "device-local",
+      });
+    }
+  }
+  return off;
+}
+
+// Identity view for local-only consumers (Space selection/experience):
+// a real signed-in account always wins; signed-out on the owner's stick
+// presents the owner subject so local Spaces work without an account.
+// Account actions keep using the real identity session, never this view.
+export function createOwnerIdentitySession(identitySession, ownerSubjectId) {
+  const subject = boundedSubject(ownerSubjectId);
+  if (!subject) return identitySession;
+  const present = (snapshot) => (snapshot?.state === "signed-in"
+    ? snapshot
+    : Object.freeze({
+      state: "signed-in",
+      subjectId: subject,
+      displayName: "Dono",
+    }));
+  return Object.freeze({
+    schema: IDENTITY_SESSION_SCHEMA,
+    getSnapshot: () => present(identitySession.getSnapshot()),
+    subscribe(listener) {
+      listener(present(identitySession.getSnapshot()));
+      return identitySession.subscribe((snapshot) => listener(present(snapshot)));
+    },
+  });
+}
+
+// Spaces catalog with a local fallback: account Spaces when the account
+// catalog is ready; otherwise one local personal Space owned by the owner
+// subject, so create/select/use never require sign-in on the stick.
+export function createOwnerSpacesCatalog(accountSpaces, ownerSubjectId) {
+  const subject = boundedSubject(ownerSubjectId);
+  if (!subject) return accountSpaces;
+  const localSnapshot = () => validateSpacesSnapshot({
+    schema: SPACES_SNAPSHOT_SCHEMA,
+    state: "ready",
+    spaces: [{
+      schema: SPACES_PORT_SCHEMA,
+      id: OWNER_LOCAL_SPACE_ID,
+      name: "Pessoal",
+      kind: "personal",
+      state: "active",
+      ownerId: subject,
+      profilePack: null,
+    }],
+  });
+  const present = (snapshot) => (snapshot?.state === "ready" && snapshot.spaces.length > 0
+    ? snapshot
+    : localSnapshot());
+  return Object.freeze({
+    schema: SPACES_PORT_SCHEMA,
+    // True while only the local fallback Space is visible; composition
+    // must still refresh the account catalog after sign-in.
+    get ownerLocalFallback() {
+      const snapshot = accountSpaces.getSnapshot();
+      return !(snapshot?.state === "ready" && snapshot.spaces.length > 0);
+    },
+    getSnapshot: () => present(accountSpaces.getSnapshot()),
+    subscribe(listener) {
+      listener(present(accountSpaces.getSnapshot()));
+      return accountSpaces.subscribe((snapshot) => listener(present(snapshot)));
+    },
+    async refresh() {
+      try {
+        return present(await accountSpaces.refresh());
+      } catch {
+        return localSnapshot();
+      }
+    },
+    reset() {
+      accountSpaces.reset?.();
+    },
+    dispose() {
+      accountSpaces.dispose?.();
+    },
+  });
+}
+
+// Store owner-local install port: checkout app, local path or local URL,
+// always with the unverified warning acknowledged by the UI. The host owns
+// the actual install; a missing host endpoint fails honestly, never fakes
+// an installed state.
+export function createOwnerLocalInstallPort(windowRef = globalThis.window) {
+  if (!windowRef || typeof windowRef.fetch !== "function") return null;
+  return Object.freeze({
+    async install(request) {
+      const classified = classifyLocalInstallSource(request?.source);
+      const response = await windowRef.fetch(LOCAL_INSTALL_ENDPOINT, {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          appId: typeof request?.appId === "string" ? request.appId : null,
+          source: classified.source,
+          kind: classified.kind,
+          verified: false,
+          warning: classified.warning,
+          warningAcknowledged: request?.warningAcknowledged === true,
+        }),
+      });
+      if (!response?.ok) {
+        throw new Error(
+          `Owner local install unavailable on this host: HTTP ${response?.status ?? "unknown"}`,
+        );
+      }
+      return response.json();
+    },
+  });
+}

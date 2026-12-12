@@ -141,15 +141,141 @@ const UPDATE_DIAGNOSTIC_MESSAGE_IDS = Object.freeze({
   "pull-helper-refresh-failed": "system.updates.diagnostic.helpers",
   "helper-refresh-failed": "system.updates.diagnostic.helpers",
   "remote-check-failed": "system.updates.diagnostic.remoteCheck",
+  // Supervisor classification tokens (remote-check-<reason>): every one
+  // maps to the human remote-check explanation; pt-BR gets the specific
+  // cause below. Raw token stays in technical detail only.
+  "remote-check-dns": "system.updates.diagnostic.remoteCheck",
+  "remote-check-tls": "system.updates.diagnostic.remoteCheck",
+  "remote-check-repository-not-found": "system.updates.diagnostic.remoteCheck",
+  "remote-check-rate-limited": "system.updates.diagnostic.remoteCheck",
+  "remote-check-auth": "system.updates.diagnostic.remoteCheck",
+  "remote-check-http-error": "system.updates.diagnostic.remoteCheck",
+  "remote-check-timeout": "system.updates.diagnostic.remoteCheck",
+  "remote-check-connectivity": "system.updates.diagnostic.remoteCheck",
+  "remote-check-transport": "system.updates.diagnostic.gitUnavailable",
+  "remote-check-runtime-unavailable": "system.updates.diagnostic.gitUnavailable",
+  "remote-check-disk-full": "system.updates.diagnostic.generic",
+  "remote-check-unknown": "system.updates.diagnostic.remoteCheck",
   "git-unavailable": "system.updates.diagnostic.gitUnavailable",
   "local-edits-pending": "system.updates.diagnostic.localEdits",
   "update-state-unavailable": "system.updates.diagnostic.stateUnavailable",
+  "reload-health-timeout": "system.updates.diagnostic.generic",
 });
 
 function updateDiagnosticMessageId(lastError) {
   if (!lastError) return null;
   return UPDATE_DIAGNOSTIC_MESSAGE_IDS[lastError]
     ?? "system.updates.diagnostic.generic";
+}
+
+// Specific pt-BR cause for each Supervisor remote-check classification.
+// Other locales keep the catalog explanation above until translated.
+const REMOTE_CHECK_REASON_TEXT_PT_BR = Object.freeze({
+  dns: "Não foi possível resolver o endereço da fonte de atualização (DNS). Verifique a rede e tente de novo; a entrega atual segue funcionando.",
+  tls: "A conexão segura com a fonte de atualização falhou (certificado/TLS) — geralmente relógio errado. O relógio se acerta sozinho com rede; tente de novo em instantes.",
+  "repository-not-found": "A fonte de atualização não foi encontrada (repositório/URL). A entrega atual segue funcionando.",
+  "rate-limited": "A fonte de atualização limitou as consultas por enquanto. Tente de novo mais tarde; a entrega atual segue funcionando.",
+  auth: "A fonte de atualização recusou o acesso (autenticação). A entrega atual segue funcionando.",
+  "http-error": "A fonte de atualização respondeu com erro do servidor. Tente de novo mais tarde; a entrega atual segue funcionando.",
+  timeout: "A consulta à fonte de atualização demorou demais e foi interrompida. Verifique a rede e tente de novo.",
+  connectivity: "Sem caminho de rede até a fonte de atualização. Verifique a conexão Wi-Fi e tente de novo.",
+  transport: "O transporte seguro de atualização não está disponível neste momento. A entrega atual segue funcionando.",
+  "runtime-unavailable": "O componente que consulta atualizações não está montado agora. A entrega atual segue funcionando; reiniciar pode resolver.",
+  "disk-full": "Sem espaço livre para baixar a atualização. Libere espaço e tente de novo.",
+  unknown: "Não foi possível consultar a fonte de atualização. Verifique a rede e tente de novo; a entrega atual segue funcionando.",
+  failed: "Não foi possível consultar a fonte de atualização. Verifique a rede e tente de novo; a entrega atual segue funcionando.",
+});
+
+function remoteCheckReasonOf(snapshot) {
+  if (typeof snapshot?.remoteCheckReason === "string" && snapshot.remoteCheckReason) {
+    return snapshot.remoteCheckReason;
+  }
+  const lastError = snapshot?.lastError ?? "";
+  return lastError.startsWith("remote-check-")
+    ? lastError.slice("remote-check-".length)
+    : "";
+}
+
+
+// Dev Base resolution (dev-base-resolution.json, written by dev_channel.py
+// beside the candidate cache): how long a Base request has waited and why
+// the chosen artifact differs from the request. The host snapshot does not
+// expose it yet; read defensively so the page lights up the moment the host
+// publishes baseResolution/devBaseResolution, and stays silent until then.
+const BASE_RESOLUTION_REASON_TEXT_PT_BR = Object.freeze({
+  "exact-commit-published": "Base exata do commit pedido publicada.",
+  "exact-commit-cached": "Base exata do commit pedido já estava no aparelho.",
+  "exact-unpublished-compatible-ancestor": "O commit pedido ainda não tem Base publicada; usando a Base compatível mais recente anterior a ele.",
+  "exact-unpublished-newer-published": "O commit pedido ainda não tem Base publicada; usando a Base publicada mais nova que já contém a mudança.",
+  "exact-unpublished-latest-published": "O commit pedido ainda não tem Base publicada; usando a Base publicada mais recente conhecida.",
+});
+
+function baseResolutionOf(snapshot) {
+  const raw = snapshot?.baseResolution ?? snapshot?.devBaseResolution ?? null;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const sha = (value) => (typeof value === "string" && /^[0-9a-f]{40}$/.test(value) ? value : null);
+  const requested = sha(raw.requested_source_commit ?? raw.requestedSourceCommit);
+  const chosen = sha(raw.source_commit ?? raw.sourceCommit);
+  const relation = typeof raw.relation === "string" ? raw.relation : "";
+  const reason = typeof raw.reason === "string" ? raw.reason : "";
+  const age = Number.isSafeInteger(raw.age_seconds) && raw.age_seconds >= 0
+    ? raw.age_seconds
+    : Number.isSafeInteger(raw.ageSeconds) && raw.ageSeconds >= 0 ? raw.ageSeconds : null;
+  if (!requested && !chosen && !relation && !reason && age === null) return null;
+  return { requested, chosen, relation, reason, ageSeconds: age, waiting: raw.waiting === true || chosen === null };
+}
+
+function formatBaseResolutionAge(ageSeconds, locale) {
+  if (ageSeconds === null) return null;
+  const pt = String(locale ?? "").toLowerCase().startsWith("pt");
+  if (ageSeconds < 90) return pt ? "há menos de 2 minutos" : "for under 2 minutes";
+  const minutes = Math.round(ageSeconds / 60);
+  if (minutes < 90) return pt ? `há ${minutes} min` : `for ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return pt ? `há ${hours} h` : `for ${hours} h`;
+  const days = Math.round(hours / 24);
+  return pt ? `há ${days} dias` : `for ${days} days`;
+}
+
+function baseResolutionText(resolution, locale) {
+  if (!resolution) return null;
+  const pt = String(locale ?? "").toLowerCase().startsWith("pt");
+  const reasonText = pt
+    ? BASE_RESOLUTION_REASON_TEXT_PT_BR[resolution.reason]
+      ?? (resolution.waiting
+        ? "Aguardando uma Base publicada para o commit pedido."
+        : "Base resolvida para o commit pedido.")
+    : (resolution.waiting
+      ? "Waiting for a published Base for the requested commit."
+      : "Base resolved for the requested commit.");
+  const ageText = formatBaseResolutionAge(resolution.ageSeconds, locale);
+  const waitingText = resolution.waiting && ageText
+    ? (pt ? ` Pedido aguardando ${ageText}.` : ` Request waiting ${ageText}.`)
+    : "";
+  return `${reasonText}${waitingText}`;
+}
+
+function updateDiagnosticText(snapshot, locale, t) {
+  const reason = remoteCheckReasonOf(snapshot);
+  if (reason && String(locale ?? "").toLowerCase().startsWith("pt")) {
+    return REMOTE_CHECK_REASON_TEXT_PT_BR[reason]
+      ?? REMOTE_CHECK_REASON_TEXT_PT_BR.unknown;
+  }
+  const messageId = updateDiagnosticMessageId(snapshot?.lastError);
+  return messageId ? t(messageId) : null;
+}
+
+function formatOverviewTimeWithSeconds(value, locale, timeZone) {
+  if (typeof value !== "string" || !value || value === "unknown") return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat(locale, {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(date);
 }
 
 function overviewUpdateStatusMessageId(status) {
@@ -864,13 +990,30 @@ export function mountSystemOverviewControls(
       );
       section.append(markSurfaceFeedback(result, manualUpdateResult.ok ? "information" : "attention"));
     }
+    if (!manualUpdateResult && updateSnapshot.manualCheckCompletedAt) {
+      const completedAt = formatOverviewTimeWithSeconds(
+        updateSnapshot.manualCheckCompletedAt, locale, regionalTimeZone(),
+      );
+      if (completedAt) {
+        const ok = !alerting;
+        const result = node(
+          documentObject, "p",
+          ok ? "ordax-system-message" : "ordax-system-warning",
+          t(ok
+            ? "system.updates.manual.resultOk"
+            : "system.updates.manual.resultFailed", { value: completedAt }),
+        );
+        section.append(markSurfaceFeedback(result, ok ? "information" : "attention"));
+      }
+    }
 
     const updateReasonMessageId = updateDiagnosticMessageId(updateSnapshot.lastError);
-    if (updateReasonMessageId) {
+    const updateReasonText = updateDiagnosticText(updateSnapshot, locale, t);
+    if (updateReasonText) {
       const explanation = node(
         documentObject, "p",
         alerting ? "ordax-system-warning" : "ordax-system-message",
-        t(updateReasonMessageId),
+        updateReasonText,
       );
       section.append(markSurfaceFeedback(explanation, alerting ? "attention" : "information"));
     }
@@ -919,7 +1062,7 @@ export function mountSystemOverviewControls(
       addFact(t("system.updates.fact.checkedAt"), formatTimestamp(updateSnapshot.checkedAt));
     }
     if (updateSnapshot.lastError) {
-      addFact(t("system.updates.fact.diagnostic"), t(updateReasonMessageId));
+      addFact(t("system.updates.fact.diagnostic"), updateReasonText ?? t(updateReasonMessageId));
     }
     if (updateSnapshot.lastAppliedAt !== "unknown") {
       addFact(t("system.updates.fact.lastApplied"), formatTimestamp(updateSnapshot.lastAppliedAt));
@@ -940,6 +1083,17 @@ export function mountSystemOverviewControls(
         addFact(t("system.updates.fact.baseCandidate"), shortSha(updateSnapshot.baseUpdateSha));
       }
     }
+    const baseResolution = baseResolutionOf(updateSnapshot);
+    const baseResolutionLabel = baseResolutionText(baseResolution, locale);
+    if (baseResolutionLabel) {
+      addFact(
+        String(locale ?? "").toLowerCase().startsWith("pt") ? "Base do sistema" : "System Base",
+        baseResolutionLabel,
+      );
+      if (baseResolution.chosen && baseResolution.chosen !== updateSnapshot.baseUpdateSha) {
+        addFact(t("system.updates.fact.baseCandidate"), shortSha(baseResolution.chosen));
+      }
+    }
     addFact(t("system.updates.fact.boot"), t(bootMessageId));
     section.append(facts);
     // Raw diagnostic codes live collapsed, for support, never as the headline.
@@ -947,6 +1101,30 @@ export function mountSystemOverviewControls(
     const technicalLines = [];
     if (updateSnapshot.lastError) {
       technicalLines.push(`${t("system.updates.technical.code")}: ${updateSnapshot.lastError}`);
+    }
+    if (remoteCheckReasonOf(updateSnapshot)) {
+      technicalLines.push(`remote_check_reason: ${remoteCheckReasonOf(updateSnapshot)}`);
+    }
+    if (updateSnapshot.manualCheckCompletedAt) {
+      technicalLines.push(`manual_check_completed_at: ${updateSnapshot.manualCheckCompletedAt}`);
+    }
+    const technicalBaseResolution = baseResolutionOf(updateSnapshot);
+    if (technicalBaseResolution) {
+      if (technicalBaseResolution.requested) {
+        technicalLines.push(`base_resolution_requested: ${technicalBaseResolution.requested}`);
+      }
+      if (technicalBaseResolution.chosen) {
+        technicalLines.push(`base_resolution_chosen: ${technicalBaseResolution.chosen}`);
+      }
+      if (technicalBaseResolution.relation) {
+        technicalLines.push(`base_resolution_relation: ${technicalBaseResolution.relation}`);
+      }
+      if (technicalBaseResolution.reason) {
+        technicalLines.push(`base_resolution_reason: ${technicalBaseResolution.reason}`);
+      }
+      if (technicalBaseResolution.ageSeconds !== null) {
+        technicalLines.push(`base_resolution_age_seconds: ${technicalBaseResolution.ageSeconds}`);
+      }
     }
     if (updateSnapshot.hostPower) {
       for (const [label, value] of [

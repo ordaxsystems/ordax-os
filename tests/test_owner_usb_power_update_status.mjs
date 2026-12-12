@@ -78,4 +78,26 @@ test("Updates page translates diagnostic tokens and announces state", () => {
   assert.ok(source.includes('hero.setAttribute("aria-live", "polite")'));
   assert.ok(source.includes('"system.updates.hero.networkOffline"'));
   assert.ok(source.includes('"system.updates.manual.resultFailed"'));
+  // Detailed Supervisor classification + completion time reach the page;
+  // raw reason code stays in technical detail only.
+  assert.ok(source.includes('"remote-check-dns"'));
+  assert.ok(source.includes('"remote-check-runtime-unavailable"'));
+  assert.ok(source.includes("REMOTE_CHECK_REASON_TEXT_PT_BR"));
+  assert.ok(source.includes("updateSnapshot.manualCheckCompletedAt"));
+  assert.ok(source.includes("remote_check_reason:"));
+});
+
+test("Updates page reads dev Base resolution defensively (age + reason)", () => {
+  const source = readFileSync(
+    new URL("../system/surface/ui/system-overview-controls.mjs", import.meta.url),
+    "utf8",
+  );
+  // Supervisor publishes baseResolution (from dev-base-resolution.json);
+  // UI stays silent without it (old snapshot) and lights up when present.
+  assert.ok(source.includes("snapshot?.baseResolution ?? snapshot?.devBaseResolution"));
+  assert.ok(source.includes("BASE_RESOLUTION_REASON_TEXT_PT_BR"));
+  assert.ok(source.includes("exact-unpublished-newer-published"));
+  assert.ok(source.includes("Pedido aguardando"));
+  assert.ok(source.includes("base_resolution_age_seconds:"));
+  assert.ok(source.includes("base_resolution_reason:"));
 });

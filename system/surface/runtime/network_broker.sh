@@ -14,9 +14,8 @@ LINK_RAW=$SESSION_DIR/network-link.raw
 SAVED_SSID_LINE=$SESSION_DIR/network-saved-ssid
 # Bounded, secret-free link state for the Native host/UI to surface (for
 # example a saved password the AP now rejects). One "key=token" per line;
-# never an SSID, PSK or raw WPA log. The host snapshot does not read this
-# file yet; the broker publishes it so that surface can be added without a
-# broker contract change.
+# never an SSID, PSK or raw WPA log. The host snapshot reads this file
+# lock-free so auth failure is visible in the UI with an action.
 LINK_STATE=$SESSION_DIR/network-link-state
 WPA_CONF=$STATE_DIR/wpa.conf
 # The boot/Wizard network owner retains the only WPA control socket and PID.
@@ -114,6 +113,10 @@ write_link_state() {
         printf 'state=%s\n' "$_state_token"
         printf 'auth_failures=%s\n' "$_state_failures"
         printf 'wpa_state=%s\n' "$_state_wpa"
+        case "${LINK_RFKILL:-clear}" in
+            blocked) printf 'rfkill=blocked\n' ;;
+            *) printf 'rfkill=clear\n' ;;
+        esac
     } >"$_state_tmp" 2>/dev/null || return 0
     bounded 3 chmod 600 "$_state_tmp" >/dev/null 2>&1 || true
     bounded 3 mv -f "$_state_tmp" "$LINK_STATE" >/dev/null 2>&1 || {
@@ -143,6 +146,102 @@ reload_regulatory_db_after_rootfs() {
     fi
 }
 
+apply_regdomain() {
+    # Owner profile default: Brazil. Fail-soft: missing iw/regdb or a
+    # kernel refusal never blocks networking; ORDAX_REGDOMAIN overrides.
+    [ -n "${IW_BIN:-}" ] || return 0
+    _regdomain=${ORDAX_REGDOMAIN:-BR}
+    case "$_regdomain" in
+        [A-Z][A-Z]) ;;
+        *) return 0 ;;
+    esac
+    if /bin/busybox timeout -k 1 3 "$IW_BIN" reg set "$_regdomain" >/dev/null 2>&1; then
+        log_broker "regdomain-set country=$_regdomain"
+    else
+        log_broker "regdomain-set-failed country=$_regdomain"
+    fi
+    return 0
+}
+
+rfkill_blocked() {
+    # $1 wifi iface. Soft or hard block via the phy rfkill node.
+    for _rfkill_node in "${SYSFS_NET:-/sys/class/net}/$1/phy80211"/rfkill*; do
+        [ -d "$_rfkill_node" ] || continue
+        for _rfkill_kind in soft hard; do
+            _rfkill_value=$(bounded 2 /bin/busybox cat "$_rfkill_node/$_rfkill_kind" 2>/dev/null || true)
+            [ "$_rfkill_value" = 1 ] && return 0
+        done
+    done
+    return 1
+}
+
+ensure_radio_ready() {
+    # $1 wifi iface. Regdomain once per interface; rfkill unblock only
+    # when actually blocked (no hammering). Still blocked afterwards is
+    # published in link-state (rfkill=blocked) instead of silent failure.
+    _radio_wifi=$1
+    if [ "${LAST_REGDOMAIN_IFACE:-}" != "$_radio_wifi" ]; then
+        apply_regdomain
+        LAST_REGDOMAIN_IFACE=$_radio_wifi
+    fi
+    LINK_RFKILL=clear
+    if rfkill_blocked "$_radio_wifi"; then
+        _rfkill_bin=${RFKILL_BIN:-$(command -v rfkill || true)}
+        if [ -n "$_rfkill_bin" ]; then
+            bounded 3 "$_rfkill_bin" unblock wifi >/dev/null 2>&1 || true
+        fi
+        if rfkill_blocked "$_radio_wifi"; then
+            LINK_RFKILL=blocked
+            log_broker "rfkill-blocked iface=$_radio_wifi"
+            write_link_state disconnected 0 INTERFACE_DISABLED
+            return 1
+        fi
+        log_broker "rfkill-unblocked iface=$_radio_wifi"
+    fi
+    return 0
+}
+
+apply_route_metric() {
+    # $1 iface, $2 metric. DHCP installs metric 0 for every interface;
+    # wired must win over Wi-Fi when both have a default route. Renewal
+    # rewrites the route, so the broker reapplies this every cycle.
+    _metric_iface=$1
+    _metric_value=$2
+    [ -n "${IP_BIN:-}" ] || return 0
+    _metric_routes=$(/bin/busybox timeout -k 1 3 "$IP_BIN" -4 route show default dev "$_metric_iface" 2>/dev/null || true)
+    [ -n "$_metric_routes" ] || return 0
+    printf '%s\n' "$_metric_routes" | while IFS= read -r _metric_line; do
+        _metric_gw=""
+        set -- $_metric_line
+        while [ $# -gt 0 ]; do
+            if [ "$1" = via ] && [ $# -ge 2 ]; then
+                _metric_gw=$2
+                break
+            fi
+            shift
+        done
+        [ -n "$_metric_gw" ] || continue
+        /bin/busybox timeout -k 1 3 "$IP_BIN" route replace default via "$_metric_gw" dev "$_metric_iface" metric "$_metric_value" >/dev/null 2>&1 || true
+    done
+    return 0
+}
+
+prefer_wired_routes() {
+    for _prefer_path in "${SYSFS_NET:-/sys/class/net}"/*; do
+        [ -e "$_prefer_path" ] || continue
+        _prefer_iface=${_prefer_path##*/}
+        [ "$_prefer_iface" = lo ] && continue
+        if [ -d "$_prefer_path/wireless" ]; then
+            apply_route_metric "$_prefer_iface" 600
+        else
+            _prefer_type=$(bounded 2 /bin/busybox cat "$_prefer_path/type" 2>/dev/null || true)
+            [ "$_prefer_type" = 1 ] || continue
+            apply_route_metric "$_prefer_iface" 100
+        fi
+    done
+    return 0
+}
+
 cleanup() {
     bounded 3 rm -f "$CONTROL" "$REQUEST" "$RESPONSE" "$SCAN_RAW" "$LINK_RAW" \
         "$SAVED_SSID_LINE" "$LINK_STATE" "$CANDIDATE" >/dev/null 2>&1 || true
@@ -164,12 +263,42 @@ respond() {
 }
 
 find_wifi_interface() {
-    for netpath in /sys/class/net/*; do
+    # Best radio wins, not the first enumerated: carrier, operstate,
+    # a live IPv4 lease and link signal all count. A dead first adapter
+    # must not shadow a working second one.
+    _best_wifi=""
+    _best_score=-1
+    for netpath in "${SYSFS_NET:-/sys/class/net}"/*; do
         [ -d "$netpath/wireless" ] || continue
-        printf '%s\n' "${netpath##*/}"
-        return 0
+        _candidate=${netpath##*/}
+        _score=0
+        _carrier=$(bounded 2 /bin/busybox cat "$netpath/carrier" 2>/dev/null || true)
+        [ "$_carrier" = 1 ] && _score=$((_score + 50))
+        _operstate=$(bounded 2 /bin/busybox cat "$netpath/operstate" 2>/dev/null || true)
+        [ "$_operstate" = up ] && _score=$((_score + 20))
+        if [ -n "${IP_BIN:-}" ] && have_ipv4 "$_candidate"; then
+            _score=$((_score + 30))
+        fi
+        if [ -n "${IW_BIN:-}" ]; then
+            _signal=$(/bin/busybox timeout -k 1 3 "$IW_BIN" dev "$_candidate" link 2>/dev/null |
+                bounded 3 /bin/busybox awk '/signal:/ {print $2; exit}' || true)
+            case "$_signal" in
+                -[0-9]*)
+                    _signal_score=$((100 + _signal))
+                    [ "$_signal_score" -lt 0 ] && _signal_score=0
+                    [ "$_signal_score" -gt 60 ] && _signal_score=60
+                    _score=$((_score + _signal_score))
+                    ;;
+            esac
+        fi
+        if [ "$_score" -gt "$_best_score" ]; then
+            _best_score=$_score
+            _best_wifi=$_candidate
+        fi
     done
-    return 1
+    [ -n "$_best_wifi" ] || return 1
+    printf '%s\n' "$_best_wifi"
+    return 0
 }
 
 capture_saved_ssid() {
@@ -579,6 +708,29 @@ have_any_ipv4() {
         bounded 3 /bin/busybox grep -q ' inet '
 }
 
+# IPv6 is additive and fail-soft: SLAAC (kernel RA handling) may yield a
+# global address next to the IPv4 lease, but no IPv6 state ever gates the
+# IPv4 connection path. DHCPv6 is not started: no udhcpc6 applet is
+# guaranteed in the rootfs and the v4 lease script must not see v6 env.
+have_ipv6() {
+    /bin/busybox timeout -k 1 3 "$IP_BIN" -6 -o addr show dev "$1" scope global 2>/dev/null |
+        bounded 3 /bin/busybox grep -q ' inet6 '
+}
+
+have_any_ipv6() {
+    /bin/busybox timeout -k 1 3 "$IP_BIN" -6 -o addr show scope global 2>/dev/null |
+        bounded 3 /bin/busybox grep -q ' inet6 '
+}
+
+enable_ipv6_slaac() {
+    _v6_conf=/proc/sys/net/ipv6/conf/$1
+    [ -d "$_v6_conf" ] || return 0
+    printf '1\n' >"$_v6_conf/accept_ra" 2>/dev/null || true
+    printf '1\n' >"$_v6_conf/autoconf" 2>/dev/null || true
+    printf '0\n' >"$_v6_conf/disable_ipv6" 2>/dev/null || true
+    return 0
+}
+
 try_dhcp() {
     # One renewing daemon owns the lease for this interface. A one-shot
     # client would leave a lease that is never renewed and silently goes
@@ -590,6 +742,7 @@ try_dhcp() {
         log_broker "link-up-failed iface=$_dhcp_iface"
         return 1
     }
+    enable_ipv6_slaac "$_dhcp_iface"
     [ -x "$DHCP_SCRIPT" ] || {
         log_broker "dhcp-runtime-unavailable iface=$_dhcp_iface"
         return 1
@@ -648,6 +801,7 @@ try_dhcp() {
 # Wi-Fi. Dev Base boot only initializes hardware; the Surface must not require
 # the interactive first-use script to acquire Ethernet on a later boot.
 restore_wired_network_if_needed() {
+    prefer_wired_routes
     # An existing address without a live daemon is an orphan lease: it is
     # never renewed. Adopt a daemon on the wired interface holding it
     # instead of returning early forever. A Wi-Fi address is owned by the
@@ -796,6 +950,8 @@ connect_conf() {
         stop_wifi "$wifi" || true
         return 1
     fi
+    apply_route_metric "$wifi" 600
+    prefer_wired_routes
     connect_failure_reason=""
     AUTO_AUTH_FAILURES=0
     AUTO_AUTH_BACKOFF_CYCLES=0
@@ -819,6 +975,7 @@ restore_saved_network_if_needed() {
     fi
     [ -s "$WPA_CONF" ] && [ ! -L "$WPA_CONF" ] || return 1
     wifi=$(find_wifi_interface) || return 1
+    ensure_radio_ready "$wifi" || return 1
     if wpa_ping "$wifi"; then
         _restore_status=$(wpa_status "$wifi" || true)
         _restore_state=$(wpa_field "$_restore_status" wpa_state || true)
@@ -969,6 +1126,108 @@ valid_hex() {
     return 0
 }
 
+scan_key_mgmt_for_ssid() {
+    # $1 SSID hex. Prints sae, transition or psk when the last iw scan
+    # (SCAN_RAW) shows that SSID's RSN/WPA authentication suites; prints
+    # nothing when unknown (no scan, hidden or escaped SSID), and the
+    # caller then keeps the plain PSK candidate. SSID text is compared
+    # in awk via the environment so no SSID reaches the log or argv.
+    [ -s "$SCAN_RAW" ] || return 0
+    _scan_rest=$1
+    _scan_ssid=""
+    while [ "${#_scan_rest}" -ge 2 ]; do
+        _scan_pair=$(printf '%.2s' "$_scan_rest")
+        _scan_rest=${_scan_rest#??}
+        case "$_scan_pair" in
+            *[!0-9A-Fa-f]*) return 0 ;;
+        esac
+        _scan_ssid=$_scan_ssid$(printf "\\$(printf '%03o' "$((0x$_scan_pair))")")
+    done
+    [ -n "$_scan_ssid" ] || return 0
+    ORDAX_SCAN_TARGET_SSID=$_scan_ssid bounded 3 /bin/busybox awk '
+        function flush() {
+            if (ssid == target && (sae || psk)) {
+                found = (sae && psk) ? "transition" : (sae ? "sae" : "psk")
+            }
+            ssid = ""; sae = 0; psk = 0
+        }
+        BEGIN { target = ENVIRON["ORDAX_SCAN_TARGET_SSID"] }
+        /^BSS / { flush(); next }
+        /^[[:space:]]*SSID: / {
+            line = $0
+            sub(/^[[:space:]]*SSID: /, "", line)
+            ssid = line
+            next
+        }
+        /Authentication suites:/ {
+            if ($0 ~ /(^| )SAE( |$)/) sae = 1
+            if ($0 ~ /(^| )PSK( |$)/) psk = 1
+            next
+        }
+        END { flush(); if (found) print found }
+    ' "$SCAN_RAW" 2>/dev/null || true
+    return 0
+}
+
+sae_password_escaped() {
+    # $1 passphrase hex (from the 0600 request file). Prints the decoded
+    # passphrase escaped for a quoted wpa_supplicant value. Builtin
+    # printf only: the passphrase never reaches argv or the log.
+    _sae_rest=$1
+    _sae_out=""
+    while [ "${#_sae_rest}" -ge 2 ]; do
+        _sae_pair=$(printf '%.2s' "$_sae_rest")
+        _sae_rest=${_sae_rest#??}
+        case "$_sae_pair" in
+            22) _sae_out=$_sae_out'\"' ;;
+            5c) _sae_out=$_sae_out'\\' ;;
+            *) _sae_out=$_sae_out$(printf "\\$(printf '%03o' "$((0x$_sae_pair))")") ;;
+        esac
+    done
+    printf '%s' "$_sae_out"
+}
+
+write_wpa_candidate() {
+    # $1 SSID hex, $2 derived PSK hex (empty = open), $3 key mgmt mode:
+    # sae, transition, psk or open; $4 passphrase hex (may be empty).
+    # Neither PSK nor passphrase is ever logged. SAE-only derives its
+    # PMK from the original passphrase, so the SAE candidate carries
+    # sae_password=; PSK and transition keep the derived raw PSK. A
+    # refused SAE attempt still falls back to a plain PSK candidate.
+    {
+        printf 'ctrl_interface=%s\n' "$WPA_CTRL_DIR"
+        printf 'update_config=0\n'
+        printf 'network={\n'
+        printf '    ssid=%s\n' "$1"
+        printf '    scan_ssid=1\n'
+        case "$3" in
+            open)
+                printf '    key_mgmt=NONE\n'
+                ;;
+            sae)
+                printf '    key_mgmt=SAE\n'
+                printf '    ieee80211w=2\n'
+                if [ -n "${4:-}" ]; then
+                    printf '    sae_password="%s"\n' "$(sae_password_escaped "$4")"
+                else
+                    printf '    psk=%s\n' "$2"
+                fi
+                ;;
+            transition)
+                printf '    key_mgmt=WPA-PSK SAE\n'
+                printf '    ieee80211w=1\n'
+                printf '    psk=%s\n' "$2"
+                ;;
+            *)
+                printf '    psk=%s\n' "$2"
+                ;;
+        esac
+        printf '}\n'
+    } >"$CANDIDATE"
+    bounded 3 chmod 600 "$CANDIDATE" >/dev/null 2>&1 || true
+    return 0
+}
+
 handle_request() {
     request_id=""
     action=""
@@ -1001,6 +1260,7 @@ handle_request() {
         return 0
     fi
 
+    ensure_radio_ready "$wifi" || true
     case "$action" in
         status)
             capture_link "$wifi"
@@ -1023,19 +1283,30 @@ handle_request() {
         connect)
             ssid_hex=$(bounded 3 /bin/busybox sed -n '3p' "$REQUEST" 2>/dev/null || true)
             psk_hex=$(bounded 3 /bin/busybox sed -n '4p' "$REQUEST" 2>/dev/null || true)
-            if ! valid_hex "$ssid_hex" 2 64 || ! valid_hex "$psk_hex" 64 64; then
+            # Line 6: passphrase hex for SAE-only (0600 request file,
+            # never logged). Absent on older requests = empty.
+            passphrase_hex=$(bounded 3 /bin/busybox sed -n '6p' "$REQUEST" 2>/dev/null || true)
+            # Empty PSK line = open network (key_mgmt=NONE). scan_ssid=1
+            # always, so hidden SSIDs connect; anti-hammering unchanged.
+            if ! valid_hex "$ssid_hex" 2 64 ||
+               { [ -n "$psk_hex" ] && ! valid_hex "$psk_hex" 64 64; } ||
+               { [ -n "$passphrase_hex" ] && ! valid_hex "$passphrase_hex" 16 126; }; then
                 respond "$request_id" error "$wifi" invalid-credentials
                 return 0
             fi
-            {
-                printf 'ctrl_interface=%s\n' "$WPA_CTRL_DIR"
-                printf 'update_config=0\n'
-                printf 'network={\n'
-                printf '    ssid=%s\n' "$ssid_hex"
-                printf '    psk=%s\n' "$psk_hex"
-                printf '}\n'
-            } >"$CANDIDATE"
-            bounded 3 chmod 600 "$CANDIDATE" >/dev/null 2>&1 || true
+            # WPA3 from the last scan: SAE-only and WPA2/WPA3 transition
+            # APs get an SAE candidate; unknown/PSK keeps today's plain
+            # candidate. A refused SAE attempt retries once as PSK below.
+            key_mgmt_mode=psk
+            if [ -z "$psk_hex" ]; then
+                key_mgmt_mode=open
+            else
+                case "$(scan_key_mgmt_for_ssid "$ssid_hex")" in
+                    sae) key_mgmt_mode=sae ;;
+                    transition) key_mgmt_mode=transition ;;
+                esac
+            fi
+            write_wpa_candidate "$ssid_hex" "$psk_hex" "$key_mgmt_mode" "$passphrase_hex"
 
             # Remember what a failed attempt must restore: the previous
             # saved network counts only when it was actually connected or
@@ -1051,7 +1322,20 @@ handle_request() {
                 previous_paused=1
             fi
 
+            candidate_connected=0
             if connect_conf "$wifi" "$CANDIDATE"; then
+                candidate_connected=1
+            elif [ "$key_mgmt_mode" = sae ] || [ "$key_mgmt_mode" = transition ]; then
+                # Fail-soft: supplicant without SAE (or SAE refusing the
+                # derived raw PSK) must not strand a network that plain
+                # WPA-PSK can still join, e.g. transition APs.
+                log_broker "sae-candidate-refused iface=$wifi mode=$key_mgmt_mode fallback=psk"
+                write_wpa_candidate "$ssid_hex" "$psk_hex" psk "$passphrase_hex"
+                if connect_conf "$wifi" "$CANDIDATE"; then
+                    candidate_connected=1
+                fi
+            fi
+            if [ "$candidate_connected" -eq 1 ]; then
                 # Candidate is chmod 0600 before same-directory rename.
                 # Persist the file and its directory before reporting success.
                 if ! bounded 5 mv -f "$CANDIDATE" "$WPA_CONF" >/dev/null 2>&1 ||
@@ -1238,8 +1522,9 @@ bounded 3 chmod 600 "$CONTROL" || {
 
 exec 9<>"$CONTROL"
 # One reload per broker lifecycle, before any saved-WPA auto-restoration or
-# user-facing native Wi-Fi request. Never change the regulatory country.
+# user-facing native Wi-Fi request. Then apply the owner regdomain (BR).
 reload_regulatory_db_after_rootfs
+apply_regdomain
 # Boot and reconnect reuse this IPC owner, never a parallel WPA daemon.
 # Recovery failures log their bounded reason (rate-limited inside) instead
 # of disappearing into /dev/null.

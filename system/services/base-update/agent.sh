@@ -37,6 +37,8 @@ DEV_BASE_PROMOTION_RESULT_FILE=$HOST_STATE_ROOT/base-update/dev-base-promotion-r
 DEV_BASE_PROMOTION_LOG=$HOST_STATE_ROOT/base-update/dev-postboot-promotion.log
 ESP_PROMOTION_MOUNT_ROOT=${ORDAX_BASE_ESP_PROMOTION_MOUNT_ROOT:-/run/ordax-base-owner/esp-promotion}
 DEV_BASE_LOG=$HOST_STATE_ROOT/base-update/dev-channel.log
+DEV_BASE_SURFACE_RUNTIME_FILE=$HOST_STATE_ROOT/base-update/dev-base-surface-runtime-sha
+DEV_BASE_SURFACE_RUNTIME_LOG=$HOST_STATE_ROOT/base-update/dev-surface-runtime-install.log
 AURA_WORKER_PID=
 AURA_FIRST_RUN_RECEIPT=$HOST_STATE_ROOT/native-state/first-run.json
 PREPARE_BLOCKER=
@@ -781,6 +783,40 @@ prepare_dev_base_activation_readiness() {
     return 0
 }
 
+# Activation-time Surface runtime install: the promoted Base candidate cache
+# already holds the verified /5 EROFS, but the initramfs mounts the offline
+# copy in state. Install image+pin from the promoted artifact so the next
+# boot mounts the runtime that matches the promoted Base. Fail-soft with a
+# named log: a runtime install failure never bricks or rolls back promotion;
+# the marker is only written on success, so the next agent cycle retries.
+install_dev_surface_runtime() {
+    artifact_sha=$1
+    is_sha "$artifact_sha" || return 0
+    [ "$(read_state_value "$DEV_BASE_SURFACE_RUNTIME_FILE")" = "$artifact_sha" ] && return 0
+    channel=/srv/ordax-system/services/base-update/dev_channel.py
+    [ -n "$OWNER_STATE_CHROOT" ] && [ -f "$RUNTIME_ROOT$channel" ] || {
+        log "surface-runtime-install skipped for $artifact_sha: channel or state unavailable; promotion unchanged"
+        return 0
+    }
+    /bin/busybox mkdir -p "${DEV_BASE_SURFACE_RUNTIME_LOG%/*}" >/dev/null 2>&1 || true
+    if /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 "$channel" \
+        --install-surface-runtime-only \
+        --source-commit "$artifact_sha" \
+        --destination-root "$OWNER_STATE_CHROOT/base-update/dev-candidates" \
+        --state-root "$OWNER_STATE_CHROOT" \
+        >>"$DEV_BASE_SURFACE_RUNTIME_LOG" 2>&1
+    then
+        if write_state_value "$DEV_BASE_SURFACE_RUNTIME_FILE" "$artifact_sha"; then
+            log "surface-runtime-install done for promoted Base: $artifact_sha"
+        else
+            log "surface-runtime-install marker failed for $artifact_sha; will retry"
+        fi
+    else
+        log "surface-runtime-install failed for $artifact_sha; promotion unchanged, will retry (see dev-surface-runtime-install.log)"
+    fi
+    return 0
+}
+
 prepare_dev_base_postboot_promotion() {
     staged_sha=$(read_state_value "$DEV_BASE_STAGED_FILE")
     readiness_sha=$(read_state_value "$DEV_BASE_ACTIVATION_READINESS_SHA_FILE")
@@ -804,6 +840,7 @@ prepare_dev_base_postboot_promotion() {
     promoted_request_sha=$(/bin/busybox sed -n '2p' "$DEV_BASE_PROMOTED_FILE" 2>/dev/null || true)
     if [ "$promoted_sha" = "$staged_sha" ] &&
        [ "$promoted_request_sha" = "$ready_request_sha" ] && [ -s "$DEV_BASE_PROMOTION_RESULT_FILE" ]; then
+        install_dev_surface_runtime "$staged_sha"
         return 0
     fi
 
@@ -856,6 +893,7 @@ prepare_dev_base_postboot_promotion() {
                    /bin/busybox chmod 600 "$promotion_receipt" &&
                    /bin/busybox mv -f "$promotion_receipt" "$DEV_BASE_PROMOTED_FILE"; then
                     log "development Base healthy candidate promoted: $staged_sha"
+                    install_dev_surface_runtime "$staged_sha"
                     return 0
                 fi
                 /bin/busybox rm -f "$promotion_receipt" >/dev/null 2>&1 || true

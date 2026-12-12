@@ -120,8 +120,9 @@ class NativeAppDataBindingTest(unittest.TestCase):
             self.write_receipt(receipt(appId="assistant", sourceVersion="0.1.1"))
         )
 
-        self.assertEqual(binding.quota_bytes, 8 * 1024 * 1024)
-        self.assertEqual(binding.max_keys, 1024)
+        # Owner profile: default quota is the hard ceiling (64 MiB/4096).
+        self.assertEqual(binding.quota_bytes, 64 * 1024 * 1024)
+        self.assertEqual(binding.max_keys, 4096)
 
     def test_new_verified_receipt_for_same_identity_rotates_capability(self):
         registry = self.registry()

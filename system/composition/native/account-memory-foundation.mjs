@@ -113,6 +113,8 @@ export function createNativeAccountMemoryFoundation({
   memoryPort,
   syncStateRegistry = null,
   createIdempotencyKey,
+  ownerDirect = false,
+  ownerSubjectId = null,
   now = () => new Date(),
   onStageError = null,
 } = {}) {
@@ -134,6 +136,8 @@ export function createNativeAccountMemoryFoundation({
       memoryPort: memory,
       syncStateRegistry: registry,
       createIdempotencyKey,
+      ownerDirect,
+      ownerSubjectId,
       now,
       onStageError,
     });

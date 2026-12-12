@@ -28,6 +28,7 @@ import {
 } from "../../services/preferences/regional.mjs";
 import { icon } from "./meridian/icons.mjs";
 import { trapFirstRunKeyboardFocus } from "./first-run-keyboard-focus.mjs";
+import { attachOnScreenKeyboard } from "./osk.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
 import { captureFirstRunFocus, restoreFirstRunFocus,
   captureFirstRunReadingState, restoreFirstRunReadingState } from "./first-run-presentation-state.mjs";
@@ -117,6 +118,7 @@ export function mountFirstRunExperience(
   if (!(root instanceof Element)) {
     throw new TypeError("First-run experience requires the Surface root Element");
   }
+  attachOnScreenKeyboard(root.ownerDocument);
   if (!["usb", "native-disk", "desktop"].includes(productMode)) {
     throw new TypeError("Unsupported First Run product mode");
   }
@@ -225,6 +227,8 @@ export function mountFirstRunExperience(
   let networkValidationInvalid = false;
   let networkFeedbackTone = "information";
   let networkOrdinal = 0;
+  let networkConnecting = null; // {ssid, since} async connect in flight
+  let networkConnectPoll = null;
   let selectedSsid = null;
   let passwordDraft = "";
   let wifiPasswordVisible = false;
@@ -286,6 +290,9 @@ export function mountFirstRunExperience(
     if (destroyed) return;
     destroyed = true;
     networkOrdinal += 1;
+    if (networkConnectPoll !== null) clearInterval(networkConnectPoll);
+    networkConnectPoll = null;
+    networkConnecting = null;
     keyboardLayoutOrdinal += 1;
     registrationPolicyOrdinal += 1;
     identityActionOrdinal += 1;
@@ -1366,8 +1373,47 @@ export function mountFirstRunExperience(
     try {
       networkSnapshot = await runNetworkManagementAction(networkPort, "connect", { ssid, password });
       if (destroyed || ordinal !== networkOrdinal) return;
-      selectedSsid = null;
-      networkMessage = networkManagementActionMessage("connect", 1);
+      if (networkSnapshot.currentSsid === ssid) {
+        selectedSsid = null;
+        networkMessage = networkManagementActionMessage("connect", 1);
+      } else {
+        // Host answered "connecting": completion arrives via status poll,
+        // like the quick panel; the step is not pending-travada.
+        networkConnecting = { ssid, since: Date.now() };
+        networkMessage = networkManagementActionMessage("connect", 0);
+        if (networkConnectPoll !== null) clearInterval(networkConnectPoll);
+        networkConnectPoll = setInterval(async () => {
+          if (destroyed || !networkConnecting) {
+            clearInterval(networkConnectPoll); networkConnectPoll = null; return;
+          }
+          try {
+            const next = await networkPort.status();
+            if (destroyed || !networkConnecting) return;
+            networkSnapshot = next;
+            if (next.currentSsid === networkConnecting.ssid) {
+              networkConnecting = null;
+              selectedSsid = null;
+              networkMessage = networkManagementActionMessage("connect", 1);
+            } else if (next.linkState?.state === "authentication-failed") {
+              networkConnecting = null;
+              networkFeedbackTone = "attention";
+              networkMessage = networkManagementFailureMessage("connect", {
+                status: 409, networkReason: "authentication-failed",
+              });
+            } else if (Date.now() - networkConnecting.since > 50000) {
+              networkConnecting = null;
+              networkFeedbackTone = "attention";
+              networkMessage = networkManagementFailureMessage("connect", {
+                status: 503, networkReason: "network-broker-timeout",
+              });
+            } else {
+              return;
+            }
+            clearInterval(networkConnectPoll); networkConnectPoll = null;
+            render();
+          } catch { /* transient read failure: next poll retries */ }
+        }, 5000);
+      }
     } catch (error) {
       if (destroyed || ordinal !== networkOrdinal) return;
       networkFeedbackTone = "attention";

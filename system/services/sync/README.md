@@ -72,3 +72,29 @@ Core rules remain:
 - there is no universal last-writer-wins rule; conflict resolution is deterministic and versioned per data class/content type;
 - device-private material, machine-local privileged state and other never-sync classes cannot become syncable through a paid plan;
 - changing database/provider must not require changing the client-facing domain model.
+
+### Owner-direct local identity (no account, no entitlement)
+
+The owner's stick is a direct tool: local Memory/sync coordination must
+never wait for an account session or a server entitlement decision.
+`ownerDirect: true` + `ownerSubjectId` (a subject id derived from the
+owner's own key — the same key as the stick MCP, never the raw key)
+threads through `account-memory-authorization.mjs`,
+`account-memory-entitlement-session.mjs`,
+`account-memory-session-runtime.mjs`, `account-memory-composition.mjs`
+and `account-memory-authorized-composition.mjs`:
+
+- authorization snapshot is `state: "owner-direct"`, `authority:
+  "owner-key"`; `refresh()` never queries an entitlement provider;
+- staging/coordination run signed-out under the owner subject partition;
+- protected mutations accept the owner subject signed-out;
+- transport remains fail-soft offline: pending mutations stay queued,
+  local Memory is never blocked or discarded.
+
+Account sign-in remains optional and only adds cloud sync under the
+account subject (server entitlement still gates that cloud path).
+Remaining wiring (outside this service): native composition must pass
+`ownerDirect` with the key-derived subject when a stick key is seeded,
+and account-runtime (non-Memory classes) still keys off signed-in
+identity — those classes stay local-only until then, never blocking
+local use.

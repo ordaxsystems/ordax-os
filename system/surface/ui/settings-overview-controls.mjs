@@ -302,6 +302,7 @@ export function mountSettingsOverviewControls(
   let networkManagementReadFailed = false;
   let networkManagementLastSuccessAt = null;
   let networkManagementPending = false;
+  let networkConnecting = null; // {action, ssid, since} async connect in flight
   let networkManagementMessageId = null;
   let networkReadOrdinal = 0;
   let networkManagementReadOrdinal = 0;
@@ -1623,6 +1624,28 @@ export function mountSettingsOverviewControls(
       networkManagementSnapshot = nextSnapshot;
       networkManagementReadFailed = false;
       networkManagementLastSuccessAt = Date.now();
+      if (networkConnecting) {
+        const done = networkConnecting.action === "reconnect"
+          ? Boolean(nextSnapshot.currentSsid)
+          : nextSnapshot.currentSsid === networkConnecting.ssid;
+        if (done) {
+          networkManagementMessageId = networkManagementActionMessageId(networkConnecting.action, 1);
+          networkConnecting = null;
+          selectedNetworkSsid = null;
+          changed = true;
+          void refreshNetwork();
+        } else if (nextSnapshot.linkState?.state === "authentication-failed") {
+          networkManagementMessageId = "network.management.error.authentication";
+          networkConnecting = null;
+          changed = true;
+        } else if (Date.now() - networkConnecting.since > 50000) {
+          networkManagementMessageId = networkManagementFailureMessageId(networkConnecting.action, {
+            status: 503, networkReason: "network-broker-timeout",
+          });
+          networkConnecting = null;
+          changed = true;
+        }
+      }
       if (
         selectedNetworkSsid !== null
         && !nextSnapshot.networks.some((entry) => entry.ssid === selectedNetworkSsid)
@@ -1684,8 +1707,23 @@ export function mountSettingsOverviewControls(
       networkManagementSnapshot = nextSnapshot;
       networkManagementReadFailed = false;
       networkManagementLastSuccessAt = Date.now();
-      networkManagementMessageId = networkManagementActionMessageId(action, 1);
-      if (action === "connect" || action === "forget") selectedNetworkSsid = null;
+      if (action === "connect" || action === "reconnect") {
+        // Host answers "connecting" at once; completion arrives via the
+        // 5s status poll, like the quick panel. Not success yet.
+        const already = action === "reconnect"
+          ? Boolean(nextSnapshot.currentSsid)
+          : nextSnapshot.currentSsid === ssid;
+        if (already) {
+          networkManagementMessageId = networkManagementActionMessageId(action, 1);
+          selectedNetworkSsid = null;
+        } else {
+          networkConnecting = { action, ssid, since: Date.now() };
+          networkManagementMessageId = networkManagementActionMessageId(action, 0);
+        }
+      } else {
+        networkManagementMessageId = networkManagementActionMessageId(action, 1);
+        if (action === "forget") selectedNetworkSsid = null;
+      }
       void refreshNetwork();
     } catch (error) {
       if (destroyed || ordinal !== networkActionOrdinal) return;

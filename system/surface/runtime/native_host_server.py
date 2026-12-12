@@ -6,7 +6,9 @@ from __future__ import annotations
 import argparse
 import ctypes
 import errno
+import fcntl
 import hashlib
+import ipaddress
 import hmac
 import json
 import math
@@ -14,7 +16,10 @@ import os
 import platform
 import re
 import secrets
+import socket
+import struct
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -174,6 +179,18 @@ UPDATE_HISTORY_PATH = "/__ordax/native/update-history"
 COMPONENT_RUNTIME_PATH = "/__ordax/native/component-runtime"
 STORE_CATALOG_PATH = "/__ordax/native/store-catalog"
 STORE_LIFECYCLE_PATH = "/__ordax/native/store-lifecycle"
+STORE_LOCAL_INSTALL_PATH = "/__ordax/native/store-local-install"
+# Owner subject derives from the seeded stick key hash, never the raw key.
+# Host-side path first, then the same file seen from the runtime chroot.
+OWNER_MCP_KEY_FILES = ("/state/ordax/mcp/key", "/ordax/state/ordax/mcp/key")
+OWNER_CHECKOUT_ROOTS = ("/workspace/ordax", "/ordax/workspace/ordax")
+OWNER_STATE_ROOTS = ("/state", "/ordax/state")
+OWNER_LOCAL_INSTALL_WARNING = (
+    "Instalação local sem verificação de assinatura do catálogo."
+)
+MAX_STORE_LOCAL_INSTALL_BODY = 8192
+MAX_LOCAL_INSTALL_BYTES = 256 * 1024 * 1024
+_LOCAL_APP_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 DEFAULT_COMPONENT_CHANNEL_BIN = "/srv/ordax-system/bin/ordax-runtime-component-channel"
 DEFAULT_COMPONENT_TRUST_PATH = "/srv/ordax-system/trust/runtime-components-ed25519.json"
 DEFAULT_COMPONENT_SLOT_ROOT = "/var/lib/ordax/components"
@@ -181,6 +198,7 @@ DEFAULT_STORE_CATALOG_ENVELOPE_PATH = "/var/lib/ordax/store/catalog-envelope.jso
 DEFAULT_STORE_CATALOG_WATERMARK_PATH = "/var/lib/ordax/store/catalog-watermark.json"
 DEFAULT_STORE_ARTIFACT_ROOT = DEFAULT_ARTIFACT_ROOT
 UPDATE_STATE_FILE = "/run/ordax-update/state.json"
+REMOTE_CHECK_RECEIPT_FILE = "/var/lib/ordax/remote-check-last.tsv"
 OWNER_USB_POWER_RECEIPTS = "/srv/ordax-power-receipts"
 HEALTH_STATE_FILE = "/run/ordax-update/healthy-sha"
 PREFERENCES_FILE = "/var/lib/ordax/preferences.json"
@@ -318,6 +336,164 @@ def read_small_text(path: str, max_chars: int = 4096) -> str:
             return handle.read(max_chars).strip()
     except (OSError, UnicodeError):
         return ""
+
+
+def read_owner_mcp_key(key_files=OWNER_MCP_KEY_FILES) -> bytes | None:
+    """Seeded owner key bytes, or None; never logged or returned to clients."""
+    for key_file in key_files:
+        try:
+            with open(key_file, "rb") as handle:
+                key = handle.read(4096).strip()
+        except OSError:
+            continue
+        if key:
+            return key
+    return None
+
+
+def owner_subject_id(key_files=OWNER_MCP_KEY_FILES) -> str | None:
+    """Stable owner subject from the seeded key hash; raw key never leaves."""
+    key = read_owner_mcp_key(key_files)
+    if key is None:
+        return None
+    digest = hashlib.sha256(key).hexdigest()
+    return f"owner-{digest[:32]}"
+
+
+# Lock recovery code: domain-separated HMAC of the seeded owner key, so the
+# public ownerSubjectId hash can never be replayed as the recovery code.
+# Whoever holds the key (owner/coordinator) derives the 24-hex code grouped
+# as xxxx-xxxx-xxxx-xxxx-xxxx-xxxx; the host only compares digests.
+OWNER_RECOVERY_HMAC_MESSAGE = b"ordax-local-session-recovery-v1"
+
+
+def verify_owner_recovery_code(secret, key_files=OWNER_MCP_KEY_FILES) -> bool:
+    """True only for the recovery code derived from the seeded owner key."""
+    if not isinstance(secret, str):
+        return False
+    candidate = re.sub(r"[\s-]", "", secret).lower()
+    if re.fullmatch(r"[0-9a-f]{24}", candidate) is None:
+        return False
+    key = read_owner_mcp_key(key_files)
+    if key is None:
+        return False
+    expected = hmac.new(
+        key, OWNER_RECOVERY_HMAC_MESSAGE, hashlib.sha256
+    ).hexdigest()[:24]
+    return hmac.compare_digest(candidate, expected)
+
+
+class LocalInstallError(ValueError):
+    def __init__(self, reason: str, status: int = 400):
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
+
+
+def _within_roots(path: Path, roots) -> bool:
+    resolved = path.resolve()
+    for root in roots:
+        try:
+            resolved.relative_to(Path(root).resolve())
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def resolve_local_install_source(source, *, checkout_roots, state_roots):
+    """Return (app_id_hint, source_dir) or raise LocalInstallError."""
+    if not isinstance(source, str) or not source.strip() or len(source) > 2048:
+        raise LocalInstallError("local-install-source-invalid")
+    value = source.strip()
+    if value.lower().startswith(("http://", "https://")):
+        raise LocalInstallError("local-install-url-unsupported")
+    if value.startswith("checkout:"):
+        relative = value[len("checkout:"):]
+        parts = relative.split("/")
+        if len(parts) != 3 or parts[:2] != ["system", "apps"] or not _LOCAL_APP_ID_RE.fullmatch(parts[2]):
+            raise LocalInstallError("local-install-source-invalid")
+        for root in checkout_roots:
+            candidate = Path(root) / relative
+            if candidate.is_dir() and _within_roots(candidate, checkout_roots):
+                return parts[2], candidate.resolve()
+        raise LocalInstallError("local-install-source-not-found", 404)
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        raise LocalInstallError("local-install-source-invalid")
+    if not candidate.exists():
+        raise LocalInstallError("local-install-source-not-found", 404)
+    if not _within_roots(candidate, tuple(checkout_roots) + tuple(state_roots)):
+        raise LocalInstallError("local-install-source-outside-allowed-roots", 403)
+    if not candidate.is_dir():
+        raise LocalInstallError("local-install-source-not-a-directory")
+    return candidate.resolve().name, candidate.resolve()
+
+
+def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> dict:
+    if not isinstance(payload, dict):
+        raise LocalInstallError("local-install-request-invalid")
+    if payload.get("warningAcknowledged") is not True:
+        raise LocalInstallError("local-install-warning-not-acknowledged")
+    if payload.get("verified") is True:
+        raise LocalInstallError("local-install-verified-claim-rejected")
+    hint, source_dir = resolve_local_install_source(
+        payload.get("source"), checkout_roots=checkout_roots, state_roots=state_roots,
+    )
+    app_id = payload.get("appId") or hint
+    if not isinstance(app_id, str) or not _LOCAL_APP_ID_RE.fullmatch(app_id):
+        raise LocalInstallError("local-install-app-id-invalid")
+    total = 0
+    for entry in source_dir.rglob("*"):
+        if entry.is_symlink():
+            raise LocalInstallError("local-install-source-contains-symlink")
+        if entry.is_file():
+            total += entry.stat().st_size
+            if total > MAX_LOCAL_INSTALL_BYTES:
+                raise LocalInstallError("local-install-source-too-large", 413)
+    destination_root = Path(install_root) / "local"
+    destination_root.mkdir(parents=True, exist_ok=True)
+    destination = destination_root / app_id
+    staging = destination_root / f".{app_id}.tmp.{os.getpid()}.{threading.get_ident()}"
+    import shutil
+
+    try:
+        shutil.copytree(source_dir, staging)
+        receipt = {
+            "schema": "ordax.store-local-install/1",
+            "appId": app_id,
+            "source": str(payload.get("source")).strip(),
+            "verified": False,
+            "warning": OWNER_LOCAL_INSTALL_WARNING,
+            "installedAt": int(time.time()),
+        }
+        (staging / ".ordax-local-install.json").write_text(
+            json.dumps(receipt, ensure_ascii=False, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        previous = destination_root / f".{app_id}.previous.{os.getpid()}"
+        if destination.exists():
+            os.replace(destination, previous)
+        try:
+            os.replace(staging, destination)
+        except OSError:
+            if previous.exists() and not destination.exists():
+                os.replace(previous, destination)
+            raise
+        if previous.exists():
+            shutil.rmtree(previous, ignore_errors=True)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+    return {
+        "schema": "ordax.store-local-install-result/1",
+        "state": "installed",
+        "appId": app_id,
+        "verified": False,
+        "warning": OWNER_LOCAL_INSTALL_WARNING,
+        "source": receipt["source"],
+        "installPath": str(destination),
+    }
 
 
 def persistent_telemetry_device_id() -> str:
@@ -548,6 +724,94 @@ def queue_power_action(power_request_path: str, action: str) -> None:
         os.close(descriptor)
 
 
+SUSPEND_STATE_PATH = "/sys/power/state"
+SUSPEND_TOKENS = ("mem", "freeze")
+
+
+class SuspendUnsupportedError(OSError):
+    """Named, honest failure: this hardware/kernel cannot suspend."""
+
+
+def suspend_token(state_path: str = SUSPEND_STATE_PATH) -> str | None:
+    """Best suspend token the kernel advertises, or None (unsupported)."""
+    try:
+        advertised = read_small_text(state_path, 256).split()
+    except OSError:
+        return None
+    for token in SUSPEND_TOKENS:
+        if token in advertised:
+            return token
+    return None
+
+
+def recover_after_resume(network_paths: dict[str, str] | None = None) -> dict:
+    """Fail-soft recovery after resume: revalidate link, step the clock.
+
+    The network broker revalidates the saved link on a status request and
+    its own recovery loop reconnects; the clock steps once via NTP because
+    the RTC/suspend gap can leave it stale. Nothing here may raise: a
+    resumed machine must stay usable even if network/NTP are down.
+    """
+    result = {"network": "skipped", "clock": "skipped"}
+    if network_paths:
+        try:
+            queue_network_broker_request(network_paths, "status", timeout_seconds=5.0)
+            result["network"] = "revalidated"
+        except Exception as exc:  # broker down: its supervisor restarts it
+            result["network"] = f"unavailable: {exc.__class__.__name__}"
+    busybox = "/bin/busybox"
+    if os.path.isfile(busybox) and os.access(busybox, os.X_OK):
+        try:
+            completed = subprocess.run(
+                [busybox, "timeout", "-k", "1", "10", busybox, "ntpd", "-q", "-n",
+                 "-p", "time.cloudflare.com", "-p", "time.google.com",
+                 "-p", "pool.ntp.org"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=15, check=False,
+            )
+            result["clock"] = "stepped" if completed.returncode == 0 else "step-failed"
+        except Exception as exc:
+            result["clock"] = f"unavailable: {exc.__class__.__name__}"
+    print(f"ordax-native-host: resume recovery {result}", file=sys.stderr, flush=True)
+    return result
+
+
+def request_suspend(
+    state_path: str = SUSPEND_STATE_PATH,
+    network_paths: dict[str, str] | None = None,
+) -> dict:
+    """Suspend via /sys/power/state; blocks until resume, then recovers.
+
+    Raises SuspendUnsupportedError (named) when the kernel advertises no
+    suspend token, OSError when the write is refused. Never hangs the
+    caller beyond the suspend itself: the HTTP handler runs this in a
+    thread and answers 202 first.
+    """
+    token = suspend_token(state_path)
+    if token is None:
+        raise SuspendUnsupportedError(
+            "suspend-unsupported: kernel advertises no mem/freeze state"
+        )
+    with open(state_path, "w", encoding="ascii") as handle:
+        handle.write(token + "\n")
+    # Execution resumes here after wake.
+    recovery = recover_after_resume(network_paths)
+    return {"action": "suspend", "state": token, "recovery": recovery}
+
+
+def start_suspend_thread(network_paths: dict[str, str] | None = None) -> None:
+    def run() -> None:
+        try:
+            request_suspend(network_paths=network_paths)
+        except Exception as exc:
+            print(
+                f"ordax-native-host: suspend failed safely: {exc}",
+                file=sys.stderr, flush=True,
+            )
+
+    threading.Thread(target=run, name="ordax-suspend", daemon=True).start()
+
+
 def manual_update_request_pending(path: str = UPDATE_MANUAL_REQUEST_FILE) -> bool:
     return os.path.isfile(path) and not os.path.islink(path)
 
@@ -706,6 +970,60 @@ def read_update_state() -> dict | None:
     if not isinstance(source_sha, str) or not source_sha:
         return None
     return payload
+
+
+# Allowlisted remote-check classifications published by the Supervisor
+# (classify_fetch_error). Only these tokens cross to the UI; raw git
+# output, URLs and credentials never do.
+REMOTE_CHECK_REASONS = frozenset((
+    "dns", "tls", "repository-not-found", "rate-limited", "auth",
+    "http-error", "timeout", "connectivity", "transport",
+    "runtime-unavailable", "disk-full", "unknown",
+))
+
+
+def remote_check_reason(update_state: dict) -> str:
+    """Detailed remote-check cause for the Updates page, or "".
+
+    Primary source is the Supervisor classification embedded in
+    lastError ("remote-check-<reason>"); the persisted receipt is the
+    fallback when lastError only carries the generic token.
+    """
+    last_error = update_state.get("lastError")
+    if isinstance(last_error, str) and last_error.startswith("remote-check-"):
+        reason = last_error[len("remote-check-"):]
+        if reason in REMOTE_CHECK_REASONS:
+            return reason
+    try:
+        with open(REMOTE_CHECK_RECEIPT_FILE, "r", encoding="utf-8") as handle:
+            fields = handle.read(512).strip().split("\t")
+    except OSError:
+        return ""
+    if len(fields) >= 2 and fields[0] == "ordax.remote-check-failure/1" \
+            and fields[1] in REMOTE_CHECK_REASONS:
+        return fields[1]
+    return ""
+
+
+def manual_check_completed_at(server, update_state: dict, pending: bool) -> str:
+    """When the last manual check finished, tracked by this host.
+
+    The Supervisor consumes the request file and republishes state with
+    a fresh checkedAt; completion is that checkedAt once the request is
+    gone. Returns "" when no manual check ran in this host session.
+    """
+    completed = getattr(server, "manual_check_completed_at", "")
+    if completed:
+        return completed
+    baseline = getattr(server, "manual_check_baseline_checked_at", None)
+    if baseline is None or pending:
+        return ""
+    checked_at = update_state.get("checkedAt")
+    if isinstance(checked_at, str) and checked_at not in {"", "unknown"} \
+            and checked_at != baseline:
+        server.manual_check_completed_at = checked_at
+        return checked_at
+    return ""
 
 
 def valid_commit_sha(value: object) -> bool:
@@ -1976,6 +2294,10 @@ def valid_wifi_ssid(value: object) -> bool:
 
 
 def valid_wifi_password(value: object) -> bool:
+    # Empty password is an open network (key_mgmt=NONE), not an error:
+    # the owner must be able to join open/hidden SSIDs without a barrier.
+    if value == "":
+        return True
     if not isinstance(value, str):
         return False
     try:
@@ -2021,7 +2343,7 @@ def _pbkdf2_hmac_sha1(password: bytes, salt: bytes, iterations: int, dklen: int)
 
 
 def derive_wpa_psk(ssid: str, password: str) -> str:
-    if not valid_wifi_ssid(ssid) or not valid_wifi_password(password):
+    if not valid_wifi_ssid(ssid) or not password or not valid_wifi_password(password):
         raise ValueError("invalid Wi-Fi credentials")
     derive_key = getattr(hashlib, "pbkdf2_hmac", None)
     password_bytes = password.encode("utf-8")
@@ -2082,6 +2404,7 @@ def parse_iw_scan(text: str, *, current_ssid: str | None, saved_ssid: str | None
         ssid = None
         signal_dbm = None
         supports_psk = False
+        has_security = False
         for raw_line in lines:
             line = raw_line.strip()
             if line.startswith("SSID:"):
@@ -2096,10 +2419,16 @@ def parse_iw_scan(text: str, *, current_ssid: str | None, saved_ssid: str | None
                     continue
                 if math.isfinite(signal_value) and -200 <= signal_value <= 0:
                     signal_dbm = int(round(signal_value))
-            elif "Authentication suites:" in line and "PSK" in line.split(":", 1)[-1].split():
-                supports_psk = True
+            elif "Authentication suites:" in line:
+                has_security = True
+                if "PSK" in line.split(":", 1)[-1].split():
+                    supports_psk = True
+            elif line.startswith(("RSN:", "WPA:")):
+                has_security = True
 
-        if ssid is None or signal_dbm is None or not supports_psk:
+        # Open networks (no RSN/WPA block) are joinable with an empty
+        # password; secured non-PSK (802.1X) stays unsupported.
+        if ssid is None or signal_dbm is None or (has_security and not supports_psk):
             return
         existing = networks.get(ssid)
         if existing is not None and existing["signalDbm"] >= signal_dbm:
@@ -2107,7 +2436,7 @@ def parse_iw_scan(text: str, *, current_ssid: str | None, saved_ssid: str | None
         networks[ssid] = {
             "ssid": ssid,
             "signalDbm": signal_dbm,
-            "security": "wpa-psk",
+            "security": "wpa-psk" if supports_psk else "open",
             "connected": ssid == current_ssid,
             "saved": ssid == saved_ssid,
         }
@@ -2164,6 +2493,7 @@ def network_broker_paths(session_dir: str) -> dict[str, str]:
         "scan": os.path.join(session_dir, "network-scan.raw"),
         "link": os.path.join(session_dir, "network-link.raw"),
         "saved": os.path.join(session_dir, "network-saved-ssid"),
+        "linkState": os.path.join(session_dir, "network-link-state"),
     }
 
 
@@ -2200,6 +2530,84 @@ def _read_bounded_bytes(path: str, max_bytes: int) -> bytes:
     return payload if len(payload) <= max_bytes else b""
 
 
+LINK_STATE_TOKENS = {
+    "connected", "connecting", "authentication-failed", "handshake-timeout",
+    "dhcp-failed", "ssid-mismatch", "disconnected", "paused",
+    "no-wifi-interface",
+}
+WPA_STATE_TOKENS = {
+    "COMPLETED", "4WAY_HANDSHAKE", "GROUP_HANDSHAKE", "AUTHENTICATING",
+    "ASSOCIATING", "ASSOCIATED", "SCANNING", "DISCONNECTED", "INACTIVE",
+    "INTERFACE_DISABLED",
+}
+
+
+def read_network_link_state(paths: dict[str, str]) -> dict | None:
+    """Bounded, secret-free broker link state (never SSID/PSK/log)."""
+    payload = _read_bounded_bytes(paths.get("linkState", ""), 1024)
+    try:
+        text = payload.decode("utf-8")
+    except UnicodeError:
+        return None
+    fields = {}
+    for line in text.splitlines()[:8]:
+        key, sep, value = line.partition("=")
+        if sep:
+            fields[key.strip()] = value.strip()
+    state = fields.get("state", "")
+    if state not in LINK_STATE_TOKENS:
+        return None
+    try:
+        auth_failures = int(fields.get("auth_failures", "0"))
+    except ValueError:
+        auth_failures = 0
+    wpa_state = fields.get("wpa_state", "")
+    return {
+        "state": state,
+        "authFailures": max(0, min(auth_failures, 999)),
+        "wpaState": wpa_state if wpa_state in WPA_STATE_TOKENS else None,
+        # Broker publishes rfkill=blocked|clear; expose only the boolean.
+        "rfkillBlocked": fields.get("rfkill") == "blocked",
+    }
+
+
+def interface_addresses(
+    name: str, proc_net_if_inet6: str = "/proc/net/if_inet6"
+) -> tuple[str | None, str | None]:
+    """Bounded IPv4 + global IPv6 for one interface; (None, None) if absent."""
+    ipv4 = None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            packed = fcntl.ioctl(
+                probe.fileno(), 0x8915,  # SIOCGIFADDR
+                struct.pack("256s", name[:15].encode("utf-8")),
+            )
+        candidate = socket.inet_ntoa(packed[20:24])
+        if ipaddress.IPv4Address(candidate).is_private or ipaddress.IPv4Address(candidate).is_global:
+            ipv4 = candidate
+    except (OSError, ValueError):
+        ipv4 = None
+    ipv6 = None
+    try:
+        with open(proc_net_if_inet6, "r", encoding="utf-8") as handle:
+            lines = handle.read(65536).splitlines()
+    except (OSError, UnicodeError):
+        lines = []
+    for line in lines[:256]:
+        fields = line.split()
+        # addr ifindex prefixlen scope flags name; scope 00 = global.
+        if len(fields) != 6 or fields[5] != name or fields[3] != "00":
+            continue
+        try:
+            candidate6 = ipaddress.IPv6Address(bytes.fromhex(fields[0]))
+        except ValueError:
+            continue
+        if candidate6.is_global:
+            ipv6 = str(candidate6)
+            break
+    return ipv4, ipv6
+
+
 def build_network_management_snapshot(paths: dict[str, str], wifi_interface: str) -> dict:
     if wifi_interface == "":
         # No Wi-Fi adapter present: a disconnected snapshot, so the UI
@@ -2210,6 +2618,9 @@ def build_network_management_snapshot(paths: dict[str, str], wifi_interface: str
             "savedSsid": None,
             "networks": [],
             "unavailableReason": "no-wlan-interface",
+            "linkState": read_network_link_state(paths),
+            "ipAddress": None,
+            "ipv6Address": None,
         }
     if not NETWORK_INTERFACE_RE.fullmatch(wifi_interface):
         raise ValueError("invalid Wi-Fi interface")
@@ -2223,6 +2634,7 @@ def build_network_management_snapshot(paths: dict[str, str], wifi_interface: str
     except UnicodeError as exc:
         raise ValueError("invalid network broker output") from exc
 
+    ip_address, ipv6_address = interface_addresses(wifi_interface)
     current_ssid = parse_iw_link(link_text)
     saved_ssid = None
     for line in saved_text.splitlines()[:1]:
@@ -2236,7 +2648,37 @@ def build_network_management_snapshot(paths: dict[str, str], wifi_interface: str
             current_ssid=current_ssid,
             saved_ssid=saved_ssid,
         ),
+        # Auth failure must be visible with an action, not silence.
+        "linkState": read_network_link_state(paths),
+        "ipAddress": ip_address,
+        "ipv6Address": ipv6_address,
     }
+
+
+def read_network_management_snapshot(paths: dict[str, str]) -> dict:
+    """Status without the broker lock: sysfs + published snapshot files.
+
+    A connect/scan in flight must never serialize status behind it; the
+    broker publishes link/scan/saved/link-state atomically and sysfs is
+    the live truth for adapter presence and carrier.
+    """
+    interfaces = read_network_status()["interfaces"]
+    wifi = next(
+        (entry for entry in interfaces
+         if isinstance(entry, dict) and entry.get("kind") == "wifi"),
+        None,
+    )
+    if wifi is None:
+        return build_network_management_snapshot(paths, "")
+    snapshot = build_network_management_snapshot(paths, wifi["name"])
+    if wifi.get("state") == "disconnected":
+        # Carrier down wins over a stale link capture.
+        snapshot["currentSsid"] = None
+        snapshot["ipAddress"] = None
+        snapshot["ipv6Address"] = None
+        for entry in snapshot["networks"]:
+            entry["connected"] = False
+    return snapshot
 
 
 def queue_network_broker_request(
@@ -2269,7 +2711,18 @@ def queue_network_broker_request(
     if action == "connect":
         if not valid_wifi_ssid(ssid) or not valid_wifi_password(password):
             raise ValueError("invalid Wi-Fi credentials")
-        lines.extend([ssid.encode("utf-8").hex(), derive_wpa_psk(ssid, password)])
+        # Empty password = open network: empty PSK line tells the broker
+        # key_mgmt=NONE. scan_ssid=1 always, so hidden SSIDs connect too.
+        lines.extend([
+            ssid.encode("utf-8").hex(),
+            derive_wpa_psk(ssid, password) if password else "",
+            "scan_ssid=1",
+            # SAE-only derives its PMK from the original passphrase, not
+            # the raw PSK. Hex on its own line of this 0600 request file
+            # (never log/argv); broker writes it only as sae_password=
+            # in the SAE candidate. PSK/transitional keep the derived PSK.
+            password.encode("utf-8").hex() if password else "",
+        ])
     payload = ("\n".join(lines) + "\n").encode("ascii")
     request_dir = os.path.dirname(paths["request"])
     temporary = f'{paths["request"]}.tmp.{os.getpid()}.{threading.get_ident()}'
@@ -3622,7 +4075,12 @@ class NativeHostServer(ThreadingHTTPServer):
     @property
     def supported_actions(self) -> tuple[str, ...]:
         # No cached capability: the FIFO reader can disappear after startup.
-        return supported_power_actions(self.power_request_path)
+        # Suspend is host-direct (/sys/power/state), so it is advertised
+        # whenever the kernel supports it, FIFO broker or not.
+        actions = supported_power_actions(self.power_request_path)
+        if suspend_token() is not None:
+            actions = actions + ("suspend",)
+        return actions
 
     def __init__(
         self,
@@ -3668,6 +4126,11 @@ class NativeHostServer(ThreadingHTTPServer):
         self.power_request_path = power_request_path
         self.network_paths = network_broker_paths(network_session_dir)
         self.network_lock = threading.Lock()
+        # Async connect/reconnect: POST answers "connecting" at once and
+        # the broker work finishes in a thread; status (lock-free) is how
+        # the UI observes completion. Bounded, secret-free state only.
+        self.network_action_state_lock = threading.Lock()
+        self.network_action_state: dict = {"state": "idle", "action": None, "reason": None}
         self.keyboard_layout_lock = threading.Lock()
         self.file_trash_lock = threading.Lock()
         self.local_session_lock = threading.Lock()
@@ -3971,7 +4434,18 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    def _empty(self, status: int) -> None:
+    def _empty(self, status: int, reason: str = "") -> None:
+        # Auth/unavailable failures always name their cause in JSON so
+        # the UI can explain instead of showing a dead end. Reasons are
+        # fixed tokens chosen by the caller, never request data.
+        default_reasons = {
+            401: "unauthorized",
+            403: "forbidden",
+            503: "service-unavailable",
+        }
+        if status in default_reasons:
+            self._write_json(status, {"reason": reason or default_reasons[status]})
+            return
         self.send_response(status)
         self.send_header("Content-Length", "0")
         self.send_header("Cache-Control", "no-store")
@@ -4196,29 +4670,23 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             if not hmac.compare_digest(supplied_token, self.server.network_token):
                 self._empty(403)
                 return
+            # Status never waits behind a connect/scan: sysfs + the
+            # broker's atomically published snapshot files, no lock.
             try:
-                with self.server.network_lock:
-                    snapshot = queue_network_broker_request(
-                        self.server.network_paths,
-                        "status",
-                        timeout_seconds=4.0,
-                    )
-            except TimeoutError:
-                # A live broker can be busy restoring WPA/DHCP while the
-                # initial Surface probe has only a four-second read budget.
-                # Prove a real WLAN before reporting that transient state.
-                self._write_json(503, {"reason": network_management_timeout_reason()})
-                return
-            except FileNotFoundError:
-                # A supervised broker may be between restarts at cold boot.
-                # Never claim a real WLAN until the independent Native
-                # hardware inventory confirms it; actions remain unavailable.
+                snapshot = read_network_management_snapshot(self.server.network_paths)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print(f"ordax-native-host: network management status unavailable: {type(exc).__name__}", file=sys.stderr, flush=True)
                 self._write_json(503, {"reason": network_management_unavailable_reason()})
                 return
-            except (PermissionError, OSError, RuntimeError, ValueError) as exc:
-                print(f"ordax-native-host: network management status unavailable: {type(exc).__name__}", file=sys.stderr, flush=True)
-                self._empty(503)
-                return
+            with self.server.network_action_state_lock:
+                action_state = dict(self.server.network_action_state)
+            if action_state.get("state") in {"connecting", "failed"}:
+                snapshot["linkState"] = {
+                    "state": "connecting" if action_state["state"] == "connecting"
+                    else (action_state.get("reason") or "connect-failed"),
+                    "authFailures": (snapshot.get("linkState") or {}).get("authFailures", 0),
+                    "wpaState": (snapshot.get("linkState") or {}).get("wpaState"),
+                }
             self._write_json(200, snapshot)
             return
         if parsed_path == DISPLAY_OUTPUTS_PATH:
@@ -4638,6 +5106,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     "profileActivationToken": self.server.profile_activation_token,
                     "componentSlotReadAvailable": self.server.component_slot_read_available,
                     "supportedActions": list(self.server.supported_actions),
+                    "ownerSubjectId": owner_subject_id(
+                        getattr(self.server, "owner_mcp_key_files", OWNER_MCP_KEY_FILES)
+                    ),
                 },
             )
             return
@@ -4673,6 +5144,10 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 manual_update_request_pending() or update_state.get("status") == "updating"
             )
             update_state["manualCheckToken"] = self.server.manual_update_token if can_check else ""
+            update_state["manualCheckCompletedAt"] = manual_check_completed_at(
+                self.server, update_state, update_state["manualCheckPending"],
+            )
+            update_state["remoteCheckReason"] = remote_check_reason(update_state)
             if owner_usb:
                 update_state["hostPower"] = read_owner_usb_power_receipts()
             self._write_json(status, update_state)
@@ -4844,7 +5319,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self.headers.get(UPDATE_TOKEN_HEADER, ""),
                 self.server.manual_update_token,
             ):
-                self._empty(403)
+                self._empty(403, "update-check-token-invalid")
                 return
             body = self._read_json_body(MAX_CONTROL_BODY)
             if not isinstance(body, dict) or set(body) != {"action"} or body.get("action") != "check":
@@ -4855,8 +5330,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     queued = queue_manual_update_check(self.server.manual_update_action)
             except OSError as exc:
                 print(f"ordax-native-host: update check queue unavailable: {exc}", file=sys.stderr, flush=True)
-                self._empty(503)
+                self._empty(503, "update-check-queue-unavailable")
                 return
+            if queued:
+                baseline_state = read_update_state() or {}
+                self.server.manual_check_baseline_checked_at = baseline_state.get("checkedAt", "")
+                self.server.manual_check_completed_at = ""
             self._write_json(202, {
                 "schema": "ordax.manual-update-request/1",
                 "state": "queued" if queued else "pending",
@@ -4883,6 +5362,54 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path.startswith(NATIVE_LOCAL_AI_PREFIX + "/"):
             self._serve_local_ai("POST", parsed_path)
+            return
+        if parsed_path == STORE_LOCAL_INSTALL_PATH:
+            if urlsplit(self.path).query:
+                self._empty(400)
+                return
+            payload = self._read_json_body(MAX_STORE_LOCAL_INSTALL_BODY)
+            if payload is None:
+                self._write_json(400, {
+                    "schema": "ordax.store-local-install-result/1",
+                    "state": "error",
+                    "reason": "local-install-request-invalid",
+                    "verified": False,
+                })
+                return
+            try:
+                with self.server.store_lifecycle_lock:
+                    result = install_local_app(
+                        payload,
+                        install_root=self.server.component_slot_root,
+                        checkout_roots=getattr(
+                            self.server, "owner_checkout_roots", OWNER_CHECKOUT_ROOTS
+                        ),
+                        state_roots=getattr(
+                            self.server, "owner_state_roots", OWNER_STATE_ROOTS
+                        ),
+                    )
+            except LocalInstallError as exc:
+                self._write_json(exc.status, {
+                    "schema": "ordax.store-local-install-result/1",
+                    "state": "error",
+                    "reason": exc.reason,
+                    "verified": False,
+                    "warning": OWNER_LOCAL_INSTALL_WARNING,
+                })
+                return
+            except OSError as exc:
+                print(
+                    f"ordax-native-host: local install failed: {exc}",
+                    file=sys.stderr, flush=True,
+                )
+                self._write_json(503, {
+                    "schema": "ordax.store-local-install-result/1",
+                    "state": "error",
+                    "reason": "local-install-failed",
+                    "verified": False,
+                })
+                return
+            self._write_json(200, result)
             return
         if parsed_path == STORE_LIFECYCLE_PATH:
             if urlsplit(self.path).query:
@@ -5130,7 +5657,16 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             try:
                 with self.server.local_session_lock:
-                    credential = read_local_session_credential()
+                    credential_unreadable = False
+                    try:
+                        credential = read_local_session_credential()
+                    except ValueError:
+                        if action != "unlock":
+                            raise
+                        # A corrupt/lost credential must not trap the owner:
+                        # unlock may still succeed via the recovery code.
+                        credential = None
+                        credential_unreadable = True
                     now = time.monotonic()
                     if action == "configure-credential":
                         if credential is not None or self.server.local_session_locked:
@@ -5166,13 +5702,29 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         if self.server.account_gateway is not None:
                             self.server.account_gateway.lock_local_session()
                     elif action == "unlock":
-                        if credential is None:
-                            self._empty(409)
-                            return
                         if now < self.server.local_session_retry_after:
                             self._empty(429)
                             return
-                        if not verify_local_session_secret(secret):
+                        key_files = getattr(
+                            self.server, "owner_mcp_key_files", OWNER_MCP_KEY_FILES
+                        )
+                        pin_ok = (
+                            credential is not None
+                            and verify_local_session_secret(secret)
+                        )
+                        recovery_ok = not pin_ok and verify_owner_recovery_code(
+                            secret, key_files
+                        )
+                        if not pin_ok and not recovery_ok:
+                            if (
+                                credential is None
+                                and not credential_unreadable
+                                and read_owner_mcp_key(key_files) is None
+                            ):
+                                # No credential and no seeded owner key:
+                                # unchanged pre-recovery behavior.
+                                self._empty(409)
+                                return
                             self.server.local_session_failures = min(
                                 8, self.server.local_session_failures + 1
                             )
@@ -5183,7 +5735,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                             self.server.local_session_retry_after = now + delay
                             self._empty(401)
                             return
-                        if self.server.account_gateway is not None:
+                        # The account vault only opens with the real PIN;
+                        # a recovery unlock frees the session, not the vault.
+                        if pin_ok and self.server.account_gateway is not None:
                             self.server.account_gateway.unlock_local_session(secret)
                         self.server.local_session_locked = False
                         self.server.local_session_failures = 0
@@ -5435,6 +5989,65 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 # Never echo submitted SSID, password or derived PSK.
                 self._write_json(400, {"reason": "invalid-credentials"})
                 return
+            if action in {"connect", "reconnect"}:
+                # Answer "connecting" immediately; the 42s broker work
+                # runs in a thread and completion is observed through
+                # lock-free status. Only one mutating action at a time.
+                with self.server.network_action_state_lock:
+                    already = self.server.network_action_state.get("state") == "connecting"
+                    if not already:
+                        self.server.network_action_state = {
+                            "state": "connecting", "action": action, "reason": None,
+                        }
+                if not already:
+                    server = self.server
+                    ssid_value = payload.get("ssid")
+                    password_value = payload.get("password")
+
+                    def _finish_connect() -> None:
+                        reason = None
+                        try:
+                            with server.network_lock:
+                                queue_network_broker_request(
+                                    server.network_paths,
+                                    action,
+                                    ssid=ssid_value,
+                                    password=password_value,
+                                    timeout_seconds=42.0,
+                                )
+                        except RuntimeError as exc:
+                            detail = getattr(exc, "network_detail", "") or "connect-failed"
+                            reason = detail.partition("+")[0]
+                        except TimeoutError:
+                            reason = "network-broker-timeout"
+                        except FileNotFoundError:
+                            reason = "network-broker-unavailable"
+                        except Exception as exc:  # never leak credentials
+                            print(f"ordax-native-host: async network action failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+                            reason = "network-native-failure"
+                        with server.network_action_state_lock:
+                            server.network_action_state = {
+                                "state": "failed" if reason else "idle",
+                                "action": action,
+                                "reason": reason,
+                            }
+
+                    threading.Thread(
+                        target=_finish_connect, name="ordax-network-connect", daemon=True,
+                    ).start()
+                try:
+                    snapshot = read_network_management_snapshot(self.server.network_paths)
+                except (OSError, ValueError, KeyError, TypeError):
+                    snapshot = {
+                        "wifiInterface": None, "currentSsid": None,
+                        "savedSsid": None, "networks": [],
+                        "unavailableReason": "no-wlan-interface",
+                    }
+                snapshot["linkState"] = {
+                    "state": "connecting", "authFailures": 0, "wpaState": None,
+                }
+                self._write_json(200, snapshot)
+                return
             try:
                 with self.server.network_lock:
                     snapshot = queue_network_broker_request(
@@ -5445,7 +6058,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         # Native scan must outlive the broker's own 15s iw timeout,
                         # including signal/IPC receipt overhead. Otherwise a valid
                         # scan becomes a spurious 503 before the broker replies.
-                        timeout_seconds=42.0 if action in {"connect", "reconnect"} else (20.0 if action == "scan" else 12.0),
+                        timeout_seconds=20.0 if action == "scan" else 12.0,
                     )
             except WifiKeyDerivationUnavailable:
                 self._write_json(503, {"reason": "wifi-key-derivation-unavailable"})
@@ -5876,6 +6489,19 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             self._empty(400)
             return
         action = payload.get("action")
+        if action == "suspend":
+            # Suspend is executed by the host itself via /sys/power/state,
+            # not queued to the restart/shutdown FIFO broker. Unsupported
+            # hardware gets a named error, never a hang.
+            if suspend_token() is None:
+                self._write_json(409, {
+                    "accepted": False, "action": "suspend",
+                    "reason": "suspend-unsupported",
+                })
+                return
+            start_suspend_thread(self.server.network_paths)
+            self._write_json(202, {"accepted": True, "action": "suspend"})
+            return
         if action not in self.server.supported_actions:
             self._empty(409)
             return

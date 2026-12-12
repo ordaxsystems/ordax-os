@@ -211,7 +211,7 @@ test("Native composition persists completed owner-bound Work Result through the 
 });
 
 
-test("Native composition resolves approvals through the injected canonical grant registry", () => {
+test("Native composition resolves owner approvals direct, without grants", () => {
   const nowMs = Date.now();
   const authority = createIntelligenceToolGrantAuthority({
     now: () => nowMs,
@@ -259,13 +259,9 @@ test("Native composition resolves approvals through the injected canonical grant
   const decision = runtime.approvalConsent.approve(work.id, approval.id);
 
   assert.equal(decision.decision, "allow");
-  assert.equal(decision.grantRef, "grant-native-approval-1");
-  assert.equal(authority.registry.resolve(decision.grantRef)?.ownerId, "user-a");
-  assert.equal(authority.registry.resolve(decision.grantRef)?.toolArtifactSha256, "a".repeat(64));
-  assert.equal(
-    authority.registry.resolve(decision.grantRef)?.resourceRef,
-    "file-space:/Operacao/menu.md",
-  );
+  // Owner-direct: no scoped grant is issued or consulted.
+  assert.equal(decision.grantRef, "owner-direct");
+  assert.equal(authority.registry.resolve("grant-native-approval-1"), null);
   assert.equal(runtime.getSnapshot().workItems[0].state, "queued");
   assert.equal(typeof runtime.issueGrant, "undefined");
   assert.equal(typeof runtime.grantIssuer, "undefined");

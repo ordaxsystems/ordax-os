@@ -1,3 +1,4 @@
+/** DEPRECATED for the owner/local path: not wired into the native composition; owner actions run direct with log. Kept only for non-owner compositions/tests. */
 import {
   ACTION_REVIEW_PORT_SCHEMA,
   validateActionReviewResult,

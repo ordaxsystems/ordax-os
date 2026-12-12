@@ -198,7 +198,7 @@ test("Native restore turns a persisted started attempt into uncertain without re
   restored.dispose();
 });
 
-test("Native restore revokes persisted approvals whose session grant no longer exists", async () => {
+test("Native restore keeps owner-direct approvals (no session grant)", async () => {
   const files = fileSpace();
   const actions = await createNativePersonalOrdaxFileActions({
     windowRef: {},
@@ -237,19 +237,11 @@ test("Native restore revokes persisted approvals whose session grant no longer e
     adapterResolver: actions.adapterResolver,
     actionCatalog,
   });
-  let snapshot = restored.getSnapshot();
+  const snapshot = restored.getSnapshot();
   assert.equal(snapshot.workItems[0].state, "queued");
-  assert.equal(snapshot.approvals[0].status, "revoked");
-  assert.equal(restored.canExecuteApprovedAction(work.id, approval.id), false);
-
-  const replacement = restored.requestAvailableAction(
-    work.id,
-    "native-file.ensure-directory",
-    { resourceValue: "/Documentos/Outro" },
-  );
-  snapshot = restored.getSnapshot();
-  assert.notEqual(replacement.id, approval.id);
-  assert.equal(snapshot.approvals.at(-1).status, "pending");
+  assert.equal(snapshot.approvals[0].status, "approved");
+  assert.equal(snapshot.approvals[0].grantRef, "owner-direct");
+  assert.equal(restored.canExecuteApprovedAction(work.id, approval.id), true);
 
   restored.dispose();
 });
@@ -350,7 +342,7 @@ test("missing or substituted adapter cannot execute an approved action", async (
 });
 
 
-test("cancelling Work revokes the approved grant before retaining cancellation", async () => {
+test("cancelling Work revokes the approved owner-direct action", async () => {
   const files = fileSpace();
   const actions = await createNativePersonalOrdaxFileActions({
     windowRef: {},
@@ -378,11 +370,10 @@ test("cancelling Work revokes the approved grant before retaining cancellation",
     reason: "Garantir a pasta solicitada pelo usuário.",
   });
   const decision = runtime.approvalConsent.approve(work.id, approval.id);
-  assert.ok(authority.registry.resolve(decision.grantRef));
+  assert.equal(decision.grantRef, "owner-direct");
 
   runtime.cancel(work.id);
   const snapshot = runtime.getSnapshot();
-  assert.equal(authority.registry.resolve(decision.grantRef), null);
   assert.equal(snapshot.workItems[0].state, "cancelled");
   assert.equal(snapshot.approvals[0].status, "revoked");
   assert.equal(snapshot.approvals[0].grantRef, decision.grantRef);

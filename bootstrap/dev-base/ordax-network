@@ -63,11 +63,26 @@ case "${1:-}" in
         ;;
 esac
 
+ensure_hostname() {
+    # Stable name for direct access: the MCP agent announces
+    # ordax.local over mDNS; keep the kernel hostname matching.
+    # Fail-soft: a read-only /etc or missing applet never blocks network.
+    # No hostname applet is guaranteed in this rootfs; the kernel
+    # hostname lives in /proc/sys/kernel/hostname.
+    current=$(cat /proc/sys/kernel/hostname 2>/dev/null || true)
+    [ "$current" = ordax ] && return 0
+    printf 'ordax\n' >/proc/sys/kernel/hostname 2>/dev/null || true
+    printf 'ordax\n' >/etc/hostname 2>/dev/null || true
+}
+
 load_network_modules() {
     # Network hardware discovery is not part of OrdaX local boot readiness.
     # Load the supported Wi-Fi families only when the network owner actually runs.
-    for module in iwlwifi rtl8xxxu mt76x2u ath9k_htc; do
-        modprobe "$module" >/dev/null 2>&1 || true
+    for module in iwlwifi rtl8xxxu mt76x2u ath9k_htc mt76x0u mt7921e mt7921u rtw88_8822bu rtw88_8821cu rtw88_8723du rtw88_8822ce rtw88_8821ce; do
+        # Fail-soft and named: a missing module/firmware never blocks
+        # network startup, but the failure is recorded by module name.
+        modprobe "$module" >/dev/null 2>&1 ||
+            echo "ordax-network: modulo $module nao carregou (ausente ou firmware faltando); seguindo" >&2
     done
 }
 
@@ -79,7 +94,111 @@ write_network_status() {
     /bin/busybox mv -f "$temporary" "$NETWORK_STATUS_FILE"
 }
 
+apply_regdomain() {
+    # Owner profile default: Brazil. Fail-soft when iw/regdb is absent
+    # or the kernel refuses; ORDAX_REGDOMAIN overrides.
+    command -v iw >/dev/null 2>&1 || return 0
+    regdomain=${ORDAX_REGDOMAIN:-BR}
+    case "$regdomain" in
+        [A-Z][A-Z]) ;;
+        *) return 0 ;;
+    esac
+    /bin/busybox timeout -k 1 3 iw reg set "$regdomain" >/dev/null 2>&1 ||
+        echo "ordax-network: regdomain $regdomain nao aplicado; seguindo" >&2
+    return 0
+}
+
+ensure_radio_unblocked() {
+    # Detect soft/hard rfkill on any Wi-Fi phy and try one unblock.
+    # Fail-soft: a hard switch stays blocked and is named, never hidden.
+    blocked=0
+    for node in /sys/class/net/*/phy80211/rfkill*; do
+        [ -d "$node" ] || continue
+        for kind in soft hard; do
+            value=$(cat "$node/$kind" 2>/dev/null || true)
+            [ "$value" = 1 ] && blocked=1
+        done
+    done
+    [ "$blocked" -eq 1 ] || return 0
+    if command -v rfkill >/dev/null 2>&1; then
+        /bin/busybox timeout -k 1 3 rfkill unblock wifi >/dev/null 2>&1 || true
+    fi
+    for node in /sys/class/net/*/phy80211/rfkill*; do
+        [ -d "$node" ] || continue
+        for kind in soft hard; do
+            value=$(cat "$node/$kind" 2>/dev/null || true)
+            if [ "$value" = 1 ]; then
+                echo "ordax-network: Wi-Fi bloqueado por rfkill ($kind); verifique a chave fisica" >&2
+                write_network_status rfkill-blocked "$kind" || true
+                return 1
+            fi
+        done
+    done
+    echo "ordax-network: Wi-Fi desbloqueado (rfkill)"
+    return 0
+}
+
+apply_route_metric() {
+    # $1 iface, $2 metric: wired 100 beats Wi-Fi 600 when both default.
+    metric_iface=$1
+    metric_value=$2
+    ip -4 route show default dev "$metric_iface" 2>/dev/null |
+    while IFS= read -r route_line; do
+        gateway=""
+        set -- $route_line
+        while [ $# -gt 0 ]; do
+            if [ "$1" = via ] && [ $# -ge 2 ]; then
+                gateway=$2
+                break
+            fi
+            shift
+        done
+        [ -n "$gateway" ] || continue
+        ip route replace default via "$gateway" dev "$metric_iface" metric "$metric_value" >/dev/null 2>&1 || true
+    done
+    return 0
+}
+
+find_best_wifi_interface() {
+    # Best radio wins: carrier + operstate + IPv4 + signal, not first.
+    best_wifi=""
+    best_score=-1
+    for netpath in /sys/class/net/*; do
+        [ -d "$netpath/wireless" ] || continue
+        candidate=${netpath##*/}
+        score=0
+        carrier=$(cat "$netpath/carrier" 2>/dev/null || true)
+        [ "$carrier" = 1 ] && score=$((score + 50))
+        operstate=$(cat "$netpath/operstate" 2>/dev/null || true)
+        [ "$operstate" = up ] && score=$((score + 20))
+        if ip -4 -o addr show dev "$candidate" scope global 2>/dev/null | grep -q ' inet '; then
+            score=$((score + 30))
+        fi
+        if command -v iw >/dev/null 2>&1; then
+            signal=$(/bin/busybox timeout -k 1 3 iw dev "$candidate" link 2>/dev/null |
+                awk '/signal:/ {print $2; exit}' || true)
+            case "$signal" in
+                -[0-9]*)
+                    signal_score=$((100 + signal))
+                    [ "$signal_score" -lt 0 ] && signal_score=0
+                    [ "$signal_score" -gt 60 ] && signal_score=60
+                    score=$((score + signal_score))
+                    ;;
+            esac
+        fi
+        if [ "$score" -gt "$best_score" ]; then
+            best_score=$score
+            best_wifi=$candidate
+        fi
+    done
+    [ -n "$best_wifi" ] || return 1
+    printf '%s\n' "$best_wifi"
+}
+
+ensure_hostname
 load_network_modules
+apply_regdomain
+ensure_radio_unblocked || true
 # Pure module discovery: do not claim a network, ask for credentials or probe Git.
 [ "$hardware_only" -eq 1 ] && exit 0
 write_network_status no-ip startup || true
@@ -196,6 +315,11 @@ try_dhcp() {
             waited=0
             while [ "$waited" -lt "$DHCP_TIMEOUT" ]; do
                 if ip -4 -o addr show dev "$iface" scope global 2>/dev/null | grep -q " inet "; then
+                    if [ -d "/sys/class/net/$iface/wireless" ]; then
+                        apply_route_metric "$iface" 600
+                    else
+                        apply_route_metric "$iface" 100
+                    fi
                     return 0
                 fi
                 sleep 1
@@ -212,7 +336,13 @@ try_dhcp() {
     # never renewed and silently goes stale at expiry.
     /bin/busybox timeout -k 1 "$DHCP_TIMEOUT" \
         udhcpc -n -t 2 -T 2 -i "$iface" -s "$DHCP_SCRIPT" -p "$pidfile" >/dev/null 2>&1 || return 1
-    ip -4 -o addr show dev "$iface" scope global 2>/dev/null | grep -q " inet "
+    ip -4 -o addr show dev "$iface" scope global 2>/dev/null | grep -q " inet " || return 1
+    if [ -d "/sys/class/net/$iface/wireless" ]; then
+        apply_route_metric "$iface" 600
+    else
+        apply_route_metric "$iface" 100
+    fi
+    return 0
 }
 
 have_live_dhcp_client() {
@@ -286,12 +416,7 @@ if [ "$force_choose" -eq 0 ]; then
     done
 fi
 
-wifi=""
-for netpath in /sys/class/net/*; do
-    [ -d "$netpath/wireless" ] || continue
-    wifi=${netpath##*/}
-    break
-done
+wifi=$(find_best_wifi_interface || true)
 
 [ -n "$wifi" ] || {
     echo "ordax-network: nenhuma interface Wi-Fi detectada; use Ethernet ou tethering USB" >&2

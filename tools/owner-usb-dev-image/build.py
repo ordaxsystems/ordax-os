@@ -340,15 +340,20 @@ def install_loader(esp: Path, bootloader: Path, kernel: Path, initramfs: Path, e
         os.utime(target, (epoch, epoch))
     entries = esp / "loader/entries"
     entries.mkdir(parents=True, exist_ok=True)
-    (esp / "loader/loader.conf").write_text("default ordax-dev.conf\ntimeout 3\neditor no\nconsole-mode keep\n", encoding="utf-8")
+    # Clean, fast boot: 1s loader menu, quiet kernel on the physical
+    # screen (errors only). Serial stays first for diagnostics and the
+    # QEMU proof markers, which are userspace echoes to ttyS0 and are
+    # unaffected by kernel loglevel. Recovery stays verbose on purpose:
+    # it is the diagnostic path, chosen explicitly.
+    (esp / "loader/loader.conf").write_text("default ordax-dev.conf\ntimeout 1\neditor no\nconsole-mode keep\n", encoding="utf-8")
     (entries / "ordax-dev.conf").write_text(
         "title OrdaX Owner Development\nlinux /ordax/vmlinuz\ninitrd /ordax/initrd.gz\n"
-        "options console=ttyS0,115200n8 console=tty0 ordax.distribution_profile=owner-development ordax.base_slot=a\n",
+        "options console=ttyS0,115200n8 console=tty0 quiet loglevel=3 ordax.distribution_profile=owner-development ordax.base_slot=a\n",
         encoding="utf-8",
     )
     (entries / "ordax-dev-recovery.conf").write_text(
         "title OrdaX Owner Development Recovery\nlinux /ordax/vmlinuz\ninitrd /ordax/initrd.gz\n"
-        "options console=ttyS0,115200n8 console=tty0 ordax.mode=recovery ordax.distribution_profile=owner-development\n",
+        "options console=ttyS0,115200n8 console=tty0 loglevel=7 ordax.mode=recovery ordax.distribution_profile=owner-development\n",
         encoding="utf-8",
     )
     normalize_tree_mtime(esp, epoch)
@@ -446,6 +451,26 @@ def seed_mcp_key(mountpoint: Path) -> bool:
     return True
 
 
+def seed_github_token(mountpoint: Path) -> bool:
+    """Seed the pre-provisioned GitHub token from the build environment.
+
+    Same pattern as the stick MCP key: the token comes from the
+    ORDAX_STICK_GITHUB_TOKEN CI secret, is never printed, never written
+    to the receipt, and an absent secret simply means the image ships
+    without it (the MCP commit_and_push tool then fails honestly on
+    auth instead of pushing). Zero typing on the notebook.
+    """
+    token = os.environ.get("ORDAX_STICK_GITHUB_TOKEN", "").strip()
+    if len(token) < 20:
+        return False
+    destination = mountpoint / "state/ordax/mcp/github-token"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(token + "\n", encoding="ascii")
+    os.chmod(destination.parent, 0o700)
+    os.chmod(destination, 0o600)
+    return True
+
+
 def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source_commit: str, out_dir: Path) -> dict:
     contract = load_contract()
     require_root()
@@ -516,6 +541,7 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
                 descriptor["surface_runtime"]["sha256"],
             )
             seed_mcp_key(mountpoint)
+            seed_github_token(mountpoint)
             seed_first_run_complete(mountpoint)
             normalize_tree_mtime(mountpoint / "workspace/ordax", epoch)
             normalize_tree_mtime(rootfs_version, epoch)

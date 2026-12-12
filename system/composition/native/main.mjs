@@ -162,7 +162,13 @@ import { mountFirstRunExperience } from "../../surface/ui/first-run.mjs";
 import { createNativeFirstRunCursor } from "../../adapters/native/first-run-cursor.mjs";
 import { mountLocalSessionLock } from "../../surface/ui/local-session-lock.mjs";
 import { mountSettingsOverviewControls } from "../../surface/ui/settings-overview-controls.mjs";
-import { mountStoreWindows } from "../../surface/ui/store-experience.mjs";
+import { mountNativeStoreWindows } from "./store-windows.mjs";
+import {
+  createOwnerIdentitySession,
+  createOwnerLocalInstallPort,
+  createOwnerSpacesCatalog,
+  resolveOwnerDirectIdentity,
+} from "./owner-direct.mjs";
 import { mountSystemOverviewControls } from "../../surface/ui/system-overview-controls.mjs";
 import { createNativeDesktopProductRuntimeStatus } from "../../adapters/native/desktop-product-runtime-status.mjs";
 import { mountNativeDesktopSurfaceStateReport } from "../../adapters/native/desktop-surface-state-report.mjs";
@@ -500,6 +506,14 @@ async function start() {
   const localAiProbeSupervisor = createLocalAiProbeSupervisor({ localPort: localAi });
 
   const identitySession = createWebIdentitySession(window);
+  // Owner-direct (sem barreiras): local Memory/sync, Spaces and Store
+  // install never wait for an account on the owner's stick. Fail-soft:
+  // without a host owner subject / owner USB mode this stays off.
+  const ownerDirectIdentity = await resolveOwnerDirectIdentity(window);
+  const ownerIdentitySession = createOwnerIdentitySession(
+    identitySession,
+    ownerDirectIdentity.ownerSubjectId,
+  );
   const localWorkspaceStore = createNativeWorkspaceStore(window);
   localWorkspaceStore.selectOwner(identitySession.getSnapshot());
   const recentFiles = fileSpace === null ? null : createRecentFilesRuntime({
@@ -550,6 +564,8 @@ async function start() {
         identitySession,
         memoryPort: memory,
         syncStateRegistry,
+        ownerDirect: ownerDirectIdentity.ownerDirect,
+        ownerSubjectId: ownerDirectIdentity.ownerSubjectId,
         createIdempotencyKey(kind = "state") {
           memoryCoordinationOrdinal += 1;
           const uuid = window.crypto?.randomUUID?.();
@@ -617,9 +633,12 @@ async function start() {
   const identityActions = createWebIdentityActions(window, identitySession, {
     registrationPolicy: () => identityCredentials.registrationPolicy(),
   });
-  const spaces = createWebSpacesCatalog(window);
+  const spaces = createOwnerSpacesCatalog(
+    createWebSpacesCatalog(window),
+    ownerDirectIdentity.ownerSubjectId,
+  );
   const spaceSelection = createSpaceSelectionRuntime({
-    identitySession,
+    identitySession: ownerIdentitySession,
     spaces,
     store: await createNativeSpaceSelectionStore(window),
   });
@@ -685,7 +704,7 @@ async function start() {
     experienceSource: createSpaceExperienceSource({
       providers: [selectedSpaceAuraCapability],
     }),
-    identitySessionPort: identitySession,
+    identitySessionPort: ownerIdentitySession,
     spaceSelectionPort: spaceSelection,
     spacesPort: spaces,
   });
@@ -1041,7 +1060,7 @@ async function start() {
     // A session transition may start the read before the boot continuation
     // resumes. Reuse that one in-flight read, including its final result.
     // Same-subject reconnect explicitly supersedes a stale read.
-    if (!force && ["loading", "ready"].includes(spaces.getSnapshot().state)) {
+    if (!force && spaces.ownerLocalFallback !== true && ["loading", "ready"].includes(spaces.getSnapshot().state)) {
       return currentSpacesRefresh;
     }
     const pending = spaces.refresh();
@@ -1440,7 +1459,7 @@ async function start() {
       reportClientDiagnostic("store-lifecycle-composition", error);
     }
   }
-  storeOverviewControls = mountStoreWindows(
+  storeOverviewControls = mountNativeStoreWindows(
     root,
     storeCatalog,
     surface,
@@ -1448,6 +1467,7 @@ async function start() {
     (options) => readNativeHardwareInventory(window, options),
     systemMetrics,
     appActivation,
+    ownerDirectIdentity.ownerDirect ? createOwnerLocalInstallPort(window) : null,
   );
 
 

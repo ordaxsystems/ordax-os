@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Acquire an exact-commit OrdaX development Base candidate.
+"""Acquire a published OrdaX development Base candidate.
 
-Development mode deliberately uses the public repository + exact commit as its
-authority. Production release signing remains a separate path.
+Development mode deliberately uses the public repository as its authority:
+the exact requested commit when published, otherwise the nearest compatible
+ancestor, the nearest published descendant (>= requested), or the most recent
+published candidate. Whatever is chosen, its manifest and every asset are
+fully hash-verified before use; resolution never relabels an artifact.
+Production release signing remains a separate path.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import tarfile
+import time
 import urllib.error
 import urllib.request
 
@@ -67,6 +72,18 @@ MAX_PUBLISHED_REFS = 4096
 IMPACT_POLICY = Path(__file__).resolve().with_name("dev-impact.awk")
 IMPACT_POLICY_REPO_PATH = "system/services/base-update/dev-impact.awk"
 HELPER_MANIFEST_REPO_PATH = "system/services/base-update/dev-helper-manifest.tsv"
+RESOLUTION_STATE_NAME = "dev-base-resolution.json"
+SURFACE_RUNTIME_OFFLINE_RELATIVE = Path(
+    "runtime/native-surface/offline/native-surface-runtime.erofs"
+)
+SURFACE_RUNTIME_PIN_RELATIVE = Path(
+    "runtime/native-surface/offline/owner-surface-runtime.sha256"
+)
+# The pin records the absolute on-device path so the initramfs handoff can
+# run ``sha256sum -c`` after binding /state, exactly like the seeded pin.
+SURFACE_RUNTIME_DEVICE_PATH = (
+    "/state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs"
+)
 
 
 class DevBaseChannelError(RuntimeError):
@@ -1038,22 +1055,69 @@ def _published_manifest(source_commit: str, *, opener) -> bytes:
     return payload
 
 
-def resolve_published_source(
+def _is_ancestor(worktree: Path, ancestor: str, descendant: str, *, git_bin: str) -> bool:
+    try:
+        result = subprocess.run(
+            [git_bin, "-C", str(worktree), "merge-base", "--is-ancestor",
+             ancestor, descendant],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=45,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def _commit_distance(worktree: Path, base: str, candidate: str, *, git_bin: str) -> int | None:
+    try:
+        raw = _git_bytes(
+            worktree, "rev-list", "--count", f"{base}..{candidate}", "--",
+            git_bin=git_bin,
+        )
+        return int(raw.decode("ascii").strip())
+    except (DevBaseChannelError, UnicodeError, ValueError):
+        return None
+
+
+def _committer_epoch(worktree: Path, candidate: str, *, git_bin: str) -> int | None:
+    try:
+        raw = _git_bytes(
+            worktree, "show", "-s", "--format=%ct", candidate, "--",
+            git_bin=git_bin,
+        )
+        return int(raw.decode("ascii").strip())
+    except (DevBaseChannelError, UnicodeError, ValueError):
+        return None
+
+
+def resolve_published_source_detailed(
     source_commit: str,
     worktree: Path,
     *,
     opener=urllib.request.urlopen,
     git_bin: str = "git",
     awk_bin: str = "awk",
-) -> tuple[str, bytes]:
-    """Resolve the nearest published compatible main ancestor, keeping both SHAs."""
+) -> dict:
+    """Resolve a published Base for a request, keeping both SHAs and the why.
+
+    Order: exact commit; nearest compatible first-parent ancestor (no
+    low-level diff); nearest published descendant (>= requested, so it
+    contains the requested low-level change); most recent published
+    candidate known to the local history. A request therefore never stays
+    armed forever just because CI did not publish that exact SHA. Every
+    candidate still has to present a valid exact-commit manifest here and
+    fully hash-verified assets in acquire() before anything is installed.
+    """
     candidate_tag(source_commit)
     try:
-        return source_commit, _published_manifest(source_commit, opener=opener)
+        return {
+            "requested_source_commit": source_commit,
+            "source_commit": source_commit,
+            "relation": "exact",
+            "reason": "exact-commit-published",
+            "manifest_bytes": _published_manifest(source_commit, opener=opener),
+        }
     except DevBaseCandidateNotPublished:
         pass
-    # First-parent ordering keeps main delivery authority; branch-only
-    # releases, unrelated history and unobserved history are not candidates.
     published = _published_source_commits(worktree, git_bin=git_bin)
     history = _git_bytes(
         worktree, "rev-list", "--first-parent",
@@ -1072,13 +1136,211 @@ def resolve_published_source(
             # do not assume incompatibility is monotone across Git history.
             continue
         try:
-            return candidate, _published_manifest(candidate, opener=opener)
+            return {
+                "requested_source_commit": source_commit,
+                "source_commit": candidate,
+                "relation": "compatible-ancestor",
+                "reason": "exact-unpublished-compatible-ancestor",
+                "manifest_bytes": _published_manifest(candidate, opener=opener),
+            }
+        except DevBaseCandidateNotPublished:
+            continue
+    # Published descendant: contains the requested change, so the Base is
+    # at least as new as asked. Nearest first; unknown objects are skipped.
+    descendants = []
+    for candidate in published:
+        if candidate == source_commit:
+            continue
+        if not _is_ancestor(worktree, source_commit, candidate, git_bin=git_bin):
+            continue
+        distance = _commit_distance(worktree, source_commit, candidate, git_bin=git_bin)
+        if distance is not None:
+            descendants.append((distance, candidate))
+    for _distance, candidate in sorted(descendants):
+        try:
+            return {
+                "requested_source_commit": source_commit,
+                "source_commit": candidate,
+                "relation": "newer-published",
+                "reason": "exact-unpublished-newer-published",
+                "manifest_bytes": _published_manifest(candidate, opener=opener),
+            }
+        except DevBaseCandidateNotPublished:
+            continue
+    # Nothing orderable against the request: take the most recent published
+    # candidate the local history knows, instead of waiting forever. The
+    # relation is recorded in the resolution state so the UI can say so.
+    dated = []
+    for candidate in published:
+        epoch = _committer_epoch(worktree, candidate, git_bin=git_bin)
+        if epoch is not None:
+            dated.append((epoch, candidate))
+    for _epoch, candidate in sorted(dated, reverse=True):
+        try:
+            return {
+                "requested_source_commit": source_commit,
+                "source_commit": candidate,
+                "relation": "latest-published",
+                "reason": "exact-unpublished-latest-published",
+                "manifest_bytes": _published_manifest(candidate, opener=opener),
+            }
         except DevBaseCandidateNotPublished:
             continue
     raise DevBaseCandidateUnavailable(
-        "no published development Base compatible with requested Git revision"
+        "no published development Base candidate is known to the channel"
     )
 
+
+def resolve_published_source(
+    source_commit: str,
+    worktree: Path,
+    *,
+    opener=urllib.request.urlopen,
+    git_bin: str = "git",
+    awk_bin: str = "awk",
+) -> tuple[str, bytes]:
+    """Resolve the published Base for a request, keeping both SHAs."""
+    detailed = resolve_published_source_detailed(
+        source_commit, worktree, opener=opener, git_bin=git_bin, awk_bin=awk_bin,
+    )
+    return detailed["source_commit"], detailed["manifest_bytes"]
+
+
+def resolution_state_path(destination_root: Path) -> Path:
+    """State lives beside the candidate cache, visible to host and UI."""
+    return destination_root.parent / RESOLUTION_STATE_NAME
+
+
+def write_resolution_state(
+    destination_root: Path,
+    *,
+    requested_source_commit: str,
+    source_commit: str | None,
+    relation: str,
+    reason: str,
+    now_epoch: int | None = None,
+) -> dict:
+    """Persist how long a request has waited and why, for the UI.
+
+    first_seen_epoch is preserved while the same request stays unresolved,
+    so age_seconds is the real waiting time, not time since last poll.
+    """
+    now = int(time.time()) if now_epoch is None else int(now_epoch)
+    path = resolution_state_path(destination_root)
+    first_seen = now
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            isinstance(previous, dict)
+            and previous.get("requested_source_commit") == requested_source_commit
+            and isinstance(previous.get("first_seen_epoch"), int)
+            and previous["first_seen_epoch"] <= now
+        ):
+            first_seen = previous["first_seen_epoch"]
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        pass
+    state = {
+        "$schema": "prototype-ordax.dev-base-resolution/1",
+        "requested_source_commit": requested_source_commit,
+        "source_commit": source_commit,
+        "relation": relation,
+        "reason": reason,
+        "first_seen_epoch": first_seen,
+        "updated_epoch": now,
+        "age_seconds": max(0, now - first_seen),
+        "waiting": source_commit is None,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    temporary.unlink(missing_ok=True)
+    _write_synced(
+        temporary,
+        (json.dumps(state, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+    )
+    os.replace(temporary, path)
+    _fsync_dir(path.parent)
+    return state
+
+
+def install_surface_runtime(
+    candidate_path: Path,
+    source_commit: str,
+    state_root: Path,
+) -> dict:
+    """Install a verified candidate Surface runtime + pin into offline state.
+
+    This is the activation-time half: the candidate cache already holds the
+    /5 EROFS, but the initramfs mounts state/.../offline, which until now
+    only ever contained the image-seeded runtime. Copy is hash-verified
+    against the manifest binding and published by atomic rename; the pin is
+    written after the image so a crash never pins bytes that are not there.
+    Candidates without a Surface runtime (schema /3-/4) are a no-op.
+    """
+    manifest = verify_materialized(candidate_path, source_commit)
+    if manifest.get("$schema") != SCHEMA:
+        return {"status": "no-surface-runtime", "source_commit": source_commit,
+                "installed": False, "reused": False}
+    binding = manifest["surface_runtime"]
+    source = candidate_path / binding["name"]
+    offline_dir = state_root / SURFACE_RUNTIME_OFFLINE_RELATIVE.parent
+    offline_dir.mkdir(parents=True, exist_ok=True)
+    if offline_dir.is_symlink() or not offline_dir.is_dir():
+        raise DevBaseChannelError("Surface runtime offline directory is unsafe")
+    destination = state_root / SURFACE_RUNTIME_OFFLINE_RELATIVE
+    pin = state_root / SURFACE_RUNTIME_PIN_RELATIVE
+    pin_payload = f"{binding['sha256']}  {SURFACE_RUNTIME_DEVICE_PATH}\n".encode("ascii")
+
+    def _current_matches() -> bool:
+        if destination.is_symlink() or not destination.is_file():
+            return False
+        if destination.stat().st_size != binding["size"]:
+            return False
+        digest = hashlib.sha256()
+        with destination.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest() == binding["sha256"]
+
+    reused = _current_matches()
+    if not reused:
+        temporary = offline_dir / f".native-surface-runtime.erofs.tmp-{os.getpid()}"
+        temporary.unlink(missing_ok=True)
+        digest = hashlib.sha256()
+        total = 0
+        try:
+            with source.open("rb") as input_file, temporary.open("xb") as output:
+                for chunk in iter(lambda: input_file.read(1024 * 1024), b""):
+                    output.write(chunk)
+                    digest.update(chunk)
+                    total += len(chunk)
+                output.flush()
+                os.fsync(output.fileno())
+            if total != binding["size"] or digest.hexdigest() != binding["sha256"]:
+                raise DevBaseChannelError(
+                    "installed Surface runtime differs from candidate binding"
+                )
+            os.replace(temporary, destination)
+            _fsync_dir(offline_dir)
+        finally:
+            temporary.unlink(missing_ok=True)
+    if pin.is_symlink() or not pin.is_file() or pin.read_bytes() != pin_payload:
+        temporary_pin = offline_dir / f".owner-surface-runtime.sha256.tmp-{os.getpid()}"
+        temporary_pin.unlink(missing_ok=True)
+        try:
+            _write_synced(temporary_pin, pin_payload, 0o644)
+            os.replace(temporary_pin, pin)
+            _fsync_dir(offline_dir)
+        finally:
+            temporary_pin.unlink(missing_ok=True)
+    return {
+        "status": "installed",
+        "source_commit": source_commit,
+        "installed": True,
+        "reused": reused,
+        "sha256": binding["sha256"],
+        "path": str(destination),
+        "pin_path": str(pin),
+    }
 
 def acquire(
     source_commit: str,
@@ -1263,6 +1525,10 @@ def main() -> int:
                         help="readonly verified same-disk ORDAX-DATA candidate root")
     parser.add_argument("--ready-pair", action="store_true",
                         help="emit verified artifact and requested SHA on two lines for the Base owner")
+    parser.add_argument("--install-surface-runtime-only", action="store_true",
+                        help="install verified candidate Surface runtime + pin into offline state (activation time)")
+    parser.add_argument("--state-root", type=Path,
+                        help="OrdaX state root for --install-surface-runtime-only")
     parser.add_argument("--git-bin", default="git")
     parser.add_argument("--awk-bin", default="awk")
     args = parser.parse_args()
@@ -1276,6 +1542,14 @@ def main() -> int:
         args.import_only or args.resolve_only or args.compatible_worktree is None
     ):
         parser.error("--usb-media-root requires canonical compatible worktree and full acquisition")
+    if args.install_surface_runtime_only and (
+        args.state_root is None or args.resolve_only or args.acquire_only
+        or args.import_only or args.ready_pair or args.compatible_worktree is not None
+        or args.usb_media_root is not None or args.version_root is not None
+    ):
+        parser.error("--install-surface-runtime-only requires --state-root and an acquired candidate")
+    if args.state_root is not None and not args.install_surface_runtime_only:
+        parser.error("--state-root requires --install-surface-runtime-only")
     if args.import_only:
         if (args.source_directory is None or args.acquire_only or args.resolve_only
                 or args.compatible_worktree is not None or args.version_root is not None):
@@ -1283,6 +1557,14 @@ def main() -> int:
     elif args.source_directory is not None:
         parser.error("--source-directory requires --import-only")
     try:
+        if args.install_surface_runtime_only:
+            result = install_surface_runtime(
+                args.destination_root / args.source_commit,
+                args.source_commit,
+                args.state_root,
+            )
+            print(json.dumps(result, sort_keys=True))
+            return 0
         if args.import_only:
             destination, reused = import_verified_candidate(
                 args.source_directory, args.source_commit, args.destination_root,
@@ -1295,21 +1577,30 @@ def main() -> int:
         requested_commit = args.source_commit
         artifact_commit = requested_commit
         manifest_bytes = None
+        relation = "exact"
+        reason = "exact-commit-cached"
         if args.compatible_worktree is not None and (
             args.resolve_only or not (args.destination_root / requested_commit).exists()
         ):
-            artifact_commit, manifest_bytes = resolve_published_source(
+            detailed = resolve_published_source_detailed(
                 requested_commit, args.compatible_worktree,
                 git_bin=args.git_bin, awk_bin=args.awk_bin,
             )
+            artifact_commit = detailed["source_commit"]
+            manifest_bytes = detailed["manifest_bytes"]
+            relation = detailed["relation"]
+            reason = detailed["reason"]
         if args.resolve_only:
             print(json.dumps({
                 "status": "resolved",
                 "requested_source_commit": requested_commit,
                 "source_commit": artifact_commit,
                 "exact_source": requested_commit == artifact_commit,
+                "relation": relation,
+                "reason": reason,
             }, sort_keys=True))
             return 0
+        resolution_state = None
         source = (args.usb_media_root / artifact_commit
                   if args.usb_media_root is not None else None)
         if source is not None and (source.exists() or source.is_symlink()):
@@ -1323,10 +1614,26 @@ def main() -> int:
             path, reused = acquire(
                 artifact_commit, args.destination_root, _manifest_bytes=manifest_bytes,
             )
+        # Expose waiting age/reason beside the cache for host/UI, only after
+        # verified acquisition. State is observability only: a write failure
+        # never blocks the ready receipt.
+        try:
+            resolution_state = write_resolution_state(
+                args.destination_root,
+                requested_source_commit=requested_commit,
+                source_commit=artifact_commit,
+                relation=relation,
+                reason=reason,
+            )
+        except OSError as exc:
+            print(f"dev-base-channel: resolution state unavailable: {exc}",
+                  file=sys.stderr)
         if args.acquire_only:
             print(json.dumps({
                 "status": "acquired", "source_commit": artifact_commit,
                 "requested_source_commit": requested_commit,
+                "relation": relation, "reason": reason,
+                "age_seconds": (resolution_state or {}).get("age_seconds"),
                 "path": str(path), "reused": reused,
             }, sort_keys=True))
             return 0
@@ -1351,6 +1658,9 @@ def main() -> int:
             "status": "ready",
             "source_commit": artifact_commit,
             "requested_source_commit": requested_commit,
+            "relation": relation,
+            "reason": reason,
+            "age_seconds": (resolution_state or {}).get("age_seconds"),
             "path": str(path),
             "reused": reused,
             "rootfs_path": str(rootfs_path),
@@ -1358,6 +1668,17 @@ def main() -> int:
         }, sort_keys=True))
         return 0
     except DevBaseCandidateUnavailable as exc:
+        if not args.resolve_only and not args.import_only:
+            try:
+                write_resolution_state(
+                    args.destination_root,
+                    requested_source_commit=args.source_commit,
+                    source_commit=None,
+                    relation="waiting",
+                    reason="no-published-candidate-known",
+                )
+            except OSError:
+                pass
         print(f"dev-base-channel: WAIT: {exc}", file=sys.stderr)
         return 2
     except (DevBaseChannelError, OSError) as exc:

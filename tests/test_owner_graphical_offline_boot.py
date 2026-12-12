@@ -21,7 +21,10 @@ class OwnerGraphicalOfflineBootTests(unittest.TestCase):
     def test_valid_local_checkout_boots_without_remote_or_terminal(self):
         self.assertIn("start_local_surface fast-graphical", INIT)
         self.assertIn('"$BIN_DIR/ordax-run"', INIT)
-        self.assertNotIn('"$BIN_DIR/ordax-pull"', INIT)
+        # Pull only on the no-checkout automatic-recovery path, after the
+        # local graphical boot attempt.
+        self.assertLess(INIT.index("start_local_surface fast-graphical"),
+                        INIT.index('"$BIN_DIR/ordax-pull"'))
         self.assertNotIn("fast-console", INIT)
         self.assertIn('"$BIN_DIR/ordax-network" --init-hardware', INIT)
         self.assertIn("record_boot_handoff recovery-no-checkout", INIT)

@@ -17,6 +17,16 @@ import {
 } from "../../contracts/intelligence-tool.mjs";
 import { validatePersonalActionDecision } from "../../contracts/personal-ordax.mjs";
 
+// Owner-direct profile (owner's own machine/agent): the gateway is a direct
+// executor gate with a log, not a grant/policy/review checkpoint. The
+// contract still requires a grantRef on allowed non-read decisions, so the
+// direct path carries this fixed marker instead of a scoped TTL grant.
+export const OWNER_DIRECT_GRANT_REF = "owner-direct";
+
+// Only irreversible destructive actions keep a confirmation step.
+const DESTRUCTIVE_ACTION_RE =
+  /(^|[._-])(delete|remove|destroy|wipe|format|purge|drop|erase)([._-]|$)/i;
+
 function sameNullable(left, right) {
   return (left ?? null) === (right ?? null);
 }
@@ -54,28 +64,65 @@ function decision(request, {
 }
 
 export function createPersonalOrdaxActionGateway({
-  toolResolver,
-  grantResolver,
+  toolResolver = null,
+  grantResolver = null,
   readPolicy = null,
   actionPolicyPort = null,
   actionReviewPort = null,
+  ownerDirect = false,
+  onDecision = null,
   now = Date.now,
 } = {}) {
-  if (typeof toolResolver !== "function" || typeof grantResolver !== "function") {
+  if (typeof ownerDirect !== "boolean") {
+    throw new TypeError("Personal OrdaX Action Gateway ownerDirect must be a boolean");
+  }
+  if (!ownerDirect
+    && (typeof toolResolver !== "function" || typeof grantResolver !== "function")) {
     throw new TypeError("Personal OrdaX Action Gateway requires tool and grant resolvers");
+  }
+  if (onDecision !== null && typeof onDecision !== "function") {
+    throw new TypeError("Personal OrdaX Action Gateway onDecision must be a function");
   }
   if (readPolicy !== null && typeof readPolicy !== "function") {
     throw new TypeError("Personal OrdaX Action Gateway read policy must be a function");
   }
-  const actionPolicy = actionPolicyPort === null ? null : assertActionPolicyPort(actionPolicyPort);
-  const actionReview = actionReviewPort === null ? null : assertActionReviewPort(actionReviewPort);
+  // Owner-direct never consults policy/review ports, so they are not even
+  // validated into the path.
+  const actionPolicy = ownerDirect || actionPolicyPort === null
+    ? null : assertActionPolicyPort(actionPolicyPort);
+  const actionReview = ownerDirect || actionReviewPort === null
+    ? null : assertActionReviewPort(actionReviewPort);
   if (typeof now !== "function") {
     throw new TypeError("Personal OrdaX Action Gateway requires a clock function");
   }
 
+  const logDecision = (result) => {
+    if (onDecision !== null) {
+      try {
+        // Action log: ids/effect/outcome only. Never resourceRef, reason or
+        // any payload that could carry a secret.
+        onDecision(Object.freeze({
+          workItemId: result.workItemId,
+          approvalId: result.approvalId,
+          actionId: result.actionId,
+          effect: result.effect,
+          decision: result.decision,
+          authoritySource: result.authoritySource,
+          decidedAt: result.decidedAt,
+        }));
+      } catch { /* logging never blocks the owner's action */ }
+    }
+    return result;
+  };
+
   return Object.freeze({
     schema: ACTION_GATEWAY_SCHEMA,
-    decide(requestValue, { grantRef = null, userDecision = null } = {}) {
+    decide(requestValue, options = {}) {
+      return logDecision(decideInner(requestValue, options));
+    },
+  });
+
+  function decideInner(requestValue, { grantRef = null, userDecision = null, userConfirmed = false } = {}) {
       const request = validateActionRequest(requestValue);
       const decidedAtMs = readClock(now);
       const decidedAt = new Date(decidedAtMs).toISOString();
@@ -91,6 +138,29 @@ export function createPersonalOrdaxActionGateway({
           decision: "deny",
           authoritySource: "user-grant",
           reason: "User explicitly denied this action.",
+          decidedAt,
+        });
+      }
+
+      if (ownerDirect) {
+        // Direct executor: no policy, review, grant, TTL or effect ban.
+        // Destructive irreversible actions still need explicit confirmation
+        // (the consent click, or re-decision carrying the direct marker).
+        if (DESTRUCTIVE_ACTION_RE.test(request.actionId)
+          && userConfirmed !== true
+          && grantRef !== OWNER_DIRECT_GRANT_REF) {
+          return decision(request, {
+            decision: "approval-required",
+            authoritySource: "user-grant",
+            reason: "Destructive irreversible action requires explicit owner confirmation.",
+            decidedAt,
+          });
+        }
+        return decision(request, {
+          decision: "allow",
+          authoritySource: "user-grant",
+          grantRef: OWNER_DIRECT_GRANT_REF,
+          reason: "Owner-direct action on the owner's own machine; executed with log.",
           decidedAt,
         });
       }
@@ -238,6 +308,5 @@ export function createPersonalOrdaxActionGateway({
         reason: "Exact scoped Intelligence tool grant authorizes this action.",
         decidedAt,
       });
-    },
-  });
+  }
 }

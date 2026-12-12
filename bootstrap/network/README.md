@@ -28,7 +28,7 @@ This keeps the first USB small and avoids copying the legacy `wpa_supplicant`/co
   -> IPv4 + default route + /etc/resolv.conf
 ```
 
-`bring-up` scans non-loopback interfaces and exits success only after DHCP yields an IPv4 address. HTTPS/DNS/TLS correctness is then independently proven by the release acquisition agent.
+`bring-up` scans non-loopback interfaces and exits success only after DHCP yields an IPv4 address. IPv6 SLAAC is enabled fail-soft per interface (`accept_ra`/`autoconf` via `/proc/sys/net/ipv6/conf/<iface>/` when the kernel exposes it); a global IPv6 address may appear alongside IPv4 but never gates success. DHCPv6 is not started: the netbox contract guarantees only `ifconfig,route,udhcpc` (no `udhcpc6` applet), and kernel `CONFIG_IPV6` is not yet pinned in `bootstrap/kernel/config/ordax.fragment` — both are follow-ups outside this owner. HTTPS/DNS/TLS correctness is then independently proven by the release acquisition agent.
 
 ## Netbox
 

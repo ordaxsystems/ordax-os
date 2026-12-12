@@ -4,7 +4,20 @@ export const NETWORK_MANAGEMENT_SCHEMA = "ordax.network-management/1";
 export class WifiCredentialsValidationError extends TypeError {}
 
 const INTERFACE_RE = /^[A-Za-z0-9_.:-]{1,32}$/;
-const SECURITY_MODES = new Set(["wpa-psk"]);
+const SECURITY_MODES = new Set(["wpa-psk", "open"]);
+const LINK_STATES = new Set([
+  "connected", "connecting", "authentication-failed", "handshake-timeout",
+  "dhcp-failed", "ssid-mismatch", "disconnected", "paused",
+  "no-wifi-interface", "connect-failed", "reconnect-failed",
+  "network-broker-timeout", "network-broker-unavailable",
+  "network-owner-unavailable", "supplicant-start-failed",
+  "saved-network-unavailable", "credential-save-failed",
+]);
+const WPA_STATES = new Set([
+  "COMPLETED", "4WAY_HANDSHAKE", "GROUP_HANDSHAKE", "AUTHENTICATING",
+  "ASSOCIATING", "ASSOCIATED", "SCANNING", "DISCONNECTED", "INACTIVE",
+  "INTERFACE_DISABLED",
+]);
 const MAX_NETWORKS = 32;
 const textEncoder = new TextEncoder();
 
@@ -46,6 +59,39 @@ function validateNetwork(value) {
   });
 }
 
+// Bounded, secret-free broker link state: allowlisted tokens only, never
+// SSID/PSK/log text. Absent/null stays null (older hosts).
+function validateLinkState(value) {
+  if (value === undefined || value === null) return null;
+  if (!value || typeof value !== "object" || !LINK_STATES.has(value.state)) {
+    throw new TypeError("Network management linkState is invalid");
+  }
+  const authFailures = value.authFailures ?? 0;
+  if (!Number.isInteger(authFailures) || authFailures < 0 || authFailures > 999) {
+    throw new TypeError("Network management linkState authFailures is invalid");
+  }
+  const wpaState = value.wpaState ?? null;
+  if (wpaState !== null && !WPA_STATES.has(wpaState)) {
+    throw new TypeError("Network management linkState wpaState is invalid");
+  }
+  const rfkillBlocked = value.rfkillBlocked ?? false;
+  if (typeof rfkillBlocked !== "boolean") {
+    throw new TypeError("Network management linkState rfkillBlocked is invalid");
+  }
+  return Object.freeze({ state: value.state, authFailures, wpaState, rfkillBlocked });
+}
+
+// Bounded address display fields; absent/null stays null (older hosts).
+function optionalAddress(value, field, pattern, maxLength) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || value.length > maxLength || !pattern.test(value)) {
+    throw new TypeError(`Network management ${field} is invalid`);
+  }
+  return value;
+}
+const IPV4_RE = /^(25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})(\.(25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})){3}$/;
+const IPV6_RE = /^[0-9a-fA-F:]{2,45}$/;
+
 export function validateNetworkManagementSnapshot(value) {
   if (!value || typeof value !== "object") {
     throw new TypeError("Network management snapshot must be an object");
@@ -62,6 +108,9 @@ export function validateNetworkManagementSnapshot(value) {
     return Object.freeze({
       wifiInterface: null, currentSsid: null, savedSsid: null,
       networks: Object.freeze([]), unavailableReason: "no-wlan-interface",
+      linkState: validateLinkState(value.linkState),
+      ipAddress: optionalAddress(value.ipAddress, "ipAddress", IPV4_RE, 15),
+      ipv6Address: optionalAddress(value.ipv6Address, "ipv6Address", IPV6_RE, 45),
     });
   }
   if (typeof value.wifiInterface !== "string" || !INTERFACE_RE.test(value.wifiInterface) ||
@@ -81,6 +130,9 @@ export function validateNetworkManagementSnapshot(value) {
     currentSsid: optionalSsid(value.currentSsid ?? null, "currentSsid"),
     savedSsid: optionalSsid(value.savedSsid ?? null, "savedSsid"),
     networks: Object.freeze(networks),
+    linkState: validateLinkState(value.linkState),
+    ipAddress: optionalAddress(value.ipAddress, "ipAddress", IPV4_RE, 15),
+    ipv6Address: optionalAddress(value.ipv6Address, "ipv6Address", IPV6_RE, 45),
   });
 }
 
@@ -96,14 +148,15 @@ export function validateWifiCredentials(value) {
     throw new WifiCredentialsValidationError("Wi-Fi SSID must contain 1 to 32 valid UTF-8 bytes");
   }
   if (ssid === null) throw new WifiCredentialsValidationError("Wi-Fi SSID is required");
+  // Empty password is an open network; a present password keeps the
+  // WPA passphrase bounds (8-63 bytes, no control characters).
   const passwordBytes = typeof value.password === "string" ? textEncoder.encode(value.password).length : 0;
   if (
     typeof value.password !== "string"
-    || passwordBytes < 8
-    || passwordBytes > 63
+    || (passwordBytes !== 0 && (passwordBytes < 8 || passwordBytes > 63))
     || hasControlCharacter(value.password)
   ) {
-    throw new WifiCredentialsValidationError("Wi-Fi password must contain 8 to 63 valid bytes");
+    throw new WifiCredentialsValidationError("Wi-Fi password must be empty (open) or contain 8 to 63 valid bytes");
   }
   return Object.freeze({ ssid, password: value.password });
 }

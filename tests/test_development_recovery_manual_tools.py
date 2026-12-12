@@ -13,15 +13,17 @@ SOURCE = SCRIPT.read_text(encoding="utf-8")
 class DevelopmentRecoveryManualToolsTests(unittest.TestCase):
     def test_recovery_script_parses_and_remains_non_mutating(self):
         subprocess.run(["sh", "-n", str(SCRIPT)], check=True)
-        self.assertIn("No network, remote access or automatic mutation is started in recovery.", SOURCE)
+        self.assertIn("tentando rede, atualizacao e inicio automaticamente", SOURCE)
         self.assertIn('setsid -c sh </dev/console', SOURCE)
         self.assertIn('ORDAX_DISTRIBUTION_PROFILE:-}', SOURCE)
         self.assertIn('ORDAX_PRODUCT_MODE:-}', SOURCE)
         self.assertIn('[ -x /usr/local/bin/ordax-pull ]', SOURCE)
         self.assertIn('[ -x /usr/local/bin/ordax-run ]', SOURCE)
-        self.assertNotIn('\nordax-pull\n', SOURCE)
-        self.assertNotIn('\nordax-run\n', SOURCE)
-        self.assertNotIn('\nordax-network\n', SOURCE)
+        # Automatic recovery runs before the maintenance shell.
+        self.assertIn("ordax-network --init-hardware", SOURCE)
+        self.assertIn("ordax-pull ||", SOURCE)
+        self.assertIn("ordax-run ||", SOURCE)
+        self.assertLess(SOURCE.index("ordax-pull ||"), SOURCE.index("setsid -c sh"))
 
     def _manual_path_for(self, profile, mode, install_pull=True, install_run=True):
         with tempfile.TemporaryDirectory() as temp:

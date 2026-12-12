@@ -17,7 +17,7 @@
   },
   "runtime": {
     "bring_up": "bootstrap/network/bring-up",
-    "bring_up_sha256": "6bf5d5d76c55bac5e3cec7cb626fdebc6809a946fa430eacc88f7a3a6e0a2b62",
+    "bring_up_sha256": "235adc847aa8470dfbf0a4e7458d1a64c1c67d902ac1a2d9899db1df71ae1025",
     "dhcp_script": "bootstrap/network/udhcpc.script",
     "dhcp_script_sha256": "acb3a691b7237bd7687a4e861133b2fca34037440d79caf33b346229152aad29",
     "target_netbox": "/ordax/bootstrap/network/bin/netbox",

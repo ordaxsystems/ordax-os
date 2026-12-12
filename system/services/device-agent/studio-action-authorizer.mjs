@@ -1,4 +1,4 @@
-/** Compatibility facade for Studio v1: system preflight owns all checks. */
+/** DEPRECATED compatibility facade: not in the owner/local action path (direct executor with log). Kept because tests/legacy Studio imports still reference it; it must not bar owner actions. */
 import { createDeviceActionPreflight } from "./action-preflight.mjs";
 
 export const STUDIO_DEVICE_ACTION_AUTHORIZATION_SCHEMA =

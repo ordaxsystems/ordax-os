@@ -15,6 +15,52 @@ The image is bound to one exact source commit and has this layout:
 
 There is **no third data partition**. The image is 4 GB (decimal), intended for a USB drive of at least 4 GB; check the drive's actual capacity before writing. The default boot profile is Owner Development. The workspace is seeded on `main`, clean, with the canonical `https://github.com/ordaxsystems/ordax-os.git` origin. The Base and workspace are pinned to the same commit. The image contains `ordax-pull` for Git-first updates; network access is needed when fetching updates, not to verify the preseeded checkout on first boot. The verified graphical Surface runtime EROFS is seeded at `state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs` with its `owner-surface-runtime.sha256` pin; the initramfs verifies the pin, composes the EROFS/overlay runtime and hands `ORDAX_SURFACE_RUNTIME_*` to the Surface before the versioned rootfs pivot.
 
+### Pre-provisioned agent credentials (zero typing)
+
+The image seeds the stick MCP key from the `ORDAX_STICK_MCP_KEY` CI
+secret into `state/ordax/mcp/key` (0600) and, the same way, a GitHub
+token from the `ORDAX_STICK_GITHUB_TOKEN` CI secret into
+`state/ordax/mcp/github-token` (0600), so the MCP `commit_and_push`
+tool can push edits made on the stick without anyone typing a
+credential on the notebook. Neither value is printed or written to
+the receipt. If a secret is absent, the image simply ships without
+it: no MCP key means the agent stays off, and no GitHub token means
+`commit_and_push` fails honestly on auth. Creating/rotating the
+secrets is done in the repository settings, never on the device.
+
+### Clean, fast boot
+
+The normal entry boots quiet: systemd-boot shows its menu for 1 second,
+and the kernel command line carries `quiet loglevel=3`, so the physical
+screen shows errors only instead of a kernel log dump. Serial
+(`ttyS0`) stays first on the command line for diagnostics; the QEMU
+proof markers are userspace echoes to the serial port and are not
+affected by kernel loglevel. The recovery entry stays verbose
+(`loglevel=7`) on purpose: it is the explicitly chosen diagnostic path.
+
+Where boot time goes, in order (no per-stage hardware timing has been
+measured yet, so no stage numbers are claimed here):
+
+1. Firmware/UEFI and USB enumeration, then the 1-second loader menu
+   (was 3 seconds).
+2. Kernel start and initramfs: device probing, including Wi-Fi dongle
+   firmware load (for example the Realtek USB dongle seen on the
+   owner's notebook). Quiet boot also removes the slow physical-console
+   writes of the full kernel log.
+3. Initramfs handoff: mounting the `ORDAX` partition and verifying /
+   composing the graphical Surface runtime EROFS (about 1 GiB). A full
+   SHA-256 pass over that image on every boot is the known expensive
+   step here; caching the verification by size+mtime is the identified
+   next cut and is not done yet.
+4. Versioned rootfs pivot, checkout verification, network bring-up and
+   Surface start. Clock correction (NTP) and update checks happen
+   after the Surface is up and do not block first paint.
+
+To measure on hardware: capture the serial log with timestamps, or
+compare `dmesg` timestamps against the Surface-ready marker; record
+the stick model and USB port speed with any number, since both change
+the result.
+
 ### Rufus installation
 
 1. Download the image, receipt, `SHA256SUMS`, and `owner-usb-dev-qemu-boot-proof.json` from the successful workflow artifact.

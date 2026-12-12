@@ -31,6 +31,16 @@ class KernelModuleArchiveTests(unittest.TestCase):
             "kernel/rtl8xxxu.ko": ["kernel/mac80211.ko"],
             "kernel/mt76x2u.ko": ["kernel/mt76x2_common.ko"],
             "kernel/ath9k_htc.ko": ["kernel/ath9k_common.ko"],
+            "kernel/mt76x0u.ko": ["kernel/mt76.ko"],
+            "kernel/mt7921e.ko": ["kernel/mt7921_common.ko"],
+            "kernel/mt7921u.ko": ["kernel/mt7921_common.ko"],
+            "kernel/mt7921_common.ko": ["kernel/mt76.ko"],
+            "kernel/rtw88_8822bu.ko": ["kernel/rtw88_core.ko"],
+            "kernel/rtw88_8821cu.ko": ["kernel/rtw88_core.ko"],
+            "kernel/rtw88_8723du.ko": ["kernel/rtw88_core.ko"],
+            "kernel/rtw88_8822ce.ko": ["kernel/rtw88_core.ko"],
+            "kernel/rtw88_8821ce.ko": ["kernel/rtw88_core.ko"],
+            "kernel/rtw88_core.ko": ["kernel/mac80211.ko"],
             "kernel/cfg80211.ko": [],
             "kernel/mac80211.ko": ["kernel/cfg80211.ko"],
             "kernel/mt76x2_common.ko": ["kernel/mt76.ko"],
@@ -99,11 +109,11 @@ class KernelModuleArchiveTests(unittest.TestCase):
         policy = MODULE.load_wifi_policy()
         self.assertEqual(
             set(policy["module_basenames"]),
-            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc"},
+            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce"},
         )
         self.assertEqual(
             set(policy["coldplug_entrypoints"]),
-            {"iwlwifi", "rtl8xxxu", "mt76x2u", "ath9k_htc"},
+            {"iwlwifi", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce"},
         )
 
     def test_selects_required_wifi_modules_dependency_closure_and_metadata(self):

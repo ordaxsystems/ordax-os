@@ -59,7 +59,11 @@ export function getFirstPartyAppDeliveryPolicy(appId) {
   return POLICY_BY_ID.get(appId) ?? null;
 }
 
-export function projectFirstPartyAppDelivery(appId, rawObservation) {
+export function projectFirstPartyAppDelivery(appId, rawObservation, options = {}) {
+  // Owner-local: the verified catalog is a suggestion, not a gate. An app
+  // present in the owner's own checkout installs directly; signature gates
+  // remain for public distribution.
+  const ownerLocal = options?.ownerLocal === true;
   const policy = getFirstPartyAppDeliveryPolicy(appId);
   if (!policy) {
     throw new TypeError(`Unknown first-party app delivery id: ${String(appId)}`);
@@ -96,7 +100,7 @@ export function projectFirstPartyAppDelivery(appId, rawObservation) {
   const installable =
     !observation.installed &&
     policy.deliveryClass !== "structural" &&
-    state === "available";
+    (state === "available" || (ownerLocal && state !== "blocked"));
   const removable =
     policy.removable &&
     observation.installed &&

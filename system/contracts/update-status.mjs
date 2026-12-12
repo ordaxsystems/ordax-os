@@ -15,6 +15,21 @@ const UPDATE_PHASES = new Set([
 
 const UPDATE_TRANSPORTS = new Set(["git-main", "official-signed-release-channel", "unavailable"]);
 
+const REMOTE_CHECK_REASONS = new Set([
+  "dns",
+  "tls",
+  "repository-not-found",
+  "rate-limited",
+  "auth",
+  "http-error",
+  "timeout",
+  "connectivity",
+  "transport",
+  "runtime-unavailable",
+  "disk-full",
+  "unknown",
+]);
+
 const BASE_UPDATE_PHASES = new Set([
   "none",
   "waiting-candidate",
@@ -39,6 +54,86 @@ function optionalString(value, fallback) {
     throw new TypeError("Update status text fields must be strings");
   }
   return value;
+}
+
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+
+function optionalTimestamp(value) {
+  if (value === undefined || value === null || value === "") return "";
+  if (
+    typeof value !== "string"
+    || value.length > 64
+    || !ISO_TIMESTAMP.test(value)
+    || !Number.isFinite(Date.parse(value))
+  ) {
+    throw new TypeError("Update status manualCheckCompletedAt must be a bounded ISO timestamp");
+  }
+  return value;
+}
+
+function optionalRemoteCheckReason(value) {
+  if (value === undefined || value === null || value === "") return "";
+  if (typeof value !== "string" || !REMOTE_CHECK_REASONS.has(value)) {
+    throw new TypeError("Update status has unsupported remoteCheckReason");
+  }
+  return value;
+}
+
+const BASE_RESOLUTION_RELATIONS = new Set([
+  "exact",
+  "compatible-ancestor",
+  "newer-published",
+  "latest-published",
+  "waiting",
+]);
+
+const BASE_RESOLUTION_REASONS = new Set([
+  "exact-commit-published",
+  "exact-commit-cached",
+  "exact-unpublished-compatible-ancestor",
+  "exact-unpublished-newer-published",
+  "exact-unpublished-latest-published",
+  "no-published-candidate-known",
+]);
+
+const SHA40 = /^[0-9a-f]{40}$/;
+const BASE_RESOLUTION_MAX_AGE_SECONDS = 315_360_000; // 10 years
+
+function optionalBaseResolution(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("Update status baseResolution must be a structured snapshot");
+  }
+  const requestedSourceCommit = value.requestedSourceCommit ?? value.requested_source_commit;
+  const sourceCommit = value.sourceCommit ?? value.source_commit ?? null;
+  if (typeof requestedSourceCommit !== "string" || !SHA40.test(requestedSourceCommit)) {
+    throw new TypeError("Update status baseResolution has invalid requestedSourceCommit");
+  }
+  if (sourceCommit !== null && (typeof sourceCommit !== "string" || !SHA40.test(sourceCommit))) {
+    throw new TypeError("Update status baseResolution has invalid sourceCommit");
+  }
+  if (typeof value.relation !== "string" || !BASE_RESOLUTION_RELATIONS.has(value.relation)) {
+    throw new TypeError("Update status baseResolution has unsupported relation");
+  }
+  if (typeof value.reason !== "string" || !BASE_RESOLUTION_REASONS.has(value.reason)) {
+    throw new TypeError("Update status baseResolution has unsupported reason");
+  }
+  const ageSeconds = optionalNonNegativeInteger(
+    value.ageSeconds ?? value.age_seconds,
+    0,
+    BASE_RESOLUTION_MAX_AGE_SECONDS,
+  );
+  if (value.waiting !== undefined && typeof value.waiting !== "boolean") {
+    throw new TypeError("Update status baseResolution waiting must be a boolean");
+  }
+  return Object.freeze({
+    requestedSourceCommit,
+    sourceCommit,
+    relation: value.relation,
+    reason: value.reason,
+    ageSeconds,
+    waiting: value.waiting === true || sourceCommit === null,
+  });
 }
 
 const HOST_POWER_ACTIONS = new Set(["restart", "shutdown", "unknown", "unavailable"]);
@@ -130,6 +225,9 @@ export function validateUpdateStatusSnapshot(value) {
     healthToken: optionalString(value.healthToken, ""),
     manualCheckAvailable: value.manualCheckAvailable === true,
     manualCheckPending: value.manualCheckPending === true,
+    manualCheckCompletedAt: optionalTimestamp(value.manualCheckCompletedAt),
+    remoteCheckReason: optionalRemoteCheckReason(value.remoteCheckReason),
+    baseResolution: optionalBaseResolution(value.baseResolution),
     hostPower: optionalHostPower(value.hostPower),
   });
 }

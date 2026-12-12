@@ -151,27 +151,28 @@ class DevPullStatusTests(unittest.TestCase):
         self.assertEqual(run_git("rev-parse", "HEAD", cwd=self.worktree), self.first)
 
     def test_dirty_checkout_reports_counts_and_preserved_patch(self):
+        # Dirty no longer refuses the update: edits are quarantined with
+        # a receipt and the pull proceeds (this fixture then stops at
+        # candidate staging, which is unrelated to the dirty gate).
         second = self._publish("two")
         self._supervisor_fetch()
         (self.worktree / "system" / "marker.txt").write_text("uncommitted\n", encoding="utf-8")
         (self.worktree / "untracked.txt").write_text("new\n", encoding="utf-8")
-        refused = self._pull(second)
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertEqual((self.run_dir / "pull-result").read_text().strip(), "preflight")
-
+        before = self._status()
+        self.assertIn("checkout.dirty=yes", before.stdout)
+        self.assertIn("checkout.dirty_files=1", before.stdout)
+        self.assertIn("checkout.dirty_untracked=1", before.stdout)
+        self._pull(second)
+        self.assertNotEqual((self.run_dir / "pull-result").read_text().strip(), "preflight")
+        receipts = list((self.state / "dirty-checkout").glob("quarantine-*/receipt.txt"))
+        self.assertEqual(len(receipts), 1)
+        quarantine = receipts[0].parent
+        self.assertIn("uncommitted", (quarantine / "tracked-changes.patch").read_text())
+        self.assertEqual((quarantine / "untracked" / "untracked.txt").read_text(), "new\n")
         completed = self._status()
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertIn(f"pull.head={self.first}", completed.stdout)
-        self.assertIn(f"pull.cached_main={second}", completed.stdout)
-        self.assertIn("pull.cached_main_relation=differs-from-head", completed.stdout)
-        self.assertIn("checkout.dirty=yes", completed.stdout)
-        self.assertIn("checkout.dirty_files=1", completed.stdout)
-        self.assertIn("checkout.dirty_untracked=1", completed.stdout)
+        self.assertIn("checkout.dirty=no", completed.stdout)
         self.assertIn("checkout.dirty_patch=present", completed.stdout)
-        self.assertIn("pull.last_phase=preflight", completed.stdout)
-        # Status does not overwrite the last Pull phase.
-        self.assertEqual((self.run_dir / "pull-result").read_text().strip(), "preflight")
-        self.assertEqual(run_git("rev-parse", "HEAD", cwd=self.worktree), self.first)
 
     def test_status_reports_held_lock_and_pending_transaction(self):
         lock = self.run_dir / "pull.lock"

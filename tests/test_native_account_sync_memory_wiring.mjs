@@ -224,7 +224,7 @@ test("Native Home refreshes the single authorized Spaces catalog at boot and rec
     source.indexOf("const spaceSwitcherControls = mountSpaceSwitcherControls("));
   assert.ok(section.length > 100, "canonical Native account connectivity section exists");
   assert.match(section, /identitySession\.getSnapshot\(\)\.state !== "signed-in"/);
-  assert.match(section, /!force && \["loading", "ready"\]\.includes\(spaces\.getSnapshot\(\)\.state\)/);
+  assert.match(section, /!force && spaces\.ownerLocalFallback !== true && \["loading", "ready"\]\.includes\(spaces\.getSnapshot\(\)\.state\)/);
   assert.match(section, /const pending = spaces\.refresh\(\);\s*currentSpacesRefresh = pending;\s*void pending\.then\(/);
   assert.equal((section.match(/if \(currentSpacesRefresh === pending\) currentSpacesRefresh = null;/g) ?? []).length, 2);
   assert.match(section, /\(error\) => \{\s*if \(currentSpacesRefresh === pending\) currentSpacesRefresh = null;\s*console\.warn/);

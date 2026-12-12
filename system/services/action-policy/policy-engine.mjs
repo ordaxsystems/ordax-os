@@ -1,3 +1,4 @@
+/** DEPRECATED for the owner/local path: not wired into the native composition; owner actions run direct with log (action-gateway ownerDirect). Kept only for non-owner compositions/tests. */
 import {
   ACTION_POLICY_PORT_SCHEMA,
   validateActionPolicyRule,

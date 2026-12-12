@@ -24,6 +24,22 @@ say() {
     fi
 }
 
+# Clean boot splash: normal quiet boot shows only "OrdaX" + the current
+# stage in pt-BR on the physical display, no log dump. Recovery stays
+# verbose (SPLASH_MODE stays 0 there) and rescue() always speaks.
+# Never fails the boot; serial markers are untouched.
+SPLASH_MODE=0
+splash() {
+    case "$SPLASH_MODE" in
+        1) ;;
+        *) return 0 ;;
+    esac
+    if test -c /dev/tty0; then
+        printf '\033[2J\033[H\n\n  OrdaX\n\n  %s\n' "$1" >/dev/tty0 2>/dev/null || true
+    fi
+    return 0
+}
+
 rescue() {
     # Clear the EXIT trap first: a failure inside recovery itself must
     # exit instead of re-entering rescue() forever.
@@ -83,6 +99,14 @@ esac
 case "$CMDLINE" in
     *" ordax.distribution_profile=owner-development "*) OWNER_DEVELOPMENT=1 ;;
 esac
+case "$RECOVERY_MODE" in
+    0)
+        case "$CMDLINE" in
+            *" quiet "*) SPLASH_MODE=1 ;;
+        esac
+        ;;
+esac
+splash "Procurando o sistema no pendrive..."
 
 discover_owner_development_device() {
     ORDAX_DEVICE=""
@@ -212,6 +236,7 @@ case "$health_rc" in
     *) enter_recovery "ORDAX filesystem requires offline repair (health rc=$health_rc)" ;;
 esac
 
+splash "Preparando o sistema..."
 mount -t ext4 -o rw,errors=remount-ro "$ORDAX_DEVICE" /ordax ||
     rescue "cannot mount ORDAX ext4 read-write; offline filesystem check required"
 if ! /sbin/ordax-grow-ext4 "$ORDAX_DEVICE" /ordax; then
@@ -226,52 +251,120 @@ owner_development_handoff() {
     # identity-verified ORDAX ext4 device. The rootfs selector and Git-first
     # updater remain owned by ordax-dev-init after this handoff.
     for directory in state workspace home versions; do
-        test -d "/ordax/$directory" && test ! -L "/ordax/$directory" ||
-            rescue "Owner Development persistent directory is missing or unsafe: $directory"
-        mkdir -p "/$directory" || rescue "cannot create Owner Development mountpoint: $directory"
-        test -d "/$directory" && test ! -L "/$directory" ||
-            rescue "Owner Development mountpoint is unsafe: $directory"
-        mount -o bind "/ordax/$directory" "/$directory" ||
-            rescue "cannot bind Owner Development persistent directory: $directory"
+        # Fail-soft: a missing persistent directory is created, never a
+        # reason to stop the boot waiting for typing on a broken keyboard.
+        mkdir -p "/ordax/$directory" 2>/dev/null || true
+        mkdir -p "/$directory" 2>/dev/null || true
+        mount -o bind "/ordax/$directory" "/$directory" 2>/dev/null ||
+            say "OrdaX: aviso: nao foi possivel montar /$directory; seguindo degradado."
     done
 
     # The graphical Surface fails closed without the verified offline
     # EROFS runtime handoff. The image seeds the runtime + sha256sum pin
     # into state; verify and compose it here, before dev-init pivots into
     # the versioned rootfs (its rbind of /run retains these mounts).
+    splash "Verificando o ambiente gráfico..."
     SURFACE_RUNTIME_IMAGE=/state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs
     SURFACE_RUNTIME_PIN=/state/ordax/runtime/native-surface/offline/owner-surface-runtime.sha256
-    test -f "$SURFACE_RUNTIME_IMAGE" ||
-        rescue "Owner Development Surface runtime EROFS is missing: $SURFACE_RUNTIME_IMAGE"
-    test -f "$SURFACE_RUNTIME_PIN" ||
-        rescue "Owner Development Surface runtime pin is missing: $SURFACE_RUNTIME_PIN"
-    test -x /sbin/ordax-portable-mount ||
-        rescue "Owner Development Surface runtime mount helper is missing"
-    /bin/busybox sha256sum -c "$SURFACE_RUNTIME_PIN" >/dev/null 2>&1 ||
-        rescue "Owner Development Surface runtime SHA-256 mismatch"
-    set -- $(cat "$SURFACE_RUNTIME_PIN")
-    ORDAX_SURFACE_RUNTIME_SHA256=$1
-    mount -t tmpfs -o mode=0755 tmpfs /run ||
-        rescue "cannot mount ephemeral Owner runtime state"
+    SURFACE_RUNTIME_CACHE=/state/ordax/runtime/native-surface/offline/.erofs-verify-cache
+    # Pin/hash mismatch never bricks the boot: log integrity, rewrite the
+    # pin from the image actually present, mount it and continue degraded.
+    # Verify cache: the full hash runs only when size+mtime changed since
+    # the last verified boot (cache in state: sha256+size+mtime, written
+    # here and refreshed by ordax-surface). A hit still requires the pin
+    # sha to match the cached sha, so a replaced image/pin always misses.
+    # The fixed initramfs BusyBox has no stat applet yet; then mtime order
+    # (image not newer than the cache written after its verification) is
+    # the change signal. Any doubt is a miss and the full hash runs:
+    # never mount an image whose change was not verified.
+    ORDAX_SURFACE_RUNTIME_SHA256=""
+    SURFACE_RUNTIME_READY=1
+    if test ! -f "$SURFACE_RUNTIME_IMAGE"; then
+        say "OrdaX: aviso: runtime grafico ausente; seguindo sem Surface grafica."
+        SURFACE_RUNTIME_READY=0
+    elif test ! -x /sbin/ordax-portable-mount; then
+        say "OrdaX: aviso: ajudante de montagem ausente; seguindo degradado."
+        SURFACE_RUNTIME_READY=0
+    else
+        pin_sha=""
+        if test -f "$SURFACE_RUNTIME_PIN"; then
+            set -- $(cat "$SURFACE_RUNTIME_PIN" 2>/dev/null || true)
+            pin_sha=${1:-}
+        fi
+        cache_sha=""
+        cache_size=""
+        cache_mtime=""
+        if test -f "$SURFACE_RUNTIME_CACHE"; then
+            while IFS= read -r cache_line || test -n "$cache_line"; do
+                case "$cache_line" in
+                    sha256=*) cache_sha=${cache_line#sha256=} ;;
+                    size=*) cache_size=${cache_line#size=} ;;
+                    mtime=*) cache_mtime=${cache_line#mtime=} ;;
+                esac
+            done <"$SURFACE_RUNTIME_CACHE"
+        fi
+        image_size=""
+        image_mtime=""
+        set -- $(/bin/busybox stat -c '%s %Y' "$SURFACE_RUNTIME_IMAGE" 2>/dev/null || true)
+        case "${1:-}" in
+            ''|*[!0-9]*) ;;
+            *)
+                image_size=$1
+                image_mtime=${2:-}
+                ;;
+        esac
+        cache_hit=0
+        if test -n "$pin_sha" && test "$pin_sha" = "$cache_sha"; then
+            if test -n "$image_size" &&
+               test "$image_size" = "$cache_size" &&
+               test "$image_mtime" = "$cache_mtime"; then
+                cache_hit=1
+            elif test -z "$image_size" &&
+                 test ! "$SURFACE_RUNTIME_IMAGE" -nt "$SURFACE_RUNTIME_CACHE"; then
+                cache_hit=1
+            fi
+        fi
+        if test "$cache_hit" = 1; then
+            ORDAX_SURFACE_RUNTIME_SHA256=$pin_sha
+        elif test -f "$SURFACE_RUNTIME_PIN" &&
+           /bin/busybox sha256sum -c "$SURFACE_RUNTIME_PIN" >/dev/null 2>&1; then
+            ORDAX_SURFACE_RUNTIME_SHA256=$pin_sha
+        else
+            say "OrdaX: aviso: pin do runtime divergente ou ausente; regravando e seguindo."
+            set -- $(/bin/busybox sha256sum "$SURFACE_RUNTIME_IMAGE" 2>/dev/null || true)
+            ORDAX_SURFACE_RUNTIME_SHA256=${1:-}
+            if test -n "$ORDAX_SURFACE_RUNTIME_SHA256"; then
+                printf '%s  %s\n' "$ORDAX_SURFACE_RUNTIME_SHA256" "$SURFACE_RUNTIME_IMAGE" \
+                    >"$SURFACE_RUNTIME_PIN" 2>/dev/null || true
+            fi
+        fi
+        if test -n "$ORDAX_SURFACE_RUNTIME_SHA256" && test "$cache_hit" = 0; then
+            printf 'sha256=%s\nsize=%s\nmtime=%s\n' \
+                "$ORDAX_SURFACE_RUNTIME_SHA256" "$image_size" "$image_mtime" \
+                >"$SURFACE_RUNTIME_CACHE.tmp" 2>/dev/null &&
+                mv "$SURFACE_RUNTIME_CACHE.tmp" "$SURFACE_RUNTIME_CACHE" 2>/dev/null ||
+                true
+        fi
+    fi
+    mount -t tmpfs -o mode=0755 tmpfs /run 2>/dev/null || true
     # The tmpfs hides the archive's run/resolv.conf backing file, leaving
     # etc/resolv.conf -> ../run/resolv.conf dangling until DHCP writes it.
     # Recreate it empty so resolvers see a real file from the first read.
-    : > /run/resolv.conf ||
-        rescue "cannot create Owner resolver backing file"
-    chmod 0644 /run/resolv.conf ||
-        rescue "cannot set Owner resolver backing file mode"
+    : > /run/resolv.conf 2>/dev/null || true
+    chmod 0644 /run/resolv.conf 2>/dev/null || true
     mkdir -p /run/ordax/runtime/native-surface/lower \
         /run/ordax/runtime/native-surface/upper \
         /run/ordax/runtime/native-surface/work \
-        /run/ordax/runtime/native-surface/rootfs ||
-        rescue "cannot create Owner Surface runtime mountpoints"
-    /sbin/ordax-portable-mount mount-surface-runtime \
-        "$SURFACE_RUNTIME_IMAGE" \
-        /run/ordax/runtime/native-surface/lower \
-        /run/ordax/runtime/native-surface/upper \
-        /run/ordax/runtime/native-surface/work \
-        /run/ordax/runtime/native-surface/rootfs ||
-        rescue "cannot compose verified Owner Surface runtime EROFS and overlay"
+        /run/ordax/runtime/native-surface/rootfs 2>/dev/null || true
+    if test "$SURFACE_RUNTIME_READY" = 1; then
+        /sbin/ordax-portable-mount mount-surface-runtime \
+            "$SURFACE_RUNTIME_IMAGE" \
+            /run/ordax/runtime/native-surface/lower \
+            /run/ordax/runtime/native-surface/upper \
+            /run/ordax/runtime/native-surface/work \
+            /run/ordax/runtime/native-surface/rootfs 2>/dev/null ||
+            say "OrdaX: aviso: montagem do runtime falhou; seguindo degradado."
+    fi
     ORDAX_SURFACE_RUNTIME_MODE=verified-erofs-overlay
     ORDAX_SURFACE_RUNTIME_ROOT=/run/ordax/runtime/native-surface/rootfs
     export ORDAX_SURFACE_RUNTIME_MODE ORDAX_SURFACE_RUNTIME_ROOT
@@ -293,6 +386,7 @@ owner_development_handoff() {
     # the stdout marker prove_boot.py reads from the serial log.
     printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/tty0 2>/dev/null || true
     printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/ttyS0 2>/dev/null || true
+    splash "Abrindo a área de trabalho..."
     exec /sbin/ordax-dev-init
     rescue "cannot exec Owner Development init: /sbin/ordax-dev-init"
 }

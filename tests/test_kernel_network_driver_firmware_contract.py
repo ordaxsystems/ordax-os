@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Driver+firmware pairing contract for the wider kernel network set.
+
+Every network driver added to the kernel fragment must be paired, in the
+same change, with either a proven Buildroot firmware selection in the
+Wi-Fi hardware fragment or an explicit, named pending marker there.
+Guessing a BR2_PACKAGE_LINUX_FIRMWARE_* option is forbidden:
+verify_resolved_config fails the base build on any fragment line the
+pinned Buildroot drops.
+"""
+
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+KERNEL = (ROOT / "bootstrap/kernel/config/ordax.fragment").read_text(encoding="utf-8")
+FIRMWARE = (
+    ROOT / "bootstrap/independent-base/configs/wifi-hardware.fragment"
+).read_text(encoding="utf-8")
+
+
+class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
+    def test_ethernet_first_acquisition_drivers_are_builtin(self):
+        # Built in (=y), not modules: DHCP must work before module
+        # selection/coldplug, and neither driver requires firmware.
+        for selector in ("CONFIG_R8169=y", "CONFIG_USB_RTL8152=y"):
+            self.assertIn(selector + "\n", KERNEL, selector)
+        self.assertIn("need no mandatory firmware", FIRMWARE)
+
+    def test_wifi_modules_pair_with_firmware_fragment(self):
+        # selector -> firmware fragment evidence (selection or pending note)
+        pairing = {
+            "CONFIG_MT76x0U=m": "mediatek/mt7610u.bin",
+            "CONFIG_MT7921E=m": "WIFI_RAM_CODE_MT7961_1.bin",
+            "CONFIG_MT7921U=m": "WIFI_RAM_CODE_MT7961_1.bin",
+            "CONFIG_RTW88=m": "rtw88/rtw*_fw.bin",
+            "CONFIG_RTW88_8822BU=m": "rtw88/rtw*_fw.bin",
+            "CONFIG_RTW88_8821CU=m": "rtw88/rtw*_fw.bin",
+            "CONFIG_RTW88_8723DU=m": "rtw88/rtw*_fw.bin",
+            "CONFIG_RTW88_8822CE=m": "rtw88/rtw*_fw.bin",
+            "CONFIG_RTW88_8821CE=m": "rtw88/rtw*_fw.bin",
+        }
+        for selector, firmware_evidence in pairing.items():
+            self.assertIn(selector + "\n", KERNEL, selector)
+            self.assertIn(firmware_evidence, FIRMWARE, selector)
+
+    def test_no_unproven_firmware_option_is_guessed(self):
+        # Only firmware options already proven by CI builds of this
+        # fragment may appear as selections; new families stay as
+        # documented pending notes until checked against the pinned
+        # Buildroot package/linux-firmware/Config.in.
+        proven = {
+            "BR2_PACKAGE_LINUX_FIRMWARE=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_7010=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_9271=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT76X2E=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_RTL_81XX=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_RTL_87XX=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_RTL_88XX=y",
+        }
+        selections = {
+            line.strip()
+            for line in FIRMWARE.splitlines()
+            if line.strip().startswith("BR2_PACKAGE_LINUX_FIRMWARE")
+            and line.strip().endswith("=y")
+            and "IWLWIFI" not in line
+        }
+        self.assertEqual(selections, proven)
+        self.assertIn("deliberately not guessed", FIRMWARE)
+
+
+if __name__ == "__main__":
+    unittest.main()

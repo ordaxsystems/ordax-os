@@ -22,8 +22,11 @@ APP_DATA_CHECKPOINT_SCHEMA = "ordax.native-app-data-checkpoint/1"
 APP_DATA_CHECKPOINT_NAME = "checkpoint.json"
 APP_DATA_OWNER_SCOPE = "device"
 DEFAULT_APP_DATA_ROOT = "/var/lib/ordax/app-data/v1"
-DEFAULT_APP_DATA_QUOTA_BYTES = 8 * 1024 * 1024
-DEFAULT_APP_DATA_MAX_KEYS = 1024
+# Owner profile: default is the hard protocol ceiling itself (64 MiB,
+# 4096 keys), same as services/app-data/runtime.mjs; the ceiling plus
+# the 1 MiB per-value cap is the disk-fill protection.
+DEFAULT_APP_DATA_QUOTA_BYTES = 64 * 1024 * 1024
+DEFAULT_APP_DATA_MAX_KEYS = 4096
 MAX_APP_DATA_VALUE_BYTES = 1024 * 1024
 MAX_APP_DATA_PARTITION_BYTES = 64 * 1024 * 1024
 MAX_APP_DATA_PARTITION_KEYS = 4096

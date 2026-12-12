@@ -170,15 +170,25 @@ CONFIG_FW_LOADER=y
 CONFIG_NET=y
 CONFIG_PACKET=y
 CONFIG_INET=y
+# IPv6 core for SLAAC on modern networks (dual-stack first acquisition).
+CONFIG_IPV6=y
 CONFIG_NETDEVICES=y
 CONFIG_ETHERNET=y
 CONFIG_E1000=y
 CONFIG_E1000E=y
+# Realtek PCIe gigabit (RTL8111/8168/8411 family) is the most common wired
+# NIC in commodity notebooks/desktops; built in for first-acquisition DHCP.
+# Its rtl_nic/* firmware is optional (WoL/offload tuning): the driver works
+# without it, so early boot never blocks on firmware that is not in initramfs.
+CONFIG_R8169=y
 CONFIG_USB_NET_DRIVERS=y
 CONFIG_USB_USBNET=y
 CONFIG_USB_NET_CDCETHER=y
 CONFIG_USB_NET_CDC_NCM=y
 CONFIG_USB_NET_RNDIS_HOST=y
+# Realtek USB gigabit adapters (RTL8152/8153/8156) are the common USB-C dock
+# Ethernet; built in for the same first-acquisition reason.
+CONFIG_USB_RTL8152=y
 
 # Wireless stack and known baseline adapters. Stable Base coldplugs the exact
 # kernel modules after switch_root, once its pinned firmware tree is available.
@@ -191,3 +201,18 @@ CONFIG_RTL8XXXU=m
 CONFIG_WLAN_VENDOR_MEDIATEK=y
 CONFIG_MT76x2U=m
 CONFIG_ATH9K_HTC=m
+# Wider common Wi-Fi families (Linux 6.6 symbols). Modules only: coldplug
+# entrypoints and rootfs module selection live in the hardware matrix /
+# ordax-network list, which must be extended for these to load on device.
+# MT76x0U: MT7610U/MT7630U USB. MT7921E/U: Wi-Fi 6 PCIe/USB (MT7961/MT7922).
+CONFIG_MT76x0U=m
+CONFIG_MT7921E=m
+CONFIG_MT7921U=m
+# Realtek rtw88 (802.11ac): USB 8822BU/8821CU/8723DU and PCIe 8822CE/8821CE
+# cover the bulk of Realtek adapters shipped in notebooks and USB dongles.
+CONFIG_RTW88=m
+CONFIG_RTW88_8822BU=m
+CONFIG_RTW88_8821CU=m
+CONFIG_RTW88_8723DU=m
+CONFIG_RTW88_8822CE=m
+CONFIG_RTW88_8821CE=m

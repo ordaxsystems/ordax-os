@@ -978,6 +978,24 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
             loop.index("prepare_dev_base_activation_readiness"),
             loop.index("prepare_dev_base_postboot_promotion"),
         )
+        # After promotion the verified Surface runtime+pin are installed
+        # into offline state, fail-soft, with a named log and retry marker.
+        self.assertIn("install_dev_surface_runtime() {", agent)
+        self.assertIn("--install-surface-runtime-only", agent)
+        self.assertIn(
+            '--destination-root "$OWNER_STATE_CHROOT/base-update/dev-candidates"',
+            agent,
+        )
+        self.assertIn('--state-root "$OWNER_STATE_CHROOT"', agent)
+        self.assertIn("dev-surface-runtime-install.log", agent)
+        self.assertIn("surface-runtime-install failed", agent)
+        self.assertIn("promotion unchanged, will retry", agent)
+        promote_fn = agent.split("prepare_dev_base_postboot_promotion() {", 1)[1]
+        self.assertIn('install_dev_surface_runtime "$staged_sha"', promote_fn)
+        # Already-promoted path retries the install instead of returning mute.
+        self.assertGreaterEqual(
+            promote_fn.count('install_dev_surface_runtime "$staged_sha"'), 2,
+        )
 
     def test_surface_binds_repo_and_ordax_before_starting_owner(self):
         text = SURFACE.read_text(encoding="utf-8")

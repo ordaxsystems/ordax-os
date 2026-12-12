@@ -70,6 +70,14 @@ class StableHardwareBaselineContractTests(unittest.TestCase):
             "rtl8xxxu": "CONFIG_RTL8XXXU=m",
             "mt76x2u": "CONFIG_MT76x2U=m",
             "ath9k_htc": "CONFIG_ATH9K_HTC=m",
+            "mt76x0u": "CONFIG_MT76x0U=m",
+            "mt7921e": "CONFIG_MT7921E=m",
+            "mt7921u": "CONFIG_MT7921U=m",
+            "rtw88_8822bu": "CONFIG_RTW88_8822BU=m",
+            "rtw88_8821cu": "CONFIG_RTW88_8821CU=m",
+            "rtw88_8723du": "CONFIG_RTW88_8723DU=m",
+            "rtw88_8822ce": "CONFIG_RTW88_8822CE=m",
+            "rtw88_8821ce": "CONFIG_RTW88_8821CE=m",
         }
         self.assertEqual(set(config_by_module), set(wifi["module_basenames"]))
         for module in wifi["module_basenames"]:

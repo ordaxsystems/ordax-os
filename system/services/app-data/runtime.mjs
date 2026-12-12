@@ -46,8 +46,13 @@ function ensureNextRevision(partition) {
 }
 
 export function createInMemoryAppDataStore({
-  quotaBytes = 8 * 1024 * 1024,
-  maxKeys = 1024,
+  // Owner profile: no low product quota barring the owner's own apps.
+  // The default is the hard protocol ceiling itself (64 MiB per
+  // partition, 4096 keys); that ceiling plus the 1 MiB per-value cap
+  // is the disk-fill protection, not an 8 MiB subscription-style limit.
+  // Callers may still pass a smaller explicit quota.
+  quotaBytes = MAX_APP_DATA_PARTITION_BYTES,
+  maxKeys = MAX_APP_DATA_PARTITION_KEYS,
 } = {}) {
   const quota = boundedInteger(quotaBytes, "App Data quotaBytes", {
     max: MAX_APP_DATA_PARTITION_BYTES,

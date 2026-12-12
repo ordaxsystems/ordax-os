@@ -4,6 +4,7 @@ import {
 } from "../../contracts/local-session.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { trapModalKeyboardFocus } from "./first-run-keyboard-focus.mjs";
+import { attachOnScreenKeyboard } from "./osk.mjs";
 
 export function mountLocalSessionLock(
   root,
@@ -14,6 +15,7 @@ export function mountLocalSessionLock(
   if (!(root instanceof Element)) {
     throw new TypeError("Local session lock requires the Surface root Element");
   }
+  attachOnScreenKeyboard(documentObject);
   const port = assertLocalSessionPort(localSession);
   const lifecycle = assertSurfaceRenderLifecycle(surfaceLifecycle);
   const localization = lifecycle.localization;
@@ -121,7 +123,17 @@ export function mountLocalSessionLock(
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
     status.textContent = messageId ? t(messageId) : "";
-    card.append(brand, title, copy, form, status);
+    const recovery = documentObject.createElement("p");
+    recovery.className = "ordax-local-session-lock-recovery";
+    recovery.dataset.localSessionRecoveryHint = "";
+    // Owner-device hint (pt-BR) until an i18n key exists for it: the same
+    // field accepts the recovery code derived from the owner's seeded key,
+    // and the MCP agent can restart the Surface without the keyboard.
+    recovery.textContent =
+      "Esqueceu o PIN? Digite aqui o código de recuperação do dono "
+      + "(xxxx-xxxx-xxxx-xxxx-xxxx-xxxx, derivado da chave semeada) "
+      + "ou peça ao agente MCP para reiniciar a Surface (restart_surface).";
+    card.append(brand, title, copy, form, status, recovery);
     overlay.append(card);
 
     queueMicrotask(() => {

@@ -95,9 +95,14 @@ class InitPanicRescueTests(unittest.TestCase):
         )
 
     def test_dev_init_stage1_mkdir_is_guarded(self) -> None:
+        # Fail-soft: stage-1 dirs are paperwork; a failed mkdir must never
+        # drop PID 1 into maintenance (boot degrades and continues).
         self.assertIn(
-            'mkdir -p "$WORKSPACE_DIR" "$STATE_DIR" "$NETWORK_STATE_DIR" /home /run /tmp /root ||\n'
-            '    maintenance_shell "cannot create stage-1 directories"',
+            'mkdir -p "$WORKSPACE_DIR" "$STATE_DIR" "$NETWORK_STATE_DIR" /home /run /tmp /root 2>/dev/null || true',
+            DEV_INIT_SOURCE,
+        )
+        self.assertNotIn(
+            'maintenance_shell "cannot create stage-1 directories"',
             DEV_INIT_SOURCE,
         )
 

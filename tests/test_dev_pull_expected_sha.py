@@ -275,18 +275,18 @@ class DevPullExpectedShaTests(unittest.TestCase):
         self.assertEqual((self.state / "previous-commit").read_text().strip(), old)
         self.assertEqual((self.state / "current-commit").read_text().strip(), new)
 
-    def test_unsupported_pull_transaction_reason_fails_closed(self):
+    def test_unsupported_pull_transaction_reason_is_quarantined(self):
         journal = self.state / "pull-transaction.tsv"
         journal.write_text(
             f"4242|prepared|{self.first}|{self.first}|unsupported\n", encoding="ascii",
         )
-        refused = self._pull(self.first)
-        self.assertNotEqual(refused.returncode, 0)
-        self.assertIn("invalid update transaction", refused.stderr)
-        self.assertTrue(journal.exists())
+        completed = self._pull(self.first)
+        self.assertIn("invalid update journal quarantined", completed.stderr)
+        self.assertFalse(journal.exists())
+        self.assertTrue(list(self.state.glob("pull-transaction.tsv.invalid.*")))
         self.assertEqual(run_git("rev-parse", "HEAD", cwd=self.worktree), self.first)
 
-    def test_lineage_recovery_refuses_missing_provenance_and_dirty_checkout(self):
+    def test_lineage_recovery_refuses_missing_provenance_and_quarantines_dirty(self):
         old, new = self._diverged_main_fixture()
         (self.state / "current-commit").write_text(self.first + "\n", encoding="ascii")
         refused = self._pull(new, reconcile_previous_sha=old)
@@ -296,12 +296,11 @@ class DevPullExpectedShaTests(unittest.TestCase):
 
         (self.state / "current-commit").write_text(old + "\n", encoding="ascii")
         (self.worktree / "system" / "marker.txt").write_text("uncommitted\n", encoding="ascii")
-        refused_dirty = self._pull(new, reconcile_previous_sha=old)
-        self.assertNotEqual(refused_dirty.returncode, 0)
-        self.assertEqual(run_git("rev-parse", "HEAD", cwd=self.worktree), old)
-        self.assertEqual(
-            (self.worktree / "system" / "marker.txt").read_text().strip(), "uncommitted",
-        )
+        completed_dirty = self._pull(new, reconcile_previous_sha=old)
+        self.assertEqual(completed_dirty.returncode, 0, completed_dirty.stderr)
+        self.assertEqual(run_git("rev-parse", "HEAD", cwd=self.worktree), new)
+        patches = list((self.state / "dirty-checkout").glob("quarantine-*/tracked-changes.patch"))
+        self.assertTrue(any("uncommitted" in patch.read_text() for patch in patches))
 
     def test_lineage_recovery_never_accepts_downgrade(self):
         old = self._publish("old-main")

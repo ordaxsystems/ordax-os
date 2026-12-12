@@ -55,6 +55,87 @@ test("update status contract normalizes optional fields", () => {
   assert.equal(snapshot.lastError, "");
   assert.equal(snapshot.healthToken, "");
   assert.equal(snapshot.updateTransport, "unavailable", "older runtime status remains compatible");
+  assert.equal(snapshot.manualCheckCompletedAt, "", "older snapshots without the field remain compatible");
+  assert.equal(snapshot.remoteCheckReason, "", "older snapshots without the field remain compatible");
+  assert.equal(snapshot.baseResolution, null, "older snapshots without the field remain compatible");
+});
+
+test("update status preserves bounded base resolution", () => {
+  const make = (baseResolution) => validateUpdateStatusSnapshot({
+    sourceSha: "0123456789012345678901234567890123456789",
+    status: "running",
+    applyMode: "initial",
+    baseResolution,
+  });
+  const requested = "a".repeat(40);
+  const chosen = "b".repeat(40);
+  const snapshot = make({
+    requestedSourceCommit: requested,
+    sourceCommit: chosen,
+    relation: "newer-published",
+    reason: "exact-unpublished-newer-published",
+    ageSeconds: 3600,
+    waiting: false,
+  });
+  assert.deepEqual(snapshot.baseResolution, {
+    requestedSourceCommit: requested,
+    sourceCommit: chosen,
+    relation: "newer-published",
+    reason: "exact-unpublished-newer-published",
+    ageSeconds: 3600,
+    waiting: false,
+  });
+  // Snake-case channel state and waiting without a candidate.
+  const waiting = make({
+    requested_source_commit: requested,
+    source_commit: null,
+    relation: "waiting",
+    reason: "no-published-candidate-known",
+    age_seconds: 42,
+  });
+  assert.equal(waiting.baseResolution.sourceCommit, null);
+  assert.equal(waiting.baseResolution.ageSeconds, 42);
+  assert.equal(waiting.baseResolution.waiting, true);
+  assert.equal(make(null).baseResolution, null);
+  assert.throws(() => make({ requestedSourceCommit: "x", relation: "exact", reason: "exact-commit-published" }), TypeError);
+  assert.throws(() => make({ requestedSourceCommit: requested, sourceCommit: "x", relation: "exact", reason: "exact-commit-published" }), TypeError);
+  assert.throws(() => make({ requestedSourceCommit: requested, relation: "whatever", reason: "exact-commit-published" }), TypeError);
+  assert.throws(() => make({ requestedSourceCommit: requested, relation: "exact", reason: "because" }), TypeError);
+  assert.throws(() => make({ requestedSourceCommit: requested, relation: "exact", reason: "exact-commit-published", ageSeconds: -1 }), TypeError);
+  assert.throws(() => make({ requestedSourceCommit: requested, relation: "exact", reason: "exact-commit-published", ageSeconds: 315360001 }), TypeError);
+  assert.throws(() => make({ requestedSourceCommit: requested, relation: "exact", reason: "exact-commit-published", waiting: "yes" }), TypeError);
+  assert.throws(() => make("waiting"), TypeError);
+});
+
+test("update status preserves manual check completion and remote check reason", () => {
+  const make = (extra) => validateUpdateStatusSnapshot({
+    sourceSha: "0123456789012345678901234567890123456789",
+    status: "running",
+    applyMode: "initial",
+    ...extra,
+  });
+  const snapshot = make({
+    manualCheckCompletedAt: "2026-12-12T01:01:30Z",
+    remoteCheckReason: "dns",
+  });
+  assert.equal(snapshot.manualCheckCompletedAt, "2026-12-12T01:01:30Z");
+  assert.equal(snapshot.remoteCheckReason, "dns");
+  for (const reason of [
+    "tls", "repository-not-found", "rate-limited", "auth", "http-error",
+    "timeout", "connectivity", "transport", "runtime-unavailable",
+    "disk-full", "unknown",
+  ]) {
+    assert.equal(make({ remoteCheckReason: reason }).remoteCheckReason, reason);
+  }
+  assert.equal(make({ manualCheckCompletedAt: "", remoteCheckReason: "" }).manualCheckCompletedAt, "");
+  assert.equal(make({ manualCheckCompletedAt: null, remoteCheckReason: null }).remoteCheckReason, "");
+  assert.throws(() => make({ remoteCheckReason: "remote-check-failed" }), TypeError);
+  assert.throws(() => make({ remoteCheckReason: "dns;rm -rf /" }), TypeError);
+  assert.throws(() => make({ remoteCheckReason: 42 }), TypeError);
+  assert.throws(() => make({ manualCheckCompletedAt: "unknown" }), TypeError);
+  assert.throws(() => make({ manualCheckCompletedAt: "2026-12-12 01:01:30" }), TypeError);
+  assert.throws(() => make({ manualCheckCompletedAt: 1765500090 }), TypeError);
+  assert.throws(() => make({ manualCheckCompletedAt: "2026-13-40T99:99:99Z" }), TypeError);
 });
 
 test("update status validates current transport without treating it as installation consent", () => {

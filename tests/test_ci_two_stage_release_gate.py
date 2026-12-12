@@ -119,14 +119,18 @@ class ReleaseCandidateGateTests(unittest.TestCase):
                 text = (ROOT / filename).read_text(encoding="utf-8")
                 self.assertIn("vars.ORDAX_SURFACE_PRODUCER_ENVIRONMENT", text)
                 self.assertIn('test -n "${ImageOS:-}"', text)
-                self.assertIn('test -n "${ImageVersion:-}"', text)
                 self.assertNotIn("env.ImageOS", text)
                 self.assertNotIn("env.ImageVersion", text)
+        # Producer fingerprint excludes the runner patch level so an image
+        # bump does not cold-rebuild the Surface; consumers verify against
+        # the producer environment recorded in the manifest.
+        producer_text = (ROOT / "independent-surface-runtime.yml").read_text(encoding="utf-8")
+        self.assertNotIn("${ImageVersion}", producer_text)
         producer = (ROOT / "independent-surface-runtime.yml").read_text(encoding="utf-8")
         self.assertIn("ORDAX_VERIFIED_RUNNER_ENVIRONMENT: " + chr(36) + "{{ runner.environment }}", producer)
         self.assertIn('if [ "${ORDAX_VERIFIED_RUNNER_ENVIRONMENT:-}" != "self-hosted" ]; then', producer)
         self.assertIn('export ORDAX_COMPONENT_CACHE_ENVIRONMENT="$ORDAX_SURFACE_PRODUCER_ENVIRONMENT"', producer)
-        self.assertIn('export ORDAX_COMPONENT_CACHE_ENVIRONMENT="${RUNNER_OS:?}/${RUNNER_ARCH:?}/${ImageOS}/${ImageVersion}"', producer)
+        self.assertIn('export ORDAX_COMPONENT_CACHE_ENVIRONMENT="${RUNNER_OS:?}/${RUNNER_ARCH:?}/${ImageOS}"', producer)
         self.assertIn("ORDAX_SURFACE_RUNNER_LABEL", producer)
 
     def test_release_surface_qemu_follows_exact_surface_producer(self):

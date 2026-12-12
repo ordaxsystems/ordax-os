@@ -15,13 +15,17 @@ if [ "${ORDAX_DISTRIBUTION_PROFILE:-}" = "owner-development" ] &&
 fi
 export PATH
 
-echo "OrdaX recovery"
-echo "The ORDAX partition is mounted read-only at /ordax."
-echo "No network, remote access or automatic mutation is started in recovery."
+echo "OrdaX: recuperacao"
+echo "A particao ORDAX esta montada somente leitura em /ordax."
+# Automatic recovery first: network hardware, pull, run. No typing needed;
+# every step is fail-soft and the shell below is only the last layer.
 if [ "$OWNER_DEV_MANUAL_TOOLS" -eq 1 ]; then
-    echo "Owner/Development manual maintenance: ordax-pull, then ordax-run."
+    echo "OrdaX: tentando rede, atualizacao e inicio automaticamente..."
+    ordax-network --init-hardware >/dev/null 2>&1 || \
+        echo "OrdaX: aviso: rede indisponivel; seguindo."
+    ordax-pull || echo "OrdaX: aviso: atualizacao falhou; seguindo."
+    ordax-run || echo "OrdaX: aviso: inicio automatico falhou; shell de manutencao."
 fi
-echo "Type 'exit' to leave the shell; reboot the machine afterwards."
     # PID 1 must NEVER exit: a shell that ends (EOF on a console without a
     # controlling TTY on physical hardware) panics the kernel with
     # "Attempted to kill init". Respawn on /dev/console forever.

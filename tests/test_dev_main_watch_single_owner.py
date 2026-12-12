@@ -37,7 +37,7 @@ class DevMainWatchSingleOwnerTest(unittest.TestCase):
         self.assertIn("manual rollback pin active; automatic main update blocked", text)
         self.assertIn("LOCK_PID_FILE=$LOCK_DIR/pid", text)
         self.assertIn("watch_lock_owner_alive()", text)
-        self.assertIn("stale watch lock reclaimed", text)
+        self.assertIn("stale/invalid watch lock quarantined", text)
         self.assertIn("sleep_interval()", text)
         self.assertIn("terminate_watch()", text)
         loop = text.split("while :; do", 1)[1]
@@ -158,7 +158,7 @@ class DevMainWatchSingleOwnerTest(unittest.TestCase):
                 text=True,
             )
             try:
-                self._wait_for_log(state / "main-watch.log", "stale watch lock reclaimed", process)
+                self._wait_for_log(state / "main-watch.log", "stale/invalid watch lock quarantined", process)
             finally:
                 process.terminate()
                 process.wait(timeout=3)

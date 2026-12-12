@@ -13,14 +13,19 @@ function sameIdentity(left, right) {
 
 export function createAccountMemoryEntitlementSession({
   identitySession,
-  entitlementsPort,
+  entitlementsPort = null,
+  ownerDirect = false,
+  ownerSubjectId = null,
   now = () => new Date(),
 } = {}) {
   const identity = assertIdentitySessionPort(identitySession);
-  const entitlements = assertEntitlementsPort(entitlementsPort);
+  const entitlements = ownerDirect && entitlementsPort == null
+    ? null : assertEntitlementsPort(entitlementsPort);
   const authorization = createAccountMemorySyncAuthorization({
     identitySession: identity,
     entitlementsPort: entitlements,
+    ownerDirect,
+    ownerSubjectId,
     now,
   });
 
@@ -34,7 +39,7 @@ export function createAccountMemoryEntitlementSession({
     const ordinal = ++refreshOrdinal;
     const current = validateIdentitySessionSnapshot(identity.getSnapshot());
     observedIdentity = current;
-    if (current.state !== "signed-in") {
+    if (!ownerDirect && current.state !== "signed-in") {
       refreshPromise = Promise.resolve(authorization.getSnapshot());
       return refreshPromise;
     }

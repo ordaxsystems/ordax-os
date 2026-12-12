@@ -20,6 +20,21 @@ log() {
 
 mkdir -p "$STATE_DIR" /etc
 
+# IPv6 SLAAC is kernel-driven: no userspace client is needed for router
+# advertisements to yield a global address. Enable RA acceptance per
+# interface, fail-soft: a kernel without IPv6 (no /proc entry) or a
+# read-only proc must never break the IPv4 DHCP path that gates boot.
+# DHCPv6 is intentionally not started here: the netbox contract does not
+# guarantee a udhcpc6 applet and the v4 lease script must not see v6 env.
+enable_ipv6_slaac() {
+    _v6_conf=/proc/sys/net/ipv6/conf/$1
+    [ -d "$_v6_conf" ] || return 0
+    printf '1\n' >"$_v6_conf/accept_ra" 2>/dev/null || true
+    printf '1\n' >"$_v6_conf/autoconf" 2>/dev/null || true
+    printf '0\n' >"$_v6_conf/disable_ipv6" 2>/dev/null || true
+    return 0
+}
+
 for path in /sys/class/net/*; do
     [ -e "$path" ] || continue
     iface=${path##*/}
@@ -35,6 +50,7 @@ for path in /sys/class/net/*; do
     fi
     [ "$net_type" = 1 ] || continue
     "$NETBOX" ifconfig "$iface" up >/dev/null 2>&1 || continue
+    enable_ipv6_slaac "$iface"
     if [ -r "$path/carrier" ]; then
         carrier=""
         IFS= read -r carrier <"$path/carrier" || true
@@ -49,6 +65,11 @@ for path in /sys/class/net/*; do
         case "$status" in
             *"inet addr:"*|*"inet "*)
                 printf '%s\n' "$iface" > "$STATE_DIR/active-interface"
+                case "$status" in
+                    *"inet6 addr:"*|*"inet6 "*)
+                        log "ipv6 address present on $iface (SLAAC)"
+                        ;;
+                esac
                 log "network ready on $iface"
                 exit 0
                 ;;

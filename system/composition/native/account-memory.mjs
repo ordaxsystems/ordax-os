@@ -25,6 +25,15 @@ function createInboundAuthorizedMemorySync(memorySync, accountMemory, now) {
     const entitlement = accountMemory.getSnapshot().entitlement;
     const sync = memorySync.getSnapshot();
     if (
+      entitlement.state === "owner-direct"
+      && entitlement.decision === "allowed"
+      && entitlement.authority === "owner-key"
+      && sync.subjectId !== null
+      && entitlement.subjectId === sync.subjectId
+    ) {
+      return true;
+    }
+    if (
       sync.subjectId === null
       || entitlement.state !== "resolved"
       || entitlement.decision !== "allowed"
@@ -67,12 +76,15 @@ export function createNativeAccountMemoryComposition({
   memoryPort,
   syncStateRegistry,
   createIdempotencyKey,
+  ownerDirect = false,
+  ownerSubjectId = null,
   now = () => new Date(),
   onStageError = null,
 } = {}) {
   const registry = requireRegistry(syncStateRegistry);
   const nextKey = requireIdFactory(createIdempotencyKey);
-  const entitlementsPort = createWebMemoryEntitlements(windowRef);
+  // Owner-direct never queries a server entitlement: no port at all.
+  const entitlementsPort = ownerDirect ? null : createWebMemoryEntitlements(windowRef);
 
   const composition = createAccountMemoryAuthorizedComposition({
     identitySession,
@@ -88,6 +100,8 @@ export function createNativeAccountMemoryComposition({
       return registry.open(NATIVE_ACCOUNT_MEMORY_RECOVERY_NAMESPACE, { partitionKey: subjectId });
     },
     createIdempotencyKey: nextKey,
+    ownerDirect,
+    ownerSubjectId,
     now,
     onStageError,
   });
@@ -107,7 +121,8 @@ export function createNativeAccountMemoryComposition({
         schema: NATIVE_ACCOUNT_MEMORY_COMPOSITION_SCHEMA,
         accountMemory: composition.getSnapshot(),
         entitlementEndpoint: "/account/entitlements/memory-cloud",
-        syncStatePartitioning: "account-subject",
+        syncStatePartitioning: ownerDirect ? "owner-subject" : "account-subject",
+        ownerDirect,
         inboundRestoreAuthorizationRequired: true,
         publicCloudMemoryEnabled: false,
       });

@@ -59,3 +59,39 @@ class NativePowerBrokerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SuspendTests(unittest.TestCase):
+    def test_suspend_token_prefers_mem_then_freeze(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            state.write_text("freeze mem disk\n")
+            self.assertEqual(native_host.suspend_token(str(state)), "mem")
+            state.write_text("freeze disk\n")
+            self.assertEqual(native_host.suspend_token(str(state)), "freeze")
+            state.write_text("disk\n")
+            self.assertIsNone(native_host.suspend_token(str(state)))
+            self.assertIsNone(native_host.suspend_token(str(Path(temporary) / "absent")))
+
+    def test_suspend_unsupported_is_named_error_not_hang(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            state.write_text("disk\n")
+            with self.assertRaises(native_host.SuspendUnsupportedError):
+                native_host.request_suspend(str(state))
+
+    def test_suspend_writes_token_and_recovers_after_resume(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state = Path(temporary) / "state"
+            state.write_text("freeze mem\n")
+            result = native_host.request_suspend(str(state))
+            self.assertEqual(state.read_text(), "mem\n")
+            self.assertEqual(result["state"], "mem")
+            self.assertIn("network", result["recovery"])
+            self.assertIn("clock", result["recovery"])
+
+    def test_resume_recovery_never_raises_without_broker(self):
+        result = native_host.recover_after_resume(
+            native_host.network_broker_paths("/nonexistent-session-dir")
+        )
+        self.assertTrue(result["network"].startswith("unavailable"))

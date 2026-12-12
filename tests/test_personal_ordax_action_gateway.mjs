@@ -333,3 +333,38 @@ test("Action Review pass never replaces missing authority and reviewer failure b
   assert.equal(blocked.authoritySource, "system-policy");
   assert.equal(canExecutePersonalAction(blocked), false);
 });
+
+test("owner-direct gateway executes without grant/policy/review and logs safely", () => {
+  const logged = [];
+  const direct = createPersonalOrdaxActionGateway({
+    ownerDirect: true,
+    // Even hostile ports must not be consulted in the owner path.
+    actionPolicyPort: { schema: "x", evaluate() { throw new Error("must not run"); } },
+    onDecision: (entry) => logged.push(entry),
+    now: () => Date.parse("2026-09-30T20:01:00.000Z"),
+  });
+  for (const effect of ["read", "write", "external-egress", "device-control"]) {
+    const result = direct.decide(request({ effect }));
+    assert.equal(result.decision, "allow", effect);
+    assert.equal(result.grantRef, "owner-direct");
+  }
+  assert.equal(logged.length, 4);
+  assert.equal("resourceRef" in logged[0], false);
+  assert.equal("reason" in logged[0], false);
+  // Explicit owner denial still wins.
+  assert.equal(direct.decide(request(), { userDecision: "deny" }).decision, "deny");
+});
+
+test("owner-direct gateway keeps confirmation only for destructive actions", () => {
+  const direct = createPersonalOrdaxActionGateway({
+    ownerDirect: true,
+    now: () => Date.parse("2026-09-30T20:01:00.000Z"),
+  });
+  const destructive = request({ actionId: "files.document.delete" });
+  assert.equal(direct.decide(destructive).decision, "approval-required");
+  assert.equal(
+    direct.decide(destructive, { userConfirmed: true }).decision, "allow");
+  // Re-decision at execution time carries the direct marker.
+  assert.equal(
+    direct.decide(destructive, { grantRef: "owner-direct" }).decision, "allow");
+});

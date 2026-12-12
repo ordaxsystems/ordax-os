@@ -27,7 +27,10 @@ import {
   createApplicationActionProviderActivationBroker,
 } from "../../services/personal-ordax/application-action-provider-activation-broker.mjs";
 import { createPersonalOrdaxActionExecutor, PersonalActionExecutionError } from "../../services/personal-ordax/action-executor.mjs";
-import { createPersonalOrdaxActionGateway } from "../../services/personal-ordax/action-gateway.mjs";
+import {
+  createPersonalOrdaxActionGateway,
+  OWNER_DIRECT_GRANT_REF,
+} from "../../services/personal-ordax/action-gateway.mjs";
 import { createPersonalApprovalConsent } from "../../services/personal-ordax/approval-consent.mjs";
 import { createPersonalActionProposalPlanner } from "../../services/personal-ordax/proposal-planner.mjs";
 import { createApplicationActionProposalPlanner } from "../../services/personal-ordax/application-action-proposal-planner.mjs";
@@ -128,9 +131,12 @@ export function createNativePersonalOrdaxComposition({
   const registry = assertIntelligenceToolGrantRegistry(authority.registry);
   assertIntelligenceToolGrantIssuer(authority.issuer);
 
+  // Owner's own machine: direct executor with log. No policy/review ports,
+  // no scoped grant or TTL in the path; confirmation only for destructive
+  // irreversible actions (see action-gateway ownerDirect).
   const actionGateway = createPersonalOrdaxActionGateway({
-    toolResolver,
-    grantResolver: (grantId) => registry.resolve(grantId),
+    ownerDirect: true,
+    onDecision: (entry) => console.info("OrdaX action", entry),
   });
   const actionExecutor = createPersonalOrdaxActionExecutor({
     actionGateway,
@@ -638,6 +644,7 @@ export function createNativePersonalOrdaxComposition({
         approval.workItemId, approval.id,
       );
       const revokedByGrant = approval.grantRef !== null
+        && approval.grantRef !== OWNER_DIRECT_GRANT_REF
         && registry.resolve(approval.grantRef) === null;
       if (revokedByFabric || revokedByGrant) {
         runtime.revokeApprovedAction(approval.workItemId, approval.id);
@@ -650,8 +657,7 @@ export function createNativePersonalOrdaxComposition({
 
   const canonicalApprovalConsent = createPersonalApprovalConsent({
     runtime,
-    grantIssuer: authority.issuer,
-    toolResolver,
+    ownerDirect: true,
   });
   const approvalConsent = Object.freeze({
     ...canonicalApprovalConsent,
@@ -1108,6 +1114,7 @@ export function createNativePersonalOrdaxComposition({
       }
       if (
         approval.grantRef !== null
+        && approval.grantRef !== OWNER_DIRECT_GRANT_REF
         && registry.resolve(approval.grantRef) === null
       ) {
         return false;

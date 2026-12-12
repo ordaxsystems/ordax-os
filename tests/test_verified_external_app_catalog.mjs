@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { discoverVerifiedExternalApplications } from "../system/services/apps/verified-external-app-catalog.mjs";
+import { discoverVerifiedExternalApplications, classifyLocalInstallSource } from "../system/services/apps/verified-external-app-catalog.mjs";
 import { defineExternalFirstPartyApp } from "../system/apps/external-app-definition.mjs";
 
 const SHA = "7".repeat(40);
@@ -189,4 +189,13 @@ test("invalid discovery deadline is rejected before any privileged read", async 
     source: t.source, fetchImpl: t.fetchImpl, appIds: ["notes"], deadlineMs: 0,
   }), /discovery deadline/);
   assert.equal(t.calls.length, 0);
+});
+
+test("verified catalog is a suggestion: local path/URL installs with warning", () => {
+  assert.equal(classifyLocalInstallSource("/home/owner/app").kind, "local-path");
+  const url = classifyLocalInstallSource("https://example.com/app.zip");
+  assert.equal(url.kind, "local-url");
+  assert.equal(url.verified, false);
+  assert.match(url.warning, /sem verificação/);
+  assert.throws(() => classifyLocalInstallSource("  "), /non-empty/);
 });

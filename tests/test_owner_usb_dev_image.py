@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -135,6 +136,48 @@ class OwnerUsbDevImageContractTests(unittest.TestCase):
             self.assertEqual(payload["accountMode"], "local-only")
             self.assertNotIn("systemTerms", payload)
             self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+
+    def test_github_token_seed_like_mcp_key(self):
+        # Same pattern as seed_mcp_key: env secret -> 0600 file under
+        # state/ordax/mcp/, absent/short secret -> no file, fail-soft.
+        token = "ghp_" + "x" * 36
+        with tempfile.TemporaryDirectory() as temporary:
+            mountpoint = Path(temporary)
+            with mock.patch.dict(os.environ, {"ORDAX_STICK_GITHUB_TOKEN": token}):
+                self.assertTrue(IMAGE.seed_github_token(mountpoint))
+            destination = mountpoint / "state/ordax/mcp/github-token"
+            self.assertEqual(destination.read_text(encoding="ascii"), token + "\n")
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(destination.parent.stat().st_mode & 0o777, 0o700)
+        with tempfile.TemporaryDirectory() as temporary:
+            mountpoint = Path(temporary)
+            with mock.patch.dict(os.environ, {"ORDAX_STICK_GITHUB_TOKEN": ""}):
+                self.assertFalse(IMAGE.seed_github_token(mountpoint))
+            with mock.patch.dict(os.environ, {"ORDAX_STICK_GITHUB_TOKEN": "short"}):
+                self.assertFalse(IMAGE.seed_github_token(mountpoint))
+            self.assertFalse(
+                (mountpoint / "state/ordax/mcp/github-token").exists()
+            )
+
+    def test_loader_is_fast_and_normal_boot_is_quiet_recovery_verbose(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp = root / "esp"
+            sources = []
+            for name in ("bootloader.efi", "vmlinuz", "initrd.gz"):
+                source = root / name
+                source.write_bytes(b"x")
+                sources.append(source)
+            IMAGE.install_loader(esp, sources[0], sources[1], sources[2], 0)
+            loader = (esp / "loader/loader.conf").read_text(encoding="utf-8")
+            self.assertIn("timeout 1", loader.splitlines())
+            normal = (esp / "loader/entries/ordax-dev.conf").read_text(encoding="utf-8")
+            # Serial first (diagnostics/QEMU markers), physical console
+            # last, kernel quiet with errors only on the normal path.
+            self.assertIn("console=ttyS0,115200n8 console=tty0 quiet loglevel=3", normal)
+            recovery = (esp / "loader/entries/ordax-dev-recovery.conf").read_text(encoding="utf-8")
+            self.assertIn("console=ttyS0,115200n8 console=tty0 loglevel=7", recovery)
+            self.assertNotIn("quiet", recovery)
 
     def test_partition_and_disk_guids_are_stable_per_commit(self):
         commit = "a" * 40

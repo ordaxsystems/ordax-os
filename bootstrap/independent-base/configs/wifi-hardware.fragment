@@ -9,6 +9,14 @@ BR2_PACKAGE_WIRELESS_REGDB=y
 BR2_PACKAGE_WPA_SUPPLICANT=y
 BR2_PACKAGE_WPA_SUPPLICANT_PASSPHRASE=y
 BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
+# SAE (WPA3) is used at runtime via key_mgmt=SAE + sae_password=, but no
+# BR2_PACKAGE_WPA_SUPPLICANT_SAE symbol is confirmable from this repo
+# (only _PASSPHRASE/_CLI above are proven, and verify_resolved_config
+# fails the base build on any fragment line Buildroot drops), so it is
+# deliberately not guessed here. If the pinned Buildroot's
+# package/wpa_supplicant/Config.in has no SAE option, CONFIG_SAE comes
+# from wpa_supplicant's own default config; pin the exact symbol here
+# only after checking that Config.in.
 
 BR2_PACKAGE_LINUX_FIRMWARE=y
 BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_7010=y
@@ -43,3 +51,22 @@ BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_9XXX=y
 BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_6E=y
 BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_7=y
 BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_QUZ=y
+
+# Driver/firmware pairing for the wider kernel Wi-Fi set (ordax.fragment):
+# - rtw88 (8822BU/8821CU/8723DU/8822CE/8821CE) loads rtw88/rtw*_fw.bin;
+#   the RTL_81XX/87XX/88XX families above are the existing Realtek firmware
+#   selections in this fragment. Whether RTL_88XX also installs the rtw88/
+#   directory in Buildroot 2026.08 is NOT confirmable from this repo, so no
+#   new Realtek option is invented here; verify against
+#   package/linux-firmware/Config.in in the pinned Buildroot before adding
+#   the modules to the hardware matrix coldplug list.
+# - MT76x0U loads mediatek/mt7610u.bin; MT7921E/U load
+#   mediatek/WIFI_RAM_CODE_MT7961_1.bin + WIFI_MT7961_patch_mcu_1_2_hdr.bin
+#   (and MT7922 equivalents). No Buildroot option name for these families
+#   is confirmable from this repo (only MEDIATEK_MT76X2E above is proven),
+#   and verify_resolved_config fails the base build on any fragment line
+#   Buildroot drops, so the option is deliberately not guessed. Add the
+#   exact BR2_PACKAGE_LINUX_FIRMWARE_* line here, in the same change that
+#   adds mt76x0u/mt7921e/mt7921u to the hardware matrix, after checking
+#   the pinned Buildroot Config.in.
+# - R8169/USB_RTL8152 Ethernet need no mandatory firmware selection.

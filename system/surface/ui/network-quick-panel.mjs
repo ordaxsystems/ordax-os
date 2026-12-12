@@ -12,6 +12,7 @@ import {
   networkManagementFailureMessageId,
   runNetworkManagementAction,
 } from "../../services/network/management-runtime.mjs";
+import { attachOnScreenKeyboard } from "./osk.mjs";
 import {
   formatNetworkReceivedAt,
   summarizeNetworkStatus,
@@ -66,6 +67,7 @@ export function mountNetworkQuickPanel(
   }
 
   const documentObject = root.ownerDocument;
+  attachOnScreenKeyboard(documentObject);
   let statusSnapshot = null;
   let statusReadFailed = false;
   let statusLastSuccessAt = null;
@@ -74,6 +76,8 @@ export function mountNetworkQuickPanel(
   let managementLastSuccessAt = null;
   let selectedSsid = null;
   let pending = false;
+  let connecting = null; // {action, ssid, since} async connect in flight
+  let linkState = null;
   let messageId = null;
   let statusOrdinal = 0;
   let managementOrdinal = 0;
@@ -242,7 +246,9 @@ export function mountNetworkQuickPanel(
       );
       button.type = "button";
       button.dataset.quickNetworkAction = action;
-      button.disabled = pending || (managementReadFailed && action !== "scan");
+      // A failed read is a warning, never a barrier: the broker can
+      // still execute connect/disconnect/reconnect.
+      button.disabled = pending;
       actions.append(button);
     };
     addAction(
@@ -256,6 +262,15 @@ export function mountNetworkQuickPanel(
     if (managementSnapshot?.savedSsid && !managementSnapshot.currentSsid) {
       addAction("reconnect", t("network.quick.action.reconnect"));
     }
+    if (linkState?.state === "authentication-failed" && !managementSnapshot?.currentSsid) {
+      // Rejected saved password: visible reason + actions, no silence.
+      if (managementSnapshot?.savedSsid) {
+        addAction("forget", t("settings.network.action.forget"));
+      }
+    }
+    if (managementReadFailed) {
+      addAction("retry", t("network.quick.action.scan"));
+    }
     content.append(actions);
 
     if (messageId) {
@@ -263,6 +278,40 @@ export function mountNetworkQuickPanel(
       status.setAttribute("role", "status");
       status.setAttribute("aria-live", "polite");
       content.append(status);
+    }
+
+    if (linkState?.rfkillBlocked) {
+      const rfkill = node(
+        documentObject,
+        "p",
+        "ordax-quick-message",
+        "Wi-Fi bloqueado (rfkill): verifique a chave física do Wi-Fi ou desbloqueie o rádio e tente de novo.",
+      );
+      rfkill.dataset.observation = "rfkill-blocked";
+      rfkill.setAttribute("role", "alert");
+      content.append(rfkill);
+    }
+    if (linkState?.state === "authentication-failed" && !managementSnapshot?.currentSsid) {
+      const auth = node(
+        documentObject,
+        "p",
+        "ordax-quick-message",
+        t("network.management.error.authentication"),
+      );
+      auth.dataset.observation = "authentication-failed";
+      auth.setAttribute("role", "alert");
+      content.append(auth);
+    }
+    if (connecting) {
+      const busy = node(
+        documentObject,
+        "p",
+        "ordax-quick-message",
+        t(networkManagementActionMessageId(connecting.action, 0)),
+      );
+      busy.dataset.observation = "connecting";
+      busy.setAttribute("role", "status");
+      content.append(busy);
     }
 
     if (managementReadFailed && managementSnapshot !== null) {
@@ -300,6 +349,22 @@ export function mountNetworkQuickPanel(
         node(documentObject, "strong", "", managementSnapshot.currentSsid),
       );
       content.append(current);
+      // Direct access without hunting for the IP: the stick announces
+      // ordax.local (mDNS) and serves MCP on the fixed LAN port. Show
+      // the IP too when the host snapshot carries one.
+      const ip = managementSnapshot.ipAddress ?? null;
+      const ipv6 = managementSnapshot.ipv6Address ?? null;
+      const parts = ["ordax.local:17641"];
+      if (ip) parts.push(`IP ${ip}:17641`);
+      if (ipv6) parts.push(`IPv6 [${ipv6}]:17641`);
+      const access = node(
+        documentObject,
+        "p",
+        "ordax-quick-message",
+        parts.join(" · "),
+      );
+      access.dataset.observation = "lan-access";
+      content.append(access);
     }
 
     const list = node(documentObject, "div", "ordax-quick-network-list");
@@ -326,7 +391,7 @@ export function mountNetworkQuickPanel(
         button.dataset.quickWifiSsid = entry.ssid;
         button.dataset.selected = String(selectedSsid === entry.ssid);
         button.dataset.connected = String(entry.connected);
-        button.disabled = pending || managementReadFailed || entry.connected;
+        button.disabled = pending || entry.connected;
         button.setAttribute("aria-pressed", String(selectedSsid === entry.ssid));
         const copy = node(documentObject, "span", "ordax-quick-network-copy");
         const stateMessageId = entry.connected
@@ -383,7 +448,7 @@ export function mountNetworkQuickPanel(
       connect.type = "button";
       connect.dataset.quickNetworkAction = "connect";
       connect.dataset.quickWifiSsid = selected.ssid;
-      connect.disabled = pending || managementReadFailed;
+      connect.disabled = pending;
       form.append(label, connect);
       content.append(form);
     }
@@ -421,9 +486,31 @@ export function mountNetworkQuickPanel(
     if (!managementPort || destroyed) return;
     const ordinal = ++managementOrdinal;
     try {
-      const nextSnapshot = validateNetworkManagementSnapshot(await managementPort.status());
+      const rawSnapshot = await managementPort.status();
+      const nextSnapshot = validateNetworkManagementSnapshot(rawSnapshot);
       if (destroyed || ordinal !== managementOrdinal) return;
+      linkState = rawSnapshot?.linkState ?? linkState;
       managementSnapshot = nextSnapshot;
+      if (connecting) {
+        const done = connecting.action === "reconnect"
+          ? Boolean(nextSnapshot.currentSsid)
+          : nextSnapshot.currentSsid === connecting.ssid;
+        if (done) {
+          messageId = networkManagementActionMessageId(connecting.action, 1);
+          connecting = null;
+          selectedSsid = null;
+          clearPasswordDraft();
+          void refreshStatus();
+        } else if (linkState?.state === "authentication-failed") {
+          messageId = "network.management.error.authentication";
+          connecting = null;
+        } else if (Date.now() - connecting.since > 50000) {
+          messageId = networkManagementFailureMessageId(connecting.action, {
+            status: 503, networkReason: "network-broker-timeout",
+          });
+          connecting = null;
+        }
+      }
       managementReadFailed = false;
       managementLastSuccessAt = Date.now();
       if (messageId === "network.quick.managementTemporaryUnavailable") {
@@ -438,11 +525,9 @@ export function mountNetworkQuickPanel(
       }
     } catch {
       if (destroyed || ordinal !== managementOrdinal) return;
+      // Warning + retry, not a barrier: keep selection/draft and keep
+      // every action enabled; the broker may still execute them.
       managementReadFailed = true;
-      // Revoke any saved credential draft once the authoritative network list
-      // becomes unavailable. Stale scan results remain informational only.
-      selectedSsid = null;
-      clearPasswordDraft();
       if (managementSnapshot === null) {
         messageId = "network.quick.managementTemporaryUnavailable";
       }
@@ -455,9 +540,8 @@ export function mountNetworkQuickPanel(
   };
 
   const runAction = async (action, credentials = null) => {
-    // Stale management snapshots are read-only. Scan is the explicit recovery
-    // operation; connect, reconnect and disconnect need a current observation.
-    if (!managementPort || pending || destroyed || (managementReadFailed && action !== "scan")) return;
+    if (!managementPort || pending || destroyed) return;
+    if (action === "retry") { void refresh(); return; }
     const ordinal = ++actionOrdinal;
     managementOrdinal += 1;
     pending = true;
@@ -472,9 +556,25 @@ export function mountNetworkQuickPanel(
       managementSnapshot = nextSnapshot;
       managementReadFailed = false;
       managementLastSuccessAt = Date.now();
-      selectedSsid = null;
-      clearPasswordDraft();
-      messageId = networkManagementActionMessageId(action, 1);
+      if (action === "connect" || action === "reconnect") {
+        // Host answered "connecting": completion arrives via the 5s
+        // status poll, the panel is not pending-travada for 42s.
+        const already = action === "reconnect"
+          ? Boolean(nextSnapshot.currentSsid)
+          : nextSnapshot.currentSsid === credentials?.ssid;
+        if (already) {
+          selectedSsid = null;
+          clearPasswordDraft();
+          messageId = networkManagementActionMessageId(action, 1);
+        } else {
+          connecting = { action, ssid: credentials?.ssid ?? null, since: Date.now() };
+          messageId = null;
+        }
+      } else {
+        selectedSsid = null;
+        clearPasswordDraft();
+        messageId = networkManagementActionMessageId(action, 1);
+      }
       await refreshStatus();
     } catch (error) {
       if (destroyed || ordinal !== actionOrdinal) return;
@@ -498,7 +598,7 @@ export function mountNetworkQuickPanel(
     panel.scrollTop = 0;
     void refresh();
     if (pollTimer === null) {
-      pollTimer = setInterval(() => { if (!pending) void refresh(); }, 5000);
+      pollTimer = setInterval(() => { void refresh(); }, 5000);
     }
   };
 
@@ -516,7 +616,7 @@ export function mountNetworkQuickPanel(
     // Connect also carries an SSID: only the network option may change selection.
     // Otherwise a Connect click is consumed here before reaching runAction.
     const network = event.target.closest(".ordax-quick-network[data-quick-wifi-ssid]");
-    if (network && panel.contains(network) && !managementReadFailed) {
+    if (network && panel.contains(network)) {
       const nextSsid = network.dataset.quickWifiSsid ?? null;
       if (nextSsid !== selectedSsid) clearPasswordDraft();
       selectedSsid = nextSsid;
@@ -539,11 +639,7 @@ export function mountNetworkQuickPanel(
       const password = input.value;
       input.value = "";
       clearPasswordDraft();
-      if (!password) {
-        messageId = "network.quick.passwordRequired";
-        render();
-        return;
-      }
+      // Empty password joins an open network; no barrier.
       void runAction("connect", { ssid, password });
       return;
     }

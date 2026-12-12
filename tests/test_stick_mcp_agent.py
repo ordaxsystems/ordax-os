@@ -4,6 +4,7 @@ import os
 import urllib.error
 import urllib.request
 import stat
+import struct
 import tempfile
 import time
 import unittest
@@ -137,8 +138,39 @@ class StickMcpAgentTests(unittest.TestCase):
     def test_network_status_shape_no_secrets(self):
         out = self.agent.execute({"tool": "network_status"})
         self.assertTrue(out["ok"], out)
-        self.assertEqual(set(out["result"]), {"addresses", "routes", "wifi"})
+        self.assertEqual(set(out["result"]), {
+            "hostname", "mdns_name", "lan_port", "primary_ip",
+            "lan_url", "lan_ip_url", "addresses", "routes", "wifi"})
+        self.assertEqual(out["result"]["mdns_name"], "ordax.local")
+        self.assertEqual(out["result"]["lan_port"], 17641)
         self.assertNotIn("psk", str(out["result"]).lower())
+
+    def test_mdns_answers_ordax_local_only(self):
+        def query(name, qtype=1):
+            return (struct.pack(">HHHHHH", 0x1234, 0, 1, 0, 0, 0)
+                    + self.agent._dns_name(name)
+                    + struct.pack(">HH", qtype, 1))
+        resp = self.agent.mdns_response_for(query("ordax.local"), "192.168.1.50")
+        self.assertIsNotNone(resp)
+        self.assertIn(bytes([192, 168, 1, 50]), resp)
+        self.assertEqual(struct.unpack(">H", resp[6:8])[0], 1)  # one answer
+        srv = self.agent.mdns_response_for(
+            query("_ordax-mcp._tcp.local", 33), "192.168.1.50")
+        self.assertIn(struct.pack(">H", 17641), srv)
+        self.assertIsNone(self.agent.mdns_response_for(
+            query("other.local"), "192.168.1.50"))
+        self.assertIsNone(self.agent.mdns_response_for(b"short", "1.2.3.4"))
+        # IP change is just a new answer with the new address.
+        resp2 = self.agent.mdns_response_for(query("ordax.local"), "10.0.0.7")
+        self.assertIn(bytes([10, 0, 0, 7]), resp2)
+
+    def test_hostname_and_panel_show_direct_access(self):
+        network = (ROOT / "bootstrap/dev-base/ordax-network").read_text()
+        self.assertIn("ensure_hostname", network)
+        self.assertIn("hostname ordax", network)
+        panel = (ROOT / "system/surface/ui/network-quick-panel.mjs").read_text()
+        self.assertIn("ordax.local:17641", panel)
+        self.assertIn('dataset.observation = "lan-access"', panel)
 
     def test_screenshot_honest_error_without_grim(self):
         original = self.agent.shutil.which
@@ -155,6 +187,58 @@ class StickMcpAgentTests(unittest.TestCase):
             self.assertTrue("grim" in out["error"]
                             or "Wayland" in out["error"], out)
 
+    def _fake_input(self, present):
+        calls = []
+        def fake_run(argv, **kw):
+            calls.append((argv, kw.get("env", {})))
+            return unittest.mock.Mock(returncode=0, stdout=b"", stderr=b"")
+        patches = [
+            unittest.mock.patch.object(
+                self.agent.shutil, "which",
+                lambda name: f"/usr/bin/{name}" if name in present else None),
+            unittest.mock.patch.object(self.agent.subprocess, "run", fake_run),
+            unittest.mock.patch.object(
+                self.agent, "_session_env",
+                lambda: {"WAYLAND_DISPLAY": "wayland-1",
+                         "XDG_RUNTIME_DIR": "/run/ordax-surface"}),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return calls
+
+    def test_click_clamps_to_origin_then_moves_and_clicks(self):
+        calls = self._fake_input({"wlrctl"})
+        out = self.agent.execute(
+            {"tool": "click", "arguments": {"x": 120, "y": 45}})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual([c[0][1:] for c in calls], [
+            ["pointer", "move", "-100000", "-100000"],
+            ["pointer", "move", "120", "45"],
+            ["pointer", "click", "left"]])
+        self.assertEqual(calls[0][1]["WAYLAND_DISPLAY"], "wayland-1")
+
+    def test_key_maps_alias_and_type_text_uses_wtype(self):
+        calls = self._fake_input({"wtype"})
+        out = self.agent.execute({"tool": "key", "arguments": {"key": "enter"}})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(calls[-1][0][1:], ["-k", "Return"])
+        out = self.agent.execute(
+            {"tool": "type_text", "arguments": {"text": "ola"}})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(calls[-1][0][1:], ["--", "ola"])
+        self.assertEqual(out["result"]["via"], "wtype")
+
+    def test_input_honest_error_without_tools(self):
+        self._fake_input(set())
+        for tool, args, needle in (
+                ("click", {"x": 1, "y": 2}, "wlrctl"),
+                ("key", {"key": "Tab"}, "wtype"),
+                ("type_text", {"text": "x"}, "wtype")):
+            out = self.agent.execute({"tool": tool, "arguments": args})
+            self.assertFalse(out["ok"], out)
+            self.assertIn(needle, out["error"])
+
     def test_agent_not_gated_by_profile(self):
         text = (ROOT / "system/surface/bin/ordax-surface").read_text()
         start = text.index("ensure_mcp_agent() {")
@@ -162,6 +246,99 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertNotIn("owner-development", body)
         self.assertIn('"$MCP_AGENT_DIR/key"', body)
 
+
+    def _git_repo_with_remote(self):
+        import subprocess
+        base = Path(self.tmp.name)
+        remote = base / "remote.git"
+        work = base / "work"
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": str(base / "gitconfig"),
+               "GIT_CONFIG_SYSTEM": "/dev/null"}
+        def git(*argv, cwd=None):
+            subprocess.run(["git"] + list(argv), cwd=cwd, env=env,
+                           check=True, capture_output=True, text=True)
+        git("init", "-q", "--bare", "-b", "main", str(remote))
+        git("clone", "-q", str(remote), str(work))
+        git("config", "user.name", "seed", cwd=work)
+        git("config", "user.email", "seed@ordax.local", cwd=work)
+        (work / "seed.txt").write_text("seed\n")
+        git("add", "-A", cwd=work)
+        git("commit", "-qm", "seed", cwd=work)
+        git("push", "-q", "origin", "HEAD:main", cwd=work)
+        self.agent.WORKTREE = str(work)
+        self.agent.MCP_DIR = base / "mcp-state"  # no token provisioned
+        return work, remote, git
+
+    def test_commit_and_push_all_modified_excludes_sensitive(self):
+        work, remote, _git = self._git_repo_with_remote()
+        (work / "seed.txt").write_text("edited on stick\n")
+        (work / "new.txt").write_text("new\n")
+        (work / ".env").write_text("SECRET=1\n")
+        out = self.agent.execute({"tool": "commit_and_push", "arguments": {
+            "message": "fix: from stick"}})
+        self.assertTrue(out["ok"], out)
+        result = out["result"]
+        self.assertTrue(result["pushed"], result)
+        self.assertEqual(sorted(result["files"]), ["new.txt", "seed.txt"])
+        self.assertEqual(result["excluded_sensitive"], [".env"])
+        import subprocess
+        log = subprocess.run(
+            ["git", "-C", str(remote), "log", "-1",
+             "--format=%an <%ae> %s"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(log, "ordax-stick <ordax-stick@ordax.local> "
+                              "fix: from stick")
+        self.assertTrue((work / ".env").exists())  # left alone, uncommitted
+
+    def test_commit_and_push_listed_paths_and_refusals(self):
+        work, _remote, _git = self._git_repo_with_remote()
+        (work / "a.txt").write_text("a\n")
+        (work / "b.txt").write_text("b\n")
+        out = self.agent.execute({"tool": "commit_and_push", "arguments": {
+            "message": "only a", "paths": ["a.txt"]}})
+        self.assertTrue(out["result"]["pushed"], out)
+        self.assertEqual(out["result"]["files"], ["a.txt"])
+        for args, needle in (
+                ({"message": "x", "paths": [".env"]}, "sensitive"),
+                ({"message": "x", "paths": ["../escape"]}, "relative"),
+                ({"message": "x", "paths": ["/etc/passwd"]}, "relative"),
+                ({"paths": ["b.txt"]}, "message"),
+                ({"message": "x", "paths": []}, "non-empty")):
+            out = self.agent.execute(
+                {"tool": "commit_and_push", "arguments": args})
+            self.assertFalse(out["ok"], out)
+            self.assertIn(needle, out["error"])
+
+    def test_commit_and_push_non_ff_is_honest_never_forced(self):
+        work, remote, git = self._git_repo_with_remote()
+        other = Path(self.tmp.name) / "other"
+        git("clone", "-q", str(remote), str(other))
+        git("config", "user.name", "other", cwd=other)
+        git("config", "user.email", "other@ordax.local", cwd=other)
+        (other / "seed.txt").write_text("remote moved\n")
+        git("commit", "-qam", "remote move", cwd=other)
+        git("push", "-q", "origin", "HEAD:main", cwd=other)
+        (work / "seed.txt").write_text("stick edit\n")
+        out = self.agent.execute({"tool": "commit_and_push", "arguments": {
+            "message": "stick change"}})
+        self.assertTrue(out["ok"], out)
+        result = out["result"]
+        self.assertFalse(result["pushed"], result)
+        self.assertTrue(result["commit"])
+        self.assertIn("never forced", result["push_error"])
+        # Remote still has the other commit: nothing was forced over it.
+        import subprocess
+        subject = subprocess.run(
+            ["git", "-C", str(remote), "log", "-1", "--format=%s"],
+            capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(subject, "remote move")
+
+    def test_commit_and_push_nothing_to_commit(self):
+        self._git_repo_with_remote()
+        out = self.agent.execute({"tool": "commit_and_push", "arguments": {
+            "message": "empty"}})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("nothing to commit", out["error"])
 
     def _lan_post(self, port, rpc, key=None):
         headers = {"Content-Type": "application/json"}

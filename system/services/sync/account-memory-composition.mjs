@@ -12,6 +12,7 @@ export function createAccountMemorySyncComposition({
   createIdempotencyKey,
   onStageError = null,
   onStageResult = null,
+  ownerSubjectId = null,
 } = {}) {
   const baseMemory = assertMemoryPort(memoryPort);
   const memorySync = createAccountMemorySessionRuntime({
@@ -20,6 +21,7 @@ export function createAccountMemorySyncComposition({
     createSyncStateStore,
     authorizeSync,
     createIdempotencyKey,
+    ownerSubjectId,
   });
   const localBridge = createAccountMemoryLocalBridge({
     memoryPort: baseMemory,

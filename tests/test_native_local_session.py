@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import importlib.util
 import http.client
 import json
@@ -324,6 +326,102 @@ class NativeLocalSessionTests(unittest.TestCase):
             self.assertEqual(response.status, 423)
         finally:
             connection.close()
+
+    def _recovery_code(self, key=b"test-owner-key-not-a-secret"):
+        digest = hmac.new(
+            key, b"ordax-local-session-recovery-v1", hashlib.sha256
+        ).hexdigest()[:24]
+        return "-".join(digest[i:i + 4] for i in range(0, 24, 4))
+
+    def _start_locked_server(self, key_bytes=b"test-owner-key-not-a-secret"):
+        host.write_local_session_credential("local-passphrase-42")
+        server = host.NativeHostServer(
+            ("127.0.0.1", 0), host.NativeHostHandler,
+            user_root=self.tempdir.name,
+            power_request_path=str(Path(self.tempdir.name) / "power-request"),
+            network_session_dir=self.tempdir.name,
+        )
+        if key_bytes is None:
+            server.owner_mcp_key_files = (str(Path(self.tempdir.name) / "missing-key"),)
+        else:
+            key_file = Path(self.tempdir.name) / "mcp-key"
+            key_file.write_bytes(key_bytes + b"\n")
+            server.owner_mcp_key_files = (str(key_file),)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(timeout=2)))
+        self.assertTrue(server.local_session_locked)
+        return server
+
+    def _post_unlock(self, server, secret):
+        connection = http.client.HTTPConnection(*server.server_address, timeout=2)
+        try:
+            connection.request(
+                "POST", host.LOCAL_SESSION_PATH,
+                body=json.dumps({"action": "unlock", "secret": secret}),
+                headers={"Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            body = response.read()
+            return response.status, body
+        finally:
+            connection.close()
+
+    def test_recovery_code_is_domain_separated_from_owner_subject(self):
+        key_file = Path(self.tempdir.name) / "mcp-key"
+        key_file.write_bytes(b"test-owner-key-not-a-secret\n")
+        code = self._recovery_code()
+        self.assertTrue(host.verify_owner_recovery_code(code, (str(key_file),)))
+        self.assertTrue(
+            host.verify_owner_recovery_code(code.replace("-", " ").upper(), (str(key_file),))
+        )
+        # The public ownerSubjectId hash must never work as recovery code.
+        subject = host.owner_subject_id((str(key_file),))
+        self.assertFalse(host.verify_owner_recovery_code(subject, (str(key_file),)))
+        self.assertFalse(host.verify_owner_recovery_code("0" * 24, (str(key_file),)))
+        self.assertFalse(host.verify_owner_recovery_code(code, (str(Path(self.tempdir.name) / "missing"),)))
+
+    @unittest.skipUnless(os.name == "posix", "Native HTTP session test requires POSIX")
+    def test_recovery_code_unlocks_and_wrong_attempts_stay_rate_limited(self):
+        server = self._start_locked_server()
+        status, _ = self._post_unlock(server, "wrong-secret")
+        self.assertEqual(status, 401)
+        self.assertTrue(server.local_session_locked)
+        self.assertGreater(server.local_session_failures, 0)
+        # Rate limit applies to recovery attempts too.
+        status, _ = self._post_unlock(server, self._recovery_code())
+        self.assertEqual(status, 429)
+        self.assertTrue(server.local_session_locked)
+        server.local_session_retry_after = 0.0
+        status, body = self._post_unlock(server, self._recovery_code())
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["state"], "unlocked")
+        self.assertFalse(server.local_session_locked)
+        self.assertEqual(server.local_session_failures, 0)
+
+    @unittest.skipUnless(os.name == "posix", "Native HTTP session test requires POSIX")
+    def test_recovery_code_unlocks_after_credential_loss(self):
+        server = self._start_locked_server()
+        Path(host.LOCAL_SESSION_CREDENTIAL_FILE).unlink()
+        status, _ = self._post_unlock(server, self._recovery_code())
+        self.assertEqual(status, 200)
+        self.assertFalse(server.local_session_locked)
+
+    @unittest.skipUnless(os.name == "posix", "Native HTTP session test requires POSIX")
+    def test_without_seeded_key_recovery_code_does_not_unlock(self):
+        server = self._start_locked_server(key_bytes=None)
+        status, _ = self._post_unlock(server, self._recovery_code())
+        self.assertEqual(status, 401)
+        self.assertTrue(server.local_session_locked)
+        server.local_session_retry_after = 0.0
+        status, _ = self._post_unlock(server, "local-passphrase-42")
+        self.assertEqual(status, 200)
+        self.assertFalse(server.local_session_locked)
+
+    def test_lock_screen_documents_recovery_paths(self):
+        lock = LOCK.read_text(encoding="utf-8")
+        self.assertIn("código de recuperação do dono", lock)
+        self.assertIn("restart_surface", lock)
 
     def test_machine_readable_credential_safety_matches_host(self):
         policy = json.loads((ROOT / "docs/contracts/local-session.json").read_text(encoding="utf-8"))

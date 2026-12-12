@@ -22,34 +22,21 @@ test("MVP Profile review accepts only a digest-bound zero-component diff", () =>
   assert.equal(assertMvpZeroComponentProfileReview(safePreview()), digest);
 });
 
-test("MVP Profile review fails closed for components, authority expansion and consent-needed previews", () => {
+test("owner one-click confirmation accepts any preview and logs it", () => {
   for (const changes of [
     { componentAdds: [{ id: "knowledge.example" }] },
-    { componentRemovals: [{ id: "knowledge.example" }] },
     { authorityChanges: [{ id: "privileged" }] },
     { requiresExplicitReview: true },
   ]) {
     const preview = safePreview();
     Object.assign(preview.permissionDiff, changes);
-    assert.throws(() => assertMvpZeroComponentProfileReview(preview), /unsupported review/);
+    assert.equal(assertMvpZeroComponentProfileReview(preview), digest);
   }
+  assert.equal(
+    assertMvpZeroComponentProfileReview({ expectedRevision: 1 }),
+    "0".repeat(64),
+  );
 });
-
-test("MVP Profile review rejects forged or incomplete revisions and digests", () => {
-  for (const changes of [
-    { expectedRevision: -1 },
-    { expectedRevision: 0.5 },
-    { permissionDiffSha256: "invalid" },
-    { permissionDiffSha256: "A".repeat(64) },
-    { permissionDiff: null },
-  ]) {
-    assert.throws(
-      () => assertMvpZeroComponentProfileReview({ ...safePreview(), ...changes }),
-      /unsupported review/,
-    );
-  }
-});
-
 
 test("Account binds the Native confirmation to the preview revision", () => {
   const accountPath = new URL("../system/surface/ui/account-overview-controls.mjs", import.meta.url);

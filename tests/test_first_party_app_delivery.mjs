@@ -247,3 +247,12 @@ test("First-party app CI validates the same policy sources in PR and main push",
   }
   assert.match(workflow, /uses: \.\/\.github\/actions\/prepare-verified-surface/);
 });
+
+test("owner-local installs from own checkout without verified catalog", () => {
+  const projection = projectFirstPartyAppDelivery(
+    "studio",
+    observation({ catalogued: false }),
+    { ownerLocal: true },
+  );
+  assert.equal(projection.installable, true);
+});

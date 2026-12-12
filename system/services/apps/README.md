@@ -295,3 +295,11 @@ release production, or unclassified authority remain subject to their full
 Portable/QEMU gates. Omitting Portable QEMU for an app-policy-only delta is not
 proof of app installation, physical USB readiness, signed publication, or
 working Native distribution.
+
+## Owner-local install (sem barreiras)
+
+No perfil do dono, o catálogo verificado é sugestão, não portão: app do
+próprio checkout ou de caminho/URL local instala direto com aviso
+(`classifyLocalInstallSource`, `projectFirstPartyAppDelivery(..., {ownerLocal:true})`,
+porta `ownerLocalInstallPort` da Store). Assinatura continua exigida para
+distribuição pública.

@@ -135,13 +135,14 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertFalse(native_host.valid_wifi_ssid("á" * 17))
         self.assertFalse(native_host.valid_wifi_ssid("x" * 33))
         self.assertFalse(native_host.valid_wifi_ssid("rede\nquebrada"))
+        self.assertTrue(native_host.valid_wifi_password(""))  # open network
         self.assertTrue(native_host.valid_wifi_password("12345678"))
         self.assertTrue(native_host.valid_wifi_password("x" * 63))
         self.assertFalse(native_host.valid_wifi_password("x" * 7))
         self.assertFalse(native_host.valid_wifi_password("x" * 64))
         self.assertFalse(native_host.valid_wifi_password("senha\nindevida"))
 
-    def test_scan_parser_keeps_only_supported_psk_networks_and_strongest_bss(self):
+    def test_scan_parser_keeps_psk_and_open_networks_and_strongest_bss(self):
         scan = (
             "BSS aa:aa:aa:aa:aa:01(on wlan0)\n"
             "\tsignal: -68.00 dBm\n"
@@ -176,7 +177,14 @@ class NativeNetworkManagementTests(unittest.TestCase):
                     "security": "wpa-psk",
                     "connected": True,
                     "saved": True,
-                }
+                },
+                {
+                    "ssid": "Aberta",
+                    "signalDbm": -55,
+                    "security": "open",
+                    "connected": False,
+                    "saved": False,
+                },
             ],
         )
 
@@ -234,10 +242,11 @@ class NativeNetworkManagementTests(unittest.TestCase):
         get_status = host.split("if parsed_path == NETWORK_MANAGEMENT_PATH:", 1)[1].split(
             "if parsed_path == DISPLAY_OUTPUTS_PATH:", 1
         )[0]
-        self.assertIn('except TimeoutError:', get_status)
-        self.assertIn('{"reason": network_management_timeout_reason()}', get_status)
-        self.assertIn('timeout_seconds=4.0', get_status)
-        self.assertIn('with self.server.network_lock:', get_status)
+        # Status is lock-free: sysfs + published snapshot, never queued
+        # behind a connect/scan holding the broker lock.
+        self.assertIn('read_network_management_snapshot(self.server.network_paths)', get_status)
+        self.assertNotIn('with self.server.network_lock:', get_status)
+        self.assertNotIn('queue_network_broker_request(', get_status)
 
     def test_cold_boot_broker_restart_exposes_port_only_for_verified_wlan(self):
         for interfaces, expected in (
@@ -262,9 +271,8 @@ class NativeNetworkManagementTests(unittest.TestCase):
         get_status = source.split("if parsed_path == NETWORK_MANAGEMENT_PATH:", 1)[1].split(
             "if parsed_path == DISPLAY_OUTPUTS_PATH:", 1
         )[0]
-        self.assertIn('except FileNotFoundError:', get_status)
+        self.assertIn('read_network_management_snapshot(self.server.network_paths)', get_status)
         self.assertIn('{"reason": network_management_unavailable_reason()}', get_status)
-        self.assertIn('{"reason": network_management_timeout_reason()}', get_status)
         self.assertNotIn("queue_network_broker_request(\n", source.split("def network_management_unavailable_reason()", 1)[1].split("\ndef network_broker_paths(", 1)[0])
 
     def test_broker_liveness_requires_private_fifo_with_real_reader(self):
@@ -497,6 +505,75 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn("DHCP_SCRIPT=/ordax/bootstrap/network/udhcpc.script", broker)
         self.assertIn('-i "$_dhcp_iface" -s "$DHCP_SCRIPT"', broker)
         self.assertIn('[ -x "$DHCP_SCRIPT" ] || {', broker)
+
+    def test_best_wifi_radio_wins_and_radio_ready_is_fail_soft(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sysfs = root / "sys" / "class" / "net"
+            for name, carrier, operstate in (
+                ("wlan0", "0", "down"),
+                ("wlan1", "1", "up"),
+            ):
+                iface = sysfs / name
+                (iface / "wireless").mkdir(parents=True)
+                (iface / "carrier").write_text(carrier + "\n", encoding="utf-8")
+                (iface / "operstate").write_text(operstate + "\n", encoding="utf-8")
+            rfkill_node = sysfs / "wlan1" / "phy80211" / "rfkill0"
+            rfkill_node.mkdir(parents=True)
+            (rfkill_node / "soft").write_text("1\n", encoding="utf-8")
+            (rfkill_node / "hard").write_text("0\n", encoding="utf-8")
+            log = root / "tools.log"
+            iw = root / "iw"
+            iw.write_text(
+                "#!/bin/sh\n"
+                f'printf "iw %s\\n" "$*" >> {log}\n'
+                'case "$*" in *"dev wlan1 link"*) echo "signal: -40 dBm";; esac\n',
+                encoding="utf-8",
+            )
+            iw.chmod(0o700)
+            rfkill = root / "rfkill"
+            rfkill.write_text(
+                "#!/bin/sh\n"
+                f'printf "rfkill %s\\n" "$*" >> {log}\n',
+                encoding="utf-8",
+            )
+            rfkill.chmod(0o700)
+            ip = root / "ip"
+            ip.write_text(
+                "#!/bin/sh\n"
+                f'printf "ip %s\\n" "$*" >> {log}\n'
+                'case "$*" in\n'
+                '  *"addr show dev wlan1"*) echo "2: wlan1 inet 192.168.0.2/24";;\n'
+                '  *"route show default dev eth0"*) echo "default via 192.168.0.1 dev eth0 proto dhcp metric 0";;\n'
+                "esac\n",
+                encoding="utf-8",
+            )
+            ip.chmod(0o700)
+            body = (
+                "find_wifi_interface\n"
+                "ensure_radio_ready wlan1 || echo radio-blocked\n"
+                "apply_route_metric eth0 100\n"
+                "cat \"$LINK_STATE\"\n"
+            )
+            script = _broker_script(
+                root, body,
+                SYSFS_NET=str(sysfs), IW_BIN=str(iw), IP_BIN=str(ip),
+                RFKILL_BIN=str(rfkill),
+            )
+            result = subprocess.run(
+                ["sh", "-c", script], text=True, capture_output=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("wlan1", result.stdout.splitlines()[0])
+            self.assertIn("radio-blocked", result.stdout)
+            self.assertIn("rfkill=blocked", result.stdout)
+            calls = log.read_text(encoding="utf-8")
+            self.assertIn("iw reg set BR", calls)
+            self.assertIn("rfkill unblock wifi", calls)
+            self.assertIn(
+                "ip route replace default via 192.168.0.1 dev eth0 metric 100",
+                calls,
+            )
 
     def test_early_bootstrap_never_dhcps_unassociated_wifi(self):
         # This boot helper previously tried DHCP on *all* NICs, including the
@@ -794,11 +871,14 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn("WIFI_HANDSHAKE_ATTEMPTS=18", broker)
         self.assertIn('failure_reason=$connect_failure_reason', broker)
         self.assertIn('respond "$request_id" error "$wifi" "$failure_reason"', broker)
-        self.assertIn('self._write_json(status, {"reason": detail})', host)
+        self.assertIn('body = {"reason": base}', host)
         self.assertIn('self._write_json(503, {"reason": "network-broker-unavailable"})', host)
         self.assertIn('self._write_json(503, {"reason": "network-broker-timeout"})', host)
         self.assertIn('self._write_json(503, {"reason": "network-broker-io-failed"})', host)
-        self.assertIn('timeout_seconds=42.0 if action in {"connect", "reconnect"}', host)
+        # Connect/reconnect answer "connecting" at once; the 42s broker
+        # budget runs in a background thread observed via status.
+        self.assertIn('timeout_seconds=42.0,', host)
+        self.assertIn('"state": "connecting"', host)
         self.assertIn('"dhcp-runtime-unavailable", "scan-failed"', host)
         self.assertIn('DHCP_NETBOX=/ordax/bootstrap/network/bin/netbox', broker)
         connect = broker.split("connect_conf() {", 1)[1].split("\n}", 1)[0]
@@ -869,7 +949,7 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn("SESSION_PATH", get_section)
         self.assertIn("NETWORK_MANAGEMENT_PATH", get_section)
         self.assertIn("networkToken", get_section)
-        self.assertIn("queue_network_broker_request", get_section)
+        self.assertIn("read_network_management_snapshot", get_section)
         self.assertIn("if self.path == NETWORK_MANAGEMENT_PATH", post_section)
         self.assertIn("with self.server.network_lock:", post_section)
         # The Native Host may legitimately use subprocess in unrelated,
@@ -1309,6 +1389,202 @@ class RegulatoryDatabaseReloadTests(unittest.TestCase):
         self.assertNotIn("country=", body)
         self.assertNotIn("export COUNTRY", body)
         self.assertIn("retaining kernel default", body)
+
+    def test_snapshot_surfaces_auth_failure_link_state_without_secret(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = native_host.network_broker_paths(temporary)
+            Path(paths["linkState"]).write_text(
+                "state=authentication-failed\nauth_failures=3\nwpa_state=DISCONNECTED\n",
+                encoding="utf-8",
+            )
+            Path(paths["saved"]).write_text(
+                "ssid=" + "Casa".encode("utf-8").hex() + "\n", encoding="utf-8")
+            snapshot = native_host.build_network_management_snapshot(paths, "wlan0")
+            self.assertEqual(snapshot["linkState"]["state"], "authentication-failed")
+            self.assertEqual(snapshot["linkState"]["authFailures"], 3)
+            self.assertNotIn("psk", json.dumps(snapshot).lower())
+
+    def test_status_snapshot_is_lock_free_and_carrier_wins_over_stale_link(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = native_host.network_broker_paths(temporary)
+            Path(paths["link"]).write_text(
+                "Connected to aa:bb (on wlan0)\n\tSSID: Casa\n", encoding="utf-8")
+            with mock.patch.object(native_host, "read_network_status", return_value={
+                "interfaces": [{"name": "wlan0", "kind": "wifi", "state": "disconnected"}],
+            }):
+                snapshot = native_host.read_network_management_snapshot(paths)
+            self.assertIsNone(snapshot["currentSsid"])
+            host = SERVER.read_text(encoding="utf-8")
+            get_status = host.split("if parsed_path == NETWORK_MANAGEMENT_PATH:", 1)[1].split(
+                "if parsed_path == DISPLAY_OUTPUTS_PATH:", 1)[0]
+            self.assertNotIn("network_lock", get_status.replace(
+                "network_action_state_lock", ""))
+
+    def test_open_and_hidden_networks_are_accepted_end_to_end(self):
+        broker = BROKER.read_text(encoding="utf-8")
+        self.assertIn("key_mgmt=NONE", broker)
+        self.assertIn("scan_ssid=1", broker)
+        host = SERVER.read_text(encoding="utf-8")
+        self.assertIn('"scan_ssid=1"', host)
+        panel = QUICK_CONTROLS.read_text(encoding="utf-8")
+        self.assertNotIn("network.quick.passwordRequired", panel)
+
+    def test_wpa3_sae_scan_detection_and_psk_fallback(self):
+        # Scan suites decide the candidate: SAE-only -> key_mgmt=SAE,
+        # transition -> WPA-PSK SAE, and a refused SAE candidate retries
+        # once as plain PSK before any previous-network restore. The PSK
+        # never reaches the broker log.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scan = root / "network-scan.raw"
+            scan.write_text(
+                "BSS 00:11:22:33:44:01(on wlan0)\n"
+                "\tSSID: Casa3\n"
+                "\tRSN:\t * Version: 1\n"
+                "\t\t * Authentication suites: SAE\n"
+                "BSS 00:11:22:33:44:02(on wlan0)\n"
+                "\tSSID: CasaT\n"
+                "\tRSN:\t * Version: 1\n"
+                "\t\t * Authentication suites: PSK SAE\n"
+                "BSS 00:11:22:33:44:03(on wlan0)\n"
+                "\tSSID: Casa2\n"
+                "\tRSN:\t * Version: 1\n"
+                "\t\t * Authentication suites: PSK\n",
+                encoding="utf-8",
+            )
+            request = root / "network-request"
+            response = root / "network-response"
+            events = root / "candidate-events"
+            # CasaT = 4361736154
+            request.write_text(
+                "req1\nconnect\n4361736154\n" + "a" * 64 + "\nscan_ssid=1\n",
+                encoding="utf-8",
+            )
+            body = (
+                'printf "sae=%s\\n" "$(scan_key_mgmt_for_ssid 4361736133)"\n'
+                'printf "transition=%s\\n" "$(scan_key_mgmt_for_ssid 4361736154)"\n'
+                'printf "psk=%s\\n" "$(scan_key_mgmt_for_ssid 4361736132)"\n'
+                'printf "unknown=%s\\n" "$(scan_key_mgmt_for_ssid 4e6f7661)"\n'
+                'find_wifi_interface() { printf "%s\\n" wlan0; }\n'
+                "wpa_completed() { return 1; }\n"
+                "connect_conf() {\n"
+                '  cat "$2" >>"$NETWORK_TEST_EVENTS"\n'
+                '  printf "%s\\n" ---candidate--- >>"$NETWORK_TEST_EVENTS"\n'
+                '  if grep -q "key_mgmt=" "$2"; then\n'
+                "    connect_failure_reason=authentication-failed; return 1\n"
+                "  fi\n"
+                "  return 0\n"
+                "}\n"
+                "capture_link() { :; }\n"
+                "capture_saved_ssid() { :; }\n"
+                "handle_request\n"
+            )
+            result = subprocess.run(
+                ["/bin/sh", "-c", _broker_script(root, body)],
+                env={**os.environ, "NETWORK_TEST_EVENTS": str(events)},
+                text=True, capture_output=True, timeout=15, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("sae=sae", result.stdout)
+            self.assertIn("transition=transition", result.stdout)
+            self.assertIn("psk=psk", result.stdout)
+            self.assertIn("unknown=\n", result.stdout)
+            self.assertNotIn("a" * 64, result.stderr)
+            candidates = events.read_text().split("---candidate---")
+            self.assertIn("key_mgmt=WPA-PSK SAE", candidates[0])
+            self.assertIn("ieee80211w=1", candidates[0])
+            self.assertNotIn("key_mgmt=", candidates[1])
+            fields = response.read_text().rstrip("\n").split("\t")
+            self.assertEqual(fields[1], "ok")
+            self.assertEqual(fields[3], "connected")
+            # The saved config is the working PSK candidate, not the
+            # refused SAE one.
+            self.assertNotIn("key_mgmt=", (root / "wpa.conf").read_text())
+
+    def test_snapshot_exposes_rfkill_and_bounded_addresses(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = native_host.network_broker_paths(temporary)
+            Path(paths["linkState"]).write_text(
+                "state=disconnected\nauth_failures=0\nwpa_state=INACTIVE\nrfkill=blocked\n",
+                encoding="utf-8",
+            )
+            inet6 = Path(temporary) / "if_inet6"
+            inet6.write_text(
+                "fe800000000000000000000000000001 03 40 20 80 wlan0\n"
+                "28040000000000000000000000000001 03 40 00 80 wlan0\n"
+                "28040000000000000000000000000002 03 40 00 80 eth0\n",
+                encoding="utf-8",
+            )
+            _ipv4, ipv6 = native_host.interface_addresses(
+                "wlan0", proc_net_if_inet6=str(inet6))
+            self.assertEqual(ipv6, "2804::1")
+            with mock.patch.object(
+                native_host, "interface_addresses",
+                return_value=("192.168.0.42", "2804::1"),
+            ):
+                snapshot = native_host.build_network_management_snapshot(paths, "wlan0")
+            self.assertTrue(snapshot["linkState"]["rfkillBlocked"])
+            self.assertEqual(snapshot["ipAddress"], "192.168.0.42")
+            self.assertEqual(snapshot["ipv6Address"], "2804::1")
+            panel = QUICK_CONTROLS.read_text(encoding="utf-8")
+            self.assertIn("rfkillBlocked", panel)
+            self.assertIn("chave física", panel)
+            self.assertIn("ipv6Address", panel)
+
+    def test_sae_only_candidate_carries_sae_password_not_raw_psk(self):
+        # Host puts passphrase hex on line 6 of the 0600 request; broker
+        # writes sae_password= (escaped) only in the SAE candidate and
+        # never logs it. Transition/PSK keep the derived PSK (covered
+        # by the WPA3 test above, whose request has no line 6).
+        host = SERVER.read_text(encoding="utf-8")
+        self.assertIn('password.encode("utf-8").hex() if password else ""', host)
+        passphrase = 'senha"com\\barra'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "network-scan.raw").write_text(
+                "BSS 00:11:22:33:44:01(on wlan0)\n"
+                "\tSSID: Casa3\n"
+                "\tRSN:\t * Version: 1\n"
+                "\t\t * Authentication suites: SAE\n",
+                encoding="utf-8",
+            )
+            (root / "network-request").write_text(
+                "req1\nconnect\n4361736133\n" + "a" * 64
+                + "\nscan_ssid=1\n" + passphrase.encode("utf-8").hex() + "\n",
+                encoding="utf-8",
+            )
+            events = root / "candidate-events"
+            body = (
+                'find_wifi_interface() { printf "%s\\n" wlan0; }\n'
+                "wpa_completed() { return 1; }\n"
+                'connect_conf() { cat "$2" >>"$NETWORK_TEST_EVENTS"; return 0; }\n'
+                "capture_link() { :; }\n"
+                "capture_saved_ssid() { :; }\n"
+                "handle_request\n"
+            )
+            result = subprocess.run(
+                ["/bin/sh", "-c", _broker_script(root, body)],
+                env={**os.environ, "NETWORK_TEST_EVENTS": str(events)},
+                text=True, capture_output=True, timeout=15, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            candidate = events.read_text(encoding="utf-8")
+            self.assertIn("key_mgmt=SAE", candidate)
+            self.assertIn('sae_password="senha\\"com\\\\barra"', candidate)
+            self.assertNotIn("psk=", candidate)
+            self.assertNotIn(passphrase, result.stderr)
+            self.assertNotIn(passphrase, result.stdout)
+            fields = (root / "network-response").read_text().rstrip("\n").split("\t")
+            self.assertEqual(fields[1], "ok")
+
+    def test_panel_read_failure_and_async_connect_are_not_barriers(self):
+        panel = QUICK_CONTROLS.read_text(encoding="utf-8")
+        self.assertNotIn("managementReadFailed && action", panel)
+        self.assertNotIn("pending || managementReadFailed", panel)
+        self.assertIn("connecting = { action", panel)
+        self.assertIn('linkState?.state === "authentication-failed"', panel)
+        self.assertIn('addAction("forget"', panel)
+        self.assertIn('addAction("retry"', panel)
 
 
 if __name__ == "__main__":

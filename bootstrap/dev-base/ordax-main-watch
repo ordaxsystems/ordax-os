@@ -54,10 +54,39 @@ read_state_value() {
     printf '%s' "$value"
 }
 
+lock_monotonic() {
+    lock_uptime=""
+    IFS=' .' read -r lock_uptime _rest <"${ORDAX_PROC_UPTIME:-/proc/uptime}" 2>/dev/null || true
+    case "$lock_uptime" in ''|*[!0-9]*) printf '0' ;; *) printf '%s' "$lock_uptime" ;; esac
+}
+lock_boot_id() {
+    lock_boot=""
+    IFS= read -r lock_boot <"${ORDAX_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null || true
+    case "$lock_boot" in ''|*[!0-9a-f-]*) printf 'unknown-boot' ;; *) printf '%s' "$lock_boot" ;; esac
+}
+proc_starttime() {
+    [ -r "/proc/$1/stat" ] || return 1
+    lock_stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
+    lock_stat=${lock_stat##*) }
+    set -- $lock_stat
+    [ "$#" -ge 20 ] || return 1
+    shift 19
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s' "$1"
+}
+write_lock_owner() {
+    printf '%s %s %s %s\n' "$$" "$(proc_starttime $$ || printf '0')" \
+        "$(lock_boot_id)" "$(($(lock_monotonic) + 86400))" >"$LOCK_PID_FILE"
+}
 watch_lock_owner_alive() {
-    owner=$(read_state_value "$LOCK_PID_FILE")
+    [ -f "$LOCK_PID_FILE" ] && [ ! -L "$LOCK_PID_FILE" ] || return 1
+    read -r owner owner_start owner_boot owner_expiry <"$LOCK_PID_FILE" || return 1
     is_pid "$owner" || return 1
+    [ "$owner_boot" = "$(lock_boot_id)" ] || return 1
+    case "$owner_expiry" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$(lock_monotonic)" -lt "$owner_expiry" ] 2>/dev/null || return 1
     kill -0 "$owner" >/dev/null 2>&1 || return 1
+    [ "$(proc_starttime "$owner" || true)" = "$owner_start" ] || return 1
     [ -r "/proc/$owner/cmdline" ] || return 1
     command_line=$(tr '\000' ' ' <"/proc/$owner/cmdline" 2>/dev/null || true)
     case "$command_line" in
@@ -68,30 +97,20 @@ watch_lock_owner_alive() {
 
 acquire_watch_lock() {
     if mkdir "$LOCK_DIR" 2>/dev/null; then
-        printf '%s\n' "$$" >"$LOCK_PID_FILE"
+        write_lock_owner
         return 0
     fi
-
     if watch_lock_owner_alive; then
         return 1
     fi
-    [ -d "$LOCK_DIR" ] && [ ! -L "$LOCK_DIR" ] || {
-        log "watch lock path is unsafe; refusing startup"
+    lock_quarantine=$LOCK_DIR.quarantine.$(lock_monotonic).$$
+    mv "$LOCK_DIR" "$lock_quarantine" 2>/dev/null || {
+        log "stale watch lock could not be quarantined"
         return 2
     }
-    owner=$(read_state_value "$LOCK_PID_FILE")
-    is_pid "$owner" || {
-        log "watch lock has no trustworthy owner; preserving lock until reboot"
-        return 2
-    }
-    rm -f "$LOCK_PID_FILE"
-    rmdir "$LOCK_DIR" 2>/dev/null || {
-        log "stale watch lock could not be reclaimed safely"
-        return 2
-    }
+    log "stale/invalid watch lock quarantined at $lock_quarantine"
     mkdir "$LOCK_DIR" 2>/dev/null || return 1
-    printf '%s\n' "$$" >"$LOCK_PID_FILE"
-    log "stale watch lock reclaimed"
+    write_lock_owner
     return 0
 }
 
@@ -162,7 +181,7 @@ handoff_runtime_drift_if_needed() {
         *'"phase":"idle"'*|*'"phase":"blocked"'*|*'"phase":"error"'*) ;;
         *) return 0 ;;
     esac
-    checkout_status=$(git -C "$WORKTREE" status --porcelain 2>/dev/null) || return 0
+    checkout_status=$(git -C "$WORKTREE" status --porcelain --untracked-files=no 2>/dev/null) || return 0
     [ -z "$checkout_status" ] || return 0
     # A direct, completed Pull can still advance the checkout while the
     # Supervisor is alive. Recheck its receipt and lock before handing off.
@@ -250,7 +269,7 @@ while :; do
         status=$?
         pull_phase=$(read_state_value "$RUN_DIR/pull-result")
         case "$pull_phase" in
-            completed|rollback|helpers-pending|preflight|remote-discovery|remote-discovery-dns|remote-discovery-tls|remote-discovery-timeout|remote-discovery-connectivity|remote-discovery-auth|remote-discovery-transport|handoff-validation|handoff-metadata-gitdir|handoff-metadata-head|handoff-metadata-origin|handoff-metadata-branch|handoff-metadata-entrypoint|handoff-metadata-unknown|handoff-ref-mismatch|handoff-commit-unavailable|remote-fetch|candidate-objects|isolated-checkout|remote-clone|atomic-switch|candidate-validation|state-commit|helper-refresh) ;;
+            completed|rollback|helpers-pending|preflight|remote-discovery|remote-discovery-dns|remote-discovery-tls|remote-discovery-timeout|remote-discovery-connectivity|remote-discovery-auth|remote-discovery-transport|remote-discovery-runtime-unavailable|remote-discovery-repository-not-found|remote-discovery-rate-limited|remote-discovery-http-error|remote-discovery-disk-full|handoff-validation|handoff-metadata-gitdir|handoff-metadata-head|handoff-metadata-origin|handoff-metadata-branch|handoff-metadata-entrypoint|handoff-metadata-unknown|handoff-ref-mismatch|handoff-commit-unavailable|remote-fetch|candidate-objects|isolated-checkout|remote-clone|atomic-switch|candidate-validation|state-commit|helper-refresh) ;;
             *) pull_phase=unknown ;;
         esac
         log "checagem da main indisponivel (status=$status phase=$pull_phase); mantendo checkout local"

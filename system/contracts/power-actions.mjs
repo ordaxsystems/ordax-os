@@ -1,6 +1,6 @@
 export const POWER_ACTIONS_SCHEMA = "ordax.power-actions/1";
 
-const KNOWN_ACTIONS = new Set(["restart", "shutdown"]);
+const KNOWN_ACTIONS = new Set(["restart", "shutdown", "suspend"]);
 
 export function validatePowerActionsSnapshot(value) {
   if (!value || typeof value !== "object") {

@@ -444,6 +444,37 @@ class DevBaseProducerTests(unittest.TestCase):
         self.assertNotIn("util-linux proot", workflow)
         self.assertIn("tools/dev-base-channel/build.py build", workflow)
 
+    def test_speed_caches_prefix_fallback_and_image_retention(self):
+        workflow = (ROOT / ".github/workflows/dev-base-channel.yml").read_text()
+        surface = (ROOT / ".github/workflows/independent-surface-runtime.yml").read_text()
+        # Runner patch level must not invalidate component fingerprints.
+        self.assertNotIn("${ImageVersion}", workflow)
+        self.assertNotIn("${ImageVersion}", surface)
+        self.assertIn("${ImageOS}", workflow)
+        # Seed caches (ccache/downloads) fall back by prefix; the Surface
+        # seed keys are shared verbatim with the canonical producer.
+        for key in ("ordax-independent-surface-ccache-v2-",
+                    "ordax-independent-surface-dl-v1-",
+                    "ordax-owner-buildroot-seed-v1-"):
+            self.assertIn(key, workflow)
+        self.assertIn("ordax-independent-surface-ccache-v2-", surface)
+        self.assertGreaterEqual(workflow.count("restore-keys:"), 3)
+        # Verified component caches stay exact: no restore-keys on them.
+        for step in ("Restore verified kernel component",
+                     "Restore verified Owner Buildroot for Development Base",
+                     "Restore verified Independent Surface EROFS component"):
+            block = workflow.split(f"- name: {step}", 1)[1].split("- name:", 1)[0]
+            self.assertNotIn("restore-keys:", block, step)
+        # One producer queue across both workflows, never cancelling.
+        group = "ordax-surface-producer-${{ github.event.pull_request.number || github.ref }}"
+        self.assertIn(group, workflow)
+        self.assertIn(group, surface)
+        self.assertIn("queue: max", workflow)
+        # Image artifact lives 30 days; MCP secret stays in the image step.
+        image = workflow.split("- name: Upload Owner USB Dev image", 1)[1]
+        self.assertIn("retention-days: 30", image.split("- name:", 1)[0])
+        self.assertEqual(workflow.count("secrets.ORDAX_STICK_MCP_KEY"), 1)
+
     @unittest.skipUnless(os.name == "posix", "requires POSIX executable bits")
     def test_reused_kernel_is_allowed_only_with_fresh_exact_integration_proof(self):
         cache = load_module(
@@ -1214,8 +1245,136 @@ class DevBaseConsumerTests(unittest.TestCase):
                 self.assertFalse((candidate.parent / requested).exists())
                 self.assertEqual(requests.count(consumer.manifest_url(published)), 1)
                 newer = commit("bootstrap/kernel/source.json", "unpublished kernel")
-                with self.assertRaises(consumer.DevBaseCandidateUnavailable):
-                    consumer.resolve_published_source(newer, repo, opener=opener)
+                # No compatible ancestor and no published descendant: the
+                # request resolves to the most recent published candidate
+                # instead of staying armed forever for an exact SHA CI
+                # never published. Identity is preserved, never relabeled.
+                identity, _payload = consumer.resolve_published_source(
+                    newer, repo, opener=opener,
+                )
+                self.assertEqual(identity, published)
+                detailed = consumer.resolve_published_source_detailed(
+                    newer, repo, opener=opener,
+                )
+                self.assertEqual(detailed["relation"], "latest-published")
+                self.assertEqual(detailed["requested_source_commit"], newer)
+
+
+    @unittest.skipUnless(shutil.which("awk"), "requires canonical awk interpreter")
+    def test_resolution_prefers_nearest_published_descendant(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary) / "repo"
+            repo.mkdir()
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-C", str(repo), *args],
+                    stderr=subprocess.PIPE, text=True,
+                ).strip()
+            git("init", "-b", "main")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            policy = repo / consumer.IMPACT_POLICY_REPO_PATH
+            policy.parent.mkdir(parents=True)
+            policy.write_bytes(consumer.IMPACT_POLICY.read_bytes())
+            manifest = repo / consumer.HELPER_MANIFEST_REPO_PATH
+            manifest.write_bytes((ROOT / consumer.HELPER_MANIFEST_REPO_PATH).read_bytes())
+            def commit(path, content):
+                file = repo / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(content, encoding="utf-8")
+                git("add", "-A")
+                git("commit", "-m", content)
+                return git("rev-parse", "HEAD")
+            commit("bootstrap/kernel/source.json", "old kernel")
+            requested = commit("bootstrap/kernel/source.json", "requested kernel")
+            nearer = commit("README.md", "nearer descendant")
+            farther = commit("README.md", "farther descendant")
+            descriptors = {
+                sha: self.descriptor(b"kernel", b"initrd", b"rootfs", sha)
+                for sha in (nearer, farther)
+            }
+            def opener(url, timeout):
+                for sha, descriptor in descriptors.items():
+                    if url == consumer.manifest_url(sha):
+                        return FakeResponse(url, json.dumps(descriptor).encode())
+                raise urllib.error.HTTPError(url, 404, "missing", {}, None)
+            with patch.object(consumer, "_published_source_commits",
+                              return_value={nearer, farther}):
+                detailed = consumer.resolve_published_source_detailed(
+                    requested, repo, opener=opener,
+                )
+            self.assertEqual(detailed["source_commit"], nearer)
+            self.assertEqual(detailed["relation"], "newer-published")
+            self.assertEqual(detailed["requested_source_commit"], requested)
+
+    def test_resolution_state_preserves_waiting_age_and_reason(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cache = Path(temporary) / "base-update" / "dev-candidates"
+            first = consumer.write_resolution_state(
+                cache, requested_source_commit=SOURCE, source_commit=None,
+                relation="waiting", reason="no-published-candidate-known",
+                now_epoch=1000,
+            )
+            self.assertTrue(first["waiting"])
+            self.assertEqual(first["age_seconds"], 0)
+            later = consumer.write_resolution_state(
+                cache, requested_source_commit=SOURCE, source_commit=None,
+                relation="waiting", reason="no-published-candidate-known",
+                now_epoch=4600,
+            )
+            self.assertEqual(later["first_seen_epoch"], 1000)
+            self.assertEqual(later["age_seconds"], 3600)
+            resolved = consumer.write_resolution_state(
+                cache, requested_source_commit=SOURCE,
+                source_commit="2" * 40, relation="latest-published",
+                reason="exact-unpublished-latest-published", now_epoch=4700,
+            )
+            self.assertFalse(resolved["waiting"])
+            self.assertEqual(resolved["age_seconds"], 3700)
+            on_disk = json.loads(
+                consumer.resolution_state_path(cache).read_text(encoding="utf-8")
+            )
+            self.assertEqual(on_disk["relation"], "latest-published")
+            self.assertEqual(on_disk["reason"],
+                             "exact-unpublished-latest-published")
+
+    def test_install_surface_runtime_writes_verified_image_and_pin(self):
+        kernel, initrd, rootfs = b"kernel\n", b"initrd\n", b"rootfs\n"
+        manifest = self.descriptor(kernel, initrd, rootfs)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate, _ = consumer.acquire(
+                SOURCE, root / "cache",
+                opener=self.opener_for(manifest, kernel, initrd, rootfs),
+            )
+            state = root / "state" / "ordax"
+            # Stale seeded runtime must be replaced, not kept forever.
+            offline = state / consumer.SURFACE_RUNTIME_OFFLINE_RELATIVE.parent
+            offline.mkdir(parents=True)
+            (offline / "native-surface-runtime.erofs").write_bytes(b"stale")
+            (offline / "owner-surface-runtime.sha256").write_text("stale\n")
+            result = consumer.install_surface_runtime(candidate, SOURCE, state)
+            self.assertTrue(result["installed"])
+            self.assertFalse(result["reused"])
+            installed = state / consumer.SURFACE_RUNTIME_OFFLINE_RELATIVE
+            self.assertEqual(installed.read_bytes(), b"surface-runtime-erofs\n")
+            pin = (state / consumer.SURFACE_RUNTIME_PIN_RELATIVE).read_text(
+                encoding="ascii",
+            )
+            self.assertEqual(
+                pin,
+                f"{manifest['surface_runtime']['sha256']}  "
+                f"{consumer.SURFACE_RUNTIME_DEVICE_PATH}\n",
+            )
+            again = consumer.install_surface_runtime(candidate, SOURCE, state)
+            self.assertTrue(again["reused"])
+            # Tampered candidate bytes are never installed.
+            (candidate / "native-surface-runtime.erofs").write_bytes(b"tampered")
+            with self.assertRaises(consumer.DevBaseChannelError):
+                consumer.install_surface_runtime(candidate, SOURCE, root / "other")
+            self.assertFalse(
+                (root / "other" / consumer.SURFACE_RUNTIME_OFFLINE_RELATIVE).exists()
+            )
 
     def test_ready_pair_reports_real_artifact_and_requested_revision(self):
         requested = "2" * 40
@@ -1226,8 +1385,14 @@ class DevBaseConsumerTests(unittest.TestCase):
                 "--compatible-worktree", str(root / "repo"),
                 "--destination-root", str(root / "cache"),
                 "--version-root", str(root / "versions"), "--ready-pair",
-            ]), patch.object(consumer, "resolve_published_source",
-                           return_value=(SOURCE, b"verified manifest")) as resolve, \
+            ]), patch.object(consumer, "resolve_published_source_detailed",
+                           return_value={
+                               "requested_source_commit": requested,
+                               "source_commit": SOURCE,
+                               "relation": "compatible-ancestor",
+                               "reason": "exact-unpublished-compatible-ancestor",
+                               "manifest_bytes": b"verified manifest",
+                           }) as resolve, \
                  patch.object(consumer, "acquire",
                               return_value=(root / "cache" / SOURCE, False)) as acquire, \
                  patch.object(consumer, "materialize_versioned_rootfs",

@@ -172,7 +172,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn('kill -TERM "-$$"', text)
         self.assertIn('-c http.lowSpeedLimit=1', text)
         self.assertIn('-c "http.lowSpeedTime=$GIT_LOW_SPEED_TIME"', text)
-        self.assertIn('remote check failed or timed out after ${REMOTE_TIMEOUT}s', text)
+        self.assertIn('remote check failed (category=$remote_check_reason', text)
         self.assertIn('Git fetch failed or timed out after ${FETCH_TIMEOUT}s', text)
         self.assertIn('write_update_state "$current" network-error none', text)
         self.assertIn('write_update_state "$old_sha" pull-error none', text)
@@ -391,7 +391,8 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn("record_dirty_checkout()", pull)
         self.assertIn('diff --binary --no-ext-diff HEAD', pull)
         self.assertNotIn('replace_runtime_checkout "$remote_sha" dirty', pull)
-        self.assertIn("checkout local alterado; edicoes preservadas no checkout", pull)
+        self.assertIn("quarantine_dirty_checkout()", pull)
+        self.assertIn("edicoes locais preservadas em quarentena", pull)
         self.assertIn("checkout mudou durante staging; edicoes preservadas", pull)
 
     def test_candidate_is_preflighted_before_live_checkout_switch(self):
@@ -444,7 +445,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
             text,
         )
         self.assertIn(
-            '/bin/busybox timeout -k 2 "$STAGE_TIMEOUT" /bin/busybox tar -xf',
+            'run_bounded_update_job yes "$STAGE_TIMEOUT" /bin/busybox tar -xf',
             text,
         )
         self.assertIn('write_state_value "$STAGED_RELEASE_FILE" "$candidate_sha"', text)
@@ -650,6 +651,14 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
                 (["boot/esp/EFI/BOOT/BOOTX64.EFI"], "surface-restart:0"),
                 (["docs/contracts/hardware-support-matrix.json"], "surface-restart:1"),
                 (["bootstrap/base/firmware_policy.py"], "surface-restart:1"),
+                # Hot reload: UI/CSS/i18n-only deliveries reload in place,
+                # even with canonical slot status (helper prints canonical).
+                (["system/surface/ui/system-overview-controls.mjs"], "reload:0"),
+                (["system/surface/ui/system.css", "system/surface/ui/i18n/system.mjs"], "reload:0"),
+                (["system/services/mcp-agent/agent.py"], "reload:0"),
+                # UI + host change still restarts; unknown system path too.
+                (["system/surface/ui/system.css", "system/surface/runtime/native_host_server.py"], "surface-restart:0"),
+                (["system/unknown-thing.bin"], "surface-restart:0"),
             ]:
                 with self.subTest(paths=paths):
                     git("reset", "--hard", base)
@@ -673,18 +682,18 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
                     )
                     self.assertEqual(result.stdout, expected)
 
-    def test_supervisor_local_edit_gate_precedes_remote_and_helper_activity(self):
+    def test_supervisor_local_commit_gate_and_dirty_quarantine(self):
         text = SYSTEM_SUPERVISOR.read_text(encoding="utf-8")
         body = text.split("check_for_update() {", 1)[1].split("\n}\n", 1)[0]
         gate = body.split('    registered_sha=$(read_state_value "$CURRENT_FILE")', 1)[1].split(
             "    record_owner_poll_boot_stage git-remote-started", 1
         )[0]
         gate = '    registered_sha=$(read_state_value "$CURRENT_FILE")' + gate
-        for error in ("local-commit-unregistered", "local-checkout-unreadable", "local-edits-pending"):
+        for error in ("local-commit-unregistered", "local-checkout-unreadable"):
             self.assertIn(error, gate)
-        self.assertIn('write_update_state "$registered_sha" running none', gate)
-        self.assertLess(body.index("local-edits-pending"), body.index("ls-remote"))
-        self.assertLess(body.index("local-edits-pending"), body.index('refresh_dev_helpers "$current"'))
+        # Dirty edits no longer block: pull quarantines them with receipt.
+        self.assertNotIn("local-edits-pending", gate)
+        self.assertIn("quarantined with receipt", gate)
         self.assertIn('status --porcelain', gate)
         self.assertIn('OWNER_MANUAL_CHECK:-0', gate)
         self.assertIn('local_head_for_adoption=$current', gate)
@@ -832,8 +841,11 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
             git("restore", "source.txt")
             local = repo / "new-file"
             local.write_text("untracked edit\n")
-            self.assertNotEqual(reset().returncode, 0)
+            # Untracked files never block rollback and are preserved.
+            self.assertEqual(reset().returncode, 0)
             self.assertEqual(local.read_text(), "untracked edit\n")
+            self.assertEqual(git("rev-parse", "HEAD"), previous)
+            git("reset", "--keep", candidate)
             local.unlink()
             git("commit", "--allow-empty", "-m", "local unpublished commit")
             unpublished = git("rev-parse", "HEAD")
@@ -855,12 +867,13 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         same_rejected = 'if [ -n "$rejected_sha" ] && [ "$remote_sha" = "$rejected_sha" ]; then'
         new_candidate = (
             'if [ -n "$rejected_sha" ] && [ "$remote_sha" != "$rejected_sha" ]; then\n'
-            '        rm -f "$REJECTED_FILE"\n'
+            '        rm -f "$REJECTED_FILE" "$REJECTED_RETRY_FILE"\n'
             '    fi'
         )
         activate = 'if ! apply_remote_checkout "$old_sha" "$remote_sha"; then'
         self.assertIn(same_rejected, check)
-        self.assertIn('set_update_context blocked "$remote_sha" "" "rejected-commit"', check)
+        self.assertIn('set_update_context blocked "$remote_sha" "" "rejected-commit-retry-wait"', check)
+        self.assertIn("rejected_retry_pending", check)
         self.assertIn(new_candidate, check)
         self.assertIn(activate, check)
         self.assertLess(check.index(same_rejected), check.index(new_candidate))
@@ -939,7 +952,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn("Surface restart fallback acknowledged healthy state", text)
         self.assertIn("late Surface health acknowledgement arrived before rollback commit", text)
         self.assertIn('surface_health_matches "$new_sha"', text)
-        self.assertIn("Surface did not acknowledge healthy state after reload and one Surface restart", text)
+        self.assertIn('rollback_update "$old_sha" "$new_sha" reload "reload-health-timeout"', text)
         recovery = text.split("recover_reload_with_surface_restart() {", 1)[1].split("\n}\n", 1)[0]
         self.assertEqual(recovery.count("stop_surface"), 1)
         self.assertEqual(recovery.count("start_surface"), 1)
@@ -1191,6 +1204,80 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
             lock_path.unlink()
             lock_path.symlink_to(Path(temporary) / "another-inode")
             self.assertNotEqual(probe().returncode, 0)  # Unsafe symlink.
+
+    def test_base_resolution_snapshot_is_bounded(self):
+        import json
+
+        text = SYSTEM_SUPERVISOR.read_text(encoding="utf-8")
+        self.assertIn(
+            "DEV_BASE_RESOLUTION_FILE=$STATE_DIR/base-update/dev-base-resolution.json",
+            text,
+        )
+        self.assertIn('"baseResolution":%s', text)
+        body = text.split("base_resolution_json() {", 1)[1].split("\n}\n", 1)[0]
+        requested = "a" * 40
+        chosen = "b" * 40
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            shim = root / "busybox"
+            shim.write_text('#!/bin/sh\nexec "$@"\n', encoding="utf-8")
+            shim.chmod(0o755)
+            resolution = root / "dev-base-resolution.json"
+
+            def run(now=1_700_003_600):
+                script = (
+                    f'DEV_BASE_RESOLUTION_FILE={resolution}\n'
+                    'is_sha() { [ "${#1}" -eq 40 ] || return 1; '
+                    'case "$1" in ""|*[!0-9a-f]*) return 1 ;; esac; }\n'
+                    f"epoch_now() {{ printf '%s\\n' {now}; }}\n"
+                    "base_resolution_json() {" + body.replace("/bin/busybox", str(shim)) + "\n}\n"
+                    "base_resolution_json\n"
+                )
+                result = subprocess.run(
+                    ["sh", "-c", script], check=True, capture_output=True, text=True,
+                )
+                return json.loads(result.stdout)
+
+            # Missing file: older/no-request snapshots publish null.
+            self.assertIsNone(run())
+            resolution.write_text(json.dumps({
+                "$schema": "prototype-ordax.dev-base-resolution/1",
+                "requested_source_commit": requested,
+                "source_commit": chosen,
+                "relation": "newer-published",
+                "reason": "exact-unpublished-newer-published",
+                "first_seen_epoch": 1_700_000_000,
+                "updated_epoch": 1_700_000_100,
+                "age_seconds": 100,
+                "waiting": False,
+            }, indent=2, sort_keys=True), encoding="utf-8")
+            snapshot = run()
+            self.assertEqual(snapshot["requestedSourceCommit"], requested)
+            self.assertEqual(snapshot["sourceCommit"], chosen)
+            self.assertEqual(snapshot["relation"], "newer-published")
+            # Age recomputed from first_seen, not the stale recorded value.
+            self.assertEqual(snapshot["ageSeconds"], 3600)
+            self.assertFalse(snapshot["waiting"])
+            # Waiting: no chosen candidate yet.
+            resolution.write_text(json.dumps({
+                "requested_source_commit": requested,
+                "source_commit": None,
+                "relation": "waiting",
+                "reason": "no-published-candidate-known",
+                "first_seen_epoch": 1_700_000_000,
+                "age_seconds": 5,
+                "waiting": True,
+            }, indent=2, sort_keys=True), encoding="utf-8")
+            snapshot = run()
+            self.assertIsNone(snapshot["sourceCommit"])
+            self.assertTrue(snapshot["waiting"])
+            # Malformed/unknown values never reach the snapshot.
+            resolution.write_text(
+                '{"requested_source_commit": "x", "relation": "waiting",'
+                ' "reason": "no-published-candidate-known"}',
+                encoding="utf-8",
+            )
+            self.assertIsNone(run())
 
     def test_surface_launcher_is_gracefully_restartable(self):
         text = SURFACE_RUNTIME.read_text(encoding="utf-8")

@@ -265,11 +265,14 @@ class NativeStoreLifecycleHostTests(unittest.TestCase):
             with self.assertRaises(HTTPError) as context:
                 urlopen(request, timeout=2)
             self.assertEqual(context.exception.code, 503)
-            self.assertEqual(context.exception.read(), b"")
+            self.assertEqual(
+                json.loads(context.exception.read()),
+                {"reason": "service-unavailable"},
+            )
         acquire.assert_not_called()
         execute.assert_called_once()
 
-    def test_internal_lifecycle_failure_returns_no_private_error_payload(self) -> None:
+    def test_internal_lifecycle_failure_returns_named_reason_without_private_detail(self) -> None:
         with (
             mock.patch.object(
                 host,
@@ -288,7 +291,10 @@ class NativeStoreLifecycleHostTests(unittest.TestCase):
             with self.assertRaises(HTTPError) as context:
                 urlopen(request, timeout=2)
             self.assertEqual(context.exception.code, 503)
-            self.assertEqual(context.exception.read(), b"")
+            self.assertEqual(
+                json.loads(context.exception.read()),
+                {"reason": "service-unavailable"},
+            )
         execute.assert_not_called()
 
 

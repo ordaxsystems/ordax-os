@@ -677,12 +677,25 @@ export function mountAccountOverviewControls(
     view.append(section);
   };
 
-  const authorizedSpaces = () => deriveAuthorizedSpaces(
-    sessionSnapshot, spacesSnapshot, spaceSelectionSnapshot,
-  );
+  // Spaces are local first: an account only synchronizes them. Without a
+  // signed-in session the local catalog is fully usable (create/select).
+  const authorizedSpaces = () => {
+    if (sessionSnapshot.state === "signed-in") {
+      return deriveAuthorizedSpaces(sessionSnapshot, spacesSnapshot, spaceSelectionSnapshot);
+    }
+    const ready = spacesSnapshot?.state === "ready";
+    const visibleSpaces = ready ? spacesSnapshot.spaces : [];
+    const activeSpace = ready && spaceSelectionSnapshot?.state === "selected"
+      ? visibleSpaces.find((space) =>
+        space.id === spaceSelectionSnapshot.selectedSpace?.id
+        && space.kind === spaceSelectionSnapshot.selectedSpace?.kind
+        && space.state === "active") ?? null
+      : null;
+    return Object.freeze({ ready, visibleSpaces, activeSpace });
+  };
 
   const refreshSpaces = () => {
-    if (!spacesPort || sessionSnapshot.state !== "signed-in") return;
+    if (!spacesPort) return;
     void spacesPort.refresh().catch(() => {});
   };
 
@@ -693,21 +706,6 @@ export function mountAccountOverviewControls(
       node(documentObject, "h4", "ordax-account-section-title", t("account.spaces.title")),
       node(documentObject, "p", "ordax-account-subtitle", t("account.spaces.subtitle")),
     );
-
-    if (sessionSnapshot.state !== "signed-in") {
-      const grid = node(documentObject, "div", "ordax-account-grid");
-      appendStateCard(
-        documentObject,
-        grid,
-        t("account.spaces.status"),
-        t("account.spaces.signIn"),
-        t("account.spaces.signIn.detail"),
-        "unavailable",
-      );
-      section.append(grid);
-      view.append(section);
-      return;
-    }
 
     if (!spacesPort || !spacesSnapshot) {
       const grid = node(documentObject, "div", "ordax-account-grid");
@@ -823,7 +821,8 @@ export function mountAccountOverviewControls(
 
     const grid = node(documentObject, "div", "ordax-account-grid");
     for (const space of spaceContext.visibleSpaces) {
-      const access = space.ownerId === sessionSnapshot.subjectId
+      const access = sessionSnapshot.state !== "signed-in"
+        || space.ownerId === sessionSnapshot.subjectId
         ? t("account.spaces.access.owner")
         : t("account.spaces.access.member");
       const kind = t(`account.spaces.kind.${space.kind}`);
@@ -1564,7 +1563,7 @@ export function mountAccountOverviewControls(
     pendingClose = true;
     closeMessage = "";
     const ordinal = ++closeOrdinal;
-    const actingSubjectId = sessionSnapshot.subjectId;
+    const actingSubjectId = sessionSnapshot.subjectId ?? null;
     const isCurrentCloseContext = () => !destroyed
       && ordinal === closeOrdinal
       && sessionSnapshot.state === "signed-in"
@@ -1669,7 +1668,7 @@ export function mountAccountOverviewControls(
     const form = event.target;
     if (!form?.matches?.("[data-account-space-create]") || !root.contains(form)) return;
     event.preventDefault();
-    if (!spaceCreatePort || createPending || destroyed || sessionSnapshot.state !== "signed-in"
+    if (!spaceCreatePort || createPending || destroyed
         || spacesSnapshot?.state === "loading"
         || (spacesSnapshot?.state !== "ready" && !createUnconfirmed)) return;
     const selectedType = CREATABLE_SPACE_TYPES.find(type => type.key === createTypeDraft);
@@ -1685,7 +1684,7 @@ export function mountAccountOverviewControls(
       }
       createIdempotencyKey = crypto.randomUUID();
     }
-    const subjectId = sessionSnapshot.subjectId;
+    const subjectId = sessionSnapshot.subjectId ?? null;
     const intent = {
       name,
       domain: selectedType.domain,
@@ -1711,10 +1710,10 @@ export function mountAccountOverviewControls(
         await spacesPort.refresh();
         if (destroyed || ordinal !== createOrdinal || sessionSnapshot.subjectId !== subjectId) return;
         const fresh = validateSpacesSnapshot(spacesPort.getSnapshot());
-        const authorized = deriveAuthorizedSpaces(
-          sessionPort.getSnapshot(), fresh, spaceSelectionPort?.getSnapshot() ?? null);
-        const match = authorized.ready && authorized.visibleSpaces.find(space =>
-          space.id === receipt.space.id && space.ownerId === subjectId && space.state === "active");
+        const match = fresh.state === "ready" && fresh.spaces.find(space =>
+          space.id === receipt.space.id
+          && (subjectId === null || space.ownerId === subjectId)
+          && space.state === "active");
         if (!match) throw new Error("Space not visible in refreshed authorized catalog");
         // Confirmation and authorized catalog visibility complete creation.
         // Selecting that Space is a separate optional navigation operation:
@@ -1865,8 +1864,8 @@ export function mountAccountOverviewControls(
 
     const profileButton = event.target.closest("[data-account-profile-action]");
     if (profileButton && root.contains(profileButton) && profileActivationPort) {
-      if (pendingProfileAction !== null || sessionSnapshot.state !== "signed-in") return;
-      const actingSubjectId = sessionSnapshot.subjectId;
+      if (pendingProfileAction !== null) return;
+      const actingSubjectId = sessionSnapshot.subjectId ?? null;
       const selectedSpace = authorizedSpaces().activeSpace;
       if (!selectedSpace || selectedSpace.id !== profileButton.dataset.accountProfileSpaceId) {
         profileMessage = t("account.profiles.failed");
@@ -1883,8 +1882,7 @@ export function mountAccountOverviewControls(
       const isCurrentProfileContext = () => (
         !destroyed
         && ordinal === profileOrdinal
-        && sessionSnapshot.state === "signed-in"
-        && sessionSnapshot.subjectId === actingSubjectId
+        && (sessionSnapshot.subjectId ?? null) === actingSubjectId
         && authorizedSpaces().activeSpace?.id === selectedSpace.id
         && authorizedSpaces().activeSpace?.kind === selectedSpace.kind
       );
@@ -2022,8 +2020,9 @@ export function mountAccountOverviewControls(
       hostedSignupAllowed = false;
       registrationLegalAccepted = false;
     }
-    if (priorSubject !== currentSubject || sessionSnapshot.state !== "signed-in") {
-      // Invalidate all in-flight catalog reads before painting the new account.
+    if (priorSubject !== currentSubject && currentSubject !== null) {
+      // Switching accounts invalidates in-flight reads; signing out keeps
+      // local Spaces usable, so the local catalog is not reset.
       spacesPort?.reset();
       projectBindingPort?.reset();
       projectBindingMessage = "";
@@ -2054,7 +2053,7 @@ export function mountAccountOverviewControls(
     if (sessionSnapshot.state === "signed-out") void refreshRegistrationPolicy();
     actionMessage = "";
     replaceView();
-    if (activeSection === "spaces" && sessionSnapshot.state === "signed-in") {
+    if (activeSection === "spaces") {
       refreshSpaces();
       void projectBindingPort?.refresh();
     }
@@ -2130,7 +2129,7 @@ export function mountAccountOverviewControls(
     preferenceSnapshot = snapshot;
     if (activeSection === "memory") replaceView();
   });
-  if (activeSection === "spaces" && sessionSnapshot.state === "signed-in") {
+  if (activeSection === "spaces") {
     refreshSpaces();
     void projectBindingPort?.refresh();
   }

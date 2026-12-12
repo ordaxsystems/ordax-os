@@ -53,13 +53,18 @@ function pendingPair(runtime, workItemId, approvalId) {
 
 export function createPersonalApprovalConsent({
   runtime: runtimeValue,
-  grantIssuer: grantIssuerValue,
+  grantIssuer: grantIssuerValue = null,
   toolResolver = () => null,
+  ownerDirect = false,
   now = Date.now,
   grantTtlMs = DEFAULT_GRANT_TTL_MS,
 } = {}) {
   const runtime = assertRuntime(runtimeValue);
-  const grantIssuer = assertIntelligenceToolGrantIssuer(grantIssuerValue);
+  // Owner-direct: consent is just the owner's confirmation click. No grant
+  // is issued, no TTL runs, no tool/effect allowlist bars the action.
+  const grantIssuer = ownerDirect
+    ? null
+    : assertIntelligenceToolGrantIssuer(grantIssuerValue);
   if (typeof toolResolver !== "function") {
     throw new TypeError("Personal approval consent requires a tool resolver");
   }
@@ -75,6 +80,10 @@ export function createPersonalApprovalConsent({
   }
 
   const canApprovePair = (workItemId, approvalId) => {
+    if (ownerDirect) {
+      try { pendingPair(runtime, workItemId, approvalId); return true; }
+      catch { return false; }
+    }
     let pair;
     try {
       pair = pendingPair(runtime, workItemId, approvalId);
@@ -99,6 +108,12 @@ export function createPersonalApprovalConsent({
       return canApprovePair(workItemId, approvalId);
     },
     approve(workItemId, approvalId) {
+      if (ownerDirect) {
+        pendingPair(runtime, workItemId, approvalId);
+        return runtime.resolveApproval(workItemId, approvalId, {
+          userConfirmed: true,
+        });
+      }
       const { item, approval } = pendingPair(runtime, workItemId, approvalId);
       if (!TOOL_GRANT_EFFECTS.has(approval.effect)) {
         throw new Error(

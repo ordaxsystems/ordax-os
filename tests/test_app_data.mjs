@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   APP_DATA_SCHEMA,
+  MAX_APP_DATA_PARTITION_BYTES,
+  MAX_APP_DATA_PARTITION_KEYS,
   MAX_APP_DATA_VALUE_BYTES,
   assertAppDataPort,
 } from "../system/contracts/app-data.mjs";
@@ -120,6 +122,25 @@ test("App Data enforces configurable partition byte and key quotas", async () =>
     keyApp.put({ key: "two", value: bytes(2), expectedRevision: 1 }),
     /key quota exceeded/,
   );
+});
+
+test("App Data default quota is the hard ceiling, not an 8 MiB product limit", async () => {
+  const store = createInMemoryAppDataStore();
+  const app = createBoundAppDataPort({ store, appId: "notes", publisherId: "ordax.first-party" });
+  const listed = await app.list();
+  assert.equal(listed.quotaBytes, MAX_APP_DATA_PARTITION_BYTES);
+  assert.equal(listed.maxKeys, MAX_APP_DATA_PARTITION_KEYS);
+  // 9 MiB total: beyond the old 8 MiB default, inside the ceiling.
+  let revision = 0;
+  for (let index = 0; index < 9; index += 1) {
+    const result = await app.put({
+      key: `blob-${index}`,
+      value: new Uint8Array(MAX_APP_DATA_VALUE_BYTES),
+      expectedRevision: revision,
+    });
+    revision = result.revision;
+  }
+  assert.equal((await app.list()).bytesUsed, 9 * MAX_APP_DATA_VALUE_BYTES);
 });
 
 test("App Data hard bounds reject oversized values and invalid logical keys", async () => {

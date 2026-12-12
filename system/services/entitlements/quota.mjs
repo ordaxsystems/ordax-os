@@ -1,3 +1,4 @@
+/** Informative only: quota/entitlement never gates a local owner action. Not wired into any local path; kept for server-side accounting reads/tests. */
 import {
   SERVICE_QUOTA_DECISION_SCHEMA,
   validateServiceQuotaAdmissionRequest,

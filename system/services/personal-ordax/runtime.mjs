@@ -863,7 +863,7 @@ export function createPersonalOrdaxRuntime({
       });
       return approval;
     },
-    resolveApproval(id, approvalId, { grantRef = null, userDecision = null } = {}) {
+    resolveApproval(id, approvalId, { grantRef = null, userDecision = null, userConfirmed = false } = {}) {
       if (disposed) throw new Error("Personal OrdaX runtime is disposed");
       if (actionGateway === null) {
         throw new Error("Personal OrdaX Action Gateway is unavailable in this composition");
@@ -900,7 +900,7 @@ export function createPersonalOrdaxRuntime({
         resourceRef: approval.resourceRef,
         reason: approval.reason,
         requestedAt: approval.requestedAt,
-      }, { grantRef, userDecision }));
+      }, { grantRef, userDecision, userConfirmed }));
 
       if (
         actionDecision.workItemId !== item.id

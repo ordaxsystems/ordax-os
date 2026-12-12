@@ -38,8 +38,11 @@ class PhysicalMvpHardeningTests(unittest.TestCase):
         self.assertIn("console=ttyS0,115200n8 console=tty0", normal)
         self.assertLess(normal.index("console=ttyS0,115200n8"), normal.index("console=tty0"))
         self.assertIn("rdinit=/sbin/ordax-portable-init", normal)
-        self.assertNotIn("quiet", normal)
-        self.assertIn("loglevel=7", normal)
+        # Normal boot is clean: quiet kernel, errors only on screen.
+        # Serial markers are userspace echoes, unaffected by loglevel.
+        self.assertIn("quiet", normal)
+        self.assertIn("loglevel=3", normal)
+        self.assertNotIn("loglevel=7", normal)
         self.assertIn("logo.nologo", normal)
         self.assertNotIn("ignore_loglevel", normal)
         self.assertIn("console=ttyS0,115200n8 console=tty0", recovery)

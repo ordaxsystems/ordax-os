@@ -1,4 +1,6 @@
 /**
+ * DEPRECATED for the owner/local path: not wired into the native
+ * composition; owner actions run direct with log. Kept for tests/legacy.
  * System-owned, provider- and app-neutral read-only preflight.
  * This checks a presented grant's shape and current capability visibility;
  * it does NOT authenticate its provenance, mint grants or dispatch actions.

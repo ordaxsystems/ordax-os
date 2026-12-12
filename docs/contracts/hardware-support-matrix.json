@@ -112,7 +112,9 @@
         "e1000e",
         "usb-cdc-ether",
         "usb-cdc-ncm",
-        "usb-rndis-host"
+        "usb-rndis-host",
+        "r8169",
+        "usb-rtl8152"
       ],
       "kernel_requirements": [
         "CONFIG_E1000=y",
@@ -120,7 +122,9 @@
         "CONFIG_USB_USBNET=y",
         "CONFIG_USB_NET_CDCETHER=y",
         "CONFIG_USB_NET_CDC_NCM=y",
-        "CONFIG_USB_NET_RNDIS_HOST=y"
+        "CONFIG_USB_NET_RNDIS_HOST=y",
+        "CONFIG_R8169=y",
+        "CONFIG_USB_RTL8152=y"
       ]
     },
     {
@@ -134,16 +138,32 @@
         "iwlmvm",
         "rtl8xxxu",
         "mt76x2u",
-        "ath9k_htc"
+        "ath9k_htc",
+        "mt76x0u",
+        "mt7921e",
+        "mt7921u",
+        "rtw88_8822bu",
+        "rtw88_8821cu",
+        "rtw88_8723du",
+        "rtw88_8822ce",
+        "rtw88_8821ce"
       ],
       "claim_limit": "Presence of these modules/firmware does not claim every adapter in the corresponding vendor families is supported.",
       "coldplug_entrypoints": [
         "iwlwifi",
         "rtl8xxxu",
         "mt76x2u",
-        "ath9k_htc"
+        "ath9k_htc",
+        "mt76x0u",
+        "mt7921e",
+        "mt7921u",
+        "rtw88_8822bu",
+        "rtw88_8821cu",
+        "rtw88_8723du",
+        "rtw88_8822ce",
+        "rtw88_8821ce"
       ],
-      "module_dependency_note": "iwlmvm is packaged as an iwlwifi dependency and is not a direct coldplug entrypoint."
+      "module_dependency_note": "iwlmvm is packaged as an iwlwifi dependency and is not a direct coldplug entrypoint. mt76/rtw88 core modules arrive via dependency closure; a module whose firmware is absent fails named and fail-soft, never blocking boot."
     }
   ],
   "optional_observed_capabilities": [

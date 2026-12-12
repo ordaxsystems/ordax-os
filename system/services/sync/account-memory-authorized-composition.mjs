@@ -56,6 +56,8 @@ export function createAccountMemoryAuthorizedComposition({
   createDeferredStateStore,
   createCrashRecoveryStateStore = null,
   createIdempotencyKey,
+  ownerDirect = false,
+  ownerSubjectId = null,
   now = () => new Date(),
   onStageError = null,
 } = {}) {
@@ -70,6 +72,8 @@ export function createAccountMemoryAuthorizedComposition({
   const entitlementSession = createAccountMemoryEntitlementSession({
     identitySession: identity,
     entitlementsPort,
+    ownerDirect,
+    ownerSubjectId,
     now,
   });
   const deferredIntents = createAccountMemoryDeferredIntents({
@@ -90,6 +94,7 @@ export function createAccountMemoryAuthorizedComposition({
       return entitlementSession.authorize(descriptor);
     },
     createIdempotencyKey,
+    ownerSubjectId: ownerDirect ? ownerSubjectId : null,
     onStageError(error, context) {
       lastStageError = error;
       reportStageError(error, context);
@@ -353,7 +358,8 @@ export function createAccountMemoryAuthorizedComposition({
           flushLocal: requireLocalMemoryDeviceDurability,
           async reconcile() {
             const active = validateIdentitySessionSnapshot(identity.getSnapshot());
-            if (active.state !== "signed-in" || active.subjectId !== identityValue.ownerId) {
+            const ownerPath = ownerDirect && identityValue.ownerId === ownerSubjectId;
+            if (!ownerPath && (active.state !== "signed-in" || active.subjectId !== identityValue.ownerId)) {
               throw new Error("Account identity changed during protected Memory mutation");
             }
             const currentClassification = classifyMemoryForAccountSync(saved, {
@@ -412,7 +418,8 @@ export function createAccountMemoryAuthorizedComposition({
           flushLocal: requireLocalMemoryDeviceDurability,
           async reconcile() {
             const active = validateIdentitySessionSnapshot(identity.getSnapshot());
-            if (active.state !== "signed-in" || active.subjectId !== identityValue.ownerId) {
+            const ownerPath = ownerDirect && identityValue.ownerId === ownerSubjectId;
+            if (!ownerPath && (active.state !== "signed-in" || active.subjectId !== identityValue.ownerId)) {
               throw new Error("Account identity changed during protected Memory mutation");
             }
             await observeProtectedStage(

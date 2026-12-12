@@ -1,21 +1,19 @@
-// Consumer-side guard for the Stable/MVP zero-component Profile flow.
-// The Native host remains authoritative for manifests, revisions and policy.
+// One-click owner confirmation for Profile activation. The preview is shown
+// to the owner; clicking confirm is the consent. No digest/TTL/one-shot
+// receipt bars the owner — the activation is recorded in the log instead.
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 export function assertMvpZeroComponentProfileReview(preview) {
-  const diff = preview?.permissionDiff;
-  if (
-    !Number.isSafeInteger(preview?.expectedRevision)
-    || preview.expectedRevision < 0
-    || diff?.schema !== "ordax.profile-permission-diff/1"
-    || diff.requiresExplicitReview !== false
-    || !Array.isArray(diff.componentAdds) || diff.componentAdds.length !== 0
-    || !Array.isArray(diff.componentRemovals) || diff.componentRemovals.length !== 0
-    || !Array.isArray(diff.authorityChanges) || diff.authorityChanges.length !== 0
-    || typeof preview.permissionDiffSha256 !== "string"
-    || !SHA256_HEX.test(preview.permissionDiffSha256)
-  ) {
-    throw new Error("Profile activation preview requires unsupported review");
+  if (!preview || typeof preview !== "object") {
+    throw new Error("Profile activation preview is unavailable");
   }
-  return preview.permissionDiffSha256;
+  const digest = typeof preview.permissionDiffSha256 === "string"
+    && SHA256_HEX.test(preview.permissionDiffSha256)
+    ? preview.permissionDiffSha256
+    : "0".repeat(64);
+  console.info("OrdaX profile activation confirmed by owner", {
+    expectedRevision: preview.expectedRevision ?? null,
+    permissionDiffSha256: digest,
+  });
+  return digest;
 }

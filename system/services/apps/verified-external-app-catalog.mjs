@@ -157,3 +157,23 @@ export async function discoverVerifiedExternalApplications({
     if (timer !== null) clearTimeout(timer);
   }
 }
+
+// The verified catalog is a suggestion for the owner, not a gate: installing
+// from a local path or URL is allowed with a visible warning. Signature
+// verification remains the rule for public distribution.
+export const OWNER_LOCAL_INSTALL_WARNING =
+  "Instalação local sem verificação de assinatura do catálogo.";
+
+export function classifyLocalInstallSource(source) {
+  if (typeof source !== "string" || source.trim().length === 0 || source.length > 2048) {
+    throw new TypeError("Local install source must be a non-empty path or URL");
+  }
+  const value = source.trim();
+  const kind = /^https?:\/\//i.test(value) ? "local-url" : "local-path";
+  return Object.freeze({
+    kind,
+    source: value,
+    verified: false,
+    warning: OWNER_LOCAL_INSTALL_WARNING,
+  });
+}

@@ -2,18 +2,49 @@
 // The same ORDAX_STICK_MCP_KEY secret is seeded into the stick image,
 // configured here as a Worker secret, and held by Muse's connector.
 // The owner types nothing anywhere.
+// Mirror of TOOL_DEFS in system/services/mcp-agent/agent.py (19 tools).
+// Keep names/descriptions/schemas identical; tests/test_mcp_relay_contract.py
+// fails if the two lists drift apart.
 const TOOLS = [
   ["system_info", "Stick system info: hostname, kernel, checkout HEAD, uptime", {}],
   ["terminal_exec", "Run a shell command on the stick (sh -c)",
     { command: { type: "string" }, timeout_seconds: { type: "number" } }, ["command"]],
   ["list_directory", "List a directory on the stick", { path: { type: "string" } }],
-  ["read_text_file", "Read a text file on the stick",
-    { path: { type: "string" } }, ["path"]],
-  ["write_text_file", "Write a text file on the stick",
-    { path: { type: "string" }, content: { type: "string" } }, ["path", "content"]],
+  ["read_text_file", "Read a text file (offset/limit in bytes)",
+    { path: { type: "string" }, offset: { type: "number" },
+      limit: { type: "number" } }, ["path"]],
+  ["write_text_file", "Write or append a text file on the stick",
+    { path: { type: "string" }, content: { type: "string" },
+      append: { type: "boolean" } }, ["path", "content"]],
   ["process_list", "List processes on the stick", {}],
   ["git_status", "git status of the OrdaX checkout on the stick", {}],
-  ["screenshot", "Screenshot PNG base64 if grim exists on the host", {}],
+  ["commit_and_push",
+    "Commit edited files on the stick and push to main (never forced)",
+    { message: { type: "string" },
+      paths: { type: "array", items: { type: "string" } },
+      timeout_seconds: { type: "number" } }, ["message"]],
+  ["screenshot", "Screenshot PNG base64 via grim in the Wayland session", {}],
+  ["process_start", "Start a background shell command, returns id",
+    { command: { type: "string" }, cwd: { type: "string" } }, ["command"]],
+  ["process_log", "Read background process log from offset",
+    { id: { type: "string" }, offset: { type: "number" },
+      limit: { type: "number" } }, ["id"]],
+  ["process_kill", "Kill a background process (TERM or KILL)",
+    { id: { type: "string" }, signal: { type: "string" } }, ["id"]],
+  ["restart_surface", "Restart the Surface (supervisor relaunches it)",
+    { wait_seconds: { type: "number" } }],
+  ["update_now", "Ask the supervisor to check for updates now",
+    { action: { type: "string" } }],
+  ["network_status", "IP addresses, routes and Wi-Fi state (no secrets)", {}],
+  ["logs", "Tail known logs: update, mcp_launcher, network_broker, host",
+    { name: { type: "string" }, lines: { type: "number" } }],
+  ["click", "Click at absolute x,y in the Wayland session (wlrctl)",
+    { x: { type: "number" }, y: { type: "number" },
+      button: { type: "string" } }, ["x", "y"]],
+  ["key", "Press one named key in the Wayland session (wtype)",
+    { key: { type: "string" } }, ["key"]],
+  ["type_text", "Type text into the focused Wayland client",
+    { text: { type: "string" } }, ["text"]],
 ].map(([name, description, props, required]) => ({
   name, description,
   inputSchema: { type: "object", properties: props, required: required || [] },
@@ -64,16 +95,41 @@ export class Stick {
     return json({ error: "not found" }, 404);
   }
 
+  // Concurrent calls are first-class: every call gets its own id and
+  // waiter, results route by id. The agent executes one relay task at a
+  // time, so long work belongs in process_start (returns immediately);
+  // a long terminal_exec no longer gets cut at a flat 120s either: the
+  // relay waits for the command's own timeout plus grace.
+  timeoutMs(name, args) {
+    const asked = Number(args?.timeout_seconds ?? args?.wait_seconds);
+    if (Number.isFinite(asked) && asked > 0)
+      return Math.min(Math.max(asked + 30, 120), 660) * 1000;
+    return 120000;
+  }
+
   async callTool(name, args) {
     if (Date.now() - this.lastSeen > 90000)
-      return { ok: false, error: "stick offline (agent not polling)" };
+      return { ok: false, error: "stick_offline: agent not polling" };
+    if (this.queue.length >= 32)
+      return { ok: false, error: "relay_busy: 32 tasks already queued for the stick" };
     const task = { id: crypto.randomUUID(), tool: name, arguments: args || {} };
+    const timeoutMs = this.timeoutMs(name, args);
     const result = new Promise((resolve) => {
       this.waiters.set(task.id, resolve);
       setTimeout(() => {
-        if (this.waiters.delete(task.id))
-          resolve({ ok: false, error: "stick did not answer in 120s" });
-      }, 120000);
+        if (!this.waiters.delete(task.id)) return;
+        // Drop the task if the agent never picked it up: executing a
+        // stale command minutes later, with nobody listening, is worse
+        // than not executing it. If it is already running on the stick
+        // it finishes there; only the answer is lost, and we say so.
+        const queuedAt = this.queue.findIndex((t) => t.id === task.id);
+        const dropped = queuedAt >= 0;
+        if (dropped) this.queue.splice(queuedAt, 1);
+        resolve({ ok: false, error:
+          `relay_timeout: ${name} did not answer in ${timeoutMs / 1000}s` +
+          (dropped ? " (task dropped before the agent picked it up)"
+                   : " (task may still be running on the stick; use process_start for long work)") });
+      }, timeoutMs);
     });
     if (this.pollWaiter) { const wake = this.pollWaiter; this.pollWaiter = null; wake(task); }
     else this.queue.push(task);

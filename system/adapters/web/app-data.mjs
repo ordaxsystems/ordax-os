@@ -189,8 +189,10 @@ function cloneEntry(value) {
 
 export function createWebAppDataStore({
   windowRef = globalThis.window,
-  quotaBytes = 8 * 1024 * 1024,
-  maxKeys = 1024,
+  // Owner profile: default is the hard protocol ceiling itself
+  // (64 MiB, 4096 keys), same as services/app-data/runtime.mjs.
+  quotaBytes = MAX_APP_DATA_PARTITION_BYTES,
+  maxKeys = MAX_APP_DATA_PARTITION_KEYS,
 } = {}) {
   const storage = storageObject(windowRef);
   const locks = lockObject(windowRef);

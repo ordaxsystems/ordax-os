@@ -25,24 +25,37 @@ function expiryState(value, now) {
 
 export function createAccountMemorySyncAuthorization({
   identitySession,
-  entitlementsPort,
+  entitlementsPort = null,
+  ownerDirect = false,
+  ownerSubjectId = null,
   now = () => new Date(),
 } = {}) {
   const identity = assertIdentitySessionPort(identitySession);
-  const entitlements = assertEntitlementsPort(entitlementsPort);
+  // Owner-direct: the owner's own key (same key as the stick MCP, passed
+  // here only as a derived subject id, never the raw key) is the local
+  // identity. No account session and no server entitlement in the path;
+  // cloud account sync remains available when signed in.
+  const ownerSubject = typeof ownerSubjectId === "string" && ownerSubjectId.trim()
+    ? ownerSubjectId.trim() : null;
+  if (ownerDirect && !ownerSubject) {
+    throw new TypeError("Owner-direct Memory authorization requires ownerSubjectId");
+  }
+  const entitlements = ownerDirect && entitlementsPort == null
+    ? null : assertEntitlementsPort(entitlementsPort);
   if (typeof now !== "function") {
     throw new TypeError("Account Memory authorization requires a clock function");
   }
 
   let disposed = false;
-  let state = "unprepared";
-  let subjectId = null;
-  let decision = "denied";
-  let authority = null;
+  let state = ownerDirect ? "owner-direct" : "unprepared";
+  let subjectId = ownerDirect ? ownerSubject : null;
+  let decision = ownerDirect ? "allowed" : "denied";
+  let authority = ownerDirect ? "owner-key" : null;
   let expiresAt = null;
   let generation = 0;
 
   const invalidate = (identitySnapshot = validateIdentitySessionSnapshot(identity.getSnapshot())) => {
+    if (ownerDirect) return;
     generation += 1;
     subjectId = identitySnapshot.state === "signed-in" ? identitySnapshot.subjectId : null;
     state = identitySnapshot.state === "signed-in" ? "unprepared" : identitySnapshot.state;
@@ -82,6 +95,7 @@ export function createAccountMemorySyncAuthorization({
     },
     async refresh() {
       if (disposed) throw new Error("Account Memory authorization is disposed");
+      if (ownerDirect) return currentSnapshot();
       const identitySnapshot = validateIdentitySessionSnapshot(identity.getSnapshot());
       invalidate(identitySnapshot);
       if (identitySnapshot.state !== "signed-in") return currentSnapshot();
@@ -130,6 +144,10 @@ export function createAccountMemorySyncAuthorization({
     },
     authorize(descriptor = {}) {
       if (disposed) return false;
+      if (ownerDirect) {
+        return descriptor.dataClass === "memory"
+          && descriptor.subjectId === ownerSubject;
+      }
       const identitySnapshot = validateIdentitySessionSnapshot(identity.getSnapshot());
       if (
         identitySnapshot.state !== "signed-in"

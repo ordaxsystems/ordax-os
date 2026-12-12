@@ -19,6 +19,8 @@ import json
 import os
 import platform
 import shutil
+import socket
+import struct
 import signal
 import subprocess
 import sys
@@ -42,6 +44,10 @@ LAN_PORT = 17641
 LAN_MAX_REQUEST = 16 * 1_048_576  # 16 MiB request body cap on the LAN server
 LAN_SOCKET_TIMEOUT = 30  # per recv/send, not per tool execution
 LAN_MAX_CONCURRENT = 8
+MDNS_NAME = "ordax.local"
+MDNS_SERVICE = "_ordax-mcp._tcp.local"
+MDNS_ADDR = "224.0.0.251"
+MDNS_PORT = 5353
 
 
 def load_key():
@@ -53,10 +59,11 @@ def load_key():
     return key if len(key) >= 32 else None
 
 
-def _run(argv, timeout=120, cwd=None):
+def _run(argv, timeout=120, cwd=None, env=None):
     try:
         done = subprocess.run(
-            argv, capture_output=True, text=True, timeout=timeout, cwd=cwd
+            argv, capture_output=True, text=True, timeout=timeout, cwd=cwd,
+            env=env
         )
         out = (done.stdout or "") + (done.stderr or "")
         return {"exit_code": done.returncode, "output": out[-MAX_OUTPUT:]}
@@ -229,6 +236,153 @@ def tool_git_status(_args):
     return _run(["git", "-C", WORKTREE, "status", "--porcelain=v1", "-b"], timeout=30)
 
 
+# --- commit_and_push: edit on the stick, one call, commit on main ---
+# Git with HTTPS lives in the shared-libs Surface runtime. This agent
+# already runs inside that chroot (worktree /ordax/workspace/ordax), so
+# git is direct there; from the host it goes through the chroot, same
+# translation as system/supervisor run_bounded_git. Push is never
+# forced: a refused push (non-fast-forward, auth) is reported honestly
+# with the local commit preserved. No credential is seeded in the image
+# today; if the owner provisions state/ordax/mcp/github-token (0600),
+# it is passed via environment config only, never argv or logs.
+_RUNTIME_ROOT = Path(os.environ.get(
+    "ORDAX_SURFACE_RUNTIME_ROOT", "/run/ordax/runtime/native-surface/rootfs"))
+_SENSITIVE_BASENAMES = (".env", "id_rsa", "id_ed25519", "id_ecdsa")
+_SENSITIVE_SUBSTRINGS = ("secret", "credential", "token", "password",
+                         "passwd", "private_key", "private-key")
+_SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
+
+
+def _is_sensitive_path(rel):
+    parts = [p.lower() for p in Path(rel).parts]
+    base = parts[-1] if parts else ""
+    if base.startswith(".env") or base in _SENSITIVE_BASENAMES:
+        return True
+    if any(base.startswith(name + ".") or base.startswith(name + "_")
+           for name in _SENSITIVE_BASENAMES):
+        return True
+    if base.endswith(_SENSITIVE_SUFFIXES):
+        return True
+    if any(word in base for word in _SENSITIVE_SUBSTRINGS):
+        return True
+    # The seeded MCP key / provisioned token, by location.
+    return parts[-3:] == ["ordax", "mcp", "key"] or \
+        parts[-3:] == ["ordax", "mcp", "github-token"]
+
+
+def _git_env():
+    env = {**os.environ, "HOME": "/tmp", "GIT_TERMINAL_PROMPT": "0"}
+    token_file = MCP_DIR / "github-token"
+    try:
+        token = token_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        token = ""
+    if token:
+        env.update({
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0":
+                "http.https://github.com/.extraHeader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: Bearer {token}",
+        })
+    return env
+
+
+def _git(argv, timeout=120):
+    """Run git in the worktree, via the runtime chroot when on host."""
+    worktree = WORKTREE
+    prefix = []
+    if not worktree.startswith("/ordax/") and \
+            os.access(_RUNTIME_ROOT / "usr/bin/git", os.X_OK) and \
+            (_RUNTIME_ROOT / "ordax/workspace").is_dir():
+        # Host /workspace and /state are /ordax/... inside the chroot.
+        if worktree.startswith(("/workspace/", "/state/")):
+            worktree = "/ordax" + worktree
+        argv = ["/ordax" + a if a.startswith(("/workspace/", "/state/"))
+                else a for a in argv]
+        prefix = ["/bin/busybox", "chroot", str(_RUNTIME_ROOT)]
+    git_bin = "/usr/bin/git" if prefix else (
+        shutil.which("git") or "/usr/bin/git")
+    return _run(prefix + [git_bin, "-c", f"safe.directory={worktree}",
+                          "-C", worktree] + argv,
+                timeout=timeout, env=_git_env())
+
+
+def tool_commit_and_push(args):
+    message = str(args.get("message", "")).strip()
+    if not message:
+        raise ValueError("message is required")
+    timeout = min(max(int(args.get("timeout_seconds", 300)), 30), 600)
+    listed = args.get("paths")
+    if listed is not None:
+        if not isinstance(listed, list) or not listed:
+            raise ValueError("paths must be a non-empty list when given")
+        paths = []
+        for raw in listed:
+            rel = str(raw).strip()
+            if not rel or rel.startswith("/") or ".." in Path(rel).parts:
+                raise ValueError(f"path must be relative to the checkout: {raw!r}")
+            if _is_sensitive_path(rel):
+                raise ValueError(f"refusing sensitive path: {rel}")
+            paths.append(rel)
+        excluded = []
+    else:
+        status = _git(["status", "--porcelain=v1", "-z",
+                       "--untracked-files=all"], timeout=60)
+        if status["exit_code"] != 0:
+            raise RuntimeError(f"git status failed: {status['output'][-1000:]}")
+        paths, excluded = [], []
+        entries = status["output"].split("\0")
+        index = 0
+        while index < len(entries):
+            entry = entries[index]
+            index += 1
+            if len(entry) < 4:
+                continue
+            code, rel = entry[:2], entry[3:]
+            if "R" in code or "C" in code:
+                index += 1  # rename/copy source path follows in -z mode
+            if _is_sensitive_path(rel):
+                excluded.append(rel)
+            else:
+                paths.append(rel)
+    if not paths:
+        raise RuntimeError(
+            "nothing to commit: no modified files"
+            + (f" (sensitive excluded: {', '.join(excluded)})"
+               if excluded else ""))
+    add = _git(["add", "-A", "--"] + paths, timeout=120)
+    if add["exit_code"] != 0:
+        raise RuntimeError(f"git add failed: {add['output'][-1000:]}")
+    staged = _git(["diff", "--cached", "--name-only", "-z"], timeout=60)
+    staged_files = [p for p in staged["output"].split("\0") if p]
+    sensitive = [p for p in staged_files if _is_sensitive_path(p)]
+    if sensitive:
+        _git(["reset", "-q", "--"] + sensitive, timeout=60)
+        raise RuntimeError(
+            f"refusing to commit sensitive path(s): {', '.join(sensitive)}")
+    if not staged_files:
+        raise RuntimeError("nothing to commit: listed paths are unchanged")
+    commit = _git(["-c", "user.name=ordax-stick",
+                   "-c", "user.email=ordax-stick@ordax.local",
+                   "commit", "-m", message], timeout=120)
+    if commit["exit_code"] != 0:
+        raise RuntimeError(f"git commit failed: {commit['output'][-1000:]}")
+    head = _git(["rev-parse", "HEAD"], timeout=30)
+    sha = head["output"].strip() if head["exit_code"] == 0 else None
+    push = _git(["push", "origin", "HEAD:main"], timeout=timeout)
+    result = {"commit": sha, "message": message, "files": staged_files,
+              "excluded_sensitive": excluded,
+              "pushed": push["exit_code"] == 0,
+              "push_output": push["output"][-2000:]}
+    if not result["pushed"]:
+        result["push_error"] = (
+            "push refused (never forced); commit kept locally on the "
+            "stick. Fix the cause (auth token at "
+            "state/ordax/mcp/github-token, or pull/rebase a "
+            "non-fast-forward) and push again.")
+    return result
+
+
 def _session_env():
     """Discover WAYLAND_DISPLAY/XDG_RUNTIME_DIR of the graphical session."""
     env = {}
@@ -300,6 +454,101 @@ def tool_screenshot(_args):
     raise RuntimeError(
         f"screenshot failed: grim exit {done.returncode}: "
         f"{done.stderr.decode('utf-8', 'replace')[:500]}")
+
+
+def _input_tool(name):
+    return shutil.which(name) or (f"/usr/bin/{name}"
+                                  if os.access(f"/usr/bin/{name}", os.X_OK) else None)
+
+
+def _input_env(tool):
+    env = {**os.environ, **_session_env()}
+    if "WAYLAND_DISPLAY" not in env:
+        raise RuntimeError(
+            f"{tool} unavailable: no Wayland session found "
+            "(no WAYLAND_DISPLAY in cage env, no wayland-* socket in "
+            "/run/ordax-surface or /run/user/*)")
+    return env
+
+
+def _run_input(tool, argv, env):
+    done = subprocess.run(argv, capture_output=True, timeout=15, env=env)
+    if done.returncode != 0:
+        raise RuntimeError(
+            f"{tool} failed: {argv[0]} exit {done.returncode}: "
+            f"{done.stderr.decode('utf-8', 'replace')[:500]}")
+
+
+def tool_click(args):
+    """Click at absolute x,y via wlrctl virtual pointer.
+
+    wlrctl move is relative; a huge negative move clamps the cursor to
+    the top-left corner, then a positive move lands on x,y.
+    """
+    wlrctl = _input_tool("wlrctl")
+    if not wlrctl:
+        raise RuntimeError(
+            "click unavailable: wlrctl not installed in the graphical "
+            "runtime (checked PATH and /usr/bin/wlrctl)")
+    x, y = int(args["x"]), int(args["y"])
+    if x < 0 or y < 0:
+        raise ValueError("click x/y must be >= 0")
+    button = str(args.get("button", "left")).lower()
+    if button not in ("left", "right", "middle"):
+        raise ValueError(f"click button must be left/right/middle, got {button!r}")
+    env = _input_env("click")
+    _run_input("click", [wlrctl, "pointer", "move", "-100000", "-100000"], env)
+    _run_input("click", [wlrctl, "pointer", "move", str(x), str(y)], env)
+    _run_input("click", [wlrctl, "pointer", "click", button], env)
+    return {"clicked": {"x": x, "y": y, "button": button},
+            "wayland_display": env["WAYLAND_DISPLAY"]}
+
+
+_KEY_NAMES = {
+    "enter": "Return", "return": "Return", "esc": "Escape",
+    "escape": "Escape", "tab": "Tab", "space": "space",
+    "backspace": "BackSpace", "delete": "Delete", "del": "Delete",
+    "up": "Up", "down": "Down", "left": "Left", "right": "Right",
+    "home": "Home", "end": "End", "pageup": "Prior", "pagedown": "Next",
+    "ctrl": "Control_L", "control": "Control_L", "alt": "Alt_L",
+    "shift": "Shift_L", "super": "Super_L", "win": "Super_L",
+}
+
+
+def tool_key(args):
+    """Press one named key (xkb name or friendly alias) via wtype."""
+    wtype = _input_tool("wtype")
+    if not wtype:
+        raise RuntimeError(
+            "key unavailable: wtype not installed in the graphical "
+            "runtime (checked PATH and /usr/bin/wtype)")
+    name = str(args["key"]).strip()
+    if not name or any(c.isspace() for c in name):
+        raise ValueError(f"key must be one key name, got {name!r}")
+    xkb = _KEY_NAMES.get(name.lower(), name)
+    env = _input_env("key")
+    _run_input("key", [wtype, "-k", xkb], env)
+    return {"key": xkb, "wayland_display": env["WAYLAND_DISPLAY"]}
+
+
+def tool_type_text(args):
+    """Type text into the focused client (wtype, else wlrctl keyboard)."""
+    text = str(args["text"])
+    env = _input_env("type_text")
+    wtype = _input_tool("wtype")
+    if wtype:
+        _run_input("type_text", [wtype, "--", text], env)
+        via = "wtype"
+    else:
+        wlrctl = _input_tool("wlrctl")
+        if not wlrctl:
+            raise RuntimeError(
+                "type_text unavailable: neither wtype nor wlrctl "
+                "installed in the graphical runtime")
+        _run_input("type_text", [wlrctl, "keyboard", "type", text], env)
+        via = "wlrctl"
+    return {"typed_chars": len(text), "via": via,
+            "wayland_display": env["WAYLAND_DISPLAY"]}
 
 
 def _surface_pids():
@@ -377,7 +626,13 @@ def tool_update_now(args):
 
 def tool_network_status(_args):
     ip_bin = "/sbin/ip" if os.access("/sbin/ip", os.X_OK) else shutil.which("ip")
-    result = {"addresses": None, "routes": None, "wifi": None}
+    ip = primary_ipv4()
+    result = {"hostname": platform.node() or "ordax",
+              "mdns_name": MDNS_NAME, "lan_port": LAN_PORT,
+              "primary_ip": ip,
+              "lan_url": f"http://{MDNS_NAME}:{LAN_PORT}/mcp",
+              "lan_ip_url": f"http://{ip}:{LAN_PORT}/mcp" if ip else None,
+              "addresses": None, "routes": None, "wifi": None}
     if ip_bin:
         for key, argv in (("addresses", [ip_bin, "-j", "addr", "show"]),
                           ("routes", [ip_bin, "-j", "route", "show"])):
@@ -408,6 +663,164 @@ def tool_network_status(_args):
                 wifi[sock.name] = fields
         result["wifi"] = wifi or None
     return result
+
+
+# --- mDNS: ordax.local without avahi (no such package in the rootfs) ---
+def primary_ipv4():
+    """Current LAN IPv4, or None. No packet is sent (UDP connect only
+    picks the route/source address); updates naturally on DHCP change."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("8.8.8.8", 80))
+        ip = sock.getsockname()[0]
+        return ip if ip and not ip.startswith("127.") else None
+    except OSError:
+        return None
+    finally:
+        sock.close()
+
+
+def _dns_name(name):
+    out = b""
+    for label in name.rstrip(".").split("."):
+        raw = label.encode("utf-8")
+        out += bytes([len(raw)]) + raw
+    return out + b"\x00"
+
+
+def _dns_read_name(packet, offset):
+    labels, jumped, end = [], False, offset
+    for _ in range(64):
+        if offset >= len(packet):
+            return None, offset
+        length = packet[offset]
+        if length == 0:
+            return ".".join(labels), (end if jumped else offset + 1)
+        if length & 0xC0 == 0xC0:
+            if offset + 1 >= len(packet):
+                return None, offset
+            if not jumped:
+                end = offset + 2
+            offset = ((length & 0x3F) << 8) | packet[offset + 1]
+            jumped = True
+            continue
+        offset += 1
+        labels.append(packet[offset:offset + length].decode("utf-8", "replace"))
+        offset += length
+    return None, offset
+
+
+def _dns_record(name, rtype, rdata, ttl=120):
+    # class IN with cache-flush bit, per RFC 6762 for unique records
+    return (_dns_name(name) + struct.pack(">HHI", rtype, 0x8001, ttl)
+            + struct.pack(">H", len(rdata)) + rdata)
+
+
+def _mdns_answers(ip):
+    answers = []
+    if ip:
+        answers.append((MDNS_NAME, 1, _dns_record(
+            MDNS_NAME, 1, socket.inet_aton(ip))))
+    srv = struct.pack(">HHH", 0, 0, LAN_PORT) + _dns_name(MDNS_NAME)
+    answers.append((MDNS_SERVICE, 33, _dns_record(MDNS_SERVICE, 33, srv)))
+    txt = b"\x09path=/mcp"
+    answers.append((MDNS_SERVICE, 16, _dns_record(MDNS_SERVICE, 16, txt)))
+    ptr = _dns_name(MDNS_SERVICE)
+    answers.append((MDNS_SERVICE, 12, _dns_record(
+        "_services._dns-sd._udp.local", 12, ptr)))
+    return answers
+
+
+def _mdns_packet(query_id, records):
+    header = struct.pack(">HHHHHH", query_id, 0x8400, 0, len(records), 0, 0)
+    return header + b"".join(records)
+
+
+def mdns_response_for(packet, ip):
+    """Pure: mDNS query bytes -> response bytes or None (not for us)."""
+    if len(packet) < 12:
+        return None
+    query_id, flags, qdcount = struct.unpack(">HHH", packet[:6])
+    if flags & 0x8000 or qdcount == 0:  # a response, not a query
+        return None
+    offset, wanted = 12, []
+    for _ in range(qdcount):
+        name, offset = _dns_read_name(packet, offset)
+        if name is None or offset + 4 > len(packet):
+            return None
+        qtype, _qclass = struct.unpack(">HH", packet[offset:offset + 4])
+        offset += 4
+        wanted.append((name.lower(), qtype))
+    records = []
+    for owner, rtype, record in _mdns_answers(ip):
+        for name, qtype in wanted:
+            if qtype in (255, rtype) and (
+                    name == owner
+                    or (rtype == 12
+                        and name == "_services._dns-sd._udp.local")):
+                records.append(record)
+                break
+    return _mdns_packet(query_id, records) if records else None
+
+
+def start_mdns_responder():
+    """Announce ordax.local -> current IP; fail-soft like the LAN server.
+
+    No avahi in the rootfs/runtime, so this minimal responder (A/SRV/TXT/
+    PTR only) lives in the agent. Re-announces when the IP changes.
+    """
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        except (AttributeError, OSError):
+            pass
+        sock.bind(("", MDNS_PORT))
+        membership = struct.pack("4s4s", socket.inet_aton(MDNS_ADDR),
+                                 socket.inet_aton("0.0.0.0"))
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                        membership)
+        sock.settimeout(15)
+    except OSError as exc:
+        print(f"ordax-mcp-agent: mdns not started: {exc}; "
+              f"use the IP shown on the network screen", flush=True)
+        return None
+
+    def announce(ip):
+        records = [record for _o, _t, record in _mdns_answers(ip)]
+        try:
+            sock.sendto(_mdns_packet(0, records), (MDNS_ADDR, MDNS_PORT))
+        except OSError:
+            pass
+
+    def serve():
+        last_ip, last_announce = None, 0.0
+        while True:
+            ip = primary_ipv4()
+            now = time.time()
+            if ip and (ip != last_ip or now - last_announce > 60):
+                announce(ip)
+                last_ip, last_announce = ip, now
+            try:
+                packet, addr = sock.recvfrom(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            response = mdns_response_for(packet, primary_ipv4())
+            if response:
+                try:
+                    sock.sendto(response, (MDNS_ADDR, MDNS_PORT))
+                except OSError:
+                    pass
+
+    thread = threading.Thread(target=serve, name="ordax-mdns", daemon=True)
+    thread.start()
+    print(f"ordax-mcp-agent: mdns announcing {MDNS_NAME} "
+          f"(port {LAN_PORT})", flush=True)
+    return sock
+
 
 
 LOG_FILES = {
@@ -449,6 +862,7 @@ TOOLS = {
     "write_text_file": tool_write_text_file,
     "process_list": tool_process_list,
     "git_status": tool_git_status,
+    "commit_and_push": tool_commit_and_push,
     "screenshot": tool_screenshot,
     "process_start": tool_process_start,
     "process_log": tool_process_log,
@@ -457,6 +871,9 @@ TOOLS = {
     "update_now": tool_update_now,
     "network_status": tool_network_status,
     "logs": tool_logs,
+    "click": tool_click,
+    "key": tool_key,
+    "type_text": tool_type_text,
 }
 
 
@@ -484,6 +901,11 @@ TOOL_DEFS = [
         ("process_list", "List processes on the stick", {}, []),
         ("git_status", "git status of the OrdaX checkout on the stick",
          {}, []),
+        ("commit_and_push",
+         "Commit edited files on the stick and push to main (never forced)",
+         {"message": {"type": "string"},
+          "paths": {"type": "array", "items": {"type": "string"}},
+          "timeout_seconds": {"type": "number"}}, ["message"]),
         ("screenshot", "Screenshot PNG base64 via grim in the Wayland session",
          {}, []),
         ("process_start", "Start a background shell command, returns id",
@@ -502,6 +924,13 @@ TOOL_DEFS = [
          {}, []),
         ("logs", "Tail known logs: update, mcp_launcher, network_broker, host",
          {"name": {"type": "string"}, "lines": {"type": "number"}}, []),
+        ("click", "Click at absolute x,y in the Wayland session (wlrctl)",
+         {"x": {"type": "number"}, "y": {"type": "number"},
+          "button": {"type": "string"}}, ["x", "y"]),
+        ("key", "Press one named key in the Wayland session (wtype)",
+         {"key": {"type": "string"}}, ["key"]),
+        ("type_text", "Type text into the focused Wayland client",
+         {"text": {"type": "string"}}, ["text"]),
     ]
 ]
 
@@ -703,6 +1132,7 @@ def main() -> int:
     print(f"ordax-mcp-agent: relay={RELAY_URL} key_fingerprint="
           f"{hashlib.sha256(key.encode()).hexdigest()[:12]}", flush=True)
     start_lan_server(key)  # fail-soft: relay loop runs regardless
+    start_mdns_responder()  # fail-soft: ordax.local, no avahi needed
     backoff = 2
     while True:
         try:

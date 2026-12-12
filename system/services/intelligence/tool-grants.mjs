@@ -1,3 +1,4 @@
+/** DEPRECATED for the owner/local path: scoped TTL grants no longer gate owner actions (action-gateway ownerDirect). Kept for non-owner compositions/tests. */
 import {
   INTELLIGENCE_TOOL_GRANT_ISSUER_SCHEMA,
   INTELLIGENCE_TOOL_GRANT_REGISTRY_SCHEMA,

@@ -225,7 +225,12 @@ export function createAccountMemorySessionRuntime({
   createSyncStateStore,
   authorizeSync,
   createIdempotencyKey,
+  ownerSubjectId = null,
 } = {}) {
+  // Owner-direct local identity: staging/coordination work signed-out
+  // under the owner's key-derived subject; transport stays fail-soft.
+  const ownerSubject = typeof ownerSubjectId === "string" && ownerSubjectId.trim()
+    ? ownerSubjectId.trim() : null;
   const identity = assertIdentitySessionPort(identitySession);
   const memory = assertMemoryPort(memoryPort);
   const nextStore = requireStoreFactory(createSyncStateStore);
@@ -241,24 +246,25 @@ export function createAccountMemorySessionRuntime({
   const resolve = () => {
     if (destroyed) throw new Error("Account Memory session runtime is disposed");
     const snapshot = validateIdentitySessionSnapshot(identity.getSnapshot());
-    if (snapshot.state !== "signed-in") {
+    const subjectId = snapshot.state === "signed-in" ? snapshot.subjectId : ownerSubject;
+    if (!subjectId) {
       activeSubjectId = null;
       activeRuntime = null;
       activeStore = null;
       activeCoordinationTracking = null;
       return null;
     }
-    if (activeRuntime && activeSubjectId === snapshot.subjectId) return activeRuntime;
+    if (activeRuntime && activeSubjectId === subjectId) return activeRuntime;
 
-    const store = assertSyncStateStorePort(nextStore(snapshot.subjectId));
+    const store = assertSyncStateStorePort(nextStore(subjectId));
     const tracking = { lastSaveAccepted: null, lastPayload: null };
     const trackedStore = trackedSyncStateStore(store, tracking);
-    activeSubjectId = snapshot.subjectId;
+    activeSubjectId = subjectId;
     activeStore = store;
     activeCoordinationTracking = tracking;
     activeRuntime = createAccountMemorySyncRuntime({
       memoryPort: memory,
-      subjectId: snapshot.subjectId,
+      subjectId,
       syncStateStore: trackedStore,
       authorizeSync: authorization,
       createIdempotencyKey: nextKey,
@@ -330,7 +336,8 @@ export function createAccountMemorySessionRuntime({
         return Object.freeze({
           ...runtime.getSnapshot(),
           sessionSchema: ACCOUNT_MEMORY_SESSION_RUNTIME_SCHEMA,
-          identityState: "signed-in",
+          identityState: validateIdentitySessionSnapshot(identity.getSnapshot()).state === "signed-in"
+            ? "signed-in" : "owner-direct",
         });
       }
       return inactiveSnapshot(validateIdentitySessionSnapshot(identity.getSnapshot()).state);
