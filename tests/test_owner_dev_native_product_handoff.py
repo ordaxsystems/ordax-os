@@ -177,7 +177,7 @@ class OwnerDevNativeHandoffTests(unittest.TestCase):
         self.assertIn('owner_dev_native_verified_plan',native)
         self.assertIn(
             'system/services/device-agent/owner-dev-native-product.sh|'
-            'system/services/device-agent/owner-dev-native-product.txt)',
+            'system/services/device-agent/owner-dev-native-product.txt|system/services/power/acpi-button-action.sh)',
             supervisor,
         )
         self.assertIn('owner-development-portable)',native)

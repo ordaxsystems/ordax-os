@@ -138,7 +138,7 @@ class DevelopmentNetworkContractTest(unittest.TestCase):
         text = NETWORK.read_text(encoding="utf-8")
         self.assertIn('WIFI_SETUP_ATTEMPTS=${ORDAX_WIFI_SETUP_ATTEMPTS:-3}', text)
         self.assertIn('while [ "$setup_attempt" -le "$WIFI_SETUP_ATTEMPTS" ]; do', text)
-        self.assertIn('a senha WPA/WPA2 deve ter entre 8 e 63 caracteres; tente novamente', text)
+        self.assertIn('a senha WPA/WPA2 deve ter entre 8 e 63 caracteres (ou PSK de 64 hexadecimais); tente novamente', text)
         self.assertIn('authentication)', text)
         self.assertIn('autenticacao WPA nao foi concluida; confira a senha ou escolha outra rede', text)
         self.assertIn('force_choose=1', text)

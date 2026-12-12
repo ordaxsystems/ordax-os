@@ -122,8 +122,8 @@ class NativeKeyboardLayoutTests(unittest.TestCase):
         # subprocess exists elsewhere in the host for exactly two bounded,
         # owner-facing jobs: the owner terminal and the fixed-argv NTP
         # step after resume. Any new call site must be reviewed here.
-        self.assertEqual(server.count("subprocess.run("), 2)
-        self.assertIn('["/bin/sh", "-c", command]', server)
+        self.assertEqual(server.count("subprocess.run("), 1)
+        self.assertNotIn('["/bin/sh", "-c", command]', server)
         self.assertIn('[busybox, "timeout", "-k", "1", "10", busybox, "ntpd"', server)
         self.assertNotIn("shell=True", server)
         self.assertNotIn("os.system", server)

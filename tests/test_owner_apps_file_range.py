@@ -25,6 +25,9 @@ class _FakeHandler:
         self.sent_headers = {}
         self.wfile = io.BytesIO()
 
+    def _session_stream_admitted(self):
+        return True
+
     def send_response(self, status):
         self.status = status
 

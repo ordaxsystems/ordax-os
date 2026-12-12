@@ -27,7 +27,7 @@ class AreaTestsMatrixTests(unittest.TestCase):
     def test_matrix_shape(self):
         self.assertEqual(len(AREAS), 116)
         self.assertEqual(len(BY_AREA), 116)
-        self.assertEqual(sum(len(a["steps"]) for a in AREAS), 408)
+        self.assertEqual(sum(len(a["steps"]) for a in AREAS), 409)
         for area in AREAS:
             with self.subTest(area=area["area"]):
                 self.assertTrue(area["steps"])
@@ -164,10 +164,10 @@ class AreaTestsMatrixTests(unittest.TestCase):
         )
 
     def test_phase2_3_consolidation_shape(self):
-        # 98 workflows -> 37 (36 + arm64-build.yml): image/foundation/heavy/schedule/secret and
+        # 98 workflows -> 38: image/foundation/heavy/schedule/secret and
         # ceremony workflows stay; converted wrappers are gone.
         workflows = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
-        self.assertEqual(len(workflows), 37)
+        self.assertEqual(len(workflows), 38)
         for kept in (
             "dev-base-channel.yml", "foundation.yml", "area-tests.yml",
             "branch-hygiene.yml", "kernel-lts-update-proposal.yml",
