@@ -323,3 +323,241 @@ and returns to the first page, so "saved" never leaves the new item hidden
 behind a filter or a later page. Memory search folds accents and ignores
 punctuation attached to query tokens. Empty create/edit content is a field
 validation state (`aria-invalid` plus focus), never a persistence failure.
+
+## About rule
+
+The About section shows the technical commit whenever the host reports one: its copy states the SHA identifies the exact build, so a delivery number alone is not the whole identity. "Delivery not reported" appears only when neither a delivery number nor a commit is reported. Every host snapshot the System view renders, including the initial component snapshot, is validated through its contract before display.
+
+## Accent-color rule
+
+Native accent-painted controls (checkbox, radio, range, progress) inherit the theme accent from one owner per sheet — `accent-color: var(--ordax-accent)` on `:root` in `ui/tokens.css`, `var(--md-accent)` on `[data-meridian]` in `ui/meridian.tokens.css`, and the same Meridian value on `body` in the standalone Store sheet — never the host UA default and never a hard-coded color. A local `accent-color` is only for a semantic token that differs from the theme accent (for example the spaces meter); redeclaring the theme accent per control is redundant. Accent tokens keep at least 3:1 against canvas/surface in both schemes, and the check glyph ink (`--md-accent-text` / `--ordax-accent-ink`) keeps at least 4.5:1 against the accent. Forced-colors remains the host's policy.
+
+## Asset failure rule
+
+A failed image never leaves a broken-image glyph or suppresses its
+fallback. Decorative images (empty `alt`) are hidden on failure and their
+asset host is marked `data-asset-state="failed"` so CSS restores the
+non-image fallback (art, gradient, adjacent label); informative images
+stay in place because their alt text is the fallback. Markup-string
+owners use `watchAssetImages` from `ui/asset-fallback.mjs` (capture-phase,
+already-failed scan after each render); workspace owners use the shared
+`AssetImage` component, whose failure is keyed to the failed `src` so a
+new source retries. CSS background assets keep a color/gradient layer
+under the image, `@font-face` keeps `font-display: swap` over a system
+font stack, and inline SVG icons keep a known-glyph fallback.
+
+## Badge and dot rule
+
+A count badge is decorative text: it is `aria-hidden`, its count is announced
+once by the owning control's label, and the count itself is bounded by the
+notification contract (`MAX_NOTIFICATIONS`), so the badge never needs a
+display cap. Badge geometry is in `rem` so it scales with the text it carries.
+
+Ink tokens pair with the fill they sit on. `--ordax-accent-ink` is the ink on
+an `--ordax-accent` fill (unread badge, primary quick action) and resolves to
+`--accent-ink` in the standard palette, never to `--primary-foreground`,
+which belongs on the `--primary` fill; pairing the two dark inks measured
+1.40:1 in the light palette. Status dots are decorative, keep their shape
+(`flex: none` or a fixed grid column), and never carry state by color alone:
+the adjacent copy names the state.
+
+## Blur and glass rule
+
+Text-bearing glass keeps at least 85% alpha in its canonical owner token
+(`--ordax-concept-glass` in `tokens.css`, consumed through the `--ct-glass`
+and `--fr-glass` aliases), so muted text clears 4.5:1 even over a bright wallpaper or photo behind the blur; glass alpha is never tuned for looks below that floor. Backdrop blur radius is capped at 20px and saturate at 125% in mounted sheets, because several glass surfaces stack over the same backdrop and cost scales with area and radius. Reduced-transparency and forced-colors handling belong to their own owners and override this material.
+
+## Border and divider rule
+
+A border that identifies a control — field, select, textarea, search box,
+rail trigger — uses the strong token of its owner
+(`--ordax-border-strong`, `--md-border-strong`, `--border-strong`, or the
+glass-line tokens on glass) and clears 3:1 against every surface it can sit
+on, in light, dark, and high contrast. The plain border tokens
+(`--ordax-border`, `--md-border`, `--border`) are hairlines for cards and
+dividers only; a field rule never borders itself with one. Decorative
+dividers keep a visible floor instead of vanishing: the soft/line tokens
+(`--ordax-border-soft`, the canonical concept lines
+`--ordax-concept-glass-line`/`--ordax-concept-line`/`--ordax-concept-panel-line`
+— aliased as `--ct-*`/`--fr-*` — and `--chip-border`) composite to at least about 1.8:1 on their surface.
+Dividers are single hairlines owned by the row or section, with the
+last-child removal where a list ends; there is no `hr` element and no
+doubled container-plus-row divider.
+
+## Breadcrumb and back rule
+
+A breadcrumb is a labelled `nav` containing an ordered trail: ancestors are
+links, separators are `aria-hidden`, and the current page carries
+`aria-current="page"` — including on narrow layouts, where only the current
+crumb stays visible instead of the whole trail disappearing. Detail pages keep
+their parent section in the trail. A back control names the destination it
+actually returns to (the recorded return context, e.g. search or the section
+the user came from), never a fixed label the handler does not honor; the
+return itself goes through the route history so scroll and focus restore.
+
+## Card rule
+
+A card is a container, not a control: an article card that reacts to hover must react the same way to focus-within, so keyboard focus inside the card is as visible as the pointer over it, and the card itself never takes a click target its inner actions do not perform. A card title stays a heading outside any button (the button may live inside the heading), and card titles wrap long user names with overflow-wrap:anywhere instead of clipping them. Selected card state is named in copy or aria-current/aria-pressed on its action, never carried by border or fill alone.
+
+## Caret rule
+
+The text caret follows the field ink with one owner per sheet:
+`ui/tokens.css` sets `caret-color: currentColor` (and the text cursor on
+textual fields) for the document, `ui/meridian.tokens.css` does the same
+inside `[data-meridian]`, and the standalone Store sheet mirrors it. Host
+`auto` caret color must never decide insertion visibility: chosen from the
+document color-scheme it can land black on a dark field (first-run concept,
+lock screen) or white on a light one, while the field ink is already
+contrast-audited against its surface in every theme.
+
+## Carousel and gallery rule
+
+A gallery that swaps one item in place (the Intelligence photo gallery is the mounted owner) must announce the swap: a single polite live status names the current item and its position (`alt — 2/4`), the visible caption shows the same position and is `aria-hidden` so it never duplicates the image alt, and every thumbnail/grid/lightbox label carries its position. `aria-current` is rendered only on the current item, never as `aria-current="false"` on the rest. Arrow keys move through the gallery (mirrored in RTL, `Home`/`End` jump to the ends) without stealing modified shortcuts, and they never act while the lightbox is open. Wrap-around is allowed only because the position is announced. The compact-window carousel in `components/web/` is not mounted; if it is ever mounted it must meet this same rule before shipping.
+
+## Casting and remote-access rule
+
+The Surface has no screen casting/mirroring or remote-control port. Local owner screen capture/recording (`ui/owner-media-controls.mjs`, `getDisplayMedia` into a local canvas/`MediaRecorder` with no transport, no account or entitlement) is not casting and stays available. The only remote surface is the discovery-only Product Connector in Settings: its copy names OAuth consent, explicit grants and an attested Runtime, and it grants no remote control. Connector status re-reads and configure results are validated against the product-connector contract at the consumer, and a configure result must reach the requested end state — a disable that resolves still-enabled is an unconfirmed action with the previous state preserved, never a silent success. A failed status re-read keeps the last known snapshot so an enabled discovery can always be turned off.
+
+## Checkbox and switch rule
+
+A switch off-track is a state, not a hairline: it uses the
+`--md-switch-off-track` / `--ordax-switch-off-track` token (muted at 75%
+over surface/panel), which clears 3:1 against the panel and against the
+thumb in light and dark themes. The border token measures 1.33:1 (light)
+and 1.55:1 (dark) against the panel and must not paint a switch track.
+The thumb rests at the inline start and travels toward the inline end, so
+RTL mirrors the travel (`[dir="rtl"]` negative `translateX`, or the
+Tailwind `rtl:` variant) instead of leaving the on state at the reading
+start. Native checkboxes and radios have one owner per sheet
+(`ui/tokens.css`, `ui/meridian.tokens.css`, the standalone store sheet):
+1.125rem floor, no UA margin, `flex-shrink:0`, themed `accent-color`,
+pointer cursor, `not-allowed` when disabled. Site rules may enlarge a
+checkbox; none may shrink it below the owner floor or reintroduce the UA
+margin. Every switch keeps `role="switch"` with `aria-checked` in sync
+with the painted state.
+
+## Chip and tag rule
+
+A tag is a label, never a control: it does not take focus, press or removal affordances it cannot perform, and its text clears 4.5:1 on its own fill in both themes (the neutral tag mixes muted toward ink; tone fills keep their paired ink). A disclosure tag (demo, simulation, fictional data) is never hidden at narrow widths — it shrinks the prompt beside it instead. Tag type is in rem so it follows text scale.
+
+## CJK rule
+
+The shipped Inter is a latin subset: its `unicode-range` excludes every
+CJK codepoint, so Chinese, Japanese and Korean text the user types (Space
+names, memories, prompts, file names) renders only through fallback.
+Every canonical font stack therefore names `"Noto Sans CJK SC"`,
+`"Noto Sans CJK TC"`, `"Noto Sans CJK JP"`, `"Noto Sans CJK KR"`,
+`"PingFang SC"`, `"PingFang TC"`, `"Hiragino Sans"`, `"Microsoft YaHei"`,
+`"Microsoft JhengHei"` and `"Malgun Gothic"` after the text families and
+before the generic `sans-serif`, instead of trusting the host default —
+the document language is never a CJK language, so without named families
+the host picks the Han variant (or tofu, on the native runtime, which
+ships only DejaVu). Input is never filtered for CJK text, and IME
+composition is never submitted early.
+
+## Click target rule
+
+A text-only or decorative overlay never intercepts a click. Toasts, hints,
+captions, counts, gradient scrims and aria-hidden artwork positioned over
+content declare `pointer-events: none` in their owning sheet, so the click
+reaches the control underneath. A layer container that only positions
+interactive children is `pointer-events: none` with `pointer-events: auto`
+restored on the interactive child itself (window layer, quick-panel layer,
+the Store toast's dismiss button).
+
+## Color choice rule
+
+Choosing a color theme is one exclusive choice with one owner
+(`selectColorTheme` in `system/services/preferences/color-palette.mjs`).
+Settings, the Central appearance panel and the rail theme toggle all go
+through that owner; no surface writes the appearance and palette
+preferences as separate observable writes. One choice applies as one
+snapshot, one save and one notification round, so a failed save never
+persists half a choice. The option list is a radio group: the selected
+option is `aria-checked`, only it is in the tab order, and arrow keys
+move and select. A preview swatch paints the option it names, never the
+currently applied theme.
+
+## Combining marks rule
+
+Accented text arrives both precomposed (NFC) and decomposed (NFD —
+macOS file names, some IMEs and pasted text): `café` may be `e` plus
+U+0301, `São` may be `a` plus U+0303. The shipped Inter subset carries
+combining grave, acute, tilde, macron, diaeresis, hook above and dot
+below glyphs with GPOS mark attachment, so both `@font-face` owners
+(tokens and the standalone Store preview) declare exactly those marks
+in `unicode-range` (`U+0300-0301, U+0303-0304, U+0308-0309, U+0323`).
+Excluding a mark the file contains forces per-character fallback: the
+base letter renders in Inter and the accent in another font, losing
+mark attachment. The range never claims a mark the subset lacks
+(combining circumflex U+0302 and cedilla U+0327 are not in the file;
+shipping them is a font-subset/provenance decision, and until then
+those two marks fall back). Input is never filtered for accents, and
+IME composition (dead keys included) is never submitted early.
+## Copy button rule
+
+A copy action confirms on its own control, not only in an expiring toast: while copying it is guarded against double activation without dropping keyboard focus (never `disabled` under the user's focus; a repaint that disables the focused action retains the focus intent and returns focus when it re-enables, unless the user deliberately moved focus), success stays visible on the button until the next relevant action, and a result that lands after the user moved on is never announced as if it belonged to what is on screen. The outcome is announced through a live region that already exists before the text changes; failures use the attention tone. `tests/test_surface_copy_button.mjs` traps these owners.
+
+
+## Corner and clip rule
+
+A scroll rail clips at its padding box, so a focus ring drawn outside a
+flush child (2px outline plus up to 4px offset) is cut at the rail edge.
+Flush rails reserve `--ordax-focus-clip-room` (6px, `--md-focus-clip-room`
+inside Meridian) of padding inside the clip box and compensate with an equal
+negative margin, so layout does not move. Tab rails whose underline sits on
+the clip edge instead draw the ring inside the tab (`outline-offset: -2px`),
+where the tab's own padding gives it room. Rounded surfaces that carry
+flush children (windows, cards, heroes) keep `overflow: hidden` so square
+child corners never leak past the radius.
+
+## Stylesheet failure rule
+
+A composition that loads Surface sheets by `<link>` settles them through the single stylesheet-load owner (`ui/stylesheet-load.mjs`) before mounting: a failed sheet is retried once in its original cascade position, and a sheet that still fails fails the boot closed with the existing named boot failure instead of mounting a half-styled Surface whose hidden controls surface and overlays stop covering. The boot screen failure path applies a critical inline cover only when the linked sheets did not, so the failure itself stays covered and readable when the sheets are what failed. Bundler-imported sheets fail at build time and need no runtime owner. Sheets loaded lazily after first paint (e.g. first-run via `composition/native/lazy-screens.mjs`) keep their own named load failure and do not block boot.
+
+## Cursor-affordance rule
+
+The mouse cursor is owned, never per control class. Each sheet owner
+(`ui/tokens.css` for the document, `ui/meridian.tokens.css` for the
+standalone Meridian scope and the store presentation sheet for its
+standalone document) declares the same policy once: enabled interactive
+elements (`button`, `a[href]`, `summary`, `label[for]`, `select`,
+checkbox/radio/range/file inputs and `role=button/tab/menuitem/option/switch`)
+are `pointer`, text entry is `text`, an `aria-busy` region is `progress`,
+and `disabled` or `aria-disabled` is `not-allowed` — the same state never
+reads as `default` in one panel and `not-allowed` in another, and a new
+button never falls back to the host arrow. The native window titlebar
+drags the window, so it is `move`, `default` when maximized (it cannot
+move) and `grabbing` while the host marks the live drag with
+`data-dragging`; window action buttons keep `pointer`, never the
+inherited `move`.
+
+## Dark scheme rule
+
+The resolved color appearance is projected onto the document element by the
+single owner `ui/color-scheme.mjs`, in both hosts. Theme attributes on the
+Surface root only reach its descendants; native controls, scrollbars, the
+overscroll canvas and overlays appended to `<body>` (boot screen, first-run,
+local-session lock, dialogs) follow the document element's `color-scheme`.
+The owner sets `data-theme`, `data-ordax-theme`, `data-ordax-palette`, the
+inline `color-scheme` and the `theme-color` meta (canvas color per scheme),
+and restores the original document state on destroy/unmount. Scrollbar thumbs
+are themed through `scrollbar-color` in `meridian.tokens.css`; no component
+declares its own scheme or scrollbar color.
+
+## Dictation rule
+
+Dictated text is never silently dropped: the Surface never intercepts or
+filters the text insertion an operating-system dictation service performs
+into prose fields (no `beforeinput`/composition interception, no `pattern`
+filter on prose), and dictated text is adopted through the same
+`input`/`change` owners as typed text. There is no Surface-owned speech
+recognizer (`SpeechRecognition`); microphone/camera capture
+(`getUserMedia`, `mediaDevices`, `MediaRecorder`, `speechSynthesis`)
+lives only in its named owners — the Aura voice conversation and the
+owner media controls — started by explicit user action, with visible
+recording state, a stop path that ends the tracks, and failures named
+instead of silent. Voice is never promised where no port backs it:
+microphone entries without a connected port stay disabled and named
+unavailable, and copy may invite speaking only where a real voice owner
+answers.

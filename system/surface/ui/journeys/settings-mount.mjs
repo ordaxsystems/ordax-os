@@ -5,6 +5,7 @@ import { createSettingsJourneyCatalog } from './settings-catalog.mjs';
 import { newStoryboard, moveStoryboard, previousStoryboard } from './navigation.mjs';
 import { createJourneyView } from './view.mjs';
 import { icon, esc } from '../meridian/primitives.mjs';
+import { watchAssetImages } from '../asset-fallback.mjs';
 
 export function createSettingsJourneyRenderer(locale='pt-BR') {
  const m=id=>translateSurfaceMessage(locale,id);
@@ -20,7 +21,7 @@ function settingsExamplesOverview() { return `<section class="wm-settings-exampl
 function mountSettingsJourneys(host, { onAccount } = {}) {
     const doc = host.ownerDocument;
     const states = new Map();
-    let current = null, dialog = null, returnFocus = null, destroyed = false;
+    let current = null, dialog = null, returnFocus = null, destroyed = false, assetImages = null;
     const data = { spaces: [], projects: [], files: [], devices: [], profiles: [], store: [], activeSpace: null };
     const ui = { windows: [], pendingDraftCount: 0, lab: { topics: settingsJourneyTopics, system: systemFixture } };
     function seed(definition, state) { for (const field of storyboardFields(definition, state, settingsJourneyTopics))
@@ -33,6 +34,7 @@ function mountSettingsJourneys(host, { onAccount } = {}) {
         dialog.className = 'md-dialog md-dialog--journey';
         dialog.setAttribute('data-meridian', '');
         dialog.setAttribute('aria-labelledby', 'md-story-title');
+        assetImages = watchAssetImages(dialog);
         dialog.addEventListener('click', click);
         dialog.addEventListener('input', input);
         dialog.addEventListener('change', input);
@@ -51,6 +53,7 @@ function mountSettingsJourneys(host, { onAccount } = {}) {
         const material = doc.documentElement.getAttribute('data-ordax-theme') ?? doc.documentElement.getAttribute('data-theme');
         dialog.setAttribute('data-material', material === 'dark' || material === 'native' ? 'ink' : 'paper');
         dialog.innerHTML = `<header class="md-panel-header"><div><p class="md-eyebrow">${m("meridian.text.0655")}</p><h2>${esc(definition.label)}</h2></div><button type="button" class="md-button" data-action="journey-close" aria-label="${m("meridian.text.0654")}">${icon('close', 18)}</button></header><div class="md-settings-example-banner"><p>${m("meridian.text.0653")} ${m("meridian.text.0652")}</p>${kind === 'identity' && onAccount ? `<button type="button" class="md-button" data-action="settings-real-account">${m("meridian.text.0651")}</button>` : ''}</div><div class="md-panel-body">${journeyView(kind, definition, state, data, ui)}</div>`;
+        assetImages?.scan();
         dialog.scrollTop = 0;
         dialog.querySelector('#md-story-title')?.focus({ preventScroll: true });
     }
@@ -169,7 +172,7 @@ function mountSettingsJourneys(host, { onAccount } = {}) {
                 dialog.close();
             dialog.remove();
             dialog = null;
-        } states.clear(); } };
+        } assetImages?.destroy(); assetImages = null; states.clear(); } };
 }
  return {settingsExamplesOverview,mountSettingsJourneys};
 }

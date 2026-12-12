@@ -1,6 +1,6 @@
 import { PREFERENCE_RUNTIME_SCHEMA } from "../../contracts/preference-runtime.mjs";
 import { assertPreferenceStore } from "../../contracts/preference-store.mjs";
-import { recoverPreferenceSnapshot, setPreferenceValue } from "./catalog.mjs";
+import { recoverPreferenceSnapshot, setPreferenceValue, setPreferenceValues } from "./catalog.mjs";
 
 // A single confirmation owner for the Surface Native reducer and portable Web.
 // Persistence ports own storage; this service only tracks their ACKs.
@@ -75,6 +75,15 @@ export function createPreferenceRuntime(preferenceStore) {
     set(preferenceId, value) {
       if (disposed) throw new Error("Preference runtime is disposed");
       const next = setPreferenceValue(snapshot, preferenceId, value);
+      if (next === snapshot) return snapshot;
+      snapshot = next;
+      persistence.save(next);
+      return snapshot;
+    },
+    // One choice, one snapshot, one save, one notification round.
+    setMany(entries) {
+      if (disposed) throw new Error("Preference runtime is disposed");
+      const next = setPreferenceValues(snapshot, entries);
       if (next === snapshot) return snapshot;
       snapshot = next;
       persistence.save(next);

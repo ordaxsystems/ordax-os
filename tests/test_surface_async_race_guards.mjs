@@ -25,7 +25,7 @@ test("settings connector and local-session completions share one ordinal owner",
   const source = await read("../system/surface/ui/settings-overview-controls.mjs");
   // Configure supersedes an in-flight status read and vice versa.
   assert.match(source, /if \(destroyed \|\| !connectorPort \|\| connectorPending\) return;/);
-  assert.match(source, /const nextSnapshot = await connectorPort\.configure\(requested\);\s*\n\s*if \(destroyed \|\| ordinal !== connectorOrdinal\) return;/);
+  assert.match(source, /const nextSnapshot = validateProductConnectorActionResult\(\s*\n\s*await runSettingsActionWithDeadline\(\s*\n\s*\(\) => connectorPort\.configure\(requested\),[\s\S]{0,160}?requested,\s*\n\s*\);\s*\n\s*if \(destroyed \|\| ordinal !== connectorOrdinal\) return;/);
   assert.doesNotMatch(source, /connectorSnapshot = await connectorPort\.configure/);
   // Lock/configure/remove share pending + ordinal; late feedback is dropped.
   assert.match(source, /let localSessionOrdinal = 0;/);

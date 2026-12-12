@@ -1,6 +1,7 @@
 import {
   PRODUCT_CONNECTOR_SCHEMA,
   assertProductConnectorPort,
+  validateProductConnectorActionResult,
   validateProductConnectorSnapshot,
 } from "../../contracts/product-connector.mjs";
 
@@ -27,11 +28,10 @@ export async function createNativeProductConnector(windowRef = globalThis.window
       error.status = response.status;
       throw error;
     }
-    const snapshot = validateProductConnectorSnapshot(await response.json());
-    if (method === "POST" && snapshot.enabled !== enabled) {
-      throw new TypeError("Connector state differs from the requested policy");
-    }
-    return snapshot;
+    const value = await response.json();
+    return method === "POST"
+      ? validateProductConnectorActionResult(value, enabled)
+      : validateProductConnectorSnapshot(value);
   };
   const port = Object.freeze({
     schema: PRODUCT_CONNECTOR_SCHEMA,

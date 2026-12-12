@@ -4,14 +4,49 @@
   font-weight: 100 900;
   font-display: swap;
   src: url("./fonts/inter-latin-wght-normal.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Text caret is insertion feedback, not host decoration: one owner pins it
+   to the field ink (currentColor) so a host "auto" caret chosen from the
+   document color-scheme never lands black on a dark field (first-run concept,
+   lock) or white on a light one. Textual fields also keep the text cursor. */
+input,
+textarea,
+[contenteditable] {
+  caret-color: currentColor;
+}
+
+input:not([type]),
+input[type="text"],
+input[type="search"],
+input[type="password"],
+input[type="email"],
+input[type="url"],
+input[type="tel"],
+input[type="number"],
+textarea,
+[contenteditable] {
+  cursor: text;
 }
 
 html {
+  /* Focus-ring clip room: the widest ring extent (2px outline + 4px offset)
+     a scroll rail must reserve inside its clip box, or the ring is cut at
+     the rail edge. Rails pad by this and compensate with negative margin. */
+  --ordax-focus-clip-room: 6px;
   --ordax-display-scale-factor: 1;
   --ordax-display-scale-viewport-width: 100vw;
   --ordax-display-scale-viewport-height: 100dvh;
   font-size: 100%;
+}
+
+/* Accent-color owner: native checkbox/radio/range/progress paint with the
+   theme accent by inheritance, never the host UA blue. Meridian scopes
+   override with --md-accent in meridian.tokens.css; semantic local values
+   (for example the spaces meter) stay explicit. */
+:root {
+  accent-color: var(--ordax-accent);
 }
 
 html[data-ordax-display-scale="compact"] {
@@ -120,7 +155,8 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-hover-bg: rgba(143, 178, 238, 0.1);
   --ordax-selected-bg: rgba(56, 130, 246, 0.18);
   --ordax-border: #43516e;
-  --ordax-border-soft: rgba(158, 187, 235, 0.22);
+  --ordax-border-soft: rgba(158, 187, 235, 0.35);
+  --ordax-border-strong: color-mix(in srgb, var(--ordax-border) 70%, var(--ordax-text));
   --ordax-text: #e3f0ff;
   --ordax-muted: #b8c7df;
   --ordax-faint: #9dacc5;
@@ -177,8 +213,8 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-space-7: 3rem;
 
   /* Typography. Inter is the canonical UI/display family. */
-  --ordax-font: Inter, system-ui, "Segoe UI", sans-serif;
-  --ordax-font-display: Inter, system-ui, "Segoe UI", sans-serif;
+  --ordax-font: Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", sans-serif;
+  --ordax-font-display: Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", sans-serif;
   --ordax-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ordax-title-weight: 540;
   --ordax-control-weight: 550;
@@ -209,7 +245,8 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-hover-bg: rgba(35, 70, 128, 0.07);
   --ordax-selected-bg: rgba(35, 90, 192, 0.1);
   --ordax-border: #a5b5d0;
-  --ordax-border-soft: rgba(65, 92, 139, 0.22);
+  --ordax-border-soft: rgba(65, 92, 139, 0.45);
+  --ordax-border-strong: color-mix(in srgb, var(--ordax-border) 70%, var(--ordax-text));
   --ordax-text: #14213b;
   --ordax-muted: #4d5e7b;
   --ordax-faint: #4d5e7b;
@@ -237,7 +274,7 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-muted: #27364d;
   --ordax-faint: #2c3c55;
   --ordax-border: #445c82;
-  --ordax-border-soft: rgba(30, 55, 95, 0.42);
+  --ordax-border-soft: rgba(30, 55, 95, 0.55);
   --ordax-focus: #164baf;
 }
 
@@ -245,7 +282,7 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-muted: #dceaff;
   --ordax-faint: #cedff8;
   --ordax-border: #90b5ea;
-  --ordax-border-soft: rgba(180, 212, 255, 0.4);
+  --ordax-border-soft: rgba(180, 212, 255, 0.5);
   --ordax-focus: #e0f3ff;
 }
 
@@ -272,13 +309,14 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-concept-safe: #b9d9b5;
   --ordax-concept-bg: #121a16;
   --ordax-concept-solid: #0b100e;
-  --ordax-concept-glass: rgb(20 27 23 / 65%);
+  /* Text-bearing glass: 85% alpha floor so muted text clears 4.5:1 over a bright backdrop (blur/glass rule). */
+  --ordax-concept-glass: rgb(20 27 23 / 85%);
   --ordax-concept-glass-strong: rgb(18 24 21 / 82%);
   --ordax-concept-welcome-glass: rgb(35 31 29 / 78%);
   --ordax-concept-panel: rgb(15 24 25 / 82%);
-  --ordax-concept-glass-line: rgb(255 255 255 / 14%);
-  --ordax-concept-line: rgb(255 255 255 / 10%);
-  --ordax-concept-panel-line: rgb(226 231 225 / 18%);
+  --ordax-concept-glass-line: rgb(255 255 255 / 35%);
+  --ordax-concept-line: rgb(255 255 255 / 20%);
+  --ordax-concept-panel-line: rgb(226 231 225 / 28%);
   --ordax-concept-fill: rgb(255 255 255 / 8%);
   --ordax-concept-fill-strong: rgb(255 255 255 / 12%);
 }
@@ -324,3 +362,53 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
 /* Disclosure owner: every summary is a pointer target with visible focus. */
 summary { cursor: pointer; }
 summary:focus-visible { outline: 2px solid var(--ordax-focus); outline-offset: 2px; }
+
+/* Checkbox/radio owner: one size, no UA margin, no flex squash, themed
+   accent; switch off-track token clears 3:1 against panel and thumb. */
+:root {
+  --ordax-switch-off-track:color-mix(in srgb,var(--ordax-muted) 75%,var(--ordax-panel));
+}
+input[type="checkbox"],
+input[type="radio"] {
+  width:1.125rem; height:1.125rem; flex-shrink:0; margin:0;
+  accent-color:var(--ordax-accent); cursor:pointer;
+}
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled { cursor:not-allowed; }
+
+/* Cursor-affordance rule: one owner per sheet, never per control class.
+   Enabled interactive elements are pointer, text entry is text, a busy
+   region is progress, and disabled or aria-disabled is not-allowed — the
+   same state never reads as default in one panel and not-allowed in
+   another, and a new button never falls back to the host arrow. */
+[aria-busy="true"] {
+  cursor: progress;
+}
+
+:is(input:not([type]), input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="url"], input[type="tel"], input[type="number"], textarea, [contenteditable="true"]):not(:disabled) {
+  cursor: text;
+}
+
+:is(button, a[href], summary, label[for], select, input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"], [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"]):not(:disabled):not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+:is(button, a[href], summary, label[for], select, input, textarea, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"]):is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+}
+
+/* The native titlebar drags the window (pointerdown in surface.mjs), so it
+   says move, a maximized window that cannot move says default, and the
+   live drag the host marks with data-dragging says grabbing. Window
+   action buttons keep the pointer policy above, never the inherited move. */
+[data-window-titlebar] {
+  cursor: move;
+}
+
+[data-maximized="true"] [data-window-titlebar] {
+  cursor: default;
+}
+
+[data-dragging="true"] [data-window-titlebar] {
+  cursor: grabbing;
+}

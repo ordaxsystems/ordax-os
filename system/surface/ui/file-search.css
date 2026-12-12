@@ -12,12 +12,12 @@
 .ordax-file-search-row { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .ordax-file-search-input {
   flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 8px 12px;
-  border: 1px solid var(--ordax-border); border-radius: var(--ordax-radius-md);
+  border: 1px solid var(--ordax-border-strong); border-radius: var(--ordax-radius-md);
   background: var(--ordax-app-bg); color: var(--ordax-text); font: inherit; font-size: 0.85rem;
 }
 .ordax-file-search-button {
   min-height: 44px; min-width: 44px; padding: 8px 14px;
-  border: 1px solid var(--ordax-border); border-radius: var(--ordax-radius-md);
+  border: 1px solid var(--ordax-border-strong); border-radius: var(--ordax-radius-md);
   background: var(--ordax-panel); color: var(--ordax-text); font: inherit;
   font-size: 0.82rem; cursor: pointer;
 }
@@ -25,7 +25,7 @@
 .ordax-file-search-results { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .ordax-file-search-open {
   display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 8px 12px;
-  border: 1px solid var(--ordax-border); border-radius: var(--ordax-radius-md);
+  border: 1px solid var(--ordax-border-strong); border-radius: var(--ordax-radius-md);
   background: var(--ordax-panel); color: var(--ordax-text); font: inherit;
   font-size: 0.85rem; text-align: left; cursor: pointer; overflow-wrap: anywhere;
 }

@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
-import { Plus, Mic, ArrowUp, History, Settings2, X, RotateCcw, Paperclip, Maximize2, Copy, FileDown } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { AssetImage } from '@/components/asset-image';
+import { Plus, Mic, ArrowUp, History, Settings2, X, RotateCcw, Paperclip, Maximize2, Copy, Check, FileDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { entryToText, exportEntryPdf } from '@/lib/intelligence/export';
 import { copyText } from '@/lib/clipboard.mjs';
@@ -34,6 +35,31 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
     exporting.current = true;
     void exportEntryPdf(active).catch(() => toast.error('Falha ao gerar PDF', { id: 'intelligence-export-pdf', duration: 8000, closeButton: true })).finally(() => { exporting.current = false; });
   };
+  // Copy confirmation lives on the button itself, not only in a toast that
+  // expires: copying is guarded against double activation without disabling
+  // the button (which would drop keyboard focus), and a result that lands
+  // after the user moved to another entry is never announced as if it
+  // belonged to what is on screen now. copyText is the single clipboard
+  // owner and reports honestly whether the copy happened.
+  const [copyState, setCopyState] = useState<{ id: string; state: 'copying' | 'copied' | 'failed' } | null>(null);
+  const activeId = useRef<string | null>(null);
+  activeId.current = active?.id ?? null;
+  const copyPhase = active && copyState?.id === active.id ? copyState.state : null;
+  const copyResult = () => {
+    if (!active || copyPhase === 'copying') return;
+    const entry = active;
+    setCopyState({ id: entry.id, state: 'copying' });
+    void copyText(entryToText(entry)).then(copied => {
+      if (activeId.current !== entry.id) return;
+      if (copied) {
+        setCopyState({ id: entry.id, state: 'copied' });
+        toast.success('Resultado copiado', { id: 'intelligence-copy-result' });
+      } else {
+        setCopyState({ id: entry.id, state: 'failed' });
+        toast.error('Não foi possível copiar', { id: 'intelligence-copy-result', duration: 8000, closeButton: true });
+      }
+    });
+  };
   useEffect(() => { if (wasBusy.current && !busy && presentation !== 'compact') input.current?.focus({ preventScroll: true }); wasBusy.current = busy; }, [busy, presentation]);
 
   const composer = <form className="oi-composer" onSubmit={e => { e.preventDefault(); submit(state.draft); }}>
@@ -54,7 +80,7 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
   </div>;
 
   if (compact) return <div className={`oi-surface oi-compact oi-${mode}`} aria-label="OrdaX Intelligence">
-    <header className="oi-compact-head"><img src={mark} alt="" width={36} height={36}/><div><span>OrdaX Intelligence</span><strong>{active ? active.title : 'O que você gostaria de realizar?'}</strong></div>{expand}</header>
+    <header className="oi-compact-head"><AssetImage src={mark} alt="" width={36} height={36}/><div><span>OrdaX Intelligence</span><strong>{active ? active.title : 'O que você gostaria de realizar?'}</strong></div>{expand}</header>
     {busy ? processing : active ? <p className="oi-compact-note">Resultado de demonstração pronto. <button type="button" onClick={onExpand}>Ver resultado</button></p> : null}
     {composer}
     <p className="oi-foot"><Paperclip/>Simulação · IA não conectada</p>
@@ -64,7 +90,7 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
     <div className="oi-atmosphere" aria-hidden="true"/>
     {mode !== 'result' ? <div className="oi-center">
       {presentation === 'panel' && <div className="oi-panel-tools">{historyMenu}{expand}</div>}
-      <div className={`oi-orb ${busy ? 'oi-orb-busy' : ''}`}><span className="oi-ring"/><span className="oi-ring r2"/><img src={mark} alt="" width={120} height={120}/></div>
+      <div className={`oi-orb ${busy ? 'oi-orb-busy' : ''}`}><span className="oi-ring"/><span className="oi-ring r2"/><AssetImage src={mark} alt="" width={120} height={120}/></div>
       {busy ? processing : <div className="oi-rest">
         <h1>OrdaX <span>Intelligence</span></h1><p className="oi-question">O que você gostaria de realizar?</p>
         {composer}
@@ -72,7 +98,7 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
         <details className="oi-demo-commands"><summary>Comandos de demonstração</summary><div>{demoCommands.map(c => <button type="button" key={c.label} onClick={() => submit(c.prompt)}>{c.label}</button>)}</div></details>
       </div>}
     </div> : active && <div className="oi-result">
-      <header className="oi-result-bar"><img src={mark} alt="" width={28} height={28}/><p title={isolateDisplayText(active.prompt)}>{isolateDisplayText(active.prompt)}</p>{active.kind !== 'unknown' && <DemoTag/>}{exportable && <><Button variant="ghost" size="icon" aria-label="Copiar resultado" title="Copiar" onClick={() => { void copyText(entryToText(active)).then(copied => copied ? toast.success('Resultado copiado', { id: 'intelligence-copy-result' }) : toast.error('Não foi possível copiar', { id: 'intelligence-copy-result', duration: 8000, closeButton: true })); }}><Copy/></Button><Button variant="ghost" size="icon" aria-label="Exportar PDF" title="Exportar PDF" onClick={exportPdf}><FileDown/></Button></>}{historyMenu}{expand}<Button variant="ghost" size="icon" aria-label="Nova missão" title="Nova missão" onClick={() => dispatch({ type: 'reset' })}><RotateCcw/></Button><Button variant="ghost" size="icon" aria-label="Voltar ao início" title="Fechar resultado" onClick={() => dispatch({ type: 'reset' })}><X/></Button></header>
+      <header className="oi-result-bar"><AssetImage src={mark} alt="" width={28} height={28}/><p title={isolateDisplayText(active.prompt)}>{isolateDisplayText(active.prompt)}</p>{active.kind !== 'unknown' && <DemoTag/>}{exportable && <><Button variant="ghost" size="icon" aria-label={copyPhase === 'copied' ? 'Resultado copiado' : 'Copiar resultado'} title={copyPhase === 'copied' ? 'Copiado' : 'Copiar'} aria-disabled={copyPhase === 'copying' || undefined} aria-busy={copyPhase === 'copying' || undefined} onClick={copyResult}>{copyPhase === 'copied' ? <Check aria-hidden="true"/> : <Copy aria-hidden="true"/>}</Button><Button variant="ghost" size="icon" aria-label="Exportar PDF" title="Exportar PDF" onClick={exportPdf}><FileDown/></Button></>}{historyMenu}{expand}<Button variant="ghost" size="icon" aria-label="Nova missão" title="Nova missão" onClick={() => dispatch({ type: 'reset' })}><RotateCcw/></Button><Button variant="ghost" size="icon" aria-label="Voltar ao início" title="Fechar resultado" onClick={() => dispatch({ type: 'reset' })}><X/></Button></header>
       <div className="oi-result-body" key={active.id}><ResultRenderer entry={active} onPrompt={submit} onOpenStudio={onOpenStudio} onMission={a => dispatch({ type: 'mission', id: active.id, action: a })}/></div>
       <div className="oi-result-composer">{active.followUps.length > 0 && <div className="oi-followups">{active.followUps.map(f => <button type="button" key={f} onClick={() => submit(f)}>{f}</button>)}</div>}{composer}<p className="oi-foot"><Paperclip/>Simulação: só os seis cenários usam dados fictícios; outros pedidos indicam IA não conectada.</p></div>
     </div>}

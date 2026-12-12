@@ -12,7 +12,7 @@
 .ordax-browser-vault-row { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .ordax-browser-vault-input {
   flex: 1 1 160px; min-width: 0; min-height: 44px; padding: 8px 12px;
-  border: 1px solid var(--ordax-border); border-radius: var(--ordax-radius-md);
+  border: 1px solid var(--ordax-border-strong); border-radius: var(--ordax-radius-md);
   background: var(--ordax-app-bg); color: var(--ordax-text); font: inherit; font-size: 0.85rem;
 }
 .ordax-browser-vault-button {

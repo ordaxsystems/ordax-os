@@ -37,11 +37,11 @@
 
 .ordax-notification-badge {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
+  top: 0.125rem;
+  inset-inline-end: 0.125rem;
+  min-width: 0.9375rem;
+  min-height: 0.9375rem;
+  padding: 0.125rem 0.25rem;
   border: 2px solid var(--ordax-surface-strong);
   border-radius: 999px;
   background: var(--ordax-accent);
@@ -49,7 +49,7 @@
   font-size: 0.55rem;
   font-variant-numeric: tabular-nums;
   font-weight: 800;
-  line-height: 11px;
+  line-height: 1;
   text-align: center;
 }
 
@@ -115,7 +115,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 2px;
+  padding: var(--ordax-focus-clip-room);
+  margin: calc(-1 * var(--ordax-focus-clip-room) + 2px);
 }
 .ordax-notification-list { display: grid; gap: 10px; }
 .ordax-notification-entry {

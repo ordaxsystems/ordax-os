@@ -9,9 +9,24 @@ if (!isLocalStorePreviewOrigin(window.location)) {
   document.body.replaceChildren(notice);
 } else {
   try {
-    const { mountStorePresentation } = await import('../../../surface/workspace/components/store/presentation/app.js');
-    const presentation = mountStorePresentation(document);
-    import.meta.hot?.dispose(() => presentation.destroy());
+    const { ensureStylesheetsLoaded } = await import('../../../surface/ui/stylesheet-load.mjs');
+    const stylesheets = await ensureStylesheetsLoaded(document);
+    if (stylesheets.failed.length > 0) {
+      const notice = document.createElement('main');
+      notice.setAttribute('role', 'alert');
+      const message = document.createElement('p');
+      message.textContent = 'Prévia da Loja indisponível: folha de estilo não carregou.';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Tentar novamente';
+      retry.addEventListener('click', () => window.location.reload());
+      notice.append(message, retry);
+      document.body.replaceChildren(notice);
+    } else {
+      const { mountStorePresentation } = await import('../../../surface/workspace/components/store/presentation/app.js');
+      const presentation = mountStorePresentation(document);
+      import.meta.hot?.dispose(() => presentation.destroy());
+    }
   } catch {
     const view = document.getElementById('view');
     if (view) {

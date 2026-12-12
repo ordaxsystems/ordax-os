@@ -4,6 +4,7 @@ import { createSpacesView } from './view.mjs';
 import { normalizeDisplayName } from '../../../../services/surface/name-normalization.mjs';
 import { createSpaceExamples } from './examples.mjs';
 import { esc, button } from '../../meridian/primitives.mjs';
+import { watchAssetImages } from '../../asset-fallback.mjs';
 
 export function createSpacesPresentation(locale='pt-BR') {
  const m=id=>translateSurfaceMessage(locale,id);
@@ -18,6 +19,7 @@ function mountSpacesPresentation(root, { onNavigate = () => { } } = {}) {
     let returnFocus = null;
     function render(focusAction) {
         page.innerHTML = spacesView(data, ui);
+        assetImages?.scan();
         if (focusAction) {
             const target = [...page.querySelectorAll('[data-action]')].find(item => item.dataset.action === focusAction);
             target?.focus();
@@ -93,14 +95,13 @@ function mountSpacesPresentation(root, { onNavigate = () => { } } = {}) {
         return; const name = normalizeDisplayName(form.elements.namedItem('spaceName').value); if (!name)
         return; dialog.querySelector('.md-space-example-note').textContent = `${name}${m("meridian.text.0847")}`; }
     function cancel() { returnFocus?.focus(); }
-    function imageError(event) { if (event.target.matches?.('.md-spaces-hero-cover')) event.target.remove(); }
+    const assetImages = watchAssetImages(page);
     page.addEventListener('click', click);
     page.addEventListener('input', input);
-    page.addEventListener('error', imageError, true);
     dialog.addEventListener('click', confirm);
     dialog.addEventListener('close', cancel);
     render();
-    return { setMaterial(material) { root.querySelector('[data-meridian]').setAttribute('data-material', material); }, destroy() { page.removeEventListener('click', click); page.removeEventListener('input', input); page.removeEventListener('error', imageError, true); dialog.removeEventListener('click', confirm); dialog.removeEventListener('close', cancel); if (dialog.open)
+    return { setMaterial(material) { root.querySelector('[data-meridian]').setAttribute('data-material', material); }, destroy() { assetImages.destroy(); page.removeEventListener('click', click); page.removeEventListener('input', input); dialog.removeEventListener('click', confirm); dialog.removeEventListener('close', cancel); if (dialog.open)
             close(); page.innerHTML = ''; } };
 }
  return {mountSpacesPresentation};

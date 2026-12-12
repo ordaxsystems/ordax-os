@@ -758,7 +758,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("data-show-desktop", shell)
         self.assertIn("ordax-home-action-grid", shell)
         self.assertIn("--md-accent:#a44426;", tokens)
-        self.assertIn('--md-font:Inter,system-ui,"Segoe UI",sans-serif;', tokens)
+        self.assertIn('--md-font:Inter,system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", sans-serif;', tokens)
         self.assertIn("--ordax-accent:var(--md-accent)", meridian)
         self.assertIn("--ordax-font:var(--md-font)", meridian)
         self.assertIn(".ordax-home-panel", (SURFACE / "identity.css").read_text(encoding="utf-8"))

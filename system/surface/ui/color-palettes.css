@@ -1,7 +1,7 @@
 /* Shared color profiles. Standard colors are moved from the approved Web
    stylesheet; USB colors remain authoritative in tokens.css. No geometry here. */
 :root, [data-theme="light"], [data-palette-preview="standard-light"] {
-  --os-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --os-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", sans-serif;
   --background: oklch(0.971 0.003 85);
   --foreground: oklch(0.23 0.012 150);
   --card: oklch(0.994 0.002 85);
@@ -12,26 +12,31 @@
   --primary-foreground: oklch(0.28 0.06 115);
   --accent: oklch(0.929 0.058 115);
   --accent-foreground: oklch(0.37 0.065 115);
-  --border: oklch(0.91 0.005 85);
+  /* Ink on --accent-foreground when it is used as a fill (badge, primary
+     quick action). Not --primary-foreground: that ink belongs on the light
+     --primary fill and measured 1.40:1 on the dark accent fill. */
+  --accent-ink: oklch(0.994 0.002 85);
+  --border: oklch(0.84 0.005 85);
+  --border-strong: oklch(0.62 0.01 85);
   --sidebar-surface: oklch(0.983 0.003 85);
   --hero-foreground: oklch(0.18 0.012 150);
   --hero-overlay: linear-gradient(90deg, oklch(0.97 0.01 85 / 78%), oklch(0.97 0.01 85 / 16%) 65%);
   --hero-search: oklch(1 0 0 / 92%);
   --chip-surface: oklch(1 0 0 / 85%);
-  --chip-border: oklch(1 0 0 / 55%);
+  --chip-border: oklch(0.75 0.01 85);
   --active-chip: oklch(0.35 0.055 115);
   --active-chip-text: oklch(0.94 0.12 115);
-  --success: oklch(0.64 0.16 155);
-  --destructive: oklch(0.64 0.23 20);
-  --app-orange: oklch(0.7 0.18 55);
+  --success: oklch(0.52 0.14 155);
+  --destructive: oklch(0.55 0.21 20);
+  --app-orange: oklch(0.55 0.15 55);
   --app-orange-soft: oklch(0.94 0.055 65);
-  --app-violet: oklch(0.59 0.24 300);
+  --app-violet: oklch(0.53 0.22 300);
   --app-violet-soft: oklch(0.95 0.04 300);
-  --app-blue: oklch(0.59 0.23 260);
+  --app-blue: oklch(0.52 0.21 260);
   --app-blue-soft: oklch(0.94 0.04 260);
   --app-green: oklch(0.48 0.12 165);
   --app-green-soft: oklch(0.94 0.025 165);
-  --app-red: oklch(0.63 0.23 20);
+  --app-red: oklch(0.55 0.21 20);
   --app-red-soft: oklch(0.95 0.035 20);
   --app-lime: oklch(0.46 0.09 115);
   --app-lime-soft: oklch(0.95 0.06 115);
@@ -49,16 +54,24 @@
   --muted-foreground: oklch(0.67 0.008 170);
   --accent: oklch(0.31 0.055 115);
   --accent-foreground: oklch(0.9 0.16 115);
-  --border: oklch(0.29 0.012 175);
+  --accent-ink: oklch(0.205 0.012 175);
+  --border: oklch(0.36 0.012 175);
+  --border-strong: oklch(0.54 0.012 175);
   --sidebar-surface: oklch(0.18 0.012 175);
   --hero-foreground: oklch(0.98 0.005 100);
   --hero-overlay: linear-gradient(90deg, oklch(0.15 0.012 175 / 65%), oklch(0.15 0.012 175 / 8%) 70%);
   --hero-search: oklch(0.19 0.015 175 / 94%);
   --chip-surface: oklch(0.2 0.012 175 / 84%);
-  --chip-border: oklch(0.45 0.01 175 / 45%);
+  --chip-border: oklch(0.55 0.01 175 / 70%);
   --active-chip: oklch(0.27 0.05 115);
   --active-chip-text: oklch(0.9 0.16 115);
+  --success: oklch(0.64 0.16 155);
+  --destructive: oklch(0.64 0.23 20);
+  --app-orange: oklch(0.7 0.18 55);
   --app-orange-soft: oklch(0.3 0.045 65);
+  --app-violet: oklch(0.59 0.24 300);
+  --app-blue: oklch(0.59 0.23 260);
+  --app-red: oklch(0.63 0.23 20);
   --app-violet-soft: oklch(0.3 0.065 300);
   --app-blue-soft: oklch(0.3 0.055 260);
   --app-green: oklch(0.77 0.12 165);
@@ -94,6 +107,7 @@
   --accent: var(--ordax-selected-bg);
   --accent-foreground: var(--ordax-accent);
   --border: var(--ordax-border-soft);
+  --border-strong: var(--ordax-border-strong);
   --sidebar-surface: var(--ordax-rail-bg);
   --hero-foreground: var(--ordax-text);
   --hero-overlay: var(--ordax-wallpaper-scrim);
@@ -148,12 +162,13 @@
   --ordax-selected-bg: var(--accent);
   --ordax-border: var(--border);
   --ordax-border-soft: var(--border);
+  --ordax-border-strong: var(--border-strong);
   --ordax-text: var(--foreground);
   --ordax-muted: var(--muted-foreground);
   --ordax-faint: var(--muted-foreground);
   --ordax-accent: var(--accent-foreground);
   --ordax-accent-strong: var(--accent-foreground);
-  --ordax-accent-ink: var(--primary-foreground);
+  --ordax-accent-ink: var(--accent-ink);
   --ordax-focus: var(--accent-foreground);
   --ordax-button-bg: var(--primary);
   --ordax-button-text: var(--primary-foreground);

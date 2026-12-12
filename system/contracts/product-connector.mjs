@@ -32,6 +32,17 @@ export function validateProductConnectorSnapshot(value) {
   });
 }
 
+export function validateProductConnectorActionResult(value, requestedEnabled) {
+  if (typeof requestedEnabled !== "boolean") {
+    throw new TypeError("Connector opt-in must be boolean");
+  }
+  const snapshot = validateProductConnectorSnapshot(value);
+  if (snapshot.enabled !== requestedEnabled) {
+    throw new TypeError("Connector state differs from the requested policy");
+  }
+  return snapshot;
+}
+
 export function assertProductConnectorPort(port) {
   if (!port || port.schema !== PRODUCT_CONNECTOR_SCHEMA
       || typeof port.status !== "function" || typeof port.configure !== "function") {

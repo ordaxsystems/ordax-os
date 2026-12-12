@@ -49,8 +49,8 @@
   border-radius: var(--ordax-radius-xl);
   background: color-mix(in srgb, var(--ordax-panel) 90%, transparent);
   box-shadow: var(--ordax-shadow), var(--ordax-glow-soft);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .ordax-local-session-lock-brand {
@@ -99,7 +99,7 @@
 .ordax-local-session-lock-form input {
   min-height: 46px;
   padding: 0 13px;
-  border: 1px solid var(--ordax-border);
+  border: 1px solid var(--ordax-border-strong);
   border-radius: var(--ordax-radius-md);
   outline: 0;
   background: color-mix(in srgb, var(--ordax-app-bg) 74%, transparent);

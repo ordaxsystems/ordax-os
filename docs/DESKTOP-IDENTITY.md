@@ -1580,3 +1580,16 @@ Native refreshes the same connection mark on real session/host changes.
 Offline is not a new signed-in claim; logout or lost identity capability clears
 stale identity through the existing port validation. This increment unifies the
 profile component, not the complete Web and Native shell compositions.
+
+### Structural accessibility sweep — 2026-12-11
+
+Interactive Surface controls use native elements or a complete ARIA pattern,
+never a clickable generic element or a placeholder as the only name. Memory
+review search/create fields carry the catalogued copy as `aria-label`;
+Intelligence result tabs follow the APG pattern (roving tabindex,
+Left/Right/Home/End, `aria-controls`, panel labelled by the selected tab) and
+the gallery lightbox traps Tab and returns focus to its opener. The Web window
+titlebar is keyboard-focusable with a visible focus ring and moves with
+Alt+arrow keys, matching the Native titlebar. Avatar and sidebar storage
+indicators expose their `aria-label` through `role="img"` instead of a generic
+element, where the name would be ignored.

@@ -146,6 +146,7 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
       checkbox.type = "checkbox";
       checkbox.checked = task.done === true;
       checkbox.dataset.notesTaskDone = task.id;
+      checkbox.setAttribute("aria-label", task.title);
       const label = make(documentObject, "span", "ordax-owner-notes-item-title",
         task.due ? `${task.title} (${translate("notes.due")}: ${task.due})` : task.title);
       if (task.done) label.dataset.done = "true";

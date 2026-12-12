@@ -272,6 +272,11 @@
 }
 
 .ordax-system-placeholder,
+.ordax-system-message:empty,
+.ordax-system-warning:empty {
+  display: none;
+}
+
 .ordax-system-message,
 .ordax-system-warning {
   margin: 0;

@@ -509,7 +509,9 @@ export function mountSystemOverviewControls(
   let metricsOrdinal = 0;
   let historySnapshot = null;
   let historyMessageId = null;
-  let componentSnapshot = componentPort?.getSnapshot() ?? null;
+  let componentSnapshot = componentPort
+    ? validateComponentManagerSnapshot(componentPort.getSnapshot())
+    : null;
   let intelligenceSnapshot = intelligencePort === null
     ? null
     : validateIntelligenceSnapshot(intelligencePort.getSnapshot());
@@ -1485,7 +1487,9 @@ export function mountSystemOverviewControls(
         "ordax-system-section-title",
         updateSnapshot?.deliveryNumber
           ? t("system.overview.delivery.number", { value: updateSnapshot.deliveryNumber })
-          : t("system.about.delivery.unavailableTitle"),
+          : shortSha(updateSnapshot?.sourceSha) !== "—"
+            ? t("system.overview.delivery.unnumbered")
+            : t("system.about.delivery.unavailableTitle"),
       ),
     );
     deliveryHeading.append(deliveryHeadingCopy);
@@ -1498,7 +1502,20 @@ export function mountSystemOverviewControls(
         t("system.about.delivery.description"),
       ),
     );
-    if (!updateSnapshot?.deliveryNumber) {
+    // The About copy states the SHA identifies the exact build, so the
+    // technical commit is shown whenever the host reports one, even when
+    // no human delivery number exists yet.
+    const commit = shortSha(updateSnapshot?.sourceSha);
+    if (commit !== "—") {
+      const facts = node(documentObject, "dl", "ordax-system-facts");
+      const item = node(documentObject, "div", "ordax-system-fact");
+      item.append(
+        node(documentObject, "dt", "", t("system.updates.fact.commit")),
+        node(documentObject, "dd", "", commit),
+      );
+      facts.append(item);
+      deliverySection.append(facts);
+    } else if (!updateSnapshot?.deliveryNumber) {
       deliverySection.append(
         node(
           documentObject,

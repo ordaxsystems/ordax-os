@@ -45,7 +45,11 @@ import { COLOR_THEME_OPTIONS, resolveColorAppearance, selectColorTheme } from ".
 import { listPreferenceDefinitions } from "../../services/preferences/catalog.mjs";
 import { resolveRegionalTimeZone } from "../../services/preferences/regional.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
-import { assertProductConnectorPort } from "../../contracts/product-connector.mjs";
+import {
+  assertProductConnectorPort,
+  validateProductConnectorActionResult,
+  validateProductConnectorSnapshot,
+} from "../../contracts/product-connector.mjs";
 import { assertDisplayOutputsPort } from "../../contracts/display-outputs.mjs";
 import { mountDisplayOutputControls } from "./display-output-controls.mjs";
 import { assertAudioOutputsPort } from "../../contracts/audio-outputs.mjs";
@@ -584,6 +588,11 @@ export function mountSettingsOverviewControls(
         section.append(select);
       } else if (Array.isArray(choices) && choices.length > 0) {
         const options = node(documentObject, "div", "ordax-settings-options");
+        if (themePreference) {
+          // One exclusive color choice: a radio group, not toggle buttons.
+          options.setAttribute("role", "radiogroup");
+          options.setAttribute("aria-label", presentation?.title ? t(presentation.title) : t("settings.preference.appearance.title"));
+        }
         for (const option of choices) {
           const selectedValue = themePreference ? resolveColorAppearance(preferenceSnapshot).colorTheme : preferenceSnapshot[definition.id];
           const selected = selectedValue === option.value;
@@ -593,7 +602,13 @@ export function mountSettingsOverviewControls(
           button.dataset.settingsPreferenceId = definition.id;
           button.dataset.settingsPreferenceValue = option.value;
           button.dataset.selected = String(selected);
-          button.setAttribute("aria-pressed", String(selected));
+          if (themePreference) {
+            button.setAttribute("role", "radio");
+            button.setAttribute("aria-checked", String(selected));
+            button.tabIndex = selected ? 0 : -1;
+          } else {
+            button.setAttribute("aria-pressed", String(selected));
+          }
 
           const preview = node(documentObject, "span", "ordax-settings-theme-preview");
           preview.dataset.themePreview = option.value === "native" ? "dark" : option.value;
@@ -840,12 +855,12 @@ export function mountSettingsOverviewControls(
       node(documentObject, "h4", "ordax-settings-section-title", t("settings.connector.title")),
       node(documentObject, "p", "ordax-settings-section-copy", t("settings.connector.description")),
     );
-    const status = connectorSnapshot?.available === true
-      ? connectorSnapshot.enabled
-        ? "settings.connector.enabled" : "settings.connector.disabled"
-      : connectorReadFailed ? "settings.connector.unavailable" : "settings.connector.unavailable";
+    const status = connectorReadFailed || connectorSnapshot?.available !== true
+      ? "settings.connector.unavailable"
+      : connectorSnapshot.enabled
+        ? "settings.connector.enabled" : "settings.connector.disabled";
     section.append(node(documentObject, "p", "ordax-settings-section-copy", t(status)));
-    if (connectorSnapshot?.available === true && connectorSnapshot.enabled) {
+    if (!connectorReadFailed && connectorSnapshot?.available === true && connectorSnapshot.enabled) {
       section.append(node(
         documentObject, "p", "ordax-settings-section-copy",
         t("settings.connector.presence." + connectorSnapshot.presenceState),
@@ -1591,16 +1606,17 @@ export function mountSettingsOverviewControls(
     if (destroyed || !connectorPort || connectorPending) return;
     const ordinal = ++connectorOrdinal;
     try {
-      const value = await runSettingsActionWithDeadline(
+      const value = validateProductConnectorSnapshot(await runSettingsActionWithDeadline(
         () => connectorPort.status(),
         settingsActionTimeoutMs,
-      );
+      ));
       if (destroyed || connectorOrdinal !== ordinal) return;
       connectorSnapshot = value;
       connectorReadFailed = false;
     } catch {
       if (destroyed || connectorOrdinal !== ordinal) return;
-      connectorSnapshot = null;
+      // Keep the last known snapshot: a failed re-read must not strand
+      // an enabled discovery with the stop control disabled.
       connectorReadFailed = true;
     }
     if (activeSection === "security") replaceView();
@@ -1617,9 +1633,12 @@ export function mountSettingsOverviewControls(
     connectorError = false;
     replaceView();
     try {
-      const nextSnapshot = await runSettingsActionWithDeadline(
-        () => connectorPort.configure(requested),
-        settingsActionTimeoutMs,
+      const nextSnapshot = validateProductConnectorActionResult(
+        await runSettingsActionWithDeadline(
+          () => connectorPort.configure(requested),
+          settingsActionTimeoutMs,
+        ),
+        requested,
       );
       if (destroyed || ordinal !== connectorOrdinal) return;
       connectorSnapshot = nextSnapshot;
@@ -2123,6 +2142,25 @@ export function mountSettingsOverviewControls(
   };
 
   const onKeyDown = (event) => {
+    const themeOption = event.target.closest?.('[data-settings-preference-id="appearance.theme"]');
+    if (themeOption && root.contains(themeOption)
+      && ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const group = [...root.querySelectorAll('[data-settings-preference-id="appearance.theme"]')];
+      const index = group.indexOf(themeOption);
+      const rtl = documentObject.documentElement?.dir === "rtl";
+      const forward = event.key === "ArrowDown" || (event.key === "ArrowRight") !== rtl;
+      const next = event.key === "Home" ? group[0]
+        : event.key === "End" ? group[group.length - 1]
+        : group[(index + (forward ? 1 : -1) + group.length) % group.length];
+      if (next && next !== themeOption) {
+        selectColorTheme(preferences, next.dataset.settingsPreferenceValue);
+        root.querySelector(
+          `[data-settings-preference-id="appearance.theme"][data-settings-preference-value="${next.dataset.settingsPreferenceValue}"]`,
+        )?.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (event.key === "Escape" && networkForgetConfirmationSsid !== null) {
       event.preventDefault();
       networkForgetConfirmationSsid = null;

@@ -29,7 +29,7 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
             "--md-surface:#fffcf7;",
             "--md-ink:#282c29;",
             "--md-accent:#a44426;",
-            '--md-font:Inter,system-ui,"Segoe UI",sans-serif;',
+            '--md-font:Inter,system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", sans-serif;',
         ):
             self.assertIn(declaration, tokens)
         for declaration in (
@@ -194,7 +194,7 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
         for declaration in (
             "--ordax-concept-ink: #f6f3e7;",
             "--ordax-concept-muted: #cfc6b8;",
-            "--ordax-concept-glass: rgb(20 27 23 / 65%);",
+            "--ordax-concept-glass: rgb(20 27 23 / 85%);",
         ):
             self.assertIn(declaration, tokens)
         high_contrast = tokens[tokens.index('[data-ordax-contrast="high"] {\n  --ordax-concept-muted'):]

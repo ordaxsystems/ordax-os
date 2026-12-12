@@ -6,6 +6,7 @@ import { assertLocalizationPort } from "../../contracts/localization.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.mjs";
 import { resolveRegionalTimeZone } from "../../services/preferences/regional.mjs";
+import { markSurfaceFeedback } from "./surface-feedback.mjs";
 
 const CONTROLLER_PHASES = new Set(["idle", "preparing", "ready", "copying", "exporting"]);
 
@@ -445,7 +446,7 @@ function appendFact(documentObject, list, label, value) {
   list.append(item);
 }
 
-function renderReview(documentObject, container, presentation, localization) {
+function renderReview(documentObject, container, presentation, localization, status) {
   const t = localization.translate;
   const heading = node(documentObject, "div", "ordax-system-section-heading");
   const headingCopy = node(documentObject, "div");
@@ -458,12 +459,14 @@ function renderReview(documentObject, container, presentation, localization) {
   prepare.type = "button";
   prepare.dataset.systemDiagnosticsPrepare = "";
   prepare.disabled = presentation.prepare.disabled;
+  if (presentation.phase === "preparing") prepare.setAttribute("aria-busy", "true");
   actions.append(prepare);
   if (presentation.copy.visible) {
     const copyButton = node(documentObject, "button", "ordax-system-action", presentation.copy.label);
     copyButton.type = "button";
     copyButton.dataset.systemDiagnosticsCopy = "";
     copyButton.disabled = presentation.copy.disabled;
+    if (presentation.phase === "copying") copyButton.setAttribute("aria-busy", "true");
     actions.append(copyButton);
   }
   if (presentation.export.visible) {
@@ -471,6 +474,7 @@ function renderReview(documentObject, container, presentation, localization) {
     exportButton.type = "button";
     exportButton.dataset.systemDiagnosticsExport = "";
     exportButton.disabled = presentation.export.disabled;
+    if (presentation.phase === "exporting") exportButton.setAttribute("aria-busy", "true");
     actions.append(exportButton);
   }
   heading.append(headingCopy, actions);
@@ -480,17 +484,24 @@ function renderReview(documentObject, container, presentation, localization) {
     node(documentObject, "p", "ordax-system-section-copy", t("system.diagnostics.review.policy")),
   );
 
-  if (presentation.action) {
-    const status = node(
-      documentObject,
-      "p",
-      presentation.action.kind === "warning" ? "ordax-system-warning" : "ordax-system-message",
-      presentation.action.text,
+  // The status node is owned by the mount and survives every repaint, so a
+  // copy outcome is a text change inside an existing live region instead of
+  // a brand-new live node inserted already filled (which assistive tech may
+  // never announce). Only a changed outcome rewrites it, so unrelated
+  // repaints do not re-announce the same result.
+  const actionKey = presentation.action
+    ? `${presentation.action.kind}:${presentation.action.text}` : "";
+  if (status.dataset.systemDiagnosticsAction !== actionKey) {
+    status.dataset.systemDiagnosticsAction = actionKey;
+    status.className = presentation.action?.kind === "warning"
+      ? "ordax-system-warning" : "ordax-system-message";
+    markSurfaceFeedback(
+      status,
+      presentation.action?.kind === "warning" ? "attention" : "information",
     );
-    status.setAttribute("role", "status");
-    status.setAttribute("aria-live", "polite");
-    container.append(status);
+    status.textContent = presentation.action?.text ?? "";
   }
+  container.append(status);
 
   if (!presentation.review) {
     container.append(
@@ -634,6 +645,26 @@ export function mountSystemDiagnosticsReview(container, controllerValue, surface
   const localization = lifecycle.localization;
   const documentObject = container.ownerDocument;
   let destroyed = false;
+  const status = node(documentObject, "p", "ordax-system-message");
+  markSurfaceFeedback(status, "information");
+  // Copying disables the focused copy button while it runs; without a
+  // retained intent the repaint drops focus to <body> and the re-enabled
+  // button never gets it back. The intent is cleared the moment the user
+  // deliberately focuses something else.
+  let pendingFocusAction = null;
+  const focusIn = (event) => {
+    if (!pendingFocusAction) return;
+    const dataset = event.target?.dataset;
+    const action = dataset?.systemDiagnosticsPrepare !== undefined
+      ? "prepare"
+      : dataset?.systemDiagnosticsCopy !== undefined
+        ? "copy"
+        : dataset?.systemDiagnosticsExport !== undefined
+          ? "export"
+          : null;
+    if (action !== pendingFocusAction) pendingFocusAction = null;
+  };
+  documentObject.addEventListener("focusin", focusIn);
 
   const render = () => {
     if (destroyed) return;
@@ -646,13 +677,13 @@ export function mountSystemDiagnosticsReview(container, controllerValue, surface
         ? "copy"
         : documentObject.activeElement?.dataset?.systemDiagnosticsExport !== undefined
           ? "export"
-          : null;
+          : pendingFocusAction;
     const presentation = createDiagnosticReviewPresentation(
       stateValue, localization, resolveRegionalTimeZone(preferences?.getSnapshot() ?? {}),
     );
     const section = node(documentObject, "section", "ordax-system-section");
     section.dataset.systemDiagnosticsReview = "";
-    renderReview(documentObject, section, presentation, localization);
+    renderReview(documentObject, section, presentation, localization, status);
     container.replaceChildren(section);
 
     if (focused) {
@@ -662,7 +693,12 @@ export function mountSystemDiagnosticsReview(container, controllerValue, surface
           ? "[data-system-diagnostics-copy]"
           : "[data-system-diagnostics-export]";
       const target = section.querySelector(selector);
-      if (target && !target.disabled) target.focus({ preventScroll: true });
+      if (target && !target.disabled) {
+        pendingFocusAction = null;
+        target.focus({ preventScroll: true });
+      } else {
+        pendingFocusAction = target ? focused : null;
+      }
     }
   };
 
@@ -705,6 +741,7 @@ export function mountSystemDiagnosticsReview(container, controllerValue, surface
       unsubscribeLocalization();
       unsubscribePreferences?.();
       container.removeEventListener("click", click);
+      documentObject.removeEventListener("focusin", focusIn);
       container.replaceChildren();
     },
   });

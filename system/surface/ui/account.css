@@ -238,7 +238,7 @@
   min-width: 0;
   min-height: 44px;
   padding: 0 var(--ordax-space-3);
-  border: 1px solid var(--ordax-border);
+  border: 1px solid var(--ordax-border-strong);
   border-radius: var(--ordax-radius-sm);
   background: var(--ordax-window-bg);
   color: var(--ordax-text);
@@ -367,6 +367,7 @@
 
 .ordax-account-card-value {
   display: block;
+  overflow-wrap: anywhere;
   margin-top: 10px;
   font-size: 1rem;
   font-weight: 600;
@@ -421,7 +422,7 @@
 .ordax-memory-review-content-label textarea {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--ordax-border);
+  border: 1px solid var(--ordax-border-strong);
   border-radius: var(--ordax-radius-sm);
   background: color-mix(in srgb, var(--ordax-window-bg) 88%, transparent);
   color: var(--ordax-text);
@@ -676,7 +677,7 @@
 .ordax-account-registration-legal-links a {
   color: var(--ordax-accent);
   font-size: 0.68rem;
-  text-decoration: none;
+  text-decoration: underline;
 }
 
 .ordax-account-registration-legal-links a:hover,

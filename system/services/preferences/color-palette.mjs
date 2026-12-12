@@ -30,10 +30,26 @@ export function resolveColorAppearance(snapshot) {
   return Object.freeze({ colorTheme: scheme, scheme });
 }
 
-export function selectColorTheme(preferences, value) {
+// The entries one color choice writes. Choosing native keeps the portable
+// light/dark value untouched; choosing light/dark restores the standard
+// palette in the same choice, never as a second observable write.
+export function colorThemeEntries(value) {
   if (!COLOR_THEME_OPTIONS.some(option => option.value === value)) {
     throw new TypeError('Unsupported Surface color theme: ' + String(value));
   }
-  if (value !== 'native') preferences.set(APPEARANCE_PREFERENCE_ID, value);
-  preferences.set(COLOR_PALETTE_PREFERENCE_ID, value === 'native' ? 'native' : 'standard');
+  return value === 'native'
+    ? Object.freeze([[COLOR_PALETTE_PREFERENCE_ID, 'native']])
+    : Object.freeze([
+        [APPEARANCE_PREFERENCE_ID, value],
+        [COLOR_PALETTE_PREFERENCE_ID, 'standard'],
+      ]);
+}
+
+export function selectColorTheme(preferences, value) {
+  const entries = colorThemeEntries(value);
+  if (typeof preferences.setMany === 'function') {
+    preferences.setMany(entries);
+    return;
+  }
+  for (const [preferenceId, entryValue] of entries) preferences.set(preferenceId, entryValue);
 }

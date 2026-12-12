@@ -74,7 +74,7 @@ function action(i){
  if(s==='installed')return btn('Ver detalhes','open',i.id,'quiet');
  return btn(ui.removed.has(i.id)?'Reinstalar':'Instalar','install',i.id,'','download',unavailable());
 }
-function card(i){return `<article class="product-card"><button class="product-open" data-action="open" data-id="${esc(i.id)}" aria-label="Ver detalhes de ${esc(i.name)}">${glyph(i)}<span><small>${esc(kindMeta[i.kind].label)}</small><h3>${esc(i.name)}</h3></span></button><p>${esc(i.tagline)}</p><footer>${tag(itemStatus(i),tone(status(i)))}${action(i)}</footer></article>`;}
+function card(i){return `<article class="product-card"><div class="product-card-head">${glyph(i)}<span><small>${esc(kindMeta[i.kind].label)}</small><h3><button class="product-open" data-action="open" data-id="${esc(i.id)}" aria-label="Ver detalhes de ${esc(i.name)}">${esc(i.name)}</button></h3></span></div><p>${esc(i.tagline)}</p><footer>${tag(itemStatus(i),tone(status(i)))}${action(i)}</footer></article>`;}
 const grid=v=>v.length?`<div class="app-grid">${v.map(card).join('')}</div>`:empty('Nada encontrado por aqui.','Tente outra categoria ou use um termo diferente na busca.',btn('Limpar filtros','clear','','quiet'));
 function row(i){return `<li class="resource-row">${glyph(i)}<button class="resource-name" data-action="open" data-id="${esc(i.id)}"><strong>${esc(i.name)}</strong><small>${esc(kindMeta[i.kind].label)} · ${esc(itemStatus(i))}${currentVersion(i)?` · ${esc(currentVersion(i))}`:''}</small></button>${action(i)}</li>`;}
 function renderNav(){
@@ -116,6 +116,8 @@ function catalogPage(route){
  else if(route==='packages'){values=items.filter(i=>i.kind==='package');controls=tabs([['all','Todos'],['Tema','Temas'],['Idioma','Idiomas'],['Template','Templates']],ui.category,'package-type');values=values.filter(i=>ui.category==='all'||i.packageType===ui.category);}
  return `${head(...copy[route])}<div class="filters">${controls||sortSelect()}</div>${note}<p class="result-count">${values.length} recursos nesta seleção</p>${grid(sorted(values))}`;
 }
+const sectionLabel=route=>sections.find(s=>s.id===route)?.label;
+const returnDestination=()=>ui.returnContext&&(ui.returnContext.query||ui.returnContext.type!=='all')?{label:'Busca',href:ui.returnContext.hash||'#discover'}:{label:sectionLabel(ui.returnContext?.route??ui.returnTo)??'Descobrir',href:ui.returnContext?.hash??'#'+(ui.returnTo??'discover')};
 function collectionPage(){return `${head('COLEÇÃO ORDAX',ui.collection==='daily'?'Um dia com mais espaço.':'Sua próxima ideia começa aqui.','Seleção editorial demonstrativa, organizada por intenção explícita.')}<button class="detail-back" data-action="back">${icon('arrow',15)}Voltar à descoberta</button>${grid(items.filter(i=>i.preview.collection===ui.collection))}`;}
 function searchPage(){const result=sorted(searchCatalog(ui.query,ui.type,items));return `${head('BUSCAR NA LOJA',ui.query?`Resultados para “${ui.query}”`:'Explore por tipo.','Nome, descrição, desenvolvedor, tags e capacidades.')}<div class="filters"><div class="filter-selects"><select id="type" aria-label="Filtrar tipo"><option value="all">Todos os tipos</option>${Object.entries(kindMeta).map(([k,v])=>`<option value="${k}" ${ui.type===k?'selected':''}>${esc(v.plural)}</option>`).join('')}</select>${sortSelect()}</div><button class="text-link" data-action="clear">Limpar busca ${icon('close',14)}</button></div><p class="result-count">${result.length} resultados</p>${grid(result)}`;}
 function library(){
@@ -158,7 +160,7 @@ function details(i){
  const filters=tabs([['overview','Visão geral'],['changes','Atualizações'],['permissions','Permissões'],['info','Informações']],ui.detailTab,'detail-tab');
  const op=state.ops.find(o=>o.itemId===i.id),favorite=state.favorites.includes(i.id);
  const remove=['installed','update-available'].includes(s)&&['app','plugin'].includes(i.kind);
- return `<button class="detail-back" data-action="back">${icon('arrow',16)}Voltar ao catálogo</button><header class="detail-header">${glyph(i,true)}<div class="detail-title">${tag(kindMeta[i.kind].label,p.tone)}<h1>${esc(i.name)}</h1><p>${esc(i.tagline)}</p><span class="publisher">${icon(i.official?'shield':'profiles',14)}${esc(i.developer)}</span></div><div class="detail-header-actions">${action(i)}<button class="icon-button" data-action="favorite" data-id="${esc(i.id)}" aria-label="${favorite?'Remover dos':'Adicionar aos'} favoritos" aria-pressed="${favorite}">${icon('heart',22)}</button></div></header>
+ return `<button class="detail-back" data-action="back">${icon('arrow',16)}Voltar para ${esc(returnDestination().label)}</button><header class="detail-header">${glyph(i,true)}<div class="detail-title">${tag(kindMeta[i.kind].label,p.tone)}<h1>${esc(i.name)}</h1><p>${esc(i.tagline)}</p><span class="publisher">${icon(i.official?'shield':'profiles',14)}${esc(i.developer)}</span></div><div class="detail-header-actions">${action(i)}<button class="icon-button" data-action="favorite" data-id="${esc(i.id)}" aria-label="${favorite?'Remover dos':'Adicionar aos'} favoritos" aria-pressed="${favorite}">${icon('heart',22)}</button></div></header>
  <div class="detail-summary"><div><span>Estado</span><strong>${esc(itemStatus(i))}</strong></div><div><span>Versão</span><strong>${esc(version)}</strong></div><div><span>Tamanho</span><strong>${esc(model?i.artifactSize??'Não comprovado':p.size??'Não informado')}</strong></div><div><span>Tipo</span><strong>${esc(kindMeta[i.kind].label)}</strong></div></div>
  ${op?operationCard(op):''}<div class="detail-layout"><div class="detail-main"><div class="detail-tabs">${filters}</div>${body}</div><aside class="detail-sidebar"><h2>Sua escolha, com contexto.</h2>${facts([['Origem',i.official?'OrdaX · exemplo':'Exemplo ilustrativo'],['Estado',labels[s]],['Instalada',current],['Disponível',version],['Canal',p.channel??'Não informado']])}<p>Valores demonstrativos. A verificação real pertence ao catálogo e ao lifecycle do sistema.</p>${remove?btn('Remover aplicativo','remove',i.id,'quiet','',busy(i)):s==='connected'?btn('Desconectar serviço','disconnect',i.id,'quiet'):''}</aside></div>
  ${remove?`<div class="mobile-detail-remove">${btn('Remover aplicativo','remove',i.id,'quiet','',busy(i))}</div>`:s==='connected'?`<div class="mobile-detail-remove">${btn('Desconectar serviço','disconnect',i.id,'quiet')}</div>`:''}`;
@@ -192,7 +194,12 @@ function render(){
  const openSeen=new Map();const openDetails=new Set([...$('view').querySelectorAll('details')].map(d=>[disclosureKey(d,openSeen),d.open]).filter(([,open])=>open).map(([key])=>key));
  renderNav();renderDock();const i=ui.route==='detail'?find(ui.itemId):null;
  const known=['library','installed','updates'].includes(ui.route)||(i&&['installed','update-available','connected','enabled'].includes(status(i)));const missing=ui.scene==='error'||ui.scene==='loading';
- $('breadcrumb').textContent=ui.query||ui.type!=='all'?'Busca':i?.name??sections.find(s=>s.id===ui.route)?.label??'Coleção';if(!embedded)documentObject.title=`${$('breadcrumb').textContent} · Loja OrdaX`;
+ const searching=ui.query||ui.type!=='all';const currentLabel=searching?'Busca':i?.name??sectionLabel(ui.route)??'Coleção';
+ const trail=[{label:'Loja',href:'#discover'}];
+ if(i&&!searching){const parent=returnDestination();if(parent.label!=='Loja')trail.push(parent);}
+ else if(ui.route==='collection'&&!searching)trail.push({label:'Descobrir',href:'#discover'});
+ $('breadcrumb-trail').innerHTML=trail.map(c=>`<li><a href="${esc(c.href)}">${esc(c.label)}</a></li>`).join('')+`<li><span class="location-slash" aria-hidden="true">/</span><strong id="breadcrumb" aria-current="page">${esc(currentLabel)}</strong></li>`;
+ if(!embedded)documentObject.title=`${currentLabel} · Loja OrdaX`;
  if(ui.scene==='loading'&&!known){$('view').innerHTML=`${head('CATÁLOGO','Preparando suas próximas descobertas.','Estado de carregamento demonstrativo.')}<div class="loading-heading"></div><div class="app-grid">${Array.from({length:6},()=>'<div class="skeleton"></div>').join('')}</div><div class="loading-recovery">${btn('Exibir catálogo','recover','','quiet')}</div>`;return;}
  if(ui.scene==='error'&&!known){$('view').innerHTML=`${head('CATÁLOGO','A Loja precisa de um novo contato.','O catálogo não pôde ser consultado neste cenário demonstrativo.')}${empty('Catálogo indisponível.','Nenhuma disponibilidade ou instalação é inferida dessa falha. Retente a consulta.',btn('Tentar novamente','recover','','','refresh'))}`;return;}
  const body=ui.query||ui.type!=='all'?searchPage():ui.route==='detail'&&i?details(i):ui.route==='discover'?discover():ui.route==='library'?library():ui.route==='installed'?installedPage():ui.route==='updates'?updatesPage():ui.route==='collection'?collectionPage():catalogPage(ui.route);
@@ -243,13 +250,13 @@ function handleAction(act,id){
  const i=find(id);
  if(act==='open'){navigate('detail',id);return;}
  if(act==='back'){
-  const target=ui.returnContext?.hash||`#${ui.returnTo==='detail'?'discover':ui.returnTo}`;
+  const target=ui.route==='collection'?'#discover':ui.returnContext?.hash||`#${ui.returnTo==='detail'?'discover':ui.returnTo}`;
   const distance=routeHistory.backDistance(target);
   if(distance){
    routeHistory.save(snapshotUi());
    if(embedded){const entry=routeHistory.back(distance);localHash=entry.hash;readHash(entry.snapshot);}
    else viewWindow.history.go(-distance);
-  }else navigate(ui.returnTo==='detail'?'discover':ui.returnTo);
+  }else navigate(ui.route==='collection'||ui.returnTo==='detail'?'discover':ui.returnTo);
   return;
  }
  if(act==='clear'){ui.query='';ui.type='all';ui.category='all';ui.platform='all';ui.modelTask='all';$('search').value='';render();return;}

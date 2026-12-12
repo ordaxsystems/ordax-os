@@ -22,7 +22,7 @@
   --ct-line:var(--ordax-concept-line);
   --ct-fill:var(--ordax-concept-fill);
   --ct-fill-strong:var(--ordax-concept-fill-strong);
-  --ct-blur:blur(22px) saturate(140%);
+  --ct-blur:blur(18px) saturate(120%);
   background:var(--ordax-concept-bg);
 }
 

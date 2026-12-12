@@ -19,9 +19,8 @@ import {
   ACCESSIBILITY_TEXT_SCALE_PREFERENCE_ID,
   applyAccessibilityPreferences,
 } from "../../services/preferences/accessibility.mjs";
-import { resolveColorAppearance } from "../../services/preferences/color-palette.mjs";
-import { APPEARANCE_PREFERENCE_ID } from "../../services/preferences/appearance.mjs";
-import { COLOR_PALETTE_PREFERENCE_ID } from "../../services/preferences/color-palette.mjs";
+import { resolveColorAppearance, selectColorTheme } from "../../services/preferences/color-palette.mjs";
+import { createDocumentColorSchemeOwner } from "./color-scheme.mjs";
 import { DISPLAY_SCALE_PREFERENCE_ID } from "../../services/preferences/display.mjs";
 import {
   createDesktopShellMarkup,
@@ -140,7 +139,7 @@ function syncHidden(node, value) {
 // grants, workspace areas or launcher search. Keep those DOM collections
 // mounted; an open preference-choice panel still needs its selection updated.
 function nativeRenderPlan(action, previousLocale, currentLocale, hasPreferenceChoices) {
-  const preferenceOnly = action?.type === "preference.set" && previousLocale === currentLocale;
+  const preferenceOnly = (action?.type === "preference.set" || action?.type === "preference.set-many") && previousLocale === currentLocale;
   const focusedWindow = action?.type === "window.focus";
   const movedWindow = action?.type === "window.move";
   return {
@@ -521,6 +520,7 @@ export function mountSurface(
   }
   documentInstances.add(instanceToken);
   const documentElement = root.ownerDocument.documentElement;
+  const documentColorScheme = createDocumentColorSchemeOwner(documentElement);
   const originalDocumentLanguage = documentElement.getAttribute("lang");
   const originalDocumentDirection = documentElement.getAttribute("dir");
   const preferenceSeed = store ? validatePreferenceRecord(store.load()) : {};
@@ -558,6 +558,10 @@ export function mountSurface(
     },
     set(preferenceId, value) {
       dispatch({ type: "preference.set", preferenceId, value });
+      return state.preferences;
+    },
+    setMany(entries) {
+      dispatch({ type: "preference.set-many", entries });
       return state.preferences;
     },
     subscribe(listener) {
@@ -1258,7 +1262,7 @@ export function mountSurface(
 
   const render = (action = null, previousLocale = null, previousActiveWindowId = null) => {
     const currentLocale = localization.getLocale();
-    const unchangedLocalePreference = action?.type === "preference.set" && previousLocale === currentLocale;
+    const unchangedLocalePreference = (action?.type === "preference.set" || action?.type === "preference.set-many") && previousLocale === currentLocale;
     const hasPreferenceChoices = unchangedLocalePreference
       && getActiveArea(state).windows.some((windowState) =>
         catalog.get(windowState.appId)?.panels?.some((panel) => panel.kind === "preference-choice"),
@@ -1267,6 +1271,7 @@ export function mountSurface(
     syncDocumentLocaleProfile(documentElement, localization);
     syncDesktopShellLocalization(root, localization);
     const appearance = resolveColorAppearance(state.preferences);
+    documentColorScheme.apply(appearance);
     syncDataset(root, "ordaxTheme", appearance.scheme);
     syncDataset(root, "theme", appearance.colorTheme);
     syncDataset(root, "ordaxPalette", appearance.colorTheme === "native" ? "native" : "standard");
@@ -1371,7 +1376,7 @@ export function mountSurface(
         }
       } catch { /* invalid external record: this instance's save repairs it */ }
     }
-    if (store && (action?.type === "preference.set" || action?.type === "workspace.presentation")) {
+    if (store && (action?.type === "preference.set" || action?.type === "preference.set-many" || action?.type === "workspace.presentation")) {
       try {
         const record = validatePreferenceRecord(store.load());
         const json = canonicalRecordJson(record);
@@ -1391,7 +1396,7 @@ export function mountSurface(
     }
     const previousState = state;
     const previousPreferences = state.preferences;
-    const previousLocale = action?.type === "preference.set" ? localization.getLocale() : null;
+    const previousLocale = action?.type === "preference.set" || action?.type === "preference.set-many" ? localization.getLocale() : null;
     const previousActiveWindowId = action?.type === "window.focus" ? getActiveArea(state).activeWindowId : null;
     const next = reduceSurfaceState(state, action, catalog);
     if (next === state) return;
@@ -1629,10 +1634,8 @@ export function mountSurface(
     if (themeToggle) {
       const appearance = resolveColorAppearance(state.preferences);
       const nextScheme = appearance.scheme === "dark" ? "light" : "dark";
-      dispatch({ type: "preference.set", preferenceId: APPEARANCE_PREFERENCE_ID, value: nextScheme });
-      if (state.preferences[COLOR_PALETTE_PREFERENCE_ID] === "native") {
-        dispatch({ type: "preference.set", preferenceId: COLOR_PALETTE_PREFERENCE_ID, value: "standard" });
-      }
+      // Same owner as Settings: one atomic choice, palette included.
+      selectColorTheme(preferences, nextScheme);
       return;
     }
 
@@ -2108,6 +2111,7 @@ export function mountSurface(
       preferencePersistence.dispose();
       preferenceListeners.clear();
       renderListeners.clear();
+      documentColorScheme.restore();
       delete root.dataset.ordaxTheme;
       delete root.dataset.ordaxContrast;
       delete root.dataset.ordaxMotion;

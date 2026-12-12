@@ -13,7 +13,7 @@ export function AppIcon({ icon: Icon, tone }: { icon: LucideIcon; tone: IconTone
   return <span className="app-icon" data-tone={tone}><Icon aria-hidden="true"/></span>;
 }
 export function WindowAppIcon({ title }: { title: string }) { const Icon = getWindowIcon(title); return <Icon aria-hidden="true"/>; }
-export function Avatar() { const { displayName, initials } = useWebAccount(); return <span className="avatar" aria-label={isolateDisplayText(displayName)}>{initials ? isolateDisplayText(initials) : <UserRound aria-hidden="true"/>}</span>; }
+export function Avatar() { const { displayName, initials } = useWebAccount(); return <span className="avatar" role="img" aria-label={isolateDisplayText(displayName)}>{initials ? isolateDisplayText(initials) : <UserRound aria-hidden="true"/>}</span>; }
 export function Panel({ title, action, actionControl, onAction, children, className = '' }: { title: string; action?: ReactNode; actionControl?: ReactNode; onAction?: () => void; children: ReactNode; className?: string }) {
   return <section className={`os-panel ${className}`}><div className="panel-heading"><h2>{title}</h2>{actionControl ?? (action && <Button variant="ghost" className="panel-action" onClick={onAction}>{action}</Button>)}</div>{children}</section>;
 }

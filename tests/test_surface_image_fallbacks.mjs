@@ -24,8 +24,11 @@ test("every Surface img carries alt text (empty only when decorative)", async ()
   ];
   let images = 0;
   for (const file of files) {
+    // The AssetImage owner forwards the caller's alt through props; its
+    // call sites below are where alt is declared and checked.
+    if (file.endsWith("components/asset-image.tsx")) continue;
     const text = await read(file);
-    for (const match of text.matchAll(/<img\b[^>]*>/g)) {
+    for (const match of text.matchAll(/<(?:img|AssetImage)\b[^>]*>/g)) {
       images += 1;
       assert.match(match[0], /\balt=/, `${file}: img without alt: ${match[0].slice(0, 120)}`);
     }
@@ -33,11 +36,16 @@ test("every Surface img carries alt text (empty only when decorative)", async ()
   assert.ok(images >= 15, `img inventory shrank: ${images}`);
 });
 
-test("data-driven space cover is removed when it fails to load", async () => {
+test("data-driven space cover falls back when it fails to load", async () => {
   const mount = await read("system/surface/ui/spaces/presentation/mount.mjs");
-  assert.match(mount, /md-spaces-hero-cover/);
-  assert.match(mount, /addEventListener\('error'/);
-  assert.match(mount, /removeEventListener\('error'/);
+  const view = await read("system/surface/ui/spaces/presentation/view.mjs");
+  const owner = await read("system/surface/ui/asset-fallback.mjs");
+  assert.match(view, /data-asset-host[^>]*md-spaces-hero/);
+  assert.match(view, /md-spaces-hero-cover/);
+  assert.match(mount, /watchAssetImages\(page\)/);
+  assert.match(mount, /assetImages\.destroy\(\)/);
+  assert.match(owner, /addEventListener\('error', onError, true\)/);
+  assert.match(owner, /removeEventListener\('error', onError, true\)/);
 });
 
 test("account avatar falls back to a monogram when the name is empty", async () => {
@@ -45,13 +53,15 @@ test("account avatar falls back to a monogram when the name is empty", async () 
   assert.match(account, /displayName\.trim\(\)\.slice\(0, 1\)\.toLocaleUpperCase\(\) \|\| "O"/);
 });
 
-test("intelligence photos hide on load failure and the lightbox reserves size", async () => {
+test("intelligence photos use the asset-failure owner and reserve size", async () => {
   const results = await read(
     "system/surface/workspace/components/intelligence/results.tsx",
   );
-  assert.match(results, /hideBrokenImage/);
-  for (const match of results.matchAll(/<img\b[^>]*>/g)) {
-    assert.match(match[0], /onError=\{hideBrokenImage\}/, match[0].slice(0, 120));
+  assert.doesNotMatch(results, /<img\b/, "raw img bypasses AssetImage");
+  const images = [...results.matchAll(/<AssetImage\b[^>]*>/g)];
+  assert.ok(images.length >= 7, `AssetImage inventory shrank: ${images.length}`);
+  for (const match of images) {
+    assert.match(match[0], /\balt=/, match[0].slice(0, 120));
     assert.match(match[0], /\bwidth=/, match[0].slice(0, 120));
     assert.match(match[0], /\bheight=/, match[0].slice(0, 120));
   }

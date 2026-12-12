@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { AssetImage } from '@/components/asset-image';
 import { Clock3, Users, Flame, ShoppingCart, Heart, ChevronLeft, ChevronRight, X, Maximize2, ZoomIn, ZoomOut, FileText, AlertTriangle, CheckCircle2, FileCode2, Lightbulb, ArrowUpRight, Check, Circle, Loader2, ShieldAlert, Unplug, LayoutGrid, Rows3 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { documentContent, galleryCaptions, missionContent, projectContent, recipeContent, recipeIngredients, reportContent, scaleQty, type MissionState, type ProjectFinding, type ResultEntry } from '@/lib/intelligence/demo';
@@ -8,10 +9,27 @@ import sal2 from '@/assets/demo-salvador-2.jpg';
 import sal3 from '@/assets/demo-salvador-3.jpg';
 import landscape from '@/assets/ordax-landscape.jpg';
 
-function Tabs({ items, value, onChange, label }: { items: string[]; value: string; onChange: (v: string) => void; label: string }) {
-  return <div className="oi-tabs" role="tablist" aria-label={label}>{items.map(i => <button type="button" role="tab" aria-selected={value === i} key={i} onClick={() => onChange(i)}>{i}</button>)}</div>;
+function Tabs({ items, value, onChange, label, children }: { items: string[]; value: string; onChange: (v: string) => void; label: string; children: ReactNode }) {
+  const baseId = useId().replace(/:/g, '');
+  const tabId = (index: number) => `${baseId}-tab-${index}`;
+  const selectedIndex = Math.max(0, items.indexOf(value));
+  // APG tabs pattern: one tab in the tab order (roving tabindex),
+  // Left/Right/Home/End move and activate, panel labelled by its tab.
+  function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = items.length - 1;
+    const next = event.key === 'ArrowRight' ? (index + 1) % items.length
+      : event.key === 'ArrowLeft' ? (index - 1 + items.length) % items.length
+      : event.key === 'Home' ? 0
+      : event.key === 'End' ? last
+      : null;
+    if (next === null) return;
+    event.preventDefault();
+    onChange(items[next]!);
+    (event.currentTarget.parentElement?.children[next] as HTMLElement | undefined)?.focus();
+  }
+  const panelId = `${baseId}-panel`;
+  return <><div className="oi-tabs" role="tablist" aria-label={label}>{items.map((item, index) => <button type="button" role="tab" id={tabId(index)} aria-selected={value === item} aria-controls={panelId} tabIndex={index === selectedIndex ? 0 : -1} key={item} onClick={() => onChange(item)} onKeyDown={event => onKeyDown(event, index)}>{item}</button>)}</div><div role="tabpanel" id={panelId} aria-labelledby={tabId(selectedIndex)}>{children}</div></>;
 }
-function hideBrokenImage(event: { currentTarget: HTMLImageElement }) { event.currentTarget.style.visibility = 'hidden'; }
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) { return <section className={`oi-card ${className}`}>{children}</section>; }
 export function DemoTag() { return <span className="oi-demo-tag">Demonstração · dados fictícios</span>; }
 
@@ -21,16 +39,16 @@ function Recipe({ entry, onPrompt }: { entry: ResultEntry; onPrompt: (p: string)
   const r = entry.recipe ?? { servings: 6, shopping: false };
   const [checked, setChecked] = useState<string[]>([]);
   return <div className="oi-recipe">
-    <img onError={hideBrokenImage} className="oi-recipe-photo" src={recipeImg} alt="Fatias de bolo salgado de atum" width={1024} height={768}/>
+    <AssetImage className="oi-recipe-photo" src={recipeImg} alt="Fatias de bolo salgado de atum" width={1024} height={768}/>
     <div className="oi-recipe-body">
       <h2>Bolo salgado de atum</h2>
       <div className="oi-chips"><span><Clock3/>{recipeContent.time}</span><span aria-live="polite"><Users/>{r.servings} porções</span><span><Flame/>{recipeContent.difficulty}</span></div>
       <p className="oi-lead">{recipeContent.lead}</p>
-      <Card><Tabs label="Seções da receita" items={['Ingredientes', 'Modo de preparo', 'Dicas', 'Variações']} value={tab} onChange={setTab}/>
+      <Card><Tabs label="Seções da receita" items={['Ingredientes', 'Modo de preparo', 'Dicas', 'Variações']} value={tab} onChange={setTab}>
         {tab === 'Ingredientes' && <ul className="oi-ingredients">{recipeIngredients.map(i => <li key={i.unit}>{scaleQty(i.qty, r.servings)} {i.unit}</li>)}<li>{recipeContent.extraIngredient}</li></ul>}
         {tab === 'Modo de preparo' && <ol className="oi-steps">{recipeContent.steps.map(s => <li key={s}>{s}</li>)}</ol>}
         {tab === 'Dicas' && <p className="oi-text">{recipeContent.tip}</p>}
-        {tab === 'Variações' && <p className="oi-text">{recipeContent.variation}</p>}
+        {tab === 'Variações' && <p className="oi-text">{recipeContent.variation}</p>}</Tabs>
       </Card>
       {r.shopping && <Card className="oi-shopping"><h3><ShoppingCart/>Lista de compras · {r.servings} porções</h3><ul>{recipeIngredients.map(i => <li key={i.shop}><label><input type="checkbox" checked={checked.includes(i.shop)} onChange={() => setChecked(c => c.includes(i.shop) ? c.filter(x => x !== i.shop) : [...c, i.shop])}/>{i.shop}</label></li>)}</ul></Card>}
       <div className="oi-actions">
@@ -49,15 +67,26 @@ function Gallery() {
   const [i, setI] = useState(0);
   const [mode, setMode] = useState<'destaque' | 'grade'>('destaque');
   const [zoom, setZoom] = useState<number | null>(null);
+  const zoomOpener = useRef<HTMLElement | null>(null);
+  const openZoom = (index: number, event: { currentTarget: HTMLElement }) => { zoomOpener.current = event.currentTarget; setZoom(index); };
+  const closeZoom = () => { setZoom(null); zoomOpener.current?.focus(); };
   const go = (d: number) => setI(v => (v + d + photos.length) % photos.length);
-  return <div className="oi-gallery">
+  const onKeys = (e: import('react').KeyboardEvent) => {
+    if (zoom !== null || e.altKey || e.ctrlKey || e.metaKey) return;
+    const rtl = document.documentElement.dir === 'rtl';
+    if (e.key === 'ArrowRight') { e.preventDefault(); go(rtl ? -1 : 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(rtl ? 1 : -1); }
+    else if (e.key === 'Home') { e.preventDefault(); setI(0); }
+    else if (e.key === 'End') { e.preventDefault(); setI(photos.length - 1); }
+  };
+  return <div className="oi-gallery" role="group" aria-roledescription="carrossel" aria-label="Imagens de Salvador" onKeyDown={onKeys}>
     <div className="oi-row-head"><h2>Imagens de Salvador</h2><div className="oi-seg"><Button size="icon" variant="ghost" aria-label="Modo destaque" aria-pressed={mode === 'destaque'} onClick={() => setMode('destaque')}><Rows3/></Button><Button size="icon" variant="ghost" aria-label="Modo grade" aria-pressed={mode === 'grade'} onClick={() => setMode('grade')}><LayoutGrid/></Button></div></div>
     {mode === 'destaque' ? <>
-      <div className="oi-hero-photo"><img onError={hideBrokenImage} src={photos[i]!.src} alt={photos[i]!.alt} width={photos[i]!.w} height={photos[i]!.h}/><Button size="icon" variant="secondary" className="oi-nav-l" aria-label="Imagem anterior" onClick={() => go(-1)}><ChevronLeft/></Button><Button size="icon" variant="secondary" className="oi-nav-r" aria-label="Próxima imagem" onClick={() => go(1)}><ChevronRight/></Button><Button size="icon" variant="secondary" className="oi-zoom" aria-label="Ampliar imagem" onClick={() => setZoom(i)}><Maximize2/></Button><span className="oi-caption">{photos[i]!.alt}</span></div>
-      <div className="oi-thumbs">{photos.map((p, k) => <button type="button" key={p.alt} aria-label={`Ver ${p.alt}`} aria-current={k === i} onClick={() => setI(k)}><img onError={hideBrokenImage} src={p.src} alt="" loading="lazy" width={p.w} height={p.h}/></button>)}</div>
-    </> : <div className="oi-grid">{photos.map((p, k) => <button type="button" key={p.alt} onClick={() => setZoom(k)} aria-label={`Ampliar ${p.alt}`}><img onError={hideBrokenImage} src={p.src} alt="" loading="lazy" width={p.w} height={p.h}/></button>)}</div>}
+      <div className="oi-hero-photo"><AssetImage src={photos[i]!.src} alt={photos[i]!.alt} width={photos[i]!.w} height={photos[i]!.h}/><Button size="icon" variant="secondary" className="oi-nav-l" aria-label="Imagem anterior" onClick={() => go(-1)}><ChevronLeft/></Button><Button size="icon" variant="secondary" className="oi-nav-r" aria-label="Próxima imagem" onClick={() => go(1)}><ChevronRight/></Button><Button size="icon" variant="secondary" className="oi-zoom" aria-label="Ampliar imagem" onClick={event => openZoom(i, event)}><Maximize2/></Button><span className="oi-caption" aria-hidden="true">{photos[i]!.alt} · {i + 1}/{photos.length}</span><span className="sr-only" role="status">{photos[i]!.alt} — {i + 1}/{photos.length}</span></div>
+      <div className="oi-thumbs">{photos.map((p, k) => <button type="button" key={p.alt} aria-label={`Ver ${p.alt} (${k + 1}/${photos.length})`} aria-current={k === i ? true : undefined} onClick={() => setI(k)}><AssetImage src={p.src} alt="" loading="lazy" width={p.w} height={p.h}/></button>)}</div>
+    </> : <div className="oi-grid">{photos.map((p, k) => <button type="button" key={p.alt} onClick={event => openZoom(k, event)} aria-label={`Ampliar ${p.alt} (${k + 1}/${photos.length})`} aria-current={k === i ? true : undefined}><AssetImage src={p.src} alt="" loading="lazy" width={p.w} height={p.h}/></button>)}</div>}
     <p className="oi-note"><Unplug/>Imagens ilustrativas da demonstração; busca na Web não conectada.</p>
-    {zoom !== null && <div className="oi-lightbox" role="dialog" aria-modal="true" aria-label={photos[zoom]!.alt} onClick={() => setZoom(null)} onKeyDown={e => e.key === 'Escape' && setZoom(null)}><img onError={hideBrokenImage} src={photos[zoom]!.src} alt={photos[zoom]!.alt} width={photos[zoom]!.w} height={photos[zoom]!.h}/><Button autoFocus size="icon" variant="secondary" aria-label="Fechar imagem ampliada" onClick={() => setZoom(null)}><X/></Button></div>}
+    {zoom !== null && <div className="oi-lightbox" role="dialog" aria-modal="true" aria-label={`${photos[zoom]!.alt} (${zoom + 1}/${photos.length})`} onClick={closeZoom} onKeyDown={e => { if (e.key === 'Escape') closeZoom(); else if (e.key === 'Tab') { e.preventDefault(); e.currentTarget.querySelector('button')?.focus(); } }}><AssetImage src={photos[zoom]!.src} alt={photos[zoom]!.alt} width={photos[zoom]!.w} height={photos[zoom]!.h}/><Button autoFocus size="icon" variant="secondary" aria-label="Fechar imagem ampliada" onClick={closeZoom}><X/></Button></div>}
   </div>;
 }
 
@@ -68,9 +97,9 @@ function Report() {
   const max = Math.max(...days);
   return <div className="oi-report">
     <div className="oi-kpis">{reportContent.kpis.map(k => <Card key={k.label}><strong>{k.value}</strong><span>{k.label}</span><em>{k.delta}</em></Card>)}</div>}
-    <Card><div className="oi-row-head"><h3>Vendas diárias</h3><Tabs label="Visualização" items={['Gráfico', 'Tabela']} value={view} onChange={setView}/></div>
-      {view === 'Gráfico' ? <div className="oi-bars" role="img" aria-label="Gráfico de vendas diárias fictícias" onMouseLeave={() => setHover(null)}>{days.map((d, k) => <button type="button" key={k} style={{ height: `${(d / max) * 100}%` }} className={hover === k ? 'on' : ''} onMouseEnter={() => setHover(k)} onFocus={() => setHover(k)} onClick={() => setHover(k)} onBlur={() => setHover(null)} aria-label={`Dia ${k + 1}: R$ ${d * 80}`}/>)}{hover !== null && <span className="oi-tip" style={{ left: `${(hover / days.length) * 100}%` }}>R$ {days[hover]! * 80}<small>dia {hover + 1}</small></span>}</div>
-        : <table className="oi-table"><thead><tr><th>Dia</th><th>Pedidos</th><th>Receita</th></tr></thead><tbody>{days.slice(-7).map((d, k) => <tr key={k}><td>{24 + k}</td><td>{d}</td><td>R$ {d * 80}</td></tr>)}</tbody></table>}
+    <Card><div className="oi-row-head"><h3>Vendas diárias</h3></div><Tabs label="Visualização" items={['Gráfico', 'Tabela']} value={view} onChange={setView}>
+      {view === 'Gráfico' ? <div className="oi-bars" role="group" aria-label="Gráfico de vendas diárias fictícias" onMouseLeave={() => setHover(null)}>{days.map((d, k) => <button type="button" key={k} style={{ height: `${(d / max) * 100}%` }} className={hover === k ? 'on' : ''} onMouseEnter={() => setHover(k)} onFocus={() => setHover(k)} onClick={() => setHover(k)} onBlur={() => setHover(null)} aria-label={`Dia ${k + 1}: R$ ${d * 80}`}/>)}{hover !== null && <span className="oi-tip" style={{ left: `${(hover / days.length) * 100}%` }}>R$ {days[hover]! * 80}<small>dia {hover + 1}</small></span>}</div>
+        : <table className="oi-table"><thead><tr><th>Dia</th><th>Pedidos</th><th>Receita</th></tr></thead><tbody>{days.slice(-7).map((d, k) => <tr key={k}><td>{24 + k}</td><td>{d}</td><td>R$ {d * 80}</td></tr>)}</tbody></table>}</Tabs>
     </Card>
     <Card><h3>Principais produtos</h3>{reportContent.products.map(p => <div className="oi-meter" key={p.name}><span>{p.name}</span><i><b style={{ width: `${p.share}%` }}/></i><small>{p.share}%</small></div>)}</Card>
   </div>;
@@ -84,7 +113,7 @@ function DocumentView() {
     <div className="oi-doc-viewer">
       <div className="oi-doc-pages">{[1, 2, 3].map(p => <button type="button" key={p} aria-current={page === p} aria-label={`Página ${p}`} onClick={() => setPage(p)}><span>{p}</span></button>)}</div>
       <div className="oi-doc-canvas"><div className="oi-doc-tools"><Button size="icon" variant="ghost" aria-label="Diminuir zoom" onClick={() => setZoom(z => Math.max(50, z - 25))}><ZoomOut/></Button><span>{zoom}%</span><Button size="icon" variant="ghost" aria-label="Aumentar zoom" onClick={() => setZoom(z => Math.min(200, z + 25))}><ZoomIn/></Button></div>
-        <div className="oi-doc-sheet" style={{ transform: `scale(${zoom / 100})` }}>{page === 1 ? <><img onError={hideBrokenImage} src={landscape} alt="" width={1920} height={640}/><h4>Relatório Financeiro 2024</h4><p>OrdaX · documento fictício</p></> : <><h4>Página {page}</h4>{[1, 2, 3, 4, 5, 6].map(l => <i key={l}/>)}</>}</div>
+        <div className="oi-doc-sheet" style={{ transform: `scale(${zoom / 100})` }}>{page === 1 ? <><AssetImage src={landscape} alt="" width={1920} height={640}/><h4>Relatório Financeiro 2024</h4><p>OrdaX · documento fictício</p></> : <><h4>Página {page}</h4>{[1, 2, 3, 4, 5, 6].map(l => <i key={l}/>)}</>}</div>
       </div>
     </div>
     <div className="oi-doc-side"><Card><h3><FileText/>Resumo do documento</h3><p className="oi-text">{documentContent.summary}</p>{more && <ul className="oi-list">{documentContent.details.map(d => <li key={d}>{d}</li>)}</ul>}<Button variant="outline" size="sm" onClick={() => setMore(v => !v)}>{more ? 'Ocultar detalhes' : 'Ver análise completa'}</Button></Card>
@@ -97,8 +126,8 @@ function Project({ onOpen }: { onOpen?: (() => void) | undefined }) {
   const icons: Record<ProjectFinding['icon'], typeof FileCode2> = { code: FileCode2, warn: AlertTriangle, ok: CheckCircle2, idea: Lightbulb };
   const items = projectContent;
   return <div className="oi-project">
-    <div className="oi-project-cover"><img onError={hideBrokenImage} src={sal1} alt="Prévia do projeto Bay of All Saints" width={1280} height={768}/><div><strong>Bay of All Saints</strong><span>Unreal Engine 5 · projeto fictício</span></div></div>
-    <Card><Tabs label="Análise do projeto" items={Object.keys(items)} value={tab} onChange={setTab}/><ul className="oi-findings">{items[tab]!.map(it => { const Icon = icons[it.icon]; return <li key={it.title} className={it.tone}><Icon/><div><strong>{it.title}</strong><span>{it.sub}</span></div></li>; })}</ul></Card>
+    <div className="oi-project-cover"><AssetImage src={sal1} alt="Prévia do projeto Bay of All Saints" width={1280} height={768}/><div><strong>Bay of All Saints</strong><span>Unreal Engine 5 · projeto fictício</span></div></div>
+    <Card><Tabs label="Análise do projeto" items={Object.keys(items)} value={tab} onChange={setTab}><ul className="oi-findings">{items[tab]!.map(it => { const Icon = icons[it.icon]; return <li key={it.title} className={it.tone}><Icon/><div><strong>{it.title}</strong><span>{it.sub}</span></div></li>; })}</ul></Tabs></Card>
     <div className="oi-actions">{onOpen && <Button onClick={onOpen}>Abrir interface do Studio<ArrowUpRight/></Button>}</div>
     <p className="oi-note"><Unplug/>Registro de projetos e Runtime não conectados — análise ilustrativa.</p>
   </div>;

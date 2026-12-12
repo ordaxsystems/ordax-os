@@ -4,7 +4,7 @@
   font-weight:100 900;
   font-display:swap;
   src:url('../../../../ui/fonts/inter-latin-wght-normal.woff2') format('woff2');
-  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD
 }
 *{
   box-sizing:border-box
@@ -12,10 +12,14 @@
 body{
   margin:0;
   background:var(--md-canvas);
+  accent-color:var(--md-accent);
   color:var(--md-ink)
 }
 button,input,select{
   font:inherit
+}
+input,textarea,[contenteditable]{
+  caret-color:currentColor
 }
 button,a{
   -webkit-tap-highlight-color:transparent
@@ -206,8 +210,25 @@ main:focus{
   font-size:0.6875rem;
   white-space:nowrap
 }
-.location>span{
-  color:var(--md-muted)
+.location ol{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  margin:0;
+  padding:0;
+  list-style:none
+}
+.location li{
+  display:flex;
+  align-items:center;
+  gap:12px
+}
+.location a{
+  color:var(--md-muted);
+  text-decoration:none
+}
+.location a:hover{
+  text-decoration:underline
 }
 .location strong{
   font-weight:500
@@ -222,7 +243,7 @@ main:focus{
   margin-left:auto;
   width:min(400px,50%);
   height:40px;
-  border:1px solid var(--md-border);
+  border:1px solid var(--md-border-strong);
   border-radius:8px;
   background:var(--md-surface);
   padding:0 12px;
@@ -402,7 +423,7 @@ main{
   border-radius:5px;
   padding:4px 7px;
   background:var(--md-subtle);
-  color:var(--md-muted);
+  color:color-mix(in srgb,var(--md-muted) 82%,var(--md-ink));
   white-space:normal
 }
 .tag.sage{
@@ -501,6 +522,7 @@ main{
 }
 .feature-art{
   position:absolute;
+  pointer-events:none;
   right:25px;
   bottom:-26px;
   display:flex;
@@ -628,26 +650,32 @@ main{
   min-width:0;
   transition:border-color var(--md-duration)
 }
-.product-card:hover{
+.product-card:is(:hover,:focus-within){
   border-color:var(--md-border-strong)
 }
-.product-open{
+.product-card-head{
   display:flex;
   align-items:center;
   gap:14px;
+  min-width:0
+}
+.product-card-head>span{
+  min-width:0
+}
+.product-open{
   text-align:left;
   padding:0;
   background:transparent;
   color:var(--md-ink);
-  width:100%
+  overflow-wrap:anywhere
 }
-.product-open h3{
+.product-card h3{
   font-size:0.9375rem;
   font-weight:550;
   letter-spacing:-.025em;
   line-height:1.4
 }
-.product-open small{
+.product-card-head small{
   font-size:0.5625rem;
   letter-spacing:.09em;
   color:var(--md-muted);
@@ -828,7 +856,7 @@ main{
 .filter-selects select,
 .filters > select{
   min-height:36px;
-  border:1px solid var(--md-border);
+  border:1px solid var(--md-border-strong);
   border-radius:7px;
   background:var(--md-surface);
   padding:9px 12px;
@@ -987,6 +1015,7 @@ main{
   color:var(--md-muted);
   border-bottom:2px solid transparent
 }
+.detail-tabs button:focus-visible{outline-offset:-2px}
 .detail-tabs button[aria-pressed=true]{
   color:var(--md-accent);
   border-color:var(--md-accent);
@@ -1434,6 +1463,7 @@ main{
 }
 #toast{
   position:fixed;
+  pointer-events:none;
   right:26px;
   bottom:90px;
   background:var(--md-rail);
@@ -1451,6 +1481,7 @@ main{
 }
 #toast[hidden]{display:none}
 #toast-dismiss{
+  pointer-events:auto;
   background:none;
   border:0;
   color:inherit;
@@ -1608,7 +1639,10 @@ dialog .permission-list li{
   .topbar{
     padding-inline:24px
   }
-  .location-slash,.location>span:first-child{
+  .location li:not(:last-child){
+    display:none
+  }
+  .location-slash{
     display:none
   }
   .global-search{
@@ -1818,7 +1852,7 @@ dialog .permission-list li{
     justify-content:end;
     gap:14px
   }
-  .product-open h3{
+  .product-card h3{
     font-size:1rem
   }
   .section{
@@ -2185,4 +2219,34 @@ dialog .permission-list li{
   .presentation-scroll[data-embedded="true"] .preview-strip {flex-wrap:wrap;}
   .presentation-scroll[data-embedded="true"] .global-search {flex-basis:100%;}
   .presentation-scroll[data-embedded="true"] .preview-strip>div {margin-left:auto;}
+}
+
+/* Checkbox/radio owner (standalone sheet): same floor as the token owners. */
+input[type="checkbox"],
+input[type="radio"]{
+  width:1.125rem;height:1.125rem;flex-shrink:0;margin:0;
+  accent-color:var(--md-accent);cursor:pointer
+}
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled{cursor:not-allowed}
+
+/* Cursor-affordance rule: one owner per sheet, never per control class.
+   Enabled interactive elements are pointer, text entry is text, a busy
+   region is progress, and disabled or aria-disabled is not-allowed — the
+   same state never reads as default in one panel and not-allowed in
+   another, and a new button never falls back to the host arrow. */
+[aria-busy="true"] {
+  cursor: progress;
+}
+
+:is(input:not([type]), input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="url"], input[type="tel"], input[type="number"], textarea, [contenteditable="true"]):not(:disabled) {
+  cursor: text;
+}
+
+:is(button, a[href], summary, label[for], select, input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"], [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"]):not(:disabled):not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+:is(button, a[href], summary, label[for], select, input, textarea, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="switch"]):is(:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
 }

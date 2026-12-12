@@ -108,6 +108,21 @@ export function createSurfaceBootScreen(documentObject = globalThis.document) {
     fail(message = "OrdaX") {
       if (finished) return false;
       const text = String(message ?? "").trim() || "OrdaX";
+      // If the linked sheets are what failed, the boot screen itself is
+      // unstyled: apply the critical cover inline so the named failure
+      // stays readable instead of leaving unstyled controls visible.
+      // When the sheets loaded, computed position is already fixed and
+      // the themed sheet keeps full authority.
+      try {
+        const view = element.ownerDocument?.defaultView;
+        if (view && view.getComputedStyle(element).position !== "fixed") {
+          Object.assign(element.style, {
+            position: "fixed", inset: "0", zIndex: "10000", display: "grid",
+            placeItems: "center", background: "#f4f2ed", color: "#1c1a17",
+            fontFamily: "system-ui, sans-serif", textAlign: "center",
+          });
+        }
+      } catch { /* the named failure below still applies */ }
       element.removeAttribute("role");
       element.removeAttribute("aria-live");
       element.setAttribute("aria-busy", "false");

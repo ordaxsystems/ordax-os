@@ -159,6 +159,7 @@ import { mountPowerControls } from "../../surface/ui/power-controls.mjs";
 import { mountSurface } from "../../surface/ui/surface.mjs";
 import { installFileDropGuard } from "../../surface/ui/file-drop-guard.mjs";
 import { createSurfaceBootScreen } from "../../surface/ui/boot-screen.mjs";
+import { ensureStylesheetsLoaded } from "../../surface/ui/stylesheet-load.mjs";
 import { createNativeFirstRunCursor } from "../../adapters/native/first-run-cursor.mjs";
 import { mountLocalSessionLock } from "../../surface/ui/local-session-lock.mjs";
 // Screens outside the first paint load lazily (see lazy-screens.mjs):
@@ -233,6 +234,13 @@ let assistantPendingBootstrap = null;
 const bootText = (messageId) => translateSurfaceMessage(bootLocale, messageId);
 
 async function start() {
+  // A stylesheet that failed to load must never mount a half-styled Surface
+  // whose controls lie; retry once in cascade position, then fail closed
+  // through the boot screen below.
+  const stylesheets = await ensureStylesheetsLoaded(document);
+  if (stylesheets.failed.length > 0) {
+    throw new Error(`Surface stylesheet failed to load: ${stylesheets.failed.join(", ")}`);
+  }
   let externalAppRefresh = null;
   let deferredExternalAppRefresh = false;
   let initialStoreCurrentPass = true;

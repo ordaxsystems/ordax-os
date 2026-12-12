@@ -9,6 +9,7 @@ import { assertAppRuntimeCatalog, defaultAppRuntimeCatalog } from "../../apps/ru
 import {
   recoverPreferenceSnapshot,
   setPreferenceValue,
+  setPreferenceValues,
 } from "../../services/preferences/catalog.mjs";
 import {
   LAST_PRESENTATION_PREFERENCE_ID,
@@ -398,14 +399,15 @@ export function reduceSurfaceState(state, action, appCatalog = defaultAppRuntime
         activeWindowId: null,
       }), { launcherOpen: false });
     }
-    case "preference.set": {
-      let preferences = setPreferenceValue(
-        state.preferences,
-        action.preferenceId,
-        action.value
-      );
+    case "preference.set":
+    case "preference.set-many": {
+      const entries = action.type === "preference.set-many"
+        ? action.entries
+        : [[action.preferenceId, action.value]];
+      let preferences = setPreferenceValues(state.preferences, entries);
       // Choosing "last" starts from the view the user is in right now.
-      if (action.preferenceId === STARTUP_PRESENTATION_PREFERENCE_ID && remembersLastPresentation(preferences)) {
+      if (entries.some(([preferenceId]) => preferenceId === STARTUP_PRESENTATION_PREFERENCE_ID)
+        && remembersLastPresentation(preferences)) {
         preferences = setPreferenceValue(preferences, LAST_PRESENTATION_PREFERENCE_ID, state.presentation);
       }
       return preferences === state.preferences

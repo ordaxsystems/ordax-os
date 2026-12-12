@@ -83,3 +83,21 @@ export function setPreferenceValue(snapshot, preferenceId, value) {
   if (snapshot[preferenceId] === validated) return snapshot;
   return Object.freeze({ ...snapshot, [preferenceId]: validated });
 }
+
+// One user choice that spans several preferences applies as one snapshot:
+// every value validates before any of them lands, so a rejected entry
+// leaves the previous snapshot untouched instead of half-applied.
+export function setPreferenceValues(snapshot, entries) {
+  const validated = [];
+  for (const [preferenceId, value] of entries) {
+    const definition = getPreferenceDefinition(preferenceId);
+    if (!definition) continue;
+    validated.push([preferenceId, definition.validate(value)]);
+  }
+  let next = snapshot;
+  for (const [preferenceId, value] of validated) {
+    if (next[preferenceId] === value) continue;
+    next = Object.freeze({ ...next, [preferenceId]: value });
+  }
+  return next;
+}

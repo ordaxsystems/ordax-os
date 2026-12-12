@@ -55,7 +55,7 @@
 .meridian-agenda time {font-size:0.6875rem;color:var(--md-muted);font-variant-numeric:tabular-nums;}
 .meridian-agenda strong {display:block;font-size:0.8125rem;font-weight:500;}
 .meridian-agenda small {display:block;font-size:0.6875rem;color:var(--md-muted);margin-top:4px;}
-.meridian-agenda-action {display:flex;align-items:center;gap:8px;width:100%;background:var(--md-sage-soft);color:var(--md-sage);border:0;border-radius:8px;padding:10px;font-size:0.625rem!important;margin-top:10px;}
+.meridian-home .meridian-agenda-action {display:flex;align-items:center;gap:8px;width:100%;background:var(--md-sage-soft);color:var(--md-sage);border:0;border-radius:8px;padding:10px;font-size:0.625rem;margin-top:10px;}
 .meridian-phone {display:flex;align-items:center;gap:18px;background:transparent;border:0;text-align:left;padding:12px 0;}
 .meridian-phone>svg {color:var(--md-sage);flex-shrink:0;stroke-width:1;}
 .meridian-phone strong {font-size:1rem;line-height:1.3;font-weight:500;letter-spacing:-.02em;}
@@ -65,7 +65,7 @@
 .meridian-flow h2 {font-size:1.5625rem;line-height:1.2;margin:12px 0;}
 .meridian-flow>p:not(.meridian-eyebrow) {font-size:0.6875rem;line-height:1.7;}
 .meridian-flow button {display:flex;gap:8px;align-items:center;background:transparent;border:0;padding:0;margin:18px 0;font-size:0.6875rem;}
-.meridian-task {display:flex;align-items:center;gap:12px;width:100%;padding:12px 0;background:transparent;border:0;border-bottom:1px solid var(--md-border);text-align:left;font-size:0.75rem!important;}
+.meridian-home .meridian-task {display:flex;align-items:center;gap:12px;width:100%;padding:12px 0;background:transparent;border:0;border-bottom:1px solid var(--md-border);text-align:left;font-size:0.75rem;}
 .meridian-task>span {display:grid;place-items:center;width:18px;height:18px;border:1px solid var(--md-border-strong);border-radius:4px;}
 .meridian-task[aria-checked=true]>span {background:var(--md-sage-soft);color:var(--md-sage);}
 .meridian-ecosystem {display:grid;grid-template-columns:1fr 1fr;gap:40px;min-height:330px;padding:18px 0;}
@@ -98,15 +98,15 @@
 .meridian-workspace .central-presentation .os-main {height:auto;flex:1;min-height:0;}
 .meridian-taskbar-start>button,.meridian-taskbar-end>button {display:flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;height:var(--md-dock-control-size);min-width:var(--md-dock-control-size);padding:0 8px;border:0;background:transparent;color:var(--md-muted);cursor:pointer;font:inherit;font-size:0.625rem;}
 .meridian-dock-frame {position:relative;min-width:0;max-width:100%;}
-.meridian-workspace .meridian-dock {display:flex;align-items:center;padding:2px 0;max-width:100%;width:max-content;border:0;border-radius:0;background:transparent;box-shadow:none;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;}
-.meridian-workspace .meridian-dock .meridian-dock-label {display:none!important;}
+.meridian-workspace .meridian-dock {display:flex;align-items:center;padding:var(--md-focus-clip-room,6px);margin:calc(-1 * var(--md-focus-clip-room,6px) + 2px) calc(-1 * var(--md-focus-clip-room,6px));max-width:100%;width:max-content;border:0;border-radius:0;background:transparent;box-shadow:none;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;}
+.meridian-workspace .meridian-dock .meridian-dock-label {display:none;}
 .meridian-dock-edge {position:absolute;top:6px;bottom:6px;width:14px;display:none;place-items:center;pointer-events:none;background:var(--md-surface);color:var(--md-muted);font-size:1.25rem;}.meridian-dock-edge.start {left:1px;border-radius:10px 0 0 10px;}.meridian-dock-edge.end {right:1px;border-radius:0 10px 10px 0;}.meridian-dock-frame[data-start=true] .start,.meridian-dock-frame[data-end=true] .end {display:grid;}
-.meridian-navigation-menu {left:calc(var(--workspace-rail) + 20px)!important;bottom:calc(var(--md-dock) + 8px)!important;width:min(420px,calc(100% - var(--workspace-rail) - 40px))!important;border-radius:16px;background:var(--md-surface);border-color:var(--md-border);}
+.window-workspace .meridian-navigation-menu {left:calc(var(--workspace-rail) + 20px);bottom:calc(var(--md-dock) + 8px);width:min(420px,calc(100% - var(--workspace-rail) - 40px));border-radius:16px;background:var(--md-surface);border-color:var(--md-border);}
 .meridian-navigation-menu .desktop-menu-search {margin:18px 0 10px;background:var(--md-subtle);border-radius:9px;}
 .meridian-navigation-menu .desktop-menu-apps {max-height:min(430px,55dvh);overflow:auto;}
 @media(max-width:1150px) {.window-workspace.meridian-workspace[data-view=central] {--workspace-rail:var(--md-rail-responsive);--sidebar-visual-width:var(--md-rail-responsive);} }
-@media(max-width:950px) {.window-workspace.meridian-workspace[data-view=central] {--workspace-rail:var(--md-rail-compact);--sidebar-visual-width:var(--md-rail-compact);}.meridian-workspace .meridian-taskbar {padding-inline:12px;gap:10px;grid-template-columns:auto minmax(0,auto) 65px;}.meridian-dock-search {display:none!important;}.meridian-taskbar-end>button:first-child {display:none;} }
-@media(max-width:600px) {.window-workspace.meridian-workspace[data-view] {--workspace-rail:0px;--sidebar-visual-width:0px;}.meridian-workspace .meridian-taskbar {grid-template-columns:74px minmax(0,1fr) 32px;gap:6px;padding-inline:8px;}.meridian-taskbar-start {gap:2px;}.meridian-taskbar-start>button {padding:0;width:34px;min-width:34px;}.meridian-taskbar-end>button {padding:0;width:30px;min-width:30px;}.meridian-taskbar-end span {display:none;}.meridian-workspace .meridian-dock {width:auto;padding-inline:6px;}.meridian-navigation-menu {left:10px!important;width:calc(100% - 20px)!important;bottom:calc(var(--md-dock) + 4px)!important;} }
+@media(max-width:950px) {.window-workspace.meridian-workspace[data-view=central] {--workspace-rail:var(--md-rail-compact);--sidebar-visual-width:var(--md-rail-compact);}.meridian-workspace .meridian-taskbar {padding-inline:12px;gap:10px;grid-template-columns:auto minmax(0,auto) 65px;}.meridian-taskbar-start>.meridian-dock-search {display:none;}.meridian-taskbar-end>button:first-child {display:none;} }
+@media(max-width:600px) {.window-workspace.meridian-workspace[data-view] {--workspace-rail:0px;--sidebar-visual-width:0px;}.meridian-workspace .meridian-taskbar {grid-template-columns:74px minmax(0,1fr) 32px;gap:6px;padding-inline:8px;}.meridian-taskbar-start {gap:2px;}.meridian-taskbar-start>button {padding:0;width:34px;min-width:34px;}.meridian-taskbar-end>button {padding:0;width:30px;min-width:30px;}.meridian-taskbar-end span {display:none;}.meridian-workspace .meridian-dock {width:auto;padding-inline:6px;}.window-workspace .meridian-navigation-menu {left:10px;width:calc(100% - 20px);bottom:calc(var(--md-dock) + 4px);} }
 @media(max-width:600px) {.meridian-workspace {--md-dock:4.5rem;} }
 @media(max-width:760px) {.meridian-workspace {--md-desktop-shortcut-inset:.625rem;--md-desktop-shortcut-cell:5rem;--md-desktop-shortcut-gap:.125rem;--md-desktop-shortcut-icon:2.25rem;} }
 
@@ -117,7 +117,7 @@
 
 .meridian-profile-filter {display:grid;gap:8px;margin-top:20px;}
 .meridian-profile-filter label {font-size:.8125rem;font-weight:500;}
-.meridian-profile-filter select {width:100%;min-width:0;min-height:44px;border:1px solid var(--md-border);border-radius:10px;background:var(--md-surface);color:var(--md-ink);padding:10px;font:inherit;}
+.meridian-profile-filter select {width:100%;min-width:0;min-height:44px;border:1px solid var(--md-border-strong);border-radius:10px;background:var(--md-surface);color:var(--md-ink);padding:10px;font:inherit;}
 .meridian-profile-filter p {font-size:.75rem;color:var(--md-muted);}
 .meridian-integration-note {margin:16px 0;border:1px solid var(--md-border);border-radius:10px;padding:0 14px;font-size:.8125rem;background:var(--md-surface);color:var(--md-ink);}
 .meridian-integration-note summary {min-height:44px;display:list-item;align-content:center;cursor:pointer;list-style-position:inside;}
@@ -142,7 +142,7 @@
 .meridian-account-space-active h3{font-size:1.5rem;line-height:1.25;overflow-wrap:anywhere;margin:6px 0}.meridian-account-space-active p{font-size:.8125rem;color:var(--md-muted)}
 .meridian-space-symbol{display:grid;place-items:center;width:44px;height:44px;flex-shrink:0;border-radius:12px;background:var(--md-sage-soft);color:var(--md-sage)}
 .meridian-account-spaces-tools{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:14px;margin-bottom:18px;color:var(--md-muted);font-size:.75rem}
-.meridian-account-spaces-tools label{display:grid;gap:7px;flex:1;max-width:420px;min-width:0}.meridian-account-spaces-tools input{width:100%;min-height:44px;border:1px solid var(--md-border);border-radius:8px;padding:10px 12px;background:var(--md-surface);color:var(--md-ink)}
+.meridian-account-spaces-tools label{display:grid;gap:7px;flex:1;max-width:420px;min-width:0}.meridian-account-spaces-tools input{width:100%;min-height:44px;border:1px solid var(--md-border-strong);border-radius:8px;padding:10px 12px;background:var(--md-surface);color:var(--md-ink)}
 .meridian-account-space-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px}
 .meridian-account-space-card{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:20px;min-width:0;border:1px solid var(--md-border);border-radius:14px;background:var(--md-surface)}
 .meridian-account-space-card[data-selected=true]{border-color:var(--md-sage);background:var(--md-sage-soft)}
@@ -244,9 +244,9 @@
 .meridian-home-space-picker {min-width:0;max-width:min(100%,320px);}
 .meridian-home-space-picker-body {display:grid;gap:5px;min-width:0;flex:1;}
 .meridian-home-space-picker-body label {font-size:.5625rem;letter-spacing:.1em;color:var(--md-muted);}
-.meridian-home-space-picker-body select {width:100%;min-width:0;min-height:44px;padding:8px;border:1px solid var(--md-border);border-radius:8px;background:var(--md-surface);color:var(--md-ink);font:inherit;font-size:.8rem;}
+.meridian-home-space-picker-body select {width:100%;min-width:0;min-height:44px;padding:8px;border:1px solid var(--md-border-strong);border-radius:8px;background:var(--md-surface);color:var(--md-ink);font:inherit;font-size:.8rem;}
 .meridian-home-space-picker-body select:focus-visible,.meridian-home-space-picker>button:focus-visible {outline:2px solid var(--md-focus);outline-offset:2px;}
 .meridian-home-space-picker-body small {font-size:.65rem;letter-spacing:normal;line-height:1.4;}
-.meridian-home-space-picker-error {color:var(--md-danger)!important;}
+.meridian-home-space-picker-body small.meridian-home-space-picker-error {color:var(--md-danger);}
 .meridian-home-space-picker>button {display:grid;place-items:center;min-width:40px;min-height:44px;background:transparent;border:0;}
 @container meridian-home (max-width:640px) {.meridian-welcome {flex-wrap:wrap;}.meridian-home-space-picker {max-width:100%;width:100%;}}

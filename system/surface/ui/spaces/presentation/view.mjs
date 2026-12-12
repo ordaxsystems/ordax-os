@@ -27,7 +27,7 @@ function metrics(space, compact = false) {
 }
 function activeSpaceHero(space) {
     const location = space.dashboard?.location;
-    return `<section class="md-spaces-hero ${space.cover ? 'has-cover' : ''} md-art--${esc(space.tone)}" aria-labelledby="md-active-space-name">
+    return `<section data-asset-host class="md-spaces-hero ${space.cover ? 'has-cover' : ''} md-art--${esc(space.tone)}" aria-labelledby="md-active-space-name">
  <div class="md-spaces-hero-identity">${space.cover ? `<img class="md-spaces-hero-cover" src="${esc(space.cover)}" alt=""/>` : ''}<div class="md-spaces-hero-art" aria-hidden="true">${icon(space.icon, 100)}</div>
  <div class="md-spaces-hero-top"><span class="md-spaces-active-label"><i aria-hidden="true"></i>${m("meridian.text.0808")}</span><div>${button(m("meridian.text.0806"), `select-space:${space.id}`, 'arrow', 'light')}${iconButton(`${m("meridian.text.0807")} ${space.name}`, `space:${space.id}`, 'settings')}</div></div>
  <div class="md-spaces-hero-name">${glyph(space.icon, space.tone, 36)}<div class="md-spaces-hero-copy"><div class="md-spaces-hero-title"><h2 id="md-active-space-name">${esc(space.name)}</h2>${tag(space.dashboard?.group ?? space.profile, space.tone)}</div>${space.description ? `<p>${esc(space.description)}</p>` : ''}<div class="md-spaces-hero-meta">${location ? `<span>${icon('globe', 13)}${esc(location)}</span>` : ''}${space.members ? `<span>${icon('profiles', 14)}${esc(space.members)}</span>` : ''}</div></div></div></div>

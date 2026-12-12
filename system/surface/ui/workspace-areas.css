@@ -1,6 +1,8 @@
 .ordax-area-switcher {
   min-width: 0;
   overflow-x: auto;
+  padding: var(--ordax-focus-clip-room);
+  margin: calc(-1 * var(--ordax-focus-clip-room));
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
