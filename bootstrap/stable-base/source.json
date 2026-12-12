@@ -47,8 +47,7 @@
       "hid_nintendo",
       "hid_steam",
       "uinput",
-      "uhid",
-      "fuse"
+      "uhid"
     ],
     "selected_with_dependencies": true,
     "coldplug_entrypoints": [
@@ -86,8 +85,7 @@
       "hid_nintendo",
       "hid_steam",
       "uinput",
-      "uhid",
-      "fuse"
+      "uhid"
     ]
   },
   "rootfs": {

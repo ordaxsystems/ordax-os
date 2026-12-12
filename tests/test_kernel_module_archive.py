@@ -62,7 +62,6 @@ class KernelModuleArchiveTests(unittest.TestCase):
             "kernel/hid_steam.ko": [],
             "kernel/uinput.ko": [],
             "kernel/uhid.ko": [],
-            "kernel/fuse.ko": [],
             "kernel/cfg80211.ko": [],
             "kernel/mac80211.ko": ["kernel/cfg80211.ko"],
             "kernel/mt76x2_common.ko": ["kernel/mt76.ko"],
@@ -131,7 +130,7 @@ class KernelModuleArchiveTests(unittest.TestCase):
         policy = MODULE.load_wifi_policy()
         self.assertEqual(
             set(policy["module_basenames"]),
-            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "snd_hda_intel", "snd_usb_audio", "btusb", "uvcvideo", "amdgpu", "radeon", "nouveau", "joydev", "xpad", "hid_playstation", "hid_nintendo", "hid_steam", "uinput", "uhid", "fuse"},
+            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "snd_hda_intel", "snd_usb_audio", "btusb", "uvcvideo", "amdgpu", "radeon", "nouveau", "joydev", "xpad", "hid_playstation", "hid_nintendo", "hid_steam", "uinput", "uhid"},
         )
         self.assertEqual(
             set(policy["coldplug_entrypoints"]),

@@ -402,7 +402,8 @@ CONFIG_VHOST_NET=y
 # Gamepad (games): Xbox (xpad+FF bool), PlayStation/Nintendo/Steam HID,
 # joydev interface, uinput/uhid for remapping/Steam Input style virtual
 # devices. FUSE for AppImage/pressure-vessel style game runtimes is
-# already CONFIG_FUSE_FS=y above (devtools rootless overlay).
+# already CONFIG_FUSE_FS=y above (devtools rootless overlay), built-in:
+# it is not a module basename/coldplug entrypoint (run 48970007535).
 # Symbols verified in pinned Linux 6.6.158 Kconfig; LED class deps are
 # required by HID_PLAYSTATION/HID_NINTENDO or they silently drop.
 # LEDS_CLASS resolves =y (selected built-in; run 48964973474 rejected =m).

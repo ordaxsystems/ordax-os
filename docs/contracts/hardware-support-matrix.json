@@ -279,8 +279,7 @@
         "hid_nintendo",
         "hid_steam",
         "uinput",
-        "uhid",
-        "fuse"
+        "uhid"
       ],
       "coldplug_entrypoints": [
         "joydev",
@@ -289,8 +288,7 @@
         "hid_nintendo",
         "hid_steam",
         "uinput",
-        "uhid",
-        "fuse"
+        "uhid"
       ],
       "kernel_requirements": [
         "CONFIG_INPUT_JOYDEV=m",
