@@ -67,7 +67,9 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
             [line for line in fragment.read_text().splitlines() if line.startswith("CONFIG_")],
             ["CONFIG_ACPID=y", "CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CONFIG_TIMEOUT=y", "CONFIG_FLOCK=y", "CONFIG_MKTEMP=y",
              # Shared-profile Surface/telemetry/DHCP applets (stable too).
-             "CONFIG_NTPD=y", "CONFIG_WGET=y", "CONFIG_MV=y", "CONFIG_RM=y"],
+             "CONFIG_NTPD=y", "CONFIG_WGET=y", "CONFIG_MV=y", "CONFIG_RM=y",
+             # Network bring-up + stable-init applets (every profile).
+             "CONFIG_IFCONFIG=y", "CONFIG_ROUTE=y", "CONFIG_UNAME=y"],
         )
         build = (BASE / "build.py").read_text()
         self.assertIn("BUSYBOX_HANDOFF_SYMBOLS =", build)

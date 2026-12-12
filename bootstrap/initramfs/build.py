@@ -36,6 +36,7 @@ PORTABLE_MOUNT_HELPER_SOURCE = HERE / "portable_mount.c"
 PORTABLE_CAPSULE_VERIFY_SOURCE = HERE / "portable_capsule_verify.sh"
 PORTABLE_BASE_VERIFY_SOURCE = HERE / "portable_base_verify.sh"
 PORTABLE_INIT_SOURCE = HERE / "portable_init.sh"
+BOOT_STATUS_HELPER_SOURCE = HERE / "boot_status.sh"
 KERNEL_BUILDER_PATH = ROOT / "bootstrap" / "kernel" / "build.py"
 
 
@@ -205,6 +206,13 @@ def portable_init_source_path() -> Path:
     return path
 
 
+def boot_status_helper_source_path() -> Path:
+    path = BOOT_STATUS_HELPER_SOURCE.resolve()
+    if ROOT.resolve() not in path.parents or not path.is_file() or path.is_symlink():
+        raise BuildError("canonical boot-status helper source is missing or unsafe")
+    return path
+
+
 def check_contract() -> dict:
     contract = load_contract()
     init = init_path(contract)
@@ -245,8 +253,67 @@ def check_contract() -> dict:
         raise BuildError("Owner Development PID1 handoff is not profile-gated or canonical")
     if "select_development_rootfs" not in owner_dev_init_text or "activate_versioned_rootfs" not in owner_dev_init_text:
         raise BuildError("Owner Development init does not own the versioned rootfs handoff")
+    boot_status_source = boot_status_helper_source_path()
+    stable_init_source = ROOT / "bootstrap" / "stable-base" / "ordax-stable-init"
+    if stable_init_source.is_symlink() or not stable_init_source.is_file():
+        raise BuildError("canonical Stable Init consumer is missing or unsafe")
+    status_contract = contract["portable_v2_prerequisites"].get("boot_status_helper")
+    if (
+        not isinstance(status_contract, dict)
+        or status_contract.get("source") != "bootstrap/initramfs/boot_status.sh"
+        or status_contract.get("runtime_path") != "/sbin/ordax-boot-status"
+        or status_contract.get("retained_runtime_path") != "/run/ordax/bootstrap-tools/ordax-boot-status"
+        or status_contract.get("console_devices") != ["/dev/tty0", "/dev/ttyS0"]
+        or status_contract.get("required_busybox_applets") != ["echo"]
+        or "echo" not in REQUIRED_APPLETS
+        or REQUESTED_CONFIG.get("CONFIG_ECHO") != "y"
+        or status_contract.get("userspace_console_fanout") is not True
+        or status_contract.get("independent_of_kernel_loglevel") is not True
+        or status_contract.get("retained_across_switch_root") is not True
+        or status_contract.get("non_boot_critical") is not True
+        or status_contract.get("shared_consumers") != [
+            "bootstrap/initramfs/portable_init.sh",
+            "bootstrap/stable-base/ordax-stable-init",
+        ]
+    ):
+        raise BuildError("single canonical userspace console fan-out boot-status helper contract is missing")
     text = init.read_text(encoding="utf-8")
     portable_text = portable_init_source.read_text(encoding="utf-8")
+    boot_status_text = boot_status_source.read_text(encoding="utf-8")
+    stable_text = stable_init_source.read_text(encoding="utf-8")
+    # Direct userspace fan-out is the contract: /dev/console reaches only
+    # the last console (tty0), and printk markers are suppressed by the
+    # normal entry's quiet loglevel=3. Either shortcut loses serial proof.
+    if (
+        "for device in /dev/tty0 /dev/ttyS0; do" not in boot_status_text
+        or 'echo "$message" >"$device"' not in boot_status_text
+        or "/dev/kmsg" in boot_status_text
+        or "printf" in boot_status_text
+        or '>/dev/console 2>&1 || :' not in boot_status_text
+    ):
+        raise BuildError("boot-status helper must fan markers out to physical and serial consoles from userspace")
+    if (
+        'RUNTIME_BOOT_STATUS_HELPER=/run/ordax/bootstrap-tools/ordax-boot-status' not in portable_text
+        or '/bin/busybox cp /sbin/ordax-boot-status "$RUNTIME_BOOT_STATUS_HELPER"' not in portable_text
+        or '/bin/busybox chmod 0555 "$RUNTIME_BOOT_STATUS_HELPER"' not in portable_text
+    ):
+        raise BuildError("Portable PID1 must retain the one boot-status helper across switch_root")
+    if (
+        'BOOT_STATUS_HELPER=/run/ordax/bootstrap-tools/ordax-boot-status' not in stable_text
+        or '"$BOOT_STATUS_HELPER" "ORDAX_STABLE_INIT_HANDOFF=VERIFIED" || true' not in stable_text
+    ):
+        raise BuildError("Stable Init must consume the retained canonical boot-status helper")
+    portable_handoff_marker = '/sbin/ordax-boot-status "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED" || true'
+    portable_dev_move = 'mount --move /dev "$NEWROOT/dev" || rescue "cannot move /dev"'
+    portable_switch_root = 'exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init'
+    try:
+        marker_offset = portable_text.index(portable_handoff_marker)
+        dev_move_offset = portable_text.index(portable_dev_move)
+        switch_root_offset = portable_text.index(portable_switch_root)
+    except ValueError as exc:
+        raise BuildError("Portable PID1 must retain /dev until final marker publication") from exc
+    if not marker_offset < dev_move_offset < switch_root_offset:
+        raise BuildError("Portable PID1 must publish handoff markers before moving devtmpfs and switch_root")
     state_growth = contract["portable_v2_prerequisites"].get("state_image_growth")
     if not isinstance(state_growth, dict) or (
         state_growth.get("free_space_reserve_bytes") != 536870912
@@ -315,6 +382,8 @@ def check_contract() -> dict:
         "portable_base_verify_source_sha256": sha256_file(portable_base_verify_source),
         "portable_init_source": str(portable_init_source.relative_to(ROOT)),
         "portable_init_source_sha256": sha256_file(portable_init_source),
+        "boot_status_helper_source": str(boot_status_source.relative_to(ROOT)),
+        "boot_status_helper_source_sha256": sha256_file(boot_status_source),
         "main_partition_label": contract["main_partition_label"],
         "portable_v2_prerequisites": contract["portable_v2_prerequisites"],
     }
@@ -774,6 +843,7 @@ def build(
     portable_capsule_verify_source = portable_capsule_verify_source_path()
     portable_base_verify_source = portable_base_verify_source_path()
     portable_init_source = portable_init_source_path()
+    boot_status_source = boot_status_helper_source_path()
     check_contract()
     for name in ("make", "musl-gcc", "readelf"):
         resolve_program(name)
@@ -878,6 +948,10 @@ def build(
     shutil.copy2(portable_init_source, portable_init_install)
     os.chmod(portable_init_install, 0o755)
 
+    boot_status_install = rootfs / "sbin" / "ordax-boot-status"
+    shutil.copy2(boot_status_source, boot_status_install)
+    os.chmod(boot_status_install, 0o755)
+
     final_config = out_dir / "busybox.config"
     shutil.copy2(source / ".config", final_config)
     archive_path = out_dir / "initramfs.cpio.gz"
@@ -950,6 +1024,17 @@ def build(
             "mounts_capsule": False,
             "network_access": False,
             "pid1_connected": False,
+        },
+        "portable_boot_status_helper": {
+            "installed": True,
+            "helper_path": "/sbin/ordax-boot-status",
+            "source_sha256": sha256_file(boot_status_source),
+            "retained_runtime_path": "/run/ordax/bootstrap-tools/ordax-boot-status",
+            "console_devices": ["/dev/tty0", "/dev/ttyS0"],
+            "required_busybox_applets": ["echo"],
+            "userspace_console_fanout": True,
+            "independent_of_kernel_loglevel": True,
+            "non_boot_critical": True,
         },
         "portable_candidate_pid1": {
             "installed": True,
@@ -1032,6 +1117,28 @@ def build(
     return provenance
 
 
+def validate_kernel_uapi_authentication(kernel_uapi: dict, canonical_kernel: dict) -> None:
+    """Bind initramfs UAPI headers to the exact authenticated kernel source."""
+    signature_policy = canonical_kernel.get("upstream_signature")
+    upstream_auth = kernel_uapi.get("upstream_authentication")
+    if not isinstance(signature_policy, dict) or not isinstance(upstream_auth, dict):
+        raise BuildError("initramfs UAPI lacks authenticated upstream source provenance")
+
+    fingerprint = signature_policy.get("trusted_primary_fingerprint")
+    if (
+        signature_policy.get("algorithm") != "openpgp-detached-tar"
+        or not isinstance(fingerprint, str)
+        or len(fingerprint) != 40
+        or any(character not in "0123456789ABCDEF" for character in fingerprint)
+        or upstream_auth.get("status") != "verified"
+        or upstream_auth.get("trusted_primary_fingerprint") != fingerprint
+        or upstream_auth.get("kernel_version") != canonical_kernel.get("version")
+        or upstream_auth.get("archive_sha256") != canonical_kernel.get("archive_sha256")
+        or upstream_auth.get("source_contract_sha256") != sha256_file(KERNEL_BUILD.SOURCE_CONTRACT)
+    ):
+        raise BuildError("initramfs UAPI lacks authenticated upstream source provenance")
+
+
 def verify(out_dir: Path) -> dict:
     out_dir = out_dir.resolve()
     manifest = out_dir / "SHA256SUMS"
@@ -1092,25 +1199,7 @@ def verify(out_dir: Path) -> dict:
         raise BuildError("initramfs provenance is missing the canonical ext4 health policy")
     kernel_uapi = provenance.get("kernel_uapi", {})
     canonical_kernel = KERNEL_BUILD.load_contract()
-    signature_policy = canonical_kernel.get("upstream_signature")
-    upstream_auth = kernel_uapi.get("upstream_authentication")
-    if signature_policy is not None:
-        if (
-            not isinstance(upstream_auth, dict)
-            or upstream_auth.get("status") != "verified"
-            or upstream_auth.get("trusted_primary_fingerprint")
-            != signature_policy["trusted_primary_fingerprint"]
-            or upstream_auth.get("kernel_version") != canonical_kernel["version"]
-            or upstream_auth.get("archive_sha256") != canonical_kernel["archive_sha256"]
-            or upstream_auth.get("source_contract_sha256")
-            != sha256_file(KERNEL_BUILD.SOURCE_CONTRACT)
-        ):
-            raise BuildError("initramfs UAPI lacks authenticated upstream source provenance")
-    elif upstream_auth is not None and upstream_auth != {
-        "status": "legacy-unsigned-6.6.52-only",
-        "verified": False,
-    }:
-        raise BuildError("initramfs UAPI historical source authentication state is invalid")
+    validate_kernel_uapi_authentication(kernel_uapi, canonical_kernel)
     if (
         kernel_uapi.get("kernel_version") != load_contract()["portable_v2_prerequisites"]["kernel_uapi_version"]
         or not _SHA256.fullmatch(str(kernel_uapi.get("kernel_archive_sha256", "")))
@@ -1152,6 +1241,22 @@ def verify(out_dir: Path) -> dict:
         or not _SHA256.fullmatch(str(capsule_verifier.get("source_sha256", "")))
     ):
         raise BuildError("initramfs provenance is missing the fixed portable capsule verifier")
+
+    boot_status_source = boot_status_helper_source_path()
+    boot_status = provenance.get("portable_boot_status_helper", {})
+    if (
+        boot_status.get("installed") is not True
+        or boot_status.get("helper_path") != "/sbin/ordax-boot-status"
+        or boot_status.get("retained_runtime_path") != "/run/ordax/bootstrap-tools/ordax-boot-status"
+        or boot_status.get("console_devices") != ["/dev/tty0", "/dev/ttyS0"]
+        or boot_status.get("required_busybox_applets") != ["echo"]
+        or boot_status.get("userspace_console_fanout") is not True
+        or boot_status.get("independent_of_kernel_loglevel") is not True
+        or boot_status.get("non_boot_critical") is not True
+        or not _SHA256.fullmatch(str(boot_status.get("source_sha256", "")))
+        or boot_status.get("source_sha256") != sha256_file(boot_status_source)
+    ):
+        raise BuildError("initramfs provenance is missing the single retained userspace console fan-out boot-status helper")
 
     candidate_pid1 = provenance.get("portable_candidate_pid1", {})
     if (

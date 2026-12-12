@@ -4,6 +4,8 @@ set -eu
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
 
+BOOT_STATUS_HELPER=/run/ordax/bootstrap-tools/ordax-boot-status
+
 fail() {
     reason=$*
     # Stable Init is PID 1 after switch_root. Never exit on a failed
@@ -79,7 +81,7 @@ disable_local_ai() {
     reason=$1
     unset ORDAX_LOCAL_AI_RUNTIME_MODE ORDAX_LOCAL_AI_RUNTIME_ROOT ORDAX_LOCAL_AI_RUNTIME_SHA256
     echo "ordax-stable-init: local AI degraded: $reason" >&2
-    echo "ORDAX_LOCAL_AI_BACKEND=DEGRADED"
+    "$BOOT_STATUS_HELPER" "ORDAX_LOCAL_AI_BACKEND=DEGRADED" || true
 }
 
 # Stable Base owns the supported Wi-Fi module coldplug boundary before the product
@@ -133,15 +135,15 @@ coldplug_supported_wifi_modules() {
         [ "$attempts" -lt 10 ] && sleep 0.1
     done
 
-    echo "ORDAX_WIFI_COLDPLUG=COMPLETE"
-    echo "ORDAX_WIFI_COLDPLUG_ATTEMPTED=$attempted"
-    echo "ORDAX_WIFI_COLDPLUG_LOADED=$loaded"
-    echo "ORDAX_WIFI_COLDPLUG_UNRESOLVED=$unresolved"
-    echo "ORDAX_WIFI_COLDPLUG_TIMEOUTS=$timed_out"
+    "$BOOT_STATUS_HELPER" "ORDAX_WIFI_COLDPLUG=COMPLETE" || true
+    "$BOOT_STATUS_HELPER" "ORDAX_WIFI_COLDPLUG_ATTEMPTED=$attempted" || true
+    "$BOOT_STATUS_HELPER" "ORDAX_WIFI_COLDPLUG_LOADED=$loaded" || true
+    "$BOOT_STATUS_HELPER" "ORDAX_WIFI_COLDPLUG_UNRESOLVED=$unresolved" || true
+    "$BOOT_STATUS_HELPER" "ORDAX_WIFI_COLDPLUG_TIMEOUTS=$timed_out" || true
     if [ -n "$wifi_interface" ]; then
-        echo "ORDAX_WIFI_INTERFACE=$wifi_interface"
+        "$BOOT_STATUS_HELPER" "ORDAX_WIFI_INTERFACE=$wifi_interface" || true
     else
-        echo "ORDAX_WIFI_INTERFACE=UNAVAILABLE"
+        "$BOOT_STATUS_HELPER" "ORDAX_WIFI_INTERFACE=UNAVAILABLE" || true
     fi
     return 0
 }
@@ -189,10 +191,10 @@ probe_local_ai_hardware() {
         done </proc/meminfo
     fi
 
-    echo "ORDAX_LOCAL_AI_HARDWARE_PROBE=PASS"
-    echo "ORDAX_LOCAL_AI_HARDWARE_ARCH=$detected_arch"
-    echo "ORDAX_LOCAL_AI_HARDWARE_LOGICAL_CPUS=$logical_cpus"
-    echo "ORDAX_LOCAL_AI_HARDWARE_MEM_TOTAL_KIB=$mem_total_kib"
+    "$BOOT_STATUS_HELPER" "ORDAX_LOCAL_AI_HARDWARE_PROBE=PASS" || true
+    "$BOOT_STATUS_HELPER" "ORDAX_LOCAL_AI_HARDWARE_ARCH=$detected_arch" || true
+    "$BOOT_STATUS_HELPER" "ORDAX_LOCAL_AI_HARDWARE_LOGICAL_CPUS=$logical_cpus" || true
+    "$BOOT_STATUS_HELPER" "ORDAX_LOCAL_AI_HARDWARE_MEM_TOTAL_KIB=$mem_total_kib" || true
     return 0
 }
 
@@ -248,7 +250,7 @@ start_local_ai() {
     esac
     printf '%s\n' "$local_ai_pid" >/run/ordax/local-ai.pid ||
         echo "ordax-stable-init: local AI pid receipt could not be written" >&2
-    echo "ORDAX_LOCAL_AI_BACKEND=STARTED"
+    "$BOOT_STATUS_HELPER" "ORDAX_LOCAL_AI_BACKEND=STARTED" || true
 }
 
 [ "${ORDAX_DISTRIBUTION_PROFILE:-}" = "stable-mvp" ] ||
@@ -287,8 +289,8 @@ esac
 coldplug_supported_wifi_modules ||
     fail "supported Wi-Fi coldplug could not be initialized"
 
-echo "ORDAX_STABLE_INIT_HANDOFF=VERIFIED"
-echo "ORDAX_STABLE_INIT_SOURCE_SHA=$ORDAX_SOURCE_SHA"
+"$BOOT_STATUS_HELPER" "ORDAX_STABLE_INIT_HANDOFF=VERIFIED" || true
+"$BOOT_STATUS_HELPER" "ORDAX_STABLE_INIT_SOURCE_SHA=$ORDAX_SOURCE_SHA" || true
 start_local_ai
 
 exec /system/entrypoint

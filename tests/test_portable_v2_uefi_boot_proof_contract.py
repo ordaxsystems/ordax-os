@@ -109,6 +109,10 @@ class PortableV2UEFIBootProofTests(unittest.TestCase):
         self.assertNotIn("ordax.mode=recovery", normal)
         self.assertIn("ordax.mode=recovery", recovery)
         self.assertNotIn("native-disk", normal)
+        self.assertIn("console=ttyS0,115200n8 console=tty0", normal)
+        self.assertIn("console=ttyS0,115200n8 console=tty0", recovery)
+        self.assertIn("portable normal boot must keep tty0 last", SCRIPT)
+        self.assertIn("portable recovery boot must keep tty0 last", SCRIPT)
 
     def test_harness_reuses_direct_final_disk_and_never_touches_physical_media(self):
         for marker in (

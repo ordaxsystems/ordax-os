@@ -17,6 +17,12 @@ spec.loader.exec_module(POLICY)
 
 
 class NeutralFirmwarePolicyTests(unittest.TestCase):
+    def test_shared_firmware_policy_has_one_canonical_owner(self) -> None:
+        # Buildroot and both profiles call bootstrap/base/firmware_policy.py directly.
+        compatibility_wrapper = ROOT / 'bootstrap/dev-base/firmware_policy.py'
+        self.assertTrue(POLICY_PATH.is_file())
+        self.assertFalse(compatibility_wrapper.exists())
+
     def make_rootfs(self, root: Path, *, with_firmware: bool) -> Path:
         module = root / "lib/modules/6.6.158/kernel/drivers/net/wireless/example.ko"
         module.parent.mkdir(parents=True)

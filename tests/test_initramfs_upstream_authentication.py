@@ -64,6 +64,48 @@ class KernelUapiAuthenticationTest(unittest.TestCase):
                 INITRAMFS.prepare_kernel_uapi(self.work, {})
         self.assertEqual(sequence, ["verify", "extract"])
 
+    def test_unsigned_historical_uapi_receipt_is_rejected(self):
+        kernel_uapi = {
+            "upstream_authentication": {
+                "status": "legacy-unsigned-6.6.52-only",
+                "verified": False,
+            }
+        }
+        canonical_kernel = {
+            "version": "6.6.52",
+            "archive_sha256": "a" * 64,
+        }
+        with self.assertRaisesRegex(
+            INITRAMFS.BuildError,
+            "lacks authenticated upstream source provenance",
+        ):
+            INITRAMFS.validate_kernel_uapi_authentication(kernel_uapi, canonical_kernel)
+
+    def test_verified_uapi_receipt_is_bound_to_exact_kernel_source(self):
+        source_contract = self.work / "kernel-source.json"
+        source_contract.write_text('{"source":"pinned"}\n', encoding="utf-8")
+        archive_sha256 = "a" * 64
+        fingerprint = "647F28654894E3BD457199BE38DBBDC86092693E"
+        canonical_kernel = {
+            "version": "6.6.158",
+            "archive_sha256": archive_sha256,
+            "upstream_signature": {
+                "algorithm": "openpgp-detached-tar",
+                "trusted_primary_fingerprint": fingerprint,
+            },
+        }
+        with mock.patch.object(INITRAMFS.KERNEL_BUILD, "SOURCE_CONTRACT", source_contract):
+            kernel_uapi = {
+                "upstream_authentication": {
+                    "status": "verified",
+                    "trusted_primary_fingerprint": fingerprint,
+                    "kernel_version": "6.6.158",
+                    "archive_sha256": archive_sha256,
+                    "source_contract_sha256": INITRAMFS.sha256_file(source_contract),
+                }
+            }
+            INITRAMFS.validate_kernel_uapi_authentication(kernel_uapi, canonical_kernel)
+
     def test_authored_kernel_uapi_pin_is_rejected(self):
         raw = json.loads((ROOT / "bootstrap/initramfs/source.json").read_text(encoding="utf-8"))
         raw["portable_v2_prerequisites"]["kernel_uapi_version"] = "6.6.52"

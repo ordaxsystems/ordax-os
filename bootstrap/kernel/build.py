@@ -50,15 +50,6 @@ ROOT = Path(__file__).resolve().parents[2]
 KERNEL_DIR = ROOT / "bootstrap" / "kernel"
 SOURCE_CONTRACT = KERNEL_DIR / "source.json"
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-# Existing 6.6.52 source predates signed-source enforcement. No future pin
-# may silently opt out by removing the upstream_signature field.
-LEGACY_UNSIGNED_PIN = (
-    "6.6.52",
-    "1591ab348399d4aa53121158525056a69c8cf0fe0e90935b0095e9a58e37b4b8",
-    "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.6.52.tar.xz",
-    "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.6.52.tar.sign",
-)
-
 _SYMBOL_ASSIGNMENT = re.compile(r"^(CONFIG_[A-Za-z0-9_]+)=(.*)$")
 _SYMBOL_UNSET = re.compile(r"^# (CONFIG_[A-Za-z0-9_]+) is not set$")
 _SAFE_RELEASE = re.compile(r"^[A-Za-z0-9._+-]+$")
@@ -272,15 +263,12 @@ def load_contract() -> dict:
         raise BuildError("invalid kernel version")
     if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
         raise BuildError("invalid kernel archive SHA-256")
-    if value.get("upstream_signature") is None:
-        identity = (version, digest, value.get("archive_url"), value.get("signature_url"))
-        if identity != LEGACY_UNSIGNED_PIN:
-            raise BuildError("new kernel source pin requires a signed upstream OpenPGP policy")
-    else:
-        try:
-            UPSTREAM_SIGNATURE.validate_source_contract(value)
-        except UPSTREAM_SIGNATURE.VerificationError as exc:
-            raise BuildError(f"invalid signed kernel source policy: {exc}") from exc
+    if not isinstance(value.get("upstream_signature"), dict):
+        raise BuildError("kernel source requires a signed upstream OpenPGP policy")
+    try:
+        UPSTREAM_SIGNATURE.validate_source_contract(value)
+    except UPSTREAM_SIGNATURE.VerificationError as exc:
+        raise BuildError(f"invalid signed kernel source policy: {exc}") from exc
     return value
 
 
@@ -517,17 +505,13 @@ def download_authentication_input(url: str, destination: Path, *, max_bytes: int
     raise BuildError("kernel authentication input exhausted bounded download attempts")
 
 def authenticate_upstream_archive(contract: dict, archive: Path, cache_dir: Path) -> dict:
-    """Mandatory before extraction for every source pin other than legacy 6.6.52."""
-    if contract.get("upstream_signature") is None:
-        identity = (
-            contract["version"],
-            contract["archive_sha256"],
-            contract.get("archive_url"),
-            contract.get("signature_url"),
-        )
-        if identity != LEGACY_UNSIGNED_PIN:
-            raise BuildError("unsigned source pin cannot be built")
-        return {"status": "legacy-unsigned-6.6.52-only", "verified": False}
+    """Require upstream OpenPGP authentication before extracting any kernel source."""
+    if not isinstance(contract.get("upstream_signature"), dict):
+        raise BuildError("kernel source requires a signed upstream OpenPGP policy")
+    try:
+        UPSTREAM_SIGNATURE.validate_source_contract(contract)
+    except UPSTREAM_SIGNATURE.VerificationError as exc:
+        raise BuildError(f"invalid signed kernel source policy: {exc}") from exc
 
     version = contract["version"]
     sig = cache_dir / f"linux-{version}.tar.sign"

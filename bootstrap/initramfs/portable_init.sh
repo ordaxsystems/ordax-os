@@ -24,6 +24,7 @@ SURFACE_RUNTIME_WORK=/run/ordax/runtime/native-surface/work
 SURFACE_RUNTIME_ROOT=/run/ordax/runtime/native-surface/rootfs
 AI_RUNTIME_ROOT=/run/ordax/runtime/local-ai
 RUNTIME_STATE_HELPER=/run/ordax/bootstrap-tools/ordax-portable-state
+RUNTIME_BOOT_STATUS_HELPER=/run/ordax/bootstrap-tools/ordax-boot-status
 
 # PID 1 recovery must survive the recovery shell itself exiting (for example,
 # when /dev/console is unavailable or the shell cannot acquire its tty). Never
@@ -52,7 +53,7 @@ recovery_shell_loop() {
 
 rescue() {
     recovery_reason=$*
-    echo "ordax-portable-init: entering local read-only recovery shell: $recovery_reason" > /dev/console 2>&1 || true
+    echo "ordax-portable-init: entering local read-only recovery shell stage=${BOOT_STAGE:-unknown}: $recovery_reason" > /dev/console 2>&1 || true
     echo "No network or automatic mutation is started from this recovery path." > /dev/console 2>&1 || true
     recovery_shell_loop "$recovery_reason"
 }
@@ -62,10 +63,11 @@ rescue() {
 pid1_exit_guard() {
     status=$?
     trap - EXIT
-    echo "ordax-portable-init: unexpected PID1 exit status=$status; entering recovery shell" > /dev/console 2>&1 || true
-    recovery_shell_loop "unexpected PID1 exit status=$status"
+    echo "ordax-portable-init: unexpected PID1 exit status=$status stage=${BOOT_STAGE:-unknown}; entering recovery shell" > /dev/console 2>&1 || true
+    recovery_shell_loop "unexpected PID1 exit status=$status stage=${BOOT_STAGE:-unknown}"
 }
 trap pid1_exit_guard EXIT
+BOOT_STAGE=initramfs-mountpoint-setup
 
 is_sha() {
     value=${1:-}
@@ -105,6 +107,10 @@ mkdir -p /run/ordax/bootstrap-tools ||
     rescue "cannot retain portable activation helper"
 /bin/busybox chmod 0555 "$RUNTIME_STATE_HELPER" ||
     rescue "cannot protect portable activation helper"
+/bin/busybox cp /sbin/ordax-boot-status "$RUNTIME_BOOT_STATUS_HELPER" ||
+    rescue "cannot retain canonical boot-status helper across switch_root"
+/bin/busybox chmod 0555 "$RUNTIME_BOOT_STATUS_HELPER" ||
+    rescue "cannot protect canonical boot-status helper"
 # Discover both portable volumes together. Filesystem LABEL alone is not a
 # unique device identity: cloned media must never silently mix ESP and DATA.
 # sys_block/dev_root are explicit so the same code can be tested with fixtures.
@@ -161,11 +167,14 @@ resolve_portable_devices() {
     return 1
 }
 
+BOOT_STAGE=portable-device-discovery
 resolve_portable_devices /sys/block /dev ||
     rescue "missing, duplicated, or mismatched ORDAX-ESP/ORDAX-DATA volumes"
+BOOT_STAGE=esp-read-only-mount
 mount -t vfat -o ro,nodev,nosuid "$ESP_DEVICE" "$ESP_MOUNT" ||
     rescue "cannot mount ORDAX-ESP read-only"
 
+BOOT_STAGE=bootstrap-capsule-verification
 /sbin/ordax-portable-capsule-verify verify ||
     rescue "bootstrap capsule does not match the fixed initramfs pin"
 /sbin/ordax-portable-mount mount-capsule "$CAPSULE_IMAGE" "$CAPSULE_MOUNT" ||
@@ -184,12 +193,14 @@ case "$RECOVERY_MODE" in
         ;;
 esac
 
+BOOT_STAGE=ordax-data-mount
 mount -t exfat -o rw,nodev,nosuid "$DATA_DEVICE" "$DATA_MOUNT" ||
     rescue "cannot mount ORDAX-DATA"
 
 /sbin/ordax-portable-base-verify verify ||
     rescue "Stable Base does not match the fixed initramfs pin"
 
+BOOT_STAGE=persistent-state-mount
 STATE_LOOP_RECORD="$(/sbin/ordax-portable-mount mount-state "$STATE_IMAGE" "$STATE_MOUNT")" ||
     rescue "cannot mount persistent ext4 state"
 case "$STATE_LOOP_RECORD" in
@@ -198,7 +209,7 @@ case "$STATE_LOOP_RECORD" in
         ;;
     *) rescue "portable state mount did not return an exact loop device" ;;
 esac
-echo "$STATE_LOOP_RECORD"
+/sbin/ordax-boot-status "$STATE_LOOP_RECORD" || true
 if ! /sbin/ordax-grow-ext4 --grow-state-image "$STATE_IMAGE" "$DATA_MOUNT" "$STATE_LOOP" "$STATE_MOUNT"; then
     mount -o remount,ro "$STATE_MOUNT" ||
         rescue "cannot remount persistent state read-only after growth failure"
@@ -331,6 +342,7 @@ select_verified_release() {
     [ "$fallback_commit" != "$commit" ] || return 1
     verify_selected_release known-good "$fallback_commit"
 }
+BOOT_STAGE=release-selection-and-verification
 select_verified_release ||
     rescue "no candidate/current/known-good release is safely selectable and exactly verified"
 
@@ -338,7 +350,7 @@ select_verified_release ||
 # inside the ext4 state image, which itself is a file on ORDAX-DATA. Flush the
 # outer filesystem before advertising the selection as QEMU-proof durable.
 sync || rescue "cannot durably flush portable activation state"
-echo "ORDAX_PORTABLE_ACTIVATION_STATE_DURABLE=YES"
+/sbin/ordax-boot-status "ORDAX_PORTABLE_ACTIVATION_STATE_DURABLE=YES" || true
 
 if [ "$SELECTED_MANIFEST_SCHEMA" = "3" ] || [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     SURFACE_RUNTIME_IMAGE="$PORTABLE_ROOT/runtimes/sha256/$SELECTED_SURFACE_RUNTIME_SHA256/native-surface-runtime.erofs"
@@ -371,6 +383,7 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     fi
 fi
 
+BOOT_STAGE=stable-base-composition
 mkdir -p "$BASE_MOUNT" "$NEWROOT" "$RELEASE_MOUNT" ||
     rescue "cannot create Stable Base composition mountpoints"
 /sbin/ordax-portable-mount mount-base \
@@ -396,13 +409,15 @@ mkdir -p \
     "$NEWROOT/ordax/bootstrap" ||
     rescue "cannot create Stable Base handoff mountpoints"
 
+BOOT_STAGE=mount-handoff
 mount --move /run "$NEWROOT/run" ||
     rescue "cannot move /run into Stable Base"
 
 mkdir -p \
     "$NEWROOT/run/ordax/lower/base" \
     "$NEWROOT/run/ordax/lower/release" \
-    "$NEWROOT/run/ordax/lower/capsule"
+    "$NEWROOT/run/ordax/lower/capsule" ||
+    rescue "cannot create Stable Base lower mountpoints"
 
 mount --move "$BASE_MOUNT" "$NEWROOT/run/ordax/lower/base" ||
     rescue "cannot retain Stable Base lower mount"
@@ -424,7 +439,6 @@ mount --move "$ESP_MOUNT" "$NEWROOT/ordax-esp" ||
     rescue "cannot move ORDAX-ESP into Stable Base"
 mount --move /proc "$NEWROOT/proc" || rescue "cannot move /proc"
 mount --move /sys "$NEWROOT/sys" || rescue "cannot move /sys"
-mount --move /dev "$NEWROOT/dev" || rescue "cannot move /dev"
 
 export ORDAX_DISTRIBUTION_PROFILE=stable-mvp
 export ORDAX_PRODUCT_MODE=usb
@@ -448,22 +462,30 @@ if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ] && [ "$AI_RUNTIME_READY" -eq 1 ]; then
     export ORDAX_LOCAL_AI_RUNTIME_SHA256="$SELECTED_AI_RUNTIME_SHA256"
 fi
 
-echo "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED"
-echo "ORDAX_PORTABLE_V2_SLOT=$SELECTED_SLOT"
-echo "ORDAX_PORTABLE_V2_SOURCE_SHA=$SELECTED_COMMIT"
-echo "ORDAX_PORTABLE_RELEASE_MANIFEST_SCHEMA=$SELECTED_MANIFEST_SCHEMA"
+/sbin/ordax-boot-status "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED" || true
+/sbin/ordax-boot-status "ORDAX_PORTABLE_V2_SLOT=$SELECTED_SLOT" || true
+/sbin/ordax-boot-status "ORDAX_PORTABLE_V2_SOURCE_SHA=$SELECTED_COMMIT" || true
+/sbin/ordax-boot-status "ORDAX_PORTABLE_RELEASE_MANIFEST_SCHEMA=$SELECTED_MANIFEST_SCHEMA" || true
 if [ "$SELECTED_MANIFEST_SCHEMA" = "3" ] || [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
-    echo "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED"
-    echo "ORDAX_SURFACE_RUNTIME_SHA256=$SELECTED_SURFACE_RUNTIME_SHA256"
+    /sbin/ordax-boot-status "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" || true
+    /sbin/ordax-boot-status "ORDAX_SURFACE_RUNTIME_SHA256=$SELECTED_SURFACE_RUNTIME_SHA256" || true
 fi
 if [ "$SELECTED_MANIFEST_SCHEMA" = "4" ]; then
     if [ "$AI_RUNTIME_READY" -eq 1 ]; then
-        echo "ORDAX_LOCAL_AI_RUNTIME_HANDOFF=VERIFIED"
-        echo "ORDAX_LOCAL_AI_RUNTIME_SHA256=$SELECTED_AI_RUNTIME_SHA256"
+        /sbin/ordax-boot-status "ORDAX_LOCAL_AI_RUNTIME_HANDOFF=VERIFIED" || true
+        /sbin/ordax-boot-status "ORDAX_LOCAL_AI_RUNTIME_SHA256=$SELECTED_AI_RUNTIME_SHA256" || true
     else
-        echo "ORDAX_LOCAL_AI_RUNTIME_HANDOFF=DEGRADED"
+        /sbin/ordax-boot-status "ORDAX_LOCAL_AI_RUNTIME_HANDOFF=DEGRADED" || true
     fi
 fi
 
-# BusyBox switch_root requires PID 1; a child invocation is rejected.
+# Keep the initramfs devtmpfs mounted at /dev until Portable PID1 has
+# emitted every handoff marker. Move that same devtmpfs into
+# Stable Base only after marker publication, so both PID1s can write the
+# physical and serial console devices under the same devtmpfs.
+mount --move /dev "$NEWROOT/dev" || rescue "cannot move /dev"
+
+BOOT_STAGE=switch-root
+# BusyBox switch_root requires PID 1; a child invocation is rejected. If the
+# exec itself fails, the EXIT guard reports stage=switch-root and recovers.
 exec /bin/busybox switch_root "$NEWROOT" /sbin/ordax-stable-init
