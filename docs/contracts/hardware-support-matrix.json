@@ -222,7 +222,8 @@
       ],
       "kernel_requirements": [
         "CONFIG_BT=m",
-        "CONFIG_BT_HCIBTUSB=m"
+        "CONFIG_BT_HCIBTUSB=m",
+        "CONFIG_BT_HCIBTUSB_MTK=y"
       ],
       "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending."
     },
@@ -238,6 +239,7 @@
       ],
       "kernel_requirements": [
         "CONFIG_MEDIA_SUPPORT=m",
+        "CONFIG_MEDIA_USB_SUPPORT=y",
         "CONFIG_USB_VIDEO_CLASS=m"
       ],
       "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending."

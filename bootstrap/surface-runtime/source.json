@@ -48,7 +48,10 @@
     "usr/bin/wlrctl",
     "usr/bin/wtype",
     "usr/bin/wl-copy",
-    "usr/bin/wl-paste"
+    "usr/bin/wl-paste",
+    "usr/bin/lp",
+    "usr/bin/lpstat",
+    "usr/sbin/cupsd"
   ],
   "forbidden_runtime_paths": [
     "sbin/apk",

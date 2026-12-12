@@ -116,6 +116,7 @@ from owner_state_backup import (
     suggested_backup_name,
 )
 from secure_boot_status import secure_boot_status
+from owner_devices import installer_plan, owner_devices, print_text
 from system_clipboard import SystemClipboardError, WaylandSystemClipboard
 
 SESSION_PATH = "/__ordax/native/session"
@@ -200,6 +201,9 @@ OWNER_BACKUP_PATH = "/__ordax/native/owner-backup"
 SYSTEM_CLIPBOARD_PATH = "/__ordax/native/clipboard"
 TERMINAL_PATH = "/__ordax/native/terminal"
 SECURE_BOOT_PATH = "/__ordax/native/secure-boot"
+OWNER_DEVICES_PATH = "/__ordax/native/owner-devices"
+OWNER_PRINTER_PATH = "/__ordax/native/owner-printer"
+OWNER_INSTALLER_PLAN_PATH = "/__ordax/native/owner-installer-plan"
 # Owner subject derives from the seeded stick key hash, never the raw key.
 # Host-side path first, then the same file seen from the runtime chroot.
 OWNER_MCP_KEY_FILES = ("/state/ordax/mcp/key", "/ordax/state/ordax/mcp/key")
@@ -4699,7 +4703,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(reply.status, payload)
             return
-        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
+        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, OWNER_DEVICES_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
             self._empty(403)
             return
         if parsed_path.startswith(COMPONENT_MODULE_PREFIX) and self.client_address[0] != "127.0.0.1":
@@ -4757,6 +4761,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path == SECURE_BOOT_PATH:
             self._write_json(200, secure_boot_status())
+            return
+        if parsed_path == OWNER_DEVICES_PATH:
+            self._write_json(200, owner_devices())
             return
         if parsed_path == SYSTEM_CLIPBOARD_PATH:
             clipboard = getattr(self.server, "system_clipboard", None) or WaylandSystemClipboard()
@@ -5544,7 +5551,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(200, result)
             return
-        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH}:
+        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_INSTALLER_PLAN_PATH}:
             if self.client_address[0] != "127.0.0.1":
                 self._empty(403); return
             payload = self._read_json_body(262144) or {}
@@ -5559,6 +5566,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     else:
                         clipboard.copy_text(payload.get("text"))
                     self._write_json(200, {"schema": "ordax.system-clipboard/1", "available": True, "reason": None})
+                elif parsed_path == OWNER_PRINTER_PATH:
+                    result = print_text(payload.get("text"), payload.get("printer"))
+                    self._write_json(200 if result.get("ok") else 422, result)
+                elif parsed_path == OWNER_INSTALLER_PLAN_PATH:
+                    result = installer_plan(payload.get("device"))
+                    self._write_json(200 if result.get("ok") else 422, result)
                 elif parsed_path == TERMINAL_PATH:
                     self._write_json(200, run_owner_terminal(payload.get("command"), cwd=_owner_state_root(self.server)))
                 else:

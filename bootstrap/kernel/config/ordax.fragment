@@ -247,15 +247,24 @@ CONFIG_SND_HDA_GENERIC=m
 CONFIG_SND_USB_AUDIO=m
 
 # Bluetooth (P1): USB HCI covers Intel/Realtek/MediaTek/Broadcom combos.
+# BT_RTL/BT_MTK/BT_BCM are promptless tristates: a fragment line for them
+# is dropped by olddefconfig unless a selector picks them. The bool
+# BT_HCIBTUSB_* selectors are the requestable symbols (MTK defaults n,
+# which is why CONFIG_BT_MTK=m was rejected in run 48948815158).
 CONFIG_BT=m
 CONFIG_BT_HCIBTUSB=m
-CONFIG_BT_RTL=m
-CONFIG_BT_MTK=m
-CONFIG_BT_BCM=m
+CONFIG_BT_HCIBTUSB_RTL=y
+CONFIG_BT_HCIBTUSB_MTK=y
+CONFIG_BT_HCIBTUSB_BCM=y
 
 # Webcam (P1): UVC is the commodity notebook/USB camera class.
+# drivers/media/usb/uvc/Kconfig is sourced only inside
+# `if MEDIA_USB_SUPPORT`, a menuconfig bool with no default: without it
+# CONFIG_USB_VIDEO_CLASS=m is invisible and olddefconfig drops it
+# (run 48948815158).
 CONFIG_MEDIA_SUPPORT=m
 CONFIG_MEDIA_CAMERA_SUPPORT=y
+CONFIG_MEDIA_USB_SUPPORT=y
 CONFIG_VIDEO_DEV=m
 CONFIG_USB_VIDEO_CLASS=m
 
@@ -265,3 +274,6 @@ CONFIG_USB_VIDEO_CLASS=m
 CONFIG_DRM_AMDGPU=m
 CONFIG_DRM_RADEON=m
 CONFIG_DRM_NOUVEAU=m
+
+# Printer (frente 2): USB printer class; CUPS+gutenprint in Surface runtime.
+CONFIG_USB_PRINTER=m
