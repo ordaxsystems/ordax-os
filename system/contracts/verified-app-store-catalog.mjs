@@ -35,6 +35,18 @@ const SNAPSHOT_FIELDS = new Set([
   "reason",
   "authority",
 ]);
+// Host observation, not signed catalog content: seconds since the remote
+// catalog was last successfully verified. Optional on the wire so older
+// hosts remain readable; absent/null means the age is honestly unknown.
+const OPTIONAL_SNAPSHOT_FIELDS = new Set(["catalogAgeSeconds"]);
+
+function catalogAgeSeconds(value) {
+  if (value === undefined || value === null) return null;
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError("Verified Store catalog age must be null or a non-negative safe integer");
+  }
+  return value;
+}
 const ENTRY_FIELDS = new Set([
   "appId",
   "title",
@@ -62,9 +74,9 @@ const FORBIDDEN_AUTHORITY_METHODS = [
   "authorize",
 ];
 
-function assertExactFields(value, fields, label) {
+function assertExactFields(value, fields, label, optionalFields = new Set()) {
   const keys = Object.keys(value);
-  const unknown = keys.filter((key) => !fields.has(key));
+  const unknown = keys.filter((key) => !fields.has(key) && !optionalFields.has(key));
   const missing = [...fields].filter((key) => !Object.hasOwn(value, key));
   if (unknown.length || missing.length) {
     throw new TypeError(`${label} fields are not canonical`);
@@ -180,6 +192,7 @@ function unavailableSnapshot(value) {
     entries: Object.freeze([]),
     reason: boundedText(value.reason, "Verified Store catalog unavailable reason", MAX_REASON_LENGTH),
     authority: "none",
+    catalogAgeSeconds: catalogAgeSeconds(value.catalogAgeSeconds),
   });
 }
 
@@ -237,12 +250,13 @@ function readySnapshot(value) {
     entries: Object.freeze(entries),
     reason: null,
     authority: "none",
+    catalogAgeSeconds: catalogAgeSeconds(value.catalogAgeSeconds),
   });
 }
 
 export function validateVerifiedAppStoreCatalogSnapshot(value) {
   plainObject(value, "Verified Store catalog snapshot");
-  assertExactFields(value, SNAPSHOT_FIELDS, "Verified Store catalog snapshot");
+  assertExactFields(value, SNAPSHOT_FIELDS, "Verified Store catalog snapshot", OPTIONAL_SNAPSHOT_FIELDS);
   if (value.schema !== VERIFIED_APP_STORE_CATALOG_SCHEMA) {
     throw new TypeError("Unsupported verified Store catalog schema");
   }

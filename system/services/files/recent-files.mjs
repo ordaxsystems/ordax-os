@@ -13,6 +13,14 @@ import {
 } from "../../contracts/recent-files-store.mjs";
 import { validateFileSpacePath } from "../../contracts/file-space.mjs";
 
+function readClock(now) {
+  const value = now();
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError("Recent-files runtime clock must return a non-negative epoch millisecond");
+  }
+  return value;
+}
+
 function sameEntries(left, right) {
   if (left.length !== right.length) return false;
   return left.every(
@@ -45,7 +53,17 @@ export function createRecentFilesRuntime({ store = null, now = Date.now } = {}) 
 
   const emit = () => {
     const snapshot = getSnapshot();
-    for (const listener of [...listeners]) listener(snapshot);
+    // A subscriber is a consumer, never a co-owner of the mutation: one
+    // throwing listener must not make a completed record/remove/clear
+    // throw after the fact, nor starve the listeners behind it (the Home
+    // continuation repaint is one of them).
+    for (const listener of [...listeners]) {
+      try {
+        listener(snapshot);
+      } catch {
+        // Isolated by design; the snapshot remains available via getSnapshot.
+      }
+    }
   };
 
   const persist = () => {
@@ -82,7 +100,19 @@ export function createRecentFilesRuntime({ store = null, now = Date.now } = {}) 
     },
     recordOpened(path) {
       const validatedPath = validateRecentFilePath(path);
-      const openedAt = now();
+      // openedAt is an ordering key before it is a clock reading: list
+      // order is record order, and consumers such as the Home
+      // continuation merge re-sort by openedAt. A wall clock that steps
+      // backwards (RTC reset at boot, NTP correction) would stamp the
+      // file opened just now older than the previous head and bury it.
+      // Keep the stamp strictly monotonic against the newest entry on
+      // record; the clock value wins whenever it is genuinely ahead.
+      const reported = readClock(now);
+      const newest = entries.reduce(
+        (max, entry) => Math.max(max, entry.openedAt),
+        0,
+      );
+      const openedAt = reported > newest ? reported : newest + 1;
       const entry = {
         path: validatedPath,
         name: recentFileName(validatedPath),

@@ -8,8 +8,10 @@ tesseract-ocr package offers only eng/fra/deu/spa/chi language data (no
 Portuguese option exists in its Config.in), so naively selecting the
 package would OCR pt-BR documents with the wrong model and return
 accent-stripped garbage while claiming success. This module therefore
-reports the installed languages honestly, prefers ``por`` when present,
-falls back to ``eng`` with a named warning when it is not, and refuses an
+reports the installed languages honestly, prefers ``por`` (vendored as
+the ordax-tessdata-por external package, tessdata_fast pinned by commit
+and SHA-256), falls back to ``eng`` with a named warning on an image
+that predates it, and refuses an
 explicitly requested language that is not installed instead of silently
 substituting another one.
 

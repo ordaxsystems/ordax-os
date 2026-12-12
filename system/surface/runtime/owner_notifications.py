@@ -40,6 +40,7 @@ job, and endpoint authorization stays with the host.  A small CLI is
 included so system jobs can post without the host::
 
     python3 owner_notifications.py post "Backup concluído" "…" --level success
+    python3 owner_notifications.py post "…" "…" --destination-app system --destination-target updates
     python3 owner_notifications.py list
     python3 owner_notifications.py dismiss <id>
     python3 owner_notifications.py clear
@@ -386,7 +387,11 @@ class OwnerNotificationStore:
         level: str = "info",
         destination: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Post one notification; oldest entries fall off past the bound."""
+        """Post one notification; oldest entries fall off past the bound.
+
+        Repeating a still-unread notification coalesces into it
+        (refreshed in place, same id) instead of adding a duplicate.
+        """
         draft = {
             "sourceId": _validate_source_id(source_id),
             "level": _validate_level(level),
@@ -405,6 +410,28 @@ class OwnerNotificationStore:
             # newest-first order holds within one millisecond or under
             # clock skew.
             created_at = max([now] + [entry["createdAt"] + 1 for entry in entries])
+            # Coalesce a repeat of a notification the owner has not seen
+            # yet, mirroring the JS runtime: periodic producers (update
+            # retries, failing backup jobs) used to republish the
+            # identical entry on every attempt, flooding the bounded
+            # history and evicting real notifications. A repeat of an
+            # unread entry only refreshes it (newest first, same id);
+            # once read, a repeat is a new occurrence and posts fresh.
+            for index, existing_entry in enumerate(entries):
+                if (
+                    not existing_entry["read"]
+                    and existing_entry["sourceId"] == draft["sourceId"]
+                    and existing_entry["level"] == draft["level"]
+                    and existing_entry["title"] == draft["title"]
+                    and existing_entry["message"] == draft["message"]
+                    and existing_entry["destination"] == draft["destination"]
+                ):
+                    refreshed = dict(existing_entry)
+                    refreshed["createdAt"] = created_at
+                    self._save(
+                        [refreshed, *entries[:index], *entries[index + 1 :]]
+                    )
+                    return _copy_entry(refreshed)
             existing = {entry["id"] for entry in entries}
             while True:
                 entry_id = (
@@ -522,6 +549,8 @@ def main(argv: list[str] | None = None) -> int:
     post.add_argument("message")
     post.add_argument("--source", default=DEFAULT_SOURCE_ID)
     post.add_argument("--level", default="info", choices=LEVELS)
+    post.add_argument("--destination-app", help="appId do destino ao abrir")
+    post.add_argument("--destination-target", help="target dentro do app de destino")
     listing = sub.add_parser("list", help="listar, mais recentes primeiro")
     listing.add_argument("--limit", type=int)
     listing.add_argument("--unread-only", action="store_true")
@@ -533,8 +562,22 @@ def main(argv: list[str] | None = None) -> int:
     store = OwnerNotificationStore(args.store)
     try:
         if args.command == "post":
+            destination: dict[str, Any] | None = None
+            if args.destination_app is not None:
+                destination = {
+                    "appId": args.destination_app,
+                    "target": args.destination_target,
+                }
+            elif args.destination_target is not None:
+                # A target without its app can never resolve; refuse by
+                # name instead of posting a dead destination.
+                raise OwnerNotificationError("notification-destination-invalid")
             result: Any = store.post(
-                args.title, args.message, source_id=args.source, level=args.level
+                args.title,
+                args.message,
+                source_id=args.source,
+                level=args.level,
+                destination=destination,
             )
         elif args.command == "list":
             result = store.list(limit=args.limit, unread_only=args.unread_only)

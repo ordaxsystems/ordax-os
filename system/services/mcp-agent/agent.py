@@ -100,22 +100,85 @@ def _clean_env(base=None):
     return env
 
 
-def _run(argv, timeout=120, cwd=None, env=None):
+def _drain_tail(stream, sink):
+    """Read a pipe to EOF keeping only the last MAX_OUTPUT bytes.
+
+    The full stream is counted, never stored: a command printing
+    gigabytes (yes, cat of a huge file) must not OOM the agent on the
+    stick just because only the tail is ever returned.
+    """
+    tail = bytearray()
+    total = 0
     try:
-        done = subprocess.run(
-            argv, capture_output=True, text=True, timeout=timeout, cwd=cwd,
-            env=_clean_env() if env is None else env
-        )
-        out = (done.stdout or "") + (done.stderr or "")
-        return {"exit_code": done.returncode,
-                "output": redact_secrets(out[-MAX_OUTPUT:])}
-    except subprocess.TimeoutExpired as exc:
-        out = ((exc.stdout or b"") + (exc.stderr or b""))
-        if isinstance(out, bytes):
-            out = out.decode("utf-8", "replace")
-        return {"exit_code": 124, "output": out[-MAX_OUTPUT:] + "\n[timeout]"}
+        while True:
+            chunk = stream.read(65_536)
+            if not chunk:
+                break
+            total += len(chunk)
+            tail += chunk
+            if len(tail) > MAX_OUTPUT:
+                del tail[:len(tail) - MAX_OUTPUT]
+    except (OSError, ValueError):
+        pass
+    sink["tail"] = bytes(tail)
+    sink["total"] = total
+
+
+def _kill_group(proc, sig):
+    try:
+        os.killpg(proc.pid, sig)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.send_signal(sig)
+        except (ProcessLookupError, OSError):
+            pass
+
+
+def _run(argv, timeout=120, cwd=None, env=None):
+    timeout = max(1, int(timeout))
+    try:
+        proc = subprocess.Popen(
+            argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL, cwd=cwd, start_new_session=True,
+            env=_clean_env() if env is None else env)
     except OSError as exc:
         return {"exit_code": 127, "output": str(exc)}
+    sinks = [{}, {}]
+    readers = [threading.Thread(target=_drain_tail, daemon=True,
+                                 args=(stream, sink))
+               for stream, sink in zip((proc.stdout, proc.stderr), sinks)]
+    for reader in readers:
+        reader.start()
+    timed_out = False
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        # Kill the whole group, not just the shell: children spawned by
+        # the command must not survive the timeout as orphans still
+        # writing to the stick with nobody watching.
+        _kill_group(proc, signal.SIGTERM)
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            _kill_group(proc, signal.SIGKILL)
+            proc.wait()
+    # Readers end at EOF; a daemon grandchild holding the pipe must not
+    # hold the answer hostage, so joining is deadline-bounded.
+    deadline = time.monotonic() + 2
+    for reader in readers:
+        reader.join(timeout=max(0.0, deadline - time.monotonic()))
+    out = b"".join(sink.get("tail", b"") for sink in sinks)
+    total = sum(sink.get("total", 0) for sink in sinks)
+    text = redact_secrets(out.decode("utf-8", "replace"))[-MAX_OUTPUT:]
+    if total > len(out):
+        text = f"[output truncated: {total} bytes, tail shown]\n" + text
+    if timed_out:
+        text += "\n[timeout]"
+    return {"exit_code": 124 if timed_out else proc.returncode,
+            "output": text,
+            "output_bytes": total,
+            "output_truncated": total > len(out)}
 
 
 def _github_token_provisioned():
@@ -1141,15 +1204,20 @@ LOG_FILES = {
 # output. Redact by key name, by Authorization/Bearer shape, by URL
 # userinfo, and by exact known secret value (the seeded key and the
 # optional GitHub token, read only to scrub them out, never returned).
+# Bounded key/value lengths: unbounded [a-z0-9_-]* around the keyword
+# is quadratic on a long single-token line (200k chars hung >45s),
+# which would wedge logs/crash_bundle/terminal output redaction.
 _SECRET_KV = re.compile(
-    r"(?i)\"?\b([a-z0-9_-]*(?:psk|passphrase|password|passwd|secret|token|"
+    r"(?i)\"?\b([a-z0-9_-]{0,64}(?:psk|passphrase|password|passwd|secret|token|"
     r"api[_-]?key|access[_-]?key|private[_-]?key|authorization|cookie|pin)"
-    r"[a-z0-9_-]*)\"?(\s*[:=]\s*|\s+)(\"[^\"]*\"|'[^']*'|[^\s,;}]+)")
+    r"[a-z0-9_-]{0,64})\"?(\s*[:=]\s*|\s+)"
+    r"(\"[^\"]{0,512}\"|'[^']{0,512}'|[^\s,;}]{1,512})")
 _TOKEN_FORMAT = re.compile(
     r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
     r"sk-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b")
 _BEARER = re.compile(r"(?i)\bBearer\s+\S+")
-_URL_USERINFO = re.compile(r"([a-z][a-z0-9+.-]*://)[^/@\s:]+:[^/@\s]+@")
+_URL_USERINFO = re.compile(
+    r"([a-z][a-z0-9+.-]{0,31}://)[^/@\s:]{1,128}:[^/@\s]{1,512}@")
 
 
 def _known_secret_values():

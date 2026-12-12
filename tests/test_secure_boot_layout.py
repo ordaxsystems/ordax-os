@@ -32,8 +32,8 @@ def make_pe(path: Path, *, signed: bool, sbat: bool = True) -> Path:
     section_off = pe_off + 24 + opt_size
     sbat_data = b"ordax,1,OrdaX,ordax-boot,1,https://example.invalid\n\x00"
     sbat_off = section_off + 40
-    cert_off = sbat_off + len(sbat_data)
-    cert = struct.pack("<IHH", 16, 0x200, 0x2) + b"\x01" * 8 if signed else b""
+    cert_off = (sbat_off + len(sbat_data) + 7) & ~7  # cert table is 8-aligned
+    cert = struct.pack("<IHH", 16, 0x200, 0x2) + b"\x30\x06" + b"\x01" * 6 if signed else b""
     data = bytearray(cert_off + len(cert))
     data[0:2] = b"MZ"
     struct.pack_into("<I", data, 0x3C, pe_off)
@@ -42,6 +42,7 @@ def make_pe(path: Path, *, signed: bool, sbat: bool = True) -> Path:
                      0x8664, 1 if sbat else 0, 0, 0, 0, opt_size, 0)
     opt = pe_off + 24
     struct.pack_into("<H", data, opt, 0x20B)
+    struct.pack_into("<I", data, opt + 108, 16)  # NumberOfRvaAndSizes
     if signed:
         struct.pack_into("<II", data, opt + 112 + 4 * 8, cert_off, len(cert))
     if sbat:
@@ -134,6 +135,54 @@ class SecureBootLayoutTests(unittest.TestCase):
         self.assertEqual(plan["mode"], "shim-mok-uki")
         self.assertTrue(plan["secureBootClaimReady"])
         self.assertFalse(plan["secureBootProven"])
+
+    def test_garbage_certificate_table_is_not_signed(self):
+        # Appended bytes with a cert-table pointer are not a signature:
+        # wrong WIN_CERTIFICATE type/revision, a lying length and a
+        # zero payload must all degrade instead of claiming signed.
+        for name, mutate in (
+            ("type", lambda b: struct.pack_into("<HH", b, len(b) - 12, 0x9999, 0x9999)),
+            ("length", lambda b: struct.pack_into("<I", b, len(b) - 16, 8)),
+            ("payload", lambda b: b.__setitem__(slice(len(b) - 8, len(b)), b"\0" * 8)),
+        ):
+            shim = make_pe(self.root / f"fake-{name}.efi", signed=True)
+            data = bytearray(shim.read_bytes())
+            mutate(data)
+            shim.write_bytes(bytes(data))
+            info = sb.inspect_pe(shim)
+            self.assertFalse(info["signed"], name)
+            self.assertIn("malformed-certificate-table", info["reasons"], name)
+            plan = self.plan(**self.signed_inputs(shim=shim))
+            self.assertEqual(plan["mode"], "unsigned-fallback", name)
+            self.assertFalse(plan["secureBootClaimReady"], name)
+
+    def test_sbat_out_of_bounds_degrades(self):
+        shim = make_pe(self.root / "sbat-oob.efi", signed=True)
+        data = bytearray(shim.read_bytes())
+        section_off = 0x80 + 24 + 240
+        struct.pack_into("<II", data, section_off + 16, 9999, len(data) + 100)
+        shim.write_bytes(bytes(data))
+        plan = self.plan(**self.signed_inputs(shim=shim))
+        self.assertEqual(plan["mode"], "unsigned-fallback")
+        self.assertIn("shim:sbat-out-of-bounds", plan["reasons"])
+
+    def test_wrong_arch_kernel_degrades_and_unsigned_uki_is_named(self):
+        kernel = make_pe(self.root / "arm-kernel", signed=True, sbat=False)
+        data = bytearray(kernel.read_bytes())
+        struct.pack_into("<H", data, 0x80 + 4, 0xAA64)
+        kernel.write_bytes(bytes(data))
+        plan = sb.plan_layout(
+            bootloader=self.bootloader, kernel=kernel,
+            initramfs=self.initramfs, **self.signed_inputs())
+        self.assertEqual(plan["mode"], "unsigned-fallback")
+        self.assertIn("kernel:not-x86-64", plan["reasons"])
+        uki = make_pe(self.root / "unsigned-uki.efi", signed=False, sbat=False)
+        plan = self.plan(uki=uki, **self.signed_inputs())
+        self.assertEqual(plan["mode"], "shim-mok")
+        self.assertFalse(plan["secureBootClaimReady"])
+        self.assertIn("uki-not-signed:initrd-and-cmdline-unverified",
+                      plan["reasons"])
+        self.assertIn("uki:unsigned", plan["reasons"])
 
     def test_install_shim_layout_and_rollback_on_failure(self):
         esp = self.root / "esp"

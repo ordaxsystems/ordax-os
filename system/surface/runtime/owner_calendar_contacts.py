@@ -1050,6 +1050,82 @@ def export_ics(events):
     return "\r\n".join(_fold(line) for line in lines) + "\r\n"
 
 
+_DURATION_RE = re.compile(
+    r"([+-])?P(?:(\d+)W|(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?)")
+
+
+def _ics_duration(value):
+    """RFC 5545 dur-value -> timedelta, or None when malformed/empty."""
+    match = _DURATION_RE.fullmatch(value.strip())
+    if not match or not any(match.groups()[1:]):
+        return None
+    sign, weeks, days, hours, minutes, seconds = match.groups()
+    delta = timedelta(weeks=int(weeks or 0), days=int(days or 0),
+                      hours=int(hours or 0), minutes=int(minutes or 0),
+                      seconds=int(seconds or 0))
+    return -delta if sign == "-" else delta
+
+
+def _resolve_ics_event(current):
+    """Materialize DURATION/TRIGGER forms parse_ics captured raw.
+
+    Exporters may send DURATION instead of DTEND, and VALARM triggers
+    relative to the event end or as an absolute DATE-TIME. Ignoring
+    those silently shrank events to the 1h default and mis-timed or
+    dropped reminders; resolve them against the real start/end here.
+    """
+    duration = current.pop("_duration", None)
+    triggers = current.pop("_triggers", [])
+    start_raw = current.get("start")
+    if duration is not None and "end" not in current and start_raw:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", start_raw):
+            start_day = date.fromisoformat(start_raw)
+            if duration > timedelta(0) and duration % timedelta(days=1) == timedelta(0):
+                current["end"] = (start_day + duration).isoformat()
+            else:  # invalid for a DATE start: validation skips the record
+                current["end"] = start_raw
+        else:
+            start = datetime.fromisoformat(start_raw)
+            current["end"] = (start + duration).isoformat(timespec="seconds")
+    if not triggers or not start_raw:
+        return current
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", start_raw):
+        start = datetime.combine(date.fromisoformat(start_raw),
+                                 datetime.min.time(), tzinfo=timezone.utc)
+    else:
+        start = datetime.fromisoformat(start_raw)
+    end_raw = current.get("end")
+    if end_raw and re.fullmatch(r"\d{4}-\d{2}-\d{2}", end_raw):
+        end = datetime.combine(date.fromisoformat(end_raw),
+                               datetime.min.time(), tzinfo=timezone.utc)
+    elif end_raw:
+        end = datetime.fromisoformat(end_raw)
+    else:
+        end = start + timedelta(days=1) if "T" not in start_raw \
+            else start + timedelta(hours=1)
+    best = None
+    for params, value in triggers:
+        if params.get("VALUE", "").upper() == "DATE-TIME":
+            try:
+                remind_at = _ics_moment(value)[1]
+            except OwnerCalendarContactsError:
+                continue
+            if isinstance(remind_at, date) and not isinstance(remind_at, datetime):
+                continue
+        else:
+            offset = _ics_duration(value)
+            if offset is None:
+                continue
+            anchor = end if params.get("RELATED", "").upper() == "END" else start
+            remind_at = anchor + offset
+        minutes = int((start - remind_at).total_seconds() // 60)
+        if 0 <= minutes <= 60 * 24 * 366 and (best is None or minutes > best):
+            best = minutes
+    if best is not None:
+        current["reminderMinutes"] = best
+    return current
+
+
 def parse_ics(text):
     """Return list of event payloads (with id from UID when present)."""
     if not isinstance(text, str) or len(text) > MAX_IMPORT_CHARS:
@@ -1103,20 +1179,17 @@ def parse_ics(text):
         elif name == "END" and upper == "VALARM":
             in_alarm = False
         elif name == "END" and upper == "VEVENT" and current is not None:
-            events.append(current)
+            events.append(_resolve_ics_event(current))
             current = None
         elif current is None:
             continue
         elif in_alarm:
             if name == "TRIGGER":
-                # Only a negative (or zero) trigger is a reminder before
-                # the event; a positive one fires after it starts and
-                # must not be flipped into a reminder before it.
-                match = re.fullmatch(r"(-)?P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?",
-                                     value.strip())
-                if match and (match.group(1) or not any(match.groups()[1:])):
-                    days, hours, minutes = (int(g or 0) for g in match.groups()[1:])
-                    current["reminderMinutes"] = days * 1440 + hours * 60 + minutes
+                current.setdefault("_triggers", []).append((params, value.strip()))
+        elif name == "DURATION":
+            # Malformed/zero duration resolves to end == start, so
+            # validation skips this record instead of inventing 1h.
+            current["_duration"] = _ics_duration(value) or timedelta(0)
         elif name == "UID":
             current["id"] = value.strip()
         elif name == "SUMMARY":

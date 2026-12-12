@@ -1,8 +1,11 @@
+import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILDER_PATH = ROOT / "bootstrap/local-ai-runtime/build.py"
@@ -55,6 +58,10 @@ class LocalAiRuntimeBuilderTests(unittest.TestCase):
         self.assertIn("--reasoning off", launcher)
         self.assertIn("--no-ui", launcher)
         self.assertIn("--no-slots", launcher)
+        # Automatic llama.cpp context OOMs this pinned GGUF before readiness;
+        # the proven launchers pin one 2048-token slot (see launcher_text).
+        self.assertIn("--ctx-size 2048", launcher)
+        self.assertIn("--parallel 1", launcher)
         self.assertIn("--ctx-size 2048", launcher)
         self.assertIn("--parallel 1", launcher)
         self.assertIn(lock["model"]["filename"], launcher)
@@ -128,6 +135,39 @@ class LocalAiRuntimeBuilderTests(unittest.TestCase):
         url = BUILDER.model_url(lock)
         self.assertIn("/resolve/9447f74/", url)
         self.assertTrue(url.endswith("Qwen3.5-0.8B-Q4_0.gguf?download=true"))
+
+    def test_model_download_trickle_fails_at_total_deadline(self):
+        # The urlopen timeout is per socket read; a peer answering inside
+        # every window but never finishing must still fail at the total
+        # budget instead of holding the build forever.
+        data = b"z" * 4096
+        digest = hashlib.sha256(data).hexdigest()
+        ticks = iter([0.0, 10_000.0])
+        with tempfile.TemporaryDirectory() as directory:
+            dest = Path(directory) / "model.gguf"
+            with mock.patch.object(
+                BUILDER.urllib.request, "urlopen", return_value=io.BytesIO(data)
+            ):
+                with self.assertRaisesRegex(
+                    BUILDER.RuntimeBuildError, "download deadline exceeded"
+                ):
+                    BUILDER.download_exact(
+                        "https://invalid.example/model", dest, digest, len(data),
+                        clock=lambda: next(ticks, 10_000.0),
+                    )
+            self.assertFalse(dest.exists())
+            self.assertFalse(dest.with_name(dest.name + ".part").exists())
+            # The same bytes inside the budget succeed unchanged.
+            with mock.patch.object(
+                BUILDER.urllib.request, "urlopen", return_value=io.BytesIO(data)
+            ):
+                self.assertEqual(
+                    BUILDER.download_exact(
+                        "https://invalid.example/model", dest, digest, len(data)
+                    ),
+                    dest,
+                )
+            self.assertEqual(dest.read_bytes(), data)
 
 
 if __name__ == "__main__":

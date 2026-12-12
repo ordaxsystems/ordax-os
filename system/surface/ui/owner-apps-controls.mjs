@@ -430,20 +430,37 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
       name: translate("ownerApps.photos.editedFileName", { name: (editor.name ?? translate("ownerApps.photos.fallbackName")).replace(/\.[^.]+$/, "") }),
       dataBase64: dataUrl.split(",")[1] ?? "",
     });
-    if (r) setStatus(translate("ownerApps.photos.editedSaved", { path: r.path }));
+    if (r) {
+      // The edited copy must show up in the gallery right away; before
+      // this refresh it only appeared after a manual reload, so the
+      // owner could not tell the save had produced a visible photo.
+      await refreshPhotos();
+      setStatus(translate("ownerApps.photos.editedSaved", { path: r.path }));
+    }
   });
   async function refreshPhotos() {
     const result = await call("photos.list", { query: photosSearch.input.value });
     if (!result) return;
     photosBox.children.length = 0;
     listInto(photosBox, result.items ?? [], (li, item) => {
-      const open = button(doc, item.name, "photoOpen", item.id);
-      listen(open, "click", () => {
+      const openPhoto = () => {
         editor = { path: item.path, name: item.name, rotation: 0, flipped: false, grayscale: false };
         drawEditor();
         setStatus(translate("ownerApps.photos.opened", { name: item.name }));
-      });
-      li.append(open);
+      };
+      // A gallery of names alone is blind: camera file names
+      // (IMG_2041.jpg) do not identify a photo. Each item renders its
+      // own thumbnail through the same loopback file endpoint the
+      // editor preview uses, and the thumbnail is a click target too.
+      const thumb = make(doc, "img", "ordax-apps-photo-thumb");
+      thumb.src = fileUrl(item.path);
+      thumb.alt = item.name;
+      thumb.loading = "lazy";
+      thumb.dataset.photoThumb = item.id;
+      listen(thumb, "click", openPhoto);
+      const open = button(doc, item.name, "photoOpen", item.id);
+      listen(open, "click", openPhoto);
+      li.append(thumb, open);
     });
     setStatus(translate("ownerApps.photos.count", { count: (result.items ?? []).length }));
   }
@@ -490,6 +507,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   docs.append(docsSearch.wrap, docTitle.wrap, docKind, docBody.wrap, docSave, docNew,
     docsRefresh, ...docExportButtons, docsListBox);
   let currentDoc = null;
+  let armedDocDelete = null;
   async function refreshDocs() {
     const result = await call("docs.list", { query: docsSearch.input.value });
     if (!result) return;
@@ -511,10 +529,18 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
           setStatus(translate("ownerApps.docs.opened", { title: d.title }));
         }
       });
-      const del = deleteButton("docDelete", d.id, async () => {
+      const del = button(doc, translate("ownerApps.docs.delete"), "docDelete", d.id);
+      listen(del, "click", async () => {
+        if (armedDocDelete !== d.id) {
+          armedDocDelete = d.id;
+          del.textContent = translate("ownerApps.docs.deleteConfirm");
+          setStatus(translate("ownerApps.docs.deleteHint", { title: d.title }));
+          return;
+        }
+        armedDocDelete = null;
         if (await call("docs.delete", { id: d.id })) {
           if (currentDoc === d.id) currentDoc = null;
-          setStatus(translate("ownerApps.docs.deleted")); refreshDocs();
+          setStatus(translate("ownerApps.docs.deleted", { title: d.title })); refreshDocs();
         }
       });
       li.append(open, del);

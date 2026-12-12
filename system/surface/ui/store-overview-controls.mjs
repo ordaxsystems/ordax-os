@@ -109,7 +109,7 @@ export function ownerLocalStoreActionAvailable(entry, operation, ownerLocal) {
 
 // A request is scoped to the signed lifecycle candidate, not the entire
 // Store catalog. Metadata or progress of another app cannot change its ID.
-function lifecycleCandidateSignature(entry, operation) {
+export function lifecycleCandidateSignature(entry, operation) {
   return JSON.stringify([
     entry.appId,
     operation,
@@ -119,6 +119,18 @@ function lifecycleCandidateSignature(entry, operation) {
     operationAllowed(entry, operation),
     operation === "remove" ? null : entry.artifactIdentityVerified,
     operation === "remove" ? null : entry.provenanceVerified,
+    // The declared permissions are part of what the owner saw when they
+    // clicked install/update. A refreshed catalog that expands or drops
+    // them for the same version must invalidate the pending request, the
+    // accepted receipt and the retained retry identity — never let the
+    // request proceed under a permission list the owner never saw.
+    // Sorted: declaration order is presentation, not a different grant.
+    // null (catalog declares no list) stays distinct from [] (declares
+    // none). Removal is exempt: permissions never block taking an app
+    // away, so a permissions-only refresh cannot strand a removal.
+    operation === "remove" || entry.permissions == null
+      ? null
+      : [...entry.permissions].sort(),
   ]);
 }
 
@@ -158,7 +170,11 @@ export function filterStoreEntries(entries, view = "discover", query = "", local
       || !(entry.updatable || ["updating", "staged", "failed-retained"].includes(entry.state))
     )) return false;
     return matchesSearchQuery(
-      [entry.title, entry.appId, entry.state, entry.blockedReason ?? ""].join(" "),
+      [entry.title, entry.appId, entry.state, entry.blockedReason ?? "",
+        // The versions are printed on the card (versionSummary), so the
+        // owner can search by the exact text they see; a displayed field
+        // that search cannot find reads as "the app does not exist".
+        entry.installedVersion ?? "", entry.availableVersion ?? ""].join(" "),
       query, locale);
   });
 }

@@ -33,6 +33,26 @@ test('preview search finds descriptions, publishers, categories and capabilities
   assert.equal(JSON.stringify(data.items), before);
 });
 
+test('preview search finds the identifying fields the Store displays', () => {
+  // The compare table and detail facts print format, quantization, model
+  // id and license; the search filter must index the same words it shows.
+  assert.deepEqual(catalog.searchCatalog('gguf', 'model', data.items).map(i => i.id), [
+    'llama-8b', 'qwen-7b', 'phi-mini',
+  ]);
+  assert.deepEqual(catalog.searchCatalog('q4_k_m', 'model', data.items).map(i => i.id), [
+    'llama-8b', 'qwen-7b',
+  ]);
+  assert.deepEqual(catalog.searchCatalog('safetensors', 'model', data.items).map(i => i.id), ['sdxl']);
+  assert.deepEqual(catalog.searchCatalog('meta-llama', 'model', data.items).map(i => i.id), ['llama-8b']);
+  assert.deepEqual(catalog.searchCatalog('apache', 'model', data.items).map(i => i.id), ['qwen-7b']);
+  assert.deepEqual(catalog.searchCatalog('gestão de projetos', 'agent', data.items).map(i => i.id), [
+    'projects-agent',
+  ]);
+  // Kind filtering still applies to the new fields: a model-only term
+  // never leaks into another kind's results.
+  assert.deepEqual(catalog.searchCatalog('gguf', 'app', data.items), []);
+});
+
 test('preview search normalizes accents and respects a type-only filter', () => {
   const plain = catalog.searchCatalog('midia', 'app', data.items).map(i => i.id);
   const accented = catalog.searchCatalog('mídia', 'app', data.items).map(i => i.id);

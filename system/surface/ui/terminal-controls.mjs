@@ -16,6 +16,9 @@ import { copyText as copyTextToClipboard } from "../workspace/lib/clipboard.mjs"
 // Erro do port, resultado malformado e exitCode != 0 aparecem como erro,
 // nunca como sucesso. Copiar só anuncia sucesso quando a lib de clipboard
 // confirma (copyText retorna boolean, nunca lança).
+// Enviar com um comando já rodando (ou sem port) NÃO apaga o campo: a
+// recusa é nomeada no status e o texto digitado fica onde está, para o
+// dono reenviar sem redigitar pelo OSK quando o terminal liberar.
 //
 // Foco: montar NÃO rouba foco. Cliques com mouse nos botões usam
 // mousedown+preventDefault (mesmo padrão do OSK) para o foco continuar no
@@ -34,9 +37,56 @@ export const TERMINAL_COMMON_COMMANDS = Object.freeze([
 ]);
 
 const DEFAULT_HISTORY_LIMIT = 100;
-// A saída na tela também é limitada: sem teto, comandos repetidos
-// crescem o DOM (e o copiar) sem fim numa sessão longa.
-const OUTPUT_LIMIT = 262144;
+
+export const TERMINAL_HISTORY_STORAGE_KEY = "ordax.terminal-history/1";
+
+// Normaliza um valor qualquer (lido do storage ou legado) para a lista de
+// comandos válida: só strings não-vazias, sem duplicados consecutivos,
+// cortada no limite pelos mais recentes.
+export function normalizeTerminalHistory(value, limit = DEFAULT_HISTORY_LIMIT) {
+  const cap = Number.isInteger(limit) && limit > 0 ? limit : DEFAULT_HISTORY_LIMIT;
+  if (!Array.isArray(value)) return [];
+  const result = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") continue;
+    const command = entry.trim();
+    if (!command) continue;
+    if (result[result.length - 1] !== command) result.push(command);
+  }
+  return result.slice(-cap);
+}
+
+function defaultHistoryStorage() {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null; // origem opaca: acessar localStorage pode lançar
+  }
+}
+
+// Persistence mechanics live here, not in composition (mesmo padrão de
+// loadAccessibilitySettings): o storage é injetável para testes e hosts
+// sem DOM; qualquer falha de leitura/escrita degrada em silêncio para o
+// histórico em memória — persistir nunca pode quebrar a execução.
+export function loadTerminalHistory(storage = defaultHistoryStorage(), limit = DEFAULT_HISTORY_LIMIT) {
+  try {
+    return normalizeTerminalHistory(JSON.parse(storage?.getItem(TERMINAL_HISTORY_STORAGE_KEY) ?? "null"), limit);
+  } catch {
+    return [];
+  }
+}
+
+export function saveTerminalHistory(history, storage = defaultHistoryStorage(), limit = DEFAULT_HISTORY_LIMIT) {
+  const value = normalizeTerminalHistory(history, limit);
+  try { storage?.setItem(TERMINAL_HISTORY_STORAGE_KEY, JSON.stringify(value)); } catch { /* fail-soft */ }
+  return value;
+}
+// A saída também tem teto: o host limita cada resultado, mas o <pre>
+// acumulava TODOS os resultados da sessão sem limite — cada append
+// relê e concatena a string inteira, então uma sessão longa ficava
+// quadrática e congelava o terminal no notebook. Vale o mesmo
+// critério do host: ficam os caracteres mais recentes.
+export const TERMINAL_OUTPUT_LIMIT = 262144;
 
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -84,6 +134,12 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
   const historyLimit = Number.isInteger(options.historyLimit) && options.historyLimit > 0
     ? options.historyLimit
     : DEFAULT_HISTORY_LIMIT;
+  const outputLimit = Number.isInteger(options.outputLimit) && options.outputLimit > 0
+    ? options.outputLimit
+    : TERMINAL_OUTPUT_LIMIT;
+  const historyStorage = options.historyStorage !== undefined
+    ? options.historyStorage
+    : (options.storage !== undefined ? options.storage : defaultHistoryStorage());
 
   const section = make(documentObject, "section", "ordax-terminal");
   section.dataset.terminal = "";
@@ -158,7 +214,7 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
   let destroyed = false;
   let pending = false;
   let operation = 0;
-  const history = [];
+  const history = loadTerminalHistory(historyStorage, historyLimit);
   let historyIndex = null; // null = rascunho atual, fora do histórico
   let draft = "";
   let activeCommandId = null;
@@ -172,10 +228,14 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
   const appendOutput = (text) => {
     if (!text) return;
     output.textContent += text.endsWith("\n") ? text : `${text}\n`;
-    if (output.textContent.length > OUTPUT_LIMIT) {
-      const marker = `${translate("terminal.truncated")}\n`;
-      output.textContent = marker
-        + output.textContent.slice(-(OUTPUT_LIMIT - marker.length));
+    if (output.textContent.length > outputLimit) {
+      // Corta a cabeça em fronteira de linha: o que some é a saída mais
+      // antiga, nunca uma linha pela metade nem a saída recente.
+      const excess = output.textContent.length - outputLimit;
+      const lineBreak = output.textContent.indexOf("\n", excess);
+      output.textContent = lineBreak >= 0
+        ? output.textContent.slice(lineBreak + 1)
+        : output.textContent.slice(excess);
     }
     if (typeof output.scrollHeight === "number") output.scrollTop = output.scrollHeight;
   };
@@ -203,6 +263,7 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
     while (history.length > historyLimit) history.shift();
     historyIndex = null;
     draft = "";
+    saveTerminalHistory(history, historyStorage, historyLimit);
   };
 
   const run = async (rawCommand) => {
@@ -270,6 +331,16 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
   const submitInput = () => {
     const command = input.value;
     if (!String(command ?? "").trim()) return;
+    if (port === null || pending) {
+      // O run recusaria (indisponível/ocupado) SEM executar e sem entrar
+      // no histórico: apagar o campo aqui destruiria o texto que o dono
+      // digitou pelo OSK, obrigando a redigitar tudo pelo teclado
+      // virtual. O texto fica no campo e o status nomeia a recusa; ele
+      // envia de novo quando o terminal liberar.
+      setStatus(port === null ? "unavailable" : "running",
+        port === null ? "terminal.unavailable" : "terminal.busy");
+      return;
+    }
     input.value = "";
     void run(command);
   };

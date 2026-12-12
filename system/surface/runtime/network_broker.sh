@@ -33,6 +33,11 @@ CANDIDATE=$STATE_DIR/wpa.conf.candidate.$$
 RESOLVER_SYNC_SCRIPT=${ORDAX_RUNTIME_RESOLVER_SYNC_SCRIPT:-}
 RESOLVER_ROOT=${ORDAX_RUNTIME_RESOLVER_ROOT:-}
 RESOLVER_LOG=${ORDAX_RUNTIME_RESOLVER_LOG:-$SESSION_DIR/network-broker.log}
+RESOLVER_HOST_FILE=${ORDAX_RUNTIME_RESOLVER_HOST_FILE:-/etc/resolv.conf}
+# Content token of the host resolver as of the last guest sync. udhcpc
+# renewals rewrite the host resolver with no broker connect event, so the
+# main loop compares content and re-syncs the guest only on real change.
+LAST_RESOLVER_SYNC_TOKEN=""
 AUTO_CONNECT_PAUSED=$STATE_DIR/autoconnect-paused
 RECONNECT_INTERVAL=15
 AUTO_RECOVERY_ACTIVE=0
@@ -959,16 +964,47 @@ restore_wired_network_if_needed() {
     return 1
 }
 
+host_resolver_token() {
+    # Content of the host resolver as a change token (bounded read; the
+    # file is small and atomically replaced by the DHCP hook). Empty when
+    # unreadable, which never triggers a re-sync on its own.
+    [ -n "$RESOLVER_HOST_FILE" ] && [ -r "$RESOLVER_HOST_FILE" ] || return 0
+    bounded 2 cat "$RESOLVER_HOST_FILE" 2>/dev/null || true
+}
+
 sync_runtime_resolver() {
     if [ -n "$RESOLVER_SYNC_SCRIPT" ] && [ -n "$RESOLVER_ROOT" ]; then
         if [ -f "$RESOLVER_SYNC_SCRIPT" ] && [ ! -L "$RESOLVER_SYNC_SCRIPT" ]; then
-            bounded 10 /bin/sh "$RESOLVER_SYNC_SCRIPT" "$RESOLVER_ROOT" "$RESOLVER_LOG" ||
+            bounded 10 /bin/sh "$RESOLVER_SYNC_SCRIPT" "$RESOLVER_ROOT" "$RESOLVER_LOG" \
+                "$RESOLVER_HOST_FILE" ||
                 log_broker "host network available but Native DNS sync failed"
         else
             log_broker "signed resolver sync helper unavailable"
         fi
+        LAST_RESOLVER_SYNC_TOKEN=$(host_resolver_token)
     fi
     return 0
+}
+
+resync_guest_dns_if_host_changed() {
+    # udhcpc bound/renew rewrites the host resolver autonomously -- lease
+    # renewal, a router handing out new DNS, or waking after suspend on a
+    # different network -- with no broker connect event at all. Without
+    # this, the guest snapshot keeps the previous network's DNS forever:
+    # host tools resolve while Surface apps point at a dead or foreign
+    # nameserver. Re-sync only on content change; resolver_sync itself
+    # keeps owner custom DNS and the last known-good guest DNS intact, so
+    # a stub-only or empty host resolver never poisons the guest.
+    [ -n "$RESOLVER_SYNC_SCRIPT" ] && [ -n "$RESOLVER_ROOT" ] || return 0
+    _resolver_token_now=$(host_resolver_token)
+    [ -n "$_resolver_token_now" ] || return 0
+    if [ -z "$LAST_RESOLVER_SYNC_TOKEN" ]; then
+        LAST_RESOLVER_SYNC_TOKEN=$_resolver_token_now
+        return 0
+    fi
+    [ "$_resolver_token_now" = "$LAST_RESOLVER_SYNC_TOKEN" ] && return 0
+    log_broker "guest-dns-resync reason=host-resolver-changed"
+    sync_runtime_resolver
 }
 
 connect_conf() {
@@ -1223,9 +1259,14 @@ valid_hex() {
 scan_key_mgmt_for_ssid() {
     # $1 SSID hex. Prints sae, transition or psk when the last iw scan
     # (SCAN_RAW) shows that SSID's RSN/WPA authentication suites; prints
-    # nothing when unknown (no scan, hidden or escaped SSID), and the
-    # caller then keeps the plain PSK candidate. SSID text is compared
-    # in awk via the environment so no SSID reaches the log or argv.
+    # nothing when unknown (no scan or hidden SSID), and the caller then
+    # keeps the plain PSK candidate. SSID text is compared in awk via
+    # the environment so no SSID reaches the log or argv. iw escapes
+    # every non-printable SSID byte (UTF-8 bytes, the backslash itself)
+    # as literal \xNN text in the scan, so the awk side decodes those
+    # escapes back to bytes before comparing: comparing the escaped
+    # text against the real SSID never matched, and an accented WPA3
+    # network silently degraded to the plain PSK candidate.
     [ -s "$SCAN_RAW" ] || return 0
     _scan_rest=$1
     _scan_ssid=""
@@ -1238,7 +1279,33 @@ scan_key_mgmt_for_ssid() {
         _scan_ssid=$_scan_ssid$(printf "\\$(printf '%03o' "$((0x$_scan_pair))")")
     done
     [ -n "$_scan_ssid" ] || return 0
-    ORDAX_SCAN_TARGET_SSID=$_scan_ssid bounded 3 /bin/busybox awk '
+    # LC_ALL=C pins byte semantics: SSIDs are byte strings, and a
+    # UTF-8-locale awk would render sprintf("%c", byte) as the UTF-8
+    # encoding of that codepoint instead of the raw byte, corrupting
+    # every decoded non-ASCII byte before the comparison.
+    ORDAX_SCAN_TARGET_SSID=$_scan_ssid LC_ALL=C bounded 3 /bin/busybox awk '
+        function hexval(c) {
+            return index("0123456789abcdef", tolower(c)) - 1
+        }
+        function decode_escaped(s,   out, i, c, hi, lo) {
+            out = ""
+            for (i = 1; i <= length(s); i++) {
+                c = substr(s, i, 1)
+                hi = -1
+                lo = -1
+                if (c == "\\" && substr(s, i + 1, 1) == "x") {
+                    hi = hexval(substr(s, i + 2, 1))
+                    lo = hexval(substr(s, i + 3, 1))
+                }
+                if (hi >= 0 && lo >= 0) {
+                    out = out sprintf("%c", hi * 16 + lo)
+                    i += 3
+                } else {
+                    out = out c
+                }
+            }
+            return out
+        }
         function flush() {
             if (ssid == target && (sae || psk)) {
                 found = (sae && psk) ? "transition" : (sae ? "sae" : "psk")
@@ -1250,7 +1317,7 @@ scan_key_mgmt_for_ssid() {
         /^[[:space:]]*SSID: / {
             line = $0
             sub(/^[[:space:]]*SSID: /, "", line)
-            ssid = line
+            ssid = decode_escaped(line)
             next
         }
         /Authentication suites:/ {
@@ -1633,5 +1700,6 @@ while :; do
     else
         restore_wired_network_if_needed || true
         auto_restore_saved_network_if_needed
+        resync_guest_dns_if_host_changed || true
     fi
 done

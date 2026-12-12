@@ -23,7 +23,11 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
     def test_ethernet_first_acquisition_drivers_are_builtin(self):
         # Built in (=y), not modules: DHCP must work before module
         # selection/coldplug, and neither driver requires firmware.
-        for selector in ("CONFIG_R8169=y", "CONFIG_USB_RTL8152=y", "CONFIG_IGB=y", "CONFIG_IGC=y", "CONFIG_IXGBE=y", "CONFIG_ALX=y", "CONFIG_SKY2=y", "CONFIG_FORCEDETH=y", "CONFIG_TIGON3=y", "CONFIG_AQTION=y", "CONFIG_USB_NET_AX88179_178A=y", "CONFIG_USB_NET_SMSC95XX=y", "CONFIG_USB_LAN78XX=y", "CONFIG_USB_NET_CDC_MBIM=y"):
+        for selector in ("CONFIG_R8169=y", "CONFIG_USB_RTL8152=y", "CONFIG_IGB=y", "CONFIG_IGC=y", "CONFIG_IXGBE=y", "CONFIG_ALX=y", "CONFIG_SKY2=y", "CONFIG_FORCEDETH=y", "CONFIG_TIGON3=y", "CONFIG_AQTION=y", "CONFIG_USB_NET_AX88179_178A=y", "CONFIG_USB_NET_SMSC95XX=y", "CONFIG_USB_LAN78XX=y", "CONFIG_USB_NET_CDC_MBIM=y",
+            # VM/cloud wired NICs and the remaining USB tether dialects:
+            # built in so first-acquisition DHCP works in a guest and on
+            # EEM/iPhone tethering, none of them needs firmware.
+            "CONFIG_VIRTIO_NET=y", "CONFIG_USB_NET_CDC_EEM=y", "CONFIG_USB_IPHETH=y", "CONFIG_ENA_ETHERNET=y"):
             self.assertIn(selector + "\n", KERNEL, selector)
         self.assertIn("need no mandatory firmware", FIRMWARE)
 

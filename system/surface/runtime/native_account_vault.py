@@ -282,7 +282,18 @@ class NativeAccountVault:
         return cookies
 
     def save(self, cookies: dict[str, str]) -> None:
-        if self._key is None or self._salt is None or not _valid_cookies(cookies):
+        if self._key is None or self._salt is None:
+            return
+        if not isinstance(cookies, dict):
+            raise AccountVaultError("vault cookies invalid")
+        if not _valid_cookies(cookies):
+            # The live session no longer holds a complete credential pair:
+            # the server deleted/rotated away one or both cookies (revocation
+            # or session end arrives exactly like this, as Set-Cookie
+            # deletions merged into the gateway jar). Persisting that state
+            # means NO vault on disk. Silently keeping the previous file
+            # resurrects the revoked refresh token on the next reboot.
+            self._delete_file()
             return
         nonce = secrets.token_bytes(12)
         plain = json.dumps(cookies, separators=(",", ":")).encode()
@@ -295,6 +306,9 @@ class NativeAccountVault:
 
     def clear(self) -> None:
         self.lock()
+        self._delete_file()
+
+    def _delete_file(self) -> None:
         _secure_dir(self.path)
         try:
             info = os.lstat(self.path)

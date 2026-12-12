@@ -110,7 +110,7 @@ test("monta 5 abas sem roubar foco; trocar aba mostra só o painel dela", async 
   assert.equal(mounted.activeTab(), "git");
   assert.deepEqual(
     panels.map((panel) => [panel.dataset.devtoolsPanel, panel.hidden]),
-    [["git", false], ["editor", true], ["containers-vm", true], ["ssh", true], ["sync", true]],
+    [["git", false], ["editor", true], ["containers-vm", true], ["ssh", true], ["sync", true], ["packages", true]],
   );
   const fields = findAll(mounted.element, (el) => el.tagName === "INPUT" || el.tagName === "TEXTAREA");
   assert.ok(fields.every((field) => field.focusCalls === 0), "montar não rouba foco");
@@ -276,6 +276,66 @@ test("editor: tree clicável abre arquivo no textarea monospace e salvar envia c
   await settle();
   assert.deepEqual(calls.at(-1),
     ["editor.write", { path: "src/main.mjs", content: "editado\n", encoding: "windows-1252" }]);
+  mounted.destroy();
+});
+
+test("editor: criar arquivo/pasta, renomear e excluir em dois cliques no mesmo caminho", async () => {
+  const documentObject = createDocument();
+  const { port, calls } = recordingPort({
+    "editor.create": ({ path, kind }) => ({ path, type: kind }),
+    "editor.rename": ({ from, to }) => ({ from, to }),
+    "editor.delete": ({ path }) => ({ path, deleted: true }),
+  });
+  const mounted = mountDevtoolsControls({ document: documentObject, port, initialTab: "editor" });
+  const { action, field, status } = parts(mounted);
+  const path = field("devtoolsEditorPath");
+  const textarea = field("devtoolsEditorContent");
+
+  path.value = "src/novo.mjs";
+  textarea.value = "rascunho antigo";
+  action("editor.create")[0].dispatch("click");
+  await settle();
+  assert.deepEqual(calls.at(-1),
+    ["editor.create", { path: "src/novo.mjs", kind: "file", content: "" }]);
+  assert.equal(textarea.value, "", "arquivo novo abre vazio, sem rascunho anterior");
+
+  path.value = "src/pasta";
+  action("editor.create")[1].dispatch("click");
+  await settle();
+  assert.deepEqual(calls.at(-1),
+    ["editor.create", { path: "src/pasta", kind: "directory" }]);
+
+  // Renomear sem destino é recusado sem chamar o backend.
+  const before = calls.length;
+  action("editor.rename")[0].dispatch("click");
+  await settle();
+  assert.equal(calls.length, before);
+  assert.equal(status.dataset.state, "error");
+
+  path.value = "src/novo.mjs";
+  field("devtoolsEditorRenameTo").value = "src/renomeado.mjs";
+  action("editor.rename")[0].dispatch("click");
+  await settle();
+  assert.deepEqual(calls.at(-1),
+    ["editor.rename", { from: "src/novo.mjs", to: "src/renomeado.mjs" }]);
+  assert.equal(path.value, "src/renomeado.mjs");
+  assert.equal(field("devtoolsEditorRenameTo").value, "");
+
+  // Primeiro clique só arma; trocar o caminho rearma (não apaga outro).
+  action("editor.delete")[0].dispatch("click");
+  await settle();
+  assert.equal(calls.filter(([name]) => name === "editor.delete").length, 0);
+  path.value = "src/outro.mjs";
+  action("editor.delete")[0].dispatch("click");
+  await settle();
+  assert.equal(calls.filter(([name]) => name === "editor.delete").length, 0,
+    "caminho trocado exige nova confirmação");
+  textarea.value = "conteúdo";
+  action("editor.delete")[0].dispatch("click");
+  await settle();
+  assert.deepEqual(calls.at(-1), ["editor.delete", { path: "src/outro.mjs" }]);
+  assert.equal(path.value, "", "caminho limpo: Salvar não recria o apagado");
+  assert.equal(textarea.value, "");
   mounted.destroy();
 });
 

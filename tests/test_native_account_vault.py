@@ -68,6 +68,29 @@ class NativeAccountVaultTests(unittest.TestCase):
             v.save(COOKIES)
             self.assertFalse(Path(path).exists())
 
+    def test_partial_or_empty_save_removes_stale_vault_pair(self):
+        """A shrunk/ended live session must not leave the old pair on disk.
+
+        The gateway jar loses a cookie exactly when the server deletes it
+        (revoked/rotated-away refresh, session end). Saving that state used
+        to be a silent no-op, so the revoked refresh token came back on the
+        next reboot as if nothing had happened.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "account" / "session.vault")
+            v = NativeAccountVault(path, ORIGIN)
+            self.assertEqual(v.unlock(STRONG), {})
+            v.save(COOKIES)
+            self.assertTrue(Path(path).exists())
+            v.save({"ordax_access": "signed.access"})
+            self.assertFalse(Path(path).exists())
+            self.assertEqual(NativeAccountVault(path, ORIGIN).unlock(STRONG), {})
+            v.save(COOKIES)
+            self.assertTrue(Path(path).exists())
+            v.save({})
+            self.assertFalse(Path(path).exists())
+            self.assertEqual(NativeAccountVault(path, ORIGIN).unlock(STRONG), {})
+
     def test_symlink_and_permissions_do_not_expose_credentials(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -272,6 +295,45 @@ class NativeAccountVaultTests(unittest.TestCase):
                 "ordax_access": "rotated.access",
                 "ordax_refresh": "rotated.refresh",
             })
+
+    def test_gateway_refresh_deletion_removes_vault_across_reboot(self):
+        """Server deleting the refresh cookie must delete the saved pair too."""
+        from email.message import Message
+        from io import BytesIO
+
+        class Response(BytesIO):
+            status = 200
+
+            def __init__(self):
+                super().__init__(verified().body)
+                self.headers = Message()
+                self.headers.add_header(
+                    "Set-Cookie", "ordax_refresh=; Path=/; HttpOnly; Max-Age=0")
+
+        class Opener:
+            def open(self, request, timeout):
+                assert request.full_url.endswith("/auth/session")
+                return Response()
+
+        with tempfile.TemporaryDirectory() as directory:
+            legacy = str(Path(directory) / "legacy.json")
+            path = str(Path(directory) / "account" / "session.vault")
+            account = gateway.NativeAccountGateway(
+                ORIGIN, legacy, hot_session_store=NoHotSession(), vault_path=path)
+            account.unlock_local_session(STRONG)
+            account._cookies = dict(COOKIES)
+            account._vault.save(COOKIES)
+            self.assertTrue(Path(path).exists())
+            account._opener = Opener()
+            self.assertTrue(
+                gateway.verified_account_session_reply(account.session())["authenticated"])
+            self.assertNotIn("ordax_refresh", account._cookies)
+            self.assertFalse(Path(path).exists())
+
+            rebooted = gateway.NativeAccountGateway(
+                ORIGIN, legacy, hot_session_store=NoHotSession(), vault_path=path)
+            rebooted.unlock_local_session(STRONG)
+            self.assertEqual(rebooted._cookies, {})
 
     def test_gateway_outage_preserves_vault_for_later_revalidation(self):
         """Network loss is not logout and must not destroy the last safe snapshot."""

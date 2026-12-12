@@ -63,3 +63,19 @@ test("display output adapter port requires all lifecycle operations", () => {
   assert.equal(assertDisplayOutputsPort(port), port);
   assert.throws(() => assertDisplayOutputsPort({ ...port, revert: undefined }), /revert/);
 });
+
+test("scale preview carries bounded scale and action result verifies it", async () => {
+  const { validateDisplayOutputActionResult } = await import("../system/contracts/display-outputs.mjs");
+  const scaled = {
+    ...available,
+    outputs: [{ ...available.outputs[0], scale: 1.5 }],
+    preview: { id: "preview-scale-123456", outputId: "DP-1", modeId: "1920x1080@60", scale: 1.5, previousScale: 1, expiresAt: 9999999999999 },
+  };
+  const snapshot = validateDisplayOutputActionResult(scaled, { kind: "preview-scale", outputId: "DP-1", scale: 1.5 });
+  assert.equal(snapshot.preview.scale, 1.5);
+  assert.throws(() => validateDisplayOutputsSnapshot({
+    ...scaled, preview: { ...scaled.preview, scale: 1.33 },
+  }), /preview scale is invalid/);
+  assert.throws(() => validateDisplayOutputActionResult(scaled, { kind: "preview-scale", outputId: "DP-1", scale: 2 }),
+    /did not reach/);
+});

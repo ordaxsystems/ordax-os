@@ -48,15 +48,27 @@ export function createNativeFileSearchStore(windowRef = globalThis.window) {
     save(entries) {
       memory = validateFileSearchStorePayload(entries);
       if (!storage) return false;
-      try {
-        storage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({ schema: RECORD_SCHEMA, entries: memory }),
-        );
-        return true;
-      } catch {
-        return false;
+      // Quota is shared with every other local record and the full index
+      // (1.5M content chars, more once JSON-escaped) can exceed it.
+      // All-or-nothing meant one quota failure lost persistence entirely
+      // and every boot re-indexed from zero; degrade the persisted copy
+      // instead (shorter text, then name-only) so the next boot still
+      // starts from a usable index. The live in-memory index is untouched.
+      for (const textCap of [Infinity, 1024, 0]) {
+        const persisted = textCap === Infinity ? memory
+          : validateFileSearchStorePayload(memory.map((entry) => (
+            entry.text.length > textCap
+              ? { ...entry, text: entry.text.slice(0, textCap) } : entry)));
+        try {
+          storage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({ schema: RECORD_SCHEMA, entries: persisted }),
+          );
+          memory = persisted;
+          return true;
+        } catch { /* try the next, smaller rung */ }
       }
+      return false;
     },
   };
 

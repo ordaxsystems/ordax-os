@@ -16,6 +16,7 @@ import re
 import stat
 import subprocess
 import tempfile
+import time
 from typing import Callable
 
 VERIFIED_SCHEMA = "ordax.verified-app-store-catalog/1"
@@ -223,10 +224,16 @@ def validate_verified_catalog(value: object) -> dict:
 
 
 def validate_watermark(value: object) -> dict:
-    if not isinstance(value, dict) or set(value) != {"schema", "sequence", "catalogSha256"}:
+    # lastVerifiedAtEpoch is optional so watermarks written before catalog-age
+    # tracking remain readable; absence means the age is honestly unknown.
+    if not isinstance(value, dict) or not (
+        {"schema", "sequence", "catalogSha256"} <= set(value)
+        <= {"schema", "sequence", "catalogSha256", "lastVerifiedAtEpoch"}
+    ):
         raise StoreCatalogError("Store catalog watermark fields are not canonical")
     sequence = value.get("sequence")
     digest = value.get("catalogSha256")
+    verified_at = value.get("lastVerifiedAtEpoch")
     if (
         value.get("schema") != WATERMARK_SCHEMA
         or not isinstance(sequence, int)
@@ -234,9 +241,42 @@ def validate_watermark(value: object) -> dict:
         or sequence <= 0
         or not isinstance(digest, str)
         or not SHA256_RE.fullmatch(digest)
+        or (
+            verified_at is not None
+            and (
+                not isinstance(verified_at, int)
+                or isinstance(verified_at, bool)
+                or verified_at <= 0
+            )
+        )
     ):
         raise StoreCatalogError("Store catalog watermark identity is invalid")
     return value
+
+
+# A stamp slightly ahead of the wall clock is ordinary clock jitter; a stamp
+# far ahead means the RTC was reset (known on the owner notebook), so the age
+# is unknown rather than a fabricated "fresh".
+CATALOG_AGE_CLOCK_SKEW_TOLERANCE_SECONDS = 300
+
+
+def catalog_age_seconds(watermark: dict | None, *, now_epoch: int | None = None) -> int | None:
+    """Seconds since the last successful remote catalog verification.
+
+    None when never verified remotely or when the wall clock cannot be
+    trusted against the stamp. Local re-verification never refreshes this:
+    only a successful remote acquire/promote proves freshness.
+    """
+    if not watermark:
+        return None
+    verified_at = watermark.get("lastVerifiedAtEpoch")
+    if not isinstance(verified_at, int) or isinstance(verified_at, bool) or verified_at <= 0:
+        return None
+    now = int(time.time()) if now_epoch is None else now_epoch
+    age = now - verified_at
+    if age < -CATALOG_AGE_CLOCK_SKEW_TOLERANCE_SECONDS:
+        return None
+    return max(0, age)
 
 
 @contextmanager
@@ -339,6 +379,11 @@ def accept_verified_catalog(value: object, watermark_path: Path) -> tuple[dict, 
             "sequence": catalog["sequence"],
             "catalogSha256": catalog["catalogSha256"],
         }
+        # Local acceptance (including crash recovery after a remote promote
+        # wrote the envelope first) must not fabricate freshness: carry the
+        # last remote-verification stamp forward unchanged.
+        if current is not None and current.get("lastVerifiedAtEpoch") is not None:
+            next_watermark["lastVerifiedAtEpoch"] = current["lastVerifiedAtEpoch"]
         _persist_watermark(watermark_path, next_watermark)
         persisted = _load_watermark(watermark_path)
         if persisted != next_watermark:
@@ -440,6 +485,7 @@ def promote_verified_store_catalog_envelope(
     candidate_envelope_path: Path,
     envelope_path: Path,
     watermark_path: Path,
+    now_epoch: int | None = None,
 ) -> tuple[dict, bool]:
     """Promote a verified remote envelope without allowing replay to clobber LKG.
 
@@ -468,16 +514,19 @@ def promote_verified_store_catalog_envelope(
         current = _load_watermark(watermark_path)
         changed = _assert_catalog_against_watermark(catalog, current)
         _persist_catalog_envelope(envelope_path, candidate_payload)
-        if changed:
-            next_watermark = {
-                "schema": WATERMARK_SCHEMA,
-                "sequence": catalog["sequence"],
-                "catalogSha256": catalog["catalogSha256"],
-            }
-            _persist_watermark(watermark_path, next_watermark)
-            persisted = _load_watermark(watermark_path)
-            if persisted != next_watermark:
-                raise StoreCatalogError("Store catalog watermark persistence verification failed")
+        # A successful remote verification stamps freshness even when the
+        # sequence did not advance: the catalog is confirmed current, which
+        # is exactly what catalog age measures.
+        next_watermark = {
+            "schema": WATERMARK_SCHEMA,
+            "sequence": catalog["sequence"],
+            "catalogSha256": catalog["catalogSha256"],
+            "lastVerifiedAtEpoch": int(time.time()) if now_epoch is None else now_epoch,
+        }
+        _persist_watermark(watermark_path, next_watermark)
+        persisted = _load_watermark(watermark_path)
+        if persisted != next_watermark:
+            raise StoreCatalogError("Store catalog watermark persistence verification failed")
         return catalog, changed
 
 
@@ -518,6 +567,7 @@ def unavailable_verified_catalog(reason: str) -> dict:
         "entries": [],
         "reason": reason,
         "authority": "none",
+        "catalogAgeSeconds": None,
     }
 
 
@@ -544,7 +594,13 @@ def read_native_store_catalog_snapshot(
             watermark_path=watermark_path,
             runner=runner,
         )
-        return accepted
+        # Host observation, not signed catalog content: how long ago the
+        # remote catalog was last successfully verified (None = unknown).
+        try:
+            watermark = read_store_catalog_watermark(watermark_path)
+        except StoreCatalogError:
+            watermark = None
+        return {**accepted, "catalogAgeSeconds": catalog_age_seconds(watermark)}
     except StoreCatalogReplayError:
         return unavailable_verified_catalog("catalog-replay-rejected")
     except StoreCatalogError:

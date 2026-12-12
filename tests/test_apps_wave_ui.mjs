@@ -212,7 +212,7 @@ test("devtools/apps/vault labels localize through the catalog in all 5 locales",
     "fr-FR": SURFACE_OWNER_DEVTOOLS_APPS_VAULT_FRENCH_MESSAGES,
   };
   const keys = Object.keys(catalogs["pt-BR"]).sort();
-  assert.equal(keys.length, 178);
+  assert.equal(keys.length, 256);
   const params = { message: "m", count: 2, branch: "main", summary: "s", path: "/p", label: "l", origin: "o", title: "t", name: "n", words: 3 };
   for (const [locale, catalog] of Object.entries(catalogs)) {
     assert.deepEqual(Object.keys(catalog).sort(), keys, `${locale} key parity`);
@@ -245,4 +245,28 @@ test("devtools/apps/vault labels localize through the catalog in all 5 locales",
   mountOwnerAppsControls(fallbackRoot, { documentObject: doc });
   assert.ok(byText(fallbackRoot, "Apps do dono"));
   assert.ok(byText(fallbackRoot, "Mídia"));
+});
+
+test("file search clear invalidates an in-flight search answer", async () => {
+  const documentObject = createDocument();
+  let resolveSearch;
+  const port = {
+    search: () => new Promise((resolve) => { resolveSearch = resolve; }),
+    async refresh() { return { state: "ready", indexedEntries: 1 }; },
+    clearIndex() { return { state: "idle", indexedEntries: 0 }; },
+    getSnapshot: () => ({ state: "idle", indexedEntries: 0 }),
+    subscribe: () => () => {},
+  };
+  const root = rootOf(documentObject);
+  mountFileSearchControls(root, { documentObject, port });
+  const input = findAll(root, (el) => el.tagName === "INPUT")[0];
+  input.value = "nota";
+  byText(root, "Buscar").dispatch("click");
+  byText(root, "Limpar índice").dispatch("click");
+  resolveSearch([{
+    path: "/nota.txt", name: "nota.txt", kind: "file",
+    match: "name", snippet: null, score: 60,
+  }]);
+  await settle();
+  assert.equal(byText(root, "nota.txt"), null);
 });

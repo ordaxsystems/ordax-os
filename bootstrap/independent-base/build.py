@@ -885,6 +885,7 @@ def verify_target(target: Path, profile: str) -> dict:
     if profile == "owner-development":
         validate_owner_busybox_fragment()
     for name in ("bin/busybox", "bin/sh", "sbin/ordax-stable-init", "sbin/modprobe",
+                 "sbin/ordax-hotplug",
                  "sbin/ordax-independent-probe-init",
                  "etc/ordax/independent-base", "ordax/bootstrap/network/bring-up",
                  "ordax/bootstrap/network/udhcpc.script"):
@@ -892,6 +893,10 @@ def verify_target(target: Path, profile: str) -> dict:
             raise BaseError(f"candidate userspace is missing {name}")
     if digest(target / "sbin/ordax-stable-init") != digest(CANONICAL_HANDOFF):
         raise BaseError("portable handoff entrypoint differs from canonical source")
+    if digest(target / "sbin/ordax-hotplug") != digest(
+        ROOT / "bootstrap/dev-base/ordax-hotplug"
+    ):
+        raise BaseError("kernel uevent helper differs from canonical source")
     for name in (
         "etc/alpine-release", "sbin/apk", "lib/apk", "etc/apk",
         "usr/bin/opkg", "bin/opkg", "usr/bin/dpkg", "usr/bin/apt",

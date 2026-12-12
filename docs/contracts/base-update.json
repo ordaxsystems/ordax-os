@@ -347,6 +347,8 @@
     "esp_discovery": {
       "filesystem_label": "ORDAX-ESP",
       "label_path": "/dev/disk/by-label/ORDAX-ESP",
+      "label_link_optional_without_udev": true,
+      "sysfs_partition_one_fallback_same_disk": true,
       "direct_block_partition_required": true,
       "same_parent_disk_as_root_required": true,
       "sysfs_identity_required": true,

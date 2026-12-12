@@ -29,6 +29,11 @@ export const OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES = Object.freeze({
   "bluetoothControls.actionRemove": "Esquecer",
   "bluetoothControls.actionPair": "Parear",
   "bluetoothControls.actionAria": "{action} {name}",
+  "bluetoothControls.turnOn": "Ligar Bluetooth",
+  "bluetoothControls.turnOff": "Desligar Bluetooth",
+  "bluetoothControls.makeDiscoverable": "Tornar visível para parear",
+  "bluetoothControls.hideAdapter": "Ocultar adaptador",
+  "bluetoothControls.actionFailed": "A última ação Bluetooth falhou; verifique o dispositivo e tente de novo.",
   "captivePortal.text": "Esta rede pede login no navegador antes de liberar a internet.",
   "captivePortal.open": "Abrir página de login da rede",
 });
@@ -61,6 +66,11 @@ export const OWNER_ACCESSIBILITY_BLUETOOTH_ENGLISH_MESSAGES = Object.freeze({
   "bluetoothControls.actionRemove": "Forget",
   "bluetoothControls.actionPair": "Pair",
   "bluetoothControls.actionAria": "{action} {name}",
+  "bluetoothControls.turnOn": "Turn Bluetooth on",
+  "bluetoothControls.turnOff": "Turn Bluetooth off",
+  "bluetoothControls.makeDiscoverable": "Make discoverable for pairing",
+  "bluetoothControls.hideAdapter": "Hide adapter",
+  "bluetoothControls.actionFailed": "The last Bluetooth action failed; check the device and try again.",
   "captivePortal.text": "This network requires signing in through the browser before internet access is allowed.",
   "captivePortal.open": "Open the network sign-in page",
 });

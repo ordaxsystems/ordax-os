@@ -276,3 +276,52 @@ test("rapid volume changes during a held write queue the latest target instead o
   assert.equal(volume.value, "64");
   mounted.destroy();
 });
+
+test("microphone controls route, set volume and unmute with verified readback", async () => {
+  const documentObject = createDocument();
+  const container = documentObject.createElement("div");
+  const mic = { id: "alsa_input.mic", name: "Built-in Microphone", muted: true, volumePercent: 40 };
+  let current = { ...audioSnapshot(), inputs: [mic], defaultInputId: null, inputReason: null };
+  const calls = [];
+  const port = {
+    schema: AUDIO_OUTPUTS_SCHEMA,
+    async read() { return current; },
+    async setDefaultOutput() { return current; },
+    async setVolume() { return current; },
+    async setMuted() { return current; },
+    async setDefaultInput(inputId) {
+      calls.push(["input-route", inputId]);
+      current = { ...current, defaultInputId: inputId };
+      return current;
+    },
+    async setInputVolume(inputId, volumePercent) {
+      calls.push(["input-volume", inputId, volumePercent]);
+      current = { ...current, inputs: [{ ...mic, volumePercent }] };
+      return current;
+    },
+    async setInputMuted(inputId, muted) {
+      calls.push(["input-mute", inputId, muted]);
+      current = { ...current, inputs: [{ ...current.inputs[0], muted }] };
+      return current;
+    },
+  };
+  const controls = mountAudioOutputControls(container, { documentObject, port });
+  await settle();
+  const select = find(container, (el) => el.dataset.audioInput === "true");
+  assert.equal(select.children.length, 1);
+  select.value = mic.id;
+  select.dispatch("change");
+  await settle();
+  const volume = find(container, (el) => el.dataset.audioInputVolume === "true");
+  volume.value = "65";
+  volume.dispatch("change");
+  await settle();
+  find(container, (el) => el.dataset.audioInputMute === "true").dispatch("click");
+  await settle();
+  assert.deepEqual(calls, [
+    ["input-route", mic.id],
+    ["input-volume", mic.id, 65],
+    ["input-mute", mic.id, false],
+  ]);
+  controls.destroy();
+});

@@ -60,7 +60,14 @@ class KernelModuleArchiveTests(unittest.TestCase):
             "kernel/rtw88_8822be.ko": [],
             "kernel/rtw88_8822cu.ko": [],
             "kernel/rtw88_8723de.ko": [],
-            "kernel/snd_hda_intel.ko": [],
+            # Codec modules depend on the HDA core, never the reverse:
+            # snd_hda_intel has no modules.dep edge to them, so they are
+            # packaged only because the matrix names them explicitly.
+            "kernel/snd_hda_intel.ko": ["kernel/snd_hda_codec.ko"],
+            "kernel/snd_hda_codec.ko": [],
+            "kernel/snd_hda_codec_hdmi.ko": ["kernel/snd_hda_codec.ko"],
+            "kernel/snd_hda_codec_realtek.ko": ["kernel/snd_hda_codec.ko"],
+            "kernel/snd_hda_codec_generic.ko": ["kernel/snd_hda_codec.ko"],
             "kernel/snd_usb_audio.ko": [],
             "kernel/btusb.ko": [],
             "kernel/uvcvideo.ko": [],
@@ -148,12 +155,33 @@ class KernelModuleArchiveTests(unittest.TestCase):
         policy = MODULE.load_wifi_policy()
         self.assertEqual(
             set(policy["module_basenames"]),
-            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "mt76x2e", "ath9k", "ath11k_pci", "rtl8192ce", "rtl8192se", "rtl8192de", "rtl8188ee", "rtl8723be", "rtl8821ae", "rtw88_8822be", "rtw88_8822cu", "rtw88_8723de", "snd_hda_intel", "snd_usb_audio", "btusb", "uvcvideo", "amdgpu", "radeon", "nouveau", "joydev", "xpad", "hid_playstation", "hid_nintendo", "hid_steam", "uinput", "uhid", "hid_sony", "hid_microsoft", "hidp", "usblp", "coretemp", "x86_pkg_temp_thermal"},
+            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "mt76x2e", "ath9k", "ath11k_pci", "rtl8192ce", "rtl8192se", "rtl8192de", "rtl8188ee", "rtl8723be", "rtl8821ae", "rtw88_8822be", "rtw88_8822cu", "rtw88_8723de", "snd_hda_intel", "snd_hda_codec_hdmi", "snd_hda_codec_realtek", "snd_hda_codec_generic", "snd_usb_audio", "btusb", "uvcvideo", "amdgpu", "radeon", "nouveau", "joydev", "xpad", "hid_playstation", "hid_nintendo", "hid_steam", "uinput", "uhid", "hid_sony", "hid_microsoft", "hidp", "usblp", "coretemp", "x86_pkg_temp_thermal"},
         )
         self.assertEqual(
             set(policy["coldplug_entrypoints"]),
             {"iwlwifi", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "mt76x2e", "ath9k", "ath11k_pci", "rtl8192ce", "rtl8192se", "rtl8192de", "rtl8188ee", "rtl8723be", "rtl8821ae", "rtw88_8822be", "rtw88_8822cu", "rtw88_8723de"},
         )
+
+    def test_hda_codec_modules_are_packaged_despite_no_dep_edge(self):
+        # Regression: HDMI/analog codecs were built (=m) but never
+        # packaged, because selection is modules.dep closure of the
+        # matrix basenames and snd_hda_intel does not depend on them.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            archive_path = self.make_archive(root / "modules.tar")
+            target = root / "target"
+            target.mkdir()
+            receipt = MODULE.install_matrix_wifi_modules(archive_path, target)
+            selected = set(receipt["selected_module_basenames"])
+            self.assertTrue(
+                {
+                    "snd_hda_codec_hdmi",
+                    "snd_hda_codec_realtek",
+                    "snd_hda_codec_generic",
+                }.issubset(selected)
+            )
+            prefix = target / "lib" / "modules" / self.release / "kernel"
+            self.assertTrue((prefix / "snd_hda_codec_hdmi.ko").is_file())
 
     def test_selects_required_wifi_modules_dependency_closure_and_metadata(self):
         with tempfile.TemporaryDirectory() as td:

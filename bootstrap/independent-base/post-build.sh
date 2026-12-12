@@ -99,6 +99,12 @@ test -f "$ROOT/bootstrap/stable-base/ordax-stable-init"
 cp "$ROOT/bootstrap/stable-base/ordax-stable-init" "$TARGET_DIR/sbin/ordax-stable-init"
 chmod 0755 "$TARGET_DIR/sbin/ordax-stable-init"
 test -x "$TARGET_DIR/sbin/modprobe"
+# Kernel uevent helper (CONFIG_UEVENT_HELPER_PATH): loads the driver for
+# hardware plugged in after boot in every profile; without it modular
+# USB-class drivers only ever coldplug at boot.
+test -f "$ROOT/bootstrap/dev-base/ordax-hotplug"
+cp "$ROOT/bootstrap/dev-base/ordax-hotplug" "$TARGET_DIR/sbin/ordax-hotplug"
+chmod 0755 "$TARGET_DIR/sbin/ordax-hotplug"
 
 # Kernel-module ownership is distribution-neutral. Every Independent Base profile
 # consumes the already-verified canonical archive and embeds the exact selection

@@ -87,6 +87,21 @@ jobs:
         with:
           python-version: '3.12'
 
+      # The full Foundation suite shells out to `go build` (runtime
+      # component release v2 CLI e2e). Every go.mod in the repo declares
+      # go 1.27.0; without this step the job silently depends on the
+      # runner image's Go and GOTOOLCHAIN=auto tries to download the
+      # declared toolchain inside the test's 60s subprocess timeout,
+      # which made the e2e fail intermittently on dispatch runs.
+      - name: Set up Go
+        if: steps.impact.outputs.mode != 'docs'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: tools/runtime-component-channel/go.mod
+          cache-dependency-path: tools/runtime-component-channel/go.mod
+          cache: true
+          check-latest: false
+
       - name: Discover and validate JSON contracts
         if: steps.impact.outputs.mode == 'full'
         run: python tools/verify/json_contracts.py

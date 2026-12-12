@@ -99,4 +99,4 @@ BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_QUZ=y
 # - ATH9K needs no firmware; MT76x2E uses MEDIATEK_MT76X2E above.
 # - Ethernet first-acquisition drivers (r8169, igb, igc, ixgbe, alx,
 #   sky2, forcedeth, tg3, aqtion, USB rtl8152/ax88179/smsc95xx/
-#   lan78xx/cdc-mbim) need no mandatory firmware selection.
+#   lan78xx/cdc-mbim, virtio-net, USB cdc-eem/ipheth, ena) need no mandatory firmware selection.

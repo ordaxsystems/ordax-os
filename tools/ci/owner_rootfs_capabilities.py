@@ -39,7 +39,7 @@ SHELL_ONLY = {
 }
 INTERNAL_COMMANDS = {
     "ordax-dev-init", "ordax-network", "ordax-pull", "ordax-rollback",
-    "ordax-run", "ordax-diagnose", "ordax-main-watch", "ordax-release-agent",
+    "ordax-run", "ordax-diagnose", "ordax-main-watch", "ordax-release-agent", "ordax-hotplug",
     "ordax-portable-state", "ordax-remote", "ordax-usb-mountattr",
     "ordax-commit", "ordax-owner-usb-git",
     "ordax-checkout-exchange", "ordax-swap-offset", "entrypoint",

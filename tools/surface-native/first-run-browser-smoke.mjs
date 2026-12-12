@@ -8315,9 +8315,11 @@ async function scenario(modules,css,origin) {
  await click('account-sign-in');
  await delay();
  checks.signInEmptyFieldsDoNothing=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
-  && signInFixture.identitySignInCalls===0 && identityFeedback()==='';
+  && signInFixture.identitySignInCalls===0 && identityFeedback().includes('Confira o e-mail e a senha');
  // An invalid email format must never reach the credentials port:
- // runIdentity returns early when field.reportValidity() fails.
+ // runIdentity returns early when the identity contract validator
+ // refuses it (the contract owns the credential grammar, not the
+ // browser's type=email validity).
  typeIdentity(identityEmailField(),'sem-arroba');
  typeIdentity(identityPasswordField(),'senha-qualquer');
  await click('account-sign-in');
@@ -8325,25 +8327,34 @@ async function scenario(modules,css,origin) {
  checks.signInInvalidEmailFormatDoesNothing=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
   && identityEmailField().validity.valid===false
   && signInFixture.identitySignInCalls===0;
+ // A contract-valid Unicode address is HTML-invalid for type=email,
+ // yet it MUST reach the credentials port: the contract grammar is
+ // the single owner (Settings accepts the same address).
+ typeIdentity(identityEmailField(),'joão@exemplo.com');
+ await click('account-sign-in');
+ await delay();
+ checks.signInUnicodeEmailReachesCredentialsPort=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && identityEmailField().validity.valid===false
+  && signInFixture.identitySignInCalls===1;
  typeIdentity(identityEmailField(),'prova@ordax.com.br');
  typeIdentity(identityPasswordField(),'senha-errada');
  await click('account-sign-in');
  await delay();
  checks.signInWrongPasswordStaysOnAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
   && identityFeedback().includes('não pôde ser concluída')
-  && signInFixture.identitySignInCalls===1;
+  && signInFixture.identitySignInCalls===2;
  // AU1 (lane2-170): the wrong-password sign-in tone in native — the stay,
  // the message and the one call were proved (main); nobody ever read the
  // tone. A failed sign-in sets identityFeedbackTone to "attention"
  // (first-run.mjs:1529-1531). Native twin of lane3 AL5 (Desktop).
  checks.signInWrongPasswordToneIsAttention=document.querySelector('#ordax-first-run-identity-feedback')?.dataset.surfaceFeedbackTone==='attention'
   && identityFeedback().includes('não pôde ser concluída')
-  && signInFixture.identitySignInCalls===1;
+  && signInFixture.identitySignInCalls===2;
  typeIdentity(identityPasswordField(),'senha-certa-1');
  await click('account-sign-in');
  await delay();
  checks.signInPublishesSession=document.querySelector('.ordax-first-run-account-identity')?.textContent.includes('Proof User')
-  && signInFixture.identitySignInCalls===2;
+  && signInFixture.identitySignInCalls===3;
  // AT4: the sign-in publishes the session in flight without republishing
  // identity actions; the footer must still offer sign-out paths instead
  // of rendering the stale signed-out actions snapshot.
@@ -8613,7 +8624,7 @@ async function scenario(modules,css,origin) {
  desktopToggleWizard.destroy();
 
  // The sign-in branches were only proved in native mode: on Desktop,
- // empty fields must not call sign-in (reportValidity blocks first),
+ // empty fields must not call sign-in (the contract validator blocks first),
  // the reveal toggle must switch the password field type, and a wrong
  // password must stay on account with feedback.
  const desktopSigninFixture=await fixture({signedOut:true,workingCredentials:true,registerAction:true});

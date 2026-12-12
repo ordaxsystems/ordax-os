@@ -31,9 +31,22 @@ class MediaRuntimeTests(unittest.TestCase):
             "BR2_PACKAGE_PIPEWIRE=y",
             "BR2_PACKAGE_WIREPLUMBER=y",
             "BR2_PACKAGE_PULSEAUDIO=y",
+            # Without SBC the pinned pipewire.mk silently builds
+            # -Dbluez5=disabled: pairing works, no A2DP/HFP sink exists.
+            "BR2_PACKAGE_BLUEZ5_UTILS=y",
+            "BR2_PACKAGE_SBC=y",
+            "BR2_PACKAGE_OPUS=y",
+            "BR2_PACKAGE_LIBLC3=y",
         }
         self.assertTrue(required.issubset(set(profile.splitlines())))
         self.assertIn("usr/lib/gstreamer-1.0/libgstpipewire.so",source["required_runtime_paths"])
+        self.assertIn("usr/lib/spa-0.2/bluez5/libspa-bluez5.so",source["required_runtime_paths"])
+        builder=BUILDER_PATH.read_text()
+        for symbol in ("BR2_PACKAGE_SBC=y","BR2_PACKAGE_OPUS=y","BR2_PACKAGE_LIBLC3=y"):
+            self.assertIn(f'"{symbol}"',builder)
+        # audio-session.sh hard-requires pipewire-pulse; without this gate an
+        # image could ship without it and silently fall back to no routing.
+        self.assertIn("usr/bin/pipewire-pulse",source["required_runtime_paths"])
         self.assertFalse(source["package_manager_in_runtime_allowed"])
         self.assertNotIn("apk add",BUILDER_PATH.read_text())
         launcher=(ROOT/"system/surface/bin/ordax-surface").read_text()
@@ -76,3 +89,25 @@ class MediaRuntimeTests(unittest.TestCase):
                 self.assertFalse(PROBE.probe()["passed"])
         with mock.patch.object(PROBE.subprocess, "run", return_value=mock.Mock(returncode=1)):
             self.assertFalse(PROBE.probe()["passed"])
+
+
+class AudioSessionSupervisionTests(unittest.TestCase):
+    def test_daemons_restart_bounded_and_state_persists(self):
+        session = (ROOT / "system/surface/runtime/audio-session.sh").read_text()
+        # Persistent WirePlumber/PipeWire state in the bound user home, not
+        # HOME=/root inside the read-only runtime chroot.
+        self.assertIn("audio_state_home=/var/lib/ordax-user/audio-state", session)
+        self.assertIn("XDG_STATE_HOME=$audio_state_home/state", session)
+        self.assertIn("XDG_CONFIG_HOME=$audio_state_home/config", session)
+        # One launch path shared by initial start and restart.
+        for helper in ("start_pipewire", "start_wireplumber", "start_pulse"):
+            self.assertIn(f"{helper}() {{", session)
+        # Bounded in-session restart for every daemon; PipeWire restart
+        # brings its dependents back on the same exported sockets.
+        self.assertIn("audio_restart_limit=5", session)
+        for name in ("pipewire", "wireplumber", "pulse"):
+            self.assertIn(f"{name}_restarts=$(({name}_restarts + 1))", session)
+        self.assertIn("restart limit reached", session)
+        # Supervision watches the Surface too and preserves its exit status.
+        self.assertIn('while kill -0 "$surface_pid"', session)
+        self.assertIn('wait "$surface_pid" || session_status=$?', session)

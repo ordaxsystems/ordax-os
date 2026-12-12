@@ -91,6 +91,8 @@ def _broker_script(root, body, **variables):
         "RESOLVER_SYNC_SCRIPT": "",
         "RESOLVER_ROOT": "",
         "RESOLVER_LOG": root / "broker.log",
+        "RESOLVER_HOST_FILE": root / "host-resolv.conf",
+        "LAST_RESOLVER_SYNC_TOKEN": "",
         "AUTO_RECOVERY_ACTIVE": "0",
         "RUNTIME_PAUSED": "0",
         "AUTO_AUTH_FAILURES": "0",
@@ -531,6 +533,54 @@ class NativeNetworkManagementTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(actions.read_text() if actions.exists() else "", expected)
+
+    def test_guest_dns_resyncs_when_host_resolver_changes_without_connect_event(self):
+        # udhcpc renewals rewrite the host resolver with no broker connect
+        # event (lease renewal, new router DNS, waking on another network
+        # after suspend). The broker main loop must propagate a content
+        # change to the guest snapshot, and only a content change.
+        sync = ROOT / "system" / "surface" / "runtime" / "resolver_sync.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            runtime = root / "runtime"
+            etc = runtime / "etc"
+            etc.mkdir(parents=True)
+            guest = etc / "resolv.conf"
+            guest.write_text("nameserver 10.0.2.3\n", encoding="utf-8")
+            host = root / "host-resolv.conf"
+            host.write_text("nameserver 192.168.1.1\n", encoding="utf-8")
+            body = (
+                "resync_guest_dns_if_host_changed\n"
+                "resync_guest_dns_if_host_changed\n"
+                'printf \'nameserver 8.8.8.8\\n\' >"$RESOLVER_HOST_FILE"\n'
+                "resync_guest_dns_if_host_changed\n"
+                "resync_guest_dns_if_host_changed\n"
+                'printf \'nameserver 127.0.0.53\\n\' >"$RESOLVER_HOST_FILE"\n'
+                "resync_guest_dns_if_host_changed\n"
+            )
+            script = _broker_script(
+                root, body,
+                RESOLVER_SYNC_SCRIPT=str(sync),
+                RESOLVER_ROOT=str(runtime),
+                RESOLVER_LOG=str(root / "resolver.log"),
+                RESOLVER_HOST_FILE=str(host),
+            )
+            result = subprocess.run(
+                ["/bin/sh", "-c", script], text=True,
+                capture_output=True, timeout=15, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # Priming + unchanged polls never touch the guest; the renew
+            # change lands; the later stub-only host resolver is refused
+            # by resolver_sync and the last known-good guest DNS stays.
+            self.assertEqual(guest.read_text(encoding="utf-8"),
+                             "nameserver 8.8.8.8\n")
+            self.assertIn("guest-dns-resync reason=host-resolver-changed",
+                          result.stderr)
+        broker = BROKER.read_text(encoding="utf-8")
+        self.assertIn("resync_guest_dns_if_host_changed() {", broker)
+        main_loop = broker.split("# --- broker main ---", 1)[1]
+        self.assertIn("resync_guest_dns_if_host_changed || true", main_loop)
 
     def test_same_broker_restores_wired_dhcp_without_wifi_tools(self):
         broker = BROKER.read_text(encoding="utf-8")
@@ -1583,6 +1633,41 @@ class RegulatoryDatabaseReloadTests(unittest.TestCase):
             # The saved config is the working PSK candidate, not the
             # refused SAE one.
             self.assertNotIn("key_mgmt=", (root / "wpa.conf").read_text())
+
+    def test_wpa3_scan_detection_decodes_iw_escaped_ssid(self):
+        # iw escapes every non-printable SSID byte (UTF-8 bytes, the
+        # backslash itself) as literal \xNN text in the scan. Comparing
+        # that escaped text against the real SSID bytes never matched,
+        # so an accented WPA3 network silently degraded to the plain
+        # PSK candidate. The broker decodes the escapes before comparing.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scan = root / "network-scan.raw"
+            scan.write_text(
+                "BSS 00:11:22:33:44:01(on wlan0)\n"
+                "\tSSID: Casa Jo\\xc3\\xa3o\n"
+                "\tRSN:\t * Version: 1\n"
+                "\t\t * Authentication suites: SAE\n"
+                "BSS 00:11:22:33:44:02(on wlan0)\n"
+                "\tSSID: Rede\\x5cCasa\n"
+                "\tRSN:\t * Version: 1\n"
+                "\t\t * Authentication suites: PSK SAE\n",
+                encoding="utf-8",
+            )
+            body = (
+                # "Casa João" in UTF-8, "Rede\Casa" verbatim.
+                'printf "accented=%s\\n" "$(scan_key_mgmt_for_ssid 43617361204a6fc3a36f)"\n'
+                'printf "backslash=%s\\n" "$(scan_key_mgmt_for_ssid 526564655c43617361)"\n'
+                'printf "unknown=%s\\n" "$(scan_key_mgmt_for_ssid 4e6f7661)"\n'
+            )
+            result = subprocess.run(
+                ["/bin/sh", "-c", _broker_script(root, body)],
+                text=True, capture_output=True, timeout=15, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("accented=sae", result.stdout)
+            self.assertIn("backslash=transition", result.stdout)
+            self.assertIn("unknown=\n", result.stdout)
 
     def test_snapshot_exposes_rfkill_and_bounded_addresses(self):
         with tempfile.TemporaryDirectory() as temporary:

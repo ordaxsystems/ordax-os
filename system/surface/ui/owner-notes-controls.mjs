@@ -98,8 +98,9 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
   taskDue.type = "date";
   taskDue.setAttribute("aria-label", translate("notes.due"));
   const addTaskButton = button("ordax-owner-notes-button", "notesAddTask", "notes.addTask");
+  const newTaskButton = button("ordax-owner-notes-button", "notesNewTask", "notes.newTask");
   const taskRow = make(documentObject, "div", "ordax-owner-notes-row");
-  taskRow.append(taskTitle, taskDue, addTaskButton);
+  taskRow.append(taskTitle, taskDue, addTaskButton, newTaskButton);
 
   const exportButton = button("ordax-owner-notes-button", "notesExport", "notes.export");
   const exportOutput = field("textarea", "ordax-owner-notes-export", "notesExportOutput", null, "notes.exportOutputLabel");
@@ -119,6 +120,7 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
   if (root) root.append(section);
 
   let editingNoteId = null;
+  let editingTaskId = null;
   let destroyed = false;
   const handlers = [];
   const rowHandlers = [];
@@ -166,9 +168,24 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
       remove.type = "button";
       remove.dataset.notesDeleteTask = task.id;
       remove.setAttribute("aria-label", translate("notes.deleteNamed", { title: task.title }));
+      const edit = make(documentObject, "button", "ordax-owner-notes-button", translate("notes.edit"));
+      edit.type = "button";
+      edit.dataset.notesEditTask = task.id;
+      edit.setAttribute("aria-label", translate("notes.editNamed", { title: task.title }));
       listenRow(checkbox, "change", () => { void act(() => port.updateTask(task.id, { done: checkbox.checked })); });
-      listenRow(remove, "click", () => { void act(() => port.deleteTask(task.id)); });
-      item.append(checkbox, label, remove);
+      listenRow(edit, "click", () => {
+        editingTaskId = task.id;
+        taskTitle.value = task.title ?? "";
+        // O campo é date: prazo com hora entra pela data; salvar grava a
+        // data escolhida (limpar o campo limpa o prazo).
+        taskDue.value = typeof task.due === "string" ? task.due.slice(0, 10) : "";
+        addTaskButton.textContent = translate("notes.saveTask");
+      });
+      listenRow(remove, "click", () => {
+        if (editingTaskId === task.id) resetTaskForm();
+        void act(() => port.deleteTask(task.id));
+      });
+      item.append(checkbox, label, edit, remove);
       tasksList.append(item);
     }
     for (const note of notes) {
@@ -229,10 +246,21 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
       if (noteBody.value === body) noteBody.value = "";
     });
   };
+  const resetTaskForm = () => {
+    editingTaskId = null;
+    taskTitle.value = "";
+    taskDue.value = "";
+    addTaskButton.textContent = translate("notes.addTask");
+  };
   const addTask = () => {
     const title = (taskTitle.value ?? "").trim();
     if (!title) { setStatus("error", translate("notes.taskTitleRequired")); return; }
     void act(async () => {
+      if (editingTaskId) {
+        await port.updateTask(editingTaskId, { title, due: taskDue.value || null });
+        resetTaskForm();
+        return;
+      }
       const due = taskDue.value || null;
       await port.createTask(title, due, "");
       if (taskTitle.value.trim() === title) taskTitle.value = "";
@@ -253,6 +281,7 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
     noteBody.value = "";
   });
   listen(addTaskButton, "click", addTask);
+  listen(newTaskButton, "click", resetTaskForm);
   listen(taskTitle, "keydown", onEnter(addTask));
   listen(exportButton, "click", () => {
     if (!port) return;

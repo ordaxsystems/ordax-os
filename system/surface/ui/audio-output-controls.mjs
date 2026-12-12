@@ -104,7 +104,36 @@ export function mountAudioOutputControls(root, {
   muteButton.dataset.audioMute = "true";
   const actionRow = make(documentObject, "div", "ordax-settings-audio-actions");
   actionRow.append(muteButton);
-  controls.append(outputLabel, volumeLabel, actionRow);
+  // Microphone (capture) controls: without them a server-muted mic or
+  // a monitor default source was unfixable from the Surface.
+  const inputLabel = make(documentObject, "label", "ordax-settings-audio-field");
+  inputLabel.append(make(documentObject, "span", "ordax-settings-audio-label", translate("settings.audio.host.input")));
+  const inputSelect = make(documentObject, "select", "ordax-settings-audio-select");
+  inputSelect.dataset.audioInput = "true";
+  inputLabel.append(inputSelect);
+  const inputVolumeLabel = make(documentObject, "label", "ordax-settings-audio-field");
+  inputVolumeLabel.append(make(documentObject, "span", "ordax-settings-audio-label", translate("settings.audio.host.inputVolume")));
+  const inputVolumeRow = make(documentObject, "span", "ordax-settings-audio-volume-row");
+  const inputVolumeInput = make(documentObject, "input", "ordax-settings-audio-volume");
+  inputVolumeInput.type = "range";
+  inputVolumeInput.min = "0";
+  inputVolumeInput.max = "100";
+  inputVolumeInput.step = "1";
+  inputVolumeInput.dataset.audioInputVolume = "true";
+  inputVolumeInput.setAttribute("aria-label", translate("settings.audio.host.inputVolume"));
+  inputVolumeInput.setAttribute("aria-valuetext", formatVolume(0));
+  const inputVolumeReadout = make(documentObject, "output", "ordax-settings-audio-volume-value", formatVolume(0));
+  inputVolumeRow.append(inputVolumeInput, inputVolumeReadout);
+  inputVolumeLabel.append(inputVolumeRow);
+  const inputMuteButton = make(documentObject, "button", "ordax-settings-audio-mute");
+  inputMuteButton.type = "button";
+  inputMuteButton.dataset.audioInputMute = "true";
+  const inputActionRow = make(documentObject, "div", "ordax-settings-audio-actions");
+  inputActionRow.append(inputMuteButton);
+  const noInput = make(documentObject, "p", "ordax-settings-audio-no-input",
+    translate("settings.audio.host.noInput"));
+  controls.append(outputLabel, volumeLabel, actionRow,
+    inputLabel, inputVolumeLabel, inputActionRow, noInput);
 
   const examplesButton = make(
     documentObject,
@@ -119,6 +148,7 @@ export function mountAudioOutputControls(root, {
 
   let snapshot = null;
   let selectedOutputId = null;
+  let selectedInputId = null;
   let destroyed = false;
   let pending = false;
   let volumeWritePending = false;
@@ -128,6 +158,7 @@ export function mountAudioOutputControls(root, {
   let statusMessageId = null;
 
   const selectedOutput = () => snapshot?.outputs.find((output) => output.id === selectedOutputId) ?? null;
+  const selectedInput = () => snapshot?.inputs?.find((input) => input.id === selectedInputId) ?? null;
   const render = () => {
     if (destroyed) return;
     if (mode === "web") {
@@ -191,6 +222,37 @@ export function mountAudioOutputControls(root, {
     muteButton.disabled = pending;
     muteButton.textContent = translate(current.muted ? "settings.audio.host.unmute" : "settings.audio.host.mute");
     muteButton.setAttribute("aria-pressed", String(current.muted));
+    const inputs = snapshot.inputs ?? [];
+    const hasInputs = inputs.length > 0
+      && typeof audioPort.setDefaultInput === "function";
+    inputLabel.hidden = !hasInputs;
+    inputVolumeLabel.hidden = !hasInputs;
+    inputActionRow.hidden = !hasInputs;
+    noInput.hidden = hasInputs;
+    if (hasInputs) {
+      selectedInputId = inputs.some((input) => input.id === selectedInputId)
+        ? selectedInputId
+        : (snapshot.defaultInputId ?? inputs[0].id);
+      inputSelect.replaceChildren();
+      const inputLabels = deviceOptionLabels(inputs);
+      inputs.forEach((input, index) => {
+        const option = make(documentObject, "option", "", inputLabels[index]);
+        option.value = input.id;
+        inputSelect.append(option);
+      });
+      inputSelect.value = selectedInputId;
+      const currentInput = selectedInput();
+      inputVolumeInput.value = String(currentInput.volumePercent);
+      inputVolumeInput.setAttribute("aria-valuetext", formatVolume(currentInput.volumePercent));
+      inputVolumeReadout.value = formatVolume(currentInput.volumePercent);
+      inputVolumeReadout.textContent = formatVolume(currentInput.volumePercent);
+      inputSelect.disabled = pending || inputs.length < 2;
+      inputVolumeInput.disabled = pending;
+      inputMuteButton.disabled = pending;
+      inputMuteButton.textContent = translate(
+        currentInput.muted ? "settings.audio.host.inputUnmute" : "settings.audio.host.inputMute");
+      inputMuteButton.setAttribute("aria-pressed", String(currentInput.muted));
+    }
   };
 
   const refresh = async ({ preserveActionFailure = false } = {}) => {
@@ -206,6 +268,7 @@ export function mountAudioOutputControls(root, {
       if (destroyed || currentOperation !== operation) return;
       snapshot = next;
       selectedOutputId = next.defaultOutputId;
+      selectedInputId = next.defaultInputId;
       if (!preserveActionFailure) statusMessageId = null;
       render();
     } catch {
@@ -314,6 +377,53 @@ export function mountAudioOutputControls(root, {
       );
     }
   };
+  const applyInput = async (action, request) => {
+    if (destroyed || pending || audioPort === null || !selectedInputId) return;
+    const currentOperation = ++operation;
+    pending = true;
+    render();
+    try {
+      const result = await runSettingsActionWithDeadline(
+        () => action(audioPort, selectedInputId), actionTimeoutMs);
+      if (destroyed || currentOperation !== operation) return;
+      snapshot = validateAudioOutputActionResult(result, request);
+      selectedInputId = snapshot.defaultInputId ?? selectedInputId;
+      statusMessageId = null;
+    } catch {
+      if (destroyed || currentOperation !== operation) return;
+      snapshot = null;
+      statusMessageId = "settings.audio.host.applyFailed";
+      pending = false;
+      render();
+      await refresh({ preserveActionFailure: true });
+      return;
+    }
+    pending = false;
+    render();
+  };
+  const handleInputChange = () => {
+    const nextInputId = inputSelect.value;
+    if (!snapshot?.inputs?.some((input) => input.id === nextInputId)) return;
+    selectedInputId = nextInputId;
+    void applyInput(
+      (activePort, inputId) => activePort.setDefaultInput(inputId),
+      { kind: "input-route", inputId: nextInputId });
+  };
+  const handleInputVolumeChange = () => {
+    const value = normalizeVolume(inputVolumeInput.value);
+    if (value === null) { render(); return; }
+    void applyInput(
+      (activePort, inputId) => activePort.setInputVolume(inputId, value),
+      { kind: "input-volume", inputId: selectedInputId, volumePercent: value });
+  };
+  const handleInputMute = () => {
+    const current = selectedInput();
+    if (current) {
+      void applyInput(
+        (activePort, inputId) => activePort.setInputMuted(inputId, !current.muted),
+        { kind: "input-mute", inputId: current.id, muted: !current.muted });
+    }
+  };
   const handleExamples = () => onExamples?.();
 
   outputSelect.addEventListener("change", handleOutputChange);
@@ -321,6 +431,9 @@ export function mountAudioOutputControls(root, {
   volumeInput.addEventListener("input", handleVolumeInput);
   volumeInput.addEventListener("change", handleVolumeChange);
   muteButton.addEventListener("click", handleMute);
+  inputSelect.addEventListener("change", handleInputChange);
+  inputVolumeInput.addEventListener("change", handleInputVolumeChange);
+  inputMuteButton.addEventListener("click", handleInputMute);
   examplesButton.addEventListener("click", handleExamples);
   render();
   void refresh();
@@ -338,6 +451,9 @@ export function mountAudioOutputControls(root, {
       volumeInput.removeEventListener("input", handleVolumeInput);
       volumeInput.removeEventListener("change", handleVolumeChange);
       muteButton.removeEventListener("click", handleMute);
+      inputSelect.removeEventListener("change", handleInputChange);
+      inputVolumeInput.removeEventListener("change", handleInputVolumeChange);
+      inputMuteButton.removeEventListener("click", handleInputMute);
       examplesButton.removeEventListener("click", handleExamples);
       if (section.parentNode === root) root.removeChild(section);
     },

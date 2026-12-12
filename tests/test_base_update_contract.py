@@ -304,6 +304,8 @@ class BaseUpdateContractTests(unittest.TestCase):
             discovery["label_path"],
             "/dev/disk/by-label/ORDAX-ESP",
         )
+        self.assertTrue(discovery["label_link_optional_without_udev"])
+        self.assertTrue(discovery["sysfs_partition_one_fallback_same_disk"])
         self.assertTrue(discovery["direct_block_partition_required"])
         self.assertTrue(discovery["same_parent_disk_as_root_required"])
         self.assertTrue(discovery["sysfs_identity_required"])

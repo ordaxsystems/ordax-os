@@ -109,6 +109,17 @@ CONFIG_USB_HID=y
 CONFIG_INPUT_EVDEV=y
 CONFIG_INPUT_MOUSE=y
 CONFIG_MOUSE_PS2=y
+# PS/2 touchpad/trackpoint subdrivers pinned explicitly: MOUSE_PS2 alone
+# only guarantees the generic PS/2 mouse protocol, so an Elantech or
+# Synaptics pad would degrade to a bare relative mouse (no multitouch,
+# no palm rejection) if a subdriver default ever flips.
+CONFIG_MOUSE_PS2_ELANTECH=y
+CONFIG_MOUSE_PS2_SYNAPTICS=y
+CONFIG_MOUSE_PS2_ALPS=y
+CONFIG_MOUSE_PS2_TRACKPOINT=y
+CONFIG_MOUSE_PS2_SENTELIC=y
+CONFIG_MOUSE_PS2_FOCALTECH=y
+CONFIG_MOUSE_PS2_CYAPA=y
 
 # I2C HID touchpad path used by modern Intel laptops.
 CONFIG_I2C=y
@@ -120,13 +131,29 @@ CONFIG_HID_MULTITOUCH=y
 CONFIG_COMMON_CLK=y
 CONFIG_MFD_INTEL_LPSS=y
 CONFIG_MFD_INTEL_LPSS_PCI=y
+CONFIG_MFD_INTEL_LPSS_ACPI=y
 CONFIG_GPIOLIB=y
 CONFIG_PINCTRL=y
 CONFIG_PINCTRL_INTEL=y
 CONFIG_PINCTRL_BROXTON=y
+# The I2C-HID interrupt line is a SoC GPIO: without the pinctrl driver
+# for the notebook's Intel generation the touchpad enumerates over I2C
+# but never delivers an interrupt, so the pointer is dead. Broxton
+# alone only covers Apollo/Gemini Lake; pin the laptop generations.
+CONFIG_PINCTRL_SUNRISEPOINT=y
+CONFIG_PINCTRL_CANNONLAKE=y
+CONFIG_PINCTRL_ICELAKE=y
+CONFIG_PINCTRL_TIGERLAKE=y
+CONFIG_PINCTRL_ALDERLAKE=y
+CONFIG_PINCTRL_METEORLAKE=y
 CONFIG_I2C_DESIGNWARE_CORE=y
 CONFIG_I2C_DESIGNWARE_PLATFORM=y
 CONFIG_I2C_DESIGNWARE_PCI=y
+# AMD laptop touchpads sit on the MP2 I2C controller with the interrupt
+# on the FCH GPIO block; none of the Intel path above reaches them.
+CONFIG_PINCTRL_AMD=y
+CONFIG_GPIO_AMD_FCH=y
+CONFIG_I2C_AMD_MP2_PCI=y
 
 # Storage required for USB, SATA/AHCI and NVMe boot paths.
 CONFIG_BLOCK=y
@@ -139,6 +166,14 @@ CONFIG_SATA_AHCI_PLATFORM=y
 CONFIG_BLK_DEV_NVME=y
 CONFIG_USB_STORAGE=y
 CONFIG_USB_UAS=y
+# SD card reader (SDHCI over PCI/ACPI): removable media on commodity
+# notebooks, built in like the other storage paths so the disk
+# inventory sees the card without a module loader.
+CONFIG_MMC=y
+CONFIG_MMC_BLOCK=y
+CONFIG_MMC_SDHCI=y
+CONFIG_MMC_SDHCI_PCI=y
+CONFIG_MMC_SDHCI_ACPI=y
 CONFIG_SCSI=y
 CONFIG_BLK_DEV_SD=y
 CONFIG_ATA_GENERIC=m
@@ -151,6 +186,13 @@ CONFIG_PATA_ACPI=m
 CONFIG_TMPFS=y
 CONFIG_DEVTMPFS=y
 CONFIG_DEVTMPFS_MOUNT=y
+# Hotplug module loading: no udev/mdev loader exists in the host rootfs
+# (the Surface runtime eudev has no /lib/modules), so modular USB-class
+# drivers only ever loaded from boot-time coldplug lists and a device
+# plugged in after boot stayed driverless until reboot. The kernel
+# uevent helper is the loader: it modprobes the exact MODALIAS.
+CONFIG_UEVENT_HELPER=y
+CONFIG_UEVENT_HELPER_PATH="/sbin/ordax-hotplug"
 CONFIG_PROC_FS=y
 CONFIG_SYSFS=y
 CONFIG_VFAT_FS=y
@@ -226,6 +268,19 @@ CONFIG_USB_NET_RNDIS_HOST=y
 # Realtek USB gigabit adapters (RTL8152/8153/8156) are the common USB-C dock
 # Ethernet; built in for the same first-acquisition reason.
 CONFIG_USB_RTL8152=y
+# virtio-net is the default NIC of QEMU/KVM/cloud guests and the ARM64
+# virt machine: without it a VM boot has no wired interface at all and
+# first-acquisition DHCP can never run (the QEMU proof had to fall back
+# to the emulated e1000). No firmware needed.
+CONFIG_VIRTIO_NET=y
+# CDC-EEM is the other USB tether dialect (some Android/embedded gadgets
+# expose EEM instead of ECM/NCM/RNDIS); iPhone USB tethering is ipheth
+# (pairing still needs the lockdown handshake in userspace, but without
+# the driver the interface never even appears). ENA is the AWS guest NIC.
+# None of these need firmware, so early boot never blocks on a blob.
+CONFIG_USB_NET_CDC_EEM=y
+CONFIG_USB_IPHETH=y
+CONFIG_ENA_ETHERNET=y
 # Wider wired first-acquisition set, built in for the same reason: a
 # notebook/desktop whose only NIC needs a module + coldplug list before
 # DHCP is a dead boot on a cable. None of these require firmware to
@@ -278,6 +333,9 @@ CONFIG_NETFILTER_XT_TARGET_MARK=y
 # kernel modules after switch_root, once its pinned firmware tree is available.
 CONFIG_MAC80211=y
 CONFIG_CFG80211=y
+# ordax-network detects soft/hard rfkill and unblocks Wi-Fi through
+# /sys/class/net/*/phy80211/rfkill*; explicit, never a defconfig accident.
+CONFIG_RFKILL=y
 CONFIG_CFG80211_WEXT=y
 CONFIG_IWLWIFI=m
 CONFIG_IWLMVM=m
@@ -349,7 +407,6 @@ CONFIG_RTL8821AE=m
 CONFIG_RTW88_8822BE=m
 CONFIG_RTW88_8822CU=m
 CONFIG_RTW88_8723DE=m
-CONFIG_MMC=m
 CONFIG_BRCMFMAC_SDIO=y
 
 # Audio (P1): HDA (Intel/AMD/NVIDIA HDMI codecs) + USB audio. Modules only,
@@ -505,15 +562,9 @@ CONFIG_DMI=y
 # CONFIG_DELL_RBU is not set
 CONFIG_X86_PLATFORM_DRIVERS_DELL=y
 CONFIG_X86_PLATFORM_DRIVERS_HP=y
-CONFIG_ACPI_BATTERY=y
 CONFIG_IIO=y
-CONFIG_HWMON=y
-CONFIG_SERIO_I8042=y
 CONFIG_DELL_SMBIOS=y
 CONFIG_DELL_WMI=y
-CONFIG_INPUT=y
-CONFIG_LEDS_CLASS=y
-CONFIG_RFKILL=y
 CONFIG_DCDBAS=y
 CONFIG_ASUS_WMI=y
 CONFIG_ACPI_VIDEO=y

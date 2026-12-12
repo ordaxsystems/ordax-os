@@ -25,7 +25,7 @@ notificações guardadas), ligados via `createOwnerSystemPorts`.
 | `GET /__ordax/native/secure-boot` | `enabled\|disabled\|unknown` via efivars, `blocksBoot:false` sempre. Imagem atual não assinada: ver `USB-DEV-IMAGE.md` § Secure Boot. |
 | `POST /__ordax/native/store-local-install` | Checkout `checkout:system/apps/<id>`, caminho local ou URL http/https `.zip`/`.tar.gz`, sempre `verified:false` + aviso. Teto 2 GiB (download/extraído/diretório) + reserva de 512 MiB livres no disco (`local-install-insufficient-space`); symlink relativo que resolve dentro do app é preservado (criado por último na extração), absoluto/que escapa é recusado. Instalar/atualizar/remover do mesmo app é serializado por trava por app; redirect https→http é recusado; diretórios extraídos são 0700 independente do umask. |
 | `GET /__ordax/native/store-local-apps` | Lista apps locais instalados (recibo ou não), com `binDirs`. O `bin/` de cada app local (ou a raiz, se houver executável) entra no `PATH` do terminal e dos devtools: app instalado roda pelo nome. |
-| `POST /__ordax/native/store-local-uninstall` | `{appId}` remove e persiste recibo de remoção com `dataFate: "app-directory-removed"` (dados dentro da pasta do app local são apagados; a confirmação na loja diz isso). |
+| `POST /__ordax/native/store-local-uninstall` | `{appId}` remove e persiste recibo de remoção com `dataFate: "app-directory-removed"` (dados dentro da pasta do app local são apagados; a confirmação na loja diz isso). O recibo é o ponto de commit: instalações/desinstalações primeiro recuperam remoções interrompidas (`reap_interrupted_uninstalls`) — sem recibo, a cópia staged volta (a remoção nunca commitou); com recibo, a cópia staged é apagada. |
 | `GET/POST /__ordax/native/owner-wireguard` | GET status+configs (sem chaves); POST `{action: import\|validate\|up\|down, name?, configText?}`. Import recusa hooks de script; `up`/`down` executam o `wg-quick` do rootfs host (via chroot `/proc/1/root`), idempotentes, erro nomeado sem saída crua. DNS do túnel via adaptador `ordax-resolvconf`, dono único do resolver com túnel no ar: lock `flock` serializa add/delete do túnel e renovação DHCP (`--dhcp-update` do `udhcpc.script`); multi-túnel publica merge (mais novo primeiro, dedupe, teto de 3 nameservers) e delete republica os sobreviventes; snapshot pré-túnel sempre existe (vazio se não havia resolver) e renovação DHCP durante o túnel atualiza o snapshot, sem vazar DNS fora do túnel nem restaurar lease velho; IP de nameserver é validado de verdade (IPv4/IPv6, sem multicast/unspecified). `connected` exige handshake fresco (≤180s); interface no ar sem handshake é `handshakeState: never|stale`, nunca VPN viva. |
 | `GET /__ordax/native/power-capabilities` / `POST /__ordax/native/power` | Suspender/hibernar sondados ao vivo. O boot stock provisiona swapfile em `state/ordax/swapfile`, grava o alvo de resume (PARTUUID+offset) em `ordax-resume.tsv` na ESP e arma `/sys/power/resume{,_offset}`; o initramfs retoma antes de montar o ext4. Sem swap/resume, hibernar não é anunciado. |
 | `GET /__ordax/native/owner-notes?q=&kind=` | Lista/busca notas e tarefas locais (busca case/acento-insensível; `kind=notes\|tasks\|all`). Sem conta. |
@@ -79,6 +79,17 @@ novo) continua pendente de hardware; testes de host/módulo cobrem o
 contrato.
 
 ## Devtools (pacotes do runtime Surface)
+
+Sync local (`sync.plan`/`sync.apply`, manifesto sha256, conflito com
+base, rsync ou engine python com o mesmo contrato): origem e destino
+aninhados um dentro do outro são recusados (`sync-nested-directory` —
+com `delete` a origem dentro do destino era apagada como "extra");
+diretório symlink no destino e troca arquivo↔diretório recusam nomeado
+(`sync-blocked`, sem escrever fora do destino nem apagar árvore sem
+pedido); `exclude` é nome/caminho literal, glob é recusado porque rsync
+e python divergiriam; `delete` remove também diretórios extras nos
+dois engines e verificação que falha volta `sync-verify-failed`, nunca
+sucesso fingido.
 
 Símbolos verificados na fonte pinada Buildroot 2026.08 (tarball oficial,
 sha256 de `bootstrap/independent-base/source.json` conferido;
@@ -170,6 +181,18 @@ Indisponível / não selecionado, com motivo verificado na fonte pinada:
   indisponível.
 - **QEMU display gtk**: sem opção de frontend GTK no pacote pinado;
   `sdl` e `none` são os displays reais.
+
+VM/SSH do backend (`owner_devtools.py`): o formato da imagem da VM é
+o real (sufixo `qcow2`/`vmdk`/`raw`, `.img` por magic QFI/KDMV) —
+nunca `raw` chutado sobre qcow2/vmdk; `vm.stop`/`ssh.server.stop` só
+reportam `stopped` com o processo morto de verdade (senão
+`*-stop-timeout` nomeado, `force` = SIGKILL). O `sshd` sobe em
+foreground (`-D`, como o dropbear `-F`): sem isso ele daemoniza e o
+start era reportado como falha com o servidor no ar; start sem
+nenhuma chave autorizada avisa `ssh-no-authorized-keys`.
+`authorized_keys` preserva linhas existentes byte a byte ao
+adicionar/remover — opções `restrict,command=...` e comentários
+nunca são descartados em silêncio.
 
 Ressalvas honestas:
 
@@ -290,7 +313,7 @@ Gerado dos constantes `*_PATH` de `native_host_server.py` (74 rotas `__ordax/nat
 - `/__ordax/native/secure-boot`
 - `/__ordax/native/session`
 - `/__ordax/native/space-selection`
-- `/__ordax/native/store-catalog`
+- `/__ordax/native/store-catalog` — snapshot inclui `catalogAgeSeconds` (observação do host, não conteúdo assinado): segundos desde a última verificação remota bem-sucedida do catálogo, carimbada no watermark (`lastVerifiedAtEpoch`) só no promote remoto; `null` = idade desconhecida (nunca verificado remotamente ou relógio incompatível com o carimbo). A Loja avisa quando o catálogo tem 1 dia ou mais.
 - `/__ordax/native/store-lifecycle`
 - `/__ordax/native/store-local-apps`
 - `/__ordax/native/store-local-install`

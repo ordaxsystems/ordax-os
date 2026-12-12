@@ -91,6 +91,23 @@ class Ocr(unittest.TestCase):
         self.assertIn('"usr/bin/tesseract"', source)
         build = (ROOT / "bootstrap/surface-runtime/build.py").read_text()
         self.assertIn('"BR2_PACKAGE_TESSERACT_OCR=y"', build)
+        # Portuguese data is vendored: pinned Buildroot offers no por
+        # option, so the external package must stay wired everywhere.
+        self.assertIn("BR2_PACKAGE_ORDAX_TESSDATA_POR=y\n", defconfig)
+        self.assertIn('"usr/share/tessdata/por.traineddata"', source)
+        self.assertIn('"BR2_PACKAGE_ORDAX_TESSDATA_POR=y"', build)
+        pkg = ROOT / "bootstrap/surface-runtime/external/package/ordax-tessdata-por"
+        mk = (pkg / "ordax-tessdata-por.mk").read_text()
+        self.assertIn("tessdata_fast", mk)
+        self.assertIn("$(TARGET_DIR)/usr/share/tessdata/por.traineddata", mk)
+        hash_lines = [line.split() for line in
+                      (pkg / "ordax-tessdata-por.hash").read_text().splitlines()
+                      if line.startswith("sha256")]
+        self.assertEqual(len(hash_lines), 1)
+        self.assertEqual(hash_lines[0][2], "por.traineddata")
+        self.assertRegex(hash_lines[0][1], r"^[0-9a-f]{64}$")
+        external = (ROOT / "bootstrap/surface-runtime/external/Config.in").read_text()
+        self.assertIn("package/ordax-tessdata-por/Config.in", external)
         host = (ROOT / "system/surface/runtime/native_host_server.py").read_text()
         self.assertIn('OWNER_OCR_PATH = "/__ordax/native/owner-ocr"', host)
         self.assertIn("OWNER_OCR_PATH,", host)  # locked-sensitive + loopback sets

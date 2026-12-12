@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import uuid
 
@@ -45,6 +46,16 @@ UUID_NAMESPACE = uuid.UUID("5e80a621-8a05-5d58-8b70-4403ec424b51")
 VOLUME_LABEL = "ORDAX-AI"
 DEFAULT_PORT = 17865
 MAX_LICENSE_BYTES = 2 << 20
+# The 180s urlopen timeout is per socket operation: a peer trickling one
+# byte per window would hold the build forever. The whole model transfer
+# also gets a total budget: a grace period plus the pinned size at a
+# minimum sustained rate. Exceeding it fails named, never hangs.
+MODEL_DOWNLOAD_GRACE_SECONDS = 180
+MODEL_DOWNLOAD_MIN_BYTES_PER_SECOND = 512 * 1024
+
+
+def model_download_budget_seconds(expected_size):
+    return MODEL_DOWNLOAD_GRACE_SECONDS + expected_size / MODEL_DOWNLOAD_MIN_BYTES_PER_SECOND
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -302,9 +313,12 @@ def model_url(lock):
     )
 
 
-def download_exact(url, destination, expected_sha256, expected_size):
+def download_exact(url, destination, expected_sha256, expected_size, *, clock=None):
     destination = Path(destination)
     require_real_directory(destination.parent, "model cache", create=True)
+    now = clock or time.monotonic
+    started = now()
+    budget = model_download_budget_seconds(expected_size)
     if destination.is_symlink():
         raise RuntimeBuildError("cached model path must not be a symlink")
     if destination.exists() and not destination.is_file():
@@ -338,6 +352,13 @@ def download_exact(url, destination, expected_sha256, expected_size):
                     total += len(chunk)
                     if total > expected_size:
                         raise RuntimeBuildError("download exceeded exact pinned size")
+                    elapsed = now() - started
+                    if elapsed > budget:
+                        raise RuntimeBuildError(
+                            f"download deadline exceeded: {url}: {total}/{expected_size} "
+                            f"bytes in {elapsed:.0f}s (budget {budget:.0f}s at minimum "
+                            "sustained rate)"
+                        )
                     digest.update(chunk)
                     output.write(chunk)
 

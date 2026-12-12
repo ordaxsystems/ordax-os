@@ -14,6 +14,7 @@ S = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_te
 M = json.loads((ROOT / "docs/contracts/hardware-support-matrix.json").read_text())
 ST = json.loads((ROOT / "bootstrap/stable-base/source.json").read_text())
 INIT = (ROOT / "bootstrap/stable-base/ordax-stable-init").read_text()
+DEV_INIT = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text()
 DOC = (ROOT / "docs/GAMES.md").read_text()
 SURFACE = (ROOT / "system/surface/bin/ordax-surface").read_text()
 
@@ -66,6 +67,34 @@ class Games(unittest.TestCase):
             self.assertIn(mod, INIT)
         self.assertIn("steam-proton-gaming",
                       {i["id"] for i in M["not_claimed_for_mvp"]})
+    def test_owner_boot_coldplugs_gamepad(self):
+        # Regression: optional hardware modules were packaged and
+        # coldplugged only by the stable init; the owner/dev boot
+        # (the notebook path) loaded network modules only, so a
+        # gamepad never got a driver. Both inits must coldplug the
+        # exact same optional list, covering every matrix gamepad
+        # basename plus the Sony/Microsoft/Bluetooth HID drivers.
+        import re
+        def module_list(text):
+            for m in re.finditer(r"for module in ([a-z0-9_ ]+); do", text):
+                mods = m.group(1).split()
+                if "xpad" in mods:
+                    return mods
+            self.fail("optional hardware module list not found")
+        dev = module_list(DEV_INIT)
+        self.assertEqual(dev, module_list(INIT))
+        opt = {i["id"]: i for i in M["optional_observed_capabilities"]}
+        for mod in opt["gamepad"]["module_basenames"]:
+            self.assertIn(mod, dev)
+        for mod in ("hid_sony", "hid_microsoft", "hidp"):
+            self.assertIn(mod, dev)
+        # fuse is built-in (CONFIG_FUSE_FS=y): modprobing it fails
+        # named on every boot and masks real failures.
+        self.assertNotIn("fuse", dev)
+        # Every graphical/recovery boot path initializes hardware
+        # (network + optional), never network alone.
+        self.assertGreaterEqual(DEV_INIT.count("initialize_hardware\n"), 3)
+        self.assertIn("initialize_optional_hardware\n", DEV_INIT)
     def test_runtime_payload_required(self):
         # Symbols alone shipped no proof: without the ICD JSON the
         # Vulkan loader finds no driver, and libSDL3 was absent.

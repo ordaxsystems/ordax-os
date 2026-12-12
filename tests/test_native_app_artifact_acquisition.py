@@ -177,6 +177,41 @@ class NativeAppArtifactAcquisitionTests(unittest.TestCase):
                 opener=opener,
             )
 
+    def test_trickling_download_hits_total_deadline_not_inactivity(self) -> None:
+        # One byte per read, each inside the socket inactivity window, with
+        # simulated time advancing far past the total budget: the download
+        # must fail named instead of holding the lifecycle lock for hours.
+        payload = b"x" * 4096
+        item = identity("notes.zip", payload)
+        now = [0.0]
+
+        class TrickleResponse(FakeResponse):
+            def read(self, size: int = -1):
+                now[0] += 30.0
+                return super().read(1)
+
+        opener = FakeOpener(
+            lambda req, _timeout: TrickleResponse(
+                payload,
+                req.full_url,
+                headers={"Content-Length": str(len(payload))},
+            )
+        )
+        with self.assertRaisesRegex(
+            acquisition.AppArtifactAcquisitionError,
+            "download deadline exceeded",
+        ):
+            acquisition.load_https_artifact(
+                item,
+                base_origin=self.origin,
+                timeout_seconds=20,
+                opener=opener,
+                clock=lambda: now[0],
+            )
+        # Budget is 20s inactivity + 1s transfer at the minimum rate, so the
+        # second trickled byte already crosses it.
+        self.assertLess(now[0], 120.0)
+
     def test_plan_acquisition_holds_current_catalog_identity_and_populates_cache(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

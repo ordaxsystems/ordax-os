@@ -468,6 +468,7 @@ GRAPHICAL_KCONFIG_REQUIRED = (
         "BR2_PACKAGE_ORDAX_WHISPER_CPP=y",
         "BR2_PACKAGE_TESSERACT_OCR=y",
         "BR2_PACKAGE_TESSERACT_OCR_LANG_ENG=y",
+        "BR2_PACKAGE_ORDAX_TESSDATA_POR=y",
         "BR2_PACKAGE_ESPEAK=y",
         "BR2_PACKAGE_WEBKITGTK=y",
         "BR2_PACKAGE_WEBKITGTK_WAYLAND=y",
@@ -517,6 +518,12 @@ GRAPHICAL_KCONFIG_REQUIRED = (
     "BR2_PACKAGE_GST1_LIBAV=y",
     "BR2_PACKAGE_PIPEWIRE=y",
     "BR2_PACKAGE_PIPEWIRE_GSTREAMER=y",
+    # Bluetooth audio codecs: without SBC the pinned pipewire.mk
+    # silently disables the SPA bluez5 plugin (no A2DP/HFP nodes).
+    "BR2_PACKAGE_BLUEZ5_UTILS=y",
+    "BR2_PACKAGE_SBC=y",
+    "BR2_PACKAGE_OPUS=y",
+    "BR2_PACKAGE_LIBLC3=y",
     "BR2_PACKAGE_PULSEAUDIO=y",
     "BR2_PACKAGE_LUA=y",
     "BR2_PACKAGE_LUA_5_4=y",

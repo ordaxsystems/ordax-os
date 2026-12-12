@@ -1316,6 +1316,7 @@
     "tests/test_dev_pull_expected_sha.py",
     "tests/test_owner_fetch_power_regression.py",
     "tests/test_dev_network_contract.py",
+    "tests/test_usb_hotplug_helper.py",
     "tests/test_owner_surface_health_budget.py",
     "tests/test_system_runtime_contract.py",
     "tests/test_owner_usb_durable_power_transition.py",
@@ -3182,6 +3183,8 @@
     "bootstrap/kernel/build.py",
     "bootstrap/kernel/config/overlays/tpm2.fragment",
     "tests/test_kernel_tpm2_staged_overlay.py",
+    "tests/test_kernel_fragment_strict.py",
+    "bootstrap/kernel/config/ordax.fragment",
     ".github/workflows/area-tests.yml"
    ],
    "pr_only": true,
@@ -3195,7 +3198,7 @@
    "steps": [
     {
      "name": "Check production, isolated TPM2 overlay and regressions",
-     "run": "set -euo pipefail\npython bootstrap/kernel/build.py check\npython bootstrap/kernel/build.py check --config-overlay bootstrap/kernel/config/overlays/tpm2.fragment\npython -m unittest discover -s tests -p 'test_kernel_tpm2_staged_overlay.py' -v\n"
+     "run": "set -euo pipefail\npython bootstrap/kernel/build.py check\npython bootstrap/kernel/build.py check --config-overlay bootstrap/kernel/config/overlays/tpm2.fragment\npython -m unittest discover -s tests -p 'test_kernel_tpm2_staged_overlay.py' -v\npython -m unittest discover -s tests -p 'test_kernel_fragment_strict.py' -v\n"
     },
     {
      "name": "Install kernel candidate build dependencies",
@@ -5765,7 +5768,8 @@
     "system/surface/entrypoint",
     "system/surface/bin/**",
     "tools/release-bundle/**",
-    ".github/workflows/area-tests.yml"
+    ".github/workflows/area-tests.yml",
+    "tests/test_osk.mjs"
    ],
    "push_branches": [
     "main",
@@ -5797,7 +5801,7 @@
     },
     {
      "name": "Validate Native and shared contract consumers",
-     "run": "python tools/verify/module_boundaries.py\npython -m unittest \\\n  tests.test_surface_ui_contract \\\n  tests.test_surface_visual_identity \\\n  tests.test_surface_boot_screen \\\n  tests.test_native_host_module_integrity \\\n  tests.test_system_runtime_contract -v\nnode --test \\\n  tests/test_surface_workspace.mjs \\\n  tests/test_surface_localization.mjs \\\n  tests/test_sidebar_layout.mjs\n"
+     "run": "python tools/verify/module_boundaries.py\npython -m unittest \\\n  tests.test_surface_ui_contract \\\n  tests.test_surface_visual_identity \\\n  tests.test_surface_boot_screen \\\n  tests.test_native_host_module_integrity \\\n  tests.test_system_runtime_contract -v\nnode --test \\\n  tests/test_surface_workspace.mjs \\\n  tests/test_surface_localization.mjs \\\n  tests/test_sidebar_layout.mjs \\\n  tests/test_osk.mjs\n"
     },
     {
      "name": "Build canonical system.tar from OS source",

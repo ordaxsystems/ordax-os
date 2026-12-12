@@ -50,12 +50,48 @@ export function validateAudioOutputsSnapshot(value) {
   // Available with a null default is honest: physical outputs exist but
   // the server default route is a software sink (e.g. auto_null) that is
   // not a listed output. The user can still select a physical output.
+  // Capture inputs ride the same snapshot. Older hosts omit them;
+  // absence means "no input controls", never invented microphones.
+  // A null defaultInputId with inputs present is honest: the server
+  // default is a sink monitor/software source, not a microphone.
+  const rawInputs = value.inputs ?? [];
+  if (!Array.isArray(rawInputs) || rawInputs.length > MAX_AUDIO_OUTPUTS) {
+    throw new TypeError("Audio inputs must be a bounded array");
+  }
+  const seenInputs = new Set();
+  const inputs = rawInputs.map((input) => {
+    if (!input || typeof input !== "object" || Array.isArray(input)
+        || typeof input.id !== "string" || !OUTPUT_ID_RE.test(input.id)
+        || typeof input.name !== "string" || !input.name.trim() || input.name.length > 160
+        || typeof input.muted !== "boolean"
+        || !Number.isInteger(input.volumePercent) || input.volumePercent < 0 || input.volumePercent > 100) {
+      throw new TypeError("Audio input entry is invalid");
+    }
+    if (seenInputs.has(input.id)) throw new TypeError("Audio input ids must be unique");
+    seenInputs.add(input.id);
+    return Object.freeze({
+      id: input.id, name: input.name, muted: input.muted,
+      volumePercent: input.volumePercent,
+    });
+  });
+  const defaultInputId = value.defaultInputId ?? null;
+  if (defaultInputId !== null
+      && (typeof defaultInputId !== "string" || !seenInputs.has(defaultInputId))) {
+    throw new TypeError("Default audio input must identify an available input");
+  }
+  const inputReason = value.inputReason ?? (inputs.length ? null : "no-input-device");
+  if (inputReason !== null && (typeof inputReason !== "string" || !inputReason)) {
+    throw new TypeError("Audio input reason is invalid");
+  }
   return Object.freeze({
     schema: AUDIO_OUTPUTS_SCHEMA,
     available: value.available,
     reason: value.available ? null : value.reason,
     defaultOutputId: value.defaultOutputId,
     outputs: Object.freeze(outputs),
+    inputs: Object.freeze(inputs),
+    defaultInputId,
+    inputReason,
   });
 }
 
@@ -78,10 +114,16 @@ export function assertAudioOutputsPort(port) {
 export function validateAudioOutputActionResult(value, request) {
   const snapshot = validateAudioOutputsSnapshot(value);
   const output = snapshot.outputs.find((entry) => entry.id === request?.outputId) ?? null;
-  const reached = snapshot.available && output !== null && (
-    (request.kind === "route" && snapshot.defaultOutputId === request.outputId)
-    || (request.kind === "volume" && output.volumePercent === request.volumePercent)
-    || (request.kind === "mute" && output.muted === request.muted)
+  const input = snapshot.inputs.find((entry) => entry.id === request?.inputId) ?? null;
+  const reached = snapshot.available && (
+    (output !== null && (
+      (request.kind === "route" && snapshot.defaultOutputId === request.outputId)
+      || (request.kind === "volume" && output.volumePercent === request.volumePercent)
+      || (request.kind === "mute" && output.muted === request.muted)))
+    || (input !== null && (
+      (request.kind === "input-route" && snapshot.defaultInputId === request.inputId)
+      || (request.kind === "input-volume" && input.volumePercent === request.volumePercent)
+      || (request.kind === "input-mute" && input.muted === request.muted)))
   );
   if (!reached) {
     throw new TypeError("Audio output action did not reach the requested end state");

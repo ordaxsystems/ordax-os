@@ -313,5 +313,43 @@ class NativeStoreCatalogTests(unittest.TestCase):
         self.assertEqual(persisted["catalogSha256"], "c" * 64)
 
 
+    def test_catalog_age_stamps_only_on_remote_promote_and_survives_local_accept(self) -> None:
+        envelope = self.root / "catalog-envelope.json"
+        candidate = self.root / "candidate.json"
+        candidate.write_bytes(b"{}")
+        # Local acceptance alone never fabricates freshness.
+        store.accept_verified_catalog(verified(7), self.watermark)
+        watermark = json.loads(self.watermark.read_text(encoding="utf-8"))
+        self.assertNotIn("lastVerifiedAtEpoch", watermark)
+        self.assertIsNone(store.catalog_age_seconds(watermark, now_epoch=2_000_000))
+        # Remote promote stamps even when the sequence does not advance.
+        store.promote_verified_store_catalog_envelope(
+            verified_catalog=verified(7),
+            candidate_envelope_path=candidate,
+            envelope_path=envelope,
+            watermark_path=self.watermark,
+            now_epoch=1_000_000,
+        )
+        watermark = json.loads(self.watermark.read_text(encoding="utf-8"))
+        self.assertEqual(watermark["lastVerifiedAtEpoch"], 1_000_000)
+        self.assertEqual(
+            store.catalog_age_seconds(watermark, now_epoch=1_000_000 + 3 * 86_400),
+            3 * 86_400,
+        )
+        # A newer sequence accepted locally (crash recovery) keeps the stamp.
+        store.accept_verified_catalog(verified(8), self.watermark)
+        watermark = json.loads(self.watermark.read_text(encoding="utf-8"))
+        self.assertEqual(watermark["lastVerifiedAtEpoch"], 1_000_000)
+        # RTC reset far behind the stamp: age unknown, never fake-fresh.
+        self.assertIsNone(store.catalog_age_seconds(watermark, now_epoch=500_000))
+        # Small clock jitter clamps to zero.
+        self.assertEqual(store.catalog_age_seconds(watermark, now_epoch=999_900), 0)
+        # Legacy watermark without the field stays readable.
+        legacy = {"schema": store.WATERMARK_SCHEMA, "sequence": 7, "catalogSha256": "7" * 64}
+        self.assertEqual(store.validate_watermark(legacy), legacy)
+        with self.assertRaises(store.StoreCatalogError):
+            store.validate_watermark({**legacy, "lastVerifiedAtEpoch": True})
+
+
 if __name__ == "__main__":
     unittest.main()

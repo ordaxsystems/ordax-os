@@ -68,10 +68,41 @@ class RoutinesSchedulerTest(unittest.TestCase):
 
     def test_invalid_routine_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
-            write_state(tmp, [{"id": "x", "enabled": True, "intervalSeconds": 5,
-                               "nextRunAt": 1, "command": ["/bin/true"]}])
+            path = write_state(tmp, [{"id": "x", "enabled": True, "intervalSeconds": 5,
+                                      "nextRunAt": 1, "command": ["/bin/true"]}])
+            # The strict listing path still fails closed on a bad file.
             with self.assertRaises(scheduler.RoutineError):
-                scheduler.run_due(tmp, now=100)
+                scheduler.load_routines(path)
+
+    def test_one_invalid_routine_quarantined_others_still_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = {"id": "quebrada", "enabled": True, "intervalSeconds": 5,
+                   "nextRunAt": 1, "command": ["/bin/true"], "notes": "do dono"}
+            path = write_state(tmp, [
+                bad,
+                {"id": "backup-bom", "enabled": True, "intervalSeconds": 3600,
+                 "nextRunAt": 1, "command": ["/bin/true"]},
+            ])
+            receipts = scheduler.run_due(tmp, now=5000)
+            by_id = {r["id"]: r for r in receipts}
+            # The bad routine never runs and is named; the good one ran.
+            self.assertEqual(by_id["quebrada"]["error"],
+                             "routine-invalid:routine-interval-invalid:quebrada")
+            self.assertNotIn("exitCode", by_id["quebrada"])
+            self.assertEqual(by_id["backup-bom"]["exitCode"], 0)
+            # The raw bad entry survives the save verbatim (owner fixes
+            # it, the scheduler never silently drops it).
+            with open(path, encoding="utf-8") as handle:
+                saved_raw = json.load(handle)["routines"]
+            self.assertEqual(saved_raw[0], bad)
+            self.assertEqual(saved_raw[1]["lastExitCode"], 0)
+            self.assertGreater(saved_raw[1]["nextRunAt"], 5000)
+            # A second run-due names the quarantine again in receipts
+            # but does not spam the history with a duplicate line.
+            scheduler.run_due(tmp, now=5001)
+            history = open(os.path.join(
+                tmp, "routines", "history.jsonl"), encoding="utf-8").read()
+            self.assertEqual(history.count("routine-invalid:"), 1)
 
     def test_supervisor_calls_run_due_fail_soft(self):
         with open(os.path.join(ROOT, "system", "supervisor"), encoding="utf-8") as handle:

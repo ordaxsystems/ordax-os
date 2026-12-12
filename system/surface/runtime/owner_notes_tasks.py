@@ -8,8 +8,11 @@ autoridade e falha é honesta e nomeada, nunca sucesso fingido nem
 apagamento silencioso: arquivo corrompido levanta
 ``notes-store-corrupt`` e fica intacto no disco para o dono recuperar.
 
-Escrita atômica (tmp + fsync + ``os.replace``), arquivo 0600 e diretório
-0700 — são dados pessoais do dono. Busca é case/acento-insensível sobre
+Escrita atômica (tmp + fsync do arquivo + ``os.replace`` + fsync do
+diretório), arquivo 0600 e diretório 0700 — são dados pessoais do dono.
+O fsync do diretório é o que torna o rename durável: sem ele, uma queda
+de energia pode ressuscitar a versão anterior do arquivo (ou perdê-lo)
+apesar do fsync do conteúdo, perdendo notas/tarefas em silêncio. Busca é case/acento-insensível sobre
 título e corpo. Export gera Markdown legível (tarefas com checkbox e
 prazo, notas com corpo) e grava em ``ordax/exports/`` 0600.
 """
@@ -145,7 +148,25 @@ def _valid_stored_item(item: dict) -> bool:
     return item.get("done") is None or isinstance(item.get("done"), bool)
 
 
+def _fsync_directory(directory: Path) -> None:
+    """Durabilidade do diretório: sem fsync dele, o rename/criação que o
+    ``os.replace``/``O_CREAT`` fez pode se perder numa queda de energia
+    mesmo com o conteúdo fsyncado. Best-effort: filesystem sem suporte a
+    fsync de diretório não pode derrubar a escrita já concluída."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def _save(path: Path, data: dict) -> None:
+    created_dir = not path.parent.exists()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
         os.chmod(path.parent, 0o700)
@@ -164,6 +185,11 @@ def _save(path: Path, data: dict) -> None:
     except OSError:
         temporary.unlink(missing_ok=True)
         raise OwnerNotesError("notes-store-write-failed", 503) from None
+    _fsync_directory(path.parent)
+    if created_dir:
+        # A entrada do diretório da store mora no pai: sem fsync dele, a
+        # primeira gravação pode sumir inteira numa queda de energia.
+        _fsync_directory(path.parent.parent)
 
 
 def _due_instant(due: Any) -> datetime:
@@ -393,6 +419,7 @@ def export_markdown(state_root: str | Path) -> dict:
         data = _load(store_path(state_root))
         markdown = render_markdown(data)
         exports = Path(state_root) / EXPORTS_RELATIVE_DIR
+        created_dir = not exports.exists()
         exports.mkdir(parents=True, exist_ok=True, mode=0o700)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         destination = exports / f"notas-tarefas-{stamp}.md"
@@ -408,6 +435,9 @@ def export_markdown(state_root: str | Path) -> dict:
                 os.fsync(handle.fileno())
         except OSError:
             raise OwnerNotesError("notes-export-write-failed", 503) from None
+        _fsync_directory(exports)
+        if created_dir:
+            _fsync_directory(exports.parent)
         return {
             "schema": NOTES_TASKS_SCHEMA,
             "path": str(destination),

@@ -117,13 +117,25 @@ class NativeKernelAccountSession:
 
     def save(self, cookies: Mapping[str, str]) -> None:
         if not cookies:
+            # The only erase instruction: the gateway hands an empty mapping
+            # solely from its explicit session teardown (logout, verified
+            # server-side anonymity or account closure).
             self.clear()
             return
-        if set(cookies) != _ALLOWED or not all(
+        # A partial or malformed set is NOT an erase instruction. The gateway
+        # mirrors its in-memory cookies after every response, and a response
+        # that deletes or rotates only one cookie (e.g. ordax_access revoked
+        # while ordax_refresh stays valid) would otherwise revoke and unlink
+        # the stored key here, destroying the still-valid half of the session
+        # and the same-boot continuity this cache exists to provide. Refuse
+        # the write by name and keep the last complete stored session, the
+        # same rule the account vault applies to its snapshot.
+        if set(cookies) != _ALLOWED:
+            raise KernelSessionUnavailable("account-session-incomplete")
+        if not all(
             isinstance(v, str) and _COOKIE_RE.fullmatch(v) for v in cookies.values()
         ):
-            self.clear()
-            return
+            raise KernelSessionUnavailable("account-session-invalid-cookie")
         payload = json.dumps(dict(cookies), separators=(",", ":")).encode("utf-8")
         if len(payload) > _MAX_SECRET_BYTES:
             raise KernelSessionUnavailable("account-session-too-large")

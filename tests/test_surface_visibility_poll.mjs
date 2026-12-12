@@ -93,6 +93,97 @@ test("visibility poll mounted hidden waits for the first visible return", () => 
   poll.destroy();
 });
 
+function fakeEventTarget() {
+  const listeners = new Map();
+  return {
+    addEventListener(type, listener) {
+      (listeners.get(type) ?? listeners.set(type, new Set()).get(type)).add(listener);
+    },
+    removeEventListener(type, listener) {
+      listeners.get(type)?.delete(listener);
+    },
+    fire(type, event = {}) {
+      for (const listener of [...(listeners.get(type) ?? [])]) listener(event);
+    },
+    listenerCount: (type) => listeners.get(type)?.size ?? 0,
+  };
+}
+
+function fakeOneShotTimers() {
+  const active = new Map();
+  let nextId = 1;
+  return {
+    setTimeoutFn(callback, ms) {
+      const id = nextId++;
+      active.set(id, { callback, ms });
+      return id;
+    },
+    clearTimeoutFn(id) {
+      active.delete(id);
+    },
+    delays: () => [...active.values()].map(({ ms }) => ms),
+    count: () => active.size,
+  };
+}
+
+test("visibility poll refreshes and realigns on resume and persisted pageshow", () => {
+  // Suspend/resume and bfcache returns never toggle visibilityState, but
+  // the page's timers were frozen: the poll must treat the document
+  // "resume" event and a persisted window "pageshow" as returns, drop the
+  // stale pending wake-up and reschedule from the current time.
+  const windowObject = fakeEventTarget();
+  const documentObject = {
+    visibilityState: "visible",
+    defaultView: windowObject,
+    ...fakeEventTarget(),
+  };
+  const timers = fakeOneShotTimers();
+  let runs = 0;
+  let delay = 60_000;
+  const poll = createVisibilityPoll({
+    documentObject,
+    nextDelayMs: () => delay,
+    task: () => { runs++; },
+    ...timers,
+  });
+  assert.equal(runs, 1, "initial visible run");
+  assert.deepEqual(timers.delays(), [60_000]);
+
+  // A plain navigation pageshow is not a return from a frozen state.
+  windowObject.fire("pageshow", { persisted: false });
+  assert.equal(runs, 1);
+  assert.deepEqual(timers.delays(), [60_000], "pending wake-up untouched");
+
+  // Suspend/resume: wall clock moved on, the frozen timer is dropped and
+  // the next wake-up is scheduled fresh (realigned), not left to land at
+  // whatever offset the freeze left behind.
+  delay = 12_000;
+  documentObject.fire("resume");
+  assert.equal(runs, 2, "exactly one refresh on resume");
+  assert.deepEqual(timers.delays(), [12_000], "wake-up rescheduled from now");
+
+  // A bfcache restore (persisted pageshow) is the same kind of return.
+  delay = 30_000;
+  windowObject.fire("pageshow", { persisted: true });
+  assert.equal(runs, 3, "exactly one refresh on persisted pageshow");
+  assert.deepEqual(timers.delays(), [30_000]);
+
+  // Return signals while hidden must not run the task or arm a timer.
+  documentObject.visibilityState = "hidden";
+  documentObject.fire("resume");
+  windowObject.fire("pageshow", { persisted: true });
+  assert.equal(runs, 3);
+  documentObject.visibilityState = "visible";
+
+  poll.destroy();
+  assert.equal(timers.count(), 0);
+  assert.equal(documentObject.listenerCount("resume"), 0);
+  assert.equal(windowObject.listenerCount("pageshow"), 0);
+  documentObject.fire("resume");
+  windowObject.fire("pageshow", { persisted: true });
+  assert.equal(runs, 3, "destroyed poll stays silent");
+});
+
 test("every interval owner in ui/workspace is visibility-aware", () => {
   // Owners whose interval is a deadline/watchdog, not a poll: hiding must
   // not postpone them. Everything else must guard on visibility.

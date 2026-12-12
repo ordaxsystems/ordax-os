@@ -14,11 +14,16 @@ OWNER_ESP_PROBE=/run/ordax-owner-esp-probe
 # on physical hardware it is the only visible output. Never fails the boot.
 # Uses test -c (not the bracket form): the fixed-initramfs contract test
 # forbids bracket conditionals in PID 1 (see test_initramfs_source_contract).
+# The tty0 mirror is verbose-only: in splash mode (quiet boot) the
+# display keeps the clean splash drawn by splash() below, so say() must
+# not scribble diagnostics over it -- stderr and the serial mirror keep
+# every line for prove_boot.py and diagnosis. rescue() zeroes
+# SPLASH_MODE before speaking, so recovery stays fully visible on tty0.
 say() {
     printf '%s\n' "$*" >&2
     # stderr first, plus a writability guard: a console this process
     # cannot open must neither spam the serial log nor fail the boot.
-    if test -c /dev/tty0 && test -w /dev/tty0; then
+    if test "${SPLASH_MODE:-0}" != 1 && test -c /dev/tty0 && test -w /dev/tty0; then
         printf '%s\n' "$*" 2>/dev/null >/dev/tty0 || true
     fi
     if test -c /dev/ttyS0 && test -w /dev/ttyS0; then

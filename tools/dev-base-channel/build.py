@@ -29,6 +29,7 @@ REQUIRED_ROOTFS_PATHS = (
     "bin/sh",
     "usr/bin/git",
     "sbin/ordax-dev-init",
+    "sbin/ordax-hotplug",
     "usr/local/bin/ordax-network",
     "usr/local/bin/ordax-pull",
     "usr/local/bin/ordax-checkout-exchange",

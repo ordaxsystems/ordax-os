@@ -20,12 +20,26 @@ const IN_FLIGHT_STATES = new Set(["installing", "updating", "removing", "staged"
 export const APP_STORE_CATALOG_SCHEMA = "ordax.app-store-catalog/2";
 export const APP_STORE_CATALOG_PORT_SCHEMA = "ordax.app-store-catalog-port/2";
 
-function assertExactKeys(value, expected, label) {
+function assertExactKeys(value, expected, label, optional = []) {
   const actual = Object.keys(value).sort();
   const required = [...expected].sort();
-  if (actual.length !== required.length || actual.some((key, index) => key !== required[index])) {
+  const allowed = new Set([...required, ...optional]);
+  if (
+    required.some((key) => !actual.includes(key))
+    || actual.some((key) => !allowed.has(key))
+  ) {
     throw new TypeError(`${label} fields are not canonical`);
   }
+}
+
+// Seconds since the remote catalog was last successfully verified; optional
+// so older producers remain readable, null means honestly unknown.
+function catalogAgeSeconds(value) {
+  if (value === undefined || value === null) return null;
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new TypeError("App Store catalog age must be null or a non-negative safe integer");
+  }
+  return value;
 }
 
 
@@ -293,6 +307,7 @@ export function validateAppStoreCatalogSnapshot(value) {
     value,
     ["schema", "state", "entries", "reason", "authority"],
     "App Store catalog snapshot",
+    ["catalogAgeSeconds"],
   );
   if (value.schema !== APP_STORE_CATALOG_SCHEMA) {
     throw new TypeError("Unsupported App Store catalog snapshot schema");
@@ -331,6 +346,7 @@ export function validateAppStoreCatalogSnapshot(value) {
     entries: Object.freeze(entries),
     reason: value.reason,
     authority: "none",
+    catalogAgeSeconds: catalogAgeSeconds(value.catalogAgeSeconds),
   });
 }
 

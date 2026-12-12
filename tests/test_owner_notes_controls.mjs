@@ -187,3 +187,47 @@ test("owner system ports expose notesTasks against the loopback endpoint", async
     { action: "create-task", title: "boot", due: "2026-12-14", body: "" }]);
   assert.deepEqual(requests[2][1], { action: "export" });
 });
+
+test("owner notes UI: editing a task updates title/due in place, new-task cancels", async () => {
+  const documentObject = createDocument();
+  const root = new FakeElement(documentObject, "div");
+  const port = fakePort();
+  const mounted = mountOwnerNotesControls(root, { documentObject, port });
+  await settle();
+  const el = mounted.element;
+  const byDataset = (key) => find(el, (node) => node.dataset[key] === "true");
+
+  byDataset("notesTaskTitle").value = "boot";
+  byDataset("notesTaskDue").value = "2026-12-14";
+  byDataset("notesAddTask").dispatch("click");
+  await settle();
+  const checkbox = find(el, (node) => node.dataset.notesTaskDone);
+  checkbox.checked = true;
+  checkbox.dispatch("change");
+  await settle();
+
+  find(el, (node) => node.dataset.notesEditTask === "t1").dispatch("click");
+  assert.equal(byDataset("notesTaskTitle").value, "boot");
+  assert.equal(byDataset("notesTaskDue").value, "2026-12-14");
+  assert.equal(byDataset("notesAddTask").textContent, "Salvar tarefa");
+  byDataset("notesTaskTitle").value = "boot corrigido";
+  byDataset("notesTaskDue").value = "";
+  byDataset("notesAddTask").dispatch("click");
+  await settle();
+  assert.equal(port.state.tasks.length, 1);
+  assert.equal(port.state.tasks[0].title, "boot corrigido");
+  assert.equal(port.state.tasks[0].due, null);
+  assert.equal(port.state.tasks[0].done, true);
+  assert.equal(byDataset("notesAddTask").textContent, "Adicionar tarefa");
+
+  // Nova tarefa cancela a edição: salvar cria outra em vez de sobrescrever.
+  find(el, (node) => node.dataset.notesEditTask === "t1").dispatch("click");
+  byDataset("notesNewTask").dispatch("click");
+  assert.equal(byDataset("notesTaskTitle").value, "");
+  byDataset("notesTaskTitle").value = "outra";
+  byDataset("notesAddTask").dispatch("click");
+  await settle();
+  assert.equal(port.state.tasks.length, 2);
+  assert.equal(port.state.tasks[0].title, "boot corrigido");
+  mounted.destroy();
+});

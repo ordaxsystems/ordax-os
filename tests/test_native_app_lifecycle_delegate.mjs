@@ -362,3 +362,26 @@ test("read-only Store refresh failure never changes a Go-accepted durable lifecy
     console.warn = initialWarn;
   }
 });
+
+test("hung lifecycle host times out named and aborts instead of pending forever", async () => {
+  const value = plan("update");
+  let seenSignal = null;
+  const delegate = createNativeAppLifecycleDelegate({
+    fetch(_url, options) {
+      seenSignal = options.signal;
+      return new Promise(() => {});
+    },
+  }, { lifecycleTimeoutMs: 100 });
+  await assert.rejects(
+    () => delegate.executeLifecycle(value),
+    /Native app lifecycle timed out after 100ms/,
+  );
+  assert.equal(seenSignal.aborted, true);
+  assert.throws(
+    () => createNativeAppLifecycleDelegate(
+      { async fetch() { return response(acceptedFor(value)); } },
+      { lifecycleTimeoutMs: 0 },
+    ),
+    /timeout is outside its bounds/,
+  );
+});

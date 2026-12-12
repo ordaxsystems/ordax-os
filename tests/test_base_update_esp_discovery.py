@@ -77,6 +77,61 @@ class EspDiscoveryTests(unittest.TestCase):
             self.assertFalse(result["activation_authorized"])
             self.assertEqual(Path(result["root_device"]), dev / "sda2")
             self.assertEqual(Path(result["esp_device"]), dev / "sda1")
+            self.assertEqual(result["identity_source"], "by-label")
+
+    def test_identifies_esp_without_udev_label_link(self):
+        # Minimal Base boots devtmpfs without udev: no by-label link even
+        # with a healthy ESP. Sysfs partition 1 on the root disk is the
+        # physical identity, mirroring the owner-data partition 3 fallback.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dev, by_label, sys_class = self.fixture(root)
+            (by_label / "ORDAX-ESP").unlink()
+            with mock.patch.object(esp, "_is_block_device", return_value=True):
+                result = esp.discover_esp(
+                    root_source=dev / "sda2",
+                    dev_root=dev,
+                    by_label_root=by_label,
+                    sys_class_block=sys_class,
+                )
+            self.assertEqual(Path(result["esp_device"]), dev / "sda1")
+            self.assertEqual(result["identity_source"], "sysfs-partition-1")
+            self.assertFalse(result["write_authorized"])
+
+    def test_sysfs_fallback_rejects_foreign_partition_one_name(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dev, by_label, sys_class = self.fixture(root)
+            (by_label / "ORDAX-ESP").unlink()
+            uevent = root / "sys/devices/platform/fake/block/sda/sda1/uevent"
+            uevent.write_text("PARTNAME=EFI system partition\n", encoding="ascii")
+            with mock.patch.object(esp, "_is_block_device", return_value=True):
+                with self.assertRaisesRegex(
+                    esp.EspDiscoveryError, "not named ORDAX-ESP"
+                ):
+                    esp.discover_esp(
+                        root_source=dev / "sda2",
+                        dev_root=dev,
+                        by_label_root=by_label,
+                        sys_class_block=sys_class,
+                    )
+
+    def test_label_link_to_non_first_partition_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dev, by_label, sys_class = self.fixture(root)
+            (by_label / "ORDAX-ESP").unlink()
+            (by_label / "ORDAX-ESP").symlink_to(Path("../../sda3"))
+            with mock.patch.object(esp, "_is_block_device", return_value=True):
+                with self.assertRaisesRegex(
+                    esp.EspDiscoveryError, "not partition 1"
+                ):
+                    esp.discover_esp(
+                        root_source=dev / "sda2",
+                        dev_root=dev,
+                        by_label_root=by_label,
+                        sys_class_block=sys_class,
+                    )
 
     def test_owner_data_requires_same_removable_usb_partition_three(self):
         with tempfile.TemporaryDirectory() as temporary:

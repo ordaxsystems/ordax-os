@@ -10,6 +10,7 @@ activates, removes, rolls back, or grants permissions.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from time import monotonic
 from typing import Callable
 from urllib import error, parse, request
 
@@ -34,6 +35,12 @@ from native_store_catalog import (
 )
 
 DEFAULT_TIMEOUT_SECONDS = 20
+# The urllib timeout bounds each socket operation, never the whole download:
+# a server trickling one byte inside every inactivity window would hold the
+# Store lifecycle lock (and the catalog watermark guard) for hours while an
+# update never finishes and every later update queues behind it. Bound the
+# total transfer too: inactivity budget plus a minimum sustained rate.
+MIN_ARTIFACT_BYTES_PER_SECOND = 512 * 1024
 USER_AGENT = "OrdaX-Store-Artifact-Transport/1"
 
 
@@ -51,6 +58,7 @@ class HttpsArtifactSource:
     base_origin: str
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS
     opener: object | None = None
+    clock: Callable[[], float] = monotonic
 
     def load(self, identity: dict) -> bytes:
         return load_https_artifact(
@@ -58,6 +66,7 @@ class HttpsArtifactSource:
             base_origin=self.base_origin,
             timeout_seconds=self.timeout_seconds,
             opener=self.opener,
+            clock=self.clock,
         )
 
 
@@ -82,10 +91,16 @@ def artifact_url(base_origin: object, identity: object) -> str:
     )
 
 
-def _read_bounded(response, expected_size: int) -> bytes:
+def _read_bounded(response, expected_size: int, deadline: float, clock) -> bytes:
     payload = bytearray()
     remaining = expected_size + 1
     while remaining > 0:
+        # A single blocking read is bounded by the socket inactivity
+        # timeout; the deadline bounds their sum.
+        if clock() > deadline:
+            raise AppArtifactAcquisitionError(
+                "artifact HTTPS download deadline exceeded"
+            )
         chunk = response.read(min(1024 * 1024, remaining))
         if not chunk:
             break
@@ -104,6 +119,7 @@ def load_https_artifact(
     base_origin: object,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     opener=None,
+    clock: Callable[[], float] = monotonic,
 ) -> bytes:
     normalized = validate_artifact_identity(identity)
     if (
@@ -113,6 +129,10 @@ def load_https_artifact(
         or timeout_seconds > 120
     ):
         raise AppArtifactAcquisitionError("artifact HTTPS timeout is invalid")
+    if not callable(clock):
+        raise AppArtifactAcquisitionError("artifact HTTPS clock is invalid")
+    transfer_seconds = -(-normalized["size"] // MIN_ARTIFACT_BYTES_PER_SECOND)
+    deadline = clock() + timeout_seconds + transfer_seconds
 
     url = artifact_url(base_origin, normalized)
     transport = opener or request.build_opener(_RejectRedirects())
@@ -148,7 +168,7 @@ def load_https_artifact(
                 raise AppArtifactAcquisitionError("artifact HTTPS content length is invalid") from exc
             if declared != normalized["size"] or declared > MAX_ARTIFACT_BYTES:
                 raise AppArtifactAcquisitionError("artifact HTTPS content length mismatch")
-        return _read_bounded(response, normalized["size"])
+        return _read_bounded(response, normalized["size"], deadline, clock)
     finally:
         try:
             response.close()
@@ -161,12 +181,14 @@ def create_https_artifact_loader(
     *,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     opener=None,
+    clock: Callable[[], float] = monotonic,
 ) -> Callable[[dict], bytes]:
     base = normalize_https_base_origin(base_origin)
     source = HttpsArtifactSource(
         base_origin=base,
         timeout_seconds=timeout_seconds,
         opener=opener,
+        clock=clock,
     )
     return source.load
 
@@ -179,6 +201,7 @@ def acquire_lifecycle_plan_artifacts(
     watermark_path: str,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     opener=None,
+    clock: Callable[[], float] = monotonic,
 ) -> dict[str, str]:
     """Populate the verified artifact cache for a current install/update plan.
 
@@ -193,6 +216,7 @@ def acquire_lifecycle_plan_artifacts(
         base_origin,
         timeout_seconds=timeout_seconds,
         opener=opener,
+        clock=clock,
     )
     try:
         with guard_store_catalog_watermark(parse_path(watermark_path)) as watermark:

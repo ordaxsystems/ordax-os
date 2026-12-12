@@ -3,7 +3,12 @@
 
 Discovery is intentionally read-only. It resolves the filesystem-label device,
 verifies direct block-device and sysfs partition identities, and requires the
-ESP and the running root partition to share the same parent disk.
+ESP and the running root partition to share the same parent disk. The minimal
+USB Base boots with devtmpfs and no udev, so the by-label link can be absent
+even when the ESP is healthy; then the ESP is derived from sysfs as the
+unique partition 1 sibling of the running root (every OrdaX layout puts the
+ESP first), never by scanning labels on other disks. A label link that does
+exist must agree with that physical identity.
 """
 
 from __future__ import annotations
@@ -72,6 +77,47 @@ def _partition_parent(sys_class_block: Path, device_name: str, label: str) -> st
     return parent
 
 
+def _sysfs_partition_one(
+    *,
+    root_device: Path,
+    root_parent: str,
+    dev_root: Path,
+    sys_class_block: Path,
+) -> Path:
+    candidates: list[Path] = []
+    try:
+        entries = sorted(sys_class_block.iterdir(), key=lambda entry: entry.name)
+    except OSError as exc:
+        raise EspDiscoveryError("ESP block-device inventory unavailable") from exc
+    for entry in entries:
+        if not entry.is_symlink():
+            continue
+        try:
+            if _partition_parent(sys_class_block, entry.name, "ESP") != root_parent:
+                continue
+            if _partition_number(sys_class_block, entry.name) != 1:
+                continue
+            candidate = _direct_block_node(dev_root / entry.name, dev_root, "ESP")
+        except (EspDiscoveryError, OSError):
+            continue
+        if candidate == root_device:
+            raise EspDiscoveryError("ESP and root cannot be the same partition")
+        # GPT partition name, when sysfs exposes it, must agree; its
+        # absence is not proof either way (downstream vfat mount + entry
+        # inspection remains the content check before any write).
+        uevent = entry.resolve(strict=True) / "uevent"
+        if uevent.is_file() and not uevent.is_symlink():
+            for line in uevent.read_text(encoding="ascii", errors="replace").splitlines():
+                if line.startswith("PARTNAME=") and line != "PARTNAME=ORDAX-ESP":
+                    raise EspDiscoveryError(
+                        "partition 1 of the root disk is not named ORDAX-ESP"
+                    )
+        candidates.append(candidate)
+    if len(candidates) != 1:
+        raise EspDiscoveryError("ORDAX-ESP partition 1 is missing or ambiguous")
+    return candidates[0]
+
+
 def discover_esp(
     *,
     root_source: Path,
@@ -91,9 +137,24 @@ def discover_esp(
     )
 
     label_path = by_label_root / filesystem_label
-    if not label_path.is_symlink():
+    if label_path.is_symlink():
+        identity_source = "by-label"
+        esp_device = _direct_block_node(label_path, dev_root, "ESP")
+    elif label_path.exists() or label_path.is_symlink():
         raise EspDiscoveryError("ORDAX-ESP label link is missing or unsafe")
-    esp_device = _direct_block_node(label_path, dev_root, "ESP")
+    else:
+        # No udev on the minimal Base: derive the ESP from sysfs physical
+        # identity (unique partition 1 on the running root disk), the same
+        # fallback discover_owner_data already uses for partition 3. The
+        # caller still mounts vfat read-only and inspects the boot entries
+        # before any write, so a foreign partition 1 cannot pass staging.
+        identity_source = "sysfs-partition-1"
+        esp_device = _sysfs_partition_one(
+            root_device=root_device,
+            root_parent=root_parent,
+            dev_root=dev_root,
+            sys_class_block=sys_class_block,
+        )
     if esp_device == root_device:
         raise EspDiscoveryError("ESP and root cannot be the same partition")
     esp_parent = _partition_parent(
@@ -103,11 +164,17 @@ def discover_esp(
     )
     if esp_parent != root_parent:
         raise EspDiscoveryError("ORDAX-ESP is not on the running root disk")
+    if identity_source == "by-label":
+        # A present label link cannot contradict the physical layout: the
+        # ESP is partition 1 in every OrdaX disk layout.
+        if _partition_number(sys_class_block, esp_device.name) != 1:
+            raise EspDiscoveryError("ORDAX-ESP is not partition 1 of the root disk")
 
     return {
         "$schema": SCHEMA,
         "status": "identified",
         "filesystem_label": filesystem_label,
+        "identity_source": identity_source,
         "root_device": os.fspath(root_device),
         "esp_device": os.fspath(esp_device),
         "parent_disk": root_parent,

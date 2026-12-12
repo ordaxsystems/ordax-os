@@ -440,6 +440,7 @@ export function createVerifiedAppStoreProjection({
           entries,
           reason: null,
           authority: "none",
+          catalogAgeSeconds: verified.catalogAgeSeconds ?? null,
         }),
         observations: appIds.map((appId) => observed.get(appId)).filter(Boolean),
       };
@@ -529,6 +530,7 @@ export function createVerifiedAppStoreProjection({
         entries: resolved.filter((entry) => entry !== null && entry !== undefined),
         reason: null,
         authority: "none",
+        catalogAgeSeconds: verified.catalogAgeSeconds ?? null,
       }),
       observations: appIds.map((appId) => observed.get(appId)).filter(Boolean),
     };

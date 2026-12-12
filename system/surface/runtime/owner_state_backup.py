@@ -28,7 +28,13 @@ Security posture (essential only, no product bureaucracy):
   directory, fsyncs it, moves any previous destination file into a
   rollback directory, and atomically renames the staged file into place.
   If anything fails mid-commit, already-committed files are rolled back
-  from that directory (and newly created files removed).
+  from that directory (and newly created files removed).  Before the
+  first commit rename, a journal (``restore-journal.json`` in the
+  rollback directory, fsynced) records every target and whether it had
+  a previous file, so a power loss mid-commit is not a mixed state
+  forever: the next export/restore first rolls the interrupted commit
+  back deterministically (prior present -> put it back; no prior and
+  target present -> it is the committed new file, remove it).
 * Export excludes caches / tmp / lock-and-partial files and *large*
   quarantine files by default (small quarantine files are kept: they may
   be the only copy of something).  ``include_caches=True`` overrides.
@@ -74,6 +80,7 @@ __all__ = [
     "OwnerStateBackupError",
     "export_owner_state",
     "restore_owner_state",
+    "recover_interrupted_restore",
     "inspect_owner_state_backup",
     "suggested_backup_name",
     "prune_owner_backups",
@@ -84,6 +91,7 @@ MANIFEST_NAME = "manifest.json"
 _MEMBER_PREFIX = "state/"
 _ROLLBACK_PREFIX = ".ordax-backup-rollback-"
 _STAGED_PREFIX = ".ordax-restore-"
+_JOURNAL_NAME = "restore-journal.json"
 
 DEFAULT_EXCLUDED_DIR_NAMES = frozenset(
     {"cache", "caches", ".cache", "tmp", "temp", ".tmp", "__pycache__", ".pytest_cache"}
@@ -484,6 +492,7 @@ def export_owner_state(
         "manifest": None,
         "files": [],
         "excluded": [],
+        "recoveredInterrupted": [],
         "errors": errors,
         "warnings": warnings,
     }
@@ -505,6 +514,11 @@ def export_owner_state(
         _err(errors, "destination_unwritable", lang, str(dest))
         return result
 
+    recovery = recover_interrupted_restore(root, lang=lang)
+    result["recoveredInterrupted"] = recovery["recovered"]
+    if not recovery["ok"]:
+        errors.extend(recovery["errors"])
+        return result
     files, dirs, excluded, complete = _scan_state_root(
         root,
         destination=dest,
@@ -679,17 +693,35 @@ def _validate_archive(
     verify_hashes: bool,
     lang: str,
 ) -> tuple[dict | None, list]:
-    """Validate manifest + members (+ hashes).  Returns (manifest, errors)."""
+    """Validate manifest + members (+ hashes).  Returns (manifest, errors).
+
+    Streaming, with the limits enforced *before* member data is read:
+    ``getmembers()`` decompressed the whole archive first, so a crafted
+    backup (hundreds of thousands of directory members, or one multi-GB
+    extra member in a few-MB gzip) burned minutes of CPU/RAM on the stick
+    before any limit or extra-member check ran -- the caps existed but
+    only applied to the manifest's file list, after materializing
+    everything.  Now member count and declared sizes are checked at each
+    header, and hashes are verified in a second streaming pass.
+    """
     errors: list = []
     if not archive.is_file():
         _err(errors, "archive_not_found", lang, str(archive))
         return None, errors
+    # Files + dirs are each capped at max_files (see shape validation),
+    # plus the manifest itself.
+    max_members = 2 * max_files + 1 if max_files is not None else None
     try:
+        manifest = None
+        seen: dict[str, tuple[bool, int]] = {}
+        member_count = 0
+        declared_bytes = 0
         with tarfile.open(archive, "r:gz") as tar:
-            members = tar.getmembers()
-            manifest = None
-            seen: dict[str, tarfile.TarInfo] = {}
-            for member in members:
+            for member in tar:
+                member_count += 1
+                if max_members is not None and member_count > max_members:
+                    _err(errors, "limit_exceeded", lang, member.name)
+                    return None, errors
                 name = member.name
                 if member.issym() or member.islnk():
                     _err(errors, "symlink_member", lang, name)
@@ -697,11 +729,16 @@ def _validate_archive(
                 if not (member.isfile() or member.isdir()):
                     _err(errors, "archive_invalid", lang, name)
                     return None, errors
+                if name != MANIFEST_NAME and max_total_bytes is not None:
+                    declared_bytes += max(member.size, 0)
+                    if declared_bytes > max_total_bytes:
+                        _err(errors, "limit_exceeded", lang, name)
+                        return None, errors
                 key = name.rstrip("/")
                 if key in seen:
                     _err(errors, "duplicate_member", lang, name)
                     return None, errors
-                seen[key] = member
+                seen[key] = (member.isfile(), member.size)
                 if name == MANIFEST_NAME:
                     if not member.isfile() or member.size > _MAX_MANIFEST_BYTES:
                         _err(errors, "manifest_invalid", lang, name)
@@ -737,15 +774,26 @@ def _validate_archive(
                     _err(errors, "manifest_mismatch", lang, key)
                     return None, errors
             for rel_dir in manifest["dirs"]:
-                if not seen[_MEMBER_PREFIX + rel_dir].isdir():
+                if seen[_MEMBER_PREFIX + rel_dir][0]:
                     _err(errors, "manifest_mismatch", lang, rel_dir)
                     return None, errors
             for item in manifest["files"]:
-                member = seen[_MEMBER_PREFIX + item["path"]]
-                if not member.isfile() or member.size != item["size"]:
+                is_file, size = seen[_MEMBER_PREFIX + item["path"]]
+                if not is_file or size != item["size"]:
                     _err(errors, "manifest_mismatch", lang, item["path"])
                     return None, errors
-                if verify_hashes:
+        if verify_hashes:
+            # Second streaming pass: hashes need the member objects, and
+            # the manifest (which names the expected files) is only known
+            # once the first pass has read the whole archive.
+            wanted = {_MEMBER_PREFIX + item["path"]: item
+                      for item in manifest["files"]}
+            verified = 0
+            with tarfile.open(archive, "r:gz") as tar:
+                for member in tar:
+                    item = wanted.get(member.name)
+                    if item is None:
+                        continue
                     handle = tar.extractfile(member)
                     if handle is None:
                         _err(errors, "archive_invalid", lang, item["path"])
@@ -761,7 +809,11 @@ def _validate_archive(
                     if total != item["size"] or digest.hexdigest() != item["sha256"]:
                         _err(errors, "hash_mismatch", lang, item["path"])
                         return None, errors
-            return manifest, errors
+                    verified += 1
+            if verified != len(manifest["files"]):
+                _err(errors, "manifest_mismatch", lang, str(archive))
+                return None, errors
+        return manifest, errors
     except (tarfile.TarError, OSError, EOFError):
         _err(errors, "archive_invalid", lang, str(archive))
         return None, errors
@@ -773,7 +825,7 @@ def _validate_manifest_shape(manifest, max_files, max_total_bytes) -> str | None
     files, dirs = manifest.get("files"), manifest.get("dirs")
     if not isinstance(files, list) or not isinstance(dirs, list):
         return "manifest_invalid"
-    if max_files is not None and len(files) > max_files:
+    if max_files is not None and (len(files) > max_files or len(dirs) > max_files):
         return "limit_exceeded"
     seen_paths: set[str] = set()
     total = 0
@@ -907,6 +959,7 @@ def restore_owner_state(
         "restoredBytes": 0,
         "rollbackDir": None,
         "rolledBack": False,
+        "recoveredInterrupted": [],
         "manifest": None,
         "errors": errors,
         "warnings": warnings,
@@ -916,6 +969,13 @@ def restore_owner_state(
     if archive_path is None or root is None:
         _err(errors, "invalid_argument", lang)
         return result
+    if root.is_dir():
+        recovery = recover_interrupted_restore(root, lang=lang)
+        result["recoveredInterrupted"] = recovery["recovered"]
+        if not recovery["ok"]:
+            # Never pile a new restore onto a mixed, unrecovered state.
+            errors.extend(recovery["errors"])
+            return result
     manifest, validation_errors = _validate_archive(
         archive_path,
         max_files=max_files,
@@ -1024,6 +1084,13 @@ def restore_owner_state(
         # renames on the same filesystem.
         rollback.mkdir(parents=True, exist_ok=True)
         os.chmod(rollback, 0o700)
+        # Journal BEFORE the first commit rename, fsynced: this is the
+        # only record that survives a power loss mid-commit.
+        journal_entries = [
+            {"path": e["item"]["path"], "hadPrior": os.path.lexists(e["dest"])}
+            for e in staged
+        ]
+        _write_journal(rollback, journal_entries, "committing")
         for entry in staged:
             dest, tmp = entry["dest"], entry["tmp"]
             prior = None
@@ -1040,16 +1107,20 @@ def restore_owner_state(
             committed.append({"dest": dest, "prior": prior})
             _fsync_dir(dest.parent)
         staged.clear()
+        _write_journal(rollback, journal_entries, "complete")
     except OwnerStateBackupError as exc:
         errors.append(exc.as_dict(lang))
         _cleanup_staged(staged)
         result["rolledBack"] = _rollback_committed(committed, created_dirs, errors, lang)
+        if result["rolledBack"]:
+            _mark_journal_recovered(rollback)
         return result
     except (OSError, tarfile.TarError, EOFError):
         _cleanup_staged(staged)
         if committed:
             result["rolledBack"] = _rollback_committed(committed, created_dirs, errors, lang)
             if result["rolledBack"]:
+                _mark_journal_recovered(rollback)
                 _err(errors, "restore_failed_rolled_back", lang, str(root))
         else:
             _err(errors, "dest_unwritable", lang, str(root))
@@ -1079,6 +1150,119 @@ def restore_owner_state(
         restoredFiles=len(manifest["files"]),
         restoredBytes=sum(item["size"] for item in manifest["files"]),
     )
+    return result
+
+
+
+def _write_journal(rollback: Path, entries: list[dict], state: str) -> None:
+    payload = json.dumps(
+        {"schema": "ordax.owner-state-restore-journal/1", "state": state, "entries": entries},
+        ensure_ascii=False,
+    ).encode("utf-8")
+    tmp = rollback / f".{_JOURNAL_NAME}.tmp-{secrets.token_hex(6)}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, rollback / _JOURNAL_NAME)
+    _fsync_dir(rollback)
+
+
+def _mark_journal_recovered(rollback: Path) -> None:
+    try:
+        journal = json.loads((rollback / _JOURNAL_NAME).read_text("utf-8"))
+        if journal.get("state") == "committing":
+            _write_journal(rollback, journal.get("entries", []), "recovered")
+    except (OSError, ValueError, AttributeError):
+        pass  # no journal (failed before commit) or unreadable: nothing to mark
+
+
+def recover_interrupted_restore(state_root, *, lang: str = "pt") -> dict:
+    """Roll back a restore commit interrupted by crash/power loss.
+
+    Deterministic from the journal + what is on disk: an entry whose
+    prior file sits in the rollback dir is put back (covers both
+    "crashed between the two renames" and "new file already committed");
+    an entry with no prior whose target exists is a committed new file
+    and is removed; anything else was never touched.  Staged temp files
+    in the touched directories are cleaned.  A journal that cannot be
+    honoured fails named and is left in place for the next attempt --
+    the state is never silently declared recovered.
+    """
+    lang = _check_lang(lang)
+    result = {"ok": True, "recovered": [], "errors": []}
+    root = _as_path(state_root)
+    if root is None or not root.is_dir():
+        return result
+    try:
+        children = sorted(root.iterdir(), key=lambda c: c.name)
+    except OSError:
+        return result
+    for child in children:
+        if not child.name.startswith(_ROLLBACK_PREFIX) or child.is_symlink() or not child.is_dir():
+            continue
+        journal_path = child / _JOURNAL_NAME
+        if not journal_path.is_file() or journal_path.is_symlink():
+            continue
+        try:
+            journal = json.loads(journal_path.read_text("utf-8"))
+        except (OSError, ValueError):
+            _err(result["errors"], "rollback_failed", lang, str(child))
+            result["ok"] = False
+            continue
+        if not isinstance(journal, dict) or journal.get("state") != "committing":
+            continue
+        entries = journal.get("entries")
+        valid = isinstance(entries, list) and all(
+            isinstance(e, dict)
+            and _safe_rel_path(e.get("path")) == e.get("path")
+            and isinstance(e.get("hadPrior"), bool)
+            for e in entries
+        ) and len({e["path"] for e in entries}) == len(entries or [])
+        if not valid:
+            _err(result["errors"], "rollback_failed", lang, str(child))
+            result["ok"] = False
+            continue
+        ok = True
+        parents = {root}
+        for entry in reversed(entries):
+            dest = root.joinpath(*entry["path"].split("/"))
+            prior = child.joinpath(*entry["path"].split("/"))
+            parents.add(dest.parent)
+            try:
+                if os.path.lexists(prior) and not prior.is_dir():
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(prior, dest)
+                    _fsync_dir(dest.parent)
+                elif entry["hadPrior"] and not os.path.lexists(dest):
+                    ok = False  # prior and target both gone: cannot invent it
+                elif not entry["hadPrior"] and os.path.lexists(dest):
+                    if dest.is_dir() and not dest.is_symlink():
+                        ok = False
+                    else:
+                        os.unlink(dest)
+                        _fsync_dir(dest.parent)
+            except OSError:
+                ok = False
+        for parent in parents:
+            try:
+                for leftover in parent.iterdir():
+                    if leftover.name.startswith(_STAGED_PREFIX) and leftover.name.endswith(".tmp") \
+                            and not leftover.is_symlink() and leftover.is_file():
+                        _silent_unlink(leftover)
+            except OSError:
+                pass
+        if ok:
+            try:
+                _write_journal(child, entries, "recovered")
+            except OSError:
+                ok = False
+        if ok:
+            result["recovered"].append(str(child))
+        else:
+            _err(result["errors"], "rollback_failed", lang, str(child))
+            result["ok"] = False
     return result
 
 

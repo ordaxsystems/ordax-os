@@ -207,6 +207,32 @@ initialize_network_hardware() {
     boot_timing_mark network_hardware_init
 }
 
+# Optional hardware modules (audio/bluetooth/webcam/GPU/gamepad) are
+# packaged from the hardware matrix, but until now only the stable
+# init coldplugged them: on the owner/dev boot nobody loaded them, so
+# a gamepad (xpad/hid_playstation/joydev/uinput/uhid), headset or
+# webcam plugged into the notebook never got a driver. Loading the
+# drivers at boot also makes later hotplug bind on its own (no udev
+# uevent helper exists). Fail-soft and named, never boot-critical;
+# the list mirrors ordax-stable-init (test_games_contract pins both).
+# hid_sony/hid_microsoft/hidp cover DualShock 4 and Bluetooth
+# gamepads; fuse is built-in (CONFIG_FUSE_FS=y), never a module.
+# Overridable only so tests can prove the selection.
+MODPROBE_BIN=${ORDAX_MODPROBE:-modprobe}
+initialize_optional_hardware() {
+    for module in snd_hda_intel snd_usb_audio btusb uvcvideo amdgpu radeon nouveau joydev xpad hid_playstation hid_nintendo hid_steam hid_sony hid_microsoft hidp uinput uhid; do
+        bb timeout -k 1 3 "$MODPROBE_BIN" "$module" >/dev/null 2>&1 ||
+            printf 'OrdaX: optional hardware module %s unresolved; continuing\n' "$module" >&2
+    done
+    boot_timing_mark optional_hardware_init
+    return 0
+}
+
+initialize_hardware() {
+    initialize_network_hardware
+    initialize_optional_hardware
+}
+
 
 # Stock hibernate: provision a swapfile in state, persist its resume
 # target on the ESP (the only place readable before the ext4 root is
@@ -792,7 +818,7 @@ if [ -s "$PINNED_FILE" ]; then
     if is_commit_sha "$pinned" && [ "$current" = "$pinned" ] && [ -x "$WORKTREE/system/entrypoint" ]; then
         BOOT_HEAD_SHA=$current
         boot_timing_mark checkout_verified
-        initialize_network_hardware
+        initialize_hardware
         start_local_surface pinned-graphical
     fi
 
@@ -807,7 +833,7 @@ if local_checkout_bootable; then
     current=$BOOT_HEAD_SHA
     say "Checkout local verificado: $current"
     boot_timing_mark checkout_verified
-    initialize_network_hardware
+    initialize_hardware
     start_local_surface fast-graphical
 fi
 dirty_checkout_recovery=0
@@ -831,7 +857,7 @@ say_err "OrdaX: checkout ausente ou inconsistente em $WORKTREE; tentando rede e 
 record_boot_handoff recovery-no-checkout
 # Automatic recovery before any shell: hardware/network, pull, run.
 # Nothing here waits for typing; each step is fail-soft.
-initialize_network_hardware
+initialize_hardware
 if [ -x "$BIN_DIR/ordax-pull" ]; then
     "$BIN_DIR/ordax-pull" || say_err 'OrdaX: aviso: atualizacao automatica falhou; seguindo.'
 fi

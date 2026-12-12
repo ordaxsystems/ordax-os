@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 
 import { storeApp } from "../system/services/system-ui/store/app.mjs";
-import { createStoreRequestSessionId, filterStoreEntries, sortStoreEntries } from "../system/surface/ui/store-overview-controls.mjs";
+import { createStoreRequestSessionId, filterStoreEntries, lifecycleCandidateSignature, sortStoreEntries } from "../system/surface/ui/store-overview-controls.mjs";
 import {
   APP_STORE_CATALOG_SCHEMA,
   createUnavailableAppStoreCatalogPort,
@@ -284,6 +284,27 @@ test("Store discovery filters consume only canonical catalog entries", () => {
     "studio",
   ]);
   assert.deepEqual(filterStoreEntries(entries, "installed", "notes"), []);
+  // The versions printed on the card are searchable: installed and
+  // available, alone or combined with the title, in any view.
+  assert.deepEqual(filterStoreEntries(entries, "discover", "0.4.3").map((item) => item.appId), [
+    "notes",
+  ]);
+  assert.deepEqual(filterStoreEntries(entries, "discover", "0.3.0").map((item) => item.appId), [
+    "internet",
+  ]);
+  assert.deepEqual(filterStoreEntries(entries, "discover", "0.5.1").map((item) => item.appId), [
+    "studio",
+  ]);
+  assert.deepEqual(filterStoreEntries(entries, "discover", "studio 0.5.1").map((item) => item.appId), [
+    "studio",
+  ]);
+  assert.deepEqual(filterStoreEntries(entries, "installed", "0.2.0").map((item) => item.appId), [
+    "files",
+  ]);
+  assert.deepEqual(filterStoreEntries(entries, "updates", "0.5.0").map((item) => item.appId), [
+    "studio",
+  ]);
+  assert.deepEqual(filterStoreEntries(entries, "discover", "9.9.9"), []);
   assert.throws(() => filterStoreEntries(entries, "admin"), /Invalid Store presentation filter/);
 });
 
@@ -368,6 +389,68 @@ test("Store lifecycle controls confirm removal and survive synchronous as well a
   assert.doesNotMatch(source, /Promise\.resolve\(lifecycleRequests\.requestLifecycle/);
 });
 
+
+test("Store lifecycle candidate signature binds the declared permissions", () => {
+  const base = validateAppStoreCatalogSnapshot(snapshot(entry({
+    permissions: ["network", "files.read"],
+  }))).entries[0];
+  const signature = lifecycleCandidateSignature(base, "install");
+  // Same candidate, same permissions: the request stays valid.
+  assert.equal(lifecycleCandidateSignature(base, "install"), signature);
+  // Declaration order is presentation, not a different grant.
+  const reordered = validateAppStoreCatalogSnapshot(snapshot(entry({
+    permissions: ["files.read", "network"],
+  }))).entries[0];
+  assert.equal(lifecycleCandidateSignature(reordered, "install"), signature);
+  // A refreshed catalog that expands the declared permissions for the
+  // same version invalidates the pending/accepted request and its
+  // retained retry identity: it must never proceed under the old list.
+  const expanded = validateAppStoreCatalogSnapshot(snapshot(entry({
+    permissions: ["network", "files.read", "camera"],
+  }))).entries[0];
+  assert.notEqual(lifecycleCandidateSignature(expanded, "install"), signature);
+  const dropped = validateAppStoreCatalogSnapshot(snapshot(entry({
+    permissions: ["network"],
+  }))).entries[0];
+  assert.notEqual(lifecycleCandidateSignature(dropped, "install"), signature);
+  // No list declared (null) is a different statement from declaring none.
+  const undeclared = validateAppStoreCatalogSnapshot(snapshot(entry())).entries[0];
+  const declaredNone = validateAppStoreCatalogSnapshot(snapshot(entry({
+    permissions: [],
+  }))).entries[0];
+  assert.notEqual(
+    lifecycleCandidateSignature(undeclared, "install"),
+    lifecycleCandidateSignature(declaredNone, "install"),
+  );
+  // Updates bind permissions too; removal never does — a permissions-only
+  // refresh cannot strand taking an app away.
+  const installed = validateAppStoreCatalogSnapshot(snapshot(entry({
+    state: "installed",
+    installedVersion: "0.4.3",
+    availableVersion: "0.4.4",
+    installable: false,
+    updatable: true,
+    removable: true,
+    permissions: ["network"],
+  }))).entries[0];
+  const installedExpanded = validateAppStoreCatalogSnapshot(snapshot(entry({
+    state: "installed",
+    installedVersion: "0.4.3",
+    availableVersion: "0.4.4",
+    installable: false,
+    updatable: true,
+    removable: true,
+    permissions: ["network", "camera"],
+  }))).entries[0];
+  assert.notEqual(
+    lifecycleCandidateSignature(installed, "update"),
+    lifecycleCandidateSignature(installedExpanded, "update"),
+  );
+  assert.equal(
+    lifecycleCandidateSignature(installed, "remove"),
+    lifecycleCandidateSignature(installedExpanded, "remove"),
+  );
+});
 
 test("Store request identifiers never fall back to a collision-prone clock token", () => {
   assert.equal(createStoreRequestSessionId(null), null);
@@ -469,6 +552,32 @@ test("Store Essentials is a view over existing verified entries, not a second ca
   for (const key of ["store.navigation.essentials", "store.section.essentials", "store.section.description.essentials"]) {
     assert.equal(locale.split('"' + key + '"').length, 3, key + " must exist in both locales");
   }
+});
+
+test("Store erase-data is explicit, confirmed, and reachable after uninstall", async () => {
+  const { normalizeOwnerLocalInstallPort, ownerLocalStoreActionAvailable } =
+    await import("../system/surface/ui/store-overview-controls.mjs");
+  const port = normalizeOwnerLocalInstallPort({
+    install: async () => {}, uninstall: async () => {}, eraseData: async () => {},
+  });
+  const gone = entry({ installedVersion: null });
+  // Orphan partition after uninstall: erase stays available, remove does not.
+  assert.equal(ownerLocalStoreActionAvailable(gone, "erase-data", port), true);
+  assert.equal(ownerLocalStoreActionAvailable(gone, "remove", port), false);
+  assert.throws(
+    () => normalizeOwnerLocalInstallPort({ install: async () => {}, eraseData: "x" }),
+    /erase app data port/);
+  const source = await readFile(
+    new URL("../system/surface/ui/store-overview-controls.mjs", import.meta.url), "utf8");
+  for (const marker of [
+    "data-store-erase-data", "data-store-confirm-erase-data",
+    "data-store-cancel-erase-data", "store.eraseData.confirmDescription",
+    'runOwnerLocal("erase-data"',
+  ]) assert.ok(source.includes(marker), marker);
+  const composition = await readFile(
+    new URL("../system/composition/native/owner-direct.mjs", import.meta.url), "utf8");
+  assert.ok(composition.includes("/__ordax/native/store-erase-app-data"));
+  assert.ok(composition.includes("/__ordax/native/store-local-uninstall"));
 });
 
 test("Store details presentation metadata is optional and never invented", () => {

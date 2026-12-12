@@ -18,6 +18,13 @@ coordinator only has to wire endpoints:
   ``<install_root>/local/<appId>``.
 * :func:`list_local_apps` -- inventory of ``<install_root>/local``.
 * :func:`uninstall_local_app` -- removal with a persisted receipt.
+* :func:`reap_interrupted_uninstalls` -- crash recovery for the removal
+  above: the receipt is the commit point, so a ``.uninstalling.*`` staging
+  directory left behind by a dead process is either rolled back (no
+  receipt: the app was never committed as removed, put it back) or
+  finished (receipt persisted: delete the staged copy). It runs at the
+  start of every install/uninstall mutation, so an interrupted removal
+  never leaks the app payload invisibly forever.
 * :func:`local_app_bin_dirs` / :func:`owner_path_with_local_apps` -- the
   installed apps' executable directories, for the owner terminal/devtools
   ``PATH`` (an installed app the owner cannot run by name is not installed
@@ -70,6 +77,7 @@ __all__ = [
     "list_local_apps",
     "local_app_bin_dirs",
     "owner_path_with_local_apps",
+    "reap_interrupted_uninstalls",
     "uninstall_local_app",
     "validate_internal_symlink_target",
 ]
@@ -227,7 +235,10 @@ def validate_internal_symlink_target(parts, target) -> str:
 
 def _dir_has_executable(directory: Path, app_root: Path) -> bool:
     try:
-        entries = list(directory.iterdir())[:256]
+        # Sorted so a game folder full of assets cannot hide its binary
+        # behind arbitrary directory order; the cap only bounds the scan.
+        entries = sorted(directory.iterdir(),
+                         key=lambda item: item.name)[:2048]
     except OSError:
         return False
     for entry in entries:
@@ -245,18 +256,54 @@ def _dir_has_executable(directory: Path, app_root: Path) -> bool:
     return False
 
 
+_MAX_APP_BIN_DIRS = 4
+_MAX_APP_SUBDIRS_SCANNED = 64
+
+
 def app_bin_dirs(app_dir) -> list[str]:
-    """Executable dirs of one installed app: ``<app>/bin``, else ``<app>``."""
+    """Executable dirs of one installed app, in launch priority order.
+
+    Real payloads do not all put the binary in ``<app>/bin``: games ship
+    as ``<app>/<Game>/<Game>.x86_64`` with assets beside it, distro-style
+    packages as ``<app>/usr/bin`` and helpers under ``<app>/libexec``.
+    Looking only at ``bin``/root made those installs invisible to the
+    library PATH -- installed, listed, and impossible to run by name.
+    Candidates: ``bin``, ``usr/bin``, ``libexec``, the app root, then
+    immediate subdirectories (sorted, bounded) holding an executable.
+    Symlinked dirs are never followed and executables must resolve
+    inside the app (see :func:`_dir_has_executable`).
+    """
     app_dir = Path(app_dir)
     if app_dir.is_symlink() or not app_dir.is_dir():
         return []
-    bin_dir = app_dir / "bin"
-    if bin_dir.is_dir() and not bin_dir.is_symlink() \
-            and _dir_has_executable(bin_dir, app_dir):
-        return [str(bin_dir)]
-    if _dir_has_executable(app_dir, app_dir):
-        return [str(app_dir)]
-    return []
+    candidates = [app_dir / "bin", app_dir / "usr" / "bin",
+                  app_dir / "libexec", app_dir]
+    dirs: list[str] = []
+    for candidate in candidates:
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        if _dir_has_executable(candidate, app_dir):
+            dirs.append(str(candidate))
+            break
+    if dirs:
+        return dirs
+    # Fallback discovery only when no canonical layout matched, so a
+    # normal app's lib/ helpers never leak onto PATH beside its bin/.
+    try:
+        subdirs = sorted(
+            (entry for entry in app_dir.iterdir()
+             if not entry.name.startswith(".")),
+            key=lambda entry: entry.name)[:_MAX_APP_SUBDIRS_SCANNED]
+    except OSError:
+        return []
+    for candidate in subdirs:
+        if len(dirs) >= _MAX_APP_BIN_DIRS:
+            break
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        if _dir_has_executable(candidate, app_dir):
+            dirs.append(str(candidate))
+    return dirs
 
 
 def local_app_bin_dirs(install_root) -> list[str]:
@@ -391,6 +438,92 @@ def list_local_apps(install_root) -> dict:
     }
 
 
+_UNINSTALL_TRASH_RE = re.compile(
+    r"^\.([a-z][a-z0-9-]{0,63})\.uninstalling\.(\d+)\.([0-9a-f]{8})$"
+)
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def reap_interrupted_uninstalls(install_root) -> dict:
+    """Recover uninstalls interrupted between move-aside and deletion.
+
+    :func:`uninstall_local_app` moves the app to
+    ``.{appId}.uninstalling.{pid}.{token}``, persists the receipt (the
+    commit point) and only then deletes the staged copy. A crash or power
+    loss in between used to strand the full payload there forever:
+    invisible to :func:`list_local_apps` (dot-directories are skipped)
+    and never reclaimed by any later operation. For each staging
+    directory whose owning pid is gone:
+
+    * no persisted receipt for the app and no live install in its place
+      -- the removal never committed, so the staged copy is moved back
+      (``restored``) and the owner can retry;
+    * a receipt exists, or a newer install already occupies the app id
+      -- the removal committed or was superseded, so the staged copy is
+      deleted (``removed``).
+
+    A staging directory owned by a live pid (or by this process) is an
+    uninstall still in flight and is never touched; pid reuse therefore
+    fails safe toward keeping the copy, never toward losing data.
+    """
+    root = _local_root(install_root)
+    recovered: list[dict] = []
+    if not root.is_dir():
+        return {
+            "schema": "ordax.store-local-uninstall-recovery/1",
+            "recovered": recovered,
+        }
+    receipt_apps: set[str] = set()
+    receipts_dir = root / UNINSTALL_RECEIPT_DIRNAME
+    if receipts_dir.is_dir() and not receipts_dir.is_symlink():
+        try:
+            receipt_names = [entry.name for entry in receipts_dir.iterdir()]
+        except OSError:
+            receipt_names = []
+        for name in receipt_names:
+            candidate = name.split(".", 1)[0]
+            if APP_ID_RE.fullmatch(candidate):
+                receipt_apps.add(candidate)
+    try:
+        entries = sorted(root.iterdir(), key=lambda item: item.name)
+    except OSError:
+        entries = []
+    for entry in entries:
+        match = _UNINSTALL_TRASH_RE.match(entry.name)
+        if match is None:
+            continue
+        app_id, pid = match.group(1), int(match.group(2))
+        if pid == os.getpid() or _pid_alive(pid):
+            continue
+        destination = root / app_id
+        if app_id in receipt_apps or destination.exists() \
+                or entry.is_symlink() or not entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+            if not entry.exists():
+                recovered.append({"appId": app_id, "action": "removed"})
+            continue
+        try:
+            os.replace(entry, destination)
+        except OSError:
+            continue
+        recovered.append({"appId": app_id, "action": "restored"})
+    return {
+        "schema": "ordax.store-local-uninstall-recovery/1",
+        "recovered": recovered,
+    }
+
+
 def uninstall_local_app(app_id, *, install_root, now=None) -> dict:
     with local_app_mutation_lock(install_root, app_id):
         return _uninstall_local_app(app_id, install_root=install_root, now=now)
@@ -406,6 +539,7 @@ def _uninstall_local_app(app_id, *, install_root, now=None) -> dict:
     """
     app_id = _validate_app_id(app_id)
     root = _local_root(install_root)
+    reap_interrupted_uninstalls(install_root)
     destination = root / app_id
     if destination.is_symlink():
         raise OwnerLocalAppError("local-uninstall-app-is-symlink", 403)
@@ -957,6 +1091,7 @@ def _install_local_app_from_url(payload, *, install_root, opener=None,
     app_id = _validate_app_id(app_id) if app_id else _derive_app_id(url)
 
     root = _local_root(install_root, create=True)
+    reap_interrupted_uninstalls(install_root)
     destination = root / app_id
     if destination.is_symlink():
         raise OwnerLocalAppError("local-install-destination-is-symlink", 403)

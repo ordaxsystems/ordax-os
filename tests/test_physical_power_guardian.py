@@ -72,6 +72,163 @@ class PhysicalPowerGuardianTests(unittest.TestCase):
         # A dead/recycled PID is reaped, never signalled.
         self.assertLess(stop.index("if acpi_listener_alive"), stop.index('kill "$ACPI_BUTTON_PID"'))
 
+    def test_guardian_suspend_locks_session_before_power_state_write(self):
+        guardian = GUARDIAN.read_text(encoding="utf-8")
+        self.assertIn("lock_session_before_guardian_suspend()", guardian)
+        self.assertIn(
+            "SESSION_LOCK_URL=${ORDAX_SESSION_LOCK_URL:-http://127.0.0.1:8765/__ordax/native/local-session}",
+            guardian,
+        )
+        self.assertIn("--post-data '{\"action\":\"lock\"}'", guardian)
+        self.assertIn("session-lock-not-confirmed before guardian suspend", guardian)
+        suspend = guardian.split("perform_guardian_suspend() {", 1)[1]
+        # The lock attempt must precede the write that freezes the machine.
+        self.assertLess(
+            suspend.index("lock_session_before_guardian_suspend"),
+            suspend.index('>"$POWER_STATE_FILE"'),
+        )
+
+    def test_lock_helper_posts_lock_action_and_is_fail_soft(self):
+        import http.server
+        import json as json_module
+
+        received = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                received["path"] = self.path
+                received["content_type"] = self.headers.get("Content-Type")
+                length = int(self.headers.get("Content-Length") or 0)
+                received["body"] = self.rfile.read(length).decode("utf-8")
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+
+        guardian = GUARDIAN.read_text(encoding="utf-8")
+        function = guardian.split("lock_session_before_guardian_suspend() {", 1)[1]
+        function = "lock_session_before_guardian_suspend() {" + function.split("\n}\n", 1)[0] + "\n}\n"
+        function = function.replace("/bin/busybox", "busybox")
+
+        with tempfile.TemporaryDirectory() as directory:
+            shim_dir = Path(directory)
+            fake_wget = shim_dir / "fake_wget.py"
+            fake_wget.write_text(
+                "import sys, urllib.request\n"
+                "args = sys.argv[1:]\n"
+                "headers, data, url = {}, None, args[-1]\n"
+                "i = 0\n"
+                "while i < len(args):\n"
+                "    if args[i] == '--header': headers[args[i+1].split(':', 1)[0].strip()] = args[i+1].split(':', 1)[1].strip(); i += 2\n"
+                "    elif args[i] == '--post-data': data = args[i+1].encode(); i += 2\n"
+                "    else: i += 1\n"
+                "req = urllib.request.Request(url, data=data, headers=headers, method='POST')\n"
+                "try:\n"
+                "    urllib.request.urlopen(req, timeout=3)\n"
+                "except Exception:\n"
+                "    sys.exit(1)\n",
+                encoding="utf-8",
+            )
+            shim = shim_dir / "busybox"
+            shim.write_text(
+                "#!/bin/sh\n"
+                "case \"$1\" in\n"
+                "  timeout) shift; [ \"$1\" = \"-k\" ] && shift 2; shift; exec \"$@\" ;;\n"
+                f"  wget) shift; exec python3 \"{fake_wget}\" \"$@\" ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            shim.chmod(0o755)
+            script = shim_dir / "run.sh"
+            script.write_text(
+                "log() { printf 'LOG:%s\\n' \"$1\"; }\n"
+                + function
+                + "lock_session_before_guardian_suspend\n",
+                encoding="utf-8",
+            )
+            env = {
+                **os.environ,
+                "PATH": f"{shim_dir}:{os.environ['PATH']}",
+                "SESSION_LOCK_URL": f"http://127.0.0.1:{port}/__ordax/native/local-session",
+            }
+            result = subprocess.run(
+                ["sh", str(script)], env=env, capture_output=True, text=True, timeout=15
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("LOG:session locked before guardian suspend", result.stdout)
+            self.assertEqual(received["path"], "/__ordax/native/local-session")
+            self.assertEqual(received["content_type"], "application/json")
+            self.assertEqual(json_module.loads(received["body"]), {"action": "lock"})
+
+            # Host down (closed port): still returns 0, named log, so a
+            # critical-battery suspend is never blocked by the lock step.
+            env["SESSION_LOCK_URL"] = "http://127.0.0.1:1/__ordax/native/local-session"
+            result = subprocess.run(
+                ["sh", str(script)], env=env, capture_output=True, text=True, timeout=15
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("LOG:session-lock-not-confirmed before guardian suspend", result.stdout)
+
+    def test_lid_close_routes_to_guardian_suspend(self):
+        guardian = GUARDIAN.read_text(encoding="utf-8")
+        # Lid close (SW_LID value 1) is mapped; lid open is not, so
+        # opening the lid can never re-trigger or undo a suspend.
+        self.assertIn('EV_SW 0x05 SW_LID 0 1 "button/lid LID', guardian)
+        self.assertNotIn("SW_LID 0 0", guardian)
+        self.assertIn("'LID suspend'", guardian)
+        self.assertIn('cp "$ACPI_ACTION_SOURCE" "$ACPI_DIR/suspend"', guardian)
+        # The Guardian FIFO accepts suspend beside restart/shutdown and
+        # the loop performs it without a host power transition.
+        self.assertIn("restart|shutdown|suspend) return 0", guardian)
+        self.assertIn("perform_guardian_suspend()", guardian)
+        self.assertIn('if [ "$HOST_POWER_ACTION" = "suspend" ]', guardian)
+
+    def test_resume_grace_protects_supervisor_heartbeat(self):
+        guardian = GUARDIAN.read_text(encoding="utf-8")
+        # Suspend freezes the supervisor too: its heartbeat is stale by
+        # the whole sleep. Both Guardian suspend and a wall-clock jump
+        # (Surface-UI suspend) grant grace before the stale kill.
+        self.assertIn("RESUME_GRACE_UNTIL=$((now + STALE_SECONDS))", guardian)
+        self.assertIn("wall clock jumped", guardian)
+        stale = guardian.split('age=$((now - heartbeat))', 1)[1]
+        self.assertLess(
+            stale.index('if [ "$now" -lt "$RESUME_GRACE_UNTIL" ]'),
+            stale.index('if [ "$age" -gt "$STALE_SECONDS" ]'),
+        )
+
+    def test_critical_battery_suspends_once_per_episode(self):
+        guardian = GUARDIAN.read_text(encoding="utf-8")
+        self.assertIn("check_critical_battery()", guardian)
+        self.assertIn("CRITICAL_BATTERY_LATCHED=1", guardian)
+        self.assertIn("critical battery", guardian)
+        # Mains online re-arms and never suspends.
+        self.assertIn('if [ "$online" = "1" ]', guardian)
+
+    def test_lid_action_sends_suspend_to_existing_fifo(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fifo = Path(directory) / "host-power-request"
+            os.mkfifo(fifo, mode=0o600)
+            installed = Path(directory) / "suspend"
+            installed.write_bytes(ACTION.read_bytes())
+            received = []
+            def collect_event():
+                with fifo.open() as handle:
+                    received.append(handle.readline())
+            reader = threading.Thread(target=collect_event, daemon=True)
+            reader.start()
+            env = {**os.environ, "ORDAX_HOST_POWER_REQUEST": str(fifo)}
+            result = subprocess.run(["sh", str(installed)], env=env, capture_output=True, timeout=5)
+            reader.join(timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(received, ["suspend\n"])
+
     def test_shell_syntax(self):
         for script in (GUARDIAN, ACTION):
             subprocess.run(["sh", "-n", str(script)], check=True)

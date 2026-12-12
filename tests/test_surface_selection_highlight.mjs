@@ -28,6 +28,14 @@ test("segments fold accents and case, highlight every token, keep the text", () 
   }
 });
 
+test("segments paint expanded letters as one span, like the filter folds them", () => {
+  // The filter now finds "strasse" inside "Straße"; the highlight must
+  // paint the ß span instead of reporting no match on a visible result.
+  assert.deepEqual(matched("Straße", "strasse", "de-DE"), ["Straße"]);
+  assert.deepEqual(matched("Łódź", "lodz", "pl-PL"), ["Łódź"]);
+  assert.equal(joined("Straße", "strasse", "de-DE"), "Straße");
+});
+
 test("sync wraps matches in mark and re-applying the same query is a no-op", () => {
   const makeNode = (kind, text = "") => ({ kind, text, className: "", children: [],
     set textContent(value) { this.text = value; },

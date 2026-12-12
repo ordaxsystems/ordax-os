@@ -140,37 +140,98 @@ class NativeStoreCatalogHostTests(unittest.TestCase):
             Path(self.server.store_catalog_watermark_path),
         )
 
-    def test_configured_remote_refresh_runs_before_local_verified_snapshot(self) -> None:
+    def test_ready_local_catalog_is_served_without_waiting_for_remote(self) -> None:
+        # Offline regression: the remote fetch used to block this read for
+        # up to 20s, past the Surface adapter's 5s deadline, so the Store
+        # showed no catalog despite a verified envelope on disk.
         self.server.store_catalog_base_origin = "https://store.example.test/catalog/"
         snapshot = ready_snapshot()
-        calls = []
+        release_remote = threading.Event()
+        remote_started = threading.Event()
+
+        def slow_remote(**_kwargs):
+            remote_started.set()
+            release_remote.wait(timeout=5)
+            raise host.StoreCatalogAcquisitionError("offline")
+
         with (
             mock.patch.object(
                 host,
                 "acquire_and_promote_store_catalog",
-                side_effect=lambda **kwargs: calls.append(("refresh", kwargs)) or (snapshot, True),
+                side_effect=slow_remote,
             ) as refresh,
             mock.patch.object(
                 host,
                 "read_native_store_catalog_snapshot",
-                side_effect=lambda **kwargs: calls.append(("read", kwargs)) or snapshot,
+                return_value=snapshot,
             ) as reader,
         ):
             status, payload = self.get_json("/__ordax/native/store-catalog")
+            self.assertTrue(remote_started.wait(timeout=2))
+            # A second open while the refresh is in flight is also instant
+            # and does not start a duplicate fetch.
+            status2, payload2 = self.get_json("/__ordax/native/store-catalog")
+            release_remote.set()
 
         self.assertEqual(status, 200)
         self.assertEqual(payload, snapshot)
-        self.assertEqual([kind for kind, _kwargs in calls], ["refresh", "read"])
+        self.assertEqual(status2, 200)
+        self.assertEqual(payload2, snapshot)
         refresh.assert_called_once()
-        reader.assert_called_once()
         self.assertEqual(
             refresh.call_args.kwargs["base_origin"],
             "https://store.example.test/catalog/",
         )
+        self.assertEqual(reader.call_count, 2)
 
-    def test_remote_refresh_failure_preserves_local_last_known_good_catalog(self) -> None:
+    def test_remote_refresh_failure_backs_off_and_keeps_last_known_good(self) -> None:
         self.server.store_catalog_base_origin = "https://store.example.test/catalog/"
         snapshot = ready_snapshot()
+        remote_done = threading.Event()
+
+        def failing_remote(**_kwargs):
+            remote_done.set()
+            raise host.StoreCatalogAcquisitionError("offline")
+
+        with (
+            mock.patch.object(
+                host,
+                "acquire_and_promote_store_catalog",
+                side_effect=failing_remote,
+            ) as refresh,
+            mock.patch.object(
+                host,
+                "read_native_store_catalog_snapshot",
+                return_value=snapshot,
+            ),
+        ):
+            status, payload = self.get_json("/__ordax/native/store-catalog")
+            self.assertTrue(remote_done.wait(timeout=2))
+            # Failure backoff: reopening the Store offline does not hammer
+            # the network again right away.
+            for _ in range(50):
+                if not self.server.store_catalog_refresh_inflight:
+                    break
+                threading.Event().wait(0.01)
+            status2, payload2 = self.get_json("/__ordax/native/store-catalog")
+
+        self.assertEqual((status, payload), (200, snapshot))
+        self.assertEqual((status2, payload2), (200, snapshot))
+        refresh.assert_called_once()
+
+    def test_no_local_catalog_fetches_once_bounded_then_backs_off(self) -> None:
+        self.server.store_catalog_base_origin = "https://store.example.test/catalog/"
+        unavailable = {
+            "schema": "ordax.verified-app-store-catalog/1",
+            "state": "unavailable",
+            "sequence": None,
+            "catalogSha256": None,
+            "source": None,
+            "trust": None,
+            "entries": [],
+            "reason": "catalog-envelope-unavailable",
+            "authority": "none",
+        }
         with (
             mock.patch.object(
                 host,
@@ -180,15 +241,39 @@ class NativeStoreCatalogHostTests(unittest.TestCase):
             mock.patch.object(
                 host,
                 "read_native_store_catalog_snapshot",
-                return_value=snapshot,
+                return_value=unavailable,
+            ),
+        ):
+            status, payload = self.get_json("/__ordax/native/store-catalog")
+            status2, payload2 = self.get_json("/__ordax/native/store-catalog")
+
+        self.assertEqual((status, payload), (200, unavailable))
+        self.assertEqual((status2, payload2), (200, unavailable))
+        refresh.assert_called_once()
+        # Bounded inside the Surface adapter's 5s read deadline.
+        self.assertLessEqual(refresh.call_args.kwargs["timeout_seconds"], 4)
+
+    def test_no_local_catalog_successful_fetch_is_served_same_open(self) -> None:
+        self.server.store_catalog_base_origin = "https://store.example.test/catalog/"
+        snapshot = ready_snapshot()
+        unavailable = dict(snapshot, state="unavailable", entries=[])
+        with (
+            mock.patch.object(
+                host,
+                "acquire_and_promote_store_catalog",
+                return_value=(snapshot, True),
+            ) as refresh,
+            mock.patch.object(
+                host,
+                "read_native_store_catalog_snapshot",
+                side_effect=[unavailable, snapshot],
             ) as reader,
         ):
             status, payload = self.get_json("/__ordax/native/store-catalog")
 
-        self.assertEqual(status, 200)
-        self.assertEqual(payload, snapshot)
+        self.assertEqual((status, payload), (200, snapshot))
         refresh.assert_called_once()
-        reader.assert_called_once()
+        self.assertEqual(reader.call_count, 2)
 
     def test_query_is_rejected_before_catalog_owner_is_called(self) -> None:
         with mock.patch.object(host, "read_native_store_catalog_snapshot") as reader:

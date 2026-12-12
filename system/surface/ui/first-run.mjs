@@ -9,7 +9,13 @@ import {
   isIdentityActionSupported,
 } from "../../contracts/identity-actions.mjs";
 import { assertIdentitySessionPort } from "../../contracts/identity-session.mjs";
-import { assertIdentityCredentialsPort, sameRegistrationLegalPolicy } from "../../contracts/identity-credentials.mjs";
+import {
+  assertIdentityCredentialsPort,
+  normalizeIdentityEmail,
+  sameRegistrationLegalPolicy,
+  validateIdentityCredentialInput,
+  validateIdentityRegistrationInput,
+} from "../../contracts/identity-credentials.mjs";
 import { readRememberedLoginEmail } from "../../services/account/remembered-login-email.mjs";
 import { normalizeDisplayName } from "../../services/surface/name-normalization.mjs";
 import { HOSTED_ACCOUNT_SIGNUP_URL, isHostedSignupEnabled, requestNativeHostedSignup } from "../../services/account/hosted-signup.mjs";
@@ -32,7 +38,7 @@ import { icon } from "./meridian/icons.mjs";
 import { trapFirstRunKeyboardFocus } from "./first-run-keyboard-focus.mjs";
 import { attachOnScreenKeyboard } from "./osk.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
-import { captureFirstRunFocus, restoreFirstRunFocus,
+import { captureFirstRunFocus, restoreFirstRunFocus, resolveFirstRunNetworkSelection,
   captureFirstRunReadingState, restoreFirstRunReadingState } from "./first-run-presentation-state.mjs";
 import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
 import { withIdentityActionTimeout } from "./identity-action-timeout.mjs";
@@ -276,6 +282,7 @@ export function mountFirstRunExperience(
   let networkConnecting = null; // {ssid, since} async connect in flight
   let networkConnectPoll = null;
   let selectedSsid = null;
+  let selectedNetworkEntry = null; // entry captured at selection time; survives transient scans
   let passwordDraft = "";
   let wifiPasswordVisible = false;
   let sessionSnapshot = sessionPort.getSnapshot();
@@ -357,6 +364,7 @@ export function mountFirstRunExperience(
     networkConnectPoll?.destroy();
     networkConnectPoll = null;
     networkConnecting = null;
+    selectedNetworkEntry = null;
     keyboardLayoutOrdinal += 1;
     registrationPolicyOrdinal += 1;
     identityActionOrdinal += 1;
@@ -639,7 +647,7 @@ export function mountFirstRunExperience(
     });
     panel.append(list);
 
-    const selected = networkSnapshot.networks.find((entry) => entry.ssid === selectedSsid);
+    const selected = resolveFirstRunNetworkSelection(selectedSsid, selectedNetworkEntry, networkSnapshot);
     if (selected && !selected.connected) {
       const connectForm = el(documentObject, "div", "ordax-first-run-connect");
       const passwordField = el(documentObject, "div", "ordax-first-run-field");
@@ -1426,10 +1434,13 @@ export function mountFirstRunExperience(
       networkSnapshot = await (scan ? networkPort.scan() : networkPort.status());
       if (destroyed || ordinal !== networkOrdinal) return;
       networkMessage = scan ? networkManagementActionMessage("scan", 1) : "";
-      if (selectedSsid && !networkSnapshot.networks.some((entry) => entry.ssid === selectedSsid)) {
-        selectedSsid = null;
-        passwordDraft = "";
-        wifiPasswordVisible = false;
+      // A sample that omits the selected SSID is not proof the network is
+      // gone (see resolveFirstRunNetworkSelection): never destroy the
+      // selection or the typed password on a transient scan. Refresh the
+      // retained entry when this sample does carry it.
+      if (selectedSsid) {
+        const live = networkSnapshot.networks.find((entry) => entry.ssid === selectedSsid);
+        if (live) selectedNetworkEntry = live;
       }
     } catch (error) {
       if (destroyed || ordinal !== networkOrdinal) return;
@@ -1460,6 +1471,7 @@ export function mountFirstRunExperience(
       if (destroyed || ordinal !== networkOrdinal) return;
       if (networkSnapshot.currentSsid === ssid) {
         selectedSsid = null;
+        selectedNetworkEntry = null;
         networkMessage = networkManagementActionMessage("connect", 1);
       } else {
         // Host answered "connecting": completion arrives via status poll,
@@ -1481,9 +1493,14 @@ export function mountFirstRunExperience(
             const next = await networkPort.status();
             if (destroyed || !networkConnecting) return;
             networkSnapshot = next;
+            if (selectedSsid) {
+              const live = next.networks.find((entry) => entry.ssid === selectedSsid);
+              if (live) selectedNetworkEntry = live;
+            }
             if (next.currentSsid === networkConnecting.ssid) {
               networkConnecting = null;
               selectedSsid = null;
+              selectedNetworkEntry = null;
               networkMessage = networkManagementActionMessage("connect", 1);
             } else if (isNetworkConnectTerminalFailure(next.linkState?.state)) {
               networkConnecting = null;
@@ -1648,13 +1665,51 @@ export function mountFirstRunExperience(
     if (destroyed || identityPending || !isIdentityActionSupported(actionsSnapshot, kind)) return;
     if (kind === "register" && (!registrationPolicy || !registrationLegalAccepted)) return;
     if (kind === "sign-in" || kind === "register") {
-      for (const field of overlay.querySelectorAll(".ordax-first-run-credentials input")) {
-        if (!field.reportValidity()) {
-          // D2: validation that comes back marks the field aria-invalid.
-          identityValidationInvalid = true;
-          field.setAttribute("aria-invalid", "true");
-          return;
+      // The identity contract owns the credential grammar (single owner),
+      // exactly as the security step delegates its secret rule to the
+      // contract validator. The browser's type=email validity is a
+      // DIFFERENT grammar: it refuses contract-valid Unicode addresses
+      // (joão@exemplo.com, a@münchen.de), locking those owners out of
+      // First Run while the same credentials work in Settings, and it
+      // accepts contract-invalid ones (a..b@…, .a@…), which then reached
+      // the adapter and surfaced as a generic action failure. Validate
+      // with the contract here; never gate on the browser check.
+      let credentialsValid = true;
+      try {
+        if (kind === "register") {
+          validateIdentityRegistrationInput({
+            email: identityEmailDraft,
+            password: identityPasswordDraft,
+            legalAccepted: registrationLegalAccepted,
+          });
+        } else {
+          validateIdentityCredentialInput({
+            email: identityEmailDraft,
+            password: identityPasswordDraft,
+          });
         }
+      } catch {
+        credentialsValid = false;
+      }
+      if (!credentialsValid) {
+        // D2: validation that comes back marks the field aria-invalid —
+        // the OFFENDING field, not whichever the browser grammar blamed.
+        identityValidationInvalid = true;
+        identityFeedbackTone = "attention";
+        identityMessage = "Confira o e-mail e a senha e tente novamente.";
+        render();
+        const emailInvalid = normalizeIdentityEmail(identityEmailDraft) === null;
+        for (const field of overlay.querySelectorAll(".ordax-first-run-credentials input")) {
+          const offending = emailInvalid
+            ? field.matches("[data-first-run-identity-email]")
+            : field.matches("[data-first-run-identity-password]");
+          if (offending) field.setAttribute("aria-invalid", "true");
+          else field.removeAttribute("aria-invalid");
+        }
+        overlay.querySelector(emailInvalid
+          ? "[data-first-run-identity-email]"
+          : "[data-first-run-identity-password]")?.focus({ preventScroll: true });
+        return;
       }
       identityValidationInvalid = false;
     }
@@ -1891,6 +1946,8 @@ export function mountFirstRunExperience(
         wifiPasswordVisible = false;
       }
       selectedSsid = ssid;
+      selectedNetworkEntry = networkSnapshot?.networks.find((entry) => entry.ssid === ssid)
+        ?? (selectedNetworkEntry?.ssid === ssid ? selectedNetworkEntry : null);
       networkMessage = "";
       networkValidationInvalid = false;
       networkFeedbackTone = "information";

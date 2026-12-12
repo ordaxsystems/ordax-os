@@ -84,6 +84,10 @@ _SHIM_UKI_LAYOUT = _SHIM_LAYOUT + (("uki", "EFI/Linux/ordax.efi"),)
 _PE_MACHINE_X86_64 = 0x8664
 _PE32_PLUS_MAGIC = 0x20B
 _CERT_TABLE_INDEX = 4  # IMAGE_DIRECTORY_ENTRY_SECURITY
+# WIN_CERTIFICATE: revision 2.0, type PKCS_SIGNED_DATA is the only
+# Authenticode signature container firmware/shim accept.
+_WIN_CERT_REVISION_2_0 = 0x0200
+_WIN_CERT_TYPE_PKCS_SIGNED_DATA = 0x0002
 
 
 class SecureBootError(RuntimeError):
@@ -96,6 +100,40 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _valid_certificate_table(data: bytes, cert_off: int, cert_size: int) -> bool:
+    """True only for a structurally valid Authenticode cert table.
+
+    Entries are 8-byte aligned WIN_CERTIFICATE records; each must declare
+    a length inside the table, revision 2.0 and type PKCS_SIGNED_DATA
+    with a non-empty DER SEQUENCE payload (the PKCS#7 SignedData sbsign
+    emits). Cryptographic verification stays with firmware/shim.
+    """
+    if cert_off == 0 or cert_size < 8 or cert_off % 8:
+        return False
+    if cert_off + cert_size > len(data):
+        return False
+    offset = cert_off
+    end = cert_off + cert_size
+    found = False
+    while offset + 8 <= end:
+        length, revision, cert_type = struct.unpack_from("<IHH", data, offset)
+        if length < 8 or offset + length > end:
+            return False
+        if revision != _WIN_CERT_REVISION_2_0:
+            return False
+        if cert_type != _WIN_CERT_TYPE_PKCS_SIGNED_DATA:
+            return False
+        payload = data[offset + 8:offset + length]
+        if not payload or payload[0] != 0x30 or not any(payload):
+            return False
+        found = True
+        # Entries are padded to an 8-byte boundary.
+        offset += (length + 7) & ~7
+    # Only alignment padding may remain after the last entry.
+    return found and end - min(offset, end) < 8 and offset >= end - 7
+
 
 
 def inspect_pe(path: Path) -> dict:
@@ -139,24 +177,42 @@ def inspect_pe(path: Path) -> dict:
         result["machineX86_64"] = machine == _PE_MACHINE_X86_64
         if not result["machineX86_64"]:
             result["reasons"].append("not-x86-64")
-        # Data directories start after the fixed PE32+ optional header.
-        dirs = opt + 112
-        cert_off, cert_size = struct.unpack_from(
-            "<II", data, dirs + _CERT_TABLE_INDEX * 8)
+        # The optional header must actually contain the security data
+        # directory; reading past it would interpret section-table bytes
+        # as a certificate pointer.
+        if opt_size < 112 + (_CERT_TABLE_INDEX + 1) * 8:
+            raise ValueError("optional-header-too-small")
+        if opt + opt_size > len(data):
+            raise ValueError("optional-header-out-of-bounds")
+        number_of_dirs = struct.unpack_from("<I", data, opt + 108)[0]
+        cert_off = cert_size = 0
+        if number_of_dirs > _CERT_TABLE_INDEX:
+            # Data directories start after the fixed PE32+ optional header.
+            dirs = opt + 112
+            cert_off, cert_size = struct.unpack_from(
+                "<II", data, dirs + _CERT_TABLE_INDEX * 8)
         # The certificate table is addressed by file offset, not RVA.
-        result["signed"] = (
-            cert_off > 0 and cert_size >= 8
-            and cert_off + cert_size <= len(data)
-        )
-        if not result["signed"]:
+        # Presence of bytes is not a signature: walk the WIN_CERTIFICATE
+        # entries and require a well-formed PKCS_SIGNED_DATA container,
+        # otherwise appended garbage would count as "signed" and a
+        # fabricated chain could reach secureBootClaimReady.
+        result["signed"] = _valid_certificate_table(data, cert_off, cert_size)
+        if cert_off == 0 and cert_size == 0:
             result["reasons"].append("unsigned")
+        elif not result["signed"]:
+            result["reasons"].append("malformed-certificate-table")
         section_table = opt + opt_size
+        if section_table + sections * 40 > len(data):
+            raise ValueError("section-table-out-of-bounds")
         for index in range(sections):
             entry = section_table + index * 40
             name = data[entry:entry + 8].split(b"\0", 1)[0]
             if name != b".sbat":
                 continue
             raw_size, raw_off = struct.unpack_from("<II", data, entry + 16)
+            if raw_size == 0 or raw_off == 0 or raw_off + raw_size > len(data):
+                result["reasons"].append("sbat-out-of-bounds")
+                continue
             raw = data[raw_off:raw_off + raw_size]
             result["sbat"] = raw.split(b"\0", 1)[0].decode("utf-8", "replace")
     except (ValueError, struct.error, IndexError):
@@ -233,8 +289,7 @@ def plan_layout(
         reasons.extend(f"mok_cert:{reason}" for reason in cert["reasons"])
         kernel_info = inspect_pe(kernel)
         inspected["kernel"] = kernel_info
-        if not kernel_info["signed"]:
-            reasons.append("kernel:unsigned")
+        reasons.extend(f"kernel:{reason}" for reason in kernel_info["reasons"])
 
     uki_signed = False
     if uki is not None:
@@ -254,7 +309,15 @@ def plan_layout(
         # yet must not be claimed as a verified chain.
         mode = "shim-mok"
         layout = _SHIM_LAYOUT
-        reasons.append("uki-not-provided:initrd-and-cmdline-unverified")
+        if uki is None:
+            reasons.append("uki-not-provided:initrd-and-cmdline-unverified")
+        else:
+            # A supplied but unusable UKI must not be reported as absent;
+            # the signed shim chain still boots, it just cannot claim.
+            reasons.append("uki-not-signed:initrd-and-cmdline-unverified")
+            reasons.extend(
+                f"uki:{reason}"
+                for reason in inspected["uki"]["reasons"])
 
     return {
         "schema": SCHEMA,

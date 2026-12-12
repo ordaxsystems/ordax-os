@@ -9,7 +9,10 @@ without barriers -- and without any risk to owner data:
   each classified ``cache`` / ``owner-data`` / ``system`` / ``other``.
   The scan is bounded (``max_entries``) and never follows symlinks;
   a truncated scan says so instead of presenting partial numbers as
-  complete.
+  complete.  Hardlinked files count once toward totals (attributed to
+  a non-cache area first), and ``cleanableBytes`` only promises bytes
+  cleanup can actually free: an inode also linked from outside the
+  caches frees nothing when its cache link is removed.
 - ``clean_caches`` deletes *only* inside known cache directories: a
   fixed allowlist of relative paths under the state root, plus
   ``__pycache__`` / ``.pytest_cache`` nested under ``ordax/`` (system
@@ -101,8 +104,16 @@ def _kind(rel: str) -> str:
     return "other"
 
 
-def _scan(path: Path, budget: list[int]) -> dict[str, Any]:
-    """Bounded, symlink-free size scan. ``budget`` is a shared countdown."""
+def _scan(path: Path, budget: list[int],
+          seen: set[tuple[int, int]] | None = None) -> dict[str, Any]:
+    """Bounded, symlink-free size scan. ``budget`` is a shared countdown.
+
+    ``seen`` deduplicates hardlinks (st_dev, st_ino) across scans that
+    share it: the same inode occupies the disk once, however many
+    names it has.  Duplicate names still count as files.
+    """
+    if seen is None:
+        seen = set()
     total = {"bytes": 0, "files": 0, "dirs": 0, "symlinks": 0, "truncated": False}
     stack = [path]
     while stack:
@@ -128,6 +139,11 @@ def _scan(path: Path, budget: list[int]) -> dict[str, Any]:
                 stack.append(Path(entry.path))
             elif stat.S_ISREG(st.st_mode):
                 total["files"] += 1
+                if st.st_nlink > 1:
+                    key = (st.st_dev, st.st_ino)
+                    if key in seen:
+                        continue
+                    seen.add(key)
                 total["bytes"] += st.st_size
     return total
 
@@ -172,6 +188,47 @@ def _cache_dirs(root: Path) -> list[str]:
     return sorted(found)
 
 
+def _cache_accounting(root: Path, caches: list[str],
+                      max_entries: int) -> tuple[int, int, bool]:
+    """(unique cache bytes, bytes cleanup can free, truncated).
+
+    An inode frees its bytes only when every link lives inside the
+    caches being emptied; one link in owner data keeps it alive.
+    """
+    budget = [max_entries]
+    inodes: dict[tuple[int, int], list[int]] = {}  # key -> [size, nlink, in-cache links]
+    truncated = False
+    for rel in caches:
+        stack = [root / rel]
+        while stack:
+            current = stack.pop()
+            try:
+                with os.scandir(current) as it:
+                    entries = list(it)
+            except OSError:
+                continue
+            for entry in entries:
+                if budget[0] <= 0:
+                    truncated = True
+                    stack.clear()
+                    break
+                budget[0] -= 1
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if stat.S_ISDIR(st.st_mode):
+                    stack.append(Path(entry.path))
+                elif stat.S_ISREG(st.st_mode):
+                    key = (st.st_dev, st.st_ino)
+                    record = inodes.setdefault(key, [st.st_size, st.st_nlink, 0])
+                    record[2] += 1
+    total = sum(size for size, _nlink, _links in inodes.values())
+    cleanable = sum(size for size, nlink, links in inodes.values()
+                    if links >= nlink)
+    return total, cleanable, truncated
+
+
 def disk_usage(state_root: Any = DEFAULT_STATE_ROOT,
                max_entries: int = DEFAULT_MAX_ENTRIES) -> dict[str, Any]:
     root = _root(state_root)
@@ -196,16 +253,22 @@ def disk_usage(state_root: Any = DEFAULT_STATE_ROOT,
     truncated = False
 
     def add_area(rel: str, path: Path, counts_toward_total: bool,
-                 bucket: list[dict[str, Any]]) -> None:
+                 bucket: list[dict[str, Any]],
+                 seen: set[tuple[int, int]] | None = None) -> None:
         nonlocal total_bytes, truncated
         try:
             st = path.lstat()
         except OSError:
             return
         if stat.S_ISDIR(st.st_mode):
-            size = _scan(path, budget)
+            size = _scan(path, budget, seen)
         elif stat.S_ISREG(st.st_mode):
-            size = {"bytes": st.st_size, "files": 1, "dirs": 0,
+            duplicate = False
+            if seen is not None and st.st_nlink > 1:
+                key = (st.st_dev, st.st_ino)
+                duplicate = key in seen
+                seen.add(key)
+            size = {"bytes": 0 if duplicate else st.st_size, "files": 1, "dirs": 0,
                     "symlinks": 0, "truncated": False}
         else:  # symlink / special: listed, never followed, zero bytes
             size = {"bytes": 0, "files": 0, "dirs": 0,
@@ -229,9 +292,12 @@ def disk_usage(state_root: Any = DEFAULT_STATE_ROOT,
     except OSError:
         return {"schema": SCHEMA, "ok": False, "reason": "state-root-unreadable",
                 "areas": [], "totalBytes": 0}
-    for entry in top:
+    seen_inodes: set[tuple[int, int]] = set()
+    # Non-cache areas first: a hardlink shared with a cache is
+    # attributed to the data/system area that actually keeps it alive.
+    for entry in sorted(top, key=lambda e: _kind(e.name) == "cache"):
         add_area(entry.name, Path(entry.path), counts_toward_total=True,
-                 bucket=top_areas)
+                 bucket=top_areas, seen=seen_inodes)
         if entry.name == "ordax" and entry.is_dir(follow_symlinks=False):
             try:
                 with os.scandir(entry.path) as it:
@@ -262,25 +328,23 @@ def disk_usage(state_root: Any = DEFAULT_STATE_ROOT,
     areas = cap_areas(top_areas, "other-areas") + cap_areas(child_areas, "ordax/other-areas")
     areas.sort(key=lambda a: a["bytes"], reverse=True)
     caches = _cache_dirs(root)
-    cache_budget = [max_entries]
-    cache_scans = [_scan(root / rel, cache_budget) for rel in caches]
-    cache_bytes = sum(scan["bytes"] for scan in cache_scans)
-    cache_truncated = any(scan["truncated"] for scan in cache_scans)
+    cache_bytes, cleanable_bytes, cache_truncated = _cache_accounting(
+        root, caches, max_entries)
     return {
         "schema": SCHEMA, "ok": True, "reason": None,
         "stateRoot": str(root), "filesystem": filesystem,
         "areas": areas, "totalBytes": total_bytes, "truncated": truncated,
         "cache": {"dirs": caches, "bytes": cache_bytes,
-                  "cleanableBytes": cache_bytes,
+                  "cleanableBytes": cleanable_bytes,
                   "truncated": cache_truncated},
     }
 
 
 def _cache_candidates(root: Path, rel: str, errors: list[dict[str, Any]],
-                      budget: list[int]) -> list[tuple[float, Path, int, bool]]:
-    """(mtime, path, freedBytes, isSymlink) for every entry in one cache dir."""
+                      budget: list[int]) -> list[tuple[float, Path, int, bool, tuple[int, int] | None, int]]:
+    """(mtime, path, size, isSymlink, inodeKey, nlink) per cache entry."""
     base = root / rel
-    candidates: list[tuple[float, Path, int, bool]] = []
+    candidates: list[tuple[float, Path, int, bool, tuple[int, int] | None, int]] = []
     stack = [base]
     while stack:
         current = stack.pop()
@@ -303,10 +367,10 @@ def _cache_candidates(root: Path, rel: str, errors: list[dict[str, Any]],
             if stat.S_ISDIR(st.st_mode):
                 stack.append(Path(entry.path))
             elif stat.S_ISREG(st.st_mode):
-                freed = st.st_size if st.st_nlink == 1 else 0
-                candidates.append((st.st_mtime, Path(entry.path), freed, False))
+                candidates.append((st.st_mtime, Path(entry.path), st.st_size,
+                                   False, (st.st_dev, st.st_ino), st.st_nlink))
             elif stat.S_ISLNK(st.st_mode):
-                candidates.append((st.st_mtime, Path(entry.path), 0, True))
+                candidates.append((st.st_mtime, Path(entry.path), 0, True, None, 1))
             # sockets/fifos/devices inside a cache are left alone.
     return candidates
 
@@ -366,21 +430,35 @@ def clean_caches(state_root: Any = DEFAULT_STATE_ROOT, *,
               "filesRemoved": 0, "dirsRemoved": 0, "skipped": 0}
         for rel in known
     }
-    tagged: list[tuple[float, str, Path, int, bool]] = []
+    tagged: list[tuple[float, str, Path, int, bool, tuple[int, int] | None, int]] = []
+    young_inodes: set[tuple[int, int]] = set()
     for rel in known:
-        for mtime, path, freed, is_link in _cache_candidates(
+        for mtime, path, size, is_link, key, nlink in _cache_candidates(
                 root, rel, receipt["errors"], scan_budget):
             if mtime > cutoff:
                 per_cache[rel]["skipped"] += 1
                 receipt["skipped"] += 1
+                if key is not None:
+                    young_inodes.add(key)
                 continue
-            tagged.append((mtime, rel, path, freed, is_link))
+            tagged.append((mtime, rel, path, size, is_link, key, nlink))
     if scan_budget[0] <= 0:
         receipt["bounded"] = True
     tagged.sort(key=lambda item: item[0])  # oldest first
+    # Bytes are freed only when the last link goes: every link must be
+    # an eligible cache candidate (none young, none outside the caches).
+    links_in_run: dict[tuple[int, int], int] = {}
+    for _m, _r, _p, _s, _l, key, _n in tagged:
+        if key is not None:
+            links_in_run[key] = links_in_run.get(key, 0) + 1
+    blocked_inodes = set(young_inodes)
+    links_total = dict(links_in_run)
 
     budget_crossed = False
-    for _mtime, rel, path, freed, _is_link in tagged:
+    for _mtime, rel, path, size, _is_link, key, nlink in tagged:
+        freed = size if key is None or (
+            links_in_run.get(key, 0) == 1 and nlink == links_total.get(key, 0)
+            and key not in blocked_inodes) else 0
         crosses = receipt["bytesWouldFree"] + freed > max_bytes
         # Only a file that alone exceeds the whole budget may cross it;
         # ordinary files keep the strict bound.
@@ -389,6 +467,9 @@ def clean_caches(state_root: Any = DEFAULT_STATE_ROOT, *,
             receipt["bounded"] = True
             receipt["skipped"] += 1
             per_cache[rel]["skipped"] += 1
+            if key is not None:
+                blocked_inodes.add(key)
+                links_in_run[key] -= 1
             continue
         if crosses and may_cross:
             # One oversized file may cross the byte budget per run, so a cache file
@@ -404,6 +485,9 @@ def clean_caches(state_root: Any = DEFAULT_STATE_ROOT, *,
                     path.resolve().relative_to((root / rel).resolve())
                 if path.is_dir() and not path.is_symlink():
                     receipt["skipped"] += 1
+                    if key is not None:
+                        blocked_inodes.add(key)
+                        links_in_run[key] -= 1
                     continue
                 path.unlink()
             except (OSError, ValueError) as exc:
@@ -413,7 +497,12 @@ def clean_caches(state_root: Any = DEFAULT_STATE_ROOT, *,
                     receipt["errors"].append({
                         "path": path.relative_to(root).as_posix(),
                         "reason": f"unlink-failed: {getattr(exc, 'strerror', None) or exc}"})
+                if key is not None:
+                    blocked_inodes.add(key)
+                    links_in_run[key] -= 1
                 continue
+        if key is not None:
+            links_in_run[key] -= 1
         receipt["filesRemoved"] += 1
         receipt["bytesWouldFree"] += freed
         per_cache[rel]["filesRemoved"] += 1

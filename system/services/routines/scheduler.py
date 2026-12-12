@@ -16,7 +16,10 @@ the state file is rewritten atomically (0600) after every run so a power
 cut never loses the schedule or replays a finished one-shot silently --
 ``lastRunAt``/``lastExitCode`` are recorded before ``nextRunAt`` moves.
 No account, no grant, no catalog authority: the owner's file is the law.
-Failure is named in the receipt, never faked as success.
+Failure is named in the receipt, never faked as success. One malformed
+routine never starves the others: it is quarantined (never run, named
+in a ``routine-invalid:...`` receipt, raw entry preserved verbatim in
+the file) while the valid routines keep their schedule.
 """
 import argparse
 import json
@@ -74,7 +77,7 @@ def _validate(routine):
     }
 
 
-def load_routines(path):
+def _load_payload(path):
     if not os.path.exists(path):
         return []
     with open(path, "r", encoding="utf-8") as handle:
@@ -84,11 +87,46 @@ def load_routines(path):
     routines = payload.get("routines")
     if not isinstance(routines, list) or len(routines) > MAX_ROUTINES:
         raise RoutineError("routines-list-invalid")
-    validated = [_validate(item) for item in routines]
+    return routines
+
+
+def load_routines(path):
+    validated = [_validate(item) for item in _load_payload(path)]
     ids = [item["id"] for item in validated]
     if len(set(ids)) != len(ids):
         raise RoutineError("routine-id-duplicated")
     return validated
+
+
+def load_entries(path):
+    """Tolerant per-routine load for run-due.
+
+    Structural problems (bad schema, corrupt JSON, duplicate ids among
+    valid routines) still fail closed for the whole file. A single
+    malformed routine, though, must not starve every other routine
+    forever: it is quarantined -- never run, named in a receipt -- and
+    its raw entry is preserved verbatim on every save so the owner can
+    fix it instead of losing it silently.
+    Returns a list of {"raw", "routine", "error"} entries in file order.
+    """
+    entries = []
+    seen_ids = set()
+    for raw in _load_payload(path):
+        try:
+            routine = _validate(raw)
+        except RoutineError as exc:
+            entries.append({"raw": raw, "routine": None, "error": str(exc)})
+            continue
+        if routine["id"] in seen_ids:
+            raise RoutineError("routine-id-duplicated")
+        seen_ids.add(routine["id"])
+        entries.append({"raw": raw, "routine": routine, "error": None})
+    return entries
+
+
+def _entries_state(entries):
+    return [entry["routine"] if entry["routine"] is not None else entry["raw"]
+            for entry in entries]
 
 
 def save_routines(path, routines):
@@ -104,12 +142,28 @@ def save_routines(path, routines):
     os.replace(tmp, path)
 
 
-def _append_history(path, receipt):
+def _append_history(path, receipt, *, dedupe_consecutive=False):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     lines = []
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as handle:
             lines = handle.read().splitlines()
+    if dedupe_consecutive and lines:
+        # A quarantined routine is reported on every run-due call; the
+        # history names it once per episode, not once per minute. The
+        # episode ends when that routine runs again (a run receipt for
+        # the same id), which lets a later re-break be named anew.
+        for line in reversed(lines):
+            try:
+                past = json.loads(line)
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(past, dict) or past.get("id") != receipt.get("id"):
+                continue
+            if "startedAt" in past:
+                break
+            if past.get("error") == receipt.get("error"):
+                return
     lines.append(json.dumps(receipt, ensure_ascii=False))
     tmp = f"{path}.tmp.{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as handle:
@@ -174,8 +228,19 @@ def run_due(state_dir, *, now=None, runner=None):
     try:
         os.write(lock_fd, f"{os.getpid()}\n".encode())
         heartbeat.start()
-        routines = load_routines(path)
-        for routine in routines:
+        entries = load_entries(path)
+        history_path = os.path.join(routines_dir, "history.jsonl")
+        for entry in entries:
+            if entry["routine"] is None:
+                raw = entry["raw"]
+                receipt = {
+                    "id": raw.get("id") if isinstance(raw, dict) else None,
+                    "error": f"routine-invalid:{entry['error']}",
+                }
+                _append_history(history_path, receipt, dedupe_consecutive=True)
+                receipts.append(receipt)
+                continue
+            routine = entry["routine"]
             if not routine["enabled"] or routine["nextRunAt"] > now:
                 continue
             receipt = {"id": routine["id"], "startedAt": now}
@@ -213,8 +278,8 @@ def run_due(state_dir, *, now=None, runner=None):
                 interval = routine["intervalSeconds"]
                 missed = (now - routine["nextRunAt"]) // interval + 1
                 routine["nextRunAt"] += missed * interval
-            save_routines(path, routines)
-            _append_history(os.path.join(routines_dir, "history.jsonl"), receipt)
+            save_routines(path, _entries_state(entries))
+            _append_history(history_path, receipt)
             receipts.append(receipt)
         return receipts
     finally:

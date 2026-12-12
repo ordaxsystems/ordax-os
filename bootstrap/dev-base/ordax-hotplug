@@ -1,0 +1,28 @@
+#!/bin/sh
+# Kernel uevent helper (CONFIG_UEVENT_HELPER_PATH=/sbin/ordax-hotplug).
+#
+# Root cause this closes: modular USB-class drivers (btusb, uvcvideo,
+# usblp, snd-usb-audio, xpad/hid-playstation, Wi-Fi dongles, ...) were
+# only coldplugged at boot from fixed lists. A device plugged in after
+# boot enumerated fine but nothing ever loaded its driver module: there
+# is no udev/mdev module loader in the host rootfs (the eudev inside the
+# Surface runtime chroot has no /lib/modules and only classifies input),
+# so hotplug meant "reboot with it attached". The kernel already tells
+# us exactly what appeared via MODALIAS; load that driver, nothing else.
+#
+# Fail-soft by design: this runs as a kernel helper for every uevent, so
+# it must never block, prompt or fail loudly. Unknown modalias (no
+# module shipped) is a silent no-op, same as udev's kmod builtin.
+[ "${ACTION:-}" = add ] || exit 0
+modalias=${MODALIAS:-}
+[ -n "$modalias" ] || exit 0
+# MODALIAS comes from device descriptors; only the modalias charset may
+# reach modprobe argv (no leading dash => never parsed as an option).
+case "$modalias" in
+    -*|*[!A-Za-z0-9:._*-]*) exit 0 ;;
+esac
+# Overridable only so tests can prove the dispatch; the boot path always
+# uses the host modprobe that owns /lib/modules.
+modprobe_bin=${ORDAX_HOTPLUG_MODPROBE:-/sbin/modprobe}
+[ -x "$modprobe_bin" ] || exit 0
+exec "$modprobe_bin" "$modalias" >/dev/null 2>&1

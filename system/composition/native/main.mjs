@@ -152,6 +152,7 @@ import { createNativePersonalOrdaxComposition } from "./personal-ordax.mjs";
 import { createNativeStoreCatalogComposition } from "./store-catalog.mjs";
 import { installNativeIntelligenceHostBridge } from "./intelligence-host-bridge.mjs";
 import { mountNetworkQuickPanel } from "../../surface/ui/network-quick-panel.mjs";
+import { attachOnScreenKeyboard } from "../../surface/ui/osk.mjs";
 import { mountNetworkTrayControls } from "../../surface/ui/network-tray-controls.mjs";
 import { mountBatteryQuickPanel } from "../../surface/ui/battery-quick-panel.mjs";
 import { mountBatteryTrayControls } from "../../surface/ui/battery-tray-controls.mjs";
@@ -1084,6 +1085,15 @@ async function start() {
     : null;
   const sidebarAccount = mountNativeSidebarAccount(root, identitySession, host, surface);
   bootLocale = surface.localization.getLocale();
+  // Touchscreen/mouse typing for the whole desktop, not only the screens
+  // that happened to attach the OSK themselves (first-run, lock, network
+  // panel): a fresh boot straight to the desktop left every search/notes/
+  // mail field untypable by touch. Attach is once-per-document; when an
+  // earlier screen already installed it, this only swaps in the live
+  // Surface localization so labels follow locale changes.
+  attachOnScreenKeyboard(document, {
+    translate: (id, params) => surface.localization.translate(id, params),
+  });
   let notificationCenter = null; // lazy: mounted after first paint
   let quickPanelControls = null;
   try {

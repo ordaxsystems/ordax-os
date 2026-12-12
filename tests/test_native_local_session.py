@@ -159,6 +159,81 @@ class NativeLocalSessionTests(unittest.TestCase):
         self.assertEqual(snapshot["state"], "locked")
         self.assertTrue(snapshot["credentialConfigured"])
 
+    def test_power_lock_helper_locks_session_and_vault_when_credential_configured(self):
+        host.write_local_session_credential("local-passphrase-42")
+        gateway = SimpleNamespace(
+            locked=False,
+            lock_local_session=lambda: setattr(gateway, "locked", True),
+        )
+        server = SimpleNamespace(
+            local_session_lock=threading.Lock(),
+            local_session_locked=False,
+            account_gateway=gateway,
+        )
+        self.assertTrue(host.lock_local_session_for_power(server))
+        self.assertTrue(server.local_session_locked)
+        self.assertTrue(gateway.locked)
+        # Already locked: idempotent, no error, still locked.
+        self.assertTrue(host.lock_local_session_for_power(server))
+
+    def test_power_lock_helper_is_noop_without_credential(self):
+        server = SimpleNamespace(
+            local_session_lock=threading.Lock(),
+            local_session_locked=False,
+            account_gateway=None,
+        )
+        self.assertFalse(host.lock_local_session_for_power(server))
+        self.assertFalse(server.local_session_locked)
+
+    @unittest.skipUnless(os.name == "posix", "Native HTTP power test requires POSIX")
+    def test_http_suspend_locks_unlocked_session_before_sleeping(self):
+        host.write_local_session_credential("local-passphrase-42")
+        server = host.NativeHostServer(
+            ("127.0.0.1", 0), host.NativeHostHandler,
+            user_root=self.tempdir.name,
+            power_request_path=str(Path(self.tempdir.name) / "power-request"),
+            network_session_dir=self.tempdir.name,
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(timeout=2)))
+        self.assertTrue(server.local_session_locked)
+
+        def post(path, payload, headers=None):
+            connection = http.client.HTTPConnection(*server.server_address, timeout=2)
+            try:
+                connection.request(
+                    "POST", path,
+                    body=json.dumps(payload),
+                    headers={"Content-Type": "application/json", **(headers or {})},
+                )
+                response = connection.getresponse()
+                response.read()
+                return response.status
+            finally:
+                connection.close()
+
+        self.assertEqual(
+            post(host.LOCAL_SESSION_PATH, {"action": "unlock", "secret": "local-passphrase-42"}),
+            200,
+        )
+        self.assertFalse(server.local_session_locked)
+
+        started = []
+        with patch.object(host, "suspend_token", return_value="mem"), \
+                patch.object(host, "start_suspend_thread", side_effect=lambda paths: started.append(paths) or True):
+            self.assertEqual(
+                post(
+                    host.POWER_PATH, {"action": "suspend"},
+                    headers={"X-OrdaX-Power-Token": server.power_token},
+                ),
+                202,
+            )
+        self.assertEqual(len(started), 1)
+        # The lock must already be in force when the suspend begins, so
+        # resume lands on the lock screen instead of the open desktop.
+        self.assertTrue(server.local_session_locked)
+
     @unittest.skipUnless(os.name == "posix", "Native HTTP session test requires Linux")
     def test_http_snapshot_does_not_unlock_after_credential_loss(self):
         host.write_local_session_credential("local-passphrase-42")
@@ -434,7 +509,9 @@ class NativeLocalSessionTests(unittest.TestCase):
         payload = {"action": action}
         if secret is not None:
             payload["secret"] = secret
-        connection = http.client.HTTPConnection(*server.server_address, timeout=2)
+        # 10s, not 2s: each PIN verify is a deliberate scrypt on a
+        # possibly loaded shared VM, and the host serializes requests.
+        connection = http.client.HTTPConnection(*server.server_address, timeout=10)
         try:
             connection.request(
                 "POST", host.LOCAL_SESSION_PATH,

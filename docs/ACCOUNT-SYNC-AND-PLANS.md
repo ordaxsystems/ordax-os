@@ -49,6 +49,10 @@ persisting an offline-guessable refresh token would be unsafe.
 The kernel keyring remains the current-boot cache. Once unlocked, the Gateway
 revalidates and renews the restored session online; a revoked or permanently
 expired account session requires login, and no offline cloud session is invented.
+The keyring copy is only ever replaced by a complete cookie pair or erased by
+an explicit session teardown: a response that deletes or rotates a single
+cookie never erases the stored pair, so the still-valid half of the session
+keeps same-boot continuity across Native Host restarts.
 Explicit logout deletes the encrypted vault and revokes the Gateway session.
 Legacy plaintext `session.json` is cleanup-only. This conditional capability
 does not claim short-PIN persistence, TPM enrollment or physical USB proof.

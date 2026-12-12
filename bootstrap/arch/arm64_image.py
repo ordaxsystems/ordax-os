@@ -100,11 +100,28 @@ def esp_layout(profile: dict) -> list[str]:
     ]
 
 
+def esp_directories(profile: dict) -> list[str]:
+    """Unique ESP parent directories, shallowest first.
+
+    mmd without -p fails when the parent chain does not exist yet
+    (``::EFI/BOOT`` before ``::EFI``) and fails again on a directory
+    that already exists, so the layout's repeated parents
+    (``loader/entries`` x2, ``ordax`` x2) must be created exactly
+    once each, with -p covering the intermediate levels.
+    """
+    parents = {str(Path(relative).parent)
+               for relative in esp_layout(profile)}
+    parents.discard(".")
+    return sorted(parents, key=lambda p: (p.count("/"), p))
+
+
 def pe_machine(path: Path) -> int:
     data = path.read_bytes()[:4096]
     if len(data) < 0x40 or data[:2] != b"MZ":
         raise ImageError(f"bootloader is not a PE/EFI image: {path}")
     pe_offset = struct.unpack_from("<I", data, 0x3C)[0]
+    if pe_offset + 6 > len(data):
+        raise ImageError(f"bootloader PE header out of bounds: {path}")
     if data[pe_offset:pe_offset + 4] != b"PE\0\0":
         raise ImageError(f"bootloader has no PE signature: {path}")
     return struct.unpack_from("<H", data, pe_offset + 4)[0]
@@ -200,10 +217,9 @@ def assemble(profile: dict, kernel: Path, initramfs: Path,
             target = tree / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8")
+        for directory in esp_directories(profile):
+            run(["mmd", "-p", "-i", esp_image, "::" + directory])
         for relative in esp_layout(profile):
-            parent = str(Path(relative).parent)
-            if parent != ".":
-                run(["mmd", "-i", esp_image, "::" + parent])
             run(["mcopy", "-i", esp_image, tree / relative,
                  "::" + relative])
         run(["sgdisk", "--clear",

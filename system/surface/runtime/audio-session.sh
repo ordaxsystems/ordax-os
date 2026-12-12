@@ -64,6 +64,20 @@ export PULSE_SERVER=unix:$PULSE_RUNTIME_PATH/native
 mkdir -p "$PULSE_RUNTIME_PATH" || run_graphical_without_audio "$@"
 chmod 700 "$PULSE_RUNTIME_PATH" || run_graphical_without_audio "$@"
 audio_log=$PIPEWIRE_RUNTIME_DIR/audio-session.log
+# The launcher exports HOME=/root inside the read-only runtime chroot, so
+# WirePlumber state (default sink, per-device volume/mute) and PipeWire
+# config under ~/.local/state + ~/.config never persist across boots.
+# Point only the audio daemons at the bound persistent user home; the
+# graphical session keeps its own environment. Failure degrades to the
+# previous ephemeral behaviour instead of blocking sound.
+audio_state_home=/var/lib/ordax-user/audio-state
+if mkdir -p "$audio_state_home/state" "$audio_state_home/config" 2>/dev/null \
+   && chmod 700 "$audio_state_home" "$audio_state_home/state" "$audio_state_home/config" 2>/dev/null; then
+    audio_daemon_env="XDG_STATE_HOME=$audio_state_home/state XDG_CONFIG_HOME=$audio_state_home/config"
+else
+    audio_daemon_env=
+    echo "ordax-audio-session: persistent audio state unavailable; volume/default will not survive reboot" >>"$audio_log"
+fi
 # PipeWire creates pipewire-0 under PIPEWIRE_RUNTIME_DIR (not the Wayland
 # XDG_RUNTIME_DIR). Remove stale sockets from a crashed previous session in
 # this owned 0700 directory so readiness cannot pass on a dead daemon.
@@ -103,8 +117,33 @@ cleanup_audio_session() {
 trap cleanup_audio_session EXIT
 trap 'exit 143' HUP INT TERM
 
-/usr/bin/pipewire >>"$audio_log" 2>&1 &
-pipewire_pid=$!
+# Daemons are launched through these helpers so initial start and bounded
+# in-session restart share exactly one environment and log destination.
+# $audio_daemon_env is intentionally unquoted: it is either empty or two
+# fixed KEY=value words built above from a constant path.
+start_pipewire() {
+    rm -f "$PIPEWIRE_RUNTIME_DIR/pipewire-0" "$PIPEWIRE_RUNTIME_DIR/pipewire-0.lock"
+    # shellcheck disable=SC2086
+    env $audio_daemon_env /usr/bin/pipewire >>"$audio_log" 2>&1 &
+    pipewire_pid=$!
+}
+start_wireplumber() {
+    # shellcheck disable=SC2086
+    env $audio_daemon_env /usr/bin/wireplumber >>"$audio_log" 2>&1 &
+    wireplumber_pid=$!
+}
+start_pulse() {
+    rm -f "$PULSE_RUNTIME_PATH/native"
+    # shellcheck disable=SC2086
+    env $audio_daemon_env /usr/bin/pipewire-pulse >>"$audio_log" 2>&1 &
+    pulse_pid=$!
+}
+pipewire_restarts=0
+wireplumber_restarts=0
+pulse_restarts=0
+audio_restart_limit=5
+
+start_pipewire
 pipewire_ready=0
 attempt=0
 while [ "$attempt" -lt 5 ]; do
@@ -121,10 +160,8 @@ if [ "$pipewire_ready" -ne 1 ]; then
     exec "$@"
 fi
 
-/usr/bin/wireplumber >>"$audio_log" 2>&1 &
-wireplumber_pid=$!
-/usr/bin/pipewire-pulse >>"$audio_log" 2>&1 &
-pulse_pid=$!
+start_wireplumber
+start_pulse
 
 pulse_ready=0
 attempt=0
@@ -148,6 +185,53 @@ fi
 
 "$@" &
 surface_pid=$!
+# Supervise the audio daemons for the whole graphical session. Before this
+# loop the script waited only on the Surface: a PipeWire/WirePlumber/
+# pipewire-pulse crash left PULSE_SERVER pointing at a dead socket and
+# sound stayed unavailable until reboot. Restart is bounded per daemon
+# (crash-looping hardware must not spin) and never kills the Surface.
+while kill -0 "$surface_pid" >/dev/null 2>&1; do
+    if ! kill -0 "$pipewire_pid" >/dev/null 2>&1; then
+        wait "$pipewire_pid" 2>/dev/null || true
+        if [ "$pipewire_restarts" -lt "$audio_restart_limit" ]; then
+            pipewire_restarts=$((pipewire_restarts + 1))
+            echo "ordax-audio-session: PipeWire exited; restarting ($pipewire_restarts/$audio_restart_limit) with its dependents" >>"$audio_log"
+            # WirePlumber and pipewire-pulse lose their core with PipeWire;
+            # restart the trio in dependency order on the same sockets so
+            # the already-exported PULSE_SERVER becomes valid again.
+            stop_owned_process "$pulse_pid"
+            stop_owned_process "$wireplumber_pid"
+            start_pipewire
+            /bin/busybox sleep 1
+            start_wireplumber
+            start_pulse
+        else
+            echo "ordax-audio-session: PipeWire restart limit reached; continuing without session routing" >>"$audio_log"
+            pipewire_pid=0
+        fi
+    elif ! kill -0 "$wireplumber_pid" >/dev/null 2>&1; then
+        wait "$wireplumber_pid" 2>/dev/null || true
+        if [ "$wireplumber_restarts" -lt "$audio_restart_limit" ]; then
+            wireplumber_restarts=$((wireplumber_restarts + 1))
+            echo "ordax-audio-session: WirePlumber exited; restarting ($wireplumber_restarts/$audio_restart_limit)" >>"$audio_log"
+            start_wireplumber
+        else
+            echo "ordax-audio-session: WirePlumber restart limit reached; routing stays unmanaged" >>"$audio_log"
+            wireplumber_pid=0
+        fi
+    elif ! kill -0 "$pulse_pid" >/dev/null 2>&1; then
+        wait "$pulse_pid" 2>/dev/null || true
+        if [ "$pulse_restarts" -lt "$audio_restart_limit" ]; then
+            pulse_restarts=$((pulse_restarts + 1))
+            echo "ordax-audio-session: pipewire-pulse exited; restarting ($pulse_restarts/$audio_restart_limit)" >>"$audio_log"
+            start_pulse
+        else
+            echo "ordax-audio-session: pipewire-pulse restart limit reached; Pulse control unavailable" >>"$audio_log"
+            pulse_pid=0
+        fi
+    fi
+    /bin/busybox sleep 1
+done
 session_status=0
 wait "$surface_pid" || session_status=$?
 surface_pid=

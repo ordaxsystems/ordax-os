@@ -18,6 +18,13 @@ MAC = re.compile(r"^[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}$")
 DEVICE_LINE = re.compile(r"^Device\s+([0-9A-Fa-f:]{17})\s+(.+)$")
 MAX_DEVICES = 64
 ACTIONS = frozenset({"pair", "trust", "connect", "disconnect", "remove", "untrust"})
+# Adapter switches the owner can flip directly. Without these the adapter
+# only ever turned on as a side effect of scan/pair: it could never be
+# turned off, and the notebook could never be made discoverable so a
+# phone can pair to it.
+ADAPTER_SETTINGS = frozenset({"power", "discoverable", "pairable"})
+ADAPTER_FIELDS = {"power": "powered", "discoverable": "discoverable",
+                  "pairable": "pairable"}
 # bluetoothctl exits 0 for many BlueZ failures ("Failed to pair:
 # org.bluez.Error..."), so the exit code alone is not success evidence.
 FAILURE_MARKERS = re.compile(
@@ -72,7 +79,8 @@ class BluetoothProvider:
 
     def _unavailable(self, reason: str) -> dict[str, Any]:
         return {"schema": BLUETOOTH_SCHEMA, "available": False, "reason": reason,
-                "powered": False, "devices": []}
+                "powered": False, "discoverable": False, "pairable": False,
+                "adapterName": None, "adapterAddress": None, "devices": []}
 
     def read(self) -> dict[str, Any]:
         try:
@@ -91,6 +99,10 @@ class BluetoothProvider:
             if show.returncode != 0 or "No default controller" in output:
                 return self._unavailable("no-controller")
             powered = "Powered: yes" in show.stdout
+            discoverable = "Discoverable: yes" in show.stdout
+            pairable = "Pairable: yes" in show.stdout
+            name_match = re.search(r"^\s*Name:\s*(.+)$", show.stdout, re.M)
+            addr_match = re.search(r"^Controller\s+([0-9A-Fa-f:]{17})", show.stdout, re.M)
             devices_result = self._run(["devices"])
             if not _command_ok(devices_result):
                 return self._unavailable("host-unavailable")
@@ -99,6 +111,7 @@ class BluetoothProvider:
             # "paired-devices" alias is deprecated in current BlueZ.
             paired = {d["address"] for d in _parse_devices(self._run(["devices", "Paired"]).stdout)}
             connected = {d["address"] for d in _parse_devices(self._run(["devices", "Connected"]).stdout)}
+            trusted = {d["address"] for d in _parse_devices(self._run(["devices", "Trusted"]).stdout)}
         except FileNotFoundError:
             return self._unavailable("provider-missing")
         except (OSError, subprocess.SubprocessError):
@@ -106,8 +119,13 @@ class BluetoothProvider:
         for device in known:
             device["paired"] = device["address"] in paired
             device["connected"] = device["address"] in connected
+            device["trusted"] = device["address"] in trusted
         return {"schema": BLUETOOTH_SCHEMA, "available": True, "reason": None,
-                "powered": powered, "devices": known}
+                "powered": powered, "discoverable": discoverable,
+                "pairable": pairable,
+                "adapterName": name_match.group(1).strip()[:120] if name_match else None,
+                "adapterAddress": addr_match.group(1).upper() if addr_match else None,
+                "devices": known}
 
     def scan(self, seconds: int = 8) -> dict[str, Any]:
         seconds = max(2, min(30, int(seconds)))
@@ -160,4 +178,34 @@ class BluetoothProvider:
         else:
             ok = _command_ok(result)
         snapshot["lastAction"] = {"action": action, "address": address, "ok": ok}
+        return snapshot
+
+    def set_adapter(self, setting: str, enabled: bool) -> dict[str, Any]:
+        """Flip one adapter switch and prove it by readback.
+
+        bluetoothctl exits 0 for refused changes too (rfkill-blocked
+        power-on prints an error but succeeds as a process), so the
+        post-action snapshot is the only honest verdict: ok is true
+        only when the adapter state actually matches the request.
+        Discoverable keeps BlueZ's own timeout; it is a pairing
+        window the owner opened, not a permanent broadcast.
+        """
+        if setting not in ADAPTER_SETTINGS:
+            raise BluetoothError("unsupported bluetooth adapter setting")
+        if not isinstance(enabled, bool):
+            raise BluetoothError("bluetooth adapter value is invalid")
+        try:
+            if setting != "power" and enabled:
+                self._run(["power", "on"])
+            self._run([setting, "on" if enabled else "off"])
+        except FileNotFoundError:
+            return self._unavailable("provider-missing")
+        except (OSError, subprocess.SubprocessError):
+            return self._unavailable("host-unavailable")
+        snapshot = self.read()
+        field = ADAPTER_FIELDS[setting]
+        snapshot["lastAction"] = {
+            "action": f"adapter-{setting}", "enabled": enabled,
+            "ok": bool(snapshot["available"] and snapshot[field] is enabled),
+        }
         return snapshot

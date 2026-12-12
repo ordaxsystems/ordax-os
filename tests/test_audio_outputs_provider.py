@@ -19,6 +19,14 @@ class FakeRunner:
         self.sink_indexes = {sink_id: index for index, sink_id in enumerate(self.sinks, start=1)}
         self.streams = {"17": self.default, "18": self.default}
         self.fail_move_stream_id: str | None = None
+        self.default_source = self.default + ".monitor"
+        self.sources = {
+            "alsa_input.pci-0000_00_1f.3.analog-stereo": {"description": "Built-in Microphone", "muted": True, "volume": 40, "api": "alsa", "device_class": "sound"},
+            "alsa_input.usb-Headset.mono-fallback": {"description": "USB Headset Mic", "muted": False, "volume": 80, "api": "alsa", "device_class": "sound"},
+            self.default + ".monitor": {"description": "Monitor of Built-in", "muted": False, "volume": 100, "api": "alsa", "device_class": "sound"},
+        }
+        self.source_indexes = {sid: i for i, sid in enumerate(self.sources, start=11)}
+        self.capture_streams = {"21": "alsa_input.pci-0000_00_1f.3.analog-stereo"}
         self.calls: list[list[str]] = []
 
     def __call__(self, command: list[str], **_kwargs):
@@ -59,6 +67,32 @@ class FakeRunner:
             return SimpleNamespace(stdout="", returncode=0)
         if len(args) == 3 and args[0] == "set-sink-mute" and args[1] in self.sinks:
             self.sinks[args[1]]["muted"] = args[2] == "1"
+            return SimpleNamespace(stdout="", returncode=0)
+        if args == ["--format=json", "list", "sources"]:
+            report = [{
+                "name": sid, "index": self.source_indexes[sid],
+                "description": item["description"], "mute": item["muted"],
+                "properties": {"device.api": item["api"], "device.class": item["device_class"]},
+                "volume": {"mono": {"value_percent": f"{item['volume']}%"}},
+            } for sid, item in self.sources.items()]
+            return SimpleNamespace(stdout=json.dumps(report), returncode=0)
+        if args == ["get-default-source"]:
+            return SimpleNamespace(stdout=self.default_source + "\n", returncode=0)
+        if args == ["list", "short", "source-outputs"]:
+            report = "".join(f"{i}\t{self.source_indexes[sid]}\tprotocol-native.c\n"
+                             for i, sid in self.capture_streams.items())
+            return SimpleNamespace(stdout=report, returncode=0)
+        if len(args) == 2 and args[0] == "set-default-source" and args[1] in self.sources:
+            self.default_source = args[1]
+            return SimpleNamespace(stdout="", returncode=0)
+        if len(args) == 3 and args[0] == "move-source-output" and args[1] in self.capture_streams and args[2] in self.sources:
+            self.capture_streams[args[1]] = args[2]
+            return SimpleNamespace(stdout="", returncode=0)
+        if len(args) == 3 and args[0] == "set-source-volume" and args[1] in self.sources:
+            self.sources[args[1]]["volume"] = int(args[2][:-1])
+            return SimpleNamespace(stdout="", returncode=0)
+        if len(args) == 3 and args[0] == "set-source-mute" and args[1] in self.sources:
+            self.sources[args[1]]["muted"] = args[2] == "1"
             return SimpleNamespace(stdout="", returncode=0)
         raise AssertionError(f"unexpected audio command: {args}")
 
@@ -188,3 +222,28 @@ class AudioOutputsProviderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AudioInputsProviderTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.runner = FakeRunner()
+        self.provider = audio_outputs.PipeWirePulseOutputProvider(
+            binary="pactl", runner=self.runner, environ={"PATH": "/usr/bin"})
+
+    def test_monitor_default_is_not_a_microphone_and_inputs_are_physical(self) -> None:
+        snapshot = self.provider.read()
+        self.assertEqual([i["name"] for i in snapshot["inputs"]],
+                         ["Built-in Microphone", "USB Headset Mic"])
+        self.assertIsNone(snapshot["defaultInputId"])
+        self.assertIsNone(snapshot["inputReason"])
+
+    def test_route_volume_and_unmute_microphone_verified_by_readback(self) -> None:
+        mic = "alsa_input.pci-0000_00_1f.3.analog-stereo"
+        self.runner.capture_streams["21"] = "alsa_input.usb-Headset.mono-fallback"
+        routed = self.provider.set_default_input(mic)
+        self.assertEqual(routed["defaultInputId"], mic)
+        self.assertIn(["move-source-output", "21", mic], self.runner.calls)
+        adjusted = self.provider.set_input_volume(mic, 65)
+        self.assertEqual(next(i for i in adjusted["inputs"] if i["id"] == mic)["volumePercent"], 65)
+        unmuted = self.provider.set_input_muted(mic, False)
+        self.assertFalse(next(i for i in unmuted["inputs"] if i["id"] == mic)["muted"])

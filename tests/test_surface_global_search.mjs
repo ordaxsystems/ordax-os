@@ -49,6 +49,32 @@ test("Enter ranking prefers exact/prefix labels over substring and description m
     < searchMatchRank("Recontagem", "", "conta", "pt-BR"));
 });
 
+test("Enter ranking is token-aware: label tokens in any order beat a phrase in a description", () => {
+  const candidates = [
+    { label: "Sistema", haystack: "Sistema texto editor documentos" },
+    { label: "Editor de Texto", haystack: "Editor de Texto escreva documentos" },
+  ];
+  // The filter accepts both for either token order; Enter must open the app
+  // whose label carries every token, not the first rendered result or the
+  // one whose description happens to contain the typed phrase verbatim.
+  assert.equal(bestSearchMatchIndex(candidates, "texto editor", "pt-BR"), 1);
+  assert.equal(bestSearchMatchIndex(candidates, "editor texto", "pt-BR"), 1);
+  assert.ok(
+    searchMatchRank("Editor de Texto", candidates[1].haystack, "texto editor", "pt-BR")
+      < searchMatchRank("Sistema", candidates[0].haystack, "texto editor", "pt-BR"),
+  );
+  // A phrase that only the haystack carries still beats a token-only
+  // haystack match, and a candidate with no token at all ranks last.
+  assert.ok(
+    searchMatchRank("Sistema", candidates[0].haystack, "texto editor", "pt-BR")
+      < searchMatchRank("Arquivos", "Arquivos editor de texto", "texto editor", "pt-BR"),
+  );
+  assert.ok(
+    searchMatchRank("Arquivos", "Arquivos editor de texto", "texto editor", "pt-BR")
+      < searchMatchRank("Loja", "Loja aplicativos", "texto editor", "pt-BR"),
+  );
+});
+
 test("navigation menu indexes app descriptions like the launcher does", () => {
   const localization = createSurfaceLocalization(preferenceRuntime("pt-BR"));
   try {

@@ -64,5 +64,34 @@ class RescueAgentContractTests(unittest.TestCase):
         self.assertNotIn('kill "$RESCUE_AGENT"', text)
 
 
+    def test_command_authored_off_device_parses_and_rejection_is_named(self):
+        text = AGENT.read_text(encoding="utf-8")
+        functions = text[text.index("is_sha()"):text.index("apply_command()")]
+        sha = "a" * 40
+
+        def parse(command):
+            script = functions + (
+                '\nif parse_command "$1"; then '
+                'echo "OK $RESCUE_GENERATION $RESCUE_ACTION"; '
+                "else echo REJECT; fi"
+            )
+            return subprocess.run(
+                ["sh", "-c", script, "sh", command],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+
+        lf = f"ORDAX_RESCUE_COMMAND_V1\ngeneration=007\naction=noop\ntarget_sha={sha}"
+        # Leading zeros normalize so telemetry JSON stays valid.
+        self.assertEqual(parse(lf), "OK 7 noop")
+        # CRLF (Windows checkout / web editor) and UTF-8 BOM parse too.
+        self.assertEqual(parse(lf.replace("\n", "\r\n") + "\r"), "OK 7 noop")
+        self.assertEqual(parse("\ufeff" + lf), "OK 7 noop")
+        self.assertEqual(parse(lf.replace("generation=007", "generation=000")), "REJECT")
+        self.assertEqual(parse(lf.replace("action=noop", "action=rm-rf")), "REJECT")
+        # Malformed/missing command is logged once per rescue commit.
+        self.assertIn("last_rejected_rescue_sha", text)
+        self.assertIn("rescue/command.txt missing or malformed", text)
+
+
 if __name__ == "__main__":
     unittest.main()

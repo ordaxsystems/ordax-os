@@ -268,7 +268,7 @@ def printer_status(runner: Runner | None = None, which=shutil.which) -> dict[str
                 "printers": [], "defaultPrinter": None,
                 "guidance": "CUPS não está na imagem/runtime; impressora indisponível sem ele."}
     try:
-        proc = _run(["lpstat", "-p", "-d"], runner)
+        proc = _run(["lpstat", "-p", "-d", "-a"], runner)
     except (OSError, subprocess.TimeoutExpired):
         return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable",
                 "printers": [], "defaultPrinter": None, "guidance": "cupsd não respondeu."}
@@ -283,7 +283,18 @@ def printer_status(runner: Runner | None = None, which=shutil.which) -> dict[str
     for line in (proc.stdout or "").splitlines():
         m = re.match(r"printer (\S+) (?:is )?(.*)", line)
         if m:
-            printers.append({"name": m.group(1), "state": m.group(2).strip()[:80]})
+            state = m.group(2).strip()[:80]
+            # CUPS stops a queue on backend error (ErrorPolicy
+            # stop-printer): the raw English state hid that jobs pile
+            # up forever with no way back. Structure it for the UI.
+            printers.append({"name": m.group(1), "state": state,
+                             "enabled": not state.startswith("disabled"),
+                             "accepting": None})
+        m = re.match(r"(\S+) (not )?accepting requests", line)
+        if m:
+            for printer in printers:
+                if printer["name"] == m.group(1):
+                    printer["accepting"] = m.group(2) is None
         m = re.match(r"system default destination: (\S+)", line)
         if m:
             default = m.group(1)
@@ -391,6 +402,57 @@ def printer_cancel(job: Any, runner: Runner | None = None, which=shutil.which) -
         return {"ok": False, "reason": "print-cancel-failed",
                 "detail": (proc.stderr or "").strip()[:200]}
     return {"ok": True, "reason": None, "job": job}
+
+
+
+_QUEUE_ACTIONS = {
+    # pause stops printing but keeps accepting jobs; resume must
+    # re-enable AND accept again, or the queue stays a dead end.
+    "pause": [["cupsdisable"]],
+    "resume": [["cupsenable"], ["cupsaccept"]],
+    "set-default": [["lpadmin", "-d"]],
+    "remove": [["lpadmin", "-x"]],
+    "purge": [["cancel", "-a"]],
+}
+
+
+def printer_queue(printer: Any, action: Any, runner: Runner | None = None,
+                  which=shutil.which) -> dict[str, Any]:
+    """Queue control owner-direct: pause/resume/default/remove/purge."""
+    if not (isinstance(printer, str) and _PRINTER_RE.fullmatch(printer)):
+        return {"ok": False, "reason": "printer-name-invalid"}
+    if action not in _QUEUE_ACTIONS:
+        return {"ok": False, "reason": "printer-queue-action-invalid"}
+    for argv in _QUEUE_ACTIONS[action]:
+        if which(argv[0]) is None:
+            return {"ok": False, "reason": "cups-missing"}
+        try:
+            proc = _run([*argv, printer], runner)
+        except (OSError, subprocess.TimeoutExpired):
+            return {"ok": False, "reason": "cups-unreachable"}
+        if proc.returncode != 0:
+            return {"ok": False, "reason": "printer-queue-failed",
+                    "detail": (proc.stderr or "").strip()[:200]}
+    return {"ok": True, "reason": None, "printer": printer, "action": action}
+
+
+def printer_job_hold(job: Any, hold: Any, runner: Runner | None = None,
+                     which=shutil.which) -> dict[str, Any]:
+    """Hold/release one job without cancelling it (lp -i -H)."""
+    if not (isinstance(job, str) and _JOB_RE.fullmatch(job)):
+        return {"ok": False, "reason": "print-job-invalid"}
+    if not isinstance(hold, bool):
+        return {"ok": False, "reason": "print-job-hold-invalid"}
+    if which("lp") is None:
+        return {"ok": False, "reason": "cups-missing"}
+    try:
+        proc = _run(["lp", "-i", job, "-H", "hold" if hold else "immediate"], runner)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"ok": False, "reason": "cups-unreachable"}
+    if proc.returncode != 0:
+        return {"ok": False, "reason": "print-job-hold-failed",
+                "detail": (proc.stderr or "").strip()[:200]}
+    return {"ok": True, "reason": None, "job": job, "held": hold}
 
 
 # ---------------------------------------------------------------- scanner

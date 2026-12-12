@@ -662,6 +662,11 @@ def validate_wireguard_config(config_text, *, lang: str = "pt") -> dict:
     if not isinstance(config_text, str) or len(config_text.encode("utf-8", "ignore")) > _MAX_WG_CONFIG_BYTES:
         _err(errors, "invalid_argument", lang)
         return result
+    # A leading UTF-8 BOM (Windows editors, provider download portals)
+    # is framing, not content: without stripping it the first line is
+    # "\ufeff[Interface]" and never parses as a section header.
+    if config_text.startswith("\ufeff"):
+        config_text = config_text[1:]
 
     interface: dict[str, list[str]] | None = None
     peers: list[dict[str, list[str]]] = []
@@ -849,6 +854,10 @@ def import_wireguard_config(dest_dir, *, source_path=None, config_text=None,
         return result
     result["name"] = name
 
+    # Store the config BOM-free: wg-quick reads the stored file itself
+    # and its parser does not skip a byte order mark either.
+    if isinstance(config_text, str) and config_text.startswith("\ufeff"):
+        config_text = config_text[1:]
     validated = validate_wireguard_config(config_text, lang=lang)
     if not validated["ok"]:
         errors.extend(validated["errors"])

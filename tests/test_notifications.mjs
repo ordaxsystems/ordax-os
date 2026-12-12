@@ -250,6 +250,47 @@ test("notification runtime keeps monotonic bounded unread history", () => {
   assert.deepEqual(snapshot.disabledSources, []);
 });
 
+test("notification runtime coalesces repeats of an unread notification", () => {
+  let tick = 1000;
+  const runtime = createNotificationsRuntime({ now: () => tick += 1 });
+  const repeated = draft({ level: "warning", title: "Erro de rede" });
+
+  const first = runtime.publish(repeated);
+  runtime.publish(draft({ title: "Outra" }));
+  const refreshed = runtime.publish(repeated);
+  assert.equal(refreshed.id, first.id);
+  assert.ok(refreshed.createdAt > first.createdAt);
+  let snapshot = runtime.getSnapshot();
+  assert.equal(snapshot.entries.length, 2);
+  assert.equal(snapshot.unreadCount, 2);
+  assert.equal(snapshot.entries[0].id, first.id);
+
+  // A producer retry loop cannot flood the bounded history or evict a
+  // real notification with copies of the same unread entry.
+  runtime.publish(draft({
+    sourceId: "backup",
+    level: "error",
+    title: "Backup falhou",
+    destination: null,
+  }));
+  for (let index = 0; index < MAX_NOTIFICATIONS * 2; index += 1) {
+    runtime.publish(repeated);
+  }
+  snapshot = runtime.getSnapshot();
+  assert.equal(snapshot.entries.filter((entry) => entry.id === first.id).length, 1);
+  assert.ok(snapshot.entries.some((entry) => entry.title === "Backup falhou"));
+
+  // Once the owner has read it, a repeat is a new occurrence.
+  runtime.markRead(first.id);
+  const republished = runtime.publish(repeated);
+  assert.notEqual(republished.id, first.id);
+  snapshot = runtime.getSnapshot();
+  assert.equal(
+    snapshot.entries.filter((entry) => entry.title === "Erro de rede").length,
+    2,
+  );
+});
+
 test("notification runtime persists read state and non-destructive dismissal", () => {
   const store = memoryStore();
   let tick = 1000;

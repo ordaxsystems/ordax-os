@@ -33,6 +33,16 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertRegex(CONTRACT["busybox"]["archive_sha256"], r"^[0-9a-f]{64}$")
         self.assertFalse(CONTRACT["legacy_archive_imported"])
 
+    def test_say_tty0_mirror_is_verbose_only_so_splash_stays_clean(self):
+        # In splash mode (quiet boot) say() must not write diagnostics to
+        # tty0 over the splash; stderr/serial keep every line. rescue()
+        # zeroes SPLASH_MODE before speaking, so recovery stays visible.
+        say_body = INIT.split("say() {", 1)[1].split("}\n", 1)[0]
+        self.assertIn('test "${SPLASH_MODE:-0}" != 1', say_body)
+        self.assertIn("/dev/ttyS0", say_body)  # serial mirror unconditional
+        rescue_body = INIT.split("rescue() {", 1)[1].split("say \"ordax-initramfs: recuperacao", 1)[0]
+        self.assertIn("SPLASH_MODE=0", rescue_body)
+
     def test_fixed_initramfs_has_narrow_responsibility(self):
         self.assertFalse(CONTRACT["network_inside_fixed_initramfs"])
         self.assertFalse(CONTRACT["ssh_inside_fixed_initramfs"])

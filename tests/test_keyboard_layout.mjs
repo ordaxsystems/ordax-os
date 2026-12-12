@@ -76,3 +76,16 @@ test("native keyboard layout adapter is GET/POST bounded and validated", async (
   assert.equal(calls.at(-1).options.method, "POST");
   assert.deepEqual(JSON.parse(calls.at(-1).options.body), { layoutId: "us" });
 });
+
+test("settings UI wires apply-now so the apply endpoint is never orphaned", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const ui = await readFile(
+    new URL("../system/surface/ui/settings-overview-controls.mjs", import.meta.url),
+    "utf8",
+  );
+  // Regression: /apply + broker existed but no caller, so changing layout
+  // required rebooting the stick by hand.
+  assert.match(ui, /data-settings-keyboard-apply|dataset\.settingsKeyboardApply/);
+  assert.match(ui, /keyboardLayoutPort\.apply\(layoutId\)/);
+  assert.match(ui, /settings\.keyboard\.action\.applyNow/);
+});

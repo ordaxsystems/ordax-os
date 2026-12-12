@@ -39,6 +39,20 @@ owned_process() {
 mounted_here() {
     bb awk -v path="$RUNTIME_ROOT" '$2 == path { found=1 } END { exit !found }' /proc/mounts
 }
+# A recorded PID is only one witness. A backend whose PID record was lost
+# (or whose recorded PID was reused by an unrelated process) is still a live
+# session that start/stop must never disturb; scan for the owned executable
+# itself before declaring a leftover session dead.
+any_owned_process() {
+    for proc in /proc/[0-9]*; do
+        executable=$(bb readlink "$proc/exe" 2>/dev/null || true)
+        case "$executable" in
+            "$RUNTIME_ROOT/bin/llama-server"|"$RUNTIME_ROOT/bin/llama-server (deleted)")
+                return 0 ;;
+        esac
+    done
+    return 1
+}
 safe_file() { [ -f "$1" ] && [ ! -L "$1" ]; }
 remove_private_file() {
     if safe_file "$1"; then bb rm -f "$1"; fi
@@ -48,10 +62,29 @@ release_partial() {
     remove_private_file "$KEY_FILE"
     [ ! -L "$AUTH_DIR" ] && [ -d "$AUTH_DIR" ] && bb rmdir "$AUTH_DIR" 2>/dev/null || true
 }
+# Release a session that provably has no live owned backend: the caller must
+# have established any_owned_process is false. Removes exactly the artifacts
+# a clean stop removes (PID record, mount, ephemeral key); never kills.
+release_dead_session() {
+    remove_private_file "$PID_FILE"
+    release_partial
+}
 stop() {
     [ -d "$SERVICE_DIR" ] && [ ! -L "$SERVICE_DIR" ] || return 0
     [ "$(bb stat -c '%u:%a' "$SERVICE_DIR" 2>/dev/null)" = 0:700 ] || return 0
-    safe_file "$PID_FILE" || return 0
+    if ! safe_file "$PID_FILE"; then
+        # A session that lost its PID record used to be unreleasable: stop
+        # returned here and start declined forever, so a crashed backend
+        # stayed dead until reboot. Release its leftovers only when no
+        # owned backend is alive anywhere; an unsafe PID path or a live
+        # backend without a record is not ours to touch.
+        if [ ! -e "$PID_FILE" ] && [ ! -L "$PID_FILE" ] && ! any_owned_process; then
+            if mounted_here || [ -e "$KEY_FILE" ] || [ -L "$KEY_FILE" ]; then
+                release_partial
+            fi
+        fi
+        return 0
+    fi
     old_pid=""
     IFS= read -r old_pid <"$PID_FILE" || true
     if owned_process "$old_pid"; then
@@ -66,7 +99,12 @@ stop() {
         fi
     fi
     remove_private_file "$PID_FILE"
-    if ! owned_process "$old_pid"; then
+    # The mount and key belong to whichever session is live, not to the PID
+    # record: if a different owned backend is alive (its record was lost or
+    # this record is stale), removing them would break its authenticated
+    # inference while leaving the process running. Only release the session
+    # artifacts once no owned backend remains.
+    if ! owned_process "$old_pid" && ! any_owned_process; then
         if mounted_here; then
             bb umount "$RUNTIME_ROOT" 2>/dev/null || report "read-only mount is still busy"
         fi
@@ -119,12 +157,33 @@ start() {
             report "verified local inference already running"
             return 0
         fi
-        report "stale service ownership; declining ambiguous startup"
-        return 0
+        # The recorded process is gone. Startup used to decline here
+        # forever, so a crashed backend could only return via an external
+        # stop that nothing guarantees. A leftover is ambiguous only while
+        # some owned backend is alive; with none alive, release the dead
+        # session exactly as a clean stop would and proceed.
+        if any_owned_process; then
+            report "stale service ownership; declining ambiguous startup"
+            return 0
+        fi
+        report "previous inference session ended without release; releasing stale ownership"
+        release_dead_session
+        if [ -e "$PID_FILE" ] || [ -L "$PID_FILE" ]; then
+            report "stale service ownership; declining ambiguous startup"
+            return 0
+        fi
     fi
     if mounted_here || [ -e "$KEY_FILE" ] || [ -L "$KEY_FILE" ]; then
-        report "previous inference session not cleanly released"
-        return 0
+        if any_owned_process; then
+            report "previous inference session not cleanly released"
+            return 0
+        fi
+        report "previous inference session ended without release; releasing stale ownership"
+        release_dead_session
+        if mounted_here || [ -e "$KEY_FILE" ] || [ -L "$KEY_FILE" ]; then
+            report "previous inference session not cleanly released"
+            return 0
+        fi
     fi
     if [ ! -d "$IMAGE_DIR" ] || [ -L "$IMAGE_DIR" ] || ! safe_file "$IMAGE"; then
         report "verified runtime artifact not staged; Aura remains unavailable"

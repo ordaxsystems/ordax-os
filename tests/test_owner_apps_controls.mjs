@@ -62,6 +62,31 @@ test("without port says unavailable instead of faking", async () => {
   assert.match(status.textContent, /indisponíveis/);
 });
 
+test("photos gallery renders a thumbnail per photo and thumb click opens the editor", async () => {
+  const port = { call: async (action) => action === "photos.list"
+    ? { items: [{ id: "1", name: "IMG_2041.jpg", path: "/state/ordax/media/IMG_2041.jpg", kind: "image" },
+                { id: "2", name: "IMG_2042.jpg", path: "/state/ordax/media/IMG_2042.jpg", kind: "image" }] }
+    : { messages: [] } };
+  const mounted = mountOwnerAppsControls({ document: createDocument(), port });
+  await settle();
+  mounted.selectTab("photos");
+  await settle();
+  findAll(mounted.element, (el) => el.dataset.photosRefresh)[0].dispatch("click");
+  await settle();
+  const gallery = findAll(mounted.element, (el) => el.className === "ordax-apps-gallery")[0];
+  const thumbs = findAll(gallery, (el) => el.dataset.photoThumb);
+  assert.equal(thumbs.length, 2);
+  assert.equal(thumbs[0].tagName, "IMG");
+  assert.match(thumbs[0].src, /owner-apps-file/);
+  assert.match(thumbs[0].src, /IMG_2041\.jpg/);
+  assert.equal(thumbs[0].alt, "IMG_2041.jpg");
+  thumbs[1].dispatch("click");
+  await settle();
+  const preview = findAll(mounted.element, (el) => el.dataset.photoPreview)[0];
+  assert.ok(preview);
+  assert.match(preview.src, /IMG_2042\.jpg/);
+});
+
 test("media play streams direct host url with Range, never a blob", async () => {
   const port = { call: async (action) => action === "media.list"
     ? { items: [

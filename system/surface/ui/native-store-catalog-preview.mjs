@@ -74,6 +74,16 @@ function renderPreview(slot, catalog, t, locale) {
     extra.textContent = t("store.results.count", { count: String(result.total) });
     slot.append(extra);
   }
+  // A catalog verified days ago (offline device) must not present as fresh.
+  if (Number.isSafeInteger(result.catalogAgeSeconds) && result.catalogAgeSeconds >= 86_400) {
+    const stale = doc.createElement("p");
+    stale.className = "ordax-store-preview-warning";
+    stale.dataset.catalogStale = "true";
+    stale.textContent = t("store.catalog.stale", {
+      days: String(Math.floor(result.catalogAgeSeconds / 86_400)),
+    });
+    slot.append(stale);
+  }
   const note = doc.createElement("small");
   note.textContent = t("store.security.note");
   slot.append(note);

@@ -33,6 +33,16 @@ UUID_NAMESPACE = uuid.UUID("5e80a621-8a05-5d58-8b70-4403ec424b51")
 VOLUME_LABEL = "ORDAX-AI"
 DEFAULT_PORT = 17865
 MAX_LICENSE_BYTES = 2 << 20
+# The 180s urlopen timeout is per socket operation: a peer trickling one
+# byte per window would hold the build forever. The whole model transfer
+# also gets a total budget: a grace period plus the pinned size at a
+# minimum sustained rate. Exceeding it fails named, never hangs.
+MODEL_DOWNLOAD_GRACE_SECONDS = 180
+MODEL_DOWNLOAD_MIN_BYTES_PER_SECOND = 512 * 1024
+
+
+def model_download_budget_seconds(expected_size):
+    return MODEL_DOWNLOAD_GRACE_SECONDS + expected_size / MODEL_DOWNLOAD_MIN_BYTES_PER_SECOND
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -228,7 +238,7 @@ def _fsync_dir(path):
         os.close(fd)
 
 
-def download_exact(url, destination, expected_sha256, expected_size, *, attempts=4, opener=None, sleep=time.sleep):
+def download_exact(url, destination, expected_sha256, expected_size, *, attempts=4, opener=None, sleep=time.sleep, clock=None):
     """Download the pinned model, resuming a partial file across failures.
 
     The model is hundreds of MiB fetched at build time only. The previous
@@ -241,6 +251,9 @@ def download_exact(url, destination, expected_sha256, expected_size, *, attempts
     _require_https(url, "model download")
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
+    now = clock or time.monotonic
+    started = now()
+    budget = model_download_budget_seconds(expected_size)
     if destination.is_symlink():
         destination.unlink()
     if (
@@ -262,6 +275,7 @@ def download_exact(url, destination, expected_sha256, expected_size, *, attempts
         part.unlink()
     open_url = opener or urllib.request.urlopen
     last_error = None
+    deadline_exceeded = False
     for attempt in range(1, attempts + 1):
         offset = part.stat().st_size if part.exists() else 0
         if offset == expected_size:
@@ -283,7 +297,10 @@ def download_exact(url, destination, expected_sha256, expected_size, *, attempts
         total = offset
         try:
             with open_url(request, timeout=180) as response:
-                _require_https(response.geturl(), "model download redirect")
+                _require_https(
+                    response.geturl() if hasattr(response, "geturl") else url,
+                    "model download redirect",
+                )
                 status = getattr(response, "status", 200)
                 if offset and status == 200:
                     # Server ignored Range: restart cleanly instead of
@@ -313,11 +330,23 @@ def download_exact(url, destination, expected_sha256, expected_size, *, attempts
                         total += len(chunk)
                         if total > expected_size:
                             raise RuntimeBuildError("download exceeded exact pinned size")
+                        elapsed = now() - started
+                        if elapsed > budget:
+                            deadline_exceeded = True
+                            raise RuntimeBuildError(
+                                f"download deadline exceeded: {url}: {total}/{expected_size} "
+                                f"bytes in {elapsed:.0f}s (budget {budget:.0f}s at minimum "
+                                "sustained rate)"
+                            )
                         digest.update(chunk)
                         output.write(chunk)
                     output.flush()
                     os.fsync(output.fileno())
         except RuntimeBuildError:
+            if deadline_exceeded:
+                # A trickling peer will not become resumable progress:
+                # discard the partial instead of keeping it for resume.
+                part.unlink(missing_ok=True)
             raise
         except Exception as exc:  # transient network failure: keep .part, retry resumed
             last_error = exc

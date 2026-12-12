@@ -107,6 +107,78 @@ test("desktop clock follows time-zone changes live and system-clock jumps on the
   }
 });
 
+test("tray clock refreshes on resume after a suspend, without waiting for the frozen tick", () => {
+  const selectors = [
+    "[data-ordax-tray-clock]",
+    "[data-ordax-quick-clock]",
+    "[data-ordax-quick-date]",
+    "[data-ordax-timezone]",
+  ];
+  const nodes = Object.fromEntries(selectors.map((selector) => [selector, fakeNode()]));
+  // A suspend/resume (lid close) never toggles visibilityState and freezes
+  // timers; the browser signals the return with a document "resume" event.
+  const resumeListeners = new Set();
+  const documentObject = {
+    visibilityState: "visible",
+    addEventListener(type, listener) {
+      if (type === "resume") resumeListeners.add(listener);
+    },
+    removeEventListener(type, listener) {
+      if (type === "resume") resumeListeners.delete(listener);
+    },
+  };
+  const root = {
+    ownerDocument: documentObject,
+    querySelector: (selector) => nodes[selector] ?? null,
+  };
+  let tick = null;
+  let scheduledMs = null;
+  const clock = {
+    setTimeout: (fn, ms) => {
+      tick = fn;
+      scheduledMs = ms;
+      return 1;
+    },
+    clearTimeout: () => {
+      tick = null;
+    },
+  };
+
+  const RealDate = Date;
+  let fakeNow = new RealDate("2026-12-11T15:00:00Z").getTime(); // 12:00 America/Bahia
+  class FakeDate extends RealDate {
+    constructor(...args) {
+      super(...(args.length ? args : [fakeNow]));
+    }
+    static now() {
+      return fakeNow;
+    }
+  }
+  globalThis.Date = FakeDate;
+  try {
+    const handle = mountDesktopClock(root, null, null, clock);
+    assert.equal(nodes["[data-ordax-tray-clock]"].textContent, "12:00");
+    const frozenTick = tick;
+
+    // Three hours of suspend: the wall clock jumps, the pending one-shot
+    // is frozen with the page and never fired.
+    fakeNow += 3 * 3600_000;
+    assert.equal(nodes["[data-ordax-tray-clock]"].textContent, "12:00");
+
+    // The resume signal alone must tell the truth and re-arm a wake-up
+    // aligned to the next minute boundary from the new time.
+    for (const listener of [...resumeListeners]) listener();
+    assert.equal(nodes["[data-ordax-tray-clock]"].textContent, "15:00");
+    assert.notEqual(tick, frozenTick, "a fresh wake-up replaced the frozen one");
+    assert.ok(scheduledMs > 0 && scheduledMs <= 60_025);
+
+    handle.destroy();
+    assert.equal(resumeListeners.size, 0);
+  } finally {
+    globalThis.Date = RealDate;
+  }
+});
+
 test("no Surface copy promises automatic or manual time setting without a time port", () => {
   const promise =
     /automatic time|hora autom|heure autom|automatische.{0,12}zeit|clock sync|sincronizar.{0,12}rel[óo]gio|definir a hora|ajustar a hora|set the (system )?time/i;

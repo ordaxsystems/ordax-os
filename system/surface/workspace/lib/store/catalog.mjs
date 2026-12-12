@@ -60,12 +60,30 @@ export const packages = [
 export const catalog = [...apps, ...models, ...providers, ...agents, ...plugins, ...connectors, ...packages];
 export const findItem = (id) => catalog.find(i => i.id === id) ?? null;
 export function searchCatalog(query, kind = 'all', items = catalog) {
+    // Index the identifying fields the Store itself displays on the card,
+    // detail and compare surfaces: a term the owner can read there (model
+    // format/quantization/id/license, an agent's specialty, a plugin or
+    // package type) must find the item. Indexing only the generic fields
+    // made "GGUF", "Q4_K_M", "meta-llama" or "Apache" return zero results
+    // while the compare table showed exactly those words.
     return items.filter(i => (kind === 'all' || i.kind === kind) && matchesSearchQuery([
         i.name, i.tagline, i.description, i.developer, kindMeta[i.kind].label, ...i.tags,
         ...('category' in i ? [i.category] : []),
         ...('capabilities' in i ? i.capabilities : []),
         ...('provides' in i ? i.provides : []),
         ...('tasks' in i ? i.tasks : []),
+        ...('family' in i ? [i.family] : []),
+        ...('variant' in i ? [i.variant] : []),
+        ...('modelId' in i ? [i.modelId] : []),
+        ...('format' in i ? [i.format] : []),
+        ...('quantization' in i ? [i.quantization] : []),
+        ...('license' in i ? [i.license] : []),
+        ...('languages' in i ? i.languages : []),
+        ...('specialty' in i ? [i.specialty] : []),
+        ...('pluginType' in i ? [i.pluginType] : []),
+        ...('compatibleApps' in i ? i.compatibleApps : []),
+        ...('packageType' in i ? [i.packageType] : []),
+        ...('service' in i ? [i.service] : []),
     ].join(' '), query));
 }
 /** Platform labels for apps/connectors; never claims availability. */

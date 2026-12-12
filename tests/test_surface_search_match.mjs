@@ -10,7 +10,7 @@ test('shared search rule folds accents and case in the given locale', () => {
   assert.equal(foldSearchText('  Configurações  '), 'configuracoes');
   assert.equal(matchesSearchQuery('Espaços', 'espacos'), true);
   assert.equal(matchesSearchQuery('ESPAÇOS', 'espaços'), true);
-  assert.equal(matchesSearchQuery('Straße', 'STRASSE', 'de-DE'), false);
+  assert.equal(matchesSearchQuery('Straße', 'STRASSE', 'de-DE'), true);
 });
 
 test('every query token must match, in any order, with any spacing', () => {
@@ -65,4 +65,29 @@ test('mounted search surfaces use the shared rule, not a local copy', async () =
       `${path} must not keep a local accent-folding copy`,
     );
   }
+});
+
+test('search folds non-decomposing letters and the Turkish dotless i', () => {
+  // Letters that never decompose in NFD match the transliteration an
+  // owner types — on the on-screen keyboard they may have no key at all.
+  assert.equal(matchesSearchQuery('Straße', 'strasse', 'de-DE'), true);
+  assert.equal(matchesSearchQuery('Æther', 'aether', 'en-US'), true);
+  assert.equal(matchesSearchQuery('Œuvre', 'oeuvre', 'fr-FR'), true);
+  assert.equal(matchesSearchQuery('Łódź', 'lodz', 'pl-PL'), true);
+  assert.equal(matchesSearchQuery('Smørrebrød', 'smorrebrod', 'da-DK'), true);
+  assert.equal(matchesSearchQuery('Þór', 'thor', 'is-IS'), true);
+  // In a tr locale a capital I lowercases to dotless ı on the title side
+  // while the typed query keeps its dotted i; both sides fold to i.
+  assert.equal(matchesSearchQuery('İstanbul', 'istanbul', 'tr-TR'), true);
+  assert.equal(matchesSearchQuery('Işık', 'isik', 'tr-TR'), true);
+  assert.equal(foldSearchText('Straße', 'de-DE'), 'strasse');
+  // The Store filter rides the same rule.
+  const entries = [
+    { appId: 'strasse', title: 'Straße', state: 'available' },
+    { appId: 'notes', title: 'Notas', state: 'available' },
+  ];
+  assert.deepEqual(
+    filterStoreEntries(entries, 'discover', 'strasse', 'de-DE').map((e) => e.appId),
+    ['strasse'],
+  );
 });

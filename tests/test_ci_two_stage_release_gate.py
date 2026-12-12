@@ -164,6 +164,24 @@ class ReleaseCandidateGateTests(unittest.TestCase):
         self.assertIn("if: ${{ github.event_name == 'workflow_dispatch' }}", text)
         self.assertNotIn("github.event_name == 'pull_request' && !github.event.pull_request.draft", text)
 
+    def test_foundation_installs_the_declared_go_toolchain(self):
+        # The full Foundation suite shells out to `go build` (runtime
+        # component release v2 CLI e2e) and every go.mod declares
+        # go 1.27.0. Without a setup-go step the job depends on the
+        # runner image's Go and GOTOOLCHAIN=auto downloads the declared
+        # toolchain inside the test's subprocess timeout, failing
+        # intermittently. Pin the install to the module's go.mod, the
+        # same treatment area-tests already gives this test.
+        foundation = (ROOT / "foundation.yml").read_text(encoding="utf-8")
+        self.assertIn(
+            "actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e",
+            foundation,
+        )
+        self.assertIn(
+            "go-version-file: tools/runtime-component-channel/go.mod",
+            foundation,
+        )
+
     def test_test_only_deltas_do_not_queue_media_esp_or_local_ai_builds(self):
         # A test-only change never changes the physical-media, ESP or AI
         # producer inputs. Foundation must still validate those exact tests.

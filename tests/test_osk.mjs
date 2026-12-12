@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
   applyOskKey,
   attachOnScreenKeyboard,
+  createOskKeyRepeater,
   isOskField,
   oskRows,
   oskScrollDelta,
+  revealOskField,
 } from "../system/surface/ui/osk.mjs";
 
 function fakeField(value = "", type = "password") {
@@ -110,6 +113,66 @@ test("osk rolagem mantém o campo visível atrás do painel em tela baixa", () =
   assert.equal(oskScrollDelta(900, 1080, 280), 108);
 });
 
+function fakeRevealField(bottom, { afterCenter = null, withScrollIntoView = true } = {}) {
+  const field = {
+    rect: { bottom },
+    centerCalls: 0,
+    getBoundingClientRect() { return this.rect; },
+  };
+  if (withScrollIntoView) {
+    field.scrollIntoView = () => {
+      field.centerCalls += 1;
+      if (afterCenter !== null) field.rect = { bottom: afterCenter };
+    };
+  }
+  return field;
+}
+
+function fakeView(innerHeight = 600) {
+  const scrolled = [];
+  return {
+    innerHeight,
+    scrolled,
+    scrollBy(x, y) { scrolled.push([x, y]); },
+  };
+}
+
+test("osk revelar campo: já visível não rola nada", () => {
+  const field = fakeRevealField(200);
+  const view = fakeView(600);
+  assert.equal(revealOskField(field, 280, view), 0);
+  assert.equal(field.centerCalls, 0);
+  assert.deepEqual(view.scrolled, []);
+});
+
+test("osk revelar campo: ancestral rolável tira o campo de trás do painel", () => {
+  // Desktop: body overflow:hidden (a janela não rola) e o campo mora num
+  // painel overflow:auto — scrollIntoView centraliza e a janela nem mexe.
+  const field = fakeRevealField(500, { afterCenter: 200 });
+  const view = fakeView(600);
+  assert.equal(revealOskField(field, 280, view), 0);
+  assert.equal(field.centerCalls, 1);
+  assert.deepEqual(view.scrolled, []);
+});
+
+test("osk revelar campo: sem scrollIntoView, a janela rola o delta inteiro", () => {
+  const field = fakeRevealField(500, { withScrollIntoView: false });
+  const view = fakeView(600);
+  assert.equal(revealOskField(field, 280, view), 188);
+  assert.deepEqual(view.scrolled, [[0, 188]]);
+});
+
+test("osk revelar campo: ancestral no limite, a janela rola só o restante", () => {
+  const stuck = fakeRevealField(500, { afterCenter: 500 });
+  const viewA = fakeView(600);
+  assert.equal(revealOskField(stuck, 280, viewA), 188);
+  assert.deepEqual(viewA.scrolled, [[0, 188]]);
+  const partial = fakeRevealField(500, { afterCenter: 450 });
+  const viewB = fakeView(600);
+  assert.equal(revealOskField(partial, 280, viewB), 138);
+  assert.deepEqual(viewB.scrolled, [[0, 138]]);
+});
+
 test("attach instala uma vez por documento", () => {
   const listeners = {};
   const doc = {
@@ -119,6 +182,60 @@ test("attach instala uma vez por documento", () => {
   assert.equal(attachOnScreenKeyboard(doc), false);
   assert.equal(typeof listeners.focusin, "function");
   assert.equal(typeof listeners.focusout, "function");
+});
+
+test("osk enter submete o formulário como o Enter físico", () => {
+  const field = fakeField("123456");
+  let submitted = 0;
+  field.form = { requestSubmit() { submitted += 1; } };
+  assert.equal(applyOskKey(field, "Enter"), true);
+  assert.equal(submitted, 1);
+  assert.deepEqual(field.events.map((e) => e.type), ["keydown", "keyup"]);
+  // Handler que veta no keydown continua vetando a submissão.
+  const vetoed = fakeField("123456");
+  vetoed.form = { requestSubmit() { submitted += 1; } };
+  vetoed.dispatchEvent = (event) => {
+    vetoed.events.push(event);
+    if (event.type === "keydown") event.defaultPrevented = true;
+    return true;
+  };
+  applyOskKey(vetoed, "Enter");
+  assert.equal(submitted, 1);
+});
+
+test("osk em campo number recusa letra sem apagar o número", () => {
+  const field = fakeField("12", "number");
+  assert.equal(applyOskKey(field, "a"), false);
+  assert.equal(field.value, "12");
+  assert.equal(applyOskKey(field, "."), true);
+  assert.equal(applyOskKey(field, "."), false);
+  assert.equal(applyOskKey(field, "5"), true);
+  assert.equal(field.value, "12.5");
+});
+
+test("osk segurar a tecla repete após a pausa e para no stop", () => {
+  let applied = 0;
+  const pending = new Map();
+  let nextId = 1;
+  const timers = {
+    setTimeout(fn, ms) { const id = nextId++; pending.set(id, { fn, ms, repeat: false }); return id; },
+    clearTimeout(id) { pending.delete(id); },
+    setInterval(fn, ms) { const id = nextId++; pending.set(id, { fn, ms, repeat: true }); return id; },
+    clearInterval(id) { pending.delete(id); },
+  };
+  const repeater = createOskKeyRepeater(() => { applied += 1; }, timers);
+  repeater.start();
+  assert.equal(applied, 1);
+  const [delay] = [...pending.values()];
+  assert.equal(delay.ms, 450);
+  delay.fn();
+  const [repeat] = [...pending.values()].filter((t) => t.repeat);
+  assert.equal(repeat.ms, 60);
+  repeat.fn(); repeat.fn();
+  assert.equal(applied, 3);
+  repeater.stop();
+  assert.equal([...pending.values()].filter((t) => t.repeat).length, 0);
+  assert.equal(repeater.active, false);
 });
 
 test("osk backspace apaga o grafema inteiro, não metade dele", () => {

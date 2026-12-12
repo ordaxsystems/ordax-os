@@ -277,6 +277,36 @@ test("workspace host ports expose fileSearch only when provided, validated", asy
   );
 });
 
+test("store save degrades under quota instead of losing persistence", () => {
+  let stored = null;
+  const storage = {
+    getItem: () => stored,
+    setItem: (_key, value) => {
+      if (value.length > 20000) {
+        const error = new Error("quota");
+        error.name = "QuotaExceededError";
+        throw error;
+      }
+      stored = value;
+    },
+  };
+  const entries = Array.from({ length: 20 }, (_, i) => ({
+    path: `/nota${i}.txt`, name: `nota${i}.txt`, kind: "file",
+    size: 8000, modifiedAt: 1000, text: "x".repeat(8000),
+  }));
+  const store = createNativeFileSearchStore({ localStorage: storage });
+  assert.equal(store.save(entries), true);
+  const reloaded = createNativeFileSearchStore({ localStorage: storage }).load();
+  assert.equal(reloaded.length, 20);
+  assert.ok(reloaded.every((entry) => entry.text.length <= 1024));
+  // Even name-only failing is an honest false, never a throw.
+  const full = createNativeFileSearchStore({ localStorage: {
+    getItem: () => null,
+    setItem: () => { throw new Error("quota"); },
+  } });
+  assert.equal(full.save(entries), false);
+});
+
 test("JSON/YAML credential values never enter the index or snippet", async () => {
   const tree = {
     "/": { kind: "directory" },

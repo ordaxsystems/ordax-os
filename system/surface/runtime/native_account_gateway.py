@@ -19,6 +19,8 @@ import re
 import stat
 import threading
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from http.cookies import SimpleCookie
 from typing import Mapping
 from urllib.error import HTTPError, URLError
@@ -137,6 +139,36 @@ def _cookie_header(cookies: Mapping[str, str]) -> str:
     return "; ".join(f"{name}={cookies[name]}" for name in sorted(cookies))
 
 
+def _cookie_deletion_requested(morsel) -> bool:
+    """True when the Set-Cookie carries an RFC 6265 removal instruction.
+
+    Servers end a session with ``Max-Age=0``/negative or an ``Expires`` in
+    the past, often with a placeholder value (``ordax_refresh=deleted``).
+    Honouring only the literal ``Max-Age=0`` kept a revoked session alive:
+    the dead cookie stayed in memory, was mirrored to the kernel hot
+    session and kept being sent on every request.
+    """
+    max_age = morsel["max-age"]
+    if max_age:
+        try:
+            if int(max_age) <= 0:
+                return True
+        except ValueError:
+            pass  # An unparsable Max-Age is ignored, per RFC 6265.
+    expires = morsel["expires"]
+    if expires:
+        try:
+            moment = parsedate_to_datetime(expires)
+        except (TypeError, ValueError):
+            moment = None
+        if moment is not None:
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            if moment <= datetime.now(timezone.utc):
+                return True
+    return False
+
+
 def _parse_set_cookies(values: tuple[str, ...], existing: Mapping[str, str]) -> dict[str, str]:
     next_cookies = dict(existing)
     for raw in values:
@@ -149,8 +181,7 @@ def _parse_set_cookies(values: tuple[str, ...], existing: Mapping[str, str]) -> 
             morsel = parsed.get(name)
             if morsel is None:
                 continue
-            max_age = morsel["max-age"]
-            if max_age == "0" or not morsel.value:
+            if _cookie_deletion_requested(morsel) or not morsel.value:
                 next_cookies.pop(name, None)
                 continue
             if not COOKIE_VALUE_RE.fullmatch(morsel.value):
@@ -332,28 +363,51 @@ class NativeAccountGateway:
     def session(self) -> GatewayReply:
         with self._lock:
             reply = self._request("GET", "/auth/session")
-            if self._vault is not None and reply.status == 200:
+            if reply.status == 200:
                 try:
                     proof = verified_account_session_reply(reply, allow_anonymous=True)
                 except NativeAccountGatewayError:
                     return reply
                 if proof["authenticated"]:
-                    self._vault_confirmed = True
-                    try:
-                        self._vault.save(self._cookies)
-                    except (AccountVaultError, OSError, ValueError):
-                        self._vault.lock()
+                    if self._vault is not None:
+                        self._vault_confirmed = True
+                        try:
+                            self._vault.save(self._cookies)
+                        except (AccountVaultError, OSError, ValueError):
+                            self._vault.lock()
                 elif proof.get("provider") not in ("unconfigured", "gated"):
-                    self._vault_confirmed = False
+                    # The server says this session is over (expired or
+                    # revoked): erase it everywhere, like logout does.
+                    # Clearing only the vault left the dead cookies in
+                    # memory and in the kernel hot session, so the host
+                    # kept presenting a session the server had ended.
                     try:
-                        self._vault.clear()
+                        self._erase_local_account_session()
                     except (AccountVaultError, OSError, ValueError):
                         pass
             return reply
 
+    def _begin_fresh_authentication(self) -> None:
+        """Drop the previous identity's session before an authentication attempt.
+
+        A login/registration request must go out anonymous and the reply's
+        cookies must become the whole new jar. Merging the reply into the
+        previous account's jar produced a mixed session (new access cookie,
+        previous account's refresh cookie) that silently restored the old
+        account once the new access cookie expired. The encrypted vault is
+        deliberately NOT cleared here: an attempt is not authority to destroy
+        persisted refresh material. The vault is only overwritten after
+        session() verifies the new identity, or cleared by explicit logout,
+        local credential removal or verified server revocation.
+        """
+        self._vault_confirmed = False
+        if self._cookies:
+            self._cookies = {}
+            self._sync_hot_session()
+
     def login(self, email: str, password: str) -> GatewayReply:
         with self._lock:
-            self._vault_confirmed = False
+            self._begin_fresh_authentication()
             payload = urlencode({"email": email, "password": password}).encode("utf-8")
             return self._request(
                 "POST",
@@ -370,7 +424,7 @@ class NativeAccountGateway:
         if legal_accepted is not True:
             raise NativeAccountGatewayError("legal-acceptance-required")
         with self._lock:
-            self._vault_confirmed = False
+            self._begin_fresh_authentication()
             payload = urlencode({
                 "email": email,
                 "password": password,

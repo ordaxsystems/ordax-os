@@ -8,6 +8,7 @@ STATE_DIR=/state/network
 WPA_CONF=$STATE_DIR/wpa.conf
 CANDIDATE_CONF=$STATE_DIR/wpa.conf.candidate.$$
 SCAN_FILE=/run/ordax-wifi-scan.tsv
+SCAN_RAW_FILE=/run/ordax-wifi-scan.raw
 SSID_FILE=/run/ordax-wifi-ssids
 WPA_CTRL_DIR=/run/ordax-wpa-supplicant
 WPA_PID_FILE=/run/ordax-wpa-supplicant.pid
@@ -161,6 +162,7 @@ apply_regdomain() {
     return 0
 }
 
+wifi_rfkill_blocked=0
 ensure_radio_unblocked() {
     # Detect soft/hard rfkill on any Wi-Fi phy and try one unblock.
     # Fail-soft: a hard switch stays blocked and is named, never hidden.
@@ -182,6 +184,7 @@ ensure_radio_unblocked() {
             value=$(cat "$node/$kind" 2>/dev/null || true)
             if [ "$value" = 1 ]; then
                 echo "ordax-network: Wi-Fi bloqueado por rfkill ($kind); verifique a chave fisica" >&2
+                wifi_rfkill_blocked=1
                 write_network_status rfkill-blocked "$kind" || true
                 return 1
             fi
@@ -330,9 +333,15 @@ ensure_radio_unblocked || true
 # Pure module discovery: do not claim a network, ask for credentials or probe Git.
 [ "$hardware_only" -eq 1 ] && exit 0
 write_network_status no-ip startup || true
+# The rfkill verdict must survive the generic startup status: a blocked
+# radio is the actionable diagnosis, "no-ip" hides it. A wired success
+# later overwrites it through finish_network as usual.
+if [ "$wifi_rfkill_blocked" -eq 1 ]; then
+    write_network_status rfkill-blocked wifi || true
+fi
 
 cleanup_runtime_files() {
-    rm -f "$CANDIDATE_CONF" "$SCAN_FILE" "$SSID_FILE"
+    rm -f "$CANDIDATE_CONF" "$SCAN_FILE" "$SCAN_RAW_FILE" "$SSID_FILE"
 }
 trap cleanup_runtime_files EXIT
 
@@ -613,6 +622,12 @@ require_wifi_tools() {
     done
 }
 
+if [ "$wifi_rfkill_blocked" -eq 1 ]; then
+    echo "ordax-network: Wi-Fi bloqueado por rfkill; verifique a chave fisica do notebook" >&2
+    write_network_status rfkill-blocked wifi || true
+    exit 1
+fi
+
 require_wifi_tools || exit 1
 ip link set "$wifi" up >/dev/null 2>&1 || true
 
@@ -766,11 +781,53 @@ if [ "$force_choose" -eq 0 ] && [ -s "$WPA_CONF" ]; then
     esac
 fi
 
+decode_ssid_escaped() {
+    # iw prints every non-printable SSID byte (and the backslash
+    # itself) as \xNN, so "Casa Joao" with an accented a arrives as
+    # 'Casa Jo\xc3\xa3o'. Using that text as the SSID derives the PSK
+    # for a network that does not exist: authentication can never
+    # succeed and the owner is told to check the password. Decode the
+    # escapes back to the exact SSID bytes on stdout.
+    decode_rest=$1
+    while [ -n "$decode_rest" ]; do
+        case "$decode_rest" in
+            \\x[0-9a-fA-F][0-9a-fA-F]*)
+                decode_hex=$(printf '%.2s' "${decode_rest#??}")
+                printf "\\$(printf '%03o' "$((0x$decode_hex))")"
+                decode_rest=${decode_rest#????}
+                ;;
+            *)
+                decode_char=${decode_rest%"${decode_rest#?}"}
+                printf '%s' "$decode_char"
+                decode_rest=${decode_rest#?}
+                ;;
+        esac
+    done
+}
+
+ssid_hex_escaped() {
+    # Exact SSID bytes as hex for the wpa_supplicant ssid= line: the
+    # unquoted hex form needs no quoting, so SSIDs containing quotes,
+    # backslashes or edge spaces survive verbatim (the host reads the
+    # hex form back in decode_wpa_ssid_line).
+    decode_ssid_escaped "$1" |
+        /bin/busybox od -An -tx1 2>/dev/null |
+        /bin/busybox tr -d ' \n'
+}
+
 scan_secure_networks() {
-    iw dev "$wifi" scan 2>/dev/null | awk '
+    # Bounded and retried, like the Surface broker: a wedged driver
+    # must not hang the boot forever, and a transient busy/empty scan
+    # (radio still settling after module load) must not be reported
+    # as "no network exists".
+    scan_attempt=1
+    : > "$SCAN_FILE"
+    while [ "$scan_attempt" -le 3 ]; do
+        ip link set "$wifi" up >/dev/null 2>&1 || true
+        if /bin/busybox timeout -k 1 15 iw dev "$wifi" scan > "$SCAN_RAW_FILE" 2>/dev/null; then
+            awk '
         function remember() {
             if (ssid != "" && secure) {
-                gsub(/\t/, " ", ssid)
                 if (!(ssid in best) || signal > best[ssid]) {
                     best[ssid] = signal
                 }
@@ -824,7 +881,16 @@ scan_secure_networks() {
                 printf "%d\t%s\n", signals[i], names[i]
             }
         }
-    ' > "$SCAN_FILE"
+            ' "$SCAN_RAW_FILE" > "$SCAN_FILE"
+            [ -s "$SCAN_FILE" ] && break
+        else
+            echo "ordax-network: varredura Wi-Fi falhou (tentativa $scan_attempt/3); repetindo" >&2
+            : > "$SCAN_FILE"
+        fi
+        scan_attempt=$((scan_attempt + 1))
+        [ "$scan_attempt" -le 3 ] && sleep 1
+    done
+    rm -f "$SCAN_RAW_FILE"
 
     : > "$SSID_FILE"
     while IFS="$(printf '\t')" read -r signal name; do
@@ -843,9 +909,9 @@ choose_scanned_ssid() {
     index=1
     while IFS="$(printf '\t')" read -r signal name; do
         if [ "$index" -eq 1 ]; then
-            printf '  %d) %s (%s dBm) [melhor sinal]\n' "$index" "$name" "$signal"
+            printf '  %d) %s (%s dBm) [melhor sinal]\n' "$index" "$(decode_ssid_escaped "$name")" "$signal"
         else
-            printf '  %d) %s (%s dBm)\n' "$index" "$name" "$signal"
+            printf '  %d) %s (%s dBm)\n' "$index" "$(decode_ssid_escaped "$name")" "$signal"
         fi
         index=$((index + 1))
     done < "$SCAN_FILE"
@@ -934,7 +1000,7 @@ while [ "$setup_attempt" -le "$WIFI_SETUP_ATTEMPTS" ]; do
         echo "ordax-network: nenhuma rede WPA/WPA2 utilizavel foi encontrada" >&2
         exit 1
     fi
-    ssid=$selected_ssid
+    ssid=$(decode_ssid_escaped "$selected_ssid")
     echo "ordax-network: rede selecionada: $ssid"
     printf 'Senha WPA/WPA2: '
     read_password_with_feedback
@@ -954,6 +1020,7 @@ while [ "$setup_attempt" -le "$WIFI_SETUP_ATTEMPTS" ]; do
     fi
 
     umask 077
+    ssid_hex=$(ssid_hex_escaped "$selected_ssid")
     if [ "$raw_psk" -eq 1 ]; then
         # 64 hex digits are the raw PSK: wpa_passphrase would refuse or
         # re-derive it. Write the candidate directly, SSID hex-encoded.
@@ -968,7 +1035,10 @@ while [ "$setup_attempt" -le "$WIFI_SETUP_ATTEMPTS" ]; do
             force_choose=1
             continue
         fi
-    elif ! wpa_passphrase "$ssid" "$password" | sed '/^[[:space:]]*#psk=/d' > "$CANDIDATE_CONF"; then
+    elif [ -z "$ssid_hex" ] ||
+       ! wpa_passphrase "$ssid" "$password" |
+           sed -e '/^[[:space:]]*#psk=/d' \
+               -e "s/^[[:space:]]*ssid=.*/    ssid=$ssid_hex/" > "$CANDIDATE_CONF"; then
         unset password
         rm -f "$CANDIDATE_CONF"
         echo "ordax-network: nao foi possivel preparar a credencial; tente novamente" >&2

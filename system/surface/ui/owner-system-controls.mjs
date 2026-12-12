@@ -27,7 +27,13 @@ export function mountOwnerSystemControls(container, {
   ports = null,
   translate = fallbackTranslate,
   group = "system",
+  activation = null,
 } = {}) {
+  // Destination opening is the app-activation port's job; without it the
+  // notifications card simply has no open action (never a dead button).
+  const activationPort = activation && typeof activation.publish === "function"
+    ? activation
+    : null;
   if (!container || !documentObject) throw new TypeError("Owner system controls require a container and document");
   const t = translate;
   let destroyed = false;
@@ -184,6 +190,40 @@ export function mountOwnerSystemControls(container, {
         });
         items(c, entries.map((entry) => {
           const row = [span(`${entry.title ?? ""} — ${entry.message ?? ""}`)];
+          if (entry.destination && activationPort) {
+            const open = documentObject.createElement("button");
+            open.type = "button";
+            open.textContent = t("ownerSystem.notificationsOpen");
+            open.dataset.ownerAction = "notification-open";
+            open.dataset.ownerId = entry.id;
+            const openHandler = () => {
+              try {
+                activationPort.publish(entry.destination);
+                if (typeof ports.notifications.markRead === "function") {
+                  void run(c, () => ports.notifications.markRead(entry.id), show);
+                }
+              } catch (error) {
+                c.status.textContent = t("ownerSystem.failed", { reason: error?.message ?? "?" });
+              }
+            };
+            open.addEventListener("click", openHandler);
+            cleanups.push(() => open.removeEventListener("click", openHandler));
+            row.push(open);
+          }
+          // Per-entry mark-read: the host/store have always supported
+          // marking ONE saved notification read; without this button the
+          // only choices were mark-all or dismiss (losing the entry).
+          if (!entry.read) {
+            const mark = documentObject.createElement("button");
+            mark.type = "button";
+            mark.textContent = t("ownerSystem.notificationsMarkOneRead");
+            mark.dataset.ownerAction = "notification-mark-read";
+            mark.dataset.ownerId = entry.id;
+            const markHandler = () => void run(c, () => ports.notifications.markRead(entry.id), show);
+            mark.addEventListener("click", markHandler);
+            cleanups.push(() => mark.removeEventListener("click", markHandler));
+            row.push(mark);
+          }
           const b = documentObject.createElement("button");
           b.type = "button";
           b.textContent = t("ownerSystem.notificationsDismiss");
@@ -207,13 +247,42 @@ export function mountOwnerSystemControls(container, {
     const devices = card("devices", "ownerSystem.devices");
     if (!ports?.devices) unavailable(devices);
     else {
+      const refresh = () => run(devices, () => ports.devices.read(), show);
+      const rowButton = (labelId, dataset, onClick) => {
+        const b = documentObject.createElement("button");
+        b.type = "button"; b.textContent = t(labelId);
+        for (const [k, v] of Object.entries(dataset)) b.dataset[k] = v;
+        const handler = () => { void onClick(b); };
+        b.addEventListener("click", handler);
+        cleanups.push(() => b.removeEventListener("click", handler));
+        return b;
+      };
       const show = (r) => {
         const printers = r?.printers?.printers ?? [];
         const scanners = r?.scanners?.scanners ?? [];
         const disks = r?.disks?.disks ?? [];
         devices.status.textContent = t("ownerSystem.devicesSummary", { printers: printers.length, disks: disks.length });
         items(devices, [
-          ...printers.map((p) => `${p.name} · ${p.state ?? ""}`),
+          ...printers.map((p) => {
+            const row = [span(`${p.name}${p.name === r?.printers?.defaultPrinter ? " ●" : ""} · ${p.enabled === false ? t("ownerSystem.printerPaused") : (p.state ?? "")}`)];
+            if (typeof ports.devices.printerQueue === "function") {
+              const act = p.enabled === false ? "resume" : "pause";
+              row.push(rowButton(p.enabled === false ? "ownerSystem.printerResume" : "ownerSystem.printerPause",
+                { ownerAction: `printer-${act}`, ownerName: p.name },
+                () => run(devices, () => ports.devices.printerQueue(p.name, act), refresh)));
+              if (p.name !== r?.printers?.defaultPrinter) {
+                row.push(rowButton("ownerSystem.printerDefault", { ownerAction: "printer-default", ownerName: p.name },
+                  () => run(devices, () => ports.devices.printerQueue(p.name, "set-default"), refresh)));
+              }
+              let armed = false;
+              row.push(rowButton("ownerSystem.printerRemove", { ownerAction: "printer-remove", ownerName: p.name },
+                (b) => {
+                  if (!armed) { armed = true; b.textContent = t("ownerSystem.printerRemoveConfirm"); return; }
+                  return run(devices, () => ports.devices.printerQueue(p.name, "remove"), refresh);
+                }));
+            }
+            return row;
+          }),
           ...(r?.printers?.guidance ? [r.printers.guidance] : []),
           ...scanners.map((s) => `${s.model ?? s.id}`),
           ...(r?.scanners?.guidance && !scanners.length ? [r.scanners.guidance] : []),
@@ -221,9 +290,36 @@ export function mountOwnerSystemControls(container, {
         ]);
       };
       button(devices.actions, "ownerSystem.refresh", { ownerAction: "devices-refresh" }, () => run(devices, () => ports.devices.read(), show));
+      if (typeof ports.devices.printerJobs === "function") {
+        const showJobs = () => run(devices, () => ports.devices.printerJobs(), (r) => {
+          const jobs = r?.jobs ?? [];
+          devices.status.textContent = jobs.length ? "" : t("ownerSystem.printerJobsEmpty");
+          items(devices, jobs.map((job) => {
+            const row = [span(`${job.id} ${job.detail ?? ""}`.trim())];
+            if (typeof ports.devices.holdPrintJob === "function") {
+              row.push(rowButton("ownerSystem.printerHold", { ownerAction: "printer-hold", ownerId: job.id },
+                () => run(devices, () => ports.devices.holdPrintJob(job.id, true), showJobs)));
+              row.push(rowButton("ownerSystem.printerRelease", { ownerAction: "printer-release", ownerId: job.id },
+                () => run(devices, () => ports.devices.holdPrintJob(job.id, false), showJobs)));
+            }
+            if (typeof ports.devices.cancelPrintJob === "function") {
+              row.push(rowButton("ownerSystem.printerCancel", { ownerAction: "printer-cancel", ownerId: job.id },
+                () => run(devices, () => ports.devices.cancelPrintJob(job.id), showJobs)));
+            }
+            return row;
+          }));
+        });
+        button(devices.actions, "ownerSystem.printerQueue", { ownerAction: "printer-queue" }, showJobs);
+      }
       const printField = input(devices.actions, "ownerSystem.printPlaceholder", { ownerInput: "print-text" });
       button(devices.actions, "ownerSystem.print", { ownerAction: "print" }, () =>
         run(devices, () => ports.devices.printText(printField.value), () => { devices.status.textContent = t("ownerSystem.done"); }));
+      if (typeof ports.devices.scanDocument === "function") {
+        button(devices.actions, "ownerSystem.scan", { ownerAction: "scan" }, () =>
+          run(devices, () => ports.devices.scanDocument(), (r) => {
+            devices.status.textContent = r?.path ?? t("ownerSystem.done");
+          }));
+      }
       const planField = input(devices.actions, "ownerSystem.installerPlaceholder", { ownerInput: "installer-device" });
       button(devices.actions, "ownerSystem.installerPlan", { ownerAction: "installer-plan" }, () =>
         run(devices, () => ports.devices.installerPlan(planField.value.trim()), (r) => {
@@ -407,7 +503,27 @@ export function mountOwnerSystemControls(container, {
         const list = r?.routines ?? [];
         routines.status.textContent = list.length ? "" : t("ownerSystem.routinesEmpty");
         items(routines, list.map((routine) => {
-          const row = [span(`${routine.name ?? routine.id} · ${routine.time ?? ""}`)];
+          // The host records last_run_date/last_result on every run; surface
+          // them instead of leaving the owner blind to failures.
+          let label = `${routine.name ?? routine.id} · ${routine.time ?? ""}`;
+          if (routine.enabled === false) label += ` · ${t("ownerSystem.routinePaused")}`;
+          if (routine.last_result) {
+            label += ` · ${routine.last_result.ok
+              ? t("ownerSystem.routineLastOk", { date: routine.last_run_date ?? "" })
+              : t("ownerSystem.routineLastFailed", { reason: routine.last_result.reason ?? "?" })}`;
+          }
+          const row = [span(label)];
+          const toggle = documentObject.createElement("button");
+          toggle.type = "button";
+          toggle.textContent = t(routine.enabled === false ? "ownerSystem.routineResume" : "ownerSystem.routinePause");
+          toggle.dataset.ownerAction = "routine-toggle";
+          toggle.dataset.ownerId = routine.id;
+          const toggleHandler = () => void run(routines,
+            () => ports.routines.upsert({ ...routine, enabled: routine.enabled === false }),
+            () => run(routines, () => ports.routines.list(), show));
+          toggle.addEventListener("click", toggleHandler);
+          cleanups.push(() => toggle.removeEventListener("click", toggleHandler));
+          row.push(toggle);
           const b = documentObject.createElement("button");
           b.type = "button";
           b.textContent = t("ownerSystem.accountRemove");
@@ -424,17 +540,36 @@ export function mountOwnerSystemControls(container, {
       const name = input(routines.actions, "ownerSystem.routineName", { ownerInput: "routine-name" });
       const time = input(routines.actions, "ownerSystem.routineName", { ownerInput: "routine-time" }, "time");
       const text = input(routines.actions, "ownerSystem.routineText", { ownerInput: "routine-text" });
-      button(routines.actions, "ownerSystem.routineAdd", { ownerAction: "routine-add" }, () =>
-        run(routines, () => ports.routines.upsert({
+      button(routines.actions, "ownerSystem.routineAdd", { ownerAction: "routine-add" }, () => {
+        // A spoken routine with no text is a dead entry the host accepts;
+        // refuse here by name instead of creating it.
+        if (!text.value.trim()) {
+          routines.status.textContent = t("ownerSystem.routineTextRequired");
+          return;
+        }
+        return run(routines, () => ports.routines.upsert({
           id: `routine-${Date.now().toString(36)}`,
           name: name.value.trim() || text.value.trim(),
           enabled: true,
           time: time.value || "08:00",
           days: null,
           action: { type: "speak", text: text.value.trim() },
-        }), () => run(routines, () => ports.routines.list(), show)));
+        }), () => run(routines, () => ports.routines.list(), show));
+      });
       button(routines.actions, "ownerSystem.routineRunDue", { ownerAction: "routine-run-due" }, () =>
-        run(routines, () => ports.routines.runDue(), () => { routines.status.textContent = t("ownerSystem.done"); }));
+        run(routines, () => ports.routines.runDue(), (result) => {
+          const ran = result?.ran ?? [];
+          const failed = ran.filter((entry) => entry?.result && entry.result.ok === false).length;
+          const summary = ran.length
+            ? t("ownerSystem.routineRunSummary", { ran: ran.length, failed })
+            : t("ownerSystem.routineRanNone");
+          // Refresh the list (fresh last_result), then restore the summary:
+          // show() clears the status line, so set it after the refresh.
+          void run(routines, () => ports.routines.list(), (r) => {
+            show(r);
+            routines.status.textContent = summary;
+          });
+        }));
       void run(routines, () => ports.routines.list(), show);
     }
   }

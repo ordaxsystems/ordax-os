@@ -56,6 +56,7 @@ test("owner ports call the previously orphan host endpoints", async () => {
   await ports.localAccounts.list();
   await ports.localAccounts.create("Ana", "1234");
   await ports.notifications.snapshot();
+  await ports.notifications.markRead("n1");
   await ports.notifications.markAllRead();
   await ports.routines.list();
   await ports.routines.upsert({ id: "r1", action: { type: "speak", text: "oi" } });
@@ -68,6 +69,8 @@ test("owner ports call the previously orphan host endpoints", async () => {
     "/__ordax/native/owner-wireguard", "/__ordax/native/owner-local-accounts",
     "/__ordax/native/owner-notifications", "/__ordax/native/routines",
   ]) assert.ok(paths.includes(expected), expected);
+  // Per-entry mark-read reaches the host action, not just mark-all.
+  assert.ok(calls.some(([, body]) => body?.action === "mark-read" && body?.id === "n1"));
 });
 
 test("system panel renders cards and wires actions, failure named", async () => {
@@ -119,6 +122,48 @@ test("system panel renders cards and wires actions, failure named", async () => 
   assert.equal(container.children.length, 0);
 });
 
+test("routines card: pause/resume via upsert, last result shown, run-due summary is honest, empty text refused", async () => {
+  const doc = fakeDocument();
+  const container = new FakeNode("div"); container.ownerDocument = doc;
+  const calls = [];
+  let routine = { id: "r1", name: "Bom dia", time: "08:00", enabled: true, days: null,
+    action: { type: "speak", text: "oi" }, last_run_date: "2026-12-11",
+    last_result: { ok: false, reason: "speak-unavailable" } };
+  const ports = {
+    routines: {
+      list: async () => ({ routines: [routine] }),
+      upsert: async (r) => { calls.push(["upsert", r]); routine = r; return { ok: true, routines: [r] }; },
+      remove: async () => ({}),
+      runDue: async () => ({ ok: true, ran: [{ id: "r1", result: { ok: false, reason: "speak-unavailable" } }] }),
+    },
+  };
+  const mounted = mountOwnerSystemControls(container, { documentObject: doc, ports, group: "system" });
+  await tick(); await tick();
+  let text = container.walk().map((n) => n.textContent).join(" ");
+  assert.match(text, /última execução falhou: speak-unavailable/);
+  // Pause keeps the routine (and its config) instead of forcing a delete.
+  container.walk().find((n) => n.dataset.ownerAction === "routine-toggle").click();
+  await tick(); await tick();
+  assert.equal(calls.filter(([c]) => c === "upsert").length, 1);
+  assert.equal(calls[0][1].enabled, false);
+  assert.equal(calls[0][1].action.text, "oi");
+  text = container.walk().map((n) => n.textContent).join(" ");
+  assert.match(text, /pausada/);
+  // Run-due reports the real outcome, not a blanket "done".
+  container.walk().find((n) => n.dataset.ownerAction === "routine-run-due").click();
+  await tick(); await tick();
+  text = container.walk().map((n) => n.textContent).join(" ");
+  assert.match(text, /1 executada\(s\), 1 falha\(s\)/);
+  // Adding a spoken routine with no text is refused without an upsert call.
+  const before = calls.filter(([c]) => c === "upsert").length;
+  container.walk().find((n) => n.dataset.ownerAction === "routine-add").click();
+  await tick();
+  assert.equal(calls.filter(([c]) => c === "upsert").length, before);
+  text = container.walk().map((n) => n.textContent).join(" ");
+  assert.match(text, /Escreva o texto da rotina/);
+  mounted.destroy();
+});
+
 test("network and notifications groups mount their cards; missing port named", async () => {
   const doc = fakeDocument();
   const container = new FakeNode("div"); container.ownerDocument = doc;
@@ -134,6 +179,97 @@ test("network and notifications groups mount their cards; missing port named", a
   const empty = new FakeNode("div"); empty.ownerDocument = doc;
   mountOwnerSystemControls(empty, { documentObject: doc, ports: null, group: "notifications" });
   assert.match(empty.walk().map((n) => n.textContent).join(" "), /Indisponível neste host/);
+});
+
+test("notifications card opens the entry destination through the activation port", async () => {
+  const doc = fakeDocument();
+  const container = new FakeNode("div"); container.ownerDocument = doc;
+  const published = [];
+  const ports = {
+    notifications: {
+      snapshot: async () => ({
+        ok: true,
+        snapshot: {
+          unreadCount: 1,
+          entries: [
+            { id: "n1", title: "Atualização", message: "Nova entrega.", read: false, destination: { appId: "system", target: "updates" } },
+            { id: "n2", title: "Backup", message: "Cópia salva.", read: false, destination: null },
+          ],
+        },
+      }),
+      dismiss: async () => ({ ok: true }),
+      markAllRead: async () => ({ ok: true }),
+      clearRead: async () => ({ ok: true }),
+    },
+  };
+  mountOwnerSystemControls(container, {
+    documentObject: doc,
+    ports,
+    group: "notifications",
+    activation: { publish: (value) => published.push(value) },
+  });
+  await tick(); await tick();
+  const openButtons = container.walk().filter((n) => n.dataset?.ownerAction === "notification-open");
+  assert.equal(openButtons.length, 1);
+  assert.equal(openButtons[0].dataset.ownerId, "n1");
+  openButtons[0].click();
+  assert.deepEqual(published, [{ appId: "system", target: "updates" }]);
+
+  // Without an activation port there is no open button at all (never a
+  // dead control), and the port forwards a caller-supplied destination.
+  const plain = new FakeNode("div"); plain.ownerDocument = doc;
+  mountOwnerSystemControls(plain, { documentObject: doc, ports, group: "notifications" });
+  await tick(); await tick();
+  assert.equal(plain.walk().filter((n) => n.dataset?.ownerAction === "notification-open").length, 0);
+
+  const calls = [];
+  const windowRef = {
+    fetch: async (path, options) => {
+      calls.push([path, options?.body ? JSON.parse(options.body) : null]);
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+  };
+  const ownerPorts = createOwnerSystemPorts(windowRef);
+  await ownerPorts.notifications.post("Título", "Mensagem.", { appId: "system", target: "updates" });
+  assert.deepEqual(calls[0][1].destination, { appId: "system", target: "updates" });
+  await ownerPorts.notifications.post("Título", "Mensagem.");
+  assert.equal("destination" in calls[1][1], false);
+});
+
+test("notifications card marks ONE entry read without touching the others", async () => {
+  const doc = fakeDocument();
+  const container = new FakeNode("div"); container.ownerDocument = doc;
+  let entries = [
+    { id: "n1", title: "Backup", message: "ok", read: false },
+    { id: "n2", title: "Update", message: "ok", read: false },
+    { id: "n3", title: "Old", message: "ok", read: true },
+  ];
+  const marked = [];
+  const snap = () => ({ entries, unreadCount: entries.filter((e) => !e.read).length });
+  const ports = {
+    notifications: {
+      snapshot: async () => snap(),
+      markRead: async (id) => {
+        marked.push(id);
+        entries = entries.map((e) => (e.id === id ? { ...e, read: true } : e));
+        return { ok: true, snapshot: snap() };
+      },
+      markAllRead: async () => { throw new Error("mark-all must not be used here"); },
+      clearRead: async () => ({}),
+      dismiss: async () => ({}),
+    },
+  };
+  mountOwnerSystemControls(container, { documentObject: doc, ports, group: "notifications" });
+  await tick(); await tick();
+  // Only the two unread entries offer the per-entry button; read ones don't.
+  let buttons = container.walk().filter((n) => n.dataset.ownerAction === "notification-mark-read");
+  assert.deepEqual(buttons.map((b) => b.dataset.ownerId), ["n1", "n2"]);
+  buttons.find((b) => b.dataset.ownerId === "n1").click();
+  await tick(); await tick();
+  assert.deepEqual(marked, ["n1"]);
+  // After re-render n1 lost its button; n2 is still unread and actionable.
+  buttons = container.walk().filter((n) => n.dataset.ownerAction === "notification-mark-read");
+  assert.deepEqual(buttons.map((b) => b.dataset.ownerId), ["n2"]);
 });
 
 test("no native host endpoint is left without a UI/composition consumer", () => {

@@ -263,6 +263,7 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       read: () => ownerJson(windowRef, "/__ordax/native/bluetooth"),
       scan: () => ownerJson(windowRef, "/__ordax/native/bluetooth", { action: "scan" }),
       act: (action, address) => ownerJson(windowRef, "/__ordax/native/bluetooth", { action, address }),
+      adapter: (setting, enabled) => ownerJson(windowRef, "/__ordax/native/bluetooth", { action: "adapter", setting, enabled }),
     }),
     captivePortal: () => ownerJson(windowRef, "/__ordax/native/captive-portal"),
     // Portas owner que existiam no host sem consumidor UI (auditoria
@@ -308,8 +309,9 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
     }),
     notifications: Object.freeze({
       snapshot: () => ownerJson(windowRef, "/__ordax/native/owner-notifications"),
-      post: (title, message) => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "post", title, message }),
+      post: (title, message, destination = null) => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "post", title, message, ...(destination ? { destination } : {}) }),
       dismiss: (id) => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "dismiss", id }),
+      markRead: (id) => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "mark-read", id }),
       markAllRead: () => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "mark-all-read" }),
       clearRead: () => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "clear-read" }),
       clear: () => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "clear" }),

@@ -66,6 +66,10 @@ SOURCE_CONTRACT = KERNEL_DIR / "source.json"
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _SYMBOL_ASSIGNMENT = re.compile(r"^(CONFIG_[A-Za-z0-9_]+)=(.*)$")
 _SYMBOL_UNSET = re.compile(r"^# (CONFIG_[A-Za-z0-9_]+) is not set$")
+# Values Kconfig itself writes back verbatim into .config, so the
+# resolved-config verification can compare lines exactly. `=n` is not
+# one of them: Kconfig rewrites it as `# CONFIG_X is not set`.
+_FRAGMENT_VALUE = re.compile(r'^(?:y|m|-?[0-9]+|0x[0-9a-fA-F]+|"(?:[^"\\]|\\.)*")$')
 _SAFE_RELEASE = re.compile(r"^[A-Za-z0-9._+-]+$")
 REQUIRED_MODULE_BASENAMES = {
     "iwlwifi.ko",
@@ -301,18 +305,54 @@ def fragment_path(contract: dict, profile: dict | None = None) -> Path:
 
 
 def parse_fragment(path: Path) -> dict[str, str]:
+    """Parse a kernel fragment strictly.
+
+    Every non-comment line must be an assignment or an explicit unset.
+    A malformed line (typo, trailing comment, lowercase symbol, invalid
+    value) used to be skipped silently: the symbol never entered the
+    requested set, so resolved-config verification passed while the
+    shipped kernel quietly lacked the selector. Duplicates likewise
+    resolved last-wins with no signal. Both now fail by name and line.
+    """
     assignments: dict[str, str] = {}
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    seen_at: dict[str, int] = {}
+    for number, raw in enumerate(
+        path.read_text(encoding="utf-8").splitlines(), start=1
+    ):
         line = raw.strip()
         if not line:
             continue
         match = _SYMBOL_ASSIGNMENT.fullmatch(line)
-        if match:
-            assignments[match.group(1)] = line
-            continue
-        match = _SYMBOL_UNSET.fullmatch(line)
-        if match:
-            assignments[match.group(1)] = line
+        unset = None if match else _SYMBOL_UNSET.fullmatch(line)
+        if not match and not unset:
+            if line.startswith("#") and not re.match(
+                r"#(?:CONFIG_[A-Za-z0-9_]+\s*=| CONFIG_[A-Za-z0-9_]+ is (?:un)?set\b)",
+                line,
+            ):
+                continue
+            raise BuildError(
+                f"kernel fragment {path}:{number}: malformed line {line!r}; "
+                "expected CONFIG_X=y|m|<number>|\"<string>\" or "
+                "'# CONFIG_X is not set'"
+            )
+        symbol = (match or unset).group(1)
+        if match and not _FRAGMENT_VALUE.fullmatch(match.group(2)):
+            hint = (
+                "; use '# " + symbol + " is not set' instead of =n"
+                if match.group(2) == "n"
+                else ""
+            )
+            raise BuildError(
+                f"kernel fragment {path}:{number}: invalid value in "
+                f"{line!r}{hint}"
+            )
+        if symbol in assignments:
+            raise BuildError(
+                f"kernel fragment {path}:{number}: duplicate {symbol} "
+                f"(first set at line {seen_at[symbol]})"
+            )
+        assignments[symbol] = line
+        seen_at[symbol] = number
     if not assignments:
         raise BuildError("kernel fragment contains no Kconfig assignments")
     return assignments

@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   TERMINAL_COMMON_COMMANDS,
+  TERMINAL_HISTORY_STORAGE_KEY,
+  loadTerminalHistory,
   mountTerminalControls,
+  normalizeTerminalHistory,
+  saveTerminalHistory,
 } from "../system/surface/ui/terminal-controls.mjs";
 
 class FakeElement {
@@ -201,6 +205,29 @@ test("history navigates by ArrowUp/Down and by clickable buttons, restoring the 
   mounted.destroy();
 });
 
+test("output is capped at the limit, dropping oldest whole lines only", async () => {
+  const documentObject = createDocument();
+  const line = "0123456789\n"; // 11 chars
+  const port = { async run() { return { stdout: line.repeat(10), stderr: "", exitCode: 0 }; } };
+  const mounted = mountTerminalControls({
+    document: documentObject,
+    port,
+    outputLimit: 55,
+  });
+  const { output, input } = parts(mounted);
+  input.value = "big";
+  input.dispatch("keydown", { key: "Enter" });
+  await settle();
+  assert.ok(output.textContent.length <= 55, `saída estourou o teto: ${output.textContent.length}`);
+  assert.ok(output.textContent.endsWith(line.repeat(4)), "o fim é a saída mais recente, em linhas inteiras");
+  // Segunda execução: o teto continua valendo, não é só no primeiro append.
+  input.value = "big2";
+  input.dispatch("keydown", { key: "Enter" });
+  await settle();
+  assert.ok(output.textContent.length <= 55, `saída estourou o teto de novo: ${output.textContent.length}`);
+  mounted.destroy();
+});
+
 test("clear empties output but keeps history; copy reports only real success", async () => {
   const documentObject = createDocument();
   const port = { async run() { return { stdout: "saída", stderr: "", exitCode: 0 }; } };
@@ -272,6 +299,50 @@ test("while running, a second command is refused and focus is never dropped", as
   mounted.destroy();
 });
 
+test("submitting while a command runs keeps the typed text in the field", async () => {
+  const documentObject = createDocument();
+  let release;
+  const calls = [];
+  const port = {
+    run(command) {
+      calls.push(command);
+      return new Promise((resolve) => { release = resolve; });
+    },
+  };
+  const mounted = mountTerminalControls({ document: documentObject, port });
+  const { status, input, runButton } = parts(mounted);
+  const first = mounted.run("sleep 30");
+  assert.equal(status.dataset.state, "running");
+
+  // O dono digita o próximo comando pelo OSK enquanto o anterior roda
+  // (o campo nunca é desabilitado) e envia com Enter: o run recusaria
+  // como ocupado — o texto não pode sumir sem executar nem entrar no
+  // histórico, senão ele redigita tudo pelo teclado virtual.
+  input.value = "ls -la";
+  input.dispatch("keydown", { key: "Enter" });
+  await settle();
+  assert.equal(input.value, "ls -la", "texto digitado sobrevive à recusa por ocupado");
+  assert.deepEqual(calls, ["sleep 30"], "nada executou fora de ordem");
+  assert.deepEqual(mounted.history(), ["sleep 30"], "recusado não entra no histórico");
+  assert.equal(status.textContent, "terminal.busy");
+
+  // Pelo botão Executar é o mesmo caminho: texto continua no campo.
+  runButton.dispatch("click");
+  await settle();
+  assert.equal(input.value, "ls -la");
+  assert.deepEqual(calls, ["sleep 30"]);
+
+  // Quando o comando libera, o mesmo texto envia sem redigitar.
+  release({ stdout: "", stderr: "", exitCode: 0 });
+  assert.equal(await first, true);
+  input.dispatch("keydown", { key: "Enter" });
+  await settle();
+  assert.deepEqual(calls, ["sleep 30", "ls -la"]);
+  assert.equal(input.value, "");
+  assert.deepEqual(mounted.history(), ["sleep 30", "ls -la"]);
+  mounted.destroy();
+});
+
 test("destroy detaches listeners and a late completion writes nothing", async () => {
   const documentObject = createDocument();
   const container = documentObject.createElement("div");
@@ -289,6 +360,66 @@ test("destroy detaches listeners and a late completion writes nothing", async ()
   input.dispatch("keydown", { key: "Enter" });
   await settle();
   assert.doesNotMatch(output.textContent, /\$ pwd/);
+});
+
+function memoryStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => { map.set(key, String(value)); },
+    dump: () => Object.fromEntries(map),
+  };
+}
+
+test("history persists across remounts through the injected storage", async () => {
+  const documentObject = createDocument();
+  const storage = memoryStorage();
+  const port = { async run() { return { stdout: "", stderr: "", exitCode: 0 }; } };
+  const first = mountTerminalControls({ document: documentObject, port, historyStorage: storage });
+  await first.run("ls -la");
+  await first.run("ordax-pull");
+  assert.deepEqual(first.history(), ["ls -la", "ordax-pull"]);
+  assert.deepEqual(JSON.parse(storage.dump()[TERMINAL_HISTORY_STORAGE_KEY]), ["ls -la", "ordax-pull"]);
+  first.destroy();
+  // Remount (reload da Surface/janela reaberta): o histórico volta do
+  // storage e a navegação ↑ encontra o último comando sem redigitar.
+  const second = mountTerminalControls({ document: documentObject, port, historyStorage: storage });
+  assert.deepEqual(second.history(), ["ls -la", "ordax-pull"]);
+  const { input, previous } = parts(second);
+  previous.dispatch("click");
+  assert.equal(input.value, "ordax-pull");
+  second.destroy();
+});
+
+test("corrupt or hostile stored history degrades to a clean in-memory history", async () => {
+  const documentObject = createDocument();
+  const port = { async run() { return { stdout: "", stderr: "", exitCode: 0 }; } };
+  const broken = memoryStorage({ [TERMINAL_HISTORY_STORAGE_KEY]: "{não é json" });
+  const mounted = mountTerminalControls({ document: documentObject, port, historyStorage: broken });
+  assert.deepEqual(mounted.history(), []);
+  await mounted.run("pwd");
+  assert.deepEqual(mounted.history(), ["pwd"], "terminal segue utilizável e regrava por cima do lixo");
+  mounted.destroy();
+  const throwing = {
+    getItem() { throw new Error("denied"); },
+    setItem() { throw new Error("denied"); },
+  };
+  const resilient = mountTerminalControls({ document: documentObject, port, historyStorage: throwing });
+  assert.equal(await resilient.run("whoami"), true, "storage que lança nunca quebra a execução");
+  assert.deepEqual(resilient.history(), ["whoami"]);
+  resilient.destroy();
+});
+
+test("history helpers normalize, dedupe consecutive entries and cap by limit", () => {
+  assert.deepEqual(normalizeTerminalHistory(null), []);
+  assert.deepEqual(normalizeTerminalHistory("ls"), []);
+  assert.deepEqual(normalizeTerminalHistory([" ls ", "", 42, "ls", "pwd", "pwd"]), ["ls", "pwd"]);
+  assert.deepEqual(normalizeTerminalHistory(["a", "b", "c"], 2), ["b", "c"]);
+  const storage = memoryStorage();
+  saveTerminalHistory(["a", "b", "c"], storage, 2);
+  assert.deepEqual(loadTerminalHistory(storage, 2), ["b", "c"]);
+  assert.deepEqual(loadTerminalHistory(null), []);
+  assert.deepEqual(saveTerminalHistory(["x"], null), ["x"], "sem storage, devolve o valor sem lançar");
 });
 
 test("interrupt button + cwd prompt + truncated marker; output capped", async () => {

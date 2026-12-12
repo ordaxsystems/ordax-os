@@ -97,6 +97,29 @@ class OwnerNotesModuleTests(unittest.TestCase):
         again = notes.export_markdown(self.state)  # nunca sobrescreve
         self.assertNotEqual(again["path"], result["path"])
 
+    def test_save_and_export_fsync_the_directory(self):
+        # Sem fsync do diretório, o rename da store (e a criação do export)
+        # pode se perder numa queda de energia apesar do fsync do arquivo:
+        # a versão anterior ressuscita e a nota nova some em silêncio.
+        real_fsync = os.fsync
+        kinds = []
+
+        def spy(fd):
+            kinds.append("dir" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file")
+            return real_fsync(fd)
+
+        os.fsync = spy
+        try:
+            notes.create_note(self.state, {"title": "durável"})
+            self.assertIn("dir", kinds)  # rename da store durável
+            kinds.clear()
+            notes.export_markdown(self.state)
+            self.assertIn("dir", kinds)  # criação do export durável
+        finally:
+            os.fsync = real_fsync
+        view = notes.list_notes_tasks(self.state)
+        self.assertEqual([n["title"] for n in view["notes"]], ["durável"])
+
     def test_corrupt_store_is_honest_and_preserved(self):
         store = notes.store_path(self.state)
         store.parent.mkdir(parents=True)

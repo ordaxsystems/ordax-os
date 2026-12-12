@@ -31,9 +31,18 @@ export function mountBluetoothControls(container, {
   scanButton.type = "button";
   scanButton.textContent = translate("bluetoothControls.scan");
   scanButton.dataset.bluetoothScan = "true";
+  // Adapter switches: power and discoverable are owner controls, not
+  // side effects of scanning. Discoverable is what lets a phone find
+  // and pair to this notebook.
+  const powerButton = documentObject.createElement("button");
+  powerButton.type = "button";
+  powerButton.dataset.bluetoothAdapter = "power";
+  const discoverableButton = documentObject.createElement("button");
+  discoverableButton.type = "button";
+  discoverableButton.dataset.bluetoothAdapter = "discoverable";
   const list = documentObject.createElement("ul");
   list.className = "ordax-bluetooth-list";
-  section.append(title, status, scanButton, list);
+  section.append(title, status, scanButton, powerButton, discoverableButton, list);
   container.replaceChildren(section);
 
   const reasons = {
@@ -44,15 +53,26 @@ export function mountBluetoothControls(container, {
   function render() {
     if (destroyed) return;
     scanButton.disabled = pending || !port;
+    const adapterReady = Boolean(port && snapshot?.available && port.adapter);
+    powerButton.disabled = pending || !adapterReady;
+    discoverableButton.disabled = pending || !adapterReady || !snapshot?.powered;
+    powerButton.textContent = translate(snapshot?.powered
+      ? "bluetoothControls.turnOff" : "bluetoothControls.turnOn");
+    discoverableButton.textContent = translate(snapshot?.discoverable
+      ? "bluetoothControls.hideAdapter" : "bluetoothControls.makeDiscoverable");
     if (!port) { status.textContent = translate("bluetoothControls.installedOnly"); list.replaceChildren(); return; }
     if (!snapshot?.available) {
       status.textContent = translate(reasons[snapshot?.reason] ?? "bluetoothControls.unavailable");
       list.replaceChildren();
       return;
     }
-    status.textContent = snapshot.powered
-      ? translate("bluetoothControls.knownDevices", { count: snapshot.devices.length })
-      : translate("bluetoothControls.poweredOff");
+    // A refused action (rfkill, pairing rejected) must be named, not
+    // silently folded back into the device count.
+    status.textContent = snapshot.lastAction && snapshot.lastAction.ok === false
+      ? translate("bluetoothControls.actionFailed")
+      : snapshot.powered
+        ? translate("bluetoothControls.knownDevices", { count: snapshot.devices.length })
+        : translate("bluetoothControls.poweredOff");
     list.replaceChildren(...snapshot.devices.map((device) => {
       const item = documentObject.createElement("li");
       const label = documentObject.createElement("span");
@@ -92,6 +112,10 @@ export function mountBluetoothControls(container, {
   }
   const onScan = () => void run(() => port.scan());
   scanButton.addEventListener("click", onScan);
+  const onPower = () => void run(() => port.adapter("power", !snapshot?.powered));
+  const onDiscoverable = () => void run(() => port.adapter("discoverable", !snapshot?.discoverable));
+  powerButton.addEventListener("click", onPower);
+  discoverableButton.addEventListener("click", onDiscoverable);
   render();
   if (port) void run(() => port.read());
   return Object.freeze({
@@ -99,6 +123,8 @@ export function mountBluetoothControls(container, {
     destroy() {
       destroyed = true;
       scanButton.removeEventListener("click", onScan);
+      powerButton.removeEventListener("click", onPower);
+      discoverableButton.removeEventListener("click", onDiscoverable);
       if (container.contains?.(section)) container.replaceChildren();
     },
   });

@@ -32,6 +32,16 @@ function sameEntries(left, right) {
   });
 }
 
+function sameDraftContent(entry, draft) {
+  return entry.sourceId === draft.sourceId
+    && entry.level === draft.level
+    && entry.title === draft.title
+    && entry.message === draft.message
+    && JSON.stringify(entry.presentation ?? null) === JSON.stringify(draft.presentation ?? null)
+    && entry.destination?.appId === draft.destination?.appId
+    && entry.destination?.target === draft.destination?.target;
+}
+
 function sameStrings(left, right) {
   return left.length === right.length && left.every((item, index) => item === right[index]);
 }
@@ -171,6 +181,27 @@ export function createNotificationsRuntime({ store = null, now = Date.now } = {}
     publish(value) {
       const draft = validateNotificationDraft(value);
       if (policy.disabledSources.includes(draft.sourceId)) return null;
+      // Coalesce a repeat of a notification the owner has not seen yet:
+      // periodic producers (update retries, failing backup jobs) used to
+      // republish the identical entry on every attempt, flooding the
+      // bounded history, inflating the unread count and evicting real
+      // notifications. A repeat of an unread entry only refreshes it
+      // (newest first, same id); once the owner has read it, a repeat is
+      // a genuinely new occurrence and publishes a fresh entry.
+      const pending = entries.find(
+        (entry) => !entry.read && sameDraftContent(entry, draft),
+      );
+      if (pending) {
+        const refreshed = Object.freeze({
+          ...pending,
+          createdAt: nextCreatedAt(),
+        });
+        replaceEntries([
+          refreshed,
+          ...entries.filter((entry) => entry.id !== pending.id),
+        ]);
+        return refreshed;
+      }
       const createdAt = nextCreatedAt();
       const entry = Object.freeze({
         id: nextId(createdAt),

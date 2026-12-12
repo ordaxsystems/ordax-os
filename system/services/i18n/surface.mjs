@@ -275,6 +275,7 @@ const SOURCE = Object.freeze({
   "surface.dock.focus": "Focar {app}",
   "surface.area.switch": "Mudar para {area}",
   "surface.area.create": "Criar nova área de trabalho",
+  "surface.area.close": "Fechar {area}",
   "surface.network.label": "Rede: {status}",
   "surface.capability.destinationRequired": "Este destino requer o espaço local do usuário.",
 
@@ -571,6 +572,7 @@ const ENGLISH = Object.freeze({
   "surface.dock.focus": "Focus {app}",
   "surface.area.switch": "Switch to {area}",
   "surface.area.create": "Create a new workspace",
+  "surface.area.close": "Close {area}",
   "surface.network.label": "Network: {status}",
   "surface.capability.destinationRequired": "This destination requires local user storage.",
 

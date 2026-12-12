@@ -2,6 +2,12 @@
 the same as online. Probe a plain-HTTP 204 endpoint without following
 redirects; a redirect or a 200 login page means captive, with the portal
 URL surfaced so the Surface can open it. Fail-soft and bounded.
+
+The verdict never rests on a single host: if the primary probe cannot
+produce a decisive answer (its host is DNS-filtered, sinkholed or down
+while the internet itself works), one independent fallback endpoint is
+consulted before declaring "offline". A decisive primary answer
+(online/captive) never pays for the second probe.
 """
 from __future__ import annotations
 
@@ -12,6 +18,8 @@ from typing import Any, Callable
 
 CAPTIVE_SCHEMA = "ordax.captive-portal/1"
 PROBE_URL = "http://connectivitycheck.gstatic.com/generate_204"
+FALLBACK_URL = "http://www.msftconnecttest.com/connecttest.txt"
+FALLBACK_MARKER = b"Microsoft Connect Test"
 MAX_PORTAL_URL = 2048
 
 
@@ -29,8 +37,8 @@ def _default_opener(url: str, timeout: float):
         return exc  # 3xx/4xx carry status + Location we need to classify
 
 
-def probe_captive_portal(*, opener: Callable[..., Any] = _default_opener,
-                         url: str = PROBE_URL, timeout: float = 5.0) -> dict[str, Any]:
+def _classify(opener: Callable[..., Any], url: str, timeout: float,
+              *, online_marker: bytes | None) -> dict[str, Any]:
     try:
         response = opener(url, timeout)
         status = int(getattr(response, "status", getattr(response, "code", 0)) or 0)
@@ -61,6 +69,9 @@ def probe_captive_portal(*, opener: Callable[..., Any] = _default_opener,
                 "reason": "redirect" if status != 511 else "http-511",
                 "portalUrl": portal[:MAX_PORTAL_URL] if portal else None}
     if status == 200:
+        if online_marker is not None and body.strip().startswith(online_marker):
+            return {"schema": CAPTIVE_SCHEMA, "state": "online",
+                    "reason": None, "portalUrl": None}
         # The probe contract is 204; any 200 (login page or empty
         # interception) means something answered instead of the probe.
         return {"schema": CAPTIVE_SCHEMA, "state": "captive",
@@ -68,3 +79,20 @@ def probe_captive_portal(*, opener: Callable[..., Any] = _default_opener,
                 "portalUrl": url}
     return {"schema": CAPTIVE_SCHEMA, "state": "offline",
             "reason": f"http-{status}", "portalUrl": None}
+
+
+def probe_captive_portal(*, opener: Callable[..., Any] = _default_opener,
+                         url: str = PROBE_URL, timeout: float = 5.0,
+                         fallback_url: str | None = FALLBACK_URL) -> dict[str, Any]:
+    result = _classify(opener, url, timeout, online_marker=None)
+    if (result["state"] != "offline" or not fallback_url
+            or fallback_url == url or url != PROBE_URL):
+        return result
+    # The primary endpoint produced no decisive answer: its host may be
+    # filtered/sinkholed while the link is fine. One independent probe
+    # decides; only a decisive fallback verdict replaces "offline".
+    fallback = _classify(opener, fallback_url, timeout,
+                         online_marker=FALLBACK_MARKER)
+    if fallback["state"] != "offline":
+        return fallback
+    return result

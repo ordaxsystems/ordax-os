@@ -4,6 +4,7 @@ const OUTPUT_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const MODE_ID = /^\d{1,5}x\d{1,5}@\d{1,4}(?:\.\d{1,3})?$/;
 const MAX_OUTPUTS = 8;
 const MAX_MODES = 96;
+export const DISPLAY_SCALE_OPTIONS = Object.freeze([0.75, 1, 1.25, 1.5, 1.75, 2]);
 
 function validateMode(mode) {
   if (!mode || typeof mode !== "object" || !MODE_ID.test(mode.id)) {
@@ -109,6 +110,14 @@ export function validateDisplayOutputsSnapshot(value) {
     if (!output || !output.modes.some((mode) => mode.id === item.modeId)) {
       throw new TypeError("Display output preview must reference a reported mode");
     }
+    for (const field of ["scale", "previousScale"]) {
+      if (item[field] !== undefined && !DISPLAY_SCALE_OPTIONS.includes(item[field])) {
+        throw new TypeError("Display output preview scale is invalid");
+      }
+    }
+    if ((item.scale === undefined) !== (item.previousScale === undefined)) {
+      throw new TypeError("Display output preview scale is incomplete");
+    }
     preview = Object.freeze({ ...item });
   }
   return Object.freeze({
@@ -132,6 +141,9 @@ export function assertDisplayOutputsPort(port) {
   if (port.layout !== undefined && typeof port.layout !== "function") {
     throw new TypeError("Display outputs port layout must be a function");
   }
+  if (port.previewScale !== undefined && typeof port.previewScale !== "function") {
+    throw new TypeError("Display outputs port previewScale must be a function");
+  }
   return port;
 }
 
@@ -149,11 +161,17 @@ export function validateDisplayOutputActionResult(value, request) {
       reached = snapshot.preview?.outputId === request.outputId
         && snapshot.preview?.modeId === request.modeId
         && output.currentModeId === request.modeId;
+    } else if (request.kind === "preview-scale") {
+      reached = snapshot.preview?.outputId === request.outputId
+        && snapshot.preview?.scale === request.scale
+        && output.scale === request.scale;
     } else if (request.kind === "confirm") {
-      reached = snapshot.preview === null && output.currentModeId === request.modeId;
+      reached = snapshot.preview === null && output.currentModeId === request.modeId
+        && (request.scale == null || output.scale === request.scale);
     } else if (request.kind === "revert") {
       reached = snapshot.preview === null
-        && (request.previousModeId == null || output.currentModeId === request.previousModeId);
+        && (request.previousModeId == null || output.currentModeId === request.previousModeId)
+        && (request.previousScale == null || output.scale === request.previousScale);
     }
   }
   if (!reached) {

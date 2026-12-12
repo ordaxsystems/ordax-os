@@ -533,6 +533,29 @@ class LocalAiRuntimeBuilderTests(unittest.TestCase):
             self.assertEqual(model.read_bytes(), old)
             self.assertEqual(list(root.glob("model.gguf.part-*.tmp")), [])
 
+    def test_model_download_trickle_fails_at_total_deadline(self):
+        # The urlopen timeout is per socket read; a peer answering inside
+        # every window but never finishing must still fail at the total
+        # budget instead of holding the build forever.
+        data = b"z" * 4096
+        digest = hashlib.sha256(data).hexdigest()
+        ticks = iter([0.0, 10_000.0])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = root / "model.gguf"
+            with mock.patch.object(
+                BUILDER.urllib.request, "urlopen", return_value=io.BytesIO(data)
+            ):
+                with self.assertRaisesRegex(
+                    BUILDER.RuntimeBuildError, "download deadline exceeded"
+                ):
+                    BUILDER.download_exact(
+                        "https://invalid.example/model", model, digest, len(data),
+                        clock=lambda: next(ticks, 10_000.0),
+                    )
+            self.assertFalse(model.exists())
+            self.assertEqual(list(root.glob("model.gguf.part-*.tmp")), [])
+
     def test_model_cache_directory_target_fails_before_network(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -47,6 +47,27 @@ class Usage(unittest.TestCase):
             self.assertIn("ordax/runtime/__pycache__", d["cache"]["dirs"])
             self.assertGreater(d["filesystem"]["totalBytes"], 0)
             self.assertFalse(d["truncated"])
+
+    def test_hardlinks_count_once_and_cleanable_is_honest(self):
+        with tempfile.TemporaryDirectory() as t:
+            r = Path(t) / "state"
+            shared = put(r, "home/a.bin", b"x" * 1000)
+            os.link(shared, r / "home/b.bin")
+            (r / "cache").mkdir(parents=True)
+            os.link(shared, r / "cache/c.bin")  # link outside cache keeps it
+            only_cache = put(r, "cache/d.bin", b"y" * 500)
+            os.link(only_cache, r / "cache/e.bin")  # all links in cache
+            d = disk_usage(r)
+            self.assertEqual(d["totalBytes"], 1500)  # each inode once
+            areas = {a["name"]: a for a in d["areas"]}
+            self.assertEqual(areas["home"]["bytes"], 1000)
+            self.assertEqual(d["cache"]["bytes"], 1500)
+            self.assertEqual(d["cache"]["cleanableBytes"], 500)
+            receipt = clean_caches(r)
+            self.assertTrue(receipt["ok"])
+            self.assertEqual(receipt["bytesFreed"], 500)
+            self.assertTrue(shared.exists())
+            self.assertFalse(only_cache.exists())
     def test_missing_root_and_bounded_scan_fail_soft(self):
         self.assertEqual(disk_usage("/nonexistent-ordax")["reason"],
                          "state-root-unavailable")

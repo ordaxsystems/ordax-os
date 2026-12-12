@@ -31,6 +31,10 @@
 //                                              type|kind? ("directory"|"file") } | "path"] }
 //   editor.read  { path }                 -> { content|text } ou texto puro
 //   editor.write { path, content }
+//   editor.create { path, kind: "file"|"directory", content? }
+//   editor.rename { from, to }
+//   editor.delete { path }  (confirmação em dois cliques no mesmo caminho;
+//                            pasta não vazia é recusada pelo host, sem recursão)
 //   containers.status {}  containers.list {}
 //        list -> { containers|items: [{ id?, name?, image?, status|state? }] }
 //   containers.run  { image, name? }      containers.stop/start/restart/logs { container }
@@ -40,6 +44,8 @@
 //   ssh.status {}  ssh.keygen { name }  ssh.test { host }
 //   ssh.server.start {}  ssh.server.stop {}
 //   sync.plan { source, destination }  sync.apply { source, destination }
+//   packages.status {}  packages.list { manager }
+//   packages.install { manager, name }  packages.remove { manager, name }
 //   (apply pede confirmação em dois cliques)
 
 import { OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-devtools-apps-vault.mjs";
@@ -55,6 +61,7 @@ export const DEVTOOLS_TABS = Object.freeze([
   "containers-vm",
   "ssh",
   "sync",
+  "packages",
 ]);
 
 
@@ -519,6 +526,41 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
   textFields.push(editorText);
 
   const editorPathValue = () => String(editorPath.input.value ?? "").trim();
+  const editorRenameTo = makeField(
+    "devtools.editor.renameTo", "devtools.editor.renameToPlaceholder",
+    "devtoolsEditorRenameTo",
+  );
+  // Excluir pede dois cliques NO MESMO caminho: trocar o caminho rearma,
+  // para um clique armado nunca apagar outro arquivo.
+  let editorDeleteArmedPath = null;
+  const editorDeleteButton = makeButton("devtools.editor.delete", "editor.delete", () => {
+    const path = editorPathValue();
+    if (!path) return refuse("devtools.editor.emptyPath");
+    if (devtools === null) return refuse("devtools.editor.emptyPath");
+    if (editorDeleteArmedPath !== path) {
+      editorDeleteArmedPath = path;
+      editorDeleteButton.dataset.armed = "true";
+      setStatus("running", translate("devtools.editor.confirmDelete", { path }));
+      return false;
+    }
+    editorDeleteArmedPath = null;
+    editorDeleteButton.dataset.armed = "false";
+    return void perform("editor", "editor.delete", { path }, {
+      successId: "devtools.editor.deleted",
+      onResult: (result) => {
+        // Limpa caminho e texto: Salvar recriaria o arquivo apagado.
+        editorPath.input.value = "";
+        editorText.value = "";
+        openedPath = null;
+        openedRevision = null;
+        savedContent = null;
+        discardArmedFor = null;
+        editorText.dataset.dirty = "false";
+        return resultText(result);
+      },
+    });
+  });
+  editorDeleteButton.dataset.armed = "false";
   // Estado do arquivo aberto: revisão (anti-sobrescrita), conteúdo salvo
   // (dirty) e fim de linha original (o textarea normaliza CRLF para LF;
   // salvar sem restaurar converteria o arquivo inteiro em silêncio).
@@ -666,6 +708,48 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
           },
         });
       }, "ordax-devtools-button ordax-devtools-button-primary"),
+    ),
+    buttonRow(
+      makeButton("devtools.editor.createFile", "editor.create", () => {
+        const path = editorPathValue();
+        if (!path) return refuse("devtools.editor.emptyPath");
+        editorDeleteArmedPath = null;
+        return void perform("editor", "editor.create",
+          { path, kind: "file", content: "" }, {
+            successId: "devtools.editor.created",
+            onResult: (result) => {
+              editorText.value = "";
+              return resultText(result);
+            },
+          });
+      }),
+      makeButton("devtools.editor.createFolder", "editor.create", () => {
+        const path = editorPathValue();
+        if (!path) return refuse("devtools.editor.emptyPath");
+        editorDeleteArmedPath = null;
+        return void perform("editor", "editor.create",
+          { path, kind: "directory" }, { successId: "devtools.editor.created" });
+      }),
+      editorDeleteButton,
+    ),
+    editorRenameTo.wrap,
+    buttonRow(
+      makeButton("devtools.editor.rename", "editor.rename", () => {
+        const from = editorPathValue();
+        if (!from) return refuse("devtools.editor.emptyPath");
+        const to = String(editorRenameTo.input.value ?? "").trim();
+        if (!to) return refuse("devtools.editor.emptyRenameTo");
+        editorDeleteArmedPath = null;
+        return void perform("editor", "editor.rename", { from, to }, {
+          successId: "devtools.editor.renamed",
+          onResult: (result) => {
+            editorPath.input.value = to;
+            editorRenameTo.input.value = "";
+            if (openedPath === from) openedPath = to;
+            return resultText(result);
+          },
+        });
+      }),
     ),
     editorEntries,
     editorText,
@@ -895,6 +979,48 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
     makeOutput("sync"),
   );
 
+  // --- Pacotes ---------------------------------------------------------------
+  const packagesPanel = make(documentObject, "div", "ordax-devtools-panel");
+  const packagesManager = makeField(
+    "devtools.packages.manager", "devtools.packages.managerPlaceholder",
+    "devtoolsPackagesManager",
+  );
+  packagesManager.input.value = "pip";
+  const packagesName = makeField(
+    "devtools.packages.name", "devtools.packages.namePlaceholder",
+    "devtoolsPackagesName",
+  );
+  const packagesPayload = (needName) => {
+    const manager = String(packagesManager.input.value ?? "").trim() || "pip";
+    const name = String(packagesName.input.value ?? "").trim();
+    if (needName && !name) return null;
+    return needName ? { manager, name } : { manager };
+  };
+  packagesPanel.append(
+    packagesManager.wrap,
+    packagesName.wrap,
+    buttonRow(
+      makeButton("devtools.packages.status", "packages.status", () => {
+        void perform("packages", "packages.status", {});
+      }),
+      makeButton("devtools.packages.list", "packages.list", () => {
+        void perform("packages", "packages.list", packagesPayload(false));
+      }),
+      makeButton("devtools.packages.install", "packages.install", () => {
+        const payload = packagesPayload(true);
+        if (!payload) return refuse("devtools.packages.emptyName");
+        return void perform("packages", "packages.install", payload);
+      }, "ordax-devtools-button ordax-devtools-button-primary"),
+      makeButton("devtools.packages.remove", "packages.remove", () => {
+        const payload = packagesPayload(true);
+        if (!payload) return refuse("devtools.packages.emptyName");
+        return void perform("packages", "packages.remove", payload);
+      }),
+    ),
+    makeOutput("packages"),
+  );
+
+
   // --- abas ----------------------------------------------------------------
   const panelByTab = new Map([
     ["git", gitPanel],
@@ -902,6 +1028,7 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
     ["containers-vm", containersVmPanel],
     ["ssh", sshPanel],
     ["sync", syncPanel],
+    ["packages", packagesPanel],
   ]);
   for (const tabId of DEVTOOLS_TABS) {
     const button = make(

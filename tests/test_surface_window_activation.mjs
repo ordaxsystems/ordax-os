@@ -30,6 +30,23 @@ test("native activation: close/minimize of the active window activates the most 
   assert.equal(getActiveArea(state).activeWindowId, null);
 });
 
+test("programmatic activation moves DOM focus to the window it raised", async () => {
+  const surface = await read("../system/surface/ui/surface.mjs");
+  const subscription = surface.slice(surface.indexOf("activationPort?.subscribe"));
+  // Every pointer launch path (launcher click, dock restore, window
+  // controls) calls focusActiveWindowOrWorkspace after dispatching. The
+  // activation channel (Aura, notifications, update controls, MCP) used
+  // to raise the window in state only: keyboard focus stayed in the
+  // previously active window, now covered, and typing went there.
+  assert.match(subscription, /type: "app\.launch"/);
+  const launchAt = subscription.indexOf('type: "app.launch"');
+  const focusAt = subscription.indexOf("focusActiveWindowOrWorkspace()");
+  assert.ok(focusAt > launchAt, "activation follows its launch with DOM focus");
+  // The follow is conditional on the activation really becoming the
+  // active window, so a no-op launch never steals focus.
+  assert.match(subscription, /activeWindow\?\.appId === activation\.appId/);
+});
+
 test("central activation: active is always a visible window and close returns to the previous one", () => {
   const dispatch = (state, type, title) => desktopReducer(state, { type, title });
   let state = dispatch(initialDesktopState, "open", "Aura");

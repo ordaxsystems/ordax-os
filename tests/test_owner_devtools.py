@@ -1,3 +1,4 @@
+import base64
 import importlib
 import importlib.util
 from functools import partial
@@ -376,6 +377,72 @@ class OwnerDevtoolsTest(unittest.TestCase):
         self.assertTrue(dry["dryRun"])
         self.assertFalse(dry["applied"])
 
+    def test_sync_nested_blocked_and_delete_dirs(self):
+        # Source inside destination + delete used to delete the source
+        # itself as "extra"; destination inside source copied into
+        # itself. Both directions refuse by name, nothing is touched.
+        dest = self.state / "dst"
+        source = dest / "src"
+        source.mkdir(parents=True)
+        (source / "a.txt").write_text("a")
+        with self.assertRaises(devtools.OwnerDevtoolsError) as caught:
+            self.call("sync.apply", source=str(source),
+                      destination=str(dest), delete=True, engine="python")
+        self.assertEqual(caught.exception.reason, "sync-nested-directory")
+        self.assertTrue((source / "a.txt").exists())
+        outer = self.checkout / "outer"
+        outer.mkdir()
+        (outer / "a.txt").write_text("a")
+        with self.assertRaises(devtools.OwnerDevtoolsError) as caught:
+            self.call("sync.plan", source=str(outer),
+                      destination=str(outer / "copy"))
+        self.assertEqual(caught.exception.reason, "sync-nested-directory")
+        self.assertFalse((outer / "copy").exists())
+        # A symlinked directory in the destination must not redirect
+        # the write outside it, and file-vs-directory is a named
+        # refusal, not a raw OSError.
+        src2 = self.checkout / "src2"
+        (src2 / "sub").mkdir(parents=True)
+        (src2 / "sub" / "f.txt").write_text("x")
+        (src2 / "x").write_text("x")
+        outside = self.state / "outside"
+        outside.mkdir()
+        dst2 = self.state / "dst2"
+        dst2.mkdir()
+        os.symlink(outside, dst2 / "sub")
+        (dst2 / "x").mkdir()
+        refused = self.call("sync.apply", source=str(src2),
+                            destination=str(dst2), engine="python")
+        self.assertFalse(refused["ok"])
+        self.assertEqual(refused["reason"], "sync-blocked")
+        self.assertEqual(
+            {(b["path"], b["reason"]) for b in refused["blocked"]},
+            {("sub", "destination-symlink"),
+             ("sub/f.txt", "destination-symlink"),
+             ("x", "destination-is-directory")},
+        )
+        self.assertFalse((outside / "f.txt").exists())
+        # Glob excludes diverge between rsync and python: refused.
+        with self.assertRaises(devtools.OwnerDevtoolsError) as caught:
+            self.call("sync.plan", source=str(src2),
+                      destination=str(self.state / "dst3"),
+                      exclude=["*.log"])
+        self.assertEqual(caught.exception.reason, "sync-exclude-invalid")
+        # delete=True also removes extraneous directories (rsync parity).
+        src3 = self.checkout / "src3"
+        src3.mkdir()
+        (src3 / "keep.txt").write_text("k")
+        dst3 = self.state / "dst3"
+        (dst3 / "old" / "deep").mkdir(parents=True)
+        (dst3 / "old" / "deep" / "gone.txt").write_text("g")
+        applied = self.call("sync.apply", source=str(src3),
+                            destination=str(dst3), delete=True,
+                            engine="python")
+        self.assertTrue(applied["verified"], applied)
+        self.assertEqual(sorted(applied["deletedDirectories"]),
+                         ["old", "old/deep"])
+        self.assertFalse((dst3 / "old").exists())
+
     # -- honest unavailability (empty PATH) ------------------------------
 
     def test_local_app_bin_on_devtools_path(self):
@@ -472,6 +539,103 @@ class OwnerDevtoolsTest(unittest.TestCase):
         status = self.call("ssh.status")
         self.assertEqual(status["server"]["passwordAuth"], "off")
         self.assertEqual(status["keys"][0]["name"], "id_owner")
+
+    # -- vm / ssh server ------------------------------------------------
+
+    def _fake_tools(self, scripts):
+        bindir = Path(self.tmp.name) / "fakebin"
+        bindir.mkdir(exist_ok=True)
+        for name, body in scripts.items():
+            exe = bindir / name
+            exe.write_text("#!/bin/sh\n" + body)
+            exe.chmod(0o755)
+        return devtools.OwnerDevtools(
+            checkout_roots=(self.checkout,), state_roots=(self.state,),
+            environ={"PATH": str(bindir) + ":/usr/bin:/bin",
+                     "QEMU_ARGS": str(Path(self.tmp.name) / "qemu.args")},
+            kvm_path=str(self.state / "no-kvm"),
+            local_install_root=str(self.state / "no-slots"),
+        )
+
+    def test_sshd_foreground_start_stop_and_empty_authorized_warning(self):
+        # Real sshd daemonizes without -D: parent exits 0 and the old
+        # code reported ssh-server-start-failed for a running server.
+        tools = self._fake_tools({"sshd": (
+            'cfg=""; prev=""\n'
+            'for a in "$@"; do [ "$prev" = "-f" ] && cfg="$a"; prev="$a"; done\n'
+            'pidfile=$(sed -n "s/^PidFile //p" "$cfg")\n'
+            'case " $* " in *" -D "*) echo $$ > "$pidfile"; exec sleep 30;; esac\n'
+            '( echo $$ > "$pidfile"; exec sleep 30 ) & exit 0\n'
+        )})
+        started = tools.dispatch("ssh.server.start", {"port": 2222})
+        self.assertTrue(started["ok"], started)
+        self.assertTrue(started["running"])
+        self.assertEqual(started["warning"], "ssh-no-authorized-keys")
+        self.assertTrue(
+            tools.dispatch("ssh.status", {})["server"]["running"])
+        stopped = tools.dispatch("ssh.server.stop", {})
+        self.assertTrue(stopped["stopped"], stopped)
+        self.assertFalse(
+            tools.dispatch("ssh.status", {})["server"]["running"])
+
+    def test_vm_image_format_real_and_stop_honest(self):
+        tools = self._fake_tools({"qemu-system-x86_64": (
+            'echo "$@" > "$QEMU_ARGS"\n'
+            'pid=""; prev=""\n'
+            'for a in "$@"; do [ "$prev" = "-pidfile" ] && pid="$a"; prev="$a"; done\n'
+            'trap "" TERM\n'
+            'echo $$ > "$pid"\n'
+            'while true; do sleep 1; done >/dev/null 2>&1 &\n'
+            'echo $! > "$pid"\n'
+        )})
+        vmroot = tools.vm_root
+        vmroot.mkdir(parents=True)
+        (vmroot / "win.vmdk").write_bytes(b"KDMV" + b"\0" * 64)
+        started = tools.dispatch(
+            "vm.start", {"name": "win", "image": str(vmroot / "win.vmdk")})
+        self.assertTrue(started["ok"], started)
+        self.assertEqual(started["format"], "vmdk")
+        args = (Path(self.tmp.name) / "qemu.args").read_text()
+        self.assertIn("format=vmdk", args)
+        self.assertNotIn("format=raw", args)
+        # .img with qcow2 magic is qcow2, never raw.
+        (vmroot / "disk.img").write_bytes(b"QFI\xfb" + b"\0" * 64)
+        self.assertEqual(
+            tools._vm_image_format(vmroot / "disk.img"), "qcow2")
+        # SIGTERM-ignoring VM: stop must not claim stopped.
+        refused = tools.dispatch("vm.stop", {"name": "win"})
+        self.assertFalse(refused["ok"], refused)
+        self.assertEqual(refused["reason"], "vm-stop-timeout")
+        self.assertFalse(refused["stopped"])
+        forced = tools.dispatch("vm.stop", {"name": "win", "force": True})
+        self.assertTrue(forced["stopped"], forced)
+
+    def test_authorized_keys_options_preserved_on_add_remove(self):
+        sshdir = self.tools.ssh_dir
+        sshdir.mkdir(parents=True)
+        blob = base64.b64encode(
+            b"\0\0\0\x0bssh-ed25519" + b"\0" * 32).decode()
+        restricted = f'restrict,command="echo oi" ssh-ed25519 {blob} restrito'
+        (sshdir / "authorized_keys").write_text(
+            "# comentario\n" + restricted + "\n")
+        listed = self.call("ssh.authorized-keys.list")["authorizedKeys"]
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["options"], 'restrict,command="echo oi"')
+        blob2 = base64.b64encode(
+            b"\0\0\0\x0bssh-ed25519" + b"\1" * 32).decode()
+        self.call("ssh.authorized-keys.add",
+                  publicKey=f"ssh-ed25519 {blob2} novo")
+        content = (sshdir / "authorized_keys").read_text()
+        self.assertIn("# comentario", content)
+        self.assertIn(restricted, content)
+        removed = self.call(
+            "ssh.authorized-keys.remove",
+            fingerprint=listed[0]["fingerprint"])
+        self.assertTrue(removed["removed"])
+        content = (sshdir / "authorized_keys").read_text()
+        self.assertNotIn("restrito", content)
+        self.assertIn("novo", content)
+        self.assertIn("# comentario", content)
 
     @unittest.skipUnless(HAS_GIT, "git não disponível")
     def test_git_status_spaces_rename_untracked_diff_and_subdir(self):

@@ -89,6 +89,70 @@ class NativeAccountGatewayTests(unittest.TestCase):
             self.assertFalse(hasattr(client, "_persist_session"))
             self.assertFalse(hasattr(client, "_load_session"))
 
+    def test_set_cookie_deletion_forms_end_the_session(self):
+        existing = {"ordax_access": "access-value", "ordax_refresh": "refresh-value"}
+        for header in (
+            "ordax_refresh=refresh-value; Max-Age=0",
+            "ordax_refresh=refresh-value; Max-Age=-3600",
+            "ordax_refresh=deleted; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+            "ordax_refresh=; Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+        ):
+            with self.subTest(header=header):
+                self.assertEqual(
+                    gateway._parse_set_cookies((header,), existing),
+                    {"ordax_access": "access-value"},
+                )
+        for header, expected in (
+            ("ordax_refresh=new-value; Max-Age=3600", "new-value"),
+            ("ordax_refresh=new-value; Expires=Wed, 01 Jan 2042 00:00:00 GMT", "new-value"),
+            ("ordax_refresh=new-value; Max-Age=bogus", "new-value"),
+        ):
+            with self.subTest(header=header):
+                self.assertEqual(
+                    gateway._parse_set_cookies((header,), existing)["ordax_refresh"],
+                    expected,
+                )
+
+    def test_session_anonymous_erases_memory_and_hot_session(self):
+        class FakeHotStore:
+            def __init__(self):
+                self.saved = []
+
+            def load(self):
+                return {}
+
+            def save(self, cookies):
+                self.saved.append(dict(cookies))
+
+        def anonymous_reply(provider):
+            return gateway.GatewayReply(
+                status=200,
+                headers={},
+                body=json.dumps({
+                    "$schema": gateway.SESSION_SCHEMA,
+                    "authenticated": False,
+                    "status": "anonymous",
+                    "provider": provider,
+                }).encode("utf-8"),
+            )
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = str(Path(temporary) / "session.json")
+            store = FakeHotStore()
+            client = gateway.NativeAccountGateway(
+                "https://accounts.example", path, hot_session_store=store
+            )
+            client._cookies = {"ordax_access": "a", "ordax_refresh": "r"}
+            client._request = lambda *args, **kwargs: anonymous_reply("supabase")
+            client.session()
+            self.assertEqual(client._cookies, {})
+            self.assertEqual(store.saved[-1], {})
+
+            client._cookies = {"ordax_access": "a", "ordax_refresh": "r"}
+            client._request = lambda *args, **kwargs: anonymous_reply("unconfigured")
+            client.session()
+            self.assertEqual(client._cookies, {"ordax_access": "a", "ordax_refresh": "r"})
+
     def test_new_process_never_recovers_previous_in_memory_session(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "account" / "session.json"
@@ -156,6 +220,96 @@ class NativeAccountGatewayTests(unittest.TestCase):
         self.assertFalse(result["authenticated"])
         self.assertEqual(result["status"], "anonymous")
         self.assertFalse(result["accountCloseEnabled"])
+
+    def test_login_and_register_start_from_a_fresh_anonymous_session(self):
+        from email.message import Message
+
+        class FakeResponse:
+            def __init__(self, set_cookies, status=200):
+                self.status = status
+                self.headers = Message()
+                for cookie in set_cookies:
+                    self.headers.add_header("Set-Cookie", cookie)
+
+            def read(self, _limit=-1):
+                return b"{}"
+
+            def close(self):
+                pass
+
+        class FakeOpener:
+            def __init__(self, set_cookies, status=200):
+                self.set_cookies = set_cookies
+                self.status = status
+                self.requests = []
+
+            def open(self, request, timeout=None):
+                del timeout
+                self.requests.append(request)
+                return FakeResponse(self.set_cookies, self.status)
+
+        class FakeHotSession:
+            def __init__(self):
+                self.saved = []
+
+            def save(self, cookies):
+                self.saved.append(dict(cookies))
+
+            def load(self):
+                return {}
+
+        class FakeVault:
+            def __init__(self):
+                self.cleared = 0
+                self.locked = 0
+
+            def clear(self):
+                self.cleared += 1
+
+            def lock(self):
+                self.locked += 1
+
+            def save(self, cookies):
+                raise AssertionError("vault must not save before verification")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = str(Path(temporary) / "session.json")
+            hot = FakeHotSession()
+            client = gateway.NativeAccountGateway(
+                "https://accounts.example", path, hot_session_store=hot
+            )
+            vault = FakeVault()
+            client._vault = vault
+            # Account A is signed in; account B signs in and the gateway
+            # rotates only the access cookie.
+            client._cookies = {"ordax_access": "A-access", "ordax_refresh": "A-refresh"}
+            client._opener = FakeOpener(["ordax_access=B-access; Path=/; HttpOnly"])
+            client.login("b@example.com", "pw")
+            login_request = client._opener.requests[0]
+            self.assertNotIn("Cookie", login_request.headers)
+            self.assertEqual(client._cookies, {"ordax_access": "B-access"})
+            self.assertEqual(hot.saved[0], {})
+            self.assertEqual(hot.saved[-1], {"ordax_access": "B-access"})
+            self.assertEqual(vault.cleared, 0)
+
+            # A failed login must not silently resume the previous session
+            # in memory or in the hot session.
+            client._cookies = {"ordax_access": "B-access", "ordax_refresh": "B-refresh"}
+            client._opener = FakeOpener([], status=401)
+            reply = client.login("b@example.com", "wrong")
+            self.assertEqual(reply.status, 401)
+            self.assertEqual(client._cookies, {})
+            self.assertEqual(hot.saved[-1], {})
+            self.assertEqual(vault.cleared, 0)
+
+            # Registration follows the same fresh-session rule.
+            client._cookies = {"ordax_access": "B-access", "ordax_refresh": "B-refresh"}
+            client._opener = FakeOpener(["ordax_refresh=C-refresh; Path=/; HttpOnly"])
+            client.register("c@example.com", "pw", legal_accepted=True)
+            register_request = client._opener.requests[0]
+            self.assertNotIn("Cookie", register_request.headers)
+            self.assertEqual(client._cookies, {"ordax_refresh": "C-refresh"})
+            self.assertEqual(vault.cleared, 0)
 
     def test_native_http_uses_verified_session_owner_for_login(self):
         host = (

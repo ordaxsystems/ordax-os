@@ -11,8 +11,10 @@ import hashlib
 import os
 import io
 import json
+import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -289,6 +291,71 @@ class OwnerLocalAppsTests(unittest.TestCase):
         self.assertEqual(
             [app["appId"] for app in ola.list_local_apps(self.install_root)["apps"]],
             ["manual-app"],
+        )
+
+    # -- interrupted uninstall recovery -----------------------------------
+
+    def _dead_pid(self) -> int:
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        return child.pid
+
+    def _stage_interrupted_uninstall(self, app_id: str, pid: int) -> Path:
+        local = self.install_root / "local"
+        app = local / app_id
+        app.mkdir(parents=True, exist_ok=True)
+        (app / "index.html").write_text("payload", encoding="utf-8")
+        trash = local / f".{app_id}.uninstalling.{pid}.abcd1234"
+        os.replace(app, trash)
+        return trash
+
+    def test_interrupted_uninstall_without_receipt_is_restored(self):
+        trash = self._stage_interrupted_uninstall("notes", self._dead_pid())
+        self.assertEqual(
+            [a["appId"] for a in ola.list_local_apps(self.install_root)["apps"]],
+            [],
+        )
+        result = ola.reap_interrupted_uninstalls(self.install_root)
+        self.assertEqual(
+            result["recovered"], [{"appId": "notes", "action": "restored"}]
+        )
+        self.assertFalse(trash.exists())
+        restored = self.install_root / "local" / "notes" / "index.html"
+        self.assertEqual(restored.read_text(encoding="utf-8"), "payload")
+        self.assertEqual(
+            [a["appId"] for a in ola.list_local_apps(self.install_root)["apps"]],
+            ["notes"],
+        )
+
+    def test_interrupted_uninstall_with_receipt_is_removed(self):
+        trash = self._stage_interrupted_uninstall("notes", self._dead_pid())
+        receipts = self.install_root / "local" / ".uninstall-receipts"
+        receipts.mkdir()
+        (receipts / "notes.1700000000.json").write_text(
+            "{}", encoding="utf-8"
+        )
+        result = ola.reap_interrupted_uninstalls(self.install_root)
+        self.assertEqual(
+            result["recovered"], [{"appId": "notes", "action": "removed"}]
+        )
+        self.assertFalse(trash.exists())
+        self.assertFalse((self.install_root / "local" / "notes").exists())
+
+    def test_interrupted_uninstall_of_live_pid_is_untouched(self):
+        trash = self._stage_interrupted_uninstall("notes", os.getpid())
+        result = ola.reap_interrupted_uninstalls(self.install_root)
+        self.assertEqual(result["recovered"], [])
+        self.assertTrue((trash / "index.html").is_file())
+
+    def test_uninstall_reaps_interrupted_uninstall_of_other_app(self):
+        trash = self._stage_interrupted_uninstall("notes", self._dead_pid())
+        other = self.install_root / "local" / "other"
+        other.mkdir(parents=True)
+        (other / "index.html").write_text("other", encoding="utf-8")
+        ola.uninstall_local_app("other", install_root=self.install_root)
+        self.assertFalse(trash.exists())
+        self.assertTrue(
+            (self.install_root / "local" / "notes" / "index.html").is_file()
         )
 
     def test_list_missing_root_is_empty(self):
@@ -596,6 +663,36 @@ class OwnerLocalAppsTests(unittest.TestCase):
         self.assertEqual(
             ola.owner_path_with_local_apps("/usr/bin", self.root / "none"),
             "/usr/bin")
+
+    def test_game_subdir_and_usr_bin_layouts_are_launchable(self):
+        # Game payload: binary in a named subfolder beside its assets.
+        game = self.install_root / "local" / "meu-jogo" / "MeuJogo"
+        game.mkdir(parents=True)
+        exe = game / "MeuJogo.x86_64"
+        exe.write_text("#!/bin/sh\n")
+        exe.chmod(0o755)
+        (game / "assets.pak").write_text("x")
+        # Distro-style payload: usr/bin.
+        usr_bin = self.install_root / "local" / "distro-game" / "usr" / "bin"
+        usr_bin.mkdir(parents=True)
+        exe = usr_bin / "distro-game"
+        exe.write_text("#!/bin/sh\n")
+        exe.chmod(0o755)
+        listed = {app["appId"]: app["binDirs"]
+                  for app in ola.list_local_apps(self.install_root)["apps"]}
+        self.assertEqual(listed["meu-jogo"], [str(game)])
+        self.assertEqual(listed["distro-game"], [str(usr_bin)])
+        path = ola.owner_path_with_local_apps("/usr/bin", self.install_root)
+        self.assertIn(str(game), path.split(":"))
+        # Canonical bin/ wins alone: lib/ helpers stay off PATH.
+        app = self.install_root / "local" / "normal"
+        (app / "bin").mkdir(parents=True)
+        (app / "lib").mkdir()
+        for name in ("bin/normal", "lib/helper"):
+            exe = app / name
+            exe.write_text("#!/bin/sh\n")
+            exe.chmod(0o755)
+        self.assertEqual(ola.app_bin_dirs(app), [str(app / "bin")])
 
     def test_unsupported_and_empty_archives_rejected(self):
         self.assert_reason(

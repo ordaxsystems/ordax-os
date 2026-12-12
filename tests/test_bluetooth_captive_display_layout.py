@@ -102,6 +102,66 @@ class CaptiveTests(unittest.TestCase):
         def boom(url, timeout): raise OSError("dns")
         self.assertEqual(probe_captive_portal(opener=boom)["state"], "offline")
 
+    def test_fallback_endpoint_decides_when_primary_host_unreachable(self):
+        from captive_portal import FALLBACK_URL, PROBE_URL
+        calls = []
+
+        def keyed(table):
+            def opener(url, timeout):
+                calls.append(url)
+                outcome = table[url]
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome
+            return opener
+
+        def resp(status, headers=None, body=b""):
+            class R:
+                pass
+            r = R(); r.status = status; r.headers = headers or {}
+            r.read = lambda n=-1: body
+            return r
+
+        # Primary host DNS-blocked, internet fine: fallback marker = online.
+        online = probe_captive_portal(opener=keyed({
+            PROBE_URL: OSError("dns"),
+            FALLBACK_URL: resp(200, body=b"Microsoft Connect Test"),
+        }))
+        self.assertEqual(online["state"], "online")
+        # Fallback intercepted by a portal: captive wins over "offline".
+        captive = probe_captive_portal(opener=keyed({
+            PROBE_URL: OSError("dns"),
+            FALLBACK_URL: resp(302, {"Location": "http://login.local/"}),
+        }))
+        self.assertEqual((captive["state"], captive["portalUrl"]),
+                         ("captive", "http://login.local/"))
+        # Fallback login page (200, no marker) is captive, not online.
+        page = probe_captive_portal(opener=keyed({
+            PROBE_URL: OSError("dns"),
+            FALLBACK_URL: resp(200, body=b"<html>login"),
+        }))
+        self.assertEqual((page["state"], page["portalUrl"]), ("captive", FALLBACK_URL))
+        # Both unreachable: offline keeps the primary reason.
+        down = probe_captive_portal(opener=keyed({
+            PROBE_URL: OSError("dns"),
+            FALLBACK_URL: TimeoutError("slow"),
+        }))
+        self.assertEqual((down["state"], down["reason"]), ("offline", "OSError"))
+        # Decisive primary never pays for the fallback probe.
+        calls.clear()
+        self.assertEqual(probe_captive_portal(opener=keyed({
+            PROBE_URL: resp(204),
+            FALLBACK_URL: resp(200, body=b"Microsoft Connect Test"),
+        }))["state"], "online")
+        self.assertEqual(calls, [PROBE_URL])
+        # An explicit custom probe URL is the caller's choice: no fallback.
+        calls.clear()
+        custom = probe_captive_portal(opener=keyed({
+            "http://probe.example/204": OSError("dns"),
+        }), url="http://probe.example/204")
+        self.assertEqual(custom["state"], "offline")
+        self.assertEqual(calls, ["http://probe.example/204"])
+
     def test_relative_redirect_511_and_hostile_scheme(self):
         relative = probe_captive_portal(opener=self.fake(302, {"Location": "/login?next=1"}))
         self.assertEqual(relative["state"], "captive")

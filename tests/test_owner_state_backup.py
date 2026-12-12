@@ -550,6 +550,73 @@ class OwnerStateBackupTests(unittest.TestCase):
             self.assertEqual(backup._main(["inspect", str(self.base / "nope.tar.gz")]), 1)
         self.assertEqual((dest / "ordax/mcp/key").read_bytes(), SECRET.encode())
 
+    def test_interrupted_commit_recovers_on_next_restore(self):
+        archive, _ = self.export()
+        dest = self.base / "dest"
+        dest.mkdir()
+        write(dest / "preferences.json", b"old-prefs")
+        real_replace = os.replace
+        calls = [0]
+        def power_loss(src, dst):
+            calls[0] += 1
+            if calls[0] == 3:
+                raise KeyboardInterrupt
+            return real_replace(src, dst)
+        backup.os.replace = power_loss
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                backup.restore_owner_state(archive, dest)
+        finally:
+            backup.os.replace = real_replace
+        # Mixed state on disk, but the journal survived.
+        journals = list(dest.glob(".ordax-backup-rollback-*/restore-journal.json"))
+        self.assertEqual(len(journals), 1)
+        self.assertEqual(json.loads(journals[0].read_text())["state"], "committing")
+        result = backup.restore_owner_state(archive, dest)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(result["recoveredInterrupted"]), 1)
+        self.assertEqual((dest / "preferences.json").read_bytes(), b'{"theme":"dark"}')
+        self.assertEqual(list(dest.glob(".ordax-restore-*.tmp")), [])
+        self.assertEqual(
+            json.loads(journals[0].read_text())["state"], "recovered"
+        )
+
+    def test_recovery_covers_between_renames_and_new_file(self):
+        dest = self.base / "dest"
+        rollback = dest / ".ordax-backup-rollback-manual"
+        write(rollback / "a.txt", b"old-a")          # dest missing: between renames
+        write(dest / "b.txt", b"new-b")              # no prior: committed new file
+        write(dest / "c.txt", b"old-c")              # never touched
+        write(dest / ".ordax-restore-deadbeef.tmp", b"staged")
+        (rollback / "restore-journal.json").write_text(json.dumps({
+            "schema": "ordax.owner-state-restore-journal/1",
+            "state": "committing",
+            "entries": [
+                {"path": "a.txt", "hadPrior": True},
+                {"path": "b.txt", "hadPrior": False},
+                {"path": "c.txt", "hadPrior": True},
+            ],
+        }))
+        result = backup.recover_interrupted_restore(dest)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual((dest / "a.txt").read_bytes(), b"old-a")
+        self.assertFalse((dest / "b.txt").exists())
+        self.assertEqual((dest / "c.txt").read_bytes(), b"old-c")
+        self.assertFalse((dest / ".ordax-restore-deadbeef.tmp").exists())
+        again = backup.recover_interrupted_restore(dest)
+        self.assertEqual(again, {"ok": True, "recovered": [], "errors": []})
+
+    def test_unhonourable_journal_refuses_new_restore(self):
+        archive, _ = self.export()
+        dest = self.base / "dest"
+        rollback = dest / ".ordax-backup-rollback-broken"
+        rollback.mkdir(parents=True)
+        (rollback / "restore-journal.json").write_text("{not json")
+        result = backup.restore_owner_state(archive, dest)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["errors"][0]["code"], "rollback_failed")
+        self.assertFalse((dest / "preferences.json").exists())
+
 
 class ExportVerificationTest(unittest.TestCase):
     def setUp(self):

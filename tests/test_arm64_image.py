@@ -79,6 +79,32 @@ class Arm64ImageTest(unittest.TestCase):
         self.assertIn("BOOTAA64.EFI",
                       " ".join(arm64_image.esp_layout(self.profile)))
 
+    def test_esp_directories_unique_shallowest_first(self):
+        # Regression: assemble() ran plain `mmd ::EFI/BOOT` before
+        # ::EFI existed and repeated loader/entries + ordax, so mmd
+        # failed and the proof image never assembled in CI.
+        directories = arm64_image.esp_directories(self.profile)
+        self.assertEqual(len(directories), len(set(directories)))
+        self.assertEqual(
+            set(directories),
+            {"EFI/BOOT", "EFI/systemd", "loader", "loader/entries",
+             "ordax"})
+        depths = [d.count("/") for d in directories]
+        self.assertEqual(depths, sorted(depths))
+        source = (ROOT / "bootstrap/arch/arm64_image.py").read_text(
+            encoding="utf-8")
+        self.assertIn('"mmd", "-p"', source)
+
+    def test_pe_machine_out_of_bounds_is_named_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            boot = Path(tmp) / "systemd-bootaa64.efi"
+            data = bytearray(512)
+            data[:2] = b"MZ"
+            struct.pack_into("<I", data, 0x3C, 0xFFFFFFF0)
+            boot.write_bytes(bytes(data))
+            with self.assertRaises(arm64_image.ImageError):
+                arm64_image.pe_machine(boot)
+
     def test_verify_inputs_rejects_wrong_arch_bootloader(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

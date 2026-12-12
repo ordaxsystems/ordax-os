@@ -190,3 +190,25 @@ test("verified catalog port is read-only and cannot expose lifecycle authority",
     );
   }
 });
+
+test("catalog age is an optional host observation, never signed content", () => {
+  assert.equal(validateVerifiedAppStoreCatalogSnapshot(ready()).catalogAgeSeconds, null);
+  assert.equal(
+    validateVerifiedAppStoreCatalogSnapshot(ready({ catalogAgeSeconds: 3 * 86_400 })).catalogAgeSeconds,
+    3 * 86_400,
+  );
+  assert.equal(
+    validateVerifiedAppStoreCatalogSnapshot(unavailable({ catalogAgeSeconds: null })).catalogAgeSeconds,
+    null,
+  );
+  for (const bad of [-1, 1.5, "3", true]) {
+    assert.throws(
+      () => validateVerifiedAppStoreCatalogSnapshot(ready({ catalogAgeSeconds: bad })),
+      /catalog age/,
+    );
+  }
+  assert.throws(
+    () => validateVerifiedAppStoreCatalogSnapshot(ready({ unknownField: 1 })),
+    /fields are not canonical/,
+  );
+});

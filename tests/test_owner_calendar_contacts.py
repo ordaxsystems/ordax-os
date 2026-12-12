@@ -117,6 +117,32 @@ class StoreTests(unittest.TestCase):
         other = occ.OwnerCalendarContacts(Path(self.temp.name) / "other")
         self.assertEqual(other.import_ics(exported)["imported"], 2)
 
+    def test_ics_duration_and_trigger_forms(self):
+        ics = (
+            "BEGIN:VCALENDAR\r\n"
+            "BEGIN:VEVENT\r\nUID:dur-1\r\nDTSTART:20300110T140000Z\r\n"
+            "DURATION:P1DT2H30M\r\nSUMMARY:Longo\r\n"
+            "BEGIN:VALARM\r\nTRIGGER;RELATED=END:-P2D\r\nEND:VALARM\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:dur-2\r\nDTSTART;VALUE=DATE:20300110\r\n"
+            "DURATION:P3D\r\nSUMMARY:Viagem\r\nEND:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:dur-3\r\nDTSTART:20300110T140000Z\r\n"
+            "DTEND:20300110T150000Z\r\nSUMMARY:Absoluto\r\n"
+            "BEGIN:VALARM\r\nTRIGGER;VALUE=DATE-TIME:20300109T140000Z\r\n"
+            "END:VALARM\r\nEND:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:dur-bad\r\nDTSTART:20300110T140000Z\r\n"
+            "DURATION:lixo\r\nSUMMARY:Quebrado\r\nEND:VEVENT\r\n"
+            "END:VCALENDAR\r\n")
+        self.assertEqual(self.store.import_ics(ics),
+                         {"imported": 3, "updated": 0, "skipped": 1})
+        events = {e["id"]: e for e in self.store.list_events(
+            start="2030-01-01", end="2030-02-01")}
+        self.assertEqual(events["dur-1"]["end"], "2030-01-11T16:30:00+00:00")
+        # 2 days before the end of a 26h30 event = 21h30 before its start.
+        self.assertEqual(events["dur-1"]["reminderMinutes"], 21 * 60 + 30)
+        self.assertEqual(events["dur-2"]["end"], "2030-01-13")
+        self.assertEqual(events["dur-3"]["reminderMinutes"], 24 * 60)
+
     def test_vcard_import_dedupe_and_export_roundtrip(self):
         self.assertEqual(self.store.import_vcard(VCARD)["imported"], 1)
         self.assertEqual(self.store.import_vcard(VCARD)["updated"], 1)

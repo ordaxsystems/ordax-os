@@ -8,7 +8,7 @@ is the in-image fallback). whisper-cli is vendored (ordax-whisper-cpp).
 Every failure is a named reason, never a boot/surface blocker.
 """
 from __future__ import annotations
-import hashlib, os, shutil, subprocess, tempfile
+import hashlib, os, re, shutil, subprocess, tempfile
 from pathlib import Path
 
 MAX_TEXT = 4000
@@ -80,6 +80,30 @@ def status(state_root):
                 "buildroot_symbol_confirmed": "BR2_PACKAGE_LLAMA_CPP"},
     }
 
+# whisper.cpp non-speech annotations, bracketed/parenthesized/starred:
+# "[BLANK_AUDIO]", "[ Silence ]", "(silence)", "[Music]", "*inaudible*".
+_NON_SPEECH_ANNOTATION = re.compile(
+    r"[\[\(\\*]\s*(?:blank[ _-]?audio|silence|silent|silêncio|music|música|"
+    r"noise|ruído|inaudible|ininteligível|laughter|risos|applause|aplausos|"
+    r"background[ _-]?noise|no[ _-]?speech)\s*[\]\)\*]",
+    re.IGNORECASE)
+_NON_SPEECH_WORDS = frozenset({
+    "blankaudio", "silence", "silent", "silencio", "music", "musica",
+    "noise", "ruido", "inaudible", "nospeech",
+})
+
+
+def clean_transcript(text):
+    """Strip whisper non-speech annotations; "" when nothing was spoken."""
+    cleaned = _NON_SPEECH_ANNOTATION.sub(" ", text or "")
+    cleaned = " ".join(cleaned.split()).strip(" .")
+    if not any(ch.isalnum() for ch in cleaned):
+        return ""
+    if "".join(ch for ch in cleaned.lower() if ch.isalnum()) in _NON_SPEECH_WORDS:
+        return ""
+    return cleaned
+
+
 def transcribe(state_root, wav_path, language="pt"):
     st = status(state_root)["stt"]
     if not st["ready"]:
@@ -95,7 +119,33 @@ def transcribe(state_root, wav_path, language="pt"):
         return {"ok": False, "reason": f"whisper-failed:{type(exc).__name__}", "text": None}
     if r.returncode != 0:
         return {"ok": False, "reason": "whisper-exit-nonzero", "text": None, "stderr": r.stderr[-500:]}
-    return {"ok": True, "reason": None, "text": r.stdout.strip()}
+    # whisper prints an annotation ("[BLANK_AUDIO]", "[ Silence ]") for
+    # silence/noise: that is not a transcript and never a spoken command.
+    text = clean_transcript(r.stdout)
+    if not text:
+        return {"ok": False, "reason": "whisper-no-speech", "text": None}
+    return {"ok": True, "reason": None, "text": text}
+
+def _tts_attempts(st):
+    """Ordered TTS attempts: the status engine first, the fallback second.
+
+    status() advertises espeak as the fallback (``espeak_fallback``), so
+    speak() must actually try it: a piper binary/model that exists but
+    fails at run time must not silence the owner while a healthy espeak
+    is installed. Each attempt is (engine, argv template, text via
+    stdin); ``{wav}`` in the template is replaced by the output path.
+    Both engines read the text on stdin (espeak via ``--stdin``), never
+    as an argv item.
+    """
+    piper = None
+    if st.get("piper_binary") and st.get("piper_voice"):
+        piper = ("piper", [st["piper_binary"], "--model", st["piper_voice"],
+                           "--output_file", "{wav}"], True)
+    espeak_bin = shutil.which("espeak") or shutil.which("espeak-ng")
+    espeak = ("espeak", [espeak_bin, "-v", "pt-br", "-w", "{wav}", "--stdin"],
+              True) if espeak_bin else None
+    ordered = (espeak, piper) if st.get("engine") == "espeak" else (piper, espeak)
+    return [attempt for attempt in ordered if attempt]
 
 def speak(state_root, text, play=True):
     if not isinstance(text, str) or not text.strip():
@@ -110,23 +160,32 @@ def speak(state_root, text, play=True):
     # speaks (routine + conversation) into each other's audio.
     fd, wav_name = tempfile.mkstemp(dir=str(d), prefix=".speech-", suffix=".wav")
     os.close(fd); wav = Path(wav_name)
-    try:
-        if st["engine"] == "piper":
-            r = subprocess.run([st["piper_binary"], "--model", st["piper_voice"],
-                                "--output_file", str(wav)],
-                               input=text, capture_output=True, text=True,
-                               errors="replace", timeout=TIMEOUT)
-        else:
-            r = subprocess.run([shutil.which("espeak") or shutil.which("espeak-ng"),
-                                "-v", "pt-br", "-w", str(wav), "--stdin"],
-                               input=text, capture_output=True, text=True,
-                               errors="replace", timeout=TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    attempts = _tts_attempts(st)
+    if not attempts:
         wav.unlink(missing_ok=True)
-        return {"ok": False, "reason": f"tts-failed:{type(exc).__name__}"}
-    if r.returncode != 0 or not wav.is_file() or wav.stat().st_size == 0:
+        return {"ok": False, "reason": st["reason"] or "tts-missing"}
+    engine = None
+    last_error = None
+    for engine, argv_template, via_stdin in attempts:
+        # A failed or empty attempt must never be masked by audio a
+        # previous attempt left in this call's file.
         wav.unlink(missing_ok=True)
-        return {"ok": False, "reason": "tts-exit-nonzero", "stderr": (r.stderr or "")[-500:]}
+        argv = [str(wav) if part == "{wav}" else part for part in argv_template]
+        try:
+            r = subprocess.run(argv,
+                               input=text if via_stdin else None,
+                               capture_output=True, text=True,
+                               errors="replace", timeout=TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            last_error = {"ok": False, "reason": f"tts-failed:{type(exc).__name__}"}
+            continue
+        if r.returncode == 0 and wav.is_file() and wav.stat().st_size > 0:
+            break
+        last_error = {"ok": False, "reason": "tts-exit-nonzero",
+                      "stderr": (r.stderr or "")[-500:]}
+    else:
+        wav.unlink(missing_ok=True)
+        return last_error
     played = False
     if play:
         for player in (["pw-play", str(wav)], ["aplay", str(wav)]):
@@ -140,4 +199,4 @@ def speak(state_root, text, play=True):
     # Keep last-speech.wav as the stable "hear it again" artifact.
     last = d / "last-speech.wav"
     os.replace(wav, last)
-    return {"ok": True, "reason": None, "engine": st["engine"], "wav": str(last), "played": played}
+    return {"ok": True, "reason": None, "engine": engine, "wav": str(last), "played": played}

@@ -7,8 +7,12 @@ One bounded pipeline behind ``POST /__ordax/native/voice-conversation``:
    defaulting to the owner voice dir ``<state>/ordax/voice`` -- the same
    place ``owner_voice.status`` reports, so a model the owner dropped
    there is the model this pipeline actually uses).
-   Browser audio (webm/opus) is converted to 16 kHz wav with ``ffmpeg``
-   when present; plain wav passes through.
+   whisper.cpp only reads 16 kHz mono 16-bit PCM wav, so every capture
+   is normalized to exactly that with ``ffmpeg``; a wav that already
+   matches passes through untouched (no ffmpeg needed), and a wav in
+   any other rate/channels without ffmpeg fails named
+   ``audio-convert-unavailable`` instead of dying inside whisper as an
+   opaque ``transcribe-failed``.
 2. **Answer** with the local llama.cpp server, OpenAI-compatible
    (``ORDAX_LLAMA_URL``, default ``http://127.0.0.1:17865`` -- the
    local-ai EROFS port every other consumer uses -- with the boot-scoped
@@ -22,11 +26,20 @@ Every stage fails honest and named (``whisper-unavailable``,
 ``llama-unavailable``, ...); nothing is faked. Audio never leaves the
 device and temp files are removed. ``{text}`` payloads skip transcription
 so the same pipeline serves typed questions with spoken answers.
+
+Whisper answers silence, noise or music with an annotation instead of a
+transcript (``[BLANK_AUDIO]``, ``[ Silence ]``, ``(silence)``,
+``[Music]``). Those are not speech: treated as a transcript they would
+fabricate a voice command nobody gave, and the LLM would answer -- aloud
+-- a question nobody asked. ``clean_transcript`` strips the annotations;
+a capture with no spoken word left fails named ``transcribe-no-speech``.
 """
 import base64
 import json
 import os
+import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import urllib.error
@@ -43,6 +56,57 @@ class VoiceError(ValueError):
     def __init__(self, reason):
         super().__init__(reason)
         self.reason = reason
+
+
+# whisper.cpp non-speech annotations, bracketed/parenthesized/starred:
+# "[BLANK_AUDIO]", "[ Silence ]", "(silence)", "[Music]", "*inaudible*".
+_NON_SPEECH_ANNOTATION = re.compile(
+    r"[\[\(\*]\s*(?:blank[ _-]?audio|silence|silent|silêncio|music|música|"
+    r"noise|ruído|inaudible|ininteligível|laughter|risos|applause|aplausos|"
+    r"background[ _-]?noise|no[ _-]?speech)\s*[\]\)\*]",
+    re.IGNORECASE)
+_NON_SPEECH_WORDS = frozenset({
+    "blankaudio", "silence", "silent", "silencio", "music", "musica",
+    "noise", "ruido", "inaudible", "nospeech",
+})
+
+
+def clean_transcript(text):
+    """Strip whisper non-speech annotations; "" when nothing was spoken."""
+    cleaned = _NON_SPEECH_ANNOTATION.sub(" ", text or "")
+    cleaned = " ".join(cleaned.split()).strip(" .")
+    if not any(ch.isalnum() for ch in cleaned):
+        return ""
+    if "".join(ch for ch in cleaned.lower() if ch.isalnum()) in _NON_SPEECH_WORDS:
+        return ""
+    return cleaned
+
+
+def _wav_format(audio_bytes):
+    """(format, channels, rate, bits) from the RIFF fmt chunk, or None.
+
+    Only the header is read; a truncated or non-RIFF payload returns
+    None and is treated as needing conversion, never trusted as-is.
+    """
+    if len(audio_bytes) < 44 or audio_bytes[:4] != b"RIFF" or audio_bytes[8:12] != b"WAVE":
+        return None
+    offset = 12
+    while offset + 8 <= len(audio_bytes):
+        chunk_id = audio_bytes[offset:offset + 4]
+        (chunk_size,) = struct.unpack_from("<I", audio_bytes, offset + 4)
+        body = offset + 8
+        if chunk_id == b"fmt " and chunk_size >= 16 and body + 16 <= len(audio_bytes):
+            fields = struct.unpack_from("<HHIIHH", audio_bytes, body)
+            return fields[0], fields[1], fields[2], fields[5]
+        offset = body + chunk_size + (chunk_size % 2)
+    return None
+
+
+def _whisper_ready_wav(audio_bytes, mime_type):
+    """True only for the one wav shape whisper.cpp reads: PCM 16 kHz mono 16-bit."""
+    if "wav" not in (mime_type or "") and audio_bytes[:4] != b"RIFF":
+        return False
+    return _wav_format(audio_bytes) == (1, 1, 16000, 16)
 
 
 def _which(env_name, *names):
@@ -100,9 +164,10 @@ def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None,
         wav = os.path.join(tmp, "input.wav")
         with open(raw, "wb") as handle:
             handle.write(audio_bytes)
-        is_wav = "wav" in (mime_type or "") or audio_bytes[:4] == b"RIFF"
         ffmpeg = _which("ORDAX_FFMPEG_BIN", "ffmpeg")
-        if ffmpeg:
+        if _whisper_ready_wav(audio_bytes, mime_type):
+            os.replace(raw, wav)
+        elif ffmpeg:
             # whisper.cpp wants 16 kHz mono; a browser wav is usually
             # 44.1/48 kHz stereo, so normalize wav too instead of feeding
             # it raw and transcribing garbage.
@@ -112,11 +177,7 @@ def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None,
             except (OSError, subprocess.TimeoutExpired) as exc:
                 raise VoiceError("audio-convert-failed") from exc
             if converted.returncode != 0 or not os.path.isfile(wav):
-                if not is_wav:
-                    raise VoiceError("audio-convert-failed")
-                os.replace(raw, wav)
-        elif is_wav:
-            os.replace(raw, wav)
+                raise VoiceError("audio-convert-failed")
         else:
             raise VoiceError("audio-convert-unavailable")
         try:
@@ -135,6 +196,9 @@ def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None,
                 text = handle.read().strip()
         if result.returncode != 0 or not text:
             raise VoiceError("transcribe-failed")
+        text = clean_transcript(text)
+        if not text:
+            raise VoiceError("transcribe-no-speech")
         return text[:MAX_TEXT_CHARS]
 
 

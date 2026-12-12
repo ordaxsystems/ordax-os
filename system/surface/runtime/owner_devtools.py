@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -1115,9 +1116,60 @@ class OwnerDevtools:
             self.vm_root / f"{name}.pid", markers=("qemu-system-", name))
 
     def _ssh_pid(self):
-        return self._pid_alive(
-            self._ssh_pidfile,
-            markers=(str(self.ssh_dir),))
+        # Identity of the server the pidfile names: alive AND (its
+        # cmdline carries our config dir — true for a real sshd -D -f
+        # <ssh_dir>/sshd_config across host restarts — OR it is a direct
+        # child this process spawned, whose argv an exec may have
+        # replaced). A stale pidfile pointing at an unrelated process
+        # (e.g. this host itself) satisfies neither and is never
+        # reported running nor signalled.
+        try:
+            pid = int(self._ssh_pidfile.read_text().strip())
+            if pid <= 1:
+                return None
+            os.kill(pid, 0)
+        except (OSError, ValueError):
+            return None
+        try:
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+            joined = "\0".join(
+                part.decode("utf-8", "replace")
+                for part in cmdline.split(b"\0") if part)
+            if str(self.ssh_dir) in joined:
+                return pid
+            stat = Path(f"/proc/{pid}/stat").read_text()
+            ppid = int(stat.rsplit(") ", 1)[-1].split()[1])
+            return pid if ppid == os.getpid() else None
+        except (OSError, ValueError, IndexError):
+            return pid if not Path("/proc").is_dir() else None
+
+    @staticmethod
+    def _process_dead(pid: int) -> bool:
+        try:
+            reaped, _ = os.waitpid(pid, os.WNOHANG)
+            return reaped == pid
+        except ChildProcessError:
+            pass
+        except OSError:
+            return True
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text()
+            return stat.rsplit(") ", 1)[-1].startswith("Z")
+        except OSError:
+            return True
+
+    def _stop_pid(self, pid: int, force: bool, timeout=3.0) -> bool:
+        """Signal and wait; True only when the process is really gone."""
+        try:
+            os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+        except OSError:
+            return self._process_dead(pid)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self._process_dead(pid):
+                return True
+            time.sleep(0.05)
+        return self._process_dead(pid)
 
     def vm_status(self, payload):
         qemu = self._qemu_binaries()
@@ -1164,6 +1216,23 @@ class OwnerDevtools:
             _fail("vm-name-invalid")
         return name
 
+    @staticmethod
+    def _vm_image_format(image: Path) -> str:
+        """Real qemu format; guessing raw for a vmdk/qcow2 corrupts it."""
+        suffix = image.suffix.lower()
+        if suffix in {".qcow2", ".vmdk", ".raw"}:
+            return suffix[1:]
+        try:
+            with image.open("rb") as handle:
+                magic = handle.read(4)
+        except OSError:
+            magic = b""
+        if magic == b"QFI\xfb":
+            return "qcow2"
+        if magic == b"KDMV":
+            return "vmdk"
+        return "raw"
+
     def vm_start(self, payload):
         name = self._vm_name(payload)
         if payload.get("via") == "virsh":
@@ -1201,20 +1270,26 @@ class OwnerDevtools:
         pidfile = self.vm_root / f"{name}.pid"
         if self._vm_pid(name):
             return {"ok": False, "reason": "vm-already-running", "name": name}
-        fmt = {".qcow2": "qcow2", ".vmdk": "vmdk"}.get(image.suffix, "raw")
+        fmt = self._vm_image_format(image)
         kvm = self._kvm_probe()
         accel = "kvm" if kvm["accessible"] else "tcg"
         args = [
             chosen["path"], "-name", name, "-m", str(memory),
             "-smp", str(cpus), "-accel", accel,
             *(["-cdrom", str(image), "-boot", "d"] if image.suffix == ".iso"
-              else ["-drive", f"file={image},format={fmt},if=virtio"]),
+              else ["-drive", f"file={str(image).replace(',', ',,')},format={fmt},if=virtio"]),
             "-display", display, "-daemonize", "-pidfile", str(pidfile),
         ]
         result = self._run(args, timeout=60)
+        pid = self._vm_pid(name)
+        if result["ok"] and pid is None:
+            # -daemonize returned but no live VM owns the pidfile:
+            # never report a running VM that is not there.
+            result = {**result, "ok": False, "reason": "vm-start-failed",
+                      "detail": "qemu saiu sem deixar VM viva (pidfile morto)"}
         return {
             **result, "name": name, "image": str(image), "accel": accel,
-            "kvm": kvm, "pid": self._vm_pid(name),
+            "format": fmt, "kvm": kvm, "pid": pid,
         }
 
     def vm_stop(self, payload):
@@ -1227,11 +1302,11 @@ class OwnerDevtools:
         pid = self._vm_pid(name)
         if pid is None:
             return {"ok": False, "reason": "vm-not-running", "name": name}
-        try:
-            os.kill(pid, signal.SIGKILL if payload.get("force") is True else signal.SIGTERM)
-        except OSError as exc:
-            return {"ok": False, "reason": "vm-stop-failed", "detail": str(exc)[:200]}
-        return {"name": name, "pid": pid, "stopped": True}
+        if not self._stop_pid(pid, payload.get("force") is True):
+            return {"ok": False, "reason": "vm-stop-timeout",
+                    "stopped": False, "pid": pid, "name": name,
+                    "detail": "VM não saiu após SIGTERM; use force"}
+        return {"ok": True, "name": name, "pid": pid, "stopped": True}
 
     # -- SSH (key-only; password typing never happens) -----------------
 
@@ -1249,18 +1324,44 @@ class OwnerDevtools:
     def _authorized_keys_path(self) -> Path:
         return self.ssh_dir / "authorized_keys"
 
-    def _read_authorized_keys(self) -> list:
+    def _authorized_raw_lines(self) -> list:
         path = self._authorized_keys_path()
+        if not path.is_file():
+            return []
+        return path.read_text("utf-8", "replace").splitlines()
+
+    @classmethod
+    def _parse_authorized_line(cls, line: str):
+        """Key entry, with any options prefix (restrict,command=...).
+
+        Options restrict what a key may do; dropping them on rewrite
+        silently widens access, so they are parsed and preserved.
+        """
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            return None
+        match = _PUBKEY_RE.match(stripped)
+        options = ""
+        if not match:
+            found = re.search(
+                r"(?:^|\s)(" + _PUBKEY_RE.pattern[2:], stripped)
+            if not found:
+                return None
+            options = stripped[:found.start(1)].strip()
+            match = found
+        return {
+            "type": match.group(1), "blob": match.group(2),
+            "comment": (match.group(3) or "").strip(),
+            "options": options,
+            "fingerprint": cls._fingerprint(match.group(2)),
+        }
+
+    def _read_authorized_keys(self) -> list:
         keys = []
-        if path.is_file():
-            for line in path.read_text("utf-8", "replace").splitlines():
-                match = _PUBKEY_RE.match(line.strip())
-                if match:
-                    keys.append({
-                        "type": match.group(1), "blob": match.group(2),
-                        "comment": (match.group(3) or "").strip(),
-                        "fingerprint": self._fingerprint(match.group(2)),
-                    })
+        for line in self._authorized_raw_lines():
+            entry = self._parse_authorized_line(line)
+            if entry:
+                keys.append(entry)
         return keys
 
     @staticmethod
@@ -1471,7 +1572,10 @@ class OwnerDevtools:
                 "StrictModes no", "UsePAM no", "",
             ]), encoding="utf-8")
             os.chmod(config, 0o600)
-            args = [server_path, "-f", str(config), "-E",
+            # -D keeps sshd in the foreground like dropbear -F;
+            # without it sshd daemonizes, the parent exits 0 and the
+            # start was misreported as ssh-server-start-failed.
+            args = [server_path, "-D", "-f", str(config), "-E",
                     str(self.ssh_dir / "sshd.log")]
         log = open(self.ssh_dir / "server.log", "ab")
         try:
@@ -1503,19 +1607,25 @@ class OwnerDevtools:
                     "passwordAuth": "off"}
         if server_name == "dropbear":
             self._ssh_pidfile.write_text(str(proc.pid))
-        return {"binary": server_name, "running": True, "pid": proc.pid,
-                "bind": bind, "port": port, "passwordAuth": "off"}
+        authorized = len(self._read_authorized_keys())
+        result = {"binary": server_name, "running": True, "pid": proc.pid,
+                  "bind": bind, "port": port, "passwordAuth": "off",
+                  "authorizedKeys": authorized}
+        if not authorized:
+            result["warning"] = "ssh-no-authorized-keys"
+            result["detail"] = ("servidor no ar, mas nenhuma chave "
+                                "autorizada: ninguém consegue entrar")
+        return result
 
     def ssh_server_stop(self, payload):
         pid = self._ssh_pid()
         if pid is None:
             return {"ok": False, "reason": "ssh-server-not-running",
                     "passwordAuth": "off"}
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError as exc:
-            return {"ok": False, "reason": "ssh-server-stop-failed",
-                    "detail": str(exc)[:200]}
+        if not self._stop_pid(pid, payload.get("force") is True):
+            return {"ok": False, "reason": "ssh-server-stop-timeout",
+                    "stopped": False, "pid": pid, "passwordAuth": "off",
+                    "detail": "servidor não saiu após SIGTERM; use force"}
         return {"stopped": True, "pid": pid, "passwordAuth": "off"}
 
     def _write_authorized_keys(self, keys):
@@ -1530,6 +1640,14 @@ class OwnerDevtools:
             ("\n".join(lines) + ("\n" if lines else "")).encode(), 0o600,
         )
 
+    def _write_authorized_lines(self, lines):
+        self.ssh_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.ssh_dir, 0o700)
+        self._atomic_write(
+            self._authorized_keys_path(),
+            ("\n".join(lines) + ("\n" if lines else "")).encode(), 0o600,
+        )
+
     def ssh_authorized_add(self, payload):
         line = self._str(payload, "publicKey", max_len=8192)
         match = _PUBKEY_RE.match(line)
@@ -1539,14 +1657,13 @@ class OwnerDevtools:
         if any(k["blob"] == match.group(2) for k in keys):
             return {"added": False, "reason": "ssh-key-already-authorized",
                     "fingerprint": self._fingerprint(match.group(2))}
-        keys.append({
-            "type": match.group(1), "blob": match.group(2),
-            "comment": (match.group(3) or "").strip(),
-            "fingerprint": self._fingerprint(match.group(2)),
-        })
-        self._write_authorized_keys(keys)
-        return {"added": True, "fingerprint": keys[-1]["fingerprint"],
-                "count": len(keys)}
+        # Append only: existing lines (options, comments) stay verbatim.
+        lines = self._authorized_raw_lines()
+        lines.append(line.strip())
+        self._write_authorized_lines(lines)
+        return {"added": True,
+                "fingerprint": self._fingerprint(match.group(2)),
+                "count": len(keys) + 1}
 
     def ssh_authorized_list(self, payload):
         return {"authorizedKeys": [
@@ -1557,19 +1674,30 @@ class OwnerDevtools:
     def ssh_authorized_remove(self, payload):
         fingerprint = self._str(payload, "fingerprint", max_len=256)
         keys = self._read_authorized_keys()
-        kept = [k for k in keys if k["fingerprint"] != fingerprint]
-        if len(kept) == len(keys):
+        if not any(k["fingerprint"] == fingerprint for k in keys):
             return {"ok": False, "reason": "ssh-key-not-found",
                     "fingerprint": fingerprint}
-        self._write_authorized_keys(kept)
-        return {"removed": True, "fingerprint": fingerprint, "count": len(kept)}
+        # Drop only the matching key lines; options/comments of the
+        # remaining keys stay byte-identical.
+        lines = [
+            raw for raw in self._authorized_raw_lines()
+            if (entry := self._parse_authorized_line(raw)) is None
+            or entry["fingerprint"] != fingerprint
+        ]
+        self._write_authorized_lines(lines)
+        return {"removed": True, "fingerprint": fingerprint,
+                "count": len(keys) - 1}
 
     # -- sync (local dirs, sha256 manifest, conflict-aware) -----------
 
     def _sync_excludes(self, payload) -> list:
         excludes = payload.get("exclude", [".git"])
+        # Literal names/paths only: rsync would read * ? [ as globs while
+        # the python engine compares literally, so the plan would lie
+        # about what one of the engines copies.
         if not isinstance(excludes, list) or not all(
             isinstance(e, str) and e.strip() and ".." not in Path(e).parts
+            and not any(ch in e for ch in "*?[\\")
             for e in excludes
         ):
             _fail("sync-exclude-invalid")
@@ -1586,8 +1714,9 @@ class OwnerDevtools:
     def _manifest(self, root: Path, excludes) -> dict:
         manifest = {}
         skipped = []
+        dirs = []
         if not root.is_dir():
-            return {"files": manifest, "skipped": skipped}
+            return {"files": manifest, "skipped": skipped, "dirs": dirs}
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = [
                 d for d in dirnames
@@ -1595,6 +1724,8 @@ class OwnerDevtools:
                     str((Path(dirpath) / d).relative_to(root)), excludes
                 ) and not (Path(dirpath) / d).is_symlink()
             ]
+            for d in dirnames:
+                dirs.append(str((Path(dirpath) / d).relative_to(root)))
             for filename in filenames:
                 path = Path(dirpath) / filename
                 rel = str(path.relative_to(root))
@@ -1612,13 +1743,57 @@ class OwnerDevtools:
                 manifest[rel] = {
                     "sha256": digest.hexdigest(), "size": path.stat().st_size,
                 }
-        return {"files": manifest, "skipped": skipped}
+        return {"files": manifest, "skipped": skipped, "dirs": sorted(dirs)}
+
+    @staticmethod
+    def _sync_blocked(dest: Path, src: dict) -> list:
+        """Destination entries that make a copy unsafe or impossible.
+
+        A symlinked directory inside the destination would redirect the
+        write outside it; a directory where the source has a file (or a
+        file where the source needs a directory) crashed the python
+        engine with a raw OSError. Both engines refuse by name instead
+        of deleting a tree the owner did not ask to delete.
+        """
+        blocked = []
+        if not dest.is_dir():
+            return blocked
+        wanted = set(src["files"]) | set(src["dirs"])
+        for rel in sorted(wanted):
+            parts = rel.split("/")
+            reason = None
+            for depth in range(1, len(parts)):
+                ancestor = dest.joinpath(*parts[:depth])
+                if ancestor.is_symlink():
+                    reason = "destination-symlink"
+                    break
+                if ancestor.exists() and not ancestor.is_dir():
+                    reason = "destination-not-a-directory"
+                    break
+            if reason is None:
+                target = dest / rel
+                if rel in src["files"]:
+                    if target.is_dir() and not target.is_symlink():
+                        reason = "destination-is-directory"
+                elif target.is_symlink():
+                    reason = "destination-symlink"
+                elif target.exists() and not target.is_dir():
+                    reason = "destination-not-a-directory"
+            if reason:
+                blocked.append({"path": rel, "reason": reason})
+        return blocked
 
     def _sync_plan(self, payload):
         source = self._resolve(payload.get("source"), what="source")
         dest = self._resolve(payload.get("destination"), what="destination")
         if source == dest:
             _fail("sync-same-directory")
+        # Nested either way is destructive, not a sync: destination
+        # inside source copies into itself (copy/copy/...), and source
+        # inside destination with delete=True deletes the source tree
+        # as "extra" files.
+        if dest.is_relative_to(source) or source.is_relative_to(dest):
+            _fail("sync-nested-directory")
         if not source.is_dir():
             _fail("sync-source-not-found", 404)
         if dest.exists() and not dest.is_dir():
@@ -1653,10 +1828,13 @@ class OwnerDevtools:
             else:
                 update.append(rel)
         extra = sorted(set(dst["files"]) - set(src["files"]))
+        extra_dirs = sorted(set(dst["dirs"]) - set(src["dirs"]))
         plan = {
             "source": str(source), "destination": str(dest),
             "exclude": excludes, "copy": copy, "update": update,
-            "same": same, "extra": extra, "conflicts": conflicts,
+            "same": same, "extra": extra, "extraDirectories": extra_dirs,
+            "conflicts": conflicts,
+            "blocked": self._sync_blocked(dest, src),
             "skippedSymlinks": src["skipped"],
             "manifest": src["files"], "destinationManifest": dst["files"],
             "rsyncAvailable": bool(self._which("rsync")),
@@ -1673,9 +1851,13 @@ class OwnerDevtools:
             return {"dryRun": True, "applied": False, **plan}
         if plan["conflicts"] and payload.get("force") is not True:
             return {"ok": False, "reason": "sync-conflict", "applied": False, **plan}
+        if plan["blocked"]:
+            return {"ok": False, "reason": "sync-blocked",
+                    "applied": False, **plan}
         delete = payload.get("delete") is True
         dest.mkdir(parents=True, exist_ok=True)
         engine = "python"
+        deleted_dirs = []
         if self._which("rsync") and payload.get("engine") != "python":
             engine = "rsync"
             args = ["rsync", "-rpt", "--no-links"]
@@ -1694,13 +1876,13 @@ class OwnerDevtools:
                 target = dest / rel
                 self._atomic_write(target, (source / rel).read_bytes())
                 shutil.copystat(source / rel, target)
-            # Mirror empty directories too.
+            # Mirror empty directories too (never through a symlink).
             for dirpath, dirnames, _ in os.walk(source):
                 dirnames[:] = [
                     d for d in dirnames
                     if not self._excluded(
                         str((Path(dirpath) / d).relative_to(source)), excludes
-                    )
+                    ) and not (Path(dirpath) / d).is_symlink()
                 ]
                 rel_dir = Path(dirpath).relative_to(source)
                 if str(rel_dir) != ".":
@@ -1708,16 +1890,138 @@ class OwnerDevtools:
             if delete:
                 for rel in plan["extra"]:
                     (dest / rel).unlink(missing_ok=True)
+                # Same as rsync --delete: extraneous directories go too,
+                # deepest first; one still holding excluded content
+                # stays, it is not ours to force.
+                for rel in sorted(plan["extraDirectories"],
+                                  key=lambda p: -p.count("/")):
+                    try:
+                        (dest / rel).rmdir()
+                        deleted_dirs.append(rel)
+                    except OSError:
+                        pass
         after = self._manifest(dest, excludes)
         verified = all(
             after["files"].get(rel, {}).get("sha256") == meta["sha256"]
             for rel, meta in src["files"].items()
         )
-        return {
+        if delete:
+            deleted_dirs = [
+                rel for rel in plan["extraDirectories"]
+                if not (dest / rel).exists()
+            ]
+        result = {
             "dryRun": False, "applied": True, "engine": engine,
             "deleted": plan["extra"] if delete else [],
+            "deletedDirectories": deleted_dirs,
             "verified": verified, **plan,
         }
+        if not verified:
+            # Applied but not proven is not success.
+            result["ok"] = False
+            result["reason"] = "sync-verify-failed"
+        return result
+
+    # -- packages (user-space, persistent home) ----------------------
+    # The rootfs is read-only EROFS and has no system package manager,
+    # so dev packages install into the owner's persistent home
+    # (~/.local) via pip/npm when those runtimes exist. Nothing here
+    # touches the system image; removing a package is the inverse.
+
+    def _package_env(self):
+        base = self.home_dir / ".local"
+        return {"PYTHONUSERBASE": str(base),
+                "npm_config_prefix": str(base),
+                "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+                "PIP_NO_INPUT": "1"}
+
+    def _package_managers(self):
+        managers = []
+        if self._which("python3"):
+            probe = self._run(["python3", "-m", "pip", "--version"],
+                              timeout=20, env_extra=self._package_env())
+            managers.append({"id": "pip", "available": bool(probe.get("ok")),
+                             "detail": (probe.get("stdout") or probe.get("detail") or "").strip()[:200]})
+        else:
+            managers.append({"id": "pip", "available": False,
+                             "detail": "python3 não encontrado no PATH"})
+        npm = self._which("npm")
+        managers.append({"id": "npm", "available": bool(npm),
+                         "detail": npm or "npm não encontrado no PATH"})
+        return managers
+
+    def _package_manager(self, payload):
+        manager = self._str(payload, "manager", required=False) or "pip"
+        if manager not in ("pip", "npm"):
+            _fail("packages-manager-invalid")
+        return manager
+
+    def _package_name(self, payload):
+        name = self._str(payload, "name")
+        if not _PACKAGE_RE.match(name):
+            _fail("packages-name-invalid")
+        return name
+
+    def packages_status(self, payload):
+        return {"ok": True, "managers": self._package_managers(),
+                "installRoot": str(self.home_dir / ".local")}
+
+    def packages_list(self, payload):
+        manager = self._package_manager(payload)
+        if manager == "pip":
+            result = self._run(
+                ["python3", "-m", "pip", "list", "--user",
+                 "--format=json", "--disable-pip-version-check"],
+                timeout=60, env_extra=self._package_env())
+            packages = []
+            if result.get("ok"):
+                try:
+                    for item in json.loads(result["stdout"] or "[]"):
+                        packages.append({"name": item.get("name"),
+                                         "version": item.get("version")})
+                except (ValueError, AttributeError):
+                    result = {**result, "ok": False,
+                              "reason": "packages-list-unparsable"}
+            return {**result, "manager": manager, "packages": packages}
+        result = self._run(["npm", "list", "-g", "--depth=0", "--json"],
+                           timeout=60, env_extra=self._package_env())
+        packages = []
+        try:
+            deps = json.loads(result.get("stdout") or "{}").get("dependencies") or {}
+            packages = [{"name": k, "version": (v or {}).get("version")}
+                        for k, v in sorted(deps.items())]
+            if packages or result.get("exitCode") in (0, 1):
+                result = {**result, "ok": True}
+                result.pop("reason", None)
+        except ValueError:
+            pass
+        return {**result, "manager": manager, "packages": packages}
+
+    def packages_install(self, payload):
+        manager = self._package_manager(payload)
+        name = self._package_name(payload)
+        self.home_dir.mkdir(parents=True, exist_ok=True)
+        if manager == "pip":
+            argv = ["python3", "-m", "pip", "install", "--user",
+                    "--no-input", "--disable-pip-version-check", name]
+        else:
+            argv = ["npm", "install", "-g", "--no-fund", "--no-audit", name]
+        result = self._run(argv, timeout=self._timeout(payload, 300),
+                           env_extra=self._package_env())
+        return {**result, "manager": manager, "name": name}
+
+    def packages_remove(self, payload):
+        manager = self._package_manager(payload)
+        name = self._package_name(payload).split("==")[0].split("[")[0]
+        if manager == "pip":
+            argv = ["python3", "-m", "pip", "uninstall", "--user",
+                    "-y", "--disable-pip-version-check", name]
+        else:
+            argv = ["npm", "uninstall", "-g", name]
+        result = self._run(argv, timeout=self._timeout(payload, 120),
+                           env_extra=self._package_env())
+        return {**result, "manager": manager, "name": name}
+
 
     _ACTIONS = {
         "git.status": git_status, "git.diff": git_diff, "git.log": git_log,
@@ -1751,6 +2055,10 @@ class OwnerDevtools:
         "ssh.authorized_keys.list": ssh_authorized_list,
         "ssh.authorized_keys.remove": ssh_authorized_remove,
         "sync.plan": sync_plan, "sync.apply": sync_apply,
+        "packages.status": packages_status,
+        "packages.list": packages_list,
+        "packages.install": packages_install,
+        "packages.remove": packages_remove,
     }
 
 

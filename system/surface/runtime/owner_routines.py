@@ -38,14 +38,48 @@ def load(state_root):
         return {"schema": "ordax.owner-routines/1", "routines": [], "reason": "routines-file-invalid"}
     if not isinstance(data, dict) or not isinstance(data.get("routines"), list):
         return {"schema": "ordax.owner-routines/1", "routines": [], "reason": "routines-file-invalid"}
+    # Sanitize entries at the store boundary: every consumer below assumes
+    # dict entries with a usable id (r.get("id"), routine["id"]), so one
+    # malformed stored entry (hand edit, partial write, older writer) used
+    # to brick upsert/delete/run_due with an unnamed AttributeError.
+    # Keep dicts with a non-empty string id, first occurrence per id;
+    # dropped entries are counted and named, never silently vanished.
+    kept, seen, dropped = [], set(), 0
+    for entry in data["routines"]:
+        rid = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(rid, str) or not rid.strip() or rid in seen:
+            dropped += 1
+            continue
+        seen.add(rid)
+        kept.append(entry)
+    data["routines"] = kept
+    if dropped:
+        data["reason"] = "routines-entries-invalid"
+        data["droppedEntries"] = dropped
     return data
 
 def _invalid(state_root):
-    return load(state_root).get("reason") == "routines-file-invalid"
+    if load(state_root).get("reason") != "routines-file-invalid":
+        return False
+    # Preserve the corrupt bytes next to the original for manual
+    # recovery before any caller refuses the write by name.
+    f = _file(state_root)
+    backup = f.with_name(f.name + ".corrupt")
+    try:
+        if f.is_file() and not backup.exists():
+            backup.write_bytes(f.read_bytes())
+    except OSError:
+        pass
+    return True
 
 
 def save(state_root, data):
     f = _file(state_root); f.parent.mkdir(parents=True, exist_ok=True)
+    # droppedEntries/reason are load-time bookkeeping for the caller, not
+    # store state: never persist them, or a cleaned file would report the
+    # drop forever.
+    data = {k: v for k, v in data.items() if k != "droppedEntries"
+            and not (k == "reason" and v == "routines-entries-invalid")}
     fd, tmp = tempfile.mkstemp(dir=str(f.parent), prefix=".routines-")
     with os.fdopen(fd, "w", encoding="utf-8") as h:
         json.dump(data, h, ensure_ascii=False, indent=2)
@@ -107,7 +141,13 @@ def upsert(state_root, routine):
             for key in ("last_run_date", "last_result"):
                 if key in existing:
                     clean[key] = existing[key]
-        data["routines"] = [r for r in data["routines"] if r.get("id") != clean["id"]] + [clean]
+        # Replace in place: editing a routine must not move it to the
+        # end of the owner's ordered list.
+        if existing is not None:
+            idx = next(i for i, r in enumerate(data["routines"]) if r.get("id") == clean["id"])
+            data["routines"][idx] = clean
+        else:
+            data["routines"] = data["routines"] + [clean]
         save(state_root, data)
     return {"ok": True, "routines": data["routines"]}
 

@@ -120,6 +120,52 @@ class OwnerDevLocalAiLifecycleTests(unittest.TestCase):
         self.assertIn('/bin/sh "$LOCAL_AI_LIFECYCLE" status >/dev/null 2>&1', watcher)
         self.assertIn("inference readiness is Native-probed", watcher)
 
+    def test_start_and_stop_release_provably_dead_sessions(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        # Liveness witness is the owned executable itself, not only the PID
+        # record: a live backend under any PID blocks every release path.
+        self.assertIn("any_owned_process()", source)
+        self.assertIn('"$RUNTIME_ROOT/bin/llama-server"', source)
+        self.assertIn("release_dead_session()", source)
+        self.assertIn("releasing stale ownership", source)
+        # Stop only removes mount/key once no owned backend remains.
+        self.assertIn('if ! owned_process "$old_pid" && ! any_owned_process; then', source)
+
+    @unittest.skipUnless(os.name == "posix" and os.geteuid() == 0,
+                         "root required to stage the fixed /run service state")
+    def test_start_recovers_stale_pid_and_key_only_sessions(self):
+        run_dir = Path("/run/ordax")
+        if run_dir.exists():
+            self.skipTest("live /run/ordax state present")
+        service = run_dir / "local-ai-service"
+        auth = run_dir / "local-ai-auth"
+        dead = subprocess.Popen(["/bin/true"])
+        dead.wait()
+        try:
+            for stale_pid in (True, False):
+                service.mkdir(parents=True, exist_ok=True)
+                auth.mkdir(parents=True, exist_ok=True)
+                service.chmod(0o700)
+                auth.chmod(0o700)
+                (auth / "key").write_text("a" * 64 + "\n", encoding="ascii")
+                (auth / "key").chmod(0o600)
+                if stale_pid:
+                    (service / "pid").write_text(f"{dead.pid}\n", encoding="ascii")
+                with tempfile.TemporaryDirectory() as state:
+                    env = dict(os.environ, ORDAX_STATE_DIR=state,
+                               ORDAX_DISTRIBUTION_PROFILE="owner-development",
+                               ORDAX_PRODUCT_MODE="usb")
+                    result = subprocess.run(["/bin/sh", str(SCRIPT), "start"], env=env,
+                                            capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("releasing stale ownership", result.stderr)
+                self.assertIn("artifact not staged", result.stderr)
+                self.assertFalse((auth / "key").exists())
+                self.assertFalse((service / "pid").exists())
+                self.assertFalse(auth.exists())
+        finally:
+            subprocess.run(["rm", "-rf", str(run_dir)], timeout=15)
+
     def test_watcher_retries_failed_or_crashed_backend_without_busy_rehash(self):
         watcher = RUN.read_text(encoding="utf-8")
         self.assertIn('aura_retry_seconds=60', watcher)

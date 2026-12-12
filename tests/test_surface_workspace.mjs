@@ -629,6 +629,38 @@ test("Native toggle changes destination and locale without replacing its control
   assert.equal(iconUpdates, 2);
 });
 
+test("area close removes the area, never the last one, and never reuses its id", () => {
+  let state = baseline();
+  state = reduceSurfaceState(state, { type: "app.launch", appId: "account" });
+  state = reduceSurfaceState(state, { type: "area.create" });
+  assert.equal(state.activeAreaId, "area-3");
+  state = reduceSurfaceState(state, { type: "app.launch", appId: "settings" });
+
+  // Closing a non-active area keeps the current area and its windows.
+  const kept = reduceSurfaceState(state, { type: "area.close", areaId: "area-1" });
+  assert.deepEqual(kept.areas.map((area) => area.id), ["area-2", "area-3"]);
+  assert.equal(kept.activeAreaId, "area-3");
+  assert.equal(active(kept).windows.length, 1);
+
+  // Closing the active area falls back to a surviving neighbour.
+  const closed = reduceSurfaceState(kept, { type: "area.close", areaId: "area-3" });
+  assert.deepEqual(closed.areas.map((area) => area.id), ["area-2"]);
+  assert.equal(closed.activeAreaId, "area-2");
+  assert.equal(closed.areas[0].windows.length, 0);
+
+  // The last remaining area can never be closed.
+  assert.equal(reduceSurfaceState(closed, { type: "area.close", areaId: "area-2" }), closed);
+  // Unknown areas are a no-op.
+  assert.equal(reduceSurfaceState(closed, { type: "area.close", areaId: "area-99" }), closed);
+
+  // A later create never reuses the closed area's id, and the snapshot
+  // round-trips through the persisted workspace contract.
+  const recreated = reduceSurfaceState(closed, { type: "area.create" });
+  assert.equal(recreated.activeAreaId, "area-4");
+  const recovered = baseline(createWorkspaceSnapshot(recreated));
+  assert.deepEqual(recovered.areas.map((area) => area.id), ["area-2", "area-4"]);
+});
+
 
 test("window creation is bounded by the persisted workspace contract", () => {
   const catalog = createAppRuntimeCatalog({

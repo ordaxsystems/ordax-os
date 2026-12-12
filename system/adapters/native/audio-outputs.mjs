@@ -48,6 +48,13 @@ export async function createNativeAudioOutputs(windowRef = globalThis.window) {
       return request("POST", "set-volume", { outputId, volumePercent });
     },
     setMuted(outputId, muted) { return request("POST", "set-muted", { outputId, muted }); },
+    setDefaultInput(inputId) { return request("POST", "set-default-input", { inputId }); },
+    setInputVolume(inputId, volumePercent) {
+      return request("POST", "set-input-volume", { inputId, volumePercent });
+    },
+    setInputMuted(inputId, muted) {
+      return request("POST", "set-input-muted", { inputId, muted });
+    },
   };
   assertAudioOutputsPort(port);
   await port.read();

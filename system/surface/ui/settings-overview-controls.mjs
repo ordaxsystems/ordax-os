@@ -369,6 +369,12 @@ export function mountSettingsOverviewControls(
         ssid: element.dataset.settingsWifiSsid ?? null,
       });
     }
+    if (element.dataset.settingsKeyboardApply) {
+      return Object.freeze({
+        kind: "keyboard-apply",
+        value: element.dataset.settingsKeyboardApply,
+      });
+    }
     if (element.dataset.settingsKeyboardLayout) {
       return Object.freeze({
         kind: "keyboard-layout",
@@ -779,6 +785,22 @@ export function mountSettingsOverviewControls(
       options.append(button);
     }
     section.append(options);
+    // Applying now restarts the graphical session (Cage reads XKB only at
+    // startup); the host endpoint + broker exist for exactly this, so the
+    // owner never has to reboot the stick by hand to change layout.
+    if (keyboardLayoutSnapshot.restartRequired
+      && typeof keyboardLayoutPort?.apply === "function") {
+      const applyButton = node(
+        documentObject,
+        "button",
+        "ordax-settings-action ordax-settings-keyboard-apply",
+        t("settings.keyboard.action.applyNow"),
+      );
+      applyButton.type = "button";
+      applyButton.dataset.settingsKeyboardApply = keyboardLayoutSnapshot.configuredLayoutId;
+      applyButton.disabled = keyboardLayoutPending;
+      section.append(applyButton);
+    }
     view.append(section);
   };
 
@@ -836,6 +858,7 @@ export function mountSettingsOverviewControls(
       ownerPorts.captivePortal().then((probe) => {
         if (destroyed || ordinal !== captiveOrdinal) return;
         const banner = captivePortalBanner(documentObject, probe, {
+          translate: t,
           onOpenPortal: (url) => { try { documentObject.defaultView?.open?.(url, "_blank", "noopener"); } catch { /* fail-soft */ } },
         });
         if (banner) captiveMount.replaceChildren(banner);
@@ -845,6 +868,7 @@ export function mountSettingsOverviewControls(
     view.append(mountPoint);
     bluetoothControls = mountBluetoothControls(mountPoint, {
       documentObject,
+      translate: t,
       port: ownerPorts?.bluetooth ?? null,
     });
   };
@@ -860,6 +884,7 @@ export function mountSettingsOverviewControls(
       translate: t,
       ports: ownerPorts ?? null,
       group,
+      activation: activationPort,
     });
   };
 
@@ -1797,6 +1822,38 @@ export function mountSettingsOverviewControls(
     }
   };
 
+  const applyKeyboardLayout = async (layoutId) => {
+    if (!keyboardLayoutPort || typeof keyboardLayoutPort.apply !== "function"
+      || keyboardLayoutPending || destroyed) return;
+    const ordinal = ++keyboardLayoutOrdinal;
+    keyboardLayoutPending = true;
+    keyboardLayoutMessageId = "settings.keyboard.message.applying";
+    replaceView();
+    try {
+      keyboardLayoutSnapshot = validateKeyboardLayoutSnapshot(
+        await runSettingsActionWithDeadline(
+          () => keyboardLayoutPort.apply(layoutId),
+          settingsActionTimeoutMs,
+        ),
+      );
+      if (destroyed || ordinal !== keyboardLayoutOrdinal) return;
+      keyboardLayoutReadFailed = false;
+      // restartRequired in the reply means the session restart is queued;
+      // this Surface is about to be replaced by one with the new layout.
+      keyboardLayoutMessageId = keyboardLayoutSnapshot.restartRequired
+        ? "settings.keyboard.message.applying"
+        : "settings.keyboard.message.savedActive";
+    } catch {
+      if (destroyed || ordinal !== keyboardLayoutOrdinal) return;
+      keyboardLayoutMessageId = "settings.keyboard.message.applyFailed";
+    } finally {
+      if (!destroyed && ordinal === keyboardLayoutOrdinal) {
+        keyboardLayoutPending = false;
+        replaceView();
+      }
+    }
+  };
+
   const refreshNetwork = async () => {
     if (!networkPort || destroyed || networkReadInFlight) return;
     networkReadInFlight = true;
@@ -2135,6 +2192,12 @@ export function mountSettingsOverviewControls(
     const keyboardLayoutButton = event.target.closest("[data-settings-keyboard-layout]");
     if (keyboardLayoutButton && root.contains(keyboardLayoutButton)) {
       void configureKeyboardLayout(keyboardLayoutButton.dataset.settingsKeyboardLayout);
+      return;
+    }
+
+    const keyboardApplyButton = event.target.closest("[data-settings-keyboard-apply]");
+    if (keyboardApplyButton && root.contains(keyboardApplyButton)) {
+      void applyKeyboardLayout(keyboardApplyButton.dataset.settingsKeyboardApply);
       return;
     }
 

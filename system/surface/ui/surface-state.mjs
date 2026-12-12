@@ -250,6 +250,28 @@ export function reduceSurfaceState(state, action, appCatalog = defaultAppRuntime
         areas: [...state.areas, area],
       });
     }
+    case "area.close": {
+      // Areas could be created but never closed: once the owner made the
+      // maximum of eight, every later create silently no-opped and the
+      // switcher stayed cluttered forever. Closing removes the area and
+      // its windows; the last remaining area can never be closed, because
+      // the persisted contract requires at least one area. Area ids are
+      // never reused (nextAreaOrdinal is untouched), so a later create
+      // cannot resurrect the closed area's identity or windows.
+      if (state.areas.length <= 1) return state;
+      const index = state.areas.findIndex((area) => area.id === action.areaId);
+      if (index < 0) return state;
+      const areas = state.areas.filter((area) => area.id !== action.areaId);
+      const wasActive = state.activeAreaId === action.areaId;
+      if (!wasActive) return freezeState({ ...state, areas });
+      const fallback = areas[Math.min(index, areas.length - 1)];
+      return freezeState({
+        ...state,
+        areas,
+        activeAreaId: fallback.id,
+        launcherOpen: false,
+      });
+    }
     case "workspace.restore": {
       // The verified workspace owner changed (sign-in, sign-out, account
       // switch), or another live instance persisted a newer workspace

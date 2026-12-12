@@ -349,6 +349,14 @@ DEFAULT_COMPONENT_TRUST_PATH = "/srv/ordax-system/trust/runtime-components-ed255
 DEFAULT_COMPONENT_SLOT_ROOT = "/var/lib/ordax/components"
 DEFAULT_STORE_CATALOG_ENVELOPE_PATH = "/var/lib/ordax/store/catalog-envelope.json"
 DEFAULT_STORE_CATALOG_WATERMARK_PATH = "/var/lib/ordax/store/catalog-watermark.json"
+# Offline catalog policy: a verified last-known-good envelope is served
+# immediately and revalidated in the background at most once per TTL; a
+# failed refresh backs off instead of re-blocking every Store open on the
+# network. Only a device with no local catalog at all waits for the network,
+# and then only inside the Surface adapter's 5s read deadline.
+STORE_CATALOG_REFRESH_TTL_SECONDS = 300
+STORE_CATALOG_REFRESH_FAILURE_BACKOFF_SECONDS = 60
+STORE_CATALOG_FIRST_FETCH_TIMEOUT_SECONDS = 4
 DEFAULT_STORE_ARTIFACT_ROOT = DEFAULT_ARTIFACT_ROOT
 UPDATE_STATE_FILE = "/run/ordax-update/state.json"
 REMOTE_CHECK_RECEIPT_FILE = "/var/lib/ordax/remote-check-last.tsv"
@@ -1174,6 +1182,12 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
     if destination_root.is_symlink():
         raise LocalInstallError("local-install-root-symlink", 403)
     destination_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # mkdir's mode is ignored when the root already exists (and is
+    # umask-masked when it does not): installed apps are owner-only
+    # (every entry inside is tightened to 0700/0600 below), so tighten
+    # a pre-existing loose root instead of inheriting it — the same
+    # invariant the URL install path keeps for its root.
+    os.chmod(destination_root, 0o700)
     try:
         ensure_install_space(destination_root, total)
     except OwnerLocalAppError as exc:
@@ -2509,6 +2523,28 @@ def remove_local_session_credential() -> None:
         os.fsync(directory_fd)
     finally:
         os.close(directory_fd)
+
+
+def lock_local_session_for_power(server) -> bool:
+    """Lock the session before suspend/hibernate, never after resume.
+
+    Suspend freezes the machine exactly as it was: without this, waking
+    the notebook returned an unlocked Surface with the account vault
+    still open in memory, defeating the lock screen for anyone who
+    opens the lid. Only a configured credential can lock; with none
+    there is nothing to protect and power proceeds unchanged. Returns
+    True when the session is locked after the call.
+    """
+    with server.local_session_lock:
+        if getattr(server, "local_session_locked", False):
+            return True
+        if not local_session_credential_present():
+            return False
+        server.local_session_locked = True
+        gateway = getattr(server, "account_gateway", None)
+        if gateway is not None:
+            gateway.lock_local_session()
+        return True
 
 
 def local_session_snapshot(server) -> dict:
@@ -5126,6 +5162,69 @@ LOCAL_AI_BODY_READ_TIMEOUT_SECONDS = 5.0
 LOCAL_AI_BODY_READ_CHUNK_BYTES = 64 * 1024
 
 
+def _claim_store_catalog_refresh(server) -> bool:
+    """Single-flight claim honoring the success TTL / failure backoff."""
+    with server.store_catalog_lock:
+        if server.store_catalog_refresh_inflight:
+            return False
+        if time.monotonic() < server.store_catalog_next_refresh_at:
+            return False
+        server.store_catalog_refresh_inflight = True
+        return True
+
+
+def _finish_store_catalog_refresh(server, *, success: bool) -> None:
+    with server.store_catalog_lock:
+        server.store_catalog_refresh_inflight = False
+        delay = (
+            STORE_CATALOG_REFRESH_TTL_SECONDS
+            if success
+            else STORE_CATALOG_REFRESH_FAILURE_BACKOFF_SECONDS
+        )
+        server.store_catalog_next_refresh_at = time.monotonic() + delay
+
+
+def _acquire_store_catalog_remote(server, *, timeout_seconds: int) -> bool:
+    try:
+        acquire_and_promote_store_catalog(
+            base_origin=server.store_catalog_base_origin,
+            helper_path=Path(server.component_channel_bin),
+            trust_path=Path(server.component_trust_path),
+            envelope_path=Path(server.store_catalog_envelope_path),
+            watermark_path=Path(server.store_catalog_watermark_path),
+            timeout_seconds=timeout_seconds,
+        )
+    except StoreCatalogAcquisitionError as exc:
+        print(
+            f"ordax-native-host: remote Store catalog refresh failed closed; retaining local catalog: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return False
+    return True
+
+
+def _schedule_store_catalog_refresh(server) -> None:
+    """Revalidate the signed catalog off the request path (offline-safe)."""
+    if not server.store_catalog_base_origin:
+        return
+    if not _claim_store_catalog_refresh(server):
+        return
+
+    def refresh() -> None:
+        success = _acquire_store_catalog_remote(
+            server,
+            timeout_seconds=20,
+        )
+        _finish_store_catalog_refresh(server, success=success)
+
+    threading.Thread(
+        target=refresh,
+        name="ordax-store-catalog-refresh",
+        daemon=True,
+    ).start()
+
+
 class NativeHostServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -5178,7 +5277,9 @@ class NativeHostServer(ThreadingHTTPServer):
         self.display_outputs_provider = (
             display_outputs_provider
             if display_outputs_provider is not None
-            else WaylandDisplayOutputProvider()
+            # Confirmed monitor settings persist in ORDAX_STATE_DIR and are
+            # reapplied at startup (reboot/hotplug reset the compositor).
+            else WaylandDisplayOutputProvider(restore_on_start=True)
         )
         self.audio_outputs_token = secrets.token_urlsafe(32)
         self.audio_outputs_provider = (
@@ -5244,6 +5345,8 @@ class NativeHostServer(ThreadingHTTPServer):
             else ""
         )
         self.store_catalog_lock = threading.Lock()
+        self.store_catalog_refresh_inflight = False
+        self.store_catalog_next_refresh_at = 0.0
         self.store_lifecycle_lock = threading.Lock()
         self.store_artifact_root = store_artifact_root
         self.store_artifact_base_origin = (
@@ -5994,6 +6097,24 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._empty(403); return
             _raw = (parse_qs(urlsplit(self.path).query).get("path") or [""])[0]
             _apps = getattr(self.server, "owner_apps", None) or OwnerApps(_owner_state_root(self.server))
+            if (parse_qs(urlsplit(self.path).query).get("thumb") or [""])[0] == "1":
+                # Host-generated cached thumbnail: the gallery must not
+                # download/decode the full original per preview.
+                if not self._admit_session_stream():
+                    self._empty(423); return
+                try:
+                    _thumb = _apps.photo_thumbnail(_raw)
+                except OwnerAppsError as exc:
+                    self._empty(exc.status); return
+                _data = _thumb.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(_data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                if not head_only:
+                    self.wfile.write(_data)
+                return
             _opened = open_owner_apps_file(_raw, _apps.media_roots)
             if _opened is None:
                 self._empty(404); return
@@ -6267,28 +6388,44 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._empty(400)
                 return
             try:
-                with self.server.store_catalog_lock:
-                    if self.server.store_catalog_base_origin:
-                        try:
-                            acquire_and_promote_store_catalog(
-                                base_origin=self.server.store_catalog_base_origin,
+                # The verified last-known-good catalog is the offline
+                # catalog: serve it without waiting on the network and
+                # revalidate in the background. Blocking this read on a
+                # remote fetch (20s) outlived the Surface adapter's 5s
+                # deadline, so an offline Store showed no catalog at all
+                # despite a verified envelope on disk.
+                snapshot = read_native_store_catalog_snapshot(
+                    helper_path=Path(self.server.component_channel_bin),
+                    trust_path=Path(self.server.component_trust_path),
+                    envelope_path=Path(self.server.store_catalog_envelope_path),
+                    watermark_path=Path(self.server.store_catalog_watermark_path),
+                )
+                if self.server.store_catalog_base_origin:
+                    if snapshot.get("state") == "ready":
+                        _schedule_store_catalog_refresh(self.server)
+                    elif _claim_store_catalog_refresh(self.server):
+                        # No local catalog yet: one bounded synchronous
+                        # attempt inside the adapter deadline, then the
+                        # failure backoff keeps later opens instant and
+                        # honestly unavailable while offline.
+                        success = _acquire_store_catalog_remote(
+                            self.server,
+                            timeout_seconds=STORE_CATALOG_FIRST_FETCH_TIMEOUT_SECONDS,
+                        )
+                        _finish_store_catalog_refresh(
+                            self.server, success=success
+                        )
+                        if success:
+                            snapshot = read_native_store_catalog_snapshot(
                                 helper_path=Path(self.server.component_channel_bin),
                                 trust_path=Path(self.server.component_trust_path),
-                                envelope_path=Path(self.server.store_catalog_envelope_path),
-                                watermark_path=Path(self.server.store_catalog_watermark_path),
+                                envelope_path=Path(
+                                    self.server.store_catalog_envelope_path
+                                ),
+                                watermark_path=Path(
+                                    self.server.store_catalog_watermark_path
+                                ),
                             )
-                        except StoreCatalogAcquisitionError as exc:
-                            print(
-                                f"ordax-native-host: remote Store catalog refresh failed closed; retaining local catalog: {exc}",
-                                file=sys.stderr,
-                                flush=True,
-                            )
-                    snapshot = read_native_store_catalog_snapshot(
-                        helper_path=Path(self.server.component_channel_bin),
-                        trust_path=Path(self.server.component_trust_path),
-                        envelope_path=Path(self.server.store_catalog_envelope_path),
-                        watermark_path=Path(self.server.store_catalog_watermark_path),
-                    )
             except StoreCatalogError as exc:
                 print(
                     f"ordax-native-host: Store catalog read failed closed: {exc}",
@@ -6307,6 +6444,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         "entries": [],
                         "reason": "native-store-catalog-unavailable",
                         "authority": "none",
+                        "catalogAgeSeconds": None,
                     },
                 )
                 return
@@ -7023,11 +7161,17 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     provider = getattr(self.server, "bluetooth_provider", None) or BluetoothProvider()
                     self.server.bluetooth_provider = provider
                     action = payload.get("action")
-                    if action == "scan":
-                        self._write_json(200, provider.scan(payload.get("seconds", 8)))
-                    elif action in {"pair", "trust", "connect", "disconnect", "remove", "untrust"}:
-                        self._write_json(200, provider.act(action, payload.get("address")))
-                    else:
+                    try:
+                        if action == "scan":
+                            self._write_json(200, provider.scan(payload.get("seconds", 8)))
+                        elif action == "adapter":
+                            self._write_json(200, provider.set_adapter(
+                                payload.get("setting"), payload.get("enabled")))
+                        elif action in {"pair", "trust", "connect", "disconnect", "remove", "untrust"}:
+                            self._write_json(200, provider.act(action, payload.get("address")))
+                        else:
+                            self._write_json(400, {"ok": False, "reason": "bluetooth-action-invalid"})
+                    except BluetoothError:
                         self._write_json(400, {"ok": False, "reason": "bluetooth-action-invalid"})
                 elif parsed_path == OWNER_DISK_PATH:
                     status, result = _owner_disk_action(self.server, payload)
@@ -7509,7 +7653,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                                 30.0,
                                 float((1 << min(5, self.server.local_session_failures)) - 1),
                             )
-                            self.server.local_session_retry_after = now + delay
+                            # Anchored at the failure, not the request
+                            # start: the scrypt verify can itself take
+                            # longer than the first backoff delay.
+                            self.server.local_session_retry_after = (
+                                time.monotonic() + delay
+                            )
                             self._empty(401)
                             return
                         # The account vault only opens with the real PIN;
@@ -7659,6 +7808,14 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         self._empty(400)
                         return
                     snapshot = self.server.display_outputs_provider.preview(payload["outputId"], payload["modeId"])
+                elif action == "preview-scale" and set(payload) == {"action", "outputId", "scale"}:
+                    if not isinstance(payload["outputId"], str) or isinstance(payload["scale"], bool) or not isinstance(payload["scale"], (int, float)):
+                        self._empty(400)
+                        return
+                    preview_scale = getattr(self.server.display_outputs_provider, "preview_scale", None)
+                    if preview_scale is None:
+                        raise DisplayOutputError("display scale capability is unavailable")
+                    snapshot = preview_scale(payload["outputId"], payload["scale"])
                 elif action == "confirm" and set(payload) == {"action", "previewId"}:
                     if not isinstance(payload["previewId"], str):
                         self._empty(400)
@@ -7727,6 +7884,30 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         return
                     snapshot = self.server.audio_outputs_provider.set_muted(
                         payload["outputId"], payload["muted"],
+                    )
+                elif action == "set-default-input" and set(payload) == {"action", "inputId"}:
+                    if not isinstance(payload["inputId"], str):
+                        self._empty(400)
+                        return
+                    snapshot = self.server.audio_outputs_provider.set_default_input(payload["inputId"])
+                elif action == "set-input-volume" and set(payload) == {"action", "inputId", "volumePercent"}:
+                    if (
+                        not isinstance(payload["inputId"], str)
+                        or isinstance(payload["volumePercent"], bool)
+                        or not isinstance(payload["volumePercent"], int)
+                        or not 0 <= payload["volumePercent"] <= 100
+                    ):
+                        self._empty(400)
+                        return
+                    snapshot = self.server.audio_outputs_provider.set_input_volume(
+                        payload["inputId"], payload["volumePercent"],
+                    )
+                elif action == "set-input-muted" and set(payload) == {"action", "inputId", "muted"}:
+                    if not isinstance(payload["inputId"], str) or not isinstance(payload["muted"], bool):
+                        self._empty(400)
+                        return
+                    snapshot = self.server.audio_outputs_provider.set_input_muted(
+                        payload["inputId"], payload["muted"],
                     )
                 else:
                     self._empty(400)
@@ -8302,6 +8483,15 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     "reason": "suspend-unsupported",
                 })
                 return
+            try:
+                lock_local_session_for_power(self.server)
+            except (OSError, ValueError, AccountVaultError):
+                print(
+                    "ordax-native-host: could not lock session before suspend",
+                    file=sys.stderr, flush=True,
+                )
+                self._empty(503)
+                return
             if not start_suspend_thread(self.server.network_paths):
                 self._write_json(409, {
                     "accepted": False, "action": "suspend",
@@ -8322,6 +8512,15 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     "reason": hibernate.get("reason") or "hibernate-unsupported",
                     "missing": hibernate.get("missing") or [],
                 })
+                return
+            try:
+                lock_local_session_for_power(self.server)
+            except (OSError, ValueError, AccountVaultError):
+                print(
+                    "ordax-native-host: could not lock session before hibernate",
+                    file=sys.stderr, flush=True,
+                )
+                self._empty(503)
                 return
             if not start_hibernate_thread(self.server.network_paths, power_paths):
                 self._write_json(409, {

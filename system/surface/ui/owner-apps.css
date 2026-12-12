@@ -8,4 +8,5 @@
 textarea.ordax-apps-input { min-height: 120px; }
 .ordax-apps-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .ordax-apps-media-element, .ordax-apps-photo-preview { max-width: 100%; }
+.ordax-apps-photo-thumb { max-width: 160px; max-height: 120px; object-fit: cover; border-radius: 8px; cursor: pointer; }
 .ordax-apps-status { white-space: pre-wrap; }

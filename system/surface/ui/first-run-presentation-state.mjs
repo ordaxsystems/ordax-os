@@ -56,6 +56,23 @@ export function restoreFirstRunFocus(overlay, intent) {
   return true;
 }
 
+// A scan/status result is a sample of what the radio saw, not a registry
+// of what exists: an access point can be missing from one scan (busy
+// interface, beacon timing) and present in the next. Treating one absent
+// sample as "the selected network is gone" destroyed the selection and
+// the password the owner had just typed (on the on-screen keyboard, when
+// the physical one is broken). The selection therefore survives any
+// sample that omits it: the entry captured at selection time stays the
+// connect target until the owner picks another network or a connect
+// succeeds. A genuinely vanished network fails at connect with the
+// host's named error, which is honest feedback instead of silent loss.
+export function resolveFirstRunNetworkSelection(selectedSsid, retainedEntry, snapshot) {
+  if (typeof selectedSsid !== "string" || selectedSsid === "") return null;
+  const live = snapshot?.networks?.find((entry) => entry.ssid === selectedSsid) ?? null;
+  if (live) return live;
+  return retainedEntry && retainedEntry.ssid === selectedSsid ? retainedEntry : null;
+}
+
 export function captureFirstRunReadingState(body) {
   if (!body) return null;
   return Object.freeze({

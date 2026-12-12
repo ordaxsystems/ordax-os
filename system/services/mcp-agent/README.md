@@ -66,6 +66,12 @@ na escrita o sha256 esperado é verificado antes de gravar e
 nos dois sentidos (`.env*`, `id_rsa*`, `*.pem`/`*.key`, `*token*`/
 `*secret*`/credencial, `.ssh`/`.gnupg`/`.aws`, a chave e o token
 provisionados — inclusive via symlink); erro nunca carrega conteúdo.
+Execução síncrona (`terminal_exec`/`host_exec` e internos) guarda só a
+cauda da saída em memória (conta o total, descarta o resto —
+`output_bytes`/`output_truncated` no resultado), roda em grupo de
+processos próprio com stdin fechado e, no timeout, mata o grupo inteiro
+(TERM→KILL) em vez de deixar filhos órfãos; a saída de timeout passa
+pela mesma redação de segredos do caminho normal.
 
 ## Chave: zero digitação
 

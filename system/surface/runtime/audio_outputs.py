@@ -1,4 +1,10 @@
-"""Session-scoped PipeWire/PulseAudio-compatible output controls."""
+"""Session-scoped PipeWire/PulseAudio-compatible output/input controls.
+
+Capture was missing entirely: only sinks were listed/routed, so a
+microphone muted at the server, or a default source pointing at a
+sink monitor, was unfixable from the Surface even though getUserMedia
+then captured silence. Sources ride the same snapshot/channel.
+"""
 
 from __future__ import annotations
 
@@ -41,6 +47,7 @@ class PipeWirePulseOutputProvider:
         self.runner = runner
         self._lock = threading.RLock()
         self._sink_names_by_index: dict[str, str] = {}
+        self._source_names_by_index: dict[str, str] = {}
         self._raw_default_id: str | None = None
 
     def _unavailable(self, reason: str) -> dict[str, Any]:
@@ -50,6 +57,9 @@ class PipeWirePulseOutputProvider:
             "reason": reason,
             "defaultOutputId": None,
             "outputs": [],
+            "inputs": [],
+            "defaultInputId": None,
+            "inputReason": reason,
         }
 
     def _run(self, args: list[str]) -> Any:
@@ -151,6 +161,7 @@ class PipeWirePulseOutputProvider:
                 return self._unavailable("output-route-changing")
             self._raw_default_id = default_id
             physical_ids = {output["id"] for output in result}
+            inputs, default_input_id, input_reason = self._read_inputs_locked()
             return {
                 "schema": AUDIO_OUTPUTS_SCHEMA,
                 "available": True,
@@ -163,6 +174,9 @@ class PipeWirePulseOutputProvider:
                 # user can still pick one to fix the route.
                 "defaultOutputId": default_id if default_id in physical_ids else None,
                 "outputs": result,
+                "inputs": inputs,
+                "defaultInputId": default_input_id,
+                "inputReason": input_reason,
             }
         except FileNotFoundError:
             return self._unavailable("provider-missing")
@@ -170,6 +184,68 @@ class PipeWirePulseOutputProvider:
             return self._unavailable("service-unavailable")
         except (json.JSONDecodeError, AudioOutputError, UnicodeError):
             return self._unavailable("host-unsupported")
+
+    def _read_inputs_locked(self) -> tuple[list[dict[str, Any]], str | None, str | None]:
+        """Physical capture sources; sink monitors are not microphones."""
+        try:
+            result = self._run(["--format=json", "list", "sources"])
+            if len(result.stdout.encode("utf-8")) > MAX_OUTPUT_JSON_BYTES:
+                raise AudioOutputError("audio source report exceeds the size limit")
+            raw = json.loads(result.stdout)
+            if not isinstance(raw, list) or len(raw) > MAX_OUTPUTS:
+                raise AudioOutputError("audio source report is malformed")
+            inputs: list[dict[str, Any]] = []
+            seen: set[str] = set()
+            names_by_index: dict[str, str] = {}
+            for source in raw:
+                if not isinstance(source, dict):
+                    raise AudioOutputError("audio source entry is malformed")
+                source_id = source.get("name")
+                if not isinstance(source_id, str) or not OUTPUT_ID.fullmatch(source_id):
+                    raise AudioOutputError("audio source identity is invalid")
+                if source_id in seen:
+                    raise AudioOutputError("audio source identities are duplicated")
+                index = source.get("index")
+                if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index <= 9_999_999_999:
+                    raise AudioOutputError("audio source index is invalid")
+                if str(index) in names_by_index:
+                    raise AudioOutputError("audio source indexes are duplicated")
+                seen.add(source_id)
+                names_by_index[str(index)] = source_id
+                properties = source.get("properties")
+                if not isinstance(properties, dict):
+                    continue
+                if (
+                    properties.get("device.class") != "sound"
+                    or properties.get("device.api") not in PHYSICAL_DEVICE_APIS
+                    or source_id.endswith(".monitor")
+                    or properties.get("device.class") == "monitor"
+                ):
+                    continue
+                description = source.get("description")
+                if not isinstance(description, str) or not description.strip():
+                    description = source_id
+                inputs.append({
+                    "id": source_id,
+                    "name": description[:160],
+                    "muted": source.get("mute") is True,
+                    "volumePercent": self._volume_percent(source.get("volume")),
+                })
+            self._source_names_by_index = names_by_index
+            if not inputs:
+                return [], None, "no-input-device"
+            default_id = self._run(["get-default-source"]).stdout.strip()
+            # A default pointing at a monitor/software source captures
+            # silence or playback, not the microphone: report null so
+            # the owner can pick a physical input instead of trusting it.
+            physical = {item["id"] for item in inputs}
+            return inputs, default_id if default_id in physical else None, None
+        except FileNotFoundError:
+            return [], None, "provider-missing"
+        except (subprocess.SubprocessError, OSError):
+            return [], None, "service-unavailable"
+        except (json.JSONDecodeError, AudioOutputError, UnicodeError):
+            return [], None, "host-unsupported"
 
     def read(self) -> dict[str, Any]:
         with self._lock:
@@ -310,6 +386,102 @@ class PipeWirePulseOutputProvider:
             output = next((item for item in snapshot.get("outputs", []) if item["id"] == output_id), None)
             if not snapshot["available"] or output is None or output["muted"] is not muted:
                 raise AudioOutputError("audio server did not confirm the requested mute state")
+            return snapshot
+
+    def _require_input_locked(self, input_id: str) -> dict[str, Any]:
+        if not isinstance(input_id, str) or not OUTPUT_ID.fullmatch(input_id):
+            raise AudioOutputError("audio input identity is invalid")
+        snapshot = self._read_locked()
+        if not snapshot["available"]:
+            raise AudioOutputError("audio input capability is unavailable")
+        entry = next((item for item in snapshot["inputs"] if item["id"] == input_id), None)
+        if entry is None:
+            raise AudioOutputError("audio input is not currently available")
+        return entry
+
+    def _active_capture_streams_locked(self) -> list[tuple[str, str]]:
+        result = self._run(["list", "short", "source-outputs"])
+        if len(result.stdout.encode("utf-8")) > MAX_ACTIVE_STREAMS_BYTES:
+            raise AudioOutputError("active capture stream report exceeds the size limit")
+        streams: list[tuple[str, str]] = []
+        seen: set[str] = set()
+        for line in result.stdout.splitlines():
+            if not line.strip():
+                continue
+            fields = line.split()
+            if len(fields) < 2 or not SINK_INDEX.fullmatch(fields[0]) or not SINK_INDEX.fullmatch(fields[1]):
+                raise AudioOutputError("active capture stream report is malformed")
+            if fields[0] in seen:
+                raise AudioOutputError("active capture stream identities are duplicated")
+            if fields[1] not in self._source_names_by_index:
+                raise AudioOutputError("active capture stream refers to an unknown input")
+            seen.add(fields[0])
+            streams.append((fields[0], self._source_names_by_index[fields[1]]))
+            if len(streams) > MAX_ACTIVE_STREAMS:
+                raise AudioOutputError("active capture stream count exceeds the safety limit")
+        return streams
+
+    def set_default_input(self, input_id: str) -> dict[str, Any]:
+        with self._lock:
+            self._require_input_locked(input_id)
+            previous_default = self._run(["get-default-source"]).stdout.strip()
+            streams = self._active_capture_streams_locked()
+            moved: list[tuple[str, str]] = []
+            try:
+                self._run(["set-default-source", input_id])
+                for stream_id, previous in streams:
+                    if previous == input_id:
+                        continue
+                    self._run(["move-source-output", stream_id, input_id])
+                    moved.append((stream_id, previous))
+                if any(src != input_id for _, src in self._active_capture_streams_locked()):
+                    raise AudioOutputError("active capture streams did not follow the selected input")
+            except (FileNotFoundError, subprocess.SubprocessError, OSError, AudioOutputError) as exc:
+                for stream_id, previous in reversed(moved):
+                    try:
+                        self._run(["move-source-output", stream_id, previous])
+                    except (FileNotFoundError, subprocess.SubprocessError, OSError):
+                        pass
+                try:
+                    self._run(["set-default-source", previous_default])
+                except (FileNotFoundError, subprocess.SubprocessError, OSError):
+                    pass
+                if isinstance(exc, AudioOutputError):
+                    raise
+                raise AudioOutputError("audio input route could not be changed") from exc
+            snapshot = self._read_locked()
+            if not snapshot["available"] or snapshot["defaultInputId"] != input_id:
+                raise AudioOutputError("audio server did not confirm the selected input")
+            return snapshot
+
+    def set_input_volume(self, input_id: str, volume_percent: int) -> dict[str, Any]:
+        if isinstance(volume_percent, bool) or not isinstance(volume_percent, int) or not 0 <= volume_percent <= 100:
+            raise AudioOutputError("audio input volume must be an integer from 0 to 100")
+        with self._lock:
+            self._require_input_locked(input_id)
+            try:
+                self._run(["set-source-volume", input_id, f"{volume_percent}%"])
+            except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
+                raise AudioOutputError("audio input volume could not be changed") from exc
+            snapshot = self._read_locked()
+            entry = next((item for item in snapshot.get("inputs", []) if item["id"] == input_id), None)
+            if not snapshot["available"] or entry is None or entry["volumePercent"] != volume_percent:
+                raise AudioOutputError("audio server did not confirm the requested input volume")
+            return snapshot
+
+    def set_input_muted(self, input_id: str, muted: bool) -> dict[str, Any]:
+        if not isinstance(muted, bool):
+            raise AudioOutputError("audio input mute state must be boolean")
+        with self._lock:
+            self._require_input_locked(input_id)
+            try:
+                self._run(["set-source-mute", input_id, "1" if muted else "0"])
+            except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
+                raise AudioOutputError("audio input mute state could not be changed") from exc
+            snapshot = self._read_locked()
+            entry = next((item for item in snapshot.get("inputs", []) if item["id"] == input_id), None)
+            if not snapshot["available"] or entry is None or entry["muted"] is not muted:
+                raise AudioOutputError("audio server did not confirm the requested input mute state")
             return snapshot
 
     def close(self) -> None:

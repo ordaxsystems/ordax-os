@@ -53,6 +53,7 @@ POWER_STATE_DIR=${ORDAX_STATE_DIR:-/state/ordax}/power
 POWER_LAST_REQUEST=$POWER_STATE_DIR/last-request
 POWER_LAST_STAGE=$POWER_STATE_DIR/last-stage
 POWER_LAST_FAILURE=$POWER_STATE_DIR/last-failure
+SESSION_LOCK_URL=${ORDAX_SESSION_LOCK_URL:-http://127.0.0.1:8765/__ordax/native/local-session}
 # Error detail remains diagnostic only; existing power stage/failure own the state.
 OWNER_USB_SEAL_DIAGNOSTIC=$POWER_STATE_DIR/last-seal-diagnostic
 OWNER_USB_HELPER_ERROR=$UPDATE_RUN_DIR/guardian-seal-helper-error
@@ -69,6 +70,12 @@ STABLE_SECONDS=${ORDAX_SUPERVISOR_STABLE_SECONDS:-60}
 SUPERVISOR_PID=""
 STOPPING=0
 HOST_POWER_ACTION=""
+POWER_STATE_FILE=${ORDAX_POWER_STATE_FILE:-/sys/power/state}
+POWER_SUPPLY_DIR=${ORDAX_POWER_SUPPLY_DIR:-/sys/class/power_supply}
+CRITICAL_BATTERY_PERCENT=${ORDAX_CRITICAL_BATTERY_PERCENT:-5}
+CRITICAL_BATTERY_LATCHED=0
+RESUME_GRACE_UNTIL=0
+LAST_GUARDIAN_NOW=0
 
 mkdir -p "$UPDATE_RUN_DIR" "$POWER_STATE_DIR"
 chmod 700 "$UPDATE_RUN_DIR" "$POWER_STATE_DIR"
@@ -90,6 +97,7 @@ normalize_number() {
 
 CHECK_INTERVAL=$(normalize_number "$CHECK_INTERVAL" 10 5)
 STALE_SECONDS=$(normalize_number "$STALE_SECONDS" 120 60)
+CRITICAL_BATTERY_PERCENT=$(normalize_number "$CRITICAL_BATTERY_PERCENT" 5 1)
 CRASH_LIMIT=$(normalize_number "$CRASH_LIMIT" 3 2)
 STABLE_SECONDS=$(normalize_number "$STABLE_SECONDS" 60 30)
 
@@ -314,13 +322,19 @@ quiesce_supervisor_for_power_transition() {
     rm -f "$SUPERVISOR_POWER_QUIESCED_FILE" >/dev/null 2>&1 || true
     kill "$pid" >/dev/null 2>&1 || return 1
 
-    # Surface stop is bounded to 5s and its Native authority proof to another
-    # 4s. Give that existing owner enough time to prove a clean handoff rather
-    # than racing it with the guardian's generic 5s termination budget.
-    # Supervisor permits 14s for Surface cleanup and up to 5s to prove
-    # the native-host lock has been released. Its parent must outlive both
-    # gates, including scheduling/receipt overhead, without a premature KILL.
-    remaining=24
+    # The Guardian must outlive the SUM of every bounded budget the
+    # Supervisor's terminate() can legitimately consume before it may write
+    # the quiesce receipt, not just the two largest gates: cancelling an
+    # active update job (~1s), Native Product Runtime stop (3s TERM grace
+    # + 2s KILL grace), Surface cleanup (14s) and the native-host lock
+    # proof (5 attempts, 4s of sleeps) already total 24s. A 24s Guardian
+    # budget therefore KILLed the Supervisor at the exact boundary of a
+    # fully legitimate teardown -- receipt unwritten, quiescence reported
+    # as failed, power refused -- whenever every phase ran long, with trap
+    # latency and scheduling on a loaded stick still unaccounted. Keep a
+    # real margin above that sum so only a genuinely stalled Supervisor
+    # is ever forced.
+    remaining=32
     while supervisor_process_active "$pid" && [ "$remaining" -gt 0 ]; do
         /bin/busybox sleep 1
         remaining=$((remaining - 1))
@@ -799,10 +813,15 @@ start_acpi_button_listener() {
     mkdir -p "$ACPI_DIR" || return 1
     chmod 700 "$ACPI_DIR" || return 1
     /bin/busybox cp "$ACPI_ACTION_SOURCE" "$ACPI_DIR/shutdown" || return 1
-    chmod 700 "$ACPI_DIR/shutdown" || return 1
-    # Linux evdev power key press only (value 1); no lid, sleep or release event.
+    /bin/busybox cp "$ACPI_ACTION_SOURCE" "$ACPI_DIR/suspend" || return 1
+    chmod 700 "$ACPI_DIR/shutdown" "$ACPI_DIR/suspend" || return 1
+    # Linux evdev power key press (value 1) and lid close only
+    # (SW_LID value 1); lid open/release events are never mapped, so
+    # opening the lid cannot re-trigger or undo a suspend.
     printf '%s\n' 'EV_KEY 0x01 KEY_POWER 116 1 "button/power PWRF 00000080"' >"$ACPI_DIR/acpi.map" || return 1
+    printf '%s\n' 'EV_SW 0x05 SW_LID 0 1 "button/lid LID 00000080 00000001"' >>"$ACPI_DIR/acpi.map" || return 1
     printf '%s\n' 'PWRF shutdown' >"$ACPI_DIR/acpid.conf" || return 1
+    printf '%s\n' 'LID suspend' >>"$ACPI_DIR/acpid.conf" || return 1
     chmod 600 "$ACPI_DIR/acpi.map" "$ACPI_DIR/acpid.conf" || return 1
     # BusyBox acpid defaults to /var/log/acpid.log, absent on the minimal
     # Owner USB root. -d keeps it foreground and sends diagnostics to stderr,
@@ -817,7 +836,7 @@ start_acpi_button_listener() {
         ACPI_BUTTON_PID=""
         return 1
     fi
-    log "physical ACPI power button now routes to Guardian shutdown authority"
+    log "physical ACPI power button and lid close now route to Guardian power authority"
 }
 
 stop_acpi_button_listener() {
@@ -883,6 +902,105 @@ restore_runtime_after_power_failure() {
     fi
     start_acpi_button_listener || log "physical ACPI button listener could not be restored"
     return 1
+}
+
+lock_session_before_guardian_suspend() {
+    # The Guardian suspends by writing /sys/power/state directly, which
+    # bypasses the Native host's lock-before-suspend on the HTTP power
+    # path: without this step, closing the lid (or a critical battery)
+    # woke to an unlocked Surface with the account vault still open.
+    # The local-session lock action needs no secret and is loopback
+    # only. Bounded and fail-soft, logged by name either way: a stopped
+    # host starts locked on its next launch (its lock state initialises
+    # from credential presence), no credential means nothing to lock,
+    # and a critical-battery suspend must never be blocked by a hung
+    # host -- dying mid-write at 0% is the failure that suspend exists
+    # to prevent.
+    if /bin/busybox timeout -k 1 5 /bin/busybox wget -q -T 3 \
+        --header 'Content-Type: application/json' \
+        --post-data '{"action":"lock"}' \
+        -O /dev/null "$SESSION_LOCK_URL" 2>/dev/null; then
+        log "session locked before guardian suspend"
+    else
+        log "session-lock-not-confirmed before guardian suspend; suspending anyway"
+    fi
+    return 0
+}
+
+perform_guardian_suspend() {
+    # Guardian-owned suspend (lid close / critical battery). The write
+    # blocks until resume; the supervisor is frozen with everything
+    # else, so afterwards its heartbeat is stale by the whole sleep
+    # duration -- grant a resume grace instead of killing it for that.
+    token=""
+    states=$(/bin/busybox cat "$POWER_STATE_FILE" 2>/dev/null || true)
+    case " $states " in
+        *" mem "*) token=mem ;;
+        *" freeze "*) token=freeze ;;
+    esac
+    if [ -z "$token" ]; then
+        log "suspend-unsupported: kernel advertises no mem/freeze state; staying awake"
+        return 1
+    fi
+    log "guardian suspending ($token); execution resumes here on wake"
+    lock_session_before_guardian_suspend
+    /bin/busybox sync 2>/dev/null || true
+    if ! printf '%s\n' "$token" >"$POWER_STATE_FILE" 2>/dev/null; then
+        log "suspend-failed: writing $token to $POWER_STATE_FILE was refused"
+        return 1
+    fi
+    now=$(epoch_now)
+    case "$now" in ''|*[!0-9]*) now=0 ;; esac
+    RESUME_GRACE_UNTIL=$((now + STALE_SECONDS))
+    LAST_GUARDIAN_NOW=$now
+    log "resumed from suspend; supervisor heartbeat grace until $RESUME_GRACE_UNTIL"
+    return 0
+}
+
+check_critical_battery() {
+    # Last-resort protection: a discharging battery at/below the
+    # critical percent with no mains online suspends once per
+    # discharge episode instead of dying mid-write at 0%. The latch
+    # resets on charge or recovery above the threshold, so waking
+    # the machine on AC (or a fresh battery) re-arms it.
+    [ -d "$POWER_SUPPLY_DIR" ] || return 0
+    lowest=""
+    discharging=0
+    for supply in "$POWER_SUPPLY_DIR"/*; do
+        [ -r "$supply/type" ] || continue
+        type=$(/bin/busybox cat "$supply/type" 2>/dev/null || true)
+        case "$type" in
+            Mains)
+                online=$(/bin/busybox cat "$supply/online" 2>/dev/null || true)
+                if [ "$online" = "1" ]; then
+                    CRITICAL_BATTERY_LATCHED=0
+                    return 0
+                fi
+                ;;
+            Battery)
+                status=$(/bin/busybox cat "$supply/status" 2>/dev/null || true)
+                capacity=$(/bin/busybox cat "$supply/capacity" 2>/dev/null || true)
+                case "$capacity" in ''|*[!0-9]*) continue ;; esac
+                if [ "$status" = "Discharging" ]; then
+                    discharging=1
+                    if [ -z "$lowest" ] || [ "$capacity" -lt "$lowest" ]; then
+                        lowest=$capacity
+                    fi
+                fi
+                ;;
+        esac
+    done
+    [ "$discharging" -eq 1 ] && [ -n "$lowest" ] || return 0
+    if [ "$lowest" -gt $((CRITICAL_BATTERY_PERCENT + 5)) ]; then
+        CRITICAL_BATTERY_LATCHED=0
+        return 0
+    fi
+    if [ "$lowest" -le "$CRITICAL_BATTERY_PERCENT" ] && [ "$CRITICAL_BATTERY_LATCHED" -eq 0 ]; then
+        CRITICAL_BATTERY_LATCHED=1
+        log "critical battery ${lowest}% discharging with no mains; suspending to protect state"
+        perform_guardian_suspend || true
+    fi
+    return 0
 }
 
 perform_host_power_transition() {
@@ -982,7 +1100,7 @@ wait_guardian_interval() {
     HOST_POWER_ACTION=""
     if IFS= read -r -t "$CHECK_INTERVAL" HOST_POWER_ACTION <&8; then
         case "$HOST_POWER_ACTION" in
-            restart|shutdown) return 0 ;;
+            restart|shutdown|suspend) return 0 ;;
             *)
                 log "rejected unknown host power action: $HOST_POWER_ACTION"
                 HOST_POWER_ACTION=""
@@ -1145,19 +1263,37 @@ while :; do
 
     while is_pid "$SUPERVISOR_PID" && kill -0 "$SUPERVISOR_PID" >/dev/null 2>&1; do
         if wait_guardian_interval; then
-            perform_host_power_transition "$HOST_POWER_ACTION" || true
+            if [ "$HOST_POWER_ACTION" = "suspend" ]; then
+                perform_guardian_suspend || true
+            else
+                perform_host_power_transition "$HOST_POWER_ACTION" || true
+            fi
             continue
         fi
+        check_critical_battery
         [ "$STOPPING" -eq 0 ] || pid1_quiescent_wait "Guardian PID1 reached STOPPING after host power transition"
         ensure_acpi_button_listener
 
         now=$(epoch_now)
+        case "$now" in ''|*[!0-9]*) now=0 ;; esac
+        # A wall-clock jump far beyond one check interval means the
+        # whole machine was frozen (suspend from the Surface UI, which
+        # bypasses this Guardian) -- the supervisor heartbeat is stale
+        # by the sleep duration through no fault of its own.
+        if [ "$LAST_GUARDIAN_NOW" -gt 0 ] && [ "$now" -gt $((LAST_GUARDIAN_NOW + STALE_SECONDS + CHECK_INTERVAL * 2)) ]; then
+            RESUME_GRACE_UNTIL=$((now + STALE_SECONDS))
+            log "wall clock jumped $((now - LAST_GUARDIAN_NOW))s (resume); supervisor heartbeat grace until $RESUME_GRACE_UNTIL"
+        fi
+        LAST_GUARDIAN_NOW=$now
         heartbeat=$(state_epoch)
         case "$now:$heartbeat" in
             *[!0-9:]*|'0:'*|*:0) continue ;;
         esac
 
         age=$((now - heartbeat))
+        if [ "$now" -lt "$RESUME_GRACE_UNTIL" ]; then
+            continue
+        fi
         if [ "$age" -gt "$STALE_SECONDS" ] 2>/dev/null; then
             log "supervisor heartbeat stale for ${age}s; restarting child"
             stale_restart=1

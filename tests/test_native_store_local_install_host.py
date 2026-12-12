@@ -124,6 +124,28 @@ class OwnerDirectHostTests(unittest.TestCase):
         self.assertIs(receipt["verified"], False)
         self.assertEqual(receipt["source"], "checkout:system/apps/notes")
 
+    def test_install_tightens_preexisting_loose_local_root(self) -> None:
+        import os
+        import stat as stat_module
+
+        local_root = self.slots / "local"
+        local_root.mkdir(parents=True)
+        os.chmod(local_root, 0o755)
+        status, payload = self.post({
+            "appId": "notes",
+            "source": "checkout:system/apps/notes",
+            "kind": "local-path",
+            "verified": False,
+            "warningAcknowledged": True,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["state"], "installed")
+        # mkdir's mode does not apply to an existing root: the install
+        # must tighten it, because everything inside is owner-only.
+        self.assertEqual(
+            stat_module.S_IMODE(local_root.stat().st_mode), 0o700
+        )
+
     def test_local_path_inside_state_installs(self) -> None:
         app = self.state / "my-app"
         app.mkdir()

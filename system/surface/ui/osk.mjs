@@ -171,7 +171,19 @@ export function applyOskKey(field, key) {
     if (String(field.tagName).toUpperCase() === "TEXTAREA") {
       return insertText(field, "\n", start, end);
     }
-    fire(field, "keydown", { key: "Enter", code: "Enter" });
+    // Enter físico num campo de formulário submete implicitamente; o
+    // keydown sintético sozinho não (evento não-confiável nunca dispara
+    // a submissão implícita), então PIN/formulário só com handler de
+    // submit ficava morto no OSK. Quem veta no keydown (preventDefault)
+    // continua vetando; sem form, só os eventos, como antes.
+    const down = fire(field, "keydown", { key: "Enter", code: "Enter" });
+    if (!down.defaultPrevented && typeof field.form?.requestSubmit === "function") {
+      try {
+        field.form.requestSubmit();
+      } catch {
+        // Formulário sem botão de submit válido: os eventos já foram.
+      }
+    }
     fire(field, "keyup", { key: "Enter", code: "Enter" });
     return true;
   }
@@ -189,12 +201,55 @@ export function applyOskKey(field, key) {
     return true;
   }
   if (typeof key !== "string" || key.length === 0) return false;
+  // Campo number: o navegador sanitiza valor inválido para "" ao atribuir,
+  // então uma letra apagaria o número inteiro já digitado. Só o alfabeto
+  // de um número (dígitos, um ponto, um expoente, sinal no início/após e).
+  if (String(field.type || "").toLowerCase() === "number"
+      && !numberKeyAllowed(value, key, start, end)) return false;
   return insertText(field, key, start, end);
+}
+
+function numberKeyAllowed(value, key, start, end) {
+  if (!/^[0-9.eE+-]$/.test(key)) return false;
+  const next = value.slice(0, start) + key + value.slice(end);
+  // Prefixo válido de número: sinal opcional, dígitos com um ponto,
+  // expoente opcional com sinal — nunca um estado que sanitize para "".
+  return /^[+-]?(\d+\.?\d*|\.\d+)?([eE][+-]?\d*)?$/.test(next) && next !== "";
 }
 
 function fireBeforeInput(field, inputType, data) {
   const event = fire(field, "beforeinput", { inputType, data });
   return event?.defaultPrevented !== true;
+}
+
+// Segurar a tecla repete, como o teclado físico: primeiro disparo
+// imediato, pausa inicial e depois cadência fixa. `stop` é idempotente
+// e cancela os dois timers; quem chama liga pointerup/leave/cancel.
+export function createOskKeyRepeater(apply, timers = {}) {
+  const setTimer = timers.setTimeout ?? globalThis.setTimeout;
+  const clearTimer = timers.clearTimeout ?? globalThis.clearTimeout;
+  const setRepeat = timers.setInterval ?? globalThis.setInterval;
+  const clearRepeat = timers.clearInterval ?? globalThis.clearInterval;
+  let delay = null;
+  let repeat = null;
+  const stop = () => {
+    if (delay !== null) clearTimer(delay);
+    if (repeat !== null) clearRepeat(repeat);
+    delay = null;
+    repeat = null;
+  };
+  return {
+    start() {
+      stop();
+      apply();
+      delay = setTimer(() => {
+        delay = null;
+        repeat = setRepeat(apply, 60);
+      }, 450);
+    },
+    stop,
+    get active() { return delay !== null || repeat !== null; },
+  };
 }
 
 function insertText(field, text, start, end) {
@@ -236,6 +291,42 @@ function placeCursor(field, position) {
 export function oskScrollDelta(fieldBottom, viewportHeight, panelHeight) {
   const visibleBottom = viewportHeight - panelHeight - 8;
   return fieldBottom > visibleBottom ? fieldBottom - visibleBottom : 0;
+}
+
+// Traz o campo focado para fora da faixa do painel. Rolar só a janela
+// não basta: na shell do desktop o body é overflow:hidden e os campos
+// vivem em painéis com rolagem própria (overflow:auto) — a janela não
+// rola, o delta virava no-op e o campo continuava atrás do painel
+// justamente no desktop, onde o OSK é global. scrollIntoView rola cada
+// ancestral rolável; centrar o campo o tira da faixa inferior do painel.
+// Depois mede de novo e a janela rola só o que ainda faltar (fluxos de
+// página rolável, ex.: first-run). Retorna quanto a janela rolou: 0
+// quando o ancestral bastou ou o campo já estava visível.
+export function revealOskField(field, panelHeight, view) {
+  if (!field || !view) return 0;
+  const viewportHeight = view.innerHeight ?? 0;
+  let rect = field.getBoundingClientRect?.();
+  if (!rect || !panelHeight) return 0;
+  let delta = oskScrollDelta(rect.bottom, viewportHeight, panelHeight);
+  if (delta <= 0) return 0;
+  if (typeof field.scrollIntoView === "function") {
+    try {
+      field.scrollIntoView({ block: "center", inline: "nearest" });
+    } catch {
+      try {
+        field.scrollIntoView();
+      } catch {
+        // Motor sem rolagem programável: resta o scroll da janela abaixo.
+      }
+    }
+    rect = field.getBoundingClientRect?.();
+    if (rect) delta = oskScrollDelta(rect.bottom, viewportHeight, panelHeight);
+  }
+  if (delta > 0 && typeof view.scrollBy === "function") {
+    view.scrollBy(0, delta);
+    return delta;
+  }
+  return 0;
 }
 
 const STYLE = `
@@ -467,16 +558,15 @@ export function attachOnScreenKeyboard(documentObject, options = {}) {
     focusButton(rows[rowIndex][column]);
   };
 
-  // Tela baixa: rola só o necessário para o campo sair de trás do painel.
-  // Nunca move o foco; sem layout mensurável (testes), não faz nada.
+  // Tela baixa: traz o campo para fora da faixa do painel, rolando os
+  // painéis roláveis dele e, se faltar, a janela. Nunca move o foco;
+  // sem layout mensurável (testes), não faz nada.
   const ensureFieldVisible = () => {
     const view = documentObject.defaultView;
-    if (!field || !panel || !view?.scrollBy) return;
-    const rect = field.getBoundingClientRect?.();
+    if (!field || !panel || !view) return;
     const panelHeight = panel.getBoundingClientRect?.().height ?? 0;
-    if (!rect || !panelHeight) return;
-    const delta = oskScrollDelta(rect.bottom, view.innerHeight ?? 0, panelHeight);
-    if (delta > 0) view.scrollBy(0, delta);
+    if (!panelHeight) return;
+    revealOskField(field, panelHeight, view);
   };
 
   // `pressed` null = tecla comum; boolean = toggle com aria-pressed

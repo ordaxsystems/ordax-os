@@ -36,7 +36,7 @@ class PowerQuiescenceTests(unittest.TestCase):
         self.assertIn("remaining=4", function_source(surface, "quiesce_surface_children"))
         self.assertIn("remaining=5", function_source(surface, "reap_stale_runtime_processes"))
         self.assertIn("remaining=14", function_source(supervisor, "stop_surface"))
-        self.assertIn("remaining=24", function_source(guardian, "quiesce_supervisor_for_power_transition"))
+        self.assertIn("remaining=32", function_source(guardian, "quiesce_supervisor_for_power_transition"))
         self.assertLess(
             guardian.index("quiesce_supervisor_for_power_transition"),
             guardian.index("terminate_persistent_host_agents"),
@@ -46,6 +46,58 @@ class PowerQuiescenceTests(unittest.TestCase):
             function_source(guardian, "quiesce_supervisor_for_power_transition").replace(
                 '[ "$proof" = "$pid" ]', 'proof="$pid"'
             ),
+        )
+
+    def test_guardian_quiesce_budget_outlives_sum_of_owned_teardown_budgets(self) -> None:
+        # The Guardian writes no receipt itself: it can only accept the
+        # Supervisor's receipt after terminate() finishes EVERY bounded
+        # phase. If the Guardian budget ever drops to (or below) the sum of
+        # the phases it waits on, a fully legitimate teardown is KILLed at
+        # the boundary and quiescence is falsely reported as failed.
+        import re
+
+        supervisor = SUPERVISOR.read_text(encoding="utf-8")
+        guardian = GUARDIAN.read_text(encoding="utf-8")
+        lifecycle = (
+            ROOT / "system/services/device-agent/native-product-lifecycle.sh"
+        ).read_text(encoding="utf-8")
+
+        def budget(source: str, owner: str, variable: str) -> int:
+            body = function_source(source, owner)
+            match = re.search(rf"{variable}=(\d+)", body)
+            self.assertIsNotNone(match, f"{owner} lost its bounded {variable} budget")
+            return int(match.group(1))
+
+        guardian_budget = budget(
+            guardian, "quiesce_supervisor_for_power_transition", "remaining"
+        )
+        surface_budget = budget(supervisor, "stop_surface", "remaining")
+        # native_host_quiesced: N attempts with a 1s sleep between attempts.
+        attempts = budget(supervisor, "native_host_quiesced", "attempts")
+        lock_proof_budget = attempts - 1
+        # native_product_stop: TERM grace + KILL grace in the lifecycle lib.
+        product_body = function_source(lifecycle, "native_product_stop")
+        product_graces = [
+            int(value)
+            for value in re.findall(r"native_product_remaining=(\d+)", product_body)
+        ]
+        self.assertEqual(len(product_graces), 2)
+        # cancel_active_update_job: one fixed 1s grace between TERM and KILL.
+        cancel_body = function_source(supervisor, "cancel_active_update_job")
+        self.assertIn("bb sleep 1", cancel_body)
+        cancel_budget = 1
+
+        owned_total = (
+            cancel_budget
+            + sum(product_graces)
+            + surface_budget
+            + lock_proof_budget
+        )
+        self.assertGreater(
+            guardian_budget,
+            owned_total,
+            "Guardian quiesce budget must exceed the sum of the Supervisor "
+            "teardown budgets it waits on, with margin for trap latency",
         )
 
     def _run_fixture(self, *, stubborn: bool) -> tuple[float, subprocess.CompletedProcess[str]]:

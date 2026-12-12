@@ -1,3 +1,5 @@
+import { expandSearchFold, foldSearchText } from "../../services/surface/search-match.mjs";
+
 // Search highlight owner: a filtered result shows where the query matched.
 // Matching folds accents and case the same way the search owners filter, so
 // the highlighted span is exactly the span that kept the result visible.
@@ -10,8 +12,15 @@ function foldWithIndexMap(value, locale) {
   const ends = [];
   let index = 0;
   for (const char of String(value)) {
-    const foldedChar = char.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-      .toLocaleLowerCase(locale);
+    // Same folding as the search-match SSOT: all combining marks (not
+    // only the U+0300 block) plus the non-decomposing letter expansions,
+    // applied again after lowercasing so a Turkish I (which lowercases
+    // to dotless ı) still folds to i. An expansion yields several folded
+    // units for one source char; each maps back to that char's span, so
+    // highlighting "ss" paints the whole ß.
+    const foldedChar = expandSearchFold(
+      char.normalize("NFD").replace(/\p{M}/gu, ""),
+    ).toLocaleLowerCase(locale).replace(/ı/g, "i");
     for (const foldedUnit of foldedChar) {
       folded += foldedUnit;
       starts.push(index);
@@ -23,8 +32,7 @@ function foldWithIndexMap(value, locale) {
 }
 
 function foldQuery(query, locale) {
-  return String(query ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLocaleLowerCase(locale).trim();
+  return foldSearchText(query, locale);
 }
 
 // Segments of `text` split into plain and matched runs. Every whitespace

@@ -48,6 +48,32 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertEqual(out["result"]["output"].strip(), "oi")
         self.assertFalse(self.agent.execute({"tool": "nope"})["ok"])
 
+    def test_run_output_is_bounded_tail_not_whole_stream(self):
+        out = self.agent._run(
+            ["/bin/sh", "-c",
+             "head -c 2000000 /dev/zero | tr '\\0' x; echo FIM"],
+            timeout=30)
+        self.assertEqual(out["exit_code"], 0)
+        self.assertTrue(out["output_truncated"])
+        self.assertGreater(out["output_bytes"], 2_000_000)
+        self.assertLessEqual(len(out["output"]),
+                             self.agent.MAX_OUTPUT + 100)
+        self.assertTrue(out["output"].rstrip().endswith("FIM"))
+
+    def test_run_timeout_kills_whole_group_and_redacts(self):
+        marker = Path(self.tmp.name) / "orphan-survived"
+        out = self.agent._run(
+            ["/bin/sh", "-c",
+             "echo 'token=supersecretvalue'; "
+             f"(sleep 2; touch {marker}) & sleep 30"],
+            timeout=1)
+        self.assertEqual(out["exit_code"], 124)
+        self.assertIn("[timeout]", out["output"])
+        self.assertNotIn("supersecretvalue", out["output"])
+        time.sleep(2.5)
+        self.assertFalse(marker.exists(),
+                         "timeout orphan kept running after _run returned")
+
     def test_system_info_reports_github_token_presence_only(self):
         info = self.agent.execute({"tool": "system_info"})["result"]
         self.assertIs(info["github_token_provisioned"], False)

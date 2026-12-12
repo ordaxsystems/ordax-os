@@ -11,7 +11,7 @@
   no fragmento do kernel mas fora do arquivo de módulos/coldplug, ou
   seja, DualShock 4 e Xbox Bluetooth nunca carregavam.
   `joydev`, `uinput`/`uhid` (controle virtual/remap, estilo Steam Input)
-  e `fuse` (AppImage/pressure-vessel). Módulos fail-soft no coldplug.
+  e `fuse` (AppImage/pressure-vessel). Módulos fail-soft no coldplug; dispositivo plugado depois do boot carrega o driver pelo uevent helper do kernel (`/sbin/ordax-hotplug`, modprobe do modalias), sem precisar reiniciar com ele conectado.
 - **Navegação da Surface por controle**: o gamepad também comanda o
   shell (`system/surface/ui/gamepad-navigation.mjs`, Gamepad API,
   mapeamento padrão): direcional/analógico esquerdo move o foco

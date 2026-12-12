@@ -1,0 +1,12 @@
+config BR2_PACKAGE_ORDAX_TESSDATA_POR
+	bool "ordax-tessdata-por (Portuguese OCR language data)"
+	depends on BR2_PACKAGE_TESSERACT_OCR
+	help
+	  Portuguese (por) traineddata for Tesseract OCR. The pinned
+	  Buildroot 2026.08 tesseract-ocr package offers only
+	  eng/fra/deu/spa/chi_sim/chi_tra language data -- no Portuguese
+	  option exists in its Config.in -- so without this package the
+	  owner's Portuguese scans OCR through the English model and lose
+	  accents. Vendored from tessdata_fast (LSTM-only, ~2 MB instead
+	  of the 15 MB legacy+LSTM tessdata file), pinned by commit and
+	  SHA-256 in ordax-tessdata-por.mk/.hash.

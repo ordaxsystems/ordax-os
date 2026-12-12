@@ -6,7 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "system/surface/runtime"))
 from owner_devices import (brightness_status, disk_inventory, installer_plan,
                            power_detail, print_file, print_text, printer_add, printer_cancel,
-                           printer_discover, printer_jobs, printer_status,
+                           printer_discover, printer_job_hold, printer_jobs, printer_queue,
+                           printer_status,
                            scan_document, scanner_status, set_brightness,
                            thermal_status)
 
@@ -161,6 +162,47 @@ class PrinterDaemonAndQueue(unittest.TestCase):
         self.assertTrue(printer_cancel("HP_Laser-7", runner=runner, which=which)["ok"])
         self.assertEqual(printer_cancel("HP_Laser;rm", runner=runner, which=which)["reason"],
                          "print-job-invalid")
+    def test_queue_control_and_structured_status(self):
+        calls = []
+        def runner(argv, **kw):
+            calls.append(argv)
+            if argv[0] == "lpstat":
+                return subprocess.CompletedProcess(argv, 0,
+                    "printer HP_Laser disabled since Mon - Paused\n"
+                    "printer Canon is idle. enabled since Mon\n"
+                    "HP_Laser not accepting requests since Mon - Paused\n"
+                    "Canon accepting requests since Mon\n"
+                    "system default destination: HP_Laser\n", "")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        which = lambda _: "/usr/bin/x"
+        st = printer_status(runner=runner, which=which)
+        self.assertEqual(calls[0], ["lpstat", "-p", "-d", "-a"])
+        hp, canon = st["printers"]
+        self.assertFalse(hp["enabled"]); self.assertFalse(hp["accepting"])
+        self.assertTrue(canon["enabled"]); self.assertTrue(canon["accepting"])
+        # Resume re-enables AND accepts again: enable alone stays dead.
+        self.assertTrue(printer_queue("HP_Laser", "resume", runner=runner, which=which)["ok"])
+        self.assertEqual(calls[-2:], [["cupsenable", "HP_Laser"], ["cupsaccept", "HP_Laser"]])
+        self.assertTrue(printer_queue("Canon", "pause", runner=runner, which=which)["ok"])
+        self.assertEqual(calls[-1], ["cupsdisable", "Canon"])
+        self.assertTrue(printer_queue("Canon", "set-default", runner=runner, which=which)["ok"])
+        self.assertEqual(calls[-1], ["lpadmin", "-d", "Canon"])
+        self.assertTrue(printer_queue("Canon", "remove", runner=runner, which=which)["ok"])
+        self.assertEqual(calls[-1], ["lpadmin", "-x", "Canon"])
+        self.assertTrue(printer_queue("Canon", "purge", runner=runner, which=which)["ok"])
+        self.assertEqual(calls[-1], ["cancel", "-a", "Canon"])
+        self.assertEqual(printer_queue("Canon;rm", "pause", runner=runner, which=which)["reason"],
+                         "printer-name-invalid")
+        self.assertEqual(printer_queue("Canon", "explode", runner=runner, which=which)["reason"],
+                         "printer-queue-action-invalid")
+        self.assertEqual(printer_queue("Canon", "pause", runner=runner,
+                                       which=lambda _: None)["reason"], "cups-missing")
+        self.assertTrue(printer_job_hold("HP_Laser-7", True, runner=runner, which=which)["ok"])
+        self.assertEqual(calls[-1], ["lp", "-i", "HP_Laser-7", "-H", "hold"])
+        self.assertTrue(printer_job_hold("HP_Laser-7", False, runner=runner, which=which)["ok"])
+        self.assertEqual(calls[-1], ["lp", "-i", "HP_Laser-7", "-H", "immediate"])
+        self.assertEqual(printer_job_hold("HP_Laser-7", "yes", runner=runner, which=which)["reason"],
+                         "print-job-hold-invalid")
     def test_usb_everywhere_falls_back_raw_named(self):
         attempts = []
         def runner(argv, **kw):
@@ -290,7 +332,8 @@ class Wiring(unittest.TestCase):
         self.assertIn("BR2_PACKAGE_SANE_BACKENDS=y\n", defconfig)
         source = json.loads((ROOT / "bootstrap/surface-runtime/source.json").read_text())
         for p in ("usr/bin/lp", "usr/bin/lpstat", "usr/sbin/cupsd", "usr/sbin/lpadmin",
-                  "usr/sbin/lpinfo", "usr/bin/cancel", "usr/bin/scanimage"):
+                  "usr/sbin/lpinfo", "usr/bin/cancel", "usr/sbin/cupsenable",
+                  "usr/sbin/cupsdisable", "usr/sbin/cupsaccept", "usr/bin/scanimage"):
             self.assertIn(p, source["required_runtime_paths"])
         surface = (ROOT / "system/surface/bin/ordax-surface").read_text()
         self.assertIn("start_cups_service", surface)

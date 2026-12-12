@@ -58,7 +58,9 @@ modos: com Secure Boot desligado, o mesmo pendrive boota como hoje.
 ## Regras anti-brick (implementadas e testadas)
 
 1. **Degrada, nunca quebra**: qualquer peça ausente, sem tabela de
-   assinatura Authenticode, sem seção `.sbat` (shim/segundo estágio),
+   assinatura Authenticode estruturalmente válida (entradas
+   `WIN_CERTIFICATE` revisão 2.0/tipo PKCS_SIGNED_DATA — bytes
+   anexados com ponteiro não contam como assinatura), sem seção `.sbat` (shim/segundo estágio),
    certificado DER inválido ou fingerprint divergente do esperado ⇒
    layout `unsigned-fallback` idêntico ao atual, motivos nomeados no
    plano, build da imagem segue e sai 0. Shim sem assinatura **nunca**

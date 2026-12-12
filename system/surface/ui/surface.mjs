@@ -69,6 +69,7 @@ function canonicalRecordJson(record) {
 
 const WORKSPACE_PERSIST_ACTIONS = new Set([
   "area.create",
+  "area.close",
   "area.switch",
   "app.launch",
   "app.target",
@@ -1235,8 +1236,10 @@ export function mountSurface(
     const activeArea = getActiveArea(state);
     const retained = new Set();
     const existingButtons = new Map();
+    const existingCloseButtons = new Map();
     for (const child of areaSwitcher.children) {
       if (child.dataset?.areaId) existingButtons.set(child.dataset.areaId, child);
+      if (child.dataset?.areaCloseId) existingCloseButtons.set(child.dataset.areaCloseId, child);
     }
     let index = 0;
     for (const area of state.areas) {
@@ -1271,6 +1274,21 @@ export function mountSurface(
       placeChildAt(areaSwitcher, button, index);
       index += 1;
       retained.add(button);
+      if (state.areas.length > 1) {
+        let closeButton = existingCloseButtons.get(area.id) ?? null;
+        if (!closeButton) {
+          closeButton = element("button", "ordax-area-button ordax-area-close", "×");
+          closeButton.type = "button";
+          closeButton.dataset.areaCloseId = area.id;
+        }
+        closeButton.setAttribute(
+          "aria-label",
+          localization.translate("surface.area.close", { area: label }),
+        );
+        placeChildAt(areaSwitcher, closeButton, index);
+        index += 1;
+        retained.add(closeButton);
+      }
     }
 
     let add = areaSwitcher.querySelector("[data-area-create]");
@@ -1698,6 +1716,14 @@ export function mountSurface(
 
     if (!areaMenu.hidden && !event.target.closest("[data-native-area-menu]")) {
       setAreaMenuOpen(false);
+    }
+
+    const areaClose = event.target.closest("[data-area-close-id]");
+    if (areaClose) {
+      dispatch({ type: "area.close", areaId: areaClose.dataset.areaCloseId });
+      setAreaMenuOpen(false);
+      workspace.focus({ preventScroll: true });
+      return;
     }
 
     const areaButton = event.target.closest("[data-area-id]");
@@ -2143,6 +2169,16 @@ export function mountSurface(
       target: activation.target,
       maximized: state.presentation !== "desktop",
     });
+    // Programmatic activation (Aura, notifications, update controls, MCP)
+    // raises the window in state exactly like a click launch, so keyboard
+    // focus must follow it too: every pointer launch path already calls
+    // focusActiveWindowOrWorkspace, and without it here the focus stayed
+    // in the previously active window -- now behind the raised one -- and
+    // typing went to the covered window. Only follow when the activation
+    // really became the active window; a no-op launch never steals focus.
+    const area = getActiveArea(state);
+    const activeWindow = area.windows.find((item) => item.id === area.activeWindowId);
+    if (activeWindow?.appId === activation.appId) focusActiveWindowOrWorkspace();
   });
   const unsubscribeHost = host.subscribe((snapshot) => dispatch({ type: "host.snapshot", snapshot }));
   render();

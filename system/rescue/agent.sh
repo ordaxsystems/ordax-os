@@ -150,8 +150,17 @@ parse_command() {
     action=""
     target_sha=""
     line_number=0
+    # The command file is authored off-device (GitHub web editor, a
+    # Windows clone with autocrlf): CRLF line endings or a UTF-8
+    # BOM must not silently kill the last-resort rescue channel.
+    carriage_return=$(printf '\r')
+    utf8_bom=$(printf '\357\273\277')
     while IFS= read -r line; do
         line_number=$((line_number + 1))
+        line=${line%"$carriage_return"}
+        if [ "$line_number" -eq 1 ]; then
+            line=${line#"$utf8_bom"}
+        fi
         case "$line_number:$line" in
             1:ORDAX_RESCUE_COMMAND_V1)
                 magic=1
@@ -177,6 +186,14 @@ EOF
     case "$generation" in
         ''|*[!0-9]*) return 1 ;;
     esac
+    # Normalize leading zeros: generation=007 recorded verbatim would
+    # make the telemetry mirror invalid JSON ({"generation":007}).
+    while [ "${#generation}" -gt 1 ]; do
+        case "$generation" in
+            0*) generation=${generation#0} ;;
+            *) break ;;
+        esac
+    done
     [ "$generation" -ge 1 ] 2>/dev/null || return 1
     case "$action" in
         noop|clear-rejected|retry-main) ;;
@@ -225,6 +242,7 @@ apply_command() {
 }
 
 log "agent started pid=$$ branch=$RESCUE_BRANCH"
+last_rejected_rescue_sha=""
 
 while :; do
     if [ -x "$GIT_BIN" ] && [ -d "$WORKTREE/.git" ]; then
@@ -239,6 +257,13 @@ while :; do
                     if [ "$RESCUE_GENERATION" -gt "$last_generation" ] 2>/dev/null; then
                         apply_command "$RESCUE_GENERATION" "$RESCUE_ACTION" "$RESCUE_TARGET_SHA" || true
                     fi
+                elif [ "$rescue_sha" != "$last_rejected_rescue_sha" ]; then
+                    # A malformed or missing command was rejected in
+                    # silence forever: name it once per rescue commit
+                    # so the log (and a photo of it) shows why rescue
+                    # did nothing, without spamming every poll.
+                    last_rejected_rescue_sha=$rescue_sha
+                    log "rescue commit $rescue_sha ignored: rescue/command.txt missing or malformed"
                 fi
             fi
         fi

@@ -69,6 +69,37 @@ class OwnerNotificationStoreTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
         self.assertEqual(len(self.store.list()), 2)
 
+    def test_repeat_of_unread_post_coalesces_instead_of_duplicating(self):
+        first = self.store.post("Erro de rede", "Origem indisponível.", level="warning")
+        self.store.post("Outra", "Mensagem.")
+        refreshed = self.store.post(
+            "Erro de rede", "Origem indisponível.", level="warning"
+        )
+        self.assertEqual(refreshed["id"], first["id"])
+        self.assertGreater(refreshed["createdAt"], first["createdAt"])
+        entries = self.store.list()
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0]["id"], first["id"])
+
+        # A retry loop cannot flood the bounded store or evict others.
+        self.store.post("Backup falhou", "Disco cheio.", level="error")
+        for _ in range(MAX_NOTIFICATIONS * 2):
+            self.store.post("Erro de rede", "Origem indisponível.", level="warning")
+        entries = self.store.list()
+        self.assertEqual(
+            len([entry for entry in entries if entry["id"] == first["id"]]), 1
+        )
+        self.assertTrue(
+            any(entry["title"] == "Backup falhou" for entry in entries)
+        )
+
+        # Once read, a repeat is a new occurrence with a fresh id.
+        self.store.mark_read(first["id"])
+        republished = self.store.post(
+            "Erro de rede", "Origem indisponível.", level="warning"
+        )
+        self.assertNotEqual(republished["id"], first["id"])
+
     def test_bound_evicts_oldest_past_max_notifications(self):
         for index in range(MAX_NOTIFICATIONS + 5):
             self.store.post(f"Título {index}", "Mensagem.")
@@ -228,6 +259,35 @@ class OwnerNotificationStoreTests(unittest.TestCase):
             )
         self.assertEqual(code, 1)
         self.assertIn("notification-title-invalid", err.getvalue())
+
+    def test_cli_post_with_destination_round_trips_and_target_alone_refused(self):
+        def run(*argv):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = owner_notifications.main(["--store", str(self.path), *argv])
+            return code, json.loads(out.getvalue()) if out.getvalue() else None
+
+        code, entry = run(
+            "post", "Atualização aplicada", "Nova entrega ativa.",
+            "--destination-app", "system", "--destination-target", "updates",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            entry["destination"], {"appId": "system", "target": "updates"}
+        )
+        code, entries = run("list")
+        self.assertEqual(
+            entries[0]["destination"], {"appId": "system", "target": "updates"}
+        )
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = owner_notifications.main(
+                ["--store", str(self.path), "post", "Título", "Mensagem.",
+                 "--destination-target", "updates"]
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("notification-destination-invalid", err.getvalue())
 
     @unittest.skipUnless(shutil.which("node"), "node indisponível")
     def test_snapshot_entries_satisfy_the_js_notifications_contract(self):

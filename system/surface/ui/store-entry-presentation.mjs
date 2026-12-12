@@ -54,7 +54,7 @@ export function projectStoreCatalogPreview(snapshot, limit = 6, locale = "pt-BR"
     throw new TypeError("Store preview limit must be bounded");
   }
   if (snapshot.state !== "ready") return Object.freeze({
-    state: "unavailable", total: 0, entries: Object.freeze([]),
+    state: "unavailable", total: 0, entries: Object.freeze([]), catalogAgeSeconds: null,
   });
   const collator = new Intl.Collator(locale, { sensitivity: "base", numeric: true });
   const sorted = [...snapshot.entries].sort((a, b) =>
@@ -64,5 +64,6 @@ export function projectStoreCatalogPreview(snapshot, limit = 6, locale = "pt-BR"
   return Object.freeze({
     state: "ready", total: sorted.length,
     entries: Object.freeze(sorted.slice(0, limit)),
+    catalogAgeSeconds: snapshot.catalogAgeSeconds ?? null,
   });
 }

@@ -221,6 +221,23 @@ class WireGuardTests(unittest.TestCase):
         )
         self.assertEqual(missing["errors"][0]["code"], "wg_config_not_found")
 
+    def test_bom_config_validates_and_imports_stored_clean(self):
+        bom = "\ufeff" + WG_CONFIG
+        validated = net.validate_wireguard_config(bom)
+        self.assertTrue(validated["ok"], validated)
+        result = net.import_wireguard_config(
+            self.dest, config_text=bom, name="casa"
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual((self.dest / "casa.conf").read_text(), WG_CONFIG)
+        source = self.base / "provedor.conf"
+        source.write_bytes(b"\xef\xbb\xbf" + WG_CONFIG.encode("utf-8"))
+        from_file = net.import_wireguard_config(self.dest, source_path=source)
+        self.assertTrue(from_file["ok"], from_file)
+        stored = (self.dest / "provedor.conf").read_bytes()
+        self.assertFalse(stored.startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(stored.decode("utf-8"), WG_CONFIG)
+
     def test_name_traversal_and_long_names_refused(self):
         for name in ("../evil", "a/b", "x" * 16, "", ".", "com espaço"):
             with self.subTest(name=name):

@@ -51,6 +51,36 @@ test("PF4/PF5 strings translate in every locale", () => {
   assert.doesNotMatch(src, /createTextNode\(label\)/);
 });
 
+test("account pre-validation uses the identity contract, not browser email validity", async () => {
+  // The browser type=email grammar and the identity contract grammar
+  // diverge in BOTH directions: contract-valid Unicode addresses are
+  // HTML-invalid, contract-invalid addresses are HTML-valid. Gating the
+  // account step on reportValidity() locked valid owners out of First
+  // Run and let invalid input reach the adapter as a generic failure.
+  const { normalizeIdentityEmail } = await import(
+    "../system/contracts/identity-credentials.mjs");
+  const HTML_EMAIL = /^[a-zA-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+  for (const email of ["joão@exemplo.com", "a@münchen.de"]) {
+    assert.notEqual(normalizeIdentityEmail(email), null, email);
+    assert.equal(HTML_EMAIL.test(email), false, email);
+  }
+  for (const email of ["a..b@example.com", ".a@example.com"]) {
+    assert.equal(normalizeIdentityEmail(email), null, email);
+    assert.equal(HTML_EMAIL.test(email), true, email);
+  }
+  assert.doesNotMatch(src, /reportValidity/);
+  assert.match(src, /validateIdentityCredentialInput\(\{\s+email: identityEmailDraft/);
+  assert.match(src, /validateIdentityRegistrationInput\(\{/);
+  assert.match(src, /normalizeIdentityEmail\(identityEmailDraft\) === null/);
+  for (const locale of ["en-US", "es-ES", "de-DE", "fr-FR"]) {
+    assert.notEqual(
+      translateFirstRunText(locale, "Confira o e-mail e a senha e tente novamente."),
+      "Confira o e-mail e a senha e tente novamente.",
+      locale,
+    );
+  }
+});
+
 test("secret pre-validation uses the contract validator (whitespace/>128)", () => {
   // The wizard delegates to the contract validator instead of keeping a
   // weaker inline copy of the 6-128 / non-whitespace rule.

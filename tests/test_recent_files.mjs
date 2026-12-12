@@ -87,6 +87,23 @@ test("runtime records successful opens newest-first with bounded deduplication",
   assert.deepEqual(store.read(), snapshot.entries);
 });
 
+test("runtime never lets a stepped-back clock make the newest open look older", () => {
+  let clock = 5_000;
+  const runtime = createRecentFilesRuntime({ now: () => clock });
+  runtime.recordOpened("/Documentos/velho.txt");
+  clock = 1_000; // RTC reset / NTP step backwards between opens
+  const snapshot = runtime.recordOpened("/Documentos/acabei-de-abrir.txt");
+  assert.equal(snapshot.entries[0].path, "/Documentos/acabei-de-abrir.txt");
+  assert.ok(
+    snapshot.entries[0].openedAt >= snapshot.entries[1].openedAt,
+    "just-opened entry must not rank behind the older one by activity",
+  );
+  assert.throws(
+    () => createRecentFilesRuntime({ now: () => Number.NaN }).recordOpened("/Documentos/x.txt"),
+    /clock must return a non-negative epoch millisecond/,
+  );
+});
+
 test("runtime relocates recent descendants and history removal never touches file-space", () => {
   let clock = 2_000;
   const runtime = createRecentFilesRuntime({ now: () => clock++ });
@@ -112,6 +129,43 @@ test("runtime relocates recent descendants and history removal never touches fil
 
   runtime.clear();
   assert.deepEqual(runtime.getSnapshot().entries, []);
+});
+
+test("a backwards clock step never buries the file opened just now", () => {
+  let clock = 5_000;
+  const runtime = createRecentFilesRuntime({ now: () => clock });
+  runtime.recordOpened("/Documentos/antes.txt");
+  clock = 100; // RTC reset / NTP step between the two opens.
+  runtime.recordOpened("/Documentos/agora.txt");
+
+  const snapshot = runtime.getSnapshot();
+  assert.deepEqual(
+    snapshot.entries.map((entry) => entry.path),
+    ["/Documentos/agora.txt", "/Documentos/antes.txt"],
+  );
+  // The merged Home ordering re-sorts by openedAt: the newest record
+  // must still win there, so the stamp stays strictly monotonic.
+  assert.ok(snapshot.entries[0].openedAt > snapshot.entries[1].openedAt);
+
+  clock = 9_000; // A clock genuinely ahead keeps its own value.
+  runtime.recordOpened("/Documentos/depois.txt");
+  assert.equal(runtime.getSnapshot().entries[0].openedAt, 9_000);
+});
+
+test("a throwing subscriber neither fails the mutation nor starves later subscribers", () => {
+  const runtime = createRecentFilesRuntime({ now: () => 7_000 });
+  const seen = [];
+  runtime.subscribe(() => {
+    throw new Error("broken consumer");
+  });
+  runtime.subscribe((snapshot) => seen.push(snapshot.entries.length));
+
+  runtime.recordOpened("/Documentos/isolado.txt");
+  assert.deepEqual(seen, [1]);
+  assert.equal(runtime.getSnapshot().entries.length, 1);
+
+  runtime.remove("/Documentos/isolado.txt");
+  assert.deepEqual(seen, [1, 0]);
 });
 
 test("device persistence failure degrades to session without losing in-memory history", () => {
