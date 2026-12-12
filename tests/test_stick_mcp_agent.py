@@ -145,6 +145,30 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertEqual(out["result"]["lan_port"], 17641)
         self.assertNotIn("psk", str(out["result"]).lower())
 
+    def test_host_tools_run_through_host_root_not_chroot_paths(self):
+        # /sbin/ip and /usr/sbin/wpa_cli exist only in the host rootfs;
+        # the agent lives in the graphical chroot.
+        root = Path(self.tmp.name) / "host-root"
+        for relative in ("sbin/ip", "usr/sbin/wpa_cli"):
+            tool = root / relative
+            tool.parent.mkdir(parents=True, exist_ok=True)
+            tool.write_text("#!/bin/sh\n")
+            tool.chmod(0o755)
+        self.agent.HOST_ROOT = root
+        with unittest.mock.patch.object(
+                self.agent.shutil, "which",
+                lambda name: "/bin/busybox" if name == "busybox" else None):
+            self.assertEqual(
+                self.agent._host_tool_argv("/sbin/ip", ["addr", "show"]),
+                ["/bin/busybox", "chroot", str(root),
+                 "/sbin/ip", "addr", "show"])
+            self.assertEqual(
+                self.agent._host_tool_argv("/usr/sbin/wpa_cli", ["status"]),
+                ["/bin/busybox", "chroot", str(root),
+                 "/usr/sbin/wpa_cli", "status"])
+            self.assertIsNone(
+                self.agent._host_tool_argv("/sbin/no-such-tool", []))
+
     def test_mdns_answers_ordax_local_only(self):
         def query(name, qtype=1):
             return (struct.pack(">HHHHHH", 0x1234, 0, 1, 0, 0, 0)

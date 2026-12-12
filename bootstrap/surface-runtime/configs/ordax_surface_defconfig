@@ -62,12 +62,13 @@ BR2_PACKAGE_XWAYLAND=y
 BR2_PACKAGE_SEATD=y
 BR2_PACKAGE_SEATD_DAEMON=y
 BR2_PACKAGE_CAGE=y
-# grim: MCP screenshot tool captures the Wayland session for the agent.
-BR2_PACKAGE_GRIM=y
-# wlrctl+wtype: MCP input tools (click/key/type_text) drive the
-# Wayland session for the agent; owner keyboard may be broken.
-BR2_PACKAGE_WLRCTL=y
-BR2_PACKAGE_WTYPE=y
+# grim/wlrctl/wtype are absent from pinned Buildroot 2026.08, so they are
+# vendored as a Buildroot external tree (bootstrap/surface-runtime/external,
+# pinned upstream + sha256 + MIT license per package) for the MCP
+# screenshot/click/key/type_text tools.
+BR2_PACKAGE_ORDAX_GRIM=y
+BR2_PACKAGE_ORDAX_WLRCTL=y
+BR2_PACKAGE_ORDAX_WTYPE=y
 BR2_PACKAGE_DEJAVU=y
 BR2_PACKAGE_HICOLOR_ICON_THEME=y
 BR2_PACKAGE_SHARED_MIME_INFO=y

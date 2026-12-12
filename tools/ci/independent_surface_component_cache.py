@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ".ordax-independent-surface-cache.json"
 SCHEMA = "prototype-ordax.independent-surface-component-cache/1"
 REUSE_SCHEMA = "prototype-ordax.independent-surface-component-reuse/1"
-FINGERPRINT_VERSION = "independent-surface-inputs-v2"
+FINGERPRINT_VERSION = "independent-surface-inputs-v3"
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 CONFIG_RELATIVE = "bootstrap/surface-runtime/configs/ordax_surface_defconfig"
@@ -101,6 +101,20 @@ def input_files(root: Path = ROOT) -> list[Path]:
         resolved = path.resolve()
         if root not in resolved.parents:
             raise CacheError(f"build input escapes repository: {relative}")
+        files.append(resolved)
+    # Vendored Buildroot external packages (grim/wtype/wlrctl) are build
+    # inputs: any byte change there must mint a new artifact fingerprint.
+    external = root / "bootstrap/surface-runtime/external"
+    if external.is_symlink() or not external.is_dir():
+        raise CacheError("vendored Surface external tree missing or unsafe")
+    for path in sorted(external.rglob("*")):
+        if path.is_dir() and not path.is_symlink():
+            continue
+        if path.is_symlink() or not path.is_file():
+            raise CacheError(f"vendored Surface input unsafe: {path}")
+        resolved = path.resolve()
+        if root not in resolved.parents:
+            raise CacheError("vendored Surface input escapes repository")
         files.append(resolved)
     return files
 

@@ -19,6 +19,7 @@ import { moveDesktopShortcutFocus } from '../../../../services/surface/dock-navi
 // Cached module-load failures are recovered by explicit page reload.
 const Store = lazy(() => import('../store/meridian-store').then(module => ({ default: module.StoreExperience })).catch(error => { throw new WindowResourceLoadError(error); }));
 const SettingsExperience = lazy(() => import('./settings').then(module => ({ default: module.WebSettings })).catch(error => { throw new WindowResourceLoadError(error); }));
+const AuraContent = lazy(() => import('../intelligence/aura-content').then(module => ({ default: module.AuraContent })).catch(error => { throw new WindowResourceLoadError(error); }));
 
 export type PresentationProps = { onCentral: () => void };
 type Props = PresentationProps & { dispatch: Dispatch<DesktopAction> };
@@ -44,7 +45,8 @@ export function Desktop({ onCentral, dispatch }: Props) {
     </section>
   </main>;
 }
-export function DesktopContent({ title, open }: PresentationProps & { initialPrompt?: { text: string }; title: string; open: (title: string) => void }) {
+export function DesktopContent({ title, initialPrompt, open }: PresentationProps & { initialPrompt?: { text: string; scopeKey?: string }; title: string; open: (title: string) => void }) {
+  if (title === 'Aura') return <Suspense fallback={<p className="service-state" role="status">Carregando Aura…</p>}><AuraContent initialPrompt={initialPrompt}/></Suspense>;
   if (title === 'Loja') return <Suspense fallback={<p className="service-state" role="status">Carregando Loja…</p>}><Store/></Suspense>;
   if (title === 'Minha conta') return <AccountPanel onOpen={open}/>;
   if (title === 'Projetos' || title === 'Arquivos') return <ServiceOverview area={title === 'Projetos' ? 'projects' : 'files'} onOpen={open}/>;

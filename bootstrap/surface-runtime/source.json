@@ -18,6 +18,9 @@
     "sbin/udevd",
     "bin/udevadm",
     "bin/busybox",
+    "bin/sh",
+    "bin/mount",
+    "bin/umount",
     "usr/lib/girepository-1.0/Gtk-3.0.typelib",
     "usr/lib/girepository-1.0/WebKit2-4.1.typelib",
     "usr/lib/libGL.so.1",
@@ -40,7 +43,10 @@
     "usr/lib/gstreamer-1.0/libgstpipewire.so",
     "usr/lib/gstreamer-1.0/libgstpulseaudio.so",
     "usr/lib/gstreamer-1.0/libgstlibav.so",
-    "usr/bin/git"
+    "usr/bin/git",
+    "usr/bin/grim",
+    "usr/bin/wlrctl",
+    "usr/bin/wtype"
   ],
   "forbidden_runtime_paths": [
     "sbin/apk",

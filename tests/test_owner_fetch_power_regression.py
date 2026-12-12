@@ -20,10 +20,10 @@ SUPERVISOR = ROOT / "system/supervisor"
 
 def source_function(name: str) -> str:
     source = SUPERVISOR.read_text(encoding="utf-8")
-    marker = f"{name}() {{\n"
+    marker = f"\n{name}() {{\n"
     if source.count(marker) != 1:
         raise AssertionError(f"expected one canonical {name}")
-    return marker + source.split(marker, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+    return marker[1:] + source.split(marker, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
 
 
 def portable_shell(functions: tuple[str, ...]) -> str:
@@ -60,7 +60,7 @@ class OwnerFetchPowerRegressionTests(unittest.TestCase):
         self.assertIn('OWNER_MANUAL_CHECK=1', script)
         self.assertIn('is_sha "$reconcile_surface" && surface_health_matches "$reconcile_surface"', script)
         self.assertIn('record_non_ff_target "$checkout_previous_sha" "$checkout_target_sha"', script)
-        self.assertIn('if fetch_retry_pending "$remote_sha"; then', script)
+        self.assertIn('if [ "${OWNER_MANUAL_CHECK:-0}" -ne 1 ] && fetch_retry_pending "$remote_sha"; then', script)
         self.assertIn('2>"$FETCH_ERROR_FILE"', script)
         self.assertIn('rm -f "$FETCH_ERROR_FILE"', script)
 
@@ -78,6 +78,10 @@ class OwnerFetchPowerRegressionTests(unittest.TestCase):
                 "set -eu",
                 "epoch_now() { date +%s; }",
                 portable_shell((
+                    "monotonic_seconds",
+                    "current_boot_id",
+                    "retry_deadline_pending",
+                    "retry_deadline",
                     "classify_fetch_error",
                     "retry_backoff_seconds",
                     "record_fetch_failure",
@@ -124,6 +128,10 @@ class OwnerFetchPowerRegressionTests(unittest.TestCase):
                 "epoch_now() { date +%s; }",
                 "log() { :; }",
                 portable_shell((
+                    "monotonic_seconds",
+                    "current_boot_id",
+                    "retry_deadline_pending",
+                    "retry_deadline",
                     "retry_backoff_seconds",
                     "record_checkout_failure",
                     "checkout_retry_pending",
@@ -140,7 +148,7 @@ class OwnerFetchPowerRegressionTests(unittest.TestCase):
                 """[ "$(awk '{print $3}' "$CHECKOUT_RETRY_FILE")" = 2 ]""",
                 f'record_checkout_failure {old} {target} candidate-stage-failed',
                 """[ "$(awk '{print $3}' "$CHECKOUT_RETRY_FILE")" = 1 ]""",
-                """[ "$(awk '{print $5}' "$CHECKOUT_RETRY_FILE")" = candidate-stage-failed ]""",
+                """[ "$(awk '{print $6}' "$CHECKOUT_RETRY_FILE")" = candidate-stage-failed ]""",
             ])
             subprocess.run(["/bin/sh", "-c", script], check=True, timeout=5)
             self.assertEqual(stat.S_IMODE(receipt.stat().st_mode), 0o600)
@@ -148,7 +156,7 @@ class OwnerFetchPowerRegressionTests(unittest.TestCase):
             check = "\n".join([
                 "set -eu",
                 "epoch_now() { date +%s; }",
-                portable_shell(("checkout_retry_pending",)),
+                portable_shell(("monotonic_seconds", "current_boot_id", "retry_deadline_pending", "checkout_retry_pending")),
                 f"CHECKOUT_RETRY_FILE={shlex.quote(str(receipt))}",
                 f'if checkout_retry_pending {old} {target}; then exit 23; fi',
             ])

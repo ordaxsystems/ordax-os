@@ -102,6 +102,21 @@ function node(documentObject, tag, className = "", text = undefined) {
   return element;
 }
 
+// The canonical space section is the direct-child anchor for the
+// continuation section: the Home grid places `[data-home-continuation]`
+// as a direct child of the panel (grid area "resume"), and insertBefore
+// only accepts a direct child. The running-windows section is nested
+// inside the aside, so it can never be that anchor. Continuation and
+// pending sections carry the same class and must not anchor each other.
+function canonicalHomeSpace(homePanel) {
+  return Array.from(homePanel.querySelectorAll(".ordax-space"))
+    .find((element) => (
+      element.parentNode === homePanel
+      && element.dataset?.homeContinuation === undefined
+      && element.dataset?.homePending === undefined
+    )) ?? null;
+}
+
 function assertHomeRoot(root) {
   if (
     !root
@@ -132,7 +147,7 @@ export function mountHomeContinuation(
   const t = localization.translate;
   const documentObject = root.ownerDocument;
   const homePanel = root.querySelector(".ordax-home-panel");
-  const space = homePanel?.querySelector(".ordax-space");
+  const space = homePanel ? canonicalHomeSpace(homePanel) : null;
   if (!homePanel || !space) {
     throw new Error("Home continuation requires the canonical Home panel");
   }
@@ -231,9 +246,12 @@ export function mountHomeContinuation(
       next.append(button);
     }
 
-    if (section) section.replaceWith(next);
-    else homePanel.insertBefore(next,
-      homePanel.querySelector?.("[data-home-running-windows]") ?? space);
+    // This mount owns the section node: replace it in place while it is
+    // still attached, and re-insert before the canonical space anchor
+    // when it is not (first render, or the panel dropped the node).
+    // insertBefore with a detached or nested anchor would throw.
+    if (section?.parentNode === homePanel) section.replaceWith(next);
+    else homePanel.insertBefore(next, canonicalHomeSpace(homePanel));
     section = next;
     renderedSignature = nextSignature;
 

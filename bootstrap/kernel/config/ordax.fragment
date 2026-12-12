@@ -206,6 +206,7 @@ CONFIG_ATH9K_HTC=m
 # ordax-network list, which must be extended for these to load on device.
 # MT76x0U: MT7610U/MT7630U USB. MT7921E/U: Wi-Fi 6 PCIe/USB (MT7961/MT7922).
 CONFIG_MT76x0U=m
+CONFIG_MT76x0E=m
 CONFIG_MT7921E=m
 CONFIG_MT7921U=m
 # Realtek rtw88 (802.11ac): USB 8822BU/8821CU/8723DU and PCIe 8822CE/8821CE

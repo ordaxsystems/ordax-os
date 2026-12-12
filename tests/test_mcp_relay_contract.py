@@ -1,8 +1,9 @@
-"""Relay/agent tool-list parity and grim-in-runtime contract.
+"""Relay/agent tool-list parity and input-tool runtime contract.
 
 The relay Worker mirrors agent.py TOOL_DEFS by hand; drift means the
 agent's tools exist on the stick but are invisible (or uncallable)
-through the relay. Screenshot needs grim in the Surface runtime.
+through the relay. Screenshot/input tools need grim/wlrctl/wtype, which
+pinned Buildroot 2026.08 does not ship; agent errors stay honest.
 """
 import pathlib
 import re
@@ -34,18 +35,22 @@ class McpRelayContractTest(unittest.TestCase):
         # Long terminal_exec waits for its own timeout, not a flat 120s.
         self.assertIn("timeoutMs(name, args)", worker)
 
-    def test_input_tools_in_surface_runtime_and_required(self):
+    def test_nonexistent_buildroot_symbols_not_requested(self):
+        # Verified 2026-12-12 against official buildroot-2026.08.tar.xz
+        # (sha256 pinned in bootstrap/independent-base/source.json):
+        # package/ has no grim, wlrctl or wtype, so these symbols do not
+        # exist and requesting them fails verify_resolved. Do not re-add
+        # until vendored as an external package; agent errors are honest.
         defconfig = read("bootstrap/surface-runtime/configs/ordax_surface_defconfig")
         build = read("bootstrap/surface-runtime/build.py")
-        for symbol in ("BR2_PACKAGE_WLRCTL=y", "BR2_PACKAGE_WTYPE=y"):
-            self.assertIn(symbol, defconfig.splitlines())
-            self.assertIn(f'"{symbol}"', build)
-
-    def test_grim_in_surface_runtime_and_required(self):
-        defconfig = read("bootstrap/surface-runtime/configs/ordax_surface_defconfig")
-        self.assertIn("BR2_PACKAGE_GRIM=y", defconfig.splitlines())
-        build = read("bootstrap/surface-runtime/build.py")
-        self.assertIn('"BR2_PACKAGE_GRIM=y"', build)
+        for symbol in ("BR2_PACKAGE_GRIM=y", "BR2_PACKAGE_WLRCTL=y",
+                       "BR2_PACKAGE_WTYPE=y"):
+            self.assertNotIn(symbol, defconfig.splitlines())
+            self.assertNotIn(f'"{symbol}"', build)
+        agent = read("system/services/mcp-agent/agent.py")
+        for honest in ("screenshot unavailable: grim not installed",
+                       "click unavailable: wlrctl not installed"):
+            self.assertIn(honest, agent)
 
 
 if __name__ == "__main__":

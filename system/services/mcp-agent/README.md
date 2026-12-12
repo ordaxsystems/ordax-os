@@ -9,9 +9,13 @@ long-poll HTTP na ponte `tools/mcp-relay/` (Cloudflare Worker
 system_info, terminal_exec, process_start/process_log/process_kill/
 process_list (comando longo em background, sem travar a fila),
 list/read (offset/limit)/write (append) arquivos, git_status,
-screenshot (grim com o ambiente Wayland da sessão descoberto em
-`/proc` do cage ou socket em `/run/ordax-surface`/`/run/user/*`; erro
-honesto se grim/sessão ausentes), restart_surface (mata a Surface, o
+screenshot (grim via **wlr-screencopy**, click via wlrctl/
+**virtual-pointer**, key/type_text via wtype/**virtual-keyboard** —
+o cage/wlroots cria esses três managers incondicionalmente, sem flag
+nem opção de build; o launcher usa só `cage -s` = VT switching.
+Ambiente Wayland da sessão descoberto em `/proc` do cage ou socket em
+`/run/ordax-surface`/`/run/user/*`; erro honesto se ferramenta/sessão
+ausentes), restart_surface (mata a Surface, o
 supervisor relança, verificação de morte/relançamento), update_now
 (escreve `manual-check-request` do supervisor), network_status
 (IP/rota/SSID, sem senha) e logs (update, launcher do MCP, broker de

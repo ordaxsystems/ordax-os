@@ -393,6 +393,33 @@ def tool_commit_and_push(args):
 # leak into the host shell or its logs. ORDAX_HOST_ROOT overrides the
 # host root for tests only.
 HOST_ROOT = Path(os.environ.get("ORDAX_HOST_ROOT", "/proc/1/root"))
+
+
+def _host_tool_argv(absolute_path, args):
+    """Argv for a host-rootfs tool, or None when it exists nowhere.
+
+    The agent runs in the graphical chroot: /sbin/ip (iproute2) and
+    /usr/sbin/wpa_cli exist only in the host rootfs, never in the
+    runtime. Calling those absolute paths locally silently failed, so
+    run them through the host root like host_exec; fall back to a
+    same-path local binary only when no distinct host root is visible
+    (tests / agent already on the host).
+    """
+    relative = absolute_path.lstrip("/")
+    busybox = shutil.which("busybox") or (
+        "/bin/busybox" if os.access("/bin/busybox", os.X_OK) else None)
+    try:
+        distinct_host = HOST_ROOT.resolve() != Path("/").resolve()
+    except OSError:
+        distinct_host = False
+    if distinct_host and busybox and os.access(HOST_ROOT / relative, os.X_OK):
+        return [busybox, "chroot", str(HOST_ROOT), absolute_path, *args]
+    if os.access(absolute_path, os.X_OK):
+        return [absolute_path, *args]
+    found = shutil.which(Path(absolute_path).name)
+    return [found, *args] if found else None
+
+
 MAX_BINARY_CHUNK = 1_048_576  # 1 MiB raw per chunk (~1.33 MiB base64)
 _SENSITIVE_DIRS = (".ssh", ".gnupg", ".aws")
 
@@ -741,7 +768,6 @@ def tool_update_now(args):
 
 
 def tool_network_status(_args):
-    ip_bin = "/sbin/ip" if os.access("/sbin/ip", os.X_OK) else shutil.which("ip")
     ip = primary_ipv4()
     result = {"hostname": platform.node() or "ordax",
               "mdns_name": MDNS_NAME, "lan_port": LAN_PORT,
@@ -749,26 +775,31 @@ def tool_network_status(_args):
               "lan_url": f"http://{MDNS_NAME}:{LAN_PORT}/mcp",
               "lan_ip_url": f"http://{ip}:{LAN_PORT}/mcp" if ip else None,
               "addresses": None, "routes": None, "wifi": None}
-    if ip_bin:
-        for key, argv in (("addresses", [ip_bin, "-j", "addr", "show"]),
-                          ("routes", [ip_bin, "-j", "route", "show"])):
-            out = _run(argv, timeout=10)
-            if out["exit_code"] == 0:
-                try:
-                    result[key] = json.loads(out["output"])
-                    continue
-                except ValueError:
-                    pass
-            plain = _run(argv[:-2] + argv[-2:], timeout=10)
-            result[key] = plain["output"][-4000:]
-    wpa_cli = shutil.which("wpa_cli") or (
-        "/usr/sbin/wpa_cli" if os.access("/usr/sbin/wpa_cli", os.X_OK) else None)
+    for key, args in (("addresses", ["-j", "addr", "show"]),
+                      ("routes", ["-j", "route", "show"])):
+        argv = _host_tool_argv("/sbin/ip", args)
+        if not argv:
+            break
+        out = _run(argv, timeout=10)
+        if out["exit_code"] == 0:
+            try:
+                result[key] = json.loads(out["output"])
+                continue
+            except ValueError:
+                pass
+        plain_argv = _host_tool_argv("/sbin/ip", args[-2:])
+        plain = _run(plain_argv, timeout=10) if plain_argv else out
+        result[key] = plain["output"][-4000:]
     ctrl = Path("/run/ordax-wpa-supplicant")
-    if wpa_cli and ctrl.is_dir():
+    if ctrl.is_dir():
         wifi = {}
         for sock in sorted(ctrl.iterdir()):
-            out = _run([wpa_cli, "-p", str(ctrl), "-i", sock.name, "status"],
-                       timeout=5)
+            argv = _host_tool_argv(
+                "/usr/sbin/wpa_cli",
+                ["-p", str(ctrl), "-i", sock.name, "status"])
+            if not argv:
+                break
+            out = _run(argv, timeout=5)
             fields = {}
             for line in out["output"].splitlines():
                 key, sep, value = line.partition("=")

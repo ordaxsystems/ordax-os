@@ -182,7 +182,76 @@ def host_interpreter_invocations():
     return found
 
 
+def guaranteed_chroot_paths() -> set[str]:
+    """Executables the graphical runtime is proven to contain."""
+    source = json.loads(
+        (ROOT / "bootstrap/surface-runtime/source.json").read_text(
+            encoding="utf-8"))
+    return {"/" + path for path in source["required_runtime_paths"]}
+
+
+# Absolute tools whose home rootfs is part of the contract. python3/node
+# exist only in the graphical chroot (node nowhere on device); ip is
+# host iproute2; git is owner-host + chroot; sh is both.
+ABSOLUTE_TOOLS = r"python3|node|git|ip|sh"
+
+
+def absolute_tool_invocations():
+    """(path, in_chroot, location) for absolute tool paths in shell."""
+    found = []
+    pattern = re.compile(
+        r"(?<![\w$\"'/.-])/(?:usr/local/bin|usr/bin|sbin|bin)/("
+        + ABSOLUTE_TOOLS + r")\b")
+    for path, text in shell_scripts():
+        logical = text.replace("\\\n", " ")
+        for line in logical.splitlines():
+            code = line.strip()
+            if not code or code.startswith("#"):
+                continue
+            for match in pattern.finditer(code):
+                # "$ROOT/usr/bin/git" probes are host-side existence
+                # checks of the chroot binary, not invocations.
+                if code[match.start() - 1:match.start()] == '"':
+                    continue
+                found.append((match.group(0),
+                              "chroot" in code[:match.start()],
+                              str(path.relative_to(ROOT))))
+    return found
+
+
 class InterpreterContractTests(unittest.TestCase):
+    def test_absolute_tools_live_in_the_rootfs_that_calls_them(self):
+        host = guaranteed_host_paths() | {"/bin/sh", "/sbin/ip"}
+        chroot = guaranteed_chroot_paths()
+        # The guarantees themselves must stay explicit, never assumed
+        # from a package name or a BusyBox applet list alone.
+        self.assertIn("/bin/sh", chroot)
+        self.assertIn("/usr/bin/python3", chroot)
+        self.assertIn("/usr/bin/git", chroot)
+        self.assertNotIn("/usr/bin/node", chroot)
+        self.assertNotIn("/usr/bin/python3", host)
+        self.assertNotIn("/usr/bin/node", host)
+        violations = []
+        for invoked, in_chroot, location in absolute_tool_invocations():
+            allowed = chroot if in_chroot else host
+            if invoked not in allowed:
+                violations.append(
+                    f"{invoked} ({'chroot' if in_chroot else 'host'}) "
+                    f"in {location}")
+        self.assertEqual(
+            violations, [],
+            "absolute tool invoked in a rootfs that does not guarantee "
+            "it: " + ", ".join(sorted(set(violations))),
+        )
+
+    def test_mcp_agent_host_tools_go_through_host_root(self):
+        # ip/wpa_cli are host binaries; the agent runs in the chroot.
+        agent = (ROOT / "system/services/mcp-agent/agent.py").read_text(
+            encoding="utf-8")
+        self.assertIn('_host_tool_argv("/sbin/ip"', agent)
+        self.assertIn('_host_tool_argv(\n                "/usr/sbin/wpa_cli"', agent)
+        self.assertNotIn('os.access("/sbin/ip"', agent)
+
     def test_host_interpreters_are_guaranteed_in_owner_rootfs(self):
         paths = guaranteed_host_paths()
         base_applets, owner_applets = guaranteed_applets()

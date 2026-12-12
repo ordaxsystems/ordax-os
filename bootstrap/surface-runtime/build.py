@@ -351,7 +351,9 @@ def inspect_rootfs_tar(rootfs_tar: Path, source: dict) -> dict:
         target = resolve_runtime_file(by_name, path)
         if path in {
             "usr/bin/cage", "usr/bin/python3", "usr/bin/Xwayland",
+            "usr/bin/grim", "usr/bin/wlrctl", "usr/bin/wtype",
             "usr/bin/seatd-launch", "sbin/udevd", "bin/busybox",
+            "bin/sh", "bin/mount", "bin/umount",
         } and target.mode & 0o111 == 0:
             raise SurfaceBuildError(f"Surface runtime executable is not executable: {path}")
 
@@ -395,9 +397,9 @@ GRAPHICAL_KCONFIG_REQUIRED = (
         "BR2_SHARED_LIBS=y",
         "BR2_PACKAGE_EUDEV=y",
         "BR2_PACKAGE_CAGE=y",
-        "BR2_PACKAGE_GRIM=y",
-        "BR2_PACKAGE_WLRCTL=y",
-        "BR2_PACKAGE_WTYPE=y",
+        "BR2_PACKAGE_ORDAX_GRIM=y",
+        "BR2_PACKAGE_ORDAX_WLRCTL=y",
+        "BR2_PACKAGE_ORDAX_WTYPE=y",
         "BR2_PACKAGE_WEBKITGTK=y",
         "BR2_PACKAGE_WEBKITGTK_WAYLAND=y",
         "BR2_PACKAGE_LIBGTK3=y",
@@ -601,6 +603,7 @@ def prepare_surface_config(
         raise SurfaceBuildError("unsealed persistent Surface resolved config cannot be resumed")
     run([
         "make", "-C", str(tree), f"O={build_dir}",
+        f"BR2_EXTERNAL={HERE / 'external'}",
         f"BR2_DEFCONFIG={config}", "defconfig",
     ])
     resolved_sha = verify_build_config(build_dir)
@@ -743,7 +746,8 @@ def build(out_dir: Path, cache_dir: Path, jobs: int, *, persistent_work_dir: Pat
         )
         # GNU timeout supervises the whole process group (no --foreground).
         run(["timeout", "--signal=TERM", "--kill-after=60s", f"{make_timeout_minutes}m",
-             "make", "-C", str(tree), f"O={build_dir}", f"-j{jobs}"], bounded=True)
+             "make", "-C", str(tree), f"O={build_dir}",
+             f"BR2_EXTERNAL={HERE / 'external'}", f"-j{jobs}"], bounded=True)
         resolved_config_sha_after = verify_build_config(build_dir)
         if resolved_config_sha_after != resolved_config_sha:
             raise SurfaceBuildError("Buildroot resolved config changed during build")

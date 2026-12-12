@@ -18,8 +18,14 @@ export function captureFirstRunFocus(overlay, focused) {
   const caret = Number.isInteger(focused.selectionStart) && Number.isInteger(focused.selectionEnd)
     ? Object.freeze({start:focused.selectionStart,end:focused.selectionEnd,
         direction:focused.selectionDirection ?? "none"}) : null;
+  // PF2/PF3: shared actions (spaces/aura/security toggles) need the
+  // discriminator, otherwise restore lands on the first matching control.
+  const discriminator = ["spaceId","auraSetting","securityMethod"]
+    .map(key => [key, focused.dataset?.[key] ?? null]).find(([,v]) => v !== null) ?? null;
   return Object.freeze({attribute:marker?.name ?? null,value:marker?.value ?? null,
-    ssid:focused.dataset?.firstRunSsid ?? null,id,caret});
+    ssid:focused.dataset?.firstRunSsid ?? null,
+    discriminator: discriminator ? Object.freeze({key:discriminator[0],value:discriminator[1]}) : null,
+    id,caret});
 }
 
 export function restoreFirstRunFocus(overlay, intent) {
@@ -31,6 +37,8 @@ export function restoreFirstRunFocus(overlay, intent) {
     if (intent.attribute
       ? candidate.getAttribute(intent.attribute) !== intent.value
           || (candidate.dataset?.firstRunSsid ?? null) !== intent.ssid
+          || (intent.discriminator
+            && (candidate.dataset?.[intent.discriminator.key] ?? null) !== intent.discriminator.value)
       : candidate.id !== intent.id) continue;
     if (candidate.disabled || candidate.hidden || candidate.closest?.("[hidden], [inert]")) continue;
     target = candidate;

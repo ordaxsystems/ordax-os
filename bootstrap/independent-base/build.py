@@ -47,9 +47,9 @@ OWNER_BUSYBOX_FRAGMENT_CONFIG = (
 # (ntpd), telemetry/presence posts (wget) and the DHCP script's atomic
 # resolv.conf publish (mv/rm) run on stable-mvp too, not only Owner.
 BUSYBOX_HANDOFF_SYMBOLS = ("CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CONFIG_TIMEOUT=y", "CONFIG_FLOCK=y", "CONFIG_MKTEMP=y",
-                           "CONFIG_NTPD=y", "CONFIG_WGET=y", "CONFIG_MV=y", "CONFIG_RM=y")
-OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y",
-                         "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y")
+                           "CONFIG_NTPD=y", "CONFIG_WGET=y", "CONFIG_MV=y", "CONFIG_RM=y",
+                           "CONFIG_IFCONFIG=y", "CONFIG_ROUTE=y", "CONFIG_UNAME=y")
+OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y", "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y", "CONFIG_RFKILL=y", "CONFIG_ASH=y", "CONFIG_BASE64=y", "CONFIG_CAT=y", "CONFIG_CHMOD=y", "CONFIG_CHROOT=y", "CONFIG_CMP=y", "CONFIG_CP=y", "CONFIG_CUT=y", "CONFIG_DATE=y", "CONFIG_DF=y", "CONFIG_DIRNAME=y", "CONFIG_ECHO=y", "CONFIG_FIND=y", "CONFIG_GREP=y", "CONFIG_HEAD=y", "CONFIG_KILL=y", "CONFIG_KILLALL=y", "CONFIG_MKDIR=y", "CONFIG_MKFIFO=y", "CONFIG_MODPROBE=y", "CONFIG_MOUNT=y", "CONFIG_OD=y", "CONFIG_PIVOT_ROOT=y", "CONFIG_POWEROFF=y", "CONFIG_REBOOT=y", "CONFIG_RMDIR=y", "CONFIG_SED=y", "CONFIG_SETSID=y", "CONFIG_SHA256SUM=y", "CONFIG_SLEEP=y", "CONFIG_SORT=y", "CONFIG_STTY=y", "CONFIG_SWITCH_ROOT=y", "CONFIG_SYNC=y", "CONFIG_TAIL=y", "CONFIG_TAR=y", "CONFIG_TEST=y", "CONFIG_TOUCH=y", "CONFIG_TR=y", "CONFIG_TRUE=y", "CONFIG_UDHCPC=y", "CONFIG_UMOUNT=y", "CONFIG_WC=y")
 SUPPORTED_PROFILES = ("minimal", "owner-development", "stable-mvp")
 # Component-private Python must not change any canonical OS boot profile.
 NATIVE_COMPONENT_PROFILE = "native-product-runtime"
@@ -840,7 +840,7 @@ def verify_target(target: Path, profile: str) -> dict:
             raise BaseError(f"canonical BusyBox fragment lacks exact symbol: {symbol}")
     if profile == "owner-development":
         validate_owner_busybox_fragment()
-    for name in ("bin/busybox", "sbin/ordax-stable-init", "sbin/modprobe",
+    for name in ("bin/busybox", "bin/sh", "sbin/ordax-stable-init", "sbin/modprobe",
                  "sbin/ordax-independent-probe-init",
                  "etc/ordax/independent-base", "ordax/bootstrap/network/bring-up",
                  "ordax/bootstrap/network/udhcpc.script"):
@@ -875,8 +875,8 @@ def verify_target(target: Path, profile: str) -> dict:
             # Every applet system/ and bootstrap/ scripts invoke directly;
             # tests/test_busybox_applet_contract.py keeps this closure exact.
             # (ip is deliberately absent: iproute2 owns /sbin/ip.)
-            "acpid", "chroot", "cmp", "cp", "cut", "find", "kill", "mkfifo",
-            "readlink", "sha256sum", "sort", "switch_root", "tar",
+            "acpid", "base64", "chroot", "cmp", "cp", "cut", "find", "kill", "mkfifo",
+            "readlink", "rfkill", "rmdir", "sha256sum", "sort", "switch_root", "tar",
         })
     missing = required_applets - applets
     if missing:

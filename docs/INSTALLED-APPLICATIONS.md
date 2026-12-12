@@ -168,3 +168,5 @@ Not implemented by this foundation:
 - uninstall/update/repair/reset executors.
 
 Those capabilities remain gated by the Windows compatibility runtime chain and must be added separately.
+
+Anti-shadow presentation policy is dormant until the first foreign installed-application source exists: `composeApplicationPresentations` already rejects any installed record whose id collides with a first-party launcher identity, but no production source of committed foreign records feeds a presentation surface yet (`installation_available=false` in `docs/contracts/application-compatibility.json`). The trigger is recorded in that contract as `anti_shadow_presentation_trigger`: the first such source must land in the same change that wires `composeApplicationPresentations` as the only composition point, with the collision rejection proven. `tests/test_anti_shadow_presentation_trigger.mjs` fails if a production module consumes the foreign installed-application catalog without that protection. Do not invent a record source to activate the policy early.

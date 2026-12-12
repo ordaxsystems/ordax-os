@@ -13,6 +13,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 # Runtime helper sources belong only to DEV_HELPER_MANIFEST, not this list.
 OWNER_NON_HELPER_SHELL_SOURCES = (
+    # Installed by independent-base post-build, not the refresh manifest;
+    # omitting it hid its base64 call from the closure audit.
+    "bootstrap/dev-base/ordax-owner-usb-git",
     "bootstrap/dev/entrypoint",
     "system/entrypoint",
     "system/supervisor",
@@ -38,6 +41,7 @@ INTERNAL_COMMANDS = {
     "ordax-dev-init", "ordax-network", "ordax-pull", "ordax-rollback",
     "ordax-run", "ordax-diagnose", "ordax-main-watch", "ordax-release-agent",
     "ordax-portable-state", "ordax-remote", "ordax-usb-mountattr",
+    "ordax-commit", "ordax-owner-usb-git",
     "ordax-checkout-exchange", "entrypoint",
 }
 # Fixed initramfs utilities are not Dev rootfs packages or helper-manifest
@@ -79,25 +83,25 @@ BUILDROOT_PROGRAMS = {
     "wpa_passphrase": "BR2_PACKAGE_WPA_SUPPLICANT",
 }
 BUSYBOX_SYMBOLS = {
-    "acpid": "CONFIG_ACPID", "awk": "CONFIG_AWK", "cat": "CONFIG_CAT", "chmod": "CONFIG_CHMOD",
+    "acpid": "CONFIG_ACPID", "awk": "CONFIG_AWK", "base64": "CONFIG_BASE64", "cat": "CONFIG_CAT", "chmod": "CONFIG_CHMOD",
     "chroot": "CONFIG_CHROOT", "cmp": "CONFIG_CMP", "cp": "CONFIG_CP",
     "blkid": "CONFIG_BLKID",
     "cut": "CONFIG_CUT", "date": "CONFIG_DATE", "df": "CONFIG_DF",
-    "dirname": "CONFIG_DIRNAME", "echo": "CONFIG_ECHO", "flock": "CONFIG_FLOCK", "grep": "CONFIG_GREP",
-    "head": "CONFIG_HEAD", "kill": "CONFIG_KILL", "killall": "CONFIG_KILLALL",
+    "dirname": "CONFIG_DIRNAME", "echo": "CONFIG_ECHO", "find": "CONFIG_FIND", "flock": "CONFIG_FLOCK", "grep": "CONFIG_GREP",
+    "head": "CONFIG_HEAD", "ifconfig": "CONFIG_IFCONFIG", "kill": "CONFIG_KILL", "killall": "CONFIG_KILLALL",
     "mkdir": "CONFIG_MKDIR", "mkfifo": "CONFIG_MKFIFO", "mktemp": "CONFIG_MKTEMP", "modprobe": "CONFIG_MODPROBE",
     "mount": "CONFIG_MOUNT", "mv": "CONFIG_MV", "nslookup": "CONFIG_NSLOOKUP", "ntpd": "CONFIG_NTPD",
     "od": "CONFIG_OD", "pivot_root": "CONFIG_PIVOT_ROOT", "poweroff": "CONFIG_POWEROFF",
     "printf": "CONFIG_PRINTF",
-    "readlink": "CONFIG_READLINK", "reboot": "CONFIG_REBOOT", "rm": "CONFIG_RM",
-    "sha256sum": "CONFIG_SHA256SUM",
-    "rmdir": "CONFIG_RMDIR", "sed": "CONFIG_SED", "setsid": "CONFIG_SETSID",
+    "readlink": "CONFIG_READLINK", "rfkill": "CONFIG_RFKILL", "reboot": "CONFIG_REBOOT", "rm": "CONFIG_RM",
+    "sha256sum": "CONFIG_SHA256SUM", "sort": "CONFIG_SORT",
+    "rmdir": "CONFIG_RMDIR", "route": "CONFIG_ROUTE", "sed": "CONFIG_SED", "setsid": "CONFIG_SETSID",
     "sh": "CONFIG_ASH", "sleep": "CONFIG_SLEEP", "stat": "CONFIG_STAT",
     "stty": "CONFIG_STTY", "switch_root": "CONFIG_SWITCH_ROOT", "sync": "CONFIG_SYNC",
     "tail": "CONFIG_TAIL", "tar": "CONFIG_TAR", "test": "CONFIG_TEST", "timeout": "CONFIG_TIMEOUT",
     "tr": "CONFIG_TR", "true": "CONFIG_TRUE", "udhcpc": "CONFIG_UDHCPC",
     "wget": "CONFIG_WGET",
-    "touch": "CONFIG_TOUCH", "umount": "CONFIG_UMOUNT", "wc": "CONFIG_WC",
+    "touch": "CONFIG_TOUCH", "umount": "CONFIG_UMOUNT", "uname": "CONFIG_UNAME", "wc": "CONFIG_WC",
 }
 _FUNCTION_RE = re.compile(r"(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{")
 _DEFAULT_PATH_RE = re.compile(r"(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)=\$\{[A-Za-z_][A-Za-z0-9_]*:-(/[^}\s]+)\}")
@@ -630,6 +634,33 @@ def check_buildroot(defconfig: Path, busybox_fragment: Path, root: Path = ROOT) 
         "missing_buildroot_program_symbols": missing_programs,
         "missing_busybox_symbols": missing_applets,
     }
+
+
+def check_owner_buildroot(root: Path = ROOT) -> dict[str, object]:
+    """Owner profile = defconfig + wifi + owner BR2 fragments and
+    portable + owner BusyBox fragments. Checking only the minimal
+    defconfig/fragment mislabels the Owner closure as missing."""
+    configs = root / "bootstrap/independent-base/configs"
+    inventory = owner_inventory(root)
+    if inventory["missing_sources"] or inventory["unknown_commands"]:
+        return {**inventory, "status": "source-inventory-invalid",
+                "missing_buildroot_program_symbols": [], "missing_busybox_symbols": []}
+    br_enabled: set[str] = set()
+    for name in ("ordax_minimal_defconfig", "wifi-hardware.fragment",
+                 "owner-development.fragment"):
+        br_enabled |= _enabled_symbols(configs / name, "BR2_")
+    bb_enabled: set[str] = set()
+    for name in ("portable-handoff.busybox.fragment",
+                 "owner-development.busybox.fragment"):
+        bb_enabled |= _enabled_symbols(configs / name, "CONFIG_")
+    missing_programs = sorted({BUILDROOT_PROGRAMS[c] for c in inventory["buildroot_programs"]
+                               if BUILDROOT_PROGRAMS[c] not in br_enabled})
+    missing_applets = sorted({BUSYBOX_SYMBOLS[c] for c in inventory["busybox_applets"]
+                              if BUSYBOX_SYMBOLS[c] not in bb_enabled})
+    status = "pass" if not missing_programs and not missing_applets else "missing-capabilities"
+    return {**inventory, "status": status,
+            "missing_buildroot_program_symbols": missing_programs,
+            "missing_busybox_symbols": missing_applets}
 
 
 def main() -> int:

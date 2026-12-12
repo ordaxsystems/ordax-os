@@ -1,0 +1,21 @@
+{
+  "schema": "ordax.vendored-firmware/1",
+  "source": "linux-firmware release 20261124",
+  "source_url": "https://cdn.kernel.org/pub/linux/kernel/firmware/linux-firmware-20261124.tar.xz",
+  "licence": "LICENSES/LICENCE.mediatek (vendored as LICENCE.mediatek)",
+  "licence_sha256": "a90d3f66704d85889945fec5525ea77622549da83aced1aac99828383f8f1805",
+  "files": [
+    {
+      "file": "mediatek/mt7610e.bin",
+      "whence_version": "2.6",
+      "size": 80680,
+      "sha256": "538d08c08f8fb5aa05cacf34e49aeb307e8b2dc094407fc655fbf3580c893953"
+    },
+    {
+      "file": "mediatek/mt7610u.bin",
+      "size": 80288,
+      "sha256": "5a4268e9021bb587426ba624b425f1e660bfc82cd63b36ad3ce6fb9ce6751760"
+    }
+  ],
+  "reason": "Pinned Buildroot has no confirmable BR2_PACKAGE_LINUX_FIRMWARE option for MT7610; vendored verbatim instead of guessing a symbol verify_resolved_config would drop. Upstream ships mt7610u.bin and mt7610e.bin as distinct blobs, so both are vendored (no symlink alias)."
+}

@@ -1,0 +1,8 @@
+config BR2_PACKAGE_ORDAX_GRIM
+	bool "ordax-grim (vendored grim screenshot)"
+	depends on BR2_PACKAGE_WAYLAND
+	select BR2_PACKAGE_LIBPNG
+	select BR2_PACKAGE_PIXMAN
+	help
+	  Vendored grim 1.5.0 (MIT): wlr-screencopy screenshot client
+	  for the MCP screenshot tool. Upstream pinned in ordax-grim.mk.

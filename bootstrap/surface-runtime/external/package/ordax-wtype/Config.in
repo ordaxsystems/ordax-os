@@ -1,0 +1,7 @@
+config BR2_PACKAGE_ORDAX_WTYPE
+	bool "ordax-wtype (vendored wtype virtual keyboard)"
+	depends on BR2_PACKAGE_WAYLAND
+	select BR2_PACKAGE_LIBXKBCOMMON
+	help
+	  Vendored wtype 0.4 (MIT): virtual-keyboard client for the
+	  MCP key/type_text tools. Upstream pinned in ordax-wtype.mk.

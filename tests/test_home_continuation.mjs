@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createHomeContinuationPresentation } from "../system/surface/ui/home-continuation.mjs";
+import { createLocaleProfile } from "../system/contracts/locale-profile.mjs";
+import {
+  createHomeContinuationPresentation,
+  mountHomeContinuation,
+} from "../system/surface/ui/home-continuation.mjs";
 import { createHomePendingPresentation } from "../system/surface/ui/home-pending.mjs";
 
 function projects(overrides = {}) {
@@ -224,5 +228,184 @@ test("Home pending summary validates canonical owner snapshots", () => {
       syncRuntime: syncRuntime({ pendingMutationCount: -1 }),
     }),
     TypeError,
+  );
+});
+
+// Minimal DOM that enforces the real insertBefore contract: the anchor
+// must be a direct child, otherwise it throws NotFoundError exactly like
+// a browser. The panel mirrors the canonical shell template, where the
+// running-windows section is nested inside the aside and only the space
+// section is a direct child.
+class FakeElement {
+  constructor(tag, ownerDocument) {
+    this.tagName = tag.toUpperCase();
+    this.ownerDocument = ownerDocument;
+    this.children = [];
+    this.parentNode = null;
+    this.dataset = {};
+    this.className = "";
+    this.id = "";
+    this.type = "";
+    this.textContent = "";
+    this.attributes = {};
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = value;
+    if (name.startsWith("data-")) {
+      const key = name.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+      this.dataset[key] = value;
+    }
+  }
+
+  append(...nodes) {
+    for (const node of nodes) this.insertBefore(node, null);
+  }
+
+  insertBefore(node, anchor) {
+    if (anchor !== null && anchor.parentNode !== this) {
+      const error = new Error("The child can not be found in the parent.");
+      error.name = "NotFoundError";
+      throw error;
+    }
+    node.remove();
+    const index = anchor === null ? this.children.length : this.children.indexOf(anchor);
+    this.children.splice(index, 0, node);
+    node.parentNode = this;
+    return node;
+  }
+
+  replaceWith(node) {
+    if (!this.parentNode) return;
+    this.parentNode.insertBefore(node, this);
+    this.remove();
+  }
+
+  remove() {
+    if (!this.parentNode) return;
+    const siblings = this.parentNode.children;
+    siblings.splice(siblings.indexOf(this), 1);
+    this.parentNode = null;
+  }
+
+  contains(node) {
+    return node === this || this.children.some((child) => child.contains(node));
+  }
+
+  matches(selector) {
+    if (selector.startsWith(".")) {
+      return this.className.split(/\s+/).includes(selector.slice(1));
+    }
+    const attribute = selector.match(/^\[([a-z-]+)(?:='([^']*)')?\]$/);
+    if (attribute) {
+      const [, name, value] = attribute;
+      const key = name.startsWith("data-")
+        ? name.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())
+        : null;
+      const actual = key === null ? this.attributes[name] : this.dataset[key];
+      return value === undefined ? actual !== undefined : actual === value;
+    }
+    return false;
+  }
+
+  querySelectorAll(selector) {
+    const found = [];
+    for (const child of this.children) {
+      if (child.matches(selector)) found.push(child);
+      found.push(...child.querySelectorAll(selector));
+    }
+    return found;
+  }
+
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+}
+
+function fakeHomeShell() {
+  const documentObject = {
+    activeElement: null,
+    createElement: (tag) => new FakeElement(tag, documentObject),
+  };
+  const root = new FakeElement("div", documentObject);
+  const panel = new FakeElement("div", documentObject);
+  panel.className = "ordax-home-panel";
+  const aside = new FakeElement("aside", documentObject);
+  aside.className = "ordax-home-aside";
+  const running = new FakeElement("section", documentObject);
+  running.className = "ordax-home-running";
+  running.dataset.homeRunningWindows = "";
+  aside.append(running);
+  const space = new FakeElement("section", documentObject);
+  space.className = "ordax-space";
+  panel.append(aside, space);
+  root.append(panel);
+  return { root, panel, aside, running, space };
+}
+
+function fakeLifecycle() {
+  return {
+    schema: "ordax.surface-render-lifecycle/5",
+    localization: {
+      schema: "ordax.localization/2",
+      getLocale: () => "pt-BR",
+      getProfile: () => createLocaleProfile("pt-BR"),
+      translate: (id) => id,
+      subscribe: () => () => {},
+    },
+    subscribeRender: () => () => {},
+    getAppTarget: () => null,
+    setAppTarget() {},
+  };
+}
+
+test("Home continuation mounts as a direct panel child when the shell nests running windows in the aside", () => {
+  const { root, panel, space } = fakeHomeShell();
+  let projectListener = null;
+  let snapshot = projects();
+  const mounted = mountHomeContinuation(root, {
+    projects: {
+      schema: "ordax.project-catalog/1",
+      getSnapshot: () => snapshot,
+      subscribe(listener) { projectListener = listener; return () => {}; },
+    },
+    recentFiles: {
+      schema: "ordax.recent-files/1",
+      getSnapshot: () => ({ persistence: "device", entries: [] }),
+      subscribe: () => () => {},
+      recordOpened() {}, remove() {}, clear() {}, relocate() {},
+    },
+    surfaceLifecycle: fakeLifecycle(),
+  });
+
+  const section = panel.children.find((child) => child.dataset.homeContinuation !== undefined);
+  assert.ok(section, "continuation section is mounted");
+  assert.equal(section.parentNode, panel);
+  assert.ok(panel.children.indexOf(section) < panel.children.indexOf(space));
+  const item = section.querySelectorAll("[data-home-continuation-key]")[0];
+  assert.equal(item.dataset.launchApp, "files");
+  assert.equal(item.dataset.appTarget, "/Documentos/Modelos");
+
+  // A repaint after the panel dropped the section re-inserts it instead
+  // of replacing a detached node into nowhere.
+  section.remove();
+  snapshot = projects({
+    projects: [{
+      id: "project-9", name: "Novo", path: "/Documentos/Novo",
+      createdAt: 100, lastOpenedAt: 900,
+    }],
+  });
+  projectListener();
+  const repainted = panel.children.find((child) => child.dataset.homeContinuation !== undefined);
+  assert.ok(repainted, "continuation section is re-inserted after removal");
+  assert.equal(
+    repainted.querySelectorAll("[data-home-continuation-key]")[0].dataset.appTarget,
+    "/Documentos/Novo",
+  );
+
+  mounted.dispose();
+  assert.equal(
+    panel.children.some((child) => child.dataset.homeContinuation !== undefined),
+    false,
   );
 });

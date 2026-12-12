@@ -138,19 +138,38 @@ function spaceLink(messageId, target, t) {
 // Aura belongs to the external app; system navigation excludes an uninstalled app.
 const MERIDIAN_NATIVE_NAVIGATION = MERIDIAN_RAIL_DESTINATIONS.filter(item => item.key !== "intelligence");
 
+// Every target here must resolve to a real destination: account targets are
+// ACCOUNT_SECTIONS ids (overview/spaces/memory/sync) or the profiles alias
+// the account owner maps into spaces. Devices has no account section and no
+// host device data on Native, so it must never carry a launch target; it is
+// rendered disabled with the unavailable reason instead of falling through
+// to the account overview. The Web shell owns its honest devices page.
 const MERIDIAN_NATIVE_DESTINATION_TARGETS = Object.freeze({
   spaces: { appId: "account", target: "spaces" },
   profiles: { appId: "account", target: "profiles" },
-  devices: { appId: "account", target: "devices" },
   store: { appId: "store" },
 });
+
+const MERIDIAN_NATIVE_UNAVAILABLE_DESTINATIONS = new Set(["devices"]);
+
+function unavailableDestinationLabel(label, t) {
+  return `${label} — ${t("surface.capability.unavailable")}`;
+}
 
 function homeDestinationCards(localization, t) {
   return MERIDIAN_RAIL_DESTINATIONS.filter(destination =>
     ["spaces", "profiles", "devices", "store"].includes(destination.key),
   ).map(destination => {
-    const target = MERIDIAN_NATIVE_DESTINATION_TARGETS[destination.key];
     const label = localization.getLocale().toLowerCase().startsWith("en") ? destination.englishName : destination.name;
+    if (MERIDIAN_NATIVE_UNAVAILABLE_DESTINATIONS.has(destination.key)) {
+      const reason = t("surface.capability.unavailable");
+      const unavailableLabel = unavailableDestinationLabel(label, t);
+      return `<button type="button" class="ordax-home-destination" data-meridian-destination="${destination.key}" data-destination-unavailable disabled aria-disabled="true" aria-label="${unavailableLabel}" title="${unavailableLabel}">
+      <span class="ordax-rail-icon" aria-hidden="true">${ICONS[destination.glyph]}</span>
+      <span class="ordax-home-destination-copy"><strong data-home-destination-label>${label}</strong><small data-home-destination-unavailable>${reason}</small></span>
+    </button>`;
+    }
+    const target = MERIDIAN_NATIVE_DESTINATION_TARGETS[destination.key];
     const descriptionId = `shell.home.explore.${destination.key}`;
     return `<button type="button" class="ordax-home-destination" data-sidebar-app="${target.appId}" data-launch-app="${target.appId}" data-meridian-destination="${destination.key}"${target.target ? ` data-app-target="${target.target}"` : ""}>
       <span class="ordax-rail-icon" aria-hidden="true">${ICONS[destination.glyph]}</span>
@@ -160,11 +179,15 @@ function homeDestinationCards(localization, t) {
   }).join("");
 }
 
-function meridianDestinationButton(destination, localization, groupLabel = "") {
+function meridianDestinationButton(destination, localization, t, groupLabel = "") {
   const locale = localization.getLocale();
   const label = locale.toLowerCase().startsWith("en") ? destination.englishName : destination.name;
   if (destination.key === "apps") {
     return `<div class="meridian-nav-destination" data-meridian-destination-group="${destination.group}">${groupLabel}<button type="button" class="os-nav-item meridian-application-launcher" data-launcher-toggle data-meridian-application-launcher data-meridian-destination="${destination.key}" aria-label="${label}" title="${label}"><span class="ordax-rail-icon">${ICONS.apps}</span><span>${label}</span></button></div>`;
+  }
+  if (MERIDIAN_NATIVE_UNAVAILABLE_DESTINATIONS.has(destination.key)) {
+    const unavailableLabel = unavailableDestinationLabel(label, t);
+    return `<div class="meridian-nav-destination" data-meridian-destination-group="${destination.group}">${groupLabel}<button type="button" class="ordax-rail-button os-nav-item" data-meridian-destination="${destination.key}" data-destination-unavailable disabled aria-disabled="true" aria-label="${unavailableLabel}" title="${unavailableLabel}"><span class="ordax-rail-icon">${ICONS[destination.glyph]}</span><span>${label}</span></button></div>`;
   }
   const target = MERIDIAN_NATIVE_DESTINATION_TARGETS[destination.key];
   if (!target) return "";
@@ -174,10 +197,11 @@ function meridianDestinationButton(destination, localization, groupLabel = "") {
 
 function meridianNavigation(localization, t) {
   const destinations = MERIDIAN_NATIVE_NAVIGATION.filter(item => item.key !== "home");
-  const primary = destinations.filter(item => item.group === "principal").map(item => meridianDestinationButton(item, localization)).join("");
+  const primary = destinations.filter(item => item.group === "principal").map(item => meridianDestinationButton(item, localization, t)).join("");
   const ecosystem = destinations.filter(item => item.group === "ecossistema" && item.key === "store").map((item, index) => meridianDestinationButton(
     item,
     localization,
+    t,
     index === 0 ? `<p class="meridian-nav-label" data-nav-group-label="ecossistema">Ecossistema</p>` : "",
   )).join("");
   const systemLabel = t("app.system.title");
@@ -191,6 +215,10 @@ function meridianNavigationMenu(localization, t) {
     const label = english ? destination.englishName : destination.name;
     if (destination.key === "home") return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-native-navigation-home><span class="ordax-rail-icon">${ICONS.home}</span><span>${label}</span></button>`;
     if (destination.key === "apps") return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-launcher-toggle><span class="ordax-rail-icon">${ICONS.apps}</span><span>${label}</span></button>`;
+    if (MERIDIAN_NATIVE_UNAVAILABLE_DESTINATIONS.has(destination.key)) {
+      const unavailableLabel = unavailableDestinationLabel(label, t);
+      return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-destination-unavailable disabled aria-disabled="true" aria-label="${unavailableLabel}" title="${unavailableLabel}"><span class="ordax-rail-icon">${ICONS[destination.glyph]}</span><span>${label}</span></button>`;
+    }
     const target = MERIDIAN_NATIVE_DESTINATION_TARGETS[destination.key];
     if (!target) return "";
     return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-launch-app="${target.appId}" data-nav-menu-app="${target.appId}"${target.target ? ` data-app-target="${target.target}"` : ""}><span class="ordax-rail-icon">${ICONS[destination.glyph]}</span><span>${label}</span></button>`;
@@ -474,10 +502,13 @@ export function syncDesktopShellLocalization(root, localization) {
     const destination = MERIDIAN_RAIL_DESTINATIONS.find(item => item.key === button.dataset.meridianDestination);
     if (!destination) continue;
     const label = locale.startsWith("en") ? destination.englishName : destination.name;
-    setTitle(button, label);
-    setAttr(button, "aria-label", label);
+    const unavailable = button.hasAttribute("data-destination-unavailable");
+    const accessibleLabel = unavailable ? unavailableDestinationLabel(label, t) : label;
+    setTitle(button, accessibleLabel);
+    setAttr(button, "aria-label", accessibleLabel);
     const labelNode = button.querySelector("[data-home-destination-label]") ?? button.querySelector("span:nth-child(2)");
     setText(labelNode, label);
+    if (unavailable) setText(button.querySelector("[data-home-destination-unavailable]"), t("surface.capability.unavailable"));
   }
   for (const label of root.querySelectorAll("[data-nav-group-label]")) {
     setText(label, locale.startsWith("en")
@@ -488,10 +519,13 @@ export function syncDesktopShellLocalization(root, localization) {
     const destination = MERIDIAN_RAIL_DESTINATIONS.find(item => item.key === button.dataset.meridianMenuDestination);
     if (!destination) continue;
     const label = locale.startsWith("en") ? destination.englishName : destination.name;
+    const accessibleLabel = button.hasAttribute("data-destination-unavailable")
+      ? unavailableDestinationLabel(label, t)
+      : label;
     const labelNode = button.querySelector("span:nth-child(2)");
     setText(labelNode, label);
-    setTitle(button, label);
-    setAttr(button, "aria-label", label);
+    setTitle(button, accessibleLabel);
+    setAttr(button, "aria-label", accessibleLabel);
   }
   for (const button of root.querySelectorAll("[data-nav-menu-app]")) {
     if (button.hasAttribute("data-meridian-menu-destination")) continue;

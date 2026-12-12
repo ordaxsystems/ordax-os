@@ -35,6 +35,88 @@ test('Meridian copy belongs to the existing exact bilingual Surface catalog',()=
  }
 });
 
+test('representative Meridian translations are exact in every locale, not merely non-Portuguese',()=>{
+ // Mutation proof (test-quality sweep residue M14b): non-empty/placeholder/
+ // no-Portuguese-marker checks let a garbage translation ("Xyzzy plover")
+ // pass in en-US, es-ES, de-DE and fr-FR. Pin exact copy for one message
+ // from each Meridian sub-catalog in each translated locale.
+ const expected={
+ "en-US": {
+  "meridian.text.0565": "Device connection",
+  "meridian.text.0282": "Files",
+  "meridian.text.0019": "OrdaX Account",
+  "meridian.text.1035": "Contextual Intelligence",
+  "meridian.text.1083": "Availability",
+  "meridian.native.workspace": "OrdaX workspace",
+  "meridian.text.0254": "Power and session",
+  "meridian.text.0952": "Your work deserves a way back.",
+  "meridian.text.0075": "Continuity across devices",
+  "meridian.text.1106": "Ideas taking shape.",
+  "meridian.text.0418": "Your space",
+  "meridian.text.0804": "All",
+  "meridian.text.0332": "Professional Profile",
+  "meridian.text.0002": "Lia · local user",
+  "meridian.text.0091": "System update"
+ },
+ "es-ES": {
+  "meridian.text.0565": "Conexión de dispositivo",
+  "meridian.text.0282": "Archivos",
+  "meridian.text.0019": "Cuenta OrdaX",
+  "meridian.text.1035": "Intelligence contextual",
+  "meridian.text.1083": "Disponibilidad",
+  "meridian.native.workspace": "Espacio de trabajo OrdaX",
+  "meridian.text.0254": "Energía y sesión",
+  "meridian.text.0952": "Tu trabajo merece una vía de regreso.",
+  "meridian.text.0075": "Continuidad entre dispositivos",
+  "meridian.text.1106": "Ideas que toman forma.",
+  "meridian.text.0418": "Tu Space",
+  "meridian.text.0804": "Todos",
+  "meridian.text.0332": "Perfil profesional",
+  "meridian.text.0002": "Lia · usuaria local",
+  "meridian.text.0091": "Actualización del sistema"
+ },
+ "de-DE": {
+  "meridian.text.0565": "Geräteverbindung",
+  "meridian.text.0282": "Dateien",
+  "meridian.text.0019": "OrdaX-Konto",
+  "meridian.text.1035": "Kontextbezogene Intelligence",
+  "meridian.text.1083": "Verfügbarkeit",
+  "meridian.native.workspace": "OrdaX-Arbeitsbereich",
+  "meridian.text.0254": "Energie und Sitzung",
+  "meridian.text.0952": "Deine Arbeit verdient einen Weg zurück.",
+  "meridian.text.0075": "Kontinuität zwischen Geräten",
+  "meridian.text.1106": "Ideen nehmen Gestalt an.",
+  "meridian.text.0418": "Dein Space",
+  "meridian.text.0804": "Alle",
+  "meridian.text.0332": "Berufsprofil",
+  "meridian.text.0002": "Lia · lokale Benutzerin",
+  "meridian.text.0091": "Systemupdate"
+ },
+ "fr-FR": {
+  "meridian.text.0565": "Connexion d’appareil",
+  "meridian.text.0282": "Fichiers",
+  "meridian.text.0019": "Compte OrdaX",
+  "meridian.text.1035": "Intelligence contextuelle",
+  "meridian.text.1083": "Disponibilité",
+  "meridian.native.workspace": "Espace de travail OrdaX",
+  "meridian.text.0254": "Énergie et session",
+  "meridian.text.0952": "Votre travail mérite une voie de retour.",
+  "meridian.text.0075": "Continuité entre appareils",
+  "meridian.text.1106": "Les idées prennent forme.",
+  "meridian.text.0418": "Votre Space",
+  "meridian.text.0804": "Tous",
+  "meridian.text.0332": "Profil professionnel",
+  "meridian.text.0002": "Lia · utilisatrice locale",
+  "meridian.text.0091": "Mise à jour du système"
+ }
+};
+ for(const [locale,messages] of Object.entries(expected)){
+  for(const [id,translation] of Object.entries(messages)){
+   assert.equal(translateSurfaceMessage(locale,id),translation,`${locale}/${id}`);
+  }
+ }
+});
+
 test('localization preserves every scenario, transition, option identity and confirmation gate',()=>{
  const source=createJourneyScenarios('pt-BR').storyboards;
  const english=createJourneyScenarios('en-US').storyboards;

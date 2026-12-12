@@ -312,6 +312,69 @@ test("reviewed shell, settings, network, notifications, power, Store, Meridian a
   }
 });
 
+test("representative shared Surface translations are exact in every locale, not merely non-empty", () => {
+  // Same mutation class as the Meridian residue: coverage/non-empty/
+  // placeholder checks let a garbage translation ("Xyzzy plover") pass.
+  // Pin exact copy for representative shell, settings, network,
+  // notifications, Store, account, Home and sidebar messages per locale.
+  const expected =
+  {
+   "en-US": {
+    "shell.sidebar.more": "More destinations",
+    "settings.eyebrow": "Settings",
+    "network.time.unknown": "unknown time",
+    "notifications.level.info": "Information",
+    "store.presentation.planned": "Store · planned features",
+    "account.eyebrow": "Account",
+    "home.quick.title": "Quick access",
+    "sidebar.account.unavailable": "Account not connected",
+    "home.continuation.projectAction": "Continue project {name}"
+   },
+   "es-ES": {
+    "shell.sidebar.more": "Más destinos",
+    "settings.eyebrow": "Ajustes",
+    "network.time.unknown": "hora desconocida",
+    "notifications.level.info": "Información",
+    "store.presentation.planned": "Tienda · recursos planificados",
+    "account.eyebrow": "Cuenta",
+    "home.quick.title": "Acceso rápido",
+    "sidebar.account.unavailable": "Cuenta no conectada",
+    "home.continuation.projectAction": "Continuar proyecto {name}"
+   },
+   "de-DE": {
+    "shell.sidebar.more": "Weitere Ziele",
+    "settings.eyebrow": "Einstellungen",
+    "network.time.unknown": "unbekannte Uhrzeit",
+    "notifications.level.info": "Information",
+    "store.presentation.planned": "Store · geplante Funktionen",
+    "account.eyebrow": "Konto",
+    "home.quick.title": "Schnellzugriff",
+    "sidebar.account.unavailable": "Konto nicht verbunden",
+    "home.continuation.projectAction": "Projekt {name} fortsetzen"
+   },
+   "fr-FR": {
+    "shell.sidebar.more": "Autres destinations",
+    "settings.eyebrow": "Paramètres",
+    "network.time.unknown": "heure inconnue",
+    "notifications.level.info": "Information",
+    "store.presentation.planned": "Boutique · fonctionnalités prévues",
+    "account.eyebrow": "Compte",
+    "home.quick.title": "Accès rapide",
+    "sidebar.account.unavailable": "Compte non connecté",
+    "home.continuation.projectAction": "Continuer le projet {name}"
+   }
+  };
+  for (const [locale, messages] of Object.entries(expected)) {
+    for (const [messageId, translation] of Object.entries(messages)) {
+      assert.equal(
+        translateSurfaceMessage(locale, messageId),
+        translation,
+        `${locale}/${messageId}`,
+      );
+    }
+  }
+});
+
 test("desktop shell is born in English when regional locale is English", () => {
   const localization = createSurfaceLocalization(preferenceRuntime("en-US"));
   const markup = createDesktopShellMarkup(localization);

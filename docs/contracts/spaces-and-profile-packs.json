@@ -54,6 +54,19 @@
         "fabrication.3d-printing"
       ]
     },
+    "projection_label_trigger": {
+      "state": "dormant-until-first-transactional-provider",
+      "decision": "H3 option A, owner 2026-12-11: taxonomy stays dormant; no dead message catalog is created before a provider exists",
+      "projection_items_carry": "raw pt label only, no label_id (navigation, dashboard, card metrics)",
+      "provider_must_not_publish_metrics_without_label_id": true,
+      "trigger": "first transactional capability provider (orders/tables/finance/...) wired into the Native composition",
+      "required_in_same_pr": [
+        "label_id on navigation/dashboard/card-metric items",
+        "message keys in pt-BR, en-US, es-ES, de-DE and fr-FR",
+        "fix unaccented general.personal labels (Visao geral/Configuracoes)"
+      ],
+      "guard_test": "tests/test_space_taxonomy_h3_trigger.mjs"
+    },
     "provider_requires_explicit_space_types": true,
     "same_capability_provider_scopes_must_be_disjoint": true,
     "provider_selection_key": "capability+space-type",

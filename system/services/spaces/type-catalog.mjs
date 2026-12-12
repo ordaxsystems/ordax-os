@@ -7,6 +7,10 @@ import {
 // Canonical UX/semantic registry for Space types. This does not replace Profile Packs:
 // manifests remain the owner of technical composition, while this catalog owns domain
 // semantics and the allowed projection shape. A declared capability is never availability.
+// H3 trigger (owner decision 2026-12-11): navigation/dashboard/card-metric items carry
+// raw pt labels with no label_id and stay dormant while Aura (no metrics) is the only
+// wired provider. The first transactional provider must add label_id + five-locale keys
+// in the same PR, before publishing metrics. Guard: tests/test_space_taxonomy_h3_trigger.mjs.
 const rawCatalog = {
   schema: SPACE_TYPE_CATALOG_SCHEMA,
   types: [

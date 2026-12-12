@@ -31,6 +31,7 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
         # selector -> firmware fragment evidence (selection or pending note)
         pairing = {
             "CONFIG_MT76x0U=m": "mediatek/mt7610u.bin",
+            "CONFIG_MT76x0E=m": "mediatek/mt7610e.bin",
             "CONFIG_MT7921E=m": "WIFI_RAM_CODE_MT7961_1.bin",
             "CONFIG_MT7921U=m": "WIFI_RAM_CODE_MT7961_1.bin",
             "CONFIG_RTW88=m": "rtw88/rtw*_fw.bin",
@@ -69,14 +70,24 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
             and "IWLWIFI" not in line
         }
         self.assertEqual(selections, proven)
-        self.assertIn("deliberately not guessed", FIRMWARE)
+        self.assertIn("no symbol is", FIRMWARE)
 
     def test_wpa3_and_mt7610_decision(self):
         # WPA3/SAE is an explicit selection, not a wpa_supplicant default.
         self.assertIn("BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y\n", FIRMWARE)
         # MT7610: no proven Buildroot option, so no guessed selection; the
-        # decision and its fail-soft consequence stay documented in place.
-        self.assertIn("MT7610 decision", FIRMWARE)
+        # blob is vendored verbatim with pinned hash + licence instead.
+        self.assertIn("vendored verbatim", FIRMWARE)
+        import hashlib, json
+        prov = json.loads((ROOT / "bootstrap/independent-base/firmware/mediatek/mt7610e.provenance.json").read_text())
+        for entry in prov["files"]:
+            blob = ROOT / "bootstrap/independent-base/firmware" / entry["file"]
+            self.assertEqual(hashlib.sha256(blob.read_bytes()).hexdigest(), entry["sha256"])
+            self.assertEqual(blob.stat().st_size, entry["size"])
+        self.assertTrue((ROOT / "bootstrap/independent-base/firmware/LICENCE.mediatek").is_file())
+        post = (ROOT / "bootstrap/independent-base/post-build.sh").read_text()
+        self.assertLess(post.index("mt7610e.bin"), post.index("firmware_policy.py\" \"$firmware_action\""))
+        self.assertIn("mt7610u.bin", post)
         self.assertNotIn("BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7610", FIRMWARE)
         self.assertNotIn("BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT76X0", FIRMWARE)
 

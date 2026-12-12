@@ -14,6 +14,12 @@ function firstPartyPresentation(app) {
   });
 }
 
+// Anti-shadow policy: a foreign installed application must never reuse a
+// first-party launcher identity. Dormant until the first production source
+// of committed foreign records exists; that source must wire this composer
+// in the same change (see anti_shadow_presentation_trigger in
+// docs/contracts/application-compatibility.json, guarded by
+// tests/test_anti_shadow_presentation_trigger.mjs).
 export function composeApplicationPresentations(firstPartyApps, installedCatalog) {
   if (!Array.isArray(firstPartyApps)) {
     throw new TypeError("First-party applications must be an array");

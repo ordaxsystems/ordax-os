@@ -483,7 +483,10 @@ test("Canonical Web injects Intelligence without owning provider transport or cr
   assert.match(windowContent, /DesktopContent/);
   assert.match(aura, /getSurfaceWindowTitle/);
   assert.match(aura, /client\.ask/);
-  assert.doesNotMatch(desktop, /title === 'Aura'/);
+  // The Aura window routes to AuraContent with its initial prompt; entry
+  // points stay filtered out of rail/favorites (no duplicate Web shortcut).
+  assert.match(desktop, /title === 'Aura'/);
+  assert.match(desktop, /<AuraContent initialPrompt=\{initialPrompt\}\/>/);
   assert.doesNotMatch(desktop, /Pergunte ao Aura/);
   for (const text of [source, adapter, remoteAdapter, aura, client]) {
     assert.doesNotMatch(text, /fetch\(|process\.env|apiKey|OPENAI|xAI|adapters\/native/);

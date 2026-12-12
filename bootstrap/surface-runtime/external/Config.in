@@ -1,0 +1,5 @@
+menu "OrdaX Surface vendored Wayland tools"
+source "$BR2_EXTERNAL_ORDAX_SURFACE_PATH/package/ordax-grim/Config.in"
+source "$BR2_EXTERNAL_ORDAX_SURFACE_PATH/package/ordax-wtype/Config.in"
+source "$BR2_EXTERNAL_ORDAX_SURFACE_PATH/package/ordax-wlrctl/Config.in"
+endmenu

@@ -115,6 +115,19 @@
     "runtime_source_proof_grants_execution": false,
     "runtime_source_proof_grants_activation": false
   },
+  "anti_shadow_presentation_trigger": {
+    "state": "dormant-until-first-foreign-installed-source",
+    "policy": "A foreign installed application must never shadow a first-party launcher identity; composeApplicationPresentations rejects any id collision between the first-party catalog and the installed-application catalog.",
+    "trigger": "The first production source of committed foreign installed-application records (ordax.installed-application/1) feeding any launcher, search, dock or application-management presentation surface.",
+    "foreign_catalog_must_not_render_without_compose": true,
+    "required_in_same_pr": [
+      "wire composeApplicationPresentations (system/surface/ui/application-presentations.mjs) as the only composition point between listFirstPartyApps() and createInstalledApplicationCatalog(...) presentations",
+      "prove a foreign record reusing a first-party id (for example settings) is rejected at composition, never rendered",
+      "keep trust classes separate in the composed list (sourceClass first-party vs installed, compatibilityManaged disclosure)",
+      "update docs/INSTALLED-APPLICATIONS.md current implementation boundary in the same change"
+    ],
+    "guard": "tests/test_anti_shadow_presentation_trigger.mjs fails if a production module consumes the foreign installed-application catalog without composeApplicationPresentations."
+  },
   "legacy_reference": {
     "repository": "washingtonmsdj/novo-ordax-os",
     "commit": "49fe41fa67d9032f2e349e86592304e64d6c2d88",

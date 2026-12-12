@@ -71,6 +71,7 @@ class StableHardwareBaselineContractTests(unittest.TestCase):
             "mt76x2u": "CONFIG_MT76x2U=m",
             "ath9k_htc": "CONFIG_ATH9K_HTC=m",
             "mt76x0u": "CONFIG_MT76x0U=m",
+            "mt76x0e": "CONFIG_MT76x0E=m",
             "mt7921e": "CONFIG_MT7921E=m",
             "mt7921u": "CONFIG_MT7921U=m",
             "rtw88_8822bu": "CONFIG_RTW88_8822BU=m",

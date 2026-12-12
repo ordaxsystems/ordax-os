@@ -97,8 +97,13 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
         ]
         # ntpd/wget/mv/rm are shared-profile applets (Surface, telemetry
         # and DHCP run on stable too) and live in the portable fragment.
-        self.assertEqual(lines, ["CONFIG_NSLOOKUP=y",
-                                 "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y"])
+        # Full Owner closure pinned explicitly; exact set is enforced
+        # against the inventory in test_owner_rootfs_capabilities.
+        self.assertTrue({"CONFIG_NSLOOKUP=y", "CONFIG_BLKID=y",
+                         "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y",
+                         "CONFIG_AWK=y", "CONFIG_READLINK=y", "CONFIG_RFKILL=y",
+                         "CONFIG_BASE64=y", "CONFIG_RMDIR=y"}.issubset(lines))
+        self.assertEqual(len(lines), len(set(lines)))
         self.assertNotIn("CONFIG_TIMEOUT=y", lines)
         self.assertNotIn("CONFIG_NTPD=y", lines)
         self.assertNotIn("CONFIG_WGET=y", lines)
@@ -158,8 +163,9 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
         self.assertIn('selected["shared_fragment_config"]', text)
         self.assertIn('selected["fragment_config"]', text)
         self.assertIn('OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y",', text)
-        self.assertIn('"CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y")', text)
-        self.assertIn('"CONFIG_NTPD=y", "CONFIG_WGET=y", "CONFIG_MV=y", "CONFIG_RM=y")', text)
+        self.assertIn('"CONFIG_BASE64=y"', text)
+        self.assertIn('"CONFIG_RFKILL=y"', text)
+        self.assertIn('"CONFIG_IFCONFIG=y", "CONFIG_ROUTE=y", "CONFIG_UNAME=y")', text)
         self.assertIn("OWNER_BUSYBOX_FRAGMENT_CONFIG", text)
         self.assertNotIn("OWNER_FIRMWARE_CONFIG = (", text)
         self.assertNotIn("IWLWIFI_22000", text)

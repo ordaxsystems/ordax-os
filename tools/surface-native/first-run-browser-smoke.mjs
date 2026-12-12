@@ -970,6 +970,92 @@ async function scenario(modules,css,origin) {
  checks.signInAuthenticatedWithoutSessionToneIsAttention=document.querySelector('#ordax-first-run-identity-feedback')?.dataset.surfaceFeedbackTone==='attention';
  unconfirmedFirst.destroy();
 
+ // Registration success was never proven on the main smoke: the fixture
+ // register() stays denied by policy. With a credentials override (the
+ // lane4-218 recipe, no fixture change) and a policy in force, the full
+ // native submit must work in both locales: confirmation-required stays
+ // on account with the information message, a published session
+ // completes as identity, Enter during IME composition must not submit,
+ // and unconfirmed/empty results stay on account with attention.
+ const registerSuccessPolicy=()=>({schema:'prototype-ordax.registration-legal-policy/1',policyId:'11111111-1111-4111-8111-111111111111',registrationEnabled:true,publicRegistrationEnabled:true,terms:{version:'2026-01-01',effectiveDate:'2026-01-01',sha256:'a'.repeat(64),url:'https://ordax.example/termos'},privacy:{version:'2026-01-01',effectiveDate:'2026-01-01',sha256:'b'.repeat(64),url:'https://ordax.example/privacidade'}});
+ const mountRegisterSuccess=async(mode,locale)=>{
+  const registerFixture=await fixture({signedOut:true,workingCredentials:true,registerAction:true});
+  const registerCalls=[];
+  const registerCredentials={schema:'ordax.identity-credentials/1',
+   async signIn(){throw Error('Register success proof does not sign in');},
+   async register(input){registerCalls.push({...input});
+    if(mode==='confirm')return {confirmationRequired:true};
+    if(mode==='publish'){registerFixture.session({state:'signed-in',subjectId:'owner-A',displayName:'Proof User',email:input.email});return {authenticated:true};}
+    if(mode==='unconfirmed')return {authenticated:true};
+    return {};},
+   async registrationPolicy(){return registerSuccessPolicy();}};
+  const registerWizard=mountFirstRunExperience(root,{...registerFixture.ports,identityCredentials:registerCredentials});
+  await delay();
+  if(locale==='en-US'){const select=document.querySelector('[data-first-run-locale]');select.value='en-US';select.dispatchEvent(new Event('change',{bubbles:true}));await delay();}
+  await reachAccount();await delay();await delay();
+  await click('account-mode');await delay();await delay();
+  const legal=document.querySelector('[data-first-run-registration-legal-acceptance]');
+  if(!legal)throw Error('Missing registration legal acceptance');
+  legal.click();await delay();
+  typeIdentity(identityEmailField(),'prova@ordax.com.br');
+  typeIdentity(identityPasswordField(),'senha-certa-1');
+  return {registerFixture,registerWizard,registerCalls};
+ };
+ const englishConfirm=await mountRegisterSuccess('confirm','en-US');
+ await click('account-register');await delay();await delay();
+ checks.englishNativeRegisterConfirmationRequiredStaysOnAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && identityFeedback()==='Sign-up received. Confirm your email to sign in.'
+  && document.querySelector('#ordax-first-run-identity-feedback')?.dataset.surfaceFeedbackTone==='information'
+  && englishConfirm.registerCalls.length===1 && englishConfirm.registerCalls[0].legalAccepted===true
+  && !!get('account-local') && !get('account-local').disabled
+  && englishConfirm.registerFixture.writes.length===0;
+ englishConfirm.registerWizard.destroy();
+
+ const nativePublish=await mountRegisterSuccess('publish','pt-BR');
+ await click('account-register');await delay();await delay();
+ if(!document.querySelector('.ordax-first-run-account-identity')?.textContent.includes('Proof User'))
+  throw Error('Registered account must show the identity panel');
+ await click('account-identity');await delay();
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Registered account must lead to security');
+ await click('next');await click('next');await click('next');await delay();
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Registered account must lead to final review');
+ await click('finish');await delay();
+ checks.nativeRegisterFullSubmitCompletesAsIdentity=nativePublish.registerCalls.length===1
+  && nativePublish.registerFixture.state.completed && nativePublish.registerFixture.state.accountMode==='identity'
+  && nativePublish.registerFixture.writes.length===1;
+
+ const imeRegister=await mountRegisterSuccess('confirm','pt-BR');
+ identityPasswordField().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,isComposing:true}));
+ await delay();await delay();
+ const imeComposingCalls=imeRegister.registerCalls.length;
+ identityPasswordField().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,keyCode:229}));
+ await delay();await delay();
+ const ime229Calls=imeRegister.registerCalls.length;
+ identityPasswordField().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ await delay();await delay();
+ checks.enterNativeRegisterDuringImeCompositionDoesNotSubmit=imeComposingCalls===0 && ime229Calls===0
+  && imeRegister.registerCalls.length===1
+  && identityFeedback()==='Cadastro recebido. Confirme seu e-mail para entrar.';
+ imeRegister.registerWizard.destroy();
+
+ const unconfirmedRegister=await mountRegisterSuccess('unconfirmed','pt-BR');
+ await click('account-register');await delay();await delay();
+ checks.nativeRegisterUnconfirmedSessionShowsAttention=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && identityFeedback()==='Não foi possível confirmar a sessão da Conta OrdaX. Verifique internet e horário e tente novamente.'
+  && document.querySelector('#ordax-first-run-identity-feedback')?.dataset.surfaceFeedbackTone==='attention'
+  && unconfirmedRegister.registerCalls.length===1
+  && !!get('account-local') && !get('account-local').disabled;
+ unconfirmedRegister.registerWizard.destroy();
+
+ const emptyRegister=await mountRegisterSuccess('empty','en-US');
+ await click('account-register');await delay();await delay();
+ checks.englishNativeRegisterEmptyResultShowsAttention=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && identityFeedback()==='Authentication was not confirmed. Local use remains available.'
+  && document.querySelector('#ordax-first-run-identity-feedback')?.dataset.surfaceFeedbackTone==='attention'
+  && emptyRegister.registerCalls.length===1
+  && identityEmailField().value==='prova@ordax.com.br' && identityPasswordField().value==='';
+ emptyRegister.registerWizard.destroy();
+
  // The sign-in was only proven in the native/USB mode. On Desktop the
  // same form renders inside a "sign-in" section and the account step
  // has its own "Usar sem conta" block; the flow must behave the same
@@ -1303,6 +1389,73 @@ async function scenario(modules,css,origin) {
   && networkFeedback()==='O adaptador Wi-Fi não conseguiu concluir a busca de redes.'
   && unscannableNetwork.networkScanCalls===1;
  unscannableNetworkFirst.destroy();
+
+ // AV4: switching the security method while a configure is in flight must
+ // not erase the pending feedback -- it belongs to the action, not to the
+ // method selected while it resolves (first-run.mjs onClick security-method).
+ const av4LocalFeedback=()=>document.querySelector('#ordax-first-run-local-feedback')?.textContent??'';
+ const av4Held=await fixture({signedOut:true,workingCredentials:true,localSession:true});
+ let av4Release=null;
+ const av4Port={...av4Held.ports.localSession,
+  async configureCredential(secret){
+   await new Promise((resolve)=>{av4Release=resolve;});
+   return av4Held.ports.localSession.configureCredential(secret);}};
+ const av4Wizard=mountFirstRunExperience(root,{...av4Held.ports,localSession:av4Port});
+ await reachAccount();
+ await click('account-local');await delay();
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing security step AV4');
+ typeSecret(secretField(),'123456');
+ typeSecret(confirmField(),'123456');
+ get('next').click();await delay();
+ const av4PendingBefore=av4LocalFeedback()==='Criando credencial local…';
+ document.querySelector('[data-security-method="password"]').click();await delay();
+ const av4PendingAfterSwitch=av4LocalFeedback()==='Criando credencial local…'
+  && document.querySelector('[data-security-method="password"]')?.getAttribute('aria-pressed')==='true'
+  && secretField()?.disabled===true;
+ av4Release?.();await delay();await delay();await delay();
+ checks.methodSwitchDuringHeldConfigureKeepsPendingFeedback=av4PendingBefore
+  && av4PendingAfterSwitch
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='spaces'
+  && av4Held.localSessionConfigured===true
+  && av4Held.localSessionConfigureCalls===1;
+ av4Wizard.destroy();
+ const av4Fail=await fixture({signedOut:true,workingCredentials:true,localSession:true});
+ let av4FailRelease=null;
+ const av4FailPort={...av4Fail.ports.localSession,
+  async configureCredential(){
+   await new Promise((resolve)=>{av4FailRelease=resolve;});
+   throw Error('Local session authority rejected the credential');}};
+ const av4FailWizard=mountFirstRunExperience(root,{...av4Fail.ports,localSession:av4FailPort});
+ await reachAccount();
+ await click('account-local');await delay();
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing security step AV4 failure');
+ typeSecret(secretField(),'123456');
+ typeSecret(confirmField(),'123456');
+ get('next').click();await delay();
+ document.querySelector('[data-security-method="password"]').click();await delay();
+ const av4FailPendingAfterSwitch=av4LocalFeedback()==='Criando credencial local…';
+ av4FailRelease?.();await delay();await delay();await delay();
+ checks.methodSwitchDuringHeldConfigureKeepsFailureFeedback=av4FailPendingAfterSwitch
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
+  && av4LocalFeedback()==='Não foi possível criar a credencial local. Nenhuma senha foi salva no First Run.'
+  && av4Fail.localSessionConfigured===false
+  && secretField()?.disabled===false;
+ av4FailWizard.destroy();
+ // Control: with nothing in flight, a method switch still clears stale
+ // validation feedback.
+ const av4Control=await fixture({signedOut:true,workingCredentials:true,localSession:true});
+ const av4ControlWizard=mountFirstRunExperience(root,av4Control.ports);
+ await reachAccount();
+ await click('account-local');await delay();
+ typeSecret(secretField(),'123');
+ typeSecret(confirmField(),'123');
+ await click('next');await delay();
+ const av4ValidationBefore=av4LocalFeedback()==='Use exatamente 6 dígitos e repita o mesmo PIN.';
+ document.querySelector('[data-security-method="password"]').click();await delay();
+ checks.methodSwitchWithoutPendingConfigureClearsValidationFeedback=av4ValidationBefore
+  && av4LocalFeedback()===''
+  && document.querySelector('[data-security-method="password"]')?.getAttribute('aria-pressed')==='true';
+ av4ControlWizard.destroy();
 
  // While a scan or a connect is in flight the step shows "Aguarde…" and
  // the controls stay disabled; when it resolves the step returns to normal.

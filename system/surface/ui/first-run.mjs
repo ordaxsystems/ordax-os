@@ -214,6 +214,19 @@ export function mountFirstRunExperience(
   const progress = el(documentObject, "aside", "ordax-first-run-progress");
   const card = el(documentObject, "main", "ordax-first-run-card");
   shell.append(progress, card);
+  // PF1: guidance/meta are absolute shell chrome; create once, update text
+  // per render, otherwise every re-render appended stale duplicates.
+  const progressGuidance = el(documentObject, "p", "ordax-first-run-guidance");
+  const progressMeta = el(documentObject, "div", "ordax-first-run-welcome-meta");
+  const progressAccessibility = el(documentObject, "span", "");
+  const progressAccessibilityLabel = documentObject.createTextNode("");
+  progressAccessibility.innerHTML = icon("eye", 14);
+  progressAccessibility.append(progressAccessibilityLabel);
+  const progressWifi = el(documentObject, "span", "");
+  progressWifi.innerHTML = icon("wifi", 14);
+  progressWifi.append(documentObject.createTextNode("Wi-Fi"));
+  progressMeta.append(progressAccessibility, progressWifi);
+  shell.append(progressMeta, progressGuidance);
   overlay.append(shell);
   documentObject.body.append(overlay);
 
@@ -355,18 +368,10 @@ export function mountFirstRunExperience(
       if (id === currentHeaderStep) item.setAttribute("aria-current", "step");
       list.append(item);
     });
-    const guidance = el(documentObject, "p", "ordax-first-run-guidance",
+    progressGuidance.textContent = translateFirstRunText(draft.locale,
       "Você pode mudar tudo isso depois em Ajustes.");
-    const bottomMeta = el(documentObject, "div", "ordax-first-run-welcome-meta");
-    const accessibility = el(documentObject, "span", "");
-    accessibility.innerHTML = icon("eye", 14);
-    accessibility.append(documentObject.createTextNode("Acessibilidade"));
-    const wifi = el(documentObject, "span", "");
-    wifi.innerHTML = icon("wifi", 14);
-    wifi.append(documentObject.createTextNode("Wi-Fi"));
-    bottomMeta.append(accessibility, wifi);
+    progressAccessibilityLabel.textContent = translateFirstRunText(draft.locale, "Acessibilidade");
     progress.append(brand, list);
-    shell.append(bottomMeta, guidance);
   };
 
   const localeField = () => {
@@ -629,7 +634,7 @@ export function mountFirstRunExperience(
         && !localSessionSnapshot?.credentialConfigured;
       method.dataset.selected = String(selected);
       method.setAttribute("aria-pressed", String(selected));
-      if (option.id === "phone") method.setAttribute("aria-label", "Celular, indisponível nesta versão");
+      if (option.id === "phone") method.setAttribute("aria-label", translateFirstRunText(draft.locale, "Celular, indisponível nesta versão"));
       if (!capabilitySnapshot.localSession || localSessionSnapshot?.credentialConfigured || option.id === "phone") method.disabled = true;
       const methodIcon = el(documentObject, "span", "ordax-first-run-security-method-icon");
       methodIcon.innerHTML = icon(option.icon, 23);
@@ -741,7 +746,7 @@ export function mountFirstRunExperience(
     for (const [name, label] of [["desktop", "Notebook"], ["phone", "Celular"], ["globe", "Web"]]) {
       const device = el(documentObject, "span", "ordax-first-run-account-device");
       device.innerHTML = icon(name, 18);
-      device.append(documentObject.createTextNode(label));
+      device.append(documentObject.createTextNode(translateFirstRunText(draft.locale, label)));
       devices.append(device);
     }
     hero.append(devices);
@@ -987,7 +992,7 @@ export function mountFirstRunExperience(
     const describe = action(documentObject, "Descrever minha rotina", "spaces-describe");
     describe.classList.add("ordax-first-run-spaces-describe");
     describe.disabled = true;
-    describe.title = "Entrada por voz ainda não está disponível";
+    describe.title = translateFirstRunText(draft.locale, "Entrada por voz ainda não está disponível");
     prompt.append(describe);
     gallery.append(prompt);
     if (spacesMessage) gallery.append(el(documentObject, "p", "ordax-first-run-note", spacesMessage));
@@ -1008,7 +1013,7 @@ export function mountFirstRunExperience(
     const example = el(documentObject, "div", "ordax-first-run-aura-example");
     example.append(
       el(documentObject, "strong", "", "Experimente:"),
-      documentObject.createTextNode(" “Aura, organize as fotos do celular por lugar.”"),
+      documentObject.createTextNode(translateFirstRunText(draft.locale, " “Aura, organize as fotos do celular por lugar.”")),
     );
     body.append(example);
     const panel = el(documentObject, "section", "ordax-first-run-aura-panel");
@@ -1448,14 +1453,16 @@ export function mountFirstRunExperience(
       return;
     }
     const invalidPin = securityMethod === "pin" && !/^\d{6}$/.test(localSessionSecretDraft);
-    if (invalidPin || localSessionSecretDraft.length < 6 || localSessionSecretDraft !== localSessionConfirmDraft) {
+    const invalidSecret = localSessionSecretDraft.length < 6
+      || localSessionSecretDraft.length > 128 || !localSessionSecretDraft.trim();
+    if (invalidPin || invalidSecret || localSessionSecretDraft !== localSessionConfirmDraft) {
       localSessionValidationInvalid = true;
       localSessionFeedbackTone = "attention";
       localSessionMessage = securityMethod === "pin"
         ? "Use exatamente 6 dígitos e repita o mesmo PIN."
         : "Use pelo menos 6 caracteres e repita exatamente a mesma senha.";
       render();
-      overlay.querySelector(invalidPin || localSessionSecretDraft.length < 6
+      overlay.querySelector(invalidPin || invalidSecret
         ? "[data-first-run-local-session-secret]"
         : "[data-first-run-local-session-confirm]")?.focus({ preventScroll: true });
       return;
@@ -1738,8 +1745,14 @@ export function mountFirstRunExperience(
     else if (kind === "security-method") {
       if (!["pin", "password"].includes(button.dataset.securityMethod)) return;
       securityMethod = button.dataset.securityMethod;
-      localSessionValidationInvalid = false;
-      localSessionMessage = "";
+      // The feedback of an in-flight configure belongs to that action,
+      // not to the method selected while it resolves: switching methods
+      // must not erase the pending outcome the user is waiting on. Only
+      // stale validation feedback is cleared by a method switch.
+      if (!localSessionPending) {
+        localSessionValidationInvalid = false;
+        localSessionMessage = "";
+      }
       render();
       overlay.querySelector(`[data-security-method="${securityMethod}"]`)?.focus({ preventScroll: true });
     }

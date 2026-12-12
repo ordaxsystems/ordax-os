@@ -180,6 +180,24 @@ if test "$PROFILE" = owner-development || test "$PROFILE" = stable-mvp; then
     : "${ORDAX_FIRMWARE_COVERAGE_RECEIPT:?ORDAX_FIRMWARE_COVERAGE_RECEIPT is required}"
     test -f "$ROOT/bootstrap/base/firmware_policy.py"
 
+    # MT7610 firmware is vendored verbatim (pinned linux-firmware release,
+    # hash in mt7610e.provenance.json) because the pinned Buildroot has no
+    # confirmable selection for it. Install BEFORE firmware_policy so its
+    # coverage check/prune sees the real bytes. Upstream ships
+    # mt7610u.bin and mt7610e.bin as distinct blobs; both are vendored.
+    mkdir -p "$TARGET_DIR/lib/firmware/mediatek"
+    for vendored_name in mt7610e.bin mt7610u.bin; do
+        vendored="$ROOT/bootstrap/independent-base/firmware/mediatek/$vendored_name"
+        test -f "$vendored" && test ! -L "$vendored"
+        cp "$vendored" "$TARGET_DIR/lib/firmware/mediatek/$vendored_name"
+        chmod 0644 "$TARGET_DIR/lib/firmware/mediatek/$vendored_name"
+    done
+    echo "538d08c08f8fb5aa05cacf34e49aeb307e8b2dc094407fc655fbf3580c893953  $TARGET_DIR/lib/firmware/mediatek/mt7610e.bin" | sha256sum -c - >/dev/null
+    echo "5a4268e9021bb587426ba624b425f1e660bfc82cd63b36ad3ce6fb9ce6751760  $TARGET_DIR/lib/firmware/mediatek/mt7610u.bin" | sha256sum -c - >/dev/null
+    cp "$ROOT/bootstrap/independent-base/firmware/LICENCE.mediatek" \
+        "$TARGET_DIR/lib/firmware/LICENCE.mediatek"
+    chmod 0644 "$TARGET_DIR/lib/firmware/LICENCE.mediatek"
+
     # A module payload without matching firmware is not a valid Owner base.
     # Generate one external receipt for CI/evidence, then embed those exact
     # verified bytes into the immutable target. Never generate two receipts.

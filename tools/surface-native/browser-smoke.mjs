@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {dirname,isAbsolute,join,normalize,relative,resolve,sep} from 'node:path';
 import {runBrowser, sleep} from '../browser-proof/chromium.mjs';
-const ROOT_MODULES = ['system/surface/ui/surface.mjs', 'system/surface/ui/settings-overview-controls.mjs', 'system/surface/ui/system-overview-controls.mjs', 'system/surface/ui/notification-center-controls.mjs', 'system/surface/ui/system-tray-quick-panels.mjs', 'system/services/notifications/runtime.mjs'];
+const ROOT_MODULES = ['system/surface/ui/surface.mjs', 'system/surface/ui/settings-overview-controls.mjs', 'system/surface/ui/system-overview-controls.mjs', 'system/surface/ui/notification-center-controls.mjs', 'system/surface/ui/system-tray-quick-panels.mjs', 'system/surface/ui/home-continuation.mjs', 'system/services/notifications/runtime.mjs', 'system/services/apps/activation.mjs', 'system/apps/runtime-catalog.mjs', 'system/apps/external-app-definition.mjs'];
 const STATIC_IMPORT_RE = /\b(?:import|export)\s+(?:[^;]*?\s+from\s*)?["']([^"']+)["']/g;
 const DYNAMIC_IMPORT_RE = /\bimport\(\s*["']([^"']+)["']\s*\)/g;
 const ASSET_HREF_RE = /\bnew\s+URL\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url\s*\)\.href/g;
@@ -397,6 +397,74 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
     notifications.publish({ sourceId: 'system-updates', level: 'info', title: 'After destroy', message: 'No UI listener' });
     result.notificationsCleanup = !root.querySelector('[data-notification-center]') && !root.querySelector('[data-notification-tray]');
 
+    // Home continuation click-through (Lane 5 G9 follow-up, after the
+    // direct-child anchor fix): mount the real continuation section in a
+    // fresh shell and click the project item. Files is an external
+    // first-party app (ordaxsystems/ordax-apps) outside the default
+    // catalog, so the fresh shell gets the signed-slot-shaped catalog
+    // entry plus the real activation channel, exactly as composition
+    // supplies them; without the catalog entry the click is correctly
+    // dropped and no window opens.
+    const { mountHomeContinuation } = await import(urls['system/surface/ui/home-continuation.mjs']);
+    const { createAppActivationChannel } = await import(urls['system/services/apps/activation.mjs']);
+    const { createAppRuntimeCatalog } = await import(urls['system/apps/runtime-catalog.mjs']);
+    const { defineExternalFirstPartyApp } = await import(urls['system/apps/external-app-definition.mjs']);
+    const homeContinuationCatalog = createAppRuntimeCatalog({
+      external: [defineExternalFirstPartyApp(
+        {
+          id: 'files', title: 'Arquivos', kind: 'app', version: '0.1.0',
+          releaseMode: 'component-slot', criticality: 'optional',
+          failureDomain: 'app', restartScope: 'component', healthMode: 'runtime',
+          owner: 'ordaxsystems/ordax-apps', dependencies: [],
+        },
+        {
+          schema: 'ordax.app-presentation-manifest/1', appId: 'files',
+          appVersion: '0.1.0', authority: 'none', sourceLocale: 'pt-BR',
+          description: 'Arquivos verificados.', monogram: 'AR', singleton: true,
+          translations: { 'en-US': { title: 'Files', description: 'Verified files.' } },
+        },
+      )],
+    });
+    const homeContinuationRoot = document.createElement('div');
+    document.body.append(homeContinuationRoot);
+    const homeContinuationSurface = mountSurface(
+      homeContinuationRoot, host, null, workspaceStore,
+      createAppActivationChannel(), homeContinuationCatalog,
+    );
+    const homeContinuationMount = mountHomeContinuation(homeContinuationRoot, {
+      projects: {
+        schema: 'ordax.project-catalog/1',
+        getSnapshot: () => ({
+          persistence: 'device',
+          projects: [{
+            id: 'project-1', name: 'OrdaX OS', path: '/Projetos/ordax-os',
+            createdAt: 1764300000000, lastOpenedAt: 1796800000000, lastFilePath: null,
+          }],
+        }),
+        subscribe: () => () => {},
+      },
+      recentFiles: {
+        schema: 'ordax.recent-files/1',
+        getSnapshot: () => ({ persistence: 'device', entries: [] }),
+        subscribe: () => () => {},
+        recordOpened: () => {}, remove: () => {}, clear: () => {}, relocate: () => {},
+      },
+      surfaceLifecycle: homeContinuationSurface,
+    });
+    const homeContinuationSection = homeContinuationRoot.querySelector('[data-home-continuation]');
+    const homeContinuationItem = homeContinuationSection
+      ?.querySelector('[data-home-continuation-key="project:project-1"]');
+    homeContinuationItem?.click();
+    result.homeContinuationClickOpensFilesWithTarget = Boolean(homeContinuationSection)
+      && homeContinuationSection.parentElement === homeContinuationRoot.querySelector('.ordax-home-panel')
+      && homeContinuationItem?.dataset.launchApp === 'files'
+      && homeContinuationItem?.dataset.appTarget === '/Projetos/ordax-os'
+      && homeContinuationRoot.querySelector('[data-window-id="files"]') !== null
+      && homeContinuationSurface.getAppTarget('files') === '/Projetos/ordax-os';
+    homeContinuationMount.dispose();
+    homeContinuationSurface.destroy();
+    homeContinuationRoot.remove();
+
     const required = [
       'shellMounted', 'settingsLaunchPresent', 'settingsWindowCreated', 'focusBeforeSnapshot',
       'globalHeaderRemovedOnCentralHome', 'centralAppHasNoGlobalHeader',
@@ -421,6 +489,7 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
       'notificationsFitViewport', 'notificationsNoHorizontalOverflow',
       'notificationsFocusSurvivesRemoval', 'notificationsDndPreservesHistory', 'notificationsClearOnlyRead',
       'notificationsFailureKeepsUnread', 'notificationsDestinationUsesPort', 'notificationsCleanup',
+      'homeContinuationClickOpensFilesWithTarget',
     ];
     result.requiredAssertions = Object.fromEntries(required.map((name) => [name, Boolean(result[name])]));
     result.allCoreAssertions = result.launcherApps >= 4 && Object.values(result.requiredAssertions).every(Boolean);

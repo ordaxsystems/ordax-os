@@ -1,4 +1,5 @@
 import { recipeIngredients, scaleQty, type ResultEntry } from './demo';
+import { pdfSafeText } from './pdf-text.mjs';
 
 export const SIMULATION_NOTICE = 'AVISO: Simulação de demonstração com dados fictícios. Nenhum provedor, arquivo ou operação real foi utilizado.';
 export const AI_NOTICE = 'AVISO: Resposta gerada por IA em prévia provisória. Pode conter erros; nenhuma ação foi executada no OrdaX.';
@@ -29,7 +30,7 @@ export async function exportEntryPdf(e: ResultEntry) {
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const w = doc.internal.pageSize.getWidth() - 96; const h = doc.internal.pageSize.getHeight();
   let y = 56;
-  for (const line of entryToText(e).split('\n')) {
+  for (const line of pdfSafeText(entryToText(e)).split('\n')) {
     const bold = y === 56 || line.startsWith('AVISO');
     doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(y === 56 ? 16 : 11);
     for (const part of doc.splitTextToSize(line || ' ', w) as string[]) {

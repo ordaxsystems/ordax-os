@@ -21,5 +21,10 @@ CONFIG_WGET=y
 # rename) in every profile.
 CONFIG_MV=y
 CONFIG_RM=y
+# Network bring-up (ifconfig/route) and stable-init (uname) run in
+# every profile; pin them instead of trusting upstream defaults.
 # iproute2 owns /sbin/ip: the BusyBox IP applet lacks address replace.
 # CONFIG_IP is not set
+CONFIG_IFCONFIG=y
+CONFIG_ROUTE=y
+CONFIG_UNAME=y

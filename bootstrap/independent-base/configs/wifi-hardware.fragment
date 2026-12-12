@@ -58,12 +58,12 @@ BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_QUZ=y
 # Driver/firmware pairing for the wider kernel Wi-Fi set (ordax.fragment):
 # - rtw88 and MT7921/MT7922 are selected above (RTL_RTW88,
 #   MEDIATEK_MT7921, MEDIATEK_MT7922).
-# - MT7610 decision: MT76x0U loads mediatek/mt7610u.bin, but the pinned
-#   Buildroot has no confirmable BR2_PACKAGE_LINUX_FIRMWARE_* option for
-#   that family, and verify_resolved_config fails the base build on any
-#   fragment line Buildroot drops, so it is deliberately not guessed.
-#   The mt76x0u module stays in the kernel/matrix and fails
-#   named and fail-soft without firmware (never blocking boot) until a
-#   proven option name is checked against the pinned Buildroot
-#   package/linux-firmware/Config.in and added here.
+# - MT7610: MT76x0U loads mediatek/mt7610u.bin and MT76x0E loads
+#   mediatek/mt7610e.bin (distinct upstream blobs). The pinned Buildroot has no
+#   confirmable BR2_PACKAGE_LINUX_FIRMWARE_* option for that family and
+#   verify_resolved_config fails on any dropped line, so no symbol is
+#   guessed: the blob is vendored verbatim from pinned linux-firmware
+#   20261124 (bootstrap/independent-base/firmware/, SHA-256 pinned in
+#   mt7610e.provenance.json, LICENCE.mediatek alongside) and installed by
+#   post-build.sh before firmware_policy (both distinct upstream blobs).
 # - R8169/USB_RTL8152 Ethernet need no mandatory firmware selection.

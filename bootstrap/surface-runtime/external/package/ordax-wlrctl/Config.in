@@ -1,0 +1,7 @@
+config BR2_PACKAGE_ORDAX_WLRCTL
+	bool "ordax-wlrctl (vendored wlrctl virtual pointer/keyboard)"
+	depends on BR2_PACKAGE_WAYLAND
+	select BR2_PACKAGE_LIBXKBCOMMON
+	help
+	  Vendored wlrctl 0.2.2 (MIT): virtual-pointer/keyboard client
+	  for the MCP click/type_text tools. Pinned in ordax-wlrctl.mk.

@@ -46,6 +46,9 @@ class IndependentSurfaceComponentCacheTests(unittest.TestCase):
             path = base / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(relative + "\n", encoding="utf-8")
+        external = base / "bootstrap/surface-runtime/external/external.desc"
+        external.parent.mkdir(parents=True, exist_ok=True)
+        external.write_text("name: ORDAX_SURFACE\n", encoding="utf-8")
         for relative, value in (
             (self.mod.BUILDROOT_CONTRACT, {
                 "$schema": "prototype-ordax.independent-base-experiment/1",

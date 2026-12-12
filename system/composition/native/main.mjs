@@ -696,6 +696,10 @@ async function start() {
   // Aura is the first promoted Space capability provider because its existing owner
   // is already current-Space-bound. Transactional vertical capabilities remain unavailable
   // until their own Space-scoped SSOTs exist. No synthetic dashboard metric is emitted here.
+  // H3 trigger (owner decision 2026-12-11): wiring the first transactional provider here
+  // requires, in the same PR and before it publishes any metric, label_id + five-locale
+  // keys for navigation/dashboard/card-metric items -- they still carry raw pt labels.
+  // Guarded by tests/test_space_taxonomy_h3_trigger.mjs; see docs/SPACES-AND-PROFILES.md.
   const selectedSpaceAuraCapability = createSelectedSpaceAuraCapabilityProvider({
     spaceSelectionPort: spaceSelection,
     intelligencePort: selectedSpaceIntelligence,

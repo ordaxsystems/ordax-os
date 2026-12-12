@@ -38,6 +38,16 @@ class OwnerRootfsCapabilitiesTest(unittest.TestCase):
         self.assertIn("readlink", inventory["busybox_applets"])
         self.assertIn("readlink", inventory["explicit_busybox_applets"])
         self.assertIn("CONFIG_READLINK=y", owner_fragment.read_text(encoding="utf-8").splitlines())
+        # ordax-network calls rfkill unblock; the applet must be declared
+        # in the inventory and enabled in the Owner fragment.
+        self.assertIn("rfkill", inventory["busybox_applets"])
+        self.assertIn("CONFIG_RFKILL=y", owner_fragment.read_text(encoding="utf-8").splitlines())
+        # ordax-owner-usb-git is installed by post-build (not the refresh
+        # manifest); it must be inventoried or its base64 call is invisible.
+        self.assertIn("bootstrap/dev-base/ordax-owner-usb-git", inventory["sources"])
+        self.assertIn("base64", inventory["busybox_applets"])
+        self.assertIn("CONFIG_BASE64=y", owner_fragment.read_text(encoding="utf-8").splitlines())
+        self.assertIn("rmdir", inventory["busybox_applets"])
         self.assertIn("ordax-portable-mount", inventory["fixed_initramfs_commands"])
         self.assertEqual(
             capabilities.fixed_initramfs_commands(ROOT),
@@ -147,6 +157,33 @@ done
         self.assertNotIn("CONFIG_NTPD", missing_applets)
         self.assertNotIn("CONFIG_WGET", missing_applets)
 
+
+    def test_owner_profile_buildroot_closure_is_explicitly_pinned(self) -> None:
+        # Owner = defconfig + wifi + owner fragments; every invoked
+        # applet/program must be pinned, not an upstream default.
+        result = capabilities.check_owner_buildroot(ROOT)
+        self.assertEqual(result["status"], "pass", result)
+        self.assertEqual(result["missing_busybox_symbols"], [])
+        self.assertEqual(result["missing_buildroot_program_symbols"], [])
+        # Built-target verification in build.py must require at least
+        # every inventoried applet (base64/rfkill/rmdir regressed once).
+        import re as _re
+        builder = (ROOT / "bootstrap/independent-base/build.py").read_text(encoding="utf-8")
+        section = builder.split("required_applets = {", 1)[1].split(
+            "missing = required_applets - applets", 1)[0]
+        required = set(_re.findall(r'"([a-z0-9_-]+)"', section))
+        self.assertTrue(set(result["busybox_applets"]).issubset(required),
+                        set(result["busybox_applets"]) - required)
+        # Fragment lines and the builder's exact symbol list stay in sync.
+        fragment_lines = {
+            line.strip() for line in
+            (ROOT / "bootstrap/independent-base/configs/owner-development.busybox.fragment")
+            .read_text(encoding="utf-8").splitlines()
+            if line.strip().startswith("CONFIG_")}
+        declared = set(_re.findall(r'"(CONFIG_[A-Z0-9_]+=y)"',
+                                   builder.split("OWNER_BUSYBOX_SYMBOLS = (", 1)[1]
+                                   .split(")\nSUPPORTED_PROFILES", 1)[0]))
+        self.assertEqual(fragment_lines, declared)
 
     def test_helpers_are_manifest_owned_and_owner_sources_include_remote(self) -> None:
         inventory = capabilities.owner_inventory(ROOT)
