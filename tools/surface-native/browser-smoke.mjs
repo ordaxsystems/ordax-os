@@ -408,8 +408,9 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
     // "Início", so Enter closed the menu and went to Central with NO
     // window, and navMenuEnterLaunchesFirstResult (which asserts a
     // Settings window) was false; the cleanup check then passed
-    // vacuously. The filter is 'ajus' now, so the first result IS
-    // Ajustes and Enter really opens its window (proved live under
+    // vacuously. The filter is 'ajus acessib' now (every Settings section is
+    // prefixed 'Ajustes ·', so 'ajus' alone matches them all), so the
+    // first result IS Ajustes and Enter really opens its window (proved live under
     // jsdom with the real modules).
     const navMenuEl = () => root.querySelector('[data-native-navigation-menu]');
     const navQueryEl = () => root.querySelector('[data-native-navigation-query]');
@@ -430,7 +431,7 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
       && navToggleEl().getAttribute('aria-expanded') === 'true'
       && document.activeElement === navQueryEl();
 
-    navQueryEl().value = 'ajus';
+    navQueryEl().value = 'ajus acessib';
     navQueryEl().dispatchEvent(new Event('input', { bubbles: true }));
     result.navMenuFiltersToOneItem = visibleNavItems().length === 1
       && visibleNavItems()[0].dataset.launchApp === 'settings'
@@ -444,7 +445,7 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
       && root.querySelector('[data-native-navigation-empty]').hidden === false
       && root.querySelector('[data-native-navigation-empty]').textContent === 'Nenhum destino ou aplicativo encontrado.';
 
-    navQueryEl().value = 'ajus';
+    navQueryEl().value = 'ajus acessib';
     navQueryEl().dispatchEvent(new Event('input', { bubbles: true }));
     dispatchNavKey(navQueryEl(), 'ArrowDown');
     result.navMenuArrowDownFocusesFirstResult = document.activeElement === visibleNavItems()[0];
