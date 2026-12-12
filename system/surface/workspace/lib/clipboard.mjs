@@ -1,5 +1,5 @@
 /**
- * Single owner for copying text from the workspace.
+ * Single owner for copying and pasting text from the workspace.
  *
  * `navigator.clipboard` only exists in secure contexts, so reading
  * `.writeText` off it directly throws synchronously where the API is
@@ -26,6 +26,34 @@ export async function copyText(text, env = {}) {
     }
   }
   return legacyCopy(text, doc);
+}
+
+/**
+ * Paste text through the async Clipboard API.
+ *
+ * Unlike copy, reading has no legacy fallback: `execCommand("paste")`
+ * is blocked outside privileged contexts, so pretending otherwise
+ * would only fake success. This helper never throws and reports
+ * honestly: the pasted string (possibly empty) when the read really
+ * happened, or `null` when the API is absent (insecure origin, some
+ * WebViews), permission is denied, or the result is not text. Callers
+ * must only announce a paste when the result is not `null`, and can
+ * offer manual paste (Ctrl+V) in that case.
+ *
+ * @param {{ navigator?: object }} [env] injectable for tests
+ * @returns {Promise<string|null>} pasted text, or null when unavailable
+ */
+export async function pasteText(env = {}) {
+  const nav = env.navigator ?? globalThis.navigator;
+  const readText = nav?.clipboard?.readText;
+  if (typeof readText !== "function") return null;
+  try {
+    const text = await readText.call(nav.clipboard);
+    return typeof text === "string" ? text : null;
+  } catch {
+    // Permission denied or document not focused: no honest fallback.
+    return null;
+  }
 }
 
 function legacyCopy(text, doc) {

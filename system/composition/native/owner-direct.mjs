@@ -199,3 +199,43 @@ export function createOwnerLocalInstallPort(windowRef = globalThis.window) {
     },
   });
 }
+
+// Owner-direct system ports: terminal, backup/restore, clipboard,
+// Secure Boot status and local-app inventory. No account/entitlement gate;
+// the loopback host is the authority and fails honestly when unavailable.
+async function ownerJson(windowRef, path, body) {
+  const response = await windowRef.fetch(path, body === undefined
+    ? { cache: "no-store", credentials: "same-origin" }
+    : {
+      method: "POST", cache: "no-store", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const payload = await response.json().catch(() => null);
+  if (!response?.ok) throw new Error(payload?.reason ?? `HTTP ${response?.status ?? "unknown"}`);
+  return payload;
+}
+
+export function createOwnerSystemPorts(windowRef = globalThis.window) {
+  if (!windowRef || typeof windowRef.fetch !== "function") return null;
+  return Object.freeze({
+    terminal: Object.freeze({
+      run: (command) => ownerJson(windowRef, "/__ordax/native/terminal", { command }),
+    }),
+    backup: Object.freeze({
+      export: () => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "export" }),
+      inspect: (archive) => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "inspect", archive }),
+      restore: (archive) => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "restore", archive }),
+    }),
+    clipboard: Object.freeze({
+      paste: () => ownerJson(windowRef, "/__ordax/native/clipboard"),
+      copy: (text) => ownerJson(windowRef, "/__ordax/native/clipboard", { text }),
+      clear: () => ownerJson(windowRef, "/__ordax/native/clipboard", { action: "clear" }),
+    }),
+    secureBoot: () => ownerJson(windowRef, "/__ordax/native/secure-boot"),
+    localApps: Object.freeze({
+      list: () => ownerJson(windowRef, "/__ordax/native/store-local-apps"),
+      uninstall: (appId) => ownerJson(windowRef, "/__ordax/native/store-local-uninstall", { appId }),
+    }),
+  });
+}

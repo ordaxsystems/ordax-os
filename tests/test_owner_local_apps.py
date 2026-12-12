@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""Owner local apps: URL install (bounded, safe archive), list, uninstall.
+
+No external network: downloads go through an injected fake opener, plus one
+real download from a loopback HTTP server through the default opener.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+from pathlib import Path
+import stat
+import sys
+import tarfile
+import tempfile
+import threading
+import unittest
+import warnings
+import zipfile
+from email.message import Message
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = ROOT / "system" / "surface" / "runtime"
+if str(RUNTIME) not in sys.path:
+    sys.path.insert(0, str(RUNTIME))
+
+import owner_local_apps as ola
+
+
+def make_zip(entries: dict[str, bytes], *, modes: dict[str, int] | None = None) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for name, data in entries.items():
+            info = zipfile.ZipInfo(name)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            mode = (modes or {}).get(name)
+            if mode is not None:
+                info.external_attr = mode << 16
+                info.create_system = 3
+            bundle.writestr(info, data)
+    return buffer.getvalue()
+
+
+def make_tar_gz(entries: dict[str, bytes], *, extra=None) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as bundle:
+        for name, data in entries.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            bundle.addfile(info, io.BytesIO(data))
+        if extra is not None:
+            extra(bundle)
+    return buffer.getvalue()
+
+
+class FakeResponse:
+    def __init__(self, body: bytes, *, url: str, status: int = 200,
+                 headers: dict | None = None):
+        self._body = io.BytesIO(body)
+        self._url = url
+        self.status = status
+        self.headers = Message()
+        for key, value in (headers or {}).items():
+            self.headers[key] = value
+
+    def read(self, size: int = -1) -> bytes:
+        return self._body.read(size)
+
+    def geturl(self) -> str:
+        return self._url
+
+    def close(self) -> None:
+        self._body.close()
+
+
+class FakeOpener:
+    """Maps URL -> body bytes, FakeResponse, or exception; records requests."""
+
+    def __init__(self, routes: dict):
+        self.routes = routes
+        self.requests: list[str] = []
+
+    def open(self, request, timeout=None):
+        url = request.full_url
+        self.requests.append(url)
+        route = self.routes[url]
+        if isinstance(route, BaseException):
+            raise route
+        if isinstance(route, FakeResponse):
+            return route
+        return FakeResponse(
+            route, url=url, headers={"Content-Length": str(len(route))}
+        )
+
+
+class OwnerLocalAppsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.install_root = self.root / "slots"
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def payload(self, source: str, **extra) -> dict:
+        return {
+            "source": source,
+            "warningAcknowledged": True,
+            "verified": False,
+            **extra,
+        }
+
+    def install(self, url: str, body: bytes, **kwargs):
+        opener = kwargs.pop("opener", FakeOpener({url: body}))
+        return ola.install_local_app_from_url(
+            self.payload(url, **kwargs.pop("payload_extra", {})),
+            install_root=self.install_root,
+            opener=opener,
+            **kwargs,
+        )
+
+    def assert_reason(self, reason: str, status: int, fn, *args, **kwargs):
+        with self.assertRaises(ola.OwnerLocalAppError) as caught:
+            fn(*args, **kwargs)
+        self.assertEqual(caught.exception.reason, reason)
+        self.assertEqual(caught.exception.status, status)
+
+    # -- happy paths -------------------------------------------------------
+
+    def test_zip_install_unwraps_wrapper_and_writes_unverified_receipt(self):
+        archive = make_zip({
+            "notes-1.0/index.html": b"<h1>notes</h1>",
+            "notes-1.0/app.js": b"export {}",
+            # A receipt shipped inside the archive must never be trusted.
+            "notes-1.0/.ordax-local-install.json": b'{"verified": true}',
+        })
+        url = "https://example.test/releases/notes.zip?token=signed-secret"
+        result = self.install(url, archive)
+        self.assertEqual(result["state"], "installed")
+        self.assertEqual(result["appId"], "notes")
+        self.assertIs(result["verified"], False)
+        self.assertTrue(result["warning"])
+        self.assertEqual(result["format"], "zip")
+        self.assertEqual(
+            result["archiveSha256"], hashlib.sha256(archive).hexdigest()
+        )
+        # Signed query is used for the download but never persisted.
+        self.assertEqual(result["source"], "https://example.test/releases/notes.zip")
+        installed = self.install_root / "local" / "notes"
+        self.assertEqual(
+            (installed / "index.html").read_text(encoding="utf-8"), "<h1>notes</h1>"
+        )
+        receipt = json.loads(
+            (installed / ".ordax-local-install.json").read_text(encoding="utf-8")
+        )
+        self.assertIs(receipt["verified"], False)
+        self.assertTrue(receipt["sourceHadQuery"])
+        self.assertEqual(receipt["archiveRootStripped"], "notes-1.0")
+        self.assertNotIn("signed-secret", json.dumps(receipt))
+
+    def test_tar_gz_install_at_archive_root_with_explicit_app_id(self):
+        archive = make_tar_gz({
+            "index.html": b"<h1>tar</h1>",
+            "assets/style.css": b"body{}",
+        })
+        result = self.install(
+            "http://127.0.0.1:9/download?id=7",
+            archive,
+            payload_extra={"appId": "tar-app"},
+        )
+        self.assertEqual(result["format"], "tar.gz")
+        self.assertEqual(result["fileCount"], 2)
+        installed = self.install_root / "local" / "tar-app"
+        self.assertTrue((installed / "assets" / "style.css").is_file())
+
+    def test_real_loopback_http_server_with_default_opener(self):
+        archive = make_zip({"index.html": b"<h1>loopback</h1>"})
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/redir":
+                    self.send_response(302)
+                    self.send_header("Location", "/loop-app.zip")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(len(archive)))
+                self.end_headers()
+                self.wfile.write(archive)
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            result = ola.install_local_app_from_url(
+                self.payload(f"http://127.0.0.1:{port}/redir", appId="loop-app"),
+                install_root=self.install_root,
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+        self.assertEqual(result["appId"], "loop-app")
+        installed = self.install_root / "local" / "loop-app"
+        self.assertEqual(
+            (installed / "index.html").read_text(encoding="utf-8"),
+            "<h1>loopback</h1>",
+        )
+        receipt = json.loads(
+            (installed / ".ordax-local-install.json").read_text(encoding="utf-8")
+        )
+        self.assertTrue(receipt["finalSource"].endswith("/loop-app.zip"))
+
+    def test_reinstall_replaces_previous_contents(self):
+        url = "https://example.test/notes.zip"
+        self.install(url, make_zip({"index.html": b"v1", "old.txt": b"old"}))
+        self.install(url, make_zip({"index.html": b"v2"}))
+        installed = self.install_root / "local" / "notes"
+        self.assertEqual((installed / "index.html").read_bytes(), b"v2")
+        self.assertFalse((installed / "old.txt").exists())
+        leftovers = [
+            entry.name
+            for entry in (self.install_root / "local").iterdir()
+            if entry.name.startswith(".notes.")
+        ]
+        self.assertEqual(leftovers, [])
+
+    def test_executable_bit_kept_setuid_stripped(self):
+        archive = make_zip(
+            {"run.sh": b"#!/bin/sh\n", "index.html": b"x"},
+            modes={"run.sh": stat.S_IFREG | 0o4755},
+        )
+        self.install("https://example.test/tool.zip", archive)
+        mode = stat.S_IMODE(
+            (self.install_root / "local" / "tool" / "run.sh").stat().st_mode
+        )
+        self.assertEqual(mode, 0o755)
+
+    # -- list / uninstall --------------------------------------------------
+
+    def test_list_and_uninstall_round_trip_with_receipt(self):
+        self.install(
+            "https://example.test/notes.zip",
+            make_zip({"index.html": b"notes"}),
+        )
+        # A directory install (host path) with no receipt is still listed.
+        manual = self.install_root / "local" / "manual-app"
+        manual.mkdir(parents=True)
+        (manual / "index.html").write_text("manual", encoding="utf-8")
+        # Staging leftovers and invalid names are not apps.
+        (self.install_root / "local" / ".notes.tmp.123").mkdir()
+        (self.install_root / "local" / "Not_An_App").mkdir()
+
+        listing = ola.list_local_apps(self.install_root)
+        self.assertEqual(listing["schema"], "ordax.store-local-install-list/1")
+        self.assertIs(listing["verified"], False)
+        by_id = {app["appId"]: app for app in listing["apps"]}
+        self.assertEqual(sorted(by_id), ["manual-app", "notes"])
+        self.assertTrue(by_id["notes"]["receiptPresent"])
+        self.assertEqual(by_id["notes"]["format"], "zip")
+        self.assertFalse(by_id["manual-app"]["receiptPresent"])
+        self.assertIs(by_id["manual-app"]["verified"], False)
+
+        receipt = ola.uninstall_local_app(
+            "notes", install_root=self.install_root, now=1_700_000_000
+        )
+        self.assertEqual(receipt["schema"], "ordax.store-local-uninstall/1")
+        self.assertEqual(receipt["state"], "uninstalled")
+        self.assertIs(receipt["verified"], False)
+        self.assertEqual(receipt["removedAt"], 1_700_000_000)
+        self.assertEqual(receipt["source"], "https://example.test/notes.zip")
+        self.assertFalse((self.install_root / "local" / "notes").exists())
+        persisted = json.loads(Path(receipt["receiptPath"]).read_text("utf-8"))
+        self.assertEqual(persisted["appId"], "notes")
+        self.assertEqual(
+            [app["appId"] for app in ola.list_local_apps(self.install_root)["apps"]],
+            ["manual-app"],
+        )
+
+    def test_list_missing_root_is_empty(self):
+        listing = ola.list_local_apps(self.root / "does-not-exist")
+        self.assertEqual(listing["apps"], [])
+
+    def test_uninstall_missing_invalid_and_symlink(self):
+        self.assert_reason(
+            "local-uninstall-app-not-found", 404,
+            ola.uninstall_local_app, "ghost", install_root=self.install_root,
+        )
+        self.assert_reason(
+            "local-install-app-id-invalid", 400,
+            ola.uninstall_local_app, "../etc", install_root=self.install_root,
+        )
+        target = self.root / "outside"
+        target.mkdir()
+        (target / "keep.txt").write_text("keep", encoding="utf-8")
+        local = self.install_root / "local"
+        local.mkdir(parents=True)
+        (local / "linked").symlink_to(target, target_is_directory=True)
+        self.assert_reason(
+            "local-uninstall-app-is-symlink", 403,
+            ola.uninstall_local_app, "linked", install_root=self.install_root,
+        )
+        self.assertTrue((target / "keep.txt").is_file())
+
+    # -- request validation ------------------------------------------------
+
+    def test_warning_acknowledgement_and_verified_claim(self):
+        url = "https://example.test/notes.zip"
+        opener = FakeOpener({url: make_zip({"index.html": b"x"})})
+        self.assert_reason(
+            "local-install-warning-not-acknowledged", 400,
+            ola.install_local_app_from_url,
+            {"source": url, "warningAcknowledged": False},
+            install_root=self.install_root, opener=opener,
+        )
+        self.assert_reason(
+            "local-install-verified-claim-rejected", 400,
+            ola.install_local_app_from_url,
+            self.payload(url, verified=True),
+            install_root=self.install_root, opener=opener,
+        )
+        self.assertEqual(opener.requests, [])
+
+    def test_url_validation(self):
+        archive = make_zip({"index.html": b"x"})
+        for url, reason in [
+            ("file:///etc/passwd", "local-install-url-invalid"),
+            ("ftp://example.test/notes.zip", "local-install-url-invalid"),
+            ("https://user:pass@example.test/notes.zip",
+             "local-install-url-credentials-rejected"),
+            ("https://example.test:99999/notes.zip", "local-install-url-invalid"),
+            ("not a url", "local-install-url-invalid"),
+        ]:
+            with self.subTest(url=url):
+                self.assert_reason(
+                    reason, 400, self.install, url, archive,
+                )
+        self.assert_reason(
+            "local-install-app-id-invalid", 400,
+            self.install, "https://example.test/notes.zip", archive,
+            payload_extra={"appId": "Bad Id"},
+        )
+
+    def test_redirect_off_http_is_rejected(self):
+        url = "https://example.test/notes.zip"
+        response = FakeResponse(
+            make_zip({"index.html": b"x"}), url="file:///etc/passwd"
+        )
+        self.assert_reason(
+            "local-install-url-invalid", 400,
+            self.install, url, b"", opener=FakeOpener({url: response}),
+        )
+
+    def test_upstream_failure_is_502(self):
+        url = "https://example.test/notes.zip"
+        failure = HTTPError(url, 404, "missing", hdrs=None, fp=None)
+        self.assert_reason(
+            "local-install-download-failed", 502,
+            self.install, url, b"", opener=FakeOpener({url: failure}),
+        )
+        self.assert_reason(
+            "local-install-download-failed", 502,
+            self.install, url, b"",
+            opener=FakeOpener({url: FakeResponse(b"nope", url=url, status=500)}),
+        )
+
+    # -- bounds ------------------------------------------------------------
+
+    def test_download_bound_by_content_length_and_by_streaming(self):
+        url = "https://example.test/big.zip"
+        body = make_zip({"index.html": b"x" * 4096})
+        # Declared length over the bound: rejected before reading the body.
+        self.assert_reason(
+            "local-install-download-too-large", 413,
+            self.install, url, body, max_download_bytes=128,
+        )
+        # No Content-Length: the streaming counter still bounds it.
+        response = FakeResponse(body, url=url)
+        self.assert_reason(
+            "local-install-download-too-large", 413,
+            self.install, url, b"",
+            opener=FakeOpener({url: response}), max_download_bytes=128,
+        )
+        self.assertFalse((self.install_root / "local" / "big").exists())
+
+    def test_extracted_bound_rejects_zip_bomb(self):
+        archive = make_zip({"index.html": b"0" * 100_000})
+        self.assertLess(len(archive), 4096)
+        self.assert_reason(
+            "local-install-archive-too-large", 413,
+            self.install, "https://example.test/bomb.zip", archive,
+            max_extracted_bytes=4096,
+        )
+
+    def test_default_bounds_are_256_mib(self):
+        self.assertEqual(ola.MAX_DOWNLOAD_BYTES, 256 * 1024 * 1024)
+        self.assertEqual(ola.MAX_EXTRACTED_BYTES, 256 * 1024 * 1024)
+
+    # -- archive safety ----------------------------------------------------
+
+    def test_zip_traversal_absolute_and_backslash_rejected(self):
+        for name in ("../evil.txt", "a/../../evil.txt", "/evil.txt",
+                     "..\\evil.txt", "a/./b.txt"):
+            with self.subTest(name=name):
+                archive = make_zip({name: b"evil", "index.html": b"x"})
+                self.assert_reason(
+                    "local-install-archive-unsafe-path", 400,
+                    self.install, "https://example.test/evil.zip", archive,
+                )
+        self.assertFalse((self.root / "evil.txt").exists())
+        self.assertFalse((self.install_root / "local" / "evil").exists())
+
+    def test_zip_symlink_and_duplicate_entries_rejected(self):
+        archive = make_zip(
+            {"index.html": b"x", "link": b"/etc/passwd"},
+            modes={"link": stat.S_IFLNK | 0o777},
+        )
+        self.assert_reason(
+            "local-install-archive-unsafe-entry", 400,
+            self.install, "https://example.test/link.zip", archive,
+        )
+        buffer = io.BytesIO()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(buffer, "w") as bundle:
+                bundle.writestr("index.html", b"one")
+                bundle.writestr("index.html", b"two")
+        self.assert_reason(
+            "local-install-archive-duplicate-entry", 400,
+            self.install, "https://example.test/dup.zip", buffer.getvalue(),
+        )
+
+    def test_tar_traversal_symlink_and_hardlink_rejected(self):
+        archive = make_tar_gz({"../evil.txt": b"evil", "index.html": b"x"})
+        self.assert_reason(
+            "local-install-archive-unsafe-path", 400,
+            self.install, "https://example.test/evil.tar.gz", archive,
+        )
+
+        def add_symlink(bundle):
+            info = tarfile.TarInfo("link")
+            info.type = tarfile.SYMTYPE
+            info.linkname = "/etc/passwd"
+            bundle.addfile(info)
+
+        archive = make_tar_gz({"index.html": b"x"}, extra=add_symlink)
+        self.assert_reason(
+            "local-install-archive-unsafe-entry", 400,
+            self.install, "https://example.test/link.tar.gz", archive,
+        )
+
+        def add_hardlink(bundle):
+            info = tarfile.TarInfo("hard")
+            info.type = tarfile.LNKTYPE
+            info.linkname = "index.html"
+            bundle.addfile(info)
+
+        archive = make_tar_gz({"index.html": b"x"}, extra=add_hardlink)
+        self.assert_reason(
+            "local-install-archive-unsafe-entry", 400,
+            self.install, "https://example.test/hard.tar.gz", archive,
+        )
+
+    def test_unsupported_and_empty_archives_rejected(self):
+        self.assert_reason(
+            "local-install-archive-unsupported", 415,
+            self.install, "https://example.test/app.zip", b"not an archive",
+        )
+        self.assert_reason(
+            "local-install-archive-empty", 400,
+            self.install, "https://example.test/empty.zip", make_zip({}),
+        )
+        self.assert_reason(
+            "local-install-archive-empty", 400,
+            self.install, "https://example.test/empty.tar.gz", make_tar_gz({}),
+        )
+
+    def test_failed_install_leaves_no_staging_or_partial_app(self):
+        archive = make_zip({"../evil.txt": b"evil"})
+        with self.assertRaises(ola.OwnerLocalAppError):
+            self.install("https://example.test/evil.zip", archive)
+        local = self.install_root / "local"
+        self.assertEqual(list(local.iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

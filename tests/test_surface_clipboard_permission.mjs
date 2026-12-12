@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { copyText } from "../system/surface/workspace/lib/clipboard.mjs";
+import { copyText, pasteText } from "../system/surface/workspace/lib/clipboard.mjs";
 
 function fakeDocument({ execResult = true } = {}) {
   const focused = { focusCalls: 0, focus() { this.focusCalls += 1; } };
@@ -73,4 +73,25 @@ test("no Surface component touches navigator.clipboard directly", () => {
   };
   walk(root);
   assert.deepEqual(offenders, []);
+});
+
+test("paste succeeds through the async Clipboard API when available", async () => {
+  assert.equal(
+    await pasteText({ navigator: { clipboard: { readText: async () => "colado" } } }),
+    "colado",
+  );
+  // An empty clipboard is a real empty string, not a failure.
+  assert.equal(
+    await pasteText({ navigator: { clipboard: { readText: async () => "" } } }),
+    "",
+  );
+});
+
+test("paste reports null honestly when the API is absent or denied", async () => {
+  assert.equal(await pasteText({ navigator: {} }), null);
+  assert.equal(await pasteText({ navigator: { clipboard: {} } }), null);
+  const denied = { clipboard: { readText: async () => { throw new Error("denied"); } } };
+  assert.equal(await pasteText({ navigator: denied }), null);
+  const nonText = { clipboard: { readText: async () => 42 } };
+  assert.equal(await pasteText({ navigator: nonText }), null);
 });

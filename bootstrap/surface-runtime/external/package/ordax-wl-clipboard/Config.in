@@ -1,0 +1,9 @@
+config BR2_PACKAGE_ORDAX_WL_CLIPBOARD
+	bool "ordax-wl-clipboard (vendored wl-copy/wl-paste)"
+	depends on BR2_PACKAGE_WAYLAND
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	help
+	  Vendored wl-clipboard 2.3.0 (GPL-3.0-or-later): wl-copy and
+	  wl-paste Wayland clipboard clients for the system clipboard
+	  provider. Absent from pinned Buildroot 2026.08; upstream
+	  pinned in ordax-wl-clipboard.mk.

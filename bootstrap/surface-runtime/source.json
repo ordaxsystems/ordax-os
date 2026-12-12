@@ -46,7 +46,9 @@
     "usr/bin/git",
     "usr/bin/grim",
     "usr/bin/wlrctl",
-    "usr/bin/wtype"
+    "usr/bin/wtype",
+    "usr/bin/wl-copy",
+    "usr/bin/wl-paste"
   ],
   "forbidden_runtime_paths": [
     "sbin/apk",

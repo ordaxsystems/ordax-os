@@ -1,0 +1,149 @@
+/* Terminal clicável (terminal-controls.mjs). Alvos de clique >= 44px:
+   o uso principal é mouse/trackpad + OSK, sem teclado físico. */
+
+.ordax-terminal {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  color: var(--ordax-text);
+}
+
+.ordax-terminal-title {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.ordax-terminal-copy {
+  margin: 0;
+  color: var(--ordax-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.ordax-terminal-status {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--ordax-accent);
+  border-radius: 0 var(--ordax-radius-sm) var(--ordax-radius-sm) 0;
+  background: color-mix(in srgb, var(--ordax-accent) 8%, var(--ordax-panel));
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+.ordax-terminal-status[data-state="error"] {
+  border-left-color: var(--ordax-danger);
+  background: var(--ordax-danger-bg);
+}
+
+.ordax-terminal-status[data-state="unavailable"] {
+  border-left-color: var(--ordax-warning);
+  background: var(--ordax-warning-bg);
+}
+
+.ordax-terminal-output {
+  min-height: 180px;
+  max-height: 46dvh;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-md);
+  background: var(--ordax-app-bg);
+  color: var(--ordax-text);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.ordax-terminal-output:focus-visible,
+.ordax-terminal-input:focus-visible,
+.ordax-terminal button:focus-visible {
+  outline: 2px solid var(--ordax-accent);
+  outline-offset: 2px;
+}
+
+.ordax-terminal-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ordax-terminal-form {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.ordax-terminal-prompt {
+  align-self: center;
+  color: var(--ordax-accent);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-weight: 700;
+}
+
+.ordax-terminal-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-sm);
+  background: var(--ordax-app-bg);
+  color: var(--ordax-text);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.ordax-terminal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ordax-terminal-quick-button,
+.ordax-terminal-history-button,
+.ordax-terminal-action {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-sm);
+  background: var(--ordax-panel);
+  color: var(--ordax-text);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.ordax-terminal-quick-button {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+.ordax-terminal-history-button {
+  min-width: 44px;
+  padding: 8px 0;
+}
+
+.ordax-terminal-run {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid var(--ordax-accent);
+  border-radius: var(--ordax-radius-sm);
+  background: color-mix(in srgb, var(--ordax-accent) 18%, var(--ordax-panel));
+  color: var(--ordax-text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ordax-terminal button:hover {
+  background: var(--ordax-hover-bg);
+}
+
+.ordax-terminal button[data-blocked="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

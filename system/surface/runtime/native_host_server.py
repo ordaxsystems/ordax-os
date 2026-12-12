@@ -103,6 +103,20 @@ from native_app_lifecycle_executor import (
 )
 from display_outputs import DisplayOutputError, WaylandDisplayOutputProvider
 from audio_outputs import AudioOutputError, PipeWirePulseOutputProvider
+from owner_local_apps import (
+    OwnerLocalAppError,
+    install_local_app_from_url,
+    list_local_apps,
+    uninstall_local_app,
+)
+from owner_state_backup import (
+    export_owner_state,
+    inspect_owner_state_backup,
+    restore_owner_state,
+    suggested_backup_name,
+)
+from secure_boot_status import secure_boot_status
+from system_clipboard import SystemClipboardError, WaylandSystemClipboard
 
 SESSION_PATH = "/__ordax/native/session"
 POWER_PATH = "/__ordax/native/power"
@@ -180,6 +194,12 @@ COMPONENT_RUNTIME_PATH = "/__ordax/native/component-runtime"
 STORE_CATALOG_PATH = "/__ordax/native/store-catalog"
 STORE_LIFECYCLE_PATH = "/__ordax/native/store-lifecycle"
 STORE_LOCAL_INSTALL_PATH = "/__ordax/native/store-local-install"
+STORE_LOCAL_APPS_PATH = "/__ordax/native/store-local-apps"
+STORE_LOCAL_UNINSTALL_PATH = "/__ordax/native/store-local-uninstall"
+OWNER_BACKUP_PATH = "/__ordax/native/owner-backup"
+SYSTEM_CLIPBOARD_PATH = "/__ordax/native/clipboard"
+TERMINAL_PATH = "/__ordax/native/terminal"
+SECURE_BOOT_PATH = "/__ordax/native/secure-boot"
 # Owner subject derives from the seeded stick key hash, never the raw key.
 # Host-side path first, then the same file seen from the runtime chroot.
 OWNER_MCP_KEY_FILES = ("/state/ordax/mcp/key", "/ordax/state/ordax/mcp/key")
@@ -447,6 +467,40 @@ def resolve_local_install_source(source, *, checkout_roots, state_roots):
     if not candidate.is_dir():
         raise LocalInstallError("local-install-source-not-a-directory")
     return candidate.resolve().name, candidate.resolve()
+
+
+
+def _owner_state_root(server=None):
+    roots = getattr(server, "owner_state_roots", OWNER_STATE_ROOTS) if server else OWNER_STATE_ROOTS
+    for root in roots:
+        if Path(root).is_dir():
+            return Path(root)
+    return Path(roots[0])
+
+
+def run_owner_terminal(command, *, cwd=None, timeout_seconds=30):
+    """Owner-direct terminal: one bounded shell command, honest result."""
+    if not isinstance(command, str) or not command.strip() or len(command) > 8192:
+        raise ValueError("terminal-command-invalid")
+    workdir = str(cwd) if cwd and Path(cwd).is_dir() else None
+    try:
+        proc = subprocess.run(
+            ["/bin/sh", "-c", command], cwd=workdir, timeout=timeout_seconds,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        return {
+            "schema": "ordax.owner-terminal-result/1",
+            "stdout": proc.stdout.decode("utf-8", "replace")[-65536:],
+            "stderr": proc.stderr.decode("utf-8", "replace")[-65536:],
+            "exitCode": proc.returncode,
+        }
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "schema": "ordax.owner-terminal-result/1",
+            "stdout": (exc.stdout or b"").decode("utf-8", "replace")[-65536:],
+            "stderr": "tempo esgotado (30s)",
+            "exitCode": 124,
+        }
 
 
 def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> dict:
@@ -4645,7 +4699,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(reply.status, payload)
             return
-        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
+        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
             self._empty(403)
             return
         if parsed_path.startswith(COMPONENT_MODULE_PREFIX) and self.client_address[0] != "127.0.0.1":
@@ -4697,6 +4751,19 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._empty(503)
                 return
             self._write_json(200, hardware_inventory)
+            return
+        if parsed_path == STORE_LOCAL_APPS_PATH:
+            self._write_json(200, list_local_apps(self.server.component_slot_root))
+            return
+        if parsed_path == SECURE_BOOT_PATH:
+            self._write_json(200, secure_boot_status())
+            return
+        if parsed_path == SYSTEM_CLIPBOARD_PATH:
+            clipboard = getattr(self.server, "system_clipboard", None) or WaylandSystemClipboard()
+            try:
+                self._write_json(200, {"schema": "ordax.system-clipboard/1", **clipboard.status(), "text": clipboard.paste_text()})
+            except SystemClipboardError as exc:
+                self._write_json(503, {"schema": "ordax.system-clipboard/1", "available": False, "reason": exc.reason, "text": None})
             return
         if parsed_path == NETWORK_STATUS_PATH:
             try:
@@ -5440,7 +5507,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             try:
                 with self.server.store_lifecycle_lock:
-                    result = install_local_app(
+                    source_value = payload.get("source") if isinstance(payload, dict) else None
+                    if isinstance(source_value, str) and source_value.strip().lower().startswith(("http://", "https://")):
+                        result = install_local_app_from_url(payload, install_root=self.server.component_slot_root)
+                    else:
+                        result = install_local_app(
                         payload,
                         install_root=self.server.component_slot_root,
                         checkout_roots=getattr(
@@ -5450,7 +5521,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                             self.server, "owner_state_roots", OWNER_STATE_ROOTS
                         ),
                     )
-            except LocalInstallError as exc:
+            except (LocalInstallError, OwnerLocalAppError) as exc:
                 self._write_json(exc.status, {
                     "schema": "ordax.store-local-install-result/1",
                     "state": "error",
@@ -5472,6 +5543,45 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 })
                 return
             self._write_json(200, result)
+            return
+        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH}:
+            if self.client_address[0] != "127.0.0.1":
+                self._empty(403); return
+            payload = self._read_json_body(262144) or {}
+            try:
+                if parsed_path == STORE_LOCAL_UNINSTALL_PATH:
+                    with self.server.store_lifecycle_lock:
+                        self._write_json(200, uninstall_local_app(payload.get("appId"), install_root=self.server.component_slot_root))
+                elif parsed_path == SYSTEM_CLIPBOARD_PATH:
+                    clipboard = getattr(self.server, "system_clipboard", None) or WaylandSystemClipboard()
+                    if payload.get("action") == "clear":
+                        clipboard.clear()
+                    else:
+                        clipboard.copy_text(payload.get("text"))
+                    self._write_json(200, {"schema": "ordax.system-clipboard/1", "available": True, "reason": None})
+                elif parsed_path == TERMINAL_PATH:
+                    self._write_json(200, run_owner_terminal(payload.get("command"), cwd=_owner_state_root(self.server)))
+                else:
+                    state_root = _owner_state_root(self.server)
+                    action = payload.get("action", "export")
+                    if action == "export":
+                        destination = state_root / "ordax" / "backups" / suggested_backup_name()
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        self._write_json(200, export_owner_state(state_root, destination, overwrite=True))
+                    elif action in {"inspect", "restore"}:
+                        archive = payload.get("archive")
+                        if not isinstance(archive, str) or not _within_roots(Path(archive), tuple(getattr(self.server, "owner_state_roots", OWNER_STATE_ROOTS))):
+                            self._write_json(403, {"ok": False, "reason": "backup-archive-outside-state"}); return
+                        result = inspect_owner_state_backup(archive) if action == "inspect" else restore_owner_state(archive, state_root)
+                        self._write_json(200 if result.get("ok") else 422, result)
+                    else:
+                        self._write_json(400, {"ok": False, "reason": "backup-action-invalid"})
+            except OwnerLocalAppError as exc:
+                self._write_json(exc.status, {"state": "error", "reason": exc.reason, "verified": False})
+            except SystemClipboardError as exc:
+                self._write_json(503, {"available": False, "reason": exc.reason})
+            except (ValueError, OSError) as exc:
+                self._write_json(400, {"ok": False, "reason": str(exc)[:200]})
             return
         if parsed_path == STORE_LIFECYCLE_PATH:
             if urlsplit(self.path).query:

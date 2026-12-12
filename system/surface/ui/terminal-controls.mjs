@@ -1,0 +1,347 @@
+import { copyText as copyTextToClipboard } from "../workspace/lib/clipboard.mjs";
+
+// Terminal clicável (OSK friendly): o notebook do dono tem o teclado
+// quebrado, então tudo aqui funciona com mouse/trackpad — botões grandes
+// de comandos comuns, botão Executar visível, histórico navegável por
+// botões ↑/↓ (o OSK não tem setas) além de ArrowUp/ArrowDown, limpar e
+// copiar a saída. O campo é um <input type="text"> comum, então o OSK
+// (osk.mjs) o reconhece e o Enter do OSK chega como keydown Enter.
+//
+// Fronteira honesta: este módulo NÃO executa nada sozinho. Quem executa é
+// o `port` injetado pelo coordenador:
+//   port.run(command) -> Promise<{ stdout, stderr, exitCode }>
+// Sem port, a UI diz que o terminal está indisponível em vez de fingir.
+// Erro do port, resultado malformado e exitCode != 0 aparecem como erro,
+// nunca como sucesso. Copiar só anuncia sucesso quando a lib de clipboard
+// confirma (copyText retorna boolean, nunca lança).
+//
+// Foco: montar NÃO rouba foco. Cliques com mouse nos botões usam
+// mousedown+preventDefault (mesmo padrão do OSK) para o foco continuar no
+// campo de comando; navegação por teclado (Tab/Enter/Espaço) segue normal.
+// Enquanto um comando roda, os botões ganham aria-disabled em vez de
+// `disabled`, para um botão focado não perder o foco para o <body>.
+
+export const TERMINAL_COMMON_COMMANDS = Object.freeze([
+  "pwd",
+  "ls",
+  "whoami",
+  "date",
+  "uname -a",
+  "df -h",
+  "free -h",
+]);
+
+const DEFAULT_HISTORY_LIMIT = 100;
+
+function make(documentObject, tag, className, text) {
+  const element = documentObject.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+// Aceita as duas chamadas:
+//   mountTerminalControls(root, { documentObject|document, port, ... })
+//   mountTerminalControls({ document, port, root?, ... })
+// Na segunda, sem root, o elemento volta sem montar e quem chamou anexa.
+function normalizeArgs(rootOrOptions, maybeOptions) {
+  if (rootOrOptions && typeof rootOrOptions.append === "function") {
+    return { root: rootOrOptions, options: maybeOptions ?? {} };
+  }
+  const options = rootOrOptions ?? {};
+  const root = options.root ?? options.container ?? null;
+  if (root !== null && typeof root.append !== "function") {
+    throw new TypeError("Terminal controls root must be a mount element");
+  }
+  return { root, options };
+}
+
+export function mountTerminalControls(rootOrOptions, maybeOptions) {
+  const { root, options } = normalizeArgs(rootOrOptions, maybeOptions);
+  const documentObject = options.documentObject ?? options.document
+    ?? root?.ownerDocument ?? globalThis.document;
+  if (!documentObject || typeof documentObject.createElement !== "function") {
+    throw new TypeError("Terminal controls require a document");
+  }
+  const translate = typeof options.translate === "function"
+    ? options.translate
+    : (id) => id;
+  const port = options.port ?? null;
+  if (port !== null && typeof port.run !== "function") {
+    throw new TypeError("Terminal controls port must implement run(command)");
+  }
+  const copy = typeof options.copyText === "function"
+    ? options.copyText
+    : (text) => copyTextToClipboard(text, { document: documentObject });
+  const commands = Array.isArray(options.commands) && options.commands.length > 0
+    ? options.commands.filter((command) => typeof command === "string" && command.trim())
+    : TERMINAL_COMMON_COMMANDS;
+  const historyLimit = Number.isInteger(options.historyLimit) && options.historyLimit > 0
+    ? options.historyLimit
+    : DEFAULT_HISTORY_LIMIT;
+
+  const section = make(documentObject, "section", "ordax-terminal");
+  section.dataset.terminal = "";
+  section.append(
+    make(documentObject, "h4", "ordax-terminal-title", translate("terminal.title")),
+    make(documentObject, "p", "ordax-terminal-copy", translate("terminal.description")),
+  );
+
+  const status = make(documentObject, "p", "ordax-terminal-status");
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+
+  const output = make(documentObject, "pre", "ordax-terminal-output");
+  output.setAttribute("role", "log");
+  output.setAttribute("aria-live", "polite");
+  output.setAttribute("aria-label", translate("terminal.outputLabel"));
+  output.tabIndex = 0;
+  output.dataset.terminalOutput = "true";
+
+  const quickRow = make(documentObject, "div", "ordax-terminal-quick");
+  quickRow.setAttribute("role", "group");
+  quickRow.setAttribute("aria-label", translate("terminal.commonCommands"));
+  const quickButtons = commands.map((command) => {
+    const button = make(documentObject, "button", "ordax-terminal-quick-button", command);
+    button.type = "button";
+    button.dataset.terminalCommand = command;
+    quickRow.append(button);
+    return button;
+  });
+
+  const formRow = make(documentObject, "div", "ordax-terminal-form");
+  const prompt = make(documentObject, "span", "ordax-terminal-prompt", "$");
+  prompt.setAttribute("aria-hidden", "true");
+  const input = make(documentObject, "input", "ordax-terminal-input");
+  input.type = "text";
+  input.dataset.terminalInput = "true";
+  input.setAttribute("aria-label", translate("terminal.inputLabel"));
+  input.setAttribute("placeholder", translate("terminal.placeholder"));
+  input.setAttribute("autocomplete", "off");
+  input.setAttribute("autocapitalize", "off");
+  input.setAttribute("spellcheck", "false");
+
+  const previousButton = make(documentObject, "button", "ordax-terminal-history-button", "↑");
+  previousButton.type = "button";
+  previousButton.dataset.terminalHistory = "previous";
+  previousButton.setAttribute("aria-label", translate("terminal.historyPrevious"));
+  const nextButton = make(documentObject, "button", "ordax-terminal-history-button", "↓");
+  nextButton.type = "button";
+  nextButton.dataset.terminalHistory = "next";
+  nextButton.setAttribute("aria-label", translate("terminal.historyNext"));
+
+  const runButton = make(documentObject, "button", "ordax-terminal-run", translate("terminal.run"));
+  runButton.type = "button";
+  runButton.dataset.terminalRun = "true";
+  formRow.append(prompt, input, previousButton, nextButton, runButton);
+
+  const actionRow = make(documentObject, "div", "ordax-terminal-actions");
+  const copyButton = make(documentObject, "button", "ordax-terminal-action", translate("terminal.copy"));
+  copyButton.type = "button";
+  copyButton.dataset.terminalCopy = "true";
+  const clearButton = make(documentObject, "button", "ordax-terminal-action", translate("terminal.clear"));
+  clearButton.type = "button";
+  clearButton.dataset.terminalClear = "true";
+  actionRow.append(copyButton, clearButton);
+
+  section.append(status, output, quickRow, formRow, actionRow);
+  if (root) root.append(section);
+
+  let destroyed = false;
+  let pending = false;
+  let operation = 0;
+  const history = [];
+  let historyIndex = null; // null = rascunho atual, fora do histórico
+  let draft = "";
+
+  const setStatus = (state, messageId, params) => {
+    status.dataset.state = state;
+    status.textContent = translate(messageId, params);
+  };
+
+  const appendOutput = (text) => {
+    if (!text) return;
+    output.textContent += text.endsWith("\n") ? text : `${text}\n`;
+    if (typeof output.scrollHeight === "number") output.scrollTop = output.scrollHeight;
+  };
+
+  const render = () => {
+    const unavailable = port === null;
+    section.dataset.state = unavailable ? "unavailable" : pending ? "running" : "ready";
+    for (const button of [...quickButtons, runButton, previousButton, nextButton]) {
+      const blocked = unavailable || pending;
+      button.setAttribute("aria-disabled", String(blocked));
+      button.dataset.blocked = String(blocked);
+    }
+    // O campo nunca é desabilitado: desabilitar o elemento focado joga o
+    // foco para o <body> e fecha o OSK no meio da digitação.
+    input.readOnly = unavailable;
+  };
+
+  const remember = (command) => {
+    if (history[history.length - 1] !== command) history.push(command);
+    while (history.length > historyLimit) history.shift();
+    historyIndex = null;
+    draft = "";
+  };
+
+  const run = async (rawCommand) => {
+    if (destroyed) return false;
+    const command = String(rawCommand ?? input.value ?? "").trim();
+    if (!command) return false;
+    if (port === null) {
+      setStatus("unavailable", "terminal.unavailable");
+      return false;
+    }
+    if (pending) {
+      setStatus("running", "terminal.busy");
+      return false;
+    }
+    const currentOperation = ++operation;
+    pending = true;
+    remember(command);
+    appendOutput(`$ ${command}`);
+    setStatus("running", "terminal.running", { command });
+    render();
+    try {
+      const result = await port.run(command);
+      if (destroyed || currentOperation !== operation) return false;
+      if (!result || typeof result !== "object" || !Number.isInteger(result.exitCode)) {
+        appendOutput(translate("terminal.invalidResult"));
+        setStatus("error", "terminal.invalidResult");
+        return false;
+      }
+      if (typeof result.stdout === "string") appendOutput(result.stdout);
+      if (typeof result.stderr === "string") appendOutput(result.stderr);
+      if (result.exitCode === 0) {
+        setStatus("ready", "terminal.done", { command });
+      } else {
+        appendOutput(`[exit ${result.exitCode}]`);
+        setStatus("error", "terminal.exited", { command, exitCode: result.exitCode });
+      }
+      status.dataset.exitCode = String(result.exitCode);
+      return result.exitCode === 0;
+    } catch (error) {
+      if (destroyed || currentOperation !== operation) return false;
+      const message = error instanceof Error && error.message ? error.message : String(error ?? "");
+      appendOutput(message ? `${translate("terminal.failed")}: ${message}` : translate("terminal.failed"));
+      setStatus("error", "terminal.failed", { command });
+      delete status.dataset.exitCode;
+      return false;
+    } finally {
+      if (!destroyed && currentOperation === operation) {
+        pending = false;
+        render();
+      }
+    }
+  };
+
+  const submitInput = () => {
+    const command = input.value;
+    if (!String(command ?? "").trim()) return;
+    input.value = "";
+    void run(command);
+  };
+
+  const stepHistory = (direction) => {
+    if (history.length === 0) return;
+    if (historyIndex === null) {
+      if (direction > 0) return;
+      draft = input.value;
+      historyIndex = history.length - 1;
+    } else {
+      historyIndex += direction;
+      if (historyIndex >= history.length) {
+        historyIndex = null;
+        input.value = draft;
+        return;
+      }
+      if (historyIndex < 0) historyIndex = 0;
+    }
+    input.value = history[historyIndex];
+  };
+
+  const clear = () => {
+    output.textContent = "";
+    delete status.dataset.exitCode;
+    setStatus(port === null ? "unavailable" : "ready",
+      port === null ? "terminal.unavailable" : "terminal.cleared");
+  };
+
+  const copyOutput = async () => {
+    const text = output.textContent;
+    if (!text) {
+      setStatus("ready", "terminal.nothingToCopy");
+      return false;
+    }
+    let copied = false;
+    try {
+      copied = await copy(text) === true;
+    } catch {
+      copied = false;
+    }
+    if (destroyed) return false;
+    setStatus(copied ? "ready" : "error", copied ? "terminal.copied" : "terminal.copyFailed");
+    return copied;
+  };
+
+  const handleKeydown = (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault?.();
+      submitInput();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault?.();
+      stepHistory(-1);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault?.();
+      stepHistory(1);
+    }
+  };
+  // Clique de mouse não rouba o foco do campo (padrão do OSK); teclado sim.
+  const keepFocus = (event) => event.preventDefault?.();
+  const handlers = [];
+  const listen = (element, name, handler) => {
+    element.addEventListener(name, handler);
+    handlers.push([element, name, handler]);
+  };
+
+  listen(input, "keydown", handleKeydown);
+  listen(runButton, "mousedown", keepFocus);
+  listen(runButton, "click", submitInput);
+  listen(previousButton, "mousedown", keepFocus);
+  listen(previousButton, "click", () => stepHistory(-1));
+  listen(nextButton, "mousedown", keepFocus);
+  listen(nextButton, "click", () => stepHistory(1));
+  listen(copyButton, "mousedown", keepFocus);
+  listen(copyButton, "click", () => { void copyOutput(); });
+  listen(clearButton, "mousedown", keepFocus);
+  listen(clearButton, "click", clear);
+  for (const button of quickButtons) {
+    listen(button, "mousedown", keepFocus);
+    listen(button, "click", () => { void run(button.dataset.terminalCommand); });
+  }
+
+  if (port === null) setStatus("unavailable", "terminal.unavailable");
+  else setStatus("ready", "terminal.ready");
+  render();
+
+  return Object.freeze({
+    element: section,
+    run,
+    clear,
+    copyOutput,
+    history: () => [...history],
+    focusInput() {
+      input.focus?.({ preventScroll: true });
+    },
+    destroy() {
+      destroyed = true;
+      operation += 1;
+      for (const [element, name, handler] of handlers) {
+        element.removeEventListener(name, handler);
+      }
+      handlers.length = 0;
+      if (section.parentNode) section.parentNode.removeChild(section);
+    },
+  });
+}

@@ -67,9 +67,21 @@ the result.
 2. Verify the image and receipt against `SHA256SUMS`. Confirm the receipt's `source_commit`, two-partition layout, and `physical_write_authorized=false`; confirm the proof reports QEMU USB-UEFI boot success.
 3. Open Rufus and select the exact removable USB you intend to erase. Check its model and capacity carefully.
 4. Select `ordax-owner-usb-dev.img` and write in **DD mode** if prompted. This erases the selected USB.
-5. Boot it from the machine's UEFI boot menu. Secure Boot and physical USB boot are not yet proven; disable Secure Boot for this development test.
+5. Boot it from the machine's UEFI boot menu. Secure Boot and physical USB boot are not yet proven; disable Secure Boot for this development test (see [Secure Boot](#secure-boot)).
 
 Do not flash an image from a failed workflow or without its receipt and QEMU proof. The build and proof use only disposable regular files; no physical device is accessed by CI.
+
+## Secure Boot
+
+The current Owner Development and Portable v2 images are **not signed for Secure Boot**: the pinned systemd-boot and kernel carry no signature the firmware trusts, and no shim or MOK (Machine Owner Key) enrolment is shipped. On a machine with Secure Boot enforcing, the firmware may refuse the USB before any OrdaX code runs (a security-violation message, or the entry never appearing). For this development test, disable Secure Boot in the machine's UEFI/BIOS settings. That is the documented support policy for now; Secure Boot support is explicitly **not claimed** (`secure-boot` stays in `not_claimed_for_mvp` and in the target notebook's `does_not_prove` list in `docs/contracts/hardware-support-matrix.json`).
+
+Once the system is up, `system/surface/runtime/secure_boot_status.py` reports the firmware state read-only from the efivars `SecureBoot`/`SetupMode` variables as `enabled`, `disabled` (including Setup Mode, where signatures are not enforced) or `unknown` (legacy BIOS, missing efivars, unreadable or malformed variable), with pt-BR guidance: disable Secure Boot for the current unsigned image, or enrol the OrdaX key/MOK when one exists. It is fail-soft by contract: it never writes a firmware variable, never enrols a key and never blocks boot (`blocksBoot` is always `false`, and the CLI exits 0 even for `unknown`). Because a Secure Boot refusal happens in firmware before OrdaX starts, this check can only explain the state after a successful boot; it cannot fix a refused one.
+
+Future path, in order, before Secure Boot can be claimed:
+
+1. Ship a shim signed through the Microsoft UEFI CA (shim-review) chain, or an OrdaX key the user enrols as a MOK (MokManager/`mokutil`) or into `db` from Setup Mode.
+2. Sign the bootloader and kernel with that key (`sbsign` or equivalent) in the reproducible image build, and handle `dbx` revocation updates.
+3. Prove boot on physical hardware with Secure Boot enforcing, and only then move `secure-boot` out of the hardware matrix's not-claimed list. No such physical proof exists today.
 
 ## Portable v2 image
 
@@ -78,6 +90,6 @@ The separate Portable v2 raw-disk candidate uses the canonical `ORDAX-ESP` + `OR
 ## Limits
 
 - QEMU/OVMF USB-UEFI boot is proven by CI; physical USB boot is not yet proven.
-- Secure Boot is not proven.
+- Secure Boot is not proven and not claimed: the images are unsigned, so disable Secure Boot for development boot (see [Secure Boot](#secure-boot)).
 - The Owner Development image is an internal candidate, not a trusted Stable update channel or public release.
 - No Creator, legacy physical writer, or automated physical-device write is used.

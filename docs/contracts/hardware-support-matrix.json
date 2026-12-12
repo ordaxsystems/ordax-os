@@ -287,7 +287,9 @@
     },
     {
       "id": "secure-boot",
-      "reason": "canonical Secure Boot is not proven for the MVP"
+      "reason": "current images are not Secure Boot signed (no shim or MOK enrolment shipped), so canonical Secure Boot is not proven for the MVP; documented policy is to disable Secure Boot for development boot, and the fail-soft runtime status check (system/surface/runtime/secure_boot_status.py) reports state without proving Secure Boot support",
+      "support_policy": "disable-secure-boot-for-development-boot",
+      "physical_status": "pending"
     },
     {
       "id": "amd-or-nvidia-accelerated-graphics",

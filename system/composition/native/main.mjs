@@ -167,6 +167,7 @@ import {
   createOwnerIdentitySession,
   createOwnerLocalInstallPort,
   createOwnerSpacesCatalog,
+  createOwnerSystemPorts,
   resolveOwnerDirectIdentity,
 } from "./owner-direct.mjs";
 import { mountSystemOverviewControls } from "../../surface/ui/system-overview-controls.mjs";
@@ -175,6 +176,7 @@ import { mountNativeDesktopSurfaceStateReport } from "../../adapters/native/desk
 import { mountNativeDesktopIntelligenceMcp } from "../../adapters/native/desktop-intelligence-mcp.mjs";
 import { mountSystemTrayQuickPanels } from "../../surface/ui/system-tray-quick-panels.mjs";
 import { mountUpdateControls } from "../../surface/ui/update-controls.mjs";
+import { mountTerminalControls } from "../../surface/ui/terminal-controls.mjs";
 
 async function optionalNativeProbe(label, factory) {
   try {
@@ -1295,6 +1297,27 @@ async function start() {
     recoveryStatus,
     desktopProductRuntimeStatus,
   );
+  // Owner terminal inside the System window extension slot, mounted when
+  // the window first renders (slot is created by the shell on open).
+  const ownerSystemPorts = createOwnerSystemPorts(window);
+  let terminalControls = null;
+  const mountTerminalWhenReady = () => {
+    const slot = root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
+    if (!slot || terminalControls) return;
+    const labels = {
+      "terminal.title": "Terminal", "terminal.description": "Comandos do dono, sem conta. Toque num comando ou digite.",
+      "terminal.outputLabel": "Saída do terminal", "terminal.commonCommands": "Comandos comuns",
+      "terminal.inputLabel": "Comando", "terminal.placeholder": "digite um comando…",
+    };
+    terminalControls = mountTerminalControls(slot, {
+      documentObject: root.ownerDocument,
+      port: ownerSystemPorts?.terminal ?? null,
+      translate: (id) => labels[id] ?? surface.localization.translate(id),
+    });
+  };
+  mountTerminalWhenReady();
+  const terminalObserver = new MutationObserver(mountTerminalWhenReady);
+  terminalObserver.observe(root, { childList: true, subtree: true });
   const updateControls = mountUpdateControls(root, updateWatcher, appActivation, surface);
   const powerControls = mountPowerControls(root, powerActions, surface, updateWatcher);
 

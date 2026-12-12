@@ -59,9 +59,21 @@ class SurfaceRuntimeSourceContractTests(unittest.TestCase):
     def test_native_and_portable_consumers_verify_the_same_surface_builder(self):
         proof = (ROOT / ".github/workflows/portable-v2-qemu-boot-proof.yml").read_text()
         surface = (ROOT / ".github/workflows/independent-surface-runtime.yml").read_text()
+        release = (ROOT / ".github/workflows/dev-base-channel.yml").read_text()
         self.assertIn("uses: ./.github/actions/prepare-verified-surface", proof)
-        self.assertIn("bootstrap/surface-runtime/build.py verify", surface)
-        self.assertIn("The OS release pipeline and Independent Surface proof share the canonical producer", surface)
+        # Both producer workflows build and verify through the one canonical
+        # builder; assert that mechanism, not a comment describing it (the
+        # no-barriers wave reworded the comment and this test went red while
+        # the contract itself never changed).
+        for workflow in (surface, release):
+            self.assertIn("bootstrap/surface-runtime/build.py build", workflow)
+            self.assertIn("bootstrap/surface-runtime/build.py verify", workflow)
+        # Sharing the producer means sharing the exact concurrency group, so
+        # the release pipeline and the Independent Surface proof serialize on
+        # main instead of compiling the same EROFS twice in parallel.
+        group = "group: ordax-surface-producer-${{ github.event.pull_request.number || github.ref }}"
+        self.assertIn(group, surface)
+        self.assertIn(group, release)
         self.assertFalse((ROOT / ".github/workflows/creator-owner-dev-git.yml").exists())
 
 
