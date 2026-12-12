@@ -41,3 +41,7 @@ bootstrap/recovery/entrypoint text eol=lf
 
 # External package proof hashes payload bytes; keep its fixture stable on Windows and Linux.
 tests/fixtures/external-app/external-hello/index.mjs text eol=lf
+
+# Patch payloads carry upstream context bytes (space+tab, blank context);
+# whitespace checks must not flag the payload itself.
+*.patch whitespace=-trailing-space,-space-before-tab
