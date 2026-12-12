@@ -150,8 +150,13 @@ def preflight(cache: Path) -> None:
             buildroot = base["buildroot"]
             tree = builder.safe_unpack(archive, work, buildroot["version"])
             build_dir = work / "build"
+            # BR2_EXTERNAL is load-bearing: without it Kconfig does not know
+            # the vendored ordax-* packages and silently drops their symbols
+            # from the resolved .config (run 48985751898). build.py passes
+            # the same external tree when it resolves the real build.
             builder.run([
                 "make", "-C", str(tree), f"O={build_dir}",
+                f"BR2_EXTERNAL={HERE / 'external'}",
                 f"BR2_DEFCONFIG={BASE_CONFIG}", "defconfig",
             ])
             verify_resolved(build_dir / ".config")

@@ -610,6 +610,27 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
         ):
             self.assertRegex(module.kernel_version(), r"^\d+\.\d+\.\d+$")
 
+    def test_every_surface_defconfig_resolution_loads_vendored_external(self):
+        # Run 48985751898: prepare_config preflight resolved the defconfig
+        # without BR2_EXTERNAL, so Kconfig silently dropped every vendored
+        # ordax-* symbol and the image build died before compiling. Every
+        # make-defconfig site for the Surface must load the external tree.
+        for relative in (
+            "bootstrap/surface-runtime/build.py",
+            "bootstrap/surface-runtime/prepare_config.py",
+        ):
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            self.assertIn("BR2_EXTERNAL=", text, relative)
+            self.assertIn("'external'", text, relative)
+        prepare = (ROOT / "bootstrap/surface-runtime/prepare_config.py").read_text(
+            encoding="utf-8"
+        )
+        preflight = prepare.split("def preflight", 1)[1]
+        self.assertLess(
+            preflight.index("BR2_EXTERNAL="),
+            preflight.index('"defconfig"'),
+        )
+
     def test_profile_selects_full_graphical_parity_without_package_manager(self):
         text = CONFIG_PATH.read_text(encoding="utf-8")
         for marker in (
