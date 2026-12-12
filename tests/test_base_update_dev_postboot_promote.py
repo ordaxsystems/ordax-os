@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -83,6 +84,257 @@ class DevelopmentPostbootPromotionTests(unittest.TestCase):
             "candidate slot already equals known-good slot",
         ):
             promotion._derive_previous_slot(layout, "a")
+
+
+RELEASE_SHA = "a" * 40
+SOURCE_SHA = "b" * 40
+CANDIDATE_LAYOUT = {
+    "layout": "ab",
+    "stage_active_slot": "a",
+    "active_slot": "a",
+    "recovery_slot": "a",
+    "candidate_entry_present": True,
+    "candidate_slot": "b",
+    "candidate_release_sha": RELEASE_SHA,
+}
+PROMOTED_LAYOUT = {
+    "layout": "ab",
+    "active_slot": "b",
+    "recovery_slot": "a",
+    "candidate_entry_present": False,
+}
+MOUNT_RECORD = {
+    "root": "/",
+    "filesystem": "vfat",
+    "source": "/dev/sda1",
+    "options": {"rw", "nosuid", "nodev", "noexec"},
+}
+PROMOTION_RESULT = {
+    "promoted": True,
+    "active_slot": "b",
+    "recovery_slot": "a",
+    "reboot_requested": False,
+    "candidate_entry_removed": True,
+    "active_slot_record_written": True,
+    "boot_refresh_marker_status": "cleared",
+}
+
+
+class PostbootPromotionErrorContractTests(unittest.TestCase):
+    """promote_running_candidate() must only raise PostbootPromotionError.
+
+    The CLI catches exactly that named type (plus NotCandidateBoot); mount,
+    mountinfo and layout failures from the esp_readonly/esp_layout helpers
+    and Git evidence failures from dev_channel used to leak their own error
+    types past the promotion border — the final unmount failure even leaked
+    after the promotion had already committed.
+    """
+
+    def _attempt(self, extra_patches, *, owner=False, setup=None):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "cmdline").write_text(
+            f"quiet ordax.base_candidate={RELEASE_SHA} ordax.base_slot=b"
+        )
+        for name in ("boot-id", "healthy"):
+            (tmp / name).write_text("x")
+        if setup is not None:
+            setup(tmp)
+        patches = [
+            patch.object(
+                promotion._promote, "parse_cmdline",
+                return_value={"release_sha": RELEASE_SHA, "slot": "b"},
+            ),
+            patch.object(
+                promotion._readonly, "readonly_preflight",
+                return_value={
+                    "layout": dict(CANDIDATE_LAYOUT),
+                    "esp_device": "/dev/sda1",
+                },
+            ),
+            patch.object(
+                promotion._promote, "evaluate_health",
+                return_value={"boot_id": "boot-1"},
+            ),
+            patch.object(promotion._promote, "load_json", return_value={}),
+            patch.object(
+                promotion._discovery, "discover_esp",
+                return_value={"esp_device": "/dev/sda1"},
+            ),
+            *extra_patches,
+        ]
+        kwargs = {}
+        if owner:
+            kwargs = {
+                "owner_worktree": Path("."),
+                "requested_source_sha": SOURCE_SHA,
+            }
+        for item in patches:
+            item.__enter__()
+        try:
+            return promotion.promote_running_candidate(
+                root_source=tmp,
+                esp_mount_root=tmp / "esp",
+                state_root=tmp,
+                cmdline_file=tmp / "cmdline",
+                boot_id_file=tmp / "boot-id",
+                base_heartbeat_file=tmp / "hb",
+                surface_heartbeat_file=tmp / "hs",
+                healthy_sha_file=tmp / "healthy",
+                source_sha=SOURCE_SHA,
+                expected_release_sha=RELEASE_SHA,
+                **kwargs,
+            )
+        finally:
+            for item in reversed(patches):
+                item.__exit__(None, None, None)
+
+    def test_mount_failure_is_named(self):
+        with self.assertRaisesRegex(
+            promotion.PostbootPromotionError, "mount command failed"
+        ):
+            self._attempt([
+                patch.object(
+                    promotion._readonly, "_run_mount_command",
+                    side_effect=promotion._readonly.EspReadonlyPreflightError(
+                        "mount command failed"
+                    ),
+                ),
+            ])
+
+    def test_mount_record_failure_is_named(self):
+        with self.assertRaisesRegex(
+            promotion.PostbootPromotionError, "mountinfo is unavailable"
+        ):
+            self._attempt([
+                patch.object(
+                    promotion._readonly, "_run_mount_command", return_value=None
+                ),
+                patch.object(
+                    promotion._readonly, "_mount_record",
+                    side_effect=promotion._readonly.EspReadonlyPreflightError(
+                        "mountinfo is unavailable"
+                    ),
+                ),
+            ])
+
+    def test_inspect_layout_failure_is_named(self):
+        with self.assertRaisesRegex(
+            promotion.PostbootPromotionError, "ESP root is unavailable"
+        ):
+            self._attempt([
+                patch.object(
+                    promotion._readonly, "_run_mount_command", return_value=None
+                ),
+                patch.object(
+                    promotion._readonly, "_mount_record",
+                    return_value=dict(MOUNT_RECORD),
+                ),
+                patch.object(
+                    promotion._layout, "inspect_layout",
+                    side_effect=promotion._layout.EspLayoutError(
+                        "ESP root is unavailable"
+                    ),
+                ),
+            ])
+
+    def test_final_unmount_failure_is_named(self):
+        def flaky_mount(argv, label):
+            if label == "ESP unmount":
+                raise promotion._readonly.EspReadonlyPreflightError(
+                    "ESP unmount command failed"
+                )
+
+        with self.assertRaisesRegex(
+            promotion.PostbootPromotionError, "ESP unmount command failed"
+        ):
+            self._attempt([
+                patch.object(
+                    promotion._readonly, "_run_mount_command",
+                    side_effect=flaky_mount,
+                ),
+                patch.object(
+                    promotion._readonly, "_mount_record",
+                    return_value=dict(MOUNT_RECORD),
+                ),
+                patch.object(
+                    promotion._layout, "inspect_layout",
+                    return_value=dict(CANDIDATE_LAYOUT),
+                ),
+                patch.object(
+                    promotion._promote, "promote",
+                    return_value=dict(PROMOTION_RESULT),
+                ),
+            ])
+
+    def test_owner_git_revalidation_failure_is_named(self):
+        with self.assertRaisesRegex(
+            promotion.PostbootPromotionError, "git evidence unavailable"
+        ):
+            self._attempt(
+                [
+                    patch.object(
+                        promotion, "_owner_source_proof",
+                        return_value=lambda release, source: True,
+                    ),
+                    patch.object(
+                        promotion._channel, "_git_bytes",
+                        side_effect=promotion._channel.DevBaseChannelError(
+                            "git evidence unavailable"
+                        ),
+                    ),
+                    patch.object(
+                        promotion._readonly, "_run_mount_command",
+                        return_value=None,
+                    ),
+                    patch.object(
+                        promotion._readonly, "_mount_record",
+                        return_value=dict(MOUNT_RECORD),
+                    ),
+                    patch.object(
+                        promotion._layout, "inspect_layout",
+                        return_value=dict(CANDIDATE_LAYOUT),
+                    ),
+                ],
+                owner=True,
+                setup=lambda tmp: (tmp / "boot-refresh-required").write_text(
+                    SOURCE_SHA
+                ),
+            )
+
+    def test_successful_promotion_still_commits(self):
+        result = self._attempt([
+            patch.object(
+                promotion._readonly, "readonly_preflight",
+                side_effect=[
+                    {
+                        "layout": dict(CANDIDATE_LAYOUT),
+                        "esp_device": "/dev/sda1",
+                    },
+                    {
+                        "layout": dict(PROMOTED_LAYOUT),
+                        "esp_device": "/dev/sda1",
+                    },
+                ],
+            ),
+            patch.object(
+                promotion._readonly, "_run_mount_command", return_value=None
+            ),
+            patch.object(
+                promotion._readonly, "_mount_record",
+                side_effect=[dict(MOUNT_RECORD), None],
+            ),
+            patch.object(
+                promotion._layout, "inspect_layout",
+                return_value=dict(CANDIDATE_LAYOUT),
+            ),
+            patch.object(
+                promotion._promote, "promote",
+                return_value=dict(PROMOTION_RESULT),
+            ),
+        ])
+        self.assertEqual(result["status"], "promoted")
+        self.assertTrue(result["postflight_verified"])
+        self.assertTrue(result["mount_released"])
 
 
 if __name__ == "__main__":

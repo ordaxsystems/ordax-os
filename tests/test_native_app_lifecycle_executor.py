@@ -136,7 +136,7 @@ class NativeAppLifecycleExecutorTests(unittest.TestCase):
                 root=str(self.cache),
             )
 
-    def install_runner(self, operation: str = "install"):
+    def install_runner(self, operation: str = "install", slot_override: str | None = None):
         calls = []
         status_reads = 0
 
@@ -160,7 +160,7 @@ class NativeAppLifecycleExecutorTests(unittest.TestCase):
             if command == "stage-v2":
                 self.assertEqual(Path(argv[argv.index("--package") + 1]).name, "notes.zip")
                 self.assertEqual(Path(argv[argv.index("--compatibility") + 1]).name, "notes.compatibility.json")
-                slot = self.slot_root / "notes" / "versions" / "0.4.3" / COMMIT
+                slot = slot_override if slot_override is not None else self.slot_root / "notes" / "versions" / "0.4.3" / COMMIT
                 return Result(
                     "\n".join([
                         "RUNTIME_COMPONENT_RELEASE_V2_STAGED=YES",
@@ -255,6 +255,54 @@ class NativeAppLifecycleExecutorTests(unittest.TestCase):
         self.assertFalse(result["appDataTouched"])
         self.assertFalse(result["artifactCachePurged"])
         self.assertEqual(result["revision"], 3)
+
+    def test_staged_slot_outside_canonical_root_is_refused_before_verify_or_arm(self) -> None:
+        self.cache_all()
+        bad_slots = [
+            str(self.root / "evil-outside-root" / "notes" / "0.4.3"),
+            str(self.slot_root / "notes" / ".." / ".." / "evil"),
+            str(self.slot_root),
+            "notes/versions/0.4.3",
+            "",
+        ]
+        for bad in bad_slots:
+            with self.subTest(slot=bad):
+                calls, runner = self.install_runner(slot_override=bad)
+                with self.assertRaisesRegex(
+                    lifecycle.NativeAppLifecycleError,
+                    "stage-v2 did not return canonical slot",
+                ):
+                    lifecycle.execute_offline_lifecycle_plan(
+                        self.plan(),
+                        artifact_root=str(self.cache),
+                        channel_bin=self.channel,
+                        trust_path=str(self.trust),
+                        slot_root=str(self.slot_root),
+                        watermark_path=str(self.watermark),
+                        runner=runner,
+                    )
+                commands = [argv[1] for argv, _kwargs in calls]
+                self.assertNotIn("verify-slot-v2", commands)
+                self.assertNotIn("arm-pending", commands)
+
+    def test_staged_slot_with_dotdot_staying_inside_root_is_canonicalized(self) -> None:
+        self.cache_all()
+        messy = str(self.slot_root / "notes" / "versions" / ".." / "versions" / "0.4.3" / COMMIT)
+        calls, runner = self.install_runner(slot_override=messy)
+        result = lifecycle.execute_offline_lifecycle_plan(
+            self.plan(),
+            artifact_root=str(self.cache),
+            channel_bin=self.channel,
+            trust_path=str(self.trust),
+            slot_root=str(self.slot_root),
+            watermark_path=str(self.watermark),
+            runner=runner,
+        )
+        self.assertEqual(result["state"], "pending-health")
+        expected = str(self.slot_root / "notes" / "versions" / "0.4.3" / COMMIT)
+        for argv, _kwargs in calls:
+            if argv[1] in ("verify-slot-v2", "arm-pending"):
+                self.assertEqual(argv[argv.index("--slot") + 1], expected)
 
     def test_update_has_same_nonactivating_stage_boundary(self) -> None:
         self.cache_all()

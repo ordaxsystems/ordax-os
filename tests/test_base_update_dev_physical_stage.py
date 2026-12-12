@@ -3,15 +3,190 @@
 
 from __future__ import annotations
 
+import hashlib
+import importlib.util
 import json
 from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "system/services/base-update/dev_physical_stage.py"
 CONTRACT = json.loads(
     (ROOT / "docs/contracts/base-update.json").read_text(encoding="utf-8")
 )
+
+SOURCE_COMMIT = "a" * 40
+BASE_LAYOUT = {
+    "candidate_entry_present": False,
+    "candidate_release_sha": None,
+    "candidate_slot": None,
+    "stage_active_slot": "a",
+    "active_slot": "a",
+    "recovery_slot": "b",
+    "layout": "ab",
+}
+IDEM_LAYOUT = {
+    **BASE_LAYOUT,
+    "candidate_entry_present": True,
+    "candidate_release_sha": SOURCE_COMMIT,
+    "candidate_slot": "b",
+}
+
+
+def _load_helper():
+    spec = importlib.util.spec_from_file_location(
+        "ordax_test_dev_physical_stage", HELPER
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PhysicalStageErrorContractTests(unittest.TestCase):
+    """physical_stage() must only ever raise PhysicalDevStageError.
+
+    The CLI catches exactly that type; mount/layout/mountinfo failures from
+    the esp_readonly/esp_layout helpers used to leak their own error types
+    and crash the CLI with a traceback instead of a named stage failure.
+    """
+
+    def setUp(self):
+        self.ps = _load_helper()
+        self.manifest = {
+            "kernel": {"sha256": "k" * 64},
+            "initramfs": {"sha256": "i" * 64},
+        }
+        channel = self.ps._dev_stage._channel
+        self._patches = [
+            mock.patch.object(
+                channel, "verify_materialized", return_value=self.manifest
+            ),
+            mock.patch.object(
+                channel, "verify_versioned_rootfs", return_value=None
+            ),
+            mock.patch.object(
+                self.ps._discovery,
+                "discover_esp",
+                return_value={"esp_device": "/dev/sdz2"},
+            ),
+        ]
+        for patcher in self._patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _stage(self, **overrides):
+        kwargs = {
+            "repo_root": ROOT,
+            "root_source": Path("/dev/sdz3"),
+            "candidate_root": Path("/tmp/candidate"),
+            "version_root": Path("/tmp/version"),
+            "source_commit": SOURCE_COMMIT,
+            "mount_root": Path("/tmp/esp-mount"),
+        }
+        kwargs.update(overrides)
+        return self.ps.physical_stage(**kwargs)
+
+    def _preflight(self, layout):
+        return mock.patch.object(
+            self.ps._readonly,
+            "readonly_preflight",
+            return_value={"layout": layout, "esp_device": "/dev/sdz2"},
+        )
+
+    def test_idempotence_mount_failure_is_named_stage_error(self):
+        def fail(argv, label):
+            raise self.ps._readonly.EspReadonlyPreflightError(
+                f"{label} command failed"
+            )
+
+        with self._preflight(IDEM_LAYOUT), mock.patch.object(
+            self.ps._readonly, "_run_mount_command", side_effect=fail
+        ):
+            with self.assertRaises(self.ps.PhysicalDevStageError):
+                self._stage()
+
+    def test_idempotence_layout_failure_is_named_stage_error(self):
+        def bad_layout(mount_root):
+            raise self.ps._layout.EspLayoutError("ESP layout is unreadable")
+
+        with self._preflight(IDEM_LAYOUT), mock.patch.object(
+            self.ps._readonly, "_run_mount_command", return_value=None
+        ), mock.patch.object(
+            self.ps._layout, "inspect_layout", side_effect=bad_layout
+        ):
+            with self.assertRaises(self.ps.PhysicalDevStageError):
+                self._stage()
+
+    def test_final_unmount_failure_is_named_stage_error(self):
+        state = {"mounted": False}
+
+        def mount_command(argv, label):
+            if label == "ESP unmount":
+                raise self.ps._readonly.EspReadonlyPreflightError(
+                    "ESP unmount command failed"
+                )
+            state["mounted"] = True
+
+        def record(mountinfo, mount_root):
+            if not state["mounted"]:
+                return None
+            return {
+                "root": "/",
+                "filesystem": "vfat",
+                "source": "/dev/sdz2",
+                "options": {"rw", "nosuid", "nodev", "noexec"},
+            }
+
+        layouts = iter([BASE_LAYOUT, IDEM_LAYOUT])
+        with self._preflight(BASE_LAYOUT), mock.patch.object(
+            self.ps._readonly, "_run_mount_command", side_effect=mount_command
+        ), mock.patch.object(
+            self.ps._readonly, "_mount_record", side_effect=record
+        ), mock.patch.object(
+            self.ps._layout,
+            "inspect_layout",
+            side_effect=lambda mount_root: next(layouts),
+        ), mock.patch.object(
+            self.ps._dev_stage,
+            "stage_ready_candidate",
+            return_value={"activation_ready": True},
+        ):
+            with self.assertRaises(self.ps.PhysicalDevStageError) as caught:
+                self._stage()
+        self.assertIn("unmount", str(caught.exception))
+
+    def test_idempotent_success_still_returns_already_staged(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            mount_root = Path(temporary)
+            kernel = mount_root / "ordax/base/b/vmlinuz"
+            initramfs = mount_root / "ordax/base/b/initrd.gz"
+            kernel.parent.mkdir(parents=True)
+            kernel.write_bytes(b"kernel-bytes")
+            initramfs.write_bytes(b"initramfs-bytes")
+            self.manifest = {
+                "kernel": {
+                    "sha256": hashlib.sha256(b"kernel-bytes").hexdigest()
+                },
+                "initramfs": {
+                    "sha256": hashlib.sha256(b"initramfs-bytes").hexdigest()
+                },
+            }
+            channel = self.ps._dev_stage._channel
+            with self._preflight(IDEM_LAYOUT), mock.patch.object(
+                channel, "verify_materialized", return_value=self.manifest
+            ), mock.patch.object(
+                self.ps._readonly, "_run_mount_command", return_value=None
+            ), mock.patch.object(
+                self.ps._readonly, "_mount_record", return_value=None
+            ), mock.patch.object(
+                self.ps._layout, "inspect_layout", return_value=IDEM_LAYOUT
+            ):
+                result = self._stage(mount_root=mount_root)
+        self.assertEqual(result["status"], "already-staged")
+        self.assertTrue(result["idempotent"])
+        self.assertTrue(result["mount_released"])
 
 
 class PhysicalDevelopmentStageBoundaryTests(unittest.TestCase):

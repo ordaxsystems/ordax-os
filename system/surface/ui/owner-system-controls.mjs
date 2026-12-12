@@ -499,8 +499,32 @@ export function mountOwnerSystemControls(container, {
     const routines = card("routines", "ownerSystem.routines");
     if (!ports?.routines) unavailable(routines);
     else {
+      // Toggle state lives with the card, not in a render closure: each
+      // click flips the latest intended state and the upserts for one
+      // routine run in click order. Reading `enabled` from the rendered
+      // row made a fast second click (OSK/touch double-tap) re-send the
+      // same value — two clicks on a toggle must cancel out — and two
+      // writes racing to the threaded host could land in either order.
+      let lastRoutines = [];
+      const toggleState = new Map();
+      const toggleEntry = (routine) => {
+        let entry = toggleState.get(routine.id);
+        if (!entry) {
+          entry = { enabled: routine.enabled !== false, pending: 0, chain: Promise.resolve() };
+          toggleState.set(routine.id, entry);
+        }
+        return entry;
+      };
       const show = (r) => {
         const list = r?.routines ?? [];
+        lastRoutines = list;
+        // Server truth re-seeds the intended state only while no toggle
+        // for that routine is in flight; a refresh must not clobber a
+        // click the host has not answered yet.
+        for (const routine of list) {
+          const entry = toggleEntry(routine);
+          if (!entry.pending) entry.enabled = routine.enabled !== false;
+        }
         routines.status.textContent = list.length ? "" : t("ownerSystem.routinesEmpty");
         items(routines, list.map((routine) => {
           // The host records last_run_date/last_result on every run; surface
@@ -518,9 +542,22 @@ export function mountOwnerSystemControls(container, {
           toggle.textContent = t(routine.enabled === false ? "ownerSystem.routineResume" : "ownerSystem.routinePause");
           toggle.dataset.ownerAction = "routine-toggle";
           toggle.dataset.ownerId = routine.id;
-          const toggleHandler = () => void run(routines,
-            () => ports.routines.upsert({ ...routine, enabled: routine.enabled === false }),
-            () => run(routines, () => ports.routines.list(), show));
+          const toggleHandler = () => {
+            const entry = toggleEntry(routine);
+            entry.enabled = !entry.enabled;
+            const target = entry.enabled;
+            entry.pending += 1;
+            entry.chain = entry.chain.then(async () => {
+              let landed = false;
+              await run(routines,
+                () => ports.routines.upsert({ ...routine, enabled: target }),
+                () => { landed = true; return run(routines, () => ports.routines.list(), show); });
+              // A failed write never happened: roll the intended state
+              // back unless a later click already superseded this one.
+              if (!landed && entry.enabled === target) entry.enabled = !target;
+              entry.pending -= 1;
+            });
+          };
           toggle.addEventListener("click", toggleHandler);
           cleanups.push(() => toggle.removeEventListener("click", toggleHandler));
           row.push(toggle);
@@ -570,6 +607,40 @@ export function mountOwnerSystemControls(container, {
             routines.status.textContent = summary;
           });
         }));
+      // The host keeps an audit history of every run (action "history");
+      // without this wiring it was readable only over the API, never on
+      // screen. The button toggles between the history and the routine
+      // list. No history method on the port (older host) = no button,
+      // never a faked history.
+      if (typeof ports.routines.history === "function") {
+        let showingHistory = false;
+        const showHistory = (r) => {
+          const entries = [...(r?.entries ?? [])].reverse();
+          const names = new Map(lastRoutines.map((routine) => [routine.id, routine.name ?? routine.id]));
+          routines.status.textContent = entries.length
+            ? t("ownerSystem.routineHistoryCount", { count: entries.length })
+            : t("ownerSystem.routineHistoryEmpty");
+          items(routines, entries.map((entry) => {
+            const result = entry?.result ?? {};
+            const verdict = result.ok
+              ? t("ownerSystem.routineHistoryOk")
+              : t("ownerSystem.routineHistoryFailed", {
+                reason: result.reason ?? (result.exit != null ? `exit ${result.exit}` : "?"),
+              });
+            return `${entry?.at ?? entry?.date ?? ""} \u00b7 ${names.get(entry?.id) ?? entry?.id ?? "?"} \u00b7 ${verdict}`;
+          }));
+        };
+        const historyButton = button(routines.actions, "ownerSystem.routineHistory", { ownerAction: "routine-history" }, () => {
+          if (showingHistory) {
+            showingHistory = false;
+            historyButton.textContent = t("ownerSystem.routineHistory");
+            return run(routines, () => ports.routines.list(), show);
+          }
+          showingHistory = true;
+          historyButton.textContent = t("ownerSystem.routineHistoryBack");
+          return run(routines, () => ports.routines.history(), showHistory);
+        });
+      }
       void run(routines, () => ports.routines.list(), show);
     }
   }

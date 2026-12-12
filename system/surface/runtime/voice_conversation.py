@@ -58,6 +58,36 @@ class VoiceError(ValueError):
         self.reason = reason
 
 
+# The OS ships five locales; these are the voice languages they map to.
+VOICE_LANGUAGES = ("pt", "en", "es", "de", "fr")
+
+# espeak voice per language (Portuguese keeps its Brazilian voice).
+ESPEAK_VOICES = {"pt": "pt-br", "en": "en", "es": "es", "de": "de", "fr": "fr"}
+
+
+def voice_language(*candidates):
+    """First candidate naming a shipped voice language, else None.
+
+    Accepts BCP-47 (``es-ES``) or a bare code (``es``); non-strings, empty
+    strings and unshipped languages are skipped so resolution falls
+    through to the next source instead of handing whisper/espeak a code
+    they reject (whisper wants ``es``, never ``es-ES``).
+    """
+    for candidate in candidates:
+        if not isinstance(candidate, str):
+            continue
+        primary = candidate.strip().replace("_", "-").split("-", 1)[0].lower()
+        if primary in VOICE_LANGUAGES:
+            return primary
+    return None
+
+
+def resolve_voice_language(payload_language=None, locale=None):
+    """Owner's voice language: payload > owner locale > operator env > pt."""
+    return voice_language(
+        payload_language, locale, os.environ.get("ORDAX_WHISPER_LANGUAGE")) or "pt"
+
+
 # whisper.cpp non-speech annotations, bracketed/parenthesized/starred:
 # "[BLANK_AUDIO]", "[ Silence ]", "(silence)", "[Music]", "*inaudible*".
 _NON_SPEECH_ANNOTATION = re.compile(
@@ -143,9 +173,48 @@ def _state_binary(state_root, name):
 
 def _whisper_language(locale=None):
     """UI locale (pt-BR) -> whisper language (pt); env wins, junk -> pt."""
-    raw = os.environ.get("ORDAX_WHISPER_LANGUAGE") or locale or "pt"
-    lang = str(raw).strip().lower().replace("_", "-").split("-")[0]
-    return lang if lang.isalpha() and 2 <= len(lang) <= 3 else "pt"
+    return voice_language(os.environ.get("ORDAX_WHISPER_LANGUAGE"), locale) or "pt"
+
+
+def _piper_voice_language(path):
+    """Language a dropped piper voice speaks: the sibling .onnx.json
+    config's language code is authoritative, the standard
+    "<lang>_<REGION>-<name>-<quality>.onnx" filename is the fallback.
+    Mirrors owner_voice.piper_voice_language for the state-dir layout."""
+    config = str(path) + ".json"
+    if os.path.isfile(config):
+        try:
+            with open(config, encoding="utf-8") as handle:
+                data = json.load(handle)
+            code = voice_language((data.get("language") or {}).get("code"))
+            if code:
+                return code
+        except (OSError, ValueError):
+            pass
+    return voice_language(os.path.basename(str(path)).split("-", 1)[0])
+
+
+def _select_piper_model(state_root, language):
+    """The dropped *.onnx voice for `language`, or the first one when no
+    language is named. A language with no matching voice yields None:
+    piper would read the text with the wrong phonemes, so the caller
+    falls back to espeak (which takes a voice per language) instead."""
+    directory = _voice_dir(state_root)
+    if not directory or not os.path.isdir(directory):
+        return None
+    voices = sorted(name for name in os.listdir(directory)
+                    if name.endswith(".onnx")
+                    and os.path.isfile(os.path.join(directory, name)))
+    if not voices:
+        return None
+    wanted = voice_language(language)
+    if wanted is None:
+        return os.path.join(directory, voices[0])
+    for name in voices:
+        candidate = os.path.join(directory, name)
+        if _piper_voice_language(candidate) == wanted:
+            return candidate
+    return None
 
 
 def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None,
@@ -249,40 +318,52 @@ def ask_llama(text, *, opener=None, locale=None):
     return answer[:MAX_TEXT_CHARS], model
 
 
-def speak(text, *, runner=None, state_root=None):
-    """Return (wav_bytes, engine) or (None, reason). Never raises."""
+def speak(text, *, runner=None, state_root=None, language=None):
+    """Return (wav_bytes, engine) or (None, reason). Never raises.
+
+    Engines are tried in order -- piper first, espeak as its fallback:
+    a configured piper that fails to run (or writes an empty wav) must
+    not silence the answer while a working espeak exists, and an empty
+    wav is never a successful utterance. The piper voice is the one
+    selected for `language` among the dropped voices; espeak takes the
+    voice of the same language from ESPEAK_VOICES.
+    """
     runner = runner or subprocess.run
     piper = _which("ORDAX_PIPER_BIN", "piper") or _state_binary(state_root, "piper")
     piper_model = (os.environ.get("ORDAX_PIPER_MODEL")
-                   or _first_file(_voice_dir(state_root), ("*.onnx",)))
-    if piper_model and not os.path.isfile(piper_model + ".json"):
-        piper_model = None  # piper cannot load a voice without its config
+                   or _select_piper_model(state_root, language))
     espeak = _which("ORDAX_ESPEAK_BIN", "espeak", "espeak-ng")
+    espeak_voice = (os.environ.get("ORDAX_ESPEAK_VOICE")
+                    or ESPEAK_VOICES[voice_language(language) or "pt"])
+    attempts = []
+    if piper and piper_model and os.path.isfile(piper_model):
+        attempts.append(("piper", [piper, "--model", piper_model,
+                                   "--output_file", "{wav}"]))
+    if espeak:
+        # Text via stdin, never argv: an answer starting with
+        # "-" would be parsed as an espeak option.
+        attempts.append(("espeak-ng", [espeak, "-v", espeak_voice,
+                                       "-w", "{wav}", "--stdin"]))
+    if not attempts:
+        return None, "tts-unavailable"
     try:
         with tempfile.TemporaryDirectory(prefix="ordax-speak-") as tmp:
             wav = os.path.join(tmp, "answer.wav")
-            if piper and piper_model and os.path.isfile(piper_model):
-                result = runner([piper, "--model", piper_model, "--output_file", wav],
-                                input=text, capture_output=True, text=True,
-                                errors="replace", timeout=60, check=False)
-                engine = "piper"
-            elif espeak:
-                # Text via stdin, never argv: an answer starting with
-                # "-" would be parsed as an espeak option.
-                result = runner([espeak, "-v", os.environ.get("ORDAX_ESPEAK_VOICE", "pt-br"),
-                                 "-w", wav, "--stdin"],
-                                input=text, capture_output=True, text=True,
-                                errors="replace",
-                                timeout=60, check=False)
-                engine = "espeak-ng"
-            else:
-                return None, "tts-unavailable"
-            if result.returncode != 0 or not os.path.isfile(wav):
-                return None, "tts-failed"
-            if os.path.getsize(wav) > MAX_SPEAK_BYTES:
-                return None, "tts-failed"
-            with open(wav, "rb") as handle:
-                return handle.read(), engine
+            for engine, template in attempts:
+                argv = [wav if part == "{wav}" else part for part in template]
+                try:
+                    result = runner(argv, input=text, capture_output=True,
+                                    text=True, errors="replace",
+                                    timeout=60, check=False)
+                except (OSError, subprocess.TimeoutExpired):
+                    continue
+                if result.returncode != 0 or not os.path.isfile(wav):
+                    continue
+                if os.path.getsize(wav) == 0 or os.path.getsize(wav) > MAX_SPEAK_BYTES:
+                    continue
+                with open(wav, "rb") as handle:
+                    return handle.read(), engine
+            return None, "tts-failed"
     except (OSError, subprocess.TimeoutExpired):
         return None, "tts-failed"
 
@@ -311,8 +392,16 @@ def voice_conversation(payload, *, transcriber=None, asker=None, speaker=None,
             transcript = transcribe(audio, payload.get("mimeType") or "audio/wav",
                                     state_root=state_root, locale=locale)
     answer, model = (asker or ask_llama)(transcript)
-    audio_out, engine_or_reason = (speaker(answer) if speaker
-                                   else speak(answer, state_root=state_root))
+    if speaker is not None:
+        audio_out, engine_or_reason = speaker(answer)
+    else:
+        # One resolution for the spoken answer: the payload's language,
+        # then the owner's locale, then the operator env, then pt.
+        language = resolve_voice_language(
+            payload.get("language"),
+            payload.get("locale") if isinstance(payload.get("locale"), str) else None)
+        audio_out, engine_or_reason = speak(answer, state_root=state_root,
+                                            language=language)
     return {
         "schema": SCHEMA,
         "transcript": transcript,

@@ -4,6 +4,13 @@
 Promotion is fail-closed. The known-good current entry remains untouched unless
 cmdline identity, base heartbeat, Git release identity, Surface health and
 current boot identity all agree.
+
+Every failure of this module is reported as PromotionError: helpers owned by
+activate.py and the filesystem calls below are translated at this border, so
+callers never see a raw ActivateError/OSError. Staging temporaries carry a
+unique per-attempt suffix (pid + random token), so a leftover from an
+interrupted attempt can never collide with a later promotion that reuses
+the same pid.
 """
 
 from __future__ import annotations
@@ -14,6 +21,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import sys
 from typing import Callable
@@ -195,10 +203,13 @@ def validate_candidate_entry(
     release_sha: str,
     candidate_slot: str,
 ) -> None:
-    values = _activate.read_entry(candidate)
-    linux = _activate.single(values, "linux")
-    initrd = _activate.single(values, "initrd")
-    options = set(_activate.single(values, "options").split())
+    try:
+        values = _activate.read_entry(candidate)
+        linux = _activate.single(values, "linux")
+        initrd = _activate.single(values, "initrd")
+        options = set(_activate.single(values, "options").split())
+    except _activate.ActivateError as exc:
+        raise PromotionError(str(exc)) from exc
     if linux != f"/ordax/base/{candidate_slot}/vmlinuz":
         raise PromotionError("candidate kernel target does not match healthy slot")
     if initrd != f"/ordax/base/{candidate_slot}/initrd.gz":
@@ -244,6 +255,20 @@ def fsync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
+def _temporary_sibling(target: Path, tag: str) -> Path:
+    """Unique staging name for one attempt.
+
+    A pid-only name collides with the leftover of an interrupted attempt
+    whenever a later process reuses that pid (common across reboots of the
+    stick), failing an otherwise healthy promotion on O_EXCL. The random
+    suffix makes every attempt's staging distinct; a leftover is inert and
+    is never another attempt's staging file.
+    """
+    return target.with_name(
+        f".{target.name}.ordax-{tag}-{os.getpid()}-{secrets.token_hex(8)}"
+    )
+
+
 def atomic_replace_regular(root: Path, relative: Path, payload: bytes) -> None:
     target = root / relative
     try:
@@ -253,7 +278,7 @@ def atomic_replace_regular(root: Path, relative: Path, payload: bytes) -> None:
     if stat.S_ISLNK(existing.st_mode) or not stat.S_ISREG(existing.st_mode):
         raise PromotionError(f"protected boot entry is unsafe: {relative.name}")
 
-    temporary = target.with_name(f".{target.name}.ordax-promote-{os.getpid()}")
+    temporary = _temporary_sibling(target, "promote")
     flags = (
         os.O_WRONLY
         | os.O_CREAT
@@ -275,12 +300,20 @@ def atomic_replace_regular(root: Path, relative: Path, payload: bytes) -> None:
             os.close(descriptor)
         os.replace(temporary, target)
         fsync_directory(target.parent)
-    except Exception:
+    except PromotionError:
         try:
             temporary.unlink()
         except OSError:
             pass
         raise
+    except OSError as exc:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise PromotionError(
+            f"cannot replace protected boot entry: {relative.name}"
+        ) from exc
 
 
 def commit_current_entry(root: Path, payload: bytes) -> bool:
@@ -292,7 +325,7 @@ def commit_current_entry(root: Path, payload: bytes) -> bool:
     if stat.S_ISLNK(existing.st_mode) or not stat.S_ISREG(existing.st_mode):
         raise PromotionError("protected current boot entry is unsafe")
 
-    temporary = target.with_name(f".{target.name}.ordax-commit-{os.getpid()}")
+    temporary = _temporary_sibling(target, "commit")
     flags = (
         os.O_WRONLY
         | os.O_CREAT
@@ -323,13 +356,20 @@ def commit_current_entry(root: Path, payload: bytes) -> bool:
             # The atomic replace already committed the new default entry. Report
             # durability uncertainty without pretending promotion did not occur.
             return False
-    except Exception:
+    except PromotionError:
         if not replaced:
             try:
                 temporary.unlink()
             except OSError:
                 pass
         raise
+    except OSError as exc:
+        if not replaced:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+        raise PromotionError("cannot replace current boot entry") from exc
 
 
 def prepare_active_record(
@@ -343,7 +383,10 @@ def prepare_active_record(
     if not root.is_dir() or state_root.is_symlink():
         raise PromotionError("state root must be an existing non-symlink directory")
     target = root / ACTIVE_RECORD_RELATIVE
-    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise PromotionError("cannot create active-slot state directory") from exc
     if target.parent.is_symlink():
         raise PromotionError("active-slot state directory is unsafe")
     try:
@@ -362,7 +405,7 @@ def prepare_active_record(
         "recoverySlot": recovery_slot,
         "bootId": boot_id,
     }
-    temporary = target.with_name(f".{target.name}.prepared-{os.getpid()}")
+    temporary = _temporary_sibling(target, "prepared")
     try:
         with open(temporary, "x", encoding="utf-8") as handle:
             os.fchmod(handle.fileno(), 0o600)
@@ -372,6 +415,12 @@ def prepare_active_record(
             os.fsync(handle.fileno())
         fsync_directory(target.parent)
         return temporary, target
+    except OSError as exc:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise PromotionError("cannot prepare active-slot state record") from exc
     except Exception:
         try:
             temporary.unlink()

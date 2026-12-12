@@ -61,6 +61,17 @@ function requireRevision(value) {
   return value;
 }
 
+// An acknowledgement is only usable when it names the mutation's object and
+// carries a valid server revision. Anything else (missing/invalid revision,
+// ack for another object, non-object ack) is a malformed acknowledgement:
+// the caller treats it as a per-mutation failure, exactly like a transport
+// error, instead of letting it abort the whole synchronization pass.
+function ackServerRevision(ack, objectId) {
+  if (!ack || typeof ack !== "object" || ack.objectId !== objectId) return null;
+  if (!Number.isSafeInteger(ack.serverRevision) || ack.serverRevision < 0) return null;
+  return ack.serverRevision;
+}
+
 function optionalMemorySyncRuntime(value) {
   if (value === null || value === undefined) return null;
   if (
@@ -190,6 +201,7 @@ export function createAccountSyncRuntime({
   let flushAgain = false;
   let flushPromise = null;
   let synchronizationPromise = null;
+  let synchronizationRequested = false;
   let lastPreferenceFingerprint = fingerprint(portablePreferences(preferencePort.getSnapshot()));
   let lastWorkspaceFingerprint = fingerprint(workspaceSource.getSnapshot());
 
@@ -262,6 +274,15 @@ export function createAccountSyncRuntime({
       throw new Error("Account sync Memory reconciliation remains unresolved");
     }
     return snapshot;
+  };
+
+  const requireMemoryReconciliationRequiredCount = (subjectId) => {
+    if (!memoryRuntime) return 0;
+    const snapshot = requireMemorySubject(subjectId);
+    if (!Number.isSafeInteger(snapshot.reconciliationRequiredCount) || snapshot.reconciliationRequiredCount < 0) {
+      throw new TypeError("Account sync Memory reconciliation state is incompatible");
+    }
+    return snapshot.reconciliationRequiredCount;
   };
 
   const reconcileMemoryObjects = async (objects, subjectId) => {
@@ -386,7 +407,16 @@ export function createAccountSyncRuntime({
         return;
       }
 
-      const revision = requireRevision(ack.serverRevision);
+      const revision = ackServerRevision(ack, APPEARANCE_SYNC_OBJECT_ID);
+      if (revision === null) return;
+      // An ack reporting a revision older than the one the mutation was
+      // sent against is stale (replayed or served by a lagging replica):
+      // accepting it would regress the known revision — and the persisted
+      // checkpoint — and reopen the door to stale remote objects that
+      // applyRemoteObject already refuses. Ignore the ack entirely; the
+      // mutation stays pending for a later retry, exactly as on a
+      // transport failure.
+      if (revision < expected) return;
       revisions.set(APPEARANCE_SYNC_OBJECT_ID, revision);
       persistCheckpoint();
 
@@ -424,7 +454,13 @@ export function createAccountSyncRuntime({
         return;
       }
 
-      const revision = requireRevision(ack.serverRevision);
+      const revision = ackServerRevision(ack, objectId);
+      if (revision === null) return;
+      // Same stale-ack guard as flushAppearance: a regressed ack revision
+      // never moves the known revision or the checkpoint backwards, is
+      // never acknowledged and never becomes a rebase base; the pending
+      // mutation is left untouched for a later retry.
+      if (revision < expected) return;
       revisions.set(objectId, revision);
       persistCheckpoint();
 
@@ -554,31 +590,68 @@ export function createAccountSyncRuntime({
   };
 
   const applyInitialSnapshot = async (objects, subjectId) => {
-    const byId = new Map(objects.map((object) => [object.objectId, object]));
+    // A snapshot is a set, not a log: when the server lists the same object
+    // twice (replica lag, a replayed page), the pull path's monotonic rule
+    // is the authority — the newest revision wins, never the last entry
+    // listed, and an entry older than the revision already known (a first
+    // sync retried after a durability failure re-snapshots against the
+    // revisions the failed attempt already applied) never rolls state back.
+    const byId = new Map();
+    for (const object of objects) {
+      if (!object || typeof object !== "object" || typeof object.objectId !== "string") continue;
+      const existing = byId.get(object.objectId);
+      if (!existing) {
+        byId.set(object.objectId, object);
+        continue;
+      }
+      let candidateRevision = null;
+      let existingRevision = null;
+      try {
+        candidateRevision = requireRevision(object.serverRevision);
+      } catch {
+        candidateRevision = null;
+      }
+      try {
+        existingRevision = requireRevision(existing.serverRevision);
+      } catch {
+        existingRevision = null;
+      }
+      if (
+        candidateRevision !== null
+        && (existingRevision === null || candidateRevision > existingRevision)
+      ) {
+        byId.set(object.objectId, object);
+      }
+    }
 
     const appearance = byId.get(APPEARANCE_SYNC_OBJECT_ID);
     if (appearance) {
       const revision = requireRevision(appearance.serverRevision);
-      revisions.set(APPEARANCE_SYNC_OBJECT_ID, revision);
-      if (!appearance.tombstone && preferenceSync.pendingMutations().length === 0) {
-        preferenceSync.applyRemoteAppearance(
-          createAppearanceSyncObject({
-            theme: appearance.payload?.theme,
-            serverRevision: revision,
-          }),
-        );
+      if (revision >= (revisions.get(APPEARANCE_SYNC_OBJECT_ID) ?? 0)) {
+        revisions.set(APPEARANCE_SYNC_OBJECT_ID, revision);
+        if (!appearance.tombstone && preferenceSync.pendingMutations().length === 0) {
+          preferenceSync.applyRemoteAppearance(
+            createAppearanceSyncObject({
+              theme: appearance.payload?.theme,
+              serverRevision: revision,
+            }),
+          );
+        }
       }
     }
 
     const prefs = byId.get(PORTABLE_PREFERENCES_OBJECT_ID);
     if (prefs) {
-      revisions.set(PORTABLE_PREFERENCES_OBJECT_ID, requireRevision(prefs.serverRevision));
-      if (prefs.tombstone) {
-        queuePreferences();
-      } else if (preferencesDirty) {
-        queuePreferences();
-      } else {
-        applyRemotePreferences(prefs);
+      const revision = requireRevision(prefs.serverRevision);
+      if (revision >= (revisions.get(PORTABLE_PREFERENCES_OBJECT_ID) ?? 0)) {
+        revisions.set(PORTABLE_PREFERENCES_OBJECT_ID, revision);
+        if (prefs.tombstone) {
+          queuePreferences();
+        } else if (preferencesDirty) {
+          queuePreferences();
+        } else {
+          applyRemotePreferences(prefs);
+        }
       }
     } else {
       queuePreferences();
@@ -586,13 +659,16 @@ export function createAccountSyncRuntime({
 
     const workspace = byId.get(PORTABLE_WORKSPACE_OBJECT_ID);
     if (workspace) {
-      revisions.set(PORTABLE_WORKSPACE_OBJECT_ID, requireRevision(workspace.serverRevision));
-      if (workspace.tombstone) {
-        queueWorkspace();
-      } else if (workspaceDirty) {
-        queueWorkspace();
-      } else {
-        applyRemoteWorkspace(workspace);
+      const revision = requireRevision(workspace.serverRevision);
+      if (revision >= (revisions.get(PORTABLE_WORKSPACE_OBJECT_ID) ?? 0)) {
+        revisions.set(PORTABLE_WORKSPACE_OBJECT_ID, revision);
+        if (workspace.tombstone) {
+          queueWorkspace();
+        } else if (workspaceDirty) {
+          queueWorkspace();
+        } else {
+          applyRemoteWorkspace(workspace);
+        }
       }
     } else {
       queueWorkspace();
@@ -601,16 +677,59 @@ export function createAccountSyncRuntime({
     await reconcileMemoryObjects(objects, subjectId);
   };
 
+  // A synchronization run belongs to the subject it started with. Sign-out
+  // or an account switch mid-flight must not let the stale run apply remote
+  // state, activate continuity or flush mutations under the new session:
+  // the run is abandoned and the trailing resync (see synchronize) starts a
+  // fresh run for the subject the identity port currently names.
+  const subjectStillCurrent = (subjectId) => {
+    if (destroyed) return false;
+    const current = identity.getSnapshot();
+    return current.state === "signed-in" && current.subjectId === subjectId;
+  };
+
+  // The runtime owns the checkpoint, so it cannot trust the transport's
+  // cursor blindly (the transport contract only asserts the port shape).
+  // A page is validated before anything in it is applied: a malformed,
+  // regressing or non-advancing cursor must fail this refresh with the
+  // checkpoint untouched, never persist a cursor that rewinds progress,
+  // re-applies the same page for the whole page budget, or claims the
+  // account is synced while the server still has pages to deliver.
+  const validatedPullNextCursor = (result, afterCursor) => {
+    if (!result || typeof result !== "object" || !Array.isArray(result.changes)) {
+      throw new Error("Account sync pull returned an invalid page");
+    }
+    const nextCursor = result.nextCursor;
+    if (!Number.isSafeInteger(nextCursor) || nextCursor < 0) {
+      throw new Error("Account sync pull returned an invalid next cursor");
+    }
+    if (nextCursor < afterCursor) {
+      throw new Error(
+        `Account sync pull cursor regressed from ${afterCursor} to ${nextCursor}`,
+      );
+    }
+    if (result.changes.length > 0 && nextCursor === afterCursor) {
+      throw new Error(
+        "Account sync pull returned changes without advancing the cursor",
+      );
+    }
+    return nextCursor;
+  };
+
   async function pullRemoteChanges(subjectId) {
     for (let page = 0; page < MAX_PULL_PAGES_PER_REFRESH; page += 1) {
+      if (!subjectStillCurrent(subjectId)) {
+        throw new Error("Account sync subject changed during synchronization");
+      }
       const previousCursor = checkpointCursor;
       const result = await remote.pullChanges({
         afterCursor: checkpointCursor,
         limit: PULL_PAGE_SIZE,
       });
+      const nextCursor = validatedPullNextCursor(result, previousCursor);
       for (const change of result.changes) applyRemoteObject(change);
       await reconcileMemoryObjects(result.changes, subjectId);
-      checkpointCursor = result.nextCursor;
+      checkpointCursor = nextCursor;
       if (!(await persistCheckpointDurably())) {
         checkpointCursor = previousCursor;
         throw new Error("Account sync checkpoint durability could not be confirmed");
@@ -618,6 +737,28 @@ export function createAccountSyncRuntime({
       checkpointLoaded = true;
       if (result.changes.length < PULL_PAGE_SIZE) return;
     }
+    // Every page above was persisted durably, so the next refresh resumes
+    // from this cursor; but this refresh did not reach the end of the
+    // change log and must not report the account as synced.
+    throw new Error(
+      "Account sync pull did not complete within the page budget; "
+      + "progress is checkpointed and the next refresh resumes",
+    );
+  }
+
+  async function applyCanonicalSnapshot(subjectId) {
+    const snapshot = await remote.snapshot({ limit: 200 });
+    if (!subjectStillCurrent(subjectId)) {
+      throw new Error("Account sync subject changed during synchronization");
+    }
+    await applyInitialSnapshot(snapshot.objects, subjectId);
+    checkpointCursor = Math.max(checkpointCursor, snapshot.cursor);
+    if (!(await persistCheckpointDurably())) {
+      checkpointCursor = 0;
+      checkpointLoaded = false;
+      throw new Error("Account sync checkpoint durability could not be confirmed");
+    }
+    checkpointLoaded = true;
   }
 
   async function runSynchronization() {
@@ -640,17 +781,30 @@ export function createAccountSyncRuntime({
     emit();
     try {
       if (checkpointLoaded) {
-        await pullRemoteChanges(subjectId);
-      } else {
-        const snapshot = await remote.snapshot({ limit: 200 });
-        await applyInitialSnapshot(snapshot.objects, subjectId);
-        checkpointCursor = snapshot.cursor;
-        if (!(await persistCheckpointDurably())) {
-          checkpointCursor = 0;
-          checkpointLoaded = false;
-          throw new Error("Account sync checkpoint durability could not be confirmed");
+        try {
+          await pullRemoteChanges(subjectId);
+        } catch (pullError) {
+          // An authoritative Memory reconciliation can only complete when
+          // the remote object is delivered again, but a cursor pull never
+          // re-delivers an object whose change is already behind the
+          // checkpoint: the pull then fails its settled check on every
+          // refresh and the account would stay not-active forever. Fall back
+          // to the canonical snapshot, which re-delivers the accepted remote
+          // state, before giving up on this refresh. The subject checks of
+          // the pull path apply here too: a run whose subject changed
+          // mid-flight never falls back under the new session.
+          if (requireMemoryReconciliationRequiredCount(subjectId) === 0) throw pullError;
+          if (!subjectStillCurrent(subjectId)) throw pullError;
+          await applyCanonicalSnapshot(subjectId);
         }
-        checkpointLoaded = true;
+      } else {
+        await applyCanonicalSnapshot(subjectId);
+      }
+
+      if (!subjectStillCurrent(subjectId)) {
+        initialized = false;
+        emit();
+        return;
       }
 
       initialized = true;
@@ -663,10 +817,24 @@ export function createAccountSyncRuntime({
   }
 
   function synchronize() {
-    if (synchronizationPromise !== null) return synchronizationPromise;
-    synchronizationPromise = runSynchronization().finally(() => {
-      synchronizationPromise = null;
-    });
+    if (synchronizationPromise !== null) {
+      // A trigger that arrives while a run is in flight (sign-in of another
+      // subject, refresh) must not be swallowed by deduplication: remember
+      // it and run once more for the subject current when the run settles.
+      synchronizationRequested = true;
+      return synchronizationPromise;
+    }
+    synchronizationPromise = runSynchronization()
+      .finally(() => {
+        synchronizationPromise = null;
+      })
+      .then(() => {
+        if (!synchronizationRequested) return;
+        synchronizationRequested = false;
+        if (!destroyed && identity.getSnapshot().state === "signed-in") {
+          return synchronize();
+        }
+      });
     return synchronizationPromise;
   }
 

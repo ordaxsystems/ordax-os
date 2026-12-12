@@ -56,7 +56,12 @@ sucesso de `requestId` nem introduzir um journal paralelo.
 
 O executor oficial `native_app_lifecycle_executor.py` trata a resposta do
 `ordax-runtime-component-channel` como **resultado de comando**, não como
-comprovante isolado de persistência. Depois de `arm-pending`, relê via
+comprovante isolado de persistência. O `SLOT` devolvido pelo `stage-v2` é
+confinado à raiz canônica de componentes antes de qualquer verificação:
+caminho relativo, a própria raiz ou qualquer caminho que escape dela
+(inclusive via `..`) é recusado, e `verify-slot-v2`/`arm-pending` só rodam
+sobre o slot normalizado dentro da raiz — a mesma regra do coordenador
+Desktop de pending-stage. Depois de `arm-pending`, relê via
 `status` o estado de ativação canônico Go e exige a mesma revisão,
 `pending.version`, `pending.source_commit` e saúde `unknown`. Depois
 de `uninstall-state`, exige a revisão avançada, ausência de

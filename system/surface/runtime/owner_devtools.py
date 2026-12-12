@@ -56,6 +56,9 @@ _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _REMOTE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,253}$|^[0-9A-Fa-f:]*:[0-9A-Fa-f:.]+$")
 _USER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
+_PACKAGE_RE = re.compile(
+    r"^(@[a-z0-9][a-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
+    r"(\[[A-Za-z0-9,._-]+\])?(==[A-Za-z0-9.!+*_-]+)?$")
 _PORT_MAP_RE = re.compile(r"^\d{1,5}:\d{1,5}(/(tcp|udp))?$")
 _PUBKEY_RE = re.compile(
     r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|"

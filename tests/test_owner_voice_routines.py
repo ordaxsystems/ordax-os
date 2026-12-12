@@ -45,6 +45,40 @@ class VoiceRoutines(unittest.TestCase):
             speak_fn=lambda root, text: {"ok": True})
         self.assertEqual(again["ran"], [])
         self.assertEqual(owner_routines.delete(self.root, "bom-dia")["deleted"], 1)
+    def test_upsert_preserves_execution_state(self):
+        r = {"id":"bom-dia","time":"07:00","days":[0,1,2,3,4],
+             "action":{"type":"speak","text":"bom dia"}}
+        self.assertTrue(owner_routines.upsert(self.root, r)["ok"])
+        monday = datetime(2026,12,14,7,0)  # Monday
+        speak = lambda root, text: {"ok": True, "text": text}
+        owner_routines.run_due(self.root, now=monday, speak_fn=speak)
+        stored = owner_routines.load(self.root)["routines"][0]
+        self.assertEqual(stored["last_run_date"], "2026-12-14")
+        self.assertTrue(stored["last_result"]["ok"])
+        # Pause+resume from a snapshot rendered before the run echoes
+        # yesterday's execution state: it must not regress the stored
+        # pair, and the routine must not run a second time today.
+        stale = dict(r, last_run_date="2026-12-13",
+                     last_result={"ok": False, "reason": "speak-unavailable"})
+        owner_routines.upsert(self.root, dict(stale, enabled=False))
+        owner_routines.upsert(self.root, dict(stale, enabled=True))
+        stored = owner_routines.load(self.root)["routines"][0]
+        self.assertEqual(stored["last_run_date"], "2026-12-14")
+        self.assertTrue(stored["last_result"]["ok"])
+        again = owner_routines.run_due(self.root, now=monday, speak_fn=speak)
+        self.assertEqual(again["ran"], [])
+        # An edit that omits the execution fields preserves them too.
+        owner_routines.upsert(self.root, dict(r, name="editada"))
+        stored = owner_routines.load(self.root)["routines"][0]
+        self.assertEqual(stored["name"], "editada")
+        self.assertEqual(stored["last_run_date"], "2026-12-14")
+        self.assertTrue(stored["last_result"]["ok"])
+        # A strictly newer execution state is accepted as-is.
+        owner_routines.upsert(self.root, dict(r, last_run_date="2026-12-15",
+            last_result={"ok": True, "text": "novo"}))
+        stored = owner_routines.load(self.root)["routines"][0]
+        self.assertEqual(stored["last_run_date"], "2026-12-15")
+        self.assertEqual(stored["last_result"]["text"], "novo")
     def test_command_routine(self):
         owner_routines.upsert(self.root, {"id":"c","time":"08:00",
             "action":{"type":"command","command":"echo oi"}})
@@ -129,6 +163,152 @@ class SpeakFallback(unittest.TestCase):
             self.assertEqual(st["tts"]["reason"], "piper-voice-config-missing")
         (d/"voz.onnx.json").write_text("{}")
         self.assertEqual(owner_voice.status(self.root)["tts"]["engine"], "piper")
+
+class PiperVoiceLanguage(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.root = Path(self.tmp.name)
+        d = owner_voice.voice_dir(self.root); d.mkdir(parents=True)
+        piper = d / "piper"; piper.write_bytes(b"#!/bin/sh\n"); piper.chmod(0o755)
+        # en_US ordena antes de pt_BR: a primeira alfabetica NAO e a do dono.
+        for name in ("en_US-lessac-medium.onnx", "pt_BR-faber-medium.onnx"):
+            (d / name).write_bytes(b"v")
+            (d / (name + ".json")).write_text("{}")
+        self.seen = []
+        class Done: returncode = 0; stdout = ""; stderr = ""
+        self._orig_run = owner_voice.subprocess.run
+        self._orig_which = owner_voice.shutil.which
+        def fake_run(argv, **kw):
+            self.seen.append(argv)
+            for flag in ("--output_file", "-w"):
+                if flag in argv:
+                    Path(argv[argv.index(flag) + 1]).write_bytes(b"RIFF")
+            return Done()
+        owner_voice.subprocess.run = fake_run
+        owner_voice.shutil.which = lambda name: None
+    def tearDown(self):
+        owner_voice.subprocess.run = self._orig_run
+        owner_voice.shutil.which = self._orig_which
+        self.tmp.cleanup()
+    def _model_used(self):
+        argv = self.seen[-1]
+        return Path(argv[argv.index("--model") + 1]).name
+    def test_speak_picks_voice_of_the_language_not_alphabetical(self):
+        out = owner_voice.speak(self.root, "bom dia", play=False, language="pt-BR")
+        self.assertTrue(out["ok"])
+        self.assertEqual(self._model_used(), "pt_BR-faber-medium.onnx")
+        out = owner_voice.speak(self.root, "good morning", play=False, language="en")
+        self.assertEqual(self._model_used(), "en_US-lessac-medium.onnx")
+        # Sem idioma pedido, o comportamento historico (primeira) fica.
+        owner_voice.speak(self.root, "bom dia", play=False)
+        self.assertEqual(self._model_used(), "en_US-lessac-medium.onnx")
+    def test_config_json_language_wins_over_filename(self):
+        d = owner_voice.voice_dir(self.root)
+        (d / "zz-custom.onnx").write_bytes(b"es")
+        (d / "zz-custom.onnx.json").write_text('{"language": {"code": "es_ES"}}')
+        self.assertEqual(owner_voice.piper_voice_language(d / "zz-custom.onnx"), "es")
+        out = owner_voice.speak(self.root, "buenos dias", play=False, language="es-ES")
+        self.assertTrue(out["ok"])
+        self.assertEqual(self._model_used(), "zz-custom.onnx")
+    def test_language_without_piper_voice_falls_back_to_espeak(self):
+        owner_voice.shutil.which = lambda name: "/usr/bin/espeak" if name == "espeak" else None
+        out = owner_voice.speak(self.root, "buenos dias", play=False, language="es")
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["engine"], "espeak")
+        st = owner_voice.status(self.root, language="es")
+        self.assertEqual(st["tts"]["engine"], "espeak")
+        self.assertEqual({v["language"] for v in st["tts"]["piper_voices"]}, {"en", "pt"})
+    def test_language_mismatch_named_when_no_fallback(self):
+        st = owner_voice.status(self.root, language="fr")
+        self.assertFalse(st["tts"]["ready"])
+        self.assertEqual(st["tts"]["reason"], "piper-voice-language-mismatch")
+        self.assertIsNone(st["tts"]["piper_voice"])
+
+class PlayerFallback(unittest.TestCase):
+    """The pw-play -> aplay chain is a fallback, not a first match: an
+    installed player that fails or cannot even exec must not silence the
+    utterance while the next player could still play it."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.root = Path(self.tmp.name)
+        self.bin = self.root / "bin"; self.bin.mkdir()
+        self.log = self.root / "players.log"
+        # espeak is the TTS engine here: writes the wav named after -w.
+        self._fake("espeak",
+            'out=""; prev=""; for a in "$@"; do if [ "$prev" = "-w" ]; '
+            'then out="$a"; fi; prev="$a"; done; '
+            "printf 'RIFFfake' > \"$out\"; exit 0\n")
+    def tearDown(self): self.tmp.cleanup()
+    def _fake(self, name, body, interpreter="#!/bin/sh"):
+        p = self.bin / name
+        p.write_text(interpreter + "\n" + body); p.chmod(0o755)
+    def _player(self, name, code):
+        self._fake(name, f'echo {name} >> "{self.log}"; exit {code}\n')
+    def _speak(self):
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin)}):
+            return owner_voice.speak(self.root, "ola dono", play=True)
+    def _tried(self):
+        return self.log.read_text().split() if self.log.exists() else []
+    def test_failed_pw_play_falls_back_to_aplay(self):
+        self._player("pw-play", 1)  # installed, but no PipeWire session
+        self._player("aplay", 0)
+        out = self._speak()
+        self.assertTrue(out["ok"]); self.assertTrue(out["played"])
+        self.assertEqual(self._tried(), ["pw-play", "aplay"])
+    def test_broken_pw_play_falls_back_to_aplay(self):
+        self._fake("pw-play", "exit 0\n", interpreter="#!/definitely/missing/interp")
+        self._player("aplay", 0)
+        out = self._speak()  # the exec failure must not raise out of speak
+        self.assertTrue(out["ok"]); self.assertTrue(out["played"])
+        self.assertEqual(self._tried(), ["aplay"])
+    def test_all_players_fail_is_played_false_not_error(self):
+        self._player("pw-play", 1)
+        self._player("aplay", 1)
+        out = self._speak()
+        self.assertTrue(out["ok"]); self.assertFalse(out["played"])
+        self.assertEqual(self._tried(), ["pw-play", "aplay"])
+    def test_successful_pw_play_ends_the_chain(self):
+        self._player("pw-play", 0)
+        self._player("aplay", 0)
+        out = self._speak()
+        self.assertTrue(out["ok"]); self.assertTrue(out["played"])
+        self.assertEqual(self._tried(), ["pw-play"])
+
+class StatusDiscovery(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.root = Path(self.tmp.name)
+    def tearDown(self): self.tmp.cleanup()
+    def test_status_dropped_binary_must_be_executable(self):
+        # A binary copied from FAT/exFAT media loses its exec bit; status
+        # must not call it ready (every call would die PermissionError).
+        d = owner_voice.voice_dir(self.root); d.mkdir(parents=True)
+        (d/"ggml-tiny.bin").write_bytes(b"model")
+        (d/"pt_BR-faber-medium.onnx").write_bytes(b"voice")
+        (d/"pt_BR-faber-medium.onnx.json").write_text("{}")
+        for name in ("whisper-cli", "piper"):
+            p = d/name; p.write_bytes(b"#!/bin/sh\n"); os.chmod(p, 0o644)
+        st = owner_voice.status(self.root)
+        self.assertIsNone(st["stt"]["binary"])
+        self.assertFalse(st["stt"]["ready"])
+        self.assertEqual(st["stt"]["reason"], "whisper-binary-missing")
+        self.assertIsNone(st["tts"]["piper_binary"])
+        self.assertNotEqual(st["tts"]["engine"], "piper")
+        # With the exec bit set, the same dropped files count as ready.
+        for name in ("whisper-cli", "piper"):
+            os.chmod(d/name, 0o755)
+        st = owner_voice.status(self.root)
+        self.assertTrue(st["stt"]["ready"])
+        self.assertEqual(st["tts"]["engine"], "piper")
+        self.assertTrue(st["tts"]["ready"])
+    def test_status_ignores_directory_matching_model_glob(self):
+        # A directory named like a model is not a model: status must not
+        # crash hashing it nor report it as the whisper model.
+        d = owner_voice.voice_dir(self.root); d.mkdir(parents=True)
+        (d/"ggml-dir.bin").mkdir()
+        st = owner_voice.status(self.root)
+        self.assertIsNone(st["stt"]["model"])
+        self.assertIsNone(st["stt"]["model_sha256"])
+        (d/"ggml-real.bin").write_bytes(b"model")
+        st = owner_voice.status(self.root)
+        self.assertTrue(st["stt"]["model"].endswith("ggml-real.bin"))
 
 if __name__ == "__main__":
     unittest.main()

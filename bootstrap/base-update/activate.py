@@ -3,6 +3,10 @@
 
 This owner validates the staged candidate entry and writes only LoaderEntryOneShot.
 It never changes the default/current/recovery entries and never reboots.
+The candidate must target the inactive slot: the slot the current entry
+boots is parsed from that entry, and arming a candidate that aliases the
+known-good slot (or whose active slot cannot be determined) fails closed
+before any EFI write.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ CURRENT_ENTRY = Path("loader/entries/ordax.conf")
 RECOVERY_ENTRY = Path("loader/entries/ordax-recovery.conf")
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 SLOT_RE = re.compile(r"^[ab]$")
+ACTIVE_SLOT_RE = re.compile(r"^/ordax/base/([ab])/vmlinuz$")
 
 
 class ActivateError(RuntimeError):
@@ -75,6 +80,20 @@ def single(values: dict[str, list[str]], key: str) -> str:
     return candidates[0]
 
 
+def active_slot(root: Path) -> str:
+    """Return the slot the known-good current entry boots.
+
+    The current entry is the only on-ESP record of which slot is live, so
+    an entry whose kernel path does not name a slot fails closed instead
+    of letting the caller guess which slot is safe to arm against.
+    """
+    linux = single(read_entry(root / CURRENT_ENTRY), "linux")
+    match = ACTIVE_SLOT_RE.fullmatch(linux)
+    if match is None:
+        raise ActivateError("cannot determine the active slot from the current entry")
+    return match.group(1)
+
+
 def validate_candidate_entry(esp_root: Path, release_sha: str, candidate_slot: str) -> dict:
     if not SHA40_RE.fullmatch(release_sha):
         raise ActivateError("invalid release SHA")
@@ -100,6 +119,9 @@ def validate_candidate_entry(esp_root: Path, release_sha: str, candidate_slot: s
             raise ActivateError(f"known-good boot entry missing: {protected.name}") from exc
         if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
             raise ActivateError(f"known-good boot entry is unsafe: {protected.name}")
+
+    if active_slot(root) == candidate_slot:
+        raise ActivateError("candidate slot is the active slot")
 
     candidate = root / CANDIDATE_ENTRY
     values = read_entry(candidate)

@@ -277,6 +277,29 @@ def _read_activation_state(
     return state
 
 
+def _canonical_staged_slot(slot: object, slot_root: str) -> str:
+    """Confine the stage-v2 SLOT receipt to the canonical component root.
+
+    Channel stdout is a command result, not proof: the staged slot is only
+    meaningful inside the root whose activation state this executor reads
+    back. A relative slot, the root itself, or any path escaping the root
+    (including via ``..``) is refused before verify-slot-v2/arm-pending can
+    be pointed at foreign bytes. Mirrors the Desktop pending-stage
+    coordinator's confinement of the same receipt.
+    """
+    if not isinstance(slot, str) or not slot:
+        raise NativeAppLifecycleError("stage-v2 did not return canonical slot")
+    root = Path(os.path.abspath(slot_root))
+    candidate = Path(os.path.abspath(slot))
+    try:
+        relative = candidate.relative_to(root)
+    except ValueError:
+        raise NativeAppLifecycleError("stage-v2 did not return canonical slot") from None
+    if not relative.parts:
+        raise NativeAppLifecycleError("stage-v2 did not return canonical slot")
+    return str(candidate)
+
+
 def _assert_envelope_release_bytes(envelope_bytes: bytes, release_bytes: bytes, app_id: str) -> None:
     try:
         envelope = json.loads(envelope_bytes.decode("utf-8"))
@@ -412,9 +435,7 @@ def _stage_and_arm(
             or staged["ACTIVATED"] != "NO"
         ):
             raise NativeAppLifecycleError("staged component identity drifted")
-        slot = staged["SLOT"]
-        if not slot:
-            raise NativeAppLifecycleError("stage-v2 did not return canonical slot")
+        slot = _canonical_staged_slot(staged["SLOT"], slot_root)
 
         slot_verified = _key_values(
             _run([

@@ -976,6 +976,84 @@ class DevBaseConsumerTests(unittest.TestCase):
             self.assertTrue(reused)
             self.assertEqual(same, target)
 
+    def test_publish_candidate_directory_reports_existing_target_as_file_exists(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / ".staging"
+            source.mkdir()
+            (source / "dev-base.json").write_bytes(b"{}\n")
+            target = root / SOURCE
+            target.mkdir()
+            (target / "dev-base.json").write_bytes(b"{}\n")
+            with self.assertRaises(FileExistsError):
+                consumer._publish_candidate_directory(source, target)
+            self.assertTrue(source.is_dir(), "losing staging must survive for cleanup")
+
+    def test_acquire_concurrent_winner_publishes_first(self):
+        kernel = b"kernel-race\n"
+        initramfs = b"initramfs-race\n"
+        rootfs = b"rootfs-race\n"
+        manifest = self.descriptor(kernel, initramfs, rootfs)
+        real_write_synced = consumer._write_synced
+
+        def winner_write_synced(path, payload, mode=0o600):
+            real_write_synced(path, payload, mode)
+            if path.name == "dev-base.json" and path.parent.name.startswith(".staging-"):
+                target = path.parent.parent / SOURCE
+                if not target.exists():
+                    shutil.copytree(path.parent, target)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.object(consumer, "_write_synced", winner_write_synced):
+                target, reused = consumer.acquire(
+                    SOURCE, root,
+                    opener=self.opener_for(manifest, kernel, initramfs, rootfs),
+                )
+            self.assertFalse(reused)
+            self.assertEqual(target, root / SOURCE)
+            self.assertEqual(
+                consumer.verify_materialized(target, SOURCE)["source_commit"], SOURCE,
+            )
+            self.assertEqual(
+                [entry.name for entry in root.iterdir()], [SOURCE],
+                "losing staging directory must be cleaned after the race",
+            )
+
+    def test_import_verified_candidate_concurrent_winner_publishes_first(self):
+        kernel = b"kernel-import-race\n"
+        initramfs = b"initramfs-import-race\n"
+        rootfs = b"rootfs-import-race\n"
+        manifest = self.descriptor(kernel, initramfs, rootfs)
+        real_fsync_dir = consumer._fsync_dir
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original, _ = consumer.acquire(
+                SOURCE, root / "local",
+                opener=self.opener_for(manifest, kernel, initramfs, rootfs),
+            )
+            destination_root = root / "usb"
+
+            def winner_fsync_dir(path):
+                if path.name.startswith(".staging-"):
+                    target = destination_root / SOURCE
+                    if not target.exists():
+                        shutil.copytree(path, target)
+                return real_fsync_dir(path)
+
+            with patch.object(consumer, "_fsync_dir", winner_fsync_dir):
+                destination, reused = consumer.import_verified_candidate(
+                    original, SOURCE, destination_root,
+                )
+            self.assertFalse(reused)
+            self.assertEqual(destination, destination_root / SOURCE)
+            self.assertEqual(consumer.verify_materialized(destination, SOURCE), manifest)
+            self.assertEqual(
+                [entry.name for entry in destination_root.iterdir()], [SOURCE],
+                "losing staging directory must be cleaned after the race",
+            )
+
     def test_legacy_uncompressed_v3_candidate_remains_readable(self):
         kernel, initramfs, rootfs = b"kernel-v3", b"initrd-v3", b"legacy-rootfs-tar"
         manifest = self.descriptor(kernel, initramfs, rootfs)
@@ -1038,6 +1116,91 @@ class DevBaseConsumerTests(unittest.TestCase):
             self.assertEqual(consumer.verify_materialized(prior, SOURCE), prior_manifest)
             self.assertFalse((root / new_commit).exists())
             self.assertEqual(list(root.glob(f".staging-{new_commit}-*")), [])
+
+    def test_streamed_download_dribbling_past_total_budget_fails_named(self):
+        payload = b"x" * 4096
+        binding = {
+            "url": "https://example.invalid/rootfs",
+            "name": "rootfs.tar.gz",
+            "size": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        }
+        now = [0.0]
+
+        class DribbleResponse(FakeResponse):
+            def read(self, limit):
+                now[0] += consumer.ROOTFS_DOWNLOAD_TIMEOUT_SECONDS - 1
+                return super().read(1)
+
+        def opener(url, timeout):
+            return DribbleResponse(url, payload)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "rootfs.tar.gz"
+            with self.assertRaisesRegex(
+                consumer.DevBaseChannelError, "download deadline exceeded",
+            ):
+                consumer._download_binding_to_path(
+                    binding,
+                    destination,
+                    consumer.MAX_ROOTFS_BYTES,
+                    opener=opener,
+                    timeout_seconds=consumer.ROOTFS_DOWNLOAD_TIMEOUT_SECONDS,
+                    clock=lambda: now[0],
+                )
+            self.assertFalse(destination.exists())
+
+    def test_streamed_download_inside_total_budget_succeeds(self):
+        payload = b"y" * 4096
+        binding = {
+            "url": "https://example.invalid/rootfs",
+            "name": "rootfs.tar.gz",
+            "size": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        }
+        now = [0.0]
+
+        class SlowChunkResponse(FakeResponse):
+            def read(self, limit):
+                now[0] += 1.0
+                return super().read(min(limit, 512))
+
+        def opener(url, timeout):
+            return SlowChunkResponse(url, payload)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "rootfs.tar.gz"
+            consumer._download_binding_to_path(
+                binding,
+                destination,
+                consumer.MAX_ROOTFS_BYTES,
+                opener=opener,
+                timeout_seconds=consumer.ROOTFS_DOWNLOAD_TIMEOUT_SECONDS,
+                clock=lambda: now[0],
+            )
+            self.assertEqual(destination.read_bytes(), payload)
+
+    def test_fetch_bytes_dribbling_past_total_budget_fails_named(self):
+        payload = b"z" * 2048
+        now = [0.0]
+
+        class DribbleResponse(FakeResponse):
+            def read(self, limit):
+                now[0] += consumer.DOWNLOAD_TIMEOUT_SECONDS - 1
+                return super().read(1)
+
+        def opener(url, timeout):
+            return DribbleResponse(url, payload)
+
+        with self.assertRaisesRegex(
+            consumer.DevBaseChannelError, "download deadline exceeded",
+        ):
+            consumer._fetch_bytes(
+                "https://example.invalid/vmlinuz",
+                consumer.MAX_KERNEL_BYTES,
+                opener=opener,
+                clock=lambda: now[0],
+            )
 
     def test_compressed_content_hash_is_verified_before_candidate_publish(self):
         kernel, initramfs, rootfs = b"kernel", b"initrd", b"rootfs-content"

@@ -8,8 +8,14 @@ is the in-image fallback). whisper-cli is vendored (ordax-whisper-cpp).
 Every failure is a named reason, never a boot/surface blocker.
 """
 from __future__ import annotations
-import hashlib, os, re, shutil, subprocess, tempfile
+import hashlib, json, os, re, shutil, subprocess, tempfile
 from pathlib import Path
+
+# Sibling import, the host pattern: voice_language is the one BCP-47 ->
+# shipped-language normalizer for every voice path, so this module never
+# hands whisper a raw "es-ES" (it wants "es") nor speaks Spanish text
+# with the hardcoded Brazilian espeak voice.
+from voice_conversation import ESPEAK_VOICES, voice_language
 
 MAX_TEXT = 4000
 TIMEOUT = 120
@@ -44,17 +50,64 @@ def _first(directory, patterns):
     if not directory.is_dir():
         return None
     for pat in patterns:
-        hits = sorted(directory.glob(pat))
+        hits = sorted(p for p in directory.glob(pat) if p.is_file())
         if hits:
             return hits[0]
     return None
 
-def status(state_root):
+def _primary_language(raw):
+    """Primary subtag of a BCP-47-ish tag ("pt-BR"/"pt_BR"/"es") or None."""
+    if not isinstance(raw, str):
+        return None
+    primary = raw.strip().replace("_", "-").split("-", 1)[0].lower()
+    return primary if primary.isalpha() and 2 <= len(primary) <= 3 else None
+
+def piper_voice_language(path):
+    """Language a piper voice speaks. Piper models are single-language, so
+    this is a fact of the file, not a preference: the sibling .onnx.json
+    config ("language": {"code": "pt_BR"}) is authoritative, the standard
+    "<lang>_<REGION>-<name>-<quality>.onnx" filename is the fallback."""
+    config = Path(str(path) + ".json")
+    if config.is_file():
+        try:
+            data = json.loads(config.read_text(encoding="utf-8"))
+            code = _primary_language((data.get("language") or {}).get("code"))
+            if code:
+                return code
+        except (OSError, ValueError):
+            pass
+    return _primary_language(Path(path).name.split("-", 1)[0])
+
+def select_piper_voice(directory, language=None):
+    """Pick the piper voice for `language` among the dropped *.onnx files.
+
+    Without a language, the historical first-sorted voice wins. With one,
+    only a voice that actually speaks it is returned: picking any other
+    voice makes piper read the owner's text with the wrong phonemes, so a
+    language with no matching voice yields None and the caller falls back
+    to espeak (which takes a voice per language) instead."""
+    if not directory.is_dir():
+        return None
+    voices = sorted(p for p in directory.glob("*.onnx") if p.is_file())
+    if not voices:
+        return None
+    wanted = _primary_language(language)
+    if wanted is None:
+        return voices[0]
+    for voice in voices:
+        if piper_voice_language(voice) == wanted:
+            return voice
+    return None
+
+def status(state_root, language=None):
     d = voice_dir(state_root)
     whisper_bin = shutil.which("whisper-cli") or _executable(d / "whisper-cli")
     whisper_model = _first(d, ("ggml-*.bin", "whisper*.bin"))
     piper_bin = shutil.which("piper") or _executable(d / "piper")
-    piper_voice = _first(d, ("*.onnx",))
+    piper_voice = select_piper_voice(d, language)
+    piper_voices = ([{"path": str(v), "language": piper_voice_language(v)}
+                     for v in sorted(p for p in d.glob("*.onnx") if p.is_file())]
+                    if d.is_dir() else [])
     # Piper refuses a voice without its <voice>.onnx.json config; a lone
     # .onnx must not report ready and then fail at speak time.
     piper_ready = bool(piper_bin and piper_voice
@@ -72,10 +125,13 @@ def status(state_root):
         "tts": {"engine": "piper" if piper_ready else ("espeak" if espeak else None),
                 "piper_binary": piper_bin,
                 "piper_voice": str(piper_voice) if piper_voice else None,
+                "piper_voices": piper_voices,
                 "espeak_fallback": bool(espeak),
                 "ready": bool(piper_ready or espeak),
                 "reason": None if piper_ready or espeak else
-                    ("piper-voice-config-missing" if piper_bin and piper_voice else "tts-missing")},
+                    ("piper-voice-config-missing" if piper_bin and piper_voice else
+                     "piper-voice-language-mismatch" if piper_bin and piper_voices
+                     and _primary_language(language) is not None else "tts-missing")},
         "llm": {"engine": "llama.cpp", "path": "local-ai EROFS llama-server loopback 17865 via /__ordax/native/local-ai",
                 "buildroot_symbol_confirmed": "BR2_PACKAGE_LLAMA_CPP"},
     }
@@ -105,6 +161,9 @@ def clean_transcript(text):
 
 
 def transcribe(state_root, wav_path, language="pt"):
+    # The host passes the owner's persisted locale ("es-ES"); whisper
+    # takes the bare shipped code ("es"). Unknown/absent -> Portuguese.
+    language = voice_language(language) or "pt"
     st = status(state_root)["stt"]
     if not st["ready"]:
         return {"ok": False, "reason": st["reason"], "text": None}
@@ -126,7 +185,7 @@ def transcribe(state_root, wav_path, language="pt"):
         return {"ok": False, "reason": "whisper-no-speech", "text": None}
     return {"ok": True, "reason": None, "text": text}
 
-def _tts_attempts(st):
+def _tts_attempts(st, language=None):
     """Ordered TTS attempts: the status engine first, the fallback second.
 
     status() advertises espeak as the fallback (``espeak_fallback``), so
@@ -142,16 +201,17 @@ def _tts_attempts(st):
         piper = ("piper", [st["piper_binary"], "--model", st["piper_voice"],
                            "--output_file", "{wav}"], True)
     espeak_bin = shutil.which("espeak") or shutil.which("espeak-ng")
-    espeak = ("espeak", [espeak_bin, "-v", "pt-br", "-w", "{wav}", "--stdin"],
+    espeak_voice = ESPEAK_VOICES[voice_language(language) or "pt"]
+    espeak = ("espeak", [espeak_bin, "-v", espeak_voice, "-w", "{wav}", "--stdin"],
               True) if espeak_bin else None
     ordered = (espeak, piper) if st.get("engine") == "espeak" else (piper, espeak)
     return [attempt for attempt in ordered if attempt]
 
-def speak(state_root, text, play=True):
+def speak(state_root, text, play=True, language=None):
     if not isinstance(text, str) or not text.strip():
         return {"ok": False, "reason": "text-empty"}
     text = text[:MAX_TEXT]
-    st = status(state_root)["tts"]
+    st = status(state_root, language=language)["tts"]
     if not st["ready"]:
         return {"ok": False, "reason": st["reason"]}
     d = voice_dir(state_root); d.mkdir(parents=True, exist_ok=True)
@@ -160,7 +220,7 @@ def speak(state_root, text, play=True):
     # speaks (routine + conversation) into each other's audio.
     fd, wav_name = tempfile.mkstemp(dir=str(d), prefix=".speech-", suffix=".wav")
     os.close(fd); wav = Path(wav_name)
-    attempts = _tts_attempts(st)
+    attempts = _tts_attempts(st, language)
     if not attempts:
         wav.unlink(missing_ok=True)
         return {"ok": False, "reason": st["reason"] or "tts-missing"}
@@ -188,13 +248,21 @@ def speak(state_root, text, play=True):
         return last_error
     played = False
     if play:
+        # The player chain is a fallback, not a first match: a player that
+        # is installed but fails (pw-play with no live PipeWire session,
+        # a broken binary, a player killed by the timeout) must not
+        # silence the utterance while the next player could still play
+        # it. Only a successful player ends the chain, and a playback
+        # failure never turns a spoken answer into an error.
         for player in (["pw-play", str(wav)], ["aplay", str(wav)]):
-            if shutil.which(player[0]):
-                try:
-                    played = subprocess.run(player, capture_output=True,
-                                            timeout=TIMEOUT).returncode == 0
-                except (OSError, subprocess.TimeoutExpired):
-                    played = False
+            if not shutil.which(player[0]):
+                continue
+            try:
+                played = subprocess.run(player, capture_output=True,
+                                        timeout=TIMEOUT).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                played = False
+            if played:
                 break
     # Keep last-speech.wav as the stable "hear it again" artifact.
     last = d / "last-speech.wav"

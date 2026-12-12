@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import tarfile
 import tempfile
@@ -162,6 +163,61 @@ class BaseUpdateStageTests(unittest.TestCase):
             self.assertIn("initrd /ordax/base/b/initrd.gz", entry)
             self.assertIn("ordax.base_slot=b", entry)
             self.assertIn("ordax.base_candidate=" + "a" * 40, entry)
+
+    def test_interrupted_stage_leftover_neither_blocks_nor_is_deleted(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, kernel, initrd, candidate = self.fixture(root)
+            inactive = esp / "ordax/base/b"
+            inactive.mkdir(parents=True)
+            # Leftovers of an interrupted stage whose process carried this
+            # very pid (pid reuse across boots): pid-only temporary names
+            # made a healthy stage fail with a raw FileExistsError and the
+            # failing attempt deleted the leftover it did not create.
+            leftovers = []
+            for name in ("vmlinuz", "initrd.gz"):
+                leftover = inactive / f".{name}.ordax-stage-{os.getpid()}"
+                leftover.write_bytes(b"partial-bytes-from-crash")
+                leftovers.append(leftover)
+
+            result = stage.stage(esp, "a", candidate, kernel, initrd)
+
+            self.assertTrue(result["activation_ready"])
+            for leftover in leftovers:
+                self.assertEqual(leftover.read_bytes(), b"partial-bytes-from-crash")
+            self.assertEqual(
+                (inactive / "vmlinuz").read_bytes(), b"candidate-kernel-bytes"
+            )
+            self.assertEqual(
+                (inactive / "initrd.gz").read_bytes(), b"candidate-initramfs-bytes"
+            )
+            remaining = {
+                path.name
+                for path in inactive.iterdir()
+                if path.name.startswith(".")
+            }
+            self.assertEqual(remaining, {path.name for path in leftovers})
+
+    def test_failed_stage_removes_only_its_own_staging(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp = root / "esp"
+            slot = esp / "ordax" / "base" / "b"
+            slot.mkdir(parents=True)
+            source = root / "kernel-source"
+            source.write_bytes(b"candidate-kernel-bytes")
+            foreign = slot / f".vmlinuz.ordax-stage-{os.getpid()}-0123456789abcdef"
+            foreign.write_bytes(b"another-attempts-staging")
+
+            with self.assertRaises(stage.StageError):
+                stage._atomic_copy(
+                    esp, source, slot / "vmlinuz", "f" * 64
+                )
+
+            self.assertEqual(foreign.read_bytes(), b"another-attempts-staging")
+            self.assertEqual(
+                [path.name for path in slot.iterdir()], [foreign.name]
+            )
 
     def test_existing_candidate_marker_blocks_before_inactive_slot_is_touched(self):
         with tempfile.TemporaryDirectory() as temporary:

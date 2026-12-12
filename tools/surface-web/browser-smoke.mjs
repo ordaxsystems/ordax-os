@@ -6,6 +6,16 @@ import {resolve, relative, isAbsolute, sep, join, extname} from 'node:path';
 import {runBrowser, sleep} from '../browser-proof/chromium.mjs';
 import { getSurfaceWindowTitle } from '../../system/services/surface/destination-catalog.mjs';
 
+// Every proof step funnels through evaluate() below, which sends
+// Runtime.evaluate with awaitPromise. ready() uses that funnel to await
+// document.fonts.ready and the decode() of every visible image —
+// resource-completion waits, not bounded CPU work. Left at the CDP
+// per-command default (30s, CDP_COMMAND_TIMEOUT_MS in
+// tools/browser-proof/chromium.mjs) they die on a loaded runner as an
+// unnamed "DevTools command timed out" naming neither step nor viewport.
+// Pass the explicit budget the first-run smoke uses for its long
+// scenario instead of raising the shared default for every command.
+const EVALUATE_TIMEOUT_MS=240_000;
 // Integration selectors use the structural Surface destination's canonical title.
 const productTitle=getSurfaceWindowTitle('intelligence');
 const substituteProductTitle=value=>value.replaceAll('@@INTELLIGENCE_TITLE@@',productTitle);
@@ -44,6 +54,15 @@ const server=createServer(async(request,response)=>{
 await new Promise(done=>server.listen(0,'127.0.0.1',done));
 const origin='http://127.0.0.1:'+server.address().port;
 const runtimeUrl=origin+mountPath;
+// A screenshot is a compositor wait, not bounded CPU work: capturing the
+// frame waits for the renderer to produce a stable surface. Sent with no
+// explicit timeout it inherits the CDP per-command default (30s,
+// CDP_COMMAND_TIMEOUT_MS in tools/browser-proof/chromium.mjs), so on a
+// loaded runner an evidence capture dies as an unnamed "DevTools command
+// timed out after 30000ms: Page.captureScreenshot" and takes the whole
+// proof with it. Pass the explicit budget the long proof scenarios use
+// instead of raising the shared default for every command.
+const SCREENSHOT_TIMEOUT_MS=240_000;
 await mkdir(evidence,{recursive:true});
 try {
   for (const path of ['/web2','/web2/','/preview/']) assert.equal((await fetch(origin+path)).status,404,'Only the canonical root is mounted');
@@ -51,9 +70,12 @@ try {
     if(publicHeaders)await client.send('Page.addScriptToEvaluateOnNewDocument',{source:"window.surfacePolicyViolations=[];document.addEventListener('securitypolicyviolation',event=>window.surfacePolicyViolations.push({directive:event.effectiveDirective,blocked:event.blockedURI,source:event.sourceFile,line:event.lineNumber}));"});
     async function evaluate(expression){
       expression=substituteProductTitle(expression);
-      const reply=await client.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+      const reply=await client.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},{timeoutMs:EVALUATE_TIMEOUT_MS});
       if(reply.exceptionDetails)throw Error(reply.exceptionDetails.exception?.description??'Evaluation failed');
       return reply.result?.value;
+    }
+    async function screenshot(params={}){
+      return client.send('Page.captureScreenshot',{format:'png',...params},{timeoutMs:SCREENSHOT_TIMEOUT_MS});
     }
     async function until(expression){
       const deadline=Date.now()+15000;
@@ -158,7 +180,7 @@ try {
         await click('[aria-label="Fechar Espaços"]');
         await until("document.querySelector('.meridian-account-panel').getClientRects().length>0");
       }
-      const accountShot=await client.send('Page.captureScreenshot',{format:'png'});
+      const accountShot=await screenshot();
       await writeFile(join(evidence,'account-'+width+'x'+height+'.png'),Buffer.from(accountShot.data,'base64'));
       await click('[aria-label="Minimizar Minha conta"]');
       await until("document.activeElement===document.querySelector('[data-window-restore=\"Minha conta\"]')");
@@ -168,7 +190,7 @@ try {
       await openSidebarDestination('Espaços');
       await until("!!document.querySelector('.meridian-account-spaces')");
       assert.equal(await evaluate("(()=>{const panel=document.querySelector('.meridian-account-spaces');return parseFloat(getComputedStyle(panel).paddingLeft)>=18&&panel.scrollWidth<=panel.clientWidth+1;})()"),true,'Spaces retains its account layout inset at every breakpoint');
-      const spacesShot=await client.send('Page.captureScreenshot',{format:'png'});
+      const spacesShot=await screenshot();
       await writeFile(join(evidence,'spaces-'+width+'x'+height+'.png'),Buffer.from(spacesShot.data,'base64'));
       await click('[aria-label="Fechar Espaços"]');
       if(width===1440||width===320){
@@ -178,7 +200,7 @@ try {
           await until("!!document.querySelector('.meridian-capability-grid')");
           assert.equal(await evaluate("(()=>{const p=document.querySelector('.meridian-capability-grid').closest('.os-panel');return p.scrollWidth<=p.clientWidth+1&&p.querySelectorAll('article').length===3;})()"),true,'Planned service pages retain their resources without overflowing');
           if(title==='Dispositivos'){
-            const shot=await client.send('Page.captureScreenshot',{format:'png'});
+            const shot=await screenshot();
             await writeFile(join(evidence,'devices-'+width+'x'+height+'.png'),Buffer.from(shot.data,'base64'));
           }
           await click('[aria-label="Fechar '+title+'"]');
@@ -239,7 +261,7 @@ try {
       assert.equal(await evaluate("document.querySelectorAll('.web-notifications [data-notification-id]').length"),0,'No fabricated events');
       assert.equal(await evaluate("[...document.querySelectorAll('.web-notifications button')].every(button => button.getClientRects().length === 0)"),true,'Unavailable feed must not display zero counters or inactive actions');
 
-      const notificationScreenshot = await client.send('Page.captureScreenshot',{format:'png'});
+      const notificationScreenshot = await screenshot();
       await writeFile(join(evidence,'notifications-'+width+'x'+height+'.png'),Buffer.from(notificationScreenshot.data,'base64'));
 
       assert.equal(await evaluate("(()=>{const node=document.querySelector('.web-notifications');return node.scrollWidth<=node.clientWidth+1;})()"),true,'Notification content fits narrow panes');
@@ -325,7 +347,7 @@ try {
       assert.equal(await evaluate("!document.querySelector('[aria-label=\"Restaurar janela Projetos\"]')"),true);
       await click('[data-workspace-switch]');
       await until("!!document.querySelector('.os-shell')");
-      const shot=await client.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+      const shot=await screenshot({captureBeyondViewport:false});
       await writeFile(join(evidence,'central-'+width+'x'+height+'.png'),Buffer.from(shot.data,'base64'));
       if(publicHeaders){
         const violations=await evaluate('window.surfacePolicyViolations');

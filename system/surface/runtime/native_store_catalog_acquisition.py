@@ -7,9 +7,12 @@ anti-replay acceptance remain owned by native_store_catalog.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 import tempfile
+from time import monotonic
+from typing import Callable
 from urllib import error, parse, request
 
 from native_store_https_origin import (
@@ -21,10 +24,18 @@ from native_store_catalog import (
     MAX_ENVELOPE_BYTES,
     StoreCatalogError,
     promote_verified_store_catalog_envelope,
+    reap_interrupted_envelope_temps,
     verify_store_catalog_envelope,
 )
 
 DEFAULT_TIMEOUT_SECONDS = 20
+# The urllib timeout bounds each socket operation, never the whole download:
+# a server trickling one byte inside every inactivity window would hold the
+# catalog refresh open for hours (a 4 KiB envelope at one byte per window is
+# most of a day) while the Store never updates and no error is ever named.
+# Bound the total transfer too: inactivity budget plus a minimum sustained
+# rate over the largest envelope this transport accepts.
+MIN_CATALOG_BYTES_PER_SECOND = 512 * 1024
 CATALOG_ENVELOPE_NAME = "catalog-envelope.json"
 USER_AGENT = "OrdaX-Store-Catalog-Transport/1"
 
@@ -52,10 +63,16 @@ def catalog_envelope_url(base_origin: object) -> str:
     )
 
 
-def _read_bounded(response) -> bytes:
+def _read_bounded(response, deadline: float, clock) -> bytes:
     payload = bytearray()
     remaining = MAX_ENVELOPE_BYTES + 1
     while remaining > 0:
+        # A single blocking read is bounded by the socket inactivity
+        # timeout; the deadline bounds their sum.
+        if clock() > deadline:
+            raise StoreCatalogAcquisitionError(
+                "Store catalog HTTPS download deadline exceeded"
+            )
         chunk = response.read(min(1024 * 1024, remaining))
         if not chunk:
             break
@@ -73,6 +90,7 @@ def fetch_store_catalog_envelope(
     base_origin: object,
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     opener=None,
+    clock: Callable[[], float] = monotonic,
 ) -> bytes:
     if (
         not isinstance(timeout_seconds, int)
@@ -81,6 +99,10 @@ def fetch_store_catalog_envelope(
         or timeout_seconds > 120
     ):
         raise StoreCatalogAcquisitionError("Store catalog HTTPS timeout is invalid")
+    if not callable(clock):
+        raise StoreCatalogAcquisitionError("Store catalog HTTPS clock is invalid")
+    transfer_seconds = -(-MAX_ENVELOPE_BYTES // MIN_CATALOG_BYTES_PER_SECOND)
+    deadline = clock() + timeout_seconds + transfer_seconds
 
     url = catalog_envelope_url(base_origin)
     transport = opener or request.build_opener(_RejectRedirects())
@@ -120,7 +142,7 @@ def fetch_store_catalog_envelope(
                 raise StoreCatalogAcquisitionError(
                     "Store catalog HTTPS content length is outside allowed bounds"
                 )
-        payload = _read_bounded(response)
+        payload = _read_bounded(response, deadline, clock)
         if length is not None and len(payload) != declared:
             raise StoreCatalogAcquisitionError(
                 "Store catalog HTTPS content length mismatch"
@@ -143,12 +165,14 @@ def acquire_and_promote_store_catalog(
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
     opener=None,
     runner=None,
+    clock: Callable[[], float] = monotonic,
 ) -> tuple[dict, bool]:
     """Fetch, verify and atomically promote a signed Store catalog candidate."""
     payload = fetch_store_catalog_envelope(
         base_origin=base_origin,
         timeout_seconds=timeout_seconds,
         opener=opener,
+        clock=clock,
     )
     parent = envelope_path.parent
     try:
@@ -161,6 +185,10 @@ def acquire_and_promote_store_catalog(
         raise StoreCatalogAcquisitionError(
             "Store catalog envelope parent must be a real directory"
         )
+    # A crash or power cut during a previous acquisition leaks its candidate
+    # temp (the finally below only runs in-process); reap interrupted ones
+    # before staging a new candidate.
+    reap_interrupted_envelope_temps(parent, ".catalog-envelope.remote-")
 
     fd, candidate_name = tempfile.mkstemp(
         prefix=".catalog-envelope.remote-",
@@ -188,6 +216,10 @@ def acquire_and_promote_store_catalog(
                 candidate_envelope_path=candidate,
                 envelope_path=envelope_path,
                 watermark_path=watermark_path,
+                # Bind promotion to the exact bytes fetched here and verified
+                # above: a candidate that no longer matches this digest is
+                # refused instead of promoted under the verified watermark.
+                candidate_sha256=hashlib.sha256(payload).hexdigest(),
             )
         except StoreCatalogError as exc:
             raise StoreCatalogAcquisitionError(

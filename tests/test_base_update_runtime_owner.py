@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -352,13 +353,16 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
                 "idempotent": False,
             }
 
-            completed = subprocess.CompletedProcess(
-                args=[],
-                returncode=0,
-                stdout=(json.dumps(receipt) + "\n").encode("utf-8"),
-                stderr=b"",
-            )
-            with mock.patch.object(owner.subprocess, "run", return_value=completed) as run:
+            class FakeProcess:
+                pid = 987654
+                returncode = 0
+
+                def communicate(self, timeout=None):
+                    return (json.dumps(receipt) + "\n").encode("utf-8"), b""
+
+            with mock.patch.object(
+                owner.subprocess, "Popen", return_value=FakeProcess(),
+            ) as run:
                 status = owner.run_once(repo, state, physical, source)
 
             self.assertEqual(status["status"], "idle")
@@ -449,6 +453,69 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
                 second = owner.run_once(repo, state, physical, "e" * 40)
             self.assertEqual(second["releaseAgentRefreshState"], "already-current")
             self.assertEqual(agent.read_bytes(), target)
+
+    def test_refresh_download_trickle_fails_at_total_deadline(self):
+        payload = b"y" * 4096
+        clock_state = {"t": 0.0}
+
+        def fake_clock():
+            return clock_state["t"]
+
+        class TrickleResponse:
+            status = 200
+            headers = {"Content-Length": str(len(payload))}
+
+            def __init__(self):
+                self._stream = io.BytesIO(payload)
+
+            def read(self, size=-1):
+                clock_state["t"] += 1000.0
+                return self._stream.read(64)
+
+            def geturl(self):
+                return "https://objects.githubusercontent.com/ordax/agent"
+
+            def close(self):
+                self._stream.close()
+
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "ordax-release-agent"
+            with mock.patch.object(
+                owner, "urlopen", return_value=TrickleResponse()
+            ):
+                with self.assertRaises(owner.OwnerError) as raised:
+                    owner._download_release_agent(
+                        "https://github.com/ordaxsystems/ordax-os/releases/download/x/agent",
+                        target,
+                        sha256(payload),
+                        len(payload),
+                        clock=fake_clock,
+                    )
+            self.assertIn("deadline exceeded", str(raised.exception))
+            self.assertFalse(target.exists())
+            self.assertEqual(list(Path(temporary).iterdir()), [])
+
+        # The same bytes inside the budget download and verify normally.
+        clock_state["t"] = 0.0
+
+        class PromptResponse(TrickleResponse):
+            def read(self, size=-1):
+                clock_state["t"] += 0.001
+                return self._stream.read(size)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            target = Path(temporary) / "ordax-release-agent"
+            with mock.patch.object(
+                owner, "urlopen", return_value=PromptResponse()
+            ):
+                owner._download_release_agent(
+                    "https://github.com/ordaxsystems/ordax-os/releases/download/x/agent",
+                    target,
+                    sha256(payload),
+                    len(payload),
+                    clock=fake_clock,
+                )
+            self.assertEqual(target.read_bytes(), payload)
 
     def test_missing_release_agent_is_enrolled_from_exact_pinned_asset(self):
         class FakeResponse:
@@ -1163,6 +1230,76 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
             self.assertFalse((state / "base-update/aura-ready.sha256").exists())
             self.assertEqual(ready["status"], "idle")
             self.assertFalse(ready["rebootRequested"])
+
+    def _materialize_fixture(self, root: Path, agent_script: str) -> Path:
+        physical = root / "physical"
+        agent = physical / owner.RELEASE_AGENT_RELATIVE
+        agent.parent.mkdir(parents=True)
+        agent.write_text(agent_script)
+        agent.chmod(0o755)
+        channel = physical / owner.RELEASE_CHANNEL_RELATIVE
+        channel.parent.mkdir(parents=True, exist_ok=True)
+        channel.write_text("https://example.invalid/envelope.json\n")
+        return physical
+
+    def test_signed_release_materialize_timeout_kills_whole_process_group(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            marker = root / "orphan-survived"
+            physical = self._materialize_fixture(
+                root,
+                "#!/bin/sh\n"
+                f"(sleep 2; touch {marker}) &\n"
+                "sleep 60\n",
+            )
+            with mock.patch.object(owner, "MATERIALIZE_TIMEOUT_SECONDS", 1):
+                with self.assertRaises(owner.OwnerError) as raised:
+                    owner._materialize_signed_release(physical, "a" * 40)
+            self.assertIn("timed out", str(raised.exception))
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline and not marker.exists():
+                time.sleep(0.1)
+            self.assertFalse(
+                marker.exists(),
+                "timed-out materialize left an orphaned grandchild running",
+            )
+
+    def test_signed_release_materialize_accepts_canonical_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source_sha = "b" * 40
+            physical = self._materialize_fixture(
+                root,
+                "#!/bin/sh\n"
+                "root=\n"
+                "while [ $# -gt 0 ]; do\n"
+                "  if [ \"$1\" = \"--root\" ]; then root=$2; fi\n"
+                "  shift\n"
+                "done\n"
+                f"mkdir -p \"$root/releases/{source_sha}\"\n"
+                f"printf '%s' '{{\"status\":\"materialized\",\"source_commit\":\"{source_sha}\","
+                f"\"release_path\":\"REPLACE_ROOT/releases/{source_sha}\","
+                "\"artifacts\":[\"system.tar\"],\"idempotent\":false}'\n",
+            )
+            script = (physical / owner.RELEASE_AGENT_RELATIVE).read_text()
+            (physical / owner.RELEASE_AGENT_RELATIVE).write_text(
+                script.replace("REPLACE_ROOT", str(physical))
+            )
+            result = owner._materialize_signed_release(physical, source_sha)
+            self.assertEqual(result, (source_sha, False))
+
+    def test_signed_release_materialize_reports_agent_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            physical = self._materialize_fixture(
+                Path(temporary),
+                "#!/bin/sh\necho broken-agent >&2\nexit 3\n",
+            )
+            with self.assertRaises(owner.OwnerError) as raised:
+                owner._materialize_signed_release(physical, "c" * 40)
+            self.assertIn(
+                "signed release materialization failed: broken-agent",
+                str(raised.exception),
+            )
 
     def test_optional_aura_rejects_unpinned_proof_without_invoking_agent(self):
         with tempfile.TemporaryDirectory() as temporary:

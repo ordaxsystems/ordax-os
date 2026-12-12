@@ -106,12 +106,14 @@ function projectEntry({ appId, candidate, current, policy, pending = null, proba
       return blockedEntry({
         appId, title, installedVersion, candidate,
         reason: "pending-slot-identity-drift",
+        removable: policy.removable,
       });
     }
     if (pending.pendingHealth === "failed") {
       return blockedEntry({
         appId, title, installedVersion, candidate,
         reason: "pending-slot-health-failed",
+        removable: policy.removable,
       });
     }
     return {
@@ -513,6 +515,7 @@ export function createVerifiedAppStoreProjection({
             appId, title: candidate?.title ?? appId,
             installedVersion: current.source === "slot" ? current.version : null,
             candidate, reason: "pending-activation-state-unavailable",
+            removable: policy.removable,
           });
         }
       }

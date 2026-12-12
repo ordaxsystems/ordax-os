@@ -32,8 +32,8 @@ def make_pe(path: Path, *, signed: bool, sbat: bool = True) -> Path:
     section_off = pe_off + 24 + opt_size
     sbat_data = b"ordax,1,OrdaX,ordax-boot,1,https://example.invalid\n\x00"
     sbat_off = section_off + 40
-    cert_off = sbat_off + len(sbat_data)
-    cert = struct.pack("<IHH", 16, 0x200, 0x2) + b"\x01" * 8 if signed else b""
+    cert_off = (sbat_off + len(sbat_data) + 7) & ~7  # cert table is 8-aligned
+    cert = struct.pack("<IHH", 16, 0x200, 0x2) + b"\x30\x06" + b"\x01" * 6 if signed else b""
     data = bytearray(cert_off + len(cert))
     data[0:2] = b"MZ"
     struct.pack_into("<I", data, 0x3C, pe_off)
@@ -42,6 +42,7 @@ def make_pe(path: Path, *, signed: bool, sbat: bool = True) -> Path:
                      0x8664, 1 if sbat else 0, 0, 0, 0, opt_size, 0)
     opt = pe_off + 24
     struct.pack_into("<H", data, opt, 0x20B)
+    struct.pack_into("<I", data, opt + 108, 16)  # NumberOfRvaAndSizes
     if signed:
         struct.pack_into("<II", data, opt + 112 + 4 * 8, cert_off, len(cert))
     if sbat:

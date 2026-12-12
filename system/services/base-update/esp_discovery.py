@@ -190,14 +190,24 @@ DATA_SCHEMA = "prototype-ordax.owner-usb-data-discovery/1"
 DATA_LABEL = "ORDAX-DATA"
 
 
+def _sysfs_ascii_value(path: Path, label: str) -> str:
+    try:
+        return path.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise EspDiscoveryError(f"{label} sysfs value is unreadable") from exc
+
+
 def _partition_number(sys_class_block: Path, name: str) -> int:
     entry = sys_class_block / name
     if not entry.is_symlink():
         raise EspDiscoveryError("partition sysfs entry missing")
-    item = entry.resolve(strict=True) / "partition"
+    try:
+        item = entry.resolve(strict=True) / "partition"
+    except OSError as exc:
+        raise EspDiscoveryError("partition sysfs entry cannot be resolved") from exc
     if item.is_symlink() or not item.is_file():
         raise EspDiscoveryError("partition number missing")
-    value = item.read_text(encoding="ascii").strip()
+    value = _sysfs_ascii_value(item, "partition number")
     if value not in ("1", "2", "3"):
         raise EspDiscoveryError("unexpected partition number")
     return int(value)
@@ -214,9 +224,13 @@ def discover_owner_data(
     parent = _partition_parent(sys_class_block, root.name, "root")
     if _partition_number(sys_class_block, root.name) != 2:
         raise EspDiscoveryError("Owner root is not partition 2")
-    removable = (sys_class_block / parent).resolve(strict=True) / "removable"
-    if (removable.is_symlink() or not removable.is_file()
-            or removable.read_text(encoding="ascii").strip() != "1"):
+    try:
+        removable = (sys_class_block / parent).resolve(strict=True) / "removable"
+    except OSError as exc:
+        raise EspDiscoveryError("Owner root parent disk cannot be resolved") from exc
+    if removable.is_symlink() or not removable.is_file():
+        raise EspDiscoveryError("Owner root is not on a removable disk")
+    if _sysfs_ascii_value(removable, "removable") != "1":
         raise EspDiscoveryError("Owner root is not on a removable disk")
     # The minimal USB Base boots with devtmpfs. The udev-created label link
     # can be absent even when the exFAT partition is healthy. Derive the

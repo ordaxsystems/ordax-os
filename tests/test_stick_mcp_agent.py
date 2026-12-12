@@ -135,6 +135,111 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertFalse(self.agent.execute(
             {"tool": "process_log", "arguments": {"id": "nope"}})["ok"])
 
+    def test_background_process_survives_agent_restart(self):
+        started = self.agent.execute({"tool": "process_start", "arguments": {
+            "command": "echo bg-restart; sleep 30"}})
+        self.assertTrue(started["ok"], started)
+        proc_id = started["result"]["id"]
+        # Registry sidecar is on disk next to the log.
+        sidecar = Path(self.tmp.name) / "mcp" / "processes" / f"{proc_id}.json"
+        self.assertTrue(sidecar.exists())
+        # A fresh module is a restarted agent: empty in-memory registry,
+        # same state dir. The process (own session) outlives the agent.
+        fresh = load("stick_mcp_agent_fresh",
+                     ROOT / "system/services/mcp-agent/agent.py")
+        self.assertEqual(fresh._BG, {})
+        try:
+            deadline = time.time() + 5
+            log = {}
+            while time.time() < deadline:
+                log = fresh.execute({"tool": "process_log", "arguments": {
+                    "id": proc_id}})["result"]
+                if "bg-restart" in log["output"]:
+                    break
+                time.sleep(0.1)
+            self.assertIn("bg-restart", log["output"])
+            self.assertTrue(log["recovered"])
+            listed = fresh.execute({"tool": "process_list"})["result"]
+            entry = [b for b in listed["background"] if b["id"] == proc_id]
+            self.assertEqual(len(entry), 1)
+            self.assertTrue(entry[0]["running"])
+            killed = fresh.execute({"tool": "process_kill", "arguments": {
+                "id": proc_id}})["result"]
+            self.assertFalse(killed["running"])
+        finally:
+            # Reap via the original owner so no sleep leaks from the test.
+            self.agent.execute({"tool": "process_kill", "arguments": {
+                "id": proc_id}})
+
+    def test_background_process_recovery_dead_and_pid_reuse(self):
+        import subprocess as sp
+        started = self.agent.execute({"tool": "process_start", "arguments": {
+            "command": "echo bg-done"}})
+        proc_id = started["result"]["id"]
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            snap = self.agent.execute({"tool": "process_list"})["result"]
+            mine = [b for b in snap["background"] if b["id"] == proc_id][0]
+            if not mine["running"]:
+                break
+            time.sleep(0.1)
+        self.assertFalse(mine["running"])
+        fresh = load("stick_mcp_agent_fresh2",
+                     ROOT / "system/services/mcp-agent/agent.py")
+        listed = fresh.execute({"tool": "process_list"})["result"]
+        entry = [b for b in listed["background"] if b["id"] == proc_id][0]
+        self.assertFalse(entry["running"])
+        # The real exit code died with the old agent: reported unknown.
+        self.assertIsNone(entry["exit_code"])
+        log = fresh.execute({"tool": "process_log", "arguments": {
+            "id": proc_id}})["result"]
+        self.assertIn("bg-done", log["output"])
+        # A sidecar naming a live but unrelated pid (pid reuse) with a
+        # mismatched start-time identity is dead on arrival and a kill
+        # attempt must never signal the unrelated process.
+        victim = sp.Popen(["sleep", "30"])
+        try:
+            fake_id = "p99-1700000000"
+            proc_dir = Path(self.tmp.name) / "mcp" / "processes"
+            (proc_dir / f"{fake_id}.json").write_text(json.dumps({
+                "id": fake_id, "pid": victim.pid, "command": "sleep 30",
+                "started_at": 1700000000.0, "start_ticks": 12345}))
+            (proc_dir / f"{fake_id}.log").write_text("")
+            listed = fresh.execute({"tool": "process_list"})["result"]
+            fake = [b for b in listed["background"] if b["id"] == fake_id][0]
+            self.assertFalse(fake["running"])
+            fresh.execute({"tool": "process_kill", "arguments": {
+                "id": fake_id}})
+            self.assertIsNone(victim.poll())
+        finally:
+            victim.kill()
+            victim.wait()
+        # Ids are registry keys, never paths.
+        self.assertFalse(fresh.execute({"tool": "process_log", "arguments": {
+            "id": "../key"}})["ok"])
+
+
+    def test_process_kill_escalates_when_term_ignored(self):
+        started = self.agent.execute({"tool": "process_start", "arguments": {
+            "command": "trap '' TERM; echo armed; sleep 300"}})
+        self.assertTrue(started["ok"], started)
+        proc_id = started["result"]["id"]
+        # "armed" is echoed only after the trap is installed, so the
+        # SIGTERM below really is ignored and only escalation can kill.
+        deadline = time.time() + 5
+        output = ""
+        while time.time() < deadline:
+            output = self.agent.execute({"tool": "process_log", "arguments": {
+                "id": proc_id}})["result"]["output"]
+            if "armed" in output:
+                break
+            time.sleep(0.1)
+        self.assertIn("armed", output)
+        killed = self.agent.execute({"tool": "process_kill", "arguments": {
+            "id": proc_id}})["result"]
+        self.assertFalse(killed["running"])
+        self.assertEqual(killed["exit_code"], -9)
+
     def test_read_offset_limit_and_write_append(self):
         path = str(Path(self.tmp.name) / "f.txt")
         self.agent.execute({"tool": "write_text_file", "arguments": {
@@ -147,6 +252,57 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertEqual(out["next_offset"], 5)
         self.assertEqual(out["size"], 8)
         self.assertFalse(out["eof"])
+
+    def test_write_text_file_interrupted_write_keeps_original(self):
+        # An interrupted write (power cut / ENOSPC mid-write) must
+        # never destroy the previous good content: the tool stages
+        # the new content and only replaces the target once complete.
+        path = Path(self.tmp.name) / "config.txt"
+        path.write_text("original", encoding="utf-8")
+        real_write = os.write
+        state = {"failed": False}
+
+        def dying_write(fd, data):
+            if not state["failed"]:
+                state["failed"] = True
+                real_write(fd, bytes(data[:4]))
+                raise OSError(28, "No space left on device")
+            return real_write(fd, data)
+
+        with unittest.mock.patch.object(os, "write", dying_write):
+            with self.assertRaises(OSError):
+                self.agent.tool_write_text_file(
+                    {"path": str(path), "content": "brand-new-content"})
+        self.assertEqual(path.read_text(encoding="utf-8"), "original")
+        self.assertEqual([p.name for p in Path(self.tmp.name).iterdir()],
+                         ["config.txt"])
+
+    def test_write_text_file_atomic_replace_append_and_mode(self):
+        path = Path(self.tmp.name) / "notes.txt"
+        out = self.agent.execute({"tool": "write_text_file", "arguments": {
+            "path": str(path), "content": "abc"}})["result"]
+        self.assertEqual(out["bytes"], 3)
+        self.assertFalse(out["appended"])
+        os.chmod(path, 0o640)
+        out = self.agent.execute({"tool": "write_text_file", "arguments": {
+            "path": str(path), "content": "de", "append": True}})["result"]
+        self.assertTrue(out["appended"])
+        self.assertEqual(out["bytes"], 5)
+        self.assertEqual(path.read_text(encoding="utf-8"), "abcde")
+        # The replace preserves the permissions the file already had.
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o640)
+        self.assertEqual([p.name for p in Path(self.tmp.name).iterdir()],
+                         ["notes.txt"])
+
+    def test_write_text_file_through_symlink_keeps_link(self):
+        real = Path(self.tmp.name) / "real.txt"
+        real.write_text("old", encoding="utf-8")
+        link = Path(self.tmp.name) / "link.txt"
+        link.symlink_to(real)
+        self.agent.execute({"tool": "write_text_file", "arguments": {
+            "path": str(link), "content": "new"}})
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(real.read_text(encoding="utf-8"), "new")
 
     def test_lan_body_cap_is_16_mib(self):
         self.assertEqual(self.agent.LAN_MAX_REQUEST, 16 * 1_048_576)
@@ -317,6 +473,146 @@ class StickMcpAgentTests(unittest.TestCase):
             self.assertTrue("grim" in out["error"]
                             or "Wayland" in out["error"], out)
 
+    def _wayland_dir(self, stale=(), live=()):
+        """Runtime dir with stale socket files and live listeners."""
+        import socket as _socket
+        runtime = Path(self.tmp.name) / "runtime"
+        runtime.mkdir(exist_ok=True)
+        closers = []
+        for name in stale:
+            sock = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+            sock.bind(str(runtime / name))
+            sock.close()  # file stays behind, nobody listens
+        for name in live:
+            sock = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
+            sock.bind(str(runtime / name))
+            sock.listen(4)
+            closers.append(sock)
+        self.addCleanup(lambda: [s.close() for s in closers])
+        return runtime
+
+    def _session_env(self, extra_env):
+        # Isolate the /proc compositor scan: the dev box may run other
+        # processes whose cmdline mentions the session; an empty fake
+        # /proc makes the socket scan the only discovery source here.
+        empty_proc = Path(self.tmp.name) / "empty-proc"
+        empty_proc.mkdir(exist_ok=True)
+        real_path = Path
+
+        def fake_path(*args):
+            if args and str(args[0]) == "/proc":
+                return empty_proc
+            return real_path(*args)
+
+        with unittest.mock.patch.object(self.agent, "Path", fake_path), \
+                unittest.mock.patch.dict(os.environ, extra_env):
+            os.environ.pop("WAYLAND_DISPLAY", None)
+            os.environ.pop("XDG_RUNTIME_DIR", None)
+            os.environ.update(
+                {k: v for k, v in extra_env.items() if v is not None})
+            return self.agent._session_env()
+
+    def _screenshot_with_run(self, run):
+        with unittest.mock.patch.object(self.agent.subprocess, "run", run), \
+                unittest.mock.patch.object(
+                    self.agent.shutil, "which",
+                    lambda _name: "/usr/bin/grim"), \
+                unittest.mock.patch.object(
+                    self.agent, "_session_env",
+                    lambda: {"WAYLAND_DISPLAY": "wayland-0",
+                             "XDG_RUNTIME_DIR": "/run/user/1000"}):
+            return self.agent.execute({"tool": "screenshot"})
+
+    def test_screenshot_rejects_non_png_and_truncated_output(self):
+        class Done:
+            def __init__(self, out):
+                self.returncode, self.stdout, self.stderr = 0, out, b""
+        for payload in (b"this is not a png at all........",
+                        b"\x89PNG\r\n\x1a\n" + b"\x00" * 64):
+            out = self._screenshot_with_run(
+                lambda *a, **k: Done(payload))
+            self.assertFalse(out["ok"], out)
+            self.assertIn("incomplete or non-PNG", out["error"], out)
+
+    def test_screenshot_accepts_complete_png(self):
+        png = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+               + b"\x00\x00\x00\x00IEND\xaeB`\x82")
+
+        class Done:
+            returncode, stdout, stderr = 0, png, b""
+        out = self._screenshot_with_run(lambda *a, **k: Done())
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["result"]["bytes"], len(png))
+
+    def test_screenshot_timeout_is_named_screenshot_failure(self):
+        import subprocess as _sp
+
+        def slow(*a, **k):
+            raise _sp.TimeoutExpired(cmd="grim", timeout=15)
+        out = self._screenshot_with_run(slow)
+        self.assertFalse(out["ok"], out)
+        self.assertIn("screenshot failed: grim timed out", out["error"], out)
+        self.assertNotIn("TimeoutExpired", out["error"], out)
+
+
+    def test_session_env_skips_stale_socket_for_live_one(self):
+        runtime = self._wayland_dir(stale=("wayland-0",), live=("wayland-1",))
+        env = self._session_env({"ORDAX_SESSION_DIR": str(runtime)})
+        self.assertEqual(env.get("WAYLAND_DISPLAY"), "wayland-1")
+        self.assertEqual(env.get("XDG_RUNTIME_DIR"), str(runtime))
+
+    def test_session_env_ignores_dead_inherited_session(self):
+        runtime = self._wayland_dir(live=("wayland-1",))
+        env = self._session_env({
+            "WAYLAND_DISPLAY": "wayland-9",
+            "XDG_RUNTIME_DIR": str(runtime),
+            "ORDAX_SESSION_DIR": str(runtime)})
+        self.assertEqual(env.get("WAYLAND_DISPLAY"), "wayland-1")
+
+    def test_session_env_keeps_live_inherited_session(self):
+        runtime = self._wayland_dir(live=("wayland-3",))
+        env = self._session_env({
+            "WAYLAND_DISPLAY": "wayland-3",
+            "XDG_RUNTIME_DIR": str(runtime),
+            "ORDAX_SESSION_DIR": str(runtime)})
+        self.assertEqual(env.get("WAYLAND_DISPLAY"), "wayland-3")
+        self.assertEqual(env.get("XDG_RUNTIME_DIR"), str(runtime))
+
+    def test_screenshot_uses_live_socket_not_stale_one(self):
+        runtime = self._wayland_dir(stale=("wayland-0",), live=("wayland-1",))
+        seen = {}
+
+        def fake_run(argv, **kw):
+            seen["env"] = kw.get("env", {})
+            return unittest.mock.Mock(
+                returncode=0,
+                stdout=(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+                        + b"\x00\x00\x00\x00IEND\xaeB`\x82"),
+                stderr=b"")
+
+        empty_proc = Path(self.tmp.name) / "empty-proc"
+        empty_proc.mkdir(exist_ok=True)
+        real_path = Path
+
+        def fake_path(*args):
+            if args and str(args[0]) == "/proc":
+                return empty_proc
+            return real_path(*args)
+
+        with unittest.mock.patch.object(self.agent, "Path", fake_path), \
+                unittest.mock.patch.dict(
+                    os.environ, {"ORDAX_SESSION_DIR": str(runtime)}):
+            os.environ.pop("WAYLAND_DISPLAY", None)
+            os.environ.pop("XDG_RUNTIME_DIR", None)
+            with unittest.mock.patch.object(
+                    self.agent.shutil, "which", lambda _name: "/usr/bin/grim"), \
+                    unittest.mock.patch.object(
+                        self.agent.subprocess, "run", fake_run):
+                out = self.agent.execute({"tool": "screenshot"})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(seen["env"].get("WAYLAND_DISPLAY"), "wayland-1")
+        self.assertEqual(out["result"]["wayland_display"], "wayland-1")
+
     def _fake_input(self, present):
         calls = []
         def fake_run(argv, **kw):
@@ -347,6 +643,46 @@ class StickMcpAgentTests(unittest.TestCase):
             ["pointer", "move", "120", "45"],
             ["pointer", "click", "left"]])
         self.assertEqual(calls[0][1]["WAYLAND_DISPLAY"], "wayland-1")
+
+    def test_click_rejects_non_integer_coordinates_without_clicking(self):
+        calls = self._fake_input({"wlrctl"})
+        for args in ({"x": True, "y": 45}, {"x": 120.9, "y": 45},
+                     {"y": 45}, {"x": "120", "y": 45},
+                     {"x": None, "y": 45}, {"x": float("nan"), "y": 1},
+                     {"x": float("inf"), "y": 1}, {"x": -1, "y": 1},
+                     {"x": 100001, "y": 1}, {"x": [1], "y": 1}):
+            out = self.agent.execute({"tool": "click", "arguments": args})
+            self.assertFalse(out["ok"], (args, out))
+            self.assertIn("click x must be an integer", out["error"], out)
+        # Nothing ever reached wlrctl: no coerced click anywhere.
+        self.assertEqual(calls, [])
+        # Integral floats are exact coordinates and land as asked.
+        out = self.agent.execute(
+            {"tool": "click", "arguments": {"x": 640.0, "y": 45.0}})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual([c[0][1:] for c in calls[-3:]], [
+            ["pointer", "move", "-100000", "-100000"],
+            ["pointer", "move", "640", "45"],
+            ["pointer", "click", "left"]])
+
+    def test_click_validates_arguments_before_tool_lookup(self):
+        self._fake_input(set())  # no wlrctl at all
+        out = self.agent.execute(
+            {"tool": "click", "arguments": {"x": "abc", "y": 1}})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("click x must be an integer", out["error"], out)
+
+    def test_click_input_timeout_is_named_not_timeoutexpired(self):
+        def hang(argv, **kw):
+            raise self.agent.subprocess.TimeoutExpired(argv, 15)
+        self._fake_input({"wlrctl"})
+        with unittest.mock.patch.object(self.agent.subprocess, "run", hang):
+            out = self.agent.execute(
+                {"tool": "click", "arguments": {"x": 1, "y": 2}})
+        self.assertFalse(out["ok"], out)
+        self.assertIn("click failed:", out["error"], out)
+        self.assertIn("timed out after 15s", out["error"], out)
+        self.assertNotIn("TimeoutExpired", out["error"], out)
 
     def test_key_maps_alias_and_type_text_uses_wtype(self):
         calls = self._fake_input({"wtype"})
@@ -681,6 +1017,50 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertIn("sha256 mismatch", out["error"])
         self.assertFalse(path.exists())
+
+    def test_write_binary_chunk_fsyncs_directories_for_new_entries(self):
+        import base64
+        import hashlib
+        import os
+        import stat
+        from unittest import mock
+        records = []
+        real_fsync = os.fsync
+
+        def spy(fd):
+            records.append(
+                "dir" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file")
+            return real_fsync(fd)
+
+        base = Path(self.tmp.name)
+        target = base / "new" / "nested" / "blob.bin"
+        data = b"\x00\x01\x02" * 100
+        args = {"path": str(target), "offset": 0, "truncate": True,
+                "data_base64": base64.b64encode(data).decode(),
+                "sha256": hashlib.sha256(data).hexdigest()}
+        with mock.patch.object(os, "fsync", spy):
+            out = self.agent.execute(
+                {"tool": "write_binary_chunk", "arguments": args})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(target.read_bytes(), data)
+        # The file data was fsynced AND the directory entries created
+        # by the call (blob.bin, nested/, new/) were persisted: at
+        # least the parent directory plus the created ancestors.
+        self.assertIn("file", records)
+        self.assertGreaterEqual(records.count("dir"), 3, records)
+        # A later chunk into the now-existing file creates no entry,
+        # so no directory fsync is owed.
+        records.clear()
+        more = b"\x03" * 16
+        args = {"path": str(target), "offset": len(data),
+                "data_base64": base64.b64encode(more).decode(),
+                "sha256": hashlib.sha256(more).hexdigest()}
+        with mock.patch.object(os, "fsync", spy):
+            out = self.agent.execute(
+                {"tool": "write_binary_chunk", "arguments": args})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(records, ["file"], records)
+        self.assertEqual(target.read_bytes(), data + more)
 
     def test_binary_chunks_refuse_sensitive_paths(self):
         import base64

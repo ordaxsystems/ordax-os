@@ -122,6 +122,7 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
   let editingNoteId = null;
   let editingTaskId = null;
   let destroyed = false;
+  let refreshSequence = 0;
   const handlers = [];
   const rowHandlers = [];
   const listen = (element, name, handler) => {
@@ -161,9 +162,11 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
       checkbox.checked = task.done === true;
       checkbox.dataset.notesTaskDone = task.id;
       checkbox.setAttribute("aria-label", task.title);
+      const labelText = task.due ? `${task.title} (${translate("notes.dueDate", { date: task.due })})` : task.title;
       const label = make(documentObject, "span", "ordax-owner-notes-item-title",
-        task.due ? `${task.title} (${translate("notes.dueDate", { date: task.due })})` : task.title);
+        task.overdue === true ? `${labelText} (${translate("notes.overdue")})` : labelText);
       if (task.done) label.dataset.done = "true";
+      if (task.overdue === true) item.dataset.overdue = "true";
       const remove = make(documentObject, "button", "ordax-owner-notes-button", translate("notes.delete"));
       remove.type = "button";
       remove.dataset.notesDeleteTask = task.id;
@@ -216,9 +219,16 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
 
   async function refresh() {
     if (!port || destroyed) return;
+    // Só a listagem mais recente pode renderizar: uma resposta atrasada
+    // de uma busca anterior (ou o erro dela) nunca sobrescreve a busca
+    // que está no campo agora.
+    const sequence = ++refreshSequence;
     try {
-      render(await port.list(searchInput.value ?? "", "all"));
+      const view = await port.list(searchInput.value ?? "", "all");
+      if (destroyed || sequence !== refreshSequence) return;
+      render(view);
     } catch (error) {
+      if (destroyed || sequence !== refreshSequence) return;
       fail(error);
     }
   }

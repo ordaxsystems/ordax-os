@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,10 @@ KEY_ID = "ordax-runtime-components-v1"
 MAX_VERIFIED_BYTES = 2 * 1024 * 1024
 MAX_ENVELOPE_BYTES = 4 * 1024 * 1024
 MAX_WATERMARK_BYTES = 16 * 1024
+# A live envelope temp (persist staging or remote candidate) exists only for
+# one bounded write/verify/promote pass over at most MAX_ENVELOPE_BYTES, so a
+# temp older than this is necessarily from an interrupted pass.
+ENVELOPE_TEMP_MAX_AGE_SECONDS = 120
 MAX_ENTRIES = 128
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -317,14 +322,45 @@ def _load_watermark(path: Path) -> dict | None:
     return validate_watermark(_read_json(path, "Store catalog watermark", MAX_WATERMARK_BYTES))
 
 
+def _reap_interrupted_watermark_temps(parent: Path, watermark_name: str) -> None:
+    # _persist_watermark is only ever called under the watermark lock, so any
+    # temp sibling present now belongs to an interrupted attempt (crash or
+    # power loss between create and replace): no live writer can own one.
+    # Left in place it leaks forever and, under the old pid-fixed name, could
+    # collide with a later process reusing that pid and fail its advance.
+    prefix = f".{watermark_name}.tmp."
+    try:
+        entries = list(parent.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.name.startswith(prefix):
+            continue
+        try:
+            metadata = entry.lstat()
+        except OSError:
+            continue
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+            continue
+        try:
+            entry.unlink()
+        except OSError:
+            pass
+
+
 def _persist_watermark(path: Path, value: dict) -> None:
     parent = _real_directory(path.parent, "Store catalog watermark parent")
     if path.exists() or path.is_symlink():
         _real_regular_file(path, "Store catalog watermark", MAX_WATERMARK_BYTES)
     payload = _canonical_json(value)
-    temporary = parent / f".{path.name}.tmp.{os.getpid()}"
+    _reap_interrupted_watermark_temps(parent, path.name)
+    temporary: Path | None = None
     try:
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{path.name}.tmp.", dir=parent
+        )
+        temporary = Path(temporary_name)
+        os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "wb") as handle:
             handle.write(payload)
             handle.flush()
@@ -337,10 +373,11 @@ def _persist_watermark(path: Path, value: dict) -> None:
             finally:
                 os.close(directory_fd)
     except OSError as exc:
-        try:
-            temporary.unlink()
-        except OSError:
-            pass
+        if temporary is not None:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
         raise StoreCatalogError("Store catalog watermark persistence failed") from exc
 
 
@@ -446,10 +483,44 @@ def _assert_catalog_against_watermark(catalog: dict, current: dict | None) -> bo
     return True
 
 
+def reap_interrupted_envelope_temps(directory: Path, prefix: str) -> None:
+    """Remove envelope temps left behind by an interrupted pass.
+
+    Temps are cleaned up in-process by the pass that creates them, so a crash
+    or power cut would otherwise leak them forever: they are never a valid
+    envelope, no listing shows them, and each one holds up to
+    MAX_ENVELOPE_BYTES of the owner's disk. Only a regular non-symlink file
+    with the exact prefix and older than ENVELOPE_TEMP_MAX_AGE_SECONDS is
+    removed; a younger temp may belong to a live pass in another process and
+    is never touched. Fail-soft per entry: reaping never blocks the pass.
+    """
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return
+    now = time.time()
+    for entry in entries:
+        if not entry.name.startswith(prefix):
+            continue
+        try:
+            info = entry.lstat()
+        except OSError:
+            continue
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            continue
+        if now - info.st_mtime <= ENVELOPE_TEMP_MAX_AGE_SECONDS:
+            continue
+        try:
+            entry.unlink()
+        except OSError:
+            pass
+
+
 def _persist_catalog_envelope(path: Path, payload: bytes) -> None:
     if not isinstance(payload, bytes) or not payload or len(payload) > MAX_ENVELOPE_BYTES:
         raise StoreCatalogError("Store catalog envelope payload size is outside allowed bounds")
     parent = _real_directory(path.parent, "Store catalog envelope parent")
+    reap_interrupted_envelope_temps(parent, f".{path.name}.stage-")
     if path.exists() or path.is_symlink():
         _real_regular_file(path, "Store catalog envelope", MAX_ENVELOPE_BYTES)
     fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.stage-", dir=parent)
@@ -479,12 +550,63 @@ def _persist_catalog_envelope(path: Path, payload: bytes) -> None:
         raise StoreCatalogError("Store catalog envelope persistence failed") from exc
 
 
+def _read_candidate_envelope(path: Path) -> bytes:
+    """Read the candidate as one stable snapshot through a single descriptor.
+
+    The pre-fix promotion compared only the byte length of a path read taken
+    outside the watermark lock, so a same-length change between verification
+    and promotion (or during the read itself) installed bytes nobody had
+    verified under the verified catalog's watermark. The descriptor identity
+    must match the path identity and stay unchanged across the read.
+    """
+    meta = _real_regular_file(path, "candidate Store catalog envelope", MAX_ENVELOPE_BYTES)
+    flags = os.O_RDONLY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    if hasattr(os, "O_CLOEXEC"):
+        flags |= os.O_CLOEXEC
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        raise StoreCatalogError("candidate Store catalog envelope is unavailable") from exc
+    try:
+        before = os.fstat(descriptor)
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or (before.st_dev, before.st_ino) != (meta.st_dev, meta.st_ino)
+        ):
+            raise StoreCatalogError("candidate Store catalog envelope changed while reading")
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = os.read(descriptor, 64 * 1024)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            if total > MAX_ENVELOPE_BYTES:
+                raise StoreCatalogError("candidate Store catalog envelope changed while reading")
+        after = os.fstat(descriptor)
+    except OSError as exc:
+        raise StoreCatalogError("candidate Store catalog envelope is unavailable") from exc
+    finally:
+        os.close(descriptor)
+    if (
+        (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+        != (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
+        or total != before.st_size
+    ):
+        raise StoreCatalogError("candidate Store catalog envelope changed while reading")
+    return b"".join(chunks)
+
+
 def promote_verified_store_catalog_envelope(
     *,
     verified_catalog: object,
     candidate_envelope_path: Path,
     envelope_path: Path,
     watermark_path: Path,
+    candidate_sha256: str | None = None,
     now_epoch: int | None = None,
 ) -> tuple[dict, bool]:
     """Promote a verified remote envelope without allowing replay to clobber LKG.
@@ -495,22 +617,30 @@ def promote_verified_store_catalog_envelope(
     crashes between those two writes, the next local read can safely verify the
     newer envelope and advance the watermark, while the inverse ordering could
     leave a newer watermark pointing at an older envelope.
+
+    When the caller supplies ``candidate_sha256`` (the digest of the exact
+    bytes it fetched and had verified), the candidate is re-read as one stable
+    snapshot under the watermark lock and must still match that digest: bytes
+    that differ from the verified bytes are never promoted under the verified
+    catalog's watermark, and the last-known-good envelope stays in place.
     """
     catalog = validate_verified_catalog(verified_catalog)
+    if candidate_sha256 is not None and (
+        not isinstance(candidate_sha256, str)
+        or not SHA256_RE.fullmatch(candidate_sha256)
+    ):
+        raise StoreCatalogError("candidate Store catalog envelope digest is invalid")
     _real_directory(watermark_path.parent, "Store catalog watermark parent")
-    candidate_meta = _real_regular_file(
-        candidate_envelope_path,
-        "candidate Store catalog envelope",
-        MAX_ENVELOPE_BYTES,
-    )
-    try:
-        candidate_payload = candidate_envelope_path.read_bytes()
-    except OSError as exc:
-        raise StoreCatalogError("candidate Store catalog envelope is unavailable") from exc
-    if len(candidate_payload) != candidate_meta.st_size:
-        raise StoreCatalogError("candidate Store catalog envelope changed while reading")
 
     with _watermark_lock(watermark_path):
+        candidate_payload = _read_candidate_envelope(candidate_envelope_path)
+        if (
+            candidate_sha256 is not None
+            and hashlib.sha256(candidate_payload).hexdigest() != candidate_sha256
+        ):
+            raise StoreCatalogError(
+                "candidate Store catalog envelope does not match the verified candidate"
+            )
         current = _load_watermark(watermark_path)
         changed = _assert_catalog_against_watermark(catalog, current)
         _persist_catalog_envelope(envelope_path, candidate_payload)

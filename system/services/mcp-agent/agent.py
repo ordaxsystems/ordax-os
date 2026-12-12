@@ -39,6 +39,7 @@ import signal
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -252,29 +253,198 @@ def tool_read_text_file(args):
             "size": size, "eof": offset + len(data) >= size}
 
 
+def _fsync_dir(directory):
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def tool_write_text_file(args):
     path = Path(str(args["path"]))
     _refuse_sensitive(path, broad=False)
     path.parent.mkdir(parents=True, exist_ok=True)
-    mode = "a" if args.get("append") else "w"
-    with path.open(mode, encoding="utf-8") as fh:
-        fh.write(str(args.get("content", "")))
-    return {"path": str(path), "bytes": path.stat().st_size,
-            "appended": bool(args.get("append"))}
+    append = bool(args.get("append"))
+    data = str(args.get("content", "")).encode("utf-8")
+    # Publish atomically, the same staging pattern as _notify_save:
+    # opening the target with "w" truncates it before a single byte
+    # lands, so an interrupted write (power cut on the stick, ENOSPC,
+    # agent killed) destroyed the previous good content and left a
+    # partial file behind. Stage the full new content beside the
+    # target, fsync it, and os.replace: readers only ever see the old
+    # file or the new one, never a half-written one. A symlinked
+    # target keeps write-through semantics (the staging lives beside
+    # the resolved file, so the link itself is never replaced).
+    target = path.resolve() if path.is_symlink() else path
+    mode_bits = None
+    try:
+        mode_bits = stat.S_IMODE(target.stat().st_mode)
+    except OSError:
+        pass
+    if append and mode_bits is not None:
+        data = target.read_bytes() + data
+    staging = target.parent / (
+        f".{target.name}.tmp-{os.getpid()}-{secrets.token_hex(4)}")
+    try:
+        fd = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                     mode_bits if mode_bits is not None else 0o644)
+        try:
+            if mode_bits is not None:
+                os.fchmod(fd, mode_bits)
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(staging, target)
+    except BaseException:
+        try:
+            staging.unlink()
+        except OSError:
+            pass
+        raise
+    _fsync_dir(target.parent)
+    return {"path": str(path), "bytes": target.stat().st_size,
+            "appended": append}
 
 
 # --- background processes: long commands never block the queue ---
 _BG = {}
 _BG_LOCK = threading.Lock()
 _BG_SEQ = [0]
+_BG_ID_RE = re.compile(r"^p\d+-\d+$")
+
+
+def _proc_start_ticks(pid):
+    """Start-time ticks of a live pid from /proc, or None.
+
+    The pair (pid, start ticks) identifies one process incarnation: a
+    pid alone gets reused, the pair does not (within a boot)."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as fh:
+            data = fh.read()
+        return int(data.rsplit(b")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+class _RecoveredProcess:
+    """Pid handle for a background process started by an earlier agent.
+
+    Background processes run in their own session on purpose, so they
+    survive an agent restart; the registry on disk (see _save_bg_record)
+    is what lets the new agent own them again. Identity is the recorded
+    (pid, start ticks) pair: if the pid was reused by an unrelated
+    process, this handle reports dead and never signals it."""
+
+    recovered = True
+
+    def __init__(self, pid, start_ticks):
+        self.pid = pid
+        self._start_ticks = start_ticks
+
+    def _alive(self):
+        if self._start_ticks is None:
+            return False
+        try:
+            with open(f"/proc/{self.pid}/stat", "rb") as fh:
+                parts = fh.read().rsplit(b")", 1)[1].split()
+            if parts[0] == b"Z":
+                return False  # zombie: dead, only awaiting reaping
+            return int(parts[19]) == self._start_ticks
+        except (OSError, ValueError, IndexError):
+            return False
+
+    def poll(self):
+        return None if self._alive() else 0
+
+    def send_signal(self, sig):
+        if self._alive():
+            os.kill(self.pid, sig)
+
+    def wait(self, timeout=None):
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while self._alive():
+            if deadline is not None and time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired("recovered-process", timeout)
+            time.sleep(0.05)
+        return 0
+
+
+def _bg_processes_dir():
+    return MCP_DIR / "processes"
+
+
+def _save_bg_record(entry):
+    """Persist the registry sidecar for one background process.
+
+    Fail-soft: a process that cannot be registered still runs; it just
+    cannot be recovered after an agent restart."""
+    try:
+        record = {"id": entry["id"], "pid": entry["proc"].pid,
+                  "command": entry["command"],
+                  "started_at": entry["started_at"],
+                  "start_ticks": entry.get("start_ticks")}
+        path = _bg_processes_dir() / f"{entry['id']}.json"
+        tmp = path.with_name(f".{entry['id']}.json.tmp-{os.getpid()}")
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+                               0o600), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(record))
+        os.replace(tmp, path)
+    except (OSError, ValueError):
+        pass
+
+
+def _recover_bg_entry(proc_id):
+    """Rebuild an entry from its registry sidecar, or None."""
+    if not _BG_ID_RE.match(proc_id):
+        return None
+    with _BG_LOCK:
+        existing = _BG.get(proc_id)
+    if existing is not None:
+        return existing
+    try:
+        record = json.loads(
+            (_bg_processes_dir() / f"{proc_id}.json").read_text(
+                encoding="utf-8"))
+        pid = int(record["pid"])
+        started_at = float(record["started_at"])
+        command = str(record["command"])
+        ticks = record.get("start_ticks")
+        ticks = int(ticks) if ticks is not None else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    entry = {"id": proc_id,
+             "proc": _RecoveredProcess(pid, ticks),
+             "command": command,
+             "log": _bg_processes_dir() / f"{proc_id}.log",
+             "started_at": started_at,
+             "recovered": True}
+    with _BG_LOCK:
+        _BG[proc_id] = entry
+    return entry
 
 
 def _bg_snapshot(entry):
     rc = entry["proc"].poll()
-    return {"id": entry["id"], "pid": entry["proc"].pid,
+    snap = {"id": entry["id"], "pid": entry["proc"].pid,
             "command": entry["command"], "running": rc is None,
             "exit_code": rc, "started_at": entry["started_at"],
             "log": str(entry["log"])}
+    if entry.get("recovered"):
+        snap["recovered"] = True
+        if rc is not None:
+            # The real exit code died with the previous agent process;
+            # report it as unknown instead of inventing one.
+            snap["exit_code"] = None
+    return snap
 
 
 def tool_process_start(args):
@@ -288,8 +458,15 @@ def tool_process_start(args):
     except OSError:
         pass
     with _BG_LOCK:
-        _BG_SEQ[0] += 1
-        proc_id = f"p{_BG_SEQ[0]}-{int(time.time())}"
+        # The sequence restarts with the agent; skip ids whose log or
+        # registry sidecar already exists so a restarted agent never
+        # appends a new process into a previous process's log.
+        while True:
+            _BG_SEQ[0] += 1
+            proc_id = f"p{_BG_SEQ[0]}-{int(time.time())}"
+            if not (log_dir / f"{proc_id}.log").exists() \
+                    and not (log_dir / f"{proc_id}.json").exists():
+                break
     log_path = log_dir / f"{proc_id}.log"
     # Command output may contain secrets: log is owner-only from birth.
     log_fh = os.fdopen(
@@ -302,9 +479,11 @@ def tool_process_start(args):
     finally:
         log_fh.close()
     entry = {"id": proc_id, "proc": proc, "command": command,
-             "log": log_path, "started_at": time.time()}
+             "log": log_path, "started_at": time.time(),
+             "start_ticks": _proc_start_ticks(proc.pid)}
     with _BG_LOCK:
         _BG[proc_id] = entry
+    _save_bg_record(entry)
     return _bg_snapshot(entry)
 
 
@@ -312,6 +491,8 @@ def _bg_entry(args):
     proc_id = str(args.get("id", ""))
     with _BG_LOCK:
         entry = _BG.get(proc_id)
+    if entry is None:
+        entry = _recover_bg_entry(proc_id)
     if entry is None:
         raise ValueError(f"unknown process id: {proc_id}")
     return entry
@@ -336,24 +517,46 @@ def tool_process_log(args):
     return snap
 
 
+def _signal_process_group(proc, sig):
+    try:
+        os.killpg(proc.pid, sig)
+    except (ProcessLookupError, PermissionError):
+        try:
+            proc.send_signal(sig)
+        except (ProcessLookupError, OSError):
+            pass
+
+
 def tool_process_kill(args):
     entry = _bg_entry(args)
     proc = entry["proc"]
     if proc.poll() is None:
         sig = signal.SIGKILL if str(args.get("signal", "TERM")).upper() == "KILL" else signal.SIGTERM
-        try:
-            os.killpg(proc.pid, sig)
-        except (ProcessLookupError, PermissionError):
-            proc.send_signal(sig)
+        _signal_process_group(proc, sig)
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            pass
+            if sig != signal.SIGKILL:
+                # TERM was ignored (trap, blocked syscall, stopped job):
+                # a kill call that leaves the process running is a lie,
+                # so escalate to SIGKILL on the whole group and confirm.
+                _signal_process_group(proc, signal.SIGKILL)
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
     return _bg_snapshot(entry)
 
 
 def tool_process_list(_args):
     result = _run(["ps", "aux"], timeout=15)
+    # Surface processes registered by an earlier agent incarnation too:
+    # they are still running (own session) and still owned by the owner.
+    try:
+        for sidecar in sorted(_bg_processes_dir().glob("p*.json")):
+            _recover_bg_entry(sidecar.stem)
+    except OSError:
+        pass
     with _BG_LOCK:
         result["background"] = [_bg_snapshot(e) for e in _BG.values()]
     return result
@@ -696,6 +899,19 @@ def tool_write_binary_chunk(args):
         raise ValueError(
             f"sha256 mismatch: expected {expected}, chunk is {digest}; "
             "nothing written")
+    # Directory entries created by this call (the file itself and any
+    # parent directories mkdir is about to create) are only durable
+    # once their containing directories are fsynced: fsyncing the file
+    # alone leaves an acknowledged first chunk able to vanish whole on
+    # a power cut, because its name was never persisted.
+    created_file = not path.exists()
+    missing_dirs = []
+    cursor = path.parent
+    while not cursor.exists():
+        missing_dirs.append(cursor)
+        if cursor.parent == cursor:
+            break
+        cursor = cursor.parent
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = "r+b" if path.exists() else "w+b"
     with path.open(mode) as fh:
@@ -705,19 +921,81 @@ def tool_write_binary_chunk(args):
         fh.write(data)
         fh.flush()
         os.fsync(fh.fileno())
+    if created_file or missing_dirs:
+        # Fsync the parent (persists the file entry), then each created
+        # directory and the first pre-existing ancestor above them
+        # (persists each created directory's own entry).
+        chain = [path.parent, *missing_dirs]
+        if missing_dirs:
+            chain.append(missing_dirs[-1].parent)
+        seen = set()
+        for directory in chain:
+            if directory not in seen:
+                seen.add(directory)
+                _fsync_dir(directory)
     return {"path": str(path), "offset": offset,
             "next_offset": offset + len(data), "bytes_written": len(data),
             "size": path.stat().st_size, "sha256": digest}
 
 
+def _wayland_display_live(env):
+    """Whether the display named in env points at a live compositor.
+
+    False only when the display is provably dead: the socket file is
+    gone, is not a socket, or refuses the connection — exactly what a
+    compositor killed hard leaves behind (its socket file survives it).
+    True when a compositor accepts the probe, and also True when
+    liveness cannot be decided (no runtime dir to locate the socket,
+    probe timed out or errored another way): an undecided probe never
+    vetoes a display grim might still reach.
+    """
+    display = env.get("WAYLAND_DISPLAY")
+    if not display:
+        return False
+    if os.path.isabs(display):
+        path = display
+    else:
+        runtime = env.get("XDG_RUNTIME_DIR")
+        if not runtime:
+            return True
+        path = os.path.join(runtime, display)
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return False
+    if not stat.S_ISSOCK(mode):
+        return False
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        probe.settimeout(0.5)
+        probe.connect(path)
+        return True
+    except ConnectionRefusedError:
+        return False
+    except OSError:
+        return True
+    finally:
+        probe.close()
+
+
 def _session_env():
-    """Discover WAYLAND_DISPLAY/XDG_RUNTIME_DIR of the graphical session."""
+    """Discover WAYLAND_DISPLAY/XDG_RUNTIME_DIR of the graphical session.
+
+    A display is adopted only when its socket is live (see
+    _wayland_display_live). Adopting a stale name — from our own
+    inherited env, from a dead compositor still in /proc, or from a
+    leftover socket file — makes every graphical tool (screenshot,
+    click, key, type_text, clipboard) fail against a dead socket while
+    the relaunched compositor already listens under the next name.
+    """
     env = {}
     for key in ("WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"):
         if os.environ.get(key):
             env[key] = os.environ[key]
     if "WAYLAND_DISPLAY" in env and "XDG_RUNTIME_DIR" in env:
-        return env
+        if _wayland_display_live(env):
+            return env
+        env = {}  # Our own session is dead; discover the live one.
     # The cage compositor owns the session env; read it from /proc.
     try:
         pids = [d for d in Path("/proc").iterdir() if d.name.isdigit()]
@@ -731,13 +1009,21 @@ def _session_env():
             raw = (proc_dir / "environ").read_bytes()
         except OSError:
             continue
+        found = {}
         for item in raw.split(b"\0"):
             if b"=" not in item:
                 continue
             key, _, value = item.partition(b"=")
             key = key.decode("utf-8", "replace")
-            if key in ("WAYLAND_DISPLAY", "XDG_RUNTIME_DIR") and key not in env:
-                env[key] = value.decode("utf-8", "replace")
+            if key in ("WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"):
+                found.setdefault(key, value.decode("utf-8", "replace"))
+        if "WAYLAND_DISPLAY" in found and "XDG_RUNTIME_DIR" in found:
+            if _wayland_display_live(found):
+                env.update(found)
+                return env
+            continue  # A dead compositor's env; keep looking.
+        for key, value in found.items():
+            env.setdefault(key, value)
         if "WAYLAND_DISPLAY" in env and "XDG_RUNTIME_DIR" in env:
             return env
     # Socket scan: session dir first, then /run/user/*.
@@ -752,11 +1038,40 @@ def _session_env():
         except OSError:
             continue
         sockets = [s for s in sockets if not s.name.endswith(".lock")]
-        if sockets:
+        if not sockets:
+            continue
+        known = env.get("WAYLAND_DISPLAY")
+        if known and _wayland_display_live(
+                {"WAYLAND_DISPLAY": known,
+                 "XDG_RUNTIME_DIR": str(runtime_dir)}):
             env.setdefault("XDG_RUNTIME_DIR", str(runtime_dir))
-            env.setdefault("WAYLAND_DISPLAY", sockets[0].name)
-            break
+            return env
+        for sock in sockets:
+            if _wayland_display_live(
+                    {"WAYLAND_DISPLAY": sock.name,
+                     "XDG_RUNTIME_DIR": str(runtime_dir)}):
+                env["WAYLAND_DISPLAY"] = sock.name
+                env["XDG_RUNTIME_DIR"] = str(runtime_dir)
+                return env
+        # Only dead sockets in this dir; a later dir may hold the
+        # live session, so do not stop at the first dir with files.
     return env
+
+
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_PNG_IEND = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+
+
+def _is_complete_png(data):
+    """A screenshot is only a screenshot when the bytes are a complete
+    PNG: signature at the head and the IEND trailer at the tail. Exit 0
+    with non-empty stdout is not proof — a compositor dying mid-capture
+    can leave grim reporting success over garbage or truncated bytes,
+    and the caller would receive a corrupt 'image' as if it were the
+    screen."""
+    return (len(data) >= len(_PNG_SIGNATURE) + len(_PNG_IEND)
+            and data.startswith(_PNG_SIGNATURE)
+            and data.endswith(_PNG_IEND))
 
 
 def tool_screenshot(_args):
@@ -772,8 +1087,17 @@ def tool_screenshot(_args):
             "screenshot unavailable: no Wayland session found "
             "(no WAYLAND_DISPLAY in cage env, no wayland-* socket in "
             "/run/ordax-surface or /run/user/*)")
-    done = subprocess.run([grim, "-"], capture_output=True, timeout=15, env=env)
+    try:
+        done = subprocess.run([grim, "-"], capture_output=True, timeout=15,
+                              env=env)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(
+            "screenshot failed: grim timed out after 15s") from None
     if done.returncode == 0 and done.stdout:
+        if not _is_complete_png(done.stdout):
+            raise RuntimeError(
+                "screenshot failed: grim returned incomplete or "
+                f"non-PNG output ({len(done.stdout)} bytes)")
         # Relay body cap is 17 MiB: a PNG past ~12 MiB base64s beyond
         # it and the result POST dies 413, losing the answer entirely.
         if len(done.stdout) > 12 * 1_048_576:
@@ -805,11 +1129,49 @@ def _input_env(tool):
 
 
 def _run_input(tool, argv, env):
-    done = subprocess.run(argv, capture_output=True, timeout=15, env=env)
+    try:
+        done = subprocess.run(argv, capture_output=True, timeout=15, env=env)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(
+            f"{tool} failed: {argv[0]} timed out after 15s") from None
     if done.returncode != 0:
         raise RuntimeError(
             f"{tool} failed: {argv[0]} exit {done.returncode}: "
             f"{done.stderr.decode('utf-8', 'replace')[:500]}")
+
+
+# The clamp move in tool_click uses this magnitude; a requested
+# coordinate beyond it could never be landed on honestly either.
+CLICK_COORDINATE_MAX = 100000
+
+
+def _click_coordinate(args, field):
+    """One click coordinate, validated — never silently coerced.
+
+    A click is a physical effect on the owner's screen, so a value
+    that is not exactly an integer coordinate must be a named caller
+    error, not a click somewhere else: a bare int() turned True into
+    1, truncated 120.9 to 120 and leaked raw KeyError/TypeError for
+    missing or non-numeric values. Integral floats (640.0, as JSON
+    vision callers emit) are exact and accepted; bools, strings,
+    non-integral floats, NaN/inf and out-of-range values are not.
+    """
+    value = args.get(field)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(
+            f"click {field} must be an integer between 0 and "
+            f"{CLICK_COORDINATE_MAX}, got {value!r}")
+    if isinstance(value, float):
+        if not value.is_integer():
+            raise ValueError(
+                f"click {field} must be an integer between 0 and "
+                f"{CLICK_COORDINATE_MAX}, got {value!r}")
+        value = int(value)
+    if not 0 <= value <= CLICK_COORDINATE_MAX:
+        raise ValueError(
+            f"click {field} must be an integer between 0 and "
+            f"{CLICK_COORDINATE_MAX}, got {value!r}")
+    return value
 
 
 def tool_click(args):
@@ -818,17 +1180,20 @@ def tool_click(args):
     wlrctl move is relative; a huge negative move clamps the cursor to
     the top-left corner, then a positive move lands on x,y.
     """
+    # Validate every argument before any tool/session lookup: a
+    # malformed call is a caller error and must be named as one even
+    # on a box where wlrctl or the session is missing (same discipline
+    # as tool_type_text).
+    x = _click_coordinate(args, "x")
+    y = _click_coordinate(args, "y")
+    button = str(args.get("button", "left")).lower()
+    if button not in ("left", "right", "middle"):
+        raise ValueError(f"click button must be left/right/middle, got {button!r}")
     wlrctl = _input_tool("wlrctl")
     if not wlrctl:
         raise RuntimeError(
             "click unavailable: wlrctl not installed in the graphical "
             "runtime (checked PATH and /usr/bin/wlrctl)")
-    x, y = int(args["x"]), int(args["y"])
-    if x < 0 or y < 0:
-        raise ValueError("click x/y must be >= 0")
-    button = str(args.get("button", "left")).lower()
-    if button not in ("left", "right", "middle"):
-        raise ValueError(f"click button must be left/right/middle, got {button!r}")
     env = _input_env("click")
     _run_input("click", [wlrctl, "pointer", "move", "-100000", "-100000"], env)
     _run_input("click", [wlrctl, "pointer", "move", str(x), str(y)], env)
@@ -1524,6 +1889,25 @@ def tool_file_watch(args):
 _CLIPBOARD_MAX = 1_048_576
 
 
+def _kill_clipboard_group(proc):
+    """Kill wl-paste and every child that inherited its pipes.
+
+    Killing only the direct process is not enough: a helper the
+    compositor spawned keeps stdout/stderr open, so a read() on the
+    pipe stays blocked until that helper exits on its own. The get
+    runs in its own session, so the whole group can go; the set/clear
+    path must never use this (wl-copy's forked child is the selection
+    server and has to survive).
+    """
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
 def _clipboard_bin(action):
     name = "wl-copy" if action in ("set", "clear") else "wl-paste"
     binary = _input_tool(name)
@@ -1551,19 +1935,30 @@ def tool_clipboard(args):
     if action == "get":
         proc = subprocess.Popen(
             [binary, "--type", "text", "--no-newline"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
-        timer = threading.Timer(5, proc.kill)
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+            start_new_session=True)
+        timed_out = threading.Event()
+
+        def _expire():
+            timed_out.set()
+            _kill_clipboard_group(proc)
+
+        timer = threading.Timer(5, _expire)
         timer.start()
         try:
             data = proc.stdout.read(_CLIPBOARD_MAX + 1)
+            if timed_out.is_set():
+                raise RuntimeError("clipboard get timed out after 5s")
             if len(data) > _CLIPBOARD_MAX:
-                proc.kill()
+                _kill_clipboard_group(proc)
                 raise RuntimeError(
                     f"clipboard too large: over {_CLIPBOARD_MAX} bytes")
             proc.wait(timeout=5)
+            if timed_out.is_set():
+                raise RuntimeError("clipboard get timed out after 5s")
             stderr = proc.stderr.read(4096).decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
-            proc.kill()
+            _kill_clipboard_group(proc)
             raise RuntimeError("clipboard get timed out after 5s") from None
         finally:
             timer.cancel()
@@ -1593,20 +1988,29 @@ def tool_clipboard(args):
                 f"text too large: {len(payload)} bytes "
                 f"(max {_CLIPBOARD_MAX})")
         argv = [binary, "--type", "text/plain;charset=utf-8"]
-    # wl-copy forks a child that keeps serving the selection; stdout/
-    # stderr go to DEVNULL so waiting for the parent never blocks on
-    # the forked child's inherited pipes.
-    proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, env=env)
-    try:
-        proc.communicate(payload, timeout=5)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        raise RuntimeError(f"clipboard {action} timed out after 5s") from None
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"clipboard {action} failed: {binary} exit {proc.returncode}")
+    # wl-copy forks a child that keeps serving the selection and the
+    # child inherits our descriptors: a stderr PIPE would keep
+    # communicate() blocked until that child exits, and DEVNULL would
+    # discard the reason when wl-copy itself fails. A temp file blocks
+    # nobody and keeps the failure reason readable once the parent has
+    # exited, so a failed set/clear is named like every other tool's.
+    with tempfile.TemporaryFile() as err_file:
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL,
+                                stderr=err_file, env=env)
+        try:
+            proc.communicate(payload, timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            raise RuntimeError(
+                f"clipboard {action} timed out after 5s") from None
+        if proc.returncode != 0:
+            err_file.seek(0)
+            detail = err_file.read(4096).decode(
+                "utf-8", "replace").strip()
+            raise RuntimeError(
+                f"clipboard {action} failed: {binary} exit "
+                f"{proc.returncode}: {detail[:300]}")
     return {"action": action, "bytes": len(payload),
             "wayland_display": env["WAYLAND_DISPLAY"]}
 
@@ -2257,6 +2661,10 @@ def _validate_arguments(name: str, arguments: dict):
     properties = schema["properties"]
     for required in schema["required"]:
         if required not in arguments:
+            if name == "click" and required in ("x", "y"):
+                # Same deferral as the type check below: a missing
+                # coordinate is named by tool_click's own validation.
+                continue
             return (f"invalid arguments for {name}: "
                     f"{required} is required")
     for key, value in arguments.items():
@@ -2264,6 +2672,14 @@ def _validate_arguments(name: str, arguments: dict):
         if spec is None:
             return (f"invalid arguments for {name}: "
                     f"unknown argument {key!r}")
+        if name == "click" and key in ("x", "y", "button"):
+            # tool_click validates coordinates/button itself, before any
+            # tool lookup, with its named caller errors ("click x must be
+            # an integer between 0 and 100000..."): the generic number
+            # check would pre-empt those with a vaguer message and let
+            # NaN/inf/range cases fall to a different contract than the
+            # one the click tool advertises and tests pin.
+            continue
         kind = spec["type"]
         if kind == "string":
             valid = isinstance(value, str)

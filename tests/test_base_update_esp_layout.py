@@ -149,6 +149,51 @@ class EspLayoutTests(unittest.TestCase):
             self.assertFalse(value["write_authorized"])
             self.assertFalse(value["activation_authorized"])
 
+    def test_candidate_in_active_slot_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.ab_fixture(root, current="a", recovery="a")
+            self.candidate(root, slot="a")
+
+            with self.assertRaisesRegex(
+                layout.EspLayoutError,
+                "candidate entry is not in the inactive slot",
+            ):
+                layout.inspect_layout(root)
+
+    def test_candidate_in_inactive_slot_of_b_active_layout_is_valid(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.ab_fixture(root, current="b", recovery="b")
+            self.candidate(root, slot="a")
+
+            value = layout.inspect_layout(root)
+
+            self.assertTrue(value["candidate_entry_present"])
+            self.assertEqual(value["candidate_slot"], "a")
+
+    def test_legacy_candidate_must_stage_into_slot_b(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.legacy_fixture(root)
+            self.candidate(root, slot="b")
+
+            value = layout.inspect_layout(root)
+
+            self.assertTrue(value["candidate_entry_present"])
+            self.assertEqual(value["candidate_slot"], "b")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.legacy_fixture(root)
+            self.candidate(root, slot="a")
+
+            with self.assertRaisesRegex(
+                layout.EspLayoutError,
+                "candidate entry is not in the inactive slot",
+            ):
+                layout.inspect_layout(root)
+
     def test_mismatched_candidate_paths_fail_closed(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

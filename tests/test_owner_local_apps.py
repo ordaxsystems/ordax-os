@@ -464,6 +464,52 @@ class OwnerLocalAppsTests(unittest.TestCase):
         )
         self.assertFalse((self.install_root / "local" / "big").exists())
 
+    def test_download_dribble_fails_named_deadline_and_installs_nothing(self):
+        # A peer dribbling 1 byte per read, each read just inside the
+        # per-socket timeout, must hit the total transfer budget instead
+        # of pinning the install/update forever.
+        url = "https://example.test/dribble.zip"
+        body = make_zip({"index.html": b"x" * 512})
+        clock_now = [0.0]
+
+        class DribbleResponse(FakeResponse):
+            def read(self, size: int = -1) -> bytes:
+                clock_now[0] += 29.0
+                return self._body.read(1)
+
+        response = DribbleResponse(
+            body, url=url, headers={"Content-Length": str(len(body))})
+        self.assert_reason(
+            "local-install-download-deadline-exceeded", 504,
+            self.install, url, b"",
+            opener=FakeOpener({url: response}),
+            clock=lambda: clock_now[0],
+        )
+        self.assertEqual(ola.list_local_apps(self.install_root)["apps"], [])
+        local = self.install_root / "local"
+        leftovers = [p.name for p in local.iterdir()] if local.exists() else []
+        self.assertEqual(leftovers, [])
+
+    def test_download_within_total_budget_installs(self):
+        # Same archive delivered promptly under a fake clock installs fine:
+        # the budget is grace + size at the minimum sustained rate.
+        url = "https://example.test/prompt.zip"
+        body = make_zip({"index.html": b"ok"})
+        clock_now = [0.0]
+
+        class PromptResponse(FakeResponse):
+            def read(self, size: int = -1) -> bytes:
+                clock_now[0] += 1.0
+                return self._body.read(size)
+
+        response = PromptResponse(
+            body, url=url, headers={"Content-Length": str(len(body))})
+        result = self.install(
+            url, b"", opener=FakeOpener({url: response}),
+            clock=lambda: clock_now[0],
+        )
+        self.assertEqual(result["state"], "installed")
+
     def test_extracted_bound_rejects_zip_bomb(self):
         archive = make_zip({"index.html": b"0" * 100_000})
         self.assertLess(len(archive), 4096)
@@ -774,6 +820,110 @@ class OwnerLocalAppsTests(unittest.TestCase):
             self.assertFalse(done.wait(0.3))
         thread.join(timeout=5)
         self.assertTrue(done.is_set())
+
+    # -- interrupted install recovery ---------------------------------------
+
+    def dead_pid(self) -> int:
+        import subprocess
+        import sys
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        return child.pid
+
+    def stranded_previous(self, local: Path, app_id: str, pid: int) -> Path:
+        previous = local / f".{app_id}.previous.{pid}.aabbccdd"
+        previous.mkdir(parents=True)
+        (previous / "tool").write_text("old-binary", encoding="utf-8")
+        (previous / ola.RECEIPT_FILENAME).write_text(
+            json.dumps({
+                "schema": "ordax.store-local-install/1",
+                "appId": app_id,
+            }) + "\n",
+            encoding="utf-8",
+        )
+        return previous
+
+    def test_interrupted_reinstall_restores_previous_install(self):
+        local = self.install_root / "local"
+        local.mkdir(parents=True)
+        dead = self.dead_pid()
+        self.stranded_previous(local, "myapp", dead)
+        staging = local / f".myapp.tmp.{dead}.ab12cd34"
+        staging.mkdir()
+        (staging / "partial").write_text("x", encoding="utf-8")
+        download = local / f".myapp.download.{dead}.aabbccdd"
+        download.write_bytes(b"PK")
+
+        result = ola.reap_interrupted_installs(self.install_root)
+
+        self.assertEqual(
+            result["recovered"],
+            [
+                {"appId": "myapp", "action": "removed"},
+                {"appId": "myapp", "action": "restored"},
+                {"appId": "myapp", "action": "removed"},
+            ],
+        )
+        restored = local / "myapp"
+        self.assertEqual(
+            (restored / "tool").read_text(encoding="utf-8"), "old-binary"
+        )
+        self.assertFalse(staging.exists())
+        self.assertFalse(download.exists())
+        listed = ola.list_local_apps(self.install_root)
+        self.assertEqual([app["appId"] for app in listed["apps"]], ["myapp"])
+
+    def test_interrupted_install_leftovers_removed_when_swap_committed(self):
+        url = "https://example.test/releases/notes.zip"
+        self.install(url, make_zip({"index.html": b"<h1>new</h1>"}))
+        local = self.install_root / "local"
+        dead = self.dead_pid()
+        previous = self.stranded_previous(local, "notes", dead)
+
+        result = ola.reap_interrupted_installs(self.install_root)
+
+        self.assertEqual(
+            result["recovered"], [{"appId": "notes", "action": "removed"}]
+        )
+        self.assertFalse(previous.exists())
+        self.assertEqual(
+            (local / "notes" / "index.html").read_text(encoding="utf-8"),
+            "<h1>new</h1>",
+        )
+
+    def test_reap_never_touches_live_pid_or_symlinked_destination(self):
+        local = self.install_root / "local"
+        local.mkdir(parents=True)
+        live = os.getpid()
+        own_previous = self.stranded_previous(local, "liveapp", live)
+        result = ola.reap_interrupted_installs(self.install_root)
+        self.assertEqual(result["recovered"], [])
+        self.assertTrue(own_previous.exists())
+
+        dead = self.dead_pid()
+        guarded = self.stranded_previous(local, "linkapp", dead)
+        os.symlink("/nonexistent-target", local / "linkapp")
+        result = ola.reap_interrupted_installs(self.install_root)
+        self.assertEqual(result["recovered"], [])
+        self.assertTrue(guarded.exists())
+
+    def test_next_install_recovers_interrupted_reinstall_first(self):
+        local = self.install_root / "local"
+        local.mkdir(parents=True)
+        dead = self.dead_pid()
+        self.stranded_previous(local, "notes", dead)
+
+        url = "https://example.test/releases/notes.zip"
+        result = self.install(url, make_zip({"index.html": b"<h1>v2</h1>"}))
+
+        self.assertEqual(result["state"], "installed")
+        self.assertEqual(
+            (local / "notes" / "index.html").read_text(encoding="utf-8"),
+            "<h1>v2</h1>",
+        )
+        self.assertEqual(
+            [entry.name for entry in local.iterdir()], ["notes"]
+        )
 
 
 if __name__ == "__main__":

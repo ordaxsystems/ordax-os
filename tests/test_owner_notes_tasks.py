@@ -52,6 +52,48 @@ class OwnerNotesModuleTests(unittest.TestCase):
             notes.delete_note(self.state, {"id": note_id})
         self.assertEqual((ctx.exception.reason, ctx.exception.status), ("note-not-found", 404))
 
+    def test_search_folds_letters_without_unicode_decomposition(self):
+        # Letras que o NFKD não decompõe (ø, ł, æ, œ, ı) precisam casar
+        # com a grafia digitável — é assim que o dono digita no OSK.
+        notes.create_task(self.state, {"title": "Viagem a København e Łódź",
+                                       "body": "ver a encyclopædia e œuvre"})
+        notes.create_note(self.state, {"title": "Işık sokak", "body": ""})
+        for query in ("kobenhavn", "lodz", "encyclopaedia", "oeuvre"):
+            self.assertEqual(
+                len(notes.list_notes_tasks(self.state, query, kind="tasks")["tasks"]), 1, query)
+        self.assertEqual(
+            len(notes.list_notes_tasks(self.state, "isik", kind="notes")["notes"]), 1)
+        # E a grafia original continua encontrando o mesmo item.
+        self.assertEqual(
+            len(notes.list_notes_tasks(self.state, "København", kind="tasks")["tasks"]), 1)
+        # Expansão não vira coringa: termo ausente segue sem resultado.
+        self.assertEqual(notes.list_notes_tasks(self.state, "kobenhavn xpto")["tasks"], [])
+
+    def test_title_needs_a_visible_char_and_no_bidi_controls(self):
+        # Título sem nenhum caractere visível é título vazio na prática:
+        # renderiza em branco na lista e some da busca (o fold apaga as
+        # marcas e os formatos nem entram no texto exibido).
+        for invisible in ("\u200b", "\u0301\u0302", "\ufeff", "\u00ad", " \u200b "):
+            for create in (notes.create_note, notes.create_task):
+                with self.assertRaises(notes.OwnerNotesError) as ctx:
+                    create(self.state, {"title": invisible})
+                self.assertEqual(ctx.exception.reason, "notes-title-required")
+        # Controle bidirecional inverte/esconde o restante do título.
+        for spoofed in ("Nota\u202aoculto", "Nota\u2066oculto\u2069"):
+            with self.assertRaises(notes.OwnerNotesError) as ctx:
+                notes.create_note(self.state, {"title": spoofed})
+            self.assertEqual(ctx.exception.reason, "notes-title-invalid")
+        # Update com título invisível também é recusado; o gravado fica.
+        note = notes.create_note(self.state, {"title": "Visível"})["note"]
+        with self.assertRaises(notes.OwnerNotesError) as ctx:
+            notes.update_note(self.state, {"id": note["id"], "title": "\u200b"})
+        self.assertEqual(ctx.exception.reason, "notes-title-required")
+        self.assertEqual(notes.list_notes_tasks(self.state)["notes"][0]["title"], "Visível")
+        # Título visível com marca/formato legítimos segue aceito.
+        for ok in ("Reunião", "Café ☕", "família 👨‍👩‍👧", "«orçamento»"):
+            notes.create_note(self.state, {"title": ok})
+        self.assertEqual(notes.list_notes_tasks(self.state)["counts"]["notes"], 5)
+
     def test_task_done_due_order_and_validation(self):
         late = notes.create_task(self.state, {"title": "tarde", "due": "2026-12-20"})["task"]
         early = notes.create_task(self.state, {"title": "cedo", "due": "2026-12-13"})["task"]
@@ -80,6 +122,35 @@ class OwnerNotesModuleTests(unittest.TestCase):
         with self.assertRaises(notes.OwnerNotesError) as ctx:
             notes.handle_owner_notes_action(self.state, {"action": "apagar-tudo"})
         self.assertEqual(ctx.exception.reason, "notes-action-invalid")
+
+    def test_task_overdue_is_computed_on_read_never_stored(self):
+        past = notes.create_task(self.state, {"title": "vencida", "due": "2020-01-01"})["task"]
+        today = notes.create_task(self.state, {
+            "title": "hoje", "due": notes.datetime.now().date().isoformat()})["task"]
+        future = notes.create_task(self.state, {"title": "futura", "due": "2999-01-01"})["task"]
+        nodue = notes.create_task(self.state, {"title": "sem prazo"})["task"]
+        past_dt = notes.create_task(self.state, {
+            "title": "vencida hora", "due": "2020-01-01T00:00:00+00:00"})["task"]
+        done = notes.create_task(self.state, {"title": "feita", "due": "2020-01-01"})["task"]
+        notes.update_task(self.state, {"id": done["id"], "done": True})
+        view = {t["id"]: t for t in notes.list_notes_tasks(self.state, kind="tasks")["tasks"]}
+        self.assertTrue(view[past["id"]]["overdue"])       # data pura de ontem
+        self.assertFalse(view[today["id"]]["overdue"])     # data pura de hoje: vence no fim do dia
+        self.assertFalse(view[future["id"]]["overdue"])
+        self.assertFalse(view[nodue["id"]]["overdue"])
+        self.assertTrue(view[past_dt["id"]]["overdue"])    # datetime no passado
+        self.assertFalse(view[done["id"]]["overdue"])      # feita nunca está atrasada
+        # O campo é só da leitura: o arquivo gravado não o contém.
+        stored = json.loads(notes.store_path(self.state).read_text(encoding="utf-8"))
+        self.assertTrue(all("overdue" not in t for t in stored["tasks"]))
+        # Valor ilegível gravado à mão nunca vira atrasada inventada.
+        stored["tasks"].append({"id": "a" * 32, "title": "legado", "body": "",
+                                "done": False, "due": "amanhã", "createdAt": "",
+                                "updatedAt": "", "completedAt": None})
+        notes.store_path(self.state).write_text(json.dumps(stored), encoding="utf-8")
+        legacy = [t for t in notes.list_notes_tasks(self.state, kind="tasks")["tasks"]
+                  if t["title"] == "legado"]
+        self.assertEqual(legacy[0]["overdue"], False)
 
     def test_export_markdown_writes_private_file(self):
         notes.create_note(self.state, {"title": "Ideia", "body": "linha um\nlinha dois"})
@@ -119,6 +190,30 @@ class OwnerNotesModuleTests(unittest.TestCase):
             os.fsync = real_fsync
         view = notes.list_notes_tasks(self.state)
         self.assertEqual([n["title"] for n in view["notes"]], ["durável"])
+
+    def test_export_title_stays_on_its_own_line(self):
+        note = notes.create_note(
+            self.state, {"title": "Compras\n# Título Falso", "body": "leite"})["note"]
+        task = notes.create_task(
+            self.state, {"title": "Pagar conta\n- [x] tarefa falsa concluída"})["task"]
+        notes.create_note(self.state, {"title": "Ata\tde  reunião", "body": ""})
+        markdown = notes.export_markdown(self.state)["markdown"]
+        # Nenhuma estrutura falsa nasce do título: sem H1 injetado e sem
+        # linha de tarefa concluída que nunca existiu.
+        self.assertNotIn("\n# Título Falso", markdown)
+        self.assertNotIn("\n- [x] tarefa falsa concluída", markdown)
+        self.assertIn("### Compras # Título Falso", markdown)
+        self.assertIn("- [ ] Pagar conta - [x] tarefa falsa concluída", markdown)
+        self.assertIn("### Ata de reunião", markdown)
+        # União: a escrita já colapsa o título (comportamento landed na
+        # main) e a renderização do export achata de novo por segurança
+        # para registros legados/editados à mão — o gravado é a forma
+        # colapsada, nunca a forma crua com quebra de linha.
+        stored = {n["id"]: n for n in notes.list_notes_tasks(self.state)["notes"]}
+        self.assertEqual(stored[note["id"]]["title"], "Compras # Título Falso")
+        stored_tasks = {t["id"]: t for t in notes.list_notes_tasks(self.state)["tasks"]}
+        self.assertEqual(
+            stored_tasks[task["id"]]["title"], "Pagar conta - [x] tarefa falsa concluída")
 
     def test_corrupt_store_is_honest_and_preserved(self):
         store = notes.store_path(self.state)

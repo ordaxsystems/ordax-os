@@ -104,6 +104,162 @@ class RoutinesSchedulerTest(unittest.TestCase):
                 tmp, "routines", "history.jsonl"), encoding="utf-8").read()
             self.assertEqual(history.count("routine-invalid:"), 1)
 
+    def test_history_reads_back_receipts_written_by_run_due(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_state(tmp, [
+                {"id": "falha", "enabled": True, "intervalSeconds": 3600,
+                 "nextRunAt": 1, "command": ["/bin/false"]},
+                {"id": "eco", "enabled": True, "intervalSeconds": 3600,
+                 "nextRunAt": 1, "command": [sys.executable, "-c", "print('oi')"]},
+            ])
+            scheduler.run_due(tmp, now=100)
+            history = scheduler.read_history(tmp)
+            self.assertEqual(history["schema"], "ordax.routines-history/1")
+            self.assertEqual(history["corruptLines"], 0)
+            self.assertEqual([e["id"] for e in history["entries"]], ["falha", "eco"])
+            self.assertEqual(history["entries"][0]["exitCode"], 1)
+            self.assertEqual(history["entries"][1]["exitCode"], 0)
+            # Filter to one routine and keep only the most recent entries.
+            only = scheduler.read_history(tmp, routine_id="eco")
+            self.assertEqual([e["id"] for e in only["entries"]], ["eco"])
+            recent = scheduler.read_history(tmp, limit=1)
+            self.assertEqual([e["id"] for e in recent["entries"]], ["eco"])
+            with self.assertRaises(scheduler.RoutineError):
+                scheduler.read_history(tmp, limit=0)
+
+    def test_history_missing_file_and_corrupt_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = scheduler.read_history(tmp)
+            self.assertEqual(empty["entries"], [])
+            self.assertEqual(empty["corruptLines"], 0)
+            path = os.path.join(tmp, "routines", "history.jsonl")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write('{"id": "eco", "startedAt": 1, "exitCode": 0}\n')
+                handle.write('{"id": "eco", "startedAt": 2, "exi\n')  # torn line
+                handle.write('[1, 2]\n')  # valid JSON, not a receipt
+                handle.write('\n')
+                handle.write('{"id": "eco", "startedAt": 3, "exitCode": 1}\n')
+            history = scheduler.read_history(tmp)
+            self.assertEqual([e["startedAt"] for e in history["entries"]], [1, 3])
+            self.assertEqual(history["corruptLines"], 2)
+
+    def test_history_cli_action(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_state(tmp, [{"id": "eco", "enabled": True, "intervalSeconds": 3600,
+                               "nextRunAt": 1, "command": ["/bin/true"]}])
+            scheduler.run_due(tmp, now=100)
+            script = os.path.join(ROOT, "system", "services", "routines", "scheduler.py")
+            out = subprocess.run([sys.executable, script, "history",
+                                  "--state-dir", tmp, "--routine", "eco"],
+                                 capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            payload = json.loads(out.stdout)
+            self.assertEqual(payload["schema"], "ordax.routines-history/1")
+            self.assertEqual([e["id"] for e in payload["entries"]], ["eco"])
+
+    def test_failing_routine_quarantined_after_consecutive_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_state(tmp, [
+                {"id": "quebrada", "enabled": True, "intervalSeconds": 60,
+                 "nextRunAt": 1000, "command": ["/bin/false"]},
+                {"id": "boa", "enabled": True, "intervalSeconds": 60,
+                 "nextRunAt": 1000, "command": ["/bin/true"]},
+            ])
+
+            def runner(cmd, **_kw):
+                return subprocess.CompletedProcess(
+                    cmd, 1 if cmd == ["/bin/false"] else 0, stdout="", stderr="")
+
+            now, tripped = 1000, None
+            for i in range(scheduler.MAX_CONSECUTIVE_FAILURES):
+                by_id = {r["id"]: r for r in scheduler.run_due(tmp, now=now, runner=runner)}
+                self.assertEqual(by_id["quebrada"]["consecutiveFailures"], i + 1)
+                self.assertEqual(by_id["boa"]["consecutiveFailures"], 0)
+                tripped = by_id["quebrada"]
+                now += 60
+            # The tripping run names the quarantine in its own receipt.
+            self.assertEqual(tripped.get("quarantined"), "consecutive-failures")
+            saved = {r["id"]: r for r in scheduler.load_routines(path)}
+            self.assertFalse(saved["quebrada"]["enabled"])
+            self.assertTrue(saved["quebrada"]["quarantined"])
+            self.assertEqual(saved["quebrada"]["consecutiveFailures"],
+                             scheduler.MAX_CONSECUTIVE_FAILURES)
+            # Quarantined: it never runs again; the healthy one keeps its
+            # schedule and its counter stays at zero.
+            receipts = scheduler.run_due(tmp, now=now, runner=runner)
+            self.assertEqual([r["id"] for r in receipts], ["boa"])
+
+    def test_success_resets_counter_and_spawn_failure_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_state(tmp, [
+                {"id": "instavel", "enabled": True, "intervalSeconds": 60,
+                 "nextRunAt": 1000, "command": ["/bin/true"]},
+            ])
+            outcomes = [1, 1, 0]
+
+            def runner(cmd, **_kw):
+                return subprocess.CompletedProcess(cmd, outcomes.pop(0), stdout="", stderr="")
+
+            now = 1000
+            scheduler.run_due(tmp, now=now, runner=runner)
+            scheduler.run_due(tmp, now=now + 60, runner=runner)
+            self.assertEqual(scheduler.load_routines(path)[0]["consecutiveFailures"], 2)
+            receipts = scheduler.run_due(tmp, now=now + 120, runner=runner)
+            self.assertEqual(receipts[0]["consecutiveFailures"], 0)
+            self.assertEqual(scheduler.load_routines(path)[0]["consecutiveFailures"], 0)
+
+            def spawn_fail(cmd, **_kw):
+                raise OSError(2, "No such file or directory")
+
+            receipts = scheduler.run_due(tmp, now=now + 180, runner=spawn_fail)
+            self.assertEqual(receipts[0]["consecutiveFailures"], 1)
+            self.assertTrue(receipts[0]["error"].startswith("spawn-failed:"))
+
+    def test_reenabled_quarantine_gets_one_probationary_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = {"id": "condicional", "enabled": True, "intervalSeconds": 60,
+                    "nextRunAt": 1000, "command": ["/bin/true"],
+                    "consecutiveFailures": scheduler.MAX_CONSECUTIVE_FAILURES,
+                    "quarantined": True}
+            path = write_state(tmp, [base])
+
+            def ok_runner(cmd, **_kw):
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            scheduler.run_due(tmp, now=1000, runner=ok_runner)
+            saved = scheduler.load_routines(path)[0]
+            self.assertEqual(saved["consecutiveFailures"], 0)
+            self.assertFalse(saved["quarantined"])
+            # Re-break it past the threshold and re-enable: one failed
+            # probationary run re-quarantines it immediately.
+            base.update({"nextRunAt": 2000, "quarantined": True,
+                         "consecutiveFailures": scheduler.MAX_CONSECUTIVE_FAILURES})
+            write_state(tmp, [base])
+
+            def bad_runner(cmd, **_kw):
+                return subprocess.CompletedProcess(cmd, 3, stdout="", stderr="")
+
+            receipts = scheduler.run_due(tmp, now=2000, runner=bad_runner)
+            self.assertEqual(receipts[0].get("quarantined"), "consecutive-failures")
+            saved = scheduler.load_routines(path)[0]
+            self.assertFalse(saved["enabled"])
+            self.assertTrue(saved["quarantined"])
+
+    def test_invalid_failure_counter_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_state(tmp, [{"id": "x", "enabled": True, "intervalSeconds": 60,
+                                      "nextRunAt": 1, "command": ["/bin/true"],
+                                      "consecutiveFailures": -1}])
+            # The strict listing path fails closed on the bad counter...
+            with self.assertRaises(scheduler.RoutineError):
+                scheduler.load_routines(path)
+            # ...and run-due quarantines the entry by name instead of
+            # running it (the tolerant per-routine load owns run-due).
+            receipts = scheduler.run_due(tmp, now=100)
+            self.assertEqual(receipts[0]["error"],
+                             "routine-invalid:routine-failures-invalid:x")
+
     def test_supervisor_calls_run_due_fail_soft(self):
         with open(os.path.join(ROOT, "system", "supervisor"), encoding="utf-8") as handle:
             supervisor = handle.read()

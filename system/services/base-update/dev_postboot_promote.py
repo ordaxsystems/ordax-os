@@ -97,6 +97,33 @@ def _derive_previous_slot(layout: dict, candidate_slot: str) -> str:
 
 
 
+# Every failure of promote_running_candidate() is reported as
+# PostbootPromotionError so callers (including this module's CLI) can rely
+# on one named error. The mount, mountinfo and layout helpers owned by
+# esp_readonly/esp_layout raise their own error types; the adapters below
+# are the only places where this module calls them directly, and they
+# translate those errors at the border.
+def _run_mount(argv: list[str], label: str) -> None:
+    try:
+        _readonly._run_mount_command(argv, label)
+    except _readonly.EspReadonlyPreflightError as exc:
+        raise PostbootPromotionError(str(exc)) from exc
+
+
+def _mount_record(mountinfo: Path, mount_root: Path) -> dict | None:
+    try:
+        return _readonly._mount_record(mountinfo, mount_root)
+    except _readonly.EspReadonlyPreflightError as exc:
+        raise PostbootPromotionError(str(exc)) from exc
+
+
+def _inspect_layout(mount_root: Path) -> dict:
+    try:
+        return _layout.inspect_layout(mount_root)
+    except _layout.EspLayoutError as exc:
+        raise PostbootPromotionError(str(exc)) from exc
+
+
 def _owner_source_proof(worktree: Path, artifact: str, requested: str, current: str):
     """Reprove the acquisition relation and current checkout before any ESP write."""
     try:
@@ -222,7 +249,7 @@ def promote_running_candidate(
     mounted = False
     result = None
     try:
-        _readonly._run_mount_command(
+        _run_mount(
             [
                 str(mount_command),
                 "-t",
@@ -236,7 +263,7 @@ def promote_running_candidate(
         )
         mounted = True
 
-        record = _readonly._mount_record(mountinfo, esp_mount_root)
+        record = _mount_record(mountinfo, esp_mount_root)
         if record is None:
             raise PostbootPromotionError("promotion ESP mount is not observable")
         if record["root"] != "/" or record["filesystem"] != "vfat":
@@ -246,7 +273,7 @@ def promote_running_candidate(
         if not RW_MOUNT_OPTIONS.issubset(record["options"]):
             raise PostbootPromotionError("promotion ESP mount options are insufficient")
 
-        current = _layout.inspect_layout(esp_mount_root)
+        current = _inspect_layout(esp_mount_root)
         for key in (
             "layout",
             "stage_active_slot",
@@ -265,7 +292,10 @@ def promote_running_candidate(
             # Revalidate after the read-only evidence and before the commit.
             if _read_text(state_root / "boot-refresh-required", "Base request", 1024).strip() != requested_source_sha:
                 raise PostbootPromotionError("Base request was superseded before ESP commit")
-            head = _channel._git_bytes(owner_worktree, "rev-parse", "HEAD").decode("ascii").strip()
+            try:
+                head = _channel._git_bytes(owner_worktree, "rev-parse", "HEAD").decode("ascii").strip()
+            except _channel.DevBaseChannelError as exc:
+                raise PostbootPromotionError(str(exc)) from exc
             if head != source_sha:
                 raise PostbootPromotionError("current checkout changed before ESP commit")
 
@@ -318,20 +348,20 @@ def promote_running_candidate(
     except Exception:
         if mounted:
             try:
-                _readonly._run_mount_command(
+                _run_mount(
                     [str(umount_command), str(esp_mount_root)],
                     "ESP unmount",
                 )
-            except _readonly.EspReadonlyPreflightError:
+            except PostbootPromotionError:
                 pass
         raise
 
-    _readonly._run_mount_command(
+    _run_mount(
         [str(umount_command), str(esp_mount_root)],
         "ESP unmount",
     )
     mounted = False
-    if _readonly._mount_record(mountinfo, esp_mount_root) is not None:
+    if _mount_record(mountinfo, esp_mount_root) is not None:
         raise PostbootPromotionError("ESP remained mounted after promotion")
 
     try:

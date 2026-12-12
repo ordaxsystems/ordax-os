@@ -4,7 +4,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, readFile, rename, rm, rmdir } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   VERIFIED_APP_STORE_CATALOG_SCHEMA, validateVerifiedAppStoreCatalogSnapshot,
@@ -37,6 +37,46 @@ function storeRoot(userData) {
     return root;
   } catch { return null; }
 }
+// Every transient this host creates in the Store root is cleaned up only by
+// an in-process finally: the remote envelope candidate (.catalog-remote-*.tmp,
+// up to MAX_ENVELOPE bytes), the watermark candidate
+// (catalog-watermark.json.*.tmp) and the verifier scratch directory
+// (.verified-*). A crash or power loss between creation and that finally
+// stranded them forever; nothing ever re-read or removed them, so each
+// interrupted read leaked more of the owner's disk. A live transient is
+// bounded by the fetch deadline plus the verifier timeout (seconds), so a
+// transient older than this window belongs to an interrupted owner only.
+// The watermark lock directory is deliberately NOT scratch: interrupted
+// locks fail closed for explicit operator recovery (see withLockedWatermark).
+const STALE_CATALOG_SCRATCH_MS = 120_000;
+
+function isCatalogScratch(name) {
+  return name.startsWith(".verified-")
+    || name.startsWith(".catalog-remote-") && name.endsWith(".tmp")
+    || name.startsWith("catalog-watermark.json.") && name.endsWith(".tmp");
+}
+
+// Fail-soft per entry: an unreadable or racing entry never blocks a read.
+// Symlinks and non-regular/non-directory entries are never followed or
+// removed, and live (young) transients of a concurrent host are preserved.
+export async function reapStaleDesktopStoreCatalogScratch(directory, nowMs = Date.now()) {
+  let names;
+  try { names = await readdir(directory); } catch { return 0; }
+  let removed = 0;
+  for (const name of names) {
+    if (!isCatalogScratch(name)) continue;
+    const path = join(directory, name);
+    try {
+      const stat = await lstat(path);
+      if (stat.isSymbolicLink() || !stat.isFile() && !stat.isDirectory()) continue;
+      if (nowMs - stat.mtimeMs < STALE_CATALOG_SCRATCH_MS) continue;
+      await rm(path, { recursive: stat.isDirectory(), force: true });
+      removed += 1;
+    } catch { /* one bad entry must not block catalog recovery */ }
+  }
+  return removed;
+}
+
 async function boundedRegular(path, max) {
   try {
     const stat = await lstat(path);
@@ -200,6 +240,7 @@ export async function withDesktopStoreCatalogWatermark(userData, task) {
   if (typeof task !== "function") throw TypeError("Store watermark task required");
   const root = storeRoot(userData);
   if (!root) throw Error("Store catalog storage unavailable");
+  await reapStaleDesktopStoreCatalogScratch(root);
   const path = join(root, "catalog-watermark.json");
   return withLockedWatermark(path, async () => {
     const current = await watermark(path);
@@ -311,6 +352,7 @@ export function createDesktopVerifiedStoreCatalogMiddleware({
     if (remoteUrl === false) return unavailable("catalog-transport-invalid-origin");
     const directory = storeRoot(userData);
     if (!directory) return unavailable("catalog-storage-unavailable");
+    await reapStaleDesktopStoreCatalogScratch(directory);
     const envelope = join(directory, "catalog-envelope.json");
     const watermarkPath = join(directory, "catalog-watermark.json");
 

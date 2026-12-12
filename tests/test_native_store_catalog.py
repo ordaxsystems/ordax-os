@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import stat
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,6 +133,44 @@ class NativeStoreCatalogTests(unittest.TestCase):
             self.skipTest("symlink creation unavailable")
         with self.assertRaisesRegex(store.StoreCatalogError, "non-symlink"):
             store.accept_verified_catalog(verified(9, "9" * 64), self.watermark)
+
+    def test_interrupted_watermark_temp_never_blocks_or_leaks(self) -> None:
+        import os
+
+        store.accept_verified_catalog(verified(7, "7" * 64), self.watermark)
+        # Leftovers of persists interrupted by a crash/power loss: one under
+        # this process's own pid (the old pid-fixed temp name collided with
+        # it and failed the advance) and one under a dead pid (never reaped).
+        own_pid = self.root / f".store-catalog-watermark.json.tmp.{os.getpid()}"
+        own_pid.write_bytes(b'{"schema": partial')
+        dead_pid = self.root / ".store-catalog-watermark.json.tmp.999999"
+        dead_pid.write_bytes(b"partial")
+
+        accepted, changed = store.accept_verified_catalog(
+            verified(8, "8" * 64), self.watermark
+        )
+        self.assertTrue(changed)
+        self.assertEqual(accepted["sequence"], 8)
+        persisted = json.loads(self.watermark.read_text(encoding="utf-8"))
+        self.assertEqual(persisted["sequence"], 8)
+        self.assertFalse(own_pid.exists())
+        self.assertFalse(dead_pid.exists())
+
+    def test_watermark_temp_reap_preserves_symlink_and_unrelated_files(self) -> None:
+        store.accept_verified_catalog(verified(7, "7" * 64), self.watermark)
+        target = self.root / "elsewhere.json"
+        target.write_text("{}\n", encoding="utf-8")
+        link = self.root / ".store-catalog-watermark.json.tmp.link"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation unavailable")
+        unrelated = self.root / ".store-catalog-watermark.json.lock"
+        unrelated.write_bytes(b"")
+
+        store.accept_verified_catalog(verified(8, "8" * 64), self.watermark)
+        self.assertTrue(link.is_symlink())
+        self.assertTrue(unrelated.exists())
 
     def test_verified_projection_requires_canonical_component_envelope_identity(self) -> None:
         catalog = verified()
@@ -312,6 +352,45 @@ class NativeStoreCatalogTests(unittest.TestCase):
         self.assertEqual(persisted["sequence"], 12)
         self.assertEqual(persisted["catalogSha256"], "c" * 64)
 
+
+    def test_promote_reaps_interrupted_envelope_staging(self) -> None:
+        envelope = self.root / "catalog-envelope.json"
+        candidate = self.root / "candidate.json"
+        candidate.write_bytes(b"signed-envelope")
+        old_stage = self.root / ".catalog-envelope.json.stage-dead"
+        old_stage.write_bytes(b"x" * 16)
+        past = time.time() - 3600
+        os.utime(old_stage, (past, past))
+        young_stage = self.root / ".catalog-envelope.json.stage-live"
+        young_stage.write_bytes(b"y" * 4)
+        link_stage = self.root / ".catalog-envelope.json.stage-link"
+        link_stage.symlink_to(young_stage)
+        os.utime(link_stage, (past, past), follow_symlinks=False)
+        store.promote_verified_store_catalog_envelope(
+            verified_catalog=verified(),
+            candidate_envelope_path=candidate,
+            envelope_path=envelope,
+            watermark_path=self.watermark,
+        )
+        self.assertEqual(envelope.read_bytes(), b"signed-envelope")
+        self.assertFalse(old_stage.exists())
+        self.assertTrue(young_stage.exists())
+        self.assertTrue(link_stage.is_symlink())
+
+    def test_promote_rejects_candidate_bytes_that_differ_from_verified_digest(self) -> None:
+        envelope = self.root / "catalog-envelope.json"
+        candidate = self.root / "candidate.json"
+        candidate.write_bytes(b"tampered-envelope")
+        import hashlib as _hashlib
+        with self.assertRaisesRegex(store.StoreCatalogError, "does not match"):
+            store.promote_verified_store_catalog_envelope(
+                verified_catalog=verified(),
+                candidate_envelope_path=candidate,
+                envelope_path=envelope,
+                watermark_path=self.watermark,
+                candidate_sha256=_hashlib.sha256(b"signed-envelope").hexdigest(),
+            )
+        self.assertFalse(envelope.exists())
 
     def test_catalog_age_stamps_only_on_remote_promote_and_survives_local_accept(self) -> None:
         envelope = self.root / "catalog-envelope.json"

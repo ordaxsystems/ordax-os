@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import stat
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -172,6 +174,72 @@ class NativeStoreCatalogAcquisitionTests(unittest.TestCase):
                         opener=opener,
                     )
 
+    def test_trickling_download_hits_total_deadline_not_inactivity(self):
+        # One byte per read, each inside the socket inactivity window, with
+        # simulated time advancing far past the total budget: the fetch must
+        # fail named instead of holding the catalog refresh open for hours.
+        payload = b"x" * 4096
+        now = [0.0]
+
+        class TrickleResponse(FakeResponse):
+            def read(self, size=-1):
+                now[0] += 30.0
+                return super().read(1)
+
+        opener = FakeOpener(lambda req, _timeout: TrickleResponse(
+            payload,
+            req.full_url,
+            headers={"Content-Length": str(len(payload))},
+        ))
+        with self.assertRaisesRegex(
+            acquisition.StoreCatalogAcquisitionError,
+            "download deadline exceeded",
+        ):
+            acquisition.fetch_store_catalog_envelope(
+                base_origin=self.origin,
+                timeout_seconds=20,
+                opener=opener,
+                clock=lambda: now[0],
+            )
+        self.assertLess(now[0], 120.0)
+
+    def test_slow_download_inside_total_budget_succeeds(self):
+        payload = b"y" * 4096
+        now = [0.0]
+
+        class SlowResponse(FakeResponse):
+            def read(self, size=-1):
+                now[0] += 0.001
+                return super().read(size)
+
+        opener = FakeOpener(lambda req, _timeout: SlowResponse(
+            payload,
+            req.full_url,
+            headers={"Content-Length": str(len(payload))},
+        ))
+        result = acquisition.fetch_store_catalog_envelope(
+            base_origin=self.origin,
+            timeout_seconds=20,
+            opener=opener,
+            clock=lambda: now[0],
+        )
+        self.assertEqual(result, payload)
+
+    def test_fetch_rejects_non_callable_clock(self):
+        with self.assertRaisesRegex(
+            acquisition.StoreCatalogAcquisitionError,
+            "clock is invalid",
+        ):
+            acquisition.fetch_store_catalog_envelope(
+                base_origin=self.origin,
+                opener=FakeOpener(lambda req, _timeout: FakeResponse(
+                    b"{}",
+                    req.full_url,
+                    headers={"Content-Length": "2"},
+                )),
+                clock=42,
+            )
+
     def test_verified_higher_catalog_replaces_lkg_then_advances_watermark(self):
         self.envelope.write_bytes(b"old-signed-envelope")
         self.watermark.write_text(
@@ -203,6 +271,32 @@ class NativeStoreCatalogAcquisitionTests(unittest.TestCase):
         persisted = json.loads(self.watermark.read_text(encoding="utf-8"))
         self.assertEqual(persisted["sequence"], 8)
         self.assertEqual(persisted["catalogSha256"], "8" * 64)
+
+    def test_acquire_reaps_interrupted_remote_candidate_temps(self):
+        old_temp = self.store / ".catalog-envelope.remote-dead"
+        old_temp.write_bytes(b"x" * 16)
+        past = time.time() - 3600
+        os.utime(old_temp, (past, past))
+        young_temp = self.store / ".catalog-envelope.remote-live"
+        young_temp.write_bytes(b"y" * 4)
+        remote = b"signed-envelope"
+        opener = FakeOpener(lambda req, _timeout: FakeResponse(
+            remote,
+            req.full_url,
+            headers={"Content-Length": str(len(remote))},
+        ))
+        acquisition.acquire_and_promote_store_catalog(
+            base_origin=self.origin,
+            helper_path=self.helper,
+            trust_path=self.trust,
+            envelope_path=self.envelope,
+            watermark_path=self.watermark,
+            opener=opener,
+            runner=self.runner_for(verified(8, "8" * 64)),
+        )
+        self.assertEqual(self.envelope.read_bytes(), remote)
+        self.assertFalse(old_temp.exists())
+        self.assertTrue(young_temp.exists())
 
     def test_replay_or_equivocation_never_clobbers_lkg_envelope(self):
         original = b"known-good-envelope"
@@ -241,6 +335,76 @@ class NativeStoreCatalogAcquisitionTests(unittest.TestCase):
             persisted = json.loads(self.watermark.read_text(encoding="utf-8"))
             self.assertEqual(persisted["sequence"], 9)
             self.assertEqual(persisted["catalogSha256"], "9" * 64)
+
+    def test_promotion_refuses_candidate_changed_after_verification(self):
+        import hashlib
+
+        from native_store_catalog import (
+            StoreCatalogError,
+            promote_verified_store_catalog_envelope,
+        )
+
+        original = b"known-good-envelope"
+        self.envelope.write_bytes(original)
+        self.watermark.write_text(
+            json.dumps({
+                "schema": "ordax.store-catalog-watermark/1",
+                "sequence": 7,
+                "catalogSha256": "7" * 64,
+            }, sort_keys=True, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        candidate = self.store / ".catalog-envelope.remote-test"
+        verified_bytes = b"A" * 100
+        candidate.write_bytes(b"B" * 100)  # same length, never verified
+        with self.assertRaisesRegex(
+            StoreCatalogError,
+            "does not match the verified candidate",
+        ):
+            promote_verified_store_catalog_envelope(
+                verified_catalog=verified(8, "8" * 64),
+                candidate_envelope_path=candidate,
+                envelope_path=self.envelope,
+                watermark_path=self.watermark,
+                candidate_sha256=hashlib.sha256(verified_bytes).hexdigest(),
+            )
+        self.assertEqual(self.envelope.read_bytes(), original)
+        persisted = json.loads(self.watermark.read_text(encoding="utf-8"))
+        self.assertEqual(persisted["sequence"], 7)
+        self.assertEqual(persisted["catalogSha256"], "7" * 64)
+
+    def test_promotion_with_matching_candidate_digest_promotes(self):
+        import hashlib
+
+        from native_store_catalog import (
+            StoreCatalogError,
+            promote_verified_store_catalog_envelope,
+        )
+
+        candidate = self.store / ".catalog-envelope.remote-test"
+        payload = b"new-signed-envelope"
+        candidate.write_bytes(payload)
+        catalog, changed = promote_verified_store_catalog_envelope(
+            verified_catalog=verified(8, "8" * 64),
+            candidate_envelope_path=candidate,
+            envelope_path=self.envelope,
+            watermark_path=self.watermark,
+            candidate_sha256=hashlib.sha256(payload).hexdigest(),
+        )
+        self.assertTrue(changed)
+        self.assertEqual(catalog["sequence"], 8)
+        self.assertEqual(self.envelope.read_bytes(), payload)
+        persisted = json.loads(self.watermark.read_text(encoding="utf-8"))
+        self.assertEqual(persisted["sequence"], 8)
+
+        with self.assertRaisesRegex(StoreCatalogError, "digest is invalid"):
+            promote_verified_store_catalog_envelope(
+                verified_catalog=verified(9, "9" * 64),
+                candidate_envelope_path=candidate,
+                envelope_path=self.envelope,
+                watermark_path=self.watermark,
+                candidate_sha256="not-a-digest",
+            )
 
     def test_failed_crypto_verification_never_replaces_lkg(self):
         original = b"known-good-envelope"

@@ -1,6 +1,6 @@
-// Captions / media sweep guard: media now has exactly two named owners
-// with proven ports, and no caption promise anywhere. (1) The sem-
-// barreiras owner-media controls render a muted, hidden-until-live
+// Captions / media sweep guard: media now has exactly three named
+// owners with proven ports, and no caption promise anywhere. (1) The
+// sem-barreiras owner-media controls render a muted, hidden-until-live
 // camera preview fed only by getUserMedia (mounted by the native
 // composition into the System slot; the host serves the owner-media
 // endpoint behind createOwnerSystemPorts.media). It is a live preview,
@@ -8,11 +8,20 @@
 // every failure is named in a live status region. (2) Aura voice plays
 // the host answer (new Audio / speechSynthesis fallback) only after a
 // confirmed voice-conversation response, with the answer text always in
-// the thread. Everywhere else the old trap holds: no media element,
-// playback API or caption identifier, no caption/playback promise in
-// any locale, the Store demo "Player de Mídia" stays presentation only
-// awaiting the official catalog, and the file-space media-preview
-// contract has no Surface consumer.
+// the thread. (3) The owner-apps media panel plays the owner's local
+// files through the element it creates; that element is also the proven
+// port for the browser floating window (picture-in-picture): a named
+// toggle button, state reflected from the element's own events, and
+// every failure named in the live status region. The same panel is the
+// one proven port for timed text: the host pairs WebVTT sidecar files
+// with their video and the panel attaches each one as a track child of
+// the playing element, with a named toggle button cycling off -> each
+// language -> off and every load failure named in the live status
+// region. Everywhere else the
+// old trap holds: no media element, playback API or caption identifier,
+// no caption/playback promise in any locale, the Store demo "Player de
+// Mídia" stays presentation only awaiting the official catalog, and the
+// file-space media-preview contract has no Surface consumer.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -55,11 +64,17 @@ const mediaIdentifiers = [
   "subtítulos", "subtitles", "readmediapreview",
 ];
 // The only files allowed media terms, each pinned to its proven port in
-// check 2. Allowance is per term: a caption/track term stays banned
-// even inside an owner.
+// check 2. Allowance is per term: owner-media may never carry a
+// caption/track term, and owner-apps is allowed only the "captions"
+// term its proven sidecar port needs plus its picture-in-picture term —
+// track element/API terms stay banned even there. Owner-apps also owns
+// "playsinline": its panel player sets playsInline so video plays in
+// the panel instead of being forced fullscreen by the browser.
 const mediaOwners = new Map([
   ["system/surface/ui/owner-media-controls.mjs",
     new Set(['createelement("video"', "autoplay", "playsinline"])],
+  ["system/surface/ui/owner-apps-controls.mjs",
+    new Set(["pictureinpicture", "captions", "playsinline"])],
 ]);
 for (const file of surfaceFiles) {
   const rel = path.relative(root, file);
@@ -104,6 +119,32 @@ for (const id of ["media.cameraUnavailable", "media.cameraFailed",
 }
 assert.ok(!/createElement\("(audio|track)"\)/.test(ownerMedia),
   "owner-media preview must not grow an audio element or caption track");
+const ownerApps = fs.readFileSync(
+  path.join(root, "system/surface/ui/owner-apps-controls.mjs"), "utf8");
+assert.ok(ownerApps.includes("player.requestPictureInPicture()"),
+  "owner-apps floating window must go through the playing element itself");
+assert.ok(ownerApps.includes('"mediaPip"'),
+  "owner-apps floating window must be a named toggle button");
+assert.ok(ownerApps.includes('translate("ownerApps.media.pipUnavailable"'),
+  "owner-apps must name a missing floating-window API");
+assert.ok(ownerApps.includes('translate("ownerApps.media.pipFailed"'),
+  "owner-apps must name a rejected floating-window request");
+assert.ok(ownerApps.includes('make(doc, "track"'),
+  "owner-apps must attach each paired sidecar as a track child of the playing element");
+assert.ok(ownerApps.includes('track.kind = "captions"'),
+  "owner-apps sidecar tracks must be caption tracks");
+assert.ok(ownerApps.includes("player.playsInline = true"),
+  "owner-apps panel player must opt into inline playback");
+assert.ok(ownerApps.includes('"mediaVideoText"'),
+  "owner-apps video text must be a named toggle button");
+assert.ok(ownerApps.includes('translate("ownerApps.media.videoTextFailed"'),
+  "owner-apps must name a sidecar that fails to load");
+const ownerAppsHost = fs.readFileSync(
+  path.join(root, "system/surface/runtime/owner_apps.py"), "utf8");
+assert.ok(ownerAppsHost.includes('".vtt"'),
+  "the owner-apps host must pair WebVTT sidecars with their video");
+assert.ok(ownerAppsHost.includes('"captions"'),
+  "the owner-apps host must carry the paired sidecars on the media item");
 const nativeMain = fs.readFileSync(
   path.join(root, "system/composition/native/main.mjs"), "utf8");
 assert.ok(nativeMain.includes("mountOwnerMediaControls(slot,"));

@@ -134,12 +134,24 @@ def capture_screenshot(dest_dir, *, filename="screenshot.png", runner=subprocess
     dest = Path(dest_dir)
     dest.mkdir(parents=True, exist_ok=True)
     target = dest / filename
-    done = runner([grim, str(target)], capture_output=True, timeout=15,
-                  env=env if env is not None else os.environ.copy())
-    if done.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
-        target.unlink(missing_ok=True)
-        raise OwnerMediaError(f"screenshot-failed-grim-exit-{done.returncode}")
-    os.chmod(target, 0o600)
+    # grim writes to a staging sibling; the target is replaced only once a
+    # complete capture exists. A failed or timed-out grim must neither
+    # leave a partial PNG behind nor delete the owner's previous capture,
+    # and a timeout is a named failure like every other media error (the
+    # host handler maps OwnerMediaError, not subprocess.TimeoutExpired).
+    staging = dest / f".{filename}.tmp-{os.getpid()}-{secrets.token_hex(4)}"
+    try:
+        try:
+            done = runner([grim, str(staging)], capture_output=True, timeout=15,
+                          env=env if env is not None else os.environ.copy())
+        except subprocess.TimeoutExpired:
+            raise OwnerMediaError("screenshot-failed-grim-timeout")
+        if done.returncode != 0 or not staging.is_file() or staging.stat().st_size == 0:
+            raise OwnerMediaError(f"screenshot-failed-grim-exit-{done.returncode}")
+        os.chmod(staging, 0o600)
+        os.replace(staging, target)
+    finally:
+        staging.unlink(missing_ok=True)
     return {"schema": "ordax.owner-screenshot/1", "state": "captured",
             "path": str(target), "bytes": target.stat().st_size}
 

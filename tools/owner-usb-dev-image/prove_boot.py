@@ -107,7 +107,7 @@ BOOT_TIMING_STAGES = (
     "surface_runtime_ready", "initramfs_handoff",
     "dev_init_start", "rootfs_selected", "swap_provisioned",
     "checkout_verified",
-    "network_hardware_init", "surface_handoff",
+    "network_hardware_init", "optional_hardware_init", "surface_handoff",
 )
 BOOT_MODES = frozenset({
     "fast-graphical", "pinned-graphical", "recovered-graphical",

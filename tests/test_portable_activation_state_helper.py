@@ -85,6 +85,28 @@ class PortableActivationStateHelperTests(unittest.TestCase):
             check=check,
         )
 
+    def run_helper_as_pid1(
+        self,
+        *args: str | Path,
+    ) -> subprocess.CompletedProcess[str]:
+        # The helper runs in the initramfs, where it routinely gets the
+        # same small pid at every boot. A fresh PID namespace reproduces
+        # that deterministically: the helper executes as pid 1.
+        unshare = shutil.which("unshare")
+        if unshare is None:
+            raise unittest.SkipTest("unshare is unavailable")
+        probe = subprocess.run(
+            [unshare, "-Urpf", "/bin/true"], capture_output=True,
+        )
+        if probe.returncode != 0:
+            raise unittest.SkipTest("PID namespaces are unavailable")
+        return subprocess.run(
+            [unshare, "-Urpf", str(self.binary),
+             *(str(arg) for arg in args)],
+            text=True,
+            capture_output=True,
+        )
+
     def test_supervisor_arms_verified_release_and_waits_for_restart(self):
         source = SUPERVISOR.read_text(encoding="utf-8")
         functions = []
@@ -398,6 +420,41 @@ printf '{\\n  "status": "%s",\\n  "source_commit": "%s",\\n  "manifest_schema": 
         self.assertFalse((activation / "candidate").exists())
         self.assertFalse((activation / "activation-transaction.json").exists())
         self.assertEqual((activation / "rejected").read_text().strip(), NEW)
+
+    def test_rollback_survives_staging_leftover_from_interrupted_write(self):
+        state, portable, activation = self.fixture()
+
+        self.run_helper("prepare", state, portable, NEW)
+        # A rollback interrupted by power loss after creating its
+        # "rejected" staging leaves it behind; in the initramfs the
+        # retried rollback runs with the same pid 1, so a pid-only
+        # staging name would collide with the leftover forever.
+        leftover = activation / ".rejected.tmp.1"
+        leftover.write_text("partial-bytes", encoding="ascii")
+
+        rolled_back = self.run_helper_as_pid1("rollback", state, portable, NEW)
+
+        self.assertEqual(rolled_back.returncode, 0, rolled_back.stderr)
+        self.assertEqual(rolled_back.stdout.strip(), OLD)
+        self.assertEqual((activation / "rejected").read_text().strip(), NEW)
+        # The leftover is inert debris of another attempt: untouched.
+        self.assertEqual(leftover.read_text(encoding="ascii"), "partial-bytes")
+
+    def test_commit_survives_staging_leftover_from_interrupted_write(self):
+        state, portable, activation = self.fixture()
+
+        self.run_helper("prepare", state, portable, NEW)
+        self.run_helper("select-boot", state, portable)
+        leftover = activation / ".known-good.tmp.1"
+        leftover.write_text("partial-bytes", encoding="ascii")
+
+        committed = self.run_helper_as_pid1("commit", state, portable, NEW)
+
+        self.assertEqual(committed.returncode, 0, committed.stderr)
+        self.assertEqual(committed.stdout.strip(), NEW)
+        self.assertEqual((activation / "current").read_text().strip(), NEW)
+        self.assertEqual((activation / "known-good").read_text().strip(), OLD)
+        self.assertEqual(leftover.read_text(encoding="ascii"), "partial-bytes")
 
     def test_interrupted_commit_is_finalized_on_next_boot(self):
         state, portable, activation = self.fixture()

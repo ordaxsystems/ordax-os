@@ -248,7 +248,7 @@ show_boot_timing() {
     else
         /bin/busybox awk -F '\t' '
             BEGIN {
-                split("initramfs_start usb_discovered root_mounted surface_runtime_ready initramfs_handoff dev_init_start rootfs_selected swap_provisioned checkout_verified network_hardware_init surface_handoff", order, " ")
+                split("initramfs_start usb_discovered root_mounted surface_runtime_ready initramfs_handoff dev_init_start rootfs_selected swap_provisioned checkout_verified network_hardware_init optional_hardware_init surface_handoff", order, " ")
                 for (i in order) allowed[order[i]] = 1
                 split("fast-graphical pinned-graphical recovered-graphical recovery-no-checkout recovery-dirty-checkout", modes, " ")
                 for (i in modes) mode_ok[modes[i]] = 1

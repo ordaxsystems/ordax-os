@@ -7,17 +7,38 @@ sem chave, fica desligado e nada escuta. Conecta para fora por
 long-poll HTTP na ponte `tools/mcp-relay/` (Cloudflare Worker
 `ordax-stick-mcp`) e expõe a mão completa do agente no stick:
 system_info, terminal_exec, process_start/process_log/process_kill/
-process_list (comando longo em background, sem travar a fila),
+process_list (comando longo em background, sem travar a fila; o
+registro de cada processo é persistido em `processes/<id>.json` ao
+lado do log, então um restart do agente recupera log/lista/kill dos
+processos que sobrevivem em sessão própria — a identidade recuperada
+é o par pid+instante de início de `/proc`, pid reutilizado nunca é
+sinalizado, e o código de saída de processo recuperado já encerrado
+é reportado como desconhecido, nunca inventado; process_kill com
+TERM ignorado escala para SIGKILL no grupo inteiro — a chamada só
+volta com o processo morto ou reportado rodando),
 list_directory, read_text_file (offset/limit), write_text_file
-(append), git_status, commit_and_push (commit + push main, nunca
+(append) — a escrita de texto é atômica (staging ao lado do alvo +
+fsync + `os.replace`, preservando o modo do arquivo e a semântica
+de escrita através de symlink): uma escrita interrompida (corte de
+energia, ENOSPC) nunca destrói o conteúdo bom anterior —,
+git_status, commit_and_push (commit + push main, nunca
 forçado; token GitHub opcional semeado, sem ele falha honesto),
 screenshot (grim via **wlr-screencopy**, click via wlrctl/
 **virtual-pointer**, key/type_text via wtype/**virtual-keyboard** —
 o cage/wlroots cria esses três managers incondicionalmente, sem flag
 nem opção de build; o launcher usa só `cage -s` = VT switching.
 Ambiente Wayland da sessão descoberto em `/proc` do cage ou socket em
-`/run/ordax-surface`/`/run/user/*`; erro honesto se ferramenta/sessão
-ausentes), restart_surface (mata a Surface, o
+`/run/ordax-surface`/`/run/user/*` — display só é adotado com o socket
+vivo: resto de compositor morto (arquivo de socket sem ninguém
+escutando, inclusive no próprio ambiente herdado do agente) é
+ignorado e a descoberta segue até a sessão viva; erro honesto se
+ferramenta/sessão ausentes; `click` valida x/y/botão antes de
+qualquer lookup — coordenada é inteira exata de 0 a 100000 (float
+integral como 640.0 vale; bool, string, fração, NaN/inf e fora da
+faixa são erro nomeado do chamador, nunca coagidos a um clique em
+outro lugar) e timeout de ferramenta de entrada é nomeado
+(`{tool} failed: ... timed out after 15s`), nunca `TimeoutExpired`
+cru), restart_surface (mata a Surface, o
 supervisor relança, verificação de morte/relançamento), update_now
 (escreve `manual-check-request` do supervisor), network_status
 (IP/rota/SSID, sem senha) e logs (update, launcher do MCP, broker de
@@ -31,7 +52,12 @@ semeada e do token GitHub opcional, que são lidos só para serem
 removidos; `logs` usa a mesma redação). Além dessas: `file_watch` (start/poll com espera opcional/stop/list,
 diff de metadados até 500 arquivos, caminho sensível recusado/pulado),
 `clipboard` (status/get/set/clear via wl-copy/wl-paste, texto por
-stdin/stdout nunca argv, teto 1 MiB), `notify` (post/list/dismiss/clear
+stdin/stdout nunca argv, teto 1 MiB; falha de set/clear nomeia o
+motivo do wl-copy — o stderr dele vai para um arquivo temporário,
+não para um pipe que o filho que serve a seleção travaria nem para
+o DEVNULL que descartava o motivo; get com prazo nomeado de 5s —
+no estouro o grupo inteiro do wl-paste é morto, porque um filho
+dele segurando o pipe manteria a leitura presa), `notify` (post/list/dismiss/clear
 na mesma store persistente 0600 do centro de notificações da Surface,
 schema `ordax.owner-notifications/1`), `power` (status com capacidade
 suspend/hibernate — swap utilizável + resume, igual ao `owner_power` —
@@ -62,7 +88,10 @@ nada herdado, nenhum segredo vaza para o shell do host. Transferência
 binária byte-exata em chunks: `read_binary_chunk`/`write_binary_chunk`
 (base64, até 1 MiB por chunk, offset/next_offset/eof, sha256 do chunk;
 na escrita o sha256 esperado é verificado antes de gravar e
-`truncate` reinicia o arquivo no offset). Caminho sensível é recusado
+`truncate` reinicia o arquivo no offset). Chunk que cria o arquivo
+(ou pastas pai novas) é acompanhado de fsync dos diretórios que
+guardam essas entradas — fsync só do arquivo não persiste o nome, e
+o chunk confirmado sumiria inteiro num corte de energia. Caminho sensível é recusado
 nos dois sentidos (`.env*`, `id_rsa*`, `*.pem`/`*.key`, `*token*`/
 `*secret*`/credencial, `.ssh`/`.gnupg`/`.aws`, a chave e o token
 provisionados — inclusive via symlink); erro nunca carrega conteúdo.

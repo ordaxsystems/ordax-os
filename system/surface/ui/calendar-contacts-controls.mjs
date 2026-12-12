@@ -46,9 +46,10 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
     translate("calendarContacts.hint")));
   const status = make(documentObject, "p", "calendar-contacts-status", "");
   status.setAttribute("role", "status");
+  const remindersList = make(documentObject, "ul", "calendar-contacts-reminders");
   const eventsList = make(documentObject, "ul", "calendar-contacts-events");
   const contactsList = make(documentObject, "ul", "calendar-contacts-contacts");
-  section.append(status, eventsList, contactsList);
+  section.append(status, remindersList, eventsList, contactsList);
 
   if (!port) {
     status.textContent = translate("calendarContacts.unavailable");
@@ -95,6 +96,49 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
     });
     item.append(remove);
     return item;
+  };
+
+  // Lembretes devidos ganham cartão próprio com Adiar: sem isto o dono só
+  // tinha a notificação do sistema (notify-send) e, entregue ou pendente,
+  // a ocorrência nunca mais voltava. O cartão é chaveado por
+  // evento+ocorrência: polls seguintes não empilham duplicata (pendente
+  // sem notificador volta em todo poll) e, adiado, o cartão sai — quando o
+  // snooze expirar o host devolve a ocorrência e o cartão reaparece.
+  const shownReminders = new Map();
+  const renderReminders = () => {
+    remindersList.textContent = "";
+    for (const item of shownReminders.values()) remindersList.append(item);
+  };
+  const showReminders = (result) => {
+    let changed = false;
+    const due = [...(result?.reminders ?? []), ...(result?.pending ?? [])];
+    for (const reminder of due) {
+      if (!reminder?.eventId || !reminder?.occurrenceStart) continue;
+      const key = `${reminder.eventId}|${reminder.occurrenceStart}`;
+      if (shownReminders.has(key)) continue;
+      const item = make(documentObject, "li", "calendar-contacts-reminder");
+      item.append(make(documentObject, "span", null,
+        translate("calendarContacts.reminderRow",
+          { when: reminder.occurrenceStart, title: reminder.title })));
+      if (typeof port.snoozeReminder === "function") {
+        const snooze = make(documentObject, "button", null,
+          translate("calendarContacts.snooze"));
+        listen(snooze, "click", async () => {
+          try {
+            const snoozed = await port.snoozeReminder(
+              reminder.eventId, 10, reminder.occurrenceStart);
+            shownReminders.delete(key);
+            renderReminders();
+            status.textContent = translate("calendarContacts.snoozed",
+              { until: snoozed?.snoozedUntil ?? "" });
+          } catch (error) { showError(error); }
+        });
+        item.append(snooze);
+      }
+      shownReminders.set(key, item);
+      changed = true;
+    }
+    if (changed) renderReminders();
   };
 
   async function refresh() {
@@ -172,13 +216,15 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   // Lembretes fail-soft: tenta ao abrir e a cada minuto, só com o
   // documento visível (oculto não lê o host; ao voltar, uma tentativa
   // imediata sem rajada dos ticks perdidos). Falha só fica pendente no
-  // host, nunca trava a UI.
+  // host, nunca trava a UI. O resultado NÃO é descartado: lembrete
+  // entregue ou pendente vira cartão com Adiar (showReminders).
   const poll = createVisibilityPoll({
     documentObject,
     intervalMs: 60_000,
     task: () => {
       void Promise.resolve()
         .then(() => port.reminders?.())
+        .then((result) => { if (result) showReminders(result); })
         .catch(() => {});
     },
     ...(typeof options.setInterval === "function"

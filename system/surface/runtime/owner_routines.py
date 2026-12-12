@@ -3,7 +3,11 @@
 Routine: {id, name, enabled, time:"HH:MM", days:[0-6 Mon..Sun]|null,
 action:{type:"speak"|"command"|"backup"|"update-check", text?, command?}}
 run_due executes each routine at most once per day (last_run_date in the
-same JSON), with a catch-up window: a routine is due from its scheduled
+same JSON) and appends a receipt to the audit history
+(ordax/routines-history.jsonl, trimmed to MAX_HISTORY_LINES, readable
+back through history() -- last_result alone is overwritten by the next
+run and dies with the routine on delete, so it is not an audit trail).
+It runs with a catch-up window: a routine is due from its scheduled
 minute until CATCH_UP_MINUTES later the same day (sleep, restart, a busy
 host or a stretched supervisor poll must not silently drop it). Two
 triggers poll it: the host background thread (no screen open) and the
@@ -14,14 +18,36 @@ never replays it; a module lock keeps concurrent in-process polls
 supervisor CLI and the host from double-running across processes.
 Owner-direct: command runs as owner shell. A corrupt routines file is
 never overwritten by upsert/delete.
+
+Catch-up is measured from the occurrence's real datetime, so the
+window crosses midnight (a 23:50 routine whose machine wakes at 00:20
+still fires, marked with the occurrence's date, and the weekday filter
+names the occurrence's day). A stored routine whose schedule fields
+are malformed never runs and never crashes the poll: it is named in
+the result's ``skipped`` list as routine-schedule-invalid. Each
+routine is re-read and revalidated at its own turn (the owner may
+delete, disable or reschedule it while an earlier routine runs), and
+every effective execution appends one receipt to the audit history
+(ordax/routines-history.jsonl, see history()).
+
+Command contract: the command runs in its own process group and
+run_due owns its whole lifecycle -- a timeout terminates the group
+(SIGTERM, then SIGKILL after a grace period), never just the shell,
+so a timed-out routine leaves no orphaned grandchildren. The result
+carries the tails of both stdout and stderr.
 """
 from __future__ import annotations
-import json, os, re, subprocess, sys, tempfile, threading, time
-from datetime import datetime
+import json, os, re, signal, subprocess, sys, tempfile, threading, time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 CATCH_UP_MINUTES = 180
 MAX_ROUTINES = 128
+HISTORY_SCHEMA = "ordax.owner-routines-history/1"
+MAX_HISTORY_LINES = 200
+COMMAND_TIMEOUT_SECONDS = 300
+_COMMAND_KILL_GRACE_SECONDS = 5
+_OUTPUT_TAIL = 1000
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 _RUN_LOCK = threading.Lock()
 
@@ -121,6 +147,39 @@ def _validate(routine):
     }
     return clean, None
 
+# Execution state is written only by run_due. An edit/toggle upsert echoes
+# the record as it was rendered (or omits these fields entirely), so it
+# must never regress what the host has already recorded: the stored pair
+# wins whenever it is not older than the caller's echo. Two exceptions
+# keep the marker honest: a brand-new routine has no stored state to
+# protect, so an echoed marker is a spoof and is dropped; and a changed
+# schedule re-arms the routine for its new time.
+_EXECUTION_FIELDS = ("last_run_date", "last_result")
+
+def _preserve_execution_state(existing, routine):
+    merged = dict(routine)
+    if not existing:
+        for field in _EXECUTION_FIELDS:
+            merged.pop(field, None)
+        return merged
+    if existing.get("time") != routine.get("time") \
+            or existing.get("days") != routine.get("days"):
+        for field in _EXECUTION_FIELDS:
+            merged.pop(field, None)
+        return merged
+    stored_date = existing.get("last_run_date")
+    if not isinstance(stored_date, str) or not stored_date:
+        return merged
+    echoed_date = routine.get("last_run_date")
+    if isinstance(echoed_date, str) and echoed_date > stored_date:
+        return merged
+    for field in _EXECUTION_FIELDS:
+        if field in existing:
+            merged[field] = existing[field]
+        else:
+            merged.pop(field, None)
+    return merged
+
 def upsert(state_root, routine):
     clean, reason = _validate(routine)
     if clean is None:
@@ -134,13 +193,14 @@ def upsert(state_root, routine):
         existing = next((r for r in data["routines"] if r.get("id") == clean["id"]), None)
         if existing is None and len(data["routines"]) >= MAX_ROUTINES:
             return {"ok": False, "reason": "routines-limit"}
-        # Day marker/result belong to the stored routine, never to the
-        # caller's payload; rescheduling re-arms for the new time.
-        if existing is not None and existing.get("time") == clean["time"] \
-                and existing.get("days") == clean["days"]:
-            for key in ("last_run_date", "last_result"):
-                if key in existing:
-                    clean[key] = existing[key]
+        # The validator strips execution state from the clean record;
+        # re-attach the caller's echo so _preserve_execution_state can
+        # arbitrate it against the stored pair.
+        candidate = dict(clean)
+        for field in _EXECUTION_FIELDS:
+            if isinstance(routine, dict) and field in routine:
+                candidate[field] = routine[field]
+        clean = _preserve_execution_state(existing, candidate)
         # Replace in place: editing a routine must not move it to the
         # end of the owner's ordered list.
         if existing is not None:
@@ -161,22 +221,188 @@ def delete(state_root, routine_id):
         save(state_root, data)
     return {"ok": True, "deleted": before - len(data["routines"])}
 
-def _due(routine, now):
-    if not routine.get("enabled", True):
-        return False
-    match = _TIME_RE.match(str(routine.get("time") or ""))
-    if not match:
-        return False
-    days = routine.get("days")
-    if days is not None and now.weekday() not in days:
-        return False
-    if routine.get("last_run_date") == now.strftime("%Y-%m-%d"):
-        return False
-    scheduled = int(match.group(1)) * 60 + int(match.group(2))
-    current = now.hour * 60 + now.minute
-    return 0 <= current - scheduled <= CATCH_UP_MINUTES
+def _history_file(state_root):
+    return Path(state_root) / "ordax" / "routines-history.jsonl"
 
-def run_due(state_root, now=None, speak_fn=None, backup_fn=None):
+def _append_history(state_root, receipt):
+    f = _history_file(state_root)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    if f.is_file():
+        lines = [ln for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    lines.append(json.dumps(receipt, ensure_ascii=False))
+    lines = lines[-MAX_HISTORY_LINES:]
+    fd, tmp = tempfile.mkstemp(dir=str(f.parent), prefix=".routines-history-")
+    with os.fdopen(fd, "w", encoding="utf-8") as h:
+        h.write("\n".join(lines) + "\n")
+    os.chmod(tmp, 0o600); os.replace(tmp, f)
+
+def history(state_root, limit=None, routine_id=None):
+    """Read back the receipts run_due appended to the audit history.
+
+    Entries come back oldest-first, optionally filtered to one routine;
+    ``limit`` keeps only the most recent entries (default and ceiling:
+    MAX_HISTORY_LINES, all the writer ever keeps). A line that does not
+    parse as a receipt object -- a hand edit, a torn copy -- is skipped
+    and counted in ``corruptLines`` instead of making the whole audit
+    unreadable; a missing history file is an empty history. Receipts
+    belong to the history file, not to the routine record, so deleting
+    a routine never erases the evidence that it ran.
+    """
+    if limit is None:
+        limit = MAX_HISTORY_LINES
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+        return {"ok": False, "reason": "history-limit-invalid"}
+    limit = min(limit, MAX_HISTORY_LINES)
+    entries = []
+    corrupt = 0
+    f = _history_file(state_root)
+    if f.is_file():
+        for line in f.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                receipt = json.loads(line)
+            except json.JSONDecodeError:
+                corrupt += 1
+                continue
+            if not isinstance(receipt, dict):
+                corrupt += 1
+                continue
+            if routine_id is not None and receipt.get("id") != routine_id:
+                continue
+            entries.append(receipt)
+    return {"schema": HISTORY_SCHEMA, "entries": entries[-limit:],
+            "corruptLines": corrupt}
+
+def _schedule_invalid(routine):
+    """True when the stored schedule fields cannot ever match a real day.
+
+    The store is plain JSON the owner (or an older writer) can edit by
+    hand, so types are not guaranteed: a ``days`` string/int used to make
+    ``_due`` raise TypeError outside run_due's per-routine guard, taking
+    every other routine down with it on every poll. Malformed means
+    never due -- and run_due names the entry instead of crashing.
+    """
+    time_value = routine.get("time")
+    if not isinstance(time_value, str) or not _TIME_RE.match(time_value):
+        return True
+    days = routine.get("days")
+    if days is None:
+        return False
+    return (not isinstance(days, list) or not days
+            or any(not isinstance(d, int) or isinstance(d, bool)
+                   or d < 0 or d > 6 for d in days))
+
+def _due_occurrence(routine, now):
+    """The scheduled occurrence that is due at ``now``, or None.
+
+    The catch-up window is measured from the occurrence's real datetime,
+    not from minutes inside ``now``'s calendar day: a 23:50 routine whose
+    machine wakes at 00:20 is 30 minutes late, not a day early, and the
+    ``days`` filter names the occurrence's weekday (Monday 23:50 is a
+    Monday routine even when it fires on Tuesday). The day marker belongs
+    to the occurrence too: claiming yesterday's occurrence must not mark
+    today as run, or today's own occurrence would be suppressed. A
+    malformed schedule (_schedule_invalid) is never due.
+    """
+    if not routine.get("enabled", True):
+        return None
+    if _schedule_invalid(routine):
+        return None
+    match = _TIME_RE.match(routine.get("time") or "")
+    days = routine.get("days")
+    last_run = routine.get("last_run_date")
+    for days_ago in (0, 1):
+        day = (now - timedelta(days=days_ago)).date()
+        if days is not None and day.weekday() not in days:
+            continue
+        if last_run == day.strftime("%Y-%m-%d"):
+            continue
+        occurrence = datetime(day.year, day.month, day.day,
+                              int(match.group(1)), int(match.group(2)),
+                              tzinfo=now.tzinfo)
+        if timedelta(0) <= now - occurrence <= timedelta(minutes=CATCH_UP_MINUTES):
+            return occurrence
+    return None
+
+def _due(routine, now):
+    return _due_occurrence(routine, now) is not None
+
+def _process_group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # exists but not ours to signal; treat as alive
+
+def _kill_process_group(proc):
+    """Terminate proc's whole group: SIGTERM, grace, then SIGKILL.
+
+    The command was started in its own session, so its pid is the group
+    id and every child it spawned (that did not setsid itself) is in the
+    group. Signalling only the shell would leave those children running
+    as orphans after run_due already reported the routine timed out.
+    The group -- not the leader -- decides when we are done: a member
+    that ignores SIGTERM outlives the shell and keeps the output pipes
+    open, so the grace watch is on the group's existence.
+    """
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            return
+        deadline = time.monotonic() + _COMMAND_KILL_GRACE_SECONDS
+        while time.monotonic() < deadline:
+            proc.poll()  # reap the leader so its zombie leaves the group
+            if not _process_group_alive(proc.pid):
+                return
+            time.sleep(0.05)
+
+def _run_command(command, timeout=COMMAND_TIMEOUT_SECONDS):
+    proc = subprocess.Popen(["/bin/sh", "-c", command],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, errors="replace", start_new_session=True)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_process_group(proc)
+        stdout, stderr = proc.communicate()
+        return {"ok": False, "reason": "routine-command-timeout",
+                "timeoutSeconds": timeout,
+                "stdout": (stdout or "")[-_OUTPUT_TAIL:],
+                "stderr": (stderr or "")[-_OUTPUT_TAIL:]}
+    return {"ok": proc.returncode == 0, "exit": proc.returncode,
+            "stdout": (stdout or "")[-_OUTPUT_TAIL:],
+            "stderr": (stderr or "")[-_OUTPUT_TAIL:]}
+
+def _trigger_identity(routine):
+    """What makes a stored routine the one a pass decided to fire:
+    its schedule (time + days) and the action it would execute."""
+    return (routine.get("time"), routine.get("days"), routine.get("action"))
+
+
+def _revalidate(routine, state_root, occurrence_date):
+    """Re-read a due routine at its own turn. Returns (fresh, None) when
+    the stored routine is still the one the pass snapshotted, or
+    (None, reason) when the owner's newer word must win instead."""
+    fresh = next((r for r in load(state_root)["routines"]
+                  if isinstance(r, dict) and r.get("id") == routine.get("id")), None)
+    if fresh is None:
+        return None, "routine-removed-before-run"
+    if not fresh.get("enabled", True):
+        return None, "routine-disabled-before-run"
+    if fresh.get("last_run_date") == occurrence_date:
+        return None, "routine-already-run-today"
+    if _trigger_identity(fresh) != _trigger_identity(routine):
+        return None, "routine-changed-before-run"
+    return fresh, None
+
+def run_due(state_root, now=None, speak_fn=None, backup_fn=None,
+            command_timeout=COMMAND_TIMEOUT_SECONDS):
     now = now or datetime.now()
     # One runner at a time across processes: the supervisor CLI and the
     # host thread/button can overlap and would double-run commands /
@@ -197,38 +423,63 @@ def run_due(state_root, now=None, speak_fn=None, backup_fn=None):
         lock_fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
         os.write(lock_fd, f"{os.getpid()}\n".encode())
-        return _run_due_locked(state_root, now, speak_fn, backup_fn)
+        return _run_due_locked(state_root, now, speak_fn, backup_fn,
+                               command_timeout)
     finally:
         os.close(lock_fd)
         lock_path.unlink(missing_ok=True)
 
 
-def _run_due_locked(state_root, now, speak_fn, backup_fn):
-    # Claim phase under the module lock: mark every due routine for
-    # today and persist before any action runs (at-most-once on crash,
-    # no double-run between the host thread and the manual button).
-    # Execution happens outside the module lock so upsert/delete never
-    # wait on a long command.
+def _run_due_locked(state_root, now, speak_fn, backup_fn, command_timeout):
+    # Per-routine flow over a snapshot: revalidate at the routine's own
+    # turn (the owner may have deleted/disabled/rescheduled it while an
+    # earlier routine ran), claim its occurrence marker and persist
+    # *before* its action runs (at-most-once on crash), execute outside
+    # the module lock so upsert/delete never wait on a long command,
+    # then record the result into freshly loaded state -- never by
+    # saving this pass's stale snapshot back (that would resurrect a
+    # routine deleted mid-pass and clobber edits made mid-pass) -- and
+    # append exactly one history receipt per effective execution.
     with _RUN_LOCK:
-        data = load(state_root)
-        due = [r for r in data["routines"] if _due(r, now)]
-        if not due:
-            return {"ok": True, "ran": []}
-        for routine in due:
-            routine["last_run_date"] = now.strftime("%Y-%m-%d")
-        save(state_root, data)
-        claimed = [dict(r) for r in due]
-    results = []
-    for routine in claimed:
+        snapshot = load(state_root)["routines"]
+    results, skipped = [], []
+    for routine in snapshot:
+        if not isinstance(routine, dict):
+            continue
+        if routine.get("enabled", True) and _schedule_invalid(routine):
+            # Enabled but un-runnable: name it on every poll until fixed;
+            # it is never executed and never marked as run.
+            skipped.append({"id": routine.get("id"),
+                            "reason": "routine-schedule-invalid"})
+            continue
+        occurrence = _due_occurrence(routine, now)
+        if occurrence is None:
+            continue
+        occurrence_date = occurrence.strftime("%Y-%m-%d")
+        fresh, reason = _revalidate(routine, state_root, occurrence_date)
+        if fresh is None:
+            skipped.append({"id": routine.get("id"), "reason": reason})
+            continue
+        routine = fresh
+        with _RUN_LOCK:
+            if _invalid(state_root):
+                continue
+            data = load(state_root)
+            claimed = False
+            for stored in data["routines"]:
+                if stored.get("id") == routine["id"]:
+                    stored["last_run_date"] = occurrence_date
+                    claimed = True
+            if not claimed:
+                continue
+            save(state_root, data)
         action = routine.get("action") or {}
         try:
             if action.get("type") == "speak":
                 result = speak_fn(state_root, action.get("text", "")) if speak_fn else {"ok": False, "reason": "speak-unavailable"}
             elif action.get("type") == "command":
-                r = subprocess.run(["/bin/sh", "-c", action.get("command", "")],
-                                   capture_output=True, text=True,
-                                   errors="replace", timeout=300)
-                result = {"ok": r.returncode == 0, "exit": r.returncode, "stdout": r.stdout[-1000:]}
+                result = _run_command(action.get("command", ""),
+                                      timeout=command_timeout)
             elif action.get("type") == "backup":
                 result = backup_fn(state_root) if backup_fn else {"ok": False, "reason": "backup-unavailable"}
             else:
@@ -242,8 +493,21 @@ def _run_due_locked(state_root, now, speak_fn, backup_fn):
                     if stored.get("id") == routine["id"]:
                         stored["last_result"] = result
                 save(state_root, data)
+        try:
+            _append_history(state_root, {
+                "id": routine["id"],
+                "at": now.isoformat(timespec="seconds"),
+                "date": occurrence_date,
+                "action": action.get("type"),
+                "result": result,
+            })
+        except Exception:
+            pass  # audit append never breaks execution; last_result still records it
         results.append({"id": routine["id"], "result": result})
-    return {"ok": True, "ran": results}
+    out = {"ok": True, "ran": results}
+    if skipped or results:
+        out["skipped"] = skipped
+    return out
 
 
 def main(argv=None):

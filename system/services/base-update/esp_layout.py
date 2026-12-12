@@ -196,6 +196,14 @@ def inspect_layout(esp_root: Path) -> dict:
     candidate = _candidate_identity(root)
     active_slot = "legacy" if current["layout"] == "legacy" else current["slot"]
     recovery_slot = "legacy" if recovery["layout"] == "legacy" else recovery["slot"]
+    if candidate is not None:
+        # A staged candidate must live in the inactive slot: legacy and
+        # slot a stage into b, slot b stages into a. A candidate pointing
+        # at the active slot aliases the known-good artifacts it is
+        # supposed to leave untouched, so the layout is not valid.
+        expected_candidate_slot = "a" if active_slot == "b" else "b"
+        if candidate["slot"] != expected_candidate_slot:
+            raise EspLayoutError("candidate entry is not in the inactive slot")
 
     return {
         "$schema": SCHEMA,

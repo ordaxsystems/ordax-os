@@ -107,8 +107,7 @@
         "CONFIG_PINCTRL_ALDERLAKE=y",
         "CONFIG_PINCTRL_METEORLAKE=y",
         "CONFIG_PINCTRL_AMD=y",
-        "CONFIG_GPIO_AMD_FCH=y",
-        "CONFIG_I2C_AMD_MP2_PCI=y"
+        "CONFIG_GPIO_AMD_FCH=y"
       ]
     },
     {
@@ -258,7 +257,7 @@
         "CONFIG_RTW88_8822BE=m",
         "CONFIG_RTW88_8822CU=m",
         "CONFIG_RTW88_8723DE=m",
-        "CONFIG_MMC=m"
+        "CONFIG_MMC=y"
       ],
       "module_dependency_note": "iwlmvm is packaged as an iwlwifi dependency and is not a direct coldplug entrypoint. mt76/rtw88 core modules arrive via dependency closure; a module whose firmware is absent fails named and fail-soft, never blocking boot."
     }

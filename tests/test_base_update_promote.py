@@ -3,6 +3,7 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -273,6 +274,52 @@ class BaseUpdatePromotionTests(unittest.TestCase):
             with self.assertRaises(promote.PromotionError):
                 promote.promote(esp_root=esp, state_root=state, health=health)
             self.assertTrue(candidate.exists())
+
+
+    def test_malformed_candidate_entry_fails_as_promotion_error(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary) / "ordax-candidate+01-00.conf"
+            candidate.write_text("title OrdaX Candidate\n", encoding="utf-8")
+            with self.assertRaises(promote.PromotionError):
+                promote.validate_candidate_entry(candidate, self.RELEASE, "b")
+
+    def test_stale_pid_staging_leftovers_do_not_block_promotion(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, state, current, recovery, _candidate = self.fixture(root)
+            pid = os.getpid()
+            stale = [
+                recovery.with_name(f".{recovery.name}.ordax-promote-{pid}"),
+                current.with_name(f".{current.name}.ordax-commit-{pid}"),
+                state / "base" / f".active-slot.json.prepared-{pid}",
+            ]
+            stale[2].parent.mkdir(parents=True, exist_ok=True)
+            for path in stale:
+                path.write_text("interrupted attempt\n", encoding="utf-8")
+            health = promote.evaluate_health(**self.evidence())
+
+            result = promote.promote(esp_root=esp, state_root=state, health=health)
+
+            self.assertTrue(result["promoted"])
+            self.assertIn("ordax.base_slot=b", current.read_text(encoding="utf-8"))
+            self.assertIn("ordax.base_slot=a", recovery.read_text(encoding="utf-8"))
+            for path in stale:
+                self.assertEqual(
+                    path.read_text(encoding="utf-8"), "interrupted attempt\n"
+                )
+
+    def test_replace_failure_is_named_promotion_error(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, _state, _current, _recovery, _candidate = self.fixture(root)
+            payload = promote.entry_payload("OrdaX - Recuperacao", "a", "recovery")
+            with mock.patch.object(
+                promote, "fsync_directory", side_effect=OSError("fsync unavailable")
+            ):
+                with self.assertRaises(promote.PromotionError):
+                    promote.atomic_replace_regular(
+                        esp, promote.RECOVERY_ENTRY, payload
+                    )
 
 
 if __name__ == "__main__":

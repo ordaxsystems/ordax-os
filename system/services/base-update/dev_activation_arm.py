@@ -55,6 +55,27 @@ _activate = _load(
 )
 
 
+def _run_mount_command(argv: list[str], label: str) -> None:
+    try:
+        _readonly._run_mount_command(argv, label)
+    except _readonly.EspReadonlyPreflightError as exc:
+        raise DevelopmentActivationArmError(str(exc)) from exc
+
+
+def _mount_record(mountinfo: Path, mountpoint: Path) -> dict | None:
+    try:
+        return _readonly._mount_record(mountinfo, mountpoint)
+    except _readonly.EspReadonlyPreflightError as exc:
+        raise DevelopmentActivationArmError(str(exc)) from exc
+
+
+def _inspect_layout(esp_root: Path) -> dict:
+    try:
+        return _layout.inspect_layout(esp_root)
+    except _layout.EspLayoutError as exc:
+        raise DevelopmentActivationArmError(str(exc)) from exc
+
+
 def _regular_file(path: Path, label: str, max_bytes: int = MAX_STATE_BYTES) -> Path:
     try:
         metadata = path.lstat()
@@ -213,7 +234,7 @@ def arm_ready_candidate(
         )
 
     esp_device = Path(preflight["esp_device"])
-    _readonly._run_mount_command(
+    _run_mount_command(
         [
             str(mount_command),
             "-t",
@@ -228,7 +249,7 @@ def arm_ready_candidate(
 
     armed = None
     try:
-        record = _readonly._mount_record(mountinfo, mount_root)
+        record = _mount_record(mountinfo, mount_root)
         if record is None:
             raise DevelopmentActivationArmError(
                 "activation ESP mount is not observable"
@@ -246,7 +267,7 @@ def arm_ready_candidate(
                 "activation ESP mount is not sufficiently restricted"
             )
 
-        current = _layout.inspect_layout(mount_root)
+        current = _inspect_layout(mount_root)
         for key in (
             "layout",
             "stage_active_slot",
@@ -320,12 +341,12 @@ def arm_ready_candidate(
                 "one-shot activation unexpectedly requested reboot"
             )
     finally:
-        _readonly._run_mount_command(
+        _run_mount_command(
             [str(umount_command), str(mount_root)],
             "ESP unmount",
         )
 
-    if _readonly._mount_record(mountinfo, mount_root) is not None:
+    if _mount_record(mountinfo, mount_root) is not None:
         raise DevelopmentActivationArmError(
             "ESP remained mounted after one-shot activation"
         )

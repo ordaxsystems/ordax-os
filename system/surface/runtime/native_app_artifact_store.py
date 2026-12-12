@@ -22,6 +22,7 @@ DEFAULT_ARTIFACT_ROOT = "/var/lib/ordax/app-install/artifacts/v1"
 MAX_ARTIFACT_BYTES = 32 * 1024 * 1024
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+STAGING_NAME_RE = re.compile(r"^\.artifact-(\d+)-")
 
 
 class AppArtifactStoreError(RuntimeError):
@@ -66,6 +67,71 @@ def _real_directory(path: Path, label: str, *, private: bool = False) -> Path:
 def _ensure_store_root(root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     return _real_directory(root, "app artifact store root", private=True)
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return True
+    return True
+
+
+def reap_interrupted_artifact_staging(root: str = DEFAULT_ARTIFACT_ROOT) -> list[str]:
+    """Remove publication staging left behind by a process that died.
+
+    Publication staging is written next to its target as
+    ``.artifact-<pid>-*`` and is unlinked on success or handled failure.
+    A crash or power loss between creation and publish strands it forever:
+    it is never a valid cache entry, so every later store would leak disk
+    on top of it. Only staging whose owner pid no longer exists is
+    removed; staging of a live pid (including this process) and legacy
+    staging without a pid in the name (indistinguishable from an
+    in-flight publication by an older writer) are always preserved.
+    """
+    store = _ensure_store_root(Path(root))
+    sha_root = store / "sha256"
+    removed: list[str] = []
+    try:
+        parents = sorted(sha_root.iterdir())
+    except OSError:
+        return removed
+    for parent in parents:
+        try:
+            metadata = parent.lstat()
+        except OSError:
+            continue
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+            continue
+        try:
+            entries = sorted(parent.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            match = STAGING_NAME_RE.match(entry.name)
+            if match is None:
+                continue
+            owner_pid = int(match.group(1))
+            if owner_pid == os.getpid() or _pid_alive(owner_pid):
+                continue
+            try:
+                entry_metadata = entry.lstat()
+            except OSError:
+                continue
+            if not stat.S_ISREG(entry_metadata.st_mode):
+                continue
+            try:
+                entry.unlink()
+            except OSError:
+                continue
+            removed.append(entry.name)
+    return removed
 
 
 def _artifact_path(root: Path, digest: str) -> Path:
@@ -161,6 +227,7 @@ def store_verified_artifact(
         raise AppArtifactStoreError("artifact payload does not match verified identity")
 
     store = _ensure_store_root(Path(root))
+    reap_interrupted_artifact_staging(str(store))
     _ensure_digest_parent(store, normalized["sha256"])
     target = _artifact_path(store, normalized["sha256"])
 
@@ -170,7 +237,9 @@ def store_verified_artifact(
             return target
 
         parent = _real_directory(target.parent, "app artifact digest parent", private=True)
-        fd, temporary_name = tempfile.mkstemp(prefix=".artifact-", dir=parent)
+        fd, temporary_name = tempfile.mkstemp(
+            prefix=f".artifact-{os.getpid()}-", dir=parent
+        )
         temporary = Path(temporary_name)
         try:
             os.fchmod(fd, 0o400)
@@ -216,6 +285,7 @@ def acquire_verified_artifact(
     if not callable(loader):
         raise AppArtifactStoreError("artifact loader is unavailable")
     store = _ensure_store_root(Path(root))
+    reap_interrupted_artifact_staging(str(store))
     target = _artifact_path(store, normalized["sha256"])
     if target.exists() or target.is_symlink():
         _read_verified_path(target, normalized)

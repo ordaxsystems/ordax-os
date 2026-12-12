@@ -42,6 +42,45 @@ _physical_stage = _load(
 )
 
 
+# Every failure of activation_readiness() is reported as
+# ActivationReadinessError so the CLI never falls into a traceback on a
+# neighbour's error type. These adapters are the only points where this
+# module calls the ESP helpers of its neighbours.
+def _run_mount_command(argv: list[str], label: str) -> None:
+    try:
+        _readonly._run_mount_command(argv, label)
+    except _readonly.EspReadonlyPreflightError as exc:
+        raise ActivationReadinessError(str(exc)) from exc
+
+
+def _mount_record(mountinfo: Path, mountpoint: Path) -> dict | None:
+    try:
+        return _readonly._mount_record(mountinfo, mountpoint)
+    except _readonly.EspReadonlyPreflightError as exc:
+        raise ActivationReadinessError(str(exc)) from exc
+
+
+def _inspect_layout(mount_root: Path) -> dict:
+    try:
+        return _physical_stage._layout.inspect_layout(mount_root)
+    except _physical_stage._layout.EspLayoutError as exc:
+        raise ActivationReadinessError(str(exc)) from exc
+
+
+def _sha256(path: Path) -> str:
+    try:
+        return _physical_stage._sha256(path)
+    except _physical_stage.PhysicalDevStageError as exc:
+        raise ActivationReadinessError(str(exc)) from exc
+
+
+def _expected_candidate_slot(active_slot: str) -> str:
+    try:
+        return _physical_stage._expected_candidate_slot(active_slot)
+    except _physical_stage.PhysicalDevStageError as exc:
+        raise ActivationReadinessError(str(exc)) from exc
+
+
 def _regular_file(path: Path, label: str, max_bytes: int) -> Path:
     try:
         metadata = path.lstat()
@@ -145,7 +184,7 @@ def activation_readiness(
         raise ActivationReadinessError("staged candidate entry is absent from live ESP")
     if layout["candidate_release_sha"] != source_commit:
         raise ActivationReadinessError("live ESP candidate commit does not match")
-    expected_slot = _physical_stage._expected_candidate_slot(
+    expected_slot = _expected_candidate_slot(
         layout["stage_active_slot"]
     )
     if layout["candidate_slot"] != expected_slot:
@@ -168,7 +207,7 @@ def activation_readiness(
         raise ActivationReadinessError(str(exc)) from exc
 
     esp_device = Path(discovered["esp_device"])
-    _readonly._run_mount_command(
+    _run_mount_command(
         [
             str(mount_command),
             "-t",
@@ -181,24 +220,24 @@ def activation_readiness(
         "activation-readiness ESP mount",
     )
     try:
-        current = _physical_stage._layout.inspect_layout(mount_root)
+        current = _inspect_layout(mount_root)
         if current["candidate_release_sha"] != source_commit:
             raise ActivationReadinessError("candidate changed during readiness validation")
         if current["candidate_slot"] != expected_slot:
             raise ActivationReadinessError("candidate slot changed during readiness validation")
         kernel = mount_root / f"ordax/base/{expected_slot}/vmlinuz"
         initramfs = mount_root / f"ordax/base/{expected_slot}/initrd.gz"
-        if _physical_stage._sha256(kernel) != manifest["kernel"]["sha256"]:
+        if _sha256(kernel) != manifest["kernel"]["sha256"]:
             raise ActivationReadinessError("live staged kernel hash does not match manifest")
-        if _physical_stage._sha256(initramfs) != manifest["initramfs"]["sha256"]:
+        if _sha256(initramfs) != manifest["initramfs"]["sha256"]:
             raise ActivationReadinessError("live staged initramfs hash does not match manifest")
     finally:
-        _readonly._run_mount_command(
+        _run_mount_command(
             [str(umount_command), str(mount_root)],
             "ESP unmount",
         )
 
-    if _readonly._mount_record(mountinfo, mount_root) is not None:
+    if _mount_record(mountinfo, mount_root) is not None:
         raise ActivationReadinessError("ESP remained mounted after readiness validation")
 
     return {

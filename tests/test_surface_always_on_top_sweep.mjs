@@ -10,8 +10,11 @@ import {
 import { listPreferenceDefinitions } from "../system/services/preferences/catalog.mjs";
 
 // Always-on-top / mini-window sweep guard: the Surface has no
-// always-on-top or picture-in-picture host port today, and no copy in
-// any locale promises pinning a window above the others. The pin hits
+// always-on-top window host port today, and no copy in any locale
+// promises pinning a window above the others. The one floating window
+// that exists is the media element's own (picture-in-picture in the
+// owner-apps panel): the browser owns it, so it is not a Surface
+// window layer and is carved out per-file below. The pin hits
 // that exist are unrelated owners: the local-session PIN credential,
 // dock-pinned launcher shortcuts (data-dock-pinned-app, a launch
 // shortcut, not a window layer), a signed model source pin and the
@@ -47,10 +50,23 @@ const surfaceFiles = [
 
 const topApi =
   /alwaysOnTop|always-on-top|pictureInPicture|picture-in-picture|requestPictureInPicture|keepOnTop|stayOnTop|pinWindow|windowPin|miniWindow|mini-window|miniPlayer|mini-player/i;
+// Window pinning stays banned everywhere. The one exception is the
+// media element's own floating window in its named owner
+// (owner-apps-controls): the browser owns that window and its focus,
+// the toggle is a named button whose pressed state is reflected from
+// the element's enter/leave events, and the copy in every locale is
+// honest about it being the video's floating window -- no Surface
+// window is pinned above the others there.
+const windowPinApi =
+  /alwaysOnTop|always-on-top|keepOnTop|stayOnTop|pinWindow|windowPin|miniWindow|mini-window|miniPlayer|mini-player/i;
+const pipOwner = "system/surface/ui/owner-apps-controls.mjs";
 
 test("no always-on-top or picture-in-picture API in Surface code", () => {
   const offenders = surfaceFiles
-    .filter((path) => topApi.test(readFileSync(path, "utf8")))
+    .filter((path) => {
+      const api = path.slice(root.length) === pipOwner ? windowPinApi : topApi;
+      return api.test(readFileSync(path, "utf8"));
+    })
     .map((path) => path.slice(root.length));
   assert.deepEqual(offenders, []);
 });

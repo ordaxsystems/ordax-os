@@ -60,6 +60,47 @@ class OwnerMediaShareTest(unittest.TestCase):
             out = capture_screenshot(tmp, runner=runner, which=lambda _n: "/usr/bin/grim")
             self.assertEqual(out["state"], "captured")
 
+    def test_screenshot_timeout_is_named_and_keeps_previous(self):
+        import subprocess as _sp
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "screenshot.png"
+            target.write_bytes(b"\x89PNG-good-previous")
+            def slow_runner(argv, **kw):
+                Path(argv[1]).write_bytes(b"\x89PNG-partial")
+                raise _sp.TimeoutExpired(cmd=argv, timeout=kw.get("timeout", 15))
+            with self.assertRaises(OwnerMediaError) as ctx:
+                capture_screenshot(tmp, runner=slow_runner,
+                                   which=lambda _n: "/usr/bin/grim")
+            self.assertEqual(ctx.exception.reason, "screenshot-failed-grim-timeout")
+            self.assertEqual(target.read_bytes(), b"\x89PNG-good-previous")
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["screenshot.png"])
+
+    def test_screenshot_failure_keeps_previous_capture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "screenshot.png"
+            target.write_bytes(b"\x89PNG-good-previous")
+            def fail_runner(_argv, **_kw):
+                class Done: returncode = 1
+                return Done()
+            with self.assertRaises(OwnerMediaError):
+                capture_screenshot(tmp, runner=fail_runner,
+                                   which=lambda _n: "/usr/bin/grim")
+            self.assertEqual(target.read_bytes(), b"\x89PNG-good-previous")
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["screenshot.png"])
+
+    def test_screenshot_success_replaces_and_leaves_no_staging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "screenshot.png"
+            target.write_bytes(b"old")
+            def runner(argv, **_kw):
+                Path(argv[1]).write_bytes(b"\x89PNG-new")
+                class Done: returncode = 0
+                return Done()
+            out = capture_screenshot(tmp, runner=runner, which=lambda _n: "/usr/bin/grim")
+            self.assertEqual(out["bytes"], len(b"\x89PNG-new"))
+            self.assertEqual(target.read_bytes(), b"\x89PNG-new")
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["screenshot.png"])
+
     def test_recorder_unavailable(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(OwnerMediaError):

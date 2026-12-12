@@ -279,3 +279,63 @@ test("sync-state load failure also blocks reconciliation instead of pretending t
   await runtime.flush(transport);
   assert.equal(transport.mutations.length, 0);
 });
+
+test("same-revision redelivery after restart stays idempotent instead of becoming a spurious divergence conflict", async () => {
+  const memory = createMemoryRuntime();
+  const stateStore = createStateStore();
+  const first = createRuntime({ memory, stateStore });
+  first.remember(memoryItem());
+  const flushed = await first.flush(createTransport({ acceptedRevision: 4 }));
+  assert.equal(flushed.accepted, 1);
+  assert.equal(JSON.parse(stateStore.read()).fingerprints.length, 1);
+
+  // Restart: coordination state is recovered from the durable store, but a
+  // fingerprint kept only in process memory would be gone — the identical
+  // object re-delivered at the accepted revision must not be quarantined.
+  const second = createRuntime({ memory, stateStore });
+  assert.equal(second.getSnapshot().recoveredCoordinationState, true);
+  const redelivered = createMemorySyncObject({ item: memoryItem(), serverRevision: 4 });
+  const result = await second.applyRemoteObject(redelivered);
+  assert.equal(result.status, "ignored");
+  assert.equal(result.reason, "idempotent");
+  assert.equal(second.pendingConflicts().length, 0);
+
+  // A genuinely different payload at the same revision still diverges.
+  const diverged = createMemorySyncObject({
+    item: memoryItem({ content: "conteudo divergente na mesma revisao" }),
+    serverRevision: 4,
+  });
+  const conflict = await second.applyRemoteObject(diverged);
+  assert.equal(conflict.status, "conflict");
+  assert.equal(conflict.reason, "same-revision-divergence");
+});
+
+test("persisted state without fingerprints (pre-durability payload) still recovers unblocked", async () => {
+  const legacy = JSON.stringify({
+    $schema: MEMORY_SYNC_STATE_SCHEMA,
+    subjectId: SUBJECT,
+    revisions: [{ objectId: "memory-1", serverRevision: 4 }],
+    pending: [],
+    conflicts: [],
+  });
+  const stateStore = createStateStore({ initial: legacy });
+  const runtime = createRuntime({ stateStore });
+  assert.equal(runtime.getSnapshot().recoveredCoordinationState, true);
+  assert.equal(runtime.getSnapshot().recoveryBlocked, false);
+  assert.equal(runtime.getSnapshot().revisionCount, 1);
+});
+
+test("persisted fingerprint without a known revision blocks recovery instead of being trusted", () => {
+  const orphaned = JSON.stringify({
+    $schema: MEMORY_SYNC_STATE_SCHEMA,
+    subjectId: SUBJECT,
+    revisions: [],
+    fingerprints: [{ objectId: "memory-1", fingerprint: "{}" }],
+    pending: [],
+    conflicts: [],
+  });
+  const stateStore = createStateStore({ initial: orphaned });
+  const runtime = createRuntime({ stateStore });
+  assert.equal(runtime.getSnapshot().recoveryBlocked, true);
+  assert.equal(runtime.getSnapshot().recoveryBlockReason, "invalid-persisted-state");
+});

@@ -207,6 +207,40 @@ class EspDiscoveryTests(unittest.TestCase):
                         by_label_root=by_label, sys_class_block=sys_class,
                     )
 
+    def test_owner_data_skips_sibling_with_unreadable_partition_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dev, by_label, sys_class = self.fixture(root)
+            (root / "sys/devices/platform/fake/block/sda/sda1/partition").write_bytes(b"\xff\xfe\n")
+            with mock.patch.object(esp, "_is_block_device", return_value=True):
+                result = esp.discover_owner_data(
+                    root_source=dev / "sda2", dev_root=dev,
+                    by_label_root=by_label, sys_class_block=sys_class,
+                )
+            self.assertEqual(Path(result["data_device"]), dev / "sda3")
+
+    def test_owner_data_names_unreadable_own_sysfs_values(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dev, by_label, sys_class = self.fixture(root)
+            (root / "sys/devices/platform/fake/block/sda/removable").write_bytes(b"\xff\n")
+            with mock.patch.object(esp, "_is_block_device", return_value=True):
+                with self.assertRaisesRegex(esp.EspDiscoveryError, "sysfs value is unreadable"):
+                    esp.discover_owner_data(
+                        root_source=dev / "sda2", dev_root=dev,
+                        by_label_root=by_label, sys_class_block=sys_class,
+                    )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dev, by_label, sys_class = self.fixture(root)
+            (root / "sys/devices/platform/fake/block/sda/sda2/partition").write_bytes(b"\xff\n")
+            with mock.patch.object(esp, "_is_block_device", return_value=True):
+                with self.assertRaisesRegex(esp.EspDiscoveryError, "sysfs value is unreadable"):
+                    esp.discover_owner_data(
+                        root_source=dev / "sda2", dev_root=dev,
+                        by_label_root=by_label, sys_class_block=sys_class,
+                    )
+
     def test_rejects_same_label_on_another_disk(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

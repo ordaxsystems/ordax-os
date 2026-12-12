@@ -12,6 +12,7 @@ Production release signing remains a separate path.
 from __future__ import annotations
 
 import argparse
+import errno
 import gzip
 import hashlib
 import json
@@ -48,6 +49,7 @@ REQUIRED_ROOTFS_PATHS = (
     "bin/sh",
     "usr/bin/git",
     "sbin/ordax-dev-init",
+    "sbin/ordax-hotplug",
     "usr/local/bin/ordax-network",
     "usr/local/bin/ordax-pull",
     "usr/local/bin/ordax-checkout-exchange",
@@ -67,6 +69,12 @@ REQUIRED_ROOTFS_DIRS = (
 DOWNLOAD_TIMEOUT_SECONDS = 45
 ROOTFS_DOWNLOAD_TIMEOUT_SECONDS = 180
 SURFACE_RUNTIME_DOWNLOAD_TIMEOUT_SECONDS = 900
+# The urlopen timeout bounds a single socket operation only. A peer that
+# keeps dribbling bytes inside every window would hold a download open
+# forever, so each transfer as a whole also gets a budget: the
+# per-operation timeout as grace plus the expected size at a minimum
+# sustained rate.
+DOWNLOAD_MIN_RATE_BYTES_PER_SECOND = 512 * 1024
 MAX_RESOLUTION_HISTORY = 4096
 MAX_PUBLISHED_REFS = 4096
 IMPACT_POLICY = Path(__file__).resolve().with_name("dev-impact.awk")
@@ -230,11 +238,35 @@ def validate_manifest(value: object, expected_commit: str) -> dict:
     return value
 
 
+def _download_budget_seconds(expected_size: int, grace_seconds: float) -> float:
+    return grace_seconds + (
+        expected_size / DOWNLOAD_MIN_RATE_BYTES_PER_SECOND
+    )
+
+
+def _check_download_deadline(
+    *,
+    clock,
+    started: float,
+    budget_seconds: float,
+    received: int,
+    expected_size: int,
+) -> None:
+    elapsed = clock() - started
+    if elapsed > budget_seconds:
+        raise DevBaseChannelError(
+            "development Base download deadline exceeded: "
+            f"{received}/{expected_size} bytes in {elapsed:.0f}s "
+            f"(budget {budget_seconds:.0f}s at minimum sustained rate)"
+        )
+
+
 def _fetch_bytes(
     url: str,
     max_bytes: int,
     *,
     opener=urllib.request.urlopen,
+    clock=time.monotonic,
 ) -> bytes:
     try:
         response = opener(url, timeout=DOWNLOAD_TIMEOUT_SECONDS)
@@ -245,6 +277,8 @@ def _fetch_bytes(
     except (urllib.error.URLError, OSError) as exc:
         raise DevBaseCandidateUnavailable("development Base channel is temporarily unavailable") from exc
 
+    budget_seconds = _download_budget_seconds(max_bytes, DOWNLOAD_TIMEOUT_SECONDS)
+    started = clock()
     try:
         status = getattr(response, "status", 200)
         final_url = response.geturl()
@@ -254,12 +288,27 @@ def _fetch_bytes(
             raise DevBaseChannelError(f"development Base download returned HTTP {status}")
         if not isinstance(final_url, str) or not final_url.startswith("https://"):
             raise DevBaseChannelError("development Base download left HTTPS")
-        try:
-            payload = response.read(max_bytes + 1)
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            raise DevBaseCandidateUnavailable(
-                "development Base manifest download was interrupted"
-            ) from exc
+        chunks = []
+        received = 0
+        while received <= max_bytes:
+            _check_download_deadline(
+                clock=clock,
+                started=started,
+                budget_seconds=budget_seconds,
+                received=received,
+                expected_size=max_bytes,
+            )
+            try:
+                chunk = response.read(min(1024 * 1024, max_bytes + 1 - received))
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                raise DevBaseCandidateUnavailable(
+                    "development Base manifest download was interrupted"
+                ) from exc
+            if not chunk:
+                break
+            chunks.append(chunk)
+            received += len(chunk)
+        payload = b"".join(chunks)
         if len(payload) > max_bytes:
             raise DevBaseChannelError("development Base download exceeds size limit")
         return payload
@@ -284,6 +333,7 @@ def _download_binding_to_path(
     *,
     opener=urllib.request.urlopen,
     timeout_seconds: int,
+    clock=time.monotonic,
 ) -> None:
     url = binding["url"]
     try:
@@ -318,7 +368,16 @@ def _download_binding_to_path(
         )
         digest = hashlib.sha256()
         total = 0
+        budget_seconds = _download_budget_seconds(binding["size"], timeout_seconds)
+        started = clock()
         while True:
+            _check_download_deadline(
+                clock=clock,
+                started=started,
+                budget_seconds=budget_seconds,
+                received=total,
+                expected_size=binding["size"],
+            )
             try:
                 chunk = response.read(1024 * 1024)
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -404,7 +463,19 @@ def _fsync_dir(path: Path) -> None:
 
 def _publish_candidate_directory(source: Path, target: Path) -> None:
     if os.name != "nt":
-        os.rename(source, target)
+        try:
+            os.rename(source, target)
+        except OSError as exc:
+            # rename(2) reports a lost publication race (the target candidate
+            # directory already exists and is not empty) as EEXIST/ENOTEMPTY,
+            # never as FileExistsError. Give POSIX the contract the Windows
+            # branch below already guarantees, so callers can validate the
+            # winning owner's bytes instead of crashing on a raw OSError.
+            if exc.errno in (errno.EEXIST, errno.ENOTEMPTY):
+                raise FileExistsError(
+                    exc.errno, "immutable development Base already exists", str(target),
+                ) from exc
+            raise
         return
     # MOVEFILE_WRITE_THROUGH; deliberately omit REPLACE_EXISTING.
     # Promotion remains within one parent directory and one filesystem.

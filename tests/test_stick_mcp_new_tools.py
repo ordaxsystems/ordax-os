@@ -111,6 +111,90 @@ class NewToolsTests(unittest.TestCase):
             self.assertFalse(out["ok"])
             self.assertIn("clipboard unavailable", out["error"])
 
+    def test_clipboard_set_failure_names_wl_copy_reason(self):
+        fake_dir = self.root / "bin-fail"
+        fake_dir.mkdir()
+        (fake_dir / "wl-copy").write_text(
+            "#!/bin/sh\necho 'wl-copy: failed to connect to wayland "
+            "display' >&2\nexit 1\n")
+        (fake_dir / "wl-paste").write_text("#!/bin/sh\nexit 1\n")
+        for name in ("wl-copy", "wl-paste"):
+            (fake_dir / name).chmod(0o755)
+        env = {"WAYLAND_DISPLAY": "wayland-1",
+               "XDG_RUNTIME_DIR": str(self.root)}
+        with unittest.mock.patch.object(
+                self.agent, "_input_tool",
+                lambda name: str(fake_dir / name)), \
+                unittest.mock.patch.object(
+                    self.agent, "_session_env", lambda: dict(env)):
+            for action in ("set", "clear"):
+                args = {"action": action}
+                if action == "set":
+                    args["text"] = "hello"
+                out = self.agent.execute(
+                    {"tool": "clipboard", "arguments": args})
+                self.assertFalse(out["ok"])
+                self.assertIn("clipboard " + action + " failed",
+                              out["error"])
+                self.assertIn("failed to connect to wayland display",
+                              out["error"])
+
+    def test_clipboard_set_serving_child_does_not_block(self):
+        # wl-copy forks a child that keeps serving the selection and
+        # inherits stderr; capturing stderr in a pipe would block the
+        # set until that child exits. The set must return as soon as
+        # the parent exits, with the child still alive.
+        fake_dir = self.root / "bin-fork"
+        fake_dir.mkdir()
+        (fake_dir / "wl-copy").write_text(
+            "#!/bin/sh\ncat > /dev/null\n(sleep 20) &\nexit 0\n")
+        (fake_dir / "wl-paste").write_text("#!/bin/sh\nexit 0\n")
+        for name in ("wl-copy", "wl-paste"):
+            (fake_dir / name).chmod(0o755)
+        env = {"WAYLAND_DISPLAY": "wayland-1",
+               "XDG_RUNTIME_DIR": str(self.root)}
+        with unittest.mock.patch.object(
+                self.agent, "_input_tool",
+                lambda name: str(fake_dir / name)), \
+                unittest.mock.patch.object(
+                    self.agent, "_session_env", lambda: dict(env)):
+            started = time.monotonic()
+            out = self.agent.execute(
+                {"tool": "clipboard",
+                 "arguments": {"action": "set", "text": "hello"}})
+            elapsed = time.monotonic() - started
+        self.assertTrue(out["ok"], out)
+        self.assertLess(elapsed, 10)
+
+
+    def test_clipboard_get_hanging_wl_paste_times_out_named(self):
+        fake_dir = self.root / "bin-hang"
+        fake_dir.mkdir()
+        # wl-paste prints a partial payload, then a child process
+        # keeps the stdout pipe open for 30s. Killing only the shell
+        # leaves that child holding the pipe, so a plain proc.kill()
+        # leaves the read blocked for the child's whole lifetime and
+        # the failure surfaces as a bare "exit -9".
+        (fake_dir / "wl-paste").write_text(
+            "#!/bin/sh\nprintf 'partial-text'\nsleep 30\n")
+        (fake_dir / "wl-copy").write_text("#!/bin/sh\ncat > /dev/null\n")
+        for name in ("wl-copy", "wl-paste"):
+            (fake_dir / name).chmod(0o755)
+        env = {"WAYLAND_DISPLAY": "wayland-1",
+               "XDG_RUNTIME_DIR": str(self.root)}
+        with unittest.mock.patch.object(
+                self.agent, "_input_tool",
+                lambda name: str(fake_dir / name)), \
+                unittest.mock.patch.object(
+                    self.agent, "_session_env", lambda: dict(env)):
+            started = time.monotonic()
+            out = self.agent.execute(
+                {"tool": "clipboard", "arguments": {"action": "get"}})
+            elapsed = time.monotonic() - started
+        self.assertFalse(out["ok"])
+        self.assertIn("clipboard get timed out after 5s", out["error"])
+        self.assertLess(elapsed, 15)
+
     def test_notify_post_list_dismiss_store_compat(self):
         posted = self.call("notify", action="post", title="Backup",
                            message="concluído", level="success")

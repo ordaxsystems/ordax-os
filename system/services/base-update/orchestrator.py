@@ -19,6 +19,7 @@ import signal
 import stat
 import subprocess
 import sys
+import time
 from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -36,6 +37,11 @@ MAX_CHANNEL_BYTES = 4096
 MAX_RECEIPT_BYTES = 64 * 1024
 MAX_RELEASE_AGENT_BYTES = 32 * 1024 * 1024
 REFRESH_DOWNLOAD_TIMEOUT_SECONDS = 45
+# The urlopen timeout bounds a single socket operation only. A peer that
+# keeps dribbling bytes inside every window would hold the refresh open
+# forever, so the transfer as a whole also gets a budget: the per-operation
+# timeout as grace plus the pinned size at a minimum sustained rate.
+REFRESH_DOWNLOAD_MIN_RATE_BYTES_PER_SECOND = 512 * 1024
 MATERIALIZE_TIMEOUT_SECONDS = 660
 TRUST_RELATIVE = Path("bootstrap/trust/release-ed25519.json")
 PHYSICAL_TRUST_RELATIVE = Path("bootstrap/trust/release-ed25519.json")
@@ -451,11 +457,19 @@ def _validate_release_agent_refresh(
     return descriptor
 
 
+def _refresh_download_budget_seconds(expected_size: int) -> float:
+    return REFRESH_DOWNLOAD_TIMEOUT_SECONDS + (
+        expected_size / REFRESH_DOWNLOAD_MIN_RATE_BYTES_PER_SECOND
+    )
+
+
 def _download_release_agent(
     url: str,
     target: Path,
     expected_sha: str,
     expected_size: int,
+    *,
+    clock=time.monotonic,
 ) -> None:
     parent = _require_real_directory(target.parent, "release-agent directory")
     temporary = target.with_name(f".{target.name}.ordax-refresh-{os.getpid()}")
@@ -468,6 +482,18 @@ def _download_release_agent(
     )
     descriptor = -1
     response = None
+    budget_seconds = _refresh_download_budget_seconds(expected_size)
+    started = clock()
+
+    def check_deadline(received: int) -> None:
+        elapsed = clock() - started
+        if elapsed > budget_seconds:
+            raise OwnerError(
+                "release-agent refresh download deadline exceeded: "
+                f"{received}/{expected_size} bytes in {elapsed:.0f}s "
+                f"(budget {budget_seconds:.0f}s at minimum sustained rate)"
+            )
+
     try:
         request = Request(
             url,
@@ -499,10 +525,12 @@ def _download_release_agent(
         digest = hashlib.sha256()
         total = 0
         while True:
+            check_deadline(total)
             chunk = response.read(1024 * 1024)
             if not chunk:
                 break
             total += len(chunk)
+            check_deadline(total)
             if total > expected_size or total > MAX_RELEASE_AGENT_BYTES:
                 raise OwnerError("release-agent refresh download exceeded pinned size")
             digest.update(chunk)
@@ -827,24 +855,44 @@ def _materialize_signed_release(
         "--expected-commit",
         source_sha,
     ]
+    # The agent downloads and unpacks a full release: it must remain a
+    # cancellable child of THIS worker, in its own process group, so a
+    # timeout kills its helpers too instead of leaving orphans writing
+    # into the release directory after the failure has been reported.
     try:
-        completed = subprocess.run(
+        process = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            check=False,
-            timeout=MATERIALIZE_TIMEOUT_SECONDS,
+            start_new_session=True,
+            close_fds=True,
         )
-    except subprocess.TimeoutExpired as exc:
-        raise OwnerError("signed release materialization timed out") from exc
     except OSError as exc:
         raise OwnerError("signed release materialization could not start") from exc
+    try:
+        stdout, stderr_bytes = process.communicate(
+            timeout=MATERIALIZE_TIMEOUT_SECONDS,
+        )
+    except BaseException as exc:
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+        if isinstance(exc, subprocess.TimeoutExpired):
+            raise OwnerError("signed release materialization timed out") from exc
+        raise
 
-    if len(completed.stdout) > MAX_RECEIPT_BYTES or len(completed.stderr) > MAX_RECEIPT_BYTES:
+    if len(stdout) > MAX_RECEIPT_BYTES or len(stderr_bytes) > MAX_RECEIPT_BYTES:
         raise OwnerError("release acquisition output exceeded the allowed size")
-    if completed.returncode != 0:
-        stderr = completed.stderr.decode("utf-8", errors="replace").strip()
+    if process.returncode != 0:
+        stderr = stderr_bytes.decode("utf-8", errors="replace").strip()
         if "usage: ordax-release-agent" in stderr and "materialize" not in stderr:
             raise OwnerError("physical release acquisition agent lacks materialize support")
         raise OwnerError(
@@ -854,7 +902,7 @@ def _materialize_signed_release(
 
     try:
         receipt = json.loads(
-            completed.stdout.decode("utf-8"),
+            stdout.decode("utf-8"),
             object_pairs_hook=_no_duplicates,
         )
     except (UnicodeError, json.JSONDecodeError, OwnerError) as exc:

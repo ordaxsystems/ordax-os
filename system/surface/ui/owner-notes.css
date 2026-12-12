@@ -112,6 +112,15 @@
   text-decoration: line-through;
 }
 
+.ordax-owner-notes-item[data-overdue="true"] {
+  border-color: var(--ordax-danger);
+}
+
+.ordax-owner-notes-item[data-overdue="true"] .ordax-owner-notes-item-title {
+  color: var(--ordax-danger);
+  font-weight: 600;
+}
+
 .ordax-owner-notes-empty {
   color: var(--ordax-muted);
   font-size: 0.8rem;

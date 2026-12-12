@@ -184,13 +184,20 @@ async function waitForPageReady(client, timeoutMs = 5_000) {
   throw new Error(`timed out waiting for blank browser document: ${lastError?.message ?? 'not ready'}`);
 }
 
+// The shell scenario is one monolithic awaitPromise evaluate with 100+
+// assertions per viewport. The CDP client's documented contract is that
+// such long scenarios pass an explicit larger timeoutMs instead of dying
+// on the 30s per-command default as an unnamed generic timeout (the
+// first-run smoke passes 240_000 the same way).
+const SHELL_PROOF_TIMEOUT_MS = 240_000;
+
 async function evaluateProof(client, expression, label) {
   const evaluation = await client.send('Runtime.evaluate', {
     expression,
     awaitPromise: true,
     returnByValue: true,
     userGesture: true,
-  });
+  }, {timeoutMs: SHELL_PROOF_TIMEOUT_MS});
   if (evaluation.exceptionDetails) {
     const detail = evaluation.exceptionDetails.exception?.description
       ?? evaluation.exceptionDetails.exception?.value
@@ -217,6 +224,10 @@ try {
   for (const viewport of [{width:1280,height:800},{width:390,height:844},{width:320,height:568},{width:844,height:390}]) {
     await runBrowser(async client => {
       await client.send('Emulation.setDeviceMetricsOverride', {...viewport,deviceScaleFactor:1,mobile:false});
+      // runBrowser connects as soon as the DevTools HTTP endpoint answers,
+      // which can precede the about:blank document reaching "complete".
+      // Wait for the document before evaluating the proof into it.
+      await waitForPageReady(client);
       await evaluateProof(client, buildProofExpression(modules, styles, assetUrls), 'Native shared shell');
     });
     console.log('NATIVE_SHARED_SHELL_VIEWPORT=PASS ' + viewport.width + 'x' + viewport.height);

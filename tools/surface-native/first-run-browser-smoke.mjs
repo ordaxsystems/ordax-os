@@ -63,7 +63,7 @@ async function createProofSourceServer(modules) {
  };
 }
 
-async function scenario(modules,css,origin) {
+async function* scenario(modules,css,origin) {
  // Hoisted from the PIN block below: blocks anchored before that region
  // (e.g. back-from-security) reuse these helpers, and a use before the
  // declaration would throw a TDZ ReferenceError at scenario time.
@@ -549,6 +549,7 @@ async function scenario(modules,css,origin) {
 
  // An aura cursor resumes at the account step, like spaces: late steps
  // map back to account (safeFirstRunResumeStep), and the flow continues.
+ yield {...checks};
  const auraCursorFixture=await fixture();
  let auraCursorCheckpoint={schema:'ordax.first-run-cursor/1',step:'aura'};
  const auraCursorSaved=[];
@@ -773,6 +774,7 @@ async function scenario(modules,css,origin) {
  // The welcome primary is clicked on every mount, but its label was never
  // read: the first button of the journey must read "Começar".
  const welcomePrimary=await fixture();
+ yield {...checks};
  const welcomePrimaryWizard=mountFirstRunExperience(root,welcomePrimary.ports);
  await delay();
  checks.welcomePrimaryReadsStart=get('next')?.textContent==='Começar';
@@ -1009,6 +1011,7 @@ async function scenario(modules,css,origin) {
  // The device-name field was only proved present and renameable; its own
  // attributes were never read. With a device-profile port, the ready step
  // shows the optional name field with its limits.
+ yield {...checks};
  const deviceNameAttrFixture=await fixture();
  let deviceNameAttrCurrent='OrdaX inicial';
  const deviceNameAttrProfile={
@@ -1475,6 +1478,7 @@ async function scenario(modules,css,origin) {
  // re-renders the account step and no account mode has been chosen,
  // so no revoke branch fires.
  const desktopAC1=await fixture({identity:true});
+ yield {...checks};
  const desktopAC1Wizard=mountFirstRunExperience(root,{...desktopAC1.ports,productMode:'desktop'});
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='account')throw Error('Missing desktop account step');
@@ -1821,6 +1825,7 @@ async function scenario(modules,css,origin) {
  desktopAF4Wizard.destroy();
  // Second mount, password method: the form re-renders on method switch,
  // so every node is re-queried after the click (stale-node trap, PF1 class).
+ yield {...checks};
  const desktopAF4Pass=await fixture({localSession:true});
  const desktopAF4PassWizard=mountFirstRunExperience(root,{...desktopAF4Pass.ports,productMode:'desktop'});
  const desktopAF4PassLocale=document.querySelector('[data-first-run-locale]');
@@ -2087,6 +2092,7 @@ async function scenario(modules,css,origin) {
  // account-local, next, next).
  const desktopAG4cToggle=()=>document.querySelector('[data-aura-setting="useInternet"]');
  const desktopAG4c=await fixture();
+ yield {...checks};
  const desktopAG4cWizard=mountFirstRunExperience(root,{...desktopAG4c.ports,productMode:'desktop'});
  await click('next');await delay();
  await click('account-local');await delay();
@@ -2358,6 +2364,7 @@ async function scenario(modules,css,origin) {
  // button is disabled without it (:1210). No check pins the survival.
  // Negative control: a fresh ready has the box unchecked and finish
  // disabled.
+ yield {...checks};
  const desktopAK4=await fixture();
  const desktopAK4Wizard=mountFirstRunExperience(root,{...desktopAK4.ports,productMode:'desktop'});
  await click('next'); // account
@@ -2639,6 +2646,7 @@ async function scenario(modules,css,origin) {
  // Escape neither closes nor navigates it. (AM5 of lane3-240-reaudit;
  // mirror of lane4-179.)
  const e245=await fixture();
+ yield {...checks};
  const e245Wizard=mountFirstRunExperience(root,{...e245.ports,productMode:'desktop'});
  const e245PressEscape=(el)=>{el.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));};
  e245PressEscape(document.querySelector('.ordax-first-run'));
@@ -2884,6 +2892,7 @@ async function scenario(modules,css,origin) {
  // The Desktop English flow was only proved on the rail and the shown
  // review: the persisted receipt must keep the English locale, the
  // detected zone and the local-only mode, like the native flow.
+ yield {...checks};
  const ao258English=await fixture();
  mountFirstRunExperience(root,{...ao258English.ports,productMode:'desktop'});
  const ao258Locale=document.querySelector('[data-first-run-locale]');
@@ -3079,6 +3088,7 @@ async function scenario(modules,css,origin) {
  // validates secret===confirm in first-run.mjs:1382).
  const desktopEnterMismatchPressEnter=(field)=>{field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));};
  const desktopEnterMismatchFixture=await fixture({localSession:true});
+ yield {...checks};
  const desktopEnterMismatchWizard=mountFirstRunExperience(root,{...desktopEnterMismatchFixture.ports,productMode:'desktop'});
  await click('next');await click('account-local');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing desktop security step');
@@ -3424,6 +3434,7 @@ async function scenario(modules,css,origin) {
  // was proven translated (#2712); the Desktop rail in English was not.
  // On Desktop the rail must stay at 6 items with no Network step, and the
  // done step must read Language once the account step is reached.
+ yield {...checks};
  const desktopLocale=await fixture();
  const desktopLocaleWizard=mountFirstRunExperience(root,{...desktopLocale.ports,productMode:'desktop'});
  checks.desktopRootHiddenWhileMounted=root.getAttribute('aria-hidden')==='true';
@@ -3672,6 +3683,7 @@ async function scenario(modules,css,origin) {
  // failed. The first switch re-rendered the wizard, so the select must
  // be re-queried — the old node is detached (same class as lane2-35).
  const desktopLocaleReturn=await fixture();
+ yield {...checks};
  const desktopLocaleBackWizard=mountFirstRunExperience(root,{...desktopLocaleReturn.ports,productMode:'desktop'});
  const desktopLocaleReturnSelect=document.querySelector('[data-first-run-locale]');
  if(!desktopLocaleReturnSelect)throw Error('Missing welcome language selector');
@@ -3946,6 +3958,7 @@ async function scenario(modules,css,origin) {
  // attribute — lane3-132 only reads the h2 title. No mode branch in the
  // product. Fresh Desktop mount on welcome (1 render; PF1 duplication only
  // bites after a re-render, and this block reads nothing duplicated).
+ yield {...checks};
  const desktopWelcomeSettings=await fixture();
  const desktopWelcomeSettingsWizard=mountFirstRunExperience(root,{...desktopWelcomeSettings.ports,productMode:'desktop'});
  await delay();
@@ -4132,6 +4145,7 @@ async function scenario(modules,css,origin) {
  const q4RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  const q4RailCurrent=()=>document.querySelector('.ordax-first-run-steps li[aria-current="step"]')?.textContent.trim() ?? '';
  const q4RailFixture=await fixture();
+ yield {...checks};
  const q4RailWizard=mountFirstRunExperience(root,q4RailFixture.ports);
  await reachAccount();
  await click('account-local');
@@ -4406,6 +4420,7 @@ async function scenario(modules,css,origin) {
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='network')throw Error('Missing network step');
  checks.networkButtonReadsContinueOffline=get('next')?.textContent.trim()==='Continuar offline';
  offlineLabelWizard.destroy();
+ yield {...checks};
  const readyLabel=await fixture();
  mountFirstRunExperience(root,readyLabel.ports);
  await reachAccount();
@@ -4673,6 +4688,7 @@ async function scenario(modules,css,origin) {
  // not live inside a panel or the welcome settings (only the Desktop
  // ready parent was pinned).
  const at2Fixture=await fixture();
+ yield {...checks};
  const at2Wizard=mountFirstRunExperience(root,at2Fixture.ports);
  await reachAccount();
  await click('account-local');await click('next');await click('next');await click('next');
@@ -4935,6 +4951,7 @@ async function scenario(modules,css,origin) {
  // going to the ready step and coming back twice must keep the count
  // and the deselected card, and going forward again must still complete
  // with a single durable write.
+ yield {...checks};
  const roundTripFixture=await fixture();
  mountFirstRunExperience(root,roundTripFixture.ports);
  await reachAccount();
@@ -5140,6 +5157,7 @@ async function scenario(modules,css,origin) {
  // mode: account-local, then security -> spaces -> aura -> ready. No mode
  // branch on any of the three literals.
  const desktopTerms=await fixture();
+ yield {...checks};
  const desktopTermsWizard=mountFirstRunExperience(root,{...desktopTerms.ports,productMode:'desktop'});
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='account')throw Error('Missing desktop account step');
@@ -5519,6 +5537,7 @@ async function scenario(modules,css,origin) {
  // — after the awaited rename, immediately before the receipt — is the
  // guard. Without an await between the start of finish and the re-check
  // the window only exists with a held rename.
+ yield {...checks};
  const raceFinish=await fixture();
  let raceRenameCurrentName='OrdaX inicial', raceRenameCalls=0;
  let raceRenameHeld=true, releaseRaceRename=null;
@@ -6151,6 +6170,7 @@ async function scenario(modules,css,origin) {
   async reconnect(){return u1credsaveNetworkSnapshot();},
  };
  const u1credsaveFixture=await fixture();
+ yield {...checks};
  const u1credsaveWizard=mountFirstRunExperience(root,{...u1credsaveFixture.ports,networkManagement:u1credsaveNetworkPort});
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='network')throw Error('Missing network step');
@@ -6691,6 +6711,7 @@ async function scenario(modules,css,origin) {
  // asserted. (b) The spaces voice prompt carries an aura icon
  // (.ordax-first-run-spaces-aura-icon, first-run.mjs:965-966); the prompt
  // text and the disabled describe button are proved elsewhere.
+ yield {...checks};
  const h4IconsFixture=await fixture();
  const h4IconsWizard=mountFirstRunExperience(root,h4IconsFixture.ports);
  await click('next');
@@ -7113,6 +7134,7 @@ async function scenario(modules,css,origin) {
  // mismatch error. The Desktop proof (lane3-24) only covers
  // productMode desktop.
  const nativeBackDraftFixture=await fixture({localSession:true});
+ yield {...checks};
  const nativeBackDraftWizard=mountFirstRunExperience(root,nativeBackDraftFixture.ports);
  await reachAccount();
  await click('account-local');
@@ -7479,6 +7501,7 @@ async function scenario(modules,css,origin) {
  // aria-live="polite", aria-atomic="true" and data-surface-feedback-tone
  // ("attention" on validation/failure, "information" while pending). No
  // check asserted these attributes on this node natively.
+ yield {...checks};
  const nativeFeedbackFixture=await fixture({localSession:true});
  const nativeFeedbackWizard=mountFirstRunExperience(root,nativeFeedbackFixture.ports);
  await reachAccount();
@@ -7746,6 +7769,7 @@ async function scenario(modules,css,origin) {
  // security primary is proved by englishSecurityPrimaryReadsContinue;
  // the pt-BR labels on security and aura were never asserted.
  const aq148Walk=await fixture();
+ yield {...checks};
  const aq148Wizard=mountFirstRunExperience(root,aq148Walk.ports);
  await reachAccount();
  await click('account-local');
@@ -8023,6 +8047,7 @@ async function scenario(modules,css,origin) {
  // native mount. On ready the footer is appended as card.append(body,
  // footer) (first-run.mjs:1226-1231), so on Desktop its parent must be
  // the card itself.
+ yield {...checks};
  const desktopW3FooterFixture=await fixture();
  const desktopW3FooterWizard=mountFirstRunExperience(root,{...desktopW3FooterFixture.ports,productMode:'desktop'});
  await click('next');
@@ -8236,6 +8261,7 @@ async function scenario(modules,css,origin) {
  // fresh ready, go back to aura and forward again — the checkbox stays
  // checked, finish stays enabled, and the survived acceptance completes.
  const termsRoundTripFixture=await fixture();
+ yield {...checks};
  mountFirstRunExperience(root,termsRoundTripFixture.ports);
  const termsRoundTripConsent=()=>document.querySelector('[data-first-run-system-terms-acceptance]');
  await reachAccount();
@@ -8669,6 +8695,7 @@ async function scenario(modules,css,origin) {
  // destroy must work, proving the destroy did not poison the root.
  // (R19(a); R19(b) — drafts cleared when leaving security — is covered
  // by the lane3-24 delivery, already in the integration queue.)
+ yield {...checks};
  const destroyFixture=await fixture();
  const destroyWizard=mountFirstRunExperience(root,destroyFixture.ports);
  if(!document.querySelector('.ordax-first-run'))throw Error('Missing first-run overlay');
@@ -8830,6 +8857,7 @@ async function scenario(modules,css,origin) {
  // from a signed-in account, refresh the availability probe, go back to
  // Network, and show/hide the sign-in password.
  const secondary=await fixture({identity:true});
+ yield {...checks};
  const secondaryWizard=mountFirstRunExperience(root,secondary.ports);await reachAccount();
  if(!get('account-switch'))throw Error('Missing account-switch control');
  // The switch button itself was never read: the block below only proves
@@ -9141,6 +9169,7 @@ async function scenario(modules,css,origin) {
  // and Enter submit: the email and password inputs carry attributes the
  // wizard relies on (native validation, keyboard, autofill) that no check
  // ever read. Same fixture as the reveal proof above.
+ yield {...checks};
  const identityFields=await fixture({signedOut:true});
  const identityFieldsWizard=mountFirstRunExperience(root,identityFields.ports);await reachAccount();
  const identityEmail=()=>document.querySelector('[data-first-run-identity-email]');
@@ -9341,6 +9370,7 @@ async function scenario(modules,css,origin) {
  // going without an account; without sign-out support the choice must
  // stay visibly unavailable instead of starting an action that cannot end.
  const signOut=await fixture({identity:true});
+ yield {...checks};
  mountFirstRunExperience(root,signOut.ports);await reachAccount();
  checks.accountLocalSignOutLabel=get('account-local')?.textContent.trim()==='Sair e continuar sem conta'
   && !get('account-local').disabled;
@@ -9676,6 +9706,7 @@ async function scenario(modules,css,origin) {
  // keeps the "information" tone (first-run.mjs:1313). Lane2-130 proved
  // the buttons are disabled during the held scan and lane4-9 proved the
  // waiting message; no check ever read the tone.
+ yield {...checks};
  const heldScanFixture=await fixture({network:true});
  let heldScanRelease=null;
  const heldScanPort={...heldScanFixture.ports.networkManagement,
@@ -9931,6 +9962,7 @@ async function scenario(modules,css,origin) {
  // While a scan or a connect is in flight the step shows "Aguarde…" and
  // the controls stay disabled; when it resolves the step returns to normal.
  const heldNetwork=await fixture({network:true,holdNetworkScan:true,holdNetworkConnect:true});
+ yield {...checks};
  const heldNetworkFirst=mountFirstRunExperience(root,{...heldNetwork.ports});
  await click('next');
  await delay();
@@ -10035,19 +10067,44 @@ async function scenario(modules,css,origin) {
 const modules=await sources();
 const css=(await Promise.all(['system/surface/ui/tokens.css','system/surface/ui/first-run.css'].map(p=>readFile(join(ROOT,p),'utf8')))).join('\n');
 const server=await createProofSourceServer(modules);
-const expression='('+scenario.toString()+')('+JSON.stringify(modules)+','+JSON.stringify(css)+','+JSON.stringify(server.origin)+')';
+// The scenario is an async generator that yields a snapshot of the checks
+// map every 25 wizard blocks. The driver installs it once and then drives
+// one slice per Runtime.evaluate, so a hang or a slow runner can only kill
+// the slice in flight: every completed slice's checks are already here in
+// the driver, and a stall names the slice and the last completed check
+// instead of dying as one anonymous 240s "DevTools command timed out"
+// with zero of the 900+ checks reported.
+const SLICE_MS=60_000;
+const MAX_SLICES=200;
+const installExpression='window.__ordaxFirstRunSlices={gen:('+scenario.toString()+')('+JSON.stringify(modules)+','+JSON.stringify(css)+','+JSON.stringify(server.origin)+'),checks:{}};true';
+const SLICE_STEP_EXPRESSION='(async()=>{const slices=window.__ordaxFirstRunSlices;const step=await slices.gen.next();if(step.done)return{done:true,result:step.value};slices.checks=step.value;return{done:false,checks:step.value};})()';
 try {
  await runBrowser(async client=>{
-  // The whole scenario (900+ checks, hundreds of wizard mounts) runs as
-  // one awaitPromise Runtime.evaluate, so it needs a budget far above the
-  // 30s per-command CDP default: on a loaded CI runner the healthy page
-  // was being killed by the client timeout, not by a failed assertion.
-  // 240s stays well inside the Surface Web Candidate job budget (15min).
+  const evaluate=async(expression,slice)=>{
+   let response;
+   try {
+    response=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true},{timeoutMs:SLICE_MS});
+   } catch (error) {
+    if(!/DevTools command timed out/.test(error.message))throw error;
+    const names=Object.keys(lastChecks);
+    throw Error('First-run smoke stalled in slice '+slice+': no completion for '+SLICE_MS+'ms; checks already reported: '+names.length+'; last completed check: '+(names.at(-1)??'none'));
+   }
+   if(response.exceptionDetails)throw Error('First-run slice '+slice+' failed: '+(response.exceptionDetails.exception?.description??response.exceptionDetails.text));
+   return response.result?.value;
+  };
   const startedAt=Date.now();
-  const response=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true},{timeoutMs:240_000});
+  let lastChecks={};
+  await evaluate(installExpression,0);
+  let result=null;
+  for(let slice=1;slice<=MAX_SLICES;slice++){
+   const step=await evaluate(SLICE_STEP_EXPRESSION,slice);
+   if(step?.done){result=step.result;break;}
+   lastChecks=step?.checks??{};
+   const names=Object.keys(lastChecks);
+   console.log('ORDAX_FIRST_RUN_SLICE='+slice+' checks='+names.length+' last='+(names.at(-1)??'none'));
+  }
+  if(!result)throw Error('First-run smoke exceeded '+MAX_SLICES+' slices without completing');
   console.log('ORDAX_FIRST_RUN_EVALUATE_MS='+(Date.now()-startedAt));
-  if(response.exceptionDetails)throw Error(response.exceptionDetails.exception?.description??response.exceptionDetails.text);
-  const result=response.result?.value;
   if(!result?.passed)throw Error('OOBE browser assertions: '+JSON.stringify(result));
   console.log('ORDAX_FIRST_RUN_CHROMIUM_E2E=PASS');
   console.log('ORDAX_FIRST_RUN_ASSERTIONS='+result.assertions);

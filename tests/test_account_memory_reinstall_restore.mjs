@@ -17,7 +17,9 @@ import { createAccountSyncRuntime } from "../system/services/sync/account-runtim
 import {
   createAccountMemorySyncRuntime,
   createMemorySyncObject,
+  createMemorySyncTombstone,
 } from "../system/services/sync/account-memory-runtime.mjs";
+import { resolveMemorySyncConflict } from "../system/services/sync/memory-conflict-resolution.mjs";
 import { createPreferenceSyncRuntime } from "../system/services/sync/preference-runtime.mjs";
 import { createWorkspaceMetadataBridge } from "../system/services/sync/workspace-metadata.mjs";
 
@@ -299,6 +301,193 @@ test("fresh install rejects non-portable remote Memory and does not advance the 
   assert.equal(harness.memorySync.getSnapshot().pendingMutationCount, 0);
   assert.equal(harness.accountSync.getSnapshot().accountContinuity, "not-active");
   assert.equal(harness.mutations.length, 0);
+
+  harness.destroy();
+});
+
+function createResyncHarness() {
+  const preferences = preferencesRuntime();
+  const preferenceSync = createPreferenceSyncRuntime(preferences, {
+    createIdempotencyKey: keyFactory("resync-preference"),
+  });
+  const bridge = createWorkspaceMetadataBridge(workspaceStore());
+  const memory = createMemoryRuntime();
+  const memorySync = createAccountMemorySyncRuntime({
+    memoryPort: memory,
+    subjectId: SUBJECT,
+    syncStateStore: syncStateStore(),
+    authorizeSync: () => true,
+    createIdempotencyKey: keyFactory("resync-memory"),
+  });
+  const checkpoint = checkpointStore();
+  let snapshotObjects = accountSnapshotObjects().filter((object) => object.dataClass !== "memory");
+  let snapshotCursor = 10;
+  let snapshotCalls = 0;
+  let pullCalls = 0;
+
+  const transport = {
+    schema: SYNC_TRANSPORT_SCHEMA,
+    async snapshot() {
+      snapshotCalls += 1;
+      return Object.freeze({ cursor: snapshotCursor, objects: Object.freeze(snapshotObjects) });
+    },
+    async pullChanges({ afterCursor }) {
+      pullCalls += 1;
+      return Object.freeze({ afterCursor, nextCursor: afterCursor, changes: Object.freeze([]) });
+    },
+    async applyMutation() {
+      throw new Error("resync scenario must not echo remote state as a local mutation");
+    },
+  };
+
+  const accountSync = createAccountSyncRuntime({
+    identitySession: signedInIdentity(),
+    transport,
+    checkpointStore: checkpoint,
+    preferenceSync,
+    preferences,
+    workspaceMetadataSource: bridge.source,
+    workspaceStore: bridge.store,
+    memorySync,
+    createIdempotencyKey: keyFactory("resync-account"),
+  });
+
+  return {
+    memory,
+    memorySync,
+    checkpoint,
+    accountSync,
+    counters: () => ({ snapshotCalls, pullCalls }),
+    setSnapshot(objects, cursor) {
+      snapshotObjects = objects;
+      snapshotCursor = cursor;
+    },
+    destroy() {
+      accountSync.destroy();
+      preferenceSync.destroy();
+    },
+  };
+}
+
+function localMemoryItem(id, content) {
+  return {
+    id,
+    ownerKind: "account",
+    ownerId: SUBJECT,
+    scope: "account",
+    kind: "fact",
+    sensitivity: "private",
+    content,
+    provenance: "user-confirmed:resync-reconciliation-proof",
+    sourceTimestamp: "2026-09-29T20:20:00Z",
+    spaceId: null,
+    projectId: null,
+  };
+}
+
+async function stageConflictAndAcceptRemote(harness, id) {
+  const item = localMemoryItem(id, "local intent that loses to the remote");
+  harness.memory.remember(item);
+  const staged = harness.memorySync.stageUpsert(item);
+  assert.equal(staged.status, "pending");
+  const conflictTransport = {
+    schema: SYNC_TRANSPORT_SCHEMA,
+    async snapshot() { throw new Error("unused"); },
+    async pullChanges() { throw new Error("unused"); },
+    async applyMutation(mutation) {
+      return Object.freeze({
+        objectId: mutation.objectId,
+        dataClass: "memory",
+        serverRevision: 6,
+        conflict: true,
+      });
+    },
+  };
+  await harness.memorySync.flush(conflictTransport);
+  assert.equal(harness.memorySync.getSnapshot().conflictCount, 1);
+  const resolution = resolveMemorySyncConflict({
+    conflict: harness.memorySync.pendingConflicts()[0],
+    pendingMutation: harness.memorySync.pendingMutations()[0],
+    decision: "accept-authoritative-remote",
+    subjectId: SUBJECT,
+    createIdempotencyKey: keyFactory("resync-resolution"),
+  });
+  const applied = harness.memorySync.applyConflictResolution(resolution);
+  assert.equal(applied.status, "reconciliation-required");
+  assert.equal(harness.memorySync.getSnapshot().reconciliationRequiredCount, 1);
+}
+
+test("accept-remote Memory reconciliation completes through a canonical snapshot resync once the checkpoint exists", async () => {
+  const harness = createResyncHarness();
+
+  await harness.accountSync.refresh();
+  assert.equal(harness.accountSync.getSnapshot().accountContinuity, "active");
+  assert.equal(harness.checkpoint.peek().cursor, 10);
+  assert.deepEqual(harness.counters(), { snapshotCalls: 1, pullCalls: 0 });
+
+  await stageConflictAndAcceptRemote(harness, "restored-memory-1");
+
+  // The pull stream has no new change for the accepted object: its change is
+  // already behind the persisted checkpoint. Only the canonical snapshot can
+  // re-deliver it, at the same revision the owner accepted.
+  const authoritative = createMemorySyncObject({
+    item: localMemoryItem("restored-memory-1", "authoritative remote content restored by resync"),
+    serverRevision: 6,
+  });
+  harness.setSnapshot(
+    [...accountSnapshotObjects().filter((object) => object.dataClass !== "memory"), authoritative],
+    11,
+  );
+
+  await harness.accountSync.refresh();
+
+  assert.equal(harness.counters().snapshotCalls, 2, "reconciliation must re-fetch the canonical snapshot");
+  assert.equal(harness.accountSync.getSnapshot().accountContinuity, "active");
+  assert.equal(harness.memorySync.getSnapshot().conflictCount, 0);
+  assert.equal(harness.memorySync.getSnapshot().reconciliationRequiredCount, 0);
+  assert.equal(harness.memorySync.getSnapshot().pendingMutationCount, 0);
+  assert.deepEqual(
+    harness.memory.search({ ownerId: SUBJECT, scopes: ["account"] }).map((entry) => entry.content),
+    ["authoritative remote content restored by resync"],
+  );
+  assert.equal(harness.checkpoint.peek().cursor, 11);
+
+  harness.destroy();
+});
+
+test("accept-remote Memory reconciliation restores an authoritative tombstone through the resync", async () => {
+  const harness = createResyncHarness();
+
+  await harness.accountSync.refresh();
+  assert.equal(harness.accountSync.getSnapshot().accountContinuity, "active");
+
+  await stageConflictAndAcceptRemote(harness, "restored-memory-1");
+  assert.equal(harness.memory.search({ ownerId: SUBJECT, scopes: ["account"] }).length, 1);
+
+  const tombstone = createMemorySyncTombstone({ id: "restored-memory-1", ownerId: SUBJECT, serverRevision: 6 });
+  harness.setSnapshot(
+    [...accountSnapshotObjects().filter((object) => object.dataClass !== "memory"), tombstone],
+    11,
+  );
+
+  await harness.accountSync.refresh();
+
+  assert.equal(harness.counters().snapshotCalls, 2);
+  assert.equal(harness.accountSync.getSnapshot().accountContinuity, "active");
+  assert.equal(harness.memorySync.getSnapshot().conflictCount, 0);
+  assert.deepEqual(harness.memory.search({ ownerId: SUBJECT, scopes: ["account"] }), []);
+
+  harness.destroy();
+});
+
+test("ordinary refresh with a loaded checkpoint and no outstanding reconciliation keeps using the pull stream", async () => {
+  const harness = createRestoreHarness(accountSnapshotObjects());
+
+  await harness.accountSync.refresh();
+  await harness.accountSync.refresh();
+
+  assert.deepEqual(harness.counters(), { snapshotCalls: 1, pullCalls: 1 });
+  assert.equal(harness.accountSync.getSnapshot().accountContinuity, "active");
 
   harness.destroy();
 });

@@ -160,6 +160,30 @@ test("owner notes UI: create note/task, toggle done, search, export", async () =
   assert.equal(root.children.length, 0);
 });
 
+test("owner notes UI: overdue task is flagged, current and done are not", async () => {
+  const documentObject = createDocument();
+  const root = new FakeElement(documentObject, "div");
+  const port = fakePort();
+  port.state.tasks.push(
+    { id: "t-old", title: "vencida", due: "2020-01-01", done: false, overdue: true },
+    { id: "t-next", title: "futura", due: "2999-01-01", done: false, overdue: false },
+    { id: "t-done", title: "feita", due: "2020-01-01", done: true, overdue: false },
+  );
+  const mounted = mountOwnerNotesControls(root, { documentObject, port });
+  await settle();
+  const el = mounted.element;
+  const labelOf = (item) => find(item, (node) => node.className === "ordax-owner-notes-item-title");
+  const oldItem = find(el, (node) => node.dataset.taskId === "t-old");
+  assert.equal(oldItem.dataset.overdue, "true");
+  assert.match(labelOf(oldItem).textContent, /atrasada/);
+  for (const id of ["t-next", "t-done"]) {
+    const item = find(el, (node) => node.dataset.taskId === id);
+    assert.equal(item.dataset.overdue, undefined);
+    assert.doesNotMatch(labelOf(item).textContent, /atrasada/);
+  }
+  mounted.destroy();
+});
+
 test("owner notes UI without port is honestly unavailable", async () => {
   const documentObject = createDocument();
   const mounted = mountOwnerNotesControls({ documentObject, port: null });
@@ -229,5 +253,63 @@ test("owner notes UI: editing a task updates title/due in place, new-task cancel
   await settle();
   assert.equal(port.state.tasks.length, 2);
   assert.equal(port.state.tasks[0].title, "boot corrigido");
+  mounted.destroy();
+});
+
+test("owner notes UI: a stale search response never overwrites the current search", async () => {
+  const documentObject = createDocument();
+  const root = new FakeElement(documentObject, "div");
+  const pending = [];
+  const port = {
+    list(query) { return new Promise((resolve) => pending.push({ query, resolve })); },
+  };
+  const mounted = mountOwnerNotesControls(root, { documentObject, port });
+  await settle();
+  const el = mounted.element;
+  const byDataset = (key) => find(el, (node) => node.dataset[key] === "true");
+  pending.shift().resolve({ notes: [{ id: "a", title: "Alpha" }, { id: "b", title: "Beta" }], tasks: [] });
+  await settle();
+
+  byDataset("notesSearch").value = "Alpha";
+  byDataset("notesSearchButton").dispatch("click");
+  byDataset("notesSearch").value = "Beta";
+  byDataset("notesSearchButton").dispatch("click");
+  await settle();
+  assert.deepEqual(pending.map((entry) => entry.query), ["Alpha", "Beta"]);
+  // A busca nova resolve primeiro; a atrasada chega depois e é descartada.
+  pending[1].resolve({ notes: [{ id: "b", title: "Beta" }], tasks: [] });
+  await settle();
+  pending[0].resolve({ notes: [{ id: "a", title: "Alpha" }], tasks: [] });
+  await settle();
+  assert.deepEqual(findAll(el, (node) => node.dataset.noteId).map((node) => node.dataset.noteId), ["b"]);
+  mounted.destroy();
+});
+
+test("owner notes UI: a stale search failure never overwrites the current search", async () => {
+  const documentObject = createDocument();
+  const root = new FakeElement(documentObject, "div");
+  const pending = [];
+  const port = {
+    list(query) { return new Promise((resolve, reject) => pending.push({ query, resolve, reject })); },
+  };
+  const mounted = mountOwnerNotesControls(root, { documentObject, port });
+  await settle();
+  const el = mounted.element;
+  const byDataset = (key) => find(el, (node) => node.dataset[key] === "true");
+  pending.shift().resolve({ notes: [{ id: "a", title: "Alpha" }], tasks: [] });
+  await settle();
+
+  byDataset("notesSearch").value = "Alpha";
+  byDataset("notesSearchButton").dispatch("click");
+  byDataset("notesSearch").value = "Beta";
+  byDataset("notesSearchButton").dispatch("click");
+  await settle();
+  pending[1].resolve({ notes: [{ id: "b", title: "Beta" }], tasks: [] });
+  await settle();
+  pending[0].reject(new Error("notes-store-corrupt"));
+  await settle();
+  assert.deepEqual(findAll(el, (node) => node.dataset.noteId).map((node) => node.dataset.noteId), ["b"]);
+  const status = find(el, (node) => node.getAttribute("role") === "status");
+  assert.notEqual(status.dataset.state, "error");
   mounted.destroy();
 });

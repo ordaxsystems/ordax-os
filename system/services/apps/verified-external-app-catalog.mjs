@@ -70,17 +70,42 @@ export async function discoverVerifiedExternalApplications({
   const controller = new AbortController();
   const fetchWithAbort = (url, options) =>
     fetchImpl(url, { ...options, signal: controller.signal });
+  // The deadline stops discovery; it must not discard the apps already
+  // verified before it fired. Every other failure in this loop is isolated
+  // per app, so a single hung slot emptying the whole catalog (and never
+  // reaching onError, the caller's incomplete-set signal) was the odd one
+  // out. On expiry the loop unwinds, the interrupted app is reported through
+  // onError like any other per-app failure, and the verified prefix is
+  // returned to the caller.
+  const entries = [];
+  let deadlineError = null;
+  let deadlineNotified = false;
+  let pendingAppId = null;
+  const notifyDeadline = () => {
+    if (deadlineError === null || deadlineNotified || pendingAppId === null) return;
+    deadlineNotified = true;
+    try {
+      onError?.(deadlineError, pendingAppId);
+    } catch {
+      // The deadline report must not turn a partial result back into a
+      // rejection; the caller still receives the verified prefix.
+    }
+  };
   let timer = null;
-  const deadline = new Promise((_, reject) => {
+  const deadline = new Promise((resolve) => {
     timer = setTimeout(() => {
+      deadlineError = new Error("Verified external app discovery deadline exceeded");
       controller.abort();
-      reject(new Error("Verified external app discovery deadline exceeded"));
+      resolve();
     }, deadlineMs);
   });
   const readAll = async () => {
-  const entries = [];
   for (const appId of appIds) {
-    if (controller.signal.aborted) break;
+    pendingAppId = appId;
+    if (controller.signal.aborted) {
+      notifyDeadline();
+      break;
+    }
     // Owner eligibility does not hand off platform-owned source. In
     // particular, a Files slot must not shadow the bundled bootstrap copy;
     // Native exposes its ports only after Gate A removes that implementation.
@@ -140,21 +165,46 @@ export async function discoverVerifiedExternalApplications({
         )) {
         throw new TypeError(`Verified external app activation changed during discovery: ${appId}`);
       }
-      if (controller.signal.aborted) break;
+      if (controller.signal.aborted) {
+        notifyDeadline();
+        break;
+      }
       entries.push(Object.freeze({
         component, metadata, presentation, association,
       }));
     } catch (error) {
-      if (controller.signal.aborted) throw error;
+      if (controller.signal.aborted) {
+        notifyDeadline();
+        break;
+      }
       onError?.(error, appId);
     }
   }
+  pendingAppId = null;
   return Object.freeze(entries);
   };
+  const readAllPromise = readAll();
+  let graceTimer = null;
   try {
-    return await Promise.race([readAll(), deadline]);
+    const winner = await Promise.race([
+      readAllPromise.then(() => "done"),
+      deadline.then(() => "deadline"),
+    ]);
+    if (winner === "deadline") {
+      // Aborted fetches reject asynchronously; give the loop a brief grace
+      // to unwind and report the interrupted app. A fetch that ignores the
+      // abort signal entirely still cannot hold discovery past the grace:
+      // the verified prefix collected so far is the result either way.
+      await Promise.race([
+        readAllPromise.catch(() => {}),
+        new Promise((resolve) => { graceTimer = setTimeout(resolve, 250); }),
+      ]);
+      notifyDeadline();
+    }
+    return Object.freeze([...entries]);
   } finally {
     if (timer !== null) clearTimeout(timer);
+    if (graceTimer !== null) clearTimeout(graceTimer);
   }
 }
 

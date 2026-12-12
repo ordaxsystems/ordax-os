@@ -107,6 +107,71 @@ class NativeAppArtifactStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(store.AppArtifactStoreError, "unavailable or unsafe"):
             store.read_cached_artifact(item, root=str(self.root))
 
+    def test_interrupted_publication_staging_is_reaped_by_next_store(self) -> None:
+        payload = b"verified-package"
+        item = identity("notes.zip", payload)
+        path = store.store_verified_artifact(item, payload, root=str(self.root))
+        parent = path.parent
+
+        # The exact state a crash/power loss mid-publication leaves behind.
+        dead = parent / ".artifact-999999-deadbeef"
+        dead.write_bytes(b"partial-bytes")
+        dead.chmod(0o400)
+        live = parent / f".artifact-{os.getpid()}-livecafe"
+        live.write_bytes(b"in-flight")
+        legacy = parent / ".artifact-xyzlegacy"
+        legacy.write_bytes(b"legacy")
+
+        other_payload = b"other-package"
+        other = identity("calc.zip", other_payload)
+        store.store_verified_artifact(other, other_payload, root=str(self.root))
+
+        self.assertFalse(dead.exists(), "staging of a dead publisher is reaped")
+        self.assertTrue(live.exists(), "staging of a live publisher is preserved")
+        self.assertTrue(legacy.exists(), "legacy staging without pid is preserved")
+        self.assertEqual(
+            store.read_cached_artifact(item, root=str(self.root)),
+            payload,
+        )
+
+    def test_reap_reports_removed_and_never_touches_symlink_staging(self) -> None:
+        payload = b"verified-package"
+        item = identity("notes.zip", payload)
+        path = store.store_verified_artifact(item, payload, root=str(self.root))
+        parent = path.parent
+
+        dead = parent / ".artifact-999999-deadbeef"
+        dead.write_bytes(b"partial-bytes")
+        protected = Path(self.temp.name) / "unrelated"
+        protected.write_bytes(b"untouched")
+        planted = parent / ".artifact-999998-planted"
+        try:
+            planted.symlink_to(protected)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation unavailable")
+
+        removed = store.reap_interrupted_artifact_staging(str(self.root))
+        self.assertEqual(removed, [dead.name])
+        self.assertTrue(planted.is_symlink(), "non-regular staging is preserved")
+        self.assertEqual(protected.read_bytes(), b"untouched")
+
+    def test_acquisition_also_reaps_interrupted_staging(self) -> None:
+        payload = b"verified-package"
+        item = identity("notes.zip", payload)
+        path = store.store_verified_artifact(item, payload, root=str(self.root))
+        dead = path.parent / ".artifact-999999-deadbeef"
+        dead.write_bytes(b"partial-bytes")
+
+        other_payload = b"other-package"
+        other = identity("calc.zip", other_payload)
+        _path, changed = store.acquire_verified_artifact(
+            other,
+            loader=lambda _value: other_payload,
+            root=str(self.root),
+        )
+        self.assertTrue(changed)
+        self.assertFalse(dead.exists())
+
     def test_cached_tampering_fails_closed_instead_of_refetching_silently(self) -> None:
         payload = b"expected"
         item = identity("notes.zip", payload)

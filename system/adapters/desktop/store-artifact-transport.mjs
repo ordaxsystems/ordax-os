@@ -2,13 +2,19 @@
 // The catalog supplies only signed SHA-256 identities; this module cannot
 // select versions, sign anything, stage a slot or alter activation state.
 import { createHash, randomUUID } from "node:crypto";
-import { lstat, link, mkdir, open, readFile, rm } from "node:fs/promises";
+import { lstat, link, mkdir, open, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { validateAppArtifactIdentity, appArtifactContentPath, MAX_APP_ARTIFACT_BYTES } from "../../contracts/app-artifact-identity.mjs";
 import { desktopStoreCatalogEnvelopeUrl } from "./verified-store-catalog-host.mjs";
 
 const ARTIFACT_ROLES = Object.freeze(["package", "release", "compatibility", "componentEnvelope"]);
 const TIMEOUT_MS = 20000;
+const STAGING_NAME = /^\.store-artifact-.+\.tmp$/;
+// A live publication staging exists only between the verified download and
+// the atomic hardlink commit: write + fsync + link of at most
+// MAX_APP_ARTIFACT_BYTES. That window is far below this bound, so a staging
+// file older than it can only belong to an interrupted publication.
+const STALE_STAGING_MS = 120000;
 // Limit both network concurrency and resident signed bytes while preserving
 // the caller's single canonical catalog-watermark transaction.
 const MAX_CONCURRENT_ARTIFACT_DOWNLOADS = 2;
@@ -102,6 +108,42 @@ async function download(identity, url, fetchImpl, timeoutMs) {
   } finally { clearTimeout(timer); abort.abort(); }
 }
 
+// Publication staging is removed on success and on handled failure, but a
+// crash or power loss between the staging write and the hardlink commit
+// strands it forever: it is never a valid cache entry, nothing lists it and
+// every later acquisition leaks disk on top of it. Reaping runs before any
+// worker of this acquisition starts, while the caller holds the canonical
+// watermark lock, and only removes regular staging files older than
+// STALE_STAGING_MS — a live publication's staging is always younger, so an
+// in-flight commit is never touched. Fail-soft per entry: a staging file
+// that cannot be inspected or removed never blocks the acquisition.
+export async function reapInterruptedArtifactStaging(hashes) {
+  const removed = [];
+  let prefixes;
+  try { prefixes = await readdir(hashes); } catch { return removed; }
+  for (const prefix of prefixes) {
+    const parent = join(hashes, prefix);
+    let entries;
+    try {
+      const stat = await lstat(parent);
+      if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
+      entries = await readdir(parent);
+    } catch { continue; }
+    for (const name of entries) {
+      if (!STAGING_NAME.test(name)) continue;
+      const path = join(parent, name);
+      try {
+        const stat = await lstat(path);
+        if (!stat.isFile() || stat.isSymbolicLink()) continue;
+        if (Date.now() - stat.mtimeMs < STALE_STAGING_MS) continue;
+        await rm(path);
+        removed.push(name);
+      } catch { /* one stranded staging must not fail the acquisition */ }
+    }
+  }
+  return removed;
+}
+
 async function persistVerified(parent, filename, bytes, identity) {
   const finalPath = join(parent, filename);
   const existing = await verifiedCached(finalPath, identity);
@@ -156,6 +198,7 @@ export async function acquireDesktopStoreArtifacts({
   const artifacts = await ensureDirectory(join(store, "artifacts"));
   const version = await ensureDirectory(join(artifacts, "v1"));
   const hashes = await ensureDirectory(join(version, "sha256"));
+  await reapInterruptedArtifactStaging(hashes);
   // Four independent signed artifact reads do not need four sequential HTTPS
   // round trips. Keep at most two verified byte buffers in flight. An identical
   // SHA-256 across roles shares one CAS writer; otherwise simultaneous hard

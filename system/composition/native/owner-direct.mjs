@@ -230,6 +230,14 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       cancel: (commandId) => ownerJson(
         windowRef, "/__ordax/native/terminal",
         { action: "cancel", commandId }),
+      // list(path?) names the entries of one directory (relative paths
+      // resolve against the terminal session cwd on the host) so Tab
+      // completion can offer real file names; it rejects named when
+      // the directory does not exist or is not a directory.
+      list: (path) => ownerJson(windowRef, "/__ordax/native/terminal", { action: "list", path }),
+      // Consulta sem executar: onde a sessão do terminal está agora
+      // (o prompt da UI nasce nesse diretório ao montar/reabrir).
+      cwd: () => ownerJson(windowRef, "/__ordax/native/terminal", { action: "cwd" }),
     }),
     backup: Object.freeze({
       export: () => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "export" }),
@@ -321,6 +329,8 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       upsert: (routine) => ownerJson(windowRef, "/__ordax/native/routines", { action: "upsert", routine }),
       remove: (id) => ownerJson(windowRef, "/__ordax/native/routines", { action: "delete", id }),
       runDue: () => ownerJson(windowRef, "/__ordax/native/routines", { action: "run-due" }),
+      history: (limit) => ownerJson(windowRef, "/__ordax/native/routines",
+        Number.isInteger(limit) ? { action: "history", limit } : { action: "history" }),
     }),
     voiceConversation: createNativeVoiceConversation(windowRef),
     // Calendário/contatos locais do dono: CRUD + import/export ICS/vCard
@@ -338,6 +348,7 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       importVcard: (text) => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "import-vcard", text }),
       exportVcard: () => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "export-vcard" }),
       reminders: () => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "reminders" }),
+      snoozeReminder: (id, minutes, occurrence) => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "snooze-reminder", id, minutes, ...(occurrence ? { occurrence } : {}) }),
     }),
     apps: Object.freeze({
       call: (action, fields = {}) => ownerJson(windowRef, "/__ordax/native/owner-apps", { action, ...fields }),

@@ -61,6 +61,11 @@ test("owner ports call the previously orphan host endpoints", async () => {
   await ports.routines.list();
   await ports.routines.upsert({ id: "r1", action: { type: "speak", text: "oi" } });
   await ports.routines.runDue();
+  await ports.routines.history();
+  await ports.routines.history(5);
+  const routineBodies = calls.filter(([path]) => path === "/__ordax/native/routines").map(([, body]) => body);
+  assert.deepEqual(routineBodies.at(-2), { action: "history" });
+  assert.deepEqual(routineBodies.at(-1), { action: "history", limit: 5 });
   const paths = calls.map(([path]) => path);
   for (const expected of [
     "/__ordax/native/owner-devices", "/__ordax/native/owner-printer",
@@ -162,6 +167,90 @@ test("routines card: pause/resume via upsert, last result shown, run-due summary
   text = container.walk().map((n) => n.textContent).join(" ");
   assert.match(text, /Escreva o texto da rotina/);
   mounted.destroy();
+});
+
+test("routines card: rapid toggle clicks flip the latest state and serialize upserts", async () => {
+  const doc = fakeDocument();
+  const container = new FakeNode("div"); container.ownerDocument = doc;
+  let routine = { id: "r1", name: "Bom dia", time: "08:00", enabled: true, days: null,
+    action: { type: "speak", text: "oi" } };
+  const sent = [];
+  const resolvers = [];
+  const ports = {
+    routines: {
+      list: async () => ({ routines: [routine] }),
+      upsert: (r) => { sent.push(r.enabled); return new Promise((resolve) => resolvers.push(() => { routine = r; resolve({ ok: true, routines: [r] }); })); },
+      remove: async () => ({}),
+      runDue: async () => ({ ok: true, ran: [] }),
+    },
+  };
+  const mounted = mountOwnerSystemControls(container, { documentObject: doc, ports, group: "system" });
+  await tick(); await tick();
+  const toggle = () => container.walk().find((n) => n.dataset.ownerAction === "routine-toggle");
+  // Double-click before the first upsert returns: the second click must
+  // flip the intended state (not re-send the rendered one) and its write
+  // must wait for the first to land.
+  toggle().click();
+  await tick();
+  toggle().click();
+  await tick();
+  assert.deepEqual(sent, [false]);
+  while (resolvers.length) { resolvers.shift()(); await tick(); await tick(); }
+  await tick(); await tick();
+  assert.deepEqual(sent, [false, true]);
+  assert.equal(routine.enabled, true);
+  mounted.destroy();
+});
+
+test("routines card: history button shows audit entries newest first and toggles back; no history method, no button", async () => {
+  const doc = fakeDocument();
+  const container = new FakeNode("div"); container.ownerDocument = doc;
+  const calls = [];
+  const ports = {
+    routines: {
+      list: async () => ({ routines: [{ id: "r1", name: "Bom dia", time: "08:00" }] }),
+      upsert: async () => ({}),
+      remove: async () => ({}),
+      runDue: async () => ({ ok: true }),
+      history: async () => {
+        calls.push(["history"]);
+        return { ok: true, schema: "ordax.owner-routines-history/1", corruptLines: 0, entries: [
+          { id: "r1", at: "2026-12-10T08:00:04", date: "2026-12-10", action: { type: "speak" }, result: { ok: true } },
+          { id: "r1", at: "2026-12-11T08:00:05", date: "2026-12-11", action: { type: "speak" }, result: { ok: false, reason: "speak-unavailable" } },
+          { id: "ghost", at: "2026-12-11T09:00:00", date: "2026-12-11", action: { type: "backup" }, result: { ok: false, exit: 3 } },
+        ] };
+      },
+    },
+  };
+  const mounted = mountOwnerSystemControls(container, { documentObject: doc, ports, group: "system" });
+  await tick(); await tick();
+  const historyButton = container.walk().find((n) => n.dataset.ownerAction === "routine-history");
+  assert.ok(historyButton, "history button rendered when the port offers history");
+  historyButton.click();
+  await tick(); await tick();
+  assert.deepEqual(calls, [["history"]]);
+  let text = container.walk().map((n) => n.textContent).join(" ");
+  // Newest first, routine name resolved from the list, failure named.
+  assert.match(text, /3 execução\(ões\) registrada\(s\)/);
+  assert.ok(text.indexOf("2026-12-11T09:00:00") < text.indexOf("2026-12-10T08:00:04"), "newest entry first");
+  assert.match(text, /Bom dia · falhou: speak-unavailable/);
+  assert.match(text, /ghost · falhou: exit 3/);
+  assert.match(text, /executada com sucesso/);
+  // Toggling back restores the routine list.
+  historyButton.click();
+  await tick(); await tick();
+  text = container.walk().map((n) => n.textContent).join(" ");
+  assert.match(text, /Bom dia · 08:00/);
+  assert.doesNotMatch(text, /speak-unavailable/);
+  mounted.destroy();
+
+  // Older host without the history method: no button, nothing faked.
+  const bare = new FakeNode("div"); bare.ownerDocument = doc;
+  const barePorts = { routines: { list: async () => ({ routines: [] }), upsert: async () => ({}), remove: async () => ({}), runDue: async () => ({ ok: true }) } };
+  const bareMounted = mountOwnerSystemControls(bare, { documentObject: doc, ports: barePorts, group: "system" });
+  await tick(); await tick();
+  assert.equal(bare.walk().filter((n) => n.dataset.ownerAction === "routine-history").length, 0);
+  bareMounted.destroy();
 });
 
 test("network and notifications groups mount their cards; missing port named", async () => {

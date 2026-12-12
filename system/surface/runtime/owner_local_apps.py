@@ -18,6 +18,14 @@ coordinator only has to wire endpoints:
   ``<install_root>/local/<appId>``.
 * :func:`list_local_apps` -- inventory of ``<install_root>/local``.
 * :func:`uninstall_local_app` -- removal with a persisted receipt.
+* :func:`reap_interrupted_installs` -- crash recovery for the install
+  above: the destination directory is the commit point, so transient
+  ``.previous`` / ``.tmp`` / ``.download`` entries left behind by a dead
+  process are either rolled back (no destination: the swap never
+  committed, so the ``.previous`` copy is the live install and goes
+  back) or discarded (destination present: the swap committed and the
+  leftovers are garbage). It runs at the start of every install and
+  uninstall mutation.
 * :func:`reap_interrupted_uninstalls` -- crash recovery for the removal
   above: the receipt is the commit point, so a ``.uninstalling.*`` staging
   directory left behind by a dead process is either rolled back (no
@@ -77,6 +85,7 @@ __all__ = [
     "list_local_apps",
     "local_app_bin_dirs",
     "owner_path_with_local_apps",
+    "reap_interrupted_installs",
     "reap_interrupted_uninstalls",
     "uninstall_local_app",
     "validate_internal_symlink_target",
@@ -101,6 +110,11 @@ MAX_MEMBER_PATH_CHARS = 1024
 MAX_MEMBER_DEPTH = 32
 MAX_RECEIPT_BYTES = 64 * 1024
 DEFAULT_TIMEOUT_SECONDS = 30
+# A per-socket timeout never bounds a whole transfer: a peer that dribbles
+# a few bytes inside every window keeps the download "alive" forever.
+# The transfer also gets a total budget: the per-operation timeout as
+# grace plus the expected size at a minimum sustained rate.
+_DOWNLOAD_MIN_RATE_BYTES_PER_SECOND = 512 * 1024
 RECEIPT_FILENAME = ".ordax-local-install.json"
 UNINSTALL_RECEIPT_DIRNAME = ".uninstall-receipts"
 APP_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
@@ -524,6 +538,106 @@ def reap_interrupted_uninstalls(install_root) -> dict:
     }
 
 
+# --------------------------------------------------------------------------
+# Install crash recovery
+# --------------------------------------------------------------------------
+
+_INSTALL_PREVIOUS_RE = re.compile(
+    r"^\.([a-z][a-z0-9-]{0,63})\.previous\.(\d+)\.([0-9a-f]{8})$"
+)
+_INSTALL_STAGING_RE = re.compile(
+    r"^\.([a-z][a-z0-9-]{0,63})\.tmp\.(\d+)\.([A-Za-z0-9_]+)$"
+)
+_INSTALL_DOWNLOAD_RE = re.compile(
+    r"^\.([a-z][a-z0-9-]{0,63})\.download\.(\d+)\.([0-9a-f]{8})$"
+)
+
+
+def _remove_transient(entry: Path) -> bool:
+    if entry.is_symlink() or entry.is_file():
+        entry.unlink(missing_ok=True)
+    elif entry.is_dir():
+        shutil.rmtree(entry, ignore_errors=True)
+    return not entry.exists() and not entry.is_symlink()
+
+
+def reap_interrupted_installs(install_root) -> dict:
+    """Recover installs interrupted between download, staging and swap.
+
+    :func:`install_local_app_from_url` downloads to
+    ``.{appId}.download.{pid}.{token}``, extracts into
+    ``.{appId}.tmp.{pid}.{random}`` and swaps atomically: the old install
+    moves to ``.{appId}.previous.{pid}.{token}`` and only then does the
+    staging directory land on the destination. The in-process ``finally``
+    cleans up after ordinary failures, but a crash or power loss in
+    between stranded everything: with the swap half-done the app vanished
+    from :func:`list_local_apps` (dot-directories are skipped) while its
+    previous install sat invisible on disk forever, and staging/download
+    leftovers were never reclaimed by any later operation.
+
+    The destination directory is the commit point. For each transient
+    entry whose owning pid is gone:
+
+    * ``.previous`` with no destination in place -- the swap never
+      committed, so the previous copy is still the live install and is
+      moved back (``restored``);
+    * ``.previous`` with a destination in place, plus any staging or
+      download leftover -- the swap committed (or never began), so the
+      leftover is deleted (``removed``).
+
+    An entry owned by a live pid (or by this process) belongs to an
+    install still in flight and is never touched; pid reuse therefore
+    fails safe toward keeping the copy, never toward losing data. A
+    ``.previous`` that is a symlink or plain file is never restored,
+    only removed.
+    """
+    root = _local_root(install_root)
+    recovered: list[dict] = []
+    if not root.is_dir():
+        return {
+            "schema": "ordax.store-local-install-recovery/1",
+            "recovered": recovered,
+        }
+    try:
+        entries = sorted(root.iterdir(), key=lambda item: item.name)
+    except OSError:
+        entries = []
+    for entry in entries:
+        previous_match = _INSTALL_PREVIOUS_RE.match(entry.name)
+        staging_match = _INSTALL_STAGING_RE.match(entry.name)
+        download_match = _INSTALL_DOWNLOAD_RE.match(entry.name)
+        match = previous_match or staging_match or download_match
+        if match is None:
+            continue
+        app_id, pid = match.group(1), int(match.group(2))
+        if pid == os.getpid() or _pid_alive(pid):
+            continue
+        destination = root / app_id
+        if previous_match is not None and destination.is_symlink():
+            # A symlinked destination is a refused state owned by the
+            # install/uninstall paths; never decide the fate of the only
+            # surviving copy of the app here.
+            continue
+        if (
+            previous_match is not None
+            and not destination.exists()
+            and entry.is_dir()
+            and not entry.is_symlink()
+        ):
+            try:
+                os.replace(entry, destination)
+            except OSError:
+                continue
+            recovered.append({"appId": app_id, "action": "restored"})
+            continue
+        if _remove_transient(entry):
+            recovered.append({"appId": app_id, "action": "removed"})
+    return {
+        "schema": "ordax.store-local-install-recovery/1",
+        "recovered": recovered,
+    }
+
+
 def uninstall_local_app(app_id, *, install_root, now=None) -> dict:
     with local_app_mutation_lock(install_root, app_id):
         return _uninstall_local_app(app_id, install_root=install_root, now=now)
@@ -539,6 +653,7 @@ def _uninstall_local_app(app_id, *, install_root, now=None) -> dict:
     """
     app_id = _validate_app_id(app_id)
     root = _local_root(install_root)
+    reap_interrupted_installs(install_root)
     reap_interrupted_uninstalls(install_root)
     destination = root / app_id
     if destination.is_symlink():
@@ -652,9 +767,21 @@ def _validate_bound(value: object, ceiling: int, reason: str) -> int:
     return value
 
 
+def _download_budget_seconds(expected_bytes: int, grace_seconds: float) -> float:
+    return grace_seconds + expected_bytes / _DOWNLOAD_MIN_RATE_BYTES_PER_SECOND
+
+
 def _download(url: str, target: Path, *, opener, timeout_seconds: int,
-              max_download_bytes: int) -> tuple[int, str, str, str | None]:
-    """Stream ``url`` bounded; return (bytes, sha256, final_url, etag)."""
+              max_download_bytes: int, clock=None) -> tuple[int, str, str, str | None]:
+    """Stream ``url`` bounded; return (bytes, sha256, final_url, etag).
+
+    ``timeout_seconds`` bounds each socket operation; a total budget
+    (grace + expected size at the minimum sustained rate) bounds the whole
+    transfer, so a dribbling peer fails named instead of pinning the
+    install/update forever. ``clock`` is injectable only for tests.
+    """
+    now = clock if clock is not None else time.monotonic
+    started = now()
     req = request.Request(
         url,
         method="GET",
@@ -701,9 +828,25 @@ def _download(url: str, target: Path, *, opener, timeout_seconds: int,
                 declared_bytes = -1
             if declared_bytes > max_download_bytes:
                 raise OwnerLocalAppError("local-install-download-too-large", 413)
+        expected_bytes = (
+            declared_bytes
+            if declared is not None and 0 <= declared_bytes <= max_download_bytes
+            else max_download_bytes
+        )
+        budget = _download_budget_seconds(expected_bytes, timeout_seconds)
+
+        def check_deadline() -> None:
+            elapsed = now() - started
+            if elapsed > budget:
+                raise OwnerLocalAppError(
+                    "local-install-download-deadline-exceeded", 504
+                )
+
+        check_deadline()
         with open(target, "wb") as handle:
             while True:
                 chunk = response.read(_CHUNK_BYTES)
+                check_deadline()
                 if not chunk:
                     break
                 if not isinstance(chunk, (bytes, bytearray)):
@@ -1050,7 +1193,7 @@ def _install_local_app_from_url(payload, *, install_root, opener=None,
                                timeout_seconds=DEFAULT_TIMEOUT_SECONDS,
                                max_download_bytes=MAX_DOWNLOAD_BYTES,
                                max_extracted_bytes=MAX_EXTRACTED_BYTES,
-                               now=None) -> dict:
+                               now=None, clock=None) -> dict:
     """Install an owner-supplied http/https app archive (zip/tar.gz/xz/bz2).
 
     ``payload`` mirrors the host's local-install request so the coordinator
@@ -1092,13 +1235,18 @@ def _install_local_app_from_url(payload, *, install_root, opener=None,
 
     root = _local_root(install_root, create=True)
     reap_interrupted_uninstalls(install_root)
+    reap_interrupted_installs(install_root)
     destination = root / app_id
     if destination.is_symlink():
         raise OwnerLocalAppError("local-install-destination-is-symlink", 403)
 
     token = f"{os.getpid()}.{secrets.token_hex(4)}"
     archive_path = root / f".{app_id}.download.{token}"
-    staging = Path(tempfile.mkdtemp(prefix=f".{app_id}.tmp.", dir=root))
+    # The staging name carries the owning pid like the download/previous
+    # names, so reap_interrupted_installs can tell a dead process's
+    # leftover from an install still in flight in another process.
+    staging = Path(tempfile.mkdtemp(
+        prefix=f".{app_id}.tmp.{os.getpid()}.", dir=root))
     previous = root / f".{app_id}.previous.{token}"
     try:
         ensure_install_space(root, 0)
@@ -1106,6 +1254,7 @@ def _install_local_app_from_url(payload, *, install_root, opener=None,
             url, archive_path, opener=opener,
             timeout_seconds=timeout_seconds,
             max_download_bytes=max_download_bytes,
+            clock=clock,
         )
         (archive_format, file_count, extracted_bytes, wrapper,
          symlink_count) = _extract_archive(

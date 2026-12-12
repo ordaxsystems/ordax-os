@@ -24,7 +24,16 @@ they never overwrite it by UID.
 Reminders are fail-soft: :func:`OwnerCalendarContacts.dispatch_reminders`
 never raises. Without a notifier (``notify-send`` missing, no session) it
 reports ``delivered: False`` with a named reason and leaves the reminder
-pending for the next attempt instead of pretending it fired.
+pending for the next attempt instead of pretending it fired. A delivered
+reminder can be snoozed (:func:`OwnerCalendarContacts.snooze_reminder`):
+the occurrence is deferred until the snooze deadline and then becomes due
+again instead of being suppressed forever by ``lastRemindedFor``.
+
+Identity fields (event ``title``, contact ``name``) need visible
+content: a value with no visible character at all (only combining
+marks or format characters) is the field's ``-required`` reason — in
+practice it is an empty title — and a bidirectional control inside
+one is the field's ``-invalid`` reason.
 """
 
 from __future__ import annotations
@@ -75,6 +84,12 @@ MAX_ITEMS_PER_FIELD = 16
 MAX_OCCURRENCES = 512
 MAX_EXDATES = 512
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,191}$")
+# Per-event reminder bookkeeping kept outside the validated event fields:
+# ``lastRemindedFor`` (occurrence already delivered) and the snooze pair
+# (``reminderSnoozedFor`` occurrence key + ``reminderSnoozedUntil`` instant).
+_REMINDER_STATE_KEYS = ("lastRemindedFor", "reminderSnoozedFor",
+                        "reminderSnoozedUntil")
+MAX_SNOOZE_MINUTES = 60 * 24
 _RRULE_FREQ = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
 # apply_action builds a fresh store per request, so the lock must be
 # shared per store path or concurrent requests lose each other's writes.
@@ -160,6 +175,25 @@ class OwnerCalendarContactsError(ValueError):
 # Field validation / normalization
 # --------------------------------------------------------------------------
 
+# Controles bidirecionais (embedding/override/isolate): invertem ou
+# escondem a exibição do restante do valor — spoofing num campo que a
+# UI mostra como identidade do registro (lista, busca, export).
+_BIDI_CONTROLS = frozenset(
+    chr(code) for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A))
+)
+
+
+def _has_visible_char(text: str) -> bool:
+    """Visível = letra, número, pontuação ou símbolo.
+
+    Marca combinante, caractere de formato (ZWSP, BOM, hífen suave) e
+    separador não aparecem sozinhos na tela: um título/nome feito só
+    deles renderiza em branco — registro indistinguível na lista e
+    inalcançável na busca (a busca casa texto visível).
+    """
+    return any(unicodedata.category(ch)[0] in "LNPS" for ch in text)
+
+
 def _text(value, *, field, required=False, limit=MAX_TEXT_CHARS):
     if value is None:
         if required:
@@ -172,6 +206,11 @@ def _text(value, *, field, required=False, limit=MAX_TEXT_CHARS):
         raise OwnerCalendarContactsError(f"calendar-contacts-{field}-required")
     if len(value) > limit:
         raise OwnerCalendarContactsError(f"calendar-contacts-{field}-too-long", 413)
+    if required:
+        if any(ch in _BIDI_CONTROLS for ch in value):
+            raise OwnerCalendarContactsError(f"calendar-contacts-{field}-invalid")
+        if not _has_visible_char(value):
+            raise OwnerCalendarContactsError(f"calendar-contacts-{field}-required")
     return value
 
 
@@ -257,6 +296,25 @@ def _validate_rrule(rule):
                 if not re.fullmatch(r"[+-]?\d+", token) \
                         or not low <= int(token) <= high or int(token) == 0:
                     invalid()
+
+
+def _reminder_schedule(record):
+    """Identidade do lembrete: instante inicial + recorrência + antecedência.
+
+    A dedupe (``lastRemindedFor``) pertence a esta identidade, não ao
+    evento em si: preservar a marca quando a agenda do lembrete não
+    mudou (reimportação idêntica, edição de título) e descartá-la
+    quando mudou (nova antecedência = novo instante de lembrete, que
+    precisa disparar). Comparar pelo instante, não pela string: o
+    round-trip de exportação grava UTC e a reimportação do mesmo
+    evento produz outra string para o mesmo instante.
+    """
+    try:
+        start = _moment_of(record, "start")
+    except Exception:
+        start = record.get("start")
+    return (start, record.get("recurrence") or "",
+            record.get("reminderMinutes"))
 
 
 def _validate_event(payload, *, existing=None):
@@ -374,6 +432,37 @@ def _validate_contact(payload, *, existing=None):
         "birthday": birthday,
         "note": _text(merged.get("note"), field="note"),
     }
+
+
+def _contact_identity(fields):
+    """Content identity of a contact, for import dedupe beyond the UID.
+
+    Real-world vCard exports (Google/Apple) routinely omit the UID, and the
+    same person arrives under a different UID from each source; the UID
+    alone therefore cannot keep the address book duplicate-free. Identity
+    here is the normalized name plus the contact channels: two records are
+    the same contact when the name matches and they share an email or a
+    phone (digits only, so formatting differences do not split a person).
+    When neither side carries any channel, the name is all either record
+    has, so a second card is indistinguishable from a re-import.
+    """
+    name = " ".join(str(fields.get("name") or "").split()).casefold()
+    emails = {e.strip().casefold()
+              for e in fields.get("emails", []) if e.strip()}
+    phones = {"".join(ch for ch in p if ch.isdigit())
+              for p in fields.get("phones", [])}
+    phones.discard("")
+    return name, emails, phones
+
+
+def _same_contact(identity_a, identity_b):
+    name_a, emails_a, phones_a = identity_a
+    name_b, emails_b, phones_b = identity_b
+    if not name_a or name_a != name_b:
+        return False
+    if emails_a & emails_b or phones_a & phones_b:
+        return True
+    return not (emails_a or phones_a or emails_b or phones_b)
 
 
 def _new_id(prefix):
@@ -718,8 +807,14 @@ def _occurrences(event, window_start, window_end):
         try:
             until = _ics_moment(parts["UNTIL"], default_tz=zone)[1]
             if isinstance(until, date) and not isinstance(until, datetime):
+                # A DATE UNTIL names a calendar day in the event's own
+                # zone, not in UTC or the host's zone: end-of-day in UTC
+                # dropped the last day for zones behind UTC and invented
+                # an extra occurrence for zones ahead of UTC. All-day
+                # events anchor at UTC midnight, so their behaviour is
+                # unchanged (their zone resolves to the start's tz).
                 until = datetime.combine(until, datetime.max.time(),
-                                         tzinfo=_local_tz())
+                                         tzinfo=zone)
         except OwnerCalendarContactsError:
             return
     wall_start = start.astimezone(zone).replace(tzinfo=None)
@@ -1199,8 +1294,18 @@ def parse_ics(text):
         elif name == "DESCRIPTION":
             current["description"] = _unescape(value)
         elif name in ("DTSTART", "DTEND"):
-            iso, _moment, canonical = _ics_moment(value, params, vtimezones)
-            current["start" if name == "DTSTART" else "end"] = iso
+            key = "start" if name == "DTSTART" else "end"
+            try:
+                iso, _moment, canonical = _ics_moment(value, params, vtimezones)
+            except OwnerCalendarContactsError as exc:
+                if exc.reason != "calendar-contacts-import-datetime-invalid":
+                    raise
+                # One malformed datetime must not abort the whole file:
+                # keep the raw value so per-record validation rejects
+                # (and counts) only this event, like any other bad field.
+                current[key] = value.strip()
+                continue
+            current[key] = iso
             if name == "DTSTART" and canonical and canonical != "UTC":
                 current["timeZone"] = canonical
         elif name == "EXDATE":
@@ -1426,8 +1531,17 @@ class OwnerCalendarContacts:
                 if record.get("id") == record_id:
                     updated = {"id": record_id,
                                **validate(payload, existing=record)}
-                    if kind == "events" and record.get("lastRemindedFor"):
+                    if kind == "events" and record.get("lastRemindedFor") \
+                            and _reminder_schedule(updated) \
+                            == _reminder_schedule(record):
                         updated["lastRemindedFor"] = record["lastRemindedFor"]
+                    if kind == "events":
+                        # The snooze pair survives edits too: it is keyed
+                        # to its occurrence, so a schedule change makes it
+                        # inert instead of leaking onto another occurrence.
+                        for key in ("reminderSnoozedFor", "reminderSnoozedUntil"):
+                            if record.get(key):
+                                updated[key] = record[key]
                     data[kind][index] = updated
                     self._save(data)
                     return dict(updated)
@@ -1486,7 +1600,8 @@ class OwnerCalendarContacts:
                 continue
             duration = _moment_of(event, "end") - _moment_of(event, "start")
             for occurrence in _occurrences(event, window_start, window_end):
-                item = {k: v for k, v in event.items() if k != "lastRemindedFor"}
+                item = {k: v for k, v in event.items()
+                        if k not in _REMINDER_STATE_KEYS}
                 if event.get("recurrence"):
                     item["occurrenceStart"] = occurrence.isoformat(timespec="seconds")
                     item["occurrenceEnd"] = (
@@ -1508,11 +1623,13 @@ class OwnerCalendarContacts:
                       key=lambda c: c.get("name", "").lower())
 
     # -- import / export -------------------------------------------------------
-    def _import(self, kind, records, validate, prefix, limit):
+    def _import(self, kind, records, validate, prefix, limit, identity=None):
         imported = updated = skipped = 0
         with self._lock:
             data = self._load()
             by_id = {r.get("id"): i for i, r in enumerate(data[kind])}
+            identities = ([identity(r) for r in data[kind]]
+                          if identity is not None else None)
             for record in records:
                 try:
                     fields = validate(record)
@@ -1524,17 +1641,49 @@ class OwnerCalendarContacts:
                     continue
                 if record_id and record_id in by_id:
                     previous = data[kind][by_id[record_id]]
-                    data[kind][by_id[record_id]] = {"id": record_id, **fields}
+                    existing = data[kind][by_id[record_id]]
+                    if identities is not None:
+                        identities[by_id[record_id]] = identity(fields)
+                    replacement = {"id": record_id, **fields}
+                    # Reimportar não pode apagar a dedupe: sem preservar a
+                    # marca (como o _update já fazia), o mesmo lembrete
+                    # disparava de novo a cada importação do mesmo arquivo.
+                    if kind == "events" and existing.get("lastRemindedFor") \
+                            and _reminder_schedule(replacement) \
+                            == _reminder_schedule(existing):
+                        replacement["lastRemindedFor"] = \
+                            existing["lastRemindedFor"]
+                    data[kind][by_id[record_id]] = replacement
                     if kind == "events" and previous.get("lastRemindedFor"):
                         data[kind][by_id[record_id]]["lastRemindedFor"] = \
                             previous["lastRemindedFor"]
                     updated += 1
-                elif len(data[kind]) >= limit:
+                    continue
+                if identity is not None:
+                    # No UID match: fall back to content identity so a
+                    # re-imported UID-less card (or the same person under
+                    # another source's UID) updates the existing record —
+                    # keeping its local id — instead of duplicating it.
+                    # Records created earlier in this same batch are in
+                    # the index too, so a repeated card inside one file
+                    # also lands here.
+                    key_identity = identity(fields)
+                    match = next((i for i, other in enumerate(identities)
+                                  if _same_contact(key_identity, other)), None)
+                    if match is not None:
+                        keep_id = data[kind][match]["id"]
+                        data[kind][match] = {"id": keep_id, **fields}
+                        identities[match] = key_identity
+                        updated += 1
+                        continue
+                if len(data[kind]) >= limit:
                     skipped += 1
                 else:
                     record_id = record_id or _new_id(prefix)
                     by_id[record_id] = len(data[kind])
                     data[kind].append({"id": record_id, **fields})
+                    if identities is not None:
+                        identities.append(identity(fields))
                     imported += 1
             self._save(data)
         return {"imported": imported, "updated": updated, "skipped": skipped}
@@ -1545,7 +1694,7 @@ class OwnerCalendarContacts:
 
     def import_vcard(self, text):
         return self._import("contacts", parse_vcard(text), _validate_contact,
-                            "ct", MAX_CONTACTS)
+                            "ct", MAX_CONTACTS, identity=_contact_identity)
 
     def export_ics(self):
         with self._lock:
@@ -1556,6 +1705,21 @@ class OwnerCalendarContacts:
             return export_vcard(self._load()["contacts"])
 
     # -- reminders (fail-soft) -------------------------------------------------
+    @staticmethod
+    def _snoozed_until(event, key):
+        """Snooze deadline for occurrence ``key`` of ``event``, or None.
+
+        A snooze only ever applies to the one occurrence it was taken on;
+        a malformed stored value is ignored (never blocks a reminder).
+        """
+        if event.get("reminderSnoozedFor") != key:
+            return None
+        try:
+            until = datetime.fromisoformat(event.get("reminderSnoozedUntil"))
+        except (TypeError, ValueError):
+            return None
+        return until if until.tzinfo is not None else None
+
     def due_reminders(self, *, now=None):
         now = now or datetime.now().astimezone()
         due = []
@@ -1566,18 +1730,97 @@ class OwnerCalendarContacts:
             if minutes is None:
                 continue
             # Occurrences whose reminder instant passed but event not over.
+            # The bound is the occurrence END (start + duration), not
+            # start + 1 day: a multi-day event whose reminder instant
+            # passed while the host was off must still fire while the
+            # event is running, and a short event must stop retrying
+            # once it has ended instead of a day later.
+            try:
+                duration = _moment_of(event, "end") - _moment_of(event, "start")
+            except Exception:
+                duration = timedelta(days=1)
             for occurrence in _occurrences(
                     event, now - timedelta(days=1), now + timedelta(minutes=minutes + 1)):
                 remind_at = occurrence - timedelta(minutes=minutes)
                 key = occurrence.isoformat(timespec="seconds")
+                if not remind_at <= now < occurrence + duration:
+                    continue
+                snoozed_until = self._snoozed_until(event, key)
+                if snoozed_until is not None and now < snoozed_until:
+                    continue  # snoozed: fires again once the snooze expires
+                # A marca é um instante, não uma string: a mesma
+                # ocorrência reimportada em UTC ("+00:00") é o mesmo
+                # instante da original ("-03:00") e não pode re-disparar.
                 reminded = event.get("lastRemindedFor")
                 reminded = reminded if isinstance(reminded, list) else [reminded]
-                if remind_at <= now < occurrence + timedelta(days=1) \
-                        and key not in reminded:
-                    due.append({"eventId": event["id"], "title": event["title"],
-                                "occurrenceStart": key,
-                                "remindAt": remind_at.isoformat(timespec="seconds")})
+                already = False
+                for mark in reminded:
+                    if mark == key:
+                        already = True
+                        break
+                    if isinstance(mark, str):
+                        try:
+                            if datetime.fromisoformat(mark) == occurrence:
+                                already = True
+                                break
+                        except ValueError:
+                            continue
+                if already and snoozed_until is None:
+                    continue  # already delivered and never snoozed
+                due.append({"eventId": event["id"], "title": event["title"],
+                            "occurrenceStart": key,
+                            "remindAt": remind_at.isoformat(timespec="seconds")})
         return due
+
+    def snooze_reminder(self, event_id, minutes, *, now=None, occurrence=None):
+        """Defer the currently-due reminder of one occurrence.
+
+        Without this, a delivered reminder was final: ``lastRemindedFor``
+        suppressed the occurrence forever, so an owner who saw the
+        notification at a bad moment could never be reminded again.
+        Snoozing records the deadline against the occurrence key; when it
+        expires the occurrence becomes due again (see :meth:`due_reminders`)
+        even though it was already delivered once.
+        """
+        event_id = _check_id(event_id)
+        if isinstance(minutes, bool) or not isinstance(minutes, int) \
+                or not 1 <= minutes <= MAX_SNOOZE_MINUTES:
+            raise OwnerCalendarContactsError("calendar-contacts-snooze-invalid")
+        now = now or datetime.now().astimezone()
+        with self._lock:
+            data = self._load()
+            for event in data["events"]:
+                if event.get("id") != event_id:
+                    continue
+                lead = event.get("reminderMinutes")
+                if lead is None:
+                    raise OwnerCalendarContactsError(
+                        "calendar-contacts-snooze-invalid")
+                try:
+                    duration = _moment_of(event, "end") - _moment_of(event, "start")
+                except Exception:
+                    duration = timedelta(days=1)
+                target = None
+                for candidate in _occurrences(
+                        event, now - timedelta(days=1),
+                        now + timedelta(minutes=lead + 1)):
+                    key = candidate.isoformat(timespec="seconds")
+                    if candidate - timedelta(minutes=lead) <= now \
+                            < candidate + duration \
+                            and (occurrence is None or occurrence == key):
+                        target = key
+                        break
+                if target is None:
+                    raise OwnerCalendarContactsError(
+                        "calendar-contacts-snooze-not-due", 409)
+                until = (now + timedelta(minutes=minutes)).isoformat(
+                    timespec="seconds")
+                event["reminderSnoozedFor"] = target
+                event["reminderSnoozedUntil"] = until
+                self._save(data)
+                return {"eventId": event_id, "occurrenceStart": target,
+                        "snoozedUntil": until}
+        raise OwnerCalendarContactsError("calendar-contacts-not-found", 404)
 
     def dispatch_reminders(self, *, now=None, notify=None):
         """Fire due reminders; never raises, never fakes delivery."""
@@ -1615,6 +1858,10 @@ class OwnerCalendarContacts:
                         event["lastRemindedFor"] = (
                             previous + [k for k in marks[event["id"]]
                                         if k not in previous])[-64:]
+                        if event.get("reminderSnoozedFor") in marks[event["id"]]:
+                            # Delivered after its snooze: the snooze is spent.
+                            event.pop("reminderSnoozedFor", None)
+                            event.pop("reminderSnoozedUntil", None)
                 self._save(data)
         return {
             "delivered": not failed,
@@ -1681,4 +1928,8 @@ def apply_action(state_root, payload):
         return {"schema": SCHEMA, "text": store.export_vcard()}
     if action == "reminders":
         return {"schema": SCHEMA, **store.dispatch_reminders()}
+    if action == "snooze-reminder":
+        return {"schema": SCHEMA, **store.snooze_reminder(
+            payload.get("id"), payload.get("minutes"),
+            occurrence=payload.get("occurrence"))}
     raise OwnerCalendarContactsError("calendar-contacts-action-invalid")

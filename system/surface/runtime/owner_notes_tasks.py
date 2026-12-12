@@ -3,6 +3,9 @@
 O pendrive do dono é ferramenta direta: notas e tarefas vivem num único
 arquivo JSON dentro do ``state/`` (``ordax/notes-tasks.json``), então o
 backup do dono (``owner_state_backup``) já as inclui sem código extra.
+A listagem anota cada tarefa com ``overdue`` calculado na leitura (data
+pura só vence no dia seguinte ao prazo; datetime, no instante) — o campo
+nunca é gravado no arquivo.
 Nenhuma conta, entitlement ou rede é consultado; o host loopback é a
 autoridade e falha é honesta e nomeada, nunca sucesso fingido nem
 apagamento silencioso: arquivo corrompido levanta
@@ -13,8 +16,14 @@ diretório), arquivo 0600 e diretório 0700 — são dados pessoais do dono.
 O fsync do diretório é o que torna o rename durável: sem ele, uma queda
 de energia pode ressuscitar a versão anterior do arquivo (ou perdê-lo)
 apesar do fsync do conteúdo, perdendo notas/tarefas em silêncio. Busca é case/acento-insensível sobre
-título e corpo. Export gera Markdown legível (tarefas com checkbox e
+título e corpo, com expansão das letras sem decomposição Unicode
+(æ→ae, ø→o, ł→l, ı→i) dos dois lados. Export gera Markdown legível (tarefas com checkbox e
 prazo, notas com corpo) e grava em ``ordax/exports/`` 0600.
+
+Título precisa de conteúdo visível: título sem nenhum caractere
+visível (só marcas combinantes ou caracteres de formato) é
+``notes-title-required`` — na prática é um título vazio — e controle
+bidirecional no título é ``notes-title-invalid``.
 """
 
 from __future__ import annotations
@@ -59,10 +68,73 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# Letras que o NFKD não decompõe: sem expansão explícita, 'Łódź' nunca
+# casaria com 'lodz' nem 'København' com 'kobenhavn' — justamente as
+# grafias que o dono digita no OSK, que não tem essas letras. Mesma
+# tabela da regra de busca da Surface (search-match.mjs).
+_FOLD_EXPANSIONS = {
+    "ß": "ss", "ẞ": "ss",
+    "æ": "ae", "Æ": "ae",
+    "œ": "oe", "Œ": "oe",
+    "ø": "o", "Ø": "o",
+    "ł": "l", "Ł": "l",
+    "đ": "d", "Đ": "d",
+    "ð": "d", "Ð": "d",
+    "þ": "th", "Þ": "th",
+    "ŋ": "n", "Ŋ": "n",
+    "ħ": "h", "Ħ": "h",
+    "ŧ": "t", "Ŧ": "t",
+    "ı": "i",
+}
+_FOLD_TABLE = str.maketrans(_FOLD_EXPANSIONS)
+
+
 def _fold(text: str) -> str:
-    """Case/acento-insensível: 'Reunião' casa com 'reuniao'."""
+    """Case/acento-insensível: 'Reunião' casa com 'reuniao'.
+
+    Além de remover marcas combinantes, expande as letras sem
+    decomposição Unicode (æ→ae, ø→o, ł→l, ı→i, …) dos dois lados —
+    consulta e texto — para a grafia digitável sempre encontrar a
+    grafia gravada.
+    """
     decomposed = unicodedata.normalize("NFKD", text.casefold())
-    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return stripped.translate(_FOLD_TABLE)
+
+
+def _single_line(value: Any) -> str:
+    """Título como valor de uma linha só na renderização do export.
+
+    O título gravado pode conter quebra de linha/tab (só as bordas são
+    aparadas na escrita); interpolado cru na linha do checkbox da tarefa
+    ou no ``###`` da nota, ele injetaria estrutura Markdown falsa no
+    arquivo exportado (heading inventado, até uma linha ``- [x]`` de
+    tarefa concluída que nunca existiu). Colapsar qualquer sequência de
+    whitespace num espaço só na renderização — o registro gravado nunca
+    é reescrito.
+    """
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.split())
+
+
+# Controles bidirecionais (embedding/override/isolate): invertem ou
+# escondem a exibição do restante do título — spoofing num valor que a
+# UI mostra como identidade do item (lista, aria-label, export).
+_BIDI_CONTROLS = frozenset(
+    chr(code) for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A))
+)
+
+
+def _has_visible_char(text: str) -> bool:
+    """Visível = letra, número, pontuação ou símbolo.
+
+    Marca combinante, caractere de formato (ZWSP, BOM, hífen suave) e
+    separador não aparecem sozinhos na tela: um título feito só deles
+    renderiza em branco — item indistinguível na lista, com aria-label
+    vazio e inalcançável na busca (o fold apaga as marcas).
+    """
+    return any(unicodedata.category(ch)[0] in "LNPS" for ch in text)
 
 
 def _clean_title(value: Any) -> str:
@@ -71,8 +143,11 @@ def _clean_title(value: Any) -> str:
     # A newline in a title breaks the Markdown export heading and the
     # one-line list rows; collapse control whitespace to single spaces.
     title = " ".join(value.split())
-    if len(title) > MAX_TITLE_CHARS or "\0" in title:
+    if len(title) > MAX_TITLE_CHARS or "\0" in title or any(
+            ch in _BIDI_CONTROLS for ch in title):
         raise OwnerNotesError("notes-title-invalid")
+    if not _has_visible_char(title):
+        raise OwnerNotesError("notes-title-required")
     return title
 
 
@@ -216,6 +291,32 @@ def _sorted_notes(notes: list[dict]) -> list[dict]:
     return sorted(notes, key=lambda n: n.get("updatedAt") or "", reverse=True)
 
 
+def _task_overdue(task: dict, now: datetime) -> bool:
+    """Prazo vencido de tarefa aberta, calculado na leitura (nunca gravado).
+
+    Data pura (``YYYY-MM-DD``) é prazo do dia: só vence no dia seguinte
+    (fim do dia local). Datetime vence no instante; sem fuso, vale a hora
+    local do dono. Valor gravado ilegível nunca marca atrasada — a
+    listagem não inventa estado que o dado não sustenta.
+    """
+    if task.get("done"):
+        return False
+    due = task.get("due")
+    if not isinstance(due, str) or not due:
+        return False
+    try:
+        return date.fromisoformat(due) < now.date()
+    except ValueError:
+        pass
+    try:
+        parsed = datetime.fromisoformat(due.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if parsed.tzinfo is None:
+        parsed = parsed.astimezone()
+    return parsed < now
+
+
 def _sorted_tasks(tasks: list[dict]) -> list[dict]:
     # Abertas primeiro, prazo mais cedo primeiro (sem prazo por último),
     # feitas no fim. Empate: criação mais antiga primeiro.
@@ -241,7 +342,14 @@ def _view(data: dict, query: Any = None, kind: Any = None) -> dict:
         raise OwnerNotesError("notes-kind-invalid")
     folded = _fold(query.strip()) if isinstance(query, str) else ""
     notes = [n for n in _sorted_notes(data["notes"]) if _matches(n, folded)]
-    tasks = [t for t in _sorted_tasks(data["tasks"]) if _matches(t, folded)]
+    now = datetime.now().astimezone()
+    tasks = []
+    for task in _sorted_tasks(data["tasks"]):
+        if not _matches(task, folded):
+            continue
+        view_task = dict(task)  # cópia: `overdue` é da leitura, nunca do store
+        view_task["overdue"] = _task_overdue(task, now)
+        tasks.append(view_task)
     if kind == "notes":
         tasks = []
     elif kind == "tasks":
@@ -394,7 +502,7 @@ def render_markdown(data: dict) -> str:
         lines.append("_Nenhuma tarefa._")
     for task in tasks:
         mark = "x" if task.get("done") else " "
-        line = f"- [{mark}] {task.get('title') or ''}"
+        line = f"- [{mark}] {_single_line(task.get('title'))}"
         if task.get("due"):
             line += f" (prazo: {task['due']})"
         lines.append(line)
@@ -406,7 +514,7 @@ def render_markdown(data: dict) -> str:
     if not notes:
         lines.append("_Nenhuma nota._")
     for note in notes:
-        lines.extend([f"### {note.get('title') or ''}", ""])
+        lines.extend([f"### {_single_line(note.get('title'))}", ""])
         body = (note.get("body") or "").strip()
         if body:
             lines.extend([body, ""])

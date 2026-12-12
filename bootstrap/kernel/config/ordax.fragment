@@ -119,7 +119,8 @@ CONFIG_MOUSE_PS2_ALPS=y
 CONFIG_MOUSE_PS2_TRACKPOINT=y
 CONFIG_MOUSE_PS2_SENTELIC=y
 CONFIG_MOUSE_PS2_FOCALTECH=y
-CONFIG_MOUSE_PS2_CYAPA=y
+# (no CONFIG_MOUSE_PS2_CYAPA in pinned 6.6.158: cyapa was removed;
+#  Cypress APA pads run through I2C_HID above)
 
 # I2C HID touchpad path used by modern Intel laptops.
 CONFIG_I2C=y
@@ -153,7 +154,8 @@ CONFIG_I2C_DESIGNWARE_PCI=y
 # on the FCH GPIO block; none of the Intel path above reaches them.
 CONFIG_PINCTRL_AMD=y
 CONFIG_GPIO_AMD_FCH=y
-CONFIG_I2C_AMD_MP2_PCI=y
+# (no CONFIG_I2C_AMD_MP2_PCI in pinned 6.6.158 Kconfig: symbol absent,
+#  CI kernel-build rejected it as unresolvable on 2026-12-12)
 
 # Storage required for USB, SATA/AHCI and NVMe boot paths.
 CONFIG_BLOCK=y

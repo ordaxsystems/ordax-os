@@ -112,5 +112,165 @@ class DevelopmentActivationArmBoundaryTests(unittest.TestCase):
         self.assertNotIn("prepare_dev_base_activation_arm", agent)
 
 
+def _load_arm_module():
+    spec = importlib.util.spec_from_file_location(
+        "ordax_dev_activation_arm_error_contract_test",
+        HELPER,
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+_ARM_LAYOUT = {
+    "layout": "ab",
+    "stage_active_slot": "legacy",
+    "active_slot": "legacy",
+    "recovery_slot": "legacy",
+    "candidate_entry_present": True,
+    "candidate_slot": "a",
+    "candidate_release_sha": SOURCE,
+}
+_ARM_RECORD = {
+    "root": "/",
+    "filesystem": "vfat",
+    "source": "/dev/fake0",
+    "options": {"ro", "nosuid", "nodev", "noexec"},
+}
+
+
+class DevelopmentActivationArmErrorContractTests(unittest.TestCase):
+    """Neighbour helpers must never leak their error types past the arm.
+
+    The CLI only translates DevelopmentActivationArmError; a raw
+    EspReadonlyPreflightError/EspLayoutError from the mount, mount-record
+    or layout helpers used to escape as a traceback.
+    """
+
+    def _module(self):
+        module = _load_arm_module()
+        module._read_exact_sha = lambda *args, **kwargs: None
+        module._read_readiness = lambda *args, **kwargs: {"candidate_slot": "a"}
+        module._channel.verify_materialized = lambda *args, **kwargs: {
+            "kernel": {"sha256": "k"},
+            "initramfs": {"sha256": "i"},
+        }
+        module._channel.verify_versioned_rootfs = lambda *args, **kwargs: None
+        module._readonly.readonly_preflight = lambda **kwargs: {
+            "layout": dict(_ARM_LAYOUT),
+            "esp_device": "/dev/fake0",
+        }
+        module._sha256 = (
+            lambda path: "k" if "vmlinuz" in str(path) else "i"
+        )
+        module._efivarfs.preflight = lambda **kwargs: {
+            "status": "valid",
+            "writable_mount": True,
+            "write_authorized": False,
+            "variable_written": False,
+        }
+        module._activate.arm = lambda *args, **kwargs: {
+            "armed": True,
+            "default_entry_changed": False,
+            "reboot_requested": False,
+            "entry_id": "entry",
+            "selector": "selector",
+        }
+        return module
+
+    def _call(self, module):
+        return module.arm_ready_candidate(
+            root_source=Path("/root-source"),
+            mount_root=Path("/mount"),
+            efivarfs_root=Path("/efivarfs"),
+            efi_root=Path("/efi"),
+            efivarfs_mountinfo=Path("/mountinfo-efi"),
+            candidate_root=Path("/candidates"),
+            version_root=Path("/versions"),
+            source_commit=SOURCE,
+            staged_sha_file=Path("/staged-sha"),
+            readiness_sha_file=Path("/readiness-sha"),
+            readiness_file=Path("/readiness"),
+        )
+
+    def _happy_mounts(self, module):
+        records = iter([dict(_ARM_RECORD), None])
+        module._readonly._mount_record = (
+            lambda mountinfo, mountpoint: next(records)
+        )
+        module._layout.inspect_layout = lambda root: dict(_ARM_LAYOUT)
+
+    def test_mount_failure_is_named(self):
+        module = self._module()
+
+        def fail(argv, label):
+            raise module._readonly.EspReadonlyPreflightError(
+                "development activation ESP mount command failed"
+            )
+
+        module._readonly._run_mount_command = fail
+        with self.assertRaisesRegex(
+            module.DevelopmentActivationArmError, "mount command failed"
+        ):
+            self._call(module)
+
+    def test_mount_record_failure_is_named(self):
+        module = self._module()
+        module._readonly._run_mount_command = lambda argv, label: None
+
+        def fail(mountinfo, mountpoint):
+            raise module._readonly.EspReadonlyPreflightError(
+                "mountinfo record is malformed"
+            )
+
+        module._readonly._mount_record = fail
+        with self.assertRaisesRegex(
+            module.DevelopmentActivationArmError, "mountinfo record is malformed"
+        ):
+            self._call(module)
+
+    def test_layout_failure_is_named(self):
+        module = self._module()
+        module._readonly._run_mount_command = lambda argv, label: None
+        module._readonly._mount_record = (
+            lambda mountinfo, mountpoint: dict(_ARM_RECORD)
+        )
+
+        def fail(root):
+            raise module._layout.EspLayoutError("ESP root is unavailable")
+
+        module._layout.inspect_layout = fail
+        with self.assertRaisesRegex(
+            module.DevelopmentActivationArmError, "ESP root is unavailable"
+        ):
+            self._call(module)
+
+    def test_umount_failure_after_arm_is_named(self):
+        module = self._module()
+
+        def run(argv, label):
+            if label == "ESP unmount":
+                raise module._readonly.EspReadonlyPreflightError(
+                    "ESP unmount command failed"
+                )
+
+        module._readonly._run_mount_command = run
+        self._happy_mounts(module)
+        with self.assertRaisesRegex(
+            module.DevelopmentActivationArmError, "ESP unmount command failed"
+        ):
+            self._call(module)
+
+    def test_successful_arm_still_reports_armed(self):
+        module = self._module()
+        module._readonly._run_mount_command = lambda argv, label: None
+        self._happy_mounts(module)
+        result = self._call(module)
+        self.assertEqual(result["status"], "armed")
+        self.assertTrue(result["efi_variable_written"])
+        self.assertFalse(result["reboot_requested"])
+
+
 if __name__ == "__main__":
     unittest.main()

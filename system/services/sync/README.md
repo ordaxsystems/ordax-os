@@ -2,6 +2,8 @@
 
 The canonical account sync runtime owns reconciliation for portable account state. Data-class adapters project domain objects into the versioned sync protocol; they do not create independent sync loops, cursors or provider semantics.
 
+Pull pages are validated by the runtime before anything in them is applied: a malformed, regressing or non-advancing cursor fails the refresh with the checkpoint untouched, and a refresh that exhausts the pull page budget reports the account as not synced — the pages already pulled stay durably checkpointed, so the next refresh resumes instead of restarting or claiming success early.
+
 ## Account-owned Intelligence Memory foundation
 
 `account-memory-runtime.mjs` carries eligible `ordax.memory/1` objects through the existing `ordax.sync-transport/1` protocol. Native composition is now wired through the canonical Account Memory foundation with server-authoritative entitlement checks and fail-closed restore; Web durable Memory remains unavailable and no public Cloud Memory capability is promoted. The generic gateway path still does not accept client-claimed Memory authority.
@@ -18,12 +20,21 @@ The v1 boundary is intentionally narrower than the Memory store:
 - the payload embeds a validated `ordax.memory/1` item under `ordax.memory-sync-payload/1`;
 - unknown provider transport metadata cannot redefine Memory semantics or authority; provider-envelope owner/scope/sensitivity/retention/training/telemetry/tool/action fields are rejected;
 - delete/forget uses an identity-only tombstone and does not carry deleted Memory content;
+- an authoritative tombstone at a newer revision than a pending local delete is convergent, not a conflict: it fulfils the delete intent, drops the pending mutation and any quarantine for that object, and records the tombstone revision/fingerprint;
+- an authoritative upsert at a newer revision whose payload fingerprint is identical to a pending local upsert is convergent, not a conflict: it fulfils the local intent (including the echo of the device's own mutation delivered by pull before its acknowledgement), drops the pending mutation and any quarantine for that object, and records the authoritative revision/fingerprint;
+- a forget is staged before it is applied locally: when the delete cannot be staged (conflict quarantine, authorization, coordination recovery) the local item survives and no delete intent is silently dropped, so local state never diverges from the remote object the owner still has to resolve;
+- a remember is staged before it is applied locally: when the upsert is refused by the conflict quarantine or by authorization, the edit is refused too and local Memory keeps the previously staged state, so an edit never exists locally without its sync intent; a coordination-recovery block instead freezes only synchronization — the local remember still applies, because the local Memory store is healthy and the block distrusts coordination state, not local saves;
 - server revisions are conflict authority; client wall clocks are not;
+- a mutation ack whose `serverRevision` is older than the revision the mutation was sent against is stale and is ignored entirely: it never regresses the known revision or the persisted checkpoint, is never acknowledged and never becomes a conflict rebase base — the pending mutation stays for a later retry, as on a transport failure;
+- a mutation ack whose `serverRevision` is older than the revision already known for the object is stale and is ignored entirely: it never regresses the known revision, never acknowledges the pending mutation and never becomes a conflict quarantine base — the mutation stays pending for a later retry, as on a transport failure;
+- remote application is serialized: the revision check, the local apply, the Memory flush and the revision/fingerprint record are one atomic unit, so a concurrent pull/restore can never land an older revision's content under a newer recorded revision;
 - transport failure leaves local Memory intact and keeps the pending mutation for retry.
 
 The Memory handler does **not** own `snapshot()`, `pullChanges()`, the account cursor or transport lifecycle. `system/services/sync/account-runtime.mjs` remains the sole account reconciliation orchestrator, so Memory cannot become a second synchronization loop.
 
-Memory sync coordination uses the existing `ordax.sync-state-store/1` boundary and a subject-bound `ordax.memory-sync-state/1` envelope. It persists only revisions, pending validated mutations and conflict quarantine needed for safe retry. Pending idempotency identity survives durable runtime recreation; accepted revisions remain the next mutation base; tombstones survive without deleted content; and invalid/corrupt persisted coordination blocks replay instead of silently resetting to revision zero.
+The initial snapshot is a set, not a log: a duplicated object in one snapshot resolves to its newest revision (never the last entry listed), and a snapshot entry older than the revision the runtime already knows never rolls applied state back — the same monotonic rule the incremental pull path applies.
+
+Memory sync coordination uses the existing `ordax.sync-state-store/1` boundary and a subject-bound `ordax.memory-sync-state/1` envelope. It persists only revisions, accepted-object fingerprints, pending validated mutations and conflict quarantine needed for safe retry. Pending idempotency identity survives durable runtime recreation; accepted revisions remain the next mutation base; persisted fingerprints keep a same-revision redelivery idempotent across restarts instead of quarantining it as a spurious divergence (payloads written before fingerprints were durable carry no fingerprint list and still recover); tombstones survive without deleted content; and invalid/corrupt persisted coordination blocks replay instead of silently resetting to revision zero.
 
 The shared state registry (`state-store-registry.mjs`) multiplexes logical sync namespaces over the existing bounded physical store. Account-specific Memory coordination uses bounded subject partitions, so one account cannot overwrite another account's queue while Appearance and other sync coordination continue sharing the canonical store.
 
@@ -40,7 +51,7 @@ Memory does not use the automatic rebase policy used by Appearance/preferences/w
 
 Both decisions are manual, `automatic=false`, and neither introduces global last-write-wins.
 
-The canonical account runtime also treats unresolved Memory coordination as a cursor barrier. A Memory-less follow-up batch cannot advance the account cursor while `conflictCount > 0`; after `accept-authoritative-remote`, the authoritative remote object must actually be consumed and flushed through the Memory domain before cursor advancement resumes.
+The canonical account runtime also treats unresolved Memory coordination as a cursor barrier. A Memory-less follow-up batch cannot advance the account cursor while `conflictCount > 0`; after `accept-authoritative-remote`, the authoritative remote object must actually be consumed and flushed through the Memory domain before cursor advancement resumes. Because a cursor pull never re-delivers an object whose change is already behind the checkpoint, a refresh whose pull cannot consume an outstanding `reconciliation-required` Memory conflict falls back to the canonical snapshot before failing, so the accepted remote state is re-delivered and the reconciliation can actually complete; the adopted snapshot cursor never regresses the checkpoint cursor.
 
 ### Restore foundation
 

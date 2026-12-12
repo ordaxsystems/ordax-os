@@ -90,6 +90,88 @@ test("lista, cria evento/contato e exporta ICS pelo port", async () => {
   controls.dispose();
 });
 
+test("lembrete devido vira cartão e Adiar chama o snooze do port", async () => {
+  const documentObject = createDocument();
+  const root = documentObject.createElement("div");
+  const snoozed = [];
+  const due = { eventId: "evt-1", title: "Ligar para Ana",
+    occurrenceStart: "2030-03-01T09:45:00-03:00",
+    remindAt: "2030-03-01T09:30:00-03:00" };
+  const port = {
+    list: async () => ({ events: [], contacts: [] }),
+    reminders: async () => ({ delivered: true, reminders: [due], pending: [] }),
+    snoozeReminder: async (id, minutes, occurrence) => {
+      snoozed.push([id, minutes, occurrence]);
+      return { eventId: id, occurrenceStart: occurrence,
+        snoozedUntil: "2030-03-01T09:55:00-03:00" };
+    },
+  };
+  const controls = mountCalendarContactsControls(root, {
+    documentObject, port, setInterval: () => 1, clearInterval: () => {},
+  });
+  await settle();
+  assert.match(root.textContent, /Ligar para Ana/);
+  const snoozeButtons = findAll(root,
+    (el) => el.tagName === "BUTTON" && el.textContent === "Adiar 10 min");
+  assert.equal(snoozeButtons.length, 1);
+  await snoozeButtons[0].click();
+  await settle();
+  assert.deepEqual(snoozed, [["evt-1", 10, "2030-03-01T09:45:00-03:00"]]);
+  assert.match(root.textContent, /Lembrete adiado até 2030-03-01T09:55:00-03:00\./);
+  assert.doesNotMatch(root.textContent, /Ligar para Ana/);
+  controls.dispose();
+});
+
+test("lembrete pendente repetido no poll não empilha cartão duplicado", async () => {
+  const documentObject = createDocument();
+  const root = documentObject.createElement("div");
+  const due = { eventId: "evt-2", title: "Tomar remédio",
+    occurrenceStart: "2030-03-01T10:00:00-03:00",
+    remindAt: "2030-03-01T09:45:00-03:00" };
+  let intervalTask = null;
+  const port = {
+    list: async () => ({ events: [], contacts: [] }),
+    reminders: async () => ({ delivered: false,
+      reason: "reminder-notifier-unavailable", reminders: [], pending: [due] }),
+    snoozeReminder: async () => ({}),
+  };
+  const controls = mountCalendarContactsControls(root, {
+    documentObject, port,
+    setInterval: (fn) => { intervalTask = fn; return 1; },
+    clearInterval: () => {},
+  });
+  await settle();
+  intervalTask();
+  await settle();
+  intervalTask();
+  await settle();
+  const cards = findAll(root,
+    (el) => el.className === "calendar-contacts-reminder");
+  assert.equal(cards.length, 1);
+  assert.match(root.textContent, /Tomar remédio/);
+  controls.dispose();
+});
+
+test("sem snoozeReminder no port, cartão aparece sem botão de adiar", async () => {
+  const documentObject = createDocument();
+  const root = documentObject.createElement("div");
+  const due = { eventId: "evt-3", title: "Reunião",
+    occurrenceStart: "2030-03-01T11:00:00-03:00",
+    remindAt: "2030-03-01T10:45:00-03:00" };
+  const port = {
+    list: async () => ({ events: [], contacts: [] }),
+    reminders: async () => ({ delivered: true, reminders: [due], pending: [] }),
+  };
+  const controls = mountCalendarContactsControls(root, {
+    documentObject, port, setInterval: () => 1, clearInterval: () => {},
+  });
+  await settle();
+  assert.match(root.textContent, /Reunião/);
+  assert.equal(findAll(root,
+    (el) => el.tagName === "BUTTON" && /Adiar/.test(el.textContent)).length, 0);
+  controls.dispose();
+});
+
 test("erro do host aparece nomeado", async () => {
   const documentObject = createDocument();
   const root = documentObject.createElement("div");

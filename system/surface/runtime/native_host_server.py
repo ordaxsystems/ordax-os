@@ -116,6 +116,7 @@ from owner_local_apps import (
     list_local_apps,
     local_app_mutation_lock,
     owner_path_with_local_apps,
+    reap_interrupted_installs,
     uninstall_local_app,
     validate_internal_symlink_target,
 )
@@ -184,7 +185,7 @@ from owner_local_accounts import (
 from owner_notifications import OwnerNotificationError, OwnerNotificationStore
 from voice_conversation import VoiceError, voice_conversation
 from owner_voice import status as voice_status, speak as voice_speak, transcribe as voice_transcribe
-from owner_routines import load as routines_load, upsert as routines_upsert, delete as routines_delete, run_due as routines_run_due
+from owner_routines import load as routines_load, upsert as routines_upsert, delete as routines_delete, run_due as routines_run_due, history as routines_history
 
 SESSION_PATH = "/__ordax/native/session"
 POWER_PATH = "/__ordax/native/power"
@@ -661,11 +662,190 @@ def _owner_state_root(server=None):
     return Path(roots[0])
 
 
-_TERMINAL_OUTPUT_LIMIT = 65536
+TERMINAL_OUTPUT_LIMIT = 65536
+TERMINAL_OUTPUT_TRUNCATED_MARKER = "[saída truncada: o início foi omitido]\n"
+_TERMINAL_OUTPUT_LIMIT = TERMINAL_OUTPUT_LIMIT
 _TERMINAL_PROCESSES = {}
 _TERMINAL_PROCESSES_LOCK = threading.Lock()
 _TERMINAL_INTERRUPTED = set()
 
+
+
+# The owner terminal is a plain-text log (the UI renders the result with
+# textContent into a <pre>), not a tty emulator: nobody downstream renders
+# terminal control language. Escape sequences a program emits anyway
+# (forced color, OSC hyperlinks/titles, cursor movement) would reach the
+# owner as literal garbage like "[1;31m", and a bare "\r" (progress bars
+# rewriting their line) has no overwrite semantics in a text log. The host
+# owns the result, so the host translates: escape sequences are removed,
+# each line keeps only the text after its last "\r" (what a real terminal
+# would leave visible), and remaining C0 controls other than "\n"/"\t"
+# are dropped. Text itself is never altered.
+_TERMINAL_ESCAPE_RE = re.compile(
+    r"\x1b(?:"
+    r"\[[0-?]*[ -/]*[@-~]"                    # CSI (SGR, cursor, erase…)
+    r"|\][^\x07\x1b]*(?:\x07|\x1b\\)"         # OSC (hyperlink, title…)
+    r"|[PX^_][^\x1b]*\x1b\\"                  # DCS/SOS/PM/APC strings
+    r"|[()#][0-~]"                            # charset designate etc.
+    r"|[@-Z\\-_]"                             # single-character escapes
+    r")|\x1b\[[0-?]*[ -/]*$"                  # CSI truncated at the end
+    r"|\x1b"                                  # lone trailing ESC
+)
+_TERMINAL_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _plain_terminal_output(text):
+    """Translate raw command output into the plain text the log shows."""
+    text = _TERMINAL_ESCAPE_RE.sub("", text)
+    lines = [
+        line.rsplit("\r", 1)[-1] if "\r" in line else line
+        for line in text.split("\n")
+    ]
+    return _TERMINAL_CONTROL_RE.sub("", "\n".join(lines))
+
+
+def _decode_terminal_output(data):
+    """Decode one captured terminal stream without destroying accents.
+
+    The shell locale is UTF-8 (see the terminal env), but the bytes a
+    command prints are not guaranteed UTF-8: file names created on
+    Windows/exFAT media, legacy tools and old logs routinely emit
+    Latin-1/Windows-1252 bytes, and decoding those as UTF-8 with
+    ``replace`` turned every accented byte into U+FFFD — the owner read
+    "manuten��o" and the information was gone. Decode line by line:
+    a line that is valid UTF-8 stays exact UTF-8; a line that is not
+    falls back to Windows-1252 (the superset legacy tools actually
+    emit), whose only undecodable bytes still become U+FFFD. A leading
+    UTF-8 BOM (Windows-born tools) is stripped, never shown. The
+    65536-character tail cap is applied after decoding, as before.
+    """
+    if not data:
+        return ""
+    lines = []
+    for chunk in data.split(b"\n"):
+        try:
+            lines.append(chunk.decode("utf-8"))
+        except UnicodeDecodeError:
+            lines.append(chunk.decode("cp1252", "replace"))
+    text = "\n".join(lines)
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    return text[-TERMINAL_OUTPUT_LIMIT:]
+
+
+def _terminal_output_tail(text, limit=TERMINAL_OUTPUT_LIMIT):
+    """Tail of a terminal result, cut only on a line boundary.
+
+    The per-result cap keeps the most recent output, but a raw slice
+    starts in the middle of a line: the fragment reads as a whole first
+    line and nothing says the beginning was dropped. When the text fits,
+    it is returned untouched; when it does not, the partial first line
+    of the tail is dropped whole and the truncation marker takes its
+    place, inside the same limit. A single line longer than the limit
+    has no boundary to cut on, so its raw tail follows the marker.
+    """
+    if len(text) <= limit:
+        return text
+    marker = TERMINAL_OUTPUT_TRUNCATED_MARKER
+    tail = text[-(limit - len(marker)):]
+    first_break = tail.find("\n")
+    if first_break >= 0:
+        tail = tail[first_break + 1:]
+    return marker + tail
+
+
+def _terminal_signal_name(returncode):
+    """Name of the signal that killed a terminal command, or None.
+
+    subprocess reports signal death as a negative returncode (``-N``);
+    shells report the same death as exit ``128 + N``. Returning the raw
+    negative number as ``exitCode`` hands the owner a code that does not
+    exist and hides the difference between a crash (SIGSEGV), an OOM
+    kill (SIGKILL) and a shutdown or external stop (SIGTERM).
+    """
+    if not isinstance(returncode, int) or isinstance(returncode, bool) \
+            or returncode >= 0:
+        return None
+    try:
+        return signal.Signals(-returncode).name
+    except ValueError:
+        return f"SIG{-returncode}"
+
+
+def _terminal_result_stream(data, total):
+    """One result stream: decode, plain-translate, tail on a line boundary."""
+    text = _plain_terminal_output(_decode_terminal_output(data))
+    if total > _TERMINAL_OUTPUT_LIMIT:
+        # The streaming tail already cut the stream at the byte cap, so
+        # the decoded text fits the limit while its first line is a
+        # fragment: run the tail helper over a sentinel-prefixed copy so
+        # the fragment is dropped whole and the marker takes its place.
+        text = _terminal_output_tail("\n" + text)
+    return text
+
+
+TERMINAL_LIST_LIMIT = 512
+
+
+def _entry_is_dir(entry):
+    try:
+        return entry.is_dir()
+    except OSError:
+        return False
+
+
+def list_owner_terminal_directory(path=None, *, cwd=None):
+    """List one directory for the terminal UI's Tab completion.
+
+    The terminal executes commands but, until this, nothing could list
+    a directory: the UI completed only words the session had already
+    typed, so a real file name the owner had never typed could never be
+    completed — on a broken-keyboard notebook, long paths meant typing
+    every character on the OSK. A relative ``path`` resolves against
+    the session ``cwd`` (the same directory the next command starts
+    in); an absolute path is taken as given. The terminal already runs
+    arbitrary owner commands, so listing is not a new authority: it
+    only names entries, never reads file contents. Missing or
+    not-a-directory targets fail named, and the result is capped with
+    an honest ``truncated`` flag instead of an unbounded listing.
+    """
+    if path is not None and (not isinstance(path, str) or len(path) > 4096):
+        raise ValueError("terminal-list-path-invalid")
+    base = Path(cwd) if cwd and Path(cwd).is_dir() else None
+    if path:
+        target = Path(path)
+        if not target.is_absolute():
+            if base is None:
+                raise ValueError("terminal-list-path-invalid")
+            target = base / target
+    elif base is not None:
+        target = base
+    else:
+        raise ValueError("terminal-list-path-invalid")
+    if not target.exists():
+        raise ValueError("terminal-list-not-found")
+    if not target.is_dir():
+        raise ValueError("terminal-list-not-a-directory")
+    entries = []
+    truncated = False
+    with os.scandir(target) as scanned:
+        found = sorted(
+            scanned,
+            key=lambda entry: (not _entry_is_dir(entry), entry.name.casefold()))
+        for entry in found:
+            if len(entries) >= TERMINAL_LIST_LIMIT:
+                truncated = True
+                break
+            entries.append({
+                "name": entry.name,
+                "directory": _entry_is_dir(entry),
+            })
+    return {
+        "schema": "ordax.owner-terminal-list/1",
+        "path": str(target.resolve()),
+        "entries": entries,
+        "truncated": truncated,
+    }
 
 def _terminal_signal_group(proc, sig):
     try:
@@ -738,12 +918,30 @@ def _terminal_env(cwd, install_root):
     would hang until the timeout because there is no tty to answer it.
     """
     env = dict(os.environ)
+    host_home = env.get("HOME")
     home = env.get("ORDAX_USER_HOME")
     if not (home and Path(home).is_dir()):
         candidate = Path(cwd) / "home" if cwd else None
         home = str(candidate) if candidate and candidate.is_dir() else None
     if home:
         env["HOME"] = home
+        # XDG base directories beat HOME in every tool that follows the
+        # spec, so rebasing HOME alone was not enough: the launcher's
+        # XDG_CONFIG_HOME/DATA_HOME/CACHE_HOME/STATE_HOME still pointed
+        # under the host's /root, and git config, CLI app data and
+        # caches landed outside the owner's persistent home (or failed
+        # on permissions). Rebase only values rooted at the host home
+        # we just replaced — an XDG dir pointing anywhere else is an
+        # explicit choice and passes through. XDG_RUNTIME_DIR is NOT
+        # rebased: it names the live session's sockets (Wayland,
+        # PipeWire), which exist only at the real path.
+        if host_home and host_home != home:
+            for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME",
+                        "XDG_CACHE_HOME", "XDG_STATE_HOME"):
+                value = env.get(key)
+                if value and (value == host_home
+                              or value.startswith(host_home + "/")):
+                    env[key] = home + value[len(host_home):]
     if env.get("TERM") in (None, "", "dumb"):
         env["TERM"] = "xterm-256color"
     if not env.get("LANG"):
@@ -882,14 +1080,24 @@ def run_owner_terminal(command, *, cwd=None, timeout_seconds=30,
     final_cwd = cwd_bytes.decode("utf-8", "replace").strip()
     result = {
         "schema": "ordax.owner-terminal-result/1",
-        "stdout": bytes(tails[proc.stdout]).decode("utf-8", "replace"),
-        "stderr": bytes(tails[proc.stderr]).decode("utf-8", "replace"),
+        "stdout": _terminal_result_stream(
+            bytes(tails[proc.stdout]), totals[proc.stdout]),
+        "stderr": _terminal_result_stream(
+            bytes(tails[proc.stderr]), totals[proc.stderr]),
         "exitCode": 124 if timed_out else 130 if interrupted else returncode,
         "cwd": final_cwd if final_cwd and Path(final_cwd).is_dir() else workdir,
         "truncated": any(
             total > _TERMINAL_OUTPUT_LIMIT for total in totals.values()),
         "timedOut": timed_out,
     }
+    if not timed_out and not interrupted:
+        # A command killed by a signal is reported in shell convention:
+        # exitCode is 128 + signum and ``signal`` names the signal; a
+        # normal exit carries no ``signal``.
+        signal_name = _terminal_signal_name(returncode)
+        if signal_name is not None:
+            result["exitCode"] = 128 - returncode
+            result["signal"] = signal_name
     if interrupted:
         result["interrupted"] = True
     if timed_out:
@@ -1182,6 +1390,12 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
     if destination_root.is_symlink():
         raise LocalInstallError("local-install-root-symlink", 403)
     destination_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # Recover any install a crash or power loss interrupted before this
+    # mutation runs: the destination is the commit point, so a dead
+    # process's stranded .previous goes back when the swap never
+    # committed, and its staging/previous leftovers are reclaimed when
+    # it did. Shared with the URL install path (owner_local_apps).
+    reap_interrupted_installs(install_root)
     # mkdir's mode is ignored when the root already exists (and is
     # umask-masked when it does not): installed apps are owner-only
     # (every entry inside is tightened to 0700/0600 below), so tighten
@@ -1193,7 +1407,12 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
     except OwnerLocalAppError as exc:
         raise LocalInstallError(exc.reason, exc.status) from None
     destination = destination_root / app_id
-    staging = destination_root / f".{app_id}.tmp.{secrets.token_hex(8)}"
+    # The transient names carry the owning pid, in the same
+    # .{appId}.tmp.{pid}.{token} / .{appId}.previous.{pid}.{token}
+    # shape the URL install writes, so reap_interrupted_installs can
+    # tell a dead process's leftovers from an install still in flight.
+    install_token = f"{os.getpid()}.{secrets.token_hex(4)}"
+    staging = destination_root / f".{app_id}.tmp.{install_token}"
     import shutil
 
     try:
@@ -1235,7 +1454,7 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
             encoding="utf-8",
         )
         os.chmod(receipt_path, 0o600)
-        previous = destination_root / f".{app_id}.previous.{secrets.token_hex(8)}"
+        previous = destination_root / f".{app_id}.previous.{install_token}"
         # Same per-app lock as URL install/uninstall: the swap must not
         # interleave with a removal or reinstall of this app.
         with local_app_mutation_lock(install_root, app_id):
@@ -3373,6 +3592,53 @@ def decode_wpa_ssid_line(line: str) -> str | None:
     return decoded if valid_wifi_ssid(decoded) else None
 
 
+def decode_iw_ssid(raw: str) -> str | None:
+    r"""Decode an SSID exactly as iw prints it.
+
+    iw escapes every non-printable byte (and the backslash itself) as
+    \xNN, so an accented SSID arrives as e.g. "Casa Jo\xc3\xa3o".
+    Treating that text as the SSID derives the PSK for a network that
+    does not exist and authentication can never succeed. Decode the
+    escapes back to bytes, then require valid UTF-8; a literal
+    backslash in the real SSID is itself escaped by iw (\x5c), so
+    the encoding is unambiguous.
+    """
+    encoded = bytearray()
+    index = 0
+    while index < len(raw):
+        if (
+            raw[index] == "\\"
+            and index + 3 < len(raw)
+            and raw[index + 1] == "x"
+            and all(character in "0123456789abcdefABCDEF" for character in raw[index + 2 : index + 4])
+        ):
+            encoded.append(int(raw[index + 2 : index + 4], 16))
+            index += 4
+            continue
+        encoded.extend(raw[index].encode("utf-8"))
+        index += 1
+    try:
+        decoded = bytes(encoded).decode("utf-8")
+    except UnicodeError:
+        return None
+    return decoded if valid_wifi_ssid(decoded) else None
+
+
+def _iw_ssid_value(raw_line: str) -> str | None:
+    """SSID value of an iw line, preserving edge spaces of the SSID.
+
+    Only the single separator space after "SSID:" is removed; a plain
+    strip() would corrupt SSIDs that begin or end with a space.
+    """
+    line = raw_line.lstrip()
+    if not line.startswith("SSID:"):
+        return None
+    value = line[5:]
+    if value.startswith(" "):
+        value = value[1:]
+    return decode_iw_ssid(value)
+
+
 def parse_iw_link(text: str) -> str | None:
     return parse_iw_link_info(text)[0]
 
@@ -3394,8 +3660,7 @@ def parse_iw_link_info(text: str) -> tuple[str | None, str | None, int | None]:
             if re.fullmatch(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}", candidate):
                 bssid = candidate
         elif line.startswith("SSID:"):
-            candidate = line[5:].strip()
-            ssid = candidate if valid_wifi_ssid(candidate) else None
+            ssid = _iw_ssid_value(raw_line)
         elif line.startswith("signal:"):
             raw_signal = line[7:].strip().split(" ", 1)[0]
             try:
@@ -3429,8 +3694,8 @@ def parse_iw_scan(text: str, *, current_ssid: str | None, saved_ssid: str | None
                 if re.fullmatch(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}", candidate):
                     bssid = candidate
             elif line.startswith("SSID:"):
-                candidate = line[5:].strip()
-                if valid_wifi_ssid(candidate):
+                candidate = _iw_ssid_value(raw_line)
+                if candidate is not None:
                     ssid = candidate
             elif line.startswith("signal:"):
                 raw_signal = line[7:].strip().split(" ", 1)[0]
@@ -7203,6 +7468,31 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 elif parsed_path == TERMINAL_PATH:
                     if payload.get("action") == "cancel":
                         self._write_json(200, cancel_owner_terminal(payload.get("commandId")))
+                    elif payload.get("action") == "cwd":
+                        # Prompt query: report where the terminal
+                        # session currently is WITHOUT running a
+                        # command, so a (re)opened terminal window can
+                        # show the real session directory in its
+                        # prompt. A stored directory that vanished
+                        # honestly falls back to the state root.
+                        session_cwd = getattr(
+                            self.server, "owner_terminal_cwd", None)
+                        self._write_json(200, {
+                            "ok": True,
+                            "cwd": str(session_cwd) if session_cwd
+                            and Path(session_cwd).is_dir()
+                            else str(_owner_state_root(self.server)),
+                        })
+                    elif payload.get("action") == "list":
+                        # Tab completion lists the directory the next
+                        # command would see: relative paths resolve
+                        # against the session cwd.
+                        session_cwd = getattr(
+                            self.server, "owner_terminal_cwd", None)
+                        if not session_cwd or not Path(session_cwd).is_dir():
+                            session_cwd = _owner_state_root(self.server)
+                        self._write_json(200, list_owner_terminal_directory(
+                            payload.get("path"), cwd=session_cwd))
                     else:
                         # Session cwd persists across commands (cd sticks),
                         # starting at the owner state root.
@@ -7249,6 +7539,8 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         self._write_json(200, routines_delete(state_root, payload.get("id")))
                     elif action == "run-due":
                         self._write_json(200, routines_run_due(state_root, speak_fn=voice_speak, backup_fn=_routines_backup))
+                    elif action == "history":
+                        self._write_json(200, routines_history(state_root, limit=payload.get("limit"), routine_id=payload.get("id")))
                     else:
                         self._write_json(400, {"ok": False, "reason": "routines-action-invalid"})
                 else:

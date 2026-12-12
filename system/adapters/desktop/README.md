@@ -45,6 +45,8 @@ Every capability must declare whether it is:
 
 The OS-side Windows Store transport is owned by this adapter (`verified-store-catalog-host.mjs`, `store-lifecycle-host.mjs` and `store-artifact-transport.mjs`) and consumes the canonical [Store services and verified projection](../../services/apps/README.md). It reuses the signed catalog, generated package policy and runtime-component lifecycle; it must not become a second Store, catalog, updater or installation authority. The Windows host/shell/package delivery remains owned by `ordaxsystems/ordax-os/desktop`.
 
+Catalog transients in the Store root (remote envelope candidates, watermark candidates and verifier scratch directories) are normally removed by the creating read, but a crash or power loss strands them; every catalog read and watermark session first reaps scratch older than 120 s, which no live read can still own. The watermark lock directory is not scratch and is never reaped: interrupted locks still fail closed for explicit operator recovery.
+
 ## Physical-media boundary
 
 Creator and its physical writer were retired under ADR-032. This adapter does not ship a USB writer, installer, raw-disk API or media-preparation flow. The future complete-image + external-tool direction is documented in `docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md`; it is not implemented or ready for distribution.

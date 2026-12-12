@@ -7,7 +7,9 @@ from functools import partial
 import hashlib
 import importlib
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -213,6 +215,107 @@ class OwnerDirectHostTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(
             payload["reason"], "local-install-source-contains-symlink")
+
+    # -- interrupted checkout install recovery ------------------------------
+
+    def dead_pid(self) -> int:
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        return child.pid
+
+    def install_checkout_notes(self) -> dict:
+        return host.install_local_app(
+            {
+                "appId": "notes",
+                "source": "checkout:system/apps/notes",
+                "warningAcknowledged": True,
+            },
+            install_root=str(self.slots),
+            checkout_roots=(str(self.checkout),),
+            state_roots=(str(self.state),),
+        )
+
+    def stranded(self, name: str, content: str = "<h1>notes v1</h1>") -> Path:
+        local = self.slots / "local"
+        local.mkdir(parents=True, exist_ok=True)
+        entry = local / name
+        entry.mkdir()
+        (entry / "index.html").write_text(content, encoding="utf-8")
+        return entry
+
+    def test_checkout_install_restores_previous_stranded_by_dead_process(self):
+        dead = self.dead_pid()
+        previous = self.stranded(f".notes.previous.{dead}.aabbccdd")
+        (previous / ".ordax-local-install.json").write_text(
+            json.dumps({
+                "schema": "ordax.store-local-install/1",
+                "appId": "notes",
+            }) + "\n",
+            encoding="utf-8",
+        )
+        staging = self.stranded(f".notes.tmp.{dead}.ab12cd34", "partial")
+        other = self.checkout / "system" / "apps" / "calc"
+        other.mkdir(parents=True)
+        (other / "index.html").write_text("<h1>calc</h1>", encoding="utf-8")
+
+        result = host.install_local_app(
+            {
+                "appId": "calc",
+                "source": "checkout:system/apps/calc",
+                "warningAcknowledged": True,
+            },
+            install_root=str(self.slots),
+            checkout_roots=(str(self.checkout),),
+            state_roots=(str(self.state),),
+        )
+
+        self.assertEqual(result["state"], "installed")
+        restored = self.slots / "local" / "notes"
+        self.assertEqual(
+            (restored / "index.html").read_text(encoding="utf-8"),
+            "<h1>notes v1</h1>",
+        )
+        self.assertFalse(previous.exists())
+        self.assertFalse(staging.exists())
+
+    def test_checkout_install_reclaims_leftovers_when_swap_committed(self):
+        self.install_checkout_notes()
+        dead = self.dead_pid()
+        previous = self.stranded(f".notes.previous.{dead}.aabbccdd")
+
+        self.install_checkout_notes()
+
+        self.assertFalse(previous.exists())
+        self.assertEqual(
+            (self.slots / "local" / "notes" / "index.html").read_text(
+                encoding="utf-8"),
+            "<h1>notes</h1>",
+        )
+        self.assertEqual(
+            [entry.name for entry in (self.slots / "local").iterdir()],
+            ["notes"],
+        )
+
+    def test_checkout_install_never_touches_live_process_leftovers(self):
+        live = os.getpid()
+        previous = self.stranded(f".notes.previous.{live}.aabbccdd")
+
+        self.install_checkout_notes()
+
+        self.assertTrue(previous.exists())
+        self.assertEqual(
+            (previous / "index.html").read_text(encoding="utf-8"),
+            "<h1>notes v1</h1>",
+        )
+
+    def test_checkout_install_transient_names_carry_owning_pid(self):
+        source = Path(host.__file__).read_text(encoding="utf-8")
+        install_body = source[source.index("def install_local_app("):]
+        install_body = install_body[:install_body.index("\ndef ", 1)]
+        self.assertIn("reap_interrupted_installs(install_root)", install_body)
+        self.assertIn('f"{os.getpid()}.{secrets.token_hex(4)}"', install_body)
+        self.assertIn('f".{app_id}.tmp.{install_token}"', install_body)
+        self.assertIn('f".{app_id}.previous.{install_token}"', install_body)
 
     def test_warning_acknowledgement_required(self) -> None:
         status, payload = self.post({

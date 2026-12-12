@@ -5,7 +5,11 @@ under ``<state>/ordax/apps-data`` on the owner's stick and works offline.
 Honesty rules: mail "send" without an SMTP config queues locally and says
 so (never fakes delivery); chat messages are stored locally (no network
 protocol is claimed); media/photos scan only directories the owner points
-at (defaults inside the state root). Writes are atomic (tmp+rename, 0600).
+at (defaults inside the state root). A video item also carries the WebVTT
+sidecar files paired with it on disk (``aula.vtt`` / ``aula.pt-BR.vtt``
+next to ``aula.mp4``) under ``captions`` — only WebVTT, the one timed-text
+format a browser track element can load; other sidecar formats are not
+advertised as playable text. Writes are atomic (tmp+rename, 0600).
 """
 from __future__ import annotations
 
@@ -22,6 +26,7 @@ import smtplib
 import subprocess
 import threading
 import time
+import unicodedata
 import uuid
 from email import policy
 from email.message import EmailMessage
@@ -33,6 +38,14 @@ from pathlib import Path
 SCHEMA = "ordax.owner-apps/1"
 MAX_TEXT = 262144
 MAX_IMAGE_BYTES = 16 * 1024 * 1024
+MAX_CSV_BYTES = 2 * 1024 * 1024
+# A numeric cell shares the text cell's size bound, counted in decimal
+# digits: an integer past it is rejected by _validate_rows like any other
+# over-limit cell. The bound also keeps every stored integer safely under
+# CPython's int<->str conversion cap (4300 digits), past which int() and
+# json.dumps raise a bare ValueError instead of the named store error.
+MAX_CELL_DIGITS = 4096
+_MAX_CELL_INT = 10 ** MAX_CELL_DIGITS
 AUDIO_EXTS = {".mp3", ".ogg", ".opus", ".wav", ".flac", ".m4a", ".aac"}
 VIDEO_EXTS = {".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg",
@@ -41,7 +54,15 @@ MAX_SCAN_ENTRIES = 20000
 THUMB_MAX_EDGE = 320
 THUMB_TIMEOUT_SECONDS = 20
 MAX_THUMB_CACHE = 1024
+CAPTION_EXTS = {".vtt"}
+_CAPTION_LANG_RE = re.compile(r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$")
 _ID_RE = re.compile(r"^[a-f0-9]{32}$")
+# A plain signed decimal, in either decimal separator the sheet editor
+# accepts ("." canonical, "," pt-BR), including the pt-BR thousands-grouped
+# form ("-1.234,56") the import grammar below already reads as a number.
+# Text cells that match stay unprefixed in CSV export; anything else
+# starting with "-" is treated as a formula.
+_CSV_NUMBER_RE = re.compile(r"^-(?:\d+(?:[.,]\d+)?|\d{1,3}(?:\.\d{3})+,\d+)$")
 
 
 def _ffmpeg_bin():
@@ -89,6 +110,13 @@ def _html_to_text(raw):
     except Exception:
         return raw
     return "\n".join(parser.parts)
+# Import-side number grammar: integers and plain decimals only. Leading
+# zeros stay text ("007" is a code, not seven), and no exponent form, so a
+# CSV cell can never smuggle in inf/NaN through float().
+_CSV_INT_RE = re.compile(r"^-?(0|[1-9]\d*)$")
+_CSV_DEC_DOT_RE = re.compile(r"^-?(0|[1-9]\d*)\.\d+$")
+_CSV_DEC_COMMA_RE = re.compile(r"^-?(0|[1-9]\d*),\d+$")
+_CSV_DEC_COMMA_GROUPED_RE = re.compile(r"^-?\d{1,3}(\.\d{3})+,\d+$")
 
 
 class OwnerAppsError(ValueError):
@@ -106,6 +134,71 @@ def _new_id():
     return uuid.uuid4().hex
 
 
+MAX_FILENAME_BYTES = 255
+_WINDOWS_DEVICE_STEMS = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)})
+
+
+def _export_filename(title, fmt):
+    """Derive an export filename the owner's filesystems can really store.
+
+    A document title may run to 512 characters, but a single filename
+    component is capped at 255 bytes on NTFS, exFAT (the stick) and ext4:
+    an uncapped derivation hands the browser a name the download cannot be
+    saved under. The stem is truncated in UTF-8 bytes, on a character
+    boundary, keeping the extension. Windows also reserves the device
+    stems CON/PRN/AUX/NUL/COM1-9/LPT1-9 with any extension, so a document
+    titled "CON" gets an underscore prefix instead of an uncreatable file.
+    """
+    base = re.sub(r"[^\w.-]+", "-", title).strip("-.") or "documento"
+    if not base.lower().endswith(f".{fmt}"):
+        base = f"{base}.{fmt}"
+    stem, _, ext = base.rpartition(".")
+    if stem.split(".")[0].upper() in _WINDOWS_DEVICE_STEMS:
+        stem = f"_{stem}"
+    budget = MAX_FILENAME_BYTES - len(ext.encode("utf-8")) - 1
+    if len(stem.encode("utf-8")) > budget:
+        stem = (stem.encode("utf-8")[:budget].decode("utf-8", errors="ignore")
+                .strip("-.") or "documento")
+    return f"{stem}.{ext}"
+
+
+_BIDI_CONTROLS = frozenset(
+    chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A)))
+
+
+def _has_visible_char(value):
+    """Visible = a letter, number, punctuation or symbol character.
+
+    Zero-width spaces, combining marks on their own, BOMs and soft hyphens
+    render as nothing: a required single-line field (a chat or document
+    title, a playlist or photo name, a mail recipient) holding only those
+    is an entry the owner can neither read, tell apart nor search for.
+    Format characters inside a visible value (ZWJ in emoji, ZWNJ) are
+    legitimate and stay untouched.
+    """
+    return any(unicodedata.category(ch).startswith(("L", "N", "P", "S"))
+               for ch in value)
+
+
+# Letters Unicode does not decompose: the typed form (what the owner can
+# produce on the on-screen keyboard) must find the stored form. Same table
+# as the Surface search rule (search-match.mjs) and the notes/tasks fold.
+_SEARCH_FOLD_EXPANSIONS = {
+    "ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d",
+    "ð": "d", "þ": "th", "ŋ": "n", "ħ": "h", "ŧ": "t", "ı": "i",
+}
+
+
+def _fold_search(text):
+    """Case/accent-insensitive fold: 'Reunião' and 'reuniao' fold equal."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return "".join(_SEARCH_FOLD_EXPANSIONS.get(ch, ch) for ch in stripped)
+
+
 def _clean_text(value, *, limit=MAX_TEXT, required=False, field="text"):
     if value is None:
         value = ""
@@ -114,6 +207,15 @@ def _clean_text(value, *, limit=MAX_TEXT, required=False, field="text"):
     value = value.strip() if limit <= 4096 else value
     if required and not value.strip():
         raise OwnerAppsError(f"{field}-required")
+    if required and limit <= 4096:
+        # Single-line identity fields only (multi-line bodies keep the
+        # plain required rule above): a bidi override/isolate in the value
+        # the UI uses as the entry's identity is display spoofing, and a
+        # value with no visible character is a blank entry in practice.
+        if any(ch in _BIDI_CONTROLS for ch in value):
+            raise OwnerAppsError(f"{field}-invalid")
+        if not _has_visible_char(value):
+            raise OwnerAppsError(f"{field}-required")
     return value
 
 
@@ -126,6 +228,40 @@ def _mutating(fn):
     return wrapper
 
 
+def _single_line(value):
+    """Collapse every whitespace run (incl. newlines) into one space.
+
+    A document title is a single-line value: wherever an export renders it
+    as a heading/title line (Markdown ``# ...``, the txt first line), an
+    embedded newline would otherwise break out of that line — in Markdown
+    it even injects a fake extra heading into the exported file. Only the
+    rendering flattens; the stored title is never rewritten.
+    """
+    return " ".join(str(value).split())
+
+
+def _playlist_title_displayable(name):
+    """A stored playlist title the owner can actually read on screen.
+
+    The write side (``_clean_text``) only guards new saves; a playlist
+    written by an older writer, a partial write or a manual edit can carry
+    a title that is not a string, holds no visible character (zero-width
+    spaces, lone combining marks, a BOM, a soft hyphen — it renders blank,
+    indistinguishable from its siblings and unsearchable) or carries a
+    bidi override/isolate, which inverts or hides the rest of the title
+    the UI uses as the entry's identity. Format characters inside a
+    visible title (ZWJ in emoji, ZWNJ) are legitimate and stay untouched.
+    """
+    import unicodedata
+    if not isinstance(name, str):
+        return False
+    if any(0x202A <= ord(ch) <= 0x202E or 0x2066 <= ord(ch) <= 0x2069
+           for ch in name):
+        return False
+    return any(unicodedata.category(ch).startswith(("L", "N", "P", "S"))
+               for ch in name)
+
+
 class OwnerApps:
     """Local-first store + operations for the five owner apps."""
 
@@ -136,6 +272,7 @@ class OwnerApps:
             Path(state_root) / "media",
         ]
         self._thumb_runner = thumb_runner or _default_thumb_runner
+        self._thumb_runner_custom = thumb_runner is not None
 
     # -- storage ---------------------------------------------------------
     def _path(self, name):
@@ -199,12 +336,22 @@ class OwnerApps:
     def mail_list(self, folder="inbox", query=""):
         if folder not in {"inbox", "drafts", "sent", "outbox", "trash"}:
             raise OwnerAppsError("mail-folder-invalid")
-        query = _clean_text(query, limit=512, field="query").lower()
+        query = _clean_text(query, limit=512, field="query")
         items = [m for m in self._load("mail", []) if m.get("folder") == folder]
-        if query:
-            items = [m for m in items if query in json.dumps(m, ensure_ascii=False).lower()]
+        total = len(items)
+        tokens = _fold_search(query).split()
+        if tokens:
+            def matches(m):
+                # Only the fields the owner reads (sender, recipient,
+                # subject, body) — never the raw record: field names,
+                # folder and boolean flags are not message content.
+                haystack = _fold_search("\n".join(
+                    m.get(k) if isinstance(m.get(k), str) else ""
+                    for k in ("from", "to", "subject", "body")))
+                return all(token in haystack for token in tokens)
+            items = [m for m in items if matches(m)]
         items.sort(key=lambda m: m.get("createdAt", 0), reverse=True)
-        return {"schema": SCHEMA, "folder": folder,
+        return {"schema": SCHEMA, "folder": folder, "total": total,
                 "messages": [{k: v for k, v in m.items() if k != "body"} | {"preview": (m.get("body") or "")[:160]} for m in items]}
 
     def mail_get(self, message_id):
@@ -501,6 +648,31 @@ class OwnerApps:
         """
         return hashlib.sha256(f"{stat.st_dev}:{stat.st_ino}".encode()).hexdigest()[:32]
 
+    @staticmethod
+    def _caption_sidecars(caption_paths):
+        """Index WebVTT sidecars by (directory, video stem).
+
+        ``aula.vtt`` pairs with ``aula.mp4`` with language ``und`` (the
+        file names no language); ``aula.pt-BR.vtt`` pairs with language
+        ``pt-BR``. A dotted suffix that is not a plausible language tag
+        (``aula.final.vtt``) pairs with nothing instead of inventing one.
+        """
+        index = {}
+        for path in caption_paths:
+            stem = path.name[: -len(path.suffix)]
+            base, dot, lang = stem.partition(".")
+            if dot:
+                if not _CAPTION_LANG_RE.match(lang):
+                    continue
+            else:
+                base, lang = stem, "und"
+            entry = {"name": path.name, "path": str(path),
+                     "language": lang, "label": lang}
+            index.setdefault((str(path.parent), base), []).append(entry)
+        for entries in index.values():
+            entries.sort(key=lambda e: e["language"])
+        return index
+
     def _scan(self, exts, *, limit=2000, query=""):
         """Scan media roots newest-first.
 
@@ -513,6 +685,7 @@ class OwnerApps:
         silent, and the newest items win the limit.
         """
         found = []
+        caption_paths = []
         seen = set()
         seen_roots = set()
         scanned = 0
@@ -534,7 +707,13 @@ class OwnerApps:
                     rel = path.relative_to(resolved_root)
                     if any(part.startswith(".") for part in rel.parts):
                         continue
-                    if path.is_symlink() or path.suffix.lower() not in exts:
+                    if path.is_symlink():
+                        continue
+                    if path.suffix.lower() in CAPTION_EXTS:
+                        if path.is_file():
+                            caption_paths.append(path)
+                        continue
+                    if path.suffix.lower() not in exts:
                         continue
                     if query and query not in path.name.lower():
                         continue
@@ -545,28 +724,130 @@ class OwnerApps:
                     if key in seen:
                         continue
                     seen.add(key)
+                    folder = path.parent.relative_to(resolved_root).as_posix()
                     found.append({"id": self._scan_item_id(stat),
                                   "name": path.name, "path": str(path),
+                                  "folder": "" if folder == "." else folder,
                                   "size": stat.st_size, "modifiedAt": int(stat.st_mtime),
                                   "kind": ("audio" if path.suffix.lower() in AUDIO_EXTS else
                                            "video" if path.suffix.lower() in VIDEO_EXTS else "image")})
                 except OSError:
                     continue
-            if capped:
-                break
+        if caption_paths:
+            sidecars = self._caption_sidecars(caption_paths)
+            for item in found:
+                if item["kind"] != "video":
+                    continue
+                video = Path(item["path"])
+                paired = sidecars.get((str(video.parent), video.stem))
+                if paired:
+                    item["captions"] = paired
         found.sort(key=lambda i: (-i["modifiedAt"], i["name"].lower(), i["path"]))
         return found[:limit], len(found), capped or len(found) > limit
+
+    @staticmethod
+    def _scan_search_text(item):
+        """Name + folder under the media root, folded for search.
+
+        Media files and camera photos often carry meaningless names
+        (track01, IMG_0001); the folder is where the meaning lives, so
+        it is searchable too — never the absolute path, whose root
+        components ('ordax', 'media', the state dir) would match every
+        item. One helper serves both media and photos.
+        """
+        return _fold_search(f"{item.get('folder') or ''} {item.get('name') or ''}")
+
+    def _load_playlists(self):
+        """Load the stored playlists, sanitized at the store boundary.
+
+        ``_load`` only checks the top-level type, so a partial write, a
+        manual edit or an older writer could leave entries that are not
+        dicts, have no usable ``id`` or carry a non-list/mixed
+        ``itemIds``. Every consumer assumes dict entries with a string
+        ``id`` and a list-of-strings ``itemIds`` — one bad entry used to
+        crash ``playlist_save``/``playlist_delete`` and leak raw garbage
+        into the media view. Only well-formed entries survive here
+        (first occurrence wins on a duplicated id; ``itemIds`` keeps
+        only string ids, deduplicated, order preserved); the drop is
+        counted and reported by ``media_list`` instead of vanishing
+        silently, and the next save persists only the sanitized list.
+        The title is part of being well-formed: an entry whose ``name``
+        is not a string, holds no visible character or carries a bidi
+        control is dropped and counted too — coercing it to ``""`` would
+        leak a blank playlist the owner can neither read, tell apart
+        nor search for.
+        """
+        # Read the raw store directly: _load quarantines a list whose
+        # entries are not all dicts, which is exactly the malformed shape
+        # this loader exists to sanitize entry by entry (same pattern as
+        # _load_chat).
+        try:
+            raw_entries = json.loads(self._path("playlists").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw_entries = []
+        if not isinstance(raw_entries, list):
+            raw_entries = []
+        if raw_entries and not any(isinstance(e, dict) for e in raw_entries):
+            # Nothing salvageable: same contract as _load — quarantine
+            # the original bytes for recovery instead of silently resetting.
+            try:
+                path = self._path("playlists")
+                os.replace(path, path.with_name(
+                    f"playlists.corrupt-{_now()}-{uuid.uuid4().hex[:8]}.json"))
+            except OSError:
+                pass
+            return [], len(raw_entries)
+        playlists, dropped, seen = [], 0, set()
+        for entry in raw_entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) \
+                    or not entry["id"] or entry["id"] in seen:
+                dropped += 1
+                continue
+            seen.add(entry["id"])
+            clean = dict(entry)
+            if not _playlist_title_displayable(clean.get("name")):
+                dropped += 1
+                continue
+            raw_items = clean.get("itemIds")
+            if not isinstance(raw_items, list):
+                raw_items = []
+            clean["itemIds"] = list(dict.fromkeys(
+                i for i in raw_items if isinstance(i, str)))
+            playlists.append(clean)
+        return playlists, dropped
 
     def media_list(self, kind="all", query=""):
         if kind not in {"all", "audio", "video"}:
             raise OwnerAppsError("media-kind-invalid")
         exts = AUDIO_EXTS | VIDEO_EXTS if kind == "all" else AUDIO_EXTS if kind == "audio" else VIDEO_EXTS
-        query = _clean_text(query, limit=512, field="query").lower()
-        items, total, truncated = self._scan(exts, query=query)
-        playlists = self._load("playlists", [])
-        return {"schema": SCHEMA, "items": items, "total": total, "truncated": truncated,
-                "playlists": playlists,
-                "roots": [str(r) for r in self.media_roots]}
+        query = _clean_text(query, limit=512, field="query")
+        items, total, truncated = self._scan(exts)
+        scanned = items
+        tokens = _fold_search(query).split()
+        if tokens:
+            items = [i for i in items
+                     if all(token in self._scan_search_text(i) for token in tokens)]
+        playlists, dropped = self._load_playlists()
+        playlists_total = len(playlists)
+        if tokens:
+            names_by_id = {i["id"]: i["name"] for i in scanned}
+
+            def playlist_matches(playlist):
+                parts = [playlist.get("name") if isinstance(playlist.get("name"), str) else ""]
+                item_ids = playlist.get("itemIds")
+                if isinstance(item_ids, list):
+                    parts.extend(names_by_id.get(i, "") for i in item_ids
+                                 if isinstance(i, str))
+                haystack = _fold_search(" ".join(parts))
+                return all(token in haystack for token in tokens)
+
+            playlists = [pl for pl in playlists if playlist_matches(pl)]
+        result = {"schema": SCHEMA, "items": items, "total": total, "truncated": truncated,
+                  "playlists": playlists, "playlistsTotal": playlists_total,
+                  "roots": [str(r) for r in self.media_roots]}
+        if dropped:
+            result["playlistsInvalid"] = dropped
+        return result
 
     @_mutating
     def playlist_save(self, name, item_ids, *, playlist_id=None):
@@ -574,7 +855,7 @@ class OwnerApps:
                 or not all(isinstance(i, str) and _ID_RE.match(i) for i in item_ids)):
             raise OwnerAppsError("playlist-items-invalid")
         item_ids = list(dict.fromkeys(item_ids))
-        playlists = self._load("playlists", [])
+        playlists, _dropped = self._load_playlists()
         playlist = next((p for p in playlists if p.get("id") == playlist_id), None)
         if playlist is None:
             playlist = {"id": _new_id(), "createdAt": _now()}
@@ -586,7 +867,7 @@ class OwnerApps:
 
     @_mutating
     def playlist_delete(self, playlist_id):
-        playlists = self._load("playlists", [])
+        playlists, _dropped = self._load_playlists()
         kept = [p for p in playlists if p.get("id") != playlist_id]
         if len(kept) == len(playlists):
             raise OwnerAppsError("playlist-not-found", 404)
@@ -594,8 +875,12 @@ class OwnerApps:
         return {"schema": SCHEMA, "deleted": playlist_id}
 
     def photos_list(self, query=""):
-        query = _clean_text(query, limit=512, field="query").lower()
-        items, total, truncated = self._scan(IMAGE_EXTS, query=query)
+        query = _clean_text(query, limit=512, field="query")
+        items, total, truncated = self._scan(IMAGE_EXTS)
+        tokens = _fold_search(query).split()
+        if tokens:
+            items = [i for i in items
+                     if all(token in self._scan_search_text(i) for token in tokens)]
         return {"schema": SCHEMA, "items": items, "total": total, "truncated": truncated,
                 "roots": [str(r) for r in self.media_roots]}
 
@@ -627,7 +912,9 @@ class OwnerApps:
         cached = cache_dir / f"{key}.jpg"
         if cached.is_file() and cached.stat().st_size > 0:
             return cached
-        ffmpeg = _ffmpeg_bin()
+        # An injected runner owns the binary choice (tests, alternate
+        # hosts); only the default runner needs ffmpeg on PATH.
+        ffmpeg = _ffmpeg_bin() or ("ffmpeg" if self._thumb_runner_custom else None)
         if not ffmpeg:
             raise OwnerAppsError("photo-thumbnail-unavailable", 503)
         cache_dir.mkdir(parents=True, exist_ok=True)
@@ -724,6 +1011,9 @@ class OwnerApps:
                         # (the browser's JSON.parse included) reject, taking
                         # the whole documents store/response down with them.
                         raise OwnerAppsError("document-rows-invalid")
+                    if (isinstance(cell, int) and not isinstance(cell, bool)
+                            and abs(cell) >= _MAX_CELL_INT):
+                        raise OwnerAppsError("document-rows-invalid")
                     out.append(cell)
                 elif isinstance(cell, str) and len(cell) <= 4096:
                     out.append(cell)
@@ -742,10 +1032,21 @@ class OwnerApps:
         for slide in slides:
             if not isinstance(slide, dict):
                 raise OwnerAppsError("document-slides-invalid")
-            clean.append({
-                "title": _clean_text(slide.get("title", ""), limit=512, field="slide-title"),
-                "body": _clean_text(slide.get("body", ""), limit=16384, field="slide-body"),
-            })
+            title = _clean_text(slide.get("title", ""), limit=512, field="slide-title")
+            body = _clean_text(slide.get("body", ""), limit=16384, field="slide-body")
+            # The editor grammar is one title line per slide and a blank
+            # line as the slide separator, and every other consumer agrees
+            # (Markdown "## title", HTML <h2>): a title containing a line
+            # break, or a body containing a blank line or starting with
+            # one, cannot be represented — opening the deck in the editor
+            # and saving it untouched would silently split the slide and
+            # truncate the title. Reject those shapes here, at the write
+            # SSOT, instead of storing data the system itself corrupts.
+            if "\n" in title or "\r" in title:
+                raise OwnerAppsError("slide-title-invalid")
+            if body.startswith(("\n", "\r")) or re.search(r"\n[ \t\r]*\n", body):
+                raise OwnerAppsError("slide-body-invalid")
+            clean.append({"title": title, "body": body})
         return clean
 
     @staticmethod
@@ -771,11 +1072,43 @@ class OwnerApps:
                           "body": body if isinstance(body, str) else ""})
         return clean
 
+    @staticmethod
+    def _slide_body_html(body, escape):
+        """Render one slide body as HTML paragraphs. The slides grammar
+        has no blank-line paragraph separator on the write path (the
+        write SSOT rejects bodies containing one), so the old
+        split("\\n\\n") could never split a valid body: every line
+        landed in a single <p> with raw newlines, which HTML rendering
+        collapses to spaces — the slide's lines merged into one run of
+        text — and an empty body still produced a phantom <p></p>.
+        Lines are the unit here: consecutive non-blank lines form one
+        paragraph joined by <br>, blank lines (only reachable from
+        stored malformed bodies) separate paragraphs, and an empty
+        body renders no paragraph at all."""
+        paragraphs = []
+        current = []
+        for raw in body.split("\n"):
+            line = raw.rstrip("\r")
+            if line.strip():
+                current.append(line)
+            elif current:
+                paragraphs.append(current)
+                current = []
+        if current:
+            paragraphs.append(current)
+        return "".join(
+            "<p>" + "<br>".join(escape(line) for line in paragraph) + "</p>"
+            for paragraph in paragraphs)
+
     def docs_list(self, query=""):
-        query = _clean_text(query, limit=512, field="query").lower()
+        query = _clean_text(query, limit=512, field="query")
         docs = self._load("documents", [])
-        if query:
-            docs = [d for d in docs if query in json.dumps(d, ensure_ascii=False).lower()]
+        total = len(docs)
+        tokens = _fold_search(query).split()
+        if tokens:
+            docs = [d for d in docs if all(
+                token in _fold_search(json.dumps(d, ensure_ascii=False))
+                for token in tokens)]
         out = []
         for d in sorted(docs, key=lambda d: d.get("updatedAt", 0), reverse=True):
             kind = self._doc_kind(d)
@@ -792,7 +1125,7 @@ class OwnerApps:
                 preview = (d.get("body") or "")[:160]
             out.append({k: v for k, v in d.items() if k not in {"body", "rows", "slides"}}
                        | {"kind": kind, "words": words, "preview": preview})
-        return {"schema": SCHEMA, "documents": out}
+        return {"schema": SCHEMA, "total": total, "documents": out}
 
     def doc_get(self, doc_id):
         for d in self._load("documents", []):
@@ -836,10 +1169,156 @@ class OwnerApps:
         self._save("documents", kept)
         return {"schema": SCHEMA, "deleted": doc_id}
 
+    @staticmethod
+    def _text_body_html(body, escape):
+        # Paragraphs are separated by blank lines; a single line break inside
+        # a paragraph is a real line of the document, so it must survive as
+        # <br> (a raw "\n" inside <p> is collapsed to a space by HTML
+        # rendering and the lines run together). Blank runs at the edges or
+        # between paragraphs never become empty <p></p> phantoms, and an
+        # empty body yields no paragraph at all. splitlines() also makes
+        # CRLF bodies split on their paragraph breaks, which a plain
+        # split("\n\n") misses.
+        paragraphs, current = [], []
+        for line in (body or "").splitlines():
+            if line.strip():
+                current.append(line)
+            elif current:
+                paragraphs.append(current)
+                current = []
+        if current:
+            paragraphs.append(current)
+        return "".join(
+            "<p>" + "<br>".join(escape(line) for line in paragraph) + "</p>"
+            for paragraph in paragraphs)
+
+    @staticmethod
+    def _csv_safe_cell(cell):
+        """One CSV cell: None -> "", numbers pass through, text is checked
+        for spreadsheet formula injection.
+
+        The old inline check had three defects in one expression: an empty
+        string cell matched ``c[:1] in "=+@\\t\\r"`` (the empty string is a
+        substring of everything) and was exported as a lone apostrophe;
+        a formula hidden behind leading spaces/tabs (" =2+2") was not
+        neutralized even though spreadsheet imports trim that whitespace
+        and evaluate the formula; and the "is a number" guard for "-"
+        accepted only "." decimals, so a pt-BR text cell like "-3,5" was
+        corrupted into "'-3,5".
+        """
+        if cell is None:
+            return ""
+        if not isinstance(cell, str):
+            return cell
+        stripped = cell.lstrip(" \t")
+        if not stripped:
+            return cell
+        first = stripped[0]
+        if first in "=+@\r\n" or (first == "-" and not _CSV_NUMBER_RE.match(stripped)):
+            return "'" + cell
+        return cell
+
+    @staticmethod
+    def _csv_import_cell(text, *, decimal_comma):
+        """One imported CSV cell, the exact inverse of _csv_safe_cell.
+
+        Export is the only CSV producer the owner was given, but there was
+        no way back in: the sheet editor's textarea grammar (";" per line)
+        cannot read the system's own export ("," delimiter, quoted cells,
+        "'" formula neutralization), so re-importing an exported sheet
+        collapsed rows into single cells and kept the quotes and the
+        neutralization apostrophes as data. Import therefore undoes the
+        neutralization (one leading "'" whose remainder reads as a formula
+        is the exporter's mark, never data) and restores number types:
+        integers and plain decimals become numbers again, with the pt-BR
+        decimal comma (and "." thousands grouping) accepted whenever the
+        delimiter is not "," itself. Anything else stays text, untouched,
+        including an integer longer than MAX_CELL_DIGITS digits: int()
+        itself refuses digit strings past CPython's conversion cap with a
+        bare ValueError, so the store's named limit must be what rejects
+        it, not the conversion.
+        """
+        if text == "":
+            return ""
+        if text.startswith("'"):
+            body = text[1:]
+            stripped = body.lstrip(" \t")
+            if stripped and (stripped[0] in "=+@\r\n" or
+                             (stripped[0] == "-" and not _CSV_NUMBER_RE.match(stripped))):
+                text = body
+        if _CSV_INT_RE.match(text):
+            if len(text) - (1 if text.startswith("-") else 0) > MAX_CELL_DIGITS:
+                return text
+            return int(text)
+        if _CSV_DEC_DOT_RE.match(text):
+            value = float(text)
+            return value if math.isfinite(value) else text
+        if decimal_comma:
+            if _CSV_DEC_COMMA_GROUPED_RE.match(text):
+                value = float(text.replace(".", "").replace(",", "."))
+                return value if math.isfinite(value) else text
+            if _CSV_DEC_COMMA_RE.match(text):
+                value = float(text.replace(",", "."))
+                return value if math.isfinite(value) else text
+        return text
+
+    @staticmethod
+    def _csv_delimiter(text):
+        """Pick the delimiter by counting candidates outside quotes on the
+        first non-empty line; "," (the exporter's own) is the fallback."""
+        line = next((l for l in text.splitlines() if l.strip()), "")
+        counts = {",": 0, ";": 0, "\t": 0}
+        quoted = False
+        for ch in line:
+            if ch == '"':
+                quoted = not quoted
+            elif not quoted and ch in counts:
+                counts[ch] += 1
+        best = max(counts, key=lambda d: counts[d])
+        return best if counts[best] else ","
+
+    def doc_import_csv(self, title, data_base64):
+        """Create a sheet from CSV bytes (base64, like mail.import).
+
+        Bytes, not pre-decoded text, so the encoding call lives here:
+        UTF-8 (BOM stripped) first, Windows-1252 second — that is what
+        Excel on a pt-BR Windows writes, and decoding it as UTF-8 in the
+        UI would mangle every accented cell before the host ever saw it.
+        """
+        title = _clean_text(title, limit=512, required=True, field="title")
+        try:
+            raw = base64.b64decode(data_base64 or "", validate=True)
+        except (ValueError, TypeError):
+            raise OwnerAppsError("sheet-import-invalid")
+        if not raw or len(raw) > MAX_CSV_BYTES:
+            raise OwnerAppsError("sheet-import-invalid")
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            try:
+                text = raw.decode("cp1252")
+            except UnicodeDecodeError:
+                raise OwnerAppsError("sheet-import-invalid")
+        delimiter = self._csv_delimiter(text)
+        try:
+            parsed = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter))
+        except csv.Error:
+            raise OwnerAppsError("sheet-import-invalid")
+        rows = [row for row in parsed if row]
+        if not rows:
+            raise OwnerAppsError("sheet-import-empty")
+        decimal_comma = delimiter != ","
+        rows = [[self._csv_import_cell(c, decimal_comma=decimal_comma) for c in row]
+                for row in rows]
+        saved = self.doc_save(title, kind="sheet", rows=rows)
+        return saved | {"importedRows": len(rows),
+                        "importedColumns": max(len(r) for r in rows)}
+
     def doc_export(self, doc_id, fmt="md"):
         if fmt not in {"txt", "md", "html", "csv"}:
             raise OwnerAppsError("document-format-invalid")
         doc = self.doc_get(doc_id)["document"]
+        title = _single_line(doc["title"])
         kind = doc["kind"]
         if fmt == "csv" and kind != "sheet":
             raise OwnerAppsError("document-format-invalid")
@@ -850,21 +1329,17 @@ class OwnerApps:
                 buf = io.StringIO()
                 writer = csv.writer(buf)
                 for row in rows:
-                    # Neutralize spreadsheet formula injection from text cells.
-                    writer.writerow([
-                        ("'" + c) if isinstance(c, str) and c[:1] in "=+@\t\r" or
-                        (isinstance(c, str) and c.startswith("-") and not c[1:].replace(".", "", 1).isdigit())
-                        else "" if c is None else c for c in row])
+                    writer.writerow([self._csv_safe_cell(c) for c in row])
                 content = buf.getvalue()
             elif fmt == "html":
                 content = ("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\">"
-                           f"<title>{_html.escape(doc['title'])}</title><table>"
+                           f"<title>{_html.escape(title)}</title><table>"
                            + "".join("<tr>" + "".join(f"<td>{_html.escape('' if c is None else str(c))}</td>" for c in r) + "</tr>" for r in rows)
                            + "</table></html>")
             elif fmt == "md":
                 esc = lambda c: ("" if c is None else str(c)).replace("|", "\\|").replace("\n", " ")
                 width = max((len(r) for r in rows), default=0)
-                lines = [f"# {doc['title']}", ""]
+                lines = [f"# {title}", ""]
                 if width:
                     lines.append("| " + " | ".join(esc(c) for c in rows[0] + [None] * (width - len(rows[0]))) + " |")
                     lines.append("| " + " | ".join("---" for _ in range(width)) + " |")
@@ -877,32 +1352,31 @@ class OwnerApps:
             slides = self._slides_of(doc)
             if fmt == "html":
                 content = ("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\">"
-                           f"<title>{_html.escape(doc['title'])}</title>"
+                           f"<title>{_html.escape(title)}</title>"
                            + "".join(f"<section><h2>{_html.escape(s['title'])}</h2>"
-                                     + "".join(f"<p>{_html.escape(p)}</p>" for p in s["body"].split("\n\n"))
+                                     + self._slide_body_html(s["body"], _html.escape)
                                      + "</section>" for s in slides)
                            + "</html>")
             elif fmt == "md":
-                content = f"# {doc['title']}\n" + "".join(
+                content = f"# {title}\n" + "".join(
                     f"\n## {s['title']}\n\n{s['body']}\n" for s in slides)
             else:
-                content = doc["title"] + "\n" + "".join(
+                content = title + "\n" + "".join(
                     f"\n{s['title']}\n{s['body']}\n" for s in slides)
         else:
             body = doc.get("body") or ""
             if fmt == "html":
                 content = (f"<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\">"
-                           f"<title>{_html.escape(doc['title'])}</title>"
-                           f"<h1>{_html.escape(doc['title'])}</h1>"
-                           + "".join(f"<p>{_html.escape(p)}</p>" for p in body.split("\n\n"))
+                           f"<title>{_html.escape(title)}</title>"
+                           f"<h1>{_html.escape(title)}</h1>"
+                           + self._text_body_html(body, _html.escape)
                            + "</html>")
             elif fmt == "md":
-                content = f"# {doc['title']}\n\n{body}\n"
+                content = f"# {title}\n\n{body}\n"
             else:
-                content = f"{doc['title']}\n\n{body}\n"
+                content = f"{title}\n\n{body}\n"
         return {"schema": SCHEMA, "format": fmt,
-                "filename": (re.sub(r"[^\w.-]+", "-", doc["title"]).strip("-")
-                             or "documento") + f".{fmt}",
+                "filename": _export_filename(doc["title"], fmt),
                 "content": content}
 
     # -- dispatch --------------------------------------------------------
@@ -933,6 +1407,7 @@ class OwnerApps:
             "docs.save": lambda: self.doc_save(payload.get("title", ""), payload.get("body", ""), doc_id=payload.get("id"), kind=payload.get("kind", "text"), rows=payload.get("rows"), slides=payload.get("slides")),
             "docs.delete": lambda: self.doc_delete(payload.get("id")),
             "docs.export": lambda: self.doc_export(payload.get("id"), payload.get("format", "md")),
+            "docs.importCsv": lambda: self.doc_import_csv(payload.get("title", ""), payload.get("dataBase64", "")),
         }
         if action not in routes:
             raise OwnerAppsError("owner-apps-action-invalid")

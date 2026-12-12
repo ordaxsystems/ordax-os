@@ -82,6 +82,41 @@ class BaseUpdateActivateTests(unittest.TestCase):
                 activate.arm(esp, efivars, release_sha, "b")
             self.assertFalse((efivars / activate.VARIABLE_NAME).exists())
 
+    def test_candidate_in_active_slot_is_rejected_before_efi_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, efivars, release_sha = self.fixture(root)
+            slot_a = esp / "ordax" / "base" / "a"
+            slot_a.mkdir(parents=True)
+            (slot_a / "vmlinuz").write_bytes(b"known-good kernel")
+            (slot_a / "initrd.gz").write_bytes(b"known-good initramfs")
+            candidate = esp / "loader/entries/ordax-candidate+01-00.conf"
+            candidate.write_text(
+                "title OrdaX Candidate\n"
+                "linux /ordax/base/a/vmlinuz\n"
+                "initrd /ordax/base/a/initrd.gz\n"
+                f"options console=tty0 ordax.mode=normal ordax.base_slot=a ordax.base_candidate={release_sha}\n",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(activate.ActivateError, "active slot"):
+                activate.arm(esp, efivars, release_sha, "a")
+            self.assertFalse((efivars / activate.VARIABLE_NAME).exists())
+
+    def test_undeterminable_active_slot_fails_closed_before_efi_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, efivars, release_sha = self.fixture(root)
+            current = esp / "loader/entries/ordax.conf"
+            current.write_text(
+                "title OrdaX Current\nlinux /EFI/BOOT/BOOTX64.EFI\n",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(activate.ActivateError, "active slot"):
+                activate.arm(esp, efivars, release_sha, "b")
+            self.assertFalse((efivars / activate.VARIABLE_NAME).exists())
+
     def test_missing_candidate_artifact_fails_before_efi_write(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

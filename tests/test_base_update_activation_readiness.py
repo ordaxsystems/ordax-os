@@ -260,5 +260,162 @@ class DevelopmentActivationReadinessTests(unittest.TestCase):
         self.assertNotIn("power-request", fn)
 
 
+class DevelopmentActivationReadinessErrorContractTests(unittest.TestCase):
+    """activation_readiness() must only ever raise ActivationReadinessError.
+
+    The CLI translates only ActivationReadinessError; a raw neighbour error
+    (ESP preflight, ESP layout, physical stage hashing) used to escape as a
+    traceback instead of the named readiness failure.
+    """
+
+    def run_scenario(
+        self,
+        *,
+        mount_side_effect=None,
+        inspect_side_effect=None,
+        sha_side_effect=None,
+        record_side_effect=None,
+        active_slot="legacy",
+    ):
+        fixture_owner = DevelopmentActivationReadinessTests(
+            "test_exact_staged_candidate_becomes_readiness_evidence_not_authority"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidates, versions, staged, stage_result, manifest = (
+                fixture_owner.fixture(root)
+            )
+            layout = {
+                "layout": "legacy",
+                "stage_active_slot": active_slot,
+                "active_slot": "legacy",
+                "recovery_slot": "legacy",
+                "candidate_entry_present": True,
+                "candidate_slot": "b",
+                "candidate_release_sha": SOURCE,
+            }
+            sha_values = mock.Mock(
+                side_effect=sha_side_effect
+                if sha_side_effect is not None
+                else [
+                    manifest["kernel"]["sha256"],
+                    manifest["initramfs"]["sha256"],
+                ]
+            )
+            with (
+                mock.patch.object(
+                    readiness._readonly,
+                    "readonly_preflight",
+                    return_value={"layout": layout, "esp_device": "/dev/fake-esp"},
+                ),
+                mock.patch.object(
+                    readiness._physical_stage._discovery,
+                    "discover_esp",
+                    return_value={"esp_device": "/dev/fake-esp"},
+                ),
+                mock.patch.object(
+                    readiness._readonly,
+                    "_run_mount_command",
+                    side_effect=mount_side_effect,
+                ),
+                mock.patch.object(
+                    readiness._physical_stage._layout,
+                    "inspect_layout",
+                    side_effect=inspect_side_effect,
+                    return_value=layout,
+                ),
+                mock.patch.object(
+                    readiness._physical_stage,
+                    "_sha256",
+                    sha_values,
+                ),
+                mock.patch.object(
+                    readiness._readonly,
+                    "_mount_record",
+                    side_effect=record_side_effect,
+                    return_value=None,
+                ),
+            ):
+                return readiness.activation_readiness(
+                    root_source=Path("/dev/fake-root"),
+                    mount_root=root / "mount",
+                    candidate_root=candidates,
+                    version_root=versions,
+                    source_commit=SOURCE,
+                    staged_sha_file=staged,
+                    stage_result_file=stage_result,
+                )
+
+    def test_mount_failure_is_named_readiness_error(self):
+        with self.assertRaisesRegex(
+            readiness.ActivationReadinessError,
+            "activation-readiness ESP mount command failed",
+        ):
+            self.run_scenario(
+                mount_side_effect=readiness._readonly.EspReadonlyPreflightError(
+                    "activation-readiness ESP mount command failed"
+                )
+            )
+
+    def test_layout_failure_is_named_readiness_error(self):
+        with self.assertRaisesRegex(
+            readiness.ActivationReadinessError,
+            "ESP layout is unreadable",
+        ):
+            self.run_scenario(
+                inspect_side_effect=readiness._physical_stage._layout.EspLayoutError(
+                    "ESP layout is unreadable"
+                )
+            )
+
+    def test_hash_failure_is_named_readiness_error(self):
+        with self.assertRaisesRegex(
+            readiness.ActivationReadinessError,
+            "cannot hash staged artifact: vmlinuz",
+        ):
+            self.run_scenario(
+                sha_side_effect=readiness._physical_stage.PhysicalDevStageError(
+                    "cannot hash staged artifact: vmlinuz"
+                )
+            )
+
+    def test_unmount_failure_after_success_is_named_readiness_error(self):
+        with self.assertRaisesRegex(
+            readiness.ActivationReadinessError,
+            "ESP unmount command failed",
+        ):
+            self.run_scenario(
+                mount_side_effect=[
+                    None,
+                    readiness._readonly.EspReadonlyPreflightError(
+                        "ESP unmount command failed"
+                    ),
+                ]
+            )
+
+    def test_final_mount_record_failure_is_named_readiness_error(self):
+        with self.assertRaisesRegex(
+            readiness.ActivationReadinessError,
+            "mountinfo record is malformed",
+        ):
+            self.run_scenario(
+                record_side_effect=readiness._readonly.EspReadonlyPreflightError(
+                    "mountinfo record is malformed"
+                )
+            )
+
+    def test_invalid_active_slot_is_named_readiness_error(self):
+        with self.assertRaisesRegex(
+            readiness.ActivationReadinessError,
+            "active slot from ESP layout is invalid",
+        ):
+            self.run_scenario(active_slot="bogus")
+
+    def test_success_path_still_reports_ready(self):
+        result = self.run_scenario()
+        self.assertEqual(result["status"], "ready")
+        self.assertTrue(result["mount_released"])
+
+
 if __name__ == "__main__":
     unittest.main()

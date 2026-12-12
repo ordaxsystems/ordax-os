@@ -232,26 +232,46 @@ static int atomic_write_at(
     const char *value,
     size_t length
 ) {
+    /*
+     * The staging name must be unique per attempt, not only per pid: a
+     * power cut between openat and renameat leaves the staging behind,
+     * and this helper runs in the initramfs where the same small pid is
+     * reassigned at every boot. A pid-only name would collide with that
+     * leftover forever (EEXIST), blocking the very write a rollback or
+     * commit needs after a crash. Each attempt tries the next suffix;
+     * a leftover is inert debris, never a collision, and the failure
+     * path below only ever unlinks a staging this attempt created.
+     */
     char temporary[128];
-    int written = snprintf(
-        temporary,
-        sizeof(temporary),
-        ".%s.tmp.%ld",
-        name,
-        (long)getpid()
-    );
-    if (written <= 0 || (size_t)written >= sizeof(temporary)) {
-        errno = ENAMETOOLONG;
-        return -1;
+    int fd = -1;
+    for (int attempt = 0; attempt < 100; attempt++) {
+        int written = snprintf(
+            temporary,
+            sizeof(temporary),
+            ".%s.tmp.%ld.%d",
+            name,
+            (long)getpid(),
+            attempt
+        );
+        if (written <= 0 || (size_t)written >= sizeof(temporary)) {
+            errno = ENAMETOOLONG;
+            return -1;
+        }
+        fd = openat(
+            parent,
+            temporary,
+            O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
+            0600
+        );
+        if (fd >= 0) {
+            break;
+        }
+        if (errno != EEXIST) {
+            return -1;
+        }
     }
-
-    int fd = openat(
-        parent,
-        temporary,
-        O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
-        0600
-    );
     if (fd < 0) {
+        errno = EEXIST;
         return -1;
     }
 

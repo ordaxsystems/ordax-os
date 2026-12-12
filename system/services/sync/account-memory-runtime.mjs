@@ -19,6 +19,7 @@ export const MEMORY_SYNC_RESOLVER_VERSION = 1;
 const MAX_SYNC_OBJECT_ID_CHARS = 160;
 const MAX_REMOTE_BATCH = 500;
 const MAX_COORDINATION_ENTRIES = 500;
+const MAX_FINGERPRINT_CHARS = 65536;
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 const PORTABLE_SCOPES = new Set(["account", "space"]);
 const PORTABLE_SENSITIVITY = new Set(["normal", "private"]);
@@ -392,6 +393,7 @@ function validatePersistedConflict(value) {
 function emptyRecoveredState({ recoveryBlocked = false, recoveryBlockReason = null } = {}) {
   return {
     revisions: new Map(),
+    fingerprints: new Map(),
     pending: new Map(),
     conflicts: new Map(),
     recovered: false,
@@ -412,7 +414,17 @@ function recoverPersistedState(store, subject) {
 
   try {
     const value = JSON.parse(payload);
-    if (!exactKeys(value, ["$schema", "subjectId", "revisions", "pending", "conflicts"])) {
+    // States persisted before fingerprints were durable carry no
+    // "fingerprints" key; they still recover (their same-revision
+    // redeliveries stay conservative until the next accepted write
+    // re-records the fingerprint). Any other key set is incompatible.
+    const stateKeys = value && typeof value === "object" && !Array.isArray(value)
+      ? Object.keys(value).sort().join(",")
+      : "";
+    if (
+      stateKeys !== ["$schema", "subjectId", "revisions", "pending", "conflicts"].sort().join(",")
+      && !exactKeys(value, ["$schema", "subjectId", "revisions", "pending", "conflicts", "fingerprints"])
+    ) {
       throw new TypeError("Persisted Memory sync state fields are incompatible");
     }
     if (value.$schema !== MEMORY_SYNC_STATE_SCHEMA) {
@@ -427,6 +439,7 @@ function recoverPersistedState(store, subject) {
       value.revisions.length > MAX_COORDINATION_ENTRIES
       || value.pending.length > MAX_COORDINATION_ENTRIES
       || value.conflicts.length > MAX_COORDINATION_ENTRIES
+      || (value.fingerprints != null && value.fingerprints.length > MAX_COORDINATION_ENTRIES)
     ) {
       throw new TypeError("Persisted Memory sync coordination state is too large");
     }
@@ -439,6 +452,35 @@ function recoverPersistedState(store, subject) {
       const objectId = validateMemorySyncObjectId(entry.objectId);
       if (revisions.has(objectId)) throw new TypeError("Duplicate persisted Memory sync revision");
       revisions.set(objectId, requireRevision(entry.serverRevision, "Persisted Memory sync revision"));
+    }
+
+    // Fingerprints are part of the durable coordination state: without them
+    // a restart cannot tell an idempotent same-revision redelivery from a
+    // genuine divergence, and every already-synced object re-fetched after
+    // boot would be quarantined as a spurious conflict.
+    const fingerprints = new Map();
+    if (value.fingerprints != null) {
+      if (!Array.isArray(value.fingerprints)) {
+        throw new TypeError("Persisted Memory sync fingerprints are invalid");
+      }
+      for (const entry of value.fingerprints) {
+        if (!exactKeys(entry, ["objectId", "fingerprint"])) {
+          throw new TypeError("Persisted Memory sync fingerprint fields are incompatible");
+        }
+        const objectId = validateMemorySyncObjectId(entry.objectId);
+        if (fingerprints.has(objectId)) throw new TypeError("Duplicate persisted Memory sync fingerprint");
+        if (!revisions.has(objectId)) {
+          throw new TypeError("Persisted Memory sync fingerprint has no known revision");
+        }
+        if (
+          typeof entry.fingerprint !== "string"
+          || !entry.fingerprint
+          || entry.fingerprint.length > MAX_FINGERPRINT_CHARS
+        ) {
+          throw new TypeError("Persisted Memory sync fingerprint is invalid");
+        }
+        fingerprints.set(objectId, entry.fingerprint);
+      }
     }
 
     const pending = new Map();
@@ -465,6 +507,7 @@ function recoverPersistedState(store, subject) {
 
     return {
       revisions,
+      fingerprints,
       pending,
       conflicts,
       recovered: true,
@@ -476,13 +519,17 @@ function recoverPersistedState(store, subject) {
   }
 }
 
-function serializePersistedState(subject, revisions, pending, conflicts) {
+function serializePersistedState(subject, revisions, fingerprints, pending, conflicts) {
   return JSON.stringify({
     $schema: MEMORY_SYNC_STATE_SCHEMA,
     subjectId: subject,
     revisions: [...revisions.entries()]
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([objectId, serverRevision]) => ({ objectId, serverRevision })),
+    fingerprints: [...fingerprints.entries()]
+      .filter(([objectId]) => revisions.has(objectId))
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([objectId, fingerprint]) => ({ objectId, fingerprint })),
     pending: [...pending.values()].sort((left, right) => left.objectId.localeCompare(right.objectId)),
     conflicts: [...conflicts.values()].sort((left, right) => left.objectId.localeCompare(right.objectId)),
   });
@@ -507,7 +554,7 @@ export function createAccountMemorySyncRuntime({
 
   const recovered = recoverPersistedState(stateStore, subject);
   const revisions = recovered.revisions;
-  const fingerprints = new Map();
+  const fingerprints = recovered.fingerprints;
   const pending = recovered.pending;
   const conflicts = recovered.conflicts;
   const recoveryBlocked = recovered.recoveryBlocked;
@@ -516,7 +563,7 @@ export function createAccountMemorySyncRuntime({
   const persistCoordinationState = () => {
     if (!stateStore || recoveryBlocked) return false;
     try {
-      const saved = stateStore.save(serializePersistedState(subject, revisions, pending, conflicts));
+      const saved = stateStore.save(serializePersistedState(subject, revisions, fingerprints, pending, conflicts));
       if (saved === false) queuePersistence = "session";
       else queuePersistence = stateStore.scope;
       return saved;
@@ -650,7 +697,21 @@ export function createAccountMemorySyncRuntime({
     return Object.freeze({ status: "reconciliation-required", reason: "authoritative-remote-not-yet-applied", objectId });
   };
 
-  const applyRemoteObject = async (value) => {
+  // Remote application is serialized: the revision check, the local
+  // remember/forget, the memory flush and the revision/fingerprint record
+  // are one atomic unit. Without this, two concurrent pull/restore batches
+  // interleave at the flush await — the older revision's content lands last
+  // while the newer revision (and its fingerprint) is what gets recorded,
+  // so the stale content is silently kept and every re-delivery of the
+  // newer object is dismissed as idempotent.
+  let remoteApplicationChain = Promise.resolve();
+  const enqueueRemoteApplication = (task) => {
+    const run = remoteApplicationChain.then(task);
+    remoteApplicationChain = run.catch(() => {});
+    return run;
+  };
+
+  const applyRemoteObjectNow = async (value) => {
     if (!value || typeof value !== "object" || value.dataClass !== MEMORY_SYNC_DATA_CLASS) {
       return Object.freeze({ status: "ignored", reason: "other-data-class", objectId: null });
     }
@@ -705,6 +766,51 @@ export function createAccountMemorySyncRuntime({
       return Object.freeze({ status: "conflict", reason: "same-revision-divergence", objectId });
     }
 
+    if (object.tombstone && pending.get(objectId)?.operation === "delete") {
+      // Both sides deleted the same object: the authoritative tombstone at a
+      // newer revision fulfils the pending delete intent instead of
+      // conflicting with it. Quarantining delete-vs-delete would block
+      // account reconciliation on a divergence that does not exist.
+      memory.forget(object.payload.memoryIdentity);
+      await memory.flush();
+      pending.delete(objectId);
+      conflicts.delete(objectId);
+      revisions.set(objectId, object.serverRevision);
+      fingerprints.set(objectId, incomingFingerprint);
+      persistCoordinationState();
+      return Object.freeze({
+        status: "forgotten",
+        reason: "convergent-remote-tombstone",
+        objectId,
+      });
+    }
+
+    const pendingMutation = pending.get(objectId);
+    if (
+      !object.tombstone
+      && pendingMutation?.operation === "upsert"
+      && mutationFingerprint(pendingMutation) === incomingFingerprint
+    ) {
+      // Both sides wrote exactly the same content: the authoritative upsert
+      // at a newer revision fulfils the pending local upsert (this is also
+      // the echo of our own mutation arriving through the pull channel
+      // before its acknowledgement). Quarantining identical content as a
+      // concurrent-update conflict would block account reconciliation on a
+      // divergence that does not exist.
+      memory.remember(object.payload.memory);
+      await memory.flush();
+      pending.delete(objectId);
+      conflicts.delete(objectId);
+      revisions.set(objectId, object.serverRevision);
+      fingerprints.set(objectId, incomingFingerprint);
+      persistCoordinationState();
+      return Object.freeze({
+        status: "applied",
+        reason: "convergent-remote-upsert",
+        objectId,
+      });
+    }
+
     if (pending.has(objectId) || conflicts.has(objectId)) {
       revisions.set(objectId, object.serverRevision);
       conflicts.set(objectId, Object.freeze({
@@ -731,6 +837,8 @@ export function createAccountMemorySyncRuntime({
       objectId,
     });
   };
+
+  const applyRemoteObject = (value) => enqueueRemoteApplication(() => applyRemoteObjectNow(value));
 
   const applyRemoteBatch = async (values) => {
     if (!Array.isArray(values) || values.length > MAX_REMOTE_BATCH) {
@@ -782,11 +890,34 @@ export function createAccountMemorySyncRuntime({
         failures += 1;
         continue;
       }
-      const serverRevision = requireRevision(
-        ack.serverRevision,
-        "Memory sync acknowledgement server revision",
-        { allowZero: false },
-      );
+      // A malformed acknowledgement (missing/invalid server revision) is a
+      // per-mutation failure, exactly like a transport error or an ack for
+      // the wrong object: letting requireRevision throw here would abort the
+      // whole flush, strand every later pending mutation behind this one and
+      // reject the account runtime's synchronization pass.
+      let serverRevision;
+      try {
+        serverRevision = requireRevision(
+          ack.serverRevision,
+          "Memory sync acknowledgement server revision",
+          { allowZero: false },
+        );
+      } catch {
+        failures += 1;
+        continue;
+      }
+      // A stale acknowledgement (replayed, or served by a lagging replica)
+      // reporting a revision older than the one already known for this
+      // object is a per-mutation failure, exactly like a transport error:
+      // accepting it would regress the known revision, quarantine the
+      // mutation onto a stale conflict base or acknowledge it against a
+      // revision the server has not reached, and reopen the door to stale
+      // remote objects that applyRemoteObject already refuses. The pending
+      // mutation stays untouched for a later retry.
+      if (serverRevision < (revisions.get(objectId) ?? 0)) {
+        failures += 1;
+        continue;
+      }
       if (ack.conflict === true) {
         revisions.set(objectId, serverRevision);
         conflicts.set(objectId, Object.freeze({
@@ -843,13 +974,37 @@ export function createAccountMemorySyncRuntime({
   return Object.freeze({
     schema: MEMORY_SYNC_RUNTIME_SCHEMA,
     remember(value) {
-      const item = memory.remember(value);
-      return Object.freeze({ item, sync: stageUpsert(item) });
+      // Stage first: when the upsert is refused by the conflict quarantine
+      // or by authorization, the edit must not be applied locally either —
+      // applying it anyway would silently drop the sync intent, diverge
+      // local state from the staged mutation (which keeps carrying the
+      // older content) and let a later reconciliation overwrite an edit
+      // the owner believes was saved. A staged ("pending") upsert and a
+      // never-syncable ("local-only") object take effect locally as today.
+      // A coordination-recovery block is different by design: it freezes
+      // synchronization because the coordination state cannot be trusted,
+      // but the local Memory store is healthy, so the remember still
+      // applies locally and only the sync stays blocked.
+      const sync = stageUpsert(value);
+      const refused = sync.status === "conflict"
+        || (sync.status === "blocked" && sync.reason === "authorization-required");
+      const item = refused ? null : memory.remember(value);
+      return Object.freeze({ item, sync });
     },
     forget(value) {
       const request = validateMemoryForgetRequest(value);
-      const removed = memory.forget(request);
-      return Object.freeze({ removed, sync: stageForget(request) });
+      // Stage first: when the delete cannot be staged (conflict quarantine,
+      // authorization, coordination recovery), the local item must survive —
+      // forgetting locally anyway would silently drop the delete intent,
+      // diverge local state from the remote object and let a later pull or
+      // preserve-local-intent resolution resurrect what the owner forgot.
+      // A staged ("pending") delete and a never-syncable ("local-only")
+      // object are the two outcomes where the local forget is in effect.
+      const sync = stageForget(request);
+      const removed = sync.status === "pending" || sync.status === "local-only"
+        ? memory.forget(request)
+        : false;
+      return Object.freeze({ removed, sync });
     },
     stageUpsert,
     stageForget,

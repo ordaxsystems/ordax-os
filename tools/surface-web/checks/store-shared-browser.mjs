@@ -5,6 +5,11 @@ import {runBrowser,sleep} from '../../browser-proof/chromium.mjs';
 const base = new URL(process.argv[2] ?? 'http://127.0.0.1:4188/');
 if (base.hostname !== '127.0.0.1') throw Error('Loopback regression only');
 const evidence = new URL('../../../out/store-shared-proof/',import.meta.url);
+// Screenshot captures wait on the compositor for a stable frame; with no
+// explicit timeout they inherit the CDP per-command default (30s in
+// tools/browser-proof/chromium.mjs) and can kill this proof on a loaded
+// runner. Use the same explicit budget as the Web smoke driver.
+const SCREENSHOT_TIMEOUT_MS=240_000;
 await mkdir(evidence,{recursive:true});
 await runBrowser(async client => {
   const evaluate = async expression => {
@@ -30,7 +35,7 @@ await runBrowser(async client => {
   for(const width of [1280,390]) {
     await client.send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});await sleep(150);
     assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,'Store must fit its container');
-    const shot=await client.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(new URL('planned-'+width+'.png',evidence),Buffer.from(shot.data,'base64'));
+    const shot=await client.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},{timeoutMs:SCREENSHOT_TIMEOUT_MS});await writeFile(new URL('planned-'+width+'.png',evidence),Buffer.from(shot.data,'base64'));
   }
   await evaluate(`const shadow=document.querySelector('#native [data-store-preview-host]').shadowRoot;shadow.querySelector('[href="#apps"]').click();shadow.querySelector('[data-action="install"][data-id="media"]').click()`);await sleep(100);
   assert.equal(await evaluate(`document.querySelector('#native [data-store-preview-host]').shadowRoot.querySelector('#queue-dock').textContent.includes('Player de Mídia')`),true,'Mock operation is visible in its own queue');
@@ -50,7 +55,7 @@ await runBrowser(async client => {
   until=Date.now()+30000;
   while(!await evaluate(`!!document.querySelector('[data-store-preview-host]')?.shadowRoot?.querySelector('.feature')`)) {if(Date.now()>until)throw Error('Built Web Store preview did not mount');await sleep(100);}
   assert.equal(await evaluate(`document.querySelector('[data-store-shared]').dataset.storeMode`),'planned');
-  const webShot=await client.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});await writeFile(new URL('web-planned.png',evidence),Buffer.from(webShot.data,'base64'));
+  const webShot=await client.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},{timeoutMs:SCREENSHOT_TIMEOUT_MS});await writeFile(new URL('web-planned.png',evidence),Buffer.from(webShot.data,'base64'));
   await evaluate(`document.querySelector('[data-store-switch]').click()`);
   assert.equal(await evaluate(`document.querySelector('[data-store-official] [data-app-extension]').dataset.storeState`),'unavailable');
   assert.equal(await evaluate(`document.querySelectorAll('[data-store-official] [data-store-app-card]').length`),0);

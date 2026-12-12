@@ -3,6 +3,11 @@
 
 This owner deliberately does not mount block devices, set EFI variables or reboot.
 Those privileged activation steps remain separate gates.
+
+Staging temporaries are unique per attempt (pid + random token): a leftover
+from an interrupted stage (crash, power cut) is inert evidence that never
+collides with a later attempt and is never deleted by one — cleanup removes
+only the staging file the failing attempt itself created.
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import secrets
 import stat
 import subprocess
 import sys
@@ -118,9 +124,17 @@ def atomic_copy(source: Path, target: Path, expected_sha256: str) -> None:
     ensure_private_parent(target.parents[len(target.parts) - len(target.parts)], target)
 
 
+def _temporary_sibling(target: Path) -> Path:
+    # Unique per attempt, never just per pid: pids repeat across boots on the
+    # stick, so a pid-only name lets a crashed attempt's leftover collide with
+    # (and be deleted by) an unrelated later stage of the same artifact.
+    token = secrets.token_hex(8)
+    return target.with_name(f".{target.name}.ordax-stage-{os.getpid()}-{token}")
+
+
 def _atomic_copy(esp_root: Path, source: Path, target: Path, expected_sha256: str) -> None:
     ensure_private_parent(esp_root, target)
-    temporary = target.with_name(f".{target.name}.ordax-stage-{os.getpid()}")
+    temporary = _temporary_sibling(target)
     flags = (
         os.O_WRONLY
         | os.O_CREAT

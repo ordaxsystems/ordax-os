@@ -38,6 +38,15 @@ _discovery = _load(HERE / "esp_discovery.py", "ordax_esp_readonly_discovery")
 _layout = _load(HERE / "esp_layout.py", "ordax_esp_readonly_layout")
 
 
+def _unescape_mountinfo(value: str) -> str:
+    return (
+        value.replace(r"\040", " ")
+        .replace(r"\011", "\t")
+        .replace(r"\012", "\n")
+        .replace(r"\134", "\\")
+    )
+
+
 def _mount_record(mountinfo: Path, mountpoint: Path) -> dict | None:
     try:
         lines = mountinfo.read_text(encoding="utf-8").splitlines()
@@ -48,7 +57,7 @@ def _mount_record(mountinfo: Path, mountpoint: Path) -> dict | None:
     matches = []
     for line in lines:
         fields = line.split()
-        if len(fields) < 10 or fields[4] != target:
+        if len(fields) < 10 or _unescape_mountinfo(fields[4]) != target:
             continue
         try:
             separator = fields.index("-")
@@ -58,11 +67,11 @@ def _mount_record(mountinfo: Path, mountpoint: Path) -> dict | None:
             raise EspReadonlyPreflightError("mountinfo record is incomplete")
         matches.append(
             {
-                "root": fields[3],
-                "mountpoint": fields[4],
+                "root": _unescape_mountinfo(fields[3]),
+                "mountpoint": target,
                 "options": set(fields[5].split(",")),
                 "filesystem": fields[separator + 1],
-                "source": fields[separator + 2],
+                "source": _unescape_mountinfo(fields[separator + 2]),
             }
         )
     if len(matches) > 1:

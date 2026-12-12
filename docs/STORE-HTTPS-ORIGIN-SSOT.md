@@ -36,7 +36,11 @@ A configuração dessa origem **não** concede autoridade para confiar
 no conteúdo: verificação de assinatura, anti-replay, SHA-256,
 compatibilidade e ativação continuam obrigatórias. Redirecionamentos
 são proibidos pelo transporte existente e respostas são limitadas
-em bytes.
+em bytes e em tempo total: o timeout de socket limita cada operação,
+nunca a transferência inteira, então cada download também tem prazo
+total (janela de inatividade mais taxa mínima sustentada sobre o
+maior payload aceito) e falha nomeado ao estourá-lo, em vez de um
+servidor pingando bytes segurar a atualização indefinidamente.
 
 ## Testes
 

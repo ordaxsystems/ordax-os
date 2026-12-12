@@ -298,13 +298,22 @@ async function waitForPageReady(client, timeoutMs = 5_000) {
   throw new Error(`timed out waiting for blank browser document: ${lastError?.message ?? 'not ready'}`);
 }
 
+// The composition proof is one monolithic awaitPromise evaluate whose
+// in-page settle poll alone may run up to 30s — exactly the CDP client's
+// 30s per-command default (CDP_COMMAND_TIMEOUT_MS in chromium.mjs). The
+// documented contract for such long scenarios is an explicit larger
+// timeoutMs; the first-run smoke passes 240_000 the same way. Without it
+// the command dies as a generic DevTools timeout at the boundary, before
+// the proof can report which assertion failed.
+const COMPOSITION_PROOF_TIMEOUT_MS = 240_000;
+
 async function evaluateProof(client, expression, label) {
   const evaluation = await client.send('Runtime.evaluate', {
     expression,
     awaitPromise: true,
     returnByValue: true,
     userGesture: true,
-  });
+  }, {timeoutMs: COMPOSITION_PROOF_TIMEOUT_MS});
   if (evaluation.exceptionDetails) {
     const detail = evaluation.exceptionDetails.exception?.description
       ?? evaluation.exceptionDetails.exception?.value

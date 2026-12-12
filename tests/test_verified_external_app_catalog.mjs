@@ -167,20 +167,80 @@ test("a component that disappears during discovery cannot enter the Surface cata
 test("Native app discovery has a bounded deadline even if host fetch never resolves", async () => {
   const t = fixture();
   let aborted = false;
-  await assert.rejects(
-    () => discoverVerifiedExternalApplications({
-      source: t.source,
-      fetchImpl: async (_, request) => {
-        return new Promise(() => {
-          request.signal.addEventListener("abort", () => { aborted = true; }, { once: true });
-        });
-      },
-      appIds: ["notes"],
-      deadlineMs: 100,
-    }),
-    /deadline exceeded/,
-  );
+  const errors = [];
+  const entries = await discoverVerifiedExternalApplications({
+    source: t.source,
+    fetchImpl: async (_, request) => {
+      return new Promise(() => {
+        request.signal.addEventListener("abort", () => { aborted = true; }, { once: true });
+      });
+    },
+    appIds: ["notes"],
+    deadlineMs: 100,
+    onError(error, id) { errors.push({ error, id }); },
+  });
+  assert.deepEqual(entries, []);
   assert.equal(aborted, true);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].id, "notes");
+  assert.match(errors[0].error.message, /deadline exceeded/);
+});
+
+test("a hung slot does not discard the apps verified before the deadline", async () => {
+  const SHARED = "7".repeat(40);
+  const metaFor = (id) => ({
+    componentId: id, state: "current", source: "slot",
+    revision: 4, version: "0.5.0", sourceCommit: SHARED,
+    entrypoint: `system/apps/${id}/src/runtime.mjs`, pendingHealth: null,
+  });
+  const componentFor = (id) => ({
+    schema: "ordax.component-manifest/1", id, title: id,
+    kind: "app", version: "0.5.0", releaseMode: "component-slot",
+    criticality: "optional", failureDomain: "app", restartScope: "component",
+    healthMode: "runtime", owner: "ordaxsystems/ordax-apps", dependencies: [],
+  });
+  const presentationFor = (id) => ({
+    schema: "ordax.app-presentation-manifest/1",
+    appId: id, appVersion: "0.5.0", authority: "none",
+    sourceLocale: "pt-BR", description: "Verificado",
+    monogram: "NT", singleton: true, translations: {},
+  });
+  const reply = (value, status = 200) => ({
+    status, ok: status === 200, async json() { return value; },
+  });
+  const source = Object.freeze({
+    schema: "ordax.verified-component-package-source/1",
+    metadataUrl(appId, state) {
+      return `http://127.0.0.1:4190/__ordax/native/component-runtime?component=${appId}&state=${state}`;
+    },
+    fileUrl({ path }) {
+      return `http://127.0.0.1:4190/__ordax/native/component-module/${path}`;
+    },
+  });
+  const fetchImpl = (url, options) => {
+    if (url.includes("component=calculator")) {
+      return new Promise((_, reject) => {
+        options.signal.addEventListener(
+          "abort", () => reject(new Error("fetch aborted")), { once: true },
+        );
+      });
+    }
+    const id = url.includes("/notes/") || url.includes("component=notes") ? "notes" : "calculator";
+    if (url.includes("component-runtime?")) return Promise.resolve(reply(metaFor(id)));
+    if (url.endsWith("/app.json")) return Promise.resolve(reply(componentFor(id)));
+    if (url.endsWith("/presentation/manifest.json")) return Promise.resolve(reply(presentationFor(id)));
+    if (url.endsWith("/associations/manifest.json")) return Promise.resolve(reply(null, 404));
+    throw new Error("Untrusted file request");
+  };
+  const errors = [];
+  const entries = await discoverVerifiedExternalApplications({
+    source, fetchImpl, appIds: ["notes", "calculator"], deadlineMs: 200,
+    onError(error, id) { errors.push({ error, id }); },
+  });
+  assert.deepEqual(entries.map((entry) => entry.component.id), ["notes"]);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].id, "calculator");
+  assert.match(errors[0].error.message, /deadline exceeded/);
 });
 
 test("invalid discovery deadline is rejected before any privileged read", async () => {

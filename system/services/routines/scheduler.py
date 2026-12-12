@@ -11,7 +11,9 @@ State lives in ``<state-dir>/routines/routines.json``::
 ``intervalSeconds: null`` is a one-shot: it runs once and disables itself.
 The supervisor calls ``run-due`` about once a minute; a lock file keeps
 overlapping calls from double-running, each command is bounded by its
-timeout, output tails land in ``routines/history.jsonl`` (trimmed), and
+timeout, output tails land in ``routines/history.jsonl`` (trimmed and
+readable back through ``read_history`` / the ``history`` CLI action --
+a receipt nobody can read is not an audit trail), and
 the state file is rewritten atomically (0600) after every run so a power
 cut never loses the schedule or replays a finished one-shot silently --
 ``lastRunAt``/``lastExitCode`` are recorded before ``nextRunAt`` moves.
@@ -19,20 +21,37 @@ No account, no grant, no catalog authority: the owner's file is the law.
 Failure is named in the receipt, never faked as success. One malformed
 routine never starves the others: it is quarantined (never run, named
 in a ``routine-invalid:...`` receipt, raw entry preserved verbatim in
-the file) while the valid routines keep their schedule.
+the file) while the valid routines keep their schedule. A routine that
+fails ``MAX_CONSECUTIVE_FAILURES`` runs in a row is quarantined: it is
+disabled with ``quarantined`` set in its state, the tripping receipt
+names the quarantine, and it stays off until the owner re-enables it in
+the file (a re-enabled routine gets one probationary run: success
+clears the counter and the flag, another failure re-quarantines it).
+
+Commands run in their own process group: a timeout terminates the whole
+group (SIGTERM, a grace watched by the group's existence, then SIGKILL),
+so no grandchild survives a routine that was reported as timed out, and
+the partial stdout/stderr captured up to the kill is kept in the receipt
+next to ``timeoutSeconds``. Command output is decoded as UTF-8 with
+replacement, so bytes in another encoding can never crash ``run_due``
+and poison the schedule for every following routine.
 """
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
 import time
 
 SCHEMA = "ordax.routines/1"
+HISTORY_SCHEMA = "ordax.routines-history/1"
 MAX_ROUTINES = 128
 MAX_HISTORY_LINES = 200
+MAX_CONSECUTIVE_FAILURES = 5
 OUTPUT_TAIL = 4096
+KILL_GRACE_SECONDS = 5
 
 
 class RoutineError(ValueError):
@@ -59,6 +78,9 @@ def _validate(routine):
     timeout = routine.get("timeoutSeconds", 300)
     if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1 or timeout > 3600:
         raise RoutineError(f"routine-timeout-invalid:{rid}")
+    failures = routine.get("consecutiveFailures", 0)
+    if not isinstance(failures, int) or isinstance(failures, bool) or failures < 0:
+        raise RoutineError(f"routine-failures-invalid:{rid}")
     # Preserve owner fields this schema does not know (name, notes):
     # validating must not silently strip them on the next save.
     preserved = {k: v for k, v in routine.items() if k not in {
@@ -74,6 +96,8 @@ def _validate(routine):
         "timeoutSeconds": timeout,
         "lastRunAt": routine.get("lastRunAt"),
         "lastExitCode": routine.get("lastExitCode"),
+        "consecutiveFailures": failures,
+        "quarantined": routine.get("quarantined", False) is True,
     }
 
 
@@ -174,10 +198,120 @@ def _append_history(path, receipt, *, dedupe_consecutive=False):
     os.replace(tmp, path)
 
 
+def read_history(state_dir, *, limit=None, routine_id=None):
+    """Read back the receipts ``run_due`` appended to ``history.jsonl``.
+
+    Entries come back oldest-first, optionally filtered to one routine;
+    ``limit`` keeps only the most recent entries (default and ceiling:
+    ``MAX_HISTORY_LINES``, all the writer ever keeps). A line that does
+    not parse as a receipt object -- a hand edit, a torn copy -- is
+    skipped and counted in ``corruptLines`` instead of making the whole
+    audit unreadable; a missing history file is an empty history.
+    """
+    if limit is None:
+        limit = MAX_HISTORY_LINES
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+        raise RoutineError("history-limit-invalid")
+    limit = min(limit, MAX_HISTORY_LINES)
+    path = os.path.join(state_dir, "routines", "history.jsonl")
+    entries = []
+    corrupt = 0
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    receipt = json.loads(line)
+                except json.JSONDecodeError:
+                    corrupt += 1
+                    continue
+                if not isinstance(receipt, dict):
+                    corrupt += 1
+                    continue
+                if routine_id is not None and receipt.get("id") != routine_id:
+                    continue
+                entries.append(receipt)
+    return {"schema": HISTORY_SCHEMA, "entries": entries[-limit:],
+            "corruptLines": corrupt}
+
+
+def _group_alive(pgid):
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _kill_process_group(proc):
+    """Terminate proc's whole group: SIGTERM, grace, then SIGKILL.
+
+    The grace is watched by the group's existence, not by the leader's
+    exit: a member that ignores SIGTERM outlives the leader and would
+    hold the output pipes (and keep running, invisible) otherwise.
+    """
+    try:
+        pgid = os.getpgid(proc.pid)
+    except OSError:
+        pgid = proc.pid
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except OSError:
+        pass
+    deadline = time.monotonic() + KILL_GRACE_SECONDS
+    while time.monotonic() < deadline:
+        proc.poll()  # reap the leader: its zombie would hold the group open
+        if not _group_alive(pgid):
+            break
+        time.sleep(0.05)
+    if _group_alive(pgid):
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def _run_command(command, *, timeout=None, **_ignored):
+    """Default routine runner: own process group, bounded, group-killed.
+
+    Mirrors the ``subprocess.run(..., capture_output=True, text=True,
+    check=False)`` call shape the scheduler always used, but the timeout
+    ends the whole process group instead of only the direct child, the
+    partial output rides the ``TimeoutExpired`` instead of being lost,
+    and undecodable bytes are replaced instead of raising.
+    """
+    proc = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, errors="replace", start_new_session=True)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_process_group(proc)
+        try:
+            stdout, stderr = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            stdout, stderr = "", ""
+        raise subprocess.TimeoutExpired(
+            command, timeout, output=stdout, stderr=stderr)
+    return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
+
+
+def _output_tail(value):
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    return value[-OUTPUT_TAIL:]
+
+
 def run_due(state_dir, *, now=None, runner=None):
     """Run every due routine once. Returns the list of receipts."""
     now = int(time.time()) if now is None else int(now)
-    runner = runner or subprocess.run
+    runner = runner or _run_command
     routines_dir = os.path.join(state_dir, "routines")
     path = os.path.join(routines_dir, "routines.json")
     if not os.path.exists(path):
@@ -255,11 +389,9 @@ def run_due(state_dir, *, now=None, runner=None):
             except subprocess.TimeoutExpired as exc:
                 receipt["exitCode"] = None
                 receipt["error"] = "timeout"
-                for key, value in (("stdoutTail", exc.stdout),
-                                   ("stderrTail", exc.stderr)):
-                    if value:
-                        receipt[key] = (value.decode("utf-8", "replace")
-                                        if isinstance(value, bytes) else value)[-OUTPUT_TAIL:]
+                receipt["timeoutSeconds"] = routine["timeoutSeconds"]
+                receipt["stdoutTail"] = _output_tail(exc.output)
+                receipt["stderrTail"] = _output_tail(exc.stderr)
             except (OSError, UnicodeDecodeError) as exc:
                 # A command printing non-UTF8 must not poison the loop:
                 # before errors="replace" this raised out of run_due,
@@ -269,6 +401,19 @@ def run_due(state_dir, *, now=None, runner=None):
                 receipt["error"] = f"spawn-failed:{getattr(exc, "errno", None) or exc.__class__.__name__}"
             routine["lastRunAt"] = now
             routine["lastExitCode"] = receipt["exitCode"]
+            if receipt["exitCode"] == 0:
+                routine["consecutiveFailures"] = 0
+                routine["quarantined"] = False
+            else:
+                # Exit != 0, timeout and spawn failure all count: a
+                # routine that can never succeed must not run (and
+                # flood the trimmed history) at every interval forever.
+                routine["consecutiveFailures"] += 1
+                if routine["consecutiveFailures"] >= MAX_CONSECUTIVE_FAILURES:
+                    routine["quarantined"] = True
+                    routine["enabled"] = False
+                    receipt["quarantined"] = "consecutive-failures"
+            receipt["consecutiveFailures"] = routine["consecutiveFailures"]
             if routine["intervalSeconds"] is None:
                 routine["enabled"] = False
             else:
@@ -299,11 +444,19 @@ def main(argv=None):
     run.add_argument("--now", type=int, default=None)
     listing = sub.add_parser("list")
     listing.add_argument("--state-dir", required=True)
+    history = sub.add_parser("history")
+    history.add_argument("--state-dir", required=True)
+    history.add_argument("--limit", type=int, default=None)
+    history.add_argument("--routine", default=None)
     args = parser.parse_args(argv)
     try:
         if args.action == "run-due":
             receipts = run_due(args.state_dir, now=args.now)
             print(json.dumps({"schema": "ordax.routines-run/1", "ran": receipts},
+                             ensure_ascii=False))
+        elif args.action == "history":
+            print(json.dumps(read_history(args.state_dir, limit=args.limit,
+                                          routine_id=args.routine),
                              ensure_ascii=False))
         else:
             path = os.path.join(args.state_dir, "routines", "routines.json")

@@ -44,6 +44,32 @@ _readonly = _load(HERE / "esp_readonly.py", "ordax_physical_stage_readonly")
 _dev_stage = _load(HERE / "dev_stage.py", "ordax_physical_stage_dev_stage")
 
 
+# Every failure of physical_stage() is reported as PhysicalDevStageError so
+# callers (including this module's CLI) can rely on one named error. The
+# mount, mountinfo and layout helpers owned by esp_readonly/esp_layout raise
+# their own error types; the adapters below are the only places where this
+# module calls them directly, and they translate those errors at the border.
+def _run_mount(argv: list[str], label: str) -> None:
+    try:
+        _readonly._run_mount_command(argv, label)
+    except _readonly.EspReadonlyPreflightError as exc:
+        raise PhysicalDevStageError(str(exc)) from exc
+
+
+def _mount_record(mountinfo: Path, mount_root: Path) -> dict | None:
+    try:
+        return _readonly._mount_record(mountinfo, mount_root)
+    except _readonly.EspReadonlyPreflightError as exc:
+        raise PhysicalDevStageError(str(exc)) from exc
+
+
+def _inspect_layout(mount_root: Path) -> dict:
+    try:
+        return _layout.inspect_layout(mount_root)
+    except _layout.EspLayoutError as exc:
+        raise PhysicalDevStageError(str(exc)) from exc
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     try:
@@ -185,7 +211,7 @@ def physical_stage(
             raise PhysicalDevStageError(str(exc)) from exc
 
         esp_device = Path(discovered["esp_device"])
-        _readonly._run_mount_command(
+        _run_mount(
             [
                 str(mount_command),
                 "-t",
@@ -198,7 +224,7 @@ def physical_stage(
             "read-only ESP idempotence mount",
         )
         try:
-            current = _layout.inspect_layout(mount_root)
+            current = _inspect_layout(mount_root)
             result = _verify_existing_stage(
                 mount_root,
                 current,
@@ -208,11 +234,11 @@ def physical_stage(
             if result is None:
                 raise PhysicalDevStageError("candidate disappeared during idempotence check")
         finally:
-            _readonly._run_mount_command(
+            _run_mount(
                 [str(umount_command), str(mount_root)],
                 "ESP unmount",
             )
-        if _readonly._mount_record(mountinfo, mount_root) is not None:
+        if _mount_record(mountinfo, mount_root) is not None:
             raise PhysicalDevStageError("ESP remained mounted after idempotence check")
         result["mount_released"] = True
         return result
@@ -234,7 +260,7 @@ def physical_stage(
     mounted = False
     stage_result = None
     try:
-        _readonly._run_mount_command(
+        _run_mount(
             [
                 str(mount_command),
                 "-t",
@@ -248,7 +274,7 @@ def physical_stage(
         )
         mounted = True
 
-        record = _readonly._mount_record(mountinfo, mount_root)
+        record = _mount_record(mountinfo, mount_root)
         if record is None:
             raise PhysicalDevStageError("ESP staging mount is not observable")
         if record["root"] != "/" or record["filesystem"] != "vfat":
@@ -270,7 +296,7 @@ def physical_stage(
         if revalidated["esp_device"] != str(esp_device):
             raise PhysicalDevStageError("ORDAX-ESP identity changed during staging mount")
 
-        current_layout = _layout.inspect_layout(mount_root)
+        current_layout = _inspect_layout(mount_root)
         for key in (
             "layout",
             "stage_active_slot",
@@ -295,7 +321,7 @@ def physical_stage(
         except _dev_stage.DevStageError as exc:
             raise PhysicalDevStageError(str(exc)) from exc
 
-        after = _layout.inspect_layout(mount_root)
+        after = _inspect_layout(mount_root)
         expected_slot = _expected_candidate_slot(current_layout["stage_active_slot"])
         if not after["candidate_entry_present"]:
             raise PhysicalDevStageError("shared stager did not create a candidate entry")
@@ -331,20 +357,20 @@ def physical_stage(
     except Exception:
         if mounted:
             try:
-                _readonly._run_mount_command(
+                _run_mount(
                     [str(umount_command), str(mount_root)],
                     "ESP unmount",
                 )
-            except _readonly.EspReadonlyPreflightError:
+            except PhysicalDevStageError:
                 pass
         raise
 
-    _readonly._run_mount_command(
+    _run_mount(
         [str(umount_command), str(mount_root)],
         "ESP unmount",
     )
     mounted = False
-    if _readonly._mount_record(mountinfo, mount_root) is not None:
+    if _mount_record(mountinfo, mount_root) is not None:
         raise PhysicalDevStageError("ESP remained mounted after staging")
     result["mount_released"] = True
     return result

@@ -91,6 +91,47 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(occ.OwnerCalendarContactsError):
             self.store.create_contact({"emails": ["a@b.c"]})
 
+    def test_identity_fields_need_visible_char_and_no_bidi_controls(self):
+        # Título/nome sem nenhum caractere visível é vazio na prática:
+        # renderiza em branco na lista e some da busca.
+        for invisible in ("\u200b", "\u0301\u0302", "\ufeff", "\u00ad", " \u200b "):
+            with self.assertRaises(occ.OwnerCalendarContactsError) as ctx:
+                self.store.create_contact({"name": invisible})
+            self.assertEqual(ctx.exception.reason,
+                             "calendar-contacts-name-required")
+            with self.assertRaises(occ.OwnerCalendarContactsError) as ctx:
+                self.store.create_event({
+                    "title": invisible, "start": "2030-01-01T10:00:00Z"})
+            self.assertEqual(ctx.exception.reason,
+                             "calendar-contacts-title-required")
+        # Controle bidirecional inverte/esconde o restante do valor.
+        for spoofed in ("Ana\u202eoculto", "Ana\u2066oculto\u2069"):
+            with self.assertRaises(occ.OwnerCalendarContactsError) as ctx:
+                self.store.create_contact({"name": spoofed})
+            self.assertEqual(ctx.exception.reason,
+                             "calendar-contacts-name-invalid")
+            with self.assertRaises(occ.OwnerCalendarContactsError) as ctx:
+                self.store.create_event({
+                    "title": spoofed, "start": "2030-01-01T10:00:00Z"})
+            self.assertEqual(ctx.exception.reason,
+                             "calendar-contacts-title-invalid")
+        # Update com nome invisível também é recusado; o gravado fica.
+        contact = self.store.create_contact({"name": "Visível"})
+        with self.assertRaises(occ.OwnerCalendarContactsError) as ctx:
+            self.store.update_contact(contact["id"], {"name": "\u200b"})
+        self.assertEqual(ctx.exception.reason, "calendar-contacts-name-required")
+        self.assertEqual(self.store.list_contacts()[0]["name"], "Visível")
+        # Importação: registro com FN invisível é pulado e contado,
+        # sem derrubar o arquivo inteiro.
+        bad_vcard = ("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:fantasma-1\r\n"
+                     "FN:\u200b\r\nEND:VCARD\r\n")
+        self.assertEqual(self.store.import_vcard(bad_vcard),
+                         {"imported": 0, "updated": 0, "skipped": 1})
+        # Nome/título visíveis com marca/formato legítimos seguem aceitos.
+        for ok in ("Reunião", "Café ☕", "família 👨‍👩‍👧", "«orçamento»"):
+            self.store.create_contact({"name": ok})
+        self.assertEqual(len(self.store.list_contacts()), 5)
+
     def test_recurrence_expands_in_window(self):
         self.store.create_event({
             "title": "Treino", "start": "2030-01-07T07:00:00Z",
@@ -99,6 +140,35 @@ class StoreTests(unittest.TestCase):
         self.assertEqual([e["occurrenceStart"] for e in listed], [
             "2030-01-07T07:00:00+00:00", "2030-01-14T07:00:00+00:00",
             "2030-01-21T07:00:00+00:00"])
+
+    def test_until_date_means_last_day_in_event_zone(self):
+        # A DATE UNTIL is the last calendar day in the event's own zone:
+        # end-of-day in UTC dropped the final occurrence behind UTC and
+        # invented one ahead of UTC.
+        self.store.create_event({
+            "title": "Noite", "start": "2026-01-29T22:00:00-03:00",
+            "recurrence": "FREQ=DAILY;UNTIL=20260131"})
+        self.store.create_event({
+            "title": "Madrugada", "start": "2026-01-30T00:30:00+05:30",
+            "recurrence": "FREQ=DAILY;UNTIL=20260131"})
+        listed = self.store.list_events(start="2026-01-28", end="2026-02-04")
+        by_title = {}
+        for item in listed:
+            by_title.setdefault(item["title"], []).append(
+                item["occurrenceStart"])
+        self.assertEqual(by_title["Noite"], [
+            "2026-01-29T22:00:00-03:00", "2026-01-30T22:00:00-03:00",
+            "2026-01-31T22:00:00-03:00"])
+        self.assertEqual(by_title["Madrugada"], [
+            "2026-01-30T00:30:00+05:30", "2026-01-31T00:30:00+05:30"])
+
+    def test_until_date_all_day_event_unchanged(self):
+        self.store.create_event({
+            "title": "Feira", "start": "2026-01-30",
+            "recurrence": "FREQ=DAILY;UNTIL=20260131"})
+        listed = self.store.list_events(start="2026-01-28", end="2026-02-04")
+        self.assertEqual([e["occurrenceStart"] for e in listed], [
+            "2026-01-30T00:00:00+00:00", "2026-01-31T00:00:00+00:00"])
 
     def test_ics_import_dedupe_and_export_roundtrip(self):
         self.assertEqual(self.store.import_ics(ICS),
@@ -143,6 +213,27 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(events["dur-2"]["end"], "2030-01-13")
         self.assertEqual(events["dur-3"]["reminderMinutes"], 24 * 60)
 
+    def test_ics_import_skips_only_events_with_bad_datetimes(self):
+        mixed = (
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+            "BEGIN:VEVENT\r\nUID:ok-1\r\nDTSTART:20300105T120000Z\r\n"
+            "DTEND:20300105T130000Z\r\nSUMMARY:Ok um\r\nEND:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:bad-start\r\nDTSTART:20301340T250000Z\r\n"
+            "DTEND:20300105T130000Z\r\nSUMMARY:Mes treze\r\nEND:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:bad-end\r\nDTSTART:20300106T120000Z\r\n"
+            "DTEND:20300106T256000Z\r\nSUMMARY:Hora vinte e cinco\r\nEND:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:ok-2\r\nDTSTART:20300107T120000Z\r\n"
+            "DTEND:20300107T130000Z\r\nSUMMARY:Ok dois\r\nEND:VEVENT\r\n"
+            "END:VCALENDAR\r\n")
+        # One corrupt datetime used to abort the whole file (0 imported).
+        self.assertEqual(self.store.import_ics(mixed),
+                         {"imported": 2, "updated": 0, "skipped": 2})
+        self.assertEqual(self.store.import_ics(mixed),
+                         {"imported": 0, "updated": 2, "skipped": 2})
+        titles = [e["title"] for e in
+                  self.store.list_events(start="2030-01-01", end="2030-02-01")]
+        self.assertEqual(titles, ["Ok um", "Ok dois"])
+
     def test_vcard_import_dedupe_and_export_roundtrip(self):
         self.assertEqual(self.store.import_vcard(VCARD)["imported"], 1)
         self.assertEqual(self.store.import_vcard(VCARD)["updated"], 1)
@@ -153,6 +244,47 @@ class StoreTests(unittest.TestCase):
         other = occ.OwnerCalendarContacts(Path(self.temp.name) / "other2")
         self.assertEqual(other.import_vcard(exported)["imported"], 1)
         self.assertEqual(other.list_contacts()[0]["emails"], ["ana@example.com"])
+
+    def test_vcard_import_without_uid_dedupes_by_content_identity(self):
+        no_uid = (
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Maria Silva\r\n"
+            "EMAIL:maria@example.com\r\nTEL:+55 71 99999-0000\r\nEND:VCARD\r\n"
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Joao Souza\r\n"
+            "EMAIL:joao@example.com\r\nEND:VCARD\r\n"
+        )
+        self.assertEqual(self.store.import_vcard(no_uid),
+                         {"imported": 2, "updated": 0, "skipped": 0})
+        # Re-importing the same UID-less export updates, never duplicates.
+        self.assertEqual(self.store.import_vcard(no_uid),
+                         {"imported": 0, "updated": 2, "skipped": 0})
+        self.assertEqual(len(self.store.list_contacts()), 2)
+        # A repeated card inside a single file also lands as one contact:
+        # all four cards match an existing record, none is created.
+        self.assertEqual(self.store.import_vcard(no_uid + no_uid),
+                         {"imported": 0, "updated": 4, "skipped": 0})
+        self.assertEqual(len(self.store.list_contacts()), 2)
+        # Same person under another source's UID (phone reformatted, email
+        # case changed) updates the existing record and keeps its local id.
+        maria_id = self.store.list_contacts(query="maria")[0]["id"]
+        other_source = (
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:9f8e7d6c5b\r\n"
+            "FN:Maria Silva\r\nEMAIL:MARIA@example.com\r\n"
+            "TEL:+5571999990000\r\nORG:Padaria\r\nEND:VCARD\r\n"
+        )
+        self.assertEqual(self.store.import_vcard(other_source),
+                         {"imported": 0, "updated": 1, "skipped": 0})
+        maria = self.store.list_contacts(query="maria")[0]
+        self.assertEqual(maria["id"], maria_id)
+        self.assertEqual(maria["org"], "Padaria")
+        self.assertEqual(len(self.store.list_contacts()), 2)
+        # Same name alone is not identity: a different Maria with her own
+        # email is a different person and must be created, not merged.
+        namesake = (
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Maria Silva\r\n"
+            "EMAIL:outra.maria@example.com\r\nEND:VCARD\r\n"
+        )
+        self.assertEqual(self.store.import_vcard(namesake)["imported"], 1)
+        self.assertEqual(len(self.store.list_contacts()), 3)
 
     def test_corrupt_store_is_quarantined_not_dropped(self):
         path = self.state / "ordax" / "calendar-contacts.json"
@@ -188,6 +320,126 @@ class StoreTests(unittest.TestCase):
         result = self.store.dispatch_reminders(
             notify=lambda *_: (_ for _ in ()).throw(RuntimeError("sem sessão")))
         self.assertFalse(result["delivered"])
+
+    def test_reminder_due_until_event_end_not_start_plus_a_day(self):
+        tz = timezone(timedelta(hours=-3))
+        now = datetime(2027, 3, 10, 12, 0, tzinfo=tz)
+        # Multi-day event still running: the reminder instant passed
+        # while the host was off, but the event is not over, so the
+        # reminder must still be due (start + 1 day dropped it).
+        self.store.create_event({
+            "title": "Retiro",
+            "start": (now - timedelta(days=1, hours=3)).isoformat(),
+            "end": (now + timedelta(days=2)).isoformat(),
+            "reminderMinutes": 60})
+        # Short event that already ended: its reminder must not stay
+        # due for a whole day after the start.
+        self.store.create_event({
+            "title": "Call",
+            "start": (now - timedelta(hours=3, minutes=30)).isoformat(),
+            "end": (now - timedelta(hours=3)).isoformat(),
+            "reminderMinutes": 15})
+        due = self.store.due_reminders(now=now)
+        self.assertEqual([d["title"] for d in due], ["Retiro"])
+
+    def test_reminder_dedupe_survives_identical_reimport(self):
+        tz = timezone(timedelta(hours=-3))
+        now = datetime(2027, 1, 10, 12, 0, tzinfo=tz)
+        self.store.create_event({
+            "title": "Reuniao", "start": "2027-01-10T12:30:00-03:00",
+            "end": "2027-01-10T13:30:00-03:00", "reminderMinutes": 60})
+        sent = []
+        self.store.dispatch_reminders(
+            now=now, notify=lambda t, b: sent.append(t) or True)
+        self.assertEqual(sent, ["Reuniao"])
+        # Reimportar o próprio export (mesmo UID, mesmo instante em UTC)
+        # é update, não evento novo: não pode re-disparar o lembrete.
+        self.assertEqual(self.store.import_ics(self.store.export_ics()),
+                         {"imported": 0, "updated": 1, "skipped": 0})
+        sent.clear()
+        self.store.dispatch_reminders(
+            now=now, notify=lambda t, b: sent.append(t) or True)
+        self.assertEqual(sent, [])
+
+    def test_reminder_rearms_when_lead_time_changes(self):
+        tz = timezone(timedelta(hours=-3))
+        event = self.store.create_event({
+            "title": "Dentista", "start": "2027-01-10T14:00:00-03:00",
+            "end": "2027-01-10T15:00:00-03:00", "reminderMinutes": 15})
+        fired_at = datetime(2027, 1, 10, 13, 50, tzinfo=tz)
+        sent = []
+        self.store.dispatch_reminders(
+            now=fired_at, notify=lambda t, b: sent.append(t) or True)
+        self.assertEqual(sent, ["Dentista"])
+        # Editar só o título mantém a agenda: segue sem re-disparo.
+        self.store.update_event(event["id"], {"title": "Dentista (ok)"})
+        self.assertEqual(self.store.due_reminders(now=fired_at), [])
+        # Mudar a antecedência cria um novo instante de lembrete (12:00,
+        # já passado): a marca antiga não pode suprimi-lo.
+        self.store.update_event(event["id"], {"reminderMinutes": 120})
+        due = self.store.due_reminders(now=fired_at)
+        self.assertEqual([d["title"] for d in due], ["Dentista (ok)"])
+
+    def test_snooze_defers_and_refires_after_expiry(self):
+        now = datetime.now(timezone.utc)
+        start = now + timedelta(minutes=10)
+        event = self.store.create_event({
+            "title": "Ligar", "start": start.isoformat(),
+            "reminderMinutes": 15})
+        sent = []
+        ok = self.store.dispatch_reminders(
+            now=now, notify=lambda title, body: sent.append(title) or True)
+        self.assertTrue(ok["delivered"])
+        self.assertEqual(sent, ["Ligar"])
+        # Delivered once: without a snooze it would never fire again.
+        self.assertEqual(self.store.due_reminders(now=now), [])
+        snoozed = self.store.snooze_reminder(event["id"], 10, now=now)
+        self.assertEqual(snoozed["snoozedUntil"],
+                         (now + timedelta(minutes=10)).isoformat(
+                             timespec="seconds"))
+        self.assertEqual(
+            self.store.due_reminders(now=now + timedelta(minutes=5)), [])
+        again = self.store.due_reminders(now=now + timedelta(minutes=11))
+        self.assertEqual([r["title"] for r in again], ["Ligar"])
+        # Firing after the snooze spends it: no third firing.
+        resent = []
+        self.store.dispatch_reminders(
+            now=now + timedelta(minutes=11),
+            notify=lambda title, body: resent.append(title) or True)
+        self.assertEqual(resent, ["Ligar"])
+        self.assertEqual(
+            self.store.due_reminders(now=now + timedelta(minutes=12)), [])
+
+    def test_snooze_rejects_invalid_requests(self):
+        now = datetime.now(timezone.utc)
+        start = now + timedelta(hours=3)
+        event = self.store.create_event({
+            "title": "Longe", "start": start.isoformat(),
+            "reminderMinutes": 15})
+        with self.assertRaises(occ.OwnerCalendarContactsError) as ctx:
+            self.store.snooze_reminder(event["id"], 10, now=now)
+        self.assertEqual(ctx.exception.reason,
+                         "calendar-contacts-snooze-not-due")
+        due = self.store.create_event({
+            "title": "Perto", "start": (now + timedelta(minutes=10)).isoformat(),
+            "reminderMinutes": 15})
+        for bad in (0, -5, 1441, True, "10"):
+            with self.assertRaises(occ.OwnerCalendarContactsError) as ctx:
+                self.store.snooze_reminder(due["id"], bad, now=now)
+            self.assertEqual(ctx.exception.reason,
+                             "calendar-contacts-snooze-invalid")
+        with self.assertRaises(occ.OwnerCalendarContactsError) as ctx:
+            self.store.snooze_reminder("evt-0000000000000000", 10, now=now)
+        self.assertEqual(ctx.exception.reason, "calendar-contacts-not-found")
+        # Snooze survives an unrelated edit of the same event.
+        self.store.snooze_reminder(due["id"], 30, now=now)
+        self.store.update_event(due["id"], {"title": "Perto!"})
+        self.assertEqual(
+            self.store.due_reminders(now=now + timedelta(minutes=5)), [])
+        self.assertEqual(
+            [r["title"] for r in
+             self.store.due_reminders(now=now + timedelta(minutes=31))],
+            ["Perto!"])
 
     def test_apply_action_dispatch(self):
         result = occ.apply_action(self.state, {
