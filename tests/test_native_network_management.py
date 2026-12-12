@@ -641,7 +641,7 @@ class NativeNetworkManagementTests(unittest.TestCase):
         wired = broker.split("restore_wired_network_if_needed() {", 1)[1].split("\n}\n", 1)[0]
         self.assertIn('[ -d "$path/wireless" ] && continue', boot)
         self.assertIn('[ "$net_type" = 1 ] || continue', boot)
-        self.assertIn('[ "$carrier" = 1 ] || continue', boot)
+        self.assertIn('wait_for_carrier "$path" || continue', boot)
         self.assertIn('[ -d "$netpath/wireless" ] && continue', wired)
         self.assertIn('[ "$net_type" = 1 ] || continue', wired)
         self.assertLess(
@@ -654,10 +654,10 @@ class NativeNetworkManagementTests(unittest.TestCase):
         )
         self.assertLess(
             boot.index('"$NETBOX" ifconfig "$iface" up'),
-            boot.index('if [ -r "$path/carrier" ]; then'),
+            boot.index('wait_for_carrier "$path" || continue'),
         )
         self.assertLess(
-            boot.index('[ "$carrier" = 1 ] || continue'),
+            boot.index('wait_for_carrier "$path" || continue'),
             boot.index('"$NETBOX" udhcpc '),
         )
 
@@ -668,17 +668,17 @@ class NativeNetworkManagementTests(unittest.TestCase):
         cli = BOOT_NETWORK.read_text(encoding="utf-8")
         broker_wired = broker.split("restore_wired_network_if_needed() {", 1)[1].split("\n}\n", 1)[0]
         cli_wired = cli.split("# Only Ethernet-like", 1)[1].split('wifi=""', 1)[0]
-        for name, block, up in (
-            ("native-broker", broker_wired, '"$IP_BIN" link set "$iface" up'),
-            ("dev-base-cli", cli_wired, 'ip link set "$iface" up'),
+        for name, block, up, carrier_gate in (
+            ("native-broker", broker_wired, '"$IP_BIN" link set "$iface" up', '[ "$carrier" = 1 ] || continue'),
+            ("dev-base-cli", cli_wired, 'ip link set "$iface" up', 'wait_for_carrier "$netpath" || continue'),
         ):
             with self.subTest(owner=name):
                 self.assertIn('[ "$net_type" = 1 ] || continue', block)
                 self.assertIn('[ -d "$netpath/wireless" ] && continue', block)
-                self.assertIn('[ "$carrier" = 1 ] || continue', block)
+                self.assertIn(carrier_gate, block)
                 self.assertLess(block.index('[ "$net_type" = 1 ] || continue'), block.index(up))
-                self.assertLess(block.index(up), block.index('if [ -r "$netpath/carrier" ]; then'))
-                self.assertLess(block.index('[ "$carrier" = 1 ] || continue'), block.index('if try_dhcp "$iface"; then'))
+                self.assertLess(block.index(up), block.index(carrier_gate))
+                self.assertLess(block.index(carrier_gate), block.index('if try_dhcp "$iface"; then'))
 
     def test_manual_disconnect_remains_paused_and_saved_network_is_never_deleted(self):
         broker = BROKER.read_text(encoding="utf-8")
