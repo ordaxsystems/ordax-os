@@ -430,10 +430,17 @@ class InternetNavigationHost:
         if tab is None:
             return
         uri = view.get_uri() or ""
+        uri_changed = bool(uri) and uri != "about:blank" and uri != tab.url
         if uri and uri != "about:blank":
             tab.url = uri
         tab.title = view.get_title() or tab.title
         self.emit_snapshot()
+        if uri_changed:
+            # Redirects and SPA route changes (pushState) never reach
+            # load-changed FINISHED; without this the durable session keeps
+            # the pre-redirect URL and a crash restores the wrong page.
+            # persist() dedupes and is a no-op while restoring.
+            self.persist_session()
 
     def on_load_changed(self, view: WebKit2.WebView, event: WebKit2.LoadEvent, tab_id: str) -> None:
         tab = self.tabs.get(tab_id)

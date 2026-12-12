@@ -7,7 +7,7 @@ funcionam sem conta, sem entitlement e sem authority de catálogo.
 Calendário/contatos locais idem: JSON no `state/`, sem sync obrigatório. O host
 loopback (`native_host_server.py`) é a autoridade; falha é honesta e
 nomeada, nunca sucesso fingido. Todas as rotas owner têm consumidor UI:
-painéis `owner-system-controls.mjs` em Ajustes (Rede: DNS/WireGuard;
+painéis `owner-system-controls.mjs` em Ajustes (Rede: DNS/Proxy/WireGuard;
 Segurança: dispositivos/impressora/plano de instalação, disco, energia,
 backup, Secure Boot, apps locais, contas locais, rotinas; Notificações:
 notificações guardadas), ligados via `createOwnerSystemPorts`.
@@ -40,6 +40,7 @@ notificações guardadas), ligados via `createOwnerSystemPorts`.
 | `GET /__ordax/native/owner-disk` / `POST /__ordax/native/owner-disk` | Uso por área (cache/dado/sistema) e limpeza allowlist de caches com recibo, dry-run, symlink nunca segue dado. |
 | `POST /__ordax/native/owner-installer-plan` | Plano somente leitura de instalação em disco descartável; recusa boot/removível/pequeno, frase `INSTALAR /dev/<disco>`. Executor destrutivo não tem endpoint (CLI local, ver `ARM64-AND-DISK-INSTALLER.md`). |
 | `GET/POST /__ordax/native/owner-dns` | DNS custom com backup do DHCP e restore exato; marcador para o resolver_sync não sobrescrever. |
+| `GET/POST /__ordax/native/owner-proxy` | Proxy de sistema (http/https/socks5/socks5h) validado, store 0600 sem ecoar senha; gera `proxy.env` (0600) que `ordax-surface` e `ordax-pull` carregam para navegador/host/git saírem pelo mesmo proxy. `POST {action:set\|clear, proxy?}`. |
 | `GET/POST /__ordax/native/owner-local-accounts` | Contas locais multiusuário; principal protegido, PIN scrypt em state 0600, criar exige PIN do principal, trocar exige PIN do destino. |
 | `GET/POST /__ordax/native/owner-notifications` | Notificações persistentes bounded (64), concorrência segura. |
 | `POST /__ordax/native/devtools` | Git UI/editor/containers/VM/SSH/sync do dono (seção Devtools abaixo). Editor: leitura limitada com `revision` sha256; salvar o arquivo aberto manda `expectedRevision` e mudança externa vira `editor-file-changed` 409 sem sobrescrever; escrita atômica com fsync, arquivo novo 0644, create/rename sem clobber; UI guarda dirty (abrir outro arquivo pede segundo toque), restaura CRLF e nomeia lista truncada/symlink. |
@@ -56,6 +57,15 @@ notificações guardadas), ligados via `createOwnerSystemPorts`.
 - `system/surface/runtime/secure_boot_status.py`
 - `system/surface/runtime/owner_media_share.py`
 - `system/surface/runtime/owner_network_extras.py` (DNS + WireGuard import/status/up/down)
+- Firewall de entrada do host em `bootstrap/dev-base/ordax-network`
+  (`apply_inbound_firewall`, chain `ORDAX-IN` v4+v6, instalada já no
+  `--init-hardware`): loopback, established/related, DHCP cliente,
+  mDNS 5353, ICMP/ICMPv6, MCP LAN autenticado 17641 e LAN share com
+  token em 17642–17661 passam; o resto inbound é DROP. Tráfego
+  forwarded de container não entra em INPUT. Fail-soft nomeado;
+  `ORDAX_FIREWALL=off` desliga. Hardening sysctl junto: rp_filter
+  loose, redirects recusados.
+- `system/surface/runtime/owner_proxy.py` (proxy de sistema + `proxy.env`)
 - `system/surface/runtime/owner_power.py` + provisionamento em `bootstrap/dev-base/ordax-dev-init` / resume em `bootstrap/initramfs/root/init`
 - `system/surface/ui/terminal-controls.mjs` + `owner-media-controls.mjs` (labels `terminal.*`/`media.*` no catálogo i18n, 5 locales)
 - `system/surface/runtime/owner_calendar_contacts.py` + `system/surface/ui/calendar-contacts-controls.mjs` (slot Sistema)
@@ -191,6 +201,13 @@ nunca bloqueia boot/update. Períodos perdidos são pulados, sem rajada.
 O mesmo poll também roda as rotinas diárias da UI
 (`state/ordax/routines.json`, `owner_routines.py run-due --state-root`,
 janela de recuperação de 120 min).
+
+Rotinas diárias da UI (`ordax/routines.json`, `HH:MM` + dias da semana,
+ações falar/comando/backup/update-check) têm gatilho próprio: thread do
+host (`ordax-routines`) chama `run-due` a cada 30s sem nenhuma tela
+aberta, com catch-up de 3h no mesmo dia (sono/reinício não perde a
+rotina), no máximo 1×/dia, marcador do dia gravado antes de executar
+(crash não repete) e lock anti-duplicação entre thread e botão manual.
 
 ## Conversa por voz
 

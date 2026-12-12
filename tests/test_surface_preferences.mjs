@@ -32,6 +32,7 @@ function expectedPreferences(values = {}) {
     "surface.color-palette": "standard",
     "memory.auto-capture": "on",
     [HOME_SHORTCUTS_PREFERENCE_ID]: homeShortcutsPreference.defaultValue,
+    "surface.pinned-apps": "",
     "accessibility.contrast": "standard",
     "accessibility.motion": "standard",
     "accessibility.text-scale": "standard",

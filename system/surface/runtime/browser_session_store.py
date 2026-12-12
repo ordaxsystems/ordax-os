@@ -64,7 +64,36 @@ def normalize_session(
         return empty_session()
     if active_index is None:
         active_index = len(urls) - 1
+    # The loader refuses files above MAX_SESSION_BYTES, so a session that
+    # serializes past the cap would vanish whole on the next boot (16 tabs
+    # of near-maximum URLs already exceed it). Trim to the byte budget here,
+    # dropping non-active tabs from the end first so the active tab and the
+    # earliest tabs survive; what save writes must always be loadable.
+    while urls and _serialized_size(urls, active_index) > MAX_SESSION_BYTES:
+        drop = next(
+            (index for index in range(len(urls) - 1, -1, -1) if index != active_index),
+            None,
+        )
+        if drop is None:
+            return empty_session()
+        del urls[drop]
+        if drop < active_index:
+            active_index -= 1
+    if not urls:
+        return empty_session()
     return StoredBrowserSession(urls=tuple(urls), active_index=active_index)
+
+
+def _serialized_size(urls: list[str], active_index: int | None) -> int:
+    payload = {
+        "version": SESSION_VERSION,
+        "urls": urls,
+        "activeIndex": active_index,
+    }
+    encoded = json.dumps(
+        payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    )
+    return len(encoded.encode("utf-8")) + 1  # trailing newline on save
 
 
 def load_browser_session(

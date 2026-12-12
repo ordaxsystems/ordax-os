@@ -22,6 +22,7 @@ import {
 import { applyColorAppearance, resolveColorAppearance, selectColorTheme } from "../../services/preferences/color-palette.mjs";
 import { createDocumentColorSchemeOwner } from "./color-scheme.mjs";
 import { DISPLAY_SCALE_PREFERENCE_ID } from "../../services/preferences/display.mjs";
+import { PINNED_APPS_PREFERENCE_ID, readPinnedAppIds } from "../../services/preferences/pinned-apps.mjs";
 import { applyScalePreferences } from "../../services/preferences/scale.mjs";
 import {
   createDesktopShellMarkup,
@@ -40,6 +41,7 @@ import { focusMenuEdge, moveMenuFocus } from "../../services/surface/menu-naviga
 import { createTitlebarDoubleClickGuard } from "../../services/surface/titlebar-double-click.mjs";
 import { syncDocumentLocaleProfile } from "./document-localization.mjs";
 import { syncSearchHighlight } from "./search-highlight.mjs";
+import { loadRecentAppIds, orderAppsByRecency, recordRecentAppId } from "./recent-apps.mjs";
 import { SURFACE_RENDER_LIFECYCLE_SCHEMA } from "../../contracts/surface-render-lifecycle.mjs";
 import {
   createSurfaceState,
@@ -746,7 +748,7 @@ export function mountSurface(
       }
     }
 
-    for (const [index, app] of catalog.list().entries()) {
+    for (const [index, app] of orderAppsByRecency(catalog.list(), loadRecentAppIds()).entries()) {
       const available = catalog.isAvailable(app, state.capabilityIds);
       const localizedTitle = appTitle(localization, app);
       const localizedDescription = appDescription(localization, app);
@@ -935,6 +937,32 @@ export function mountSurface(
   const renderDock = () => {
     const area = getActiveArea(state);
     const retained = new Set();
+    // Owner-pinned installed apps join the fixed dock shortcuts. Only ids
+    // the runtime catalog can actually launch get a button; unpinning or
+    // uninstalling removes it on the next render.
+    const shortcuts = root.querySelector(".ordax-dock-shortcuts");
+    if (shortcuts) {
+      const fixed = new Set(Array.from(shortcuts.querySelectorAll("[data-dock-pinned-app]:not([data-dock-owner-pinned])"))
+        .map((button) => button.dataset.dockPinnedApp));
+      const wanted = readPinnedAppIds(state.preferences[PINNED_APPS_PREFERENCE_ID] ?? "")
+        .filter((id) => !fixed.has(id) && catalog.get(id));
+      for (const button of Array.from(shortcuts.querySelectorAll("[data-dock-owner-pinned]"))) {
+        if (!wanted.includes(button.dataset.dockPinnedApp)) button.remove();
+      }
+      for (const id of wanted) {
+        if (shortcuts.querySelector(`[data-dock-owner-pinned][data-dock-pinned-app="${id}"]`)) continue;
+        const button = element("button", "ordax-dock-shortcut");
+        button.type = "button";
+        button.dataset.launchApp = id;
+        button.dataset.dockPinnedApp = id;
+        button.dataset.dockOwnerPinned = "true";
+        const icon = element("span", "ordax-rail-icon");
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = getNativeAppGlyphMarkup(id) ?? "";
+        button.append(icon, element("span", "", appTitle(localization, catalog.get(id))));
+        shortcuts.append(button);
+      }
+    }
     const pinnedButtons = Array.from(root.querySelectorAll("[data-dock-pinned-app]"));
     const pinnedAppIds = new Set(pinnedButtons.map((button) => button.dataset.dockPinnedApp));
     // A pinned app selects its active window, else its earliest placed
@@ -1740,6 +1768,7 @@ export function mountSurface(
       ) {
         return;
       }
+      recordRecentAppId(appId);
       const target = appButton.dataset.appTarget;
       if (target && activationPort) {
         activationPort.publish({ appId, target });

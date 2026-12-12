@@ -212,6 +212,23 @@ apply_route_metric() {
     return 0
 }
 
+# Autonegotiation is not instant: a plugged cable read right after
+# "link set up" still reports carrier=0 for 1-3s on gigabit PHYs (longer
+# with EEE/switches). Gating wired DHCP on that first read skipped a live
+# cable at boot. Poll carrier with one shared budget so several
+# unplugged interfaces cannot stack the delay.
+LINK_WAIT_BUDGET=4
+wait_for_carrier() {
+    [ -r "$1/carrier" ] || return 0
+    while :; do
+        carrier=$(cat "$1/carrier" 2>/dev/null || printf '0')
+        [ "$carrier" = 1 ] && return 0
+        [ "$LINK_WAIT_BUDGET" -gt 0 ] || return 1
+        LINK_WAIT_BUDGET=$((LINK_WAIT_BUDGET - 1))
+        sleep 1
+    done
+}
+
 find_best_wifi_interface() {
     # Best radio wins: carrier + operstate + IPv4 + signal, not first.
     best_wifi=""
@@ -248,8 +265,66 @@ find_best_wifi_interface() {
     printf '%s\n' "$best_wifi"
 }
 
+apply_inbound_firewall() {
+    # Inbound firewall (root cause fix): iptables existed only for
+    # wg-quick and nftables only for containers, so INPUT policy was
+    # ACCEPT and every accidental listener was LAN-reachable. Install
+    # a dedicated ORDAX-IN chain: loopback, established/related, DHCP
+    # client replies, mDNS, ICMP/ICMPv6 (NDP), the authenticated MCP
+    # LAN port (17641) and the token LAN-share range (17642-17661)
+    # pass; everything else inbound is dropped. Forwarded container
+    # traffic never enters INPUT, so published container ports keep
+    # working. Fail-soft and named: a missing iptables or a kernel
+    # refusal never blocks boot or network bring-up, and the owner can
+    # opt out with ORDAX_FIREWALL=off.
+    [ "${ORDAX_FIREWALL:-on}" = off ] && return 0
+    for fw_tool in iptables ip6tables; do
+        command -v "$fw_tool" >/dev/null 2>&1 || {
+            echo "ordax-network: firewall de entrada nao aplicado ($fw_tool ausente); seguindo" >&2
+            continue
+        }
+        if [ "$fw_tool" = iptables ]; then
+            fw_icmp=icmp; fw_dhcp_sport=67; fw_dhcp_dport=68
+        else
+            fw_icmp=ipv6-icmp; fw_dhcp_sport=547; fw_dhcp_dport=546
+        fi
+        "$fw_tool" -N ORDAX-IN >/dev/null 2>&1 || true
+        "$fw_tool" -F ORDAX-IN >/dev/null 2>&1 || {
+            echo "ordax-network: firewall de entrada nao aplicado ($fw_tool recusou); seguindo" >&2
+            continue
+        }
+        "$fw_tool" -A ORDAX-IN -i lo -j ACCEPT >/dev/null 2>&1 || true
+        "$fw_tool" -A ORDAX-IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT >/dev/null 2>&1 || true
+        "$fw_tool" -A ORDAX-IN -p "$fw_icmp" -j ACCEPT >/dev/null 2>&1 || true
+        "$fw_tool" -A ORDAX-IN -p udp --sport "$fw_dhcp_sport" --dport "$fw_dhcp_dport" -j ACCEPT >/dev/null 2>&1 || true
+        "$fw_tool" -A ORDAX-IN -p udp --dport 5353 -j ACCEPT >/dev/null 2>&1 || true
+        "$fw_tool" -A ORDAX-IN -p tcp --dport 17641 -j ACCEPT >/dev/null 2>&1 || true
+        "$fw_tool" -A ORDAX-IN -p tcp --dport 17642:17661 -j ACCEPT >/dev/null 2>&1 || true
+        "$fw_tool" -A ORDAX-IN -j DROP >/dev/null 2>&1 || true
+        "$fw_tool" -C INPUT -j ORDAX-IN >/dev/null 2>&1 ||
+            "$fw_tool" -I INPUT 1 -j ORDAX-IN >/dev/null 2>&1 ||
+            echo "ordax-network: firewall de entrada nao ligado ao INPUT ($fw_tool); seguindo" >&2
+    done
+    # Kernel network hardening that was absent entirely: loose reverse
+    # path filtering (strict breaks WireGuard/container asymmetry),
+    # no ICMP redirects accepted or sent. Fail-soft per knob.
+    for fw_knob in \
+        net/ipv4/conf/all/rp_filter=2 \
+        net/ipv4/conf/default/rp_filter=2 \
+        net/ipv4/conf/all/accept_redirects=0 \
+        net/ipv4/conf/default/accept_redirects=0 \
+        net/ipv4/conf/all/send_redirects=0 \
+        net/ipv6/conf/all/accept_redirects=0 \
+        net/ipv6/conf/default/accept_redirects=0; do
+        fw_path=${fw_knob%%=*}; fw_value=${fw_knob##*=}
+        printf '%s\n' "$fw_value" >"/proc/sys/$fw_path" 2>/dev/null || true
+    done
+    return 0
+}
+
 ensure_hostname
 load_network_modules
+apply_inbound_firewall
 apply_regdomain
 ensure_radio_unblocked || true
 # Pure module discovery: do not claim a network, ask for credentials or probe Git.
@@ -513,10 +588,7 @@ if [ "$force_choose" -eq 0 ]; then
         # even with a live QEMU/USB-tether link. Bring up only an eligible
         # wired interface before reading carrier and attempting bounded DHCP.
         ip link set "$iface" up >/dev/null 2>&1 || continue
-        if [ -r "$netpath/carrier" ]; then
-            carrier=$(cat "$netpath/carrier" 2>/dev/null || printf '0')
-            [ "$carrier" = 1 ] || continue
-        fi
+        wait_for_carrier "$netpath" || continue
         echo "ordax-network: tentando DHCP em $iface"
         if try_dhcp "$iface"; then
             finish_network "$iface"

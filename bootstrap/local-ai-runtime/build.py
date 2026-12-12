@@ -20,6 +20,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -207,56 +210,156 @@ def model_url(lock):
     )
 
 
-def download_exact(url, destination, expected_sha256, expected_size):
+def _require_https(url, label):
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise RuntimeBuildError(f"{label} must use https: {url}")
+
+
+def _fsync_dir(path):
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def download_exact(url, destination, expected_sha256, expected_size, *, attempts=4, opener=None, sleep=time.sleep):
+    """Download the pinned model, resuming a partial file across failures.
+
+    The model is hundreds of MiB fetched at build time only. The previous
+    implementation deleted the .part file on any error, so a connection
+    drop at 99% restarted from zero and a single transient failure failed
+    the whole build. Now a partial file is kept, the next attempt sends a
+    Range request for the remainder, and only a digest mismatch (bytes
+    that can never become the pinned model) discards the partial.
+    """
+    _require_https(url, "model download")
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.is_symlink():
+        destination.unlink()
     if (
         destination.is_file()
         and destination.stat().st_size == expected_size
         and sha256_file(destination) == expected_sha256
     ):
         return destination
-    if destination.exists() or destination.is_symlink():
+    if destination.is_dir():
+        raise RuntimeBuildError(f"model destination is a directory: {destination}")
+    if destination.exists():
         destination.unlink()
     part = destination.with_name(destination.name + ".part")
-    part.unlink(missing_ok=True)
-    digest = hashlib.sha256()
-    total = 0
-    request = urllib.request.Request(url, headers={"User-Agent": "OrdaX-local-ai-builder/1"})
-    try:
-        with urllib.request.urlopen(request, timeout=180) as response, part.open("wb") as output:
-            while True:
-                chunk = response.read(1024 * 1024)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > expected_size:
-                    raise RuntimeBuildError("download exceeded exact pinned size")
-                digest.update(chunk)
-                output.write(chunk)
-    except Exception as exc:
-        part.unlink(missing_ok=True)
-        if isinstance(exc, RuntimeBuildError):
+    if part.is_symlink() or part.is_dir():
+        if part.is_dir() and not part.is_symlink():
+            raise RuntimeBuildError(f"model partial path is a directory: {part}")
+        part.unlink()
+    if part.exists() and part.stat().st_size > expected_size:
+        part.unlink()
+    open_url = opener or urllib.request.urlopen
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        offset = part.stat().st_size if part.exists() else 0
+        if offset == expected_size:
+            if sha256_file(part) == expected_sha256:
+                part.replace(destination)
+                _fsync_dir(destination.parent)
+                return destination
+            part.unlink()
+            offset = 0
+        digest = hashlib.sha256()
+        if offset:
+            with part.open("rb") as existing:
+                for chunk in iter(lambda: existing.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        headers = {"User-Agent": "OrdaX-local-ai-builder/1"}
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+        request = urllib.request.Request(url, headers=headers)
+        total = offset
+        try:
+            with open_url(request, timeout=180) as response:
+                _require_https(response.geturl(), "model download redirect")
+                status = getattr(response, "status", 200)
+                if offset and status == 200:
+                    # Server ignored Range: restart cleanly instead of
+                    # appending a second copy of the prefix.
+                    offset = 0
+                    total = 0
+                    digest = hashlib.sha256()
+                elif offset and status == 206:
+                    content_range = response.headers.get("Content-Range", "")
+                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+|\*)", content_range.strip())
+                    if (
+                        not match
+                        or int(match.group(1)) != offset
+                        or (match.group(3) != "*" and int(match.group(3)) != expected_size)
+                    ):
+                        raise RuntimeBuildError(
+                            f"model download range mismatch: {content_range!r} at offset {offset}"
+                        )
+                elif status not in (200, 206):
+                    raise RuntimeBuildError(f"model download HTTP status {status}")
+                mode = "ab" if offset else "wb"
+                with part.open(mode) as output:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        total += len(chunk)
+                        if total > expected_size:
+                            raise RuntimeBuildError("download exceeded exact pinned size")
+                        digest.update(chunk)
+                        output.write(chunk)
+                    output.flush()
+                    os.fsync(output.fileno())
+        except RuntimeBuildError:
             raise
-        raise RuntimeBuildError(f"download failed: {url}: {exc}") from exc
-    if total != expected_size:
-        part.unlink(missing_ok=True)
-        raise RuntimeBuildError(f"download size mismatch: expected={expected_size} actual={total}")
-    actual = digest.hexdigest()
-    if actual != expected_sha256:
-        part.unlink(missing_ok=True)
-        raise RuntimeBuildError(f"download digest mismatch: expected={expected_sha256} actual={actual}")
-    part.replace(destination)
-    return destination
+        except Exception as exc:  # transient network failure: keep .part, retry resumed
+            last_error = exc
+            if attempt < attempts:
+                sleep(min(30, 2 ** attempt))
+                continue
+            raise RuntimeBuildError(
+                f"download failed after {attempts} attempts "
+                f"({part.stat().st_size if part.exists() else 0}/{expected_size} bytes kept for resume): {url}: {exc}"
+            ) from exc
+        if total != expected_size:
+            last_error = RuntimeBuildError(
+                f"download size mismatch: expected={expected_size} actual={total}"
+            )
+            if attempt < attempts:
+                sleep(min(30, 2 ** attempt))
+                continue
+            raise last_error
+        actual = digest.hexdigest()
+        if actual != expected_sha256:
+            part.unlink(missing_ok=True)
+            raise RuntimeBuildError(
+                f"download digest mismatch: expected={expected_sha256} actual={actual}"
+            )
+        part.replace(destination)
+        _fsync_dir(destination.parent)
+        return destination
+    raise RuntimeBuildError(f"download failed: {url}: {last_error}")
 
 
-def download_bounded(url, destination, max_bytes=MAX_LICENSE_BYTES):
+def download_bounded(url, destination, max_bytes=MAX_LICENSE_BYTES, *, opener=None):
+    _require_https(url, "bounded download")
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.is_symlink():
+        destination.unlink()
     request = urllib.request.Request(url, headers={"User-Agent": "OrdaX-local-ai-builder/1"})
     data = bytearray()
+    open_url = opener or urllib.request.urlopen
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:
+        with open_url(request, timeout=120) as response:
+            _require_https(response.geturl(), "bounded download redirect")
             while True:
                 chunk = response.read(64 * 1024)
                 if not chunk:
@@ -270,7 +373,15 @@ def download_bounded(url, destination, max_bytes=MAX_LICENSE_BYTES):
         raise RuntimeBuildError(f"bounded download failed: {url}: {exc}") from exc
     if not data:
         raise RuntimeBuildError("bounded download returned empty content")
-    destination.write_bytes(bytes(data))
+    part = destination.with_name(destination.name + ".part")
+    if part.is_symlink():
+        part.unlink()
+    with part.open("wb") as output:
+        output.write(bytes(data))
+        output.flush()
+        os.fsync(output.fileno())
+    part.replace(destination)
+    _fsync_dir(destination.parent)
     return destination
 
 
@@ -426,6 +537,10 @@ def verify_static_engine(binary, lock):
 
 
 def launcher_text(lock):
+    # Pin one 2048-token slot: llama.cpp's automatic model context consumed
+    # almost 9 GiB on the proven Windows host without reaching readiness;
+    # the Linux launcher must not let upstream defaults set the memory
+    # budget either. Runtime admits one inference at a time (busy state).
     model = lock["model"]
     return f"""#!/bin/sh
 set -eu
@@ -437,7 +552,9 @@ exec "$runtime_root/bin/llama-server" \
   --alias "{model['id']}" \
   --reasoning off \
   --no-ui \
-  --no-slots
+  --no-slots \
+  --ctx-size 2048 \
+  --parallel 1
 """
 
 

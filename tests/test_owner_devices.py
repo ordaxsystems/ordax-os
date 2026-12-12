@@ -4,9 +4,11 @@ import json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "system/surface/runtime"))
-from owner_devices import (disk_inventory, installer_plan, power_detail, print_text,
-                           printer_add, printer_cancel, printer_discover, printer_jobs,
-                           printer_status, scan_document, scanner_status, thermal_status)
+from owner_devices import (brightness_status, disk_inventory, installer_plan,
+                           power_detail, print_text, printer_add, printer_cancel,
+                           printer_discover, printer_jobs, printer_status,
+                           scan_document, scanner_status, set_brightness,
+                           thermal_status)
 
 def put(root, rel, value):
     p = root / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(str(value))
@@ -184,13 +186,59 @@ class Disk(unittest.TestCase):
             self.assertEqual(installer_plan("../../etc", r, m)["reason"], "device-invalid")
             self.assertEqual(installer_plan("sdz", r, m)["reason"], "device-not-found")
 
+class Brightness(unittest.TestCase):
+    def fixture(self, t):
+        bl, leds = Path(t) / "backlight", Path(t) / "leds"
+        for name, typ, cur, mx in (("acpi_video0", "firmware", 5, 10),
+                                   ("intel_backlight", "raw", 500, 1000)):
+            put(bl, f"{name}/type", typ); put(bl, f"{name}/brightness", cur)
+            put(bl, f"{name}/max_brightness", mx)
+        put(leds, "asus::kbd_backlight/brightness", 1)
+        put(leds, "asus::kbd_backlight/max_brightness", 3)
+        put(leds, "input3::capslock/brightness", 1)
+        put(leds, "input3::capslock/max_brightness", 1)
+        return bl, leds
+    def test_status_prefers_raw_and_finds_keyboard(self):
+        with tempfile.TemporaryDirectory() as t:
+            bl, leds = self.fixture(t)
+            d = brightness_status(bl, leds)
+            self.assertEqual(d["displays"][0]["name"], "intel_backlight")
+            self.assertEqual(d["displays"][0]["percent"], 50)
+            self.assertEqual([k["name"] for k in d["keyboards"]], ["asus::kbd_backlight"])
+            self.assertEqual(d["keyboards"][0]["percent"], 33)
+    def test_set_display_floor_and_keyboard_off(self):
+        with tempfile.TemporaryDirectory() as t:
+            bl, leds = self.fixture(t)
+            r = set_brightness("display", 0, backlight_root=bl, leds_root=leds)
+            self.assertTrue(r["ok"]); self.assertEqual(r["percent"], 5)  # never black
+            self.assertEqual((bl / "intel_backlight/brightness").read_text(), "50")
+            r = set_brightness("keyboard", 0, backlight_root=bl, leds_root=leds)
+            self.assertTrue(r["ok"]); self.assertEqual(r["percent"], 0)
+            r = set_brightness("keyboard", 100, backlight_root=bl, leds_root=leds)
+            self.assertEqual((leds / "asus::kbd_backlight/brightness").read_text(), "3")
+    def test_invalid_and_missing_named(self):
+        with tempfile.TemporaryDirectory() as t:
+            bl, leds = self.fixture(t)
+            self.assertEqual(set_brightness("display", 101, backlight_root=bl, leds_root=leds)["reason"],
+                             "brightness-percent-invalid")
+            self.assertEqual(set_brightness("display", True, backlight_root=bl, leds_root=leds)["reason"],
+                             "brightness-percent-invalid")
+            self.assertEqual(set_brightness("display", 50, "../etc", bl, leds)["reason"],
+                             "brightness-name-invalid")
+            self.assertEqual(set_brightness("keyboard", 50, "nope::kbd_backlight", bl, leds)["reason"],
+                             "brightness-device-not-found")
+            empty = brightness_status(Path(t) / "none", Path(t) / "none2")
+            self.assertEqual(empty["reason"], "brightness-unavailable")
+
 class Wiring(unittest.TestCase):
     def test_kernel_runtime_host(self):
         fragment = (ROOT / "bootstrap/kernel/config/ordax.fragment").read_text()
         self.assertIn("CONFIG_USB_PRINTER=m\n", fragment)
         for symbol in ("CONFIG_THERMAL=y", "CONFIG_ACPI_THERMAL=y",
                        "CONFIG_CPU_FREQ=y", "CONFIG_CPU_IDLE=y",
-                       "CONFIG_SENSORS_CORETEMP=m"):
+                       "CONFIG_SENSORS_CORETEMP=m",
+                       "CONFIG_BACKLIGHT_CLASS_DEVICE=y", "CONFIG_ACPI_VIDEO=y",
+                       "CONFIG_THINKPAD_ACPI=y", "CONFIG_ASUS_NB_WMI=y"):
             self.assertIn(symbol + "\n", fragment)
         defconfig = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
         self.assertIn("BR2_PACKAGE_CUPS=y\n", defconfig)
@@ -204,7 +252,8 @@ class Wiring(unittest.TestCase):
         self.assertIn("start_cups_service", surface)
         self.assertIn("ServerRoot /var/lib/ordax/cups/etc", surface)
         host = (ROOT / "system/surface/runtime/native_host_server.py").read_text()
-        for path in ("owner-devices", "owner-printer", "owner-scanner", "owner-installer-plan"):
+        for path in ("owner-devices", "owner-printer", "owner-scanner",
+                     "owner-installer-plan", "owner-brightness"):
             self.assertIn(path, host)
 
 if __name__ == "__main__":

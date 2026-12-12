@@ -5,6 +5,11 @@ import {
 import {
   validateAppArtifactIdentity,
 } from "./app-artifact-identity.mjs";
+import {
+  validateStoreDescription,
+  validateStorePermissions,
+  validateStoreScreenshots,
+} from "./app-store.mjs";
 
 export const VERIFIED_APP_STORE_CATALOG_SCHEMA = "ordax.verified-app-store-catalog/1";
 export const VERIFIED_APP_STORE_CATALOG_PORT_SCHEMA = "ordax.verified-app-store-catalog-port/1";
@@ -107,7 +112,11 @@ function sourceCommit(value) {
 
 function entry(value, expectedSourceCommit) {
   plainObject(value, "Verified Store catalog entry");
-  assertExactFields(value, ENTRY_FIELDS, "Verified Store catalog entry");
+  const fields = new Set(ENTRY_FIELDS);
+  for (const key of ["description", "screenshots", "permissions"]) {
+    if (Object.hasOwn(value, key)) fields.add(key);
+  }
+  assertExactFields(value, fields, "Verified Store catalog entry");
   const appId = validateComponentId(value.appId);
   const commit = sourceCommit(value.sourceCommit);
   if (commit !== expectedSourceCommit) {
@@ -132,6 +141,9 @@ function entry(value, expectedSourceCommit) {
   return Object.freeze({
     appId,
     title: boundedText(value.title, "Verified Store catalog title", MAX_TITLE_LENGTH),
+    description: validateStoreDescription(value.description),
+    screenshots: validateStoreScreenshots(value.screenshots),
+    permissions: validateStorePermissions(value.permissions),
     version: validateComponentVersion(value.version),
     releaseMode: "component-slot",
     sourceCommit: commit,

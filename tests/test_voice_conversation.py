@@ -2,7 +2,10 @@ import base64
 import json
 import os
 import sys
+import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "system", "surface", "runtime"))
 import voice_conversation as voice  # noqa: E402
@@ -101,6 +104,49 @@ class VoiceConversationTest(unittest.TestCase):
                 encoding="utf-8") as handle:
             self.assertIn('"web.aura.chat.voice.aria": "Falar com a Aura"',
                           handle.read())
+        # Voice turn must carry the conversation scope or the store drops
+        # it; error state must stay retryable; recording is bounded.
+        self.assertIn("}, forScope);", ui)
+        self.assertIn("voiceState !== 'error'", ui)
+        self.assertIn("60_000", ui)
+        self.assertIn("locale });", ui)
+
+
+    def test_transcribe_timeout_is_named_and_locale_maps(self):
+        with tempfile.NamedTemporaryFile() as model:
+            env = {"ORDAX_WHISPER_BIN": "/bin/true", "ORDAX_WHISPER_MODEL": model.name,
+                   "ORDAX_FFMPEG_BIN": "/nonexistent-ffmpeg"}
+            with mock.patch.dict(os.environ, env):
+                def runner(*args, **kwargs):
+                    raise subprocess.TimeoutExpired(args[0], 1)
+                with self.assertRaises(voice.VoiceError) as ctx:
+                    voice.transcribe(b"RIFFfake", runner=runner, locale="en-US")
+                self.assertEqual(ctx.exception.reason, "transcribe-timeout")
+                self.assertEqual(voice._whisper_language("pt-BR"), "pt")
+                self.assertEqual(voice._whisper_language("../../etc"), "pt")
+
+    def test_llama_remote_url_refused_and_espeak_text_via_stdin(self):
+        with mock.patch.dict(os.environ, {"ORDAX_LLAMA_URL": "http://example.com:8080"}):
+            with self.assertRaises(voice.VoiceError) as ctx:
+                voice.ask_llama("oi", opener=lambda *a, **k: None)
+            self.assertEqual(ctx.exception.reason, "llama-unavailable")
+        seen = {}
+        def runner(cmd, **kwargs):
+            seen["cmd"] = cmd; seen["input"] = kwargs.get("input")
+            with open(cmd[cmd.index("-w") + 1], "wb") as handle:
+                handle.write(b"RIFF")
+            return subprocess.CompletedProcess(cmd, 0)
+        with mock.patch.dict(os.environ, {"ORDAX_ESPEAK_BIN": "/bin/true"}):
+            with mock.patch.object(voice, "_which", side_effect=lambda env, *n: "/bin/true" if "ESPEAK" in env else None):
+                audio, engine = voice.speak("--help", runner=runner)
+        self.assertEqual(engine, "espeak-ng")
+        self.assertNotIn("--help", seen["cmd"])
+        self.assertEqual(seen["input"], "--help")
+
+    def test_oversized_base64_rejected_before_decode(self):
+        with self.assertRaises(voice.VoiceError) as ctx:
+            voice.voice_conversation({"audioBase64": "A" * (voice.MAX_AUDIO_BYTES * 2)})
+        self.assertEqual(ctx.exception.reason, "audio-invalid")
 
 
 class VoiceDiscoveryTest(unittest.TestCase):
@@ -113,6 +159,11 @@ class VoiceDiscoveryTest(unittest.TestCase):
             seen = {}
             class Done: returncode = 0
             def runner(argv, **kwargs):
+                if "-of" not in argv:
+                    # ffmpeg 16 kHz normalization runs first when present;
+                    # its output wav is the last argument.
+                    Path(argv[-1]).write_bytes(b"RIFFfake")
+                    return Done()
                 seen["argv"] = argv
                 Path(argv[argv.index("-of") + 1] + ".txt").write_text("oi")
                 return Done()

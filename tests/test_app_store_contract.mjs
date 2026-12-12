@@ -470,3 +470,34 @@ test("Store Essentials is a view over existing verified entries, not a second ca
     assert.equal(locale.split('"' + key + '"').length, 3, key + " must exist in both locales");
   }
 });
+
+test("Store details presentation metadata is optional and never invented", () => {
+  const bare = validateAppStoreCatalogSnapshot(snapshot(entry())).entries[0];
+  assert.equal(bare.description, null);
+  assert.equal(bare.screenshots, null);
+  assert.equal(bare.permissions, null);
+  const rich = validateAppStoreCatalogSnapshot(snapshot(entry({
+    description: "Notas locais.",
+    screenshots: [{ url: "https://example.com/notas.png", alt: "Lista de notas" }],
+    permissions: ["files.read", "notifications"],
+  }))).entries[0];
+  assert.equal(rich.description, "Notas locais.");
+  assert.equal(rich.screenshots[0].alt, "Lista de notas");
+  assert.deepEqual(rich.permissions, ["files.read", "notifications"]);
+  const none = validateAppStoreCatalogSnapshot(snapshot(entry({ permissions: [] }))).entries[0];
+  assert.deepEqual(none.permissions, []);
+});
+
+test("Store details metadata fails closed on unsafe or malformed values", () => {
+  for (const bad of [
+    { screenshots: [{ url: "http://example.com/a.png", alt: "A" }] },
+    { screenshots: [{ url: "https://user:pass@example.com/a.png", alt: "A" }] },
+    { screenshots: [{ url: "https://example.com/a.png", alt: "" }] },
+    { screenshots: Array.from({ length: 9 }, () => ({ url: "https://e.com/a.png", alt: "A" })) },
+    { permissions: ["Files.Read"] },
+    { permissions: ["files.read", "files.read"] },
+    { description: "x".repeat(1001) },
+  ]) {
+    assert.throws(() => validateAppStoreCatalogSnapshot(snapshot(entry(bad))));
+  }
+});

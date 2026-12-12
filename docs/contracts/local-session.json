@@ -39,12 +39,14 @@
     "missing_or_corrupt_credential_may_unlock_active_session": false,
     "atomic_replace": true,
     "constant_time_verifier_compare": true,
-    "bad_or_unreadable_credential": "fail-closed"
+    "bad_or_unreadable_credential": "fail-closed",
+    "corrupt_credential_recovery": "recovery-unlock-then-reconfigure-or-remove-while-unlocked"
   },
   "unlock_protection": {
     "incorrect_attempt_backoff": "exponential-bounded",
     "maximum_backoff_seconds": 30,
-    "host_restart_resets_attempt_counter": true
+    "host_restart_resets_attempt_counter": true,
+    "remove_credential_wrong_pin_backoff": "shared-with-unlock"
   },
   "non_goals": [
     "disk-encryption",

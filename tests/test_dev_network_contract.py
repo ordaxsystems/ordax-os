@@ -59,7 +59,7 @@ class DevelopmentNetworkContractTest(unittest.TestCase):
         wired = text.split("# Only Ethernet-like non-wireless interfaces", 1)[1].split("\n"+'wifi=""', 1)[0]
         type_gate = wired.index('[ "$net_type" = 1 ] || continue')
         link_up = wired.index('ip link set "$iface" up >/dev/null 2>&1 || continue')
-        carrier = wired.index('if [ -r "$netpath/carrier" ]; then')
+        carrier = wired.index('wait_for_carrier "$netpath" || continue')
         dhcp = wired.index('if try_dhcp "$iface"; then')
         self.assertLess(type_gate, link_up)
         self.assertLess(link_up, carrier)

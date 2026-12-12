@@ -262,6 +262,7 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       read: () => ownerJson(windowRef, "/__ordax/native/owner-devices"),
       printText: (text, printer = null) => ownerJson(windowRef, "/__ordax/native/owner-printer", { text, printer }),
       installerPlan: (device) => ownerJson(windowRef, "/__ordax/native/owner-installer-plan", { device }),
+      setBrightness: (kind, percent, name = null) => ownerJson(windowRef, "/__ordax/native/owner-brightness", { kind, percent, name }),
     }),
     powerCapabilities: () => ownerJson(windowRef, "/__ordax/native/power-capabilities"),
     disk: Object.freeze({
@@ -272,6 +273,11 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       status: () => ownerJson(windowRef, "/__ordax/native/owner-dns"),
       set: (servers) => ownerJson(windowRef, "/__ordax/native/owner-dns", { action: "set", servers }),
       restoreDhcp: () => ownerJson(windowRef, "/__ordax/native/owner-dns", { action: "restore-dhcp" }),
+    }),
+    proxy: Object.freeze({
+      status: () => ownerJson(windowRef, "/__ordax/native/owner-proxy"),
+      set: (proxy) => ownerJson(windowRef, "/__ordax/native/owner-proxy", { action: "set", proxy }),
+      clear: () => ownerJson(windowRef, "/__ordax/native/owner-proxy", { action: "clear" }),
     }),
     wireguard: Object.freeze({
       status: () => ownerJson(windowRef, "/__ordax/native/owner-wireguard"),

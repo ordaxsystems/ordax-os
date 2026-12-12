@@ -48,6 +48,12 @@ class BrowserSessionIntegrationContractTests(unittest.TestCase):
         self.assertIn("max_tabs=self.max_tabs", lifecycle)
         self.assertIn("self.persist_session()", host)
         self.assertIn("if event == WebKit2.LoadEvent.FINISHED", navigation)
+        # Redirect/SPA URI changes persist too, not only finished loads.
+        view_state = navigation.split("    def on_view_state(", 1)[1].split(
+            "    def on_load_changed(", 1
+        )[0]
+        self.assertIn("uri_changed", view_state)
+        self.assertIn("self.persist_session()", view_state)
         self.assertIn('self.window.connect("destroy", self.on_window_destroy)', host)
 
         self.assertIn("SESSION_VERSION = 1", store)

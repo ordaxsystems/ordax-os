@@ -27,7 +27,10 @@ class HostContractTests(unittest.TestCase):
         self.assertIn("tab_id != self.active_tab_id", section)
         self.assertIn('self.viewport.get("visible")', section)
         self.assertIn("credential_for_autofill", section)
-        self.assertIn("canonical_origin(uri)", section)
+        # The full tab URI goes to the vault, which extracts its origin
+        # (canonical_origin(uri) rejected every /login page).
+        self.assertIn("entry_id, uri", section)
+        self.assertIn("origin_of_url(tab_origin)", VAULT)
         # The secret-bearing script is never logged/printed.
         self.assertNotIn("print(", section)
 

@@ -484,6 +484,24 @@ CONFIG_VHOST_NET=y
 # LEDS_CLASS resolves =y (selected built-in; run 48964973474 rejected =m).
 CONFIG_LEDS_CLASS=y
 CONFIG_LEDS_CLASS_MULTICOLOR=m
+# Display + keyboard backlight (frente brilho): without the backlight
+# class and the vendor laptop drivers, /sys/class/backlight and the
+# *::kbd_backlight LEDs never exist and brightness is firmware-fixed.
+# Built-in like the touch drivers: no coldplug claim needed.
+CONFIG_BACKLIGHT_CLASS_DEVICE=y
+CONFIG_ACPI_VIDEO=y
+CONFIG_THINKPAD_ACPI=y
+CONFIG_DELL_LAPTOP=y
+CONFIG_ASUS_NB_WMI=y
+CONFIG_HP_WMI=y
+CONFIG_IDEAPAD_LAPTOP=y
+CONFIG_MSI_LAPTOP=y
+CONFIG_SAMSUNG_LAPTOP=y
+CONFIG_ACPI_TOSHIBA=y
+CONFIG_LG_LAPTOP=y
+CONFIG_ACER_WMI=y
+CONFIG_FUJITSU_LAPTOP=y
+CONFIG_SONY_LAPTOP=y
 CONFIG_INPUT_JOYDEV=m
 CONFIG_JOYSTICK_XPAD=m
 CONFIG_JOYSTICK_XPAD_FF=y

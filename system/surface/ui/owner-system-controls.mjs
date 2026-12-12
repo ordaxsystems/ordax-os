@@ -118,6 +118,25 @@ export function mountOwnerSystemControls(container, {
         run(dns, () => ports.dns.restoreDhcp(), show));
       void run(dns, () => ports.dns.status(), show);
     }
+    const proxy = card("proxy", "ownerSystem.proxy");
+    if (!ports?.proxy) unavailable(proxy);
+    else {
+      const show = (r) => {
+        proxy.status.textContent = r?.proxy
+          ? t("ownerSystem.proxySummary", r.proxy)
+          : t("ownerSystem.proxyNone");
+      };
+      button(proxy.actions, "ownerSystem.refresh", { ownerAction: "proxy-refresh" }, () => run(proxy, () => ports.proxy.status(), show));
+      const field = input(proxy.actions, "ownerSystem.proxyPlaceholder", { ownerInput: "proxy-host-port" });
+      button(proxy.actions, "ownerSystem.proxySet", { ownerAction: "proxy-set" }, () => {
+        const m = /^\s*(?:(https?|socks5h?):\/\/)?([^:\/\s]+):(\d{1,5})\s*$/.exec(field.value);
+        if (!m) { proxy.status.textContent = t("ownerSystem.proxyNone"); return; }
+        run(proxy, () => ports.proxy.set({ scheme: m[1] ?? "http", host: m[2], port: Number(m[3]) }), show);
+      });
+      button(proxy.actions, "ownerSystem.proxyClear", { ownerAction: "proxy-clear" }, () =>
+        run(proxy, () => ports.proxy.clear(), show));
+      void run(proxy, () => ports.proxy.status(), show);
+    }
     const wg = card("wireguard", "ownerSystem.wireguard");
     if (!ports?.wireguard) unavailable(wg);
     else {
@@ -242,6 +261,47 @@ export function mountOwnerSystemControls(container, {
       };
       button(power.actions, "ownerSystem.refresh", { ownerAction: "power-cap-refresh" }, () => run(power, () => ports.powerCapabilities(), show));
       void run(power, () => ports.powerCapabilities(), show);
+    }
+
+    const brightness = card("brightness", "ownerSystem.brightness");
+    if (!ports?.devices?.setBrightness) unavailable(brightness);
+    else {
+      const slider = (entry, labelId) => {
+        const row = documentObject.createElement("label");
+        const name = span(t(labelId));
+        const inputEl = documentObject.createElement("input");
+        inputEl.type = "range";
+        inputEl.min = entry.kind === "display" ? "5" : "0";
+        inputEl.max = "100";
+        inputEl.step = "1";
+        inputEl.value = String(entry.percent);
+        inputEl.dataset.ownerInput = `brightness-${entry.kind}`;
+        inputEl.setAttribute("aria-label", t(labelId));
+        const value = span(t("ownerSystem.brightnessValue", { percent: entry.percent }));
+        const handler = () => {
+          value.textContent = t("ownerSystem.brightnessValue", { percent: inputEl.value });
+          void run(brightness, () => ports.devices.setBrightness(entry.kind, Number(inputEl.value), entry.name),
+            (r) => { inputEl.value = String(r.percent); value.textContent = t("ownerSystem.brightnessValue", { percent: r.percent }); });
+        };
+        inputEl.addEventListener("change", handler);
+        cleanups.push(() => inputEl.removeEventListener("change", handler));
+        row.append(name, inputEl, value);
+        return row;
+      };
+      const show = (r) => {
+        const b = r?.brightness ?? {};
+        const displays = b.displays ?? [];
+        const keyboards = b.keyboards ?? [];
+        brightness.status.textContent = (displays.length || keyboards.length)
+          ? "" : t("ownerSystem.brightnessUnavailable");
+        brightness.list.replaceChildren(
+          ...displays.slice(0, 1).map((e) => { const li = documentObject.createElement("li"); li.append(slider(e, "ownerSystem.brightnessDisplay")); return li; }),
+          ...keyboards.slice(0, 1).map((e) => { const li = documentObject.createElement("li"); li.append(slider(e, "ownerSystem.brightnessKeyboard")); return li; }),
+        );
+      };
+      button(brightness.actions, "ownerSystem.refresh", { ownerAction: "brightness-refresh" },
+        () => run(brightness, () => ports.devices.read(), show));
+      void run(brightness, () => ports.devices.read(), show);
     }
 
     const backup = card("backup", "ownerSystem.backup");

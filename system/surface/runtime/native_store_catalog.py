@@ -30,6 +30,7 @@ MAX_ENTRIES = 128
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 APP_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
+PERMISSION_RE = re.compile(r"[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*")
 
 
 class StoreCatalogError(RuntimeError):
@@ -101,6 +102,43 @@ def _validate_artifact(value: object, label: str) -> None:
         raise StoreCatalogError(f"{label} identity is invalid")
 
 
+
+def _validate_presentation(entry: dict) -> None:
+    description = entry.get("description")
+    if description is not None and (
+        not isinstance(description, str) or not description
+        or description != description.strip() or len(description) > 1000
+        or any(ord(c) < 32 and c not in "\n\t" or ord(c) == 127 for c in description)
+    ):
+        raise StoreCatalogError("verified Store catalog description is invalid")
+    screenshots = entry.get("screenshots")
+    if screenshots is not None:
+        if not isinstance(screenshots, list) or len(screenshots) > 8:
+            raise StoreCatalogError("verified Store catalog screenshots are invalid")
+        for shot in screenshots:
+            if not isinstance(shot, dict) or set(shot) != {"url", "alt"}:
+                raise StoreCatalogError("verified Store catalog screenshot is invalid")
+            url, alt = shot.get("url"), shot.get("alt")
+            if (
+                not isinstance(url, str) or len(url) > 2048
+                or not url.startswith("https://") or "@" in url.split("/", 3)[2]
+                or not isinstance(alt, str) or not alt or alt != alt.strip()
+                or len(alt) > 160
+                or any(ord(c) < 32 or ord(c) == 127 for c in alt)
+            ):
+                raise StoreCatalogError("verified Store catalog screenshot is invalid")
+    permissions = entry.get("permissions")
+    if permissions is not None:
+        if not isinstance(permissions, list) or len(permissions) > 32:
+            raise StoreCatalogError("verified Store catalog permissions are invalid")
+        for permission in permissions:
+            if not isinstance(permission, str) or len(permission) > 64 \
+                    or not PERMISSION_RE.fullmatch(permission):
+                raise StoreCatalogError("verified Store catalog permission is invalid")
+        if len(set(permissions)) != len(permissions):
+            raise StoreCatalogError("verified Store catalog permissions must be unique")
+
+
 def validate_verified_catalog(value: object) -> dict:
     if not isinstance(value, dict):
         raise StoreCatalogError("verified Store catalog must be an object")
@@ -144,8 +182,11 @@ def validate_verified_catalog(value: object) -> dict:
         raise StoreCatalogError("verified Store catalog entries must be bounded and non-empty")
     ids: list[str] = []
     for entry in entries:
-        if not isinstance(entry, dict) or set(entry) != {
+        if not isinstance(entry, dict) or not {
             "appId", "title", "version", "releaseMode", "sourceCommit", "artifacts"
+        } <= set(entry) <= {
+            "appId", "title", "version", "releaseMode", "sourceCommit", "artifacts",
+            "description", "screenshots", "permissions",
         }:
             raise StoreCatalogError("verified Store catalog entry fields are not canonical")
         app_id = entry.get("appId")
@@ -165,6 +206,7 @@ def validate_verified_catalog(value: object) -> dict:
             or source_commit != source["commit"]
         ):
             raise StoreCatalogError("verified Store catalog entry identity is invalid")
+        _validate_presentation(entry)
         artifacts = entry.get("artifacts")
         if not isinstance(artifacts, dict) or set(artifacts) != {"package", "release", "compatibility", "componentEnvelope"}:
             raise StoreCatalogError("verified Store catalog artifacts are not canonical")

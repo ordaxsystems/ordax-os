@@ -50,7 +50,6 @@ from browser_password_vault import (
     BrowserPasswordVault,
     VaultError,
     build_autofill_script,
-    canonical_origin,
 )
 from native_internet_downloads import InternetDownloadHost
 from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri
@@ -1270,7 +1269,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             return
         try:
             username, password = self.password_vault.credential_for_autofill(
-                entry_id, canonical_origin(uri)
+                entry_id, uri
             )
         except VaultError as exc:
             fail(exc.code)

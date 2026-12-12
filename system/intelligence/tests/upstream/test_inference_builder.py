@@ -244,6 +244,8 @@ class LocalAiRuntimeBuilderTests(unittest.TestCase):
         self.assertIn("--reasoning off", launcher)
         self.assertIn("--no-ui", launcher)
         self.assertIn("--no-slots", launcher)
+        self.assertIn("--ctx-size 2048", launcher)
+        self.assertIn("--parallel 1", launcher)
         self.assertIn(lock["model"]["filename"], launcher)
         self.assertIn(lock["model"]["id"], launcher)
         for forbidden in (

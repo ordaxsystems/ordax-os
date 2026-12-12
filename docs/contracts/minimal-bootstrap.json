@@ -138,7 +138,7 @@
         {
           "source_path": "bootstrap/network/bring-up",
           "target_path": "/ordax/bootstrap/network/bring-up",
-          "sha256": "a4567d1dac786e20f5d75a8dfd5fe5e246e9db61f36e088d04720ee14566cc90",
+          "sha256": "34a4f18462d14f50e5f160f941e35667eac52a7c1cdb65bab6751c30c6eb2846",
           "mode": "0755",
           "logical_owner": "bootstrap-network",
           "reason": "Bring up the smallest first-acquisition DHCP path over an Ethernet-like interface"

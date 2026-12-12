@@ -77,7 +77,7 @@ test("capture APIs live only in the named owners, each backed by its port", () =
     "system/surface/workspace/components/intelligence/aura-content.tsx",
   );
   assert.match(aura, /navigator\.mediaDevices\.getUserMedia\(\{ audio: true \}\)/);
-  assert.match(aura, /voiceConversation\.converse\(\{ audioBase64, mimeType: blob\.type \}\)/);
+  assert.match(aura, /voiceConversation\.converse\(\{ audioBase64: btoa\(binary\), mimeType: blob.type, locale }\)/);
   const voiceAdapter = read("system/adapters/native/voice-conversation.mjs");
   assert.match(voiceAdapter, /windowRef\.fetch\("\/__ordax\/native\/voice-conversation"/);
   assert.match(aura, /recorderRef\.current\?\.stop\(\)/);

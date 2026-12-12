@@ -83,6 +83,50 @@ class OwnerMediaShareTest(unittest.TestCase):
             finally:
                 share.stop()
 
+    def test_lan_share_range_head_and_reshare_after_expiry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "filme.bin").write_bytes(b"0123456789")
+            share = LanShare(root, host="127.0.0.1", token="tok123",
+                             ttl_seconds=3600)
+            share.start()
+            try:
+                base = f"http://127.0.0.1:{share.port}/tok123/filme.bin"
+                req = urllib.request.Request(base, headers={"Range": "bytes=2-5"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 206)
+                    self.assertEqual(resp.headers["Content-Range"], "bytes 2-5/10")
+                    self.assertEqual(resp.read(), b"2345")
+                req = urllib.request.Request(base, headers={"Range": "bytes=-3"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.read(), b"789")
+                req = urllib.request.Request(base, headers={"Range": "bytes=99-"})
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req, timeout=5)
+                self.assertEqual(ctx.exception.code, 416)
+                req = urllib.request.Request(base, method="HEAD")
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.headers["Content-Length"], "10")
+                    self.assertEqual(resp.read(), b"")
+                # Expired: wrong token sees 404 (no oracle), right sees 410,
+                # and re-sharing rotates to a live URL.
+                share.expires_at = 0
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(
+                        f"http://127.0.0.1:{share.port}/errado/filme.bin", timeout=5)
+                self.assertEqual(ctx.exception.code, 404)
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(base, timeout=5)
+                self.assertEqual(ctx.exception.code, 410)
+                out = share.start()
+                self.assertNotIn("tok123", out["url"])
+                new_url = out["url"].replace("ordax.local", "127.0.0.1") + "filme.bin"
+                self.assertEqual(
+                    urllib.request.urlopen(new_url, timeout=5).read(), b"0123456789")
+            finally:
+                share.stop()
+            share.stop()  # idempotent, no shutdown deadlock
+
     def test_app_updates_hash_compare(self):
         payload = b"archive-v2"
         apps = [

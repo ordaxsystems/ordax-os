@@ -118,5 +118,79 @@ class DisplayOutputsProviderTests(unittest.TestCase):
         self.assertIsNone(self.provider._pending)
 
 
+class MultiRunner:
+    """Two enabled outputs with different current resolutions."""
+
+    def __init__(self, *, confirm=True):
+        self.confirm = confirm
+        self.state = {
+            "eDP-1": {"mode": "1920x1080@60", "pos": (0, 0), "enabled": True,
+                      "modes": [(1920, 1080), (1280, 720)]},
+            "HDMI-A-1": {"mode": "2560x1440@60", "pos": (1920, 0), "enabled": True,
+                         "modes": [(2560, 1440), (1920, 1080), (1280, 720)]},
+        }
+        self.calls = []
+
+    def __call__(self, command, **_kwargs):
+        args = command[1:]
+        self.calls.append(args)
+        if args == ["--json"]:
+            raw = []
+            for name, st in self.state.items():
+                w, h = (int(v) for v in st["mode"].split("@")[0].split("x"))
+                raw.append({
+                    "name": name, "description": name, "enabled": st["enabled"],
+                    "current_mode": {"width": w, "height": h, "refresh": 60000},
+                    "position": {"x": st["pos"][0], "y": st["pos"][1]}, "scale": 1.0,
+                    "modes": [{"width": mw, "height": mh, "refresh": 60000,
+                               "preferred": False, "current": f"{mw}x{mh}@60" == st["mode"]}
+                              for mw, mh in st["modes"]],
+                })
+            return SimpleNamespace(stdout=json.dumps(raw), returncode=0)
+        if args[0] == "--output" and self.confirm:
+            st = self.state[args[1]]
+            if args[2] == "--mode":
+                st["mode"] = args[3].removesuffix("Hz")
+            elif args[2] == "--pos":
+                st["pos"] = tuple(int(v) for v in args[3].split(","))
+            elif args[2] in {"--on", "--off"}:
+                st["enabled"] = args[2] == "--on"
+        return SimpleNamespace(stdout="", returncode=0)
+
+
+class DisplayLayoutMirrorTests(unittest.TestCase):
+    def make(self, runner):
+        return display_outputs.WaylandDisplayOutputProvider(
+            binary="wlr-randr", runner=runner,
+            environ={"PATH": "/usr/bin", "WAYLAND_DISPLAY": "wayland-0"},
+        )
+
+    def test_mirror_applies_highest_common_mode_and_origin(self) -> None:
+        runner = MultiRunner()
+        snapshot = self.make(runner).layout("mirror")
+        self.assertEqual(
+            [o["currentModeId"] for o in snapshot["outputs"]],
+            ["1920x1080@60", "1920x1080@60"],
+        )
+        self.assertEqual([o["position"] for o in snapshot["outputs"]],
+                         [{"x": 0, "y": 0}, {"x": 0, "y": 0}])
+
+    def test_mirror_unconfirmed_rolls_back_modes_and_positions(self) -> None:
+        runner = MultiRunner(confirm=False)
+        with self.assertRaisesRegex(display_outputs.DisplayOutputError, "did not confirm"):
+            self.make(runner).layout("mirror")
+
+    def test_set_enabled_unconfirmed_is_named_error_not_success(self) -> None:
+        runner = MultiRunner(confirm=False)
+        with self.assertRaisesRegex(display_outputs.DisplayOutputError, "did not confirm"):
+            self.make(runner).set_enabled("HDMI-A-1", False)
+
+    def test_set_enabled_confirmed(self) -> None:
+        runner = MultiRunner()
+        snapshot = self.make(runner).set_enabled("HDMI-A-1", False)
+        target = next(o for o in snapshot["outputs"] if o["id"] == "HDMI-A-1")
+        self.assertFalse(target["enabled"])
+
+
 if __name__ == "__main__":
     unittest.main()

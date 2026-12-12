@@ -108,6 +108,38 @@ class BrowserSessionStoreTests(unittest.TestCase):
                 saved,
             )
 
+    def test_long_urls_trim_to_byte_budget_and_round_trip(self):
+        # 16 near-maximum URLs serialize past MAX_SESSION_BYTES; saving them
+        # verbatim made the loader refuse the whole file next boot.
+        urls = [f"https://example.org/{index}/" + "é" * 8000 for index in range(16)]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            saved = store.save_browser_session(
+                str(path), urls, 3, allow_url=public_url
+            )
+            self.assertLessEqual(path.stat().st_size, store.MAX_SESSION_BYTES)
+            self.assertIn(urls[3], saved.urls)
+            self.assertEqual(saved.urls[saved.active_index], urls[3])
+            self.assertEqual(saved.urls[0], urls[0])
+            self.assertEqual(
+                store.load_browser_session(str(path), allow_url=public_url),
+                saved,
+            )
+
+    def test_single_url_over_byte_budget_never_writes_unloadable_file(self):
+        huge = "https://example.org/" + "a" * (store.MAX_SESSION_BYTES + 1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            saved = store.save_browser_session(
+                str(path), [huge], 0, allow_url=public_url
+            )
+            self.assertEqual(saved, store.empty_session())
+            self.assertLessEqual(path.stat().st_size, store.MAX_SESSION_BYTES)
+            self.assertEqual(
+                store.load_browser_session(str(path), allow_url=public_url),
+                saved,
+            )
+
     def test_symlink_session_file_is_not_read(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "target.json"

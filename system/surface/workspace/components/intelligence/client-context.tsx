@@ -9,7 +9,7 @@ export type VoiceConversationResult = {
   audioBase64?: string; audioMimeType?: string;
 };
 export type VoiceConversationPort = {
-  converse(input: { audioBase64: string; mimeType: string }): Promise<VoiceConversationResult>;
+  converse(input: { audioBase64: string; mimeType: string; locale?: string }): Promise<VoiceConversationResult>;
 };
 type IntelligenceContextValue = { client: IntelligenceClient; snapshot: IntelligenceSnapshot; conversation: ReturnType<typeof createAuraConversationStore>; voiceConversation: VoiceConversationPort | null };
 

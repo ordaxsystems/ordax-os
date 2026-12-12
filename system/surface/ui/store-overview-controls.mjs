@@ -177,18 +177,23 @@ export function createStoreRequestSessionId(cryptoProvider = globalThis.crypto) 
   }
 }
 
-function appendAction(documentObject, target, entry, operation, lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal = null, localPending = false) {
+function appendAction(documentObject, target, entry, operation, lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal = null, localPending = null) {
   const signedAllowed = operationAllowed(entry, operation);
   const ownerAllowed = ownerLocalStoreActionAvailable(entry, operation, ownerLocal);
   if (!signedAllowed && !ownerAllowed) return;
   const isPending = pendingRequest?.appId === entry.appId
     && pendingRequest?.operation === operation;
+  const localOperation = localPending?.get?.(entry.appId) ?? null;
+  const isLocalPending = localOperation === operation;
   // Owner-local goes straight from the owner's checkout/path whenever the
   // signed lifecycle cannot serve this entry (blocked, offline catalog,
   // no lifecycle delegate); the signed path stays preferred when it can.
   const ownerDirect = ownerAllowed
     && (!signedAllowed || lifecycleRequests === null || !requestIdentityReady);
-  const label = isPending && pendingRequest?.phase === "requesting"
+  const label = isLocalPending
+    ? t(operation === "remove"
+      ? "store.ownerLocal.removingAction" : "store.ownerLocal.installingAction")
+    : isPending && pendingRequest?.phase === "requesting"
     ? t("store.action.requesting")
     : ownerDirect
       ? t(operation === "remove"
@@ -203,13 +208,26 @@ function appendAction(documentObject, target, entry, operation, lifecycleRequest
     operation,
   );
   button.dataset.storeAppId = entry.appId;
-  button.disabled = pendingRequest !== null || localPending
+  button.disabled = pendingRequest !== null || localOperation !== null
     || (!ownerDirect && (lifecycleRequests === null || !requestIdentityReady));
+  button.setAttribute("aria-busy", isLocalPending || isPending ? "true" : "false");
+  if (isLocalPending) button.dataset.storeLocalPending = operation;
   if (!ownerDirect && (lifecycleRequests === null || !requestIdentityReady)) button.title = t("store.action.unavailable");
   if (ownerDirect) {
     button.dataset.storeOwnerLocal = "true";
     button.title = t("store.ownerLocal.unverifiedNote");
   }
+  target.append(button);
+}
+
+function appendPinAction(documentObject, target, entry, pinnedApps, t) {
+  if (pinnedApps === null || !storeEntryOpenAvailable(entry)) return;
+  const pinned = pinnedApps.list().includes(entry.appId);
+  const button = makeButton(documentObject,
+    "ordax-store-action ordax-store-action-secondary",
+    t(pinned ? "store.pin.remove" : "store.pin.action"),
+    "storePinApp", entry.appId);
+  button.setAttribute("aria-pressed", String(pinned));
   target.append(button);
 }
 
@@ -255,7 +273,7 @@ function appendStatus(documentObject, parent, entry, pendingRequest, t) {
   }
 }
 
-function appendCard(documentObject, grid, entry, lifecycleRequests, pendingRequest, t, requestIdentityReady, activation, ownerLocal = null, localPending = false) {
+function appendCard(documentObject, grid, entry, lifecycleRequests, pendingRequest, t, requestIdentityReady, activation, ownerLocal = null, localPending = null, pinnedApps = null) {
   const card = node(documentObject, "article", "ordax-store-card");
   card.dataset.storeAppId = entry.appId;
   card.dataset.storeAppCard = "true";
@@ -282,6 +300,7 @@ function appendCard(documentObject, grid, entry, lifecycleRequests, pendingReque
   footer.append(details);
   const actions = node(documentObject, "div", "ordax-store-actions");
   appendOpenAction(documentObject, actions, entry, activation, t);
+  appendPinAction(documentObject, actions, entry, pinnedApps, t);
   appendAction(documentObject, actions, entry, "install", lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal, localPending);
   appendAction(documentObject, actions, entry, "update", lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal, localPending);
   appendAction(documentObject, actions, entry, "remove", lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal, localPending);
@@ -290,7 +309,7 @@ function appendCard(documentObject, grid, entry, lifecycleRequests, pendingReque
   grid.append(card);
 }
 
-function appendDetail(documentObject, target, entry, lifecycleRequests, pendingRequest, removalConfirmationAppId, t, requestIdentityReady, activation, ownerLocal = null, localPending = false) {
+function appendDetail(documentObject, target, entry, lifecycleRequests, pendingRequest, removalConfirmationAppId, t, requestIdentityReady, activation, ownerLocal = null, localPending = null, pinnedApps = null) {
   const back = makeButton(documentObject, "ordax-store-back", t("store.details.back"), "storeBack", "true");
   const panel = node(documentObject, "section", "ordax-store-detail");
   panel.dataset.storeDetailAppId = entry.appId;
@@ -309,6 +328,7 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
   appendStatus(documentObject, state, entry, pendingRequest, t);
   const actions = node(documentObject, "div", "ordax-store-actions");
   appendOpenAction(documentObject, actions, entry, activation, t);
+  appendPinAction(documentObject, actions, entry, pinnedApps, t);
   for (const operation of OPERATIONS) {
     appendAction(documentObject, actions, entry, operation, lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal, localPending);
   }
@@ -331,7 +351,7 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
     confirmButton.dataset.storeOperation = "remove";
     confirmButton.dataset.storeAppId = entry.appId;
     if (ownerRemove) confirmButton.dataset.storeOwnerLocal = "true";
-    confirmButton.disabled = pendingRequest !== null || localPending;
+    confirmButton.disabled = pendingRequest !== null || (localPending?.has?.(entry.appId) ?? false);
     const cancelButton = makeButton(
       documentObject, "ordax-store-action ordax-store-action-secondary",
       t("store.remove.cancel"), "storeCancelRemove", "true",
@@ -339,6 +359,44 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
     controls.append(confirmButton, cancelButton);
     confirmation.append(controls);
     state.append(confirmation);
+  }
+
+  const presentation = node(documentObject, "section", "ordax-store-detail-presentation");
+  if (entry.description) {
+    presentation.append(
+      node(documentObject, "h4", "", t("store.details.description")),
+      node(documentObject, "p", "ordax-store-detail-description", entry.description),
+    );
+  }
+  if (entry.screenshots?.length) {
+    const gallery = node(documentObject, "div", "ordax-store-detail-screenshots");
+    gallery.setAttribute("role", "group");
+    gallery.setAttribute("aria-label", t("store.details.screenshots"));
+    for (const shot of entry.screenshots) {
+      const figure = node(documentObject, "figure", "ordax-store-detail-screenshot");
+      const image = node(documentObject, "img");
+      image.src = shot.url;
+      image.alt = shot.alt;
+      image.loading = "lazy";
+      image.referrerPolicy = "no-referrer";
+      figure.append(image, node(documentObject, "figcaption", "", shot.alt));
+      gallery.append(figure);
+    }
+    presentation.append(
+      node(documentObject, "h4", "", t("store.details.screenshots")), gallery);
+  }
+  if (entry.permissions !== null && entry.permissions !== undefined) {
+    presentation.append(node(documentObject, "h4", "", t("store.details.permissions")));
+    if (entry.permissions.length === 0) {
+      presentation.append(node(documentObject, "p", "ordax-store-detail-note",
+        t("store.details.permissionsNone")));
+    } else {
+      const list = node(documentObject, "ul", "ordax-store-detail-permissions");
+      for (const permission of entry.permissions) {
+        list.append(node(documentObject, "li", "", permission));
+      }
+      presentation.append(list);
+    }
   }
 
   const technical = node(documentObject, "section", "ordax-store-detail-technical");
@@ -357,13 +415,15 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
     list.append(fact);
   }
   technical.append(list);
-  const permissions = node(documentObject, "p", "ordax-store-detail-note", t("store.details.permissionNote"));
-  technical.append(permissions);
+  if (entry.permissions === null || entry.permissions === undefined) {
+    const permissions = node(documentObject, "p", "ordax-store-detail-note", t("store.details.permissionNote"));
+    technical.append(permissions);
+  }
   if (entry.blockedReason !== null) {
     const reason = node(documentObject, "p", "ordax-store-detail-warning", t("store.details.blocked") + " " + entry.blockedReason);
     technical.append(reason);
   }
-  panel.append(heading, state, technical);
+  panel.append(heading, state, presentation, technical);
   target.append(back, panel);
 }
 
@@ -377,6 +437,7 @@ export function mountStoreOverviewControls(
   appActivationPort = null,
   resolveSlot = null,
   ownerLocalInstallPort = null,
+  pinnedAppsPort = null,
 ) {
   // Owner profile: install/uninstall directly from checkout/local path/URL
   // with a warning. Null (public distribution) keeps the signed gate.
@@ -394,6 +455,9 @@ export function mountStoreOverviewControls(
   }
   const modelMetrics = modelMetricsPort === null ? null : assertSystemMetricsPort(modelMetricsPort);
   const activation = appActivationPort === null ? null : assertAppActivationPort(appActivationPort);
+  const pinnedApps = pinnedAppsPort === null ? null
+    : (typeof pinnedAppsPort.list === "function" && typeof pinnedAppsPort.toggle === "function"
+      ? pinnedAppsPort : (() => { throw new TypeError("Pinned apps port must implement list() and toggle()"); })());
 
   let snapshot = validateAppStoreCatalogSnapshot(catalog.getSnapshot());
   // Snapshot identity is presentation-only. Request identity is tied to each
@@ -417,10 +481,10 @@ export function mountStoreOverviewControls(
     ? lifecycle.getAppTarget("store") : "discover";
   let searchQuery = "";
   let localSource = "";
-  let localPending = false;
+  const localPending = new Map(); // appId/source -> operation; per-app, never global
   // Owner-local feedback is never silent: pending, success (verified:
   // false) and failure with reason all render in plain view.
-  let localStatus = null;
+  const localStatuses = new Map(); // key -> status, parallel apps never overwrite each other
   let selectedAppId = null;
   // Scroll continuity of the window body across repaints (scroll-restore
   // owner): what place was painted last and where the list was scrolled
@@ -539,38 +603,38 @@ export function mountStoreOverviewControls(
     return inFlight ?? acceptedRequests.get(entry.appId) ?? null;
   };
 
-  const runOwnerLocal = (operation, request, subject) => {
-    if (ownerLocal === null || localPending) return;
+  const runOwnerLocal = (operation, request, subject, key = subject) => {
+    if (ownerLocal === null || localPending.has(key)) return;
     const action = operation === "remove" ? ownerLocal.uninstall : ownerLocal.install;
     if (typeof action !== "function") return;
-    localPending = true;
-    localStatus = Object.freeze({
+    localPending.set(key, operation);
+    localStatuses.set(key, Object.freeze({
       state: "pending",
       text: t(operation === "remove"
         ? "store.ownerLocal.removing" : "store.ownerLocal.installing", { app: subject }),
-    });
+    }));
     render();
     void Promise.resolve()
       .then(() => action(request))
       .then(() => {
-        localStatus = Object.freeze({
+        localStatuses.set(key, Object.freeze({
           state: "done",
           text: t(operation === "remove"
             ? "store.ownerLocal.removed" : "store.ownerLocal.installed", { app: subject }),
-        });
+        }));
       })
       .catch((error) => {
         const reason = typeof error?.message === "string" && error.message
           ? error.message.slice(0, 200) : t("store.ownerLocal.unknownError");
-        localStatus = Object.freeze({
+        localStatuses.set(key, Object.freeze({
           state: "failed",
           text: t(operation === "remove"
             ? "store.ownerLocal.removeFailed" : "store.ownerLocal.installFailed",
             { app: subject, reason }),
-        });
+        }));
       })
       .finally(() => {
-        localPending = false;
+        localPending.delete(key);
         if (!destroyed) render();
       });
   };
@@ -680,7 +744,7 @@ export function mountStoreOverviewControls(
       message.setAttribute("aria-atomic", "true");
       main.append(message);
     }
-    if (localStatus !== null) {
+    for (const localStatus of localStatuses.values()) {
       const status = node(documentObject, "p", "ordax-store-request-status", localStatus.text);
       status.dataset.storeLocalStatus = localStatus.state;
       status.dataset.storeFeedbackState = localStatus.state === "failed"
@@ -752,7 +816,7 @@ export function mountStoreOverviewControls(
       if (selectedEntry) {
         appendDetail(documentObject, main, selectedEntry, lifecycleRequests,
           requestForEntry(selectedEntry),
-          removalConfirmationAppId, t, requestSessionId !== null, activation, ownerLocal, localPending);
+          removalConfirmationAppId, t, requestSessionId !== null, activation, ownerLocal, localPending, pinnedApps);
       } else {
         selectedAppId = null;
         const search = node(documentObject, "div", "ordax-store-search");
@@ -820,7 +884,7 @@ export function mountStoreOverviewControls(
         for (const entry of sortStoreEntries(snapshot.entries, localization.getLocale())) {
           appendCard(documentObject, grid, entry, lifecycleRequests,
             requestForEntry(entry),
-            t, requestSessionId !== null, activation, ownerLocal, localPending);
+            t, requestSessionId !== null, activation, ownerLocal, localPending, pinnedApps);
         }
         const filterEmpty = node(documentObject, "div", "ordax-store-filter-empty");
         filterEmpty.dataset.storeFilterEmpty = "true";
@@ -850,9 +914,10 @@ export function mountStoreOverviewControls(
       input.setAttribute("aria-label", t("store.ownerLocal.sourceLabel"));
       input.dataset.storeLocalSource = "true";
       const install = makeButton(documentObject, "ordax-store-action",
-        localPending ? t("store.ownerLocal.installingAction") : t("store.ownerLocal.installAction"),
+        [...localPending.keys()].some((key) => key.startsWith("source:"))
+          ? t("store.ownerLocal.installingAction") : t("store.ownerLocal.installAction"),
         "storeLocalInstall", "true");
-      install.disabled = localPending;
+      install.disabled = [...localPending.keys()].some((key) => key.startsWith("source:"));
       local.append(input, install);
       main.append(local);
     }
@@ -911,6 +976,16 @@ export function mountStoreOverviewControls(
         : null;
       if (!entry || !storeEntryOpenAvailable(entry)) return;
       activation.publish({ appId, target: null });
+      return;
+    }
+    const pinApp = event.target.closest?.("[data-store-pin-app]");
+    if (pinApp && mountedSlot.contains(pinApp) && pinnedApps !== null) {
+      const entry = snapshot.state === "ready"
+        ? snapshot.entries.find((candidate) => candidate.appId === pinApp.dataset.storePinApp)
+        : null;
+      if (!entry || !storeEntryOpenAvailable(entry)) return;
+      pinnedApps.toggle(entry.appId);
+      render();
       return;
     }
     const cancelUpdateAll = event.target.closest?.("[data-store-cancel-update-all]");
@@ -1006,10 +1081,10 @@ export function mountStoreOverviewControls(
     if (localInstallButton && mountedSlot.contains(localInstallButton) && ownerLocal !== null) {
       const source = (mountedSlot.querySelector("[data-store-local-source]")?.value ?? localSource).trim();
       if (!source) {
-        localStatus = Object.freeze({
+        localStatuses.set("source:", Object.freeze({
           state: "failed",
           text: t("store.ownerLocal.sourceRequired"),
-        });
+        }));
         render();
         mountedSlot?.querySelector("[data-store-local-source]")?.focus?.();
         return;
@@ -1019,7 +1094,7 @@ export function mountStoreOverviewControls(
         kind: /^https?:\/\//i.test(source) ? "local-url" : "local-path",
         verified: false,
         warningAcknowledged: true,
-      }, source);
+      }, source, "source:" + source);
       return;
     }
     const button = event.target.closest?.("[data-store-operation][data-store-app-id]");
@@ -1050,7 +1125,7 @@ export function mountStoreOverviewControls(
           kind: "local-path",
           verified: false,
           warningAcknowledged: true,
-        }, entry.title);
+        }, entry.title, appId);
       return;
     }
     if (lifecycleRequests === null || requestSessionId === null || pendingRequest !== null || batchInFlight) return;

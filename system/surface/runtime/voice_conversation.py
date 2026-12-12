@@ -30,10 +30,12 @@ import shutil
 import subprocess
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 
 MAX_AUDIO_BYTES = 8 * 1024 * 1024
 MAX_TEXT_CHARS = 4000
+MAX_SPEAK_BYTES = 16 * 1024 * 1024
 SCHEMA = "ordax.voice-conversation/1"
 
 
@@ -75,35 +77,57 @@ def _state_binary(state_root, name):
     return candidate if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK) else None
 
 
-def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None, state_root=None):
+def _whisper_language(locale=None):
+    """UI locale (pt-BR) -> whisper language (pt); env wins, junk -> pt."""
+    raw = os.environ.get("ORDAX_WHISPER_LANGUAGE") or locale or "pt"
+    lang = str(raw).strip().lower().replace("_", "-").split("-")[0]
+    return lang if lang.isalpha() and 2 <= len(lang) <= 3 else "pt"
+
+
+def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None,
+               state_root=None, locale=None):
     runner = runner or subprocess.run
-    whisper = (_which("ORDAX_WHISPER_BIN", "whisper-cli", "whisper-cpp")
+    if not audio_bytes or len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise VoiceError("audio-invalid")
+    whisper = (_which("ORDAX_WHISPER_BIN", "whisper-cli", "whisper-cpp", "main")
                or _state_binary(state_root, "whisper-cli"))
     model = (os.environ.get("ORDAX_WHISPER_MODEL")
              or _first_file(_voice_dir(state_root), ("ggml-*.bin", "whisper*.bin")))
     if not whisper or not model or not os.path.isfile(model):
         raise VoiceError("whisper-unavailable")
-    if not audio_bytes or len(audio_bytes) > MAX_AUDIO_BYTES:
-        raise VoiceError("audio-invalid")
     with tempfile.TemporaryDirectory(prefix="ordax-voice-") as tmp:
         raw = os.path.join(tmp, "input.audio")
         wav = os.path.join(tmp, "input.wav")
         with open(raw, "wb") as handle:
             handle.write(audio_bytes)
-        if "wav" in (mime_type or "") or audio_bytes[:4] == b"RIFF":
+        is_wav = "wav" in (mime_type or "") or audio_bytes[:4] == b"RIFF"
+        ffmpeg = _which("ORDAX_FFMPEG_BIN", "ffmpeg")
+        if ffmpeg:
+            # whisper.cpp wants 16 kHz mono; a browser wav is usually
+            # 44.1/48 kHz stereo, so normalize wav too instead of feeding
+            # it raw and transcribing garbage.
+            try:
+                converted = runner([ffmpeg, "-y", "-i", raw, "-ar", "16000", "-ac", "1", wav],
+                                   capture_output=True, timeout=60, check=False)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise VoiceError("audio-convert-failed") from exc
+            if converted.returncode != 0 or not os.path.isfile(wav):
+                if not is_wav:
+                    raise VoiceError("audio-convert-failed")
+                os.replace(raw, wav)
+        elif is_wav:
             os.replace(raw, wav)
         else:
-            ffmpeg = _which("ORDAX_FFMPEG_BIN", "ffmpeg")
-            if not ffmpeg:
-                raise VoiceError("audio-convert-unavailable")
-            converted = runner([ffmpeg, "-y", "-i", raw, "-ar", "16000", "-ac", "1", wav],
-                               capture_output=True, timeout=60, check=False)
-            if converted.returncode != 0 or not os.path.isfile(wav):
-                raise VoiceError("audio-convert-failed")
-        language = os.environ.get("ORDAX_WHISPER_LANGUAGE", "pt")
-        result = runner([whisper, "-m", model, "-f", wav, "-l", language,
-                         "--no-timestamps", "-otxt", "-of", os.path.join(tmp, "out")],
-                        capture_output=True, text=True, errors="replace", timeout=180, check=False)
+            raise VoiceError("audio-convert-unavailable")
+        try:
+            result = runner([whisper, "-m", model, "-f", wav, "-l", _whisper_language(locale),
+                             "--no-timestamps", "-otxt", "-of", os.path.join(tmp, "out")],
+                            capture_output=True, text=True, errors="replace",
+                            timeout=180, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise VoiceError("transcribe-timeout") from exc
+        except OSError as exc:
+            raise VoiceError("transcribe-failed") from exc
         text_path = os.path.join(tmp, "out.txt")
         text = ""
         if os.path.isfile(text_path):
@@ -114,9 +138,14 @@ def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None, state_root=No
         return text[:MAX_TEXT_CHARS]
 
 
-def ask_llama(text, *, opener=None):
+def ask_llama(text, *, opener=None, locale=None):
     opener = opener or urllib.request.urlopen
     base = os.environ.get("ORDAX_LLAMA_URL", "http://127.0.0.1:17865").rstrip("/")
+    # The transcript is the owner's speech: it never leaves the device,
+    # so a remote ORDAX_LLAMA_URL is refused named, not silently used.
+    parsed = urllib.parse.urlparse(base)
+    if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise VoiceError("llama-unavailable")
     model = os.environ.get("ORDAX_LLAMA_MODEL", "llama")
     body = json.dumps({
         "model": model,
@@ -174,14 +203,19 @@ def speak(text, *, runner=None, state_root=None):
                                 errors="replace", timeout=60, check=False)
                 engine = "piper"
             elif espeak:
+                # Text via stdin, never argv: an answer starting with
+                # "-" would be parsed as an espeak option.
                 result = runner([espeak, "-v", os.environ.get("ORDAX_ESPEAK_VOICE", "pt-br"),
                                  "-w", wav, "--stdin"],
-                                input=text.encode(), capture_output=True,
+                                input=text, capture_output=True, text=True,
+                                errors="replace",
                                 timeout=60, check=False)
                 engine = "espeak-ng"
             else:
                 return None, "tts-unavailable"
             if result.returncode != 0 or not os.path.isfile(wav):
+                return None, "tts-failed"
+            if os.path.getsize(wav) > MAX_SPEAK_BYTES:
                 return None, "tts-failed"
             with open(wav, "rb") as handle:
                 return handle.read(), engine
@@ -200,14 +234,18 @@ def voice_conversation(payload, *, transcriber=None, asker=None, speaker=None,
         encoded = payload.get("audioBase64")
         if not isinstance(encoded, str) or not encoded:
             raise VoiceError("audio-missing")
+        if len(encoded) > (MAX_AUDIO_BYTES * 4 // 3) + 4:
+            raise VoiceError("audio-invalid")
         try:
             audio = base64.b64decode(encoded, validate=True)
         except (ValueError, TypeError) as exc:
             raise VoiceError("audio-invalid") from exc
-        transcript = (transcriber(audio, payload.get("mimeType") or "audio/wav")
-                      if transcriber else
-                      transcribe(audio, payload.get("mimeType") or "audio/wav",
-                                 state_root=state_root))
+        locale = payload.get("locale") if isinstance(payload.get("locale"), str) else None
+        if transcriber is not None:
+            transcript = transcriber(audio, payload.get("mimeType") or "audio/wav")
+        else:
+            transcript = transcribe(audio, payload.get("mimeType") or "audio/wav",
+                                    state_root=state_root, locale=locale)
     answer, model = (asker or ask_llama)(transcript)
     audio_out, engine_or_reason = (speaker(answer) if speaker
                                    else speak(answer, state_root=state_root))

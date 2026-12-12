@@ -7,6 +7,7 @@ import { appearancePreference } from "./appearance.mjs";
 import { colorPalettePreference } from "./color-palette.mjs";
 import { displayScalePreference } from "./display.mjs";
 import { homeShortcutsPreference } from "./home-shortcuts.mjs";
+import { pinnedAppsPreference } from "./pinned-apps.mjs";
 import { memoryAutoCapturePreference } from "./memory.mjs";
 import {
   regionalLocalePreference,
@@ -28,6 +29,7 @@ const DEFINITIONS = Object.freeze([
   regionalLocalePreference,
   regionalTimeZonePreference,
   homeShortcutsPreference,
+  pinnedAppsPreference,
   colorPalettePreference,
   lastPresentationPreference,
 ]);

@@ -739,3 +739,8 @@
   color: var(--ordax-muted);
   background: var(--ordax-subtle-bg);
 }
+
+.ordax-store-detail-screenshots { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+.ordax-store-detail-screenshot { margin: 0; flex: 0 0 auto; max-width: 320px; }
+.ordax-store-detail-screenshot img { max-width: 100%; border-radius: 8px; display: block; }
+.ordax-store-detail-permissions { margin: 0; padding-left: 20px; }

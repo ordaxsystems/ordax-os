@@ -39,6 +39,24 @@ enable_ipv6_slaac() {
     return 0
 }
 
+# Autonegotiation is not instant: a plugged cable read right after
+# "ifconfig up" still reports carrier=0 for 1-3s on gigabit PHYs (longer
+# with EEE/switches). Gating DHCP on that first read stranded wired boot
+# on Wi-Fi/failure despite a live cable. Poll carrier with one shared
+# boot budget so unplugged interfaces cannot stack the delay.
+LINK_WAIT_BUDGET=4
+wait_for_carrier() {
+    [ -r "$1/carrier" ] || return 0
+    while :; do
+        carrier=""
+        IFS= read -r carrier <"$1/carrier" || true
+        [ "$carrier" = 1 ] && return 0
+        [ "$LINK_WAIT_BUDGET" -gt 0 ] || return 1
+        LINK_WAIT_BUDGET=$((LINK_WAIT_BUDGET - 1))
+        sleep 1
+    done
+}
+
 for path in /sys/class/net/*; do
     [ -e "$path" ] || continue
     iface=${path##*/}
@@ -55,11 +73,7 @@ for path in /sys/class/net/*; do
     [ "$net_type" = 1 ] || continue
     enable_ipv6_slaac "$iface"
     "$NETBOX" ifconfig "$iface" up >/dev/null 2>&1 || continue
-    if [ -r "$path/carrier" ]; then
-        carrier=""
-        IFS= read -r carrier <"$path/carrier" || true
-        [ "$carrier" = 1 ] || continue
-    fi
+    wait_for_carrier "$path" || continue
     log "trying DHCP on $iface"
 
     pidfile="$STATE_DIR/udhcpc-$iface.pid"

@@ -157,6 +157,60 @@ class VaultTests(unittest.TestCase):
         self.assertEqual(len(self.store.list_entries()), 20)
         with self.assertRaises(vault.VaultError):
             vault.canonical_origin("https://example.com:0")
+    def test_autofill_accepts_login_page_url_of_same_origin(self):
+        meta = self.store.save("https://example.com", "dono", FAKE)
+        for url in (
+            "https://example.com/login",
+            "https://example.com/login?next=%2Fconta#topo",
+            "https://EXAMPLE.com:443/entrar",
+        ):
+            user, password = self.store.credential_for_autofill(meta["id"], url)
+            self.assertEqual((user, password), ("dono", FAKE))
+        for wrong in (
+            "https://sub.example.com/login",
+            "https://user@example.com/login",
+            "https://example.com@evil.example/login",
+        ):
+            with self.assertRaises(vault.VaultError):
+                self.store.credential_for_autofill(meta["id"], wrong)
+        script = vault.build_autofill_script("dono", FAKE)
+        self.assertIn("location.origin", script)  # cross-origin form refused
+        self.assertIn("m==='get'", script)  # explicit GET would leak in URL
+
+    def test_concurrent_saves_never_drop_credentials(self):
+        stores = [self.store, vault.BrowserPasswordVault(self.root)]
+        errors = []
+
+        def save(index):
+            try:
+                stores[index % 2].save(f"https://site{index}.example.com", "u", FAKE)
+            except Exception as exc:  # noqa: BLE001 - collected and asserted
+                errors.append(exc)
+
+        threads = [threading.Thread(target=save, args=(i,)) for i in range(20)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(self.store.list_entries()), 20)
+
+    def test_control_characters_and_duplicate_entries_rejected(self):
+        for args in (
+            ("https://example.com", "dono\nroot", FAKE, ""),
+            ("https://example.com", "dono", FAKE, "rotulo\x07"),
+        ):
+            with self.assertRaises(vault.VaultError):
+                self.store.save(*args)
+        meta = self.store.save("https://example.com", "dono", FAKE)
+        entries = self.store._load_entries()
+        entries.append(dict(entries[0]))  # duplicate id + credential twin
+        self.store._store_entries(entries)
+        with self.assertRaises(vault.VaultError) as ctx:
+            self.store.list_entries()
+        self.assertEqual(ctx.exception.code, "vault-corrupt")
+        self.assertNotIn(FAKE, str(ctx.exception))
+        self.assertTrue(meta["id"])
 
 
 if __name__ == "__main__":

@@ -135,7 +135,7 @@ from owner_devtools import OwnerDevtoolsError, dispatch_owner_devtools
 from secure_boot_status import secure_boot_status
 from owner_devices import (installer_plan, owner_devices, print_text, printer_add,
                            printer_cancel, printer_discover, printer_jobs,
-                           scan_document, scanner_status)
+                           scan_document, scanner_status, set_brightness)
 from http_byte_range import (
     RangeNotSatisfiableError,
     if_range_matches,
@@ -171,6 +171,7 @@ from owner_network_extras import (
     validate_wireguard_config,
     wireguard_status,
 )
+from owner_proxy import clear_proxy, proxy_status, set_proxy
 from owner_local_accounts import (
     OwnerLocalAccountError,
     create_account as owner_create_account,
@@ -275,6 +276,7 @@ OWNER_ROUTINES_PATH = "/__ordax/native/routines"
 SECURE_BOOT_PATH = "/__ordax/native/secure-boot"
 OWNER_DEVICES_PATH = "/__ordax/native/owner-devices"
 OWNER_PRINTER_PATH = "/__ordax/native/owner-printer"
+OWNER_BRIGHTNESS_PATH = "/__ordax/native/owner-brightness"
 OWNER_SCANNER_PATH = "/__ordax/native/owner-scanner"
 OWNER_INSTALLER_PLAN_PATH = "/__ordax/native/owner-installer-plan"
 OWNER_MEDIA_PATH = "/__ordax/native/owner-media"
@@ -283,6 +285,7 @@ CAPTIVE_PORTAL_PATH = "/__ordax/native/captive-portal"
 POWER_CAPABILITIES_PATH = "/__ordax/native/power-capabilities"
 OWNER_DISK_PATH = "/__ordax/native/owner-disk"
 OWNER_DNS_PATH = "/__ordax/native/owner-dns"
+OWNER_PROXY_PATH = "/__ordax/native/owner-proxy"
 OWNER_WIREGUARD_PATH = "/__ordax/native/owner-wireguard"
 OWNER_LOCAL_ACCOUNTS_PATH = "/__ordax/native/owner-local-accounts"
 OWNER_NOTIFICATIONS_PATH = "/__ordax/native/owner-notifications"
@@ -301,7 +304,8 @@ OWNER_APPS_FILE_PATH = "/__ordax/native/owner-apps-file"
 LOCKED_SENSITIVE_GET_PATHS = frozenset({
     MEMORY_PATH, DIAGNOSTIC_JOURNAL_PATH, STORE_LOCAL_APPS_PATH,
     SYSTEM_CLIPBOARD_PATH, OWNER_DEVICES_PATH, OWNER_MEDIA_PATH,
-    BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH,
+    BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_PROXY_PATH,
+    OWNER_WIREGUARD_PATH,
     OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH,
     NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH,
     CALENDAR_CONTACTS_PATH, OWNER_NOTES_PATH, OWNER_APPS_FILE_PATH,
@@ -311,10 +315,11 @@ LOCKED_SENSITIVE_POST_PATHS = frozenset({
     UPDATE_CHECK_PATH, PRODUCT_CONNECTOR_SETTINGS_PATH,
     STORE_LOCAL_INSTALL_PATH, STORE_LOCAL_UNINSTALL_PATH, STORE_LIFECYCLE_PATH,
     OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH,
-    OWNER_PRINTER_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH,
-    BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH,
-    OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH,
-    PROFILE_ACTIVATION_COMMAND_PATH, DISPLAY_OUTPUTS_PATH,
+    OWNER_PRINTER_PATH, OWNER_BRIGHTNESS_PATH, OWNER_INSTALLER_PLAN_PATH,
+    OWNER_MEDIA_PATH, BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH,
+    OWNER_PROXY_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH,
+    OWNER_NOTIFICATIONS_PATH, PROFILE_ACTIVATION_COMMAND_PATH,
+    DISPLAY_OUTPUTS_PATH,
     AUDIO_OUTPUTS_PATH, DEVTOOLS_PATH, OWNER_NOTES_PATH,
     CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH,
     OWNER_VOICE_PATH, OWNER_ROUTINES_PATH,
@@ -688,6 +693,27 @@ def cancel_owner_terminal(command_id):
     return {"schema": "ordax.owner-terminal-result/1", "interrupted": True}
 
 
+def _routines_backup(state_root):
+    destination = Path(state_root) / "ordax" / "backups" / suggested_backup_name()
+    destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return export_owner_state(Path(state_root), destination, overwrite=True)
+
+
+def start_owner_routines_thread(server, *, interval_seconds=30):
+    """Automatic routine trigger: poll run-due without any screen open."""
+    def loop():
+        while True:
+            try:
+                routines_run_due(_owner_state_root(server),
+                                 speak_fn=voice_speak, backup_fn=_routines_backup)
+            except Exception:
+                pass  # a bad routine file never kills the trigger
+            threading.Event().wait(interval_seconds)
+    thread = threading.Thread(target=loop, name="ordax-routines", daemon=True)
+    thread.start()
+    return thread
+
+
 def run_owner_terminal(command, *, cwd=None, timeout_seconds=30,
                        install_root=None, command_id=None):
     """Owner-direct terminal: one bounded shell command, honest result.
@@ -948,6 +974,19 @@ def _owner_dns_action(server, payload) -> tuple[int, dict]:
         result = restore_dhcp_dns(_owner_resolv_conf(server))
     else:
         return 400, {"ok": False, "reason": "owner-dns-action-invalid"}
+    return (200 if result.get("ok") else 422), result
+
+
+def _owner_proxy_action(server, payload) -> tuple[int, dict]:
+    if not isinstance(payload, dict):
+        return 400, {"ok": False, "reason": "owner-proxy-request-invalid"}
+    action = payload.get("action")
+    if action == "set":
+        result = set_proxy(_owner_state_root(server), payload.get("proxy"))
+    elif action == "clear":
+        result = clear_proxy(_owner_state_root(server))
+    else:
+        return 400, {"ok": False, "reason": "owner-proxy-action-invalid"}
     return (200 if result.get("ok") else 422), result
 
 
@@ -5768,7 +5807,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(reply.status, payload)
             return
-        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, OWNER_NOTES_PATH, CALENDAR_CONTACTS_PATH, OWNER_DEVICES_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, CAPTIVE_PORTAL_PATH, POWER_CAPABILITIES_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
+        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, OWNER_NOTES_PATH, CALENDAR_CONTACTS_PATH, OWNER_DEVICES_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, CAPTIVE_PORTAL_PATH, POWER_CAPABILITIES_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_PROXY_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
             self._empty(403)
             return
         if parsed_path.startswith(COMPONENT_MODULE_PREFIX) and self.client_address[0] != "127.0.0.1":
@@ -5869,6 +5908,10 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path == OWNER_DISK_PATH:
             result = owner_disk_usage(_owner_state_root(self.server))
+            self._write_json(200 if result.get("ok") else 422, result)
+            return
+        if parsed_path == OWNER_PROXY_PATH:
+            result = proxy_status(_owner_state_root(self.server))
             self._write_json(200 if result.get("ok") else 422, result)
             return
         if parsed_path == OWNER_DNS_PATH:
@@ -6755,7 +6798,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._write_json(503, {"ok": False, "reason": "devtools-failed",
                                        "detail": str(exc)[:200]})
             return
-        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH, OWNER_NOTES_PATH, CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH, OWNER_VOICE_PATH, OWNER_ROUTINES_PATH}:
+        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_BRIGHTNESS_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_PROXY_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH, OWNER_NOTES_PATH, CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH, OWNER_VOICE_PATH, OWNER_ROUTINES_PATH}:
             if self.client_address[0] != "127.0.0.1":
                 self._empty(403); return
             payload = self._read_json_body(
@@ -6796,6 +6839,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     else:
                         result = {"ok": False, "reason": "printer-action-invalid"}
                     self._write_json(200 if result.get("ok", result.get("available")) else 422, result)
+                elif parsed_path == OWNER_BRIGHTNESS_PATH:
+                    result = set_brightness(payload.get("kind"), payload.get("percent"), payload.get("name"))
+                    self._write_json(200 if result.get("ok") else 422, result)
                 elif parsed_path == OWNER_SCANNER_PATH:
                     action = payload.get("action")
                     if action == "scan":
@@ -6822,6 +6868,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         self._write_json(400, {"ok": False, "reason": "bluetooth-action-invalid"})
                 elif parsed_path == OWNER_DISK_PATH:
                     status, result = _owner_disk_action(self.server, payload)
+                    self._write_json(status, result)
+                elif parsed_path == OWNER_PROXY_PATH:
+                    status, result = _owner_proxy_action(self.server, payload)
                     self._write_json(status, result)
                 elif parsed_path == OWNER_DNS_PATH:
                     status, result = _owner_dns_action(self.server, payload)
@@ -6892,7 +6941,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     elif action == "delete":
                         self._write_json(200, routines_delete(state_root, payload.get("id")))
                     elif action == "run-due":
-                        self._write_json(200, routines_run_due(state_root, speak_fn=voice_speak))
+                        self._write_json(200, routines_run_due(state_root, speak_fn=voice_speak, backup_fn=_routines_backup))
                     else:
                         self._write_json(400, {"ok": False, "reason": "routines-action-invalid"})
                 else:
@@ -7192,10 +7241,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     try:
                         credential = read_local_session_credential()
                     except ValueError:
-                        if action != "unlock":
-                            raise
-                        # A corrupt/lost credential must not trap the owner:
-                        # unlock may still succeed via the recovery code.
+                        # A corrupt credential must not trap the owner:
+                        # unlock may still succeed via the recovery code,
+                        # and once unlocked the owner may replace or remove
+                        # the corrupt credential. While locked, configure
+                        # and remove stay refused below.
                         credential = None
                         credential_unreadable = True
                     now = time.monotonic()
@@ -7203,6 +7253,8 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         if credential is not None or getattr(self.server, "local_session_locked", False):
                             self._empty(409)
                             return
+                        # credential None here means absent or corrupt;
+                        # an unlocked session may (re)configure either way.
                         write_local_session_credential(secret)
                         if self.server.account_gateway is not None:
                             self.server.account_gateway.unlock_local_session(secret)
@@ -7210,15 +7262,32 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         self.server.local_session_failures = 0
                         self.server.local_session_retry_after = 0.0
                     elif action == "remove-credential":
-                        if credential is None:
+                        if credential is None and not credential_unreadable:
                             self._empty(409)
                             return
                         if getattr(self.server, "local_session_locked", False):
                             self._empty(423)
                             return
-                        if not verify_local_session_secret(secret):
-                            self._empty(401)
-                            return
+                        if credential is not None:
+                            # Wrong-PIN removal guesses share the unlock
+                            # backoff instead of an unlimited oracle.
+                            if now < self.server.local_session_retry_after:
+                                self._empty(429)
+                                return
+                            if not verify_local_session_secret(secret):
+                                self.server.local_session_failures = min(
+                                    8, self.server.local_session_failures + 1
+                                )
+                                delay = min(
+                                    30.0,
+                                    float((1 << min(5, self.server.local_session_failures)) - 1),
+                                )
+                                self.server.local_session_retry_after = now + delay
+                                self._empty(401)
+                                return
+                        # A corrupt credential in an unlocked (recovery-
+                        # proved) session is removed without a PIN: there
+                        # is no PIN left to verify against.
                         if self.server.account_gateway is not None:
                             self.server.account_gateway.clear_local_session_vault()
                         remove_local_session_credential()
@@ -7226,7 +7295,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         self.server.local_session_failures = 0
                         self.server.local_session_retry_after = 0.0
                     elif action == "lock":
-                        if credential is None:
+                        if credential is None and not credential_unreadable:
                             self._empty(409)
                             return
                         self.server.local_session_locked = True
@@ -8186,6 +8255,7 @@ def main() -> int:
         store_artifact_base_origin=args.store_artifact_base_origin,
         account_gateway_origin=args.account_gateway_origin,
     )
+    start_owner_routines_thread(server)
     telemetry_started = start_telemetry_heartbeat(args.telemetry_config)
     print(
         "ordax-native-host: serving %s on %s:%d; user root=%s; power actions=%s; recovery-generation=%d; telemetry=%s"

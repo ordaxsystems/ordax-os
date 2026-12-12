@@ -1872,6 +1872,12 @@ select_owner_virtio_webkit_transport() {
 }
 select_owner_virtio_webkit_transport
 
+# Owner system proxy (school/company egress): source the validated,
+# shell-quoted exports before launching host + browser so both inherit
+# http_proxy/https_proxy/no_proxy. Absent file = direct connection.
+if [ -r "$STATE_ROOT/proxy.env" ]; then
+    . "$STATE_ROOT/proxy.env"
+fi
 START_URI="http://127.0.0.1:8765/composition/native/index.html?source=$SOURCE_SHA"
 /bin/busybox chroot "$RUNTIME_ROOT" \
     /bin/busybox sh /srv/ordax-system/surface/runtime/audio-session.sh \

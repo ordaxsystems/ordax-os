@@ -428,11 +428,17 @@ class NativeLocalSessionTests(unittest.TestCase):
         return server
 
     def _post_unlock(self, server, secret):
+        return self._post_action(server, "unlock", secret)
+
+    def _post_action(self, server, action, secret=None):
+        payload = {"action": action}
+        if secret is not None:
+            payload["secret"] = secret
         connection = http.client.HTTPConnection(*server.server_address, timeout=2)
         try:
             connection.request(
                 "POST", host.LOCAL_SESSION_PATH,
-                body=json.dumps({"action": "unlock", "secret": secret}),
+                body=json.dumps(payload),
                 headers={"Content-Type": "application/json"},
             )
             response = connection.getresponse()
@@ -491,6 +497,67 @@ class NativeLocalSessionTests(unittest.TestCase):
         status, _ = self._post_unlock(server, "local-passphrase-42")
         self.assertEqual(status, 200)
         self.assertFalse(server.local_session_locked)
+
+    @unittest.skipUnless(os.name == "posix", "Native HTTP session test requires POSIX")
+    def test_corrupt_credential_recovery_then_reconfigure_new_pin(self):
+        server = self._start_locked_server()
+        Path(host.LOCAL_SESSION_CREDENTIAL_FILE).write_text(
+            '{"schema":"corrupt"}\n', encoding="utf-8"
+        )
+        Path(host.LOCAL_SESSION_CREDENTIAL_FILE).chmod(0o600)
+        # While locked, reconfiguring over the corrupt credential is refused.
+        status, _ = self._post_action(server, "configure-credential", "new-pin-123456")
+        self.assertEqual(status, 409)
+        status, _ = self._post_action(server, "remove-credential", "new-pin-123456")
+        self.assertEqual(status, 423)
+        # Recovery unlock frees the session; then a new PIN can replace
+        # the corrupt credential instead of 503 forever.
+        status, _ = self._post_unlock(server, self._recovery_code())
+        self.assertEqual(status, 200)
+        status, body = self._post_action(server, "configure-credential", "new-pin-123456")
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["credentialConfigured"])
+        self.assertTrue(host.verify_local_session_secret("new-pin-123456"))
+        status, _ = self._post_action(server, "lock")
+        self.assertEqual(status, 200)
+        self.assertTrue(server.local_session_locked)
+        status, _ = self._post_unlock(server, "new-pin-123456")
+        self.assertEqual(status, 200)
+        self.assertFalse(server.local_session_locked)
+
+    @unittest.skipUnless(os.name == "posix", "Native HTTP session test requires POSIX")
+    def test_corrupt_credential_recovery_then_remove(self):
+        server = self._start_locked_server()
+        Path(host.LOCAL_SESSION_CREDENTIAL_FILE).write_text(
+            '{"schema":"corrupt"}\n', encoding="utf-8"
+        )
+        Path(host.LOCAL_SESSION_CREDENTIAL_FILE).chmod(0o600)
+        status, _ = self._post_unlock(server, self._recovery_code())
+        self.assertEqual(status, 200)
+        status, body = self._post_action(server, "remove-credential", "any-secret-123")
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(body)["credentialConfigured"])
+        self.assertFalse(Path(host.LOCAL_SESSION_CREDENTIAL_FILE).exists())
+
+    @unittest.skipUnless(os.name == "posix", "Native HTTP session test requires POSIX")
+    def test_remove_credential_wrong_pin_shares_unlock_backoff(self):
+        server = self._start_locked_server()
+        status, _ = self._post_unlock(server, "local-passphrase-42")
+        self.assertEqual(status, 200)
+        status, _ = self._post_action(server, "remove-credential", "wrong-secret")
+        self.assertEqual(status, 401)
+        self.assertGreater(server.local_session_failures, 0)
+        # Even the right PIN is refused during the backoff window.
+        status, _ = self._post_action(
+            server, "remove-credential", "local-passphrase-42"
+        )
+        self.assertEqual(status, 429)
+        server.local_session_retry_after = 0.0
+        status, _ = self._post_action(
+            server, "remove-credential", "local-passphrase-42"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(server.local_session_failures, 0)
 
     def test_lock_screen_documents_recovery_paths(self):
         lock = LOCK.read_text(encoding="utf-8")

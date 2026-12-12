@@ -243,7 +243,11 @@ class WaylandDisplayOutputProvider:
         if not OUTPUT_ID.fullmatch(output_id):
             raise DisplayOutputError("display output identity is invalid")
         spec = _mode_spec(mode_id)
-        self._run(["--output", output_id, "--mode", spec])
+        try:
+            # _run raises DisplayOutputError itself on a nonzero exit.
+            self._run(["--output", output_id, "--mode", spec])
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise DisplayOutputError("compositor rejected the display mode") from exc
 
     def preview(self, output_id: str, mode_id: str) -> dict[str, Any]:
         with self._lock:
@@ -336,8 +340,12 @@ class WaylandDisplayOutputProvider:
     def layout(self, mode: str) -> dict[str, Any]:
         """Multi-monitor layout: extend side by side or mirror at origin.
 
-        Applies to every enabled output in reported order, restoring the
-        previous positions if the compositor rejects any step.
+        Mirror also applies one mode every enabled output supports:
+        same position with different resolutions is not a mirror, the
+        smaller output is cropped by the compositor. Applies to every
+        enabled output in reported order, restoring previous modes and
+        positions if the compositor rejects any step, and verifies the
+        resulting snapshot instead of trusting exit codes.
         """
         if mode not in {"extend", "mirror"}:
             raise DisplayOutputError("display layout is invalid")
@@ -351,10 +359,27 @@ class WaylandDisplayOutputProvider:
             enabled = [o for o in snapshot["outputs"] if o["enabled"]]
             if len(enabled) < 2:
                 return snapshot
-            previous = [(o["id"], o["position"]["x"], o["position"]["y"]) for o in enabled]
+            previous = [
+                (o["id"], o["position"]["x"], o["position"]["y"], o["currentModeId"])
+                for o in enabled
+            ]
+            mirror_mode = None
+            if mode == "mirror":
+                common = set(m["id"] for m in enabled[0]["modes"])
+                for output in enabled[1:]:
+                    common &= set(m["id"] for m in output["modes"])
+                if not common:
+                    raise DisplayOutputError("enabled displays share no common mode to mirror")
+                by_id = {m["id"]: m for m in enabled[0]["modes"]}
+                mirror_mode = max(
+                    common,
+                    key=lambda mid: (by_id[mid]["width"] * by_id[mid]["height"], by_id[mid]["refreshHz"]),
+                )
             try:
                 x = 0
                 for output in enabled:
+                    if mirror_mode and output["currentModeId"] != mirror_mode:
+                        self._set_mode(output["id"], mirror_mode)
                     current = next(m for m in output["modes"] if m["current"])
                     target_x = x if mode == "extend" else 0
                     self._run(["--output", output["id"], "--pos", f"{target_x},0"])
@@ -364,14 +389,25 @@ class WaylandDisplayOutputProvider:
                                      if output.get("transform") in {"90", "270", "flipped-90", "flipped-270"}
                                      else current["width"])
                     x += round(logical_width / output.get("scale", 1.0))
+                applied = self._snapshot_locked()
+                applied_enabled = [o for o in applied.get("outputs", []) if o["enabled"]]
+                if not applied["available"] or len(applied_enabled) != len(enabled):
+                    raise DisplayOutputError("compositor did not confirm the display layout")
+                if mode == "mirror" and any(
+                    o["currentModeId"] != mirror_mode or o["position"] != {"x": 0, "y": 0}
+                    for o in applied_enabled
+                ):
+                    raise DisplayOutputError("compositor did not confirm the display layout")
+                return applied
             except Exception:
-                for output_id, px, py in previous:
+                for output_id, px, py, previous_mode in previous:
                     try:
+                        if previous_mode:
+                            self._set_mode(output_id, previous_mode)
                         self._run(["--output", output_id, "--pos", f"{px},{py}"])
                     except Exception:
                         pass
                 raise
-            return self._snapshot_locked()
 
     def set_enabled(self, output_id: str, enabled: bool) -> dict[str, Any]:
         with self._lock:
@@ -386,8 +422,17 @@ class WaylandDisplayOutputProvider:
                 raise DisplayOutputError("display output is not available")
             if not enabled and sum(1 for o in snapshot["outputs"] if o["enabled"]) <= 1:
                 raise DisplayOutputError("the last enabled display cannot be turned off")
-            self._run(["--output", output_id, "--on" if enabled else "--off"])
-            return self._snapshot_locked()
+            try:
+                self._run(["--output", output_id, "--on" if enabled else "--off"])
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise DisplayOutputError("compositor rejected the display power change") from exc
+            applied = self._snapshot_locked()
+            applied_target = next(
+                (o for o in applied.get("outputs", []) if o["id"] == output_id), None
+            )
+            if not applied["available"] or not applied_target or applied_target["enabled"] is not enabled:
+                raise DisplayOutputError("compositor did not confirm the display power change")
+            return applied
 
     def close(self) -> None:
         """Cancel an unconfirmed mode preview when its host session stops."""

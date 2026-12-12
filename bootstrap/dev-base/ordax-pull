@@ -5,6 +5,12 @@ REPO_URL=${ORDAX_REPO_URL:-https://github.com/ordaxsystems/ordax-os.git}
 BRANCH=${ORDAX_REPO_BRANCH:-main}
 WORKTREE=${ORDAX_WORKTREE:-/workspace/ordax}
 STATE_DIR=${ORDAX_STATE_DIR:-/state/ordax}
+# Owner system proxy: git must leave through the same proxy as the
+# browser on school/company networks. proxy.env is generated (0600,
+# shell-quoted) by owner_proxy.set_proxy; absent = direct connection.
+if [ -r "$STATE_DIR/proxy.env" ]; then
+    . "$STATE_DIR/proxy.env"
+fi
 RUN_DIR=${ORDAX_UPDATE_RUN_DIR:-/run/ordax-update}
 PULL_LOCK_DIR=$RUN_DIR/pull.lock
 PULL_LOCK_PID_FILE=$PULL_LOCK_DIR/pid

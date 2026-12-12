@@ -15,6 +15,7 @@ export function mountNativeStoreWindows(
   modelMetricsPort = null,
   appActivationPort = null,
   ownerLocalInstallPort = null,
+  pinnedAppsPort = null,
 ) {
   let slot = null;
   let instance = null;
@@ -36,6 +37,7 @@ export function mountNativeStoreWindows(
           appActivationPort,
           () => slot,
           ownerLocalInstallPort,
+          pinnedAppsPort,
         );
       }
     }

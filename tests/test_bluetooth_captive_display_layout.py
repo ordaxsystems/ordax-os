@@ -127,6 +127,18 @@ class DisplayLayoutTests(unittest.TestCase):
     def provider(self, calls, outputs):
         def runner(argv, **kw):
             calls.append(argv[1:])
+            args = argv[1:]
+            if args[:1] == ["--output"]:
+                target = next(o for o in outputs if o["name"] == args[1])
+                if args[2] == "--pos":
+                    x, y = (int(v) for v in args[3].split(","))
+                    target["position"] = {"x": x, "y": y}
+                elif args[2] == "--mode":
+                    w, h = (int(v) for v in args[3].removesuffix("Hz").split("@")[0].split("x"))
+                    for m in target["modes"]:
+                        m["current"] = (m["width"], m["height"]) == (w, h)
+                elif args[2] in {"--on", "--off"}:
+                    target["enabled"] = args[2] == "--on"
             return Result(json.dumps(outputs))
         return WaylandDisplayOutputProvider(binary="/usr/bin/wlr-randr", runner=runner,
                                             environ={"WAYLAND_DISPLAY": "wayland-1", "PATH": "/usr/bin"})

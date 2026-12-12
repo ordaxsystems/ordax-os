@@ -21,6 +21,10 @@ saying it stays out. This module removes those barriers fail-soft:
   persistent state bind, because the runtime EROFS is read-only.
 - ``scanner_status`` / ``scan_document``: SANE via ``scanimage`` when
   present; scans land in the owner home ``scans/`` directory.
+- ``brightness_status`` / ``set_brightness``: display backlight
+  (``/sys/class/backlight``, raw/native preferred over ACPI firmware)
+  and keyboard backlight (``*kbd_backlight*`` LED class); display
+  floor of 5% so the panel can never be driven black by sight.
 - ``disk_inventory`` / ``installer_plan``: read-only sysfs inventory and
   a named install plan. The plan NEVER writes: it refuses the boot disk,
   removable media and undersized targets, and names the exact confirm
@@ -518,8 +522,88 @@ def installer_plan(device: Any, block_root: str | Path = "/sys/block",
     }
 
 
+# -------------------------------------------------------------- brightness
+# Root cause (frente brilho): brightness existed in NO layer -- no
+# BACKLIGHT_CLASS_DEVICE/vendor laptop drivers in the kernel fragment,
+# no host read/write of /sys/class/backlight or the keyboard LED class,
+# no UI slider. The notebook panel/keyboard backlight was whatever the
+# firmware left, unchangeable from the Surface.
+_BRIGHTNESS_NAME_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+_DISPLAY_TYPE_ORDER = {"raw": 0, "firmware": 1, "platform": 2}
+
+
+def _brightness_entry(path: Path, kind: str) -> dict[str, Any] | None:
+    maximum = _int(path / "max_brightness")
+    current = _int(path / "actual_brightness")
+    if current is None:
+        current = _int(path / "brightness")
+    if not maximum or maximum < 1 or current is None:
+        return None
+    entry = {"name": path.name, "kind": kind,
+             "percent": max(0, min(100, round(current * 100 / maximum))),
+             "raw": current, "maxRaw": maximum}
+    if kind == "display":
+        entry["type"] = _text(path / "type").lower() or "unknown"
+    return entry
+
+
+def brightness_status(backlight_root: str | Path = "/sys/class/backlight",
+                      leds_root: str | Path = "/sys/class/leds") -> dict[str, Any]:
+    displays, keyboards = [], []
+    try:
+        for name in sorted(os.listdir(backlight_root))[:16]:
+            entry = _brightness_entry(Path(backlight_root) / name, "display")
+            if entry:
+                displays.append(entry)
+    except OSError:
+        pass
+    # Native (raw, e.g. intel_backlight) wins over ACPI firmware so the
+    # slider drives the real panel, not the coarse firmware steps.
+    displays.sort(key=lambda e: (_DISPLAY_TYPE_ORDER.get(e["type"], 3), e["name"]))
+    try:
+        for name in sorted(os.listdir(leds_root))[:64]:
+            if "kbd_backlight" not in name:
+                continue
+            entry = _brightness_entry(Path(leds_root) / name, "keyboard")
+            if entry:
+                keyboards.append(entry)
+    except OSError:
+        pass
+    return {"schema": SCHEMA, "displays": displays, "keyboards": keyboards,
+            "reason": None if (displays or keyboards) else "brightness-unavailable"}
+
+
+def set_brightness(kind: Any, percent: Any, name: Any = None,
+                   backlight_root: str | Path = "/sys/class/backlight",
+                   leds_root: str | Path = "/sys/class/leds") -> dict[str, Any]:
+    if kind not in ("display", "keyboard"):
+        return {"ok": False, "reason": "brightness-kind-invalid"}
+    if isinstance(percent, bool) or not isinstance(percent, int) or not 0 <= percent <= 100:
+        return {"ok": False, "reason": "brightness-percent-invalid"}
+    if name is not None and not (isinstance(name, str) and _BRIGHTNESS_NAME_RE.fullmatch(name)):
+        return {"ok": False, "reason": "brightness-name-invalid"}
+    status = brightness_status(backlight_root, leds_root)
+    pool = status["displays"] if kind == "display" else status["keyboards"]
+    entry = next((e for e in pool if name is None or e["name"] == name), None)
+    if entry is None:
+        return {"ok": False, "reason": "brightness-device-not-found"}
+    # A display at 0 is a black screen with no way back by sight; the
+    # floor keeps the panel readable. Keyboard off (0) is legitimate.
+    effective = max(5, percent) if kind == "display" else percent
+    raw = round(effective * entry["maxRaw"] / 100)
+    if kind == "display":
+        raw = max(1, raw)
+    root = Path(backlight_root) if kind == "display" else Path(leds_root)
+    try:
+        (root / entry["name"] / "brightness").write_text(str(raw), encoding="ascii")
+    except OSError:
+        return {"ok": False, "reason": "brightness-write-failed", "name": entry["name"]}
+    after = _brightness_entry(root / entry["name"], kind) or entry
+    return {"ok": True, "reason": None, "kind": kind, "name": entry["name"],
+            "percent": after["percent"], "raw": after["raw"], "maxRaw": after["maxRaw"]}
+
 def owner_devices() -> dict[str, Any]:
     return {"schema": SCHEMA, "power": power_detail(),
             "thermal": thermal_status(),
             "printers": printer_status(), "scanners": scanner_status(),
-            "disks": disk_inventory()}
+            "disks": disk_inventory(), "brightness": brightness_status()}

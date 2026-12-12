@@ -43,6 +43,14 @@ function unavailable(reason) {
   });
 }
 
+function presentation(candidate) {
+  return {
+    description: candidate?.description ?? null,
+    screenshots: candidate?.screenshots ?? null,
+    permissions: candidate?.permissions ?? null,
+  };
+}
+
 function candidateFlags(candidate) {
   return candidate === null
     ? { artifactIdentityVerified: false, provenanceVerified: false }
@@ -77,6 +85,7 @@ function blockedEntry({
     updatable: false,
     removable: installedVersion !== null && removable,
     blockedReason: reason,
+    ...presentation(candidate),
     ...flags,
   };
 }
@@ -109,7 +118,7 @@ function projectEntry({ appId, candidate, current, policy, pending = null, proba
       appId, title, state: "staged",
       installedVersion, availableVersion: candidate.version,
       installable: false, updatable: false, removable: false,
-      blockedReason: null, ...candidateFlags(candidate),
+      blockedReason: null, ...presentation(candidate), ...candidateFlags(candidate),
     };
   }
 
@@ -163,6 +172,7 @@ function projectEntry({ appId, candidate, current, policy, pending = null, proba
       updatable: false,
       removable: false,
       blockedReason: null,
+      ...presentation(candidate),
       ...candidateFlags(candidate),
     };
   }
@@ -179,6 +189,7 @@ function projectEntry({ appId, candidate, current, policy, pending = null, proba
       updatable: false,
       removable: policy.removable,
       blockedReason: null,
+      ...presentation(candidate),
       ...candidateFlags(null),
     };
   }
@@ -197,6 +208,7 @@ function projectEntry({ appId, candidate, current, policy, pending = null, proba
       updatable: false,
       removable: policy.removable,
       blockedReason: null,
+      ...presentation(candidate),
       ...candidateFlags(null),
     };
   }
@@ -233,6 +245,7 @@ function projectEntry({ appId, candidate, current, policy, pending = null, proba
       updatable: true,
       removable: policy.removable,
       blockedReason: null,
+      ...presentation(candidate),
       ...candidateFlags(candidate),
     };
   }

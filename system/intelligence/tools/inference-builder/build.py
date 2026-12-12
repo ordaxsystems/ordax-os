@@ -528,6 +528,10 @@ def verify_static_engine(binary, lock):
 
 
 def launcher_text(lock):
+    # Pin one 2048-token slot: llama.cpp's automatic model context consumed
+    # almost 9 GiB on the proven Windows host without reaching readiness;
+    # the Linux launcher must not let upstream defaults set the memory
+    # budget either. Runtime admits one inference at a time (busy state).
     model = lock["model"]
     validate_model_source_path(model)
     return f"""#!/bin/sh
@@ -540,7 +544,9 @@ exec "$runtime_root/bin/llama-server" \
   --alias "{model['id']}" \
   --reasoning off \
   --no-ui \
-  --no-slots
+  --no-slots \
+  --ctx-size 2048 \
+  --parallel 1
 """
 
 

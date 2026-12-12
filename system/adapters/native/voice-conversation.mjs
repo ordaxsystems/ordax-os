@@ -6,13 +6,13 @@
 export function createNativeVoiceConversation(windowRef = globalThis.window) {
   if (!windowRef || typeof windowRef.fetch !== "function") return null;
   return Object.freeze({
-    async converse({ audioBase64, mimeType }) {
+    async converse({ audioBase64, mimeType, locale }) {
       const response = await windowRef.fetch("/__ordax/native/voice-conversation", {
         method: "POST",
         cache: "no-store",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ audioBase64, mimeType }),
+        body: JSON.stringify({ audioBase64, mimeType, locale }),
       });
       const payload = await response.json().catch(() => null);
       if (!response?.ok || !payload?.transcript || !payload?.answer) {

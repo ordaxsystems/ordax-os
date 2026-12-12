@@ -80,7 +80,7 @@ test("capture API only in the two named owners with proven ports", () => {
   assert.doesNotMatch(aura, /getDisplayMedia|SpeechRecognition/);
   assert.match(aura, /aria-pressed=\{voiceState === 'recording'\}/);
   assert.match(aura, /stream\.getTracks\(\)\.forEach\(track => track\.stop\(\)\)/);
-  assert.match(aura, /voiceConversation\.converse\(\{ audioBase64, mimeType: blob\.type \}\)/);
+  assert.match(aura, /voiceConversation\.converse\(\{ audioBase64: btoa\(binary\), mimeType: blob.type, locale }\)/);
   const voiceAdapter = readFileSync(
     join(root, "system/adapters/native/voice-conversation.mjs"), "utf8");
   assert.match(voiceAdapter, /windowRef\.fetch\("\/__ordax\/native\/voice-conversation"/);

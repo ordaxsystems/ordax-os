@@ -117,7 +117,7 @@ assert.ok(hostServer.includes('VOICE_CONVERSATION_PATH = "/__ordax/native/voice-
 const aura = fs.readFileSync(
   path.join(root, "system/surface/workspace/components/intelligence/aura-content.tsx"),
   "utf8");
-assert.ok(aura.includes("voiceConversation.converse({ audioBase64, mimeType: blob.type })"));
+assert.ok(aura.includes("mimeType: blob.type, locale }"));
 const voiceAdapter = fs.readFileSync(
   path.join(root, "system/adapters/native/voice-conversation.mjs"), "utf8");
 assert.ok(voiceAdapter.includes('windowRef.fetch("/__ordax/native/voice-conversation"'));

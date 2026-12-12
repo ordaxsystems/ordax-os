@@ -76,7 +76,9 @@ test("system panel renders cards and wires actions, failure named", async () => 
   const calls = [];
   const ports = {
     devices: {
-      read: async () => ({ printers: { printers: [{ name: "HP", state: "idle" }] }, disks: { disks: [{ device: "/dev/sda", sizeBytes: 2e9 }] } }),
+      read: async () => ({ printers: { printers: [{ name: "HP", state: "idle" }] }, disks: { disks: [{ device: "/dev/sda", sizeBytes: 2e9 }] },
+        brightness: { displays: [{ name: "intel_backlight", kind: "display", percent: 50 }], keyboards: [{ name: "asus::kbd_backlight", kind: "keyboard", percent: 33 }] } }),
+      setBrightness: async (kind, percent, name) => { calls.push(["brightness", kind, percent, name]); return { ok: true, percent }; },
       printText: async (text) => { calls.push(["print", text]); return { ok: true }; },
       installerPlan: async () => ({ ok: false, reason: "device-is-boot-disk" }),
     },
@@ -92,11 +94,17 @@ test("system panel renders cards and wires actions, failure named", async () => 
   await tick(); await tick();
   const nodes = container.walk();
   const cards = nodes.filter((n) => n.dataset.ownerCard).map((n) => n.dataset.ownerCard);
-  assert.deepEqual(cards, ["devices", "disk", "power-capabilities", "backup", "secure-boot", "local-apps", "local-accounts", "routines"]);
+  assert.deepEqual(cards, ["devices", "disk", "power-capabilities", "brightness", "backup", "secure-boot", "local-apps", "local-accounts", "routines"]);
   const text = nodes.map((n) => n.textContent).join(" ");
   assert.match(text, /HP/);
   assert.match(text, /42%/);
   assert.match(text, /hibernate-swap-resume-absent/);
+  // Brightness sliders wire to the host port with kind+device name.
+  const slider = nodes.find((n) => n.dataset.ownerInput === "brightness-display");
+  assert.ok(slider); assert.equal(slider.min, "5"); assert.equal(slider.value, "50");
+  slider.value = "80"; slider.listeners.get("change")?.();
+  await tick();
+  assert.deepEqual(calls.filter(([c]) => c === "brightness"), [["brightness", "display", 80, "intel_backlight"]]);
   // Installer plan refusal is named, never faked as a plan.
   nodes.find((n) => n.dataset.ownerAction === "installer-plan").click();
   await tick();

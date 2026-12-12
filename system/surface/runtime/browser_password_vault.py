@@ -41,6 +41,12 @@ import stat
 import tempfile
 import threading
 import time
+from functools import wraps
+
+try:
+    import fcntl
+except ImportError:  # non-POSIX host: the thread lock still applies
+    fcntl = None  # type: ignore[assignment]
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -49,6 +55,7 @@ __all__ = [
     "VaultError",
     "BrowserPasswordVault",
     "canonical_origin",
+    "origin_of_url",
     "build_autofill_script",
 ]
 
@@ -105,6 +112,10 @@ def _normalize_ipv4(host: str) -> str | None:
     return ".".join(str((value >> shift) & 0xFF) for shift in (24, 16, 8, 0))
 
 
+def _has_control(value: str) -> bool:
+    return any(ord(char) < 0x20 or ord(char) == 0x7F for char in value)
+
+
 def canonical_origin(value: object) -> str:
     """Canonical ``scheme://host[:port]`` for http/https, or VaultError.
 
@@ -112,9 +123,24 @@ def canonical_origin(value: object) -> str:
     bare ``/`` path is tolerated and dropped, anything else is rejected so
     an entry can never be scoped wider or narrower than the owner typed.
     """
-    if not isinstance(value, str) or not value or len(value) > 2048:
+    return _parse_origin(value, allow_path=False)
+
+
+def origin_of_url(value: object) -> str:
+    """Canonical origin of a full tab URL (path/query/fragment dropped).
+
+    Autofill compares the *tab's* origin with the entry's: a login page
+    lives at ``/login``, so feeding the raw URI to :func:`canonical_origin`
+    rejected every real login page.  Userinfo, backslashes and control
+    characters stay rejected -- they are how a URL lies about its host.
+    """
+    return _parse_origin(value, allow_path=True)
+
+
+def _parse_origin(value: object, *, allow_path: bool) -> str:
+    if not isinstance(value, str) or not value or len(value) > (8192 if allow_path else 2048):
         raise VaultError("invalid-origin")
-    if "\\" in value or any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+    if "\\" in value or _has_control(value):
         raise VaultError("invalid-origin")
     try:
         parsed = urlsplit(value)
@@ -126,7 +152,7 @@ def canonical_origin(value: object) -> str:
         raise VaultError("invalid-origin")
     if parsed.username is not None or parsed.password is not None:
         raise VaultError("invalid-origin")
-    if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+    if not allow_path and (parsed.path not in {"", "/"} or parsed.query or parsed.fragment):
         raise VaultError("invalid-origin")
     if "%" in parsed.netloc:
         raise VaultError("invalid-origin")
@@ -168,7 +194,9 @@ def _ensure_private_dir(path: str) -> None:
     try:
         info = os.lstat(path)
     except FileNotFoundError:
-        os.makedirs(path, mode=0o700)
+        # exist_ok: two first-writers racing must not fail each other;
+        # the lstat checks below still refuse symlink/non-directory.
+        os.makedirs(path, mode=0o700, exist_ok=True)
         info = os.lstat(path)
     if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
         raise VaultError("vault-storage-unsafe")
@@ -304,6 +332,44 @@ def _metadata(entry: dict) -> dict:
     }
 
 
+def _mutation_locked(method):
+    """Serialize load-modify-store: threads *and* processes.
+
+    Without this, concurrent saves each load the same entries and the
+    last writer silently drops the others' credentials (proved: 9 of 20
+    concurrent saves survived).  The flock also covers a second host
+    process and makes first-key creation atomic for readers.
+    """
+
+    @wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            _ensure_private_dir(self.root)
+            descriptor = None
+            try:
+                if fcntl is not None:
+                    descriptor = os.open(
+                        self.lock_path,
+                        os.O_RDWR | os.O_CREAT
+                        | getattr(os, "O_CLOEXEC", 0)
+                        | getattr(os, "O_NOFOLLOW", 0),
+                        0o600,
+                    )
+                    os.fchmod(descriptor, 0o600)
+                    fcntl.flock(descriptor, fcntl.LOCK_EX)
+                return method(self, *args, **kwargs)
+            except OSError:
+                raise VaultError("vault-storage-unsafe") from None
+            finally:
+                if descriptor is not None:
+                    try:
+                        fcntl.flock(descriptor, fcntl.LOCK_UN)
+                    finally:
+                        os.close(descriptor)
+
+    return wrapper
+
+
 class BrowserPasswordVault:
     """CRUD by origin over one encrypted file + owner key file."""
 
@@ -311,6 +377,7 @@ class BrowserPasswordVault:
         self.root = os.path.abspath(root)
         self.vault_path = os.path.join(self.root, "vault.json")
         self.key_path = os.path.join(self.root, "owner.key")
+        self.lock_path = os.path.join(self.root, ".vault.lock")
         self._lock = _lock_for(self.root)
 
     def __repr__(self) -> str:  # never carry entries/secrets
@@ -382,20 +449,28 @@ class BrowserPasswordVault:
         entries = document.get("entries") if isinstance(document, dict) else None
         if not isinstance(entries, list) or len(entries) > MAX_ENTRIES:
             raise VaultError("vault-corrupt")
-        seen_ids, seen_logins = set(), set()
+        seen_ids: set[str] = set()
+        seen_credentials: set[tuple[str, str]] = set()
         for entry in entries:
             if not self._valid_stored_entry(entry):
                 raise VaultError("vault-corrupt")
-            login = (entry["origin"], entry["username"])
-            if entry["id"] in seen_ids or login in seen_logins:
+            credential = (entry["origin"], entry["username"])
+            if entry["id"] in seen_ids or credential in seen_credentials:
+                # Duplicates make reveal/delete/autofill pick an arbitrary
+                # twin; a vault this code wrote can never contain them.
                 raise VaultError("vault-corrupt")
             seen_ids.add(entry["id"])
-            seen_logins.add(login)
+            seen_credentials.add(credential)
         return entries
 
     @staticmethod
     def _valid_stored_entry(entry: object) -> bool:
         if not isinstance(entry, dict):
+            return False
+        if set(entry) not in (
+            {"id", "origin", "username", "password", "createdAt", "updatedAt"},
+            {"id", "origin", "username", "password", "label", "createdAt", "updatedAt"},
+        ):
             return False
         if not isinstance(entry.get("id"), str) or not _ENTRY_ID_RE.fullmatch(entry["id"]):
             return False
@@ -404,13 +479,18 @@ class BrowserPasswordVault:
                 return False
         except VaultError:
             return False
+        username = entry.get("username")
+        password = entry.get("password")
+        label = entry.get("label", "")
         return (
-            isinstance(entry.get("username"), str)
-            and 0 < len(entry["username"]) <= MAX_USERNAME_CHARS
-            and isinstance(entry.get("password"), str)
-            and 0 < len(entry["password"]) <= MAX_PASSWORD_CHARS
-            and isinstance(entry.get("label", ""), str)
-            and len(entry.get("label", "")) <= MAX_LABEL_CHARS
+            isinstance(username, str)
+            and 0 < len(username) <= MAX_USERNAME_CHARS
+            and not _has_control(username)
+            and isinstance(password, str)
+            and 0 < len(password) <= MAX_PASSWORD_CHARS
+            and isinstance(label, str)
+            and len(label) <= MAX_LABEL_CHARS
+            and not _has_control(label)
             and isinstance(entry.get("createdAt"), str)
             and isinstance(entry.get("updatedAt"), str)
         )
@@ -455,11 +535,8 @@ class BrowserPasswordVault:
             if wanted is None or entry["origin"] == wanted
         ]
 
-    def save(self, *args, **kwargs) -> dict:
-        with self._lock:
-            return self._save(*args, **kwargs)
-
-    def _save(
+    @_mutation_locked
+    def save(
         self,
         origin: object,
         username: object,
@@ -468,13 +545,16 @@ class BrowserPasswordVault:
     ) -> dict:
         """Upsert by (origin, username); returns metadata only."""
         canonical = canonical_origin(origin)
-        if not isinstance(username, str) or not username.strip() or len(username) > MAX_USERNAME_CHARS:
+        if (
+            not isinstance(username, str) or not username.strip()
+            or len(username) > MAX_USERNAME_CHARS or _has_control(username)
+        ):
             raise VaultError("invalid-username")
         if not isinstance(password, str) or not password or len(password) > MAX_PASSWORD_CHARS:
             raise VaultError("invalid-password")
         if label is None:
             label = ""
-        if not isinstance(label, str) or len(label) > MAX_LABEL_CHARS:
+        if not isinstance(label, str) or len(label) > MAX_LABEL_CHARS or _has_control(label):
             raise VaultError("invalid-label")
         entries = self._load_entries()
         now = _now()
@@ -519,6 +599,7 @@ class BrowserPasswordVault:
         result["password"] = entry["password"]
         return result
 
+    @_mutation_locked
     def delete(self, entry_id: object) -> dict:
         with self._lock:
             return self._delete(entry_id)
@@ -540,7 +621,7 @@ class BrowserPasswordVault:
 
     def _credential_for_autofill(self, entry_id: object, tab_origin: object) -> tuple[str, str]:
         entry = self._find(entry_id)
-        if canonical_origin(tab_origin) != entry["origin"]:
+        if origin_of_url(tab_origin) != entry["origin"]:
             raise VaultError("autofill-origin-mismatch")
         return entry["username"], entry["password"]
 
@@ -552,6 +633,10 @@ def build_autofill_script(username: str, password: str) -> str:
     password cannot break out of the string.  Returns ``"filled"`` or
     ``"no-form"``; the caller must have verified the tab origin first and
     must not log the script (it contains the secret by construction).
+
+    A form on the right origin can still *submit* elsewhere (or via an
+    explicit GET, leaking the password into the URL), so the form's
+    action origin and explicit method are checked before filling.
     """
     encoded_user = json.dumps(username, ensure_ascii=False)
     encoded_pass = json.dumps(password, ensure_ascii=False)
@@ -569,6 +654,10 @@ def build_autofill_script(username: str, password: str) -> str:
         "const pw=pws.find(el=>ac(el).includes('current-password'))"
         "||pws.find(el=>!ac(el).includes('new-password'))||pws[0];"
         "if(!pw)return 'no-form';"
+        "if(pw.form){const m=(pw.form.getAttribute('method')||'').toLowerCase();"
+        "if(m==='get')return 'no-form';"
+        "try{if(new URL(pw.form.action||location.href,location.href).origin"
+        "!==location.origin)return 'no-form';}catch(e){return 'no-form';}}"
         "const scope=pw.form||document;"
         "const fields=[...scope.querySelectorAll('input')].filter(vis);"
         "const user=fields.find(el=>ac(el).includes('username'))"

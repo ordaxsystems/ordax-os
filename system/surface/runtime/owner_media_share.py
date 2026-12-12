@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import shutil
+import stat as _stat
 import subprocess
 import threading
 import time
@@ -45,6 +46,11 @@ _LAN_MEDIA_TYPES = {
 MAX_UPDATE_BYTES = 2 * 1024 * 1024 * 1024
 MAX_UPDATE_WORKERS = 4
 UPDATE_TIMEOUT_SECONDS = 10
+
+
+def _stat_is_file(mode) -> bool:
+    return _stat.S_ISREG(mode)
+
 
 
 class OwnerMediaError(ValueError):
@@ -193,6 +199,7 @@ class LanShare:
         # Fresh token per share instance; bounded lifetime so a captured
         # URL does not read the directory forever. Owner just re-shares.
         self.token = token or secrets.token_urlsafe(24)
+        self.ttl_seconds = ttl_seconds
         self.expires_at = time.time() + ttl_seconds if ttl_seconds else None
         share = self
 
@@ -209,93 +216,128 @@ class LanShare:
                 return self._handle(head_only=False)
 
             def _handle(self, head_only):
-                if share.expires_at is not None and time.time() > share.expires_at:
-                    return self._send(410, b"share expired")
                 parsed = urllib.parse.urlparse(self.path)
                 parts = parsed.path.split("/", 2)
                 presented = parts[1] if len(parts) > 1 else ""
+                # Token first: expiry must not be an oracle for callers
+                # who never held the token.
                 if not hmac.compare_digest(presented, share.token):
-                    return self._send(404, b"not found")
+                    return self._send(404, b"not found", head_only=head_only)
+                if share.expires_at is not None and time.time() > share.expires_at:
+                    return self._send(410, b"share expired", head_only=head_only)
                 rel = urllib.parse.unquote(parts[2] if len(parts) > 2 else "")
-                target = (share.directory / rel).resolve()
+                # Never let an absolute rel discard the shared root.
+                target = (share.directory / rel.lstrip("/")).resolve()
                 if target != share.directory and share.directory not in target.parents:
-                    return self._send(403, b"forbidden")
+                    return self._send(403, b"forbidden", head_only=head_only)
                 if target.is_dir():
                     items = "".join(
                         f'<li><a href="{html.escape(urllib.parse.quote(p.name))}'
-                        f'{" /" if False else "/" if p.is_dir() else ""}">'
+                        f'{"/" if p.is_dir() else ""}">'
                         f'{html.escape(p.name)}</a></li>'
                         for p in sorted(target.iterdir(), key=lambda p: p.name)
                         if not p.is_symlink())
                     body = f"<h1>OrdaX — arquivos</h1><ul>{items}</ul>".encode()
-                    return self._send(200, body, "text/html; charset=utf-8")
-                if not target.is_file() or target.is_symlink():
-                    return self._send(404, b"not found")
-                # Stream only the requested range: a large file must not
-                # OOM the host, and a player seeking in it must get 206
-                # instead of re-downloading from byte zero every jump.
-                metadata = target.stat()
-                size = metadata.st_size
-                etag = strong_etag(metadata)
-                byte_range = None
-                if if_range_matches(self.headers.get("If-Range"), etag):
-                    try:
-                        byte_range = parse_byte_range(
-                            self.headers.get("Range"), size)
-                    except RangeNotSatisfiableError:
-                        self.send_response(416)
-                        self.send_header("Content-Range", f"bytes */{size}")
-                        self.send_header("Accept-Ranges", "bytes")
-                        self.send_header("ETag", etag)
-                        self.send_header("Content-Length", "0")
-                        self.end_headers()
-                        return None
-                start, end = byte_range if byte_range else (0, size - 1)
-                length = max(0, end - start + 1) if size else 0
-                mime = _LAN_MEDIA_TYPES.get(target.suffix.lower())
-                self.send_response(206 if byte_range else 200)
-                self.send_header(
-                    "Content-Type", mime or "application/octet-stream")
-                self.send_header("Content-Length", str(length))
-                self.send_header("Accept-Ranges", "bytes")
-                self.send_header("ETag", etag)
-                if byte_range:
-                    self.send_header(
-                        "Content-Range", f"bytes {start}-{end}/{size}")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                if not mime:
-                    self.send_header(
-                        "Content-Disposition",
-                        "attachment; filename*=UTF-8''"
-                        + urllib.parse.quote(target.name, safe=""))
-                self.end_headers()
-                if head_only or length == 0:
-                    return None
-                remaining = length
+                    return self._send(200, body, "text/html; charset=utf-8",
+                                      head_only=head_only)
+                # Open by fd without following a final symlink, then
+                # re-check confinement on the opened fd: swapping the
+                # path between resolve() and open() cannot escape.
                 try:
-                    with target.open("rb") as handle:
-                        handle.seek(start)
+                    fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                except OSError:
+                    return self._send(404, b"not found", head_only=head_only)
+                with os.fdopen(fd, "rb") as handle:
+                    info = os.fstat(handle.fileno())
+                    if not _stat_is_file(info.st_mode):
+                        return self._send(404, b"not found", head_only=head_only)
+                    try:
+                        opened = Path(os.readlink(f"/proc/self/fd/{handle.fileno()}"))
+                    except OSError:
+                        opened = target
+                    if share.directory not in opened.parents:
+                        return self._send(403, b"forbidden", head_only=head_only)
+                    # Stream only the requested range: a large file must
+                    # not OOM the host, and a player seeking in it must
+                    # get 206 instead of re-downloading from byte zero.
+                    size = info.st_size
+                    etag = strong_etag(info)
+                    byte_range = None
+                    if if_range_matches(self.headers.get("If-Range"), etag):
+                        try:
+                            byte_range = parse_byte_range(
+                                self.headers.get("Range"), size)
+                        except RangeNotSatisfiableError:
+                            return self._send(
+                                416, b"range not satisfiable",
+                                head_only=head_only,
+                                extra={"Content-Range": f"bytes */{size}",
+                                       "Accept-Ranges": "bytes",
+                                       "ETag": etag})
+                    start, end = byte_range if byte_range else (0, size - 1)
+                    length = max(0, end - start + 1) if size else 0
+                    mime = _LAN_MEDIA_TYPES.get(target.suffix.lower())
+                    self.send_response(206 if byte_range else 200)
+                    self.send_header(
+                        "Content-Type", mime or "application/octet-stream")
+                    self.send_header("Content-Length", str(length))
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("ETag", etag)
+                    self.send_header("Cache-Control", "no-store")
+                    if byte_range:
+                        self.send_header(
+                            "Content-Range", f"bytes {start}-{end}/{size}")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    if not mime:
+                        self.send_header(
+                            "Content-Disposition",
+                            "attachment; filename*=UTF-8''"
+                            + urllib.parse.quote(target.name, safe=""))
+                    self.end_headers()
+                    if head_only or not length:
+                        return None
+                    handle.seek(start)
+                    remaining = length
+                    try:
                         while remaining > 0:
                             chunk = handle.read(min(262144, remaining))
                             if not chunk:
                                 break
                             self.wfile.write(chunk)
                             remaining -= len(chunk)
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
                 return None
 
-            def _send(self, status, body, ctype="text/plain", extra=None):
+            def _send(self, status, body, ctype="text/plain", extra=None,
+                      head_only=False):
                 self.send_response(status)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
                 for key, value in (extra or {}).items():
                     self.send_header(key, value)
                 self.end_headers()
-                if self.command != "HEAD":
+                if not head_only:
                     self.wfile.write(body)
 
-        self.server = http.server.ThreadingHTTPServer((host, port), Handler)
+        # Fixed LAN-share port range: the host inbound firewall
+        # (ordax-network ORDAX-IN) only opens 17642-17661 inbound, so an
+        # ephemeral port would be unreachable from the LAN. An explicit
+        # port still wins (tests, owner override).
+        if port:
+            self.server = http.server.ThreadingHTTPServer((host, port), Handler)
+        else:
+            self.server = None
+            for candidate in range(17642, 17662):
+                try:
+                    self.server = http.server.ThreadingHTTPServer(
+                        (host, candidate), Handler)
+                    break
+                except OSError:
+                    continue
+            if self.server is None:
+                raise OwnerMediaError("lan-share-port-range-exhausted", 503)
         self.thread = None
 
     @property
@@ -306,6 +348,11 @@ class LanShare:
         return f"http://{lan_host}:{self.port}/{self.token}/"
 
     def start(self) -> dict:
+        # Re-sharing after expiry must hand out a live URL, not the dead
+        # one: rotate the token and restart the lifetime window.
+        if self.expires_at is not None and time.time() > self.expires_at:
+            self.token = secrets.token_urlsafe(24)
+            self.expires_at = time.time() + self.ttl_seconds
         if self.thread is None:
             self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
             self.thread.start()
@@ -315,9 +362,11 @@ class LanShare:
                 "expiresAt": self.expires_at}
 
     def stop(self) -> dict:
-        self.server.shutdown()
+        # shutdown() deadlocks when serve_forever never ran.
+        if self.thread is not None:
+            self.server.shutdown()
+            self.thread = None
         self.server.server_close()
-        self.thread = None
         return {"schema": "ordax.owner-lan-share/1", "state": "stopped"}
 
 

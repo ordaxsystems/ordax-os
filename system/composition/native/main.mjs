@@ -143,6 +143,7 @@ import { createMemoryConflictReviewRuntime } from "../../services/sync/memory-co
 import { seedMissingRegionalPreferencesFromFirstRun } from "../../services/state/first-run.mjs";
 import { applyColorAppearance } from "../../services/preferences/color-palette.mjs";
 import { recoverPreferenceSnapshot } from "../../services/preferences/catalog.mjs";
+import { PINNED_APPS_PREFERENCE_ID, readPinnedAppIds, togglePinnedAppValue } from "../../services/preferences/pinned-apps.mjs";
 import { translateSurfaceMessage } from "../../services/i18n/surface.mjs";
 import { createNativeDiagnosticReviewComposition } from "./diagnostics.mjs";
 import { createNativeAccountMemoryFoundation } from "./account-memory-foundation.mjs";
@@ -1778,6 +1779,15 @@ async function start() {
     systemMetrics,
     appActivation,
     ownerDirectIdentity.ownerDirect ? createOwnerLocalInstallPort(window) : null,
+    {
+      list: () => readPinnedAppIds(surface.preferences.getSnapshot()[PINNED_APPS_PREFERENCE_ID] ?? ""),
+      toggle: (appId) => {
+        const next = togglePinnedAppValue(
+          surface.preferences.getSnapshot()[PINNED_APPS_PREFERENCE_ID] ?? "", appId);
+        if (next !== null) surface.preferences.set(PINNED_APPS_PREFERENCE_ID, next);
+        return next !== null;
+      },
+    },
   );
 
 
