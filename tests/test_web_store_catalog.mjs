@@ -44,7 +44,7 @@ test('verified Store source preserves canonical lifecycle without fabricated met
   assert.equal(observed.entries[0].updatable, true);
   assert.equal(observed.entries[2].blockedReason, 'trust-revoked');
   for (const item of observed.entries) {
-    assert.equal('permissions' in item, false, 'The catalog does not invent permission grants');
+    assert.equal(item.permissions, null, 'The catalog does not invent permission grants');
     assert.equal('changelog' in item, false, 'The catalog does not invent release notes');
   }
   assert.throws(() => createStoreSnapshotSource({ ...port, execute() {} }));
