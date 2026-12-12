@@ -115,7 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           # The runner image ships an unused Microsoft apt repo; its 403 breaks apt-get update.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           for attempt in 1 2 3; do
             if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends busybox-static; then break; fi
             [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
@@ -357,7 +357,7 @@ jobs:
         run: |
           set -euo pipefail
           # The runner image ships an unused Microsoft apt repo; its 403 breaks apt-get update.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           for attempt in 1 2 3; do
             if sudo apt-get update && sudo apt-get install -y --no-install-recommends \
               gcc-13 make bc perl bison flex openssl libssl-dev libelf-dev \
@@ -660,7 +660,7 @@ jobs:
         run: |
           set -euo pipefail
           # The runner image ships an unused Microsoft apt repo; its 403 breaks apt-get update.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           for attempt in 1 2 3; do
             if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends \
               build-essential ccache erofs-utils; then break; fi
@@ -850,7 +850,7 @@ jobs:
       - name: Install image assembly and UEFI proof dependencies
         run: |
           # The runner image ships an unused Microsoft apt repo; its 403 breaks apt-get update.
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           for attempt in 1 2 3; do
             if sudo apt-get update && sudo apt-get install -y --no-install-recommends \
               binutils bc bison bzip2 cmake curl dosfstools dwarves e2fsprogs \

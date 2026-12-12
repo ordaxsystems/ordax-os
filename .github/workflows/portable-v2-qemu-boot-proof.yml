@@ -355,6 +355,8 @@ jobs:
         if: ${{ (inputs.surface_source || 'stable') == 'stable' && (steps.surface-artifact-cache.outputs.cache-hit == 'true' || steps.surface-r2.outputs.hit == 'true' || steps.surface-github-artifact.outputs.hit == 'true') }}
         run: |
           set -euo pipefail
+          # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends erofs-utils
 
@@ -401,6 +403,8 @@ jobs:
       - name: Install bounded local AI build dependencies
         run: |
           set -euo pipefail
+          # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             binutils cmake curl erofs-utils g++ git iproute2 libc6-dev ninja-build openssl util-linux

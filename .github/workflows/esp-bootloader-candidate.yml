@@ -34,6 +34,8 @@ jobs:
 
       - name: Install systemd-boot build dependencies
         run: |
+          # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             meson ninja-build gcc binutils pkg-config gperf \

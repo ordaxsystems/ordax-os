@@ -70,6 +70,8 @@ jobs:
       - name: Install exact proposed-kernel build and signature dependencies
         run: |
           set -euo pipefail
+          # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc-13 make bc perl bison flex openssl libssl-dev libelf-dev \

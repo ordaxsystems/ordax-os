@@ -156,6 +156,8 @@ jobs:
       - name: Install stock GTK3 WebKit runtime for temporary browser-engine proof
         run: |
           set -euo pipefail
+          # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gir1.2-webkit2-4.1 python3-gi xvfb xauth
           /usr/bin/python3 -c "import gi; gi.require_version('WebKit2', '4.1'); from gi.repository import WebKit2; print('WEBKIT_MAJOR_VERSION=' + str(WebKit2.get_major_version()))"

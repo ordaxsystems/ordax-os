@@ -64,6 +64,8 @@ jobs:
       - name: Install bounded local AI build dependencies
         run: |
           set -euo pipefail
+          # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update
           # Keep the runner-provided binutils pinned by source-lock.json.
           # Installing "binutils" here would upgrade the exact runner package

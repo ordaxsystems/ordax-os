@@ -73,6 +73,8 @@ jobs:
       - name: Install deterministic build tools
         run: |
           set -euo pipefail
+          # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             make musl-tools binutils bzip2 erofs-utils util-linux
