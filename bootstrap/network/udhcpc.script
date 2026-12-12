@@ -17,7 +17,13 @@ set -eu
 # delegation test's fragments stay inside its scratch root too.
 ROOT=${ORDAX_DHCP_ROOT:-${ORDAX_RESOLVCONF_ROOT:-}}
 NETBOX=${ORDAX_DHCP_NETBOX:-${ORDAX_NETBOX:-/ordax/bootstrap/network/bin/netbox}}
-RESOLVCONF=${ORDAX_RESOLVCONF_BIN:-/usr/sbin/resolvconf}
+if [ -n "${ORDAX_RESOLVCONF_BIN:-}" ]; then
+    RESOLVCONF=$ORDAX_RESOLVCONF_BIN
+elif [ -n "$ROOT" ]; then
+    RESOLVCONF=$ROOT/usr/sbin/resolvconf
+else
+    RESOLVCONF=/usr/sbin/resolvconf
+fi
 FRAGMENT_DIR=$ROOT/run/ordax-dhcp-resolvers
 SYSFS_NET=${ORDAX_DHCP_SYSFS_NET:-/sys/class/net}
 
