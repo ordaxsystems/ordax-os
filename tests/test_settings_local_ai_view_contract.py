@@ -63,7 +63,8 @@ class SettingsLocalAiViewTests(unittest.TestCase):
         self.assertIn(
             "    appActivation,\n"
             "    ownerDirectIdentity.ownerDirect ? createOwnerLocalInstallPort(window) : null,\n"
-            "  );",
+            "    {\n"
+            "      list: () => readPinnedAppIds(surface.preferences.getSnapshot()[PINNED_APPS_PREFERENCE_ID] ?? \"\"),",
             native,
         )
         store_windows = STORE_WINDOWS.read_text(encoding="utf-8")

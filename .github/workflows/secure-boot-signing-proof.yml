@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install signing tools and signed shim
@@ -37,7 +37,8 @@ jobs:
             sbsigntool systemd-ukify systemd-boot-efi shim-signed openssl
           command -v sbsign sbverify ukify
           ls /usr/lib/shim/shimx64.efi.signed* /usr/lib/shim/mmx64.efi
-          ls /usr/lib/systemd/boot/efi/systemd-bootx64.efi \
+          boot_name=$(python3 -c "import sys; sys.path.insert(0,'bootstrap/arch'); from arch_profiles import PROFILES; print(PROFILES['x86_64']['systemdBootName'])")
+          ls "/usr/lib/systemd/boot/efi/$boot_name" \
              /usr/lib/systemd/boot/efi/linuxx64.efi.stub
       - name: Unit tests
         run: python3 -m unittest tests.test_secure_boot_signing tests.test_secure_boot_layout -v
@@ -64,11 +65,12 @@ jobs:
         run: |
           set -euo pipefail
           shim=$(ls /usr/lib/shim/shimx64.efi.signed* | head -1)
+          boot_name=$(python3 -c "import sys; sys.path.insert(0,'bootstrap/arch'); from arch_profiles import PROFILES; print(PROFILES['x86_64']['systemdBootName'])")
           printf 'proof-initrd' > "$RUNNER_TEMP/sb/initrd.gz"
           sudo cp "/boot/vmlinuz-$(uname -r)" "$RUNNER_TEMP/sb/vmlinuz"
           sudo chmod 644 "$RUNNER_TEMP/sb/vmlinuz"
           python3 boot/esp/sign.py \
-            --bootloader /usr/lib/systemd/boot/efi/systemd-bootx64.efi \
+            --bootloader "/usr/lib/systemd/boot/efi/$boot_name" \
             --kernel "$RUNNER_TEMP/sb/vmlinuz" \
             --initramfs "$RUNNER_TEMP/sb/initrd.gz" \
             --shim "$shim" \
@@ -88,7 +90,7 @@ jobs:
       - name: Destroy key material
         if: always()
         run: rm -rf "$RUNNER_TEMP/sb/mok.key"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ordax-secure-boot-signing-${{ github.sha }}
           path: out/secure-boot/

@@ -475,7 +475,7 @@ class DevBaseProducerTests(unittest.TestCase):
         # The image carries the seeded owner MCP key (zero-typing boot),
         # so retention is the shortest possible, not 30 days.
         self.assertIn("retention-days: 1", image.split("- name:", 1)[0])
-        self.assertEqual(workflow.count("secrets.ORDAX_STICK_MCP_KEY"), 1)
+        self.assertEqual(workflow.count("secrets.ORDAX_STICK_MCP_KEY"), 2)  # report step + assemble step
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX executable bits")
     def test_reused_kernel_is_allowed_only_with_fresh_exact_integration_proof(self):
