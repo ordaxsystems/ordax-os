@@ -372,6 +372,24 @@ class IndependentSurfaceComponentCacheTests(unittest.TestCase):
             (root / self.mod.INPUTS[0]).write_text("different", encoding="utf-8")
             self.assertFalse(self.mod.compatible_input_identity(out, root))
 
+    def test_older_manifest_version_is_incompatible_not_corrupt(self):
+        # Run 48984195946: an older producer manifest raised schema/version
+        # mismatch (exit 1) and failed publish instead of skipping to the
+        # next candidate (exit 3 via compatible_input_identity False).
+        with tempfile.TemporaryDirectory() as td:
+            temp = Path(td)
+            root = self.make_root(temp / "repo")
+            out = self.make_output(temp / "out", "1" * 40)
+            self.mod.record(out, "1" * 40, root)
+            manifest_path = out / self.mod.MANIFEST
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["fingerprint_version"] = "independent-surface-inputs-v2"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            self.assertFalse(self.mod.compatible_input_identity(out, root))
+            with self.assertRaisesRegex(self.mod.CacheError, "schema/version mismatch"):
+                self.mod.verify(out, "2" * 40, temp / "receipt.json",
+                                cache_hit=True, consumer=True, root=root)
+
     def test_pinned_producer_identity_remains_required_for_consumer(self):
         with tempfile.TemporaryDirectory() as td:
             temp = Path(td)

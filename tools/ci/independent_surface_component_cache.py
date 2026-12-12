@@ -282,6 +282,22 @@ def manifest_identity(out_dir: Path) -> tuple[dict, str, str]:
 
 def compatible_input_identity(out_dir: Path, root: Path = ROOT) -> bool:
     """Cheap candidate selection only; does not authorize artifact bytes."""
+    # An older producer manifest (previous schema/fingerprint version) is a
+    # well-formed but incompatible candidate, not corruption: selection
+    # returns False (exit 3) so the caller tries the next producer instead
+    # of failing the publish (run 48984195946). Malformed manifests still
+    # raise through manifest_identity below.
+    manifest_path = verified_output_dir(out_dir) / MANIFEST
+    if manifest_path.is_file() and not manifest_path.is_symlink():
+        try:
+            declared = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            declared = None
+        if isinstance(declared, dict) and (
+            declared.get("$schema") != SCHEMA
+            or declared.get("fingerprint_version") != FINGERPRINT_VERSION
+        ):
+            return False
     _, build_environment, manifest_fingerprint = manifest_identity(out_dir)
     configured_producer = os.environ.get("ORDAX_SURFACE_PRODUCER_ENVIRONMENT", "").strip()
     if configured_producer and build_environment != environment():
