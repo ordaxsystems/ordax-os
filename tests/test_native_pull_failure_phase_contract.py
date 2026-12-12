@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PHASES = (
     "remote-discovery-dns", "remote-discovery-tls",
     "remote-discovery-timeout", "remote-discovery-connectivity",
-    "remote-discovery-auth",
+    "remote-discovery-auth", "remote-discovery-transport",
 )
 
 

@@ -39,7 +39,8 @@
     "usr/bin/pactl",
     "usr/lib/gstreamer-1.0/libgstpipewire.so",
     "usr/lib/gstreamer-1.0/libgstpulseaudio.so",
-    "usr/lib/gstreamer-1.0/libgstlibav.so"
+    "usr/lib/gstreamer-1.0/libgstlibav.so",
+    "usr/bin/git"
   ],
   "forbidden_runtime_paths": [
     "sbin/apk",

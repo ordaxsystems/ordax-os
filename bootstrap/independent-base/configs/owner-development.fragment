@@ -2,12 +2,9 @@
 # canonical wifi-hardware.fragment by the single Independent Base builder.
 # Stable/MVP must never inherit Git or development helpers.
 BR2_PACKAGE_GIT=y
-# git without curl has no http/https transport: ls-remote/fetch/pull die
-# locally and the stick can never update itself.
-BR2_PACKAGE_GIT_CURL=y
-BR2_PACKAGE_LIBCURL=y
-BR2_PACKAGE_OPENSSL=y
-BR2_PACKAGE_LIBCURL_OPENSSL=y
+# No GIT_CURL here: this base is BR2_STATIC_LIBS and libcurl does not
+# build static. The https transport lives in the shared-libs Surface
+# runtime; supervisor/ordax-pull run remote git there via chroot.
 
 # Clock/diagnostic applets are needed by the canonical Dev acquisition flow.
 BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ORDAX_MINIMAL_PATH)/configs/portable-handoff.busybox.fragment $(BR2_EXTERNAL_ORDAX_MINIMAL_PATH)/configs/owner-development.busybox.fragment"

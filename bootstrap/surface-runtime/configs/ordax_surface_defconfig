@@ -14,6 +14,14 @@ BR2_PACKAGE_CA_CERTIFICATES=y
 BR2_PACKAGE_PYTHON3=y
 # Native Wi-Fi derives WPA keys with hashlib.pbkdf2_hmac.
 BR2_PACKAGE_PYTHON3_SSL=y
+# Git https transport lives here: the owner base is BR2_STATIC_LIBS and
+# libcurl does not build static, so supervisor/ordax-pull run remote git
+# (ls-remote/fetch/clone) inside this shared-libs runtime via chroot.
+BR2_PACKAGE_GIT=y
+BR2_PACKAGE_GIT_CURL=y
+BR2_PACKAGE_LIBCURL=y
+BR2_PACKAGE_OPENSSL=y
+BR2_PACKAGE_LIBCURL_OPENSSL=y
 BR2_PACKAGE_PYTHON_GOBJECT=y
 BR2_PACKAGE_MESA3D=y
 # Native Intel i915 DRM is not a userspace Mesa driver. Physical laptops

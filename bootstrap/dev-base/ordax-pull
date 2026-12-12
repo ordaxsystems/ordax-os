@@ -75,7 +75,41 @@ esac
 GIT_TERMINAL_PROMPT=0
 export GIT_TERMINAL_PROMPT
 
+# Remote git needs the https transport, which only the shared-libs
+# Surface runtime can build; the static owner base cannot. When that
+# runtime is mounted with /ordax bound, bounded git runs there via
+# chroot; otherwise host git (local ops work, remote fail classified).
+SURFACE_RUNTIME_ROOT=${ORDAX_SURFACE_RUNTIME_ROOT:-/run/ordax/runtime/native-surface/rootfs}
+CHROOT_BIN=${ORDAX_CHROOT_BIN:-/bin/busybox}
+
+runtime_git_available() {
+    [ -z "${ORDAX_GIT_BIN:-}" ] &&
+        [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/git" ] &&
+        [ -d "$SURFACE_RUNTIME_ROOT/ordax/workspace" ]
+}
+
 run_bounded_git() {
+    if runtime_git_available; then
+        arg_count=$#
+        arg_index=0
+        while [ "$arg_index" -lt "$arg_count" ]; do
+            arg=$1
+            shift
+            case "$arg" in
+                /workspace|/workspace/*|/state|/state/*) arg=/ordax$arg ;;
+            esac
+            set -- "$@" "$arg"
+            arg_index=$((arg_index + 1))
+        done
+        timeout -k 5 "$GIT_TIMEOUT_SECONDS" \
+            env HOME=/tmp GIT_TERMINAL_PROMPT=0 \
+            "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/git \
+            -c safe.directory=/ordax/workspace/ordax \
+            -c http.lowSpeedLimit=1 \
+            -c "http.lowSpeedTime=$GIT_LOW_SPEED_TIME" \
+            "$@"
+        return $?
+    fi
     timeout -k 5 "$GIT_TIMEOUT_SECONDS" \
         git \
         -c http.lowSpeedLimit=1 \
@@ -417,7 +451,7 @@ print_pull_status() {
         pull_phase=unavailable
     else
         case "$pull_phase" in
-            completed|rollback|helpers-pending|preflight|remote-discovery|remote-discovery-dns|remote-discovery-tls|remote-discovery-timeout|remote-discovery-connectivity|remote-discovery-auth|handoff-validation|handoff-metadata-gitdir|handoff-metadata-head|handoff-metadata-origin|handoff-metadata-branch|handoff-metadata-entrypoint|handoff-metadata-unknown|handoff-ref-mismatch|handoff-commit-unavailable|remote-fetch|candidate-objects|isolated-checkout|remote-clone|atomic-switch|candidate-validation|state-commit|helper-refresh) ;;
+            completed|rollback|helpers-pending|preflight|remote-discovery|remote-discovery-dns|remote-discovery-tls|remote-discovery-timeout|remote-discovery-connectivity|remote-discovery-auth|remote-discovery-transport|handoff-validation|handoff-metadata-gitdir|handoff-metadata-head|handoff-metadata-origin|handoff-metadata-branch|handoff-metadata-entrypoint|handoff-metadata-unknown|handoff-ref-mismatch|handoff-commit-unavailable|remote-fetch|candidate-objects|isolated-checkout|remote-clone|atomic-switch|candidate-validation|state-commit|helper-refresh) ;;
             *) pull_phase=unknown ;;
         esac
     fi
@@ -739,6 +773,8 @@ remote_failure_phase() {
         printf '%s' remote-discovery-connectivity
     elif /bin/busybox grep -Eqi 'authentication failed|http 401|http 403|requested URL returned error: (401|403)' "$diagnostic_file"; then
         printf '%s' remote-discovery-auth
+    elif /bin/busybox grep -Eqi 'transport .* not supported|unable to find remote helper|git-remote-https' "$diagnostic_file"; then
+        printf '%s' remote-discovery-transport
     else
         printf '%s' remote-discovery
     fi

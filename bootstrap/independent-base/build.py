@@ -168,7 +168,7 @@ def validate_owner_fragment(path: Path) -> set[str]:
     if path.is_symlink() or not path.is_file():
         raise BaseError("Owner/Development fragment is missing or unsafe")
     lines = config_lines(path)
-    required = {"BR2_PACKAGE_GIT=y", "BR2_PACKAGE_GIT_CURL=y", "BR2_PACKAGE_LIBCURL=y", "BR2_PACKAGE_OPENSSL=y", "BR2_PACKAGE_LIBCURL_OPENSSL=y", OWNER_BUSYBOX_FRAGMENT_CONFIG}
+    required = {"BR2_PACKAGE_GIT=y", OWNER_BUSYBOX_FRAGMENT_CONFIG}
     if lines != required:
         raise BaseError("Owner/Development fragment must contain only Dev-specific capabilities")
     validate_owner_busybox_fragment()
@@ -825,15 +825,6 @@ def verify_owner_target(target: Path) -> None:
     ca_store = target / "etc/ssl/certs/ca-certificates.crt"
     if not ca_store.is_file() or ca_store.stat().st_size == 0:
         raise BaseError("Owner/Development CA trust store is missing")
-    # Git built without curl ships no https transport helper and every
-    # remote check fails locally; require the helper, wherever git-core
-    # installs it, so that class of breakage cannot ship again.
-    git_https_helpers = (
-        target / "usr/libexec/git-core/git-remote-https",
-        target / "usr/lib/git-core/git-remote-https",
-    )
-    if not any(p.is_file() and os.access(p, os.X_OK) for p in git_https_helpers):
-        raise BaseError("Owner/Development git https transport helper is missing")
     marker = target / "etc/ordax/owner-development"
     if marker.read_text(encoding="utf-8") != "ORDAX_OWNER_DEVELOPMENT_PROFILE=YES\n":
         raise BaseError("Owner/Development profile marker is invalid")
