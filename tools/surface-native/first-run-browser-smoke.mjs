@@ -91,9 +91,9 @@ async function scenario(modules,css,origin) {
  const click=async kind=>{
   if(kind==='finish'){
    const consent=document.querySelector('[data-first-run-system-terms-acceptance]');
-   if(!consent)throw Error('Missing OS terms acknowledgement');
-   if(!consent.checked){
-    if(!get('finish')?.disabled)throw Error('OS entry must require acknowledgement');
+   // Terms acknowledgement is optional (owner-direct): entry is never
+   // gated on it. Tick it when present so the recorded state is complete.
+   if(consent&&!consent.checked){
     consent.checked=true;consent.dispatchEvent(new Event('change',{bubbles:true}));
    }
   }
