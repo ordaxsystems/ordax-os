@@ -168,7 +168,7 @@ def validate_owner_fragment(path: Path) -> set[str]:
     if path.is_symlink() or not path.is_file():
         raise BaseError("Owner/Development fragment is missing or unsafe")
     lines = config_lines(path)
-    required = {"BR2_PACKAGE_GIT=y", "BR2_PACKAGE_GIT_CURL=y", OWNER_BUSYBOX_FRAGMENT_CONFIG}
+    required = {"BR2_PACKAGE_GIT=y", "BR2_PACKAGE_GIT_CURL=y", "BR2_PACKAGE_LIBCURL=y", "BR2_PACKAGE_OPENSSL=y", "BR2_PACKAGE_LIBCURL_OPENSSL=y", OWNER_BUSYBOX_FRAGMENT_CONFIG}
     if lines != required:
         raise BaseError("Owner/Development fragment must contain only Dev-specific capabilities")
     validate_owner_busybox_fragment()

@@ -56,7 +56,7 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
             line.strip() for line in WIFI_FRAGMENT.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         }
-        self.assertEqual(owner_lines, {"BR2_PACKAGE_GIT=y", "BR2_PACKAGE_GIT_CURL=y", OWNER_BUSYBOX_CONFIG})
+        self.assertEqual(owner_lines, {"BR2_PACKAGE_GIT=y", "BR2_PACKAGE_GIT_CURL=y", "BR2_PACKAGE_LIBCURL=y", "BR2_PACKAGE_OPENSSL=y", "BR2_PACKAGE_LIBCURL_OPENSSL=y", OWNER_BUSYBOX_CONFIG})
         required_wifi = {
             "BR2_PACKAGE_CA_CERTIFICATES=y",
             "BR2_PACKAGE_IW=y",
