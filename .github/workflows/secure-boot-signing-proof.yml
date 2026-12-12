@@ -32,6 +32,7 @@ jobs:
       - name: Install signing tools and signed shim
         run: |
           set -euo pipefail
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             sbsigntool systemd-ukify systemd-boot-efi shim-signed openssl
