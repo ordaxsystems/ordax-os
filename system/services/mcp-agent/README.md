@@ -1,11 +1,21 @@
 # Stick MCP agent (Owner USB Dev)
 
 Ferramenta do dono, não produto. Sobe sozinha com a sessão Surface
-(`ensure_mcp_agent` em `system/surface/bin/ordax-surface`, fail-soft,
-só no perfil owner-development), conecta para fora por long-poll HTTP
-na ponte `tools/mcp-relay/` (Cloudflare Worker `ordax-stick-mcp`) e
-expõe: system_info, terminal_exec, list/read/write arquivos,
-process_list, git_status, screenshot (se houver grim no runtime).
+(`ensure_mcp_agent` em `system/surface/bin/ordax-surface`, fail-soft)
+sempre que houver chave semeada — a chave é o portão, não o perfil;
+sem chave, fica desligado e nada escuta. Conecta para fora por
+long-poll HTTP na ponte `tools/mcp-relay/` (Cloudflare Worker
+`ordax-stick-mcp`) e expõe a mão completa do agente no stick:
+system_info, terminal_exec, process_start/process_log/process_kill/
+process_list (comando longo em background, sem travar a fila),
+list/read (offset/limit)/write (append) arquivos, git_status,
+screenshot (grim com o ambiente Wayland da sessão descoberto em
+`/proc` do cage ou socket em `/run/ordax-surface`/`/run/user/*`; erro
+honesto se grim/sessão ausentes), restart_surface (mata a Surface, o
+supervisor relança, verificação de morte/relançamento), update_now
+(escreve `manual-check-request` do supervisor), network_status
+(IP/rota/SSID, sem senha) e logs (update, launcher do MCP, broker de
+rede, host).
 
 Roda **dentro do chroot do runtime gráfico** (python3 só existe lá; o
 rootfs owner é estático e não tem python), lançado depois dos bind
@@ -43,7 +53,7 @@ segue normalmente (fail-soft).
 Autenticação obrigatória: `Authorization: Bearer <chave>`, a **mesma**
 chave pré-provisionada de `/state/ordax/mcp/key` (comparação em tempo
 constante). Sem chave na imagem, nada escuta — nem relay, nem LAN.
-Limites do servidor LAN: corpo da requisição até 1 MiB, timeout de
+Limites do servidor LAN: corpo da requisição até 16 MiB, timeout de
 socket de 30 s por leitura/escrita e no máximo 8 requisições
 simultâneas (excesso recebe `503`).
 

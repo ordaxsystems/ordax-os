@@ -5,7 +5,9 @@ import urllib.error
 import urllib.request
 import stat
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +71,97 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertIn('MCP_AGENT_SOURCE=$SYSTEM_ROOT/services/mcp-agent/agent.py', text)
         workflow = (ROOT / ".github/workflows/dev-base-channel.yml").read_text()
         self.assertIn("ORDAX_STICK_MCP_KEY: ${{ secrets.ORDAX_STICK_MCP_KEY }}", workflow)
+
+    def test_background_process_lifecycle(self):
+        started = self.agent.execute({"tool": "process_start", "arguments": {
+            "command": "echo bg-oi; sleep 30"}})
+        self.assertTrue(started["ok"], started)
+        proc_id = started["result"]["id"]
+        self.assertTrue(started["result"]["running"])
+        deadline = time.time() + 5
+        log = {}
+        while time.time() < deadline:
+            log = self.agent.execute({"tool": "process_log", "arguments": {
+                "id": proc_id}})["result"]
+            if "bg-oi" in log["output"]:
+                break
+            time.sleep(0.1)
+        self.assertIn("bg-oi", log["output"])
+        self.assertGreater(log["next_offset"], 0)
+        listed = self.agent.execute({"tool": "process_list"})["result"]
+        self.assertIn(proc_id, [b["id"] for b in listed["background"]])
+        killed = self.agent.execute({"tool": "process_kill", "arguments": {
+            "id": proc_id}})["result"]
+        self.assertFalse(killed["running"])
+        self.assertFalse(self.agent.execute(
+            {"tool": "process_log", "arguments": {"id": "nope"}})["ok"])
+
+    def test_read_offset_limit_and_write_append(self):
+        path = str(Path(self.tmp.name) / "f.txt")
+        self.agent.execute({"tool": "write_text_file", "arguments": {
+            "path": path, "content": "abcdef"}})
+        self.agent.execute({"tool": "write_text_file", "arguments": {
+            "path": path, "content": "gh", "append": True}})
+        out = self.agent.execute({"tool": "read_text_file", "arguments": {
+            "path": path, "offset": 2, "limit": 3}})["result"]
+        self.assertEqual(out["content"], "cde")
+        self.assertEqual(out["next_offset"], 5)
+        self.assertEqual(out["size"], 8)
+        self.assertFalse(out["eof"])
+
+    def test_lan_body_cap_is_16_mib(self):
+        self.assertEqual(self.agent.LAN_MAX_REQUEST, 16 * 1_048_576)
+
+    def test_update_now_writes_supervisor_request(self):
+        run_dir = Path(self.tmp.name) / "run-update"
+        self.agent.UPDATE_RUN_DIR = run_dir
+        out = self.agent.execute({"tool": "update_now", "arguments": {}})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(
+            (run_dir / "manual-check-request").read_text().strip(),
+            "check-main")
+        self.assertTrue(out["result"]["pending"])
+        self.assertFalse(self.agent.execute(
+            {"tool": "update_now", "arguments": {"action": "bogus"}})["ok"])
+
+    def test_logs_tail_and_unknown(self):
+        log_path = Path(self.tmp.name) / "update.log"
+        log_path.write_text("\n".join(f"line{i}" for i in range(10)))
+        self.agent.LOG_FILES["update"] = log_path
+        out = self.agent.execute({"tool": "logs", "arguments": {
+            "name": "update", "lines": 2}})["result"]
+        self.assertEqual(out["update"]["tail"], "line8\nline9")
+        self.assertFalse(self.agent.execute(
+            {"tool": "logs", "arguments": {"name": "nope"}})["ok"])
+
+    def test_network_status_shape_no_secrets(self):
+        out = self.agent.execute({"tool": "network_status"})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(set(out["result"]), {"addresses", "routes", "wifi"})
+        self.assertNotIn("psk", str(out["result"]).lower())
+
+    def test_screenshot_honest_error_without_grim(self):
+        original = self.agent.shutil.which
+        self.agent.shutil.which = lambda _name: None
+        try:
+            with unittest.mock.patch.object(
+                    self.agent.os.path, "exists", return_value=False):
+                out = self.agent.execute({"tool": "screenshot"})
+        finally:
+            self.agent.shutil.which = original
+        # On a dev box /usr/bin/grim may exist; either an image or an
+        # honest error naming grim/session is acceptable, never a fake.
+        if not out["ok"]:
+            self.assertTrue("grim" in out["error"]
+                            or "Wayland" in out["error"], out)
+
+    def test_agent_not_gated_by_profile(self):
+        text = (ROOT / "system/surface/bin/ordax-surface").read_text()
+        start = text.index("ensure_mcp_agent() {")
+        body = text[start:text.index("\n}\n", start)]
+        self.assertNotIn("owner-development", body)
+        self.assertIn('"$MCP_AGENT_DIR/key"', body)
+
 
     def _lan_post(self, port, rpc, key=None):
         headers = {"Content-Type": "application/json"}

@@ -402,6 +402,32 @@ def install_surface_runtime(mountpoint: Path, source: Path, sha256: str) -> Path
     return destination
 
 
+FIRST_RUN_SEED = {
+    "schema": "ordax.first-run-state/1",
+    "completed": True,
+    "locale": "pt-BR",
+    "timeZone": "America/Sao_Paulo",
+    "accountMode": "local-only",
+}
+
+
+def seed_first_run_complete(mountpoint: Path) -> Path:
+    """Seed a completed first-run receipt so the owner stick boots
+    straight to the desktop: zero typing, no PIN, no account. The
+    native host reads /var/lib/ordax/first-run.json, bind-mounted from
+    state/ordax/native-state on the stick. Account/network/PIN stay
+    available later in Settings; no default password is created."""
+    destination = mountpoint / "state/ordax/native-state/first-run.json"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(
+        json.dumps(FIRST_RUN_SEED, separators=(",", ":"), sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    os.chmod(destination.parent, 0o700)
+    os.chmod(destination, 0o600)
+    return destination
+
+
 def seed_mcp_key(mountpoint: Path) -> bool:
     """Seed the pre-provisioned stick MCP key from the build environment.
 
@@ -490,6 +516,7 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
                 descriptor["surface_runtime"]["sha256"],
             )
             seed_mcp_key(mountpoint)
+            seed_first_run_complete(mountpoint)
             normalize_tree_mtime(mountpoint / "workspace/ordax", epoch)
             normalize_tree_mtime(rootfs_version, epoch)
 

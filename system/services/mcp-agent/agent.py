@@ -18,6 +18,8 @@ import hmac
 import json
 import os
 import platform
+import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -37,7 +39,7 @@ RELAY_URL = os.environ.get(
 POLL_TIMEOUT = 35
 MAX_OUTPUT = 200_000
 LAN_PORT = 17641
-LAN_MAX_REQUEST = 1_048_576  # 1 MiB request body cap on the LAN server
+LAN_MAX_REQUEST = 16 * 1_048_576  # 16 MiB request body cap on the LAN server
 LAN_SOCKET_TIMEOUT = 30  # per recv/send, not per tool execution
 LAN_MAX_CONCURRENT = 8
 
@@ -111,39 +113,332 @@ def tool_list_directory(args):
 
 def tool_read_text_file(args):
     path = Path(str(args["path"]))
-    data = path.read_bytes()[:MAX_OUTPUT]
-    return {"path": str(path), "content": data.decode("utf-8", "replace")}
+    offset = max(0, int(args.get("offset", 0)))
+    limit = int(args.get("limit", MAX_OUTPUT))
+    limit = MAX_OUTPUT if limit <= 0 else min(limit, 4_000_000)
+    size = path.stat().st_size
+    with path.open("rb") as fh:
+        fh.seek(offset)
+        data = fh.read(limit)
+    return {"path": str(path), "content": data.decode("utf-8", "replace"),
+            "offset": offset, "next_offset": offset + len(data),
+            "size": size, "eof": offset + len(data) >= size}
 
 
 def tool_write_text_file(args):
     path = Path(str(args["path"]))
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(str(args.get("content", "")), encoding="utf-8")
-    return {"path": str(path), "bytes": path.stat().st_size}
+    mode = "a" if args.get("append") else "w"
+    with path.open(mode, encoding="utf-8") as fh:
+        fh.write(str(args.get("content", "")))
+    return {"path": str(path), "bytes": path.stat().st_size,
+            "appended": bool(args.get("append"))}
+
+
+# --- background processes: long commands never block the queue ---
+_BG = {}
+_BG_LOCK = threading.Lock()
+_BG_SEQ = [0]
+
+
+def _bg_snapshot(entry):
+    rc = entry["proc"].poll()
+    return {"id": entry["id"], "pid": entry["proc"].pid,
+            "command": entry["command"], "running": rc is None,
+            "exit_code": rc, "started_at": entry["started_at"],
+            "log": str(entry["log"])}
+
+
+def tool_process_start(args):
+    command = str(args.get("command", "")).strip()
+    if not command:
+        raise ValueError("command is required")
+    log_dir = MCP_DIR / "processes"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    with _BG_LOCK:
+        _BG_SEQ[0] += 1
+        proc_id = f"p{_BG_SEQ[0]}-{int(time.time())}"
+    log_path = log_dir / f"{proc_id}.log"
+    log_fh = log_path.open("ab")
+    try:
+        proc = subprocess.Popen(
+            ["/bin/sh", "-c", command], stdout=log_fh,
+            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            cwd=args.get("cwd") or None, start_new_session=True)
+    finally:
+        log_fh.close()
+    entry = {"id": proc_id, "proc": proc, "command": command,
+             "log": log_path, "started_at": time.time()}
+    with _BG_LOCK:
+        _BG[proc_id] = entry
+    return _bg_snapshot(entry)
+
+
+def _bg_entry(args):
+    proc_id = str(args.get("id", ""))
+    with _BG_LOCK:
+        entry = _BG.get(proc_id)
+    if entry is None:
+        raise ValueError(f"unknown process id: {proc_id}")
+    return entry
+
+
+def tool_process_log(args):
+    entry = _bg_entry(args)
+    offset = max(0, int(args.get("offset", 0)))
+    limit = int(args.get("limit", MAX_OUTPUT))
+    limit = MAX_OUTPUT if limit <= 0 else min(limit, 4_000_000)
+    try:
+        size = entry["log"].stat().st_size
+        with entry["log"].open("rb") as fh:
+            fh.seek(offset)
+            data = fh.read(limit)
+    except OSError:
+        size, data = 0, b""
+    snap = _bg_snapshot(entry)
+    snap.update({"output": data.decode("utf-8", "replace"),
+                 "offset": offset, "next_offset": offset + len(data),
+                 "size": size})
+    return snap
+
+
+def tool_process_kill(args):
+    entry = _bg_entry(args)
+    proc = entry["proc"]
+    if proc.poll() is None:
+        sig = signal.SIGKILL if str(args.get("signal", "TERM")).upper() == "KILL" else signal.SIGTERM
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            proc.send_signal(sig)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+    return _bg_snapshot(entry)
 
 
 def tool_process_list(_args):
-    return _run(["ps", "aux"], timeout=15)
+    result = _run(["ps", "aux"], timeout=15)
+    with _BG_LOCK:
+        result["background"] = [_bg_snapshot(e) for e in _BG.values()]
+    return result
 
 
 def tool_git_status(_args):
     return _run(["git", "-C", WORKTREE, "status", "--porcelain=v1", "-b"], timeout=30)
 
 
-def tool_screenshot(_args):
-    # grim lives in the graphical runtime chroot, not the host rootfs; try
-    # it and report honestly instead of faking an image.
-    for argv in (["grim", "-"], ["/usr/bin/grim", "-"]):
+def _session_env():
+    """Discover WAYLAND_DISPLAY/XDG_RUNTIME_DIR of the graphical session."""
+    env = {}
+    for key in ("WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"):
+        if os.environ.get(key):
+            env[key] = os.environ[key]
+    if "WAYLAND_DISPLAY" in env and "XDG_RUNTIME_DIR" in env:
+        return env
+    # The cage compositor owns the session env; read it from /proc.
+    try:
+        pids = [d for d in Path("/proc").iterdir() if d.name.isdigit()]
+    except OSError:
+        pids = []
+    for proc_dir in pids:
         try:
-            done = subprocess.run(argv, capture_output=True, timeout=15)
+            cmdline = (proc_dir / "cmdline").read_bytes()
+            if b"cage" not in cmdline and b"ordax-surface" not in cmdline:
+                continue
+            raw = (proc_dir / "environ").read_bytes()
         except OSError:
             continue
-        if done.returncode == 0 and done.stdout:
-            return {
-                "png_base64": base64.b64encode(done.stdout).decode(),
+        for item in raw.split(b"\0"):
+            if b"=" not in item:
+                continue
+            key, _, value = item.partition(b"=")
+            key = key.decode("utf-8", "replace")
+            if key in ("WAYLAND_DISPLAY", "XDG_RUNTIME_DIR") and key not in env:
+                env[key] = value.decode("utf-8", "replace")
+        if "WAYLAND_DISPLAY" in env and "XDG_RUNTIME_DIR" in env:
+            return env
+    # Socket scan: session dir first, then /run/user/*.
+    candidates = [Path(os.environ.get("ORDAX_SESSION_DIR", "/run/ordax-surface"))]
+    try:
+        candidates += sorted(Path("/run/user").iterdir())
+    except OSError:
+        pass
+    for runtime_dir in candidates:
+        try:
+            sockets = sorted(runtime_dir.glob("wayland-*"))
+        except OSError:
+            continue
+        sockets = [s for s in sockets if not s.name.endswith(".lock")]
+        if sockets:
+            env.setdefault("XDG_RUNTIME_DIR", str(runtime_dir))
+            env.setdefault("WAYLAND_DISPLAY", sockets[0].name)
+            break
+    return env
+
+
+def tool_screenshot(_args):
+    grim = shutil.which("grim") or ("/usr/bin/grim"
+                                     if os.access("/usr/bin/grim", os.X_OK) else None)
+    if not grim:
+        raise RuntimeError(
+            "screenshot unavailable: grim not installed in the graphical "
+            "runtime (checked PATH and /usr/bin/grim)")
+    env = {**os.environ, **_session_env()}
+    if "WAYLAND_DISPLAY" not in env:
+        raise RuntimeError(
+            "screenshot unavailable: no Wayland session found "
+            "(no WAYLAND_DISPLAY in cage env, no wayland-* socket in "
+            "/run/ordax-surface or /run/user/*)")
+    done = subprocess.run([grim, "-"], capture_output=True, timeout=15, env=env)
+    if done.returncode == 0 and done.stdout:
+        return {"png_base64": base64.b64encode(done.stdout).decode(),
                 "bytes": len(done.stdout),
-            }
-    raise RuntimeError("screenshot unavailable: grim not present on host rootfs")
+                "wayland_display": env["WAYLAND_DISPLAY"],
+                "xdg_runtime_dir": env.get("XDG_RUNTIME_DIR")}
+    raise RuntimeError(
+        f"screenshot failed: grim exit {done.returncode}: "
+        f"{done.stderr.decode('utf-8', 'replace')[:500]}")
+
+
+def _surface_pids():
+    pids = []
+    try:
+        proc_dirs = [d for d in Path("/proc").iterdir() if d.name.isdigit()]
+    except OSError:
+        return pids
+    for proc_dir in proc_dirs:
+        pid = int(proc_dir.name)
+        if pid == os.getpid():
+            continue
+        try:
+            parts = [x.decode("utf-8", "replace")
+                     for x in (proc_dir / "cmdline").read_bytes().split(b"\0") if x]
+        except OSError:
+            continue
+        if any(part.endswith("ordax-surface") for part in parts) and \
+                not any("mcp-agent" in part or part.endswith("agent.py")
+                        for part in parts):
+            pids.append(pid)
+    return sorted(pids)
+
+
+def tool_restart_surface(args):
+    """Kill the Surface; the supervisor relaunches it. Agent survives
+    (own session, pid file recognized by ensure_mcp_agent)."""
+    old = _surface_pids()
+    if not old:
+        raise RuntimeError("restart_surface: no ordax-surface process found")
+    for pid in old:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    deadline = time.time() + 5
+    while time.time() < deadline and any(pid in _surface_pids() for pid in old):
+        time.sleep(0.2)
+    gone = [pid for pid in old if pid not in _surface_pids()]
+    wait_seconds = min(max(int(args.get("wait_seconds", 15)), 0), 120)
+    new = []
+    deadline = time.time() + wait_seconds
+    while time.time() < deadline:
+        new = [pid for pid in _surface_pids() if pid not in old]
+        if new:
+            break
+        time.sleep(0.5)
+    return {"killed": old, "confirmed_gone": gone, "new_pids": new,
+            "relaunched": bool(new)}
+
+
+UPDATE_RUN_DIR = Path(os.environ.get("ORDAX_UPDATE_RUN_DIR", "/run/ordax-update"))
+
+
+def tool_update_now(args):
+    action = str(args.get("action", "check-main"))
+    if action not in ("check-main", "check-release"):
+        raise ValueError("action must be check-main or check-release")
+    UPDATE_RUN_DIR.mkdir(parents=True, exist_ok=True)
+    request = UPDATE_RUN_DIR / "manual-check-request"
+    tmp = UPDATE_RUN_DIR / f".manual-check-request.{os.getpid()}"
+    tmp.write_text(action + "\n", encoding="utf-8")
+    os.replace(tmp, request)
+    status = {"requested": action, "request_file": str(request),
+              "pending": request.exists()}
+    for name, key in (("healthy-sha", "healthy_sha"),
+                      ("surface-health-state", "surface_health")):
+        try:
+            status[key] = (UPDATE_RUN_DIR / name).read_text(
+                encoding="utf-8", errors="replace").strip()[:200]
+        except OSError:
+            status[key] = None
+    return status
+
+
+def tool_network_status(_args):
+    ip_bin = "/sbin/ip" if os.access("/sbin/ip", os.X_OK) else shutil.which("ip")
+    result = {"addresses": None, "routes": None, "wifi": None}
+    if ip_bin:
+        for key, argv in (("addresses", [ip_bin, "-j", "addr", "show"]),
+                          ("routes", [ip_bin, "-j", "route", "show"])):
+            out = _run(argv, timeout=10)
+            if out["exit_code"] == 0:
+                try:
+                    result[key] = json.loads(out["output"])
+                    continue
+                except ValueError:
+                    pass
+            plain = _run(argv[:-2] + argv[-2:], timeout=10)
+            result[key] = plain["output"][-4000:]
+    wpa_cli = shutil.which("wpa_cli") or (
+        "/usr/sbin/wpa_cli" if os.access("/usr/sbin/wpa_cli", os.X_OK) else None)
+    ctrl = Path("/run/ordax-wpa-supplicant")
+    if wpa_cli and ctrl.is_dir():
+        wifi = {}
+        for sock in sorted(ctrl.iterdir()):
+            out = _run([wpa_cli, "-p", str(ctrl), "-i", sock.name, "status"],
+                       timeout=5)
+            fields = {}
+            for line in out["output"].splitlines():
+                key, sep, value = line.partition("=")
+                if sep and key in ("ssid", "wpa_state", "ip_address",
+                                   "bssid", "freq", "mode"):
+                    fields[key] = value  # never psk/passphrase fields
+            if fields:
+                wifi[sock.name] = fields
+        result["wifi"] = wifi or None
+    return result
+
+
+LOG_FILES = {
+    "update": UPDATE_RUN_DIR / "update.log",
+    "mcp_launcher": MCP_DIR / "launcher.log",
+    "network_broker": Path("/run/ordax-surface/network-broker.log"),
+    "host": Path("/run/ordax-surface/host.log"),
+    "http": Path("/run/ordax-surface/http.log"),
+    "time_sync": Path("/run/ordax-surface/time-sync.log"),
+}
+
+
+def tool_logs(args):
+    lines = min(max(int(args.get("lines", 100)), 1), 2000)
+    name = args.get("name")
+    names = [str(name)] if name else list(LOG_FILES)
+    out = {}
+    for log_name in names:
+        path = LOG_FILES.get(log_name)
+        if path is None:
+            raise ValueError(f"unknown log: {log_name} "
+                             f"(known: {', '.join(LOG_FILES)})")
+        try:
+            data = path.read_bytes()[-262_144:]
+            text = data.decode("utf-8", "replace")
+            out[log_name] = {"path": str(path),
+                             "tail": "\n".join(text.splitlines()[-lines:])}
+        except OSError as exc:
+            out[log_name] = {"path": str(path), "tail": None,
+                             "error": str(exc)}
+    return out
 
 
 TOOLS = {
@@ -155,6 +450,13 @@ TOOLS = {
     "process_list": tool_process_list,
     "git_status": tool_git_status,
     "screenshot": tool_screenshot,
+    "process_start": tool_process_start,
+    "process_log": tool_process_log,
+    "process_kill": tool_process_kill,
+    "restart_surface": tool_restart_surface,
+    "update_now": tool_update_now,
+    "network_status": tool_network_status,
+    "logs": tool_logs,
 }
 
 
@@ -173,16 +475,33 @@ TOOL_DEFS = [
           "timeout_seconds": {"type": "number"}}, ["command"]),
         ("list_directory", "List a directory on the stick",
          {"path": {"type": "string"}}, []),
-        ("read_text_file", "Read a text file on the stick",
-         {"path": {"type": "string"}}, ["path"]),
-        ("write_text_file", "Write a text file on the stick",
-         {"path": {"type": "string"}, "content": {"type": "string"}},
-         ["path", "content"]),
+        ("read_text_file", "Read a text file (offset/limit in bytes)",
+         {"path": {"type": "string"}, "offset": {"type": "number"},
+          "limit": {"type": "number"}}, ["path"]),
+        ("write_text_file", "Write or append a text file on the stick",
+         {"path": {"type": "string"}, "content": {"type": "string"},
+          "append": {"type": "boolean"}}, ["path", "content"]),
         ("process_list", "List processes on the stick", {}, []),
         ("git_status", "git status of the OrdaX checkout on the stick",
          {}, []),
-        ("screenshot", "Screenshot PNG base64 if grim exists on the host",
+        ("screenshot", "Screenshot PNG base64 via grim in the Wayland session",
          {}, []),
+        ("process_start", "Start a background shell command, returns id",
+         {"command": {"type": "string"}, "cwd": {"type": "string"}},
+         ["command"]),
+        ("process_log", "Read background process log from offset",
+         {"id": {"type": "string"}, "offset": {"type": "number"},
+          "limit": {"type": "number"}}, ["id"]),
+        ("process_kill", "Kill a background process (TERM or KILL)",
+         {"id": {"type": "string"}, "signal": {"type": "string"}}, ["id"]),
+        ("restart_surface", "Restart the Surface (supervisor relaunches it)",
+         {"wait_seconds": {"type": "number"}}, []),
+        ("update_now", "Ask the supervisor to check for updates now",
+         {"action": {"type": "string"}}, []),
+        ("network_status", "IP addresses, routes and Wi-Fi state (no secrets)",
+         {}, []),
+        ("logs", "Tail known logs: update, mcp_launcher, network_broker, host",
+         {"name": {"type": "string"}, "lines": {"type": "number"}}, []),
     ]
 ]
 

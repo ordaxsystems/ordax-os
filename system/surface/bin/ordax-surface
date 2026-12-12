@@ -322,7 +322,8 @@ mcp_agent_running() {
 
 ensure_mcp_agent() {
     # Owner tool: pre-provisioned key only, outbound long-poll, fail-soft.
-    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
+    # The seeded key is the gate, not the profile: any image carrying a
+    # key gets the agent; without a key it stays off (checked below).
     mkdir -p "$MCP_AGENT_DIR" || return 1
     chmod 700 "$MCP_AGENT_DIR" || return 1
     [ -s "$MCP_AGENT_DIR/key" ] || {
@@ -354,11 +355,11 @@ ensure_mcp_agent() {
         return 0
     }
     if [ -x /bin/setsid ]; then
-        ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax \
+        ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax ORDAX_SESSION_DIR="$SESSION_DIR" \
             /bin/setsid /bin/busybox chroot "$RUNTIME_ROOT" \
             /usr/bin/python3 /ordax/state/ordax/mcp/agent.py >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
     else
-        ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax \
+        ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax ORDAX_SESSION_DIR="$SESSION_DIR" \
             /bin/busybox chroot "$RUNTIME_ROOT" \
             /usr/bin/python3 /ordax/state/ordax/mcp/agent.py >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
     fi

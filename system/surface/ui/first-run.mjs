@@ -1115,12 +1115,12 @@ export function mountFirstRunExperience(
     const choice = el(documentObject, "label", "ordax-first-run-system-terms-choice");
     const checkbox = documentObject.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.required = true;
+    checkbox.required = false;
     checkbox.checked = systemTermsAccepted;
     checkbox.disabled = finishing;
     checkbox.dataset.firstRunSystemTermsAcceptance = "";
     checkbox.setAttribute("aria-describedby", version.id);
-    choice.append(checkbox, el(documentObject, "span", "", "Li e aceito os Termos de Uso do OrdaX OS nesta versão provisória."));
+    choice.append(checkbox, el(documentObject, "span", "", "Li e aceito os Termos de Uso do OrdaX OS nesta versão provisória (opcional; não bloqueia a entrada)."));
     terms.append(title, version, document, choice);
     panel.append(terms);
     if (firstRunAppSelection !== null) {
@@ -1212,8 +1212,19 @@ export function mountFirstRunExperience(
         : step === "welcome" ? "Começar"
         : step === "network" && !networkSnapshot?.currentSsid ? "Continuar offline" : "Continuar";
       const next = action(documentObject, label, step === "ready" ? "finish" : "next", true);
-      next.disabled = finishing || busy || (step === "ready" && !systemTermsAccepted);
+      next.disabled = finishing || busy;
       footer.append(next);
+    }
+    // Direct tool, zero typing: "Usar agora" is visible from the first
+    // step and completes with pt-BR / local-only / no PIN defaults.
+    // After a save failure, "Entrar mesmo assim" is always available.
+    if (!finishing && step !== "ready") {
+      const useNow = action(documentObject, "Usar agora", "use-now");
+      footer.prepend(useNow);
+    }
+    if (completionError && !finishing) {
+      const enterAnyway = action(documentObject, "Entrar mesmo assim", "enter-anyway", true);
+      footer.append(enterAnyway);
     }
     if (step === "welcome") {
       body.querySelector(".ordax-first-run-welcome-settings")?.append(footer);
@@ -1569,7 +1580,7 @@ export function mountFirstRunExperience(
   };
 
   const finish = async () => {
-    if (destroyed || finishing || draft.accountMode === null || !systemTermsAccepted) return;
+    if (destroyed || finishing || draft.accountMode === null) return;
     finishing = true;
     completionError = "";
     render();
@@ -1618,7 +1629,7 @@ export function mountFirstRunExperience(
       }
       preferencePort.set(REGIONAL_LOCALE_PREFERENCE_ID, draft.locale);
       preferencePort.set(REGIONAL_TIME_ZONE_PREFERENCE_ID, draft.timeZone);
-      draft.systemTerms = createSystemTermsAcceptance(systemTermsAccepted);
+      draft.systemTerms = systemTermsAccepted ? createSystemTermsAcceptance(true) : undefined;
       await store.save(completeFirstRunState(draft));
       // A resolved save is not sufficient if a compatible port still
       // publishes an incomplete or different first-use receipt. Validate the
@@ -1639,6 +1650,7 @@ export function mountFirstRunExperience(
     } catch (error) {
       if (destroyed) return;
       finishing = false;
+      stepIndex = stepIndexFor("ready");
       completionError = error?.message === "Não foi possível salvar o nome do dispositivo."
         ? error.message
         : productMode === "desktop"
@@ -1682,6 +1694,20 @@ export function mountFirstRunExperience(
     else if (kind === "next" && STEPS[stepIndex] === "security") void continueSecurity();
     else if (kind === "next") go(stepIndex + 1);
     else if (kind === "finish") void finish();
+    else if (kind === "use-now") {
+      draft.locale = "pt-BR";
+      if (!isSupportedRegionalTimeZone(draft.timeZone)) draft.timeZone = "America/Sao_Paulo";
+      const currentSession = sessionPort.getSnapshot();
+      if (currentSession.state === "signed-in") {
+        selectedIdentitySubjectId = currentSession.subjectId;
+        draft.accountMode = "identity";
+      } else {
+        selectedIdentitySubjectId = null;
+        draft.accountMode = "local-only";
+      }
+      void finish();
+    }
+    else if (kind === "enter-anyway") close();
     else if (kind === "network-scan") void refreshNetwork(true);
     else if (kind === "network-select") {
       const ssid = button.dataset.firstRunSsid ?? null;

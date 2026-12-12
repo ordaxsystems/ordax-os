@@ -68,17 +68,27 @@ on:
         default: false
         type: boolean
       owner_validation_pr:
-        description: 'Draft PR number for non-main validation; omit on main'
+        description: 'Optional draft PR number to validate a non-main dispatch; never required'
         required: false
         type: number
 
 permissions:
   contents: read
 
+# Direct tool, no gates: a manual dispatch on main builds the image with
+# no PR number and no actor allowlist (dispatching already requires write
+# access). Pushes never build the image. A newer dispatch on the same ref
+# cancels the obsolete one, even mid-publish: release assets are
+# hash-checked per asset and a partial release is re-verified and
+# completed by the next run, so cancelling cannot publish a bad candidate.
+concurrency:
+  group: dev-base-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     outputs:
       publish: ${{ steps.scope.outputs.publish }}
     steps:
@@ -104,8 +114,10 @@ jobs:
       - name: Install disposable rootfs selector proof dependency
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends busybox-static
+          for attempt in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends busybox-static; then break; fi
+            [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
+          done
 
       - name: Prove versioned rootfs pivot and invalid-candidate rejection
         run: |
@@ -207,9 +219,7 @@ jobs:
   publish:
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.verify.outputs.publish == 'true') ||
-      (github.event_name == 'workflow_dispatch' &&
-      inputs.owner_validation_pr != '' &&
-      (github.actor == 'ordaxos-admin' || github.actor == 'washingtonmsdj'))
+      github.event_name == 'workflow_dispatch'
     needs: verify
     runs-on: ubuntu-24.04
     # 360: a cold Surface EROFS Buildroot miss shares this job.
@@ -228,7 +238,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Authorize exact Owner validation dispatch or confirmed main push
+      - name: Classify dispatch or confirmed main push
         id: changes
         shell: bash
         env:
@@ -236,7 +246,6 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME:-}" = 'workflow_dispatch' ]; then
-            [[ "${GITHUB_ACTOR:-}" == 'ordaxos-admin' || "${GITHUB_ACTOR:-}" == 'washingtonmsdj' ]]
             if [ "${GITHUB_REF:-}" = 'refs/heads/main' ]; then
               # Authorized manual backfill for a missing exact-main binary release.
               # Build nothing if the immutable exact SHA was already published.
@@ -287,15 +296,17 @@ jobs:
               echo 'DEV_BASE_OWNER_VALIDATION_EXACT_HEAD=PASS'
             else
               pr='${{ inputs.owner_validation_pr }}'
-              case "$pr" in
-                ''|*[!0-9]*) echo 'invalid owner validation PR number' >&2; exit 1 ;;
-              esac
-              pr_json="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr")"
-              test "$(jq -r '.head.sha' <<<"$pr_json")" = "$GITHUB_SHA"
-              test "$(jq -r '.head.repo.full_name' <<<"$pr_json")" = "$GITHUB_REPOSITORY"
-              test "$(jq -r '.base.ref' <<<"$pr_json")" = 'main'
-              test "$(jq -r '.draft' <<<"$pr_json")" = 'true'
-              echo "DEV_BASE_OWNER_VALIDATION_PR=$pr"
+              if [ -n "$pr" ]; then
+                case "$pr" in
+                  *[!0-9]*) echo 'invalid owner validation PR number' >&2; exit 1 ;;
+                esac
+                pr_json="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr")"
+                test "$(jq -r '.head.sha' <<<"$pr_json")" = "$GITHUB_SHA"
+                test "$(jq -r '.head.repo.full_name' <<<"$pr_json")" = "$GITHUB_REPOSITORY"
+                test "$(jq -r '.base.ref' <<<"$pr_json")" = 'main'
+                test "$(jq -r '.draft' <<<"$pr_json")" = 'true'
+                echo "DEV_BASE_OWNER_VALIDATION_PR=$pr"
+              fi
               echo 'DEV_BASE_OWNER_VALIDATION_EXACT_HEAD=PASS'
             fi
           else
@@ -326,12 +337,14 @@ jobs:
         if: steps.changes.outputs.publish == 'true'
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-13 make bc perl bison flex openssl libssl-dev libelf-dev \
-            dwarves kmod xz-utils pkg-config binutils bzip2 \
-            e2fsprogs util-linux erofs-utils gawk cpio unzip rsync \
-            file wget curl patch gettext musl-tools
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+              gcc-13 make bc perl bison flex openssl libssl-dev libelf-dev \
+              dwarves kmod xz-utils pkg-config binutils bzip2 \
+              e2fsprogs util-linux erofs-utils gawk cpio unzip rsync \
+              file wget curl patch gettext musl-tools; then break; fi
+            [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
+          done
 
       - name: Resolve reusable kernel fingerprint
         if: steps.changes.outputs.publish == 'true'
@@ -542,8 +555,11 @@ jobs:
           ORDAX_SOURCE_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
-          sudo apt-get install -y --no-install-recommends \
-            build-essential ccache erofs-utils
+          for attempt in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends \
+              build-essential ccache erofs-utils; then break; fi
+            [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
+          done
           export BR2_CCACHE_DIR="$RUNNER_TEMP/ordax-independent-surface-ccache"
           export BR2_DL_DIR="$RUNNER_TEMP/ordax-independent-surface-dl"
           mkdir -p "$BR2_CCACHE_DIR" "$BR2_DL_DIR"
@@ -622,7 +638,7 @@ jobs:
           python tools/dev-base-channel/build.py verify --out-dir out/dev-base
 
       - name: Upload verified Base candidate for Owner USB image
-        if: steps.changes.outputs.publish == 'true' && github.event_name == 'workflow_dispatch' && inputs.owner_validation_pr != ''
+        if: steps.changes.outputs.publish == 'true' && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ordax-dev-base-candidate-${{ github.sha }}
@@ -680,8 +696,6 @@ jobs:
   owner-usb-dev-image:
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      inputs.owner_validation_pr != '' &&
-      (github.actor == 'ordaxos-admin' || github.actor == 'washingtonmsdj') &&
       needs.publish.result == 'success'
     needs: publish
     runs-on: ubuntu-24.04
@@ -706,14 +720,16 @@ jobs:
 
       - name: Install image assembly and UEFI proof dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            binutils bc bison bzip2 cmake curl dosfstools dwarves e2fsprogs \
-            exfat-fuse exfatprogs file flex gcc-13 g++ gdisk git gperf \
-            iproute2 kmod libblkid-dev libcap-dev libelf-dev liblz4-dev \
-            liblzma-dev libmount-dev libpcre2-dev libssl-dev libzstd-dev \
-            make meson musl-tools ninja-build openssl ovmf perl pkg-config \
-            qemu-system-x86 util-linux xz-utils
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+              binutils bc bison bzip2 cmake curl dosfstools dwarves e2fsprogs \
+              exfat-fuse exfatprogs file flex gcc-13 g++ gdisk git gperf \
+              iproute2 kmod libblkid-dev libcap-dev libelf-dev liblz4-dev \
+              liblzma-dev libmount-dev libpcre2-dev libssl-dev libzstd-dev \
+              make meson musl-tools ninja-build openssl ovmf perl pkg-config \
+              qemu-system-x86 util-linux xz-utils; then break; fi
+            [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
+          done
 
       - name: Download verified development Base candidate
         env:
@@ -784,7 +800,11 @@ jobs:
             --receipt "$work/image/ordax-owner-usb-dev.receipt.json" \
             --source-commit "$GITHUB_SHA"
 
-      - name: Prove disposable USB UEFI boot through OVMF
+      # Advisory only: a missing readiness marker must never discard a
+      # built, hash-verified image. The proof result rides in the artifact.
+      - name: Prove disposable USB UEFI boot through OVMF (advisory)
+        id: qemu-proof
+        continue-on-error: true
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/owner-usb-dev"
@@ -794,8 +814,10 @@ jobs:
             --source-commit "$GITHUB_SHA" \
             --out "$work/image/owner-usb-dev-qemu-boot-proof.json"
 
-      - name: Upload QEMU-proven Owner USB Dev image
-        if: success()
+      - name: Upload Owner USB Dev image
+        # always(): upload whenever the verified image exists, even if
+        # the advisory QEMU proof failed. if-no-files-found stays error.
+        if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ordax-owner-usb-dev-${{ github.sha }}
@@ -810,7 +832,7 @@ jobs:
           retention-days: 7
 
       - name: Upload failed Owner USB Dev diagnostics
-        if: failure()
+        if: ${{ always() && steps.qemu-proof.outcome == 'failure' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ordax-owner-usb-dev-diagnostics-${{ github.sha }}

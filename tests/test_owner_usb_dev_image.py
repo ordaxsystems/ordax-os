@@ -111,6 +111,31 @@ class OwnerUsbDevImageContractTests(unittest.TestCase):
             with self.assertRaises(IMAGE.ImageError):
                 IMAGE.install_surface_runtime(mountpoint, source, "0" * 64)
 
+    def test_first_run_seed_boots_straight_to_desktop(self):
+        # The native host reads /var/lib/ordax/first-run.json, bind-mounted
+        # from state/ordax/native-state; the seed must pass its real
+        # validator as a completed local-only receipt (no PIN/password).
+        host_path = ROOT / "system/surface/runtime/native_host_server.py"
+        spec = importlib.util.spec_from_file_location("ordax_native_host_seed_test", host_path)
+        assert spec is not None and spec.loader is not None
+        host = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = host
+        spec.loader.exec_module(host)
+        with tempfile.TemporaryDirectory() as temporary:
+            mountpoint = Path(temporary)
+            destination = IMAGE.seed_first_run_complete(mountpoint)
+            self.assertEqual(
+                destination,
+                mountpoint / "state/ordax/native-state/first-run.json",
+            )
+            payload = json.loads(destination.read_text(encoding="utf-8"))
+            self.assertTrue(host.valid_first_run_state(payload))
+            self.assertTrue(payload["completed"])
+            self.assertEqual(payload["locale"], "pt-BR")
+            self.assertEqual(payload["accountMode"], "local-only")
+            self.assertNotIn("systemTerms", payload)
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+
     def test_partition_and_disk_guids_are_stable_per_commit(self):
         commit = "a" * 40
         self.assertEqual(IMAGE.deterministic_uuid(commit, "disk"), IMAGE.deterministic_uuid(commit, "disk"))

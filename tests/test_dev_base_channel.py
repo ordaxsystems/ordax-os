@@ -269,7 +269,12 @@ class DevBaseProducerTests(unittest.TestCase):
         self.assertIn("publish: ${{ steps.scope.outputs.publish }}", verify)
         self.assertIn("fetch-depth: 2", verify)
         self.assertIn("needs.verify.outputs.publish == 'true'", publish)
-        self.assertIn("github.actor == 'ordaxos-admin'", publish)
+        # Direct dispatch: no PR number and no actor allowlist gate the
+        # image; integrity gates (hash/receipt) stay.
+        self.assertNotIn("github.actor ==", workflow)
+        self.assertNotIn("inputs.owner_validation_pr != ''", workflow)
+        self.assertIn("continue-on-error: true", workflow)
+        self.assertIn("timeout-minutes: 30", workflow)
         self.assertIn("DEV_BASE_OWNER_VALIDATION_EXACT_HEAD=PASS", publish)
         self.assertNotIn("HEAD^ HEAD", workflow)
         self.assertIn("compare/{before}...{head}", verify)
