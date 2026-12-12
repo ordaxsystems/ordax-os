@@ -313,7 +313,7 @@ def stage_surface_dev_preview(stage: Path, directory: Path, manifest: dict,
                 or isinstance(item["size"], bool)
                 or item["size"] < 0
                 or not SHA256.fullmatch(str(item.get("sha256", "")))):
-            raise SiteError("invalid Surface dev preview artifact entry")
+            raise SiteError(f"invalid Surface dev preview artifact entry: {item!r}")
         total += item["size"]
         if total > 12 * 1024 * 1024:
             raise SiteError("Surface dev preview exceeds Dev-only size bound")
