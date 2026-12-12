@@ -796,7 +796,9 @@ const TABLES = Object.freeze({
     "Use pelo menos 6 caracteres e repita exatamente a mesma senha.": "Usa al menos 6 caracteres y repite exactamente la misma contraseña.",
     "Prefere descrever? A entrada por voz ainda não está disponível nesta jornada.": "¿Prefieres describirlo? La entrada por voz aún no está disponible en este recorrido.",
     "Entrada por voz ainda não está disponível": "La entrada por voz aún no está disponible",
-    "Use exatamente 6 dígitos e repita o mesmo PIN.": "Usa exactamente 6 dígitos y repite el mismo PIN."
+    "Use exatamente 6 dígitos e repita o mesmo PIN.": "Usa exactamente 6 dígitos y repite el mismo PIN.",
+    "6 dígitos": "6 dígitos",
+    "Mínimo de 6 caracteres": "Mínimo de 6 caracteres"
   }),
   "de-DE": Object.freeze({
     "Nome do dispositivo (opcional)": "Gerätename (optional)",

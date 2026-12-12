@@ -1539,7 +1539,7 @@ class RegulatoryDatabaseReloadTests(unittest.TestCase):
             self.assertEqual(snapshot["ipv6Address"], "2804::1")
             panel = QUICK_CONTROLS.read_text(encoding="utf-8")
             self.assertIn("rfkillBlocked", panel)
-            self.assertIn("chave física", panel)
+            self.assertIn("network.quick.rfkillBlocked", panel)
             self.assertIn("ipv6Address", panel)
 
     def test_sae_only_candidate_carries_sae_password_not_raw_psk(self):
@@ -1593,7 +1593,7 @@ class RegulatoryDatabaseReloadTests(unittest.TestCase):
         self.assertNotIn("managementReadFailed && action", panel)
         self.assertNotIn("pending || managementReadFailed", panel)
         self.assertIn("connecting = { action", panel)
-        self.assertIn('linkState?.state === "authentication-failed"', panel)
+        self.assertIn("isNetworkConnectTerminalFailure(linkState?.state)", panel)
         self.assertIn('addAction("forget"', panel)
         self.assertIn('addAction("retry"', panel)
 

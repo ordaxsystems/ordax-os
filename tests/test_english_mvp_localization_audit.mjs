@@ -173,8 +173,8 @@ test("aggregate en-US Surface output preserves placeholders and contains no acci
   }
 });
 
-test("public MVP locale selector stays limited to Surface-complete PT-BR and en-US", () => {
-  assert.deepEqual(FIRST_RUN_PUBLIC_MVP_LOCALES, ["pt-BR", "en-US"]);
+test("public MVP locale selector offers only Surface-complete locales", () => {
+  assert.deepEqual(FIRST_RUN_PUBLIC_MVP_LOCALES, ["pt-BR", "en-US", "es-ES", "de-DE", "fr-FR"]);
   for (const locale of FIRST_RUN_PUBLIC_MVP_LOCALES) {
     assert.equal(surfaceCatalogCoverage(locale).complete, true, `${locale} must be Surface-complete`);
   }

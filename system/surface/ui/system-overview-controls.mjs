@@ -407,7 +407,7 @@ function node(documentObject, tag, className, text) {
   return element;
 }
 
-function formatBytes(bytes) {
+function formatBytes(bytes, locale) {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let value = bytes;
   let unit = 0;
@@ -416,7 +416,11 @@ function formatBytes(bytes) {
     unit += 1;
   }
   const precision = unit >= 3 && value < 10 ? 1 : 0;
-  return `${value.toFixed(precision)} ${units[unit]}`;
+  const formatted = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: precision,
+    maximumFractionDigits: precision,
+  }).format(value);
+  return `${formatted} ${units[unit]}`;
 }
 
 function formatUptime(seconds) {
@@ -814,8 +818,8 @@ export function mountSystemOverviewControls(
     const resourceGrid = node(documentObject, "div", "ordax-system-resource-grid");
     appendMetricCard(documentObject, resourceGrid, {
       label: t("system.resources.memory.used"),
-      value: formatBytes(memoryUsed),
-      detail: t("system.resources.memory.availableOf", { available: formatBytes(metricsSnapshot.memoryAvailableBytes), total: formatBytes(metricsSnapshot.memoryTotalBytes) }),
+      value: formatBytes(memoryUsed, localization.getLocale()),
+      detail: t("system.resources.memory.availableOf", { available: formatBytes(metricsSnapshot.memoryAvailableBytes, localization.getLocale()), total: formatBytes(metricsSnapshot.memoryTotalBytes, localization.getLocale()) }),
       progress: ratio(memoryUsed, metricsSnapshot.memoryTotalBytes),
     });
     section.append(resourceGrid);
@@ -876,8 +880,8 @@ export function mountSystemOverviewControls(
     const resourceGrid = node(documentObject, "div", "ordax-system-resource-grid");
     appendMetricCard(documentObject, resourceGrid, {
       label: t("system.resources.storage.used"),
-      value: formatBytes(storageUsed),
-      detail: t("system.resources.storage.freeOf", { free: formatBytes(metricsSnapshot.userStorageFreeBytes), total: formatBytes(metricsSnapshot.userStorageTotalBytes) }),
+      value: formatBytes(storageUsed, localization.getLocale()),
+      detail: t("system.resources.storage.freeOf", { free: formatBytes(metricsSnapshot.userStorageFreeBytes, localization.getLocale()), total: formatBytes(metricsSnapshot.userStorageTotalBytes, localization.getLocale()) }),
       progress: ratio(storageUsed, metricsSnapshot.userStorageTotalBytes),
     });
     section.append(resourceGrid);

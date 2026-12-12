@@ -73,7 +73,7 @@ export function mountStoreExperience(host, {
       const sheet = new documentObject.defaultView.CSSStyleSheet();
       sheet.replaceSync(assets.tokens + '\n' + assets.styles);
       shadow.adoptedStyleSheets = [sheet];shadow.innerHTML = assets.template;
-      preview = module.mountStorePresentation(shadow, {embedded:true, material});
+      preview = module.mountStorePresentation(shadow, {embedded:true, material, locale: surfaceLifecycle.localization.getLocale()});
       status.hidden = true;
     } catch {
       if (!destroyed) {status.hidden = false;status.textContent = t('store.presentation.failed');}

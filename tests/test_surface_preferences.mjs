@@ -172,8 +172,16 @@ test("regional preferences share the first-run supported values", () => {
     () => createPreferenceSnapshot({ "regional.locale": "it-IT" }),
     /Unsupported regional\.locale/,
   );
+  assert.equal(
+    createPreferenceSnapshot({ "regional.time-zone": "Europe/London" })["regional.time-zone"],
+    "Europe/London",
+  );
+  assert.equal(
+    createPreferenceSnapshot({ "regional.time-zone": "UTC" })["regional.time-zone"],
+    "UTC",
+  );
   assert.throws(
-    () => createPreferenceSnapshot({ "regional.time-zone": "Europe\/London" }),
+    () => createPreferenceSnapshot({ "regional.time-zone": "Mars/Olympus_Mons" }),
     /Unsupported regional\.time-zone/,
   );
 });
@@ -185,8 +193,13 @@ test("regional time-zone resolution has one canonical default and validates expl
     resolveRegionalTimeZone({ "regional.time-zone": "America/Manaus" }),
     "America/Manaus",
   );
+  assert.equal(
+    resolveRegionalTimeZone({ "regional.time-zone": "Europe/London" }),
+    "Europe/London",
+  );
+  assert.equal(resolveRegionalTimeZone({ "regional.time-zone": "UTC" }), "UTC");
   assert.throws(
-    () => resolveRegionalTimeZone({ "regional.time-zone": "Europe/London" }),
+    () => resolveRegionalTimeZone({ "regional.time-zone": "Mars/Olympus_Mons" }),
     /Unsupported regional\.time-zone/,
   );
   assert.throws(

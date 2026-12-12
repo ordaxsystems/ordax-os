@@ -41,6 +41,8 @@ import { deriveFirstRunCapabilities } from "../../services/first-run/capabilitie
 import { completeFirstRunState, matchesFirstRunIdentitySelection, validateFirstRunState, verifyFirstRunIdentitySession } from "../../services/state/first-run.mjs";
 import {
   networkManagementActionMessage,
+  isNetworkConnectTerminalFailure,
+  isNetworkConnectTimedOut,
   networkManagementFailureMessage,
   runNetworkManagementAction,
 } from "../../services/network/management-runtime.mjs";
@@ -140,6 +142,13 @@ export function mountFirstRunExperience(
   });
   const stepIndexFor = (id) => journey.findIndex((step) => step.id === id);
   const store = assertFirstRunStateStore(stateStore);
+  const initial = validateFirstRunState(store.load());
+  // The completed receipt is the authority: a stale or legacy resume
+  // cursor (or any other optional port) must never reopen the wizard
+  // or make a finished device throw on mount.
+  if (initial.completed) {
+    return Object.freeze({ shown: false, destroy() {} });
+  }
   const preferencePort = assertPreferenceRuntimePort(preferences);
   const networkPort = networkManagement === null ? null : assertNetworkManagementPort(networkManagement);
   const sessionPort = assertIdentitySessionPort(identitySession);
@@ -149,7 +158,6 @@ export function mountFirstRunExperience(
   const deviceProfilePort = deviceProfile === null ? null : assertDeviceProfilePort(deviceProfile);
   const keyboardLayoutPort = keyboardLayout === null ? null : assertKeyboardLayoutPort(keyboardLayout);
   const cursorPort = resumeCursor === null ? null : assertFirstRunCursorPort(resumeCursor);
-  const initial = validateFirstRunState(store.load());
   if (firstRunAppSelection !== null && (
     firstRunAppSelection.schema !== FIRST_RUN_APP_SELECTION_SCHEMA
     || firstRunAppSelection.authority !== "none"
@@ -163,10 +171,6 @@ export function mountFirstRunExperience(
     throw new TypeError("First Run application overview requires a verified authority-free plan");
   }
 
-  if (initial.completed) {
-    return Object.freeze({ shown: false, destroy() {} });
-  }
-
   const documentObject = root.ownerDocument;
   const previouslyFocused = documentObject.activeElement;
   let detectedTimeZone = null;
@@ -178,13 +182,16 @@ export function mountFirstRunExperience(
 
   const storedRegional = preferencePort.getSnapshot();
   const resumedStep = safeFirstRunResumeStep(cursorPort?.load().step);
-  const continuingSetup = resumedStep !== "welcome";
   const savedLocale = storedRegional[REGIONAL_LOCALE_PREFERENCE_ID];
   const savedTimeZone = storedRegional[REGIONAL_TIME_ZONE_PREFERENCE_ID];
+  // Regional preferences are confirmed state with their own owner: they
+  // survive an interruption at any step, including going back to welcome
+  // (cursor "welcome") or a legacy "regional" cursor. Gating them on the
+  // resumed step silently reset a confirmed locale/time zone to defaults.
   const draft = {
-    locale: continuingSetup && REGIONAL_LOCALE_OPTIONS.some((entry) => entry.value === savedLocale)
+    locale: REGIONAL_LOCALE_OPTIONS.some((entry) => entry.value === savedLocale)
       ? savedLocale : initial.locale,
-    timeZone: continuingSetup && isSupportedRegionalTimeZone(savedTimeZone)
+    timeZone: isSupportedRegionalTimeZone(savedTimeZone)
       ? savedTimeZone
       : isSupportedRegionalTimeZone(detectedTimeZone) ? detectedTimeZone : initial.timeZone,
     accountMode: null,
@@ -231,7 +238,17 @@ export function mountFirstRunExperience(
   documentObject.body.append(overlay);
 
   // The cursor is observed once: locale selection and initial navigation must agree.
-  let stepIndex = Math.max(0, stepIndexFor(resumedStep));
+  // A cursor step this mode does not have (Desktop has no network step)
+  // resumes at the next journey step after it, never back at welcome:
+  // confirmed progress is not silently rewound by a mode change.
+  const resumedCanonicalIndex = FIRST_RUN_JOURNEY.findIndex((step) => step.id === resumedStep);
+  let stepIndex = stepIndexFor(resumedStep);
+  if (stepIndex < 0) {
+    stepIndex = journey.findIndex(
+      (step) => FIRST_RUN_JOURNEY.findIndex((entry) => entry.id === step.id) > resumedCanonicalIndex,
+    );
+  }
+  stepIndex = Math.max(0, stepIndex);
   let cursorQueue = Promise.resolve();
   let destroyed = false;
   let finishing = false;
@@ -276,6 +293,23 @@ export function mountFirstRunExperience(
     identityCredentials: credentialsPort,
     identityActionsSnapshot: actionsSnapshot,
   });
+  // Single place that applies an identity-actions snapshot: the account
+  // footer/switch and the derived capabilities must never read different
+  // generations of it.
+  const applyActionsSnapshot = (snapshot) => {
+    actionsSnapshot = snapshot;
+    capabilitySnapshot = deriveFirstRunCapabilities({
+      networkManagement: networkPort,
+      localSession: localSessionPort,
+      deviceProfile: deviceProfilePort,
+      identityCredentials: credentialsPort,
+      identityActionsSnapshot: actionsSnapshot,
+    });
+    if (!capabilitySnapshot.identityRegister) {
+      registrationPolicy = null;
+      registrationLegalAccepted = false;
+    }
+  };
   let localSessionPending = false;
   let localSessionMessage = "";
   let localSessionValidationInvalid = false;
@@ -413,7 +447,12 @@ export function mountFirstRunExperience(
     field.append(el(documentObject, "span", "", "Região e fuso"));
     const zone = documentObject.createElement("select");
     zone.dataset.firstRunTimeZone = "";
-    REGIONAL_TIME_ZONE_OPTIONS.forEach((entry) => {
+    // A detected IANA alias can be valid without being in the primary
+    // platform list; keep it selectable so the select shows the draft.
+    const entries = REGIONAL_TIME_ZONE_OPTIONS.some((entry) => entry.value === draft.timeZone)
+      ? REGIONAL_TIME_ZONE_OPTIONS
+      : [...REGIONAL_TIME_ZONE_OPTIONS, { value: draft.timeZone, label: draft.timeZone }];
+    entries.forEach((entry) => {
       const option = documentObject.createElement("option");
       option.value = entry.value;
       option.textContent = timeZoneOptionLabel(entry);
@@ -1410,13 +1449,13 @@ export function mountFirstRunExperience(
               networkConnecting = null;
               selectedSsid = null;
               networkMessage = networkManagementActionMessage("connect", 1);
-            } else if (next.linkState?.state === "authentication-failed") {
+            } else if (isNetworkConnectTerminalFailure(next.linkState?.state)) {
               networkConnecting = null;
               networkFeedbackTone = "attention";
               networkMessage = networkManagementFailureMessage("connect", {
-                status: 409, networkReason: "authentication-failed",
+                status: 503, networkReason: next.linkState.state,
               });
-            } else if (Date.now() - networkConnecting.since > 50000) {
+            } else if (isNetworkConnectTimedOut(networkConnecting)) {
               networkConnecting = null;
               networkFeedbackTone = "attention";
               networkMessage = networkManagementFailureMessage("connect", {
@@ -1427,7 +1466,18 @@ export function mountFirstRunExperience(
             }
             clearInterval(networkConnectPoll); networkConnectPoll = null;
             render();
-          } catch { /* transient read failure: next poll retries */ }
+          } catch {
+            // Timeout clears pending even when every poll itself fails.
+            if (isNetworkConnectTimedOut(networkConnecting)) {
+              networkConnecting = null;
+              networkFeedbackTone = "attention";
+              networkMessage = networkManagementFailureMessage("connect", {
+                status: 503, networkReason: "network-broker-timeout",
+              });
+              clearInterval(networkConnectPoll); networkConnectPoll = null;
+              render();
+            }
+          }
         }, 5000);
       }
     } catch (error) {
@@ -1599,7 +1649,7 @@ export function mountFirstRunExperience(
       }
       if (destroyed || ordinal !== identityActionOrdinal) return;
       sessionSnapshot = sessionPort.getSnapshot();
-      actionsSnapshot = actionsPort.getSnapshot();
+      applyActionsSnapshot(actionsPort.getSnapshot());
       identityMessage = kind === "sign-out"
         ? sessionSnapshot.state === "signed-out" ? "" : "Não foi possível sair da conta. Tente novamente."
         : sessionSnapshot.state === "signed-in"
@@ -1988,6 +2038,12 @@ export function mountFirstRunExperience(
     const previousSubjectId = previousSessionState === "signed-in"
       ? sessionSnapshot.subjectId : null;
     sessionSnapshot = snapshot;
+    // Supported actions are a function of the session, but a host may
+    // publish the new session without republishing actions (a sign-in
+    // resolving in flight does exactly that, and superseding the pending
+    // action below means runIdentity never re-reads them). Re-read here
+    // so the account footer/switch never render a stale snapshot.
+    applyActionsSnapshot(actionsPort.getSnapshot());
     const currentSubjectId = sessionSnapshot.state === "signed-in"
       ? sessionSnapshot.subjectId : null;
     if (identityPending !== null && (
@@ -2039,18 +2095,7 @@ export function mountFirstRunExperience(
     if (!destroyed && STEPS[stepIndex] === "account") render();
   });
   unsubscribeActions = actionsPort.subscribe((snapshot) => {
-    actionsSnapshot = snapshot;
-    capabilitySnapshot = deriveFirstRunCapabilities({
-      networkManagement: networkPort,
-      localSession: localSessionPort,
-      deviceProfile: deviceProfilePort,
-      identityCredentials: credentialsPort,
-      identityActionsSnapshot: actionsSnapshot,
-    });
-    if (!capabilitySnapshot.identityRegister) {
-      registrationPolicy = null;
-      registrationLegalAccepted = false;
-    }
+    applyActionsSnapshot(snapshot);
     if (!destroyed && STEPS[stepIndex] === "account") render();
     if (capabilitySnapshot.registrationPolicy && registrationPolicy === null) {
       void refreshRegistrationPolicy();

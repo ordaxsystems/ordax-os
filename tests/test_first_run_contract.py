@@ -40,15 +40,21 @@ class FirstRunContractTests(unittest.TestCase):
         self.assertTrue(contract["flow"])
         self.assertEqual(len(contract["flow"]), len(set(contract["flow"])))
         self.assertEqual(contract["regional"]["complete_locales"], ["pt-BR", "en-US", "es-ES", "de-DE", "fr-FR"])
-        self.assertEqual(contract["regional"]["public_mvp_locales"], ["pt-BR", "en-US"])
-        self.assertEqual(contract["regional"]["retained_compatible_locales"], ["es-ES", "de-DE", "fr-FR"])
+        self.assertEqual(
+            contract["regional"]["public_mvp_locales"],
+            ["pt-BR", "en-US", "es-ES", "de-DE", "fr-FR"],
+        )
+        self.assertEqual(contract["regional"]["retained_compatible_locales"], [])
         self.assertTrue(contract["regional"]["public_selector_must_only_offer_surface_ready_locales"])
         self.assertEqual(contract["regional"]["completeness_scope"], "first-run-oobe-only")
         self.assertEqual(
             contract["regional"]["launch_locale_policy"],
-            "mvp-public-pt-br-en-us-retain-hidden-oobe-translations",
+            "mvp-public-pt-br-en-us-es-es-de-de-fr-fr",
         )
-        self.assertEqual(contract["regional"]["surface_complete_locales"], ["pt-BR", "en-US"])
+        self.assertEqual(
+            contract["regional"]["surface_complete_locales"],
+            ["pt-BR", "en-US", "es-ES", "de-DE", "fr-FR"],
+        )
         self.assertEqual(
             contract["regional"]["surface_translation_status"]["en-US"],
             "complete",
@@ -56,7 +62,7 @@ class FirstRunContractTests(unittest.TestCase):
         for locale in ("es-ES", "de-DE", "fr-FR"):
             self.assertEqual(
                 contract["regional"]["surface_translation_status"][locale],
-                "migration-in-progress",
+                "complete",
             )
         self.assertTrue(contract["network"]["skippable"])
         self.assertTrue(contract["network"]["password_is_transient_only"])
@@ -133,8 +139,12 @@ class FirstRunContractTests(unittest.TestCase):
         self.assertFalse(
             host.valid_first_run_state({**initial, "completed": True, "accountMode": None})
         )
-        self.assertFalse(
+        self.assertTrue(
             host.valid_first_run_state({**initial, "timeZone": "Europe/London"})
+        )
+        self.assertTrue(host.valid_first_run_state({**initial, "timeZone": "UTC"}))
+        self.assertFalse(
+            host.valid_first_run_state({**initial, "timeZone": "Mars/Olympus_Mons"})
         )
         self.assertTrue(host.valid_first_run_state({**initial, "locale": "en-US"}))
         self.assertTrue(host.valid_first_run_state({**initial, "locale": "es-ES"}))

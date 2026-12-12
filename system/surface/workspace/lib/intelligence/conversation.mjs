@@ -1,3 +1,5 @@
+import { notifyCallbackListeners } from "../../../ui/callback-listeners.mjs";
+
 // Bounded Surface-only transcript: no persistence, authorization or inference provider.
 const MAX_VISIBLE_TURNS = 8;
 const MAX_CONTEXT_TURNS = 4;
@@ -11,7 +13,9 @@ export function createAuraConversationStore() {
   let nextId = 0;
   let scopeKey = null;
   const listeners = new Set();
-  const publish = () => { for (const listener of [...listeners]) listener(); };
+  const publish = () => notifyCallbackListeners(listeners, (error) => {
+    console.error("OrdaX Aura conversation listener failed after state commit", error);
+  });
   return Object.freeze({
     getSnapshot() { return turns; },
     getScope() { return scopeKey; },

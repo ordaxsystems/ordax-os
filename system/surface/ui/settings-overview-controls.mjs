@@ -29,6 +29,8 @@ import {
 } from "../../contracts/surface-host.mjs";
 import {
   networkManagementActionMessageId,
+  isNetworkConnectTerminalFailure,
+  isNetworkConnectTimedOut,
   networkManagementFailureMessageId,
   runNetworkManagementAction,
 } from "../../services/network/management-runtime.mjs";
@@ -293,6 +295,7 @@ export function mountSettingsOverviewControls(
     : validateLocalSessionSnapshot(localSessionPort.getSnapshot());
   let localAiSnapshot = localAi === null ? null : validateLocalAiSnapshot(localAi.getSnapshot());
   let localSessionPending = false;
+  let localSessionOrdinal = 0;
   let localSessionMessageId = null;
   let connectorSnapshot = null;
   let connectorReadFailed = false;
@@ -561,7 +564,25 @@ export function mountSettingsOverviewControls(
 
       const themePreference = definition.id === "appearance.theme";
       const choices = themePreference ? COLOR_THEME_OPTIONS : definition.options;
-      if (Array.isArray(choices) && choices.length > 0) {
+      if (definition.id === "regional.time-zone" && Array.isArray(choices) && choices.length > 0) {
+        // Hundreds of IANA zones belong in a select, not option buttons.
+        // Same single source as the welcome selector; a saved alias the
+        // primary list omits stays present and selected.
+        const selectedValue = preferenceSnapshot[definition.id];
+        const entries = choices.some((option) => option.value === selectedValue)
+          ? choices
+          : [...choices, { value: selectedValue, label: selectedValue }];
+        const select = node(documentObject, "select", "ordax-settings-time-zone-select");
+        select.dataset.settingsTimeZoneSelect = "";
+        select.setAttribute("aria-label", t("settings.preference.timeZone.title"));
+        for (const option of entries) {
+          const element = node(documentObject, "option", "", option.label);
+          element.value = option.value;
+          element.selected = option.value === selectedValue;
+          select.append(element);
+        }
+        section.append(select);
+      } else if (Array.isArray(choices) && choices.length > 0) {
         const options = node(documentObject, "div", "ordax-settings-options");
         for (const option of choices) {
           const selectedValue = themePreference ? resolveColorAppearance(preferenceSnapshot).colorTheme : preferenceSnapshot[definition.id];
@@ -738,6 +759,7 @@ export function mountSettingsOverviewControls(
     displayControls = mountDisplayOutputControls(mountPoint, {
       documentObject,
       translate: t,
+      locale: localization.getLocale(),
       port: displayOutputsPort,
       mode: "native",
       onExamples: () => settingsExamples?.open("display"),
@@ -1494,7 +1516,7 @@ export function mountSettingsOverviewControls(
   const replaceView = () => renderView(true);
 
   const refreshConnector = async () => {
-    if (destroyed || !connectorPort) return;
+    if (destroyed || !connectorPort || connectorPending) return;
     const ordinal = ++connectorOrdinal;
     try {
       const value = await connectorPort.status();
@@ -1513,17 +1535,25 @@ export function mountSettingsOverviewControls(
     if (!connectorPort || !connectorSnapshot?.available || connectorPending || destroyed) return;
     if (!connectorSnapshot.accountAuthenticated && !connectorSnapshot.canEnableWithoutLogin && !connectorSnapshot.enabled) return;
     const requested = !connectorSnapshot.enabled;
+    // Configuring supersedes any in-flight status read; its stale result
+    // must not overwrite the configured snapshot.
+    const ordinal = ++connectorOrdinal;
     connectorPending = true;
     connectorError = false;
     replaceView();
     try {
-      connectorSnapshot = await connectorPort.configure(requested);
+      const nextSnapshot = await connectorPort.configure(requested);
+      if (destroyed || ordinal !== connectorOrdinal) return;
+      connectorSnapshot = nextSnapshot;
       connectorReadFailed = false;
     } catch {
+      if (destroyed || ordinal !== connectorOrdinal) return;
       connectorError = true;
     } finally {
-      connectorPending = false;
-      if (!destroyed) replaceView();
+      if (ordinal === connectorOrdinal) {
+        connectorPending = false;
+        if (!destroyed) replaceView();
+      }
     }
   };
 
@@ -1634,11 +1664,13 @@ export function mountSettingsOverviewControls(
           selectedNetworkSsid = null;
           changed = true;
           void refreshNetwork();
-        } else if (nextSnapshot.linkState?.state === "authentication-failed") {
-          networkManagementMessageId = "network.management.error.authentication";
+        } else if (isNetworkConnectTerminalFailure(nextSnapshot.linkState?.state)) {
+          networkManagementMessageId = networkManagementFailureMessageId(
+            networkConnecting.action,
+            { status: 503, networkReason: nextSnapshot.linkState.state });
           networkConnecting = null;
           changed = true;
-        } else if (Date.now() - networkConnecting.since > 50000) {
+        } else if (isNetworkConnectTimedOut(networkConnecting)) {
           networkManagementMessageId = networkManagementFailureMessageId(networkConnecting.action, {
             status: 503, networkReason: "network-broker-timeout",
           });
@@ -1655,7 +1687,14 @@ export function mountSettingsOverviewControls(
       }
     } catch {
       if (destroyed || ordinal !== networkManagementReadOrdinal) return;
-      changed = !networkManagementReadFailed;
+      if (isNetworkConnectTimedOut(networkConnecting)) {
+        networkManagementMessageId = networkManagementFailureMessageId(
+          networkConnecting.action,
+          { status: 503, networkReason: "network-broker-timeout" });
+        networkConnecting = null;
+        changed = true;
+      }
+      changed = changed || !networkManagementReadFailed;
       networkManagementReadFailed = true;
     } finally {
       networkManagementReadInFlight = false;
@@ -1792,10 +1831,21 @@ export function mountSettingsOverviewControls(
     ) {
       const action = localSessionButton.dataset.settingsLocalSessionAction;
       if (action === "lock") {
+        // Lock shares the pending/ordinal owner with configure/remove: a
+        // late lock failure must not overwrite a newer operation's feedback.
+        const ordinal = ++localSessionOrdinal;
+        localSessionPending = true;
         localSessionMessageId = null;
+        replaceView();
         void localSessionPort.lock().catch(() => {
-          localSessionMessageId = "settings.security.message.lockFailed";
-          replaceView();
+          if (!destroyed && ordinal === localSessionOrdinal) {
+            localSessionMessageId = "settings.security.message.lockFailed";
+          }
+        }).finally(() => {
+          if (ordinal === localSessionOrdinal) {
+            localSessionPending = false;
+            if (!destroyed) replaceView();
+          }
         });
         return;
       }
@@ -1830,6 +1880,7 @@ export function mountSettingsOverviewControls(
         return;
       }
 
+      const ordinal = ++localSessionOrdinal;
       localSessionPending = true;
       localSessionMessageId = action === "configure"
         ? "settings.security.message.creating"
@@ -1841,16 +1892,20 @@ export function mountSettingsOverviewControls(
         ? localSessionPort.configureCredential(operationSecret)
         : localSessionPort.removeCredential(operationSecret);
       void operation.then(() => {
+        if (destroyed || ordinal !== localSessionOrdinal) return;
         localSessionMessageId = action === "configure"
           ? "settings.security.message.configured"
           : "settings.security.message.removed";
       }).catch((error) => {
+        if (destroyed || ordinal !== localSessionOrdinal) return;
         localSessionMessageId = error?.status === 401
           ? "settings.security.message.incorrect"
           : "settings.security.message.changeFailed";
       }).finally(() => {
-        localSessionPending = false;
-        replaceView();
+        if (ordinal === localSessionOrdinal) {
+          localSessionPending = false;
+          if (!destroyed) replaceView();
+        }
       });
       return;
     }
@@ -1929,6 +1984,12 @@ export function mountSettingsOverviewControls(
     void runNetworkAction(action);
   };
 
+  const onChange = (event) => {
+    const select = event.target.closest?.("[data-settings-time-zone-select]");
+    if (!select || !root.contains(select)) return;
+    preferences.set("regional.time-zone", select.value);
+  };
+
   const onKeyDown = (event) => {
     const input = event.target.closest("[data-settings-wifi-password]");
     if (!input || !root.contains(input)) return;
@@ -1950,6 +2011,7 @@ export function mountSettingsOverviewControls(
   };
 
   root.addEventListener("click", onClick);
+  root.addEventListener("change", onChange);
   root.addEventListener("keydown", onKeyDown);
   const unsubscribeRender = lifecycle.subscribeRender(() => {
     const persistedTarget = lifecycle.getAppTarget("settings");
@@ -2015,6 +2077,7 @@ export function mountSettingsOverviewControls(
       networkActionOrdinal += 1;
       keyboardLayoutOrdinal += 1;
       connectorOrdinal += 1;
+      localSessionOrdinal += 1;
       if (networkPoll !== null) clearInterval(networkPoll);
       unsubscribeNotifications?.();
       unsubscribeLocalAi?.();
@@ -2024,6 +2087,7 @@ export function mountSettingsOverviewControls(
       unsubscribeActivation?.();
       unsubscribeRender();
       root.removeEventListener("click", onClick);
+      root.removeEventListener("change", onChange);
       root.removeEventListener("keydown", onKeyDown);
       const slot = findSlot();
       if (slot?.dataset.ordaxSettingsOverviewView !== undefined) {

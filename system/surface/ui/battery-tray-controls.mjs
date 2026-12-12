@@ -6,6 +6,11 @@ import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { createLocaleFormatting } from "../../services/i18n/formatting.mjs";
 import { resolveRegionalTimeZone } from "../../services/preferences/regional.mjs";
+import {
+  assertPowerStatusReadTimeout,
+  POWER_STATUS_READ_TIMEOUT_MS,
+  readPowerStatusWithDeadline,
+} from "./power-status-read.mjs";
 
 const POLL_INTERVAL_MS = 30000;
 
@@ -54,12 +59,13 @@ export function mountBatteryTrayControls(
   root,
   powerStatus,
   surfaceRuntime,
-  { pollIntervalMs = POLL_INTERVAL_MS } = {},
+  { pollIntervalMs = POLL_INTERVAL_MS, readTimeoutMs = POWER_STATUS_READ_TIMEOUT_MS } = {},
 ) {
   if (!(root instanceof Element)) {
     throw new TypeError("Battery tray controls require a Surface root Element");
   }
   const port = assertPowerStatusPort(powerStatus);
+  assertPowerStatusReadTimeout(readTimeoutMs);
   const lifecycle = assertSurfaceRenderLifecycle(surfaceRuntime);
   const preferences = assertPreferenceRuntimePort(surfaceRuntime.preferences);
   const localization = lifecycle.localization;
@@ -153,7 +159,7 @@ export function mountBatteryTrayControls(
     if (destroyed || polling) return;
     polling = true;
     try {
-      const snapshot = validatePowerStatusSnapshot(await port.read());
+      const snapshot = await readPowerStatusWithDeadline(port, readTimeoutMs);
       if (destroyed) return;
       const unchanged = samePowerTraySnapshot(lastSnapshot, snapshot)
         && lastObservation === "current";

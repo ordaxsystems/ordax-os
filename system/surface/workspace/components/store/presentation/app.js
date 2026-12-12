@@ -7,7 +7,7 @@ import { listFirstRunDefaultAppIds } from '../../../../../services/apps/first-ru
 const logo = new URL('../../../../ui/brand/ordax-symbol.png', import.meta.url).href;
 
 /** Session-only presentation shared by the standalone page and the system Store. */
-export function mountStorePresentation(root, { embedded = false, material = 'paper' } = {}) {
+export function mountStorePresentation(root, { embedded = false, material = 'paper', locale = 'pt-BR' } = {}) {
 const documentObject = root.ownerDocument ?? root;
 const viewWindow = documentObject.defaultView;
 const materialRoot = embedded ? root.querySelector('[data-meridian]') : documentObject.documentElement;
@@ -77,7 +77,7 @@ function discover(){
 }
 function tabs(v,s,act){return `<div class="filter-tabs" role="group" aria-label="Filtrar seção">${v.map(([id,l])=>`<button data-action="${act}" data-id="${id}" aria-pressed="${s===id}">${esc(l)}</button>`).join('')}</div>`;}
 const sortSelect=()=>`<select id="sort" aria-label="Ordenar catálogo">${[['catalog','Ordem do catálogo'],['name','Nome: A–Z'],['date','Mais recentes']].map(([v,t])=>`<option value="${v}" ${ui.sort===v?'selected':''}>${t}</option>`).join('')}</select>`;
-const sorted=v=>ui.sort==='name'?[...v].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')):ui.sort==='date'?[...v].sort((a,b)=>(b.preview.date??'').localeCompare(a.preview.date??'')):v;
+const sorted=v=>ui.sort==='name'?[...v].sort((a,b)=>a.name.localeCompare(b.name,locale,{sensitivity:'base',numeric:true})):ui.sort==='date'?[...v].sort((a,b)=>(b.preview.date??'').localeCompare(a.preview.date??'')):v;
 function catalogPage(route){
  let values=[],controls='',note='';
  if(route==='apps'){

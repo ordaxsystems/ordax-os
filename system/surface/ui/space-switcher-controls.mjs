@@ -328,7 +328,9 @@ export function mountSpaceSwitcherControls(
       return;
     }
     const action = event.target.closest("[data-space-switcher-select]");
-    if (!action || !control.contains(action) || !selectionPort || loading) return;
+    // Disabled options (archived/current/unavailable) stay inert even for
+    // synthetic activation that bypasses native disabled suppression.
+    if (!action || action.disabled || !control.contains(action) || !selectionPort || loading) return;
     const identity = identityPort.getSnapshot();
     const catalog = spacesPort.getSnapshot();
     const selection = selectionPort.getSnapshot();

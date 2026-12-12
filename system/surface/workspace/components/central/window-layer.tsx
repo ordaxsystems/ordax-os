@@ -1,8 +1,9 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type Dispatch, type ReactNode, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type Dispatch, type CSSProperties } from 'react';
 import { ChevronDown, ChevronUp, Copy, Minus, PanelBottom, Square, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { PresentationProps } from './desktop';
 import { WindowContent } from './window-content';
+import { SurfaceErrorBoundary } from './error-boundary';
 import type { DesktopAction, DesktopState } from './desktop-state';
 import { WindowAppIcon } from './primitives';
 
@@ -10,12 +11,6 @@ export type WindowControl = { label: string; title: string; icon: LucideIcon; ac
 
 // Stable module identity. No dropdown code is loaded before the first compact app.
 const CompactActions = lazy(() => import('./compact-actions').then(module => ({ default: module.CompactActions })));
-
-class CompactActionsBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? this.props.fallback : this.props.children; }
-}
 
 function ExpandCompactAction({ title, dispatch, failed = false }: { title: string; dispatch: Dispatch<DesktopAction>; failed?: boolean }) {
   return <><Button variant="ghost" size="icon" aria-label={'Expandir janela ' + title} title={failed ? 'Ações indisponíveis. Expandir janela' : 'Carregando ações. Expandir janela'} onClick={() => dispatch({ type: 'restore', title })}><Copy/></Button>{failed && <span className="sr-only" role="status">Não foi possível carregar as ações. Expanda a janela para usar seus controles.</span>}</>;
@@ -62,12 +57,14 @@ export function WindowLayer({ state, dispatch, ...presentation }: Props) {
         onFocus={() => { if (state.active !== window.title) dispatch({ type: 'focus', title: window.title }); }}
         onPointerDown={() => { if (state.active !== window.title) dispatch({ type: 'focus', title: window.title }); }}>
         <header className="desktop-titlebar">
+          <SurfaceErrorBoundary label={'o cabeçalho de ' + window.title} fallback={() => <><span className="desktop-window-title"><span title={window.title}>{window.title}</span></span><div className="desktop-window-controls"><Button variant="ghost" size="icon" className="window-close" aria-label={`Fechar ${window.title}`} title="Fechar" onClick={() => dispatch({ type: 'close', title: window.title })}><X/></Button></div></>}>
           <span className="desktop-window-title" data-switchable={window.mode === 'compact' && compact.length > 1 && window.title === state.compactActive}><span className="desktop-window-mark" aria-hidden="true"><WindowAppIcon title={window.title}/></span><span title={window.title}>{window.title}</span>{window.mode === 'compact' && compact.length > 1 && window.title === state.compactActive && <select className="compact-window-switcher" aria-label="Aplicativo no painel compacto" value={window.title} onChange={event => { setOpenCompactMenuId(null); dispatch({ type: 'focus', title: event.target.value }); }}>{compact.map(pane => <option key={pane.title} value={pane.title}>{pane.title}</option>)}</select>}</span>
           <div className="desktop-window-controls">
             <div className="window-secondary-actions">{controls.map(control => <Button key={control.label} variant="ghost" size="icon" aria-label={control.label} aria-expanded={control.expanded} title={control.title} onClick={() => dispatch(control.action)}><control.icon/></Button>)}</div>
-            {window.mode === 'compact' && <div className="compact-actions-overflow"><CompactActionsBoundary fallback={<ExpandCompactAction title={window.title} dispatch={dispatch} failed/>}><Suspense fallback={<ExpandCompactAction title={window.title} dispatch={dispatch}/>}><CompactActions title={window.title} controls={controls} open={openCompactMenuId === window.title} onOpenChange={open => setOpenCompactMenuId(open ? window.title : null)} onAction={action => { setOpenCompactMenuId(null); dispatch(action); }}/></Suspense></CompactActionsBoundary></div>}
+            {window.mode === 'compact' && <div className="compact-actions-overflow"><SurfaceErrorBoundary label="as ações compactas" fallback={() => <ExpandCompactAction title={window.title} dispatch={dispatch} failed/>}><Suspense fallback={<ExpandCompactAction title={window.title} dispatch={dispatch}/>}><CompactActions title={window.title} controls={controls} open={openCompactMenuId === window.title} onOpenChange={open => setOpenCompactMenuId(open ? window.title : null)} onAction={action => { setOpenCompactMenuId(null); dispatch(action); }}/></Suspense></SurfaceErrorBoundary></div>}
             <Button variant="ghost" size="icon" className="window-close" aria-label={`Fechar ${window.title}`} title="Fechar" onClick={() => dispatch({ type: 'close', title: window.title })}><X/></Button>
           </div>
+          </SurfaceErrorBoundary>
         </header>
         <div className="desktop-window-body" hidden={collapsed}>
           <WindowContent {...presentation} title={window.title} initialPrompt={window.initialPrompt} open={title => dispatch({ type: 'open', title })}/>

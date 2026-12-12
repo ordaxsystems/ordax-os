@@ -14,6 +14,7 @@ import { WindowResourceLoadError } from './window-resource-error.mjs';
 import type { DesktopAction, DesktopState } from './desktop-state';
 import { getDesktopShortcutGlyphMarkup } from '../../../../services/surface/desktop-shortcut-glyphs.mjs';
 import { moveDesktopShortcutFocus } from '../../../../services/surface/dock-navigation.mjs';
+import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
 
 // One stable resource type; no fetch until the Store is actually mounted.
 // Cached module-load failures are recovered by explicit page reload.
@@ -121,18 +122,18 @@ function ScopedSpacesPanel() {
   }
   return <Panel title="Seus Spaces" className="meridian-account-spaces" actionControl={<Button variant="outline" disabled={offline || loading} onClick={() => { setError(null); void session.refresh().catch(() => setError('Não foi possível atualizar a conexão. Tente novamente.')); }}>{loading ? 'Consultando…' : 'Atualizar conexão'}</Button>}>
     <p className="meridian-account-spaces-scope">Spaces autorizados pela sua conta. A seleção atual vale apenas enquanto esta página estiver aberta; após recarregar, escolha o Space novamente.</p>
-    {authorized.activeSpace && <section className="meridian-account-space-active" aria-label="Espaço em uso"><span className="meridian-space-symbol"><WalletCards aria-hidden="true"/></span><div><small>ESPAÇO EM USO</small><h3>{authorized.activeSpace.name}</h3><p>{kinds[authorized.activeSpace.kind as keyof typeof kinds]} · Contexto selecionado nesta sessão</p></div><Button variant="outline" onClick={() => selectSpace('')}>Limpar seleção</Button></section>}
+    {authorized.activeSpace && <section className="meridian-account-space-active" aria-label="Espaço em uso"><span className="meridian-space-symbol"><WalletCards aria-hidden="true"/></span><div><small>ESPAÇO EM USO</small><h3>{isolateDisplayText(authorized.activeSpace.name)}</h3><p>{kinds[authorized.activeSpace.kind as keyof typeof kinds]} · Contexto selecionado nesta sessão</p></div><Button variant="outline" onClick={() => selectSpace('')}>Limpar seleção</Button></section>}
     {authorized.ready && authorized.visibleSpaces.length > 0 ? <>
       <div className="meridian-account-spaces-tools"><label>Buscar nos meus espaços<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nome do espaço"/></label><span>{visible.length} de {authorized.visibleSpaces.length} espaços</span></div>
       {visible.length ? <div className="meridian-account-space-grid">{visible.map(space => <article key={space.id} className="meridian-account-space-card" data-selected={authorized.activeSpace?.id === space.id}>
         <span className="meridian-space-symbol"><WalletCards aria-hidden="true"/></span><span className="meridian-space-kind">{kinds[space.kind as keyof typeof kinds]}</span>
-        <h3>{space.name}</h3><p>{space.state === 'archived' ? 'Espaço arquivado' : authorized.activeSpace?.id === space.id ? 'Selecionado nesta sessão' : 'Disponível na sua conta'}</p>
+        <h3>{isolateDisplayText(space.name)}</h3><p>{space.state === 'archived' ? 'Espaço arquivado' : authorized.activeSpace?.id === space.id ? 'Selecionado nesta sessão' : 'Disponível na sua conta'}</p>
         <dl><div><dt>Perfil vinculado</dt><dd>{space.profilePack ?? 'Nenhum perfil vinculado'}</dd></div></dl>
         <Button variant={authorized.activeSpace?.id === space.id ? 'outline' : 'default'} disabled={offline || !authorized.ready || space.state !== 'active' || authorized.activeSpace?.id === space.id} aria-pressed={authorized.activeSpace?.id === space.id} onClick={() => selectSpace(space.id)}>{space.state === 'archived' ? 'Arquivado' : authorized.activeSpace?.id === space.id ? 'Selecionado' : 'Usar este espaço'}</Button>
       </article>)}</div> : <div className="meridian-account-spaces-empty" role="status"><h3>Nenhum espaço corresponde à busca.</h3><Button variant="outline" onClick={() => setQuery('')}>Limpar busca</Button></div>}
     </> : <div className="meridian-account-spaces-empty" role="status" data-integration={!authorized.ready && !loading && (offline || identity.state !== 'signed-out') ? 'pending' : undefined}><WalletCards aria-hidden="true"/><h3>{offline ? 'Sem conexão com a conta' : loading ? 'Consultando sua conta' : authorized.ready ? 'Seus espaços aparecerão aqui' : identity.state === 'signed-out' ? 'Entre para ver seus espaços' : identity.state === 'signed-in' ? 'Não foi possível carregar seus espaços' : 'Conexão com a conta pendente'}</h3><p>{message}</p></div>}
     {error && <p className="service-state" role="alert">{error}</p>}
-    <p className="service-state" role="status">{authorized.activeSpace ? 'Space atual: ' + authorized.activeSpace.name : authorized.ready ? 'Escolha um Space para definir o contexto desta sessão.' : 'Nenhum contexto de Space está disponível.'}</p>
+    <p className="service-state" role="status">{authorized.activeSpace ? 'Space atual: ' + isolateDisplayText(authorized.activeSpace.name) : authorized.ready ? 'Escolha um Space para definir o contexto desta sessão.' : 'Nenhum contexto de Space está disponível.'}</p>
     <p className="service-state">A escolha vale nesta sessão e não concede acesso a arquivos, dispositivos ou IA.</p>
   </Panel>;
 }

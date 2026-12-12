@@ -42,7 +42,6 @@ export function mountUpdateControls(root, updatePort, appActivation, surfaceLife
     // authoritative update state instead of a potentially delayed payload.
     const snapshot = updatePort.getSnapshot();
     const alerting = updateIsAlerting(snapshot);
-    button.setAttribute("aria-label", t("system.updateShortcut.aria"));
     button.dataset.alerting = String(alerting);
     button.title = t(
       snapshot?.bootRefreshRequired
@@ -50,6 +49,12 @@ export function mountUpdateControls(root, updatePort, appActivation, surfaceLife
         : alerting
           ? "system.updateShortcut.title.attention"
           : "system.updateShortcut.title.normal",
+    );
+    // The alerting dot and hover title alone would hide a pending or failed
+    // update from assistive tech; the title already names state and action.
+    button.setAttribute(
+      "aria-label",
+      alerting ? button.title : t("system.updateShortcut.aria"),
     );
   };
 

@@ -14,13 +14,15 @@ support”:
 The public Native/USB MVP selectors expose:
 
 - `pt-BR` — Portuguese (Brazil), source/default language;
-- `en-US` — English.
+- `en-US` — English;
+- `es-ES` — Spanish;
+- `de-DE` — German;
+- `fr-FR` — French.
 
-The system still recognizes and can read persisted `es-ES`, `de-DE` and `fr-FR`
-state, and their existing OOBE translations remain in source as retained
-compatibility/future rollout assets. They are intentionally hidden from the public
-MVP selectors until their shared Surface/application coverage reaches the same
-launch standard. This avoids advertising a language based only on OOBE translation.
+All five locales have complete first-run/OOBE catalogs and complete shared
+Surface catalogs (exact key-set identity, measured by
+`surfaceCatalogCoverage`), so all five are offered by the public MVP
+selectors, including the welcome selector and resume.
 
 ## Expansion order
 
@@ -55,9 +57,9 @@ the shared owner. First-party async feedback that must survive repaint stores se
 message identity instead of already-rendered Portuguese text. First-party update
 notifications likewise persist bounded semantic presentation identity so stored history
 can rerender when the locale changes; generic producer text remains untouched by design.
-Spanish, German and French remain recognized compatibility locales and retain their
-translated OOBE catalogs, but are not offered by the public MVP selectors until their
-shared Surface catalogs are complete enough for launch.
+Spanish, German and French have complete OOBE catalogs (320/320 keys each)
+and complete shared Surface catalogs, and are offered by the public MVP
+selectors alongside Portuguese and English.
 
 ```text
 SURFACE_LOCALIZATION_OWNER=PASS_SOURCE
@@ -84,13 +86,13 @@ SETTINGS_DEEP_EN_US=PASS_SOURCE
 NOTES_DEEP_EN_US=PASS_SOURCE
 INTERNET_DEEP_EN_US=PASS_SOURCE
 SHELL_DEEP_EN_US=PASS_SOURCE
-MVP_PUBLIC_LOCALES=pt-BR,en-US
-RETAINED_COMPATIBLE_LOCALES=es-ES,de-DE,fr-FR
-SURFACE_COMPLETE_LOCALES=pt-BR,en-US
+MVP_PUBLIC_LOCALES=pt-BR,en-US,es-ES,de-DE,fr-FR
+RETAINED_COMPATIBLE_LOCALES=
+SURFACE_COMPLETE_LOCALES=pt-BR,en-US,es-ES,de-DE,fr-FR
 SURFACE_EN_US_APP_CONTROLS=PASS_SOURCE
-SURFACE_ES_ES=HIDDEN_MIGRATING
-SURFACE_DE_DE=HIDDEN_MIGRATING
-SURFACE_FR_FR=HIDDEN_MIGRATING
+SURFACE_ES_ES=PASS_SOURCE
+SURFACE_DE_DE=PASS_SOURCE
+SURFACE_FR_FR=PASS_SOURCE
 ```
 
 ## Architecture
@@ -106,6 +108,11 @@ shared message identity/catalog
 
 Do not copy screens per language. Dynamic state such as Wi-Fi status must be
 translated as structured pieces rather than concatenated Portuguese strings.
+
+Message-table resolution falls back deterministically: exact locale table,
+then the table for the same language (`en`, `es-MX` and `EN-US` resolve to
+`en-US`/`es-ES`), then the `pt-BR` source text for a known message id. An
+unknown message id fails closed instead of rendering the raw id or blank.
 
 Locale and keyboard layout stay separate. Choosing English does not silently
 change a Brazilian physical keyboard, and choosing German/French does not
@@ -124,6 +131,13 @@ Layout CSS must use logical properties for directional spacing, borders and
 alignment wherever direction matters (`inline-start`, `inline-end`, `text-align:
 start`, and equivalent logical declarations). Direction changes presentation only:
 they never change action ids, permissions, capabilities or update authority.
+
+User data rendered directly (Space, account, member and prompt text in the
+Native surface and the React workspace alike) goes through
+`isolateDisplayText` from `system/services/i18n/interpolation.mjs`: bidi and
+non-printable controls are removed from the rendered string only, and strong
+RTL values are wrapped in FSI/PDI. Stored values, ids and action targets stay
+byte-identical.
 
 ## Engineering pseudo-locales
 

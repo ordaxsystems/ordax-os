@@ -298,7 +298,7 @@ export function createDesktopShellMarkup(localization) {
           </section>
         </section>
 
-        <div class="ordax-window-layer" data-window-layer aria-live="polite"></div>
+        <div class="ordax-window-layer" data-window-layer></div>
       </main>
 
       <div id="ordax-launcher" class="ordax-launcher" data-launcher hidden>
@@ -482,11 +482,11 @@ export function syncDesktopShellLocalization(root, localization) {
   setTitle(areaMenuToggle, t("shell.areas.aria"));
   aria("[data-running-apps]", "shell.runningApps.aria");
   aria(".ordax-system-tray", "shell.systemStatus.aria");
-  aria("[data-connectivity-tray]", "shell.network.quickOpen");
-  // The live network label is owned by Surface/Native status and must never
-  // be reset to "unknown" during a localization-only shell refresh.
+  // The live network label and accessible name are owned by Surface/Native
+  // status and must never be reset during a localization-only shell refresh.
   aria("[data-battery-tray]", "shell.battery.quickOpen");
-  aria('[data-quick-panel-toggle="datetime"]', "shell.datetime.quickOpen");
+  // The clock owner sets the datetime tray accessible name from the live
+  // time and time zone; a localization-only refresh must not reset it.
   text('[data-quick-panel="network"] .ordax-quick-kicker', "shell.quick.access");
   aria('[data-quick-panel="network"] [data-quick-panel-close]', "shell.quick.wifiClose");
   text('[data-quick-panel="battery"] .ordax-quick-kicker', "shell.quick.energy");
@@ -566,6 +566,7 @@ export function mountDesktopClock(
     : assertPreferenceRuntimePort(preferenceRuntime);
   const localizationPort = localization === null ? null : assertLocalizationPort(localization);
   const trayTimeNode = root.querySelector("[data-ordax-tray-clock]");
+  const trayClockButton = root.querySelector('[data-quick-panel-toggle="datetime"]');
   const quickTimeNode = root.querySelector("[data-ordax-quick-clock]");
   const quickDateNode = root.querySelector("[data-ordax-quick-date]");
   const timeZoneNode = root.querySelector("[data-ordax-timezone]");
@@ -621,15 +622,25 @@ export function mountDesktopClock(
     const timeZoneTitle = localizationPort
       ? localizationPort.translate("shell.clock.timeZone", { timeZone })
       : timeZone;
-    trayTimeNode.title = timeZoneTitle;
+    (trayClockButton ?? trayTimeNode).title = timeZoneTitle;
+    if (trayClockButton) {
+      // aria-label overrides the visible time for assistive tech; carry the
+      // same live time and hover time zone in the accessible name.
+      const quickOpen = localizationPort
+        ? localizationPort.translate("shell.datetime.quickOpen")
+        : "Abrir data e hora";
+      trayClockButton.ariaLabel = `${formattedTime}. ${timeZoneTitle}. ${quickOpen}`;
+    }
   };
 
   const unsubscribe = preferencePort?.subscribe(render) ?? null;
+  const unsubscribeLocalization = localizationPort?.subscribe(render) ?? null;
   render();
   const timer = clock.setInterval(render, 30_000);
   return Object.freeze({
     destroy() {
       unsubscribe?.();
+      unsubscribeLocalization?.();
       clock.clearInterval(timer);
     },
   });

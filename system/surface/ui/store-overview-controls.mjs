@@ -268,6 +268,7 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
     );
     confirmButton.dataset.storeOperation = "remove";
     confirmButton.dataset.storeAppId = entry.appId;
+    confirmButton.disabled = pendingRequest !== null;
     const cancelButton = makeButton(
       documentObject, "ordax-store-action ordax-store-action-secondary",
       t("store.remove.cancel"), "storeCancelRemove", "true",
@@ -751,6 +752,10 @@ export function mountStoreOverviewControls(
 
   const onClick = (event) => {
     if (!mountedSlot) return;
+    // Disabled means inert however activation arrives: synthetic clicks
+    // (keyboard .click(), assistive-tech dispatch) bypass the browser's
+    // native suppression and would otherwise reach this delegated handler.
+    if (event.target.closest?.("button")?.disabled) return;
     const openApp = event.target.closest?.("[data-store-open-app]");
     if (openApp && mountedSlot.contains(openApp) && activation !== null) {
       const appId = openApp.dataset.storeOpenApp;

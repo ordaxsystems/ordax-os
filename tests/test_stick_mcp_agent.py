@@ -253,6 +253,24 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertEqual(calls[-1][0][1:], ["--", "ola"])
         self.assertEqual(out["result"]["via"], "wtype")
 
+    def test_type_text_empty_or_non_string_is_named_error_never_typed(self):
+        calls = self._fake_input({"wtype", "wlrctl"})
+        for args in ({"text": ""}, {}, {"text": None}, {"text": 123},
+                     {"text": ["ola"]}, {"text": True}):
+            out = self.agent.execute(
+                {"tool": "type_text", "arguments": args})
+            self.assertFalse(out["ok"], out)
+            self.assertIn("text is required", out["error"], out)
+        # Nothing reached wtype/wlrctl: no empty call, no coerced
+        # "None"/"123" typed into the focused client.
+        self.assertEqual(calls, [])
+        # Whitespace-only text is real input and is typed as given.
+        out = self.agent.execute(
+            {"tool": "type_text", "arguments": {"text": "  \n"}})
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(calls[-1][0][1:], ["--", "  \n"])
+        self.assertEqual(out["result"]["typed_chars"], 3)
+
     def test_input_honest_error_without_tools(self):
         self._fake_input(set())
         for tool, args, needle in (
@@ -363,6 +381,78 @@ class StickMcpAgentTests(unittest.TestCase):
             "message": "empty"}})
         self.assertFalse(out["ok"], out)
         self.assertIn("nothing to commit", out["error"])
+
+    def test_commit_and_push_excludes_secrets_by_directory_and_name(self):
+        work, remote, _git = self._git_repo_with_remote()
+        (work / "seed.txt").write_text("edited\n")
+        secrets = [".ssh/config", "secrets/prod.txt",
+                   "config/credentials/aws.txt", ".netrc", "auth.json",
+                   "keystore.jks", ".aws/config", "id_dsa"]
+        for rel in secrets:
+            path = work / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("secret material\n")
+        out = self.agent.execute({"tool": "commit_and_push", "arguments": {
+            "message": "only the safe file"}})
+        self.assertTrue(out["ok"], out)
+        result = out["result"]
+        self.assertTrue(result["pushed"], result)
+        self.assertEqual(result["files"], ["seed.txt"])
+        self.assertEqual(sorted(result["excluded_sensitive"]),
+                         sorted(secrets))
+        import subprocess
+        tree = subprocess.run(
+            ["git", "-C", str(remote), "ls-tree", "-r", "--name-only",
+             "main"], capture_output=True, text=True,
+            check=True).stdout.splitlines()
+        self.assertEqual(sorted(tree), ["seed.txt"])
+        for rel in secrets:  # left alone on disk, never committed
+            self.assertTrue((work / rel).exists(), rel)
+
+    def test_commit_and_push_listed_directory_excludes_secret_inside(self):
+        work, remote, git = self._git_repo_with_remote()
+        (work / "config").mkdir()
+        (work / "config/app.txt").write_text("app\n")
+        (work / "config/.env").write_text("SECRET=x\n")
+        out = self.agent.execute({"tool": "commit_and_push", "arguments": {
+            "message": "config without secret", "paths": ["config"]}})
+        self.assertTrue(out["ok"], out)
+        result = out["result"]
+        self.assertTrue(result["pushed"], result)
+        self.assertEqual(result["files"], ["config/app.txt"])
+        self.assertEqual(result["excluded_sensitive"], ["config/.env"])
+        import subprocess
+        tree = subprocess.run(
+            ["git", "-C", str(remote), "ls-tree", "-r", "--name-only",
+             "main"], capture_output=True, text=True,
+            check=True).stdout.splitlines()
+        self.assertNotIn("config/.env", tree)
+        # Nothing is left staged to leak into a later commit.
+        status = subprocess.run(
+            ["git", "-C", str(work), "diff", "--cached", "--name-only"],
+            capture_output=True, text=True, check=True).stdout
+        self.assertEqual(status, "")
+
+    def test_commit_and_push_renamed_secret_is_not_laundered(self):
+        work, remote, git = self._git_repo_with_remote()
+        (work / ".env").write_text("SECRET=x\n")
+        git("add", ".env", cwd=work)
+        git("commit", "-qm", "seed env", cwd=work)
+        git("push", "-q", "origin", "HEAD:main", cwd=work)
+        git("mv", ".env", "notes.txt", cwd=work)
+        (work / "seed.txt").write_text("edited\n")
+        out = self.agent.execute({"tool": "commit_and_push", "arguments": {
+            "message": "safe edit only"}})
+        self.assertTrue(out["ok"], out)
+        result = out["result"]
+        self.assertEqual(result["files"], ["seed.txt"])
+        self.assertIn("notes.txt", result["excluded_sensitive"])
+        import subprocess
+        tree = subprocess.run(
+            ["git", "-C", str(remote), "ls-tree", "-r", "--name-only",
+             "main"], capture_output=True, text=True,
+            check=True).stdout.splitlines()
+        self.assertNotIn("notes.txt", tree)
 
     def test_tool_count_is_22_and_defs_match_tools(self):
         self.assertEqual(len(self.agent.TOOLS), 22)

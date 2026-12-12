@@ -4,14 +4,27 @@ export const FIRST_RUN_STATE_STORE_SCHEMA = "ordax.first-run-state-store/1";
 export const FIRST_RUN_STATE_SCHEMA = "ordax.first-run-state/1";
 
 export const FIRST_RUN_SUPPORTED_LOCALES = Object.freeze(["pt-BR", "en-US", "es-ES", "de-DE", "fr-FR"]);
-export const FIRST_RUN_PUBLIC_MVP_LOCALES = Object.freeze(["pt-BR", "en-US"]);
-export const FIRST_RUN_SUPPORTED_TIME_ZONES = Object.freeze([
+export const FIRST_RUN_PUBLIC_MVP_LOCALES = Object.freeze(["pt-BR", "en-US", "es-ES", "de-DE", "fr-FR"]);
+// Single source for every time-zone selector: IANA zones the platform
+// supports, Brazilian zones first, UTC explicit.
+const FIRST_RUN_BRAZILIAN_TIME_ZONES = Object.freeze([
   "America/Bahia",
   "America/Sao_Paulo",
   "America/Manaus",
   "America/Rio_Branco",
   "America/Noronha",
 ]);
+function platformTimeZones() {
+  try { return Intl.supportedValuesOf?.("timeZone") ?? []; } catch { return []; }
+}
+export const FIRST_RUN_SUPPORTED_TIME_ZONES = Object.freeze([
+  ...new Set([...FIRST_RUN_BRAZILIAN_TIME_ZONES, "UTC", ...platformTimeZones()]),
+]);
+export function isSupportedFirstRunTimeZone(value) {
+  if (typeof value !== "string" || value === "") return false;
+  if (FIRST_RUN_SUPPORTED_TIME_ZONES.includes(value)) return true;
+  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; }
+}
 export const FIRST_RUN_ACCOUNT_MODES = Object.freeze(["local-only", "identity"]);
 
 const SUPPORTED_LOCALES = new Set(FIRST_RUN_SUPPORTED_LOCALES);
@@ -41,7 +54,7 @@ export function validateFirstRunState(value) {
   if (!SUPPORTED_LOCALES.has(value.locale)) {
     throw new TypeError(`Unsupported first-run locale: ${String(value.locale)}`);
   }
-  if (!SUPPORTED_TIME_ZONES.has(value.timeZone)) {
+  if (!isSupportedFirstRunTimeZone(value.timeZone)) {
     throw new TypeError(`Unsupported first-run time zone: ${String(value.timeZone)}`);
   }
 

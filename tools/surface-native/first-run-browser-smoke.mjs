@@ -347,6 +347,71 @@ async function scenario(modules,css,origin) {
  checks.resumeNetworkFlowContinuesToAccount=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account';
  resumedNetwork.destroy();
 
+ // Resume sweep: a network cursor on Desktop (which has no network step)
+ // resumes at the next journey step, never rewound to welcome.
+ const desktopResumeFixture=await fixture({network:true});
+ const desktopResumeCursor={schema:'ordax.first-run-cursor/1',
+  load(){return {schema:'ordax.first-run-cursor/1',step:'network'};},
+  async save(step){return {schema:'ordax.first-run-cursor/1',step};}};
+ const desktopResumed=mountFirstRunExperience(root,{
+  ...desktopResumeFixture.ports,productMode:'desktop',resumeCursor:desktopResumeCursor,
+ });
+ await delay();
+ checks.desktopResumeNetworkCursorMountsOnAccount=
+  document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account';
+ desktopResumed.destroy();
+
+ // Confirmed regional preferences survive interruption at welcome (after
+ // going back) and a legacy regional cursor: no silent reset to defaults.
+ const resumeLocaleFixture=await fixture({network:true});
+ resumeLocaleFixture.ports.preferences.set('regional.locale','en-US');
+ resumeLocaleFixture.ports.preferences.set('regional.time-zone','America/Manaus');
+ const resumeWelcomeCursor={schema:'ordax.first-run-cursor/1',
+  load(){return {schema:'ordax.first-run-cursor/1',step:'welcome'};},
+  async save(step){return {schema:'ordax.first-run-cursor/1',step};}};
+ const resumedWelcome=mountFirstRunExperience(root,{
+  ...resumeLocaleFixture.ports,resumeCursor:resumeWelcomeCursor,
+ });
+ await delay();
+ checks.resumeWelcomeKeepsConfirmedLocale=
+  document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome'
+  && document.documentElement.lang==='en-US'
+  && document.querySelector('[data-first-run-locale]')?.value==='en-US';
+ resumedWelcome.destroy();
+ const resumeRegionalCursor={schema:'ordax.first-run-cursor/1',
+  load(){return {schema:'ordax.first-run-cursor/1',step:'regional'};},
+  async save(step){return {schema:'ordax.first-run-cursor/1',step};}};
+ const resumedRegional=mountFirstRunExperience(root,{
+  ...resumeLocaleFixture.ports,
+  stateStore:await resumeLocaleFixture.freshStateStore(),
+  resumeCursor:resumeRegionalCursor,
+ });
+ await delay();
+ checks.resumeRegionalKeepsSavedLocale=
+  document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome'
+  && document.documentElement.lang==='en-US'
+  && document.querySelector('[data-first-run-locale]')?.value==='en-US';
+ resumedRegional.destroy();
+
+ // A completed receipt wins over a stale/legacy cursor: remounting after
+ // finishing never reopens the wizard and never throws on the cursor.
+ const completedFixture=await fixture();
+ const completedWizard=mountFirstRunExperience(root,completedFixture.ports);
+ await reachAccount();await finishLocal();await delay();
+ completedWizard.destroy();
+ const staleCursor={schema:'ordax.first-run-cursor/1',
+  load(){return {schema:'ordax.first-run-cursor/1',step:'ready'};},
+  async save(step){return {schema:'ordax.first-run-cursor/1',step};}};
+ const completedRemount=mountFirstRunExperience(root,{
+  ...completedFixture.ports,
+  stateStore:await completedFixture.freshStateStore(),
+  resumeCursor:staleCursor,
+ });
+ await delay();
+ checks.completedReceiptIgnoresStaleCursor=completedRemount.shown===false
+  && !document.querySelector('.ordax-first-run');
+ completedRemount.destroy();
+
  const gated=await fixture({signedOut:true,publicSignupEnabled:false});
  const gatedWizard=mountFirstRunExperience(root,gated.ports);
  await reachAccount();await delay();
@@ -584,14 +649,13 @@ async function scenario(modules,css,origin) {
  await click('account-local');
  await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
- // A fresh mount prefers the machine's detected time zone when it is one
- // of the five supported Brazilian zones (contract
- // system/contracts/first-run-state-store.mjs); otherwise it falls back
- // to the initial America/Bahia. The receipt must show that same value,
- // not a hardcoded zone — on this PC America/Sao_Paulo, on a UTC runner
- // America/Bahia.
+ // A fresh mount prefers the machine's detected IANA time zone (contract
+ // system/contracts/first-run-state-store.mjs: platform zones plus UTC);
+ // only an undetectable/invalid zone falls back to America/Bahia. The
+ // receipt must show that same value, not a hardcoded zone — on this PC
+ // America/Sao_Paulo, on a UTC runner UTC.
  const detectedTimeZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
- const expectedTimeZone=['America/Bahia','America/Sao_Paulo','America/Manaus','America/Rio_Branco','America/Noronha'].includes(detectedTimeZone)?detectedTimeZone:'America/Bahia';
+ const expectedTimeZone=detectedTimeZone||'America/Bahia';
  checks.receiptShowsLocale=receiptValue('Idioma')==='Português (Brasil)';
  checks.receiptShowsDetectedTimeZone=receiptValue('Fuso')===expectedTimeZone;
  checks.receiptShowsLocalAccount=receiptValue('Conta')==='Somente local';
@@ -633,6 +697,30 @@ async function scenario(modules,css,origin) {
  await click('finish');
  checks.timeZoneSelectionPersists=timeZoneFixture.prefs['regional.time-zone']==='America/Manaus' && timeZoneFixture.prefs['regional.locale']==='pt-BR';
  checks.timeZoneSelectionCompletes=timeZoneFixture.state.completed && timeZoneFixture.writes.length===1;
+
+ // The selector must offer the platform IANA zones plus UTC — not only
+ // the five Brazilian zones — so a machine outside Brazil (UTC runner
+ // included) keeps its detected zone instead of recording America/Bahia.
+ const utcTimeZoneFixture=await fixture();
+ const utcTimeZoneWizard=mountFirstRunExperience(root,utcTimeZoneFixture.ports);
+ const utcTimeZoneSelect=document.querySelector('[data-first-run-time-zone]');
+ const offeredTimeZones=[...utcTimeZoneSelect.options].map((option)=>option.value);
+ checks.timeZoneOptionsIncludeUtcAndPlatformZones=offeredTimeZones.includes('UTC')
+  && offeredTimeZones.includes('Europe/London') && offeredTimeZones.length>100;
+ checks.timeZoneOptionsKeepBrazilianZones=['America/Bahia','America/Sao_Paulo','America/Manaus','America/Rio_Branco','America/Noronha']
+  .every((zone)=>offeredTimeZones.includes(zone));
+ checks.timeZoneDetectedOutsideBrazilPreserved=utcTimeZoneSelect.value===expectedTimeZone;
+ utcTimeZoneSelect.value='UTC';
+ utcTimeZoneSelect.dispatchEvent(new Event('change',{bubbles:true}));
+ await reachAccount();
+ await click('account-local');
+ await click('next');await click('next');await click('next');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
+ checks.timeZoneUtcSelectionReachesReceipt=receiptValue('Fuso')==='UTC';
+ await click('finish');
+ checks.timeZoneUtcSelectionPersists=utcTimeZoneFixture.prefs['regional.time-zone']==='UTC'
+  && utcTimeZoneFixture.state.timeZone==='UTC' && utcTimeZoneFixture.state.completed;
+ utcTimeZoneWizard.destroy();
 
  // The Aura step was never interacted with. Its four switches are a
  // preview only: auraDraft never leaves the wizard, so flipping a
@@ -699,6 +787,60 @@ async function scenario(modules,css,origin) {
   && receiptValue('Run mode')==='USB drive';
  await click('finish');
  checks.englishFlowCompletes=englishFlow.state.completed && englishFlow.writes.length===1;
+
+ // Spanish, German and French have complete first-run catalogs (320/320
+ // keys) and complete shared Surface catalogs, so the welcome selector
+ // offers them like Portuguese and English. Each locale must translate
+ // the whole flow and persist as the chosen locale, not just render.
+ for(const [locale,prefix,hello,start,rail,accountLocal,spacesCount,createSpaces,aura,receipt] of [
+  ['es-ES','spanish','Hola.','Empezar','Idioma,Red,Cuenta,Protección,Espacios,Aura,Listo','Continuar sin cuenta','3 elegidos','Crear 3 Espacios','Lo que Aura puede hacer',['Idioma','Español','Zona horaria','Bloqueo','No configurado','Cuenta','Solo local','Espacios','3 sugerencias seleccionadas; aún no creadas','Modo de ejecución','Memoria USB']],
+  ['de-DE','german','Hallo.','Loslegen','Sprache,Netzwerk,Konto,Schutz,Bereiche,Aura,Fertig','Ohne Konto fortfahren','3 ausgewählt','3 Bereiche erstellen','Was Aura tun kann',['Sprache','Deutsch','Zeitzone','Sperre','Nicht eingerichtet','Konto','Nur lokal','Bereiche','3 Vorschläge ausgewählt; noch nicht erstellt','Ausführungsmodus','USB-Stick']],
+  ['fr-FR','french','Bonjour.','Commencer','Langue,Réseau,Compte,Protection,Espaces,Aura,Prêt','Continuer sans compte','3 sélectionnés','Créer 3 Espaces',"Ce qu'Aura peut faire",['Langue','Français','Fuseau horaire','Verrouillage','Non configuré','Compte','Local uniquement','Espaces','3 suggestions sélectionnées ; pas encore créées',"Mode d'exécution",'Clé USB']],
+ ]) {
+  const flow=await fixture();
+  const wizard=mountFirstRunExperience(root,flow.ports);
+  const select=document.querySelector('[data-first-run-locale]');
+  if(!select)throw Error('Missing welcome language selector');
+  checks[prefix+'LocaleOffered']=[...select.options].map((option)=>option.value).join(',')==='pt-BR,en-US,es-ES,de-DE,fr-FR';
+  select.value=locale;
+  select.dispatchEvent(new Event('change',{bubbles:true}));
+  await delay();
+  checks[prefix+'WelcomeTranslates']=document.querySelector('.ordax-first-run-body')?.textContent.includes(hello)
+   && get('next')?.textContent.trim()===start
+   && railLabels().join(',')===rail
+   && document.documentElement.lang===locale
+   && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome';
+  await click('next');
+  await click('next');
+  checks[prefix+'AccountTranslates']=get('account-local')?.textContent.trim()===accountLocal;
+  await click('account-local');
+  await click('next');
+  checks[prefix+'SpacesTranslates']=document.querySelector('.ordax-first-run-spaces-count')?.textContent.trim()===spacesCount
+   && get('next')?.textContent.trim()===createSpaces;
+  await click('next');
+  checks[prefix+'AuraTranslates']=document.querySelector('.ordax-first-run-body')?.textContent.includes(aura);
+  await click('next');
+  checks[prefix+'ReceiptTranslates']=receiptValue(receipt[0])===receipt[1]
+   && receiptValue(receipt[2])===expectedTimeZone
+   && receiptValue(receipt[3])===receipt[4]
+   && receiptValue(receipt[5])===receipt[6]
+   && receiptValue(receipt[7])===receipt[8]
+   && receiptValue(receipt[9])===receipt[10];
+  await click('finish');
+  checks[prefix+'FlowCompletesInLocale']=flow.state.completed && flow.state.locale===locale
+   && flow.prefs['regional.locale']===locale && flow.writes.length===1;
+  wizard.destroy();
+ }
+
+ // Resume must honor a saved es/de/fr locale the same way it honors
+ // pt/en: a German preference with a later cursor mounts translated.
+ const germanResume=await fixture();
+ germanResume.ports.preferences.set('regional.locale','de-DE');
+ const germanResumeWizard=mountFirstRunExperience(root,{...germanResume.ports,
+  resumeCursor:{schema:'ordax.first-run-cursor/1',load:()=>({schema:'ordax.first-run-cursor/1',step:'security'}),async save(step){return {schema:'ordax.first-run-cursor/1',step};}}});
+ checks.germanResumeKeepsLocale=document.documentElement.lang==='de-DE'
+  && get('account-local')?.textContent.trim()==='Ohne Konto fortfahren';
+ germanResumeWizard.destroy();
 
  // The smoke walks through the network step but never asserts it:
  // without a network-management port the step only shows the
@@ -945,6 +1087,18 @@ async function scenario(modules,css,origin) {
  await delay();
  checks.signInPublishesSession=document.querySelector('.ordax-first-run-account-identity')?.textContent.includes('Proof User')
   && signInFixture.identitySignInCalls===2;
+ // AT4: the sign-in publishes the session in flight without republishing
+ // identity actions; the footer must still offer sign-out paths instead
+ // of rendering the stale signed-out actions snapshot.
+ checks.signInFooterLocalEnabledAndSwitchShown=!!get('account-local') && !get('account-local').disabled
+  && get('account-local').textContent==='Sair e continuar sem conta'
+  && !!get('account-switch') && !get('account-switch').disabled;
+ await click('account-identity');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Signed-in account must lead to security');
+ await click('back');
+ checks.signInFooterSurvivesSecurityRoundTrip=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && !!get('account-local') && !get('account-local').disabled
+  && !!get('account-switch') && !get('account-switch').disabled;
  await click('account-identity');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Signed-in account must lead to security');
  await click('next');await click('next');await click('next');
@@ -1084,6 +1238,9 @@ async function scenario(modules,css,origin) {
  await delay();
  checks.desktopSignInPublishesSession=document.querySelector('.ordax-first-run-account-identity')?.textContent.includes('Proof User')
   && desktopSignInFixture.identitySignInCalls===2;
+ checks.desktopSignInFooterLocalEnabledAndSwitchShown=!!get('account-local') && !get('account-local').disabled
+  && get('account-local').textContent==='Sair e continuar sem conta'
+  && !!get('account-switch') && !get('account-switch').disabled;
  await click('account-identity');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Desktop signed-in account must lead to security');
  await click('next');await click('next');await click('next');

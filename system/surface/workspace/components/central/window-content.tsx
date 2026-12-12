@@ -1,31 +1,20 @@
-import { Component, useState, type ComponentProps, type ReactNode } from 'react';
+import type { ComponentProps } from 'react';
 import { Button } from '@/components/ui/button';
 import { DesktopContent } from './desktop';
+import { SurfaceErrorBoundary } from './error-boundary';
 import { WindowResourceLoadError } from './window-resource-error.mjs';
 
-class WindowContentBoundary extends Component<
-  { children: ReactNode; onRetry: () => void },
-  { failed: boolean; resourceFailed: boolean }
-> {
-  state = { failed: false, resourceFailed: false };
-  static getDerivedStateFromError(error: unknown) { return { failed: true, resourceFailed: error instanceof WindowResourceLoadError }; }
-  render() {
-    if (this.state.failed) return <div role="alert">
+// Modes/view changes never remount content. Only explicit error recovery does:
+// the shared boundary remounts this window's content on retry, while a cached
+// lazy-resource failure honestly offers a page reload instead.
+export function WindowContent(props: ComponentProps<typeof DesktopContent>) {
+  return <SurfaceErrorBoundary label="este conteúdo" fallback={(error, retry) => <div role="alert">
       <h2>Não foi possível carregar este conteúdo.</h2>
       <p className="service-state">As outras janelas continuam disponíveis.</p>
-      {this.state.resourceFailed
+      {error instanceof WindowResourceLoadError
         ? <><p className="service-state">O navegador não conseguiu baixar os arquivos necessários. Recarregar a página pode perder rascunhos não salvos.</p><Button variant="outline" onClick={() => window.location.reload()}>Recarregar página</Button></>
-        : <><p className="service-state">Tentar novamente reinicia apenas o conteúdo desta janela.</p><Button variant="outline" onClick={this.props.onRetry}>Tentar novamente</Button></>}
-    </div>;
-    return this.props.children;
-  }
-}
-
-// Modes/view changes never remount content. Only explicit error recovery does.
-export function WindowContent(props: ComponentProps<typeof DesktopContent>) {
-  const [attempt, setAttempt] = useState(0);
-  const content = <DesktopContent {...props}/>;
-  return <WindowContentBoundary key={attempt} onRetry={() => setAttempt(previous => previous + 1)}>
-    {content}
-  </WindowContentBoundary>;
+        : <><p className="service-state">Tentar novamente reinicia apenas o conteúdo desta janela.</p><Button variant="outline" onClick={retry}>Tentar novamente</Button></>}
+    </div>}>
+    <DesktopContent {...props}/>
+  </SurfaceErrorBoundary>;
 }

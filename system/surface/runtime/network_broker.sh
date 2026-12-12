@@ -373,6 +373,16 @@ capture_scan() {
         bounded 3 rm -f "$temporary" >/dev/null 2>&1 || true
         return 1
     }
+    # A transient empty scan (radio busy/associated, driver hiccup) is
+    # not proof every network vanished: never overwrite a good list
+    # with it. The kept list is replaced by the next non-empty scan.
+    if bounded 3 /bin/busybox grep -q '^BSS ' "$temporary" 2>/dev/null; then
+        :
+    elif bounded 3 /bin/busybox grep -q '^BSS ' "$SCAN_RAW" 2>/dev/null; then
+        log_broker "scan-empty-kept-previous iface=$wifi"
+        bounded 3 rm -f "$temporary" >/dev/null 2>&1 || true
+        return 0
+    fi
     bounded 3 chmod 600 "$temporary" >/dev/null 2>&1 || true
     bounded 3 mv -f "$temporary" "$SCAN_RAW" >/dev/null 2>&1 || return 1
     return 0
@@ -812,6 +822,9 @@ try_dhcp() {
             [ -n "$(live_udhcpc_pid "$_dhcp_iface" 2>/dev/null || true)" ]; then
             return 0
         fi
+        # No lease and no live renewer: a leftover address from the
+        # previous lease must not keep advertising as current.
+        /bin/busybox timeout -k 1 3 "$IP_BIN" addr flush dev "$_dhcp_iface" >/dev/null 2>&1 || true
         log_broker "dhcp-failed iface=$_dhcp_iface"
         return 1
     fi
@@ -1120,10 +1133,23 @@ refresh_link_state() {
     # response envelope detail stays the action token; this file is where
     # a rejected saved password becomes visible between connect attempts.
     _refresh_wifi=$1
+    # Re-read rfkill at publish time: LINK_RFKILL is only set by
+    # ensure_radio_ready, so a block appearing (or clearing) after that
+    # check would otherwise vanish from / stick in every refresh.
+    if rfkill_blocked "$_refresh_wifi"; then
+        LINK_RFKILL=blocked
+    else
+        LINK_RFKILL=clear
+    fi
     if wpa_ping "$_refresh_wifi"; then
         _refresh_status=$(wpa_status "$_refresh_wifi" || true)
         _refresh_state=$(wpa_field "$_refresh_status" wpa_state || true)
-        if [ "$_refresh_state" = COMPLETED ]; then
+        _refresh_carrier=$(bounded 2 /bin/busybox cat \
+            "${SYSFS_NET:-/sys/class/net}/$_refresh_wifi/carrier" 2>/dev/null || true)
+        if [ "$_refresh_state" = COMPLETED ] && [ "$_refresh_carrier" = 0 ]; then
+            # Carrier down wins over a stale COMPLETED capture.
+            write_link_state disconnected 0 DISCONNECTED
+        elif [ "$_refresh_state" = COMPLETED ]; then
             _refresh_expected=$(expected_ssid_hex_from_conf "$WPA_CONF")
             if ssid_matches_expected "$_refresh_status" "$_refresh_expected"; then
                 write_link_state connected 0 COMPLETED
@@ -1308,6 +1334,7 @@ handle_request() {
             else
                 capture_link "$wifi"
                 capture_saved_ssid
+                refresh_link_state "$wifi"
                 respond "$request_id" error "$wifi" scan-failed
             fi
             ;;

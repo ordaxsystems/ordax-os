@@ -43,6 +43,28 @@ class FirstRunResumeCursorTests(unittest.TestCase):
                 host.write_first_run_cursor({"schema": expected["schema"], "step": "account"})
             self.assertEqual(host.read_first_run_cursor(), expected)
 
+    def test_legacy_later_step_cursor_reads_as_account_not_welcome(self):
+        host = load_host()
+        with tempfile.TemporaryDirectory() as directory:
+            host.FIRST_RUN_CURSOR_FILE = str(Path(directory) / "first-run-cursor.json")
+            for step in ("spaces", "aura", "ready", "privacy", "name"):
+                Path(host.FIRST_RUN_CURSOR_FILE).write_text(
+                    '{"schema":"ordax.first-run-cursor/1","step":"%s"}' % step,
+                    encoding="utf-8",
+                )
+                self.assertEqual(host.read_first_run_cursor()["step"], "account", step)
+                # Reading maps, writing stays strict.
+                self.assertFalse(
+                    host.valid_first_run_cursor(
+                        {"schema": "ordax.first-run-cursor/1", "step": step}
+                    )
+                )
+            Path(host.FIRST_RUN_CURSOR_FILE).write_text(
+                '{"schema":"ordax.first-run-cursor/1","step":"bogus"}',
+                encoding="utf-8",
+            )
+            self.assertEqual(host.read_first_run_cursor()["step"], "welcome")
+
     def test_host_routes_remain_strict_and_loopback_only(self):
         source = HOST.read_text(encoding="utf-8")
         self.assertIn('FIRST_RUN_CURSOR_PATH = "/__ordax/native/first-run-cursor"', source)

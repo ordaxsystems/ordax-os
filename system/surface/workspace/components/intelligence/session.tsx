@@ -12,11 +12,16 @@ export function IntelligenceSessionProvider({ children }: { children: ReactNode 
   const [state, dispatch] = useReducer(sessionReducer, initialSession);
   const ref = useRef(state); ref.current = state;
   const timers = useRef<number[]>([]);
+  const submitting = useRef(false);
   useEffect(() => () => timers.current.forEach(t => window.clearTimeout(t)), []);
 
   const submit = useCallback((raw: string) => {
     const prompt = raw.trim(); const s = ref.current;
-    if (!prompt || s.stage) return;
+    // Synchronous guard: stage state alone lets two submits in the same tick
+    // both arm timers and both fire the live ask; the reducer only dedupes
+    // the state transition, not these side effects.
+    if (!prompt || s.stage || submitting.current) return;
+    submitting.current = true;
     const flow = flowFor(s, prompt);
     const step = reduced() ? 80 : flow.length === 2 ? 300 : 520;
     const current = activeEntry(s);
@@ -24,7 +29,7 @@ export function IntelligenceSessionProvider({ children }: { children: ReactNode 
     dispatch({ type: 'begin', prompt });
     flow.slice(1).forEach((st, k) => timers.current.push(window.setTimeout(() => dispatch({ type: 'stage', stage: st }), (k + 1) * step)));
     const id = `r${Date.now()}`;
-    const shown = new Promise<void>(res => timers.current.push(window.setTimeout(() => { dispatch({ type: 'complete', prompt, id }); res(); }, flow.length * step)));
+    const shown = new Promise<void>(res => timers.current.push(window.setTimeout(() => { submitting.current = false; dispatch({ type: 'complete', prompt, id }); res(); }, flow.length * step)));
     if (live) {
       const apply = (ai: NonNullable<ResultEntry['ai']>) => void shown.then(() => dispatch({ type: 'ai', id, ai }));
       askIntelligence({ data: { prompt: prompt.slice(0, 2000), ...(current ? { context: current.title.slice(0, 300) } : {}) } })

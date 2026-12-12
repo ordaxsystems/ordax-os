@@ -74,7 +74,9 @@ export function AuraContent({ initialPrompt }: Props) {
 
   const run = useCallback(async (raw: string) => {
     const normalized = raw.trim();
-    if (!normalized || conversation.getScope() !== scopeKey) return;
+    // Synchronous in-flight guard: pending state alone lets two submits in
+    // the same tick both send, aborting the first request after it started.
+    if (!normalized || activeRequest.current || conversation.getScope() !== scopeKey) return;
     // The current OS ports, not a render-time closure, determine whether
     // this presentation is still showing the same subject and authorized Space.
     const liveIdentity = session.identity.getSnapshot();
@@ -85,7 +87,6 @@ export function AuraContent({ initialPrompt }: Props) {
       setResult({ state: 'unavailable' });
       return;
     }
-    activeRequest.current?.abort();
     const controller = new AbortController();
     activeRequest.current = controller;
     const generation = ++requestGeneration.current;

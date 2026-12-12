@@ -35,6 +35,7 @@ function failureKind(action, error) {
     "network-host-unreachable": "hostUnreachable",
     "network-endpoint-unavailable": "endpointUnavailable",
     "network-native-failure": "nativeFailure",
+    "network-broker-timeout": "brokerTimeout",
     "network-snapshot-invalid": "snapshotInvalid",
   };
   if (Object.hasOwn(nativeFailureKinds, error?.networkReason)) {
@@ -137,4 +138,29 @@ export async function runNetworkManagementAction(port, action, credentials = nul
     default:
       throw new TypeError("Ação de Wi-Fi inválida");
   }
+}
+
+// A connect/reconnect is pending in the UI until the status poll proves
+// an outcome. Terminal failure states must clear that pending state on
+// the poll that observes them, and the elapsed-time timeout must also
+// clear it when every poll itself fails (host/broker unreachable) --
+// otherwise "connecting" sticks forever with no way to retry.
+export const NETWORK_CONNECT_TIMEOUT_MS = 50000;
+const CONNECT_TERMINAL_FAILURE_STATES = new Set([
+  "authentication-failed", "handshake-timeout", "dhcp-failed",
+  "ssid-mismatch", "disconnected", "paused", "no-wifi-interface",
+  "connect-failed", "reconnect-failed", "network-broker-timeout",
+  "network-broker-unavailable", "network-owner-unavailable",
+  "supplicant-start-failed", "saved-network-unavailable",
+  "dhcp-runtime-unavailable", "network-native-failure",
+]);
+
+export function isNetworkConnectTerminalFailure(state) {
+  return CONNECT_TERMINAL_FAILURE_STATES.has(state);
+}
+
+export function isNetworkConnectTimedOut(connecting, now = Date.now()) {
+  return Boolean(connecting)
+    && Number.isFinite(connecting.since)
+    && now - connecting.since > NETWORK_CONNECT_TIMEOUT_MS;
 }

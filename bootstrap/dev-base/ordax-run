@@ -38,6 +38,9 @@ case " $(bb cat "${ORDAX_CMDLINE_FILE:-/proc/cmdline}" 2>/dev/null || true) " in
     *" ordax.mode=recovery "*) ;;
     *" quiet "*) BOOT_SPLASH=1 ;;
 esac
+# Recovery entered at runtime (init health failure, rescue shell) has no
+# cmdline token; the recovery owner exports this instead. Verbose wins.
+[ "${ORDAX_BOOT_VERBOSE:-0}" = 1 ] && BOOT_SPLASH=0
 
 splash() {
     [ "$BOOT_SPLASH" = 1 ] || return 0

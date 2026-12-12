@@ -248,15 +248,25 @@ def tool_git_status(_args):
 # it is passed via environment config only, never argv or logs.
 _RUNTIME_ROOT = Path(os.environ.get(
     "ORDAX_SURFACE_RUNTIME_ROOT", "/run/ordax/runtime/native-surface/rootfs"))
-_SENSITIVE_BASENAMES = (".env", "id_rsa", "id_ed25519", "id_ecdsa")
+_SENSITIVE_BASENAMES = (".env", "id_rsa", "id_ed25519", "id_ecdsa",
+                        "id_dsa", ".netrc", ".authinfo", ".npmrc",
+                        ".pypirc", ".dockercfg", "auth.json")
 _SENSITIVE_SUBSTRINGS = ("secret", "credential", "token", "password",
                          "passwd", "private_key", "private-key")
-_SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
+_SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks",
+                       ".keystore", ".kdbx")
+# A secret is also secret by where it lives: anything under a credential
+# directory (.ssh/config, secrets/prod.txt, .aws/...) is excluded even
+# when the file name itself looks harmless.
+_SENSITIVE_DIRS = (".ssh", ".gnupg", ".aws", ".docker", "secret",
+                   "secrets", "credential", "credentials")
 
 
 def _is_sensitive_path(rel):
     parts = [p.lower() for p in Path(rel).parts]
     base = parts[-1] if parts else ""
+    if any(part in _SENSITIVE_DIRS for part in parts):
+        return True
     if base.startswith(".env") or base in _SENSITIVE_BASENAMES:
         return True
     if any(base.startswith(name + ".") or base.startswith(name + "_")
@@ -269,6 +279,35 @@ def _is_sensitive_path(rel):
     # The seeded MCP key / provisioned token, by location.
     return parts[-3:] == ["ordax", "mcp", "key"] or \
         parts[-3:] == ["ordax", "mcp", "github-token"]
+
+
+def _staged_sensitive_paths():
+    """Staged paths that must never be committed, rename sources included.
+
+    A rename of .env to notes.txt stages only the innocent-looking
+    destination in --name-only; --name-status -z still names the
+    sensitive source, so the destination is excluded with it.
+    """
+    staged = _git(["diff", "--cached", "--name-status", "-z",
+                   "--find-renames"], timeout=60)
+    fields = [p for p in staged["output"].split("\0") if p]
+    files, sensitive, index = [], [], 0
+    while index < len(fields):
+        status = fields[index]
+        index += 1
+        if status[:1] in ("R", "C") and index + 1 < len(fields):
+            source, dest = fields[index], fields[index + 1]
+            index += 2
+            files.append(dest)
+            if _is_sensitive_path(source) or _is_sensitive_path(dest):
+                sensitive.append(dest)
+        elif index < len(fields):
+            dest = fields[index]
+            index += 1
+            files.append(dest)
+            if _is_sensitive_path(dest):
+                sensitive.append(dest)
+    return files, sensitive
 
 
 def _git_env():
@@ -340,9 +379,15 @@ def tool_commit_and_push(args):
             if len(entry) < 4:
                 continue
             code, rel = entry[:2], entry[3:]
+            source = None
             if "R" in code or "C" in code:
-                index += 1  # rename/copy source path follows in -z mode
-            if _is_sensitive_path(rel):
+                # Rename/copy source path follows in -z mode. Renaming
+                # .env to notes.txt must not launder the secret into
+                # an innocent-looking destination.
+                source = entries[index] if index < len(entries) else None
+                index += 1
+            if _is_sensitive_path(rel) or \
+                    (source and _is_sensitive_path(source)):
                 excluded.append(rel)
             else:
                 paths.append(rel)
@@ -354,15 +399,21 @@ def tool_commit_and_push(args):
     add = _git(["add", "-A", "--"] + paths, timeout=120)
     if add["exit_code"] != 0:
         raise RuntimeError(f"git add failed: {add['output'][-1000:]}")
-    staged = _git(["diff", "--cached", "--name-only", "-z"], timeout=60)
-    staged_files = [p for p in staged["output"].split("\0") if p]
-    sensitive = [p for p in staged_files if _is_sensitive_path(p)]
+    staged_files, sensitive = _staged_sensitive_paths()
     if sensitive:
+        # A listed directory (or a file staged before this call) can
+        # pull a secret into the index past the per-path checks above.
+        # Unstage it and report it excluded, like all-modified mode;
+        # raising here would leave the rest staged to leak into the
+        # next commit. The secret itself is never committed.
         _git(["reset", "-q", "--"] + sensitive, timeout=60)
-        raise RuntimeError(
-            f"refusing to commit sensitive path(s): {', '.join(sensitive)}")
+        excluded = excluded + [p for p in sensitive if p not in excluded]
+        staged_files = [p for p in staged_files if p not in sensitive]
     if not staged_files:
-        raise RuntimeError("nothing to commit: listed paths are unchanged")
+        raise RuntimeError(
+            "nothing to commit: listed paths are unchanged"
+            + (f" (sensitive excluded: {', '.join(excluded)})"
+               if excluded else ""))
     commit = _git(["-c", "user.name=ordax-stick",
                    "-c", "user.email=ordax-stick@ordax.local",
                    "commit", "-m", message], timeout=120)
@@ -421,7 +472,8 @@ def _host_tool_argv(absolute_path, args):
 
 
 MAX_BINARY_CHUNK = 1_048_576  # 1 MiB raw per chunk (~1.33 MiB base64)
-_SENSITIVE_DIRS = (".ssh", ".gnupg", ".aws")
+# _SENSITIVE_DIRS is defined with _is_sensitive_path above: one list for
+# commit_and_push exclusion and binary-transfer refusal alike.
 
 
 def tool_host_exec(args):
@@ -676,7 +728,13 @@ def tool_key(args):
 
 def tool_type_text(args):
     """Type text into the focused client (wtype, else wlrctl keyboard)."""
-    text = str(args["text"])
+    # Validate before any session/tool lookup: empty text is a caller
+    # error, not "typed 0 chars", and a non-string must never be
+    # coerced (None would literally type "None"). Whitespace-only
+    # text is real input and is typed as given, never stripped.
+    text = args.get("text")
+    if not isinstance(text, str) or not text:
+        raise ValueError("text is required: a non-empty string to type")
     env = _input_env("type_text")
     wtype = _input_tool("wtype")
     if wtype:

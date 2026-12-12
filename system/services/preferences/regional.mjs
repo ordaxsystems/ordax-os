@@ -2,6 +2,7 @@ import {
   FIRST_RUN_PUBLIC_MVP_LOCALES,
   FIRST_RUN_SUPPORTED_LOCALES,
   FIRST_RUN_SUPPORTED_TIME_ZONES,
+  isSupportedFirstRunTimeZone,
 } from "../../contracts/first-run-state-store.mjs";
 
 export const REGIONAL_LOCALE_PREFERENCE_ID = "regional.locale";
@@ -34,9 +35,8 @@ export const REGIONAL_TIME_ZONE_OPTIONS = Object.freeze(
 );
 
 const LOCALES = new Set(FIRST_RUN_SUPPORTED_LOCALES);
-const TIME_ZONES = new Set(FIRST_RUN_SUPPORTED_TIME_ZONES);
 
-function choicePreference({ id, title, description, defaultValue, options, values }) {
+function choicePreference({ id, title, description, defaultValue, options, values, isSupported }) {
   return Object.freeze({
     id,
     sectionId: "regional",
@@ -46,7 +46,7 @@ function choicePreference({ id, title, description, defaultValue, options, value
     defaultValue,
     options,
     validate(value) {
-      if (!values.has(value)) {
+      if (!(isSupported ? isSupported(value) : values.has(value))) {
         throw new TypeError(`Unsupported ${id}: ${String(value)}`);
       }
       return value;
@@ -58,7 +58,7 @@ export const regionalLocalePreference = choicePreference({
   id: REGIONAL_LOCALE_PREFERENCE_ID,
   title: "Idioma",
   description:
-    "O MVP público oferece Português (Brasil) e English. Español, Deutsch e Français permanecem reconhecidos para compatibilidade e futura reativação quando a Surface correspondente estiver completa.",
+    "O MVP público oferece Português (Brasil), English, Español, Deutsch e Français, com a Surface completa nos cinco idiomas.",
   defaultValue: "pt-BR",
   options: REGIONAL_LOCALE_OPTIONS,
   values: LOCALES,
@@ -70,7 +70,7 @@ export const regionalTimeZonePreference = choicePreference({
   description: "Escolha o fuso usado pelo relógio e pelas datas apresentadas pela Surface.",
   defaultValue: "America/Bahia",
   options: REGIONAL_TIME_ZONE_OPTIONS,
-  values: TIME_ZONES,
+  isSupported: isSupportedFirstRunTimeZone,
 });
 
 export function resolveRegionalTimeZone(snapshot = {}) {
@@ -84,5 +84,5 @@ export function resolveRegionalTimeZone(snapshot = {}) {
 }
 
 export function isSupportedRegionalTimeZone(value) {
-  return TIME_ZONES.has(value);
+  return isSupportedFirstRunTimeZone(value);
 }

@@ -6,6 +6,13 @@ import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { createLocaleFormatting } from "../../services/i18n/formatting.mjs";
 import { resolveRegionalTimeZone } from "../../services/preferences/regional.mjs";
+import {
+  assertPowerStatusReadTimeout,
+  POWER_STATUS_READ_TIMEOUT_MS,
+  readPowerStatusWithDeadline,
+} from "./power-status-read.mjs";
+
+const POLL_INTERVAL_MS = 30000;
 
 function stateMessageId(state) {
   const key = state === "not-charging" ? "notCharging" : state;
@@ -18,11 +25,17 @@ function externalPowerMessageId(externalPower) {
   return "power.external.unknown";
 }
 
-export function mountBatteryQuickPanel(root, powerStatus, surfaceRuntime) {
+export function mountBatteryQuickPanel(
+  root,
+  powerStatus,
+  surfaceRuntime,
+  { pollIntervalMs = POLL_INTERVAL_MS, readTimeoutMs = POWER_STATUS_READ_TIMEOUT_MS } = {},
+) {
   if (!(root instanceof Element)) {
     throw new TypeError("Battery quick panel requires a Surface root Element");
   }
   const port = assertPowerStatusPort(powerStatus);
+  assertPowerStatusReadTimeout(readTimeoutMs);
   const lifecycle = assertSurfaceRenderLifecycle(surfaceRuntime);
   const preferences = assertPreferenceRuntimePort(surfaceRuntime.preferences);
   const localization = lifecycle.localization;
@@ -38,6 +51,7 @@ export function mountBatteryQuickPanel(root, powerStatus, surfaceRuntime) {
 
   let destroyed = false;
   let pending = false;
+  let pollTimer = null;
   let lastSnapshot = null;
   let lastSuccessAt = null;
   let lastObservation = "initial";
@@ -106,7 +120,7 @@ export function mountBatteryQuickPanel(root, powerStatus, surfaceRuntime) {
     if (destroyed || pending) return;
     pending = true;
     try {
-      const snapshot = validatePowerStatusSnapshot(await port.read());
+      const snapshot = await readPowerStatusWithDeadline(port, readTimeoutMs);
       if (destroyed) return;
       lastSnapshot = snapshot;
       lastSuccessAt = Date.now();
@@ -123,11 +137,23 @@ export function mountBatteryQuickPanel(root, powerStatus, surfaceRuntime) {
     }
   };
 
+  const stopPolling = () => {
+    if (pollTimer !== null) clearInterval(pollTimer);
+    pollTimer = null;
+  };
+
   const onOpen = () => {
     void refresh();
+    // An open panel is a live readout, not a snapshot of the opening click:
+    // keep the tray cadence while it is visible so percent/charging never
+    // sit frozen under a "current" observation.
+    if (pollTimer === null) {
+      pollTimer = setInterval(() => void refresh(), pollIntervalMs);
+    }
   };
 
   panel.addEventListener("ordax:quick-panel-open", onOpen);
+  panel.addEventListener("ordax:quick-panel-close", stopPolling);
 
   const unsubscribeLocalization = localization.subscribe(() => {
     rerenderPresentation();
@@ -143,12 +169,14 @@ export function mountBatteryQuickPanel(root, powerStatus, surfaceRuntime) {
     refresh,
     destroy() {
       destroyed = true;
+      stopPolling();
       unsubscribeLocalization();
       unsubscribePreferences();
       lastSnapshot = null;
       lastSuccessAt = null;
       delete panel.dataset.powerObservation;
       panel.removeEventListener("ordax:quick-panel-open", onOpen);
+      panel.removeEventListener("ordax:quick-panel-close", stopPolling);
     },
   });
 }

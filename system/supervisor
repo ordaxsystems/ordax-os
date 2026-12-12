@@ -467,6 +467,28 @@ note_remote_check_result() {
     return 0
 }
 
+# Poll wait, sliced at 1s: a manual check request breaks the backoff
+# within a second, and the guardian heartbeat is republished every 15s.
+# The backoff caps at 300s while the guardian restarts a supervisor whose
+# heartbeat is older than its stale budget (60-120s), so one long sleep
+# would get this process killed mid-backoff and lose the failure streak
+# (and the manual request would wait out a supervisor restart).
+wait_poll_interval() {
+    poll_interval=$1
+    poll_waited=0
+    while [ "$poll_waited" -lt "$poll_interval" ]; do
+        if [ -n "$MANUAL_CHECK_ACTION" ] && [ -f "$MANUAL_CHECK_REQUEST" ]; then
+            break
+        fi
+        /bin/busybox sleep 1
+        poll_waited=$((poll_waited + 1))
+        if [ $((poll_waited % 15)) -eq 0 ]; then
+            supervisor_heartbeat || return 1
+        fi
+    done
+    return 0
+}
+
 record_fetch_failure() {
     fetch_target=$1
     fetch_started=$2
@@ -3529,17 +3551,8 @@ while :; do
     # The same queue wakes the Supervisor for DEV Git and Portable releases.
     # Consecutive ls-remote failures stretch this wait (15-300s backoff);
     # a manual check request breaks it within a second, backoff or not.
-    poll_interval=$(remote_poll_interval_seconds)
-    if [ -n "$MANUAL_CHECK_ACTION" ]; then
-        poll_waited=0
-        while [ "$poll_waited" -lt "$poll_interval" ]; do
-            [ -f "$MANUAL_CHECK_REQUEST" ] && break
-            /bin/busybox sleep 1
-            poll_waited=$((poll_waited + 1))
-        done
-    else
-        /bin/busybox sleep "$poll_interval"
-    fi
+    wait_poll_interval "$(remote_poll_interval_seconds)" ||
+        fail_closed "supervisor liveness checkpoint could not be published"
     OWNER_MANUAL_CHECK=0
     if [ -n "$MANUAL_CHECK_ACTION" ] && [ -f "$MANUAL_CHECK_REQUEST" ]; then
         if [ ! -L "$MANUAL_CHECK_REQUEST" ] &&

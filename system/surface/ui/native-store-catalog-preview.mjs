@@ -5,11 +5,11 @@ import { projectStoreCatalogPreview, storeEntryVisualState } from "./store-entry
 // Read-only projection of the exact Store catalog already mounted by the OS.
 // A catalog entry is never a launch grant; Native app activation remains owned
 // by the host's separately verified installed-app runtime and authorization.
-export function projectNativeStorePreview(snapshot, limit = 6) {
-  return projectStoreCatalogPreview(validateAppStoreCatalogSnapshot(snapshot), limit);
+export function projectNativeStorePreview(snapshot, limit = 6, locale = "pt-BR") {
+  return projectStoreCatalogPreview(validateAppStoreCatalogSnapshot(snapshot), limit, locale);
 }
 
-function renderPreview(slot, catalog, t) {
+function renderPreview(slot, catalog, t, locale) {
   if (!slot) return;
   const doc = slot.ownerDocument;
   const home = slot.dataset.nativeStoreCatalogPreview === "home";
@@ -20,7 +20,7 @@ function renderPreview(slot, catalog, t) {
   sectionTitle.textContent = t("store.presentation.official");
   slot.append(sectionTitle);
   let result;
-  try { result = projectNativeStorePreview(catalog.getSnapshot(), limit); }
+  try { result = projectNativeStorePreview(catalog.getSnapshot(), limit, locale); }
   catch { result = { state: "unavailable", entries: [], total: 0 }; }
   slot.dataset.catalogState = result.state;
   if (result.state !== "ready") {
@@ -83,7 +83,7 @@ export function mountNativeStoreCatalogPreview(root, catalogPort, surfaceLifecyc
   const lifecycle = assertSurfaceRenderLifecycle(surfaceLifecycle);
   const slots = [...root.querySelectorAll("[data-native-store-catalog-preview]")];
   const render = () => {
-    for (const slot of slots) renderPreview(slot, catalog, lifecycle.localization.translate);
+    for (const slot of slots) renderPreview(slot, catalog, lifecycle.localization.translate, lifecycle.localization.getLocale());
   };
   const unsubscribeCatalog = catalog.subscribe(render);
   const unsubscribeLocale = lifecycle.localization.subscribe(render);

@@ -1,4 +1,6 @@
 import { useStoreCatalog } from './catalog-context';
+import { useWebPreferences } from '../central/preferences-context';
+import { REGIONAL_LOCALE_PREFERENCE_ID } from '../../../../services/preferences/regional.mjs';
 import { useWebAccount } from '../central/account-context';
 import { storeAppStatusLabel } from './app-status-labels';
 import { projectStoreCatalogPreview, storeEntryVisualState } from '../../../ui/store-entry-presentation.mjs';
@@ -7,6 +9,8 @@ import { projectStoreCatalogPreview, storeEntryVisualState } from '../../../ui/s
 // register an executable app, grant permissions, or issue lifecycle requests.
 export function StoreCatalogSummary({ limit = 6 }: { limit?: number }) {
   const snapshot = useStoreCatalog();
+  const { snapshot: preferences } = useWebPreferences();
+  const locale = String(preferences[REGIONAL_LOCALE_PREFERENCE_ID] ?? 'pt-BR');
   const { identity, offline } = useWebAccount();
   // The catalog is an OS-owned read-only port, not an authentication grant.
   // Never retain its rendered rows after this Web session loses authority.
@@ -22,7 +26,7 @@ export function StoreCatalogSummary({ limit = 6 }: { limit?: number }) {
   if (snapshot.entries.length === 0) {
     return <p className="service-state" role="status">Nenhum aplicativo consta do catálogo oficial nesta sessão.</p>;
   }
-  const preview = projectStoreCatalogPreview(snapshot, limit);
+  const preview = projectStoreCatalogPreview(snapshot, limit, locale);
   return <div className="ordax-web-catalog-summary" aria-label="Estado verificado dos aplicativos">
     <ul className="ordax-web-catalog-list">
       {preview.entries.map((entry: typeof snapshot.entries[number]) => {

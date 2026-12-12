@@ -131,7 +131,7 @@ function assertDiagnosticReviewController(controller) {
 }
 
 function displayLocale(localization) {
-  return localization.getLocale() === "en-US" ? "en-US" : "pt-BR";
+  return localization.getLocale();
 }
 
 function formatTimestamp(value, localization, timeZone) {

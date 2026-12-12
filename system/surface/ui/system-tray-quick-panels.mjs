@@ -73,7 +73,12 @@ export function mountSystemTrayQuickPanels(root) {
     const trigger = event.target.closest("[data-quick-panel-toggle]");
     if (trigger && root.contains(trigger)) {
       event.preventDefault();
-      event.stopPropagation();
+      // Do not stop propagation: the trigger click is also the outside
+      // click that dismisses every other transient layer (launcher,
+      // navigation, area menu, power menu, Space switcher). Swallowing
+      // it left those layers open — the power menu, appended after the
+      // quick-panel layer at the same z-index, even painted above the
+      // panel that had just taken focus, confirmation still armed.
       open(trigger.dataset.quickPanelToggle, trigger);
       return;
     }

@@ -19,11 +19,30 @@ function nativeNetworkFailure(reason) {
   return error;
 }
 
-async function readNetworkToken(windowRef) {
+// Every request is deadline-bounded: a wedged host fetch must reject so
+// callers clear their pending/connecting state instead of disabling the
+// network controls forever. Budgets sit above the host's own timeouts
+// (scan 20s, other broker actions 12s, connect answers immediately).
+const REQUEST_TIMEOUT_MS = Object.freeze({
+  status: 8000, scan: 25000, connect: 15000, reconnect: 15000,
+  disconnect: 18000, forget: 18000,
+});
+
+function withDeadline(promise, timeoutMs, reason) {
+  let timer = null;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(nativeNetworkFailure(reason)), timeoutMs);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
+async function readNetworkToken(windowRef, timeoutMs = REQUEST_TIMEOUT_MS.status) {
   let response;
   try {
-    response = await readNativeSession(windowRef);
-  } catch {
+    response = await withDeadline(
+      readNativeSession(windowRef), timeoutMs, "network-broker-timeout");
+  } catch (error) {
+    if (error?.networkReason === "network-broker-timeout") throw error;
     throw nativeNetworkFailure("network-session-unavailable");
   }
   if (!response.ok || typeof response.payload?.networkToken !== "string"
@@ -33,24 +52,46 @@ async function readNetworkToken(windowRef) {
   return response.payload.networkToken;
 }
 
-async function fetchNetwork(windowRef, options) {
+async function fetchNetwork(windowRef, options, timeoutMs) {
+  const controller = typeof AbortController === "function"
+    ? new AbortController() : null;
+  if (controller) options.signal = controller.signal;
   try {
-    return await windowRef.fetch(NETWORK_ENDPOINT, options);
-  } catch {
+    // Race as well as abort: a fetch that ignores the signal must not
+    // keep the caller's pending state alive past the deadline. The
+    // possibly-accepted POST is never replayed after a timeout.
+    return await withDeadline(
+      windowRef.fetch(NETWORK_ENDPOINT, options),
+      timeoutMs, "network-broker-timeout",
+    ).catch((error) => {
+      if (error?.networkReason === "network-broker-timeout") {
+        controller?.abort();
+      }
+      throw error;
+    });
+  } catch (error) {
+    if (error?.networkReason === "network-broker-timeout") throw error;
     // A failed localhost transport cannot be interpreted as wrong Wi-Fi credentials.
     // Never replay a possibly accepted POST after a transport failure.
     throw nativeNetworkFailure("network-host-unreachable");
   }
 }
 
-export async function createNativeNetworkManagement(windowRef = globalThis.window) {
+export async function createNativeNetworkManagement(
+  windowRef = globalThis.window, { timeoutMs = null } = {},
+) {
   if (!windowRef || typeof windowRef.fetch !== "function") {
     throw new TypeError("Native network management adapter requires window.fetch");
   }
+  if (timeoutMs !== null && (!Number.isFinite(timeoutMs) || timeoutMs <= 0)) {
+    throw new TypeError("Native network management timeout must be positive");
+  }
+  const budgetFor = (action) => timeoutMs ?? REQUEST_TIMEOUT_MS[action ?? "status"];
 
-  let token = await readNetworkToken(windowRef);
+  let token = await readNetworkToken(windowRef, budgetFor("status"));
 
   const request = async (method, action = null, payload = {}) => {
+    const budget = budgetFor(action);
     const options = {
       method,
       cache: "no-store",
@@ -61,17 +102,17 @@ export async function createNativeNetworkManagement(windowRef = globalThis.windo
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify({ action, ...payload });
     }
-    let response = await fetchNetwork(windowRef, options);
+    let response = await fetchNetwork(windowRef, options, budget);
     if (response.status === 403) {
       // The Native host can restart while First Run remains open, rotating
       // its independent network grant. 403 occurs before any Wi-Fi action;
       // retry only when an authenticated session supplies a DIFFERENT token.
       // Do not repeat an action that reached the broker (409/503/timeout).
-      const refreshedToken = await readNetworkToken(windowRef);
+      const refreshedToken = await readNetworkToken(windowRef, budget);
       if (refreshedToken !== token) {
         token = refreshedToken;
         options.headers[TOKEN_HEADER] = token;
-        response = await fetchNetwork(windowRef, options);
+        response = await fetchNetwork(windowRef, options, budget);
       }
     }
     if (!response.ok) {
@@ -81,7 +122,7 @@ export async function createNativeNetworkManagement(windowRef = globalThis.windo
           (method === "POST" || response.status === 503)) {
         // Only allowlisted, non-secret reason codes cross the Native boundary.
         try {
-          const body = await response.json();
+          const body = await withDeadline(response.json(), budget, "network-broker-timeout");
           if (["authentication-failed", "dhcp-failed", "supplicant-start-failed",
                "network-owner-unavailable", "dhcp-runtime-unavailable",
                "scan-failed", "connect-failed", "reconnect-failed",
@@ -115,8 +156,10 @@ export async function createNativeNetworkManagement(windowRef = globalThis.windo
     // A successful native operation may still return an unreadable snapshot.
     // Report missing confirmation separately; never replay a connection POST.
     try {
-      return validateNetworkManagementSnapshot(await response.json());
-    } catch {
+      return validateNetworkManagementSnapshot(
+        await withDeadline(response.json(), budget, "network-broker-timeout"));
+    } catch (error) {
+      if (error?.networkReason === "network-broker-timeout") throw error;
       throw nativeNetworkFailure("network-snapshot-invalid");
     }
   };
@@ -160,10 +203,10 @@ export async function createNativeNetworkManagement(windowRef = globalThis.windo
     // keep the same port and let the next status()/scan() observe the
     // adapter or broker that appears later. Never invent success or
     // replay a POST; unverified failures still fail closed.
-    if (error?.status !== 503 || ![
+    if (!((error?.status === 503 || error?.networkReason === "network-broker-timeout") && [
       "network-broker-timeout", "network-broker-unavailable",
       "no-wifi-interface",
-    ].includes(error?.networkReason)) {
+    ].includes(error?.networkReason))) {
       throw error;
     }
   }

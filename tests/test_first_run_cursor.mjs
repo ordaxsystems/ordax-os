@@ -43,6 +43,19 @@ test("native cursor adapter uses single-owner same-origin bounded JSON", async (
   });
 });
 
+test("legacy or corrupt cursor payload resumes at welcome and keeps saving", async () => {
+  let state = { schema: FIRST_RUN_CURSOR_SCHEMA, step: "ready" };
+  const cursor = await createNativeFirstRunCursor({
+    async fetch(url, options) {
+      if (options.method === "POST") state = JSON.parse(options.body);
+      return { ok: true, async json() { return state; } };
+    },
+  });
+  assert.equal(cursor.load().step, "welcome");
+  assert.equal((await cursor.save("network")).step, "network");
+  assert.deepEqual(state, { schema: FIRST_RUN_CURSOR_SCHEMA, step: "network" });
+});
+
 test("optional Native First Run cursor bootstrap GET can be cancelled without changing durable writes", async () => {
   const controller = new AbortController();
   let initialRead = null;
@@ -66,6 +79,7 @@ test("native First Run retains independent cursor and durable completion contrac
   const contract = JSON.parse(await readFile(new URL("../docs/contracts/first-run.json", import.meta.url), "utf8"));
   assert.equal(contract.resume_cursor.resume_later_steps_at_account, true);
   assert.equal(contract.resume_cursor.native_read_deadline_ms, 5000);
+  assert.equal(contract.resume_cursor.saves_serialized_by_port_owner, true);
   assert.equal(contract.resume_cursor.completion_receipt_unchanged, true);
   assert.match(native, /const firstRunOptionalReadSignal = AbortSignal\.timeout\(5000\)/);
   assert.match(native, /createNativeFirstRunCursor\(window, \{ signal: firstRunOptionalReadSignal \}\)/);
@@ -77,4 +91,32 @@ test("bounded resume indices derive from the canonical Native journey", () => {
     assert.equal(getFirstRunStepIndex(step), index);
   }
   assert.throws(() => getFirstRunStepIndex("unknown"), /Unknown first-run step/);
+});
+
+test("cursor saves are serialized so a held older write cannot overwrite a newer step", async () => {
+  let state = { schema: FIRST_RUN_CURSOR_SCHEMA, step: "welcome" };
+  const posts = [];
+  let releaseFirst;
+  const firstHeld = new Promise((resolve) => { releaseFirst = resolve; });
+  let postCount = 0;
+  const windowRef = { async fetch(url, options) {
+    if (options.method === "GET") return { ok: true, async json() { return state; } };
+    postCount += 1;
+    const body = JSON.parse(options.body);
+    posts.push(body.step);
+    if (postCount === 1) await firstHeld;
+    state = body;
+    return { ok: true, async json() { return state; } };
+  } };
+  const cursor = await createNativeFirstRunCursor(windowRef);
+  const older = cursor.save("network");
+  const newer = cursor.save("account");
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The newer write has not started while the older POST is held.
+  assert.deepEqual(posts, ["network"]);
+  releaseFirst();
+  await Promise.all([older, newer]);
+  assert.deepEqual(posts, ["network", "account"]);
+  assert.equal(state.step, "account");
+  assert.equal(cursor.load().step, "account");
 });

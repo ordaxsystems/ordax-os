@@ -477,6 +477,62 @@ for (const locale of SURFACE_COMPLETE_LOCALES) {
   });
 }
 
+test("missing locale table falls back by language, then to source text", () => {
+  // Exact tables win, in any case/separator spelling.
+  assert.equal(translateSurfaceMessage("en-US", "shell.home.title"), "Overview");
+  assert.equal(translateSurfaceMessage("EN-US", "shell.home.title"), "Overview");
+  assert.equal(translateSurfaceMessage("en_US", "shell.home.title"), "Overview");
+  // Language-only and regional variants resolve to that language's
+  // table instead of silently rendering the Portuguese source.
+  assert.equal(translateSurfaceMessage("en", "shell.home.title"), "Overview");
+  assert.equal(translateSurfaceMessage("en-GB", "shell.home.title"), "Overview");
+  assert.equal(translateSurfaceMessage("es", "shell.home.title"), "Vista general");
+  assert.equal(translateSurfaceMessage("es-MX", "shell.home.title"), "Vista general");
+  assert.equal(translateSurfaceMessage("de-AT", "shell.home.title"),
+    translateSurfaceMessage("de-DE", "shell.home.title"));
+  assert.equal(translateSurfaceMessage("fr-CA", "shell.home.title"),
+    translateSurfaceMessage("fr-FR", "shell.home.title"));
+  assert.equal(translateSurfaceMessage("pt", "shell.home.title"), "Visão geral");
+  assert.equal(translateSurfaceMessage("pt-PT", "shell.home.title"), "Visão geral");
+  // A locale with no table at all (or none given) falls back to the
+  // source text for a known id: never blank, never the raw id.
+  for (const locale of ["xx-YY", "ja-JP", "", undefined, null]) {
+    assert.equal(
+      translateSurfaceMessage(locale, "shell.home.title"),
+      "Visão geral",
+      `${String(locale)} falls back to source`,
+    );
+  }
+  // Interpolation still applies on the fallback path.
+  assert.equal(
+    translateSurfaceMessage("ja-JP", "surface.window.close", { app: "Files" }),
+    translateSurfaceMessage("pt-BR", "surface.window.close", { app: "Files" }),
+  );
+});
+
+test("plural one/many copy renders 0, 1 and 2 correctly in every locale", () => {
+  const expected = {
+    "pt-BR": ["0 notificações não lidas", "1 notificação não lida", "2 notificações não lidas"],
+    "en-US": ["0 unread notifications", "1 unread notification", "2 unread notifications"],
+    "es-ES": ["0 notificaciones sin leer", "1 notificación sin leer", "2 notificaciones sin leer"],
+    "de-DE": ["0 ungelesene Benachrichtigungen", "1 ungelesene Benachrichtigung", "2 ungelesene Benachrichtigungen"],
+    "fr-FR": ["0 notifications non lues", "1 notification non lue", "2 notifications non lues"],
+  };
+  for (const [locale, copy] of Object.entries(expected)) {
+    // Selectors pick .one only for exactly 1 (its copy hardcodes "1");
+    // 0 and 2 render through .many with the real count interpolated.
+    assert.equal(
+      translateSurfaceMessage(locale, "home.pending.notifications.title.many", { count: 0 }),
+      copy[0], `${locale} count 0`);
+    assert.equal(
+      translateSurfaceMessage(locale, "home.pending.notifications.title.one"),
+      copy[1], `${locale} count 1`);
+    assert.equal(
+      translateSurfaceMessage(locale, "home.pending.notifications.title.many", { count: 2 }),
+      copy[2], `${locale} count 2`);
+  }
+});
+
 test("unknown Surface message ids fail closed", () => {
   const localization = createSurfaceLocalization(preferenceRuntime("en-US"));
   assert.throws(

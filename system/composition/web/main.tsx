@@ -1,5 +1,5 @@
 import { ProfileCatalogProvider } from '../../surface/workspace/components/central/profile-catalog-context';
-import { Component, useEffect, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { Toaster } from 'sonner';
@@ -8,6 +8,7 @@ import { createUnavailableWebIntelligencePort } from '../../adapters/web/intelli
 import { StoreCatalogProvider } from '../../surface/workspace/components/store/catalog-context';
 import { IntelligenceClientProvider } from '../../surface/workspace/components/intelligence/client-context';
 import { Central } from '../../surface/workspace/components/central/central';
+import { SurfaceErrorBoundary } from '../../surface/workspace/components/central/error-boundary';
 import { WebAccountProvider, useWebAccount } from '../../surface/workspace/components/central/account-context';
 import { createWebAccountSession } from './account-session.mjs';
 import { createWebEntryLifecycle, isLocalWebLayoutPreview, WEB_LOGIN_PATH } from './auth-entry-gate.mjs';
@@ -68,11 +69,22 @@ const onPageHide = (event: PageTransitionEvent) => { if (!event.persisted) dispo
 window.addEventListener('pagehide', onPageHide);
 // Hot replacement owns a single React root and tears it down before consumed ports.
 import.meta.hot?.dispose(() => { reactRoot?.unmount(); window.removeEventListener('pagehide', onPageHide); disposeServices(); });
-class WorkspaceBoundary extends Component<{children: ReactNode}, {failed: boolean}> {
-  state = {failed: false};
-  static getDerivedStateFromError() { return {failed:true}; }
-  componentDidCatch() { boot.fail(text('surface.boot.failed')); }
-  render() { return this.state.failed ? <p role="alert">{text('surface.boot.failed')}</p> : this.props.children; }
+// Last-resort boundary: region boundaries inside Central isolate shell
+// failures first. If a provider/router still throws, presenting the recovery
+// fallback ends the boot phase (boot.ready hides the loading overlay that
+// would otherwise cover it) and retry remounts the workspace in place;
+// reload stays available for cached-resource failures, with the draft warning.
+function WorkspaceBoundary({children}: {children: ReactNode}) {
+  return <SurfaceErrorBoundary label="a interface"
+    onError={() => { boot.ready(); }}
+    fallback={(_error, retry) => <div role="alert">
+      <p>{text('surface.boot.failed')}</p>
+      <p>Tentar novamente reinicia a interface sem recarregar a página. Recarregar pode perder rascunhos não salvos.</p>
+      <button type="button" onClick={retry}>Tentar novamente</button>
+      <button type="button" onClick={() => window.location.reload()}>Recarregar página</button>
+    </div>}>
+    {children}
+  </SurfaceErrorBoundary>;
 }
 function SessionWorkspace() {
   const { identity } = useWebAccount();

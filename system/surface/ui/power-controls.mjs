@@ -221,13 +221,29 @@ export function mountPowerControls(root, powerActions = null, surfaceLifecycle =
       });
   };
 
+  // One dismissal path for toggle, outside click and Escape. Hiding the
+  // overlay while keyboard focus sits on an action inside it drops focus
+  // to <body>; return it to the toggle that owns the panel. Focus already
+  // moved to another control (outside click on a focusable) is left alone.
+  const closeMenu = ({ restoreFocus = false } = {}) => {
+    if (!open) return;
+    const focusInside = overlay.contains(documentObject.activeElement);
+    open = false;
+    confirming = null;
+    messageId = null;
+    render();
+    if ((restoreFocus || focusInside) && !toggle.hidden && !toggle.disabled) {
+      toggle.focus({ preventScroll: true });
+    }
+  };
+
   const onToggle = () => {
     if (pending !== null || availableActions().length === 0) return;
-    open = !open;
-    if (!open) {
-      confirming = null;
-      messageId = null;
+    if (open) {
+      closeMenu();
+      return;
     }
+    open = true;
     render();
   };
 
@@ -242,25 +258,30 @@ export function mountPowerControls(root, powerActions = null, surfaceLifecycle =
       return;
     }
     if (open && !event.target.closest("[data-power-menu]")) {
-      open = false;
-      confirming = null;
-      messageId = null;
-      render();
+      // An armed destructive confirmation (or an action already in flight)
+      // is a modal decision: an outside click must not dismiss it or
+      // silently disarm it. Explicit paths remain: toggle, Escape, or
+      // confirming the action itself.
+      if (confirming !== null || pending !== null) return;
+      closeMenu();
     }
   };
 
   const onRootKeyDown = (event) => {
-    if (event.key === "Escape" && open && pending === null) {
-      open = false;
-      confirming = null;
-      messageId = null;
-      render();
-      toggle.focus();
-    }
+    if (event.key !== "Escape" || !open || pending !== null) return;
+    // Escape closes only the top layer. This menu owns the key only when
+    // focus/target is inside it (or on its toggle); when another overlay
+    // above it has focus, that layer's Escape must not close power too.
+    // Capture phase + stopPropagation keep the same Escape from also
+    // reaching the bubble-phase launcher/navigation handlers on root.
+    if (!overlay.contains(event.target) && !toggle.contains(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu({ restoreFocus: true });
   };
 
   root.addEventListener("click", onRootClick);
-  root.addEventListener("keydown", onRootKeyDown);
+  root.addEventListener("keydown", onRootKeyDown, true);
   const unsubscribe = port.subscribe((nextSnapshot) => {
     if (destroyed) return;
     const focused = documentObject.activeElement;
@@ -313,7 +334,7 @@ export function mountPowerControls(root, powerActions = null, surfaceLifecycle =
       unsubscribePowerStatus?.();
       unsubscribe?.();
       root.removeEventListener("click", onRootClick);
-      root.removeEventListener("keydown", onRootKeyDown);
+      root.removeEventListener("keydown", onRootKeyDown, true);
       overlay.remove();
       toggle.remove();
     },

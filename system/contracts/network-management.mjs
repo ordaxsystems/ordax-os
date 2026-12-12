@@ -12,6 +12,10 @@ const LINK_STATES = new Set([
   "network-broker-timeout", "network-broker-unavailable",
   "network-owner-unavailable", "supplicant-start-failed",
   "saved-network-unavailable", "credential-save-failed",
+  // Host async-connect failure reasons: omitting them made every status
+  // poll throw snapshot-invalid, so the UI pending/connecting state
+  // could never observe the failure and clear.
+  "dhcp-runtime-unavailable", "network-native-failure",
 ]);
 const WPA_STATES = new Set([
   "COMPLETED", "4WAY_HANDSHAKE", "GROUP_HANDSHAKE", "AUTHENTICATING",
@@ -109,8 +113,9 @@ export function validateNetworkManagementSnapshot(value) {
       wifiInterface: null, currentSsid: null, savedSsid: null,
       networks: Object.freeze([]), unavailableReason: "no-wlan-interface",
       linkState: validateLinkState(value.linkState),
-      ipAddress: optionalAddress(value.ipAddress, "ipAddress", IPV4_RE, 15),
-      ipv6Address: optionalAddress(value.ipv6Address, "ipv6Address", IPV6_RE, 45),
+      // No adapter: any address in the envelope is stale by definition.
+      ipAddress: null,
+      ipv6Address: null,
     });
   }
   if (typeof value.wifiInterface !== "string" || !INTERFACE_RE.test(value.wifiInterface) ||
@@ -120,19 +125,39 @@ export function validateNetworkManagementSnapshot(value) {
   if (!Array.isArray(value.networks) || value.networks.length > MAX_NETWORKS) {
     throw new TypeError("Network management networks must be a bounded array");
   }
-  const networks = value.networks.map(validateNetwork);
+  let networks = value.networks.map(validateNetwork);
   const names = new Set(networks.map((entry) => entry.ssid));
   if (names.size !== networks.length) {
     throw new TypeError("Network management SSIDs must be unique");
   }
+  const currentSsid = optionalSsid(value.currentSsid ?? null, "currentSsid");
+  let linkState = validateLinkState(value.linkState);
+  let ipAddress = optionalAddress(value.ipAddress, "ipAddress", IPV4_RE, 15);
+  let ipv6Address = optionalAddress(value.ipv6Address, "ipv6Address", IPV6_RE, 45);
+  // Reconcile internally inconsistent (stale) snapshots instead of
+  // advertising them: carrier loss can clear currentSsid/IP in the host
+  // while the broker link-state file still says connected/COMPLETED,
+  // and a DHCP failure must not keep presenting the previous lease.
+  if (linkState?.state === "connected" && currentSsid === null) {
+    linkState = Object.freeze({
+      ...linkState, state: "disconnected", wpaState: "DISCONNECTED",
+    });
+    ipAddress = null;
+    ipv6Address = null;
+    networks = networks.map((entry) => entry.connected
+      ? Object.freeze({ ...entry, connected: false }) : entry);
+  } else if (linkState?.state === "dhcp-failed") {
+    ipAddress = null;
+    ipv6Address = null;
+  }
   return Object.freeze({
     wifiInterface: value.wifiInterface,
-    currentSsid: optionalSsid(value.currentSsid ?? null, "currentSsid"),
+    currentSsid,
     savedSsid: optionalSsid(value.savedSsid ?? null, "savedSsid"),
     networks: Object.freeze(networks),
-    linkState: validateLinkState(value.linkState),
-    ipAddress: optionalAddress(value.ipAddress, "ipAddress", IPV4_RE, 15),
-    ipv6Address: optionalAddress(value.ipv6Address, "ipv6Address", IPV6_RE, 45),
+    linkState,
+    ipAddress,
+    ipv6Address,
   });
 }
 

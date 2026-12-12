@@ -207,6 +207,10 @@ KEYBOARD_LAYOUT_FILE = "/var/lib/ordax/keyboard-layout"
 FIRST_RUN_FILE = "/var/lib/ordax/first-run.json"
 FIRST_RUN_CURSOR_FILE = "/var/lib/ordax/first-run-cursor.json"
 FIRST_RUN_CURSOR_STEPS = frozenset(("welcome", "regional", "network", "security", "account"))
+# Later/legacy steps a previous journey may have checkpointed. They are
+# never writable, but reading one resumes at account (the contract's
+# safeFirstRunResumeStep rule) instead of discarding progress to welcome.
+FIRST_RUN_CURSOR_LATER_STEPS = frozenset(("spaces", "aura", "ready", "privacy", "name"))
 # Threaded native host: serialize OOBE completion checks with persistent writes.
 _FIRST_RUN_WRITE_LOCK = threading.Lock()
 DEVICE_PROFILE_FILE = "/var/lib/ordax/device-profile.json"
@@ -306,13 +310,28 @@ MAX_RELEASE_HISTORY_ENTRIES = 80
 MAX_APPLICATION_HISTORY_ENTRIES = 200
 STANDARD_USER_DIRECTORIES = ("Documentos", "Imagens", "Downloads")
 PREFERENCE_ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$")
-FIRST_RUN_TIME_ZONES = frozenset((
-    "America/Bahia",
-    "America/Sao_Paulo",
-    "America/Manaus",
-    "America/Rio_Branco",
-    "America/Noronha",
-))
+def _first_run_time_zones() -> frozenset:
+    # Mirror of the JS single source (Intl.supportedValuesOf("timeZone")
+    # plus UTC): the platform IANA database, never a hardcoded subset.
+    # The Brazilian zones and UTC stay valid even without tzdata.
+    zones = {
+        "America/Bahia",
+        "America/Sao_Paulo",
+        "America/Manaus",
+        "America/Rio_Branco",
+        "America/Noronha",
+        "UTC",
+    }
+    try:
+        from zoneinfo import available_timezones
+
+        zones.update(available_timezones())
+    except Exception:
+        pass
+    return frozenset(zones)
+
+
+FIRST_RUN_TIME_ZONES = _first_run_time_zones()
 FIRST_RUN_ACCOUNT_MODES = frozenset(("local-only", "identity"))
 FIRST_RUN_LOCALES = frozenset(("pt-BR", "en-US", "es-ES", "de-DE", "fr-FR"))
 KEYBOARD_LAYOUT_IDS = ("br-abnt2", "us")
@@ -1316,7 +1335,16 @@ def read_first_run_cursor() -> dict:
             payload = json.load(handle)
     except (FileNotFoundError, OSError, UnicodeError, json.JSONDecodeError):
         return fallback
-    return payload if valid_first_run_cursor(payload) else fallback
+    if valid_first_run_cursor(payload):
+        return payload
+    if (
+        isinstance(payload, dict)
+        and set(payload) == {"schema", "step"}
+        and payload["schema"] == "ordax.first-run-cursor/1"
+        and payload["step"] in FIRST_RUN_CURSOR_LATER_STEPS
+    ):
+        return {"schema": "ordax.first-run-cursor/1", "step": "account"}
+    return fallback
 
 
 def write_first_run_cursor(value: dict) -> None:
@@ -2635,6 +2663,12 @@ def build_network_management_snapshot(paths: dict[str, str], wifi_interface: str
         raise ValueError("invalid network broker output") from exc
 
     ip_address, ipv6_address = interface_addresses(wifi_interface)
+    link_state = read_network_link_state(paths)
+    if link_state and link_state.get("state") == "dhcp-failed":
+        # DHCP failed: any address still on the interface is the
+        # previous lease, not a confirmed current one.
+        ip_address = None
+        ipv6_address = None
     current_ssid = parse_iw_link(link_text)
     saved_ssid = None
     for line in saved_text.splitlines()[:1]:
@@ -2649,7 +2683,7 @@ def build_network_management_snapshot(paths: dict[str, str], wifi_interface: str
             saved_ssid=saved_ssid,
         ),
         # Auth failure must be visible with an action, not silence.
-        "linkState": read_network_link_state(paths),
+        "linkState": link_state,
         "ipAddress": ip_address,
         "ipv6Address": ipv6_address,
     }
@@ -2672,12 +2706,20 @@ def read_network_management_snapshot(paths: dict[str, str]) -> dict:
         return build_network_management_snapshot(paths, "")
     snapshot = build_network_management_snapshot(paths, wifi["name"])
     if wifi.get("state") == "disconnected":
-        # Carrier down wins over a stale link capture.
+        # Carrier down wins over a stale link capture, including the
+        # broker link-state file still claiming connected/COMPLETED.
         snapshot["currentSsid"] = None
         snapshot["ipAddress"] = None
         snapshot["ipv6Address"] = None
         for entry in snapshot["networks"]:
             entry["connected"] = False
+        link_state = snapshot.get("linkState")
+        if link_state and link_state.get("state") in {"connected", "connecting"}:
+            snapshot["linkState"] = {
+                **link_state,
+                "state": "disconnected",
+                "wpaState": "DISCONNECTED",
+            }
     return snapshot
 
 
@@ -4680,12 +4722,32 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             with self.server.network_action_state_lock:
                 action_state = dict(self.server.network_action_state)
+                # A wedged/expired pending state and a failure that a
+                # later recovery already superseded must not mask the
+                # live snapshot forever.
+                age = time.monotonic() - float(action_state.get("since") or 0)
+                recovered = (
+                    action_state.get("state") == "failed"
+                    and snapshot.get("currentSsid")
+                    and (snapshot.get("linkState") or {}).get("state") == "connected"
+                )
+                if recovered or (
+                    action_state.get("state") in {"connecting", "failed"}
+                    and action_state.get("since") is not None and age > 55
+                ):
+                    self.server.network_action_state = {
+                        "state": "idle", "action": None, "reason": None,
+                    }
+                    action_state = dict(self.server.network_action_state)
             if action_state.get("state") in {"connecting", "failed"}:
                 snapshot["linkState"] = {
                     "state": "connecting" if action_state["state"] == "connecting"
                     else (action_state.get("reason") or "connect-failed"),
                     "authFailures": (snapshot.get("linkState") or {}).get("authFailures", 0),
                     "wpaState": (snapshot.get("linkState") or {}).get("wpaState"),
+                    # Refresh must not drop the rfkill alert.
+                    "rfkillBlocked": bool(
+                        (snapshot.get("linkState") or {}).get("rfkillBlocked")),
                 }
             self._write_json(200, snapshot)
             return
@@ -5995,9 +6057,14 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 # lock-free status. Only one mutating action at a time.
                 with self.server.network_action_state_lock:
                     already = self.server.network_action_state.get("state") == "connecting"
+                    generation = int(
+                        self.server.network_action_state.get("generation") or 0)
                     if not already:
+                        generation += 1
                         self.server.network_action_state = {
-                            "state": "connecting", "action": action, "reason": None,
+                            "state": "connecting", "action": action,
+                            "reason": None, "since": time.monotonic(),
+                            "generation": generation,
                         }
                 if not already:
                     server = self.server
@@ -6026,11 +6093,17 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                             print(f"ordax-native-host: async network action failed: {type(exc).__name__}", file=sys.stderr, flush=True)
                             reason = "network-native-failure"
                         with server.network_action_state_lock:
-                            server.network_action_state = {
-                                "state": "failed" if reason else "idle",
-                                "action": action,
-                                "reason": reason,
-                            }
+                            # A late timeout/finish of an older attempt
+                            # must not clear a newer pending connect.
+                            if int(server.network_action_state.get(
+                                    "generation") or 0) == generation:
+                                server.network_action_state = {
+                                    "state": "failed" if reason else "idle",
+                                    "action": action,
+                                    "reason": reason,
+                                    "since": time.monotonic(),
+                                    "generation": generation,
+                                }
 
                     threading.Thread(
                         target=_finish_connect, name="ordax-network-connect", daemon=True,
@@ -6044,7 +6117,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         "unavailableReason": "no-wlan-interface",
                     }
                 snapshot["linkState"] = {
-                    "state": "connecting", "authFailures": 0, "wpaState": None,
+                    "state": "connecting",
+                    "authFailures": (snapshot.get("linkState") or {}).get(
+                        "authFailures", 0),
+                    "wpaState": (snapshot.get("linkState") or {}).get("wpaState"),
+                    "rfkillBlocked": bool(
+                        (snapshot.get("linkState") or {}).get("rfkillBlocked")),
                 }
                 self._write_json(200, snapshot)
                 return

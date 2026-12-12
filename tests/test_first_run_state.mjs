@@ -56,8 +56,14 @@ test("first-run accepts launch locales and rejects unsupported locale, timezone 
     () => completeFirstRunState({ locale: "it-IT", timeZone: "America/Bahia", accountMode: "local-only" }),
     TypeError,
   );
+  for (const timeZone of ["UTC", "Europe/London", "America/Bahia"]) {
+    assert.equal(
+      completeFirstRunState({ locale: "pt-BR", timeZone, accountMode: "local-only" }).timeZone,
+      timeZone,
+    );
+  }
   assert.throws(
-    () => completeFirstRunState({ locale: "pt-BR", timeZone: "Europe/London", accountMode: "local-only" }),
+    () => completeFirstRunState({ locale: "pt-BR", timeZone: "Mars/Olympus_Mons", accountMode: "local-only" }),
     TypeError,
   );
   assert.throws(
@@ -72,11 +78,14 @@ test("first-run accepts launch locales and rejects unsupported locale, timezone 
   );
 });
 
-test("public MVP locale selector is narrower than retained compatibility", () => {
-  assert.deepEqual([...FIRST_RUN_PUBLIC_MVP_LOCALES], ["pt-BR", "en-US"]);
+test("public MVP locale selector offers every complete locale", () => {
+  assert.deepEqual(
+    [...FIRST_RUN_PUBLIC_MVP_LOCALES],
+    ["pt-BR", "en-US", "es-ES", "de-DE", "fr-FR"],
+  );
   assert.deepEqual(
     REGIONAL_LOCALE_OPTIONS.map((entry) => entry.value),
-    ["pt-BR", "en-US"],
+    ["pt-BR", "en-US", "es-ES", "de-DE", "fr-FR"],
   );
   assert.deepEqual(
     [...FIRST_RUN_SUPPORTED_LOCALES],

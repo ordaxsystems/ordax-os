@@ -8,6 +8,7 @@ import { useWebPreferences } from './preferences-context';
 import { resolveRegionalTimeZone } from '../../../../services/preferences/regional.mjs';
 import { resolveHomeScene } from '../../../../services/surface/home-scene.mjs';
 import { translateSurfaceMessage, SURFACE_SOURCE_LOCALE } from '../../../../services/i18n/surface.mjs';
+import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
 
 type Props = {theme:'light'|'dark'; onOpen:(title:string)=>void; onExample:(title:string)=>void};
 const ecosystems = [{name:'Spaces',note:'Contextos diferentes. O mesmo fio.',icon:Layers3,target:'Espaços'},{name:'Dispositivos',note:'Cada tela pode fazer mais.',icon:Monitor,target:'Dispositivos'},{name:'Descobrir',note:'Novas peças para o seu mundo.',icon:ShoppingBag,target:'Loja'}];
@@ -34,7 +35,7 @@ function MeridianHomeContext({onOpen}:Props) {
   const date=new Intl.DateTimeFormat('pt-BR',{timeZone,weekday:'long',day:'numeric',month:'long'}).format(now);
   return <div className="meridian-home">
     <div className="meridian-page">
-      <section className="meridian-welcome"><div><p className="meridian-eyebrow"><time dateTime={now.toISOString()}>{date}</time><span>·</span>{authorized.activeSpace?.name??'Seu espaço'}</p><h1>{greeting}{identity.state==='signed-in'?', '+displayName:''}.</h1><p>{homeCopy('shell.home.tagline')}</p></div><HomeSpacePicker onManage={()=>onOpen('Espaços')}/></section>
+      <section className="meridian-welcome"><div><p className="meridian-eyebrow"><time dateTime={now.toISOString()}>{date}</time><span>·</span>{authorized.activeSpace?isolateDisplayText(authorized.activeSpace.name):'Seu espaço'}</p><h1>{greeting}{identity.state==='signed-in'?', '+isolateDisplayText(displayName):''}.</h1><p>{homeCopy('shell.home.tagline')}</p></div><HomeSpacePicker onManage={()=>onOpen('Espaços')}/></section>
       <div className="meridian-session-strip" aria-label="Estado da sessão"><span><Monitor size={15}/>Web · sessão do navegador</span><button onClick={()=>onOpen('Minha conta')}><ShieldCheck size={15}/>Conta · {sidebarAccount.status}</button><button onClick={()=>onOpen('Loja')}><ShoppingBag size={15}/>Loja e recursos</button><button className="meridian-integration-status" onClick={()=>onOpen('Configurações')}>Recursos pendentes · consultar Ajustes</button></div>
       <nav className="meridian-tabs" aria-label="Perspectivas da Central">{[{id:'day' as const,label:'Visão do dia'},{id:'work' as const,label:'Seu trabalho'},{id:'ecosystem' as const,label:'Ecossistema'}].map(item=><button key={item.id} aria-pressed={tab===item.id} onClick={()=>setTab(item.id)}>{item.label}</button>)}</nav>
       {tab==='ecosystem'?<section className="meridian-ecosystem"><div><p className="meridian-eyebrow">UM SISTEMA. MUITAS POSSIBILIDADES.</p><h2>O seu jeito de fazer,<br/>com as ferramentas certas.</h2><p>Cada Space reúne seu contexto e a composição profissional.<br/>Seus dispositivos completam a experiência.</p></div><div>{ecosystems.map(item=><button key={item.name} onClick={()=>onOpen(item.target)}><item.icon size={27}/><span><strong>{item.name}</strong><small>{item.note}</small></span><ArrowUpRight size={19}/></button>)}</div></section>:<div className="meridian-columns"><div>

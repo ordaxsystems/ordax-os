@@ -41,7 +41,7 @@ class PollBackoffTest(unittest.TestCase):
         )
 
     def test_poll_loop_and_failure_paths_use_backoff(self):
-        self.assertIn("poll_interval=$(remote_poll_interval_seconds)", WATCH)
+        self.assertIn('wait_poll_interval "$(remote_poll_interval_seconds)"', WATCH)
         self.assertEqual(WATCH.count("note_remote_check_result 1"), 2)
         self.assertEqual(WATCH.count("note_remote_check_result 0"), 1)
 

@@ -310,7 +310,8 @@
   display: block;
 }
 
-.ordax-settings-audio-select {
+.ordax-settings-audio-select,
+.ordax-settings-time-zone-select {
   width: 100%;
   min-height: 38px;
   padding: 7px 10px;

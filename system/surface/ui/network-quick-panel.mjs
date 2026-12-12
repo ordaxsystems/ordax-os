@@ -6,8 +6,12 @@ import {
   assertNetworkStatusPort,
   validateNetworkStatusSnapshot,
 } from "../../contracts/network-status.mjs";
+import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
+import { resolveRegionalTimeZone } from "../../services/preferences/regional.mjs";
 import {
+  isNetworkConnectTerminalFailure,
+  isNetworkConnectTimedOut,
   networkManagementActionMessageId,
   networkManagementFailureMessageId,
   runNetworkManagementAction,
@@ -55,6 +59,8 @@ export function mountNetworkQuickPanel(
     throw new TypeError("Network quick panel requires a Surface root Element");
   }
   const lifecycle = assertSurfaceRenderLifecycle(surfaceLifecycle);
+  const preferences = lifecycle.preferences == null
+    ? null : assertPreferenceRuntimePort(lifecycle.preferences);
   const localization = lifecycle.localization;
   const t = localization.translate;
   const statusPort = networkStatus === null ? null : assertNetworkStatusPort(networkStatus);
@@ -87,8 +93,9 @@ export function mountNetworkQuickPanel(
   let focusPasswordRequested = false;
   let destroyed = false;
 
+  let observedTimeZone = resolveRegionalTimeZone(preferences?.getSnapshot() ?? {});
   const receivedAt = (value) =>
-    formatNetworkReceivedAt(value, localization.getLocale())
+    formatNetworkReceivedAt(value, localization.getLocale(), observedTimeZone)
     ?? t("network.time.unknown");
 
   const clearPasswordDraft = () => {
@@ -501,10 +508,12 @@ export function mountNetworkQuickPanel(
           selectedSsid = null;
           clearPasswordDraft();
           void refreshStatus();
-        } else if (linkState?.state === "authentication-failed") {
-          messageId = "network.management.error.authentication";
+        } else if (isNetworkConnectTerminalFailure(linkState?.state)) {
+          messageId = networkManagementFailureMessageId(connecting.action, {
+            status: 503, networkReason: linkState.state,
+          });
           connecting = null;
-        } else if (Date.now() - connecting.since > 50000) {
+        } else if (isNetworkConnectTimedOut(connecting)) {
           messageId = networkManagementFailureMessageId(connecting.action, {
             status: 503, networkReason: "network-broker-timeout",
           });
@@ -525,6 +534,13 @@ export function mountNetworkQuickPanel(
       }
     } catch {
       if (destroyed || ordinal !== managementOrdinal) return;
+      // Timeout clears pending even when every poll itself fails.
+      if (isNetworkConnectTimedOut(connecting)) {
+        messageId = networkManagementFailureMessageId(connecting.action, {
+          status: 503, networkReason: "network-broker-timeout",
+        });
+        connecting = null;
+      }
       // Warning + retry, not a barrier: keep selection/draft and keep
       // every action enabled; the broker may still execute them.
       managementReadFailed = true;
@@ -672,6 +688,12 @@ export function mountNetworkQuickPanel(
   const unsubscribeLocalization = localization.subscribe(() => {
     if (!destroyed) render();
   });
+  const unsubscribePreferences = preferences?.subscribe((snapshot) => {
+    const nextTimeZone = resolveRegionalTimeZone(snapshot);
+    if (nextTimeZone === observedTimeZone) return;
+    observedTimeZone = nextTimeZone;
+    if (!destroyed) render();
+  });
 
   return Object.freeze({
     refresh,
@@ -685,6 +707,7 @@ export function mountNetworkQuickPanel(
       managementOrdinal += 1;
       actionOrdinal += 1;
       unsubscribeLocalization();
+      unsubscribePreferences?.();
       clearPasswordDraft();
       statusSnapshot = null;
       statusLastSuccessAt = null;

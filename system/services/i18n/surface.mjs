@@ -757,6 +757,24 @@ const TABLES = Object.freeze({
   "fr-FR": Object.freeze({ ...SURFACE_BOOT_FRENCH_MESSAGES, ...SURFACE_SHELL_FRENCH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_FRENCH_MESSAGES, ...SURFACE_SETTINGS_SECTION_FRENCH_MESSAGES, ...SURFACE_SETTINGS_HOST_FRENCH_MESSAGES, ...SURFACE_NETWORK_FRENCH_MESSAGES, ...SURFACE_NOTIFICATIONS_FRENCH_MESSAGES, ...SURFACE_POWER_FRENCH_MESSAGES, ...SURFACE_STORE_FRENCH_MESSAGES, ...SURFACE_CORE_FRENCH_MESSAGES, ...SURFACE_SYSTEM_OVERVIEW_FRENCH_MESSAGES, ...SURFACE_SYSTEM_UPDATES_FRENCH_MESSAGES, ...SURFACE_SYSTEM_COMPONENTS_RECOVERY_FRENCH_MESSAGES, ...SURFACE_SYSTEM_AUX_FRENCH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_UPDATE_FRENCH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_ACTIONS_FRENCH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_STATUS_FRENCH_MESSAGES, ...SURFACE_ACCOUNT_CORE_FRENCH_MESSAGES, ...SURFACE_ACCOUNT_MEMORY_SPACES_FRENCH_MESSAGES, ...SURFACE_ACCOUNT_PROFILES_CARD_FRENCH_MESSAGES, ...SURFACE_SETTINGS_OPERATIONAL_FRENCH_MESSAGES, ...SURFACE_HOME_FRENCH_MESSAGES, ...SURFACE_SHELL_PREVIEW_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SYSTEM_FIXTURE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_UPDATE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_RECOVERY_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_IDENTITY_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_POWER_STORAGE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_FILES_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_STORE_PROFILE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SPACE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_INTELLIGENCE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SETTINGS_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_DEVICE_COMMUNICATION_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SPACE_EXAMPLES_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_JOURNEY_VIEW_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SPACES_UI_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_NATIVE_COMMON_FRENCH_MESSAGES }),
 });
 
+// Locale resolution for message tables: exact table first, then the
+// table for the same language (en, es-MX and EN-US resolve to en-US /
+// es-ES instead of silently rendering Portuguese), then the source
+// table. A known message missing from the resolved table falls back
+// to the source text; an unknown message id still fails closed below.
+function resolveSurfaceTable(locale) {
+  if (typeof locale !== "string" || !locale.trim()) return SOURCE;
+  const requested = locale.trim().replace(/_/g, "-").toLowerCase();
+  for (const [tableLocale, table] of Object.entries(TABLES)) {
+    if (tableLocale.toLowerCase() === requested) return table;
+  }
+  const language = requested.split("-")[0];
+  for (const [tableLocale, table] of Object.entries(TABLES)) {
+    if (tableLocale.split("-")[0].toLowerCase() === language) return table;
+  }
+  return SOURCE;
+}
+
 export function translateSurfaceMessage(locale, messageId, values = {}) {
   if (typeof messageId !== "string" || !messageId) {
     throw new TypeError("Localization message id must be a non-empty string");
@@ -765,7 +783,7 @@ export function translateSurfaceMessage(locale, messageId, values = {}) {
   if (typeof source !== "string") {
     throw new TypeError(`Unknown Surface localization message: ${messageId}`);
   }
-  const translated = TABLES[locale]?.[messageId] ?? source;
+  const translated = resolveSurfaceTable(locale)[messageId] ?? source;
   return interpolateLocalizationMessage(translated, values);
 }
 
@@ -783,7 +801,7 @@ export function createSurfaceLocalizationSnapshot(localization) {
     schema: LOCALIZATION_SCHEMA,
     locale,
     profile,
-    messages: TABLES[locale] ?? SOURCE,
+    messages: resolveSurfaceTable(locale),
   });
 }
 

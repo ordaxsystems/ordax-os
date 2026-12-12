@@ -44,6 +44,11 @@ rescue() {
     # Clear the EXIT trap first: a failure inside recovery itself must
     # exit instead of re-entering rescue() forever.
     trap - EXIT
+    # Recovery is verbose even when entered from a quiet splash boot:
+    # stop clearing the display and tell ordax-run not to splash either.
+    SPLASH_MODE=0
+    ORDAX_BOOT_VERBOSE=1
+    export ORDAX_BOOT_VERBOSE
     say "ordax-initramfs: local recovery (no automatic filesystem repair): $*"
     say "OrdaX cannot safely continue. Do not remove the USB until the host is fully powered off."
     say "A previous software version cannot fix damaged ext4 metadata."
@@ -216,6 +221,12 @@ esac
 
 enter_recovery() {
     reason=$1
+    # Runtime-entered recovery (filesystem health, not just the cmdline
+    # token) must stay verbose: no splash clearing the log, and the
+    # recovery entrypoint's ordax-run inherits the verbose contract.
+    SPLASH_MODE=0
+    ORDAX_BOOT_VERBOSE=1
+    export ORDAX_BOOT_VERBOSE
     say "ordax-initramfs: $reason; opening read-only recovery"
     mount -t ext4 -o ro,noload "$ORDAX_DEVICE" /ordax || rescue "cannot mount ORDAX read-only"
     cat "$RECOVERY_BOOTSTRAP_PATH" >/dev/null 2>&1 || rescue "recovery entrypoint is missing or unreadable: $RECOVERY_BOOTSTRAP_PATH"

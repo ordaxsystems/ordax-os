@@ -1,5 +1,6 @@
 import { mountNativeSidebarFit, sidebarIsExpanded, sidebarItemIsActive } from "./sidebar-layout.mjs";
 import { notifySurfaceRenderObservers, renderWithObserverRecovery } from "./render-observers.mjs";
+import { notifyCallbackListeners, subscribeWithInitialCall } from "./callback-listeners.mjs";
 import { mountSidebarHints } from "./sidebar-hints.mjs";
 import { assertAppRuntimeCatalog, defaultAppRuntimeCatalog } from "../../apps/runtime-catalog.mjs";
 import { externalAppCopy } from "../../apps/external-app-definition.mjs";
@@ -259,6 +260,9 @@ function renderPanel(panel, state, index, app, localization) {
       localization.translate(messageId),
     );
     badge.dataset.state = state.connectivity;
+    // Status changes announce from the badge itself; the window layer is
+    // not a live region, so window content mutations stay silent.
+    badge.setAttribute("aria-live", "polite");
     section.append(badge);
   } else if (panel.kind === "capability") {
     const available = state.capabilityIds.includes(panel.capabilityId);
@@ -268,6 +272,7 @@ function renderPanel(panel, state, index, app, localization) {
       capabilityState(state.capabilityIds, panel.capabilityId, localization),
     );
     badge.dataset.state = available ? "available" : "unavailable";
+    badge.setAttribute("aria-live", "polite");
     section.append(badge);
   } else if (panel.kind === "capabilities") {
     renderCapabilitiesPanel(section, state, localization);
@@ -496,7 +501,9 @@ export function mountSurface(
     // The reducer publishes a synchronous preference change after render.
     // Only a later host ACK needs an independent UI notification.
     if (!preferenceDispatching) {
-      for (const listener of [...preferenceListeners]) listener(state.preferences);
+      notifyCallbackListeners(preferenceListeners, (error) => {
+        console.error("OrdaX Surface preference listener failed after state commit", error);
+      }, state.preferences);
     }
   });
   const preferences = Object.freeze({
@@ -515,9 +522,7 @@ export function mountSurface(
       if (typeof listener !== "function") {
         throw new TypeError("Preference runtime listener must be a function");
       }
-      preferenceListeners.add(listener);
-      listener(state.preferences);
-      return () => preferenceListeners.delete(listener);
+      return subscribeWithInitialCall(preferenceListeners, listener, state.preferences);
     },
   });
   const localization = createSurfaceLocalization(preferences);
@@ -1141,6 +1146,13 @@ export function mountSurface(
       syncDataset(connectivityIcon, "signalLevel", "0");
       const title = localization.translate("surface.network.label", { status: label });
       if (tray.title !== title) tray.title = title;
+      // Same live-name rule as the detailed network tray owner: the static
+      // quick-open aria-label would hide the connectivity state.
+      syncAttribute(
+        tray,
+        "aria-label",
+        `${title}. ${localization.translate("shell.network.quickOpen")}`,
+      );
     }
     return label;
   };
@@ -1327,7 +1339,9 @@ export function mountSurface(
       );
     }
     if (preferencesChanged) {
-      for (const listener of [...preferenceListeners]) listener(state.preferences);
+      notifyCallbackListeners(preferenceListeners, (error) => {
+        console.error("OrdaX Surface preference listener failed after state commit", error);
+      }, state.preferences);
     }
   };
 
@@ -1853,9 +1867,7 @@ export function mountSurface(
       if (typeof listener !== "function") {
         throw new TypeError("Surface render listener must be a function");
       }
-      renderListeners.add(listener);
-      listener();
-      return () => renderListeners.delete(listener);
+      return subscribeWithInitialCall(renderListeners, listener);
     },
     destroy() {
       if (workspacePort) workspacePort.save(createWorkspaceSnapshot(state));

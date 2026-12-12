@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Plus, Mic, ArrowUp, History, Settings2, X, RotateCcw, Paperclip, Maximize2, Copy, FileDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { entryToText, exportEntryPdf } from '@/lib/intelligence/export';
+import { copyText } from '@/lib/clipboard.mjs';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { demoCommands, stages } from '@/lib/intelligence/demo';
@@ -9,6 +10,7 @@ import { activeEntry } from '@/lib/intelligence/session';
 import { ResultRenderer, DemoTag } from './results';
 import { useIntelligenceSession } from './session';
 import mark from '@ordax-brand/ordax-symbol.png';
+import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
 
 export type Presentation = 'page' | 'panel' | 'compact';
 
@@ -26,6 +28,12 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
   const mode = busy ? 'processing' : active ? 'result' : 'rest';
   const compact = presentation === 'compact';
   const wasBusy = useRef(busy);
+  const exporting = useRef(false);
+  const exportPdf = () => {
+    if (!active || exporting.current) return;
+    exporting.current = true;
+    void exportEntryPdf(active).catch(() => toast.error('Falha ao gerar PDF')).finally(() => { exporting.current = false; });
+  };
   useEffect(() => { if (wasBusy.current && !busy && presentation !== 'compact') input.current?.focus({ preventScroll: true }); wasBusy.current = busy; }, [busy, presentation]);
 
   const composer = <form className="oi-composer" onSubmit={e => { e.preventDefault(); submit(state.draft); }}>
@@ -35,7 +43,7 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
     <Button type="submit" size="icon" className="oi-send" disabled={!state.draft.trim() || busy} aria-label="Enviar comando de demonstração"><ArrowUp/></Button>
   </form>;
 
-  const historyMenu = <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Histórico desta sessão" title="Histórico"><History/></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="oi-history"><DropdownMenuLabel>Resultados desta sessão</DropdownMenuLabel>{state.entries.length === 0 ? <DropdownMenuItem disabled>Nenhum resultado ainda</DropdownMenuItem> : state.entries.map(e => <DropdownMenuItem key={e.id} onSelect={() => dispatch({ type: 'select', id: e.id })}>{e.title}{e.id === state.activeId ? ' · atual' : ''}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>;
+  const historyMenu = <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Histórico desta sessão" title="Histórico"><History/></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="oi-history"><DropdownMenuLabel>Resultados desta sessão</DropdownMenuLabel>{state.entries.length === 0 ? <DropdownMenuItem disabled>Nenhum resultado ainda</DropdownMenuItem> : state.entries.map(e => <DropdownMenuItem key={e.id} onSelect={() => dispatch({ type: 'select', id: e.id })}>{isolateDisplayText(e.title)}{e.id === state.activeId ? ' · atual' : ''}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>;
   const expand = onExpand && <Button variant="ghost" size="icon" aria-label="Abrir Intelligence expandido" title="Expandir" onClick={onExpand}><Maximize2/></Button>;
 
   const processing = <div className="oi-processing" aria-live="polite">
@@ -64,7 +72,7 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
         <details className="oi-demo-commands"><summary>Comandos de demonstração</summary><div>{demoCommands.map(c => <button type="button" key={c.label} onClick={() => submit(c.prompt)}>{c.label}</button>)}</div></details>
       </div>}
     </div> : active && <div className="oi-result">
-      <header className="oi-result-bar"><img src={mark} alt="" width={28} height={28}/><p title={active.prompt}>{active.prompt}</p>{active.kind !== 'unknown' && <DemoTag/>}{exportable && <><Button variant="ghost" size="icon" aria-label="Copiar resultado" title="Copiar" onClick={() => { void navigator.clipboard.writeText(entryToText(active)).then(() => toast.success('Resultado copiado'), () => toast.error('Não foi possível copiar')); }}><Copy/></Button><Button variant="ghost" size="icon" aria-label="Exportar PDF" title="Exportar PDF" onClick={() => { void exportEntryPdf(active).catch(() => toast.error('Falha ao gerar PDF')); }}><FileDown/></Button></>}{historyMenu}{expand}<Button variant="ghost" size="icon" aria-label="Nova missão" title="Nova missão" onClick={() => dispatch({ type: 'reset' })}><RotateCcw/></Button><Button variant="ghost" size="icon" aria-label="Voltar ao início" title="Fechar resultado" onClick={() => dispatch({ type: 'reset' })}><X/></Button></header>
+      <header className="oi-result-bar"><img src={mark} alt="" width={28} height={28}/><p title={isolateDisplayText(active.prompt)}>{isolateDisplayText(active.prompt)}</p>{active.kind !== 'unknown' && <DemoTag/>}{exportable && <><Button variant="ghost" size="icon" aria-label="Copiar resultado" title="Copiar" onClick={() => { void copyText(entryToText(active)).then(copied => copied ? toast.success('Resultado copiado') : toast.error('Não foi possível copiar')); }}><Copy/></Button><Button variant="ghost" size="icon" aria-label="Exportar PDF" title="Exportar PDF" onClick={exportPdf}><FileDown/></Button></>}{historyMenu}{expand}<Button variant="ghost" size="icon" aria-label="Nova missão" title="Nova missão" onClick={() => dispatch({ type: 'reset' })}><RotateCcw/></Button><Button variant="ghost" size="icon" aria-label="Voltar ao início" title="Fechar resultado" onClick={() => dispatch({ type: 'reset' })}><X/></Button></header>
       <div className="oi-result-body" key={active.id}><ResultRenderer entry={active} onPrompt={submit} onOpenStudio={onOpenStudio} onMission={a => dispatch({ type: 'mission', id: active.id, action: a })}/></div>
       <div className="oi-result-composer">{active.followUps.length > 0 && <div className="oi-followups">{active.followUps.map(f => <button type="button" key={f} onClick={() => submit(f)}>{f}</button>)}</div>}{composer}<p className="oi-foot"><Paperclip/>Simulação: só os seis cenários usam dados fictícios; outros pedidos indicam IA não conectada.</p></div>
     </div>}

@@ -49,16 +49,18 @@ export function storeEmptyPresentation(totalEntries, visibleEntries, view, query
 
 // Reuse this read-only ordering in Native and Web. Callers receive the same
 // validated Store port snapshot and never infer installation from UI targets.
-export function projectStoreCatalogPreview(snapshot, limit = 6) {
+export function projectStoreCatalogPreview(snapshot, limit = 6, locale = "pt-BR") {
   if (!Number.isInteger(limit) || limit < 1 || limit > 24) {
     throw new TypeError("Store preview limit must be bounded");
   }
   if (snapshot.state !== "ready") return Object.freeze({
     state: "unavailable", total: 0, entries: Object.freeze([]),
   });
+  const collator = new Intl.Collator(locale, { sensitivity: "base", numeric: true });
   const sorted = [...snapshot.entries].sort((a, b) =>
     Number(b.installedVersion !== null) - Number(a.installedVersion !== null)
-    || a.title.localeCompare(b.title, "pt-BR"));
+    || collator.compare(a.title, b.title)
+    || a.appId.localeCompare(b.appId));
   return Object.freeze({
     state: "ready", total: sorted.length,
     entries: Object.freeze(sorted.slice(0, limit)),

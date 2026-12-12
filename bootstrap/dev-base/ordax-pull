@@ -13,6 +13,8 @@ PULL_LOCK_PID_FILE=$PULL_LOCK_DIR/pid
 PULL_RESULT_FILE=$RUN_DIR/pull-result
 PULL_PHASE=preflight
 LOCK_HELD=0
+LOCK_OWNER_RECORD=""
+PULL_JOURNAL_QUARANTINED=0
 REMOTE_STDERR_FILE=
 PREVIOUS_FILE=$STATE_DIR/previous-commit
 CURRENT_FILE=$STATE_DIR/current-commit
@@ -185,14 +187,24 @@ proc_starttime() {
     printf '%s' "$1"
 }
 write_lock_owner() {
-    lock_start=$(proc_starttime $$ || printf '0')
+    # An owner that cannot prove its own starttime would publish a record
+    # every contender treats as a reused pid and reclaims under it; fail
+    # closed instead. Publish by rename so no contender ever reads a
+    # truncated identity record.
+    lock_start=$(proc_starttime $$) || return 1
+    case "$lock_start" in ''|*[!0-9]*|0) return 1 ;; esac
+    lock_owner_tmp=$PULL_LOCK_DIR/.pid.tmp.$$
     printf '%s %s %s %s\n' "$$" "$lock_start" "$(lock_boot_id)" \
-        "$(($(lock_monotonic) + ${ORDAX_PULL_LOCK_TTL_SECONDS:-1800}))" >"$PULL_LOCK_PID_FILE"
+        "$(($(lock_monotonic) + ${ORDAX_PULL_LOCK_TTL_SECONDS:-1800}))" \
+        >"$lock_owner_tmp" || return 1
+    mv -f "$lock_owner_tmp" "$PULL_LOCK_PID_FILE" || return 1
+    LOCK_OWNER_RECORD=$(cat "$PULL_LOCK_PID_FILE")
 }
 lock_owner_alive() {
     [ -f "$PULL_LOCK_PID_FILE" ] && [ ! -L "$PULL_LOCK_PID_FILE" ] || return 1
     read -r lock_pid lock_start lock_boot lock_expiry <"$PULL_LOCK_PID_FILE" || return 1
     is_pid "$lock_pid" || return 1
+    case "$lock_start" in ''|*[!0-9]*|0) return 1 ;; esac
     [ "$lock_boot" = "$(lock_boot_id)" ] || return 1
     case "$lock_expiry" in ''|*[!0-9]*) return 1 ;; esac
     [ "$(lock_monotonic)" -lt "$lock_expiry" ] 2>/dev/null || return 1
@@ -205,7 +217,11 @@ lock_owner_alive() {
 acquire_pull_lock() {
     mkdir -p "$RUN_DIR"
     if mkdir "$PULL_LOCK_DIR" 2>/dev/null; then
-        write_lock_owner
+        write_lock_owner || {
+            rmdir "$PULL_LOCK_DIR" 2>/dev/null || true
+            echo "ordax-git: update lock owner identity unavailable" >&2
+            return 1
+        }
         LOCK_HELD=1
         return 0
     fi
@@ -213,6 +229,21 @@ acquire_pull_lock() {
         echo "ordax-git: another update transaction is active" >&2
         return 1
     fi
+    # The owner may have won the mkdir and not yet published its identity
+    # record; reclaiming in that window steals a live lock. Give a fresh
+    # owner a bounded grace to publish, re-checking identity each second.
+    lock_grace=${ORDAX_PULL_LOCK_INIT_GRACE_SECONDS:-2}
+    case "$lock_grace" in ''|*[!0-9]*) lock_grace=2 ;; esac
+    [ "$lock_grace" -le 10 ] 2>/dev/null || lock_grace=10
+    lock_waited=0
+    while [ "$lock_waited" -lt "$lock_grace" ]; do
+        sleep 1
+        lock_waited=$((lock_waited + 1))
+        if lock_owner_alive; then
+            echo "ordax-git: another update transaction is active" >&2
+            return 1
+        fi
+    done
     # Dead, expired, reused-pid or malformed owner: quarantine the lock
     # record for diagnosis and reclaim instead of refusing forever.
     lock_quarantine=$PULL_LOCK_DIR.quarantine.$(lock_monotonic).$$
@@ -227,19 +258,26 @@ acquire_pull_lock() {
         echo "ordax-git: update lock was acquired by another transaction" >&2
         return 1
     fi
-    write_lock_owner
+    write_lock_owner || {
+        rmdir "$PULL_LOCK_DIR" 2>/dev/null || true
+        echo "ordax-git: update lock owner identity unavailable" >&2
+        return 1
+    }
     LOCK_HELD=1
     return 0
 }
 
 release_pull_lock() {
     [ "$LOCK_HELD" -eq 1 ] || return 0
-    read -r lock_pid _rest <"$PULL_LOCK_PID_FILE" 2>/dev/null || lock_pid=""
-    if [ "$lock_pid" = "$$" ]; then
+    # Only remove the exact identity record this process published; a
+    # reclaimed lock now owned by another transaction is never deleted.
+    if [ "$(cat "$PULL_LOCK_PID_FILE" 2>/dev/null || true)" = "${LOCK_OWNER_RECORD:-}" ] &&
+       [ -n "${LOCK_OWNER_RECORD:-}" ]; then
         rm -f "$PULL_LOCK_PID_FILE"
         rmdir "$PULL_LOCK_DIR" 2>/dev/null || true
     fi
     LOCK_HELD=0
+    LOCK_OWNER_RECORD=""
 }
 
 runtime_sparse_paths() {
@@ -308,9 +346,50 @@ record_dirty_checkout() {
 # changes are saved as a binary patch, untracked files are copied, a
 # receipt names the quarantine, and only then is the live tree cleaned
 # for the atomic swap. Any copy failure aborts with edits untouched.
+# With a target SHA (in-place rollback via reset --keep) only untracked
+# paths that collide with the target tree are removed after copying;
+# every other untracked file stays exactly where the owner left it.
 quarantine_dirty_checkout() {
+    quarantine_target=${1:-}
+    colliding_untracked=""
     dirty_status=$(git -C "$WORKTREE" status --porcelain=v1 2>/dev/null) || return 1
     [ -n "$dirty_status" ] || return 0
+    if [ -n "$quarantine_target" ]; then
+        tracked_dirty=$(git -C "$WORKTREE" status --porcelain=v1 --untracked-files=no 2>/dev/null) || return 1
+        # Newline-anchored list: "b.txt" must not match entry "a/b.txt".
+        colliding_untracked="
+"
+        mkdir -p "$DIRTY_CHECKOUT_DIR" || return 1
+        git -C "$WORKTREE" ls-files --others --exclude-standard \
+            >"$DIRTY_CHECKOUT_DIR/.untracked-scan.$$" 2>/dev/null || return 1
+        while IFS= read -r untracked_path || [ -n "$untracked_path" ]; do
+            [ -n "$untracked_path" ] || continue
+            untracked_parent=$untracked_path
+            while :; do
+                untracked_type=$(git -C "$WORKTREE" cat-file -t "$quarantine_target:$untracked_parent" 2>/dev/null || true)
+                if [ "$untracked_type" = blob ] || [ "$untracked_type" = commit ]; then
+                    colliding_untracked="$colliding_untracked$untracked_path
+"
+                    break
+                fi
+                case "$untracked_parent" in
+                    */*) untracked_parent=${untracked_parent%/*} ;;
+                    *) break ;;
+                esac
+            done
+            case "$colliding_untracked" in *"
+$untracked_path
+"*) continue ;; esac
+            if [ -n "$(git -C "$WORKTREE" ls-tree "$quarantine_target" -- "$untracked_path/" 2>/dev/null)" ]; then
+                colliding_untracked="$colliding_untracked$untracked_path
+"
+            fi
+        done <"$DIRTY_CHECKOUT_DIR/.untracked-scan.$$"
+        rm -f "$DIRTY_CHECKOUT_DIR/.untracked-scan.$$"
+        # Nothing to move: tracked tree clean and no untracked collision.
+        [ -n "$tracked_dirty" ] || [ "$colliding_untracked" != "
+" ] || return 0
+    fi
     record_dirty_checkout
     quarantine_dir=$DIRTY_CHECKOUT_DIR/quarantine-$(date +%s 2>/dev/null || printf 0)-$$
     mkdir -p "$quarantine_dir/untracked" || return 1
@@ -348,16 +427,33 @@ quarantine_dirty_checkout() {
             "$WORKTREE" "$quarantine_dir/tracked-changes.patch" "$quarantine_dir/untracked"
     } >"$quarantine_dir/receipt.txt"
     cp "$quarantine_dir/receipt.txt" "$DIRTY_CHECKOUT_DIR/last-quarantine-receipt.txt" 2>/dev/null || true
-    # Copies verified above; now clean the live tree for the swap.
+    # Copies verified above; now clean the live tree for the swap. In
+    # target (rollback) mode only colliding untracked paths are removed;
+    # the rest were copied as backup and stay in place.
     git -C "$WORKTREE" reset --hard HEAD >/dev/null 2>&1 || return 1
     while IFS= read -r untracked_path || [ -n "$untracked_path" ]; do
         [ -n "$untracked_path" ] || continue
+        if [ -n "$quarantine_target" ]; then
+            case "$colliding_untracked" in
+                *"
+$untracked_path
+"*) ;;
+                *) continue ;;
+            esac
+        fi
         rm -rf "$WORKTREE/$untracked_path"
     done <"$untracked_list"
-    checkout_is_clean "$WORKTREE" || {
-        echo "ordax-git: checkout still dirty after quarantine; edits preserved in $quarantine_dir" >&2
-        return 1
-    }
+    if [ -n "$quarantine_target" ]; then
+        [ -z "$(git -C "$WORKTREE" status --porcelain=v1 --untracked-files=no 2>/dev/null)" ] || {
+            echo "ordax-git: checkout still dirty after quarantine; edits preserved in $quarantine_dir" >&2
+            return 1
+        }
+    else
+        checkout_is_clean "$WORKTREE" || {
+            echo "ordax-git: checkout still dirty after quarantine; edits preserved in $quarantine_dir" >&2
+            return 1
+        }
+    fi
     echo "ordax-git: edicoes locais preservadas em quarentena: $quarantine_dir (recibo: receipt.txt)" >&2
     return 0
 }
@@ -629,7 +725,11 @@ write_pull_transaction() {
     temporary=$TRANSACTION_FILE.tmp.$$
     printf '%s|%s|%s|%s|%s\n' \
         "$transaction_id" "$phase" "$expected_sha" "$old_sha" "$reason" >"$temporary"
-    mv -f "$temporary" "$TRANSACTION_FILE"
+    mv -f "$temporary" "$TRANSACTION_FILE" || return 1
+    # A rename alone does not survive power loss: without sealing, the
+    # journal can come back empty or truncated while the exchange it
+    # describes is already durable, orphaning the rollback witness.
+    atomic_seal_state
 }
 
 clear_pull_transaction() {
@@ -654,7 +754,11 @@ read_pull_transaction() {
     TX_OLD=
     TX_REASON=
     [ -f "$TRANSACTION_FILE" ] && [ ! -L "$TRANSACTION_FILE" ] || return 1
-    IFS='|' read -r TX_ID TX_PHASE TX_EXPECTED TX_OLD TX_REASON <"$TRANSACTION_FILE" || return 1
+    # A complete record whose final newline was lost is still the journal;
+    # read(1) reports failure at EOF without a newline even though every
+    # field arrived. Field validation below rejects a truly truncated one.
+    IFS='|' read -r TX_ID TX_PHASE TX_EXPECTED TX_OLD TX_REASON <"$TRANSACTION_FILE" ||
+        [ -n "$TX_ID" ] || return 1
     transaction_record_valid
 }
 
@@ -693,6 +797,10 @@ recover_interrupted_swap() {
         # and the normal flow revalidates or rebuilds the checkout.
         journal_quarantine=$TRANSACTION_FILE.invalid.$(lock_monotonic).$$
         if mv "$TRANSACTION_FILE" "$journal_quarantine" 2>/dev/null; then
+            # The exchange this journal described may already be durable;
+            # cleanup must preserve its staging/retired witnesses instead
+            # of treating them as disposable clones.
+            PULL_JOURNAL_QUARANTINED=1
             echo "ordax-git: invalid update journal quarantined at $journal_quarantine; continuing" >&2
             return 0
         fi
@@ -1246,6 +1354,23 @@ refresh_dev_helpers() {
 cleanup_transaction_artifacts() {
     for candidate in "$STAGING_PREFIX".*; do
         [ -e "$candidate" ] || [ -L "$candidate" ] || continue
+        if [ "${PULL_JOURNAL_QUARANTINED:-0}" -eq 1 ] &&
+           checkout_metadata_valid "$candidate" && checkout_is_clean "$candidate"; then
+            # Truncated/invalid journal: this staging tree may be the old
+            # known-good checkout the exchange already swapped out. It is
+            # a rollback witness, not a disposable clone; preserve it.
+            candidate_sha=$(git -C "$candidate" rev-parse HEAD 2>/dev/null || true)
+            active_sha=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
+            if [ -n "$candidate_sha" ] && [ "$candidate_sha" != "$active_sha" ]; then
+                witness=$INTERRUPTED_PREFIX.${candidate##*.}
+                if [ ! -e "$witness" ] && mv "$candidate" "$witness" 2>/dev/null; then
+                    echo "ordax-git: checkout testemunha preservado em $witness (journal invalido)" >&2
+                else
+                    echo "ordax-git: checkout testemunha preservado em $candidate (journal invalido)" >&2
+                fi
+                continue
+            fi
+        fi
         rm -rf "$candidate"
     done
 
@@ -1349,7 +1474,9 @@ if [ "$ROLLBACK_MODE" -eq 1 ]; then
         echo "ordax-rollback: checkout ou revisao anterior invalida; estado preservado" >&2
         exit 1
     fi
-    quarantine_dirty_checkout || {
+    # Untracked work that does not collide with the previous tree stays
+    # in place; colliding paths and tracked edits are quarantined first.
+    quarantine_dirty_checkout "$previous" || {
         echo "ordax-rollback: edicoes locais nao puderam ser preservadas em quarentena" >&2
         exit 1
     }
@@ -1357,7 +1484,7 @@ if [ "$ROLLBACK_MODE" -eq 1 ]; then
     write_state "$PINNED_FILE" "$previous"
     if ! git -C "$WORKTREE" reset --keep "$previous" ||
        [ "$(git -C "$WORKTREE" rev-parse HEAD)" != "$previous" ] ||
-       ! checkout_is_clean "$WORKTREE"; then
+       [ -n "$(git -C "$WORKTREE" status --porcelain=v1 --untracked-files=no 2>/dev/null)" ]; then
         echo "ordax-rollback: conflito local; rollback nao confirmado" >&2
         exit 1
     fi

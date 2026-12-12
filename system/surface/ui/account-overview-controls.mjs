@@ -230,6 +230,7 @@ export function mountAccountOverviewControls(
     : null;
   let projectBindingMessage = "";
   let pendingProjectBinding = null;
+  let projectBindingOrdinal = 0;
   let pendingAction = null;
   let pendingProfileAction = null;
   let pendingProfileSpaceId = null;
@@ -252,6 +253,7 @@ export function mountAccountOverviewControls(
   let createOrdinal = 0;
   let memoryConflictMessage = "";
   let pendingMemoryConflict = null;
+  let memoryConflictOrdinal = 0;
   let credentialEmailDraft = readRememberedLoginEmail(documentObject.defaultView);
   let credentialPasswordDraft = "";
   let registrationPolicy = null;
@@ -1797,13 +1799,28 @@ export function mountAccountOverviewControls(
       if (!localProjectId) return;
       pendingProjectBinding = cloudProjectId;
       projectBindingMessage = "";
+      const ordinal = ++projectBindingOrdinal;
+      const actingSubjectId = sessionSnapshot.subjectId;
+      const isCurrentBinding = () => !destroyed
+        && ordinal === projectBindingOrdinal
+        && sessionSnapshot.subjectId === actingSubjectId;
       replaceView();
       void projectBindingPort.link(localProjectId, cloudProjectId)
-        .then(() => { projectBindingMessage = t("account.projects.mcp.linkedPending"); })
-        .catch(() => { projectBindingMessage = t("account.projects.mcp.failed"); })
+        .then(() => {
+          if (isCurrentBinding()) {
+            projectBindingMessage = t("account.projects.mcp.linkedPending");
+          }
+        })
+        .catch(() => {
+          if (isCurrentBinding()) {
+            projectBindingMessage = t("account.projects.mcp.failed");
+          }
+        })
         .finally(() => {
-          pendingProjectBinding = null;
-          if (!destroyed) replaceView();
+          if (ordinal === projectBindingOrdinal) {
+            pendingProjectBinding = null;
+            if (!destroyed) replaceView();
+          }
         });
       return;
     }
@@ -1822,19 +1839,29 @@ export function mountAccountOverviewControls(
       const decision = memoryConflictButton.dataset.accountMemoryConflictDecision;
       pendingMemoryConflict = objectId;
       memoryConflictMessage = "";
+      const ordinal = ++memoryConflictOrdinal;
+      const actingSubjectId = sessionSnapshot.subjectId;
+      const isCurrentConflict = () => !destroyed
+        && ordinal === memoryConflictOrdinal
+        && sessionSnapshot.subjectId === actingSubjectId;
       replaceView();
       void memoryConflictPort.resolve(objectId, decision)
         .then(() => {
+          if (!isCurrentConflict()) return;
           memoryConflictMessage = decision === "preserve-local-intent"
             ? t("account.memory.conflicts.preserved")
             : t("account.memory.conflicts.remoteAccepted");
         })
         .catch(() => {
-          memoryConflictMessage = t("account.memory.conflicts.failed");
+          if (isCurrentConflict()) {
+            memoryConflictMessage = t("account.memory.conflicts.failed");
+          }
         })
         .finally(() => {
-          pendingMemoryConflict = null;
-          replaceView();
+          if (ordinal === memoryConflictOrdinal) {
+            pendingMemoryConflict = null;
+            if (!destroyed) replaceView();
+          }
         });
       return;
     }
@@ -2147,6 +2174,8 @@ export function mountAccountOverviewControls(
       destroyed = true;
       actionOrdinal += 1;
       profileOrdinal += 1;
+      projectBindingOrdinal += 1;
+      memoryConflictOrdinal += 1;
       pendingProfileAction = null;
       pendingProfileSpaceId = null;
       memoryReviewControls?.dispose();

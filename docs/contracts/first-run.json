@@ -28,9 +28,15 @@
     "only_safe_navigation_step": true,
     "never_store_identity_secret_or_keyboard": true,
     "resume_later_steps_at_account": true,
+    "legacy_later_step_cursor_reads_as_account": true,
+    "corrupt_cursor_resumes_at_welcome_and_keeps_saving": true,
+    "completed_receipt_wins_over_stale_cursor": true,
+    "regional_preferences_survive_welcome_resume": true,
+    "mode_without_cursor_step_resumes_at_next_step": true,
     "completion_receipt_unchanged": true,
     "optional_cursor_does_not_block_boot": true,
-    "native_read_deadline_ms": 5000
+    "native_read_deadline_ms": 5000,
+    "saves_serialized_by_port_owner": true
   },
   "windows_critical_bootstrap": {
     "read_deadline_ms": 15000,
@@ -88,18 +94,22 @@
     "completeness_scope": "first-run-oobe-only",
     "surface_complete_locales": [
       "pt-BR",
-      "en-US"
+      "en-US",
+      "es-ES",
+      "de-DE",
+      "fr-FR"
     ],
     "surface_translation_status": {
       "pt-BR": "source-language",
       "en-US": "complete",
-      "es-ES": "migration-in-progress",
-      "de-DE": "migration-in-progress",
-      "fr-FR": "migration-in-progress"
+      "es-ES": "complete",
+      "de-DE": "complete",
+      "fr-FR": "complete"
     },
     "default_locale": "pt-BR",
-    "launch_locale_policy": "mvp-public-pt-br-en-us-retain-hidden-oobe-translations",
+    "launch_locale_policy": "mvp-public-pt-br-en-us-es-es-de-de-fr-fr",
     "default_time_zone": "America/Bahia",
+    "time_zone_source": "platform-iana-supported-values-plus-utc-brazilian-first",
     "time_zone_preference": "regional.time-zone",
     "missing_preference_recovery": "seed-from-completed-first-run",
     "existing_preference_overwrite_allowed": false,
@@ -111,13 +121,12 @@
     "keyboard_layout_selector_gate": "safe-current-session-apply-or-pre-surface-handoff",
     "public_mvp_locales": [
       "pt-BR",
-      "en-US"
-    ],
-    "retained_compatible_locales": [
+      "en-US",
       "es-ES",
       "de-DE",
       "fr-FR"
     ],
+    "retained_compatible_locales": [],
     "public_selector_must_only_offer_surface_ready_locales": true
   },
   "network": {

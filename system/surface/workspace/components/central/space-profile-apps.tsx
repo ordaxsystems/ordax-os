@@ -8,6 +8,7 @@ import { useWebAccount } from './account-context';
 import { Panel } from './primitives';
 import { Button } from '@/components/ui/button';
 import './space-profile-apps.css';
+import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
 
 type Space = ReturnType<typeof validateSpace>;
 type AppRow = Readonly<{
@@ -104,7 +105,7 @@ function ActiveSpaceApps({ space }: { space: Space }) {
   }
 
   return <Panel title="Aplicativos do Space" className="meridian-account-spaces meridian-space-profile-apps">
-    <p className="meridian-space-app-intro">Aplicativos referenciados pelo Profile Pack deste Space em uso: <strong>{space.name}</strong>.</p>
+    <p className="meridian-space-app-intro">Aplicativos referenciados pelo Profile Pack deste Space em uso: <strong>{isolateDisplayText(space.name)}</strong>.</p>
     {content}
     <p className="meridian-space-app-footnote">Consulta somente leitura. O vínculo ao Space não instala aplicativos, não concede permissões e não autoriza execução.</p>
   </Panel>;

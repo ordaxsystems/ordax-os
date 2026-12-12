@@ -173,3 +173,32 @@ test("canonical locale and locale/profile agreement remain part of every formatt
   localization.setLocale("not_a_locale");
   assert.throws(() => formatting.formatNumber(1), /Invalid locale id/);
 });
+
+test("plural categories for 0, 1 and 2 follow each shipped locale", () => {
+  // 0 is the trap: Portuguese and French treat it as "one", English,
+  // Spanish and German as "other". 1 is "one" and 2 is "other" in all
+  // five. Pin the exact categories, not just agreement with Intl, so a
+  // hand-rolled `count === 1` replacement cannot pass unnoticed.
+  const expected = {
+    "pt-BR": ["one", "one", "other"],
+    "en-US": ["other", "one", "other"],
+    "es-ES": ["other", "one", "other"],
+    "de-DE": ["other", "one", "other"],
+    "fr-FR": ["one", "one", "other"],
+  };
+  for (const [locale, categories] of Object.entries(expected)) {
+    const formatting = createLocaleFormatting(createLocalization(locale));
+    [0, 1, 2].forEach((count, index) => {
+      assert.equal(
+        formatting.selectPlural(count),
+        categories[index],
+        `${locale} plural category for ${count}`,
+      );
+      assert.equal(
+        formatting.selectPlural(count),
+        new Intl.PluralRules(locale).select(count),
+        `${locale} plural for ${count} matches Intl`,
+      );
+    });
+  }
+});

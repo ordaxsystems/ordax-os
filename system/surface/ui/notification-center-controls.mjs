@@ -1,6 +1,9 @@
 import { assertLocalizationPort } from "../../contracts/localization.mjs";
 import { assertAppActivationPort } from "../../contracts/app-activation.mjs";
-import { assertNotificationsPort } from "../../contracts/notifications.mjs";
+import {
+  assertNotificationsPort,
+  validateNotificationsSnapshot,
+} from "../../contracts/notifications.mjs";
 import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { createLocaleFormatting } from "../../services/i18n/formatting.mjs";
@@ -227,6 +230,32 @@ function updateEntryNode(node, entry, localization, formatting, timeZone) {
   }
 }
 
+/**
+ * An action only counts as done when the re-read snapshot reached the state
+ * the user asked for, scoped to the entries that existed before the click:
+ * a host that silently keeps the old state (clear/mark/DND no-op) must read
+ * as a named failure, never as success. Entries that arrive during the
+ * action do not fail it.
+ */
+export function notificationActionReachedEndState(before, action, after) {
+  if (!before || !after || !action) return false;
+  const afterById = new Map(after.entries.map(entry => [entry.id, entry]));
+  switch (action.kind) {
+    case "do-not-disturb":
+      return after.doNotDisturb === action.value;
+    case "mark-all-read":
+      return before.entries.every(entry => entry.read || afterById.get(entry.id)?.read !== false);
+    case "clear-read":
+      return before.entries.every(entry => !entry.read || !afterById.has(entry.id));
+    case "dismiss":
+      return !afterById.has(action.id);
+    case "mark-read":
+      return afterById.get(action.id)?.read !== false;
+    default:
+      return false;
+  }
+}
+
 function trayAriaLabel(snapshot, translate) {
   const unread = snapshot.unreadCount;
   if (snapshot.doNotDisturb) {
@@ -270,8 +299,17 @@ export function mountNotificationCenterView(
   const render = () => {
     if (destroyed) return;
     // Event payloads are only signals: an older notification event must not
-    // restore entries or destinations already removed by the OS port.
-    snapshot = center?.getSnapshot() ?? null;
+    // restore entries or destinations already removed by the OS port. The
+    // re-read snapshot is validated before it paints: the contract derives
+    // unreadCount from the entries, so a forged count never reaches the
+    // badge, and an invalid snapshot reads as unavailable instead of
+    // crashing the render or freezing the last count as current.
+    try {
+      snapshot = center ? validateNotificationsSnapshot(center.getSnapshot()) : null;
+    } catch {
+      snapshot = null;
+    }
+    const available = center !== null && snapshot !== null;
     const entries = snapshot?.entries ?? [];
     const unread = snapshot?.unreadCount ?? 0;
     const visible = entries.filter(entry => filter !== "unread" || !entry.read);
@@ -296,11 +334,11 @@ export function mountNotificationCenterView(
       if (node !== expectedBefore) list.insertBefore(node, expectedBefore);
       previousNode = node;
     }
-    view.dataset.availability = center ? "available" : "unavailable";
-    markup.filters.hidden = center === null;
-    markup.actions.hidden = center === null;
-    doNotDisturb.hidden = center === null;
-    markup.status.textContent = center === null
+    view.dataset.availability = available ? "available" : "unavailable";
+    markup.filters.hidden = !available;
+    markup.actions.hidden = !available;
+    doNotDisturb.hidden = !available;
+    markup.status.textContent = !available
       ? t("notifications.center.unavailable")
       : t(snapshot.doNotDisturb ? "notifications.center.dnd" : "notifications.center.summary", { count: unread });
     markup.filters.setAttribute("aria-label", t("notifications.filter.label"));
@@ -308,22 +346,22 @@ export function mountNotificationCenterView(
     markup.unread.textContent = t("notifications.filter.unread", { count: unread });
     for (const button of [markup.all, markup.unread]) {
       button.setAttribute("aria-pressed", String(button.dataset.notificationFilter === filter));
-      button.disabled = center === null;
+      button.disabled = !available;
     }
     empty.hidden = visible.length !== 0;
-    empty.textContent = t(center === null ? "notifications.center.unavailableDetail"
+    empty.textContent = t(!available ? "notifications.center.unavailableDetail"
       : filter === "unread" ? "notifications.center.emptyUnread" : "notifications.center.empty");
-    doNotDisturb.disabled = center === null;
+    doNotDisturb.disabled = !available;
     doNotDisturb.setAttribute("aria-pressed", String(snapshot?.doNotDisturb ?? false));
     doNotDisturb.textContent = t(snapshot?.doNotDisturb ? "notifications.dnd.disable" : "notifications.dnd.enable");
     markAllRead.textContent = t("notifications.action.markAllRead");
     clearRead.textContent = t("notifications.action.clearRead");
-    markAllRead.disabled = center === null || unread === 0;
-    clearRead.disabled = center === null || !entries.some(entry => entry.read);
+    markAllRead.disabled = !available || unread === 0;
+    clearRead.disabled = !available || !entries.some(entry => entry.read);
     persistence.textContent = snapshot === null ? t("notifications.persistence.unavailable")
       : `${t(snapshot.persistence === "device" ? "notifications.persistence.history.device" : "notifications.persistence.history.session")} · ${t(snapshot.policyPersistence === "device" ? "notifications.persistence.policy.device" : "notifications.persistence.policy.session")}`;
     if (tray) {
-      const attentionVisible = unread > 0 && !snapshot.doNotDisturb;
+      const attentionVisible = unread > 0 && !snapshot?.doNotDisturb;
       const badge = tray.querySelector("[data-notification-unread-count]");
       badge.hidden = !attentionVisible;
       badge.textContent = String(unread);
@@ -353,17 +391,42 @@ export function mountNotificationCenterView(
       // Reconcile the clicked row against the live OS snapshot before acting.
       // A stale destination, dismissed row or now-disabled action is inert.
       render();
-      if (!view.contains(button) || button.hidden || button.disabled) return;
-      if (button.hasAttribute("data-notification-do-not-disturb")) center.setDoNotDisturb(!snapshot.doNotDisturb);
-      else if (button.hasAttribute("data-notification-mark-all-read")) center.markAllRead();
-      else if (button.hasAttribute("data-notification-clear-read")) center.clearRead();
-      else if (button.hasAttribute("data-notification-dismiss")) center.dismiss(button.dataset.notificationDismiss);
-      else if (button.hasAttribute("data-notification-mark-read")) center.markRead(button.dataset.notificationMarkRead);
-      else if (button.hasAttribute("data-notification-open") && activation) {
-        const entry = snapshot.entries.find(candidate => candidate.id === button.dataset.notificationOpen);
+      if (!view.contains(button) || button.hidden || button.disabled || !snapshot) return;
+      const before = snapshot;
+      let action = null;
+      let closePanel = false;
+      if (button.hasAttribute("data-notification-do-not-disturb")) {
+        action = { kind: "do-not-disturb", value: !before.doNotDisturb };
+        center.setDoNotDisturb(action.value);
+      } else if (button.hasAttribute("data-notification-mark-all-read")) {
+        action = { kind: "mark-all-read" };
+        center.markAllRead();
+      } else if (button.hasAttribute("data-notification-clear-read")) {
+        action = { kind: "clear-read" };
+        center.clearRead();
+      } else if (button.hasAttribute("data-notification-dismiss")) {
+        action = { kind: "dismiss", id: button.dataset.notificationDismiss };
+        center.dismiss(action.id);
+      } else if (button.hasAttribute("data-notification-mark-read")) {
+        action = { kind: "mark-read", id: button.dataset.notificationMarkRead };
+        center.markRead(action.id);
+      } else if (button.hasAttribute("data-notification-open") && activation) {
+        const entry = before.entries.find(candidate => candidate.id === button.dataset.notificationOpen);
         if (!entry?.destination) return;
         activation.publish(entry.destination);
+        action = { kind: "mark-read", id: entry.id };
         center.markRead(entry.id);
+        closePanel = true;
+      }
+      if (!action) return;
+      // A resolved call is not proof: re-read and require the requested end
+      // state, so a silent no-op names the failure and keeps the panel (and
+      // the entry) instead of reading as cleared/read/silenced.
+      render();
+      if (!notificationActionReachedEndState(before, action, snapshot)) {
+        throw new Error("Notification action did not reach its end state");
+      }
+      if (closePanel) {
         root.closest("[data-quick-panel]")?.querySelector("[data-quick-panel-close]")?.click();
       }
     } catch {
@@ -380,7 +443,7 @@ export function mountNotificationCenterView(
   });
   view.addEventListener("click", onClick);
   render();
-  return Object.freeze({ destroy() {
+  return Object.freeze({ refresh: render, destroy() {
     if (destroyed) return;
     destroyed = true;
     unsubscribeNotifications?.(); unsubscribeLocalization(); unsubscribePreferences();
@@ -415,13 +478,20 @@ export function mountNotificationCenterControls(root, notifications, appActivati
   const sidebar = root.querySelector(".ordax-product-sidebar");
   if (sidebar) sidebarObserver?.observe(sidebar);
   documentWindow?.addEventListener("resize", positionPanel);
-  markup.panel.addEventListener("ordax:quick-panel-open", positionPanel);
+  const onOpen = () => {
+    positionPanel();
+    // Opening is a fresh readout, like the network/battery panels: a host
+    // change that arrived without a publish must not leave the badge, the
+    // count or the list frozen at the last published snapshot.
+    view.refresh();
+  };
+  markup.panel.addEventListener("ordax:quick-panel-open", onOpen);
   positionPanel();
   syncCopy();
   return Object.freeze({ destroy() {
     sidebarObserver?.disconnect();
     documentWindow?.removeEventListener("resize", positionPanel);
-    markup.panel.removeEventListener("ordax:quick-panel-open", positionPanel);
+    markup.panel.removeEventListener("ordax:quick-panel-open", onOpen);
     view.destroy(); unsubscribeLocalization(); markup.remove();
   } });
 }

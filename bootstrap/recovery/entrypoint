@@ -14,6 +14,10 @@ if [ "${ORDAX_DISTRIBUTION_PROFILE:-}" = "owner-development" ] &&
     OWNER_DEV_MANUAL_TOOLS=1
 fi
 export PATH
+# Recovery is always verbose, even if the boot entry also carried quiet:
+# ordax-run must show its log lines and guardian tail, never the splash.
+ORDAX_BOOT_VERBOSE=1
+export ORDAX_BOOT_VERBOSE
 
 echo "OrdaX: recuperacao"
 echo "A particao ORDAX esta montada somente leitura em /ordax."

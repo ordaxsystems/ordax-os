@@ -126,6 +126,19 @@ function stateCopy(entry) {
   };
 }
 
+// The tray only paints the summarized primary interface. Compare those exact
+// visible fields so the 5-second poll does not rewrite the DOM when nothing
+// the user can see changed (same policy as the battery tray).
+export function sameNetworkTraySummary(previous, next) {
+  if (previous === null || next === null) return false;
+  return previous.kind === next.kind
+    && previous.state === next.state
+    && previous.signalLevel === next.signalLevel
+    && previous.labelMessageId === next.labelMessageId
+    && previous.titleMessageId === next.titleMessageId
+    && previous.qualityMessageId === next.qualityMessageId;
+}
+
 export function summarizeNetworkStatus(value) {
   const snapshot = validateNetworkStatusSnapshot(value);
   return Object.freeze(stateCopy(choosePrimaryInterface(snapshot)));
@@ -167,8 +180,10 @@ export function mountNetworkTrayControls(
   let destroyed = false;
   let polling = false;
   let lastSnapshot = null;
+  let lastSummary = null;
   let lastSuccessAt = null;
-  let lastObservation = "unavailable";
+  let lastObservation = "initial";
+  let observedTimeZone = resolveRegionalTimeZone(preferences?.getSnapshot() ?? {});
 
   const receivedAt = () =>
     formatNetworkReceivedAt(lastSuccessAt, localization.getLocale(),
@@ -176,7 +191,8 @@ export function mountNetworkTrayControls(
     ?? t("network.time.unknown");
 
   const render = (snapshot, { stale = false } = {}) => {
-    const next = localizeSummary(summarizeNetworkStatus(snapshot), t);
+    lastSummary = summarizeNetworkStatus(snapshot);
+    const next = localizeSummary(lastSummary, t);
     lastObservation = stale ? "stale" : "current";
     tray.dataset.networkKind = next.kind;
     tray.dataset.networkState = next.state;
@@ -184,6 +200,9 @@ export function mountNetworkTrayControls(
     tray.title = stale
       ? t("network.tray.stale.title", { title: next.title, time: receivedAt() })
       : next.title;
+    // aria-label overrides the visible label for assistive tech; the hover
+    // title alone would hide kind, state and staleness from it.
+    tray.ariaLabel = `${tray.title}. ${t("shell.network.quickOpen")}`;
     label.textContent = stale
       ? t("network.tray.stale.label", { label: next.label })
       : next.label;
@@ -196,11 +215,13 @@ export function mountNetworkTrayControls(
   };
 
   const renderUnavailable = () => {
+    lastSummary = null;
     lastObservation = "unavailable";
     tray.dataset.networkKind = "unknown";
     tray.dataset.networkState = "unknown";
     tray.dataset.networkObservation = lastObservation;
     tray.title = t("network.tray.unavailable.title");
+    tray.ariaLabel = `${tray.title}. ${t("shell.network.quickOpen")}`;
     label.textContent = t("network.tray.unavailable.label");
     icon.dataset.state = "unknown";
     icon.dataset.networkKind = "unknown";
@@ -214,14 +235,19 @@ export function mountNetworkTrayControls(
     try {
       const snapshot = validateNetworkStatusSnapshot(await port.read());
       if (destroyed) return;
+      const unchanged = sameNetworkTraySummary(
+        lastSummary, summarizeNetworkStatus(snapshot),
+      ) && lastObservation === "current";
       lastSnapshot = snapshot;
+      // Keep the most recent successful observation time, even when the
+      // visible summary does not change. A later failure must use this time.
       lastSuccessAt = Date.now();
-      render(snapshot);
+      if (!unchanged) render(snapshot);
     } catch {
       if (destroyed) return;
       if (lastSnapshot) {
-        render(lastSnapshot, { stale: true });
-      } else {
+        if (lastObservation !== "stale") render(lastSnapshot, { stale: true });
+      } else if (lastObservation !== "unavailable") {
         renderUnavailable();
       }
     } finally {
@@ -238,7 +264,12 @@ export function mountNetworkTrayControls(
     }
   };
   const unsubscribeLocalization = localization.subscribe(rerenderPresentation);
-  const unsubscribePreferences = preferences?.subscribe(rerenderPresentation);
+  const unsubscribePreferences = preferences?.subscribe((snapshot) => {
+    const nextTimeZone = resolveRegionalTimeZone(snapshot);
+    if (nextTimeZone === observedTimeZone) return;
+    observedTimeZone = nextTimeZone;
+    rerenderPresentation();
+  });
 
   void refresh();
   const timer = setInterval(() => void refresh(), pollIntervalMs);
@@ -251,6 +282,7 @@ export function mountNetworkTrayControls(
       unsubscribeLocalization();
       unsubscribePreferences?.();
       lastSnapshot = null;
+      lastSummary = null;
       lastSuccessAt = null;
       delete tray.dataset.networkObservation;
       delete tray.dataset.networkDetailOwner;

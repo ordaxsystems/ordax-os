@@ -3,6 +3,7 @@ import { ArrowUpRight, Layers3 } from 'lucide-react';
 import { deriveAuthorizedSpaces } from '../../../../services/spaces/authorized-view.mjs';
 import { meridianHomeContextKey } from '../../../ui/meridian-home-context.mjs';
 import { useWebAccount } from './account-context';
+import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
 
 // Navigation context only: the Account-owned selection runtime validates the
 // current subject and catalog. No local persistence or permission grant.
@@ -55,7 +56,7 @@ export function HomeSpacePicker({ onManage }: { onManage: () => void }) {
       <label htmlFor={selectId}>SEU CONTEXTO</label>
       <select id={selectId} value={active?.id ?? ''} disabled={offline || !authorized.ready || choices.length === 0} onChange={event => choose(event.currentTarget.value)} aria-label="Selecionar Space autorizado">
         <option value="">{offline ? 'Sem conexão' : authorized.ready ? 'Escolher um Space' : 'Consultando Spaces'}</option>
-        {choices.map(space => <option key={space.id} value={space.id}>{space.name}</option>)}
+        {choices.map(space => <option key={space.id} value={space.id}>{isolateDisplayText(space.name)}</option>)}
       </select>
       <small>Seleção nesta página; recarregar exige escolher novamente.</small>
       {error && <small role="alert" className="meridian-home-space-picker-error">{error}</small>}

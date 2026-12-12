@@ -10,8 +10,8 @@ function make(documentObject, tag, className, text) {
   return element;
 }
 
-function formatMode(mode, t) {
-  const hz = Number.isInteger(mode.refreshHz) ? String(mode.refreshHz) : mode.refreshHz.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+function formatMode(mode, t, locale) {
+  const hz = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(mode.refreshHz);
   const recommended = mode.preferred ? ` · ${t("settings.display.host.preferred")}` : "";
   const current = mode.current ? ` · ${t("settings.display.host.current")}` : "";
   return `${mode.width} × ${mode.height} · ${hz} Hz${current}${recommended}`;
@@ -20,6 +20,7 @@ function formatMode(mode, t) {
 export function mountDisplayOutputControls(container, {
   documentObject = container?.ownerDocument,
   translate = /** @type {((messageId: string, params?: Record<string, unknown>) => string) | undefined} */ (undefined),
+  locale = "pt-BR",
   port = null,
   mode = "native",
   onExamples = /** @type {null | (() => void)} */ (null),
@@ -132,7 +133,7 @@ export function mountDisplayOutputControls(container, {
       const output = selectedOutput();
       const previousMode = modeSelect.value;
       modeSelect.replaceChildren(...(output?.modes ?? []).map((item) => {
-        const option = make(documentObject, "option", "", formatMode(item, translate));
+        const option = make(documentObject, "option", "", formatMode(item, translate, locale));
         option.value = item.id;
         return option;
       }));

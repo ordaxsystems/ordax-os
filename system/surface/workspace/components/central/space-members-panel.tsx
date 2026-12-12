@@ -7,6 +7,7 @@ import type { validateSpaceMembersPage } from '../../../../contracts/space-membe
 import type { validateSpaceActorCapability } from '../../../../contracts/space-actor-capability.mjs';
 import { useWebAccount } from './account-context';
 import './space-members-panel.css';
+import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
 
 type SpaceMember = ReturnType<typeof validateSpaceMembersPage>['members'][number];
 type ActorCapability = ReturnType<typeof validateSpaceActorCapability>;
@@ -247,7 +248,7 @@ export function SpaceMembersPanel() {
   return <section className="meridian-space-members" aria-labelledby="space-members-title">
     <header>
       <span className="meridian-space-symbol"><UsersRound aria-hidden="true"/></span>
-      <div><small>MEMBROS DO SPACE</small><h3 id="space-members-title">{activeSpaceName}</h3><p>Leitura autorizada da Conta OrdaX. Nenhum membro é persistido no navegador.</p></div>
+      <div><small>MEMBROS DO SPACE</small><h3 id="space-members-title">{activeSpaceName ? isolateDisplayText(activeSpaceName) : activeSpaceName}</h3><p>Leitura autorizada da Conta OrdaX. Nenhum membro é persistido no navegador.</p></div>
     </header>
     {!offline && <div className="meridian-space-members-capability" data-state={capabilityState}>
       {capabilityState === 'loading' ? <span>Verificando permissões no servidor…</span>
@@ -271,11 +272,11 @@ export function SpaceMembersPanel() {
           const editable = canManageMembers && ((actions.canChangeRole && assignableRoles.length > 0) || actions.canSuspend || actions.canReactivate || actions.canRemove);
           return <article key={member.userId} role="listitem" className="meridian-space-member-row" data-state={memberState}>
             <span className="meridian-space-member-avatar" aria-hidden="true"><UsersRound/></span>
-            <div className="meridian-space-member-identity"><strong>{member.userId}</strong><small>Identificador da Conta OrdaX</small></div>
+            <div className="meridian-space-member-identity"><strong>{isolateDisplayText(member.userId)}</strong><small>Identificador da Conta OrdaX</small></div>
             <span className="meridian-space-member-role">{roleLabels[memberRole] ?? 'Função não reconhecida'}</span>
             <span className="meridian-space-member-state">{stateLabels[memberState] ?? 'Estado não reconhecido'}</span>
-            {editable && <div className="meridian-space-member-actions" aria-label={`Ações para ${member.userId}`}>
-              {actions.canChangeRole && assignableRoles.length > 0 && <label><span>Alterar função</span><select value="" disabled={actionPending !== null} aria-label={`Alterar função de ${member.userId}`} onChange={event => void runAction('change-role', member, event.currentTarget.value as ActionRole)}><option value="" disabled>Escolha uma função</option>{assignableRoles.map((role: ActionRole) => <option key={role} value={role}>{roleLabels[role]}</option>)}</select></label>}
+            {editable && <div className="meridian-space-member-actions" aria-label={`Ações para ${isolateDisplayText(member.userId)}`}>
+              {actions.canChangeRole && assignableRoles.length > 0 && <label><span>Alterar função</span><select value="" disabled={actionPending !== null} aria-label={`Alterar função de ${isolateDisplayText(member.userId)}`} onChange={event => void runAction('change-role', member, event.currentTarget.value as ActionRole)}><option value="" disabled>Escolha uma função</option>{assignableRoles.map((role: ActionRole) => <option key={role} value={role}>{roleLabels[role]}</option>)}</select></label>}
               {actions.canSuspend && <Button variant="outline" disabled={actionPending !== null} onClick={() => void runAction('suspend', member)}>Suspender</Button>}
               {actions.canReactivate && <Button variant="outline" disabled={actionPending !== null} onClick={() => void runAction('reactivate', member)}>Reativar</Button>}
               {actions.canRemove && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (window.confirm('Remover este membro do Space?')) void runAction('remove', member); }}>Remover</Button>}
