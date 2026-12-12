@@ -141,6 +141,68 @@ test("native audio controls route outputs and apply volume/mute with verified ho
   assert.equal(container.children.length, 0);
 });
 
+test("volume normalizes fractional and out-of-range values, blank reverts, readout is localized", async () => {
+  const documentObject = createDocument();
+  const container = documentObject.createElement("div");
+  let current = audioSnapshot();
+  const calls = [];
+  const port = {
+    schema: AUDIO_OUTPUTS_SCHEMA,
+    async read() { return current; },
+    async setDefaultOutput() { return current; },
+    async setVolume(outputId, volumePercent) {
+      calls.push(volumePercent);
+      current.outputs.find((output) => output.id === outputId).volumePercent = volumePercent;
+      return current;
+    },
+    async setMuted() { return current; },
+  };
+  // fr-FR style percent text: proves the readout/valuetext come from the
+  // caller's formatter, not a raw `${value}%` template.
+  const mounted = mountAudioOutputControls(container, {
+    documentObject,
+    translate: (id) => id,
+    formatPercent: (value) => `${value} %`,
+    port,
+  });
+  await settle();
+  const volume = find(mounted.element, (element) => element.dataset.audioVolume === "true");
+  const readout = find(mounted.element, (element) => element.tagName === "output");
+  assert.equal(readout.textContent, "62 %");
+  assert.equal(volume.getAttribute("aria-valuetext"), "62 %");
+
+  volume.value = "44.5";
+  volume.dispatch("input");
+  assert.equal(readout.textContent, "45 %");
+  volume.dispatch("change");
+  await settle();
+  assert.deepEqual(calls, [45]);
+  assert.equal(volume.value, "45");
+  assert.equal(readout.textContent, "45 %");
+
+  volume.value = "150";
+  volume.dispatch("change");
+  await settle();
+  assert.deepEqual(calls, [45, 100]);
+  assert.equal(volume.value, "100");
+
+  // Blank text is not a volume: Number("") === 0 must never mute, and the
+  // slider/readout revert to the host snapshot instead of diverging.
+  volume.value = "";
+  volume.dispatch("change");
+  await settle();
+  assert.deepEqual(calls, [45, 100]);
+  assert.equal(volume.value, "100");
+  assert.equal(readout.textContent, "100 %");
+
+  volume.value = "abc";
+  volume.dispatch("change");
+  await settle();
+  assert.deepEqual(calls, [45, 100]);
+  assert.equal(volume.value, "100");
+  mounted.destroy();
+});
+
 test("audio settings report no detected output and never invent a device", async () => {
   const documentObject = createDocument();
   const container = documentObject.createElement("div");

@@ -31,10 +31,10 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { placement?: "center" | "bottom" | "custom"; portalContainer?: HTMLElement | null }
->(({ className, children, placement = "center", portalContainer, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { placement?: "center" | "bottom" | "custom"; portalContainer?: HTMLElement | null; overlayClassName?: string }
+>(({ className, children, placement = "center", portalContainer, overlayClassName, ...props }, ref) => (
   <DialogPortal container={portalContainer ?? undefined}>
-    <DialogOverlay />
+    <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(

@@ -466,15 +466,16 @@ export function mountAccountOverviewControls(
         sessionSnapshot.displayName.trim().slice(0, 1).toLocaleUpperCase() || "O",
       );
       const identityCopy = node(documentObject, "div", "ordax-account-identity-copy");
-      identityCopy.append(
-        node(documentObject, "strong", "", sessionSnapshot.displayName),
-        node(
-          documentObject,
-          "small",
-          "",
-          t("account.identity.subject", { subjectId: sessionSnapshot.subjectId }),
-        ),
+      const identityName = node(documentObject, "strong", "", sessionSnapshot.displayName);
+      identityName.title = sessionSnapshot.displayName;
+      const identitySubject = node(
+        documentObject,
+        "small",
+        "",
+        t("account.identity.subject", { subjectId: sessionSnapshot.subjectId }),
       );
+      identitySubject.title = identitySubject.textContent;
+      identityCopy.append(identityName, identitySubject);
       identity.append(avatar, identityCopy);
       section.append(identity);
     }
@@ -626,6 +627,14 @@ export function mountAccountOverviewControls(
 
     section.append(actions);
 
+    // The close confirmation must outlive the sign-out it causes: rendering
+    // it only inside the signed-in lifecycle section made success invisible.
+    if (closeMessage) {
+      section.append(
+        markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", closeMessage), closeMessageTone),
+      );
+    }
+
     if (
       sessionSnapshot.state === "signed-in"
       && accountLifecycleSnapshot
@@ -676,11 +685,6 @@ export function mountAccountOverviewControls(
       );
 
       lifecycleSection.append(passwordLabel, confirmation, closeButton);
-      if (closeMessage) {
-        lifecycleSection.append(
-          markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", closeMessage), closeMessageTone),
-        );
-      }
       section.append(lifecycleSection);
     }
 
@@ -772,6 +776,7 @@ export function mountAccountOverviewControls(
       nameInput.maxLength = 120;
       nameInput.value = createNameDraft;
       nameInput.autocomplete = "off";
+      nameInput.setAttribute("spellcheck", "false");
       nameInput.dataset.accountSpaceCreateName = "";
       nameField.append(node(documentObject, "span", "", t("account.spaces.create.name")), nameInput);
       const typeField = node(documentObject, "label", "ordax-account-field");
@@ -809,7 +814,7 @@ export function mountAccountOverviewControls(
     }
 
     if (spacesSnapshot.state === "loading" || spacesSnapshot.state === "idle") {
-      section.append(node(documentObject, "p", "ordax-account-message", t("account.spaces.loading")));
+      section.setAttribute("aria-busy", "true"); const loadingNote = node(documentObject, "p", "ordax-account-message", t("account.spaces.loading")); loadingNote.setAttribute("role", "status"); section.append(loadingNote);
       view.append(section);
       return;
     }
@@ -872,8 +877,10 @@ export function mountAccountOverviewControls(
         for (const metric of experience.spaceCardMetrics) {
           const metricCard = node(documentObject, "span", "ordax-account-space-metric");
           metricCard.dataset.metricId = metric.id;
+          const metricLabel = node(documentObject, "small", "ordax-account-space-metric-label", metric.label);
+          metricLabel.title = metric.label;
           metricCard.append(
-            node(documentObject, "small", "ordax-account-space-metric-label", metric.label),
+            metricLabel,
             node(documentObject, "strong", "ordax-account-space-metric-value", String(metric.value)),
           );
           metrics.append(metricCard);
@@ -934,7 +941,10 @@ export function mountAccountOverviewControls(
     actions.append(refresh);
     section.append(actions);
     if (projectBindingMessage) {
-      section.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", projectBindingMessage), projectBindingMessageTone));
+      section.append(markSurfaceFeedback(
+        node(documentObject, "p", "ordax-account-message", projectBindingMessage),
+        projectBindingMessageTone,
+      ));
     }
     if (projectBindingSnapshot.state !== "ready") {
       const key = projectBindingSnapshot.state === "loading"
@@ -959,7 +969,7 @@ export function mountAccountOverviewControls(
       const card = node(documentObject, "article", "ordax-account-card");
       card.dataset.state = project.linkedLocalProjectId ? "available" : "neutral";
       card.append(
-        node(documentObject, "span", "ordax-account-card-label", project.repositoryFullName ?? t("account.projects.mcp.repositoryPending")),
+        node(documentObject, "span", project.repositoryFullName ? "ordax-account-card-label ordax-account-card-label-literal" : "ordax-account-card-label", project.repositoryFullName ?? t("account.projects.mcp.repositoryPending")),
         node(documentObject, "strong", "ordax-account-card-value", project.name),
       );
       if (project.linkedLocalProjectId !== null) {
@@ -1217,6 +1227,14 @@ export function mountAccountOverviewControls(
     }
 
     const conflictSnapshot = memoryConflictPort?.getSnapshot() ?? null;
+    // Resolving the last conflict empties the list; the confirmation must
+    // not be gated on conflicts remaining.
+    if (memoryConflictMessage) {
+      section.append(markSurfaceFeedback(
+        node(documentObject, "p", "ordax-account-message", memoryConflictMessage),
+        memoryConflictMessageTone,
+      ));
+    }
     if (conflictSnapshot?.conflictCount > 0) {
       const conflicts = node(documentObject, "section", "ordax-account-section");
       conflicts.dataset.accountMemoryConflicts = "";
@@ -1224,15 +1242,12 @@ export function mountAccountOverviewControls(
         node(documentObject, "h5", "ordax-account-section-title", t("account.memory.conflicts.title")),
         node(documentObject, "p", "ordax-account-subtitle", t("account.memory.conflicts.description")),
       );
-      if (memoryConflictMessage) {
-        conflicts.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-subtitle", memoryConflictMessage), memoryConflictMessageTone));
-      }
       const grid = node(documentObject, "div", "ordax-account-grid");
       for (const conflict of conflictSnapshot.conflicts) {
         const card = node(documentObject, "article", "ordax-account-card");
         card.dataset.state = conflict.state === "manual-resolution-required" ? "neutral" : "unavailable";
         card.append(
-          node(documentObject, "span", "ordax-account-card-label", t("account.memory.conflicts.item", { id: conflict.objectId })),
+          node(documentObject, "span", "ordax-account-card-label ordax-account-card-label-literal", t("account.memory.conflicts.item", { id: conflict.objectId })),
           node(documentObject, "strong", "ordax-account-card-value",
             conflict.state === "manual-resolution-required"
               ? t("account.memory.conflicts.manual")
@@ -1592,27 +1607,37 @@ export function mountAccountOverviewControls(
       && sessionSnapshot.subjectId === actingSubjectId;
     replaceView();
 
+    let closed = false;
     try {
       const result = await accountLifecyclePort.closeAccount({
         password: operationPassword,
         confirmation: "close-account",
       });
       operationPassword = "";
-      if (!isCurrentCloseContext()) return;
       if (result?.closed !== true) throw new Error("invalid close result");
+      closed = true;
+      // The host may already have signed this account out while closing.
+      // Only a different signed-in subject makes the confirmation foreign.
+      if (destroyed
+        || (sessionSnapshot.state === "signed-in"
+          && sessionSnapshot.subjectId !== actingSubjectId)) return;
       closeMessage = t("account.lifecycle.close.closed");
       closeMessageTone = "information";
       if (typeof sessionPort.refresh === "function") {
-        await sessionPort.refresh();
+        // Readback failure cannot un-close the account or turn the
+        // confirmed success into a failure message.
+        try { await sessionPort.refresh(); } catch { /* confirmation stands */ }
       }
     } catch {
       operationPassword = "";
-      if (!isCurrentCloseContext()) return;
+      if (closed || !isCurrentCloseContext()) return;
       closeMessage = t("account.lifecycle.close.failed");
       closeMessageTone = "attention";
     } finally {
       operationPassword = "";
-      if (isCurrentCloseContext()) {
+      // A confirmed close paints its confirmation even when the sign-out
+      // it caused already fenced this operation's ordinal.
+      if (!destroyed && (ordinal === closeOrdinal || closed)) {
         pendingClose = false;
         replaceView();
       }
@@ -2060,7 +2085,9 @@ export function mountAccountOverviewControls(
       pendingClose = false;
       closePasswordDraft = "";
       closeConfirmationChecked = false;
-      closeMessage = "";
+      // A confirmed close survives the sign-out it causes; it is foreign
+      // only to a different signed-in account.
+      if (currentSubject !== null) closeMessage = "";
       credentialPasswordDraft = "";
       registrationPolicyOrdinal += 1;
       registrationPolicyPending = false;
@@ -2096,7 +2123,7 @@ export function mountAccountOverviewControls(
     if (sessionSnapshot.state !== "signed-in") {
       closePasswordDraft = "";
       closeConfirmationChecked = false;
-      closeMessage = "";
+      if (closeMessageTone !== "information") closeMessage = "";
     } else {
       registrationPolicy = null;
       registrationLegalAccepted = false;
@@ -2115,7 +2142,9 @@ export function mountAccountOverviewControls(
     if (!isAccountLifecycleActionSupported(accountLifecycleSnapshot, "close-account")) {
       closePasswordDraft = "";
       closeConfirmationChecked = false;
-      closeMessage = "";
+      // Losing the close capability after a confirmed close must not erase
+      // the confirmation the user has not necessarily read yet.
+      if (closeMessageTone !== "information") closeMessage = "";
       pendingClose = false;
       closeOrdinal += 1;
     }

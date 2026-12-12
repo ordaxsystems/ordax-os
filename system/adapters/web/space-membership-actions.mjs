@@ -78,10 +78,7 @@ export function createWebSpaceMembershipActions(windowRef = globalThis.window) {
         } catch {
           throw new Error("Space membership action returned invalid JSON");
         }
-        const result = validateSpaceMembershipActionResult(payload);
-        if (result.spaceId !== request.spaceId || result.targetUserId !== request.targetUserId) {
-          throw new Error("Space membership action response targets another membership");
-        }
+        const result = validateSpaceMembershipActionResult(payload, request);
         if (signal.aborted) throw signal.reason;
         if (disposed) throw new Error("Web Space membership actions are disposed");
         return result;

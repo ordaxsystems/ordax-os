@@ -4,7 +4,7 @@
 .ordax-browser-vault h3 { margin: 0; font-size: 0.92rem; }
 .ordax-browser-vault-description { margin: 0; color: var(--ordax-muted); font-size: 0.78rem; line-height: 1.5; }
 .ordax-browser-vault-status {
-  margin: 0; padding: 8px 12px; border-left: 3px solid var(--ordax-accent);
+  margin: 0; padding: 8px 12px; border-inline-start: 3px solid var(--ordax-accent);
   border-radius: 0 var(--ordax-radius-sm) var(--ordax-radius-sm) 0;
   background: color-mix(in srgb, var(--ordax-accent) 8%, var(--ordax-panel));
   font-size: 0.74rem; line-height: 1.5; overflow-wrap: anywhere;

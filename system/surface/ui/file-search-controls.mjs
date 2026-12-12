@@ -55,6 +55,11 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
   }
   const onOpen = typeof options.onOpen === "function" ? options.onOpen : null;
 
+  // Listener cleanup owner: every listener this mount registers carries
+  // this signal; dispose() aborts it so remounts never stack handlers.
+  const listenerController = new AbortController();
+  const listen = (element, type, handler) =>
+    element.addEventListener(type, handler, { signal: listenerController.signal });
   const section = make(documentObject, "section", "ordax-file-search");
   section.dataset.fileSearch = "";
   section.append(make(documentObject, "h3", "", translate("fileSearch.title")));
@@ -68,7 +73,7 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
     status.textContent = translate("fileSearch.unavailable");
     section.append(status);
     root?.append(section);
-    return Object.freeze({ element: section, dispose() {} });
+    return Object.freeze({ element: section, dispose() { listenerController.abort(); } });
   }
 
   const row = make(documentObject, "div", "ordax-file-search-row");
@@ -133,7 +138,7 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
         if (result.snippet) {
           button.append(make(documentObject, "span", "ordax-file-search-snippet", result.snippet));
         }
-        button.addEventListener("click", () => {
+        listen(button, "click", () => {
           if (onOpen) onOpen(result);
           else status.textContent = `${translate("fileSearch.selected")}: ${result.path}`;
         });
@@ -148,16 +153,16 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
     }
   };
 
-  searchButton.addEventListener("click", () => { void runSearch(); });
-  input.addEventListener("keydown", (event) => {
+  listen(searchButton, "click", () => { void runSearch(); });
+  listen(input, "keydown", (event) => {
     if (event.key === "Enter") { event.preventDefault?.(); void runSearch(); }
   });
-  refreshButton.addEventListener("click", async () => {
+  listen(refreshButton, "click", async () => {
     status.textContent = translate("fileSearch.indexing");
     try { await port.refresh(); } catch { /* snapshot names the state */ }
     showSnapshot();
   });
-  clearButton.addEventListener("click", () => {
+  listen(clearButton, "click", () => {
     try { port.clearIndex(); } catch { /* keep UI honest below */ }
     clear(results);
     showSnapshot();
@@ -171,6 +176,6 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
   return Object.freeze({
     element: section,
     search: runSearch,
-    dispose() { unsubscribe?.(); },
+    dispose() { listenerController.abort(); unsubscribe?.(); },
   });
 }

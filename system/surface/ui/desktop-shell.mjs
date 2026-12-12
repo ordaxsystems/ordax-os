@@ -209,7 +209,7 @@ function meridianNavigation(localization, t) {
   )).join("");
   const systemLabel = t("app.system.title");
   const deviceManagement = `<div class="meridian-nav-destination" data-meridian-destination-group="dispositivo"><p class="meridian-nav-label" data-nav-group-label="dispositivo">${localization.getLocale().toLowerCase().startsWith("en") ? "On this device" : "Neste dispositivo"}</p><button type="button" class="ordax-rail-button os-nav-item" data-sidebar-app="system" data-launch-app="system" title="${systemLabel}" aria-label="${t("surface.launcher.open", { app: systemLabel })}"><span class="ordax-rail-icon">${ICONS.system}</span><span>${systemLabel}</span></button></div>`;
-  return `<div class="meridian-native-nav-group" data-nav-group="principal">${primary}</div><div class="meridian-native-nav-group" data-nav-group="ecossistema">${ecosystem}</div><div class="meridian-native-nav-group" data-nav-group="dispositivo">${deviceManagement}</div><button type="button" class="ordax-rail-button os-nav-item meridian-nav-more" data-navigation-menu-toggle data-nav-menu-more aria-controls="ordax-native-navigation" aria-expanded="false" hidden><span class="ordax-rail-icon">${ICONS.more}</span><span>${t("shell.sidebar.more")}</span></button>`;
+  return `<div class="meridian-native-nav-group" data-nav-group="principal">${primary}</div><div class="meridian-native-nav-group" data-nav-group="ecossistema">${ecosystem}</div><div class="meridian-native-nav-group" data-nav-group="dispositivo">${deviceManagement}</div><button type="button" class="ordax-rail-button os-nav-item meridian-nav-more" data-navigation-menu-toggle data-nav-menu-more aria-controls="ordax-native-navigation" aria-expanded="false" aria-haspopup="dialog" hidden><span class="ordax-rail-icon">${ICONS.more}</span><span>${t("shell.sidebar.more")}</span></button>`;
 }
 
 function meridianNavigationMenu(localization, t) {
@@ -243,7 +243,7 @@ function meridianNavigationMenu(localization, t) {
   // Settings view, so search can never miss a section that exists.
   const settingsSections = SETTINGS_SECTIONS.map(section => `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="settings" data-nav-menu-app="settings" data-app-target="${section.id}" data-nav-menu-settings-section="${section.id}"><span class="ordax-rail-icon">${ICONS.settings}</span><span>${t("app.settings.title")} · ${t(section.messageId)}</span></button>`).join("");
   const english = localization.getLocale().toLowerCase().startsWith("en");
-  return `<section id="ordax-native-navigation" class="meridian-navigation-menu ordax-native-navigation-menu" data-native-navigation-menu role="dialog" aria-modal="false" aria-labelledby="ordax-native-navigation-title" hidden><header class="ordax-native-navigation-heading"><div><p class="ordax-section-kicker">MERIDIAN</p><h2 id="ordax-native-navigation-title">${english ? "Navigation and apps" : "Navegação e aplicativos"}</h2></div><button type="button" class="ordax-quick-close" data-navigation-menu-close aria-label="${t("shell.quick.dateTimeClose")}">×</button></header><label class="ordax-native-navigation-search"><span class="ordax-command-icon">${ICONS.search}</span><input type="search" data-native-navigation-query data-meridian-navigation-query placeholder="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}" aria-label="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}" autocomplete="off"></label><div class="ordax-native-navigation-list"><div data-nav-menu-group="principal">${principal}</div><div data-nav-menu-group="ecossistema"><p class="meridian-nav-label" data-nav-menu-group-label="ecossistema">${english ? "Ecosystem" : "Ecossistema"}</p>${ecosystem}</div><div data-nav-menu-group="dispositivo"><p class="meridian-nav-label" data-nav-menu-group-label="dispositivo">${english ? "On this device" : "Neste dispositivo"}</p>${deviceApps}<div data-native-navigation-installed-apps></div></div><div data-nav-menu-group="ajustes"><p class="meridian-nav-label" data-nav-menu-group-label="ajustes">${t("app.settings.title")}</p>${settingsSections}</div><p class="ordax-native-navigation-empty" data-native-navigation-empty role="status" aria-live="polite" aria-atomic="true" hidden></p></div></section>`;
+  return `<section id="ordax-native-navigation" class="meridian-navigation-menu ordax-native-navigation-menu" data-native-navigation-menu role="dialog" aria-modal="false" aria-labelledby="ordax-native-navigation-title" hidden><header class="ordax-native-navigation-heading"><div><p class="ordax-section-kicker">MERIDIAN</p><h2 id="ordax-native-navigation-title">${english ? "Navigation and apps" : "Navegação e aplicativos"}</h2></div><button type="button" class="ordax-quick-close" data-navigation-menu-close aria-label="${t("shell.quick.dateTimeClose")}">×</button></header><label class="ordax-native-navigation-search" role="search" aria-label="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}"><span class="ordax-command-icon">${ICONS.search}</span><input type="search" data-native-navigation-query data-meridian-navigation-query placeholder="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}" aria-label="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}" autocomplete="off"></label><div class="ordax-native-navigation-list"><div data-nav-menu-group="principal">${principal}</div><div data-nav-menu-group="ecossistema"><p class="meridian-nav-label" data-nav-menu-group-label="ecossistema">${english ? "Ecosystem" : "Ecossistema"}</p>${ecosystem}</div><div data-nav-menu-group="dispositivo"><p class="meridian-nav-label" data-nav-menu-group-label="dispositivo">${english ? "On this device" : "Neste dispositivo"}</p>${deviceApps}<div data-native-navigation-installed-apps></div></div><div data-nav-menu-group="ajustes"><p class="meridian-nav-label" data-nav-menu-group-label="ajustes">${t("app.settings.title")}</p>${settingsSections}</div><p class="ordax-native-navigation-empty" data-native-navigation-empty role="status" aria-live="polite" aria-atomic="true" hidden></p></div></section>`;
 }
 
 export function createDesktopShellMarkup(localization) {
@@ -254,18 +254,18 @@ export function createDesktopShellMarkup(localization) {
     <div class="ordax-shell meridian-workspace meridian-native-workspace" data-ordax-shell data-meridian-native data-view="central">
       ${createSidebarMarkup({ id: "ordax-native-sidebar", label: t("shell.rail.aria"), content: {
         brand: `<button type="button" class="meridian-brand-home" data-show-desktop aria-label="OrdaX OS" title="OrdaX OS">${sidebarBrandMarkup()}</button>`,
-        home: `<div class="meridian-native-home-nav"><div class="ordax-space-switcher-slot" data-space-switcher-slot></div><div class="meridian-native-area-control"><button type="button" class="ordax-rail-button os-nav-item meridian-native-area-trigger" data-area-menu-toggle aria-controls="ordax-native-area-menu" aria-expanded="false" aria-label="${t("shell.areas.aria")}" title="${t("shell.areas.aria")}"><span class="ordax-rail-icon">${ICONS.presentation}</span><span data-current-area>${t("surface.area.label", { ordinal: "01" })}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div id="ordax-native-area-menu" class="meridian-native-area-menu" data-native-area-menu hidden><div class="ordax-area-switcher" data-area-switcher aria-label="${t("shell.areas.aria")}"></div></div></div><button type="button" class="ordax-rail-button os-nav-item meridian-home-destination" data-show-desktop title="${t("shell.home.title")}"><span class="ordax-rail-icon">${ICONS.home}</span><span data-home-nav-label>${t("shell.home.title")}</span></button></div>`,
+        home: `<div class="meridian-native-home-nav"><div class="ordax-space-switcher-slot" data-space-switcher-slot></div><div class="meridian-native-area-control"><button type="button" class="ordax-rail-button os-nav-item meridian-native-area-trigger" data-area-menu-toggle aria-controls="ordax-native-area-menu" aria-expanded="false" aria-haspopup="dialog" aria-label="${t("shell.areas.aria")}" title="${t("shell.areas.aria")}"><span class="ordax-rail-icon">${ICONS.presentation}</span><span data-current-area>${t("surface.area.label", { ordinal: "01" })}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div id="ordax-native-area-menu" class="meridian-native-area-menu" data-native-area-menu role="dialog" aria-modal="false" aria-label="${t("shell.areas.aria")}" hidden><div class="ordax-area-switcher" data-area-switcher role="group" aria-label="${t("shell.areas.aria")}"></div></div></div><button type="button" class="ordax-rail-button os-nav-item meridian-home-destination" data-show-desktop title="${t("shell.home.title")}"><span class="ordax-rail-icon">${ICONS.home}</span><span data-home-nav-label>${t("shell.home.title")}</span></button></div>`,
         navigation: meridianNavigation(localization, t),
         account: `<div class="meridian-rail-context"><i aria-hidden="true"></i><span><span data-native-context-title>${localization.getLocale().toLowerCase().startsWith("en") ? "This device" : "Este dispositivo"}</span><small data-native-context-subtitle>${t("meridian.native.workspace")}</small></span></div><div class="meridian-rail-utilities"><button type="button" data-native-rail-continuity data-launch-app="account" data-app-target="sync" aria-label="${localization.getLocale().toLowerCase().startsWith("en") ? "Continuity" : "Continuidade"}" title="${localization.getLocale().toLowerCase().startsWith("en") ? "Continuity" : "Continuidade"}">${ICONS.clock}</button><span class="meridian-rail-notification-slot" data-sidebar-notification-slot></span><span class="meridian-rail-update-slot" data-update-slot></span><button type="button" data-launch-app="settings" aria-label="${t("app.settings.title")}" title="${t("app.settings.title")}">${ICONS.settings}</button></div>${sidebarProfileMarkup(projectSidebarAccount({ state: "unavailable" }, false, t), true)}`,
         auxiliary: `<div class="ordax-power-slot" data-power-slot></div><button type="button" class="sidebar-collapse ordax-sidebar-toggle" data-sidebar-toggle aria-controls="ordax-native-sidebar" aria-expanded="true" aria-label="${t("shell.sidebar.collapse")}" title="${t("shell.sidebar.collapse")}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.sidebarClose}</svg></button>`,
       } })}
 
       <main class="ordax-workspace" tabindex="-1" data-workspace>
-        <section class="ordax-desktop" aria-labelledby="surface-home-title">
+        <section class="ordax-desktop">
           <div class="ordax-home-panel" data-central-presentation>
             <div class="ordax-home-intro">
               <div class="ordax-home-intro-heading"><p class="ordax-home-date" data-ordax-home-date></p><p class="ordax-area-kicker" data-area-kicker>${t("surface.area.label", { ordinal: "01" })}</p><p class="ordax-home-clock"><time data-ordax-home-clock>--:--</time></p><h1 id="surface-home-title" class="ordax-home-title" data-home-greeting>${t("shell.home.greeting.morning")}</h1></div>
-              <button type="button" class="ordax-home-search" data-navigation-menu-toggle aria-controls="ordax-native-navigation" aria-expanded="false" aria-keyshortcuts="Control+K"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.search}</span><span data-home-copy="shell.home.preview.search">${t("shell.home.preview.search")}</span><kbd>Ctrl K</kbd></button>
+              <button type="button" class="ordax-home-search" data-navigation-menu-toggle aria-controls="ordax-native-navigation" aria-expanded="false" aria-haspopup="dialog" aria-keyshortcuts="Control+K" title="${t("shell.home.preview.search")}"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.search}</span><span data-home-copy="shell.home.preview.search">${t("shell.home.preview.search")}</span><kbd>Ctrl K</kbd></button>
               <p class="ordax-home-tagline" data-home-tagline>${t("shell.home.tagline")}</p>
             </div>
             <section class="ordax-home-actions" aria-labelledby="ordax-home-actions-title">
@@ -310,7 +310,7 @@ export function createDesktopShellMarkup(localization) {
           <section class="ordax-desktop-shortcuts" data-desktop-presentation aria-label="${t("shell.presentation.shortcuts")}" hidden>
             <button type="button" class="ordax-desktop-shortcut" data-desktop-app="central" data-desktop-action="central" data-show-desktop title="${t("shell.presentation.centralTitle")}" aria-label="${t("shell.presentation.central")}"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.presentation}</span><span data-central-shortcut-label>${t("shell.presentation.centralTitle")}</span></button>
             ${DESKTOP_SHORTCUT_APP_IDS.map(id => desktopAppShortcut(id, t)).join("")}
-            <button type="button" class="ordax-desktop-shortcut" data-desktop-app="apps" data-desktop-action="launcher" data-launcher-toggle title="${t("shell.desktop.appsShortcut")}" aria-label="${t("shell.launcher.command")}"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.apps}</span><span>${t("shell.desktop.appsShortcut")}</span></button>
+            <button type="button" class="ordax-desktop-shortcut" data-desktop-app="apps" data-desktop-action="launcher" data-launcher-toggle title="${t("shell.desktop.appsShortcut")}" aria-label="${t("shell.desktop.appsShortcut")}"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.apps}</span><span>${t("shell.desktop.appsShortcut")}</span></button>
           </section>
         </section>
 
@@ -319,7 +319,7 @@ export function createDesktopShellMarkup(localization) {
 
       <div id="ordax-launcher" class="ordax-launcher" data-launcher hidden>
         <div class="ordax-launcher-panel" role="dialog" aria-modal="false" aria-label="${t("shell.launcher.dialog")}">
-          <label class="ordax-launcher-search">
+          <label class="ordax-launcher-search" role="search" aria-label="${t("shell.launcher.search")}">
             <span class="ordax-command-icon">${ICONS.search}</span>
             <input type="search" data-launcher-query autocomplete="off" spellcheck="false" placeholder="${t("shell.launcher.search")}" aria-label="${t("shell.launcher.search")}">
             <kbd>Esc</kbd>
@@ -331,17 +331,17 @@ export function createDesktopShellMarkup(localization) {
 
       ${meridianNavigationMenu(localization, t)}
 
-      <footer class="ordax-dock ordax-statusbar meridian-taskbar" aria-label="${t("shell.statusbar.aria")}">
+      <div class="ordax-dock ordax-statusbar meridian-taskbar" role="group" aria-label="${t("shell.statusbar.aria")}">
         <div class="meridian-taskbar-start"><button type="button" class="ordax-presentation-toggle" data-presentation-toggle data-presentation-destination="desktop" aria-pressed="false" aria-label="${t("shell.presentation.desktop")}" title="${t("shell.presentation.desktop")}"><span class="ordax-rail-icon">${ICONS.system}</span></button></div>
         <div class="meridian-native-dock"><div class="ordax-dock-shortcuts meridian-dock-shortcuts" role="group" aria-label="${t("shell.home.quickAccess")}">
           ${DOCK_PINNED_APP_IDS.map((id) => `<button type="button" class="ordax-dock-shortcut" data-launch-app="${id}" data-dock-pinned-app="${id}" title="${t(`app.${id}.title`)}" aria-label="${t("surface.launcher.open", { app: t(`app.${id}.title`) })}"><span class="ordax-rail-icon">${ICONS[id]}</span><span>${t(`app.${id}.title`)}</span></button>`).join("")}
         </div><div class="ordax-running-apps meridian-dock" data-running-apps role="group" aria-label="${t("shell.runningApps.aria")}"></div><span class="meridian-dock-divider" aria-hidden="true"></span><button type="button" class="ordax-dock-shortcut ordax-dock-launcher" data-launcher-toggle aria-label="${t("shell.launcher.command")}" title="${t("shell.launcher.command")}"><span class="ordax-rail-icon">${ICONS.apps}</span></button></div>
-        <div class="meridian-taskbar-end"><button type="button" class="ordax-native-theme-toggle" data-native-theme-toggle aria-label="Alternar tema" title="Alternar tema"><span class="ordax-rail-icon"></span></button><div class="ordax-system-tray meridian-taskbar-system-tray" aria-label="${t("shell.systemStatus.aria")}">
+        <div class="meridian-taskbar-end"><button type="button" class="ordax-native-theme-toggle" data-native-theme-toggle aria-label="Alternar tema" title="Alternar tema"><span class="ordax-rail-icon"></span></button><div class="ordax-system-tray meridian-taskbar-system-tray" role="group" aria-label="${t("shell.systemStatus.aria")}">
           <button type="button" class="ordax-tray-item ordax-tray-network" data-connectivity-tray data-quick-panel-toggle="network" aria-expanded="false" aria-controls="ordax-quick-network" aria-label="${t("shell.network.quickOpen")}"><span class="ordax-tray-icon ordax-tray-network-icon" data-connectivity-icon data-state="unknown" data-network-kind="unknown" data-signal-level="0" aria-hidden="true">${ICONS.networkWifi}${ICONS.networkEthernet}${ICONS.networkOther}</span><span class="ordax-tray-label" data-connectivity-label>${t("surface.connectivity.unknown")}</span></button>
           <button type="button" class="ordax-tray-item ordax-tray-battery" data-battery-tray data-quick-panel-toggle="battery" aria-expanded="false" aria-controls="ordax-quick-battery" aria-label="${t("shell.battery.quickOpen")}" hidden><span class="ordax-tray-icon ordax-tray-battery-icon" data-battery-icon data-battery-level="0" data-charging="false" aria-hidden="true">${ICONS.battery}</span><span class="ordax-tray-label" data-battery-label>--%</span></button>
           <button type="button" class="ordax-tray-item ordax-tray-clock" data-quick-panel-toggle="datetime" aria-expanded="false" aria-controls="ordax-quick-datetime" aria-label="${t("shell.datetime.quickOpen")}"><span class="ordax-tray-icon" aria-hidden="true">${ICONS.clock}</span><time data-ordax-tray-clock>--:--</time></button>
         </div></div>
-      </footer>
+      </div>
 
       <div class="ordax-quick-panel-layer" data-quick-panel-layer>
         <section id="ordax-quick-network" class="ordax-quick-panel" data-quick-panel="network" role="dialog" aria-modal="false" aria-labelledby="ordax-quick-network-title" hidden>
@@ -443,6 +443,7 @@ export function syncDesktopShellLocalization(root, localization) {
   const greetingNode = root.querySelector("[data-home-greeting]");
   if (greetingNode) setText(greetingNode, t(greetingNode.dataset.homeGreeting || "shell.home.greeting.morning"));
   for (const node of root.querySelectorAll("[data-home-copy]")) setText(node, t(node.dataset.homeCopy));
+  setAttr(root.querySelector(".ordax-home-search"), "title", t("shell.home.preview.search"));
   text("[data-home-tagline]", "shell.home.tagline");
   text("#ordax-home-actions-title", "home.quick.title");
   aria(".meridian-session-strip", "shell.home.session.aria");
@@ -608,7 +609,7 @@ export function mountDesktopClock(
   }
 
   // Cache ICU formatters per active regional preference rather than allocating
-  // two new formatters on every 30-second clock tick.
+  // two new formatters on every clock tick.
   let formattingKey = null;
   let timeFormatter = null;
   let dateFormatter = null;
@@ -666,12 +667,15 @@ export function mountDesktopClock(
   const unsubscribeLocalization = localizationPort?.subscribe(render) ?? null;
   // The clock recomputes from the absolute time on return, so hiding only
   // stops the wakeups; it never accumulates missed ticks.
+  // Wake just past the next minute boundary so the HH:MM display flips with
+  // the real minute; a free-running interval mounted at an arbitrary second
+  // would show the old minute for up to a whole interval after it turns.
   const poll = createVisibilityPoll({
     documentObject: root.ownerDocument,
-    intervalMs: 30_000,
+    nextDelayMs: () => 60_000 - (Date.now() % 60_000) + 25,
     task: render,
-    setIntervalFn: clock.setInterval.bind(clock),
-    clearIntervalFn: clock.clearInterval.bind(clock),
+    setTimeoutFn: clock.setTimeout.bind(clock),
+    clearTimeoutFn: clock.clearTimeout.bind(clock),
   });
   return Object.freeze({
     destroy() {

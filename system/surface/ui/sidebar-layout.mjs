@@ -13,7 +13,7 @@ export function escapeMarkup(value) {
   return String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 }
 export function createSidebarMarkup({ id, label, content }) {
-  return `<aside id="${escapeMarkup(id)}" class="ordax-rail ordax-product-sidebar" aria-label="${escapeMarkup(label)}">${SIDEBAR_LAYOUT.map(slot => `<${slot.tag} class="${slot.className}" data-sidebar-slot="${slot.key}">${content[slot.key] ?? ""}</${slot.tag}>`).join("")}</aside>`;
+  return `<div id="${escapeMarkup(id)}" class="ordax-rail ordax-product-sidebar">${SIDEBAR_LAYOUT.map(slot => `<${slot.tag} class="${slot.className}" data-sidebar-slot="${slot.key}"${slot.key === "navigation" ? ` aria-label="${escapeMarkup(label)}"` : ""}>${content[slot.key] ?? ""}</${slot.tag}>`).join("")}</div>`;
 }
 export function sidebarIsExpanded(sidebar) { return (sidebar.offsetWidth || sidebar.getBoundingClientRect().width) > 100; }
 const measuredSidebarHeadings = new WeakMap();

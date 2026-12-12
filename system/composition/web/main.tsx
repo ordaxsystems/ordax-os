@@ -17,6 +17,7 @@ import { createPreferenceRuntime } from '../../services/preferences/runtime.mjs'
 import { applyAccessibilityPreferences } from '../../services/preferences/accessibility.mjs';
 import { WebPreferencesProvider } from '../../surface/workspace/components/central/preferences-context';
 import { applyScalePreferences } from '../../services/preferences/scale.mjs';
+import { applyColorAppearance } from '../../services/preferences/color-palette.mjs';
 import { createSurfaceBootScreen } from '../../surface/ui/boot-screen.mjs';
 import { installFileDropGuard } from '../../surface/ui/file-drop-guard.mjs';
 import { SURFACE_BOOT_SOURCE_MESSAGES } from '../../services/i18n/catalog/boot.mjs';
@@ -67,9 +68,10 @@ const storeCatalog = createUnavailableAppStoreCatalogPort('web-store-transport-u
 const intelligence = createUnavailableWebIntelligencePort();
 const accountSession = createWebAccountSession(window);
 const preferences = createPreferenceRuntime(createWebPreferenceStore(window));
-// Saved contrast/motion and scale apply before the boot screen and identity
-// gate leave; the workspace provider keeps projecting later changes through
-// the same owners, so neither flashes at the standard size.
+// Saved theme, contrast/motion and scale apply before the boot screen and
+// identity gate leave; the workspace provider keeps projecting later
+// changes through the same owners, so none flashes at the default.
+applyColorAppearance(document.documentElement, preferences.getSnapshot());
 applyAccessibilityPreferences(document.documentElement, preferences.getSnapshot());
 applyScalePreferences(document.documentElement, preferences.getSnapshot());
 const localLayoutPreview = isLocalWebLayoutPreview(window);

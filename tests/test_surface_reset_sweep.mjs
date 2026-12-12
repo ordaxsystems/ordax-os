@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { validatePowerActionsSnapshot } from "../system/contracts/power-actions.mjs";
 import { validateRecoveryStatusSnapshot } from "../system/contracts/recovery-status.mjs";
 import { listPreferenceDefinitions } from "../system/services/preferences/catalog.mjs";
+import { SETTINGS_SECTIONS } from "../system/services/surface/settings-sections.mjs";
 
 // Reset sweep guard: the Surface has no factory-reset / erase-all host port
 // today. The storage architecture keeps full user-data erasure behind an
@@ -105,12 +106,8 @@ test("storage contract keeps erasure explicit and recovery read-only", () => {
 });
 
 test("settings and preferences expose no reset section or preference", () => {
-  const settings = readFileSync(
-    join(root, "system/surface/ui/settings-overview-controls.mjs"),
-    "utf8",
-  );
-  const sections = [...settings.matchAll(/\{ id: "([a-z-]+)", messageId: "settings\.section\./g)]
-    .map((match) => match[1]);
+  // Sections have one canonical owner; Settings renders exactly these.
+  const sections = SETTINGS_SECTIONS.map((section) => section.id);
   assert.deepEqual(sections, [
     "appearance",
     "audio",

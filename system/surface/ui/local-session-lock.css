@@ -3,10 +3,10 @@
   inset: 0;
   z-index: 10002;
   display: grid;
-  place-items: center;
+  place-items: safe center;
   padding: clamp(18px, 3vw, 36px);
   /* Short windows: the card scrolls instead of clipping the unlock action. */
-  overflow-y: auto;
+  overflow: auto;
   background:
     radial-gradient(circle at 70% 18%, color-mix(in srgb, var(--ordax-accent) 12%, transparent), transparent 30%),
     radial-gradient(circle at 18% 82%, color-mix(in srgb, var(--ordax-accent) 6%, transparent), transparent 28%),
@@ -160,5 +160,22 @@
 
   .ordax-local-session-lock-form button:hover {
     transform: none;
+  }
+}
+
+/* Landscape/short viewports: the card must fit or scroll, never clip the
+   unlock control (safe centering above keeps the start reachable). */
+@media (max-height: 520px) {
+  .ordax-local-session-lock {
+    padding: 12px;
+  }
+
+  .ordax-local-session-lock-card {
+    gap: 12px;
+    padding: 18px 22px;
+  }
+
+  .ordax-local-session-lock-card h1 {
+    font-size: clamp(1.6rem, 7vw, 2rem);
   }
 }

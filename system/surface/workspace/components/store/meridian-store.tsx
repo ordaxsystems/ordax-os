@@ -42,5 +42,5 @@ function AuthenticatedStoreExperience() {
     return () => { store.destroy(); instance.current = null; localization.dispose(); };
   }, [catalogPort, preferences]);
   useEffect(() => { instance.current?.setMaterial(theme === 'dark' ? 'ink' : 'paper'); }, [theme, catalogPort, preferences]);
-  return <div ref={host} data-store-shared="true" data-ordax-contrast={String(snapshot[ACCESSIBILITY_CONTRAST_PREFERENCE_ID])} data-ordax-motion={String(snapshot[ACCESSIBILITY_MOTION_PREFERENCE_ID])} aria-label="Loja OrdaX"/>;
+  return <div ref={host} data-store-shared="true" data-ordax-contrast={String(snapshot[ACCESSIBILITY_CONTRAST_PREFERENCE_ID])} data-ordax-motion={String(snapshot[ACCESSIBILITY_MOTION_PREFERENCE_ID])} role="group" aria-label="Loja OrdaX"/>;
 }

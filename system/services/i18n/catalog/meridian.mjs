@@ -372,7 +372,7 @@ export const MERIDIAN_SOURCE_MESSAGES = Object.freeze({
   "meridian.text.0423": "Membro do espaço",
   "meridian.text.0424": "Ferramentas",
   "meridian.text.0425": "Módulos da composição selecionada",
-  "meridian.text.0426": "Configurações e membros",
+  "meridian.text.0426": "Ajustes e membros",
   "meridian.text.0427": "Criar a partir de um modelo",
   "meridian.text.0428": "Space indisponível",
   "meridian.text.0429": "Seu próximo contexto, pronto para continuar.",
@@ -407,7 +407,7 @@ export const MERIDIAN_SOURCE_MESSAGES = Object.freeze({
   "meridian.text.0459": "Desenvolvimento",
   "meridian.text.0460": "Uso pessoal",
   "meridian.text.0461": "Conferi o nome e o ponto de partida.",
-  "meridian.text.0462": "Criar espaço",
+  "meridian.text.0462": "Criar Space",
   "meridian.text.0463": "Organizando as ferramentas e as configurações do seu novo ambiente.",
   "meridian.text.0464": "O Space não foi concluído.",
   "meridian.text.0465": "Suas escolhas continuam aqui. Revise os detalhes e tente novamente.",
@@ -769,7 +769,7 @@ export const MERIDIAN_SOURCE_MESSAGES = Object.freeze({
   "meridian.text.0833": "Pessoas, ferramentas e permissões próprias em cada espaço.",
   "meridian.text.0834": "Ordenar espaços:",
   "meridian.text.0835": "Filtrar espaços",
-  "meridian.text.0836": "Seus espaços",
+  "meridian.text.0836": "Seus Spaces",
   "meridian.text.0837": "Seu trabalho, seus produtos e seus projetos em um lugar.",
   "meridian.text.0838": "Espaços",
   "meridian.text.0839": "Buscar espaços",
@@ -907,7 +907,7 @@ export const MERIDIAN_SOURCE_MESSAGES = Object.freeze({
   "meridian.text.0998": "Documento restaurado.",
   "meridian.text.0999": "Ideias anteriores voltou para seu Space.",
   "meridian.text.1000": "Confira o resultado.",
-  "meridian.text.1001": "Componente da Store",
+  "meridian.text.1001": "Componente da Loja",
   "meridian.text.1002": "Profile Pack / provisioning / activation / trust",
   "meridian.text.1003": "App Store / Component Manager / trust",
   "meridian.text.1004": "Publisher",
@@ -1058,7 +1058,8 @@ export const MERIDIAN_SOURCE_MESSAGES = Object.freeze({
   "meridian.native.workspace": "Área de trabalho OrdaX",
   "meridian.common.items": "itens",
   "meridian.common.draft": "rascunho",
-  "meridian.common.drafts": "rascunhos"
+  "meridian.common.drafts": "rascunhos",
+  "meridian.step.count": "Etapa {current} de {total}"
 });
 
 export const MERIDIAN_ENGLISH_MESSAGES = Object.freeze({
@@ -1466,7 +1467,7 @@ export const MERIDIAN_ENGLISH_MESSAGES = Object.freeze({
   "meridian.text.0459": "Development",
   "meridian.text.0460": "Personal use",
   "meridian.text.0461": "I checked the name and starting point.",
-  "meridian.text.0462": "Create space",
+  "meridian.text.0462": "Create Space",
   "meridian.text.0463": "Organizing tools and settings for your new environment.",
   "meridian.text.0464": "The Space was not completed.",
   "meridian.text.0465": "Your choices remain here. Review the details and try again.",
@@ -1828,7 +1829,7 @@ export const MERIDIAN_ENGLISH_MESSAGES = Object.freeze({
   "meridian.text.0833": "People, tools and permissions for each space.",
   "meridian.text.0834": "Sort spaces:",
   "meridian.text.0835": "Filter spaces",
-  "meridian.text.0836": "Your spaces",
+  "meridian.text.0836": "Your Spaces",
   "meridian.text.0837": "Your work, products and projects in one place.",
   "meridian.text.0838": "Spaces",
   "meridian.text.0839": "Search spaces",
@@ -2117,5 +2118,6 @@ export const MERIDIAN_ENGLISH_MESSAGES = Object.freeze({
   "meridian.native.workspace": "OrdaX workspace",
   "meridian.common.items": "items",
   "meridian.common.draft": "draft",
-  "meridian.common.drafts": "drafts"
+  "meridian.common.drafts": "drafts",
+  "meridian.step.count": "Step {current} of {total}"
 });

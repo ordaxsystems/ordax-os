@@ -54,10 +54,10 @@ function field(documentObject, label, type = "text") {
   return input;
 }
 
-function button(documentObject, label, onClick) {
+function button(documentObject, signal, label, onClick) {
   const element = make(documentObject, "button", "ordax-browser-vault-button", label);
   element.setAttribute("type", "button");
-  element.addEventListener("click", () => { void onClick(); });
+  element.addEventListener("click", () => { void onClick(); }, { signal });
   return element;
 }
 
@@ -79,6 +79,11 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
   const getActiveTabId = typeof options.getActiveTabId === "function"
     ? options.getActiveTabId : () => null;
 
+  // Listener cleanup owner: every listener this mount registers carries
+  // this signal; dispose() aborts it so remounts never stack handlers.
+  const listenerController = new AbortController();
+  const listen = (element, type, handler) =>
+    element.addEventListener(type, handler, { signal: listenerController.signal });
   const section = make(documentObject, "section", "ordax-browser-vault");
   section.dataset.browserVault = "";
   section.append(make(documentObject, "h3", "", translate("browserVault.title")));
@@ -126,7 +131,7 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
         const revealed = make(documentObject, "span", "ordax-browser-vault-revealed");
         revealed.hidden = true;
         let showing = false;
-        const revealButton = button(documentObject, translate("browserVault.reveal"), async () => {
+        const revealButton = button(documentObject, listenerController.signal, translate("browserVault.reveal"), async () => {
           if (showing) {
             showing = false;
             revealed.textContent = "";
@@ -145,7 +150,7 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
         item.append(
           revealed,
           revealButton,
-          button(documentObject, translate("browserVault.autofill"), async () => {
+          button(documentObject, listenerController.signal, translate("browserVault.autofill"), async () => {
             const tabId = getActiveTabId();
             if (!tabId) { fail(Object.assign(new Error("autofill-tab-unavailable"), { code: "autofill-tab-unavailable" })); return; }
             try {
@@ -153,7 +158,7 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
               status.textContent = translate("browserVault.filled");
             } catch (error) { fail(error); }
           }),
-          button(documentObject, translate("browserVault.delete"), async () => {
+          button(documentObject, listenerController.signal, translate("browserVault.delete"), async () => {
             try {
               await bridge.vaultDelete(entry.id);
               status.textContent = translate("browserVault.deleted");
@@ -168,7 +173,7 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
 
   saveRow.append(
     originInput, usernameInput, passwordInput, labelInput,
-    button(documentObject, translate("browserVault.save"), async () => {
+    button(documentObject, listenerController.signal, translate("browserVault.save"), async () => {
       try {
         await bridge.vaultSave({
           origin: String(originInput.value ?? "").trim(),
@@ -206,7 +211,7 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
           make(documentObject, "strong", "", extension.name),
           make(documentObject, "span", "ordax-browser-vault-user",
             extension.enabled ? "ativa" : "desativada"),
-          button(documentObject,
+          button(documentObject, listenerController.signal,
             translate(extension.enabled ? "extensions.disable" : "extensions.enable"),
             async () => {
               try {
@@ -214,7 +219,7 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
                 await renderExtensions();
               } catch (error) { fail(error); }
             }),
-          button(documentObject, translate("extensions.remove"), async () => {
+          button(documentObject, listenerController.signal, translate("extensions.remove"), async () => {
             try {
               await bridge.extensionsRemove(extension.id);
               status.textContent = translate("extensions.removed");
@@ -229,7 +234,7 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
 
   installRow.append(
     pathInput,
-    button(documentObject, translate("extensions.install"), async () => {
+    button(documentObject, listenerController.signal, translate("extensions.install"), async () => {
       try {
         await bridge.extensionsInstall(String(pathInput.value ?? "").trim());
         pathInput.value = "";
@@ -249,6 +254,6 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
   return Object.freeze({
     element: section,
     refresh: async () => { await renderVault(); await renderExtensions(); },
-    dispose() {},
+    dispose() { listenerController.abort(); },
   });
 }

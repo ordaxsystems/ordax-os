@@ -21,7 +21,7 @@ test('Meridian catalog contains only ids referenced by Surface presentation code
   const source=readFileSync(file,'utf8');
   for(const match of source.matchAll(/meridian\.(?:text|native|common)\.\d{4}/g))used.add(match[0]);
  }
- for(const id of ['meridian.native.workspace','meridian.common.items','meridian.common.draft','meridian.common.drafts'])used.add(id);
+ for(const id of ['meridian.native.workspace','meridian.common.items','meridian.common.draft','meridian.common.drafts','meridian.step.count'])used.add(id);
  assert.deepEqual([...Object.keys(MERIDIAN_SOURCE_MESSAGES)].sort(),[...used].sort());
 });
 
@@ -178,7 +178,7 @@ test('English Spaces preserve example identity, isolated favorites and escaped c
  const html=view.spacesView(data,ui);
  assert.match(html,/SPACE IN USE/);
  assert.match(html,/Create new space/);
- assert.match(html,/Your spaces/);
+ assert.match(html,/Your Spaces/);
  assert.doesNotMatch(html,/meridian\.text\.|ESPAÇO EM USO|Criar novo espaço|Seus espaços/);
  const hostile={...examples[0],name:'<img src=x onerror=alert(1)>'};
  const escaped=view.spacesView({...data,spaces:[hostile],activeSpace:hostile.id},ui);

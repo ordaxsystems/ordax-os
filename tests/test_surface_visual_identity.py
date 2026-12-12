@@ -29,7 +29,7 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
             "--md-surface:#fffcf7;",
             "--md-ink:#282c29;",
             "--md-accent:#a44426;",
-            '--md-font:Inter,system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;',
+            '--md-font:Inter,"Inter Fallback",system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Hebrew", "Geeza Pro", "Arial Hebrew", Tahoma, "Noto Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;',
         ):
             self.assertIn(declaration, tokens)
         for declaration in (

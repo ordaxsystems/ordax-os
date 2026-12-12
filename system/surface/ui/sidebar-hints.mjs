@@ -50,7 +50,28 @@ export function mountSidebarHints(host, sidebar) {
     if (active && !active.contains(event.relatedTarget)) hide();
   }
   function pointerdown(event) { touchFocus = event.pointerType === "touch"; hide(); }
-  function keydown(event) { if (event.key === "Tab") touchFocus = false; if (event.key === "Escape" && !event.defaultPrevented) hide(); }
+  function keydown(event) {
+    if (event.key === "Tab") touchFocus = false;
+    // Escape dismisses; activation (Enter/Space) opens the button's own
+    // surface, so the hint must not linger over it.
+    if ((event.key === "Escape" && !event.defaultPrevented) || event.key === "Enter" || event.key === " ") hide();
+  }
+  // The rail can expand, the button can disable, vanish, or change its
+  // title (state/locale) while the hint is up and neither pointer nor
+  // focus leaves: revalidate instead of floating a stale orphan.
+  const observer = typeof viewport.MutationObserver === "function"
+    ? new viewport.MutationObserver(() => {
+      if (!active) return;
+      if (!active.isConnected || active.disabled || sidebarIsExpanded(sidebar)) { hide(); return; }
+      const title = active.getAttribute("title");
+      if (title && title !== activeTitle) {
+        activeTitle = title;
+        hint.textContent = title;
+        active.removeAttribute("title");
+      }
+    })
+    : null;
+  observer?.observe(sidebar, { attributes: true, attributeFilter: ["class", "style", "title", "disabled", "hidden"], subtree: true });
   sidebar.addEventListener("pointerover", show);
   sidebar.addEventListener("focusin", show);
   sidebar.addEventListener("pointerout", leave);
@@ -62,6 +83,7 @@ export function mountSidebarHints(host, sidebar) {
   return Object.freeze({
     hide,
     destroy() {
+      observer?.disconnect();
       hide();
       sidebar.removeEventListener("pointerover", show);
       sidebar.removeEventListener("focusin", show);

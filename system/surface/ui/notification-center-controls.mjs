@@ -189,7 +189,7 @@ function buildEntryNode(documentRef, entry) {
 
 function syncTimestamp(time, value, formatting, timeZone, translate) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
+  if (!Number.isSafeInteger(value) || value < 0 || Number.isNaN(date.getTime())) {
     time.removeAttribute("datetime");
     time.textContent = translate("notifications.time.unavailable");
     return;

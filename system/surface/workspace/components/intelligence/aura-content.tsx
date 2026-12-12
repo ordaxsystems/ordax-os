@@ -242,7 +242,7 @@ export function AuraContent({ initialPrompt }: Props) {
     </div>
     <form className="aura-search" onSubmit={submit}>
       <Sparkles className="aura-star" aria-hidden="true"/>
-      <input aria-label="Pergunta para a Aura" placeholder={available ? 'Pergunte ou continue a conversa…' : 'Aguardando disponibilidade do motor…'} value={scoped ? prompt : ''} onChange={event => setPrompt(event.target.value)} disabled={pending || !scoped}/>
+      <input spellCheck={true} aria-label="Pergunta para a Aura" placeholder={available ? 'Pergunte ou continue a conversa…' : 'Aguardando disponibilidade do motor…'} value={scoped ? prompt : ''} onChange={event => setPrompt(event.target.value)} disabled={pending || !scoped}/>
       <Button type="button" variant="outline" onClick={() => void toggleVoice()} disabled={pending || voiceState === 'processing' || !scoped} aria-label={voiceState === 'recording' ? 'Parar gravação e enviar' : 'Falar com a Aura'} aria-pressed={voiceState === 'recording'}>
         {voiceState === 'recording' ? <Square aria-hidden="true"/> : <Mic aria-hidden="true"/>}
         {voiceState === 'recording' ? 'Parar' : voiceState === 'processing' ? 'Ouvindo…' : 'Falar'}

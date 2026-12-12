@@ -1,7 +1,9 @@
 /* Shared Meridian visual tokens, adopted by explicit user request.
    Existing preference IDs and persistence remain canonical. */
+/* Line-break rule (see tokens.css): same policy in Meridian scopes. */
 [data-meridian], [data-meridian] [data-material-preview] {
   --md-focus-clip-room:6px;
+  overflow-wrap: anywhere;
   --md-canvas:#f4f2ed;
   --md-surface:#fffcf7;
   --md-subtle:#eae7df;
@@ -49,8 +51,8 @@
   --md-desktop-wordmark:#263a2e;
   --md-desktop-edge:#28382f20;
   --md-focus:#296680;
-  --md-shadow:0 20px 70px #252e291c;
-  --md-shadow-small:0 3px 12px #252e2908;
+  --md-shadow:0 20px 70px #252e2938;
+  --md-shadow-small:0 3px 12px #252e291f;
   --md-window-edge:color-mix(in srgb,var(--md-accent) 38%,var(--md-border));
   --md-window-shadow:0 18px 42px color-mix(in srgb,var(--md-rail) 18%,transparent),var(--md-shadow-small);
   --md-chrome-active:color-mix(in srgb,var(--md-surface) 75%,var(--md-accent-soft));
@@ -116,21 +118,31 @@
   --md-window-control-glyph-size:1rem;
   --ordax-window-width:clamp(52.5rem,60vw,96rem);
   --ordax-window-gutter:clamp(2rem,3vw,6rem);
-  --md-font:Inter,system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  --md-font:Inter,"Inter Fallback",system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Hebrew", "Geeza Pro", "Arial Hebrew", Tahoma, "Noto Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
   --ordax-sidebar-expanded-width:var(--md-rail-width);
   --ordax-sidebar-collapsed-width:var(--md-rail-compact);
   --ordax-navigation-height:var(--md-dock);
   --ordax-navigation-control-height:var(--md-dock-control-size);
   --md-duration:180ms;
-  /* Themed scrollbar thumb in both schemes; the track stays transparent so
-     the canvas shows through. Scheme-correct UA scrollbars come from the
-     color-scheme projection on the document element. */
-  scrollbar-color:var(--md-border-strong) transparent;
+  /* Themed scrollbar thumb in both schemes (muted ink, >=3:1 on canvas
+     and surface; border-strong measures only ~2.4:1 in light). The track
+     stays transparent so the canvas shows through. Scheme-correct UA
+     scrollbars come from the color-scheme projection on the document
+     element. */
+  scrollbar-color:var(--md-muted) transparent;
   color-scheme:light;
   accent-color:var(--md-accent);
   color:var(--md-ink);
   font:0.875rem/1.5 var(--md-font);
 }
+/* Reduced motion zeroes the shared Meridian duration token for both the
+   system setting and the saved Surface preference. */
+@media (prefers-reduced-motion: reduce) {
+  [data-meridian], [data-meridian] [data-material-preview] { --md-duration:0ms; }
+}
+[data-ordax-motion="reduced"] [data-meridian],
+[data-meridian][data-ordax-motion="reduced"],
+[data-ordax-motion="reduced"] [data-meridian] [data-material-preview] { --md-duration:0ms; }
 [data-meridian][data-theme="dark"], [data-meridian][data-theme="native"], [data-meridian][data-ordax-theme="dark"], [data-meridian][data-material="ink"], [data-meridian] [data-material-preview="ink"] {
   --md-canvas:#202824;
   --md-surface:#29332c;
@@ -160,8 +172,8 @@
   --md-danger:#f3b5ad;
   --md-danger-soft:#4e3430;
   --md-focus:#b4dbe3;
-  --md-shadow:0 24px 80px #0005;
-  --md-shadow-small:0 3px 12px #0001;
+  --md-shadow:0 24px 80px #0009;
+  --md-shadow-small:0 3px 12px #0004;
   color-scheme:dark;
 }
 
@@ -289,4 +301,127 @@
 [data-meridian] {
   font-kerning: normal;
   font-variant-numeric: tabular-nums;
+  /* Ligatures rule (see tokens.css): literal text, no optional ligatures. */
+  font-variant-ligatures: none;
+}
+
+[data-meridian] p {
+  hyphens: auto;
+}
+
+[data-meridian] :is(code, pre, kbd, samp) {
+  hyphens: manual;
+}
+
+/* Long-press policy for the Meridian store surfaces (standalone preview and
+   shadow DOM), mirroring tokens.css: chrome is not text, images do not
+   native-drag, editable fields keep their long-press edit menu. */
+[data-meridian] button, [data-meridian] a, [data-meridian] label,
+[data-meridian] summary, [data-meridian] nav,
+[data-meridian] [role="button"], [data-meridian] [role="tab"],
+[data-meridian] [role="menuitem"], [data-meridian] [role="option"],
+[data-meridian] [role="switch"], [data-meridian] [role="checkbox"],
+[data-meridian] [role="radio"], [data-meridian] [role="navigation"],
+[data-meridian] [role="toolbar"], [data-meridian] [role="tablist"],
+[data-meridian] [role="menu"], [data-meridian] [role="menubar"],
+[data-meridian] [data-window-titlebar], [data-meridian] img,
+[data-meridian] svg {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+[data-meridian] img {
+  -webkit-user-drag: none;
+}
+
+[data-meridian] input, [data-meridian] textarea,
+[data-meridian] [contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+/* Native control rule (see ui/tokens.css): Meridian controls inherit the
+   Meridian font and ink instead of the host UA control styling. */
+[data-meridian] :is(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+[data-meridian] button { background: transparent; border: 0; }
+[data-meridian] textarea { resize: vertical; }
+[data-meridian] input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
+[data-meridian] input::-ms-reveal, [data-meridian] input::-ms-clear { display: none; }
+/* Reduced transparency: wallpaper drops out and blur is off in Meridian scope. */
+@media (prefers-reduced-transparency: reduce) {
+  [data-meridian] {
+    --ordax-wallpaper-opacity: 0;
+    --md-desktop-label: #f6f3e7;
+  }
+  [data-meridian] *, [data-meridian] *::before, [data-meridian] *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+/* Meridian placeholder policy: muted token at full opacity (see tokens.css). */
+[data-meridian] :is(input, textarea)::placeholder {
+  color: var(--md-muted);
+  opacity: 1;
+}
+[data-meridian] progress,[data-meridian] meter{display:block;width:100%;height:.375rem;border:0;border-radius:999px;background:var(--md-subtle);accent-color:var(--md-accent)}
+[data-meridian] progress::-webkit-progress-bar{border-radius:inherit;background:var(--md-subtle)}
+[data-meridian] progress::-webkit-progress-value{border-radius:inherit;background:var(--md-accent)}
+[data-meridian] progress::-moz-progress-bar{border-radius:inherit;background:var(--md-accent)}
+[data-meridian] meter{appearance:none;accent-color:var(--md-sage)}
+[data-meridian] meter::-webkit-meter-bar{height:100%;border:0;border-radius:inherit;background:var(--md-border)}
+[data-meridian] meter::-webkit-meter-optimum-value{border-radius:inherit;background:var(--md-sage)}
+[data-meridian] meter::-webkit-meter-suboptimum-value{border-radius:inherit;background:var(--md-amber)}
+[data-meridian] meter::-webkit-meter-even-less-good-value{border-radius:inherit;background:var(--md-danger)}
+[data-meridian] meter::-moz-meter-bar{border-radius:inherit;background:var(--md-sage)}
+
+/* Range slider policy (Meridian scope): see tokens.css. */
+[data-meridian] input[type="range"]{accent-color:var(--md-accent);min-height:1.5rem;cursor:pointer}
+[data-meridian] input[type="range"]:disabled{cursor:not-allowed}
+[data-meridian] input[type="range"]:focus-visible{outline:2px solid var(--md-focus);outline-offset:2px}
+
+/* Select dropdown policy (see tokens.css): arrow room, ellipsis, themed list. */
+[data-meridian] select{min-width:0;max-width:100%;padding-inline-end:2rem;text-overflow:ellipsis}
+[data-meridian] select :is(option,optgroup){background-color:var(--md-surface);color:var(--md-ink)}
+[data-meridian] select option:disabled{color:var(--md-muted)}
+
+[data-meridian] mark.ordax-search-match{background:var(--md-accent);color:var(--md-accent-text);border-radius:.15em;font:inherit}
+@media (forced-colors: active){[data-meridian] mark.ordax-search-match{background:Highlight;color:HighlightText}}
+
+/* Spacing owner inside Meridian scope; see ui/tokens.css. */
+[data-meridian] :is(h1,h2,h3,h4,h5,h6,p,ul,ol,dl,dd,figure,blockquote){margin:0;}
+[data-meridian] :is(ul,ol){padding-inline-start:0;}
+/* Tap-highlight rule (standalone Meridian scope): same policy as the token
+   sheet — no vendor flash, themed :active press overlay. */
+[data-meridian] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+[data-meridian] :is(button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):active:not(:disabled):not([aria-disabled="true"]) {
+  box-shadow: inset 0 0 0 999px color-mix(in srgb, currentColor 14%, transparent);
+}
+
+@media (forced-colors: active) {
+  [data-meridian] :is(button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):active:not(:disabled):not([aria-disabled="true"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* Text-decoration rule (see tokens.css): same policy in Meridian scopes. */
+[data-meridian] a {
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: max(1px, 0.07em);
+  text-decoration-skip-ink: auto;
+}
+
+[data-meridian] ::spelling-error,
+[data-meridian] ::grammar-error {
+  text-decoration: underline wavy var(--md-danger);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
 }

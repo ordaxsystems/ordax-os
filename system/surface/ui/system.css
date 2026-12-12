@@ -23,6 +23,8 @@
   gap: 5px;
   padding: 9px 18px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
   border-bottom: 1px solid var(--ordax-border-soft);
   background: color-mix(in srgb, var(--ordax-subtle-bg) 76%, transparent);
 }
@@ -151,23 +153,21 @@
   min-width: 0;
   min-height: 116px;
   padding: 18px 20px;
-  border-right: 1px solid var(--ordax-border-soft);
+  border-inline-end: 1px solid var(--ordax-border-soft);
   background: color-mix(in srgb, var(--ordax-panel) 42%, transparent);
 }
 
 .ordax-system-card:last-child {
-  border-right: 0;
+  border-inline-end: 0;
 }
 
 .ordax-system-card-value {
   display: block;
   margin-top: 10px;
-  overflow: hidden;
   font-size: clamp(1.05rem, 2vw, 1.38rem);
   font-weight: 600;
   letter-spacing: -0.025em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .ordax-system-card-detail {
@@ -268,7 +268,7 @@
 }
 
 .ordax-system-resource-grid .ordax-system-card:last-child {
-  border-right: 0;
+  border-inline-end: 0;
 }
 
 .ordax-system-placeholder,
@@ -295,14 +295,14 @@
 .ordax-system-message {
   margin-top: 9px;
   border: 1px solid color-mix(in srgb, var(--ordax-accent) 20%, transparent);
-  border-left: 3px solid var(--ordax-accent);
+  border-inline-start: 3px solid var(--ordax-accent);
   background: var(--ordax-subtle-bg);
 }
 
 .ordax-system-warning {
   margin-top: 12px;
   border: 1px solid color-mix(in srgb, var(--ordax-danger) 24%, transparent);
-  border-left: 3px solid var(--ordax-danger);
+  border-inline-start: 3px solid var(--ordax-danger);
   background: var(--ordax-danger-bg);
   color: var(--ordax-danger);
 }
@@ -324,12 +324,12 @@
   min-height: 42px;
   align-items: center;
   padding: 0 11px;
-  border-right: 1px solid var(--ordax-border-soft);
+  border-inline-end: 1px solid var(--ordax-border-soft);
   border-bottom: 1px solid var(--ordax-border-soft);
 }
 
 .ordax-system-fact:nth-child(even) {
-  border-right: 0;
+  border-inline-end: 0;
 }
 
 .ordax-system-fact dt {
@@ -340,11 +340,9 @@
 .ordax-system-fact dd {
   min-width: 0;
   margin: 0;
-  overflow: hidden;
   font-size: 0.74rem;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .ordax-system-section-copy {
@@ -374,21 +372,17 @@
 
 .ordax-system-version-item strong {
   min-width: 0;
-  overflow: hidden;
   font-size: 0.74rem;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .ordax-system-version-item span {
   min-width: 0;
-  overflow: hidden;
   color: var(--ordax-muted);
   font-family: var(--ordax-font-mono);
   font-size: 0.66rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .ordax-system-component-health,
@@ -423,7 +417,19 @@
   text-transform: uppercase;
 }
 
+.ordax-system-history-items {
+  display: grid;
+  gap: 8px;
+  max-height: min(46dvh, 26rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-inline-end: 2px;
+}
+
 .ordax-system-history-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 4.5rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 3px 16px;
@@ -435,11 +441,9 @@
 
 .ordax-system-history-item strong {
   min-width: 0;
-  overflow: hidden;
   font-size: 0.76rem;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .ordax-system-history-item span {
@@ -485,21 +489,17 @@
 
 .ordax-system-capability strong {
   min-width: 0;
-  overflow: hidden;
   font-size: 0.76rem;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .ordax-system-capability small {
   min-width: 0;
-  overflow: hidden;
   color: var(--ordax-muted);
   font-family: var(--ordax-font-mono);
   font-size: 0.63rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 900px) {
@@ -508,7 +508,7 @@
   }
 
   .ordax-system-card:nth-child(2) {
-    border-right: 0;
+    border-inline-end: 0;
   }
 
   .ordax-system-card:nth-child(-n + 2) {
@@ -529,18 +529,18 @@
   margin-top: 12px;
   padding: 14px 15px;
   border: 1px solid var(--ordax-border-soft);
-  border-left: 3px solid var(--ordax-accent);
+  border-inline-start: 3px solid var(--ordax-accent);
   border-radius: var(--ordax-radius-md);
   background: color-mix(in srgb, var(--ordax-panel) 42%, transparent);
 }
 
 .ordax-system-update-hero[data-state="attention"] {
-  border-left-color: var(--ordax-danger);
+  border-inline-start-color: var(--ordax-danger);
   background: var(--ordax-danger-bg);
 }
 
 .ordax-system-update-hero[data-state="checking"] {
-  border-left-color: var(--ordax-accent);
+  border-inline-start-color: var(--ordax-accent);
 }
 
 .ordax-system-update-hero-title {

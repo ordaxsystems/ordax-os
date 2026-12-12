@@ -11,6 +11,8 @@ import { deriveAuthorizedSpaces } from "../../services/spaces/authorized-view.mj
 import { describeSpacePresentation } from "../../services/spaces/presentation.mjs";
 import { restoreTransientActionFocus } from "./focus-recovery.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
+import { matchesSearchQuery } from "../../services/surface/search-match.mjs";
+import { syncSearchHighlight } from "./search-highlight.mjs";
 
 // A session heartbeat or refresh is not a new user. Only actual identity
 // transitions revoke the switcher's transient navigation/read context.
@@ -22,9 +24,7 @@ function identityPresentationContextChanged(previous, next) {
 // Search is a display-only filter over the already authorized catalog.
 // Neither text matching nor a search hit confers Space selection authority.
 function spaceSwitcherMatchesName(name, query, locale = "pt-BR") {
-  const fold = (value) => String(value).normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase(locale);
-  return fold(name).includes(fold(query).trim());
+  return matchesSearchQuery(name, query, locale);
 }
 
 // One presentation for the existing Account-owned Spaces catalog and selection.
@@ -125,7 +125,11 @@ export function mountSpaceSwitcherControls(
         searchQuery,
         lifecycle.localization.getLocale(),
       );
-      if (!option.hidden) matching += 1;
+      if (!option.hidden) {
+        matching += 1;
+        const name = option.querySelector("strong");
+        if (name) syncSearchHighlight(name, option.dataset.spaceSwitcherName ?? name.textContent, searchQuery, lifecycle.localization.getLocale());
+      }
     }
     const empty = menu.querySelector("[data-space-switcher-search-empty]");
     if (empty) empty.hidden = matching > 0 || searchQuery.trim() === "";
@@ -170,6 +174,7 @@ export function mountSpaceSwitcherControls(
     const nextTitle = active ? active.name : english ? "Choose context" : "Escolher contexto";
     const nextKicker = english ? "YOUR SPACE" : "SEU SPACE";
     if (title.textContent !== nextTitle) title.textContent = nextTitle;
+    if (title.title !== nextTitle) title.title = nextTitle;
     if (kicker.textContent !== nextKicker) kicker.textContent = nextKicker;
     trigger.dataset.profileConfigured = String(Boolean(activeProfile));
     trigger.setAttribute("aria-label", active
@@ -221,7 +226,7 @@ export function mountSpaceSwitcherControls(
     } else if (selectionPort === null) {
       list.append(element("p", "ordax-space-switcher-empty", t("account.spaces.switcher.nativeOnly")));
     } else if (loading || catalog.state === "loading") {
-      list.append(element("p", "ordax-space-switcher-empty", t("account.spaces.loading")));
+      list.setAttribute("aria-busy", "true"); const loadingNote = element("p", "ordax-space-switcher-empty", t("account.spaces.loading")); loadingNote.setAttribute("role", "status"); list.append(loadingNote);
     } else if (error || catalog.state === "error") {
       list.append(markSurfaceFeedback(element("p", "ordax-space-switcher-empty", t("account.spaces.error")), "attention"));
     } else if (!ready) {
@@ -244,14 +249,15 @@ export function mountSpaceSwitcherControls(
         const technicalProfile = assignedProfile
           ? t("account.spaces.switcher.technicalProfile", { profile: profileLabel(assignedProfile) })
           : null;
-        copy.append(
-          element("strong", "", space.name),
-          element("small", "", [
-            semanticTypeLabel(space),
-            t(`account.spaces.state.${space.state}`),
-            technicalProfile,
-          ].filter(Boolean).join(" · ")),
-        );
+        const optionName = element("strong", "", space.name);
+        optionName.title = space.name;
+        const optionDetail = element("small", "", [
+          semanticTypeLabel(space),
+          t(`account.spaces.state.${space.state}`),
+          technicalProfile,
+        ].filter(Boolean).join(" · "));
+        optionDetail.title = optionDetail.textContent;
+        copy.append(optionName, optionDetail);
         item.append(avatar, copy);
         if (isCurrent) {
           const check = element("span", "ordax-space-switcher-check", "✓");

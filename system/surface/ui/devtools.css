@@ -28,7 +28,7 @@
 .ordax-devtools-status {
   margin: 0;
   padding: 8px 12px;
-  border-left: 3px solid var(--ordax-accent);
+  border-inline-start: 3px solid var(--ordax-accent);
   border-radius: 0 var(--ordax-radius-sm) var(--ordax-radius-sm) 0;
   background: color-mix(in srgb, var(--ordax-accent) 8%, var(--ordax-panel));
   font-size: 0.74rem;
@@ -36,12 +36,12 @@
 }
 
 .ordax-devtools-status[data-state="error"] {
-  border-left-color: var(--ordax-danger);
+  border-inline-start-color: var(--ordax-danger);
   background: var(--ordax-danger-bg);
 }
 
 .ordax-devtools-status[data-state="unavailable"] {
-  border-left-color: var(--ordax-warning);
+  border-inline-start-color: var(--ordax-warning);
   background: var(--ordax-warning-bg);
 }
 
@@ -212,13 +212,13 @@
 }
 
 .ordax-devtools-check-state {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--ordax-muted);
   font-size: 0.74rem;
 }
 
 .ordax-devtools-entry {
-  text-align: left;
+  text-align: start;
   font-family: var(--ordax-font-mono);
   overflow-wrap: anywhere;
 }
@@ -237,7 +237,7 @@
 
 .ordax-devtools-item-name {
   min-width: 0;
-  margin-right: auto;
+  margin-inline-end: auto;
   overflow-wrap: anywhere;
   font-family: var(--ordax-font-mono);
   font-size: 0.82rem;

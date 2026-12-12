@@ -22,6 +22,11 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   if (!documentObject?.createElement) {
     throw new TypeError("Calendar/contacts controls require a document");
   }
+  // Listener cleanup owner: every listener this mount registers carries
+  // this signal; dispose() aborts it so remounts never stack handlers.
+  const listenerController = new AbortController();
+  const listen = (element, type, handler) =>
+    element.addEventListener(type, handler, { signal: listenerController.signal });
   const port = options.port ?? null;
   const section = make(documentObject, "section", "calendar-contacts");
   section.setAttribute("aria-label", "Calendário e contatos locais");
@@ -37,7 +42,7 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   if (!port) {
     status.textContent = "Calendário/contatos indisponíveis neste host.";
     root?.append(section);
-    return Object.freeze({ element: section, refresh: async () => {} });
+    return Object.freeze({ element: section, refresh: async () => {}, dispose() { listenerController.abort(); } });
   }
 
   const field = (label, type = "text") => {
@@ -72,7 +77,7 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
     const item = make(documentObject, "li");
     item.append(make(documentObject, "span", null, text));
     const remove = make(documentObject, "button", null, "Excluir");
-    remove.addEventListener("click", async () => {
+    listen(remove, "click", async () => {
       try { await onDelete(); await refresh(); } catch (error) { showError(error); }
     });
     item.append(remove);
@@ -108,7 +113,7 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
     }
   }
 
-  addEvent.addEventListener("click", async () => {
+  listen(addEvent, "click", async () => {
     try {
       await port.createEvent({ title: eventTitle.input.value,
         start: eventWhen.input.value, reminderMinutes: 15 });
@@ -116,7 +121,7 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
       await refresh();
     } catch (error) { showError(error); }
   });
-  addContact.addEventListener("click", async () => {
+  listen(addContact, "click", async () => {
     try {
       const detail = contactPhone.input.value.trim();
       await port.createContact({ name: contactName.input.value,
@@ -129,15 +134,15 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   const transferAction = (run, done) => async () => {
     try { done(await run()); await refresh(); } catch (error) { showError(error); }
   };
-  importIcs.addEventListener("click", transferAction(
+  listen(importIcs, "click", transferAction(
     () => port.importIcs(transfer.value),
     (r) => { status.textContent = `ICS: ${r.imported} novos, ${r.updated} atualizados, ${r.skipped} ignorados.`; }));
-  importVcard.addEventListener("click", transferAction(
+  listen(importVcard, "click", transferAction(
     () => port.importVcard(transfer.value),
     (r) => { status.textContent = `vCard: ${r.imported} novos, ${r.updated} atualizados, ${r.skipped} ignorados.`; }));
-  exportIcs.addEventListener("click", transferAction(
+  listen(exportIcs, "click", transferAction(
     () => port.exportIcs(), (r) => { transfer.value = r.text ?? ""; }));
-  exportVcard.addEventListener("click", transferAction(
+  listen(exportVcard, "click", transferAction(
     () => port.exportVcard(), (r) => { transfer.value = r.text ?? ""; }));
 
   root?.append(section);
@@ -164,6 +169,6 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   return Object.freeze({
     element: section,
     refresh,
-    dispose() { poll.destroy(); },
+    dispose() { listenerController.abort(); poll.destroy(); },
   });
 }

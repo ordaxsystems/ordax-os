@@ -161,7 +161,7 @@
   .ordax-notification-center .ordax-notification-summary { display: grid; }
 }
 @media (max-height: 540px) {
-  .ordax-quick-panel-notifications { overflow: auto; height: auto; }
+  .ordax-quick-panel-notifications { overflow: auto; overscroll-behavior: contain; height: auto; }
   .ordax-notification-scroll { max-height: 28dvh; }
 }
 

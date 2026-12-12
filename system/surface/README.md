@@ -106,6 +106,19 @@ being findable, or be indexed without opening a real section.
 
 A user-typed name that becomes identity (Space name, device name) is normalized by the single owner `system/services/surface/name-normalization.mjs` before it is stored or sent: NFC composition, whitespace runs (including NBSP and pasted newlines) collapsed to one space, zero-width characters removed, edges trimmed. Visually identical variants must never become distinct records. Content text (memory items, prompts) and host identifiers whose spacing is significant (for example Wi-Fi SSIDs) are not display names and keep their exact bytes.
 
+## Search highlight rule
+
+A filtered search result shows where the query matched: the matched span of
+the visible label (and description, when the filter indexes it) is wrapped
+in `<mark class="ordax-search-match">` by the single owner
+`ui/search-highlight.mjs`, folding accents and case exactly like the filter
+owners. Highlighting never changes the text or the accessible name, an
+id-only hit stays honestly unhighlighted, and re-applying the same
+text+query is a no-op so a re-render never collapses a selection. The mark
+style lives with the token owners (`tokens.css`, `meridian.tokens.css`, and
+the standalone Store presentation sheet), including `Highlight`/
+`HighlightText` under forced colors.
+
 ## Capability rule
 
 Environment differences are consumed through platform-neutral contracts under `system/contracts/` and implemented by `system/adapters/`.
@@ -173,6 +186,9 @@ the menu by its localized name and canonical app/target ids, each item opens
 exactly what its label promises, and a disabled item names the unavailable
 reason on the control itself. Installed component-slot items keep the
 title/aria their renderer set during shell localization sync.
+## Number and unit rule
+
+Byte sizes are displayed by the single owner `system/services/i18n/byte-format.mjs`. Divisors are binary (1024), so labels are the binary units (KiB/MiB/GiB/TiB), never the decimal names for a binary value. Rounding never leaves a size at the unit ceiling: a value that rounds to 1024 of one unit is shown as 1 of the next. Invalid sizes render as unavailable, never as NaN or a negative unit.
 
 ## Multimedia runtime
 
@@ -182,6 +198,8 @@ The Buildroot package selection is owned by `bootstrap/surface-runtime/configs/o
 
 The native session starts D-Bus, PipeWire and WirePlumber alongside Cage and stops only processes it started in its private audio runtime directory, preserving the established Wayland `XDG_RUNTIME_DIR`. Native Settings routes physical ALSA or Bluetooth sinks, migrates active playback streams, and changes output volume or mute through one session-token-protected host provider. A failed stream migration restores the previous default route and any streams already moved. If the service or a physical output is absent, Settings reports that state and the graphical Surface still starts.
 
+Peripheral rule: a resolved device action is not proof the device reached the requested state. Audio route/volume/mute and display preview/confirm/revert results must show the requested end state for the requested output (`validateAudioOutputActionResult` / `validateDisplayOutputActionResult`); a readback that does not is an unconfirmed action with a named failure, never a silent success. Device option labels come from the single `device-option-labels` owner: host-reported names are sanitized of bidi overrides and control characters, duplicate names gain an ordinal so two devices never look like one, and a name that sanitizes to nothing falls back to the device id so no device disappears unnamed. Peripherals without a port (printer, camera/microphone capture, gamepad, USB enumeration) are not promised in the Surface; capture remains denied until a user-facing permission flow is connected.
+
 Image, media and PDF previews share one bounded streaming reader in the Native File Space adapter. It validates MIME before consuming bytes, checks advertised length, enforces the limit while receiving unknown-length bodies, cancels failed transfers and rejects truncated responses. Supported formats describe preview input, not a guarantee that a particular host can decode every codec profile.
 
 Player and Image Viewer remain app-owned in `ordax-apps`, consuming the public File Space ports and verified app lifecycle. No second player/viewer is embedded in the OS. Physical speaker/headphone output, microphone/camera permission, GPU decoding and actual playback still need independent device validation. Camera and microphone requests remain denied until a user-facing permission flow is connected; installing capture-capable plugins does not activate capture.
@@ -189,6 +207,10 @@ Player and Image Viewer remain app-owned in `ordax-apps`, consuming the public F
 ## Clipboard rule
 
 Workspace components never touch `navigator.clipboard` directly: the API only exists in secure contexts, so a direct `.writeText` access throws synchronously where it is absent and the user gets no feedback. Copying and pasting go through the single owner `workspace/lib/clipboard.mjs` (`copyText`/`pasteText`): copy tries the async Clipboard API, falls back to legacy selection copy when the API is missing or denied, restores focus, and reports honestly whether the copy happened so success is only announced when it is true; paste has no legacy fallback and reports `null` when unavailable or denied. Diagnostic copy keeps its own contracted port (`ordax.diagnostic-copy/1`) with the same honesty: unavailable or denied copy surfaces as a visible failure, never as success.
+
+## Success feedback rule
+
+A completed action says so: visible, announced (`role=status` via `markSurfaceFeedback` or the host toast), only after host proof, and persistent until the next relevant action — never gated on state the action itself removes. Closing the account keeps its confirmation across the sign-out it causes (it is cleared only for a different signed-in account), resolving the last memory conflict still shows its confirmation, and a readback failure after a confirmed mutation never rewrites success as failure. `tests/test_surface_success_feedback.mjs` traps these owners.
 
 ## Rendering/runtime technology
 
@@ -656,7 +678,7 @@ rule in `tokens.css`, never render at a different scale from the shell.
 
 ## Gesture rule
 
-A surface that owns a pointer drag (window titlebar, resize grip) claims the gesture with `touch-action: none` so the browser cannot steal touch or pen drags for scrolling or zoom and cancel them, and starts the drag only on the primary button: right/middle clicks and pen barrel buttons never move or resize a window. Multi-finger swipe and pinch are owned by `ui/touchpad-gestures.mjs`, wired by the Native composition (workspace switch, overview, zoom); long-press and stylus gestures have no owner and no copy promise, and adding one requires an owner under this rule.
+A surface that owns a pointer drag (window titlebar, resize grip) claims the gesture with `touch-action: pinch-zoom` alone, so the browser cannot steal a single touch or pen drag for scrolling, while a second finger hands pinch zoom to the browser and cancels the drag through `pointercancel` instead of fighting it (see the Pinch rule). The drag starts only on the primary button: right/middle clicks and pen barrel buttons never move or resize a window. Multi-finger swipe and trackpad pinch are owned by `ui/touchpad-gestures.mjs`, wired by the Native composition (workspace switch, overview, zoom); long-press and stylus gestures have no owner and no copy promise, and adding one requires an owner under this rule.
 
 ## Gradient rule
 
@@ -746,3 +768,512 @@ password fields type with the applied layout. Settings re-reads the
 keyboard owner on each arrival at the visible regional section, like the
 display/audio owners read on mount, so a transient read failure or an
 outside change never stays stale for the session.
+
+## Label rule
+
+The visible label is the accessible name: a control's name contains its visible text in every locale (label-in-name), a visible `<label>` is never overridden by a divergent `aria-label`, and no field is named by placeholder alone. A name only exists where naming is allowed — `aria-label`/`aria-labelledby` never sits on a generic `div`/`span` without a role; a real grouping carries `role="group"`. Row text next to a toggle acts as its label: clicking the title/detail activates the same control, with a pointer cursor. A switch is named by the setting it controls; an action named by its verb ("Ativar"/"Desativar") is a plain button, not a switch.
+
+## Landmark and region rule
+
+Landmarks name the surface's real structure, once each: the primary rail and taskbar/dock are chrome, not `complementary`/`contentinfo` — the rail is a plain container whose `nav` slot carries the navigation name, and the taskbar/dock is a named `group`. A headed section becomes a `region` only when it is a significant, named destination; a section that merely wraps the whole home does not duplicate `main`, and account chrome inside the rail is not a region. Every primary search field sits in a named `search` landmark, distinct when several searches coexist. Embedded presentations (the Store template inside a window) do not mint their own banner/contentinfo/complementary landmarks; their named `nav` and `search` remain. Repeated landmarks of one type always carry distinct names.
+
+## Launcher rule
+
+The app launcher grid and the navigation installed-apps slot are projections
+of the runtime catalog: tile order always follows catalog order after a
+catalog sync, and a reused tile syncs every catalog presentation field
+(title, description and monogram). Reordering moves tiles only when the
+catalog order actually changed and restores focus the move dropped.
+
+## Layer stack rule
+
+Within one stacking context the order is content and windows, then rails and
+taskbars, then tooltips, then transient layers (launcher, navigation, quick
+panels, power), then modal overlay and modal content. A tooltip never paints
+over a transient or modal layer, and a modal overlay covers every rail,
+taskbar and collapse control in its context: only the modal content sits
+above it. Portals into an isolated context (for example the Central start
+menu inside `.window-workspace`) must declare overlay and content layers in
+that context's scale, not rely on the generic portal scale.
+## Ligatures rule
+
+Surface text reads literally: optional ligatures are disabled with
+`font-variant-ligatures: none`, declared by the token owners
+(`ui/tokens.css` for the document and form controls,
+`ui/meridian.tokens.css` for Meridian scopes, and the standalone store
+presentation sheet for its preview). The embedded Inter subset ships no
+`liga`/`clig`/`dlig`, but its `calt` feature merges typed sequences such
+as `->`, `=>` and `-->` into single arrow glyphs, and host fallback
+families add their own common ligatures. A revealed secret, SSID,
+capability id, file name or diagnostic string must show exactly the
+characters it contains, in every host. Required shaping is not a
+ligature option and stays untouched: Arabic joining, `ccmp` composition
+and combining-mark attachment keep working. No sheet may re-enable a
+ligature feature or bake a ligature codepoint (U+FB00–U+FB06) into copy;
+want an arrow, write the arrow character.
+
+## Line-break rule
+
+Surface text never leaks out of its container: `overflow-wrap: anywhere`
+is declared by the token owners (`ui/tokens.css` for the document and form
+controls, `ui/meridian.tokens.css` for Meridian scopes, and the standalone
+store presentation sheet for its preview), so unbounded user text — file
+names, URLs, e-mail addresses, SSIDs — wraps instead of overflowing its
+card or forcing a grid/flex track wider than the window. `anywhere` (not
+`break-word`) is deliberate: its soft-wrap opportunities count in
+min-content sizing. Prose paragraphs additionally declare `hyphens: auto`,
+using the document language the locale owners sync (before that sync,
+`lang="und"` simply does not hyphenate), so a long word in a narrow column
+breaks with a visible hyphen instead of silently splitting into what reads
+as two words. Identifiers in `code`/`pre`/`kbd`/`samp` declare
+`hyphens: manual` and never gain a hyphen. No sheet may reintroduce
+`word-break: break-all` or a weaker `overflow-wrap` value.
+
+## List marker rule
+
+A `ul`/`ol` whose marker is removed (`list-style: none`, a sheet-wide `ul`
+reset, or the Tailwind preflight) keeps its list semantics with
+`role="list"` on the list element; Safari/VoiceOver otherwise drops the
+list role and the items read as loose text. A prose list that keeps its
+marker (`disc`/`decimal`) reserves the marker room with
+`padding-inline-start`, never `padding-left`, so the marker sits inside
+the padding box in RTL instead of overflowing the inline-start edge. A
+markerless step list names its current step with `aria-current="step"`.
+## Long list rule
+
+A list must never silently hide items behind a presentation cap. When the
+contract bounds the collection, render every item inside a scrollable region
+(the Wi-Fi lists render all contract-bounded networks; System history renders
+every recorded delivery). A preview projection that intentionally shows fewer
+items is only honest when it names the total or leads to the full list, and a
+connected, saved, or selected item must never be the one a cap hides.
+
+## Long-press rule
+
+Chrome is not text: holding a control, navigation surface, window titlebar or image never selects its label, opens the vendor callout/selection menu, or starts a native image drag. The policy lives once in `ui/tokens.css` for both hosts and mirrored scoped in `ui/meridian.tokens.css` for the standalone store preview and store shadow DOM. Content text stays selectable; editable fields keep their long-press edit menu. No surface promises a long-press action or menu of its own.
+
+## Main-thread rule
+
+Constructing an `Intl` formatter costs orders of magnitude more than using
+one (measured ~0.2-0.4 ms per `DateTimeFormat` construction versus ~0.002 ms
+per format). A list render that formats one value per row must construct each
+distinct formatter once and reuse it: the locale formatting owner caches
+formatters by kind, active locale and exact options, and row presentations
+create one formatter per presentation instead of one per row. The same
+budget applies to other synchronous per-row work: collections rendered whole
+must be bounded by contract, paged, or windowed, and search-as-you-type must
+stay within a frame at the contract maximum collection size.
+## Mouse wheel rule
+
+The only wheel listeners in the Surface are the Native and Web docks, and both delegate to the shared owner `scrollDockFromWheel` in `system/services/surface/dock-navigation.mjs`. Ctrl/Meta wheel is pinch zoom and is never consumed. A vertical wheel is mapped onto the horizontal dock only while the dock can still move in that direction, so the page behind it scrolls again at either edge; sub-pixel precision deltas accumulate in the dock instead of chaining, and a substantial horizontal component pointing against the vertical one keeps its own direction. Line and page delta modes keep their native speed (16px per line, one dock width per page). Other horizontal strips keep native behavior: trackpad and Shift+wheel scroll them, a plain vertical wheel scrolls the page.
+## Native control rule
+
+Native form controls (`button`, `input`, `select`, `textarea`) inherit the Surface font, ink, and letter-spacing from their token owner (`ui/tokens.css`, `ui/meridian.tokens.css` under `[data-meridian]`, and the standalone Store sheet) instead of rendering in the host UA control font and field-text color. A bare button has no UA face, a textarea only resizes along the block axis, the host search-clear glyph keeps a pointer cursor, and host password-reveal/clear glyphs (`::-ms-reveal`, `::-ms-clear`) never duplicate Surface affordances. Themed class rules still win. A `summary` that hides the native disclosure marker must replace it with a visible state indicator.
+## Notification settings rule
+
+Notification policy has exactly two user controls — Do Not Disturb and
+per-source enable — owned by the notifications runtime port; Settings and the
+notification center are two views of that same port and must never diverge.
+Every policy setter is idempotent in both directions: repeating the current
+state is a no-op, never an error. Do Not Disturb silences only the attention
+signal (tray badge/color and arrival announcement); history, unread state,
+and the Home pending card stay truthful. Disabling a source suppresses only
+future publications from that source and never erases existing history.
+There is no notification sound setting and no copy may promise one. Toggle
+buttons whose visible label is a bare Enable/Disable must carry an accessible
+name identifying the toggle they flip.
+## Number step rule
+
+A discrete numeric stepper names its group, exposes the current value in a live `<output>` the step buttons describe, and marks the button that cannot move further `aria-disabled` with the limit named — never a silent no-op click, and never a native `disabled` that drops focus to the body when the limit is reached. The step and bounds live in named constants in the stepper owner, not as magic numbers in click handlers.
+## Opacity rule
+
+Text is never faded with `opacity`: a muted token at 0.72 opacity measures
+about 3.4:1, below the 4.5:1 text floor, and the fade compounds over
+translucent panels. De-emphasis uses the muted/ink color tokens at full
+opacity; unavailable or pending state is named in text and marked with a
+dashed border, not a fade. `opacity` remains for disabled controls,
+decorative art, signal/battery glyphs, wallpaper and inactive windows.
+`prefers-reduced-transparency: reduce` is honored by every material owner
+(`ui/tokens.css`, `ui/meridian.tokens.css`, `ui/central.css` and the Store
+standalone sheet): glass goes opaque, wallpaper drops out and backdrop blur
+turns off, mirroring the high-contrast material.
+
+## Orientation rule
+
+Portrait and landscape are the same layout at different aspect ratios: no
+owner branches on orientation. Full-screen centered overlays (boot, lock,
+first-run) use safe centering with a scrollable overlay and a compact
+short-height form, so rotating to a short landscape viewport never clips a
+control out of reach; width/container breakpoints own the portrait collapse.
+
+## Window switching rule
+
+There is no Alt+Tab or window-overview surface; switching is the dock, the
+Home running-windows list and Ctrl+K/launcher. A switch control's label must
+name the end state its activation produces: the Native dock toggles the
+active window to minimized, so its active button is labelled minimize (not
+focus), a minimized window is labelled restore, and any other open window is
+labelled focus. Home items only focus and keep the focus label. The Central
+dock focuses an open window and restores a minimized one, and its label says
+exactly that.
+
+## Pinch rule
+
+Pinch zoom is never opted out. Every `touch-action` declaration must keep
+pinch available (`auto`, `manipulation`, or an explicit `pinch-zoom` token):
+the dock pans horizontally *and* pinches (`pan-x pinch-zoom`), and window
+drag/resize owners declare `pinch-zoom` alone so a second finger hands the
+gesture to the browser, which cancels the drag through `pointercancel`
+instead of fighting it. Viewport metas never disable scaling, and the dock
+wheel handler ignores Ctrl/Meta wheel (trackpad pinch) so it never scrolls
+the dock instead of zooming.
+
+## Placeholder rule
+
+Placeholder text is readable copy with one owner per sheet: `ui/tokens.css`
+sets the muted token at full opacity for the document, `ui/meridian.tokens.css`
+does the same inside `[data-meridian]`, and the standalone Store sheet mirrors
+it. Host defaults must never decide placeholder contrast: dimmed UA opacity
+or gray placeholder text on a dark surface drops it below readable contrast,
+including in high contrast. Local `::placeholder` rules may refine color but
+must not lower opacity, and a placeholder never replaces a field label.
+## Popover rule
+
+A floating surface names what it is and never strands the user. Every
+trigger that opens a non-modal dialog popover (area menu, navigation menu,
+quick panels) carries `aria-haspopup="dialog"`, `aria-controls`, and a
+synced `aria-expanded`; the panel itself is `role="dialog"`
+`aria-modal="false"` with an accessible name. Closing a popover by any
+path — Escape, toggle, outside click, choosing an item — rescues focus to
+the trigger when focus was inside the panel, so focus never sits in a
+hidden subtree or drops to `<body>`; an outside click on another control
+keeps that control's focus. The sidebar hint is a `role="tooltip"`
+described-by its button: Escape or activation (Enter/Space) dismisses it,
+and while shown it revalidates against rail expansion, disable, removal,
+and title changes instead of floating stale text.
+
+## Progress and meter rule
+
+Native `progress` and `meter` elements are themed by the token owners
+(`ui/tokens.css`, `ui/meridian.tokens.css`, and the standalone store sheet),
+including WebKit and Mozilla value pseudos and the meter optimum,
+suboptimum, and even-less-good states; a new bar never falls back to the
+host UA palette. Values are clamped to their declared range before render,
+and a changing percent readout never enters the accessible name. Custom
+bars either expose `role="progressbar"`/`role="meter"` with
+`aria-valuemin`/`aria-valuemax`/`aria-valuenow`/`aria-valuetext`, or are
+`aria-hidden` when adjacent text already carries the value, or a named
+`role="img"` when it must announce an unavailable state — an `aria-label`
+on a role-less track announces nothing and an empty unavailable track
+must not read as 0%.
+
+## Range slider rule
+
+Every `input[type="range"]` is owned by the token sheets (`ui/tokens.css`, `ui/meridian.tokens.css` under `[data-meridian]`, and the standalone store sheet): themed `accent-color`, a 1.5rem minimum target height, `cursor: pointer` (not-allowed when disabled), and a themed `:focus-visible` ring. A slider whose readout lives inside its wrapping label must pin a stable `aria-label` and announce its value with `aria-valuetext` in the displayed unit, so the accessible name never changes with the value and assistive technology never hears a bare number.
+
+## Reduced motion rule
+
+Reduced motion has two sources and either one wins: the saved Surface
+preference (`accessibility.motion`, projected as
+`data-ordax-motion="reduced"`) and the system
+`prefers-reduced-motion: reduce` setting. CSS honors both through the
+global policy and duration tokens in `ui/tokens.css` and
+`ui/meridian.tokens.css` (`--ordax-motion-*` and `--md-duration` are
+zeroed by either source). JavaScript that stages motion over time must
+read through the single owner `ui/motion-preference.mjs`
+(`prefersReducedMotion`) instead of querying `matchMedia` directly, so a
+saved "reduced" choice is never ignored because the system setting is
+off, or vice versa.
+## Regional switch rule
+
+Every Surface owner that renders a time, date or regionally formatted number
+reads the live regional preference (`regional.locale` /
+`regional.time-zone`) at render time and re-renders when it changes:
+localization subscription for locale, preference subscription for time zone
+(localization only notifies locale changes). A formatter default must never
+pin a time zone or locale the user did not choose.
+
+## Reload and restore rule
+
+Reload restores only what a named owner persisted: the first-run cursor, preferences, and the verified owner's workspace record. When the verified workspace owner changes without a reload (sign-in, sign-out, account switch), the mounted Surface adopts the new owner's record through `reloadWorkspace()` before any persist action can run; the previous owner's windows never stay visible and are never saved into the new owner's partition. Adoption never saves first. Session-only state (Aura/Intelligence drafts and conversations, Central Web windows) is declared session-only and guarded on exit where it holds unsaved text; transient feedback restored from the back-forward cache re-arms its own dismissal instead of staying on screen.
+## RTL script rule
+
+The shipped Inter is a latin subset: its `unicode-range` excludes every
+Arabic and Hebrew codepoint, so right-to-left text the user types (Space
+names, memories, prompts, file names) renders only through fallback.
+Every canonical font stack therefore names `"Noto Sans Arabic"`,
+`"Noto Naskh Arabic"`, `"Noto Nastaliq Urdu"`, `"Noto Sans Hebrew"`,
+`"Geeza Pro"`, `"Arial Hebrew"` and `Tahoma` after the text families and
+before the generic `sans-serif`, instead of trusting the host default —
+on the native runtime, which ships only DejaVu, an unnamed stack leaves
+Arabic shaping and Hebrew glyphs to whatever the host picks. Document
+direction itself comes from the locale profile (`ar`/`he`/`fa`/`ur`
+resolve `rtl`), and user text is never filtered for RTL script.
+
+## Scrollbar style rule
+
+The scrollbar thumb is themed by one owner per sheet, never by the host:
+`ui/tokens.css` sets `scrollbar-color: var(--ordax-faint) transparent` in
+both schemes, `ui/meridian.tokens.css` sets
+`scrollbar-color: var(--md-muted) transparent` inside `[data-meridian]`,
+and the standalone Store sheet mirrors the Meridian value. The thumb token
+must stay at least 3:1 against canvas and surface in every scheme: the
+border tokens measure below that in light themes, and a host-auto thumb
+ignores the saved theme and high-contrast choice entirely. The track stays
+transparent so the surface shows through. Width and visibility stay with
+the scroller owners (`thin` rails, hidden dock bar with its edge mask).
+## Select dropdown rule
+
+A native `select` keeps its host arrow: no `appearance: none` without a themed replacement glyph. Every select reserves at least 28px of inline-end padding so the chosen label ellipsizes instead of sliding under the arrow, in RTL as well as LTR (logical properties only). The opened list is themed by the token owners (`select option`/`optgroup` background and ink, muted when disabled); a select must never rely on the host popup palette, which can paint dark-theme ink on a light list. Long choices shrink (`min-width: 0`, `max-width: 100%`) instead of forcing their container wider.
+
+## Shadow and elevation rule
+
+Elevation is owned by the shadow tokens in `ui/tokens.css`,
+`ui/meridian.tokens.css` and `ui/color-palettes.css`; components consume
+them and never invent a per-surface shadow alpha. A black shadow on a
+near-black canvas needs far more alpha than a tinted shadow on a light
+canvas to read as elevation, so dark-canvas tokens carry the stronger
+alpha and no panel/search shadow may be near-transparent. An inactive
+window sits visibly lower than the active one. Every elevated surface
+also carries a border, so separation never depends on shadow alone
+(forced-colors and high-contrast policies may remove the shadow).
+## Shortcut customization rule
+
+Keyboard shortcuts are fixed by the Surface (for example Ctrl+K); there is no
+rebind port, preference or Settings section promising customization, and none
+may be added without a real owner that detects conflicts and can reset to the
+defaults. The one customizable shortcut surface is the favorite-shortcut
+selection, owned by `system/services/preferences/home-shortcuts.mjs`: its
+selectable set is exactly what the edit dialog offers, so unchecking every
+offered favorite reaches the empty selection and its empty state. Aura has
+its own entry point and is never a selectable favorite; stored values that
+still carry it canonicalize by dropping it, preserving every other choice
+instead of resetting the selection to the default.
+## Skeleton and spinner rule
+
+A loading state announces once: the region that is loading carries
+`aria-busy="true"` while it loads and a single `role="status"` (or one
+`aria-live="polite"` summary) names what is loading. Per-row values inside
+that region are not live regions of their own, so one load never becomes a
+chorus of identical announcements. Skeleton placeholders are decorative
+(`aria-hidden="true"`) with the loading text available to assistive
+technology, are visibly distinct from the canvas (border plus a pulse), and
+stop pulsing under reduced motion. A spinner is decorative next to its
+loading text (`aria-hidden="true"`), uses a spin class defined by a mounted
+stylesheet, and never spins without a named loading state beside it; an
+indefinite spinner is not a substitute for a deadline or an error state.
+## Sort control rule
+
+A visible sort control names the current order in the active locale — never a hardcoded word from another language — and the result status line announces that order, so reordering is never silent. Wherever a chosen order is applied, its control stays visible: a list must not be reordered by a control rendered on another tab. Ordering is deterministic on ties (name, then id); undated items stay last under a most-recent order.
+## Space management rule
+
+Creating a Space and managing its members are the mounted management paths;
+rename/archive/restore stay a dormant contract until a gateway route and
+adapter exist, and no Surface copy may promise them before then. A member
+management action is confirmed only by a result that reaches the end state
+the action means — removed, suspended, active again, or holding the
+requested role — for the same Space and member. A response that does not
+reach that end state is an unconfirmed action, never a success notice;
+`changed=false` with the end state already held is an honest idempotent
+replay. Authority comes from the server projection
+(`canManageMembers` and per-member actions), never inferred from a role.
+
+## Spacing rule
+
+Prose elements carry no UA margin. One owner per sheet — `ui/tokens.css`
+for the document, `ui/meridian.tokens.css` inside `[data-meridian]`, and
+the standalone Store sheet — sets `margin: 0` on `h1`–`h6`, `p`, `ul`,
+`ol`, `dl`, `dd`, `figure`, and `blockquote`, and `padding-inline-start:
+0` on `ul`/`ol`. Rhythm is owned by the container (`gap`/`padding`) or an
+explicit class margin that wins on specificity; the host stylesheet never
+doubles a gap, collapses margin through a parent, or indents a `dd`/`ul`
+by its own 40px. Layout spacing in px scales with the display-scale zoom;
+text scale is text-only, and the `--ordax-space-*`/`--md-space-*` token
+scale is rem for spacing that must follow text.
+
+## Special characters rule
+
+The shipped Inter is a latin subset: its `unicode-range` excludes the
+symbols the Surface renders literally (arrows, check, power, command,
+geometric marks) and any special character the user types (math, Greek,
+dingbats). Those glyphs render only through fallback, so every canonical
+font stack names `"Noto Sans"`, `"Noto Sans Symbols 2"`,
+`"Noto Sans Symbols"`, `"Segoe UI Symbol"`, `"Apple Symbols"` and
+`"DejaVu Sans"` after the text families and before the generic
+`sans-serif`. A new literal glyph outside the Inter subset is added to
+the inventory in `tests/test_surface_special_chars.mjs` deliberately,
+with fallback coverage. Input is never filtered for special characters.
+
+## Spellcheck rule
+
+Spell checking follows the field's content, declared explicitly as an attribute (hosts without `spellcheck` IDL reflection still honor it): prose the user writes — Memory create/edit, journey story text, Intelligence and Aura prompts — carries `spellcheck="true"` (a single-line prose input otherwise gets no checking by default), and proper names — Space name and device name — carry `spellcheck="false"` so an invented name is not underlined as a spelling error. Secrets, e-mail and search queries are never spell-checked. The checking language is the document language, which the locale owners keep synced to the selected locale; fields never pin their own `lang`.
+
+## Stepper rule
+
+Step numbering has one owner per flow and derives from the active journey,
+never from a pinned literal: a filtered step (Desktop first run has no
+network step) must not leave an eyebrow or count numbering a step the rail
+does not show. The current step carries `aria-current="step"`; a completed
+step is named for assistive tech (screen-reader-only "completed" text), not
+only checked or colored. Step counts are catalog messages with
+`{current}`/`{total}` placeholders in every locale, never a hardcoded
+connector word.
+
+## Sticky header rule
+
+A sticky or fixed bar that stays over scrolling content must never cover the
+focused or anchored element: the scroller it overlays declares
+`scroll-padding-top`/`scroll-padding-bottom` at least the bar's height plus a
+small gap, and end-of-scroll content gets matching bottom padding so it can
+scroll clear of a fixed bottom bar. Side rails that reserve their own column
+(a fixed sidebar with a matching content margin) need neither.
+
+## Stylus rule
+
+A pen is a primary pointer with hover, not a touch and not an ink surface.
+Hover-only affordances (sidebar hints, `:hover` restyles, native `title`)
+must treat pen hover like mouse hover: only `pointerType === "touch"` may be
+suppressed, and no `(hover: …)` media gating or `cursor: none` may hide pen
+hover. Window drag starts on the primary button only, so the barrel button
+and eraser never drag; the barrel button follows the same context-menu owner
+as a right click. There is no drawing surface (offscreen photo-export and screenshot
+canvases take no pointer ink), so nothing consumes
+`pressure`, `tiltX`/`tiltY` or `twist` and no copy promises stylus input;
+adding a canvas requires an ink owner for those signals first.
+
+## Table rule
+
+Every data table carries a `<caption>` naming what it tabulates and `scope="col"`/`scope="row"` on every header cell, so assistive reading announces the header with each cell instead of reading values loose. A table wider than its container scrolls inside a focusable, labelled region (`tabindex="0"`, `role="region"`) with the header row and the row-header column sticky, so keyboard scrolling reaches every column and the attribute/model context never scrolls away. Numeric columns align to the inline end with tabular figures.
+
+## Tap-highlight rule
+
+Touch press feedback is owned, never the host flash. The vendor
+`-webkit-tap-highlight-color` rectangle ignores border radius, theme and
+high contrast, so each sheet owner (`ui/tokens.css` for the document,
+`ui/meridian.tokens.css` for the standalone Meridian scope and the store
+presentation sheet for its standalone document) sets it `transparent` once,
+where it inherits to every control — not per element kind. Removing the
+flash without replacing it leaves a tap with no feedback, and `:hover`
+alone sticks after a touch tap, reporting a state the finger already left;
+so the same owners declare one `:active` press overlay
+(`inset 0 0 0 999px` of `currentColor` at 14%) for enabled interactive
+elements (`button`, `a[href]`, `summary`, `role=button/tab/menuitem/option`),
+which follows the control radius and the ink of every theme. Disabled and
+`aria-disabled` controls never show press feedback. In forced colors, where
+shadows are removed, the press state is a `Highlight` outline instead.
+
+## Text-align rule
+
+Alignment never makes content unreachable: a scrollable container that
+centers or end-aligns its content declares the `safe` keyword
+(`justify-content: safe center`, `align-items: safe center`,
+`justify-content: safe flex-end`, `place-items: safe center`), so when the
+content is taller or wider than the box it aligns to the start and the
+remainder scrolls instead of clipping past the scroll origin. The same
+applies to fixed-height centered stages (browser home, AI conversation,
+studio idle, lightbox, hero), which also scroll. Justified text
+(`text-align: justify`) is not used; prose aligns to the start, and
+physical `left`/`right` alignment is converted to logical `start`/`end`
+by the logical-properties owner so direction mirrors in RTL. Zoomed
+content keeps its layout box equal to its visual box (the document sheet
+compensates its transform scale with margins), so every edge stays
+reachable by scrolling.
+
+## Text-decoration rule
+
+An inline text link or link-like text action is underlined at rest, never
+signalled by accent color alone or only on hover (unavailable on touch);
+card/row anchors keep `text-decoration: none` with their shape, icon or
+chevron affordance. Underline quality is declared once by the token
+owners (`ui/tokens.css`, `ui/meridian.tokens.css`, and the standalone
+store presentation sheet): `text-underline-offset: 0.18em` clears
+descenders, `text-decoration-thickness: max(1px, 0.07em)` stays visible
+at small sizes, and `text-decoration-skip-ink: auto` breaks the line
+around descenders instead of striking through them. Spelling and grammar
+errors use the themed danger wavy underline (`::spelling-error` /
+`::grammar-error`), not the host's unthemed red. There is no `:visited`
+differentiation: a visited legal/external link must not leak or lie about
+state. The only `line-through` state is a completed owner note title
+(`data-done`), the conventional done affordance; no other Surface state is
+shown as deleted/struck through.
+
+## Text-transform rule
+
+Eyebrow/kicker uppercase (`text-transform: uppercase`) is for static product
+copy only. User text and identifiers rendered inside an eyebrow or card label
+— Space name, repository full name, object id — keep their literal case and
+normal tracking through the literal modifier of the owning label
+(`meridian-eyebrow-literal`, `ordax-account-card-label-literal`); the visual
+transform must never rewrite a name or identifier being read (DOM text stays
+intact either way, so copy is not proof the reading is right).
+
+## Textarea rule
+
+A mounted textarea grows with its content up to the max-height its stylesheet declares, then scrolls inside itself (`overflow-y: auto`, `overscroll-behavior: contain`). Native owners use `ui/textarea-grow.mjs`; the Intelligence composer applies the same algorithm in its draft effect. A fixed one-row box with a dead max-height, and an uncapped manual resize, are defects: the user must see what they wrote without the field escaping its window.
+
+## Touch scroll rule
+
+A touch swipe belongs to the scroller under the finger. The shell root
+(`html`/`body`) declares `overscroll-behavior: none` so no swipe chains to
+the browser (pull-to-refresh, back/forward navigation). Overlay scrollers —
+quick panels, launcher, space switcher, dialogs, menus, search/overview
+surfaces — declare `overscroll-behavior: contain` so reaching their end does
+not scroll the window behind them. Horizontal rails (navigation, tabs, dock,
+mode chips) declare `overscroll-behavior-x: contain` for the same reason on
+the inline axis. A rail may hide its scrollbar (`scrollbar-width: none`)
+only where a data-driven edge affordance replaces it (the dock scroll-edge
+mask); every other rail keeps `scrollbar-width: thin` so clipped content is
+discoverable without a first blind swipe. Drag surfaces keep their own
+`touch-action` claim (gesture rule); scroll containers never claim
+`touch-action: none`.
+
+## Trackpad rule
+
+Trackpad input is platform-owned: two-finger scroll arrives as wheel deltas
+whose sign already encodes the user's natural-scroll setting, and pinch
+arrives as ctrl/meta wheel. Surface code must never invert delta sign, add
+its own gesture/inertia handling, or re-animate scrolling with
+`scroll-behavior: smooth` over native momentum. The only wheel consumers are
+the Native and Web docks, both delegating to the shared
+`scrollDockFromWheel` owner, which applies pixel deltas 1:1, never consumes
+pinch, and releases momentum at either edge instead of trapping it. The dock
+contains inline overscroll so a horizontal swipe does not chain into browser
+navigation.
+
+## Virtual keyboard rule
+
+Every host declares `interactive-widget=resizes-content` in its viewport meta, so opening a virtual keyboard shrinks the layout viewport (and `dvh`) instead of overlaying fixed or sticky bottom UI such as the first-run footer, the lock card, quick panels and the mobile navigation. Focused fields carry a block scroll margin so they clear sticky headers and footers when scrolled into view. On coarse pointers, text fields have a 16px font-size floor so mobile browsers do not auto-zoom on focus; an owner with a deliberately larger field size re-asserts it under the same media query. The standalone store preview loads no `tokens.css`, so its presentation sheet carries the same floor and scroll margin.
+
+## Widget rule
+
+Home widgets are fixed sections owned by their data owners; there is no
+add/remove/customize widget system and no copy may promise one. A widget
+re-reads and validates its authoritative snapshot at render time: a
+subscription payload is only an invalidation signal, an unpublished
+transition must still paint on the next render, and a snapshot the contract
+rejects reads as unavailable, never as a healthy state.
+
+## Window tiling rule
+
+There is no snap/tiling promise in the Surface: no edge-snap, split-screen or
+arrange-all port exists in the Native or Central shells, and copy must not
+promise one. The real tiling owners are maximize/restore and compact panes
+(Central `desktop-state.ts`, Web `lib/web/windows.ts`, Native
+`surface-state.mjs`). Restore returns to the mode the window came from:
+entering compact, minimized or immersive records that return mode, transient
+transitions never erase it, and restore never invents maximized. Compact-all
+tiles visible windows only and never resurrects minimized windows. The Web
+compact strip intentionally survives page navigation (carousel), so
+show-desktop minimizes regular windows while compact panes remain.
+
+## Zoom and scale rule
+
+Browser zoom is never disabled (`user-scalable`/`maximum-scale` stay absent
+from every host viewport meta). The display scale zooms the `#ordax-root`
+canvas with a compensated viewport; every surface mounted outside that
+canvas — first-run, the local-session lock and journey dialogs on `<body>`
+(the canvas is inert while they are open) — follows the same factor from
+`tokens.css` with compensated width/height, and viewport-unit heights
+inside them use `--ordax-display-scale-viewport-height` instead of raw
+`100dvh`, so large/automatic scale never leaves them at 1.0 or pushes
+their primary action below the fold.

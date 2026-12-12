@@ -88,7 +88,7 @@ export function validateSpaceMembershipActionRequest(value) {
   return Object.freeze(request);
 }
 
-export function validateSpaceMembershipActionResult(value) {
+export function validateSpaceMembershipActionResult(value, requestValue = null) {
   const raw = objectValue(value, "Space membership action result");
   const expected = new Set(["schema", "spaceId", "targetUserId", "role", "state", "removed", "changed"]);
   if (Object.keys(raw).length !== expected.size || Object.keys(raw).some((key) => !expected.has(key))) {
@@ -101,7 +101,7 @@ export function validateSpaceMembershipActionResult(value) {
       || typeof raw.changed !== "boolean") {
     throw new TypeError("Space membership action result is invalid");
   }
-  return Object.freeze({
+  const result = Object.freeze({
     schema: SPACE_MEMBERSHIP_ACTION_RESULT_SCHEMA,
     spaceId: boundedText(raw.spaceId, "Space membership result spaceId"),
     targetUserId: boundedText(raw.targetUserId, "Space membership result targetUserId"),
@@ -110,6 +110,25 @@ export function validateSpaceMembershipActionResult(value) {
     removed: raw.removed,
     changed: raw.changed,
   });
+  if (requestValue !== null) {
+    // A result only confirms the action it was asked for: the same Space
+    // and member, and the end state that action means. changed=false is
+    // an honest idempotent replay when that end state already held.
+    const request = validateSpaceMembershipActionRequest(requestValue);
+    const endStateReached = result.spaceId === request.spaceId
+      && result.targetUserId === request.targetUserId
+      && (request.action === "remove"
+        ? result.removed
+        : !result.removed && (request.action === "suspend"
+          ? result.state === "suspended"
+          : request.action === "reactivate"
+            ? result.state === "active"
+            : result.role === request.role));
+    if (!endStateReached) {
+      throw new TypeError("Space membership action result does not confirm the requested end state");
+    }
+  }
+  return result;
 }
 export function isSpaceMembershipActionSupported(snapshotValue, action) {
   const snapshot = validateSpaceMembershipActionsSnapshot(snapshotValue);

@@ -50,21 +50,36 @@ export function moveDockFocus(event, container, selector, reveal) {
  * Let a desktop wheel scroll an overflowing horizontal dock. Trackpads keep
  * their native horizontal delta; vertical mouse wheels are mapped to the
  * dock only while it can consume movement, so the page can still scroll at
- * either edge.
+ * either edge. Ctrl/Meta wheel is pinch zoom and is never consumed, and
+ * sub-pixel precision deltas accumulate in the dock instead of chaining.
  * @param {any} event
  * @param {HTMLElement | null} dock
  */
 export function scrollDockFromWheel(event, dock) {
   if (!dock || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return false;
+  if (!Number.isFinite(dock.scrollWidth) || !Number.isFinite(dock.clientWidth)
+    || !Number.isFinite(dock.scrollLeft)) return false;
   const maxScroll = Math.max(0, dock.scrollWidth - dock.clientWidth);
   if (maxScroll <= 1) return false;
 
-  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-  if (!Number.isFinite(delta) || delta === 0) return false;
+  const deltaX = Number.isFinite(event.deltaX) ? event.deltaX : 0;
+  const deltaY = Number.isFinite(event.deltaY) ? event.deltaY : 0;
+  // A substantial horizontal component pointing against the vertical one is
+  // an explicit horizontal gesture; the dominant-axis mapping must not roll
+  // the dock the other way. Same-sign diagonals keep the dominant axis.
+  const horizontalIntent = deltaX !== 0 && deltaY !== 0
+    && Math.sign(deltaX) !== Math.sign(deltaY)
+    && Math.abs(deltaX) >= Math.abs(deltaY) / 4;
+  const delta = horizontalIntent || Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY;
+  if (delta === 0) return false;
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? dock.clientWidth : 1;
   const current = dock.scrollLeft;
   const next = Math.min(maxScroll, Math.max(0, current + delta * unit));
-  if (Math.abs(next - current) < 0.5) return false;
+  // Precision wheels and trackpads report sub-pixel deltas. Consume any
+  // movement the dock can still make so it accumulates here instead of
+  // chaining to the page behind the dock; only a dock already at the edge
+  // in the requested direction lets the event through.
+  if (next === current) return false;
 
   event.preventDefault();
   dock.scrollLeft = next;

@@ -3,8 +3,8 @@
   inset: 0;
   z-index: 10000;
   display: grid;
-  place-items: center;
-  overflow: hidden;
+  place-items: safe center;
+  overflow: auto;
   background: var(--ordax-bg);
   color: var(--ordax-text);
 }
@@ -123,5 +123,23 @@
     animation: none;
     width: 100%;
     opacity: 0.75;
+  }
+}
+
+/* Landscape/short viewports: compact the card so status stays visible;
+   safe centering above keeps any remainder scrollable, never clipped. */
+@media (max-height: 420px) {
+  .ordax-boot-screen-card {
+    gap: 10px;
+    padding: 18px 24px 16px;
+  }
+
+  .ordax-boot-mark {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+
+  .ordax-boot-wordmark {
+    font-size: clamp(1.6rem, 7vw, 2.2rem);
   }
 }

@@ -39,6 +39,65 @@ textarea,
    prices and percentages shifted as they changed. One policy in the
    token owners makes pair spacing and digit advance deterministic in
    every host; letter-spacing stays a per-role design choice. */
+
+/* Placeholder text is readable copy, not decoration: one owner sets the
+   muted token at full opacity so host defaults (dimmed UA opacity, gray
+   text on dark surfaces) never drop it below readable contrast. */
+input::placeholder,
+textarea::placeholder {
+  color: var(--ordax-muted);
+  opacity: 1;
+}
+
+/* Metric-matched local fallback ("Inter Fallback"): font-display:swap paints
+   fallback text immediately, so the fallback must occupy Inter's metrics or
+   every line jumps when the WOFF2 swaps in (or reflows permanently when it
+   fails). Descriptors derive from the vendored Inter (unitsPerEm 2048,
+   ascent 1984, descent -494, x-height 1118): size-adjust scales each local
+   family's x-height to Inter's, ascent/descent overrides are Inter's
+   normalized by that scale. One face per local family; the first installed
+   wins, otherwise the stack continues to system-ui. */
+@font-face {
+  font-family: "Inter Fallback";
+  font-style: normal;
+  font-weight: 100 900;
+  src: local("Arial");
+  size-adjust: 105.27%;
+  ascent-override: 92.02%;
+  descent-override: 22.92%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Inter Fallback";
+  font-style: normal;
+  font-weight: 100 900;
+  src: local("Liberation Sans");
+  size-adjust: 103.33%;
+  ascent-override: 93.75%;
+  descent-override: 23.35%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Inter Fallback";
+  font-style: normal;
+  font-weight: 100 900;
+  src: local("Noto Sans");
+  size-adjust: 101.85%;
+  ascent-override: 95.11%;
+  descent-override: 23.68%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Inter Fallback";
+  font-style: normal;
+  font-weight: 100 900;
+  src: local("DejaVu Sans");
+  size-adjust: 99.82%;
+  ascent-override: 97.03%;
+  descent-override: 24.16%;
+  line-gap-override: 0%;
+}
+
 html {
   font-kerning: normal;
   font-variant-numeric: tabular-nums;
@@ -46,17 +105,44 @@ html {
      a scroll rail must reserve inside its clip box, or the ring is cut at
      the rail edge. Rails pad by this and compensate with negative margin. */
   --ordax-focus-clip-room: 6px;
+/* Ligatures rule: text reads literally. The embedded Inter calt feature
+   merges typed sequences ("->", "=>", "-->") into arrow glyphs and host
+   fallback families add common ligatures; a revealed secret, SSID,
+   capability id or diagnostic string must show its exact characters.
+   Required shaping (Arabic joining, combining marks) is unaffected. */
+  font-variant-ligatures: none;
+/* Line-break rule: one policy in the token owners. Unbounded user text
+   (file names, URLs, e-mail, SSIDs) must never leak out of its container
+   or force a grid/flex track wider than the window, so overflow-wrap is
+   anywhere document-wide (it also counts in min-content sizing, unlike
+   break-word); the per-spot declarations stay as local emphasis. Prose
+   paragraphs hyphenate with the document language (synced by the locale
+   owners; lang="und" before that simply does not hyphenate), so a long
+   word breaks with a visible hyphen instead of silently splitting.
+   Identifiers in code/pre/kbd/samp never hyphenate. */
+  overflow-wrap: anywhere;
+  overscroll-behavior: none;
   --ordax-display-scale-factor: 1;
   --ordax-display-scale-viewport-width: 100vw;
   --ordax-display-scale-viewport-height: 100dvh;
   font-size: 100%;
 }
 
-/* Form controls do not reliably inherit the document kerning/numeric
+/* Form controls do not reliably inherit the document kerning/numeric/ligature/line-break
    policy through UA font resets; declare it on the controls themselves. */
 input, textarea, select, button {
   font-kerning: normal;
   font-variant-numeric: tabular-nums;
+  font-variant-ligatures: none;
+  overflow-wrap: anywhere;
+}
+
+p {
+  hyphens: auto;
+}
+
+code, pre, kbd, samp {
+  hyphens: manual;
 }
 
 /* Accent-color owner: native checkbox/radio/range/progress paint with the
@@ -132,6 +218,48 @@ html[data-ordax-display-scale] body > [role="dialog"] {
   width: calc(100vw / var(--ordax-display-scale-factor));
 }
 
+/* Text-decoration rule: one policy in the token owners. An inline text
+   link is underlined at rest, never signalled by accent color alone or
+   only on hover (unavailable on touch); card/row anchors keep their own
+   text-decoration: none with their shape/chevron affordance. Underline
+   quality is declared, not left to each host: offset clears descenders
+   (ç, g, p, q), thickness stays visible at small sizes, and skip-ink
+   breaks the line around descenders instead of striking through them.
+   Spelling/grammar errors get the themed danger wavy underline instead
+   of the host's unthemed red. No :visited differentiation: a visited
+   legal/external link must not leak or lie about state. */
+a {
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: max(1px, 0.07em);
+  text-decoration-skip-ink: auto;
+}
+
+::spelling-error,
+::grammar-error {
+  text-decoration: underline wavy var(--ordax-danger, #c0392b);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+/* First-run, the local-session lock and journey dialogs mount on <body>,
+   outside the scaled canvas (the canvas is inert while they are open), so
+   they follow the same display-scale factor with compensated bounds. The
+   journey <dialog> carries no explicit role, so the [role="dialog"] rule
+   above does not reach it. */
+html[data-ordax-display-scale] body > :is(.ordax-first-run, .ordax-local-session-lock) {
+  inset-inline-end: auto;
+  inset-block-end: auto;
+  width: var(--ordax-display-scale-viewport-width);
+  height: var(--ordax-display-scale-viewport-height);
+  zoom: var(--ordax-display-scale-factor);
+}
+
+html[data-ordax-display-scale] body > dialog.md-dialog--journey {
+  width: min(1000px, calc(var(--ordax-display-scale-viewport-width) - 40px));
+  max-height: calc(var(--ordax-display-scale-viewport-height) * 0.92);
+  zoom: var(--ordax-display-scale-factor);
+}
+
 html[data-ordax-text-scale="large"] { font-size: 112.5%; }
 html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
 
@@ -169,6 +297,12 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
 [data-ordax-theme="dark"],
 [data-theme-preview="dark"] {
   color-scheme: dark;
+  /* Themed scrollbar thumb; the track stays transparent so the surface
+     shows through. The faint ink token keeps the thumb visible (>=3:1)
+     in both schemes and strengthens with high contrast, unlike the
+     border token (below 3:1) or the host-auto thumb, which ignores the
+     saved theme/contrast choice. */
+  scrollbar-color: var(--ordax-faint) transparent;
 
   /* Core palette — Midnight. Brand decoration never replaces semantic state colors. */
   --ordax-bg: #0a0f1f;
@@ -207,8 +341,8 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-danger-bg: rgba(255, 180, 187, 0.12);
 
   /* Depth and material. */
-  --ordax-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
-  --ordax-shadow-soft: 0 4px 16px rgba(0, 0, 0, 0.16);
+  --ordax-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  --ordax-shadow-soft: 0 4px 16px rgba(0, 0, 0, 0.34);
   /* A valid empty shadow also composes with comma-separated shadow lists. */
   --ordax-glow-soft: 0 0 24px rgba(56, 130, 246, 0.12);
 
@@ -244,8 +378,8 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-space-7: 3rem;
 
   /* Typography. Inter is the canonical UI/display family. */
-  --ordax-font: Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
-  --ordax-font-display: Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  --ordax-font: Inter, "Inter Fallback", system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Hebrew", "Geeza Pro", "Arial Hebrew", Tahoma, "Noto Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  --ordax-font-display: Inter, "Inter Fallback", system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Hebrew", "Geeza Pro", "Arial Hebrew", Tahoma, "Noto Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
   --ordax-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ordax-title-weight: 540;
   --ordax-control-weight: 550;
@@ -261,6 +395,7 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
 [data-ordax-theme="light"],
 [data-theme-preview="light"] {
   color-scheme: light;
+  scrollbar-color: var(--ordax-faint) transparent;
   --ordax-bg: #edf3fc;
   --ordax-app-bg: #f8fbff;
   --ordax-panel: #ffffff;
@@ -293,8 +428,8 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-warning-bg: rgba(130, 87, 14, 0.1);
   --ordax-danger: #aa3447;
   --ordax-danger-bg: rgba(170, 52, 71, 0.1);
-  --ordax-shadow: 0 16px 42px rgba(24, 49, 91, 0.14);
-  --ordax-shadow-soft: 0 4px 14px rgba(24, 49, 91, 0.08);
+  --ordax-shadow: 0 16px 42px rgba(24, 49, 91, 0.2);
+  --ordax-shadow-soft: 0 4px 14px rgba(24, 49, 91, 0.13);
   --ordax-glow-soft: 0 0 0 transparent;
   --ordax-wallpaper-scrim: linear-gradient(90deg, rgba(237, 243, 252, 0.94), rgba(237, 243, 252, 0.86) 48%, rgba(237, 243, 252, 0.96));
   --ordax-wallpaper-opacity: 0.65;
@@ -343,6 +478,9 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   /* Text-bearing glass: 85% alpha floor so muted text clears 4.5:1 over a bright backdrop (blur/glass rule). */
   --ordax-concept-glass: rgb(20 27 23 / 85%);
   --ordax-concept-glass-strong: rgb(18 24 21 / 82%);
+  /* Opaque variants for prefers-reduced-transparency (declared once here). */
+  --ordax-concept-glass-opaque: rgb(20 27 23);
+  --ordax-concept-glass-strong-opaque: rgb(18 24 21);
   --ordax-concept-welcome-glass: rgb(35 31 29 / 78%);
   --ordax-concept-panel: rgb(15 24 25 / 82%);
   --ordax-concept-glass-line: rgb(255 255 255 / 35%);
@@ -436,6 +574,14 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
     --ordax-motion-base: 0ms;
     --ordax-motion-slow: 0ms;
   }
+}
+
+/* The saved preference zeroes the same duration tokens, so transitions
+   driven by them stop even where the global policy below does not reach. */
+[data-ordax-motion="reduced"] {
+  --ordax-motion-fast: 0ms;
+  --ordax-motion-base: 0ms;
+  --ordax-motion-slow: 0ms;
 }
 
 /* Shared accessibility policy; explicit reduction also applies to portaled UI. */
@@ -579,6 +725,27 @@ input[type="radio"]:disabled { cursor:not-allowed; }
   }
 }
 
+/* Tap-highlight rule: the host flash is never the press feedback. It is a
+   vendor rectangle that ignores radius, theme and high contrast, so the
+   document owner silences it (the property inherits) and press feedback is
+   the themed :active overlay below, which follows the control radius and
+   currentColor in every theme. Hover alone is not feedback on touch: it
+   sticks after the tap and reports a state the finger already left. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:is(button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):active:not(:disabled):not([aria-disabled="true"]) {
+  box-shadow: inset 0 0 0 999px color-mix(in srgb, currentColor 14%, transparent);
+}
+
+@media (forced-colors: active) {
+  :is(button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):active:not(:disabled):not([aria-disabled="true"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 /* Icon size policy: glyphs never flex-shrink in a narrow row; dimensions are
    rem in the owning sheets so icons follow accessibility.text-scale. */
 svg {
@@ -592,4 +759,188 @@ img {
   max-width: 100%;
   height: auto;
   object-fit: cover;
+}
+
+/* Long-press policy, shared by every Surface host: chrome is not text.
+   Holding a control, navigation surface, window titlebar or image must not
+   select its label, open the vendor callout/selection menu, or start a
+   native image drag. Content text stays selectable, and editable fields
+   keep their long-press edit menu (paste/select). */
+button, a, label, summary, nav,
+[role="button"], [role="tab"], [role="menuitem"], [role="option"],
+[role="switch"], [role="checkbox"], [role="radio"],
+[role="navigation"], [role="toolbar"], [role="tablist"],
+[role="menu"], [role="menubar"],
+[data-window-titlebar], img, svg {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+img {
+  -webkit-user-drag: none;
+}
+
+input, textarea, [contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+/* Native control rule: form controls take the Surface font and ink from
+   their owner instead of the host UA control font and field text color, a
+   bare button has no UA face, a textarea only resizes along the block axis,
+   and the host search-clear / password-reveal glyphs never duplicate the
+   Surface affordances. Class rules still win for themed controls. */
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+button { background: transparent; border: 0; }
+textarea { resize: vertical; }
+input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
+input::-ms-reveal, input::-ms-clear { display: none; }
+/* Reduced transparency: the system request gets the same opaque material as
+   high contrast — glass becomes the panel, wallpaper drops out, blur is off. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --ordax-wallpaper-opacity: 0;
+    --ordax-glass: var(--ordax-panel);
+  }
+  *, *::before, *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+/* Select dropdown policy: the native arrow keeps its room, long choices
+   ellipsize instead of sliding under it, and the opened list paints with
+   theme tokens instead of the host popup (dark ink on a light host list
+   measured 1.16:1). Site rules that set select padding reserve the same
+   inline-end room; the trap test inventories them. */
+select {
+  min-width: 0;
+  max-width: 100%;
+  padding-inline-end: 2rem;
+  text-overflow: ellipsis;
+}
+select :is(option, optgroup) {
+  background-color: var(--ordax-panel);
+  color: var(--ordax-text);
+}
+select option:disabled {
+  color: var(--ordax-muted);
+
+/* Search match highlight: the span that kept a filtered result visible.
+   Accent ink on accent keeps AA contrast in both appearances; no padding,
+   so highlighting never shifts the label layout. */
+mark.ordax-search-match {
+  background: var(--ordax-accent);
+  color: var(--ordax-accent-ink);
+  border-radius: 0.15em;
+  font: inherit;
+}
+@media (forced-colors: active) {
+  mark.ordax-search-match {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* Progress and meter rule: native bars take the theme, never the host UA. */
+progress,
+meter {
+  display: block;
+  width: 100%;
+  height: 0.375rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ordax-border-soft);
+  accent-color: var(--ordax-accent);
+}
+progress::-webkit-progress-bar {
+  border-radius: inherit;
+  background: var(--ordax-border-soft);
+}
+progress::-webkit-progress-value {
+  border-radius: inherit;
+  background: var(--ordax-accent);
+}
+progress::-moz-progress-bar {
+  border-radius: inherit;
+  background: var(--ordax-accent);
+}
+meter {
+  appearance: none;
+  accent-color: var(--ordax-accent);
+}
+meter::-webkit-meter-bar {
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: var(--ordax-border-soft);
+}
+meter::-webkit-meter-optimum-value {
+  border-radius: inherit;
+  background: var(--ordax-accent);
+}
+meter::-webkit-meter-suboptimum-value {
+  border-radius: inherit;
+  background: var(--ordax-warning, var(--ordax-accent));
+}
+meter::-webkit-meter-even-less-good-value {
+  border-radius: inherit;
+  background: var(--ordax-danger);
+}
+meter::-moz-meter-bar {
+  border-radius: inherit;
+  background: var(--ordax-accent);
+}
+
+/* Range slider policy: one owner for target, cursor, focus and theme.
+   Without it a slider falls back to the host UA (small thumb target,
+   host-blue accent, no themed focus ring, default cursor). */
+input[type="range"] {
+  accent-color: var(--ordax-accent);
+  min-height: 1.5rem;
+  cursor: pointer;
+}
+input[type="range"]:disabled {
+  cursor: not-allowed;
+}
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--ordax-focus);
+  outline-offset: 2px;
+}
+
+/* Spacing owner: prose elements carry no UA margin. Rhythm is owned by the
+   container (gap/padding) or an explicit class margin, never by the host
+   stylesheet doubling the gap or collapsing through the parent. Class
+   owners that want space declare it and win on specificity. */
+h1, h2, h3, h4, h5, h6, p, ul, ol, dl, dd, figure, blockquote {
+  margin: 0;
+}
+ul, ol {
+  padding-inline-start: 0;
+}
+
+/* Virtual keyboard policy: hosts declare interactive-widget=resizes-content,
+   so the layout viewport (and dvh) shrinks above the keyboard instead of the
+   keyboard overlaying fixed/sticky bottom UI. Focused fields keep clear of
+   sticky headers/footers when scrolled into view, and coarse pointers get a
+   16px field floor so mobile browsers do not auto-zoom on focus (which
+   shifts layout and does not zoom back). The floor is !important because it
+   must win over every component's smaller field size; owners with a larger
+   deliberate field size re-assert it under the same media query. The floor
+   stays in px on purpose: the auto-zoom threshold is a physical 16px, so it
+   must not shrink with a smaller root font size. */
+:where(input, textarea, select) {
+  scroll-margin-block: 7rem;
+}
+
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
 }

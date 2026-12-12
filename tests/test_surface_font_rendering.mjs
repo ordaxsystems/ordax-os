@@ -40,8 +40,14 @@ test("every @font-face describes the same vendored Inter face", async () => {
   for (const { file, text } of await allCss()) {
     for (const block of fontFaces(text)) faces.push({ file, block });
   }
-  assert.equal(faces.length, 2, "tokens.css plus the standalone Store preview");
-  const [canonical, ...rest] = faces.sort((a, b) =>
+  // Two vendored Inter faces (tokens.css plus the standalone Store preview)
+  // and the metric-matched "Inter Fallback" local faces beside each.
+  const interFaces = faces.filter(({ block }) => descriptor(block, "font-family") === "Inter");
+  const fallbackFaces = faces.filter(({ block }) => descriptor(block, "font-family") === "InterFallback");
+  assert.equal(interFaces.length, 2, "tokens.css plus the standalone Store preview");
+  assert.equal(fallbackFaces.length, 8, "four local fallback families beside each Inter face");
+  assert.equal(faces.length, interFaces.length + fallbackFaces.length, "no other @font-face owner");
+  const [canonical, ...rest] = interFaces.sort((a, b) =>
     a.file.includes("tokens.css") ? -1 : b.file.includes("tokens.css") ? 1 : 0);
   for (const name of ["font-family", "font-style", "font-weight", "font-display", "unicode-range"]) {
     const expected = descriptor(canonical.block, name);
@@ -58,9 +64,15 @@ test("every @font-face describes the same vendored Inter face", async () => {
 test("no surface names a host-only font family", async () => {
   // Inter is canonical and vendored; Georgia and friends exist only on some
   // hosts, so naming one silently changes metrics on the OrdaX OS itself.
-  const hostOnly = /\b(Georgia|Times New Roman|Arial|Helvetica|Verdana|Tahoma|Trebuchet|Courier New|Palatino|Garamond)\b/;
+  // Script fallbacks are the exception (PingFang/YaHei for CJK, Geeza Pro /
+  // Arial Hebrew / Tahoma for RTL): the latin Inter subset has no glyphs
+  // for those scripts at all, so a named host fallback beats the default.
+  const hostOnly = /\b(Georgia|Times New Roman|Arial(?! Hebrew)|Helvetica|Verdana|Trebuchet|Courier New|Palatino|Garamond)\b/;
   for (const { file, text } of await allCss()) {
-    assert.doesNotMatch(text, hostOnly, `${file} names a host-only family`);
+    // The metric-matched "Inter Fallback" faces name local families as their
+    // source only; stacks never name them, so they are not host authority.
+    const stacks = text.replace(/@font-face\s*\{[^}]*font-family:\s*"?Inter Fallback"?;[^}]*\}/g, "");
+    assert.doesNotMatch(stacks, hostOnly, `${file} names a host-only family`);
   }
 });
 
@@ -69,7 +81,7 @@ test("workspace stacks keep the canonical system fallback chain", async () => {
   for (const token of ["--font-sans", "--font-display"]) {
     const match = styles.match(new RegExp(`${token}:\\s*([^;]+);`));
     assert.ok(match, `${token} is declared`);
-    assert.equal(match[1].trim(), 'Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif',
+    assert.equal(match[1].trim(), '\'Inter\', \'Inter Fallback\', system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Hebrew", "Geeza Pro", "Arial Hebrew", Tahoma, "Noto Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif',
       `${token} must fall back like every other Surface stack`);
   }
   assert.doesNotMatch(styles, /--ordax-font-family/,

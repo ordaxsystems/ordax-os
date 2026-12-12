@@ -9,6 +9,7 @@ import {
 import { DIAGNOSTIC_REPORT_SCHEMA } from "./report.mjs";
 import { DIAGNOSTIC_REVIEW_SCHEMA } from "./review.mjs";
 import { redactDiagnosticText } from "./redaction.mjs";
+import { formatByteSize } from "../i18n/byte-format.mjs";
 
 const SOURCE_IDS = Object.freeze(["surface", "update", "metrics", "history", "journal"]);
 const SOURCE_ID_SET = new Set(SOURCE_IDS);
@@ -50,16 +51,7 @@ function safeNumber(value, label) {
 }
 
 function formatBytes(value) {
-  const bytes = safeNumber(value, "Diagnostic byte count");
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let amount = bytes;
-  let unit = 0;
-  while (amount >= 1024 && unit < units.length - 1) {
-    amount /= 1024;
-    unit += 1;
-  }
-  const precision = unit >= 3 && amount < 10 ? 1 : 0;
-  return `${amount.toFixed(precision)} ${units[unit]}`;
+  return formatByteSize(safeNumber(value, "Diagnostic byte count"));
 }
 
 function validateReviewDocument(document) {

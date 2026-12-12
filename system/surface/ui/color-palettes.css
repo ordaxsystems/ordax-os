@@ -1,7 +1,7 @@
 /* Shared color profiles. Standard colors are moved from the approved Web
    stylesheet; USB colors remain authoritative in tokens.css. No geometry here. */
 :root, [data-theme="light"], [data-palette-preview="standard-light"] {
-  --os-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  --os-font: 'Inter', 'Inter Fallback', -apple-system, BlinkMacSystemFont, 'Segoe UI', "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Hebrew", "Geeza Pro", "Arial Hebrew", Tahoma, "Noto Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
   --background: oklch(0.971 0.003 85);
   --foreground: oklch(0.23 0.012 150);
   --card: oklch(0.994 0.002 85);
@@ -42,8 +42,8 @@
   --app-lime-soft: oklch(0.95 0.06 115);
   --app-ink: oklch(0.25 0.018 200);
   --app-ink-soft: oklch(0.92 0.008 200);
-  --shadow-panel: 0 2px 8px oklch(0.2 0 0 / 2%);
-  --shadow-search: 0 5px 24px oklch(0.2 0 0 / 10%);
+  --shadow-panel: 0 2px 8px oklch(0.2 0 0 / 9%);
+  --shadow-search: 0 5px 24px oklch(0.2 0 0 / 16%);
 }
 [data-theme="dark"], [data-palette-preview="standard-dark"] {
   --background: oklch(0.16 0.012 175);
@@ -81,7 +81,7 @@
   --app-lime-soft: oklch(0.3 0.05 115);
   --app-ink: oklch(0.88 0.01 200);
   --app-ink-soft: oklch(0.3 0.01 200);
-  --shadow-panel: 0 2px 8px oklch(0 0 0 / 8%);
+  --shadow-panel: 0 2px 8px oklch(0 0 0 / 32%);
 }
 
 :root {

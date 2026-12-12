@@ -3,6 +3,7 @@ import {
   assertSpaceMembershipActionsPort,
   isSpaceMembershipActionSupported,
   validateSpaceMembershipActionRequest,
+  validateSpaceMembershipActionResult,
 } from "../../contracts/space-membership-actions.mjs";
 import {
   assertSpacesPort,
@@ -49,10 +50,13 @@ export function createSpaceMembershipActionsRuntime({ spaces, membershipActions 
     assertVisibleSpace(spacesPort, spaceId);
     const value = request(action, spaceId, targetUserId, idempotencyKey, role);
 
-    if (action === "change-role") return actionsPort.changeMemberRole(value);
-    if (action === "suspend") return actionsPort.suspendMember(value);
-    if (action === "reactivate") return actionsPort.reactivateMember(value);
-    return actionsPort.removeMember(value);
+    const result = action === "change-role" ? await actionsPort.changeMemberRole(value)
+      : action === "suspend" ? await actionsPort.suspendMember(value)
+        : action === "reactivate" ? await actionsPort.reactivateMember(value)
+          : await actionsPort.removeMember(value);
+    // Whatever the port claims, only a result that reaches the requested
+    // end state may be presented as a confirmed management action.
+    return validateSpaceMembershipActionResult(result, value);
   };
 
   return Object.freeze({

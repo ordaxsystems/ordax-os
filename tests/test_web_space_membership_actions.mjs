@@ -130,9 +130,9 @@ test("concurrent member commands with different keys remain independent", async 
     });
     assert.equal(postCount, 2);
     responses[1](response(result({ state: "suspended" })));
-    responses[0](response(result({ state: "active" })));
+    responses[0](response(result({ state: "suspended" })));
     const [one, two] = await Promise.all([first, second]);
-    assert.equal(one.state, "active");
+    assert.equal(one.state, "suspended");
     assert.equal(two.state, "suspended");
   } finally {
     port.dispose();
@@ -162,7 +162,7 @@ test("failed member request releases its in-flight key without retrying", async 
     assert.equal(postCount, 1);
     const later = port.removeMember(request);
     assert.equal(postCount, 2);
-    resolveResponse(response(result()));
+    resolveResponse(response(result({ removed: true })));
     await later;
   } finally {
     port.dispose();
@@ -266,7 +266,7 @@ test("web membership adapter rejects client authority before transport", async (
 
 test("web membership adapter validates server result identity", async () => {
   const port = createWebSpaceMembershipActions({
-    fetch: async () => response(result({ targetUserId: "44444444-4444-4444-8444-444444444444" })),
+    fetch: async () => response(result({ targetUserId: "44444444-4444-4444-8444-444444444444", state: "suspended" })),
   });
   await assert.rejects(
     port.suspendMember({
@@ -276,7 +276,7 @@ test("web membership adapter validates server result identity", async () => {
       targetUserId: USER_ID,
       idempotencyKey: KEY,
     }),
-    /targets another membership/,
+    /does not confirm the requested end state/,
   );
 });
 

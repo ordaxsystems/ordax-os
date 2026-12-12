@@ -249,6 +249,34 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
     result.focusAfterPreference = document.activeElement === input;
     result.scrollPreservedAfterPreference = windowAfterPreference?.querySelector('.ordax-window-body')?.scrollTop === scrollBefore;
 
+    // Locale re-render of the mounted shell (the #2712 equivalent for the
+    // shell): switching regional.locale must translate the rail/home
+    // labels in place, without remounting. The nodes are captured first so
+    // the checks prove the SAME nodes are re-rendered, then the locale is
+    // restored so the later pt-BR assertions below keep passing.
+    const homeNavLabel = root.querySelector('[data-home-nav-label]');
+    const dockLauncher = root.querySelector('.ordax-dock-launcher');
+    const homeActionsTitle = root.querySelector('#ordax-home-actions-title');
+    result.shellStartsInPortuguese = homeNavLabel?.textContent === 'Visão geral'
+      && dockLauncher?.getAttribute('aria-label') === 'Abrir aplicativo…'
+      && homeActionsTitle?.textContent === 'Acesso rápido'
+      && surface.localization.getLocale() === 'pt-BR';
+    surface.preferences.set('regional.locale', 'en-US');
+    result.shellTranslatesOnLocaleSwitch = homeNavLabel === root.querySelector('[data-home-nav-label]')
+      && dockLauncher === root.querySelector('.ordax-dock-launcher')
+      && homeActionsTitle === root.querySelector('#ordax-home-actions-title')
+      && homeNavLabel?.textContent === 'Overview'
+      && dockLauncher?.getAttribute('aria-label') === 'Open application…'
+      && homeActionsTitle?.textContent === 'Quick access'
+      && surface.localization.getLocale() === 'en-US'
+      && document.documentElement.lang === 'en-US';
+    surface.preferences.set('regional.locale', 'pt-BR');
+    result.shellTranslatesBackOnLocaleSwitch = homeNavLabel?.textContent === 'Visão geral'
+      && dockLauncher?.getAttribute('aria-label') === 'Abrir aplicativo…'
+      && homeActionsTitle?.textContent === 'Acesso rápido'
+      && surface.localization.getLocale() === 'pt-BR'
+      && document.documentElement.lang === 'pt-BR';
+
     const minimize = windowBefore.querySelector('[data-window-action="minimize"]');
     minimize.click();
     result.savedAfterMinimize = savedWorkspaces.at(-1)?.areas?.[0]?.windows?.find((item) => item.id === 'settings')?.minimized === true;
@@ -290,6 +318,76 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
     result.focusMovedToWorkspaceOnClose = document.activeElement === root.querySelector('[data-workspace]');
     result.centralHomeStillHasNoGlobalHeaderAfterClose = globalHeader() === null && headerlessGrid();
 
+    // Workspace areas: open the area menu, create a third area, switch
+    // between areas (a window belongs to its area and leaves the DOM in
+    // the other one), Escape and outside click close the menu with focus
+    // restored. Runs here because the Settings window is closed at this
+    // point, so launching it proves a fresh window in the new area.
+    // CORRECTION (lane5-27, 09/12/2026): the fresh workspace record
+    // already ships TWO areas (area-1, area-2, nextAreaOrdinal 3 —
+    // system/contracts/workspace-store.mjs createDefaultWorkspaceRecord),
+    // so the first create makes area-3, not area-2. The original block
+    // asserted 1 button at menu open and a second area after create;
+    // both are false against the real product (proved live under jsdom
+    // with the real modules: mount renders "Área 01" + "Área 02").
+    const areaMenuEl = () => root.querySelector('[data-native-area-menu]');
+    const areaToggleEl = () => root.querySelector('[data-area-menu-toggle]');
+    const areaButtons = () => [...root.querySelectorAll('[data-area-id]')];
+    const areaCreateEl = () => root.querySelector('[data-area-create]');
+    const areaKickerEl = () => root.querySelector('[data-area-kicker]');
+    const currentAreaEl = () => root.querySelector('[data-current-area]');
+
+    areaToggleEl().click();
+    result.areaMenuOpensWithToggle = areaMenuEl().hidden === false
+      && areaToggleEl().getAttribute('aria-expanded') === 'true'
+      && areaButtons().length === 2
+      && areaButtons()[0].getAttribute('aria-current') === 'true'
+      && areaButtons()[0].textContent === 'Área 01'
+      && areaButtons()[1].textContent === 'Área 02'
+      && Boolean(areaCreateEl());
+
+    areaCreateEl().click();
+    const thirdAreaId = areaButtons()[2]?.dataset.areaId;
+    result.areaCreateAddsThirdArea = areaMenuEl().hidden === true
+      && areaButtons().length === 3
+      && areaButtons()[2].getAttribute('aria-current') === 'true'
+      && areaButtons()[0].getAttribute('aria-current') === 'false'
+      && areaButtons()[2].querySelector('.ordax-area-dot') !== null
+      && areaKickerEl().textContent === 'Área 03'
+      && currentAreaEl().textContent === 'Área 03'
+      && document.activeElement === root.querySelector('[data-workspace]');
+
+    root.querySelector('[data-launch-app="settings"]').click();
+    const areaSettingsWindow = root.querySelector('[data-window-id="settings"]');
+    result.areaWindowOpensInThirdArea = Boolean(areaSettingsWindow)
+      && areaSettingsWindow.dataset.windowAreaId === thirdAreaId;
+
+    areaToggleEl().click();
+    areaButtons()[0].click();
+    result.areaWindowHiddenInOtherArea = root.querySelector('[data-window-id="settings"]') === null
+      && areaKickerEl().textContent === 'Área 01'
+      && currentAreaEl().textContent === 'Área 01'
+      && areaButtons()[0].getAttribute('aria-current') === 'true';
+
+    areaToggleEl().click();
+    areaButtons()[2].click();
+    result.areaWindowReturnsInItsArea = root.querySelector('[data-window-id="settings"]') !== null
+      && areaKickerEl().textContent === 'Área 03';
+
+    areaToggleEl().click();
+    areaToggleEl().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    result.areaMenuEscapeRestoresFocus = areaMenuEl().hidden === true
+      && areaToggleEl().getAttribute('aria-expanded') === 'false'
+      && document.activeElement === areaToggleEl();
+
+    areaToggleEl().click();
+    root.querySelector('[data-workspace]').click();
+    result.areaMenuClosesOnOutsideClick = areaMenuEl().hidden === true
+      && areaToggleEl().getAttribute('aria-expanded') === 'false';
+
+    root.querySelector('[data-window-id="settings"]')?.querySelector('[data-window-action="close"]')?.click();
+    result.areaCleanupClosesWindow = root.querySelector('[data-window-id="settings"]') === null;
+
     const storeLaunch = root.querySelector('[data-dock-pinned-app="store"]');
     result.storeLaunchPresent = Boolean(storeLaunch);
     storeLaunch?.click();
@@ -297,6 +395,98 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
     result.storeOpensWithoutGlobalHeader = Boolean(storeWindow) && globalHeader() === null && headerlessGrid();
     storeWindow?.querySelector('[data-window-action="close"]')?.click();
     result.storeWindowClosesCleanly = root.querySelector('[data-window-id="store"]') === null;
+
+    // Native navigation menu (Ctrl+K): open by keyboard and by toggle,
+    // filter by group, arrow-key navigation, Enter launches the first
+    // result, Escape and the close button restore focus, and the launcher
+    // and the menu are never open together.
+    // CORRECTION (lane5-28, 09/12/2026): the filter before ArrowDown /
+    // Enter was '' — with an empty query the first visible result is
+    // "Início", so Enter closed the menu and went to Central with NO
+    // window, and navMenuEnterLaunchesFirstResult (which asserts a
+    // Settings window) was false; the cleanup check then passed
+    // vacuously. The filter is 'ajus' now, so the first result IS
+    // Ajustes and Enter really opens its window (proved live under
+    // jsdom with the real modules).
+    const navMenuEl = () => root.querySelector('[data-native-navigation-menu]');
+    const navQueryEl = () => root.querySelector('[data-native-navigation-query]');
+    const navToggleEl = () => root.querySelector('.ordax-home-search[data-navigation-menu-toggle]');
+    const navLauncherEl = () => root.querySelector('[data-launcher]');
+    const visibleNavItems = () => [...root.querySelectorAll('[data-nav-menu-item]')]
+      .filter((button) => !button.hidden && !button.disabled && !button.closest('[data-nav-menu-group]')?.hidden);
+    const dispatchNavKey = (target, key, extra = {}) => target.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra }),
+    );
+    const navTick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const navWorkspace = root.querySelector('[data-workspace]');
+
+    navWorkspace.focus({ preventScroll: true });
+    dispatchNavKey(navWorkspace, 'k', { ctrlKey: true });
+    await navTick();
+    result.navMenuOpensWithCtrlK = navMenuEl().hidden === false
+      && navToggleEl().getAttribute('aria-expanded') === 'true'
+      && document.activeElement === navQueryEl();
+
+    navQueryEl().value = 'ajus';
+    navQueryEl().dispatchEvent(new Event('input', { bubbles: true }));
+    result.navMenuFiltersToOneItem = visibleNavItems().length === 1
+      && visibleNavItems()[0].dataset.launchApp === 'settings'
+      && [...root.querySelectorAll('[data-nav-menu-group]')].filter((group) => !group.hidden).length === 1
+      && root.querySelector('[data-native-navigation-empty]').hidden === true;
+
+    navQueryEl().value = 'zzz';
+    navQueryEl().dispatchEvent(new Event('input', { bubbles: true }));
+    result.navMenuEmptyQueryShowsEmptyState = visibleNavItems().length === 0
+      && [...root.querySelectorAll('[data-nav-menu-group]')].every((group) => group.hidden)
+      && root.querySelector('[data-native-navigation-empty]').hidden === false
+      && root.querySelector('[data-native-navigation-empty]').textContent === 'Nenhum destino ou aplicativo encontrado.';
+
+    navQueryEl().value = 'ajus';
+    navQueryEl().dispatchEvent(new Event('input', { bubbles: true }));
+    dispatchNavKey(navQueryEl(), 'ArrowDown');
+    result.navMenuArrowDownFocusesFirstResult = document.activeElement === visibleNavItems()[0];
+    dispatchNavKey(navQueryEl(), 'Enter');
+    const navSettingsWindow = root.querySelector('[data-window-id="settings"]');
+    result.navMenuEnterLaunchesFirstResult = Boolean(navSettingsWindow)
+      && navMenuEl().hidden === true
+      && navToggleEl().getAttribute('aria-expanded') === 'false';
+
+    navToggleEl().click();
+    await navTick();
+    dispatchNavKey(navQueryEl(), 'ArrowUp');
+    const navLastItem = document.activeElement;
+    result.navMenuArrowUpFocusesLastResult = navLastItem?.matches?.('[data-nav-menu-item]')
+      && !navLastItem.hidden && navLastItem !== visibleNavItems()[0];
+    dispatchNavKey(navLastItem, 'ArrowDown');
+    result.navMenuArrowDownWrapsToQuery = document.activeElement === navQueryEl();
+
+    dispatchNavKey(navQueryEl(), 'Escape');
+    result.navMenuEscapeRestoresFocus = navMenuEl().hidden === true
+      && navToggleEl().getAttribute('aria-expanded') === 'false'
+      && document.activeElement === navToggleEl();
+
+    root.querySelector('[data-launcher-toggle]').click();
+    const launcherOpenBeforeCtrlK = navLauncherEl().hidden === false;
+    dispatchNavKey(navWorkspace, 'k', { ctrlKey: true });
+    await navTick();
+    result.navMenuClosesLauncherOnCtrlK = launcherOpenBeforeCtrlK
+      && navLauncherEl().hidden === true
+      && navMenuEl().hidden === false;
+
+    root.querySelector('[data-native-navigation-home]').click();
+    result.navMenuHomeGoesCentral = navMenuEl().hidden === true
+      && shell.dataset.view === 'central'
+      && document.activeElement === navWorkspace;
+
+    navToggleEl().click();
+    await navTick();
+    root.querySelector('[data-navigation-menu-close]').click();
+    result.navMenuCloseButtonRestoresFocus = navMenuEl().hidden === true
+      && navToggleEl().getAttribute('aria-expanded') === 'false'
+      && document.activeElement === navToggleEl();
+
+    navSettingsWindow?.querySelector('[data-window-action="close"]')?.click();
+    result.navMenuCleanupClosesLaunchedWindow = root.querySelector('[data-window-id="settings"]') === null;
 
     // Exercise the actual mounted Settings and System owners, not a synthetic
     // visibility helper: snapshots arriving while minimized must not rebuild
@@ -471,19 +661,30 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
       'desktopPresentationHasNoGlobalHeader', 'centralAppStillHasNoGlobalHeader',
       'centralHomeStillHasNoGlobalHeaderAfterClose', 'storeLaunchPresent',
       'storeOpensWithoutGlobalHeader', 'storeWindowClosesCleanly',
+      'areaMenuOpensWithToggle', 'areaCreateAddsThirdArea',
+      'areaWindowOpensInThirdArea', 'areaWindowHiddenInOtherArea',
+      'areaWindowReturnsInItsArea', 'areaMenuEscapeRestoresFocus',
+      'areaMenuClosesOnOutsideClick', 'areaCleanupClosesWindow',
       'settingsRealOwnerInitiallyPainted', 'settingsHiddenHostUpdateSkipsRepaint',
       'settingsFocusFlushesPendingRepaint', 'systemRealOwnerInitiallyPainted',
       'systemHiddenHostUpdateSkipsRepaint', 'systemFocusFlushesPendingRepaint',
       'sameWindowAfterSnapshot', 'sameSlotAfterSnapshot', 'sameInputAfterSnapshot',
       'focusAfterSnapshot', 'scrollPreservedAfterSnapshot', 'draftPreservedAfterSnapshot',
       'sameWindowAfterPreference', 'sameInputAfterPreference', 'focusAfterPreference',
-      'scrollPreservedAfterPreference', 'savedAfterMinimize', 'sameWindowWhileMinimized',
+      'scrollPreservedAfterPreference', 'shellStartsInPortuguese',
+      'shellTranslatesOnLocaleSwitch', 'shellTranslatesBackOnLocaleSwitch',
+      'savedAfterMinimize', 'sameWindowWhileMinimized',
       'windowHiddenWhenMinimized', 'minimizedDatasetAfterClick', 'dockOffersRestore',
       'draftPreservedWhileMinimized', 'focusMovedToWorkspaceOnMinimize', 'sameWindowAfterRestore',
       'windowVisibleAfterRestore', 'sameInputAfterRestore', 'draftPreservedAfterRestore',
       'scrollPreservedAfterRestore', 'maximizedDatasetAfterRestore', 'sameWindowAfterUnmaximize',
       'maximizedDatasetAfterUnmaximize', 'sameWindowAfterRemaximize', 'maximizedDatasetAfterRemaximize',
       'launcherFocusBeforeSnapshot', 'sameLauncherNodeAfterSnapshot', 'launcherFocusPreserved', 'windowRemovedAfterClose',
+      'navMenuOpensWithCtrlK', 'navMenuFiltersToOneItem', 'navMenuEmptyQueryShowsEmptyState',
+      'navMenuArrowDownFocusesFirstResult', 'navMenuEnterLaunchesFirstResult',
+      'navMenuArrowUpFocusesLastResult', 'navMenuArrowDownWrapsToQuery',
+      'navMenuEscapeRestoresFocus', 'navMenuClosesLauncherOnCtrlK', 'navMenuHomeGoesCentral',
+      'navMenuCloseButtonRestoresFocus', 'navMenuCleanupClosesLaunchedWindow',
       'dockRemovedAfterClose', 'focusMovedToWorkspaceOnClose',
       'notificationsOpeningKeepsUnread', 'notificationsNoHtmlExecution', 'notificationsIndividualRead',
       'notificationsFitViewport', 'notificationsNoHorizontalOverflow',

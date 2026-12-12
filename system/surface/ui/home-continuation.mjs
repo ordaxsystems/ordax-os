@@ -25,7 +25,8 @@ function parentPath(path) {
 function formatActivity(timestamp, locale, timeZone, unknownLabel) {
   // Contracts accept any non-negative safe integer, but Date/Intl only
   // represent +/-8.64e15 ms; an out-of-range activity is unknown, not a crash.
-  if (!Number.isSafeInteger(timestamp) || timestamp < 0 || timestamp > 8_640_000_000_000_000) {
+  const date = new Date(timestamp);
+  if (!Number.isSafeInteger(timestamp) || timestamp < 0 || Number.isNaN(date.getTime())) {
     return unknownLabel;
   }
   return new Intl.DateTimeFormat(locale, {
@@ -35,7 +36,7 @@ function formatActivity(timestamp, locale, timeZone, unknownLabel) {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-  }).format(new Date(timestamp));
+  }).format(date);
 }
 
 export function createHomeContinuationPresentation({

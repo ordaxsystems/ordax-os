@@ -24,8 +24,6 @@ import {
 } from "./network-tray-controls.mjs";
 import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
 
-const MAX_QUICK_NETWORKS = 8;
-
 function node(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
   if (className) element.className = className;
@@ -379,9 +377,11 @@ export function mountNetworkQuickPanel(
     const list = node(documentObject, "div", "ordax-quick-network-list");
     list.setAttribute("role", "group");
     list.setAttribute("aria-label", "Wi-Fi");
+    // Long list rule: the contract bounds networks at 32 and the list
+    // scrolls, so render every network; a signal-ranked cap hid the
+    // connected/saved network whenever stronger strangers filled it.
     const networks = [...managementSnapshot.networks]
-      .sort((left, right) => right.signalDbm - left.signalDbm)
-      .slice(0, MAX_QUICK_NETWORKS);
+      .sort((left, right) => right.signalDbm - left.signalDbm);
     if (networks.length === 0) {
       list.append(
         node(

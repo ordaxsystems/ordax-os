@@ -32,7 +32,7 @@ function mountSpacesPresentation(root, { onNavigate = () => { } } = {}) {
         dialog.showModal();
     }
     function create(template, trigger) {
-        show(m("meridian.text.0462"), `<p>${m("meridian.text.0843")}</p><label>${m("meridian.text.0452")}<input name="spaceName" maxlength="80" required placeholder="${m("meridian.text.0453")}"/></label><label>${m("meridian.text.0896")}<select name="template">${data.spaceTemplates.map(item => `<option value="${esc(item.id)}" ${template === item.id ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}</select></label><p class="md-space-example-note">${m("meridian.text.0842")}</p><button type="button" class="md-button md-button--solid" data-example-create>${m("meridian.text.0841")}</button>`, trigger);
+        show(m("meridian.text.0462"), `<p>${m("meridian.text.0843")}</p><label>${m("meridian.text.0452")}<input name="spaceName" maxlength="80" required spellcheck="false" placeholder="${m("meridian.text.0453")}"/></label><label>${m("meridian.text.0896")}<select name="template">${data.spaceTemplates.map(item => `<option value="${esc(item.id)}" ${template === item.id ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}</select></label><p class="md-space-example-note">${m("meridian.text.0842")}</p><button type="button" class="md-button md-button--solid" data-example-create>${m("meridian.text.0841")}</button>`, trigger);
     }
     function click(event) {
         const target = event.target.closest?.('[data-action]');

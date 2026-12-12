@@ -89,6 +89,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("preferencePort?.subscribe(render)", section)
         self.assertIn("createVisibilityPoll({", section)
         self.assertIn("poll.destroy()", section)
+        self.assertIn("60_000 - (Date.now() % 60_000)", section)
 
     def test_native_browser_smoke_loads_central_home_styles(self):
         # The Central home concept ships its layout in central.css, loaded
@@ -759,7 +760,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("data-show-desktop", shell)
         self.assertIn("ordax-home-action-grid", shell)
         self.assertIn("--md-accent:#a44426;", tokens)
-        self.assertIn('--md-font:Inter,system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;', tokens)
+        self.assertIn('--md-font:Inter,"Inter Fallback",system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Sans Arabic", "Noto Naskh Arabic", "Noto Nastaliq Urdu", "Noto Sans Hebrew", "Geeza Pro", "Arial Hebrew", Tahoma, "Noto Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;', tokens)
         self.assertIn("--ordax-accent:var(--md-accent)", meridian)
         self.assertIn("--ordax-font:var(--md-font)", meridian)
         self.assertIn(".ordax-home-panel", (SURFACE / "identity.css").read_text(encoding="utf-8"))

@@ -34,7 +34,7 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
   const exportPdf = () => {
     if (!active || exporting.current) return;
     exporting.current = true;
-    void exportEntryPdf(active).catch(() => toast.error('Falha ao gerar PDF', { id: 'intelligence-export-pdf', duration: 8000, closeButton: true })).finally(() => { exporting.current = false; });
+    void exportEntryPdf(active).then(() => toast.success('PDF exportado', { id: 'intelligence-export-pdf' }), () => toast.error('Falha ao gerar PDF', { id: 'intelligence-export-pdf', duration: 8000, closeButton: true })).finally(() => { exporting.current = false; });
   };
   // Copy confirmation lives on the button itself, not only in a toast that
   // expires: copying is guarded against double activation without disabling
@@ -62,10 +62,11 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
     });
   };
   useEffect(() => { if (wasBusy.current && !busy && presentation !== 'compact') input.current?.focus({ preventScroll: true }); wasBusy.current = busy; }, [busy, presentation]);
+  useEffect(() => { const el = input.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; }, [state.draft]);
 
   const composer = <form className="oi-composer" onSubmit={e => { e.preventDefault(); submit(state.draft); }}>
     <Button type="button" variant="ghost" size="icon" disabled aria-label="Anexar arquivo — não conectado" title="Anexos não conectados"><Plus aria-hidden="true"/></Button>
-    <textarea ref={input} rows={1} aria-label="Comando para OrdaX Intelligence" placeholder={active ? 'Continue a partir deste resultado…' : 'Pergunte, peça ou descreva um objetivo…'} value={state.draft} onChange={e => dispatch({ type: 'draft', value: e.target.value })} onKeyDown={e => { if (shouldSubmitTextInputOnEnter(e.nativeEvent) && !e.shiftKey) { e.preventDefault(); submit(state.draft); } }}/>
+    <textarea ref={input} rows={1} spellCheck={true} aria-label="Comando para OrdaX Intelligence" placeholder={active ? 'Continue a partir deste resultado…' : 'Pergunte, peça ou descreva um objetivo…'} value={state.draft} onChange={e => dispatch({ type: 'draft', value: e.target.value })} onKeyDown={e => { if (shouldSubmitTextInputOnEnter(e.nativeEvent) && !e.shiftKey) { e.preventDefault(); submit(state.draft); } }}/>
     <Button type="button" variant="ghost" size="icon" disabled aria-label="Voz — não conectada" title="Entrada por voz não conectada"><Mic aria-hidden="true"/></Button>
     <Button type="submit" size="icon" className="oi-send" disabled={!state.draft.trim() || busy} aria-label="Enviar comando de demonstração"><ArrowUp aria-hidden="true"/></Button>
   </form>;
@@ -76,11 +77,11 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
   const processing = <div className="oi-processing" aria-live="polite">
     <span className="oi-sim-tag">Simulação</span>
     <h2>Entendendo sua solicitação…</h2><p className="oi-pending">“{state.pending}”</p>
-    <ol className="oi-stages">{stages.map((s, k) => { const idx = stages.findIndex(x => x.id === state.stage); return <li key={s.id} className={k < idx ? 'done' : k === idx ? 'current' : ''}><span/>{s.label}</li>; })}</ol>
+    <ol className="oi-stages" role="list">{stages.map((s, k) => { const idx = stages.findIndex(x => x.id === state.stage); return <li key={s.id} className={k < idx ? 'done' : k === idx ? 'current' : ''} aria-current={k === idx ? 'step' : undefined}><span/>{s.label}</li>; })}</ol>
     {!compact && <small>Demonstração local · nenhum provedor de IA, arquivo ou GPT envolvido</small>}
   </div>;
 
-  if (compact) return <div className={`oi-surface oi-compact oi-${mode}`} aria-label="OrdaX Intelligence">
+  if (compact) return <div className={`oi-surface oi-compact oi-${mode}`} role="group" aria-label="OrdaX Intelligence">
     <header className="oi-compact-head"><AssetImage src={mark} alt="" width={36} height={36}/><div><span>OrdaX Intelligence</span><strong>{active ? active.title : 'O que você gostaria de realizar?'}</strong></div>{expand}</header>
     {busy ? processing : active ? <p className="oi-compact-note">Resultado de demonstração pronto. <button type="button" onClick={onExpand}>Ver resultado</button></p> : null}
     {composer}

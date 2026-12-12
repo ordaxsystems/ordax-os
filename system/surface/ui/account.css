@@ -31,6 +31,8 @@
   gap: 5px;
   padding: 9px 18px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
   border-bottom: 1px solid var(--ordax-border-soft);
   background: color-mix(in srgb, var(--ordax-subtle-bg) 76%, transparent);
 }
@@ -149,7 +151,8 @@
 }
 
 .ordax-account-status[data-state="unavailable"] {
-  opacity: 0.72;
+  border-style: dashed;
+  color: var(--ordax-muted);
 }
 
 .ordax-account-identity {
@@ -245,6 +248,10 @@
   font: inherit;
   font-weight: 400;
 }
+
+.ordax-account-field select {
+  padding-inline-end: 2rem;
+}
 .ordax-account-field :is(input, select):focus-visible {
   outline: 2px solid var(--ordax-focus);
   outline-offset: 2px;
@@ -314,7 +321,7 @@
   margin: 10px 0 0;
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--ordax-danger) 26%, transparent);
-  border-left: 3px solid var(--ordax-danger);
+  border-inline-start: 3px solid var(--ordax-danger);
   border-radius: var(--ordax-radius-sm);
   background: var(--ordax-danger-bg);
   color: var(--ordax-danger);
@@ -326,7 +333,7 @@
 /* Successful OS receipts are informational, never painted as failure. */
 .ordax-account-message[data-surface-feedback-tone="information"] {
   border-color: var(--ordax-border-soft);
-  border-left-color: var(--ordax-accent);
+  border-inline-start-color: var(--ordax-accent);
   background: var(--ordax-subtle-bg);
   color: var(--ordax-text);
 }
@@ -362,7 +369,7 @@
 }
 
 .ordax-account-card[data-state="unavailable"] {
-  opacity: 0.72;
+  border-style: dashed;
 }
 
 .ordax-account-card-value {
@@ -444,6 +451,9 @@
 
 .ordax-memory-review-create textarea {
   min-height: 72px;
+  max-height: min(320px, 50dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px 11px;
   resize: vertical;
   line-height: 1.45;
@@ -451,6 +461,9 @@
 
 .ordax-memory-review-content-label textarea {
   min-height: 96px;
+  max-height: min(320px, 50dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin-top: 7px;
   padding: 10px 11px;
   resize: vertical;
@@ -763,6 +776,13 @@
   text-transform: uppercase;
 }
 
+/* Literal user/identifier text (repository full name, conflict id) keeps its
+   own case: the eyebrow uppercase must never rewrite a name being read. */
+.ordax-account-card-label.ordax-account-card-label-literal {
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
 .ordax-account-space-card .ordax-account-card-value,
 .ordax-account-profile-card .ordax-account-card-value {
   margin-top: 7px;
@@ -789,7 +809,7 @@
 }
 
 .ordax-account-profile-card[data-availability="blocked"] {
-  opacity: 0.78;
+  border-style: dashed;
 }
 
 .ordax-account-space-metrics {

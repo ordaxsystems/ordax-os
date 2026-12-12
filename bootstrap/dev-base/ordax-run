@@ -77,11 +77,11 @@ splash_desktop() {
         break
     done
     case "$splash_locale" in
-        en-US) splash "Opening the desktop..." ;;
-        es-ES) splash "Abriendo el escritorio..." ;;
-        de-DE) splash "Desktop wird geöffnet..." ;;
-        fr-FR) splash "Ouverture du bureau..." ;;
-        *) splash "Abrindo a área de trabalho..." ;;
+        en-US) splash "Opening the desktop…" ;;
+        es-ES) splash "Abriendo el escritorio…" ;;
+        de-DE) splash "Desktop wird geöffnet…" ;;
+        fr-FR) splash "Ouverture du bureau…" ;;
+        *) splash "Abrindo a área de trabalho…" ;;
     esac
 }
 

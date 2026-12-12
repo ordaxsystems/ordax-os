@@ -200,3 +200,47 @@ test("network scan/connect progress messages translate in every first-run locale
     }
   }
 });
+test("representative translations are exact, not merely different from Portuguese", () => {
+  // Mutation proof (test-quality sweep): assert.notEqual alone let a garbage
+  // translation ("Xyzzy plover") pass every locale check. Pin exact copy for
+  // representative static and dynamic strings in each launch locale.
+  const expected = {
+    "en-US": {
+      "Primeiro uso": "First use",
+      "Continuar offline": "Continue offline",
+      "Continuar sem conta": "Continue without an account",
+      "Tudo pronto": "All set",
+      "Senha de MinhaRede": "Password for MinhaRede",
+      "Conta autenticada como Ana.": "Signed in as Ana.",
+    },
+    "es-ES": {
+      "Primeiro uso": "Primer uso",
+      "Continuar offline": "Continuar sin conexión",
+      "Continuar sem conta": "Continuar sin cuenta",
+      "Tudo pronto": "Todo listo",
+      "Senha de MinhaRede": "Contraseña de MinhaRede",
+      "Conta autenticada como Ana.": "Cuenta autenticada como Ana.",
+    },
+    "de-DE": {
+      "Primeiro uso": "Erste Einrichtung",
+      "Continuar offline": "Offline fortfahren",
+      "Continuar sem conta": "Ohne Konto fortfahren",
+      "Tudo pronto": "Alles bereit",
+      "Senha de MinhaRede": "Passwort für MinhaRede",
+      "Conta autenticada como Ana.": "Angemeldet als Ana.",
+    },
+    "fr-FR": {
+      "Primeiro uso": "Première utilisation",
+      "Continuar offline": "Continuer hors ligne",
+      "Continuar sem conta": "Continuer sans compte",
+      "Tudo pronto": "Tout est prêt",
+      "Senha de MinhaRede": "Mot de passe pour MinhaRede",
+      "Conta autenticada como Ana.": "Connecté en tant que Ana.",
+    },
+  };
+  for (const [locale, table] of Object.entries(expected)) {
+    for (const [source, translation] of Object.entries(table)) {
+      assert.equal(translateFirstRunText(locale, source), translation, `${locale}: ${source}`);
+    }
+  }
+});

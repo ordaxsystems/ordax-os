@@ -137,7 +137,7 @@ const STYLE = `
 }
 `;
 
-const installed = new WeakSet();
+const installed = new WeakMap();
 
 // Instala uma vez por documento: qualquer campo de texto/senha que ganhar
 // foco abre o teclado; fechar é pelo botão ✕ ou tirando o foco do campo.
@@ -145,7 +145,9 @@ export function attachOnScreenKeyboard(documentObject) {
   if (!documentObject?.addEventListener || installed.has(documentObject)) {
     return false;
   }
-  installed.add(documentObject);
+  const listenerController = new AbortController();
+  const { signal } = listenerController;
+  installed.set(documentObject, listenerController);
 
   let field = null;
   let shift = false;
@@ -168,7 +170,7 @@ export function attachOnScreenKeyboard(documentObject) {
       panel.setAttribute("role", "group");
       panel.setAttribute("aria-label", "Teclado virtual");
       // Nunca roubar o foco do campo: mousedown prevenido mantém o cursor.
-      panel.addEventListener("mousedown", (event) => event.preventDefault());
+      panel.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
       documentObject.body?.append(panel);
     }
     panel.replaceChildren();
@@ -223,7 +225,7 @@ export function attachOnScreenKeyboard(documentObject) {
       if (shift && key.length === 1 && key !== key.toLowerCase()) {
         shift = false; render();
       }
-    });
+    }, { signal });
     return button;
   };
 
@@ -232,7 +234,7 @@ export function attachOnScreenKeyboard(documentObject) {
       field = event.target;
       render();
     }
-  }, true);
+  }, { capture: true, signal });
   documentObject.addEventListener("focusout", (event) => {
     if (event.target === field) {
       // Clique numa tecla não tira o foco (mousedown prevenido); se o foco
@@ -241,6 +243,17 @@ export function attachOnScreenKeyboard(documentObject) {
         if (!isOskField(documentObject.activeElement)) close();
       }, 0);
     }
-  }, true);
+  }, { capture: true, signal });
+  return true;
+}
+
+// Remove o teclado deste documento: aborta os listeners (focusin/focusout,
+// painel e teclas) e tira painel/estilo, permitindo reinstalar limpo.
+export function detachOnScreenKeyboard(documentObject) {
+  const controller = installed.get(documentObject);
+  if (!controller) return false;
+  controller.abort();
+  installed.delete(documentObject);
+  documentObject.querySelector?.(".ordax-osk")?.remove?.();
   return true;
 }

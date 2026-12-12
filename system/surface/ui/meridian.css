@@ -44,7 +44,7 @@
 [data-meridian] .meridian-taskbar button:focus-visible { outline:2px solid var(--md-focus);outline-offset:-2px; }
 [data-meridian] .meridian-taskbar :is([data-workspace-switch],[data-presentation-toggle])[aria-pressed="true"],[data-meridian] .meridian-taskbar .ordax-tray-item[aria-expanded="true"] { background:var(--md-accent-soft);color:var(--md-accent); }
 [data-meridian] :is(.meridian-dock-shortcuts,.ordax-running-apps,.meridian-dock) { gap:var(--md-dock-item-gap); }
-[data-meridian] :is(.meridian-native-dock,.meridian-workspace .meridian-dock) { overscroll-behavior-inline:contain;scrollbar-width:none;touch-action:pan-x; }
+[data-meridian] :is(.meridian-native-dock,.meridian-workspace .meridian-dock) { overscroll-behavior-inline:contain;scrollbar-width:none;touch-action:pan-x pinch-zoom; }
 [data-meridian] :is(.meridian-native-dock,.meridian-workspace .meridian-dock)::-webkit-scrollbar { display:none; }
 [data-meridian] :is(.ordax-dock-shortcut,.ordax-running-app,.desktop-task) { box-sizing:border-box;display:grid;place-items:center;position:relative;width:var(--md-dock-control-size);min-width:var(--md-dock-control-size);max-width:var(--md-dock-control-size);height:var(--md-dock-control-size);flex:0 0 var(--md-dock-control-size);padding:0 .1875rem;border:1px solid transparent;border-radius:var(--md-radius-small);background:transparent;color:var(--md-ink); }
 [data-meridian] :is(.ordax-dock-shortcut,.ordax-running-app,.desktop-task):hover:not(:disabled) { background:var(--md-subtle); }
@@ -58,7 +58,7 @@
 [data-meridian] .desktop-task[data-pinned="true"][data-open="false"] { background:transparent;border-color:transparent; }
 [data-meridian] :is(.ordax-dock-shortcut .ordax-rail-icon,.ordax-running-app .ordax-rail-icon,.desktop-task .app-icon) { display:grid;place-items:center;width:var(--md-dock-icon-size);height:var(--md-dock-icon-size);flex:0 0 auto;border-radius:var(--md-radius-small); }
 [data-meridian] :is(.ordax-dock-shortcut .ordax-rail-icon,.ordax-running-app .ordax-rail-icon,.desktop-task .app-icon) svg { width:var(--md-dock-glyph-size);height:var(--md-dock-glyph-size);stroke-width:1.65; }
-[data-meridian] :is(.workspace-sidebar,.ordax-rail) {background:var(--md-rail);color:var(--md-rail-text);border-right:1px solid var(--md-rail-border);}
+[data-meridian] :is(.workspace-sidebar,.ordax-rail) {background:var(--md-rail);color:var(--md-rail-text);border-inline-end:1px solid var(--md-rail-border);}
 [data-meridian] :is(.workspace-sidebar,.ordax-rail) :is(.brand,.brand-name,.ordax-brand-word,.ordax-brand-word small,.os-nav-item,.ordax-rail-button,.account-open,.account-identity,.account-storage-value) {color:var(--md-rail-text);}
 [data-meridian] :is(.workspace-sidebar,.ordax-rail) :is(.account-identity>span,.account-storage-footer,.account-actions>button) {color:var(--md-rail-muted);}
 [data-meridian] :is(.workspace-sidebar,.ordax-rail) :is(.sidebar-account,.account) {background:transparent;border-color:var(--md-rail-border);color:var(--md-rail-text);}
@@ -67,7 +67,7 @@
 [data-meridian] :is(.os-nav-item,.ordax-rail-button) svg {fill:none;stroke-width:1.65;}
 [data-meridian] .desktop-titlebar {background:var(--md-subtle);border-bottom:1px solid var(--md-border);}
 [data-meridian] :is(.workspace-window,.ordax-window) {background:var(--md-surface);border-color:var(--md-window-edge);box-shadow:var(--md-window-shadow);border-radius:var(--md-window-radius);}
-[data-meridian] :is(.workspace-window,.ordax-window)[data-active="false"] {opacity:1;border-color:var(--md-border);box-shadow:var(--md-window-shadow);}
+[data-meridian] :is(.workspace-window,.ordax-window)[data-active="false"] {opacity:1;border-color:var(--md-border);box-shadow:var(--md-shadow-small);}
 [data-meridian] :is(.workspace-window,.ordax-window)[data-active="true"] {border-color:color-mix(in srgb,var(--md-accent) 42%,var(--md-border));box-shadow:var(--md-window-shadow),var(--md-shadow-small);}
 [data-meridian] :is(.workspace-window,.ordax-window):is([data-maximized="true"],[data-mode="maximized"]) {border:0;border-radius:0;box-shadow:none;}
 [data-meridian] :is(.workspace-window,.ordax-window) :is(.desktop-titlebar,.ordax-window-titlebar) {box-sizing:border-box;height:var(--ordax-window-titlebar-height);min-height:var(--ordax-window-titlebar-height);padding:var(--ordax-window-titlebar-padding);background:var(--md-subtle);border-bottom:1px solid var(--md-border);}
@@ -108,7 +108,7 @@
  display:grid;grid-auto-flow:column;grid-template-rows:repeat(auto-fill,var(--md-desktop-shortcut-cell));
  grid-auto-columns:var(--md-desktop-shortcut-cell);align-content:start;gap:var(--md-desktop-shortcut-gap);
  max-width:calc(100% - var(--md-desktop-shortcut-inset) - var(--md-desktop-shortcut-inset));
- overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:0;
+ overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0;
 }
 [data-meridian] :is(.ordax-desktop-shortcut,.desktop-shortcut) {
  position:relative;display:flex;align-items:center;justify-content:center;flex-direction:column;
@@ -152,7 +152,7 @@
 .meridian-session-strip>span,.meridian-session-strip button {display:flex;gap:7px;align-items:center;}
 .meridian-session-strip button {padding:0;border:0;background:transparent;font:inherit;color:inherit;cursor:pointer;}
 .meridian-mock-badge {display:inline-flex;align-items:center;gap:5px;width:max-content;max-width:100%;padding:3px 7px;background:var(--md-subtle);color:var(--md-muted);border:1px solid var(--md-border);border-radius:5px;font-size:0.5625rem;font-weight:450;line-height:1.4;}
-.meridian-session-strip>.meridian-mock-badge {margin-left:auto;}
+.meridian-session-strip>.meridian-mock-badge {margin-inline-start:auto;}
 .meridian-command {display:grid;grid-template-columns:48px minmax(0,1fr);gap:0 12px;border:1px solid var(--md-border);border-radius:14px;padding:16px 20px;background:var(--md-surface);}
 .meridian-command-icon {grid-row:1/3;width:2.75rem;height:2.75rem;border-radius:14px;background:var(--md-sage-soft);color:var(--md-sage);display:grid;place-items:center;}
 .meridian-command-icon svg {width:1.625rem;height:1.625rem;}
@@ -168,7 +168,7 @@
 .meridian-command-input-row :is(input,button):disabled {opacity:.55;cursor:not-allowed;}
 .meridian-command>small {display:flex;align-items:center;gap:8px;font-size:0.5625rem;color:var(--md-muted);margin-top:8px;flex-wrap:wrap;}
 .meridian-command small i {width:3px;height:3px;background:var(--md-sage);border-radius:50%;}
-.meridian-command small button {display:flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;margin-left:auto;font-size:0.5625rem;}
+.meridian-command small button {display:flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;margin-inline-start:auto;font-size:0.5625rem;}
 .meridian-workspace .meridian-integration-status {display:inline-flex;align-items:center;gap:6px;border:1px solid color-mix(in srgb,var(--md-danger) 28%,var(--md-border));border-radius:6px;padding:3px 8px;background:color-mix(in srgb,var(--md-danger) 6%,var(--md-surface));color:var(--md-danger);font-size:.6875rem;line-height:1.5;white-space:normal;max-width:100%;}
 .meridian-workspace .meridian-integration-status::before {content:'';width:5px;height:5px;flex-shrink:0;border-radius:50%;background:currentColor;}
 .meridian-session-strip .ordax-rail-icon {width:0.9375rem;height:0.9375rem;flex:0 0 auto;color:var(--md-muted);}
@@ -182,3 +182,6 @@
 .ordax-section-navigation .ordax-section-navigation-item {
   min-height: 44px;
 }
+
+/* Direction: forward glyphs mirror in RTL; symmetric icons never flip. */
+[dir="rtl"] svg[data-icon="arrow"], [dir="rtl"] svg[data-icon="chevron"] { transform:scaleX(-1); }

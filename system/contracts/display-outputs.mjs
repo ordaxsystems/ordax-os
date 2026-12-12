@@ -134,3 +134,30 @@ export function assertDisplayOutputsPort(port) {
   }
   return port;
 }
+
+// Same end-state rule as audio: a resolved preview/confirm/revert whose
+// snapshot does not show the requested state is an unconfirmed action,
+// never a silent success. Confirm must keep the previewed mode current
+// with no preview left; revert must drop the preview and, when the
+// pre-preview mode is known, restore it.
+export function validateDisplayOutputActionResult(value, request) {
+  const snapshot = validateDisplayOutputsSnapshot(value);
+  const output = snapshot.outputs.find((entry) => entry.id === request?.outputId) ?? null;
+  let reached = false;
+  if (snapshot.available && output !== null) {
+    if (request.kind === "preview") {
+      reached = snapshot.preview?.outputId === request.outputId
+        && snapshot.preview?.modeId === request.modeId
+        && output.currentModeId === request.modeId;
+    } else if (request.kind === "confirm") {
+      reached = snapshot.preview === null && output.currentModeId === request.modeId;
+    } else if (request.kind === "revert") {
+      reached = snapshot.preview === null
+        && (request.previousModeId == null || output.currentModeId === request.previousModeId);
+    }
+  }
+  if (!reached) {
+    throw new TypeError("Display output action did not reach the requested end state");
+  }
+  return snapshot;
+}

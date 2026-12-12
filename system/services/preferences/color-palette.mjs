@@ -30,6 +30,23 @@ export function resolveColorAppearance(snapshot) {
   return Object.freeze({ colorTheme: scheme, scheme });
 }
 
+// Shared projection: every shell writes the same attributes, and the
+// document element is the target that also reaches body-level overlays
+// (boot, lock, first-run, journey dialog) mounted outside the Surface root.
+// The document color-scheme owner additionally projects canvas/meta.
+export function applyColorAppearance(element, snapshot) {
+  const appearance = resolveColorAppearance(snapshot);
+  const attributes = {
+    'data-theme': appearance.colorTheme,
+    'data-ordax-theme': appearance.scheme,
+    'data-ordax-palette': appearance.colorTheme === 'native' ? 'native' : 'standard',
+  };
+  for (const [name, value] of Object.entries(attributes)) {
+    if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+  }
+  return appearance;
+}
+
 // The entries one color choice writes. Choosing native keeps the portable
 // light/dark value untouched; choosing light/dark restores the standard
 // palette in the same choice, never as a second observable write.

@@ -4,6 +4,8 @@
  * Each product kind keeps its own typed record; the UI consumes them through `toCard`.
  * No real publication, rating, download count, benchmark or integration is represented here.
  */
+import { matchesSearchQuery } from '../../../../services/surface/search-match.mjs';
+
 export const kindMeta = {
     app: { label: 'Aplicativo', plural: 'Aplicativos', verb: 'Instalar' },
     model: { label: 'Modelo local', plural: 'Modelos locais', verb: 'Instalar' },
@@ -57,16 +59,14 @@ export const packages = [
 ];
 export const catalog = [...apps, ...models, ...providers, ...agents, ...plugins, ...connectors, ...packages];
 export const findItem = (id) => catalog.find(i => i.id === id) ?? null;
-const norm = (v) => v.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 export function searchCatalog(query, kind = 'all', items = catalog) {
-    const q = norm(query.trim());
-    return items.filter(i => (kind === 'all' || i.kind === kind) && (!q || norm([
+    return items.filter(i => (kind === 'all' || i.kind === kind) && matchesSearchQuery([
         i.name, i.tagline, i.description, i.developer, kindMeta[i.kind].label, ...i.tags,
         ...('category' in i ? [i.category] : []),
         ...('capabilities' in i ? i.capabilities : []),
         ...('provides' in i ? i.provides : []),
         ...('tasks' in i ? i.tasks : []),
-    ].join(' ')).includes(q)));
+    ].join(' '), query));
 }
 /** Platform labels for apps/connectors; never claims availability. */
 export function platformLabel(p) {

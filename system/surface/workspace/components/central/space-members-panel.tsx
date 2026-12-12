@@ -252,7 +252,7 @@ export function SpaceMembersPanel() {
       <div><small>MEMBROS DO SPACE</small><h3 id="space-members-title">{activeSpaceName ? isolateDisplayText(activeSpaceName) : activeSpaceName}</h3><p>Leitura autorizada da Conta OrdaX. Nenhum membro é persistido no navegador.</p></div>
     </header>
     {!offline && <div className="meridian-space-members-capability" data-state={capabilityState}>
-      {capabilityState === 'loading' ? <span>Verificando permissões no servidor…</span>
+      {capabilityState === 'loading' ? <span role="status">Verificando permissões no servidor…</span>
         : capabilityState === 'error' ? <><span>Não foi possível confirmar permissões administrativas.</span><Button variant="outline" onClick={() => void readCapability(spaceId)}>Tentar novamente</Button></>
         : capabilityCurrent ? <span>Sua função: <strong>{roleLabels[capability.role] ?? 'Função não reconhecida'}</strong>. {canManageMembers ? 'Gestão de membros autorizada pelo servidor para esta sessão.' : capability.state === 'suspended' ? 'Acesso suspenso; ações de gestão indisponíveis. Peça a um proprietário ou administrador deste Space para reativar o seu acesso.' : 'Modo somente leitura; sem permissão para gerenciar membros. Para gerenciar membros, peça a um proprietário ou administrador deste Space que altere a sua função.'}</span>
         : capabilityState === 'ready' ? <span>Não foi possível validar suas permissões para esta conta e Space. Nenhuma ação habilitada.</span> : null}
@@ -263,7 +263,7 @@ export function SpaceMembersPanel() {
       : initialLoading ? <div className="meridian-space-members-state" role="status"><strong>Consultando membros…</strong><span>A lista vem do serviço autorizado da sua conta.</span></div>
       : loadState === 'error' && items.length === 0 ? <div className="meridian-space-members-state" role="alert"><strong>Não foi possível consultar os membros.</strong><span>O Space continua selecionado, mas a lista não será simulada.</span><Button variant="outline" onClick={() => void readPage(spaceId, windowCursor, false)}>Tentar novamente</Button>{windowCursor !== null && <Button variant="outline" onClick={() => { setActionNotice(null); void reloadRemoteState(spaceId); }}>Voltar ao início</Button>}</div>
       : <>
-        {items.length > 0 ? <div className="meridian-space-members-list" role="list" aria-label="Membros carregados">{items.map(member => {
+        {items.length > 0 ? <div className="meridian-space-members-list" role="list" aria-label="Membros carregados" aria-busy={loadingMore}>{items.map(member => {
           const memberRole = String(member.role);
           const memberState = String(member.state);
           const actions = member.actions;
@@ -276,7 +276,7 @@ export function SpaceMembersPanel() {
             <div className="meridian-space-member-identity"><strong>{isolateDisplayText(member.userId)}</strong><small>Identificador da Conta OrdaX</small></div>
             <span className="meridian-space-member-role">{roleLabels[memberRole] ?? 'Função não reconhecida'}</span>
             <span className="meridian-space-member-state">{stateLabels[memberState] ?? 'Estado não reconhecido'}</span>
-            {editable && <div className="meridian-space-member-actions" aria-label={`Ações para ${isolateDisplayText(member.userId)}`}>
+            {editable && <div className="meridian-space-member-actions" role="group" aria-label={`Ações para ${isolateDisplayText(member.userId)}`}>
               {actions.canChangeRole && assignableRoles.length > 0 && <label><span>Alterar função</span><select value="" disabled={actionPending !== null} aria-label={`Alterar função de ${isolateDisplayText(member.userId)}`} onChange={event => void runAction('change-role', member, event.currentTarget.value as ActionRole)}><option value="" disabled>Escolha uma função</option>{assignableRoles.map((role: ActionRole) => <option key={role} value={role}>{roleLabels[role]}</option>)}</select></label>}
               {actions.canSuspend && <Button variant="outline" disabled={actionPending !== null} onClick={() => void runAction('suspend', member)}>Suspender</Button>}
               {actions.canReactivate && <Button variant="outline" disabled={actionPending !== null} onClick={() => void runAction('reactivate', member)}>Reativar</Button>}

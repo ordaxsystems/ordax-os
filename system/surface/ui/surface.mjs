@@ -19,7 +19,7 @@ import {
 import {
   applyAccessibilityPreferences,
 } from "../../services/preferences/accessibility.mjs";
-import { resolveColorAppearance, selectColorTheme } from "../../services/preferences/color-palette.mjs";
+import { applyColorAppearance, resolveColorAppearance, selectColorTheme } from "../../services/preferences/color-palette.mjs";
 import { createDocumentColorSchemeOwner } from "./color-scheme.mjs";
 import { DISPLAY_SCALE_PREFERENCE_ID } from "../../services/preferences/display.mjs";
 import { applyScalePreferences } from "../../services/preferences/scale.mjs";
@@ -35,9 +35,11 @@ import {
 import { createSurfaceLocalization } from "../../services/i18n/surface.mjs";
 import { moveDesktopShortcutFocus, moveDockFocus, orderDockWindows, scrollDockFromWheel } from "../../services/surface/dock-navigation.mjs";
 import { bestSearchMatchIndex } from "../../services/surface/search-ranking.mjs";
+import { foldSearchText, matchesSearchQuery } from "../../services/surface/search-match.mjs";
 import { focusMenuEdge, moveMenuFocus } from "../../services/surface/menu-navigation.mjs";
 import { createTitlebarDoubleClickGuard } from "../../services/surface/titlebar-double-click.mjs";
 import { syncDocumentLocaleProfile } from "./document-localization.mjs";
+import { syncSearchHighlight } from "./search-highlight.mjs";
 import { SURFACE_RENDER_LIFECYCLE_SCHEMA } from "../../contracts/surface-render-lifecycle.mjs";
 import {
   createSurfaceState,
@@ -82,10 +84,8 @@ const CONNECTIVITY_MESSAGE_IDS = Object.freeze({
 });
 
 // Search projection comes from the canonical catalog and current locale.
-// It is neither a second app registry nor a persistent search service.
-function normalizeNativeSearch(value, locale) {
-  return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase(locale).trim();
-}
+// It is neither a second app registry nor a persistent search service;
+// matching itself is the shared Surface rule (search-match.mjs).
 
 function appTitle(localization, app) {
   return app.presentation ? externalAppCopy(app, localization.getLocale()).title
@@ -228,6 +228,7 @@ function renderCapabilitiesPanel(section, state, localization) {
   let content = existing?.tagName === expectedTag ? existing : null;
   if (!content) {
     content = empty ? element("p", "ordax-empty") : element("ul", "ordax-capability-list");
+    if (!empty) content.setAttribute("role", "list");
     content.dataset.surfaceCapabilities = "";
     // Replace the previous presentation in place; keep its position before
     // the body and never tear down an unchanged capability list.
@@ -530,6 +531,8 @@ export function mountSurface(
   const documentColorScheme = createDocumentColorSchemeOwner(documentElement);
   const originalDocumentLanguage = documentElement.getAttribute("lang");
   const originalDocumentDirection = documentElement.getAttribute("dir");
+  const originalDocumentAppearance = ["data-theme", "data-ordax-theme", "data-ordax-palette", "data-ordax-contrast", "data-ordax-motion"]
+    .map((name) => [name, documentElement.getAttribute(name)]);
   const preferenceSeed = store ? validatePreferenceRecord(store.load()) : {};
   const workspaceSeed = workspacePort ? validateWorkspaceRecord(workspacePort.load()) : null;
   let dragSession = null;
@@ -640,9 +643,12 @@ export function mountSurface(
   };
 
   const setAreaMenuOpen = (open, { restoreFocus = false } = {}) => {
+    // Closing must never strand focus inside the hidden popover: an
+    // outside click on a non-focusable surface leaves focus where it was.
+    const rescueFocus = !open && areaMenu.contains(root.ownerDocument.activeElement);
     areaMenu.hidden = !open;
     areaMenuToggle.setAttribute("aria-expanded", String(open));
-    if (restoreFocus) areaMenuToggle.focus();
+    if (restoreFocus || rescueFocus) areaMenuToggle.focus({ preventScroll: true });
   };
 
   const findRenderedWindow = (windowId) => {
@@ -680,15 +686,25 @@ export function mountSurface(
   // Typing only filters the canonical rendered projection. Catalog, locale
   // and capability events still perform full reconciliation.
   const filterLauncher = (query = launcherQuery.value) => {
-    const normalized = normalizeNativeSearch(query, localization.getLocale());
+    const locale = localization.getLocale();
     let visible = 0;
     let total = 0;
     for (const button of appLauncher.children) {
       if (!button.dataset?.launchApp) continue;
       total += 1;
-      const matches = !normalized || (button.dataset.launcherSearch ?? "").includes(normalized);
+      const matches = matchesSearchQuery(button.dataset.launcherSearch ?? "", query, locale);
       syncHidden(button, !matches);
-      if (matches) visible += 1;
+      if (matches) {
+        visible += 1;
+        // Show where the query matched: title, description, or neither
+        // (an id-only hit stays honestly unhighlighted).
+        const copy = button.querySelector(".ordax-launcher-app-copy");
+        if (copy) {
+          for (const label of copy.querySelectorAll("strong, small")) {
+            syncSearchHighlight(label, label.textContent, query, localization.getLocale());
+          }
+        }
+      }
     }
     let empty = appLauncher.querySelector("[data-launcher-empty]");
     if (visible === 0) {
@@ -696,6 +712,8 @@ export function mountSurface(
       if (!empty) {
         empty = element("p", "ordax-launcher-empty", message);
         empty.dataset.launcherEmpty = "";
+        empty.setAttribute("role", "status");
+        empty.setAttribute("aria-live", "polite");
       } else {
         syncText(empty, message);
       }
@@ -715,6 +733,7 @@ export function mountSurface(
     const locale = localization.getLocale();
     const focusedLauncherApp = root.ownerDocument.activeElement?.dataset?.launchApp ?? null;
     const retained = new Set();
+    const orderedButtons = [];
     const existingButtons = new Map();
     for (const child of appLauncher.children) {
       if (child.dataset?.launchApp && !existingButtons.has(child.dataset.launchApp)) {
@@ -740,7 +759,7 @@ export function mountSurface(
 
       // A disposable DOM search projection, rebuilt only from the canonical
       // catalog; it never stores permissions, user input or runtime state.
-      const searchText = normalizeNativeSearch(localizedTitle + " " + localizedDescription + " " + app.id, locale);
+      const searchText = foldSearchText(localizedTitle + " " + localizedDescription + " " + app.id, locale);
       syncDataset(button, "launcherSearch", searchText);
       if (button.disabled !== !available) button.disabled = !available;
       syncAttribute(
@@ -748,6 +767,15 @@ export function mountSurface(
         available
           ? localization.translate("surface.launcher.open", { app: localizedTitle })
           : localization.translate("surface.launcher.unavailable", { app: localizedTitle }),
+      );
+      // The monogram is catalog presentation too: a synced catalog that
+      // renames an app must not leave the old mark on the reused tile.
+      syncText(button.querySelector(".ordax-app-mark"), app.monogram);
+      syncAttribute(
+        button, "title",
+        available
+          ? localizedDescription
+          : localization.translate("surface.launcher.requirementsUnavailable"),
       );
       const copy = button.querySelector(".ordax-launcher-app-copy");
       if (copy) {
@@ -758,10 +786,21 @@ export function mountSurface(
       placeChildAt(appLauncher, button, index);
       existingButtons.set(app.id, button);
       retained.add(button);
+      orderedButtons.push(button);
     }
 
     for (const child of Array.from(appLauncher.children)) {
       if (child.dataset?.launchApp && !retained.has(child)) child.remove();
+    }
+
+    // placeChildAt never moves a connected tile, so a catalog sync that
+    // reorders existing apps would leave the grid in the old order. Move
+    // tiles only when the catalog order actually changed; ordinary renders
+    // keep every node (and its focus) untouched.
+    const currentOrder = Array.from(appLauncher.children)
+      .filter((child) => child.dataset?.launchApp);
+    if (currentOrder.some((button, index) => button !== orderedButtons[index])) {
+      for (const button of orderedButtons) appLauncher.appendChild(button);
     }
 
     filterLauncher(launcherQuery.value);
@@ -769,6 +808,9 @@ export function mountSurface(
       const focusedButton = existingButtons.get(focusedLauncherApp) ?? null;
       if (!focusedButton || !retained.has(focusedButton) || focusedButton.hidden || focusedButton.disabled) {
         launcherQuery.focus({ preventScroll: true });
+      } else if (root.ownerDocument.activeElement !== focusedButton) {
+        // Reordering moved the focused tile and the move dropped focus.
+        focusedButton.focus({ preventScroll: true });
       }
     }
   };
@@ -876,6 +918,15 @@ export function mountSurface(
     }
   };
 
+  // Dock activation toggles the active window to minimized; its label must
+  // name that end state, not the focus it already has. Home items only
+  // focus, so they keep the focus label.
+  const dockActionMessageId = (area, windowState) => windowState.minimized
+    ? "surface.dock.restore"
+    : area.activeWindowId === windowState.id
+      ? "surface.window.minimize"
+      : "surface.dock.focus";
+
   const renderDock = () => {
     const area = getActiveArea(state);
     const retained = new Set();
@@ -911,7 +962,7 @@ export function mountSurface(
         syncDataset(button, "minimized", windowState.minimized);
         if (button.hasAttribute("data-launch-app")) button.removeAttribute("data-launch-app");
         const actionLabel = localization.translate(
-          windowState.minimized ? "surface.dock.restore" : "surface.dock.focus",
+          dockActionMessageId(area, windowState),
           { app: localizedTitle },
         );
         syncAttribute(button, "aria-label", actionLabel);
@@ -968,7 +1019,7 @@ export function mountSurface(
         button,
         "aria-label",
         localization.translate(
-          windowState.minimized ? "surface.dock.restore" : "surface.dock.focus",
+          dockActionMessageId(area, windowState),
           { app: localizedTitle },
         ),
       );
@@ -1064,6 +1115,7 @@ export function mountSurface(
     if (!slot) return;
     const installed = nativeNavigationInstalledApps(catalog, state.capabilityIds);
     const retained = new Set();
+    const orderedButtons = [];
     const existingButtons = new Map();
     for (const button of slot.children) {
       if (button.dataset?.nativeNavigationInstalledApp) {
@@ -1094,6 +1146,7 @@ export function mountSurface(
       if (button.getAttribute?.("aria-label") !== ariaLabel) button.setAttribute("aria-label", ariaLabel);
       if (button.title !== label) button.title = label;
       retained.add(button);
+      orderedButtons.push(button);
     }
     for (const button of Array.from(slot.children)) {
       if (retained.has(button)) continue;
@@ -1101,6 +1154,16 @@ export function mountSurface(
         navigationQuery.focus({ preventScroll: true });
       }
       button.remove();
+    }
+    // Appending new installs leaves the slot in arrival order; the catalog
+    // order is canonical, so move items only when it actually changed.
+    const currentOrder = Array.from(slot.children);
+    if (currentOrder.some((button, index) => button !== orderedButtons[index])) {
+      const focused = root.ownerDocument.activeElement;
+      for (const button of orderedButtons) slot.appendChild(button);
+      if (focused && retained.has(focused) && root.ownerDocument.activeElement !== focused) {
+        focused.focus({ preventScroll: true });
+      }
     }
   };
 
@@ -1283,6 +1346,9 @@ export function mountSurface(
     syncDesktopShellLocalization(root, localization);
     const appearance = resolveColorAppearance(state.preferences);
     documentColorScheme.apply(appearance);
+    // Body-level overlays (lock, first-run, journey dialog) live outside the
+    // root; the document element is the only ancestor they share with it.
+    applyColorAppearance(documentElement, state.preferences);
     syncDataset(root, "ordaxTheme", appearance.scheme);
     syncDataset(root, "theme", appearance.colorTheme);
     syncDataset(root, "ordaxPalette", appearance.colorTheme === "native" ? "native" : "standard");
@@ -1303,6 +1369,10 @@ export function mountSurface(
     const presentationToggle = root.querySelector("[data-presentation-toggle]");
     syncDesktopPresentationToggle(presentationToggle, state.presentation, localization);
     applyAccessibilityPreferences(root, state.preferences);
+    // Contrast/motion also reach body-level overlays via the document
+    // element, through the same validated owner (never raw dataset writes);
+    // text/display scale already project there via the scale owner.
+    applyAccessibilityPreferences(documentElement, state.preferences);
     applyScalePreferences(documentElement, state.preferences);
     syncDataset(root, "ordaxDisplayScale", state.preferences[DISPLAY_SCALE_PREFERENCE_ID]);
     syncLauncherVisibility();
@@ -1482,22 +1552,26 @@ export function mountSurface(
   };
   const closeNativeNavigation = ({ restoreFocus = false } = {}) => {
     if (navigationMenu.hidden) return;
+    const rescueFocus = navigationMenu.contains(root.ownerDocument.activeElement);
     navigationMenu.hidden = true;
     root.querySelectorAll("[data-navigation-menu-toggle]").forEach(button => button.setAttribute("aria-expanded", "false"));
-    if (restoreFocus && navigationMenuTrigger?.isConnected) navigationMenuTrigger.focus({ preventScroll: true });
+    if ((restoreFocus || rescueFocus) && navigationMenuTrigger?.isConnected) navigationMenuTrigger.focus({ preventScroll: true });
     navigationMenuTrigger = null;
   };
   const filterNativeNavigation = query => {
     const locale = localization.getLocale();
-    const normalized = normalizeNativeSearch(query, locale);
     const visibleGroups = new Set();
     for (const button of navigationMenu.querySelectorAll("[data-nav-menu-item]")) {
       // Search matches the visible label, the localized description and the
       // canonical app/target ids, the same identity the launcher indexes.
       const searchText = [button.textContent, button.dataset.navSearch, button.dataset.launchApp, button.dataset.appTarget,
         button.dataset.meridianMenuDestination, button.dataset.navMenuApp].filter(Boolean).join(" ");
-      const hidden = normalized !== "" && !normalizeNativeSearch(searchText, locale).includes(normalized);
+      const hidden = !matchesSearchQuery(searchText, query, locale);
       syncHidden(button, hidden);
+      if (!hidden) {
+        const label = button.querySelector("span:last-child");
+        if (label) syncSearchHighlight(label, label.textContent, query, locale);
+      }
       if (!hidden) {
         const group = button.closest("[data-nav-menu-group]");
         if (group) visibleGroups.add(group);
@@ -2131,12 +2205,18 @@ export function mountSurface(
       renderListeners.clear();
       documentColorScheme.restore();
       delete root.dataset.ordaxTheme;
+      delete root.dataset.theme;
+      delete root.dataset.ordaxPalette;
       delete root.dataset.ordaxContrast;
       delete root.dataset.ordaxMotion;
       delete root.dataset.ordaxDisplayScale;
       if (documentInstances.size === 0) {
         delete documentElement.dataset.ordaxTextScale;
         delete documentElement.dataset.ordaxDisplayScale;
+        for (const [name, value] of originalDocumentAppearance) {
+          if (value === null) documentElement.removeAttribute(name);
+          else documentElement.setAttribute(name, value);
+        }
         if (originalDocumentLanguage === null) {
           documentElement.removeAttribute("lang");
         } else {

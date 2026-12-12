@@ -37,6 +37,7 @@ function renderPreview(slot, catalog, t, locale) {
   }
   const list = doc.createElement("ul");
   list.className = "ordax-store-preview-list";
+  list.setAttribute("role", "list");
   list.setAttribute("aria-label", t("store.presentation.official"));
   for (const entry of result.entries) {
     const visual = storeEntryVisualState(entry);

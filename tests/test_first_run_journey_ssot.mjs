@@ -15,6 +15,20 @@ test("first-run journey identities and labels are unique and complete", () => {
   assert.deepEqual(FIRST_RUN_STEP_IDS, ["welcome", "network", "account", "security", "spaces", "aura", "ready"]);
   assert.equal(new Set(FIRST_RUN_STEP_IDS).size, FIRST_RUN_STEP_IDS.length);
   assert.equal(new Set(FIRST_RUN_STEP_LABELS).size, FIRST_RUN_STEP_LABELS.length);
+  // Exact SSOT table: uniqueness/length checks alone let a garbage label or
+  // domain pass (test-quality sweep mutation). Pin every field.
+  assert.deepEqual(
+    FIRST_RUN_JOURNEY.map((step) => ({ ...step })),
+    [
+      { id: "welcome", label: "Início", domain: "introduction" },
+      { id: "network", label: "Rede", domain: "network", skippable: true },
+      { id: "account", label: "Conta", domain: "identity", optional: true },
+      { id: "security", label: "Segurança", domain: "local-session", optional: true },
+      { id: "spaces", label: "Espaços", domain: "personalization", optional: true },
+      { id: "aura", label: "Aura", domain: "assistant-privacy", optional: true },
+      { id: "ready", label: "Revisão", domain: "completion" },
+    ],
+  );
   assert.equal(FIRST_RUN_JOURNEY.length, FIRST_RUN_STEP_IDS.length);
   for (const step of FIRST_RUN_JOURNEY) {
     assert.equal(getFirstRunStep(step.id), step);

@@ -80,15 +80,21 @@ function allImportant() {
 
 // Legitimate !important, each with the reason it cannot be scoped away:
 // - reduced motion must beat every animation/transition declaration;
+// - reduced transparency must beat every backdrop-filter declaration;
 // - [hidden] must beat any display a component sets on the same element;
 // - the compact sidebar container must beat theme sheets loaded after it;
 // - the maximized window offset must beat the inline custom property the
 //   window manager writes on the element;
 // - the owner's accessibility overrides (high contrast, reduced motion
 //   class, visually-hidden utility) must beat every component rule;
-// - print must drop shell chrome and shadows regardless of screen rules.
+// - print must drop shell chrome and shadows regardless of screen rules;
+// - the coarse-pointer 16px field floor (virtual keyboard rule) must beat
+//   every component's smaller field size, and the deliberately larger
+//   first-run security field re-asserts its size under the same query.
 function isLegitimate(entry) {
   if (entry.context.includes("prefers-reduced-motion")) return true;
+  if (entry.context.includes("prefers-reduced-transparency") &&
+      entry.prop.endsWith("backdrop-filter") && entry.value === "none") return true;
   if (entry.context.includes("@media print")) return true;
   if (entry.selector.includes('data-ordax-motion="reduced"')) return true;
   // High-contrast focus ring (saved preference or system request) must beat
@@ -101,6 +107,10 @@ function isLegitimate(entry) {
   if (entry.prop === "display" && entry.value === "none" && entry.selector.includes("[hidden]")) return true;
   if (entry.file === "system/surface/ui/sidebar-layout.css" && entry.context.includes("@container sidebar-chrome")) return true;
   if (entry.file === "system/surface/ui/surface.css" && entry.prop === "--ordax-window-offset") return true;
+  if (entry.prop === "font-size" && entry.value === "max(16px, 1em)") return true;
+  if (entry.prop === "font-size" && entry.value === "1.5rem" &&
+      entry.context.includes("pointer: coarse") &&
+      entry.selector.includes("ordax-first-run-security-panel")) return true;
   return false;
 }
 
@@ -120,7 +130,7 @@ test("scoped owners win their cascade without !important", () => {
   assert.doesNotMatch(spaces, /!important/);
 
   const settings = read("system/surface/ui/journeys/settings.css");
-  assert.match(settings, /\.wm-settings :is\(\.wm-settings-note,\.wm-settings-status\)\{font-size:11px;/);
+  assert.match(settings, /\.wm-settings :is\(\.wm-settings-note,\.wm-settings-status\)\{font-size:\.6875rem;/);
   assert.doesNotMatch(settings, /!important/);
 
   const meridian = read("system/surface/workspace/components/central/meridian.css");

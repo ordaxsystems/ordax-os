@@ -390,7 +390,7 @@ test("Native rail keeps shared Meridian destinations, area switching, and System
   assert.deepEqual(listSurfaceShortcutAppIds("navigation-menu"), ["settings", "system"]);
   assert.ok(menu.includes('data-nav-menu-app="${id}"'));
   assert.ok(nativeShell.includes('data-current-area>${t("surface.area.label", { ordinal: "01" })}</span>'));
-  assert.ok(nativeShell.includes('data-area-switcher aria-label="${t("shell.areas.aria")}"'));
+  assert.ok(nativeShell.includes('data-area-switcher role="group" aria-label="${t("shell.areas.aria")}"'));
   assert.ok(nativeShell.includes('data-update-slot'));
 });
 test("account presentation escapes public names and does not invent storage, plan or credentials", () => {
@@ -444,7 +444,8 @@ test("Web and Native profile slots share the same escaped account control and ac
   assert.ok(!webButton.includes("data-launch-app"));
   assert.ok(nativeButton.includes('data-launch-app="account" data-app-target="overview"'));
   assert.ok(nativeMarkup.includes('class="account sidebar-account"'));
-  assert.ok(nativeMarkup.includes('aria-label="&lt;img src=x onerror=&quot;run()&quot;&gt; Maria"'));
+  assert.ok(nativeMarkup.includes('&lt;img src=x onerror=&quot;run()&quot;&gt; Maria'));
+  assert.ok(!nativeMarkup.includes('<section'));
   assert.ok(webNavigation.includes("sidebarProfileButtonMarkup(sidebarAccount,false,activeWindow?.title==='Minha conta')"));
   assert.ok(webNavigation.includes("brand:<button type=\"button\" className=\"meridian-brand-home\""));
 });

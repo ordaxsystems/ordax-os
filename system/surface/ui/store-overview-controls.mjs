@@ -15,11 +15,13 @@ import { appendStoreLocalAiModels } from "./store-model-catalog.mjs";
 import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
 import { STORE_OPERATIONS, storeEntryOpenAvailable, storeEntryVisualState, storeEmptyPresentation } from "./store-entry-presentation.mjs";
 import { captureStoreControlFocus, restoreStoreControlFocus } from "./store-control-focus.mjs";
+import { syncSearchHighlight } from "./search-highlight.mjs";
 import { captureSectionNavigationScroll, restoreSectionNavigationScroll } from "./section-navigation.mjs";
 import { captureScrollPosition, restoreScrollPosition, scrollRestoreDecision } from "./scroll-restore.mjs";
 import { STORE_UPDATE_BATCH_SCHEMA, createStoreUpdateRequestBatch } from "../../services/apps/store-update-request-batch.mjs";
 import { listFirstRunDefaultAppIds } from "../../services/apps/first-run-selection.mjs";
 import { getFirstPartyAppDeliveryPolicy } from "../../services/apps/delivery-policy.mjs";
+import { matchesSearchQuery } from "../../services/surface/search-match.mjs";
 
 const STORE_WINDOW_SELECTOR = '[data-window-id="store"]';
 const STORE_EXTENSION_SELECTOR = '[data-app-extension="store-overview"]';
@@ -132,13 +134,11 @@ function versionSummary(t, entry) {
   return t(stateMessageId(entry.state));
 }
 
-export function filterStoreEntries(entries, view = "discover", query = "") {
+export function filterStoreEntries(entries, view = "discover", query = "", locale = "pt-BR") {
   if (!VIEWS.includes(view) || typeof query !== "string") {
     throw new TypeError("Invalid Store presentation filter");
   }
   if (view === "models") return [];
-  const normalize = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
-  const needle = normalize(query.trim());
   return entries.filter((entry) => {
     if (view === "essentials" && !ESSENTIAL_APP_IDS.has(entry.appId)) return false;
     if (view === "installed" && entry.installedVersion === null) return false;
@@ -146,11 +146,9 @@ export function filterStoreEntries(entries, view = "discover", query = "") {
       entry.installedVersion === null
       || !(entry.updatable || ["updating", "staged", "failed-retained"].includes(entry.state))
     )) return false;
-    return !needle || normalize(entry.title).includes(needle)
-      || normalize(entry.appId).includes(needle)
-      || normalize(entry.state).includes(needle)
-      || (entry.blockedReason !== null
-        && normalize(entry.blockedReason).includes(needle));
+    return matchesSearchQuery(
+      [entry.title, entry.appId, entry.state, entry.blockedReason ?? ""].join(" "),
+      query, locale);
   });
 }
 
@@ -580,10 +578,14 @@ export function mountStoreOverviewControls(
 
   const refreshResults = () => {
     if (!mountedSlot || activeView === "models" || snapshot.state !== "ready" || selectedAppId !== null) return;
-    const filtered = filterStoreEntries(snapshot.entries, activeView, searchQuery);
+    const filtered = filterStoreEntries(snapshot.entries, activeView, searchQuery, localization.getLocale());
     const shownIds = new Set(filtered.map((entry) => entry.appId));
     for (const card of mountedSlot.querySelectorAll("[data-store-app-card]")) {
       card.hidden = !shownIds.has(card.dataset.storeAppId);
+      if (!card.hidden) {
+        const title = card.querySelector(".ordax-store-card-title");
+        if (title) syncSearchHighlight(title, title.textContent, searchQuery, localization.getLocale());
+      }
     }
     const resultCount = mountedSlot.querySelector("[data-store-results-count]");
     if (resultCount) resultCount.textContent = t("store.results.count", { count: String(filtered.length) });

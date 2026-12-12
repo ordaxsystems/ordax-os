@@ -95,7 +95,8 @@ export const SURFACE_MERIDIAN_JOURNEY_VIEW_SPANISH_MESSAGES = Object.freeze({
   "meridian.text.0729": "No puedo acceder",
   "meridian.text.0897": "Elegir un Space",
   "meridian.text.0001": "Contexto no disponible",
-  "meridian.text.0898": "Intentar de nuevo"
+  "meridian.text.0898": "Intentar de nuevo",
+  "meridian.step.count": "Paso {current} de {total}"
 });
 export const SURFACE_MERIDIAN_JOURNEY_VIEW_GERMAN_MESSAGES = Object.freeze({
   "meridian.text.1083": "Verfügbarkeit",
@@ -193,7 +194,8 @@ export const SURFACE_MERIDIAN_JOURNEY_VIEW_GERMAN_MESSAGES = Object.freeze({
   "meridian.text.0729": "Ich kann nicht zugreifen",
   "meridian.text.0897": "Space auswählen",
   "meridian.text.0001": "Kontext nicht verfügbar",
-  "meridian.text.0898": "Erneut versuchen"
+  "meridian.text.0898": "Erneut versuchen",
+  "meridian.step.count": "Schritt {current} von {total}"
 });
 export const SURFACE_MERIDIAN_JOURNEY_VIEW_FRENCH_MESSAGES = Object.freeze({
   "meridian.text.1083": "Disponibilité",
@@ -291,5 +293,6 @@ export const SURFACE_MERIDIAN_JOURNEY_VIEW_FRENCH_MESSAGES = Object.freeze({
   "meridian.text.0729": "Je n’arrive pas à accéder",
   "meridian.text.0897": "Choisir un Space",
   "meridian.text.0001": "Contexte indisponible",
-  "meridian.text.0898": "Réessayer"
+  "meridian.text.0898": "Réessayer",
+  "meridian.step.count": "Étape {current} sur {total}"
 });

@@ -129,6 +129,9 @@ test("store toast re-arms its dismissal after a back-forward cache restore", () 
     new URL("../system/surface/workspace/components/store/presentation/app.js", import.meta.url),
     "utf8",
   );
-  assert.match(app, /listen\(viewWindow,'pagehide'/);
-  assert.match(app, /listen\(viewWindow,'pageshow',\(\)=>\{startQueue\(\);if\(!\$\('toast'\)\.hidden\)/);
+  // The toast queue owns dismissal: pagehide pauses it (keeping the
+  // remaining time) and pageshow resumes it, so a back-forward cache
+  // restore re-arms dismissal instead of leaving the toast on screen.
+  assert.match(app, /listen\(viewWindow,'pagehide',\(\)=>\{[^}]*toastQueue\.pause\(\);\}\);/);
+  assert.match(app, /listen\(viewWindow,'pageshow',\(\)=>\{startQueue\(\);toastQueue\.resume\(\);\}\);/);
 });

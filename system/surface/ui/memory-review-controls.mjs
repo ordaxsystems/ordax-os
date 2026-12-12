@@ -1,5 +1,6 @@
 import { MEMORY_REVIEW_VIEW_SCHEMA } from "../../services/memory/review-view-model.mjs";
 import { createUnsavedExitGuard } from "../../services/surface/unsaved-exit-guard.mjs";
+import { attachTextareaGrow } from "./textarea-grow.mjs";
 
 export const MEMORY_REVIEW_CONTROLS_SCHEMA = "ordax.memory-review-controls/1";
 
@@ -278,11 +279,13 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
     const createBox = node(documentObject, "div", "ordax-memory-review-create");
     const createInput = documentObject.createElement("textarea");
     createInput.maxLength = 32768;
+    createInput.setAttribute("spellcheck", "true");
     createInput.value = createDrafts.get(snapshot.selectedOwner.key) ?? "";
     createInput.placeholder = copy.addPlaceholder;
     createInput.setAttribute("aria-label", copy.addPlaceholder);
     createInput.dataset.memoryReviewNew = "";
     createInput.disabled = mutationPending;
+    attachTextareaGrow(createInput);
     const createButton = node(
       documentObject,
       "button",
@@ -340,6 +343,7 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       );
       const textarea = documentObject.createElement("textarea");
       textarea.maxLength = 32768;
+      textarea.setAttribute("spellcheck", "true");
       const editDraft = editDrafts.get(editKey(snapshot.selectedOwner.key, item.id));
       if (editDraft && editDraft.value === item.content) {
         editDrafts.delete(editKey(snapshot.selectedOwner.key, item.id));
@@ -350,6 +354,7 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       textarea.dataset.memoryReviewContent = item.id;
       textarea.disabled = mutationPending;
       label.append(textarea);
+      attachTextareaGrow(textarea);
       const actions = node(documentObject, "div", "ordax-memory-review-actions");
       const save = node(documentObject, "button", "ordax-memory-review-save", copy.save);
       save.type = "button";

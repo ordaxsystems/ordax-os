@@ -2,8 +2,10 @@ import { runSettingsActionWithDeadline } from "./settings-action-deadline.mjs";
 import {
   AUDIO_OUTPUTS_SCHEMA,
   assertAudioOutputsPort,
+  validateAudioOutputActionResult,
   validateAudioOutputsSnapshot,
 } from "../../contracts/audio-outputs.mjs";
+import { deviceOptionLabels } from "./device-option-labels.mjs";
 
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -23,11 +25,28 @@ const UNAVAILABLE_MESSAGES = Object.freeze({
 export function mountAudioOutputControls(root, {
   documentObject = root?.ownerDocument ?? globalThis.document,
   translate = (id) => id,
+  // Receives integer percent points (0-100) and returns the localized
+  // percent text, e.g. "62%" (pt-BR) or "62 %" (fr-FR). Callers with a
+  // localization port pass its formatter; the fallback keeps the raw form.
+  formatPercent = null,
   port = null,
   mode = "native",
   onExamples = /** @type {null | (() => void)} */ (null),
   actionTimeoutMs = undefined,
 } = {}) {
+  const formatVolume = (value) => (typeof formatPercent === "function"
+    ? formatPercent(value)
+    : `${value}%`);
+  // The slider domain is integer percent points. Normalize fractional or
+  // out-of-range values instead of silently rejecting them and leaving the
+  // slider/readout diverged from the host snapshot; blank or non-numeric
+  // text is not a volume (Number("") === 0 must never mute by accident).
+  const normalizeVolume = (raw) => {
+    if (typeof raw !== "string" || raw.trim() === "") return null;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return null;
+    return Math.min(100, Math.max(0, Math.round(value)));
+  };
   if (!root || typeof root.append !== "function") {
     throw new TypeError("Audio output controls require a mount element");
   }
@@ -71,7 +90,12 @@ export function mountAudioOutputControls(root, {
   volumeInput.max = "100";
   volumeInput.step = "1";
   volumeInput.dataset.audioVolume = "true";
-  const volumeReadout = make(documentObject, "output", "ordax-settings-audio-volume-value", "0%");
+  // The wrapping label also contains the live readout, so without an
+  // explicit name the accessible name would change with every value
+  // ("Volume 62%"). Pin the name and announce the value as a percent.
+  volumeInput.setAttribute("aria-label", translate("settings.audio.host.volume"));
+  volumeInput.setAttribute("aria-valuetext", formatVolume(0));
+  const volumeReadout = make(documentObject, "output", "ordax-settings-audio-volume-value", formatVolume(0));
   volumeRow.append(volumeInput, volumeReadout);
   volumeLabel.append(volumeRow);
 
@@ -146,11 +170,12 @@ export function mountAudioOutputControls(root, {
       ? selectedOutputId
       : preferred.id;
     outputSelect.replaceChildren();
-    for (const output of snapshot.outputs) {
-      const option = make(documentObject, "option", "", output.name);
+    const labels = deviceOptionLabels(snapshot.outputs);
+    snapshot.outputs.forEach((output, index) => {
+      const option = make(documentObject, "option", "", labels[index]);
       option.value = output.id;
       outputSelect.append(option);
-    }
+    });
     outputSelect.value = selectedOutputId;
     const current = selectedOutput();
     // While a volume write is in flight the slider shows the user's latest
@@ -158,8 +183,9 @@ export function mountAudioOutputControls(root, {
     // or drag changes queue instead of being dropped (and focus is kept).
     const shownVolume = desiredVolume ?? current.volumePercent;
     volumeInput.value = String(shownVolume);
-    volumeReadout.value = `${shownVolume}%`;
-    volumeReadout.textContent = `${shownVolume}%`;
+    volumeInput.setAttribute("aria-valuetext", formatVolume(shownVolume));
+    volumeReadout.value = formatVolume(shownVolume);
+    volumeReadout.textContent = formatVolume(shownVolume);
     volumeInput.disabled = pending && !volumeWritePending;
     outputSelect.disabled = pending || snapshot.outputs.length < 2;
     muteButton.disabled = pending;
@@ -190,7 +216,8 @@ export function mountAudioOutputControls(root, {
     }
   };
 
-  const apply = async (action, { volume = false } = {}) => {
+  const apply = async (action, request) => {
+    const volume = request?.kind === "volume";
     if (destroyed || pending || audioPort === null || !selectedOutputId) return;
     const currentOperation = ++operation;
     pending = true;
@@ -203,7 +230,7 @@ export function mountAudioOutputControls(root, {
       );
       if (destroyed || currentOperation !== operation) return;
       // A stale/destroyed control must not accept even a transient readback.
-      snapshot = validateAudioOutputsSnapshot(result);
+      snapshot = validateAudioOutputActionResult(result, request);
       selectedOutputId = snapshot.defaultOutputId;
       statusMessageId = null;
     } catch {
@@ -235,34 +262,57 @@ export function mountAudioOutputControls(root, {
       return;
     }
     desiredVolume = value;
-    void apply((activePort, outputId) => activePort.setVolume(outputId, value), { volume: true });
+    void apply(
+      (activePort, outputId) => activePort.setVolume(outputId, value),
+      { kind: "volume", outputId: selectedOutputId, volumePercent: value },
+    );
   };
 
   const handleOutputChange = () => {
     const nextOutputId = outputSelect.value;
     if (!snapshot?.outputs.some((output) => output.id === nextOutputId)) return;
     selectedOutputId = nextOutputId;
-    void apply((activePort, outputId) => activePort.setDefaultOutput(outputId));
+    void apply(
+      (activePort, outputId) => activePort.setDefaultOutput(outputId),
+      { kind: "route", outputId: nextOutputId },
+    );
   };
   const handleRefresh = () => { void refresh(); };
   const handleVolumeInput = () => {
-    volumeReadout.value = `${volumeInput.value}%`;
-    volumeReadout.textContent = `${volumeInput.value}%`;
+    const value = normalizeVolume(volumeInput.value);
+    if (value === null) return;
+    volumeInput.setAttribute("aria-valuetext", formatVolume(value));
+    volumeReadout.value = formatVolume(value);
+    volumeReadout.textContent = formatVolume(value);
   };
   const handleVolumeChange = () => {
-    const value = Number(volumeInput.value);
-    if (!Number.isInteger(value) || value < 0 || value > 100) return;
+    const value = normalizeVolume(volumeInput.value);
+    if (value === null) {
+      // Not a volume: revert slider and readout to the host snapshot
+      // instead of leaving them diverged or applying a silent 0.
+      render();
+      return;
+    }
+    volumeInput.value = String(value);
     desiredVolume = value;
     if (pending && volumeWritePending) {
       // Latest target wins; it is written once the in-flight write settles.
       queuedVolume = value;
       return;
     }
-    void apply((activePort, outputId) => activePort.setVolume(outputId, value), { volume: true });
+    void apply(
+      (activePort, outputId) => activePort.setVolume(outputId, value),
+      { kind: "volume", outputId: selectedOutputId, volumePercent: value },
+    );
   };
   const handleMute = () => {
     const current = selectedOutput();
-    if (current) void apply((activePort, outputId) => activePort.setMuted(outputId, !current.muted));
+    if (current) {
+      void apply(
+        (activePort, outputId) => activePort.setMuted(outputId, !current.muted),
+        { kind: "mute", outputId: current.id, muted: !current.muted },
+      );
+    }
   };
   const handleExamples = () => onExamples?.();
 

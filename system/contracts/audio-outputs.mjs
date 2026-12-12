@@ -70,3 +70,21 @@ export function assertAudioOutputsPort(port) {
   }
   return port;
 }
+
+// A resolved write is not proof the device reached the requested state:
+// a host/adapter can resolve with a snapshot where the route, volume or
+// mute never changed. The action result must show the requested end
+// state for the requested output, or it is an unconfirmed action.
+export function validateAudioOutputActionResult(value, request) {
+  const snapshot = validateAudioOutputsSnapshot(value);
+  const output = snapshot.outputs.find((entry) => entry.id === request?.outputId) ?? null;
+  const reached = snapshot.available && output !== null && (
+    (request.kind === "route" && snapshot.defaultOutputId === request.outputId)
+    || (request.kind === "volume" && output.volumePercent === request.volumePercent)
+    || (request.kind === "mute" && output.muted === request.muted)
+  );
+  if (!reached) {
+    throw new TypeError("Audio output action did not reach the requested end state");
+  }
+  return snapshot;
+}

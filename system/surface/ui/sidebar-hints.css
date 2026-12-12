@@ -1,6 +1,7 @@
 .ordax-sidebar-hint {
   position: fixed;
-  z-index: 1000;
+  /* Above rail/windows, below every transient layer (180) it can overlap. */
+  z-index: 170;
   max-width: min(240px, calc(100vw - 16px));
   padding: 8px 12px;
   border: 1px solid var(--ordax-border);

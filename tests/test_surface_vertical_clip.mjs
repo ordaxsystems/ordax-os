@@ -68,7 +68,8 @@ const decl = (selector, prop) =>
 
 test("local-session lock scrolls instead of clipping the unlock action", () => {
   assert.ok(
-    decl(".ordax-local-session-lock", "overflow-y").includes("auto"),
+    decl(".ordax-local-session-lock", "overflow-y").includes("auto") ||
+      decl(".ordax-local-session-lock", "overflow").includes("auto"),
     "lock container must scroll vertically in short windows",
   );
   assert.ok(

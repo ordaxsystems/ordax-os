@@ -87,6 +87,17 @@ USB palette lives once in surface/ui/tokens.css. The shared stylesheet maps
 semantic variables in both renderers. Native Settings miniatures consume these
 same colors. Operational state colors and high contrast remain canonical.
 The sync allowlist excludes the palette choice; no account sync is implied.
+
+Theme projection rule: `applyColorAppearance` in color-palette.mjs is the
+shared writer of `data-theme`/`data-ordax-theme`/`data-ordax-palette`
+(the document color-scheme owner projects the same values plus canvas/meta). Every
+shell projects onto the document element, not only its Surface root, because
+boot, lock, first-run and journey dialogs are appended to `<body>` outside
+that root; contrast and motion follow the same document-element projection.
+Compositions apply the persisted appearance as soon as the preference store
+is readable, before the boot screen leaves, so a stored light/dark choice
+never flashes the default. There is no system/automatic theme option:
+Claro, Escuro and OrdaX USB are the complete set.
 The former Web-only palette module and preference ID were removed rather than
 retained as alternate consumers. Unknown previous preference IDs are ignored by
 the existing record recovery and disappear on the next canonical store write.

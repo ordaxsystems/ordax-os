@@ -50,7 +50,7 @@ function Recipe({ entry, onPrompt }: { entry: ResultEntry; onPrompt: (p: string)
         {tab === 'Dicas' && <p className="oi-text">{recipeContent.tip}</p>}
         {tab === 'Variações' && <p className="oi-text">{recipeContent.variation}</p>}</Tabs>
       </Card>
-      {r.shopping && <Card className="oi-shopping"><h3><ShoppingCart aria-hidden="true"/>Lista de compras · {r.servings} porções</h3><ul>{recipeIngredients.map(i => <li key={i.shop}><label><input type="checkbox" checked={checked.includes(i.shop)} onChange={() => setChecked(c => c.includes(i.shop) ? c.filter(x => x !== i.shop) : [...c, i.shop])}/>{i.shop}</label></li>)}</ul></Card>}
+      {r.shopping && <Card className="oi-shopping"><h3><ShoppingCart aria-hidden="true"/>Lista de compras · {r.servings} porções</h3><ul role="list">{recipeIngredients.map(i => <li key={i.shop}><label><input type="checkbox" checked={checked.includes(i.shop)} onChange={() => setChecked(c => c.includes(i.shop) ? c.filter(x => x !== i.shop) : [...c, i.shop])}/>{i.shop}</label></li>)}</ul></Card>}
       <div className="oi-actions">
         {!r.shopping && <Button variant="outline" onClick={() => onPrompt('Faça minha lista de compras')}>Lista de compras</Button>}
         {r.servings !== 4 && <Button variant="outline" onClick={() => onPrompt('Adapte para quatro pessoas')}>Versão para 4 pessoas</Button>}
@@ -99,21 +99,27 @@ function Report() {
     <div className="oi-kpis">{reportContent.kpis.map(k => <Card key={k.label}><strong>{k.value}</strong><span>{k.label}</span><em>{k.delta}</em></Card>)}</div>
     <Card><div className="oi-row-head"><h3>Vendas diárias</h3></div><Tabs label="Visualização" items={['Gráfico', 'Tabela']} value={view} onChange={setView}>
       {view === 'Gráfico' ? <div className="oi-bars" role="group" aria-label="Gráfico de vendas diárias fictícias" onMouseLeave={() => setHover(null)}>{days.map((d, k) => <button type="button" key={k} style={{ height: `${(d / max) * 100}%` }} className={hover === k ? 'on' : ''} onMouseEnter={() => setHover(k)} onFocus={() => setHover(k)} onClick={() => setHover(k)} onBlur={() => setHover(null)} aria-label={`Dia ${k + 1}: R$ ${d * 80}`}/>)}{hover !== null && <span className="oi-tip" style={{ left: `${(hover / days.length) * 100}%` }}>R$ {days[hover]! * 80}<small>dia {hover + 1}</small></span>}</div>
-        : <table className="oi-table"><thead><tr><th>Dia</th><th>Pedidos</th><th>Receita</th></tr></thead><tbody>{days.slice(-7).map((d, k) => <tr key={k}><td>{24 + k}</td><td>{d}</td><td>R$ {d * 80}</td></tr>)}</tbody></table>}</Tabs>
+        : <table className="oi-table"><caption>Vendas diárias dos últimos 7 dias</caption><thead><tr><th scope="col">Dia</th><th scope="col">Pedidos</th><th scope="col">Receita</th></tr></thead><tbody>{days.slice(-7).map((d, k) => <tr key={k}><td>{24 + k}</td><td>{d}</td><td>R$ {d * 80}</td></tr>)}</tbody></table>}</Tabs>
     </Card>
-    <Card><h3>Principais produtos</h3>{reportContent.products.map(p => <div className="oi-meter" key={p.name}><span>{p.name}</span><i><b style={{ width: `${p.share}%` }}/></i><small>{p.share}%</small></div>)}</Card>
+    <Card><h3>Principais produtos</h3>{reportContent.products.map(p => <div className="oi-meter" key={p.name}><span>{p.name}</span><i aria-hidden="true"><b style={{ width: `${p.share}%` }}/></i><small>{p.share}%</small></div>)}</Card>
   </div>;
 }
 
+const ZOOM_MIN = 50;
+const ZOOM_MAX = 200;
+const ZOOM_STEP = 25;
 function DocumentView() {
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(100);
   const [more, setMore] = useState(false);
+  const zoomValueId = useId();
+  const atZoomMin = zoom <= ZOOM_MIN;
+  const atZoomMax = zoom >= ZOOM_MAX;
   return <div className="oi-doc">
     <div className="oi-doc-viewer">
       <div className="oi-doc-pages">{[1, 2, 3].map(p => <button type="button" key={p} aria-current={page === p} aria-label={`Página ${p}`} onClick={() => setPage(p)}><span>{p}</span></button>)}</div>
-      <div className="oi-doc-canvas"><div className="oi-doc-tools"><Button size="icon" variant="ghost" aria-label="Diminuir zoom" onClick={() => setZoom(z => Math.max(50, z - 25))}><ZoomOut aria-hidden="true"/></Button><span>{zoom}%</span><Button size="icon" variant="ghost" aria-label="Aumentar zoom" onClick={() => setZoom(z => Math.min(200, z + 25))}><ZoomIn aria-hidden="true"/></Button></div>
-        <div className="oi-doc-sheet" style={{ transform: `scale(${zoom / 100})` }}>{page === 1 ? <><AssetImage src={landscape} alt="" width={1920} height={640}/><h4>Relatório Financeiro 2024</h4><p>OrdaX · documento fictício</p></> : <><h4>Página {page}</h4>{[1, 2, 3, 4, 5, 6].map(l => <i key={l}/>)}</>}</div>
+      <div className="oi-doc-canvas"><div className="oi-doc-tools" role="group" aria-label="Zoom do documento"><Button size="icon" variant="ghost" aria-label="Diminuir zoom" aria-describedby={zoomValueId} aria-disabled={atZoomMin} title={atZoomMin ? `Zoom mínimo de ${ZOOM_MIN}%` : undefined} className={atZoomMin ? 'opacity-50 cursor-not-allowed' : undefined} onClick={() => { if (!atZoomMin) setZoom(z => Math.max(ZOOM_MIN, z - ZOOM_STEP)); }}><ZoomOut aria-hidden="true"/></Button><output id={zoomValueId} aria-live="polite" aria-label={`Zoom ${zoom}%`}>{zoom}%</output><Button size="icon" variant="ghost" aria-label="Aumentar zoom" aria-describedby={zoomValueId} aria-disabled={atZoomMax} title={atZoomMax ? `Zoom máximo de ${ZOOM_MAX}%` : undefined} className={atZoomMax ? 'opacity-50 cursor-not-allowed' : undefined} onClick={() => { if (!atZoomMax) setZoom(z => Math.min(ZOOM_MAX, z + ZOOM_STEP)); }}><ZoomIn aria-hidden="true"/></Button></div>
+        <div className="oi-doc-sheet" style={{ transform: `scale(${zoom / 100})`, marginRight: `${280 * (zoom / 100 - 1)}px`, marginBottom: `${280 * 4 / 3 * (zoom / 100 - 1)}px` }}>{page === 1 ? <><AssetImage src={landscape} alt="" width={1920} height={640}/><h4>Relatório Financeiro 2024</h4><p>OrdaX · documento fictício</p></> : <><h4>Página {page}</h4>{[1, 2, 3, 4, 5, 6].map(l => <i key={l}/>)}</>}</div>
       </div>
     </div>
     <div className="oi-doc-side"><Card><h3><FileText aria-hidden="true"/>Resumo do documento</h3><p className="oi-text">{documentContent.summary}</p>{more && <ul className="oi-list">{documentContent.details.map(d => <li key={d}>{d}</li>)}</ul>}<Button variant="outline" size="sm" onClick={() => setMore(v => !v)}>{more ? 'Ocultar detalhes' : 'Ver análise completa'}</Button></Card>
@@ -127,7 +133,7 @@ function Project({ onOpen }: { onOpen?: (() => void) | undefined }) {
   const items = projectContent;
   return <div className="oi-project">
     <div className="oi-project-cover"><AssetImage src={sal1} alt="Prévia do projeto Bay of All Saints" width={1280} height={768}/><div><strong>Bay of All Saints</strong><span>Unreal Engine 5 · projeto fictício</span></div></div>
-    <Card><Tabs label="Análise do projeto" items={Object.keys(items)} value={tab} onChange={setTab}><ul className="oi-findings">{items[tab]!.map(it => { const Icon = icons[it.icon]; return <li key={it.title} className={it.tone}><Icon aria-hidden="true"/><div><strong>{it.title}</strong><span>{it.sub}</span></div></li>; })}</ul></Tabs></Card>
+    <Card><Tabs label="Análise do projeto" items={Object.keys(items)} value={tab} onChange={setTab}><ul className="oi-findings" role="list">{items[tab]!.map(it => { const Icon = icons[it.icon]; return <li key={it.title} className={it.tone}><Icon aria-hidden="true"/><div><strong>{it.title}</strong><span>{it.sub}</span></div></li>; })}</ul></Tabs></Card>
     <div className="oi-actions">{onOpen && <Button onClick={onOpen}>Abrir interface do Studio<ArrowUpRight aria-hidden="true"/></Button>}</div>
     <p className="oi-note"><Unplug aria-hidden="true"/>Registro de projetos e Runtime não conectados — análise ilustrativa.</p>
   </div>;
@@ -138,8 +144,8 @@ function Mission({ mission, onMission }: { mission: MissionState; onMission: (a:
   const pct = mission.phase === 'completed' ? 100 : Math.round(((mission.step - 1) / missionSteps.length) * 100);
   return <div className="oi-mission">
     <Card><div className="oi-row-head"><div><h3>Organizando documentos</h3><span className="oi-sub">{mission.phase === 'completed' ? 'Concluída (demonstração)' : mission.phase === 'cancelled' ? 'Cancelada' : `${Math.min(mission.step, 5)} de 5 etapas`}</span></div><strong className="oi-pct">{pct}%</strong></div>
-      <div className="oi-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Progresso da missão"><b style={{ width: `${pct}%` }}/></div>
-      <ol className="oi-mission-steps">{missionSteps.map((st, k) => { const n = k + 1; const done = mission.phase === 'completed' || n < mission.step; const current = n === mission.step && mission.phase !== 'completed'; return <li key={st.t} className={done ? 'done' : current ? 'current' : ''}>{done ? <Check aria-hidden="true"/> : current ? (mission.phase === 'running' ? <Loader2 className="oi-spin" aria-hidden="true"/> : <ShieldAlert aria-hidden="true"/>) : <Circle aria-hidden="true"/>}<div><strong>{st.t}</strong><span>{current && mission.phase === 'awaiting-approval' ? 'Aguardando sua autorização' : st.s}</span></div></li>; })}</ol>
+      <div className="oi-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${pct}%`} aria-label="Progresso da missão"><b style={{ width: `${pct}%` }}/></div>
+      <ol className="oi-mission-steps" role="list">{missionSteps.map((st, k) => { const n = k + 1; const done = mission.phase === 'completed' || n < mission.step; const current = n === mission.step && mission.phase !== 'completed'; return <li key={st.t} className={done ? 'done' : current ? 'current' : ''} aria-current={current ? 'step' : undefined}>{done ? <Check aria-hidden="true"/> : current ? (mission.phase === 'running' ? <Loader2 className="animate-spin" aria-hidden="true"/> : <ShieldAlert aria-hidden="true"/>) : <Circle aria-hidden="true"/>}<div><strong>{st.t}</strong><span>{current && mission.phase === 'awaiting-approval' ? 'Aguardando sua autorização' : st.s}</span></div></li>; })}</ol>
     </Card>
     <Card><h3>O que será feito</h3><div className="oi-kpis small">{missionContent.counts.map(c => <div key={c.label}><strong>{c.value}</strong><span>{c.label}</span></div>)}</div></Card>
     {mission.phase === 'awaiting-approval' && <div className="oi-approval" role="alert"><ShieldAlert aria-hidden="true"/><div><strong>Autorização necessária</strong><p>Esta é uma simulação. Nenhum arquivo real será movido.</p></div></div>}
@@ -158,7 +164,7 @@ function Unknown({ entry, onPrompt }: { entry: ResultEntry; onPrompt: (p: string
   if (ai?.state === 'ready') return <Card className="oi-ai">
     <span className="oi-sim-tag">Gerado por IA · prévia provisória</span>
     <div className="oi-ai-answer">{ai.answer.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}</div>
-    {ai.steps.length > 0 && <><h3><Lightbulb aria-hidden="true"/>Próximos passos</h3><ol className="oi-ai-steps">{ai.steps.map(s => <li key={s}><button type="button" onClick={() => onPrompt(s)}>{s}<ArrowUpRight aria-hidden="true"/></button></li>)}</ol></>}
+    {ai.steps.length > 0 && <><h3><Lightbulb aria-hidden="true"/>Próximos passos</h3><ol className="oi-ai-steps" role="list">{ai.steps.map(s => <li key={s}><button type="button" onClick={() => onPrompt(s)}>{s}<ArrowUpRight aria-hidden="true"/></button></li>)}</ol></>}
     <p className="oi-note"><ShieldAlert aria-hidden="true"/>A IA pode errar e não executou nenhuma ação no OrdaX.</p>
   </Card>;
   return <div className="oi-unknown"><Unplug aria-hidden="true"/><h2>Não foi possível responder</h2><p>{ai?.error ?? 'Nenhuma resposta foi gerada.'}</p><Button variant="outline" onClick={() => onPrompt(entry.prompt)}>Tentar novamente</Button></div>;

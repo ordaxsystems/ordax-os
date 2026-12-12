@@ -10,12 +10,14 @@ import { favorites, shortcuts, type AppItem } from './config';
 import { useWebAccount } from './account-context';
 import { deriveAuthorizedSpaces } from '../../../../services/spaces/authorized-view.mjs';
 import { meridianHomeContextKey } from '../../../ui/meridian-home-context.mjs';
+import { searchHighlightSegments } from '../../../ui/search-highlight.mjs';
 import { WindowResourceLoadError } from './window-resource-error.mjs';
 import { runWorkspaceActionWithDeadline } from '../../lib/action-deadline.mjs';
 import type { DesktopAction, DesktopState } from './desktop-state';
 import { getDesktopShortcutGlyphMarkup } from '../../../../services/surface/desktop-shortcut-glyphs.mjs';
 import { moveDesktopShortcutFocus } from '../../../../services/surface/dock-navigation.mjs';
 import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
+import { matchesSearchQuery } from '../../../../services/surface/search-match.mjs';
 
 // One stable resource type; no fetch until the Store is actually mounted.
 // Cached module-load failures are recovered by explicit page reload.
@@ -82,8 +84,7 @@ function ScopedSpacesPanel() {
   const [query, setQuery] = useState('');
   const loading = catalog.state === 'loading';
   const kinds = { personal: 'Pessoal', work: 'Trabalho', professional: 'Profissional' };
-  const normalized = query.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim();
-  const visible = authorized.ready ? authorized.visibleSpaces.filter(space => space.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').includes(normalized)) : [];
+  const visible = authorized.ready ? authorized.visibleSpaces.filter(space => matchesSearchQuery(space.name, query)) : [];
   const message = offline ? 'Sem conexão. Seus Spaces serão consultados quando a conexão voltar.' : loading ? 'Carregando seus Spaces…'
     : identity.state !== 'signed-in' ? identity.state === 'signed-out' ? 'Entre na conta para consultar seus Spaces.' : 'O serviço de conta não está disponível neste ambiente.'
     : catalog.state === 'error' ? 'Não foi possível consultar seus Spaces. Tente atualizar a conexão.'
@@ -126,10 +127,10 @@ function ScopedSpacesPanel() {
     <p className="meridian-account-spaces-scope">Spaces autorizados pela sua conta. A seleção atual vale apenas enquanto esta página estiver aberta; após recarregar, escolha o Space novamente.</p>
     {authorized.activeSpace && <section className="meridian-account-space-active" aria-label="Espaço em uso"><span className="meridian-space-symbol"><WalletCards aria-hidden="true"/></span><div><small>ESPAÇO EM USO</small><h3>{isolateDisplayText(authorized.activeSpace.name)}</h3><p>{kinds[authorized.activeSpace.kind as keyof typeof kinds]} · Contexto selecionado nesta sessão</p></div><Button variant="outline" onClick={() => selectSpace('')}>Limpar seleção</Button></section>}
     {authorized.ready && authorized.visibleSpaces.length > 0 ? <>
-      <div className="meridian-account-spaces-tools"><label>Buscar nos meus espaços<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nome do espaço"/></label><span>{visible.length} de {authorized.visibleSpaces.length} espaços</span></div>
+      <div className="meridian-account-spaces-tools"><label role="search" aria-label="Buscar nos meus espaços">Buscar nos meus espaços<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nome do espaço"/></label><span>{visible.length} de {authorized.visibleSpaces.length} espaços</span></div>
       {visible.length ? <div className="meridian-account-space-grid">{visible.map(space => <article key={space.id} className="meridian-account-space-card" data-selected={authorized.activeSpace?.id === space.id}>
         <span className="meridian-space-symbol"><WalletCards aria-hidden="true"/></span><span className="meridian-space-kind">{kinds[space.kind as keyof typeof kinds]}</span>
-        <h3>{isolateDisplayText(space.name)}</h3><p>{space.state === 'archived' ? 'Espaço arquivado' : authorized.activeSpace?.id === space.id ? 'Selecionado nesta sessão' : 'Disponível na sua conta'}</p>
+        <h3>{searchHighlightSegments(isolateDisplayText(space.name), query).map((segment, index) => segment.match ? <mark className="ordax-search-match" key={index}>{segment.text}</mark> : <span key={index}>{segment.text}</span>)}</h3><p>{space.state === 'archived' ? 'Espaço arquivado' : authorized.activeSpace?.id === space.id ? 'Selecionado nesta sessão' : 'Disponível na sua conta'}</p>
         <dl><div><dt>Perfil vinculado</dt><dd>{space.profilePack ?? 'Nenhum perfil vinculado'}</dd></div></dl>
         <Button variant={authorized.activeSpace?.id === space.id ? 'outline' : 'default'} disabled={offline || !authorized.ready || space.state !== 'active' || authorized.activeSpace?.id === space.id} aria-pressed={authorized.activeSpace?.id === space.id} onClick={() => selectSpace(space.id)}>{space.state === 'archived' ? 'Arquivado' : authorized.activeSpace?.id === space.id ? 'Selecionado' : 'Usar este espaço'}</Button>
       </article>)}</div> : <div className="meridian-account-spaces-empty" role="status"><h3>Nenhum espaço corresponde à busca.</h3><Button variant="outline" onClick={() => setQuery('')}>Limpar busca</Button></div>}

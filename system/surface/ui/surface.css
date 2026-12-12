@@ -346,10 +346,11 @@ kbd {
   border-bottom: 1px solid var(--ordax-border);
   background: var(--ordax-surface-strong);
   user-select: none;
-  /* The titlebar owns the window-drag gesture: without this the browser
-     claims touch/pen drags for scrolling or zoom, fires pointercancel,
-     and the drag silently reverts. Same contract as the Web titlebar. */
-  touch-action: none;
+  /* The titlebar owns the window-drag gesture: pinch-zoom alone keeps
+     the browser from claiming single touch/pen drags for scrolling,
+     while a second finger hands pinch to the browser and cancels the
+     drag through pointercancel. Same contract as the Web titlebar. */
+  touch-action: pinch-zoom;
 }
 
 /* The titlebar is the Alt+arrows keyboard-move target (tabindex=0);
@@ -441,6 +442,7 @@ kbd {
   gap: 12px;
   max-height: calc(100dvh - 13.75rem);
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: .875rem;
 }
 
@@ -593,6 +595,10 @@ kbd {
 
 .ordax-launcher-search input::placeholder {
   color: var(--ordax-muted);
+}
+
+.ordax-launcher-search:focus-within {
+  box-shadow: inset 0 0 0 2px var(--ordax-focus);
 }
 
 .ordax-launcher-heading {
@@ -971,7 +977,7 @@ button.ordax-tray-item:focus-visible {
 .ordax-quick-panel-layer {
   position: fixed;
   z-index: 180;
-  right: 18px;
+  inset-inline-end: 18px;
   bottom: 56px;
   width: min(380px, calc(100vw - 36px));
   pointer-events: none;
@@ -981,6 +987,8 @@ button.ordax-tray-item:focus-visible {
   max-height: min(620px, calc(100vh - 88px));
   max-height: min(620px, calc(100dvh - 88px));
   overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
   padding: 18px;
   border: 1px solid var(--ordax-border);
   border-radius: var(--ordax-radius-lg);
@@ -1112,6 +1120,7 @@ button.ordax-tray-item:focus-visible {
   overflow: auto;
   padding: var(--ordax-focus-clip-room);
   margin: calc(-1 * var(--ordax-focus-clip-room));
+  overscroll-behavior: contain;
 }
 
 .ordax-quick-network {

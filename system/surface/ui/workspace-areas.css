@@ -4,11 +4,7 @@
   padding: var(--ordax-focus-clip-room);
   margin: calc(-1 * var(--ordax-focus-clip-room));
   overscroll-behavior-x: contain;
-  scrollbar-width: none;
-}
-
-.ordax-area-switcher::-webkit-scrollbar {
-  display: none;
+  scrollbar-width: thin;
 }
 
 .ordax-area-button {

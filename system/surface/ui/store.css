@@ -25,7 +25,7 @@
 .ordax-store-sidebar {
   min-width: 0;
   padding: var(--ordax-space-5) var(--ordax-space-3);
-  border-right: 1px solid var(--ordax-border-soft);
+  border-inline-end: 1px solid var(--ordax-border-soft);
   background: var(--ordax-rail-bg);
 }
 
@@ -54,7 +54,7 @@
   color: var(--ordax-muted);
   font: inherit;
   font-size: 0.88rem;
-  text-align: left;
+  text-align:start;
   cursor: pointer;
   transition: background var(--ordax-motion-fast) var(--ordax-ease-standard);
 }
@@ -109,7 +109,7 @@
   content: "⌕";
   position: absolute;
   top: 50%;
-  left: 16px;
+  inset-inline-start: 16px;
   transform: translateY(-55%);
   color: var(--ordax-muted);
   font-size: 1.45rem;
@@ -424,14 +424,16 @@
   font: inherit;
   font-size: 0.85rem;
   font-weight: 620;
-  text-align: left;
+  text-align:start;
   cursor: pointer;
 }
 
-.ordax-store-details-link:hover,
-.ordax-store-back:hover {
+.ordax-store-details-link,
+.ordax-store-back {
   text-decoration: underline;
-  text-underline-offset: 3px;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: max(1px, 0.07em);
+  text-decoration-skip-ink: auto;
 }
 
 .ordax-store-action {
@@ -575,7 +577,7 @@
 .ordax-store-detail-fact dd {
   margin: 0;
   overflow-wrap: anywhere;
-  text-align: right;
+  text-align:end;
 }
 
 .ordax-store-detail-warning {
@@ -622,7 +624,7 @@
 
   .ordax-store-sidebar {
     padding: var(--ordax-space-3);
-    border-right: 0;
+    border-inline-end: 0;
     border-bottom: 1px solid var(--ordax-border-soft);
   }
 
@@ -636,6 +638,7 @@
     min-width: 0;
     overflow-x: auto;
     overflow-y: hidden;
+    overscroll-behavior-x: contain;
     scrollbar-width: thin;
     /* Clip room for the 5px focus ring, layout compensated. */
     padding: var(--ordax-focus-clip-room);
@@ -670,7 +673,7 @@
   }
 
   .ordax-store-detail-fact dd {
-    text-align: left;
+    text-align:start;
   }
 
   .ordax-store-detail-header {

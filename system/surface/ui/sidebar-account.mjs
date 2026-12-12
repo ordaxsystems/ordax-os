@@ -13,18 +13,18 @@ export function projectSidebarAccount(identity, offline = false, translate = id 
 }
 export function sidebarAccountMarkup(view, native = false) {
   const launch = native ? 'data-sidebar-app="account" data-launch-app="account" data-app-target="overview"' : '';
-  return `<section class="account sidebar-account" aria-label="${escapeMarkup(view.displayName)}">
+  return `<div class="account sidebar-account">
     <button type="button" class="account-open meridian-rail-account" data-sidebar-account-open ${launch} aria-label="${escapeMarkup(view.openLabel)}" aria-describedby="ordax-sidebar-account-name ordax-sidebar-account-status" title="${escapeMarkup(view.openLabel)}"><span class="meridian-account-avatar" aria-hidden="true"><span class="avatar" data-sidebar-avatar>${view.initials ? escapeMarkup(view.initials) : USER_ICON}</span><i data-sidebar-account-connected data-connected="${view.connected}"></i></span><span class="account-identity"><strong id="ordax-sidebar-account-name" data-sidebar-account-name>${escapeMarkup(view.displayName)}</strong><span id="ordax-sidebar-account-status" data-sidebar-account-status>${escapeMarkup(view.status)}</span></span>${CHEVRON}</button>
     <div class="storage-track storage-unavailable" data-sidebar-storage role="img" aria-label="${escapeMarkup(view.storageLabel)}"></div>
     <div class="account-storage-footer"><span class="account-storage-value" title="${escapeMarkup(view.storageLabel)}"><span class="account-storage-summary" data-sidebar-storage-short>${escapeMarkup(view.storageShort)}</span><span class="account-storage-compact">—</span></span><div class="account-actions" data-sidebar-notification-slot><button type="button" data-sidebar-notifications ${native ? 'disabled' : ''} title="${escapeMarkup(native ? view.notificationsUnavailable : view.notificationsLabel)}" aria-label="${escapeMarkup(native ? view.notificationsUnavailable : view.notificationsLabel)}">${BELL}</button></div></div>
-  </section>`;
+  </div>`;
 }
 export function sidebarProfileButtonMarkup(view, native = false, active = false) {
   const attributes = [native ? 'data-sidebar-app="account" data-launch-app="account" data-app-target="overview"' : '', active ? 'aria-current="page"' : ''].filter(Boolean).join(' ');
   return `<button type="button" class="account-open meridian-rail-account" data-sidebar-account-open${attributes ? ` ${attributes}` : ''} aria-label="${escapeMarkup(view.openLabel)}" aria-describedby="ordax-sidebar-profile-name ordax-sidebar-profile-status" title="${escapeMarkup(`${view.displayName} · ${view.status}`)}"><span class="meridian-account-avatar" aria-hidden="true"><span class="avatar" data-sidebar-avatar>${view.initials ? escapeMarkup(view.initials) : USER_ICON}</span><i data-sidebar-account-connected data-connected="${view.connected}"></i></span><span class="account-identity"><strong id="ordax-sidebar-profile-name" data-sidebar-account-name>${escapeMarkup(view.displayName)}</strong><small id="ordax-sidebar-profile-status" data-sidebar-account-status>${escapeMarkup(view.status)}</small></span>${CHEVRON}</button>`;
 }
 export function sidebarProfileMarkup(view, native = false, active = false) {
-  return `<section class="account sidebar-account" aria-label="${escapeMarkup(view.displayName)}">${sidebarProfileButtonMarkup(view, native, active)}</section>`;
+  return `<div class="account sidebar-account">${sidebarProfileButtonMarkup(view, native, active)}</div>`;
 }
 // Bind the existing Native identity port to the same presentation; no second session.
 export function mountNativeSidebarAccount(root, identity, host, surface) {
@@ -35,7 +35,6 @@ export function mountNativeSidebarAccount(root, identity, host, surface) {
     const snapshot = host.getSnapshot();
     const session = snapshot.capabilityIds.includes("account.identity") ? port.getSnapshot() : { state: "unavailable" };
     const view = projectSidebarAccount(session, snapshot.connectivity === "offline", t);
-    card.setAttribute("aria-label", view.displayName);
     card.querySelector("[data-sidebar-account-name]").textContent = view.displayName;
     card.querySelector("[data-sidebar-account-status]").textContent = view.status;
     card.querySelector("[data-sidebar-account-connected]").setAttribute("data-connected", String(view.connected));

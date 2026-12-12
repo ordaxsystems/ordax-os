@@ -186,9 +186,13 @@ export function createNotificationsRuntime({ store = null, now = Date.now } = {}
       if (typeof enabled !== "boolean") {
         throw new TypeError("Notification source enabled state must be boolean");
       }
+      // Idempotent like every other policy setter: disabling an already
+      // disabled source is a no-op, never a duplicate-source failure.
       const disabledSources = enabled
         ? policy.disabledSources.filter((candidate) => candidate !== source)
-        : [...policy.disabledSources, source];
+        : policy.disabledSources.includes(source)
+          ? policy.disabledSources
+          : [...policy.disabledSources, source];
       replacePolicy({
         doNotDisturb: policy.doNotDisturb,
         disabledSources,

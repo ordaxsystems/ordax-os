@@ -48,7 +48,7 @@ export function SpaceProfileAppsStatus({ projection }: { projection: Projection 
     {projection.state === 'store-unavailable' && <p role="status" className="service-state">Estado da Loja indisponível nesta sessão. Os aplicativos abaixo são referências do perfil; a instalação não pode ser confirmada.</p>}
     {projection.entries.length === 0
       ? <p className="service-state">Este Profile Pack não referencia aplicativos.</p>
-      : <ul className="meridian-space-app-list">{projection.entries.map(app =>
+      : <ul className="meridian-space-app-list" role="list">{projection.entries.map(app =>
           <li key={app.appId}>
             <span className="meridian-space-app-details">
               <strong>{app.appId}</strong>

@@ -16,9 +16,11 @@ test('surface destination catalog owns unique stable ids', () => {
 });
 
 test('home shortcuts derive names from the canonical destination catalog', () => {
+  // Aura has its own entry point and is never a selectable favorite.
   assert.deepEqual(
     HOME_SHORTCUTS.map(({ id, name }) => ({ id, name })),
-    SURFACE_DESTINATION_IDS.map(id => ({ id, name: getSurfaceDestination(id).label })),
+    SURFACE_DESTINATION_IDS.filter(id => id !== 'intelligence')
+      .map(id => ({ id, name: getSurfaceDestination(id).label })),
   );
 });
 

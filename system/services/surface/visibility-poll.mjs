@@ -8,12 +8,21 @@
 export function createVisibilityPoll({
   documentObject = globalThis.document,
   intervalMs,
+  // Optional dynamic delay: when given, each wake-up is a one-shot timeout
+  // scheduled nextDelayMs() from now (e.g. aligned to the next minute
+  // boundary for a HH:MM clock) instead of a free-running interval.
+  nextDelayMs = null,
   task,
   setIntervalFn = globalThis.setInterval,
   clearIntervalFn = globalThis.clearInterval,
+  setTimeoutFn = globalThis.setTimeout,
+  clearTimeoutFn = globalThis.clearTimeout,
 } = {}) {
   if (typeof task !== "function") {
     throw new TypeError("Visibility poll requires a task function");
+  }
+  if (nextDelayMs !== null && typeof nextDelayMs !== "function") {
+    throw new TypeError("Visibility poll nextDelayMs must be a function");
   }
   let timer = null;
   let destroyed = false;
@@ -23,13 +32,23 @@ export function createVisibilityPoll({
 
   const stopTimer = () => {
     if (timer !== null) {
-      clearIntervalFn(timer);
+      if (nextDelayMs !== null) clearTimeoutFn(timer);
+      else clearIntervalFn(timer);
       timer = null;
     }
   };
 
   const startTimer = () => {
     if (destroyed || timer !== null || !isVisible()) return;
+    if (nextDelayMs !== null) {
+      timer = setTimeoutFn(() => {
+        timer = null;
+        if (destroyed || !isVisible()) return;
+        task();
+        startTimer();
+      }, nextDelayMs());
+      return;
+    }
     timer = setIntervalFn(() => {
       // A tick that lands after hiding (throttled timers can race the
       // event) must not run the task against a hidden document.

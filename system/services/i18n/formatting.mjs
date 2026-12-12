@@ -116,35 +116,67 @@ function activeLocale(localization) {
   return locale;
 }
 
+// Constructing an Intl formatter costs orders of magnitude more than using
+// one (measured ~0.2-0.4 ms per DateTimeFormat), and list renders format one
+// value per row: a 64-entry notification render or a 500-event diagnostic
+// review must not pay construction per row. Formatters are cached per
+// formatting instance, keyed by kind, active locale and the exact resolved
+// options, so a locale switch or different options never reuse a stale
+// formatter. The cache is bounded; overflow clears it instead of growing.
+const MAX_CACHED_FORMATTERS = 32;
+
+function formatterCacheKey(kind, locale, options) {
+  const entries = Object.entries(options)
+    .filter(([, value]) => value !== undefined)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  if (entries.some(([, value]) => value !== null && typeof value === "object")) {
+    return null;
+  }
+  return JSON.stringify([kind, locale, entries]);
+}
+
 export function createLocaleFormatting(localization) {
   const port = assertLocalizationPort(localization);
+  const cache = new Map();
+
+  const cachedFormatter = (kind, locale, options, construct) => {
+    const key = formatterCacheKey(kind, locale, options);
+    if (key === null) return construct();
+    let formatter = cache.get(key);
+    if (formatter === undefined) {
+      formatter = construct();
+      if (cache.size >= MAX_CACHED_FORMATTERS) cache.clear();
+      cache.set(key, formatter);
+    }
+    return formatter;
+  };
 
   return Object.freeze({
     formatDate(value, options) {
-      return new Intl.DateTimeFormat(
-        activeLocale(port),
-        assertOptions(options, "Date formatting"),
-      ).format(assertDateValue(value));
+      const resolved = assertOptions(options, "Date formatting");
+      const locale = activeLocale(port);
+      return cachedFormatter("date", locale, resolved, () =>
+        new Intl.DateTimeFormat(locale, resolved)).format(assertDateValue(value));
     },
 
     formatNumber(value, options) {
-      const resolved = assertOptions(options, "Number formatting");
-      assertStyle(resolved, "decimal", "Number formatting");
+      const requested = assertOptions(options, "Number formatting");
+      assertStyle(requested, "decimal", "Number formatting");
+      const resolved = { ...requested, style: "decimal" };
       rejectOptions(resolved, [...CURRENCY_OPTION_KEYS, ...UNIT_OPTION_KEYS], "Number formatting");
-      return new Intl.NumberFormat(activeLocale(port), {
-        ...resolved,
-        style: "decimal",
-      }).format(assertFiniteNumber(value, "Number value"));
+      const locale = activeLocale(port);
+      return cachedFormatter("number", locale, resolved, () =>
+        new Intl.NumberFormat(locale, resolved)).format(assertFiniteNumber(value, "Number value"));
     },
 
     formatPercent(value, options) {
-      const resolved = assertOptions(options, "Percent formatting");
-      assertStyle(resolved, "percent", "Percent formatting");
+      const requested = assertOptions(options, "Percent formatting");
+      assertStyle(requested, "percent", "Percent formatting");
+      const resolved = { ...requested, style: "percent" };
       rejectOptions(resolved, [...CURRENCY_OPTION_KEYS, ...UNIT_OPTION_KEYS], "Percent formatting");
-      return new Intl.NumberFormat(activeLocale(port), {
-        ...resolved,
-        style: "percent",
-      }).format(assertFiniteNumber(value, "Percent value"));
+      const locale = activeLocale(port);
+      return cachedFormatter("number", locale, resolved, () =>
+        new Intl.NumberFormat(locale, resolved)).format(assertFiniteNumber(value, "Percent value"));
     },
 
     formatCurrency(value, currency, options) {
@@ -162,11 +194,11 @@ export function createLocaleFormatting(localization) {
           throw new TypeError("Currency formatting currency must match the explicit currency code");
         }
       }
-      return new Intl.NumberFormat(activeLocale(port), {
-        ...resolved,
-        style: "currency",
-        currency: code,
-      }).format(assertFiniteNumber(value, "Currency value"));
+      const finalOptions = { ...resolved, style: "currency", currency: code };
+      const locale = activeLocale(port);
+      return cachedFormatter("number", locale, finalOptions, () =>
+        new Intl.NumberFormat(locale, finalOptions))
+        .format(assertFiniteNumber(value, "Currency value"));
     },
 
     formatUnit(value, unit, options) {
@@ -180,18 +212,18 @@ export function createLocaleFormatting(localization) {
           throw new TypeError("Unit formatting unit must match the explicit unit id");
         }
       }
-      return new Intl.NumberFormat(activeLocale(port), {
-        ...resolved,
-        style: "unit",
-        unit: unitId,
-      }).format(assertFiniteNumber(value, "Unit value"));
+      const finalOptions = { ...resolved, style: "unit", unit: unitId };
+      const locale = activeLocale(port);
+      return cachedFormatter("number", locale, finalOptions, () =>
+        new Intl.NumberFormat(locale, finalOptions))
+        .format(assertFiniteNumber(value, "Unit value"));
     },
 
     formatList(values, options) {
-      return new Intl.ListFormat(
-        activeLocale(port),
-        assertOptions(options, "List formatting"),
-      ).format(assertListItems(values));
+      const resolved = assertOptions(options, "List formatting");
+      const locale = activeLocale(port);
+      return cachedFormatter("list", locale, resolved, () =>
+        new Intl.ListFormat(locale, resolved)).format(assertListItems(values));
     },
 
     formatRelativeTime(value, unit, options) {
@@ -199,17 +231,19 @@ export function createLocaleFormatting(localization) {
       if (!RELATIVE_TIME_UNITS.has(unitId)) {
         throw new TypeError(`Unsupported relative time unit: ${unitId}`);
       }
-      return new Intl.RelativeTimeFormat(
-        activeLocale(port),
-        assertOptions(options, "Relative time formatting"),
-      ).format(assertFiniteNumber(value, "Relative time value"), unitId);
+      const resolved = assertOptions(options, "Relative time formatting");
+      const locale = activeLocale(port);
+      return cachedFormatter("relative-time", locale, resolved, () =>
+        new Intl.RelativeTimeFormat(locale, resolved))
+        .format(assertFiniteNumber(value, "Relative time value"), unitId);
     },
 
     selectPlural(value, options) {
-      return new Intl.PluralRules(
-        activeLocale(port),
-        assertOptions(options, "Plural selection"),
-      ).select(assertFiniteNumber(value, "Plural value"));
+      const resolved = assertOptions(options, "Plural selection");
+      const locale = activeLocale(port);
+      return cachedFormatter("plural", locale, resolved, () =>
+        new Intl.PluralRules(locale, resolved))
+        .select(assertFiniteNumber(value, "Plural value"));
     },
 
     formatDisplayName(value, type, options) {
@@ -225,10 +259,10 @@ export function createLocaleFormatting(localization) {
           throw new TypeError("Display name formatting type must match the explicit type");
         }
       }
-      return new Intl.DisplayNames(activeLocale(port), {
-        ...resolved,
-        type: displayType,
-      }).of(code);
+      const finalOptions = { ...resolved, type: displayType };
+      const locale = activeLocale(port);
+      return cachedFormatter("display-names", locale, finalOptions, () =>
+        new Intl.DisplayNames(locale, finalOptions)).of(code);
     },
   });
 }

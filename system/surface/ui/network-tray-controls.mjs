@@ -10,14 +10,15 @@ import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs
 const POLL_INTERVAL_MS = 5000;
 
 export function formatNetworkReceivedAt(value, locale = "pt-BR", timeZone = resolveRegionalTimeZone()) {
-  if (!Number.isFinite(value)) return null;
+  const date = new Date(value);
+  if (!Number.isFinite(value) || Number.isNaN(date.getTime())) return null;
   return new Intl.DateTimeFormat(locale, {
     timeZone,
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
     hour12: false,
-  }).format(new Date(value));
+  }).format(date);
 }
 
 function signalLevel(signalDbm) {

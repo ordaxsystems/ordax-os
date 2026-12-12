@@ -21,13 +21,13 @@
 .ordax-product-sidebar :is(.ordax-rail-button, .os-nav-item) {
   display: flex; align-items: center; justify-content: flex-start; width: 100%;
   height: var(--md-sidebar-nav-height, 44px); min-height: var(--md-sidebar-nav-height, 44px); min-width: 0; gap: var(--md-sidebar-icon-gap, 12px); padding: 0 var(--md-sidebar-nav-inline, 12px); flex: 0 0 var(--md-sidebar-nav-height, 44px);
-  font-size: .75rem; text-align: left;
+  font-size: .75rem; text-align:start;
 }
 .ordax-product-sidebar .sidebar-account {
   margin: 0; padding: 12px; border: 1px solid var(--ordax-border-soft);
   border-radius: var(--ordax-radius-md); background: var(--ordax-subtle-bg); color: var(--ordax-text);
 }
-.ordax-product-sidebar .account-open { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.ordax-product-sidebar .account-open { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; text-align: start; cursor: pointer; }
 .ordax-product-sidebar .account-open .avatar { display: grid; place-items: center; width: 2.375rem; height: 2.375rem; flex-shrink: 0; border: 3px solid var(--ordax-app-bg); border-radius: 50%; background: var(--ordax-selected-bg); color: var(--ordax-text); font: 600 .625rem var(--ordax-font); }
 .ordax-product-sidebar .avatar svg { width: 1.25rem; height: 1.25rem; }
 .ordax-product-sidebar .account-identity { flex: 1; min-width: 0; display: grid; font-size: .75rem; line-height: 1.4; }
@@ -67,13 +67,13 @@
 [data-meridian] .ordax-product-sidebar .meridian-rail-account {
   display:flex; align-items:center; gap:.625rem; width:100%; min-height:3.625rem;
   padding:.625rem .5rem; border:1px solid var(--md-rail-border); border-radius:.75rem;
-  background:var(--md-rail-selected); color:var(--md-rail-text); text-align:left; cursor:pointer;
+  background:var(--md-rail-selected); color:var(--md-rail-text); text-align:start; cursor:pointer;
 }
 [data-meridian] .ordax-product-sidebar .meridian-rail-account:is(:hover,[aria-current=page]) { border-color:var(--md-rail-muted); }
 [data-meridian] .ordax-product-sidebar .meridian-rail-account:focus-visible { outline:2px solid var(--md-focus); outline-offset:3px; }
 [data-meridian] .ordax-product-sidebar .meridian-account-avatar { position:relative; display:grid; place-items:center; flex-shrink:0; }
 [data-meridian] .ordax-product-sidebar .meridian-account-avatar>i {
-  position:absolute; bottom:0; right:0; width:0.5625rem; height:0.5625rem; border:2px solid var(--md-rail);
+  position:absolute; bottom:0; inset-inline-end:0; width:0.5625rem; height:0.5625rem; border:2px solid var(--md-rail);
   border-radius:50%; background:var(--md-rail-muted);
 }
 [data-meridian] .ordax-product-sidebar .meridian-account-avatar>i[data-connected=true] { background:var(--md-sage-soft); }
@@ -98,7 +98,7 @@
 /* Meridian rail geometry and presentation shared by Web, USB, and Native. */
 .meridian-workspace .ordax-product-sidebar { gap:var(--md-sidebar-gap); padding:var(--md-sidebar-padding-block) min(var(--md-sidebar-padding-inline),calc(var(--sidebar-visual-width,13rem) * .08)) max(.75rem,env(safe-area-inset-bottom)); }
 .meridian-workspace .ordax-product-sidebar [data-sidebar-slot="brand"] { height:2.625rem; min-height:2.625rem; }
-.meridian-workspace .ordax-product-sidebar .meridian-brand-home { display:block; flex:1 1 auto; min-width:0; padding:0; border:0; background:transparent; color:inherit; text-align:left; cursor:pointer; }
+.meridian-workspace .ordax-product-sidebar .meridian-brand-home { display:block; flex:1 1 auto; min-width:0; padding:0; border:0; background:transparent; color:inherit; text-align:start; cursor:pointer; }
 .meridian-workspace .ordax-product-sidebar .brand { display:flex; align-items:center; gap:10px; min-height:42px; padding:0 8px; }
 .meridian-workspace .ordax-product-sidebar .brand-wordmark { display:block; }
 .meridian-workspace .ordax-product-sidebar .meridian-brand-symbol { display:block; flex:0 0 auto; width:1.875rem; height:1.875rem; }
@@ -113,7 +113,7 @@
 .meridian-workspace .ordax-product-sidebar .os-nav-item {
   position:relative; display:flex; align-items:center; width:100%; height:var(--md-sidebar-nav-height); min-height:var(--md-sidebar-nav-height); flex:0 0 var(--md-sidebar-nav-height);
   gap:var(--md-sidebar-icon-gap); padding:0 var(--md-sidebar-nav-inline); border:1px solid transparent; border-radius:var(--md-radius-small); background:transparent;
-  color:var(--md-rail-muted); font:450 .8125rem/1.2 var(--md-font); text-align:left; cursor:pointer; transition:background-color var(--md-duration),border-color var(--md-duration),color var(--md-duration);
+  color:var(--md-rail-muted); font:450 .8125rem/1.2 var(--md-font); text-align:start; cursor:pointer; transition:background-color var(--md-duration),border-color var(--md-duration),color var(--md-duration);
 }
 .meridian-workspace .ordax-product-sidebar .os-nav-item > :is(svg,.ordax-rail-icon) { display:block; width:var(--md-sidebar-icon-size); height:var(--md-sidebar-icon-size); flex:0 0 var(--md-sidebar-icon-size); color:currentColor; }
 .meridian-workspace .ordax-product-sidebar .os-nav-item:is(:hover,:focus-visible):not(:disabled) { border-color:var(--md-rail-border); background:color-mix(in srgb,var(--md-rail-selected) 60%,var(--md-rail)); color:var(--md-rail-text); }
@@ -143,7 +143,7 @@
 .meridian-workspace .ordax-product-sidebar .meridian-rail-notification-slot > button:hover { background:transparent; color:var(--md-rail-text); }
 .meridian-workspace .ordax-product-sidebar .meridian-rail-update-button { position:relative; display:grid; place-items:center; width:100%; height:100%; padding:0; border:0; border-radius:8px; background:transparent; color:inherit; cursor:pointer; }
 .meridian-workspace .ordax-product-sidebar .meridian-rail-update-button:hover { background:transparent; color:var(--md-rail-text); }
-.meridian-workspace .ordax-product-sidebar .meridian-rail-update-button[data-alerting="true"]::after { position:absolute; top:.375rem; right:.375rem; width:.375rem; height:.375rem; border:1px solid var(--md-rail); border-radius:50%; background:var(--md-art-clay); content:""; }
+.meridian-workspace .ordax-product-sidebar .meridian-rail-update-button[data-alerting="true"]::after { position:absolute; top:.375rem; inset-inline-end:.375rem; width:.375rem; height:.375rem; border:1px solid var(--md-rail); border-radius:50%; background:var(--md-art-clay); content:""; }
 
 /* The display-scale zoom applies to the whole Surface canvas. Keep utility
    hit areas at 44 viewport CSS pixels across the supported zoom factors. */
@@ -159,7 +159,7 @@ html[data-ordax-display-scale="large"] .meridian-rail-utilities { --md-sidebar-u
 @media (min-width:5120px) and (min-height:2160px) {
   html[data-ordax-display-scale="automatic"] .meridian-rail-utilities { --md-sidebar-utility-size:35.2px; }
 }
-.meridian-workspace .ordax-product-sidebar :is(.ordax-space-switcher-trigger,.meridian-rail-space) { display:flex; align-items:center; gap:.625rem; width:100%; min-height:3.375rem; padding:.625rem .5rem; border:1px solid var(--md-rail-border); border-radius:var(--md-radius-small); background:transparent; box-shadow:none; color:var(--md-rail-text); text-align:left; cursor:pointer; }
+.meridian-workspace .ordax-product-sidebar :is(.ordax-space-switcher-trigger,.meridian-rail-space) { display:flex; align-items:center; gap:.625rem; width:100%; min-height:3.375rem; padding:.625rem .5rem; border:1px solid var(--md-rail-border); border-radius:var(--md-radius-small); background:transparent; box-shadow:none; color:var(--md-rail-text); text-align:start; cursor:pointer; }
 .meridian-workspace .ordax-product-sidebar :is(.ordax-space-switcher-trigger,.meridian-rail-space):is(:hover,:focus-visible,[aria-expanded="true"]) { border-color:var(--md-rail-muted); background:var(--md-rail-selected); }
 .meridian-workspace .ordax-product-sidebar :is(.ordax-space-switcher-trigger,.meridian-rail-space):focus-visible { outline:2px solid var(--md-focus); outline-offset:2px; }
 .meridian-workspace .ordax-product-sidebar :is(.ordax-space-switcher-trigger-label,.meridian-rail-space > span:nth-child(2)) { display:grid; gap:3px; flex:1; min-width:0; }
@@ -189,3 +189,6 @@ html[data-ordax-display-scale="large"] .meridian-rail-utilities { --md-sidebar-u
   .meridian-workspace .ordax-product-sidebar :is(.ordax-space-switcher-trigger,.meridian-rail-space) { justify-content:center; padding-inline:0; border-color:transparent; }
   .meridian-workspace .ordax-product-sidebar :is(.ordax-space-switcher-trigger-label,.meridian-rail-space > span:nth-child(2),.ordax-space-switcher-chevron,.meridian-rail-space > svg) { display:none!important; }
 }
+
+/* Direction: disclosure chevrons point toward inline-end. */
+[dir="rtl"] .ordax-product-sidebar :is(.account-chevron,.ordax-space-switcher-chevron) { transform:scaleX(-1); }

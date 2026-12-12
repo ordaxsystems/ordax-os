@@ -144,6 +144,16 @@ export function mountFirstRunExperience(
     ready: "pronto",
   });
   const stepIndexFor = (id) => journey.findIndex((step) => step.id === id);
+  // Single owner of step numbering: the rail and the eyebrow both derive
+  // from the active journey, so a filtered step (Desktop has no network
+  // step) never leaves the eyebrow counting a step the rail does not show.
+  const headerStepsForJourney = () => FIRST_RUN_HEADER_STEPS.filter(({ id }) =>
+    journey.some((step) => headerStepByJourneyId[step.id] === id));
+  const stepEyebrow = (journeyId, label) => {
+    const index = headerStepsForJourney()
+      .findIndex(({ id }) => id === headerStepByJourneyId[journeyId]);
+    return `Etapa ${index + 1} · ${label}`;
+  };
   const store = assertFirstRunStateStore(stateStore);
   const initial = validateFirstRunState(store.load());
   // The completed receipt is the authority: a stale or legacy resume
@@ -221,7 +231,7 @@ export function mountFirstRunExperience(
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute("aria-labelledby", "ordax-first-run-title");
   const shell = el(documentObject, "div", "ordax-first-run-shell");
-  const progress = el(documentObject, "aside", "ordax-first-run-progress");
+  const progress = el(documentObject, "div", "ordax-first-run-progress");
   const card = el(documentObject, "main", "ordax-first-run-card");
   shell.append(progress, card);
   // PF1: guidance/meta are absolute shell chrome; create once, update text
@@ -389,13 +399,13 @@ export function mountFirstRunExperience(
     mark.append(globe, el(documentObject, "strong", "", "OrdaX"));
     brand.append(mark, el(documentObject, "span", "", "Primeiro uso"));
     const list = el(documentObject, "ol", "ordax-first-run-steps");
+    list.setAttribute("role", "list");
     const activeJourneyStep = journey[stepIndex]?.id;
     const currentHeaderStep = headerStepByJourneyId[activeJourneyStep] ?? "idioma";
     // The rail shows only the steps of the active journey. Desktop has no
     // network step (Windows manages connectivity), so "Rede" must not appear
     // there — and must not be marked done for a step the journey never visits.
-    const headerSteps = FIRST_RUN_HEADER_STEPS.filter(({ id }) =>
-      journey.some((step) => headerStepByJourneyId[step.id] === id));
+    const headerSteps = headerStepsForJourney();
     const completedHeaderSteps = new Set(
       (Number.isInteger(stepIndex) ? journey.slice(0, stepIndex) : [])
         .map((step) => headerStepByJourneyId[step.id]));
@@ -403,6 +413,10 @@ export function mountFirstRunExperience(
       const item = el(documentObject, "li", "", label);
       item.dataset.state = id === currentHeaderStep ? "current" : completedHeaderSteps.has(id) ? "done" : "pending";
       if (id === currentHeaderStep) item.setAttribute("aria-current", "step");
+      // Done is named, not only colored: assistive tech reads the state.
+      if (item.dataset.state === "done") {
+        item.append(el(documentObject, "span", "ordax-first-run-sr-only", " — Concluído"));
+      }
       list.append(item);
     });
     progressGuidance.textContent = translateFirstRunText(draft.locale,
@@ -547,7 +561,7 @@ export function mountFirstRunExperience(
 
   const renderNetwork = (body) => {
     body.append(heading(
-      "Etapa 2 · Rede",
+      stepEyebrow("network", "Rede"),
       "Conecte seu OrdaX.",
       "Com internet, o sistema confere atualizações e você pode entrar na sua conta. Sem rede também funciona: dá para conectar depois.",
     ));
@@ -595,9 +609,10 @@ export function mountFirstRunExperience(
     const list = el(documentObject, "div", "ordax-first-run-network-list");
     list.setAttribute("role", "group");
     list.setAttribute("aria-label", translateFirstRunText(draft.locale, "Redes Wi-Fi"));
+    // Long list rule: contract-bounded (32) and scrollable below; never
+    // hide the connected/saved network behind a signal-ranked cap.
     const networks = [...networkSnapshot.networks]
-      .sort((left, right) => right.signalDbm - left.signalDbm)
-      .slice(0, 10);
+      .sort((left, right) => right.signalDbm - left.signalDbm);
     if (networks.length === 0) {
       // No adapter yet is re-probable: inserting one and tapping
       // “Procurar redes” re-checks without restarting First Run.
@@ -657,7 +672,7 @@ export function mountFirstRunExperience(
 
   const renderSecurity = (body) => {
     body.append(heading(
-      "Etapa 4 · Proteção",
+      stepEyebrow("security", "Proteção"),
       "Só você entra aqui.",
       productMode === "desktop"
         ? "Use um PIN ou senha local para proteger o acesso ao OrdaX Desktop. Isso não criptografa os arquivos do computador."
@@ -785,7 +800,7 @@ export function mountFirstRunExperience(
     const signedIn = sessionSnapshot.state === "signed-in";
     const registering = identityFormMode === "register" && capabilitySnapshot.identityRegister;
     const hero = heading(
-      "Etapa 3 · Conta",
+      stepEyebrow("account", "Conta"),
       "Seu OrdaX, em todo lugar.",
       signedIn
         ? "Confira a conta que será usada neste OrdaX e continue a configuração."
@@ -1001,7 +1016,7 @@ export function mountFirstRunExperience(
 
   const renderSpaces = (body) => {
     body.append(heading(
-      "Etapa 5 · Espaços",
+      stepEyebrow("spaces", "Espaços"),
       "Como você vai usar o OrdaX?",
       "Cada escolha vira um Espaço, com seus apps, arquivos e memória da Aura separados.",
     ));
@@ -1050,7 +1065,7 @@ export function mountFirstRunExperience(
 
   const renderAura = (body) => {
     const hero = heading(
-      "Etapa 6 · Aura e privacidade",
+      stepEyebrow("aura", "Aura e privacidade"),
       "Esta é a Aura.",
       "Ela resume, procura, organiza e faz por você dentro do OrdaX. Você decide até onde ela vai.",
     );
@@ -1097,6 +1112,8 @@ export function mountFirstRunExperience(
         control.setAttribute("role", "switch");
         control.setAttribute("aria-checked", String(enabled));
         control.setAttribute("aria-label", translateFirstRunText(draft.locale, row.title));
+        copy.classList.add("ordax-first-run-aura-row-copy-toggle");
+        copy.addEventListener("click", () => control.click());
       }
       item.append(itemIcon, copy, control);
       list.append(item);
@@ -1157,6 +1174,7 @@ export function mountFirstRunExperience(
       input.type = "text";
       input.maxLength = 120;
       input.autocomplete = "off";
+      input.setAttribute("spellcheck", "false");
       input.value = deviceNameDraft;
       input.dataset.firstRunDeviceName = "";
       input.disabled = finishing;

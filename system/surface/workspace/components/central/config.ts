@@ -1,6 +1,7 @@
 import { MERIDIAN_RAIL_DESTINATIONS } from '../../../../services/surface/meridian-navigation.mjs';
 import { HOME_SHORTCUTS } from '../../../../services/preferences/home-shortcuts.mjs';
 import { getSurfaceDestination, resolveSurfaceWindowTitle } from '../../../../services/surface/destination-catalog.mjs';
+import { matchesSearchQuery } from '../../../../services/surface/search-match.mjs';
 import { House, Bell, Settings, Sparkles, Folder, FolderOpen, LayoutGrid, Globe, WalletCards, MonitorSmartphone, BriefcaseBusiness, CirclePlus, ListTodo, Compass, Workflow, ShoppingBag, Box, Terminal, FileBox, UserRound, type LucideIcon } from 'lucide-react';
 
 export type IconTone = 'orange' | 'violet' | 'blue' | 'green' | 'red' | 'lime' | 'ink';
@@ -36,7 +37,7 @@ const shortcutAppearance: Record<string, { icon: LucideIcon; tone: IconTone }> =
   terminal: { icon: Terminal, tone: 'ink' },
 };
 
-export const favorites: AppItem[] = HOME_SHORTCUTS.filter(shortcut => shortcut.id !== 'intelligence').map(shortcut => ({
+export const favorites: AppItem[] = HOME_SHORTCUTS.map(shortcut => ({
   ...shortcut,
   ...shortcutAppearance[shortcut.id],
 }));
@@ -71,8 +72,6 @@ export function getWindowTitle(title: string): string {
 }
 
 // Search uses destination labels and canonical targets, with accent-insensitive tokens.
-export function matchesNavigationQuery(item: {name:string;target?:string;caption?:string}, query:string): boolean {
-  const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
-  const haystack=normalize(item.name+' '+(item.target??'')+' '+(item.caption??''));
-  return normalize(query).trim().split(/\s+/).every(token=>haystack.includes(token));
+export function matchesNavigationQuery(item: {name:string;target?:string;caption?:string}, query:string, locale='pt-BR'): boolean {
+  return matchesSearchQuery(item.name+' '+(item.target??'')+' '+(item.caption??''), query, locale);
 }

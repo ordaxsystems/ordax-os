@@ -3,10 +3,11 @@ import { activeEntry, flowFor, initialSession, sessionReducer, type SessionActio
 import { classify, type ResultEntry } from '@/lib/intelligence/demo';
 import { askIntelligence } from '@/lib/intelligence/ai.functions';
 import { createUnsavedExitGuard } from '../../../../services/surface/unsaved-exit-guard.mjs';
+import { prefersReducedMotion } from '../../../ui/motion-preference.mjs';
 
 type Ctx = { state: SessionState; dispatch: (a: SessionAction) => void; submit: (prompt: string) => void };
 const SessionContext = createContext<Ctx | null>(null);
-const reduced = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const reduced = () => typeof window !== 'undefined' && prefersReducedMotion(window);
 
 /** Owns the one Intelligence session; every presentation reads it, so results survive switching between them. */
 export function IntelligenceSessionProvider({ children }: { children: ReactNode }) {

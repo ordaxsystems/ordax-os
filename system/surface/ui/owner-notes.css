@@ -20,7 +20,7 @@
 .ordax-owner-notes-status {
   margin: 0;
   padding: 8px 12px;
-  border-left: 3px solid var(--ordax-accent);
+  border-inline-start: 3px solid var(--ordax-accent);
   border-radius: 0 var(--ordax-radius-sm) var(--ordax-radius-sm) 0;
   background: color-mix(in srgb, var(--ordax-accent) 8%, var(--ordax-panel));
   font-size: 0.74rem;
@@ -29,12 +29,12 @@
 }
 
 .ordax-owner-notes-status[data-state="error"] {
-  border-left-color: var(--ordax-danger);
+  border-inline-start-color: var(--ordax-danger);
   background: var(--ordax-danger-bg);
 }
 
 .ordax-owner-notes-status[data-state="unavailable"] {
-  border-left-color: var(--ordax-warning);
+  border-inline-start-color: var(--ordax-warning);
   background: var(--ordax-warning-bg);
 }
 

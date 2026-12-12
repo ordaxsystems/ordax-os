@@ -141,6 +141,8 @@ import { createSyncStateNamespaceRegistry } from "../../services/sync/state-stor
 import { createWorkspaceMetadataBridge } from "../../services/sync/workspace-metadata.mjs";
 import { createMemoryConflictReviewRuntime } from "../../services/sync/memory-conflict-review.mjs";
 import { seedMissingRegionalPreferencesFromFirstRun } from "../../services/state/first-run.mjs";
+import { applyColorAppearance } from "../../services/preferences/color-palette.mjs";
+import { recoverPreferenceSnapshot } from "../../services/preferences/catalog.mjs";
 import { translateSurfaceMessage } from "../../services/i18n/surface.mjs";
 import { createNativeDiagnosticReviewComposition } from "./diagnostics.mjs";
 import { createNativeAccountMemoryFoundation } from "./account-memory-foundation.mjs";
@@ -515,8 +517,14 @@ async function start() {
   }
   bootLocale = regionalRecovery.snapshot["regional.locale"] ?? "pt-BR";
   // The boot screen stays visible while the remaining stores load; project
-  // the saved scale now instead of waiting for the Surface mount.
+  // the saved scale and appearance now instead of waiting for the Surface
+  // mount. Boot, lock and first-run live outside the Surface root, so the
+  // document element is the projection target; contrast/motion go through
+  // the accessibility owner (validated), not raw dataset writes.
   applyScalePreferences(document.documentElement, regionalRecovery.snapshot);
+  const bootAppearance = recoverPreferenceSnapshot(regionalRecovery.snapshot);
+  applyColorAppearance(document.documentElement, bootAppearance);
+  applyAccessibilityPreferences(document.documentElement, bootAppearance);
   bootScreen.setStage(bootText("surface.boot.loadingSurface"));
   const [
     clientDiagnostics,

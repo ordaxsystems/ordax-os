@@ -92,26 +92,26 @@ resolve_splash_locale() {
 splash_stage() {
     resolve_splash_locale
     case "${SPLASH_LOCALE:-pt-BR}:$1" in
-        en-US:finding) splash "Looking for the system on the USB drive..." ;;
-        en-US:preparing) splash "Preparing the system..." ;;
-        en-US:graphics) splash "Checking the graphics environment..." ;;
-        en-US:desktop) splash "Opening the desktop..." ;;
-        es-ES:finding) splash "Buscando el sistema en la memoria USB..." ;;
-        es-ES:preparing) splash "Preparando el sistema..." ;;
-        es-ES:graphics) splash "Comprobando el entorno gráfico..." ;;
-        es-ES:desktop) splash "Abriendo el escritorio..." ;;
-        de-DE:finding) splash "System auf dem USB-Stick wird gesucht..." ;;
-        de-DE:preparing) splash "System wird vorbereitet..." ;;
-        de-DE:graphics) splash "Grafik-Umgebung wird geprüft..." ;;
-        de-DE:desktop) splash "Desktop wird geöffnet..." ;;
-        fr-FR:finding) splash "Recherche du système sur la clé USB..." ;;
-        fr-FR:preparing) splash "Préparation du système..." ;;
-        fr-FR:graphics) splash "Vérification de l’environnement graphique..." ;;
-        fr-FR:desktop) splash "Ouverture du bureau..." ;;
-        *:finding) splash "Procurando o sistema no pendrive..." ;;
-        *:preparing) splash "Preparando o sistema..." ;;
-        *:graphics) splash "Verificando o ambiente gráfico..." ;;
-        *) splash "Abrindo a área de trabalho..." ;;
+        en-US:finding) splash "Looking for the system on the USB drive…" ;;
+        en-US:preparing) splash "Preparing the system…" ;;
+        en-US:graphics) splash "Checking the graphics environment…" ;;
+        en-US:desktop) splash "Opening the desktop…" ;;
+        es-ES:finding) splash "Buscando el sistema en la memoria USB…" ;;
+        es-ES:preparing) splash "Preparando el sistema…" ;;
+        es-ES:graphics) splash "Comprobando el entorno gráfico…" ;;
+        es-ES:desktop) splash "Abriendo el escritorio…" ;;
+        de-DE:finding) splash "System auf dem USB-Stick wird gesucht…" ;;
+        de-DE:preparing) splash "System wird vorbereitet…" ;;
+        de-DE:graphics) splash "Grafik-Umgebung wird geprüft…" ;;
+        de-DE:desktop) splash "Desktop wird geöffnet…" ;;
+        fr-FR:finding) splash "Recherche du système sur la clé USB…" ;;
+        fr-FR:preparing) splash "Préparation du système…" ;;
+        fr-FR:graphics) splash "Vérification de l’environnement graphique…" ;;
+        fr-FR:desktop) splash "Ouverture du bureau…" ;;
+        *:finding) splash "Procurando o sistema no pendrive…" ;;
+        *:preparing) splash "Preparando o sistema…" ;;
+        *:graphics) splash "Verificando o ambiente gráfico…" ;;
+        *) splash "Abrindo a área de trabalho…" ;;
     esac
 }
 

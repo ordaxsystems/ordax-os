@@ -231,3 +231,112 @@ test("First Run legal links never bypass localization with raw PT-BR labels", as
   assert.doesNotMatch(source, /\[\["Termos",\s*"https:/);
   assert.doesNotMatch(source, /\["Privacidade",\s*"https:/);
 });
+
+test("first-run render paths never bypass the translation catalog with raw copy", async () => {
+  const source = await readFile(
+    new URL("../system/surface/ui/first-run.mjs", import.meta.url),
+    "utf8",
+  );
+  // The literal audit above only proves a Portuguese string EXISTS in the
+  // catalog; it cannot see a render path that skips translateFirstRunText
+  // (createTextNode / .title / aria-label with a raw literal) or a composed
+  // template literal that is not a catalog key. Those bypasses shipped
+  // before (PF4/PF5, keyboard summary) while this audit stayed green.
+  // Known points already fixed by queued patches are allowlisted by exact
+  // source text; any NEW bypass fails here. Removing an allowlisted point
+  // (the queued fix landing) keeps this test green.
+  const knownQueuedBypasses = new Set([
+    // PF1 queue: progress meta raw text node.
+    'createTextNode("Acessibilidade")',
+    // PF5/PF4 queue: phone aria-label, device labels, describe title,
+    // Aura example command.
+    'setAttribute("aria-label", "Celular, indisponível nesta versão"',
+    "createTextNode(label)",
+    '.title = "Entrada por voz ainda não está disponível"',
+    'createTextNode(" “Aura, organize as fotos do celular por lugar.”")',
+  ]);
+  const bypasses = [];
+  const allowedTextNodes = [
+    'createTextNode(translateFirstRunText(',
+    'createTextNode(" " + configured)',
+    'createTextNode(" " + applied)',
+    "createTextNode(` ${count}`)",
+    'createTextNode("Wi-Fi")',
+    // Empty node filled later through the catalog; carries no copy itself.
+    'createTextNode("")',
+  ];
+  const patterns = [
+    /createTextNode\([^)]*\)/g,
+    /\.title\s*=\s*"(?:\\.|[^"\\])*"/g,
+    /setAttribute\("(?:aria-label|title|placeholder)",\s*"(?:\\.|[^"\\])*"/g,
+    /\.placeholder\s*=\s*"(?:\\.|[^"\\])*"/g,
+    /\.textContent\s*=\s*"(?:\\.|[^"\\])*"/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of source.matchAll(pattern)) {
+      if (allowedTextNodes.some((allowed) => match[0].startsWith(allowed))) continue;
+      if (!knownQueuedBypasses.has(match[0])) bypasses.push(match[0]);
+    }
+  }
+  assert.deepEqual(bypasses, [], `raw first-run copy bypasses the catalog: ${bypasses.join(" | ")}`);
+
+  // Composed template literals are not catalog keys: each Portuguese one
+  // must be a known dynamic() form (or the queued keyboard-summary fix).
+  const knownComposed = new Set([
+    "`${keyboardLayoutOption(keyboardLayoutSnapshot.configuredLayoutId)?.label ?? keyboardLayoutSnapshot.configuredLayoutId} · detectado`",
+    "`Senha de ${selected.ssid}`",
+    "`${selectedSpaces.size} escolhidos`",
+    "`${selectedSpaces.size} sugestões escolhidas; ainda não criadas`",
+    "`Criar ${selectedSpaces.size} Espaços`",
+  ]);
+  const composed = [];
+  for (const match of source.matchAll(/`(?:\\.|[^`\\])*`/g)) {
+    if (match[0].includes("translateFirstRunText(")) continue;
+    if (PORTUGUESE_MARKER.test(match[0]) && !knownComposed.has(match[0])) {
+      composed.push(match[0]);
+    }
+  }
+  assert.deepEqual(composed, [], `composed first-run copy is not a catalog key: ${composed.join(" | ")}`);
+});
+
+test("first-run translation tables declare each source key exactly once per locale", async () => {
+  // A duplicated key in an object literal silently keeps only the last value,
+  // so editing the earlier entry changes nothing on screen. Parse the source
+  // (the resolved object cannot reveal duplicates) and reject any repeat.
+  const source = await readFile(
+    new URL("../system/services/i18n/first-run.mjs", import.meta.url),
+    "utf8",
+  );
+  const localeHeader = /^ {2}"([a-z]{2}-[A-Z]{2})": Object\.freeze\(\{$/;
+  const entry = /^ {4}"((?:\\.|[^"\\])*)": /;
+  const keysByLocale = new Map();
+  let locale = null;
+  for (const line of source.split("\n")) {
+    const header = line.match(localeHeader);
+    if (header) {
+      locale = header[1];
+      keysByLocale.set(locale, []);
+      continue;
+    }
+    if (/^ {2}\}\),?$/.test(line)) {
+      locale = null;
+      continue;
+    }
+    if (locale) {
+      const match = line.match(entry);
+      assert.ok(match, `${locale}: unparsed catalog line: ${line}`);
+      keysByLocale.get(locale).push(decodeQuotedBody(match[1]));
+    }
+  }
+  assert.deepEqual([...keysByLocale.keys()], [...FIRST_RUN_TRANSLATION_LOCALES]);
+  for (const [name, keys] of keysByLocale) {
+    assert.ok(keys.length > 300, `${name}: audit must inspect the real catalog`);
+    const seen = new Set();
+    const duplicated = keys.filter((key) => {
+      if (seen.has(key)) return true;
+      seen.add(key);
+      return false;
+    });
+    assert.deepEqual(duplicated, [], `${name}: duplicated first-run keys: ${duplicated.join(" | ")}`);
+  }
+});

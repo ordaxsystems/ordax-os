@@ -64,7 +64,7 @@ export const STORE_SOURCE_MESSAGES = Object.freeze({
   "store.models.openSystemUpdates": "Abrir atualizações do OrdaX",
   "store.models.checking": "Verificando recursos…",
   "store.models.readFailed": "Não foi possível ler todos os recursos do dispositivo. Os dados não disponíveis não são considerados compatíveis.",
-  "store.search.label": "Pesquisar aplicativos verificados",
+  "store.search.label": "Buscar aplicativos verificados",
   "store.search.placeholder": "Buscar por nome ou identificador…",
   "store.hero.kicker": "Catálogo verificado",
   "store.hero.title": "Seu OrdaX, mais possibilidades.",

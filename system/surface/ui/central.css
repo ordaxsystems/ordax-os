@@ -281,3 +281,16 @@
     background:linear-gradient(0deg, var(--ordax-concept-solid), var(--ordax-concept-solid));
   }
 }
+
+/* Reduced transparency: Central glass goes opaque and the wallpaper gradient
+   becomes the solid canvas, mirroring the high-contrast material. */
+@media (prefers-reduced-transparency: reduce) {
+  .ordax-shell.meridian-native-workspace:has([data-central-presentation]:not([hidden])) {
+    --ct-glass: var(--ordax-concept-glass-opaque);
+    --ct-glass-strong: var(--ordax-concept-glass-strong-opaque);
+    --ct-blur: none;
+  }
+  .meridian-native-workspace .ordax-workspace:has([data-central-presentation]:not([hidden]))::before {
+    background: linear-gradient(0deg, #121a16, #121a16);
+  }
+}

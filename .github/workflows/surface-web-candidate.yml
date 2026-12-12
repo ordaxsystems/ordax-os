@@ -694,6 +694,7 @@ jobs:
           node --test tests/test_web_dependency_styles.mjs
           node tools/surface-native/browser-smoke.mjs
           node tools/surface-native/first-run-browser-smoke.mjs
+          node tools/surface-native/native-composition-browser-smoke.mjs
           node tools/surface-web/browser-smoke.mjs --bundle-dir out/web-client --public-policy vercel.json
 
       - name: Upload Web client candidate

@@ -1,8 +1,10 @@
 import { runSettingsActionWithDeadline } from "./settings-action-deadline.mjs";
 import {
   assertDisplayOutputsPort,
+  validateDisplayOutputActionResult,
   validateDisplayOutputsSnapshot,
 } from "../../contracts/display-outputs.mjs";
+import { deviceOptionLabels } from "./device-option-labels.mjs";
 
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -148,8 +150,9 @@ export function mountDisplayOutputControls(container, {
     if (available) {
       const enabledOutputs = snapshot.outputs.filter((output) => output.enabled);
       const previousOutput = outputSelect.value;
-      outputSelect.replaceChildren(...enabledOutputs.map((output) => {
-        const option = make(documentObject, "option", "", output.name);
+      const labels = deviceOptionLabels(enabledOutputs);
+      outputSelect.replaceChildren(...enabledOutputs.map((output, index) => {
+        const option = make(documentObject, "option", "", labels[index]);
         option.value = output.id;
         return option;
       }));
@@ -247,7 +250,8 @@ export function mountDisplayOutputControls(container, {
     }
   };
 
-  const run = async (operation, ...args) => {
+  let previewPreviousModeId = null;
+  const run = async (operation, request, ...args) => {
     if (!outputPort || pending || destroyed) return;
     pending = true;
     render();
@@ -257,7 +261,7 @@ export function mountDisplayOutputControls(container, {
         actionTimeoutMs,
       );
       if (destroyed) return;
-      snapshot = validateDisplayOutputsSnapshot(result);
+      snapshot = validateDisplayOutputActionResult(result, request);
       statusMessageId = null;
     } catch {
       if (destroyed) return;
@@ -287,7 +291,16 @@ export function mountDisplayOutputControls(container, {
   const handlePreview = () => {
     const output = selectedOutput();
     const selected = selectedMode(output);
-    if (output && selected) { focusIntent = true; void run(outputPort.preview.bind(outputPort), output.id, selected.id); }
+    if (output && selected) {
+      previewPreviousModeId = output.currentModeId;
+      focusIntent = true;
+      void run(
+        outputPort.preview.bind(outputPort),
+        { kind: "preview", outputId: output.id, modeId: selected.id },
+        output.id,
+        selected.id,
+      );
+    }
   };
   const handleKeep = () => {
     if (!snapshot?.preview) return;
@@ -295,13 +308,26 @@ export function mountDisplayOutputControls(container, {
     // preview whose deadline already passed, refresh the reverted state.
     if (previewExpired()) { render(); return; }
     focusIntent = true;
-    void run(outputPort.confirm.bind(outputPort), snapshot.preview.id);
+    void run(
+      outputPort.confirm.bind(outputPort),
+      { kind: "confirm", outputId: snapshot.preview.outputId, modeId: snapshot.preview.modeId },
+      snapshot.preview.id,
+    );
   };
   const handleRevert = () => {
     if (!snapshot?.preview) return;
     if (previewExpired()) { render(); return; }
     focusIntent = true;
-    void run(outputPort.revert.bind(outputPort), snapshot.preview.id);
+    void run(
+      outputPort.revert.bind(outputPort),
+      {
+        kind: "revert",
+        outputId: snapshot.preview.outputId,
+        modeId: snapshot.preview.modeId,
+        previousModeId: previewPreviousModeId,
+      },
+      snapshot.preview.id,
+    );
   };
   const handleExamples = () => onExamples?.();
 

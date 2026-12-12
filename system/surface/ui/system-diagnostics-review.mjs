@@ -7,6 +7,7 @@ import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lif
 import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.mjs";
 import { resolveRegionalTimeZone } from "../../services/preferences/regional.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
+import { formatByteSize } from "../../services/i18n/byte-format.mjs";
 
 const CONTROLLER_PHASES = new Set(["idle", "preparing", "ready", "copying", "exporting"]);
 
@@ -135,32 +136,24 @@ function displayLocale(localization) {
   return localization.getLocale();
 }
 
-function formatTimestamp(value, localization, timeZone) {
-  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) {
-    return localization.translate("system.diagnostics.review.time.unknown");
-  }
-  return new Intl.DateTimeFormat(displayLocale(localization), {
-    timeZone,
-    dateStyle: "short",
-    timeStyle: "medium",
-  }).format(new Date(value));
-}
-
-function formatBytes(bytes, localization) {
-  if (!Number.isFinite(bytes) || bytes < 0) return "—";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  const precision = unit >= 3 && value < 10 ? 1 : 0;
-  const formatted = new Intl.NumberFormat(displayLocale(localization), {
-    minimumFractionDigits: precision,
-    maximumFractionDigits: precision,
-  }).format(value);
-  return `${formatted} ${units[unit]}`;
+// One formatter per presentation: constructing Intl.DateTimeFormat per
+// journal event (up to 500) blocked the main thread for ~100 ms, while
+// formatting with a shared instance is ~1 ms for the same rows. Construction
+// stays lazy so an invalid zone still only fails when a valid timestamp is
+// actually formatted, exactly as before.
+function createTimestampFormatter(localization, timeZone) {
+  let formatter = null;
+  return (value) => {
+    if (typeof value !== "string" || Number.isNaN(Date.parse(value))) {
+      return localization.translate("system.diagnostics.review.time.unknown");
+    }
+    formatter ??= new Intl.DateTimeFormat(displayLocale(localization), {
+      timeZone,
+      dateStyle: "short",
+      timeStyle: "medium",
+    });
+    return formatter.format(new Date(value));
+  };
 }
 
 function translatedEnum(localization, map, value, fallbackId) {
@@ -306,12 +299,12 @@ function actionPresentation(snapshot, localization) {
   });
 }
 
-function eventPresentation(event, localization, timeZone) {
+function eventPresentation(event, localization, formatTimestamp) {
   const messageId = SEVERITY_MESSAGE_IDS[event.severity];
   return freeze({
     severity: event.severity,
     severityLabel: messageId ? localization.translate(messageId) : event.severity,
-    occurredAt: formatTimestamp(event.occurredAt, localization, timeZone),
+    occurredAt: formatTimestamp(event.occurredAt),
     component: event.component,
     eventCode: event.eventCode,
     correlationKey: event.correlationKey,
@@ -332,8 +325,9 @@ export function createDiagnosticReviewPresentation(
     ? review.manifest.sources.map((entry) => sourcePresentation(entry, localization))
     : [];
   const journal = report?.journal ?? null;
+  const formatTimestamp = createTimestampFormatter(localization, timeZone);
   const events = journal
-    ? [...journal.events].reverse().map((event) => eventPresentation(event, localization, timeZone))
+    ? [...journal.events].reverse().map((event) => eventPresentation(event, localization, formatTimestamp))
     : [];
 
   const update = report?.update
@@ -354,7 +348,7 @@ export function createDiagnosticReviewPresentation(
         "system.diagnostics.review.update.phase.unknown",
       ),
       checkedAt: report.update.checkedAt && report.update.checkedAt !== "unknown"
-        ? formatTimestamp(report.update.checkedAt, localization, timeZone)
+        ? formatTimestamp(report.update.checkedAt)
         : t("system.diagnostics.review.update.checkedUnknown"),
       lastError: report.update.lastError || "",
     })
@@ -363,12 +357,12 @@ export function createDiagnosticReviewPresentation(
   const metrics = report?.metrics
     ? freeze({
       memory: t("system.diagnostics.review.metrics.memory", {
-        available: formatBytes(report.metrics.memoryAvailableBytes, localization),
-        total: formatBytes(report.metrics.memoryTotalBytes, localization),
+        available: formatByteSize(report.metrics.memoryAvailableBytes, displayLocale(localization)),
+        total: formatByteSize(report.metrics.memoryTotalBytes, displayLocale(localization)),
       }),
       storage: t("system.diagnostics.review.metrics.storage", {
-        free: formatBytes(report.metrics.userStorageFreeBytes, localization),
-        total: formatBytes(report.metrics.userStorageTotalBytes, localization),
+        free: formatByteSize(report.metrics.userStorageFreeBytes, displayLocale(localization)),
+        total: formatByteSize(report.metrics.userStorageTotalBytes, displayLocale(localization)),
       }),
       uptimeSeconds: report.metrics.uptimeSeconds,
     })
@@ -414,7 +408,7 @@ export function createDiagnosticReviewPresentation(
     }),
     review: review
       ? freeze({
-        generatedAt: formatTimestamp(review.generatedAt, localization, timeZone),
+        generatedAt: formatTimestamp(review.generatedAt),
         fileName: document.fileName,
         hasFailures: review.manifest.hasFailures,
         sources: freeze(sources),

@@ -2,7 +2,7 @@ import { HOME_SHORTCUTS_PREFERENCE_ID, setFavoriteShortcutValue } from '../../..
 import { createContext, useContext, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import type { createPreferenceRuntime } from '../../../../services/preferences/runtime.mjs';
 import { ACCESSIBILITY_CONTRAST_PREFERENCE_ID, ACCESSIBILITY_MOTION_PREFERENCE_ID, ACCESSIBILITY_TEXT_SCALE_PREFERENCE_ID, applyAccessibilityPreferences } from '../../../../services/preferences/accessibility.mjs';
-import { resolveColorAppearance, selectColorTheme } from '../../../../services/preferences/color-palette.mjs';
+import { applyColorAppearance, resolveColorAppearance, selectColorTheme } from '../../../../services/preferences/color-palette.mjs';
 import { DISPLAY_SCALE_PREFERENCE_ID } from '../../../../services/preferences/display.mjs';
 import { createDocumentColorSchemeOwner } from '../../../ui/color-scheme.mjs';
 import { applyScalePreferences } from '../../../../services/preferences/scale.mjs';
@@ -21,6 +21,7 @@ export function WebPreferencesProvider({ port, children }: { port: Preferences; 
     const root = document.documentElement;
     const documentColorScheme = createDocumentColorSchemeOwner(root);
     documentColorScheme.apply({ colorTheme, scheme: theme });
+    applyColorAppearance(root, snapshot);
     const previousAttributes = ['data-ordax-text-scale', 'data-ordax-display-scale', 'data-ordax-contrast', 'data-ordax-motion'].map(name => [name, root.getAttribute(name)] as const);
     applyScalePreferences(root, snapshot);
     applyAccessibilityPreferences(root, snapshot);

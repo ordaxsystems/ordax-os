@@ -95,6 +95,52 @@ SURFACE_DE_DE=PASS_SOURCE
 SURFACE_FR_FR=PASS_SOURCE
 ```
 
+## Terminology glossary
+
+One canonical term per concept and locale, shared by the first-run catalog
+(`system/services/i18n/first-run.mjs`) and the shared Surface catalog
+(`system/services/i18n/surface.mjs`). `tests/test_terminology_consistency.mjs`
+rejects the divergent variants listed below.
+
+| Concept | pt-BR | en-US | es-ES | de-DE | fr-FR |
+| --- | --- | --- | --- | --- | --- |
+| Settings destination | Ajustes | Settings | Ajustes | Einstellungen | Paramètres |
+| Store destination | Loja | Store | Tienda | Store | Boutique |
+| Files destination | Arquivos | Files | Archivos | Dateien | Fichiers |
+| Account | Conta OrdaX | OrdaX Account | Cuenta OrdaX | OrdaX-Konto | Compte OrdaX |
+| Assistant | Aura | Aura | Aura | Aura | Aura |
+| Intelligence surface | Inteligência / OrdaX Intelligence | Intelligence / OrdaX Intelligence | Inteligencia / OrdaX Intelligence | Intelligenz / OrdaX Intelligence | Intelligence / OrdaX Intelligence |
+| Search action | Buscar | Search | Buscar | Suchen / Suche | Rechercher / Recherche |
+| Network scan action | Procurar redes | Find networks | Buscar redes | Netzwerke suchen | Rechercher des réseaux |
+| Wireless network | Wi-Fi | Wi-Fi | Wi-Fi | WLAN | Wi-Fi |
+| Sign in / sign out | Entrar / Sair | Sign in / Sign out | Iniciar sesión / Cerrar sesión | Anmelden / Abmelden | Se connecter / Se déconnecter |
+| Trash | Lixeira | Trash | Papelera | Papierkorb | Corbeille |
+
+Rules:
+
+- The brand is always `OrdaX`, never `Ordax`. Pending states use the single
+  ellipsis character `…`, never three dots.
+- French settings is `Paramètres` everywhere, including first-run prose;
+  `Réglages` is rejected. Portuguese settings is `Ajustes`; `Configurações`
+  is rejected (`configuração` remains valid for a saved configuration, and
+  `Preferências` for the preference content inside Ajustes).
+- Portuguese search is `Buscar`; `Pesquisar` is rejected. `Procurar redes`
+  is the distinct network-scan action, not search.
+- `Space`/`Spaces` is the untranslated product term in Surface prose and
+  titles in every locale. The pt-BR destination label is `Espaços` and the
+  first-run journey explains the concept as `Espaço`/`Espaços` (es `Espacio`,
+  de `Bereich`, fr `Espace`); lowercase `espaço` in prose and storage copy
+  (`Espaço livre`, `Espaço do usuário`) is the generic noun, not the concept.
+- `Aura` is the assistant; `Intelligence` (pt `Inteligência` as a section
+  label) is the surface/capability name. Do not use them interchangeably for
+  the same destination.
+- Formal labels use `aplicativos`/`applications`/`aplicaciones`/
+  `Anwendungen`/`applications`; `apps`/`Apps` is the prose and count form.
+  Both registers are intentional.
+- `dispositivo`/`device` is the generic term; `computador`, `notebook` and
+  `celular` name specific form factors. `perfil`/`profile` is a usage
+  profile, distinct from the account.
+
 ## Architecture
 
 Translations belong to shared product owners, never platform forks:

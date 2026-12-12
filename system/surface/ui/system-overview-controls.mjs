@@ -1,6 +1,7 @@
 import { captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
 import { sameHostPresentationSnapshot } from "./host-presentation-snapshot.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
+import { formatByteSize } from "../../services/i18n/byte-format.mjs";
 import { desktopMcpStatusPresentation } from "./desktop-mcp-status-presentation.mjs";
 import { assertAppActivationPort } from "../../contracts/app-activation.mjs";
 import {
@@ -298,12 +299,27 @@ function overviewUpdateDetailMessageId(snapshot) {
 
 // Historical System timestamps were fixed to "America/Bahia", even after a
 // user selected a different regional zone. The OS preference now owns it.
+// History rows format one timestamp each; constructing Intl.DateTimeFormat
+// per row costs ~0.2-0.4 ms apiece on every render. Cache the two shapes by
+// locale and zone, bounded so locale/zone churn cannot grow it without end.
+const overviewTimestampFormatters = new Map();
+
+function overviewTimestampFormatter(kind, locale, timeZone, options) {
+  const key = JSON.stringify([kind, locale, timeZone]);
+  let formatter = overviewTimestampFormatters.get(key);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat(locale, { timeZone, ...options });
+    if (overviewTimestampFormatters.size >= 16) overviewTimestampFormatters.clear();
+    overviewTimestampFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 function formatOverviewTimestamp(value, locale, timeZone) {
   if (typeof value !== "string" || !value || value === "unknown") return null;
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(locale, {
-    timeZone,
+  if (Number.isNaN(date.getTime())) return null;
+  return overviewTimestampFormatter("history", locale, timeZone, {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -314,14 +330,14 @@ function formatOverviewTimestamp(value, locale, timeZone) {
 }
 
 function formatOverviewReceivedAt(value, locale, timeZone) {
-  if (!Number.isFinite(value)) return null;
-  return new Intl.DateTimeFormat(locale, {
-    timeZone,
+  const date = new Date(value);
+  if (!Number.isFinite(value) || Number.isNaN(date.getTime())) return null;
+  return overviewTimestampFormatter("received", locale, timeZone, {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
     hour12: false,
-  }).format(new Date(value));
+  }).format(date);
 }
 
 function validSystemSection(value) {
@@ -408,22 +424,6 @@ function node(documentObject, tag, className, text) {
   return element;
 }
 
-function formatBytes(bytes, locale) {
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  const precision = unit >= 3 && value < 10 ? 1 : 0;
-  const formatted = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: precision,
-    maximumFractionDigits: precision,
-  }).format(value);
-  return `${formatted} ${units[unit]}`;
-}
-
 function formatUptime(seconds) {
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
@@ -449,6 +449,14 @@ function appendMetricCard(documentObject, container, { label, value, detail = ""
   if (progress !== null) {
     const track = node(documentObject, "span", "ordax-system-meter");
     const fill = node(documentObject, "span", "ordax-system-meter-fill");
+    const meterValue = Math.round(Math.min(1, Math.max(0, progress)) * 100);
+    track.setAttribute("role", "meter");
+    track.setAttribute("aria-label", label);
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.setAttribute("aria-valuenow", String(meterValue));
+    track.setAttribute("aria-valuetext", `${meterValue}%`);
+    fill.setAttribute("aria-hidden", "true");
     fill.style.setProperty("--ordax-system-meter-value", percent(progress));
     track.append(fill);
     card.append(track);
@@ -828,8 +836,8 @@ export function mountSystemOverviewControls(
     const resourceGrid = node(documentObject, "div", "ordax-system-resource-grid");
     appendMetricCard(documentObject, resourceGrid, {
       label: t("system.resources.memory.used"),
-      value: formatBytes(memoryUsed, localization.getLocale()),
-      detail: t("system.resources.memory.availableOf", { available: formatBytes(metricsSnapshot.memoryAvailableBytes, localization.getLocale()), total: formatBytes(metricsSnapshot.memoryTotalBytes, localization.getLocale()) }),
+      value: formatByteSize(memoryUsed, localization.getLocale()),
+      detail: t("system.resources.memory.availableOf", { available: formatByteSize(metricsSnapshot.memoryAvailableBytes, localization.getLocale()), total: formatByteSize(metricsSnapshot.memoryTotalBytes, localization.getLocale()) }),
       progress: ratio(memoryUsed, metricsSnapshot.memoryTotalBytes),
     });
     section.append(resourceGrid);
@@ -890,8 +898,8 @@ export function mountSystemOverviewControls(
     const resourceGrid = node(documentObject, "div", "ordax-system-resource-grid");
     appendMetricCard(documentObject, resourceGrid, {
       label: t("system.resources.storage.used"),
-      value: formatBytes(storageUsed, localization.getLocale()),
-      detail: t("system.resources.storage.freeOf", { free: formatBytes(metricsSnapshot.userStorageFreeBytes, localization.getLocale()), total: formatBytes(metricsSnapshot.userStorageTotalBytes, localization.getLocale()) }),
+      value: formatByteSize(storageUsed, localization.getLocale()),
+      detail: t("system.resources.storage.freeOf", { free: formatByteSize(metricsSnapshot.userStorageFreeBytes, localization.getLocale()), total: formatByteSize(metricsSnapshot.userStorageTotalBytes, localization.getLocale()) }),
       progress: ratio(storageUsed, metricsSnapshot.userStorageTotalBytes),
     });
     section.append(resourceGrid);
@@ -1676,7 +1684,11 @@ export function mountSystemOverviewControls(
         ),
       );
     } else {
-      for (const entry of historySnapshot.applications.slice(0, 10)) {
+      // Long list rule: history is contract-bounded and scrolls; a
+      // silent cap made older deliveries unreachable with no disclosure.
+      const applicationItems = node(documentObject, "div", "ordax-system-history-items");
+      applications.append(applicationItems);
+      for (const entry of historySnapshot.applications) {
         const item = node(documentObject, "article", "ordax-system-history-item");
         const result = entry.result === "applied"
           ? t("system.history.result.applied")
@@ -1699,13 +1711,15 @@ export function mountSystemOverviewControls(
             }),
           ),
         );
-        applications.append(item);
+        applicationItems.append(item);
       }
     }
 
     const releases = node(documentObject, "div", "ordax-system-history");
     releases.append(node(documentObject, "h5", "ordax-system-history-title", t("system.history.releases")));
-    for (const entry of historySnapshot.releases.slice(0, 12)) {
+    const releaseItems = node(documentObject, "div", "ordax-system-history-items");
+    releases.append(releaseItems);
+    for (const entry of historySnapshot.releases) {
       const item = node(documentObject, "article", "ordax-system-history-item");
       item.append(
         node(documentObject, "strong", "", t("system.history.release.title", {
@@ -1717,7 +1731,7 @@ export function mountSystemOverviewControls(
           sha: shortSha(entry.sourceSha),
         })),
       );
-      releases.append(item);
+      releaseItems.append(item);
     }
 
     section.append(applications, releases);

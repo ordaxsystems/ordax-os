@@ -103,7 +103,7 @@ test("canvas colors stay pinned to the Meridian tokens", async () => {
   assert.ok(light && dark, "meridian canvas tokens must exist in both schemes");
   assert.equal(DOCUMENT_CANVAS_COLORS.light, light[1]);
   assert.equal(DOCUMENT_CANVAS_COLORS.dark, dark[1]);
-  assert.match(tokens, /scrollbar-color:var\(--md-border-strong\) transparent/);
+  assert.match(tokens, /scrollbar-color:var\(--md-muted\) transparent/);
 });
 
 test("both hosts consume the single owner and no other file declares a scheme", async () => {
@@ -123,6 +123,8 @@ test("both hosts consume the single owner and no other file declares a scheme", 
     "system/surface/ui/color-scheme.mjs",
     "system/composition/native/index.html",
     "system/composition/web/index.html",
+    // Standalone Store sheet mirrors the Meridian scrollbar thumb.
+    "system/surface/workspace/components/store/presentation/styles.css",
   ]);
   const roots = ["system/surface/ui", "system/surface/workspace", "system/composition"];
   const offenders = [];

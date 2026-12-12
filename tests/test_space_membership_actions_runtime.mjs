@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   SPACE_MEMBERSHIP_ACTIONS_SCHEMA,
   SPACE_MEMBERSHIP_ACTION_REQUEST_SCHEMA,
+  SPACE_MEMBERSHIP_ACTION_RESULT_SCHEMA,
 } from "../system/contracts/space-membership-actions.mjs";
 import {
   SPACES_PORT_SCHEMA,
@@ -43,7 +44,15 @@ function actionsPort({ supportedActions = ["change-role", "suspend", "reactivate
   const calls = [];
   const invoke = async (method, request) => {
     calls.push({ method, request });
-    return Object.freeze({ ok: true, method });
+    return Object.freeze({
+      schema: SPACE_MEMBERSHIP_ACTION_RESULT_SCHEMA,
+      spaceId: request.spaceId,
+      targetUserId: request.targetUserId,
+      role: request.role ?? "member",
+      state: request.action === "suspend" ? "suspended" : "active",
+      removed: request.action === "remove",
+      changed: true,
+    });
   };
   return {
     calls,
@@ -74,7 +83,15 @@ test("membership runtime builds canonical role request and calls only the action
     IDEMPOTENCY_KEY,
   );
 
-  assert.deepEqual(result, { ok: true, method: "changeMemberRole" });
+  assert.deepEqual(result, {
+    schema: SPACE_MEMBERSHIP_ACTION_RESULT_SCHEMA,
+    spaceId: SPACE_ID,
+    targetUserId: TARGET_USER_ID,
+    role: "member",
+    state: "active",
+    removed: false,
+    changed: true,
+  });
   assert.equal(actions.calls.length, 1);
   assert.deepEqual(actions.calls[0], {
     method: "changeMemberRole",

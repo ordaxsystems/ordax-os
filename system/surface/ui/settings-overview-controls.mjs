@@ -59,6 +59,7 @@ import { mountAccessibilityControls } from "./accessibility-controls.mjs";
 import { mountBluetoothControls, captivePortalBanner } from "./bluetooth-controls.mjs";
 import { runSettingsActionWithDeadline } from "./settings-action-deadline.mjs";
 import { SETTINGS_SECTIONS, isSettingsSection as validSettingsSection } from "../../services/surface/settings-sections.mjs";
+import { createLocaleFormatting } from "../../services/i18n/formatting.mjs";
 
 const SETTINGS_WINDOW_SELECTOR = '[data-window-id="settings"]';
 const SETTINGS_EXTENSION_SELECTOR = '[data-app-extension="settings-overview"]';
@@ -71,14 +72,15 @@ function node(documentObject, tag, className, text) {
 }
 
 function formatReceivedAt(value, locale, timeZone) {
-  if (!Number.isFinite(value)) return null;
+  const date = new Date(value);
+  if (!Number.isFinite(value) || Number.isNaN(date.getTime())) return null;
   return new Intl.DateTimeFormat(locale, {
     timeZone,
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
     hour12: false,
-  }).format(new Date(value));
+  }).format(date);
 }
 
 const PREFERENCE_PRESENTATION_IDS = Object.freeze({
@@ -257,6 +259,7 @@ export function mountSettingsOverviewControls(
   const lifecycle = assertSurfaceRenderLifecycle(surfaceLifecycle);
   const localization = lifecycle.localization;
   const t = localization.translate;
+  const formatting = createLocaleFormatting(localization);
   const networkPort = networkStatus === null ? null : assertNetworkStatusPort(networkStatus);
   const networkManagementPort =
     networkManagement === null ? null : assertNetworkManagementPort(networkManagement);
@@ -848,6 +851,7 @@ export function mountSettingsOverviewControls(
     audioControls = mountAudioOutputControls(mountPoint, {
       documentObject,
       translate: t,
+      formatPercent: (value) => formatting.formatPercent(value / 100, { maximumFractionDigits: 0 }),
       port: audioOutputsPort,
       mode: "native",
       onExamples: () => settingsExamples?.open("audio"),
@@ -909,8 +913,6 @@ export function mountSettingsOverviewControls(
     );
     control.type = "button";
     control.dataset.settingsConnectorToggle = "";
-    control.setAttribute("role", "switch");
-    control.setAttribute("aria-checked", String(connectorSnapshot?.enabled === true));
     control.disabled = connectorPending || connectorSnapshot?.available !== true
       || (!connectorSnapshot.accountAuthenticated && !connectorSnapshot.canEnableWithoutLogin && !connectorSnapshot.enabled);
     section.append(control);
@@ -1121,7 +1123,17 @@ export function mountSettingsOverviewControls(
     );
     dndButton.type = "button";
     dndButton.dataset.settingsNotificationDnd = "";
+    // The visible label is a bare Enable/Disable shared with every source
+    // row; the accessible name names the toggle it actually flips.
+    dndButton.setAttribute(
+      "aria-label",
+      t(notificationSnapshot.doNotDisturb
+        ? "notifications.dnd.disable"
+        : "notifications.dnd.enable"),
+    );
     dndButton.setAttribute("aria-pressed", String(notificationSnapshot.doNotDisturb));
+    dndCopy.classList.add("ordax-settings-notification-copy-toggle");
+    dndCopy.addEventListener("click", () => dndButton.click());
     dndRow.append(dndCopy, dndButton);
     policySection.append(dndRow);
 
@@ -1166,7 +1178,16 @@ export function mountSettingsOverviewControls(
       );
       action.type = "button";
       action.dataset.settingsNotificationSource = source.id;
+      action.setAttribute(
+        "aria-label",
+        t(enabled
+          ? "settings.notifications.source.disable"
+          : "settings.notifications.source.enable",
+        { source: notificationSourceLabel(source.id, t) }),
+      );
       action.setAttribute("aria-pressed", String(enabled));
+      copy.classList.add("ordax-settings-notification-copy-toggle");
+      copy.addEventListener("click", () => action.click());
       row.append(copy, action);
       sourceSection.append(row);
     }
@@ -1201,9 +1222,11 @@ export function mountSettingsOverviewControls(
             ssid: networkManagementSnapshot.savedSsid,
           })
         : t("settings.network.wifi.none");
+    const headingSummary = node(documentObject, "span", "", summary);
+    headingSummary.title = summary;
     headingCopy.append(
       node(documentObject, "strong", "", "Wi-Fi"),
-      node(documentObject, "span", "", summary),
+      headingSummary,
     );
 
     const actions = node(documentObject, "div", "ordax-settings-wifi-actions");
@@ -1333,18 +1356,19 @@ export function mountSettingsOverviewControls(
             ? "network.quick.state.saved"
             : "network.quick.state.available";
         const copy = node(documentObject, "span", "ordax-settings-wifi-network-copy");
-        copy.append(
-          node(documentObject, "strong", "", entry.ssid),
-          node(
-            documentObject,
-            "small",
-            "",
-            t("settings.network.wifi.detail", {
-              state: t(stateMessageId),
-              signal: entry.signalDbm,
-            }),
-          ),
+        const ssidNode = node(documentObject, "strong", "", entry.ssid);
+        ssidNode.title = entry.ssid;
+        const detailNode = node(
+          documentObject,
+          "small",
+          "",
+          t("settings.network.wifi.detail", {
+            state: t(stateMessageId),
+            signal: entry.signalDbm,
+          }),
         );
+        detailNode.title = detailNode.textContent;
+        copy.append(ssidNode, detailNode);
         button.append(
           node(documentObject, "span", "ordax-settings-network-dot"),
           copy,
@@ -1495,9 +1519,11 @@ export function mountSettingsOverviewControls(
                     state: t(stateMessageId),
                     signal: entry.signalDbm,
                   });
+              const interfaceDetail = node(documentObject, "small", "", detail);
+              interfaceDetail.title = detail;
               copy.append(
                 node(documentObject, "strong", "", t(kindMessageId)),
-                node(documentObject, "small", "", detail),
+                interfaceDetail,
               );
               item.append(node(documentObject, "span", "ordax-settings-network-dot"), copy);
               interfaces.append(item);

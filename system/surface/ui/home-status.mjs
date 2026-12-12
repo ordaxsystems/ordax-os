@@ -74,8 +74,11 @@ function storageValue(snapshot, sourceState, translate, locale) {
   if (sourceState !== "ready" || !snapshot || snapshot.userStorageTotalBytes === 0) {
     return message(translate, sourceState === "loading" ? "home.status.loading" : "home.status.unavailable", sourceState);
   }
-  const unit = snapshot.userStorageTotalBytes >= GIBIBYTE ? GIBIBYTE : MEBIBYTE;
-  const unitLabel = unit === GIBIBYTE ? "GB" : "MB";
+  const roundedMebibytes = Math.round((snapshot.userStorageTotalBytes / MEBIBYTE) * 10) / 10;
+  const unit = snapshot.userStorageTotalBytes >= GIBIBYTE || roundedMebibytes >= 1024
+    ? GIBIBYTE
+    : MEBIBYTE;
+  const unitLabel = unit === GIBIBYTE ? "GiB" : "MiB";
   const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const used = snapshot.userStorageTotalBytes - snapshot.userStorageFreeBytes;
   return Object.freeze({
@@ -165,14 +168,14 @@ export function mountHomeStatus(rootValue, {
     account: readHomeSnapshot(identityPort, validateIdentitySessionSnapshot),
     sync: readHomeSnapshot(syncPort, validateSyncRuntimeSnapshot),
     storage: null,
-    updates: updatePort?.getSnapshot() ?? null,
+    updates: null,
   };
   const sourceState = {
     network: networkPort ? "loading" : "unavailable",
     account: identityPort && state.account && state.account.state !== "unavailable" ? "ready" : "unavailable",
     sync: syncPort && state.sync ? "ready" : "unavailable",
     storage: metricsPort ? "loading" : "unavailable",
-    updates: updatePort ? (state.updates ? "ready" : "loading") : "unavailable",
+    updates: updatePort ? "loading" : "unavailable",
   };
   let destroyed = false;
   let refreshing = false;
@@ -210,6 +213,21 @@ export function mountHomeStatus(rootValue, {
     if (syncPort) {
       state.sync = readHomeSnapshot(syncPort, validateSyncRuntimeSnapshot);
       sourceState.sync = state.sync ? "ready" : "unavailable";
+    }
+    if (updatePort) {
+      // Same rule as account/sync above: the subscription payload is only an
+      // invalidation signal. A delayed payload must not resurrect an earlier
+      // update state, an unpublished transition must still paint, and a
+      // snapshot the contract rejects must never read as a healthy widget.
+      // A null snapshot is still loading; a rejected one is unavailable.
+      try {
+        const snapshot = updatePort.getSnapshot();
+        state.updates = snapshot === null ? null : validateUpdateStatusSnapshot(snapshot);
+        sourceState.updates = snapshot === null ? "loading" : "ready";
+      } catch {
+        state.updates = null;
+        sourceState.updates = "unavailable";
+      }
     }
     const translate = localization.translate;
     const locale = localization.getLocale();
@@ -323,9 +341,7 @@ export function mountHomeStatus(rootValue, {
   const unsubscribeSync = syncPort?.subscribe(() => {
     render();
   });
-  const unsubscribeUpdates = updatePort?.subscribe((snapshot) => {
-    state.updates = validateUpdateStatusSnapshot(snapshot);
-    sourceState.updates = "ready";
+  const unsubscribeUpdates = updatePort?.subscribe(() => {
     render();
   });
   const unsubscribeLocalization = localization.subscribe(render);

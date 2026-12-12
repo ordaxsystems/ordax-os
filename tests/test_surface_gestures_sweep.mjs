@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Gesture sweep: every reachable drag owner must claim its gesture from the
-// browser (touch-action: none, so touch/pen drags are not stolen for scroll
-// or zoom and cancelled) and must start only on the primary button (a
+// browser (touch-action: pinch-zoom alone, so single touch/pen drags are not
+// stolen for scroll while a second finger hands pinch to the browser and
+// cancels the drag through pointercancel) and must start only on the primary button (a
 // right/middle click or pen barrel button never moves a window). Multi-finger
 // swipe/pinch are owned by ui/touchpad-gestures.mjs (wired by the Native
 // composition); long-press and stylus have no owner or copy promise, so they
@@ -23,8 +24,8 @@ function surfaceFiles(dir) {
 test("native window titlebar claims the touch/pen drag gesture", () => {
   const css = read("system/surface/ui/surface.css");
   const block = css.match(/\.ordax-window-titlebar \{([^}]*)\}/)?.[1] ?? "";
-  assert.match(block, /touch-action:\s*none;/,
-    "without touch-action:none the browser claims touch drags and pointercancel reverts the move");
+  assert.match(block, /touch-action:\s*pinch-zoom;/,
+    "without touch-action:pinch-zoom the browser claims touch drags for scroll, or pinch is opted out");
   // The drag handler it serves stays primary-button and pointer-identified.
   const surface = read("system/surface/ui/surface.mjs");
   assert.match(surface, /event\.button !== 0/);
@@ -33,8 +34,8 @@ test("native window titlebar claims the touch/pen drag gesture", () => {
 
 test("web window drag claims the gesture and starts only on the primary button", () => {
   const css = read("system/surface/workspace/styles.css");
-  assert.match(css, /\.web-window-titlebar\{[^}]*touch-action:none/);
-  assert.match(css, /\.web-window-resize\{[^}]*touch-action:none/);
+  assert.match(css, /\.web-window-titlebar\{[^}]*touch-action:pinch-zoom/);
+  assert.match(css, /\.web-window-resize\{[^}]*touch-action:pinch-zoom/);
   const win = read("system/surface/workspace/components/web/window.tsx");
   const start = win.match(/function start\([^)]*\) \{([\s\S]*?)\n  \}/)?.[1] ?? "";
   assert.match(start, /e\.button !== 0/,

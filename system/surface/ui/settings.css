@@ -31,6 +31,8 @@
   gap: 5px;
   padding: 9px 18px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
   border-bottom: 1px solid var(--ordax-border-soft);
   background: color-mix(in srgb, var(--ordax-panel) 58%, transparent);
 }
@@ -144,7 +146,7 @@
   background: color-mix(in srgb, var(--ordax-panel) 38%, transparent);
   color: var(--ordax-text);
   font: inherit;
-  text-align: left;
+  text-align:start;
   cursor: pointer;
   transition:
     background var(--ordax-motion-fast) var(--ordax-ease-standard),
@@ -190,7 +192,7 @@
 .ordax-settings-display-status {
   margin: 16px 0 0;
   padding: 10px 12px;
-  border-left: 3px solid var(--ordax-warning);
+  border-inline-start: 3px solid var(--ordax-warning);
   border-radius: 0 var(--ordax-radius-sm) var(--ordax-radius-sm) 0;
   background: var(--ordax-warning-bg);
   color: var(--ordax-text);
@@ -199,7 +201,7 @@
 }
 
 .ordax-settings-display-status[data-capability-state="available"] {
-  border-left-color: var(--ordax-accent);
+  border-inline-start-color: var(--ordax-accent);
   background: color-mix(in srgb, var(--ordax-accent) 8%, var(--ordax-panel));
 }
 
@@ -223,6 +225,7 @@
   width: 100%;
   min-height: 38px;
   padding: 7px 10px;
+  padding-inline-end: 2rem;
   border: 1px solid var(--ordax-border-strong);
   border-radius: var(--ordax-radius-sm);
   background: var(--ordax-app-bg);
@@ -277,7 +280,7 @@
 .ordax-settings-audio-status {
   margin: 16px 0 0;
   padding: 10px 12px;
-  border-left: 3px solid var(--ordax-warning);
+  border-inline-start: 3px solid var(--ordax-warning);
   border-radius: 0 var(--ordax-radius-sm) var(--ordax-radius-sm) 0;
   background: var(--ordax-warning-bg);
   color: var(--ordax-text);
@@ -286,7 +289,7 @@
 }
 
 .ordax-settings-audio-status[data-capability-state="available"] {
-  border-left-color: var(--ordax-accent);
+  border-inline-start-color: var(--ordax-accent);
   background: color-mix(in srgb, var(--ordax-accent) 8%, var(--ordax-panel));
 }
 
@@ -315,6 +318,7 @@
   width: 100%;
   min-height: 38px;
   padding: 7px 10px;
+  padding-inline-end: 2rem;
   border: 1px solid var(--ordax-border-strong);
   border-radius: var(--ordax-radius-sm);
   background: var(--ordax-app-bg);
@@ -340,7 +344,7 @@
   color: var(--ordax-muted);
   font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  text-align:end;
 }
 
 .ordax-settings-audio-actions {
@@ -474,7 +478,7 @@
   color: var(--ordax-accent);
   font-size: 0.68rem;
   font-weight: 700;
-  text-align: right;
+  text-align:end;
 }
 
 .ordax-settings-keyboard-message,
@@ -482,7 +486,7 @@
   margin: 12px 0 0;
   padding: 10px 12px;
   border: 1px solid var(--ordax-border-soft);
-  border-left: 3px solid var(--ordax-border);
+  border-inline-start: 3px solid var(--ordax-border);
   border-radius: var(--ordax-radius-sm);
   background: color-mix(in srgb, var(--ordax-panel) 40%, transparent);
   color: var(--ordax-muted);
@@ -492,7 +496,7 @@
 
 .ordax-settings-keyboard-state[data-restart-required="true"],
 .ordax-settings-keyboard-message {
-  border-left-color: var(--ordax-accent);
+  border-inline-start-color: var(--ordax-accent);
 }
 
 .ordax-settings-keyboard-options {
@@ -515,7 +519,7 @@
   background: color-mix(in srgb, var(--ordax-panel) 34%, transparent);
   color: var(--ordax-text);
   font: inherit;
-  text-align: left;
+  text-align:start;
   cursor: pointer;
   transition:
     background var(--ordax-motion-fast) var(--ordax-ease-standard),
@@ -565,7 +569,7 @@
   color: var(--ordax-accent);
   font-size: 0.67rem;
   font-weight: 700;
-  text-align: right;
+  text-align:end;
 }
 
 .ordax-settings-notification-row {
@@ -578,6 +582,10 @@
   border: 1px solid var(--ordax-border-soft);
   border-radius: var(--ordax-radius-md);
   background: color-mix(in srgb, var(--ordax-panel) 38%, transparent);
+}
+
+.ordax-settings-notification-copy-toggle {
+  cursor: pointer;
 }
 
 .ordax-settings-notification-copy {
@@ -778,7 +786,7 @@
   margin: 0;
   padding: 9px 11px;
   border: 1px solid var(--ordax-border-soft);
-  border-left: 3px solid var(--ordax-accent);
+  border-inline-start: 3px solid var(--ordax-accent);
   border-radius: var(--ordax-radius-sm);
   background: color-mix(in srgb, var(--ordax-panel) 40%, transparent);
   color: var(--ordax-muted);
@@ -790,6 +798,11 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
+  max-height: min(46dvh, 26rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-inline-end: 2px;
 }
 
 .ordax-settings-wifi-network {
@@ -804,7 +817,7 @@
   background: color-mix(in srgb, var(--ordax-panel) 24%, transparent);
   color: var(--ordax-text);
   font: inherit;
-  text-align: left;
+  text-align:start;
   cursor: pointer;
 }
 
@@ -972,7 +985,7 @@
   .ordax-settings-navigation-item { min-height: 44px; }
   .ordax-settings-option { grid-template-columns: 64px minmax(0,1fr); gap: 10px; }
   .ordax-settings-theme-preview { width: 64px; }
-  .ordax-settings-option-marker { grid-column: 2; text-align: left; }
+  .ordax-settings-option-marker { grid-column: 2; text-align:start; }
   .ordax-settings-preference-option { grid-template-columns: minmax(0,1fr) auto; }
   .ordax-settings-preference-option .ordax-settings-option-marker { grid-column: auto; }
 }
@@ -990,4 +1003,4 @@
 
 /* Attention feedback (failed save/action) is painted as attention,
    matching the assertive alert the shared owner announces. */
-.ordax-app-extension[data-app-extension="settings-overview"] [data-surface-feedback-tone="attention"]{border-left:3px solid var(--ordax-danger);background:var(--ordax-danger-bg);color:var(--ordax-text)}
+.ordax-app-extension[data-app-extension="settings-overview"] [data-surface-feedback-tone="attention"]{border-inline-start:3px solid var(--ordax-danger);background:var(--ordax-danger-bg);color:var(--ordax-text)}

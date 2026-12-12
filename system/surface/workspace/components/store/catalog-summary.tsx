@@ -27,8 +27,8 @@ export function StoreCatalogSummary({ limit = 6 }: { limit?: number }) {
     return <p className="service-state" role="status">Nenhum aplicativo consta do catálogo oficial nesta sessão.</p>;
   }
   const preview = projectStoreCatalogPreview(snapshot, limit, locale);
-  return <div className="ordax-web-catalog-summary" aria-label="Estado verificado dos aplicativos">
-    <ul className="ordax-web-catalog-list">
+  return <div className="ordax-web-catalog-summary" role="group" aria-label="Estado verificado dos aplicativos">
+    <ul className="ordax-web-catalog-list" role="list">
       {preview.entries.map((entry: typeof snapshot.entries[number]) => {
         const visual = storeEntryVisualState(entry);
         return <li key={entry.appId} data-store-entry-state={visual.state} data-store-update-available={visual.updateAvailable}>
