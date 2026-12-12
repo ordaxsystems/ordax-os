@@ -577,6 +577,7 @@ input[type="radio"]:disabled { cursor:not-allowed; }
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+}
 
 /* Icon size policy: glyphs never flex-shrink in a narrow row; dimensions are
    rem in the owning sheets so icons follow accessibility.text-scale. */
