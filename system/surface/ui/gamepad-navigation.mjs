@@ -16,7 +16,7 @@ export const GAMEPAD_STICK_THRESHOLD = 0.55;
 export const GAMEPAD_REPEAT_DELAY_MS = 400;
 export const GAMEPAD_REPEAT_INTERVAL_MS = 130;
 
-// Standard mapping (https://w3c.github.io/gamepad/#remapping).
+// Standard mapping (W3C Gamepad API remapping table).
 const BUTTON_ACTIONS = Object.freeze({
   0: "activate", // A / Cross
   1: "back", // B / Circle

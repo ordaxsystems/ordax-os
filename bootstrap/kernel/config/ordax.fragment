@@ -499,6 +499,10 @@ CONFIG_LEDS_CLASS_MULTICOLOR=m
 # *::kbd_backlight LEDs never exist and brightness is firmware-fixed.
 # Built-in like the touch drivers: no coldplug claim needed.
 CONFIG_BACKLIGHT_CLASS_DEVICE=y
+CONFIG_ACPI_WMI=y
+CONFIG_RFKILL=y
+CONFIG_DCDBAS=y
+CONFIG_ASUS_WMI=y
 CONFIG_ACPI_VIDEO=y
 CONFIG_THINKPAD_ACPI=y
 CONFIG_DELL_LAPTOP=y
