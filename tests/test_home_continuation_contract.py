@@ -123,9 +123,10 @@ class HomeContinuationContractTests(unittest.TestCase):
             composition,
         )
         self.assertIn("homePending.dispose();", composition)
+        # Home pending is first-paint eager; notification center is lazy.
         self.assertLess(
-            composition.index("const notificationCenter = mountNotificationCenterControls("),
             composition.index("const homePending = mountHomePending("),
+            composition.index("notificationModule.mountNotificationCenterControls("),
         )
         self.assertLess(
             composition.index("const preferenceSync = createPreferenceSyncRuntime("),

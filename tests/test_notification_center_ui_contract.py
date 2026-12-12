@@ -89,13 +89,14 @@ class NotificationCenterUiContractTest(unittest.TestCase):
         for source in [native]:
             self.assertIn("createNotificationsRuntime", source)
             self.assertIn(
-                "mountNotificationCenterControls(root, notifications, appActivation, surface)",
+                "notificationModule.mountNotificationCenterControls(",
                 source,
             )
-            mount_index = source.index("mountNotificationCenterControls(")
+            # Center is lazy (after first paint); tray quick panels stay eager.
+            mount_index = source.index("notificationModule.mountNotificationCenterControls(")
             generic_index = source.index("mountSystemTrayQuickPanels(root)")
-            self.assertLess(mount_index, generic_index)
-            self.assertIn("notificationCenter.destroy()", source)
+            self.assertLess(generic_index, mount_index)
+            self.assertIn("notificationCenter?.destroy()", source)
             self.assertIn("appActivation,\n", source)
             self.assertIn("notifications,", source)
 

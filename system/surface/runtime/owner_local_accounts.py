@@ -50,6 +50,8 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import threading
+import time
 import unicodedata
 
 __all__ = [
@@ -172,6 +174,42 @@ def _pin_matches(account: dict, pin: object) -> bool:
     record = account["pin"]
     actual = _derive(pin, bytes.fromhex(record["saltHex"]))
     return hmac.compare_digest(actual, bytes.fromhex(record["verifierHex"]))
+
+# PIN guessing backoff: 5 failures -> 30s, doubling to 5min. In-memory
+# only; correct PIN always works after the wait, owner is never locked out
+# permanently.
+_PIN_FAILURES: dict = {}
+_PIN_LOCK = threading.Lock()
+
+
+def _pin_gate(key) -> None:
+    with _PIN_LOCK:
+        entry = _PIN_FAILURES.get(key)
+        if entry and entry[1] > time.monotonic():
+            raise OwnerLocalAccountError("pin_rate_limited", 429)
+
+
+def _pin_failed(key) -> None:
+    with _PIN_LOCK:
+        count, _until = _PIN_FAILURES.get(key, (0, 0.0))
+        count += 1
+        wait = 0.0 if count < 5 else min(30 * 2 ** (count - 5), 300)
+        _PIN_FAILURES[key] = (count, time.monotonic() + wait)
+
+
+def _pin_ok(key) -> None:
+    with _PIN_LOCK:
+        _PIN_FAILURES.pop(key, None)
+
+
+def _check_pin(path, account, pin) -> bool:
+    key = (str(path), account.get("id"))
+    _pin_gate(key)
+    if _pin_matches(account, pin):
+        _pin_ok(key)
+        return True
+    _pin_failed(key)
+    return False
 
 
 # --------------------------------------------------------------------------
@@ -410,7 +448,7 @@ def create_account(
         if len(state["accounts"]) >= MAX_ACCOUNTS:
             raise OwnerLocalAccountError("too_many_accounts", 409)
         principal = _principal(state)
-        if principal is not None and not _pin_matches(principal, principal_pin):
+        if principal is not None and not _check_pin(path, principal, principal_pin):
             raise OwnerLocalAccountError("principal_pin_required", 403)
         account = {
             "id": _unique_account_id(
@@ -447,7 +485,7 @@ def switch_account(state_path, account_id, pin) -> dict:
     with _locked(path):
         state = _load_state(path)
         account = _find(state, account_id)
-        if not _pin_matches(account, pin):
+        if not _check_pin(path, account, pin):
             raise OwnerLocalAccountError("invalid_pin", 401)
         state["activeAccountId"] = account["id"]
         _store_state(path, state)
@@ -468,8 +506,8 @@ def remove_account(state_path, account_id, pin) -> dict:
         if account["role"] == _ROLE_PRINCIPAL:
             raise OwnerLocalAccountError("principal_protected", 403)
         principal = _principal(state)
-        if not _pin_matches(account, pin) and not (
-            principal is not None and _pin_matches(principal, pin)
+        if not _check_pin(path, account, pin) and not (
+            principal is not None and _check_pin(path, principal, pin)
         ):
             raise OwnerLocalAccountError("invalid_pin", 401)
         removed = _public(account, state["activeAccountId"])
@@ -490,4 +528,4 @@ def verify_account_pin(state_path, account_id, pin) -> bool:
         account = _find(state, account_id)
     except OwnerLocalAccountError:
         return False
-    return _pin_matches(account, pin)
+    return _check_pin(path, account, pin)

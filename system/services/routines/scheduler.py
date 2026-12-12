@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Owner routines scheduler: run-due, sem barreiras.
+
+State lives in ``<state-dir>/routines/routines.json``::
+
+    {"schema": "ordax.routines/1", "routines": [
+      {"id": "backup-diario", "enabled": true,
+       "intervalSeconds": 86400, "nextRunAt": 1765500000,
+       "command": ["/bin/sh", "-c", "..."], "timeoutSeconds": 300}]}
+
+``intervalSeconds: null`` is a one-shot: it runs once and disables itself.
+The supervisor calls ``run-due`` about once a minute; a lock file keeps
+overlapping calls from double-running, each command is bounded by its
+timeout, output tails land in ``routines/history.jsonl`` (trimmed), and
+the state file is rewritten atomically (0600) after every run so a power
+cut never loses the schedule or replays a finished one-shot silently --
+``lastRunAt``/``lastExitCode`` are recorded before ``nextRunAt`` moves.
+No account, no grant, no catalog authority: the owner's file is the law.
+Failure is named in the receipt, never faked as success.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+
+SCHEMA = "ordax.routines/1"
+MAX_ROUTINES = 128
+MAX_HISTORY_LINES = 200
+OUTPUT_TAIL = 4096
+
+
+class RoutineError(ValueError):
+    pass
+
+
+def _validate(routine):
+    if not isinstance(routine, dict):
+        raise RoutineError("routine-not-object")
+    rid = routine.get("id")
+    if not isinstance(rid, str) or not rid.strip() or len(rid) > 80 or "\0" in rid:
+        raise RoutineError("routine-id-invalid")
+    command = routine.get("command")
+    if (not isinstance(command, list) or not command or len(command) > 64
+            or any(not isinstance(part, str) or not part or "\0" in part for part in command)):
+        raise RoutineError(f"routine-command-invalid:{rid}")
+    interval = routine.get("intervalSeconds")
+    if interval is not None and (not isinstance(interval, int) or isinstance(interval, bool)
+                                 or interval < 60 or interval > 31_536_000):
+        raise RoutineError(f"routine-interval-invalid:{rid}")
+    next_run = routine.get("nextRunAt")
+    if not isinstance(next_run, (int, float)) or isinstance(next_run, bool) or next_run < 0:
+        raise RoutineError(f"routine-next-run-invalid:{rid}")
+    timeout = routine.get("timeoutSeconds", 300)
+    if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1 or timeout > 3600:
+        raise RoutineError(f"routine-timeout-invalid:{rid}")
+    return {
+        "id": rid.strip(),
+        "enabled": routine.get("enabled", True) is True,
+        "intervalSeconds": interval,
+        "nextRunAt": int(next_run),
+        "command": list(command),
+        "timeoutSeconds": timeout,
+        "lastRunAt": routine.get("lastRunAt"),
+        "lastExitCode": routine.get("lastExitCode"),
+    }
+
+
+def load_routines(path):
+    if not os.path.exists(path):
+        return []
+    with open(path, "r", encoding="utf-8") as handle:
+        payload = json.load(handle)
+    if not isinstance(payload, dict) or payload.get("schema") != SCHEMA:
+        raise RoutineError("routines-schema-invalid")
+    routines = payload.get("routines")
+    if not isinstance(routines, list) or len(routines) > MAX_ROUTINES:
+        raise RoutineError("routines-list-invalid")
+    validated = [_validate(item) for item in routines]
+    ids = [item["id"] for item in validated]
+    if len(set(ids)) != len(ids):
+        raise RoutineError("routine-id-duplicated")
+    return validated
+
+
+def save_routines(path, routines):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump({"schema": SCHEMA, "routines": routines}, handle,
+                  ensure_ascii=False, indent=1)
+        handle.write("\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def _append_history(path, receipt):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    lines = []
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    lines.append(json.dumps(receipt, ensure_ascii=False))
+    tmp = f"{path}.tmp.{os.getpid()}"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines[-MAX_HISTORY_LINES:]) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def run_due(state_dir, *, now=None, runner=None):
+    """Run every due routine once. Returns the list of receipts."""
+    now = int(time.time()) if now is None else int(now)
+    runner = runner or subprocess.run
+    routines_dir = os.path.join(state_dir, "routines")
+    path = os.path.join(routines_dir, "routines.json")
+    if not os.path.exists(path):
+        return []
+    os.makedirs(routines_dir, exist_ok=True)
+    lock_path = os.path.join(routines_dir, "run-due.lock")
+    try:
+        lock_fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        # A stale lock (crashed runner) must not silence routines forever.
+        try:
+            stale = now - int(os.path.getmtime(lock_path)) > 3900
+        except OSError:
+            stale = False
+        if not stale:
+            return [{"id": None, "skipped": "already-running"}]
+        os.unlink(lock_path)
+        lock_fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    receipts = []
+    try:
+        os.write(lock_fd, f"{os.getpid()}\n".encode())
+        routines = load_routines(path)
+        for routine in routines:
+            if not routine["enabled"] or routine["nextRunAt"] > now:
+                continue
+            receipt = {"id": routine["id"], "startedAt": now}
+            try:
+                completed = runner(
+                    routine["command"], capture_output=True, text=True,
+                    timeout=routine["timeoutSeconds"], check=False)
+                receipt["exitCode"] = completed.returncode
+                receipt["stdoutTail"] = (completed.stdout or "")[-OUTPUT_TAIL:]
+                receipt["stderrTail"] = (completed.stderr or "")[-OUTPUT_TAIL:]
+            except subprocess.TimeoutExpired:
+                receipt["exitCode"] = None
+                receipt["error"] = "timeout"
+            except OSError as exc:
+                receipt["exitCode"] = None
+                receipt["error"] = f"spawn-failed:{exc.errno or exc.__class__.__name__}"
+            routine["lastRunAt"] = now
+            routine["lastExitCode"] = receipt["exitCode"]
+            if routine["intervalSeconds"] is None:
+                routine["enabled"] = False
+            else:
+                # Skip missed periods instead of bursting catch-up runs.
+                nxt = routine["nextRunAt"] + routine["intervalSeconds"]
+                while nxt <= now:
+                    nxt += routine["intervalSeconds"]
+                routine["nextRunAt"] = nxt
+            save_routines(path, routines)
+            _append_history(os.path.join(routines_dir, "history.jsonl"), receipt)
+            receipts.append(receipt)
+        return receipts
+    finally:
+        os.close(lock_fd)
+        try:
+            os.unlink(lock_path)
+        except OSError:
+            pass
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="ordax-routines")
+    sub = parser.add_subparsers(dest="action", required=True)
+    run = sub.add_parser("run-due")
+    run.add_argument("--state-dir", required=True)
+    run.add_argument("--now", type=int, default=None)
+    listing = sub.add_parser("list")
+    listing.add_argument("--state-dir", required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "run-due":
+            receipts = run_due(args.state_dir, now=args.now)
+            print(json.dumps({"schema": "ordax.routines-run/1", "ran": receipts},
+                             ensure_ascii=False))
+        else:
+            path = os.path.join(args.state_dir, "routines", "routines.json")
+            print(json.dumps({"schema": SCHEMA, "routines": load_routines(path)},
+                             ensure_ascii=False))
+    except (RoutineError, OSError, json.JSONDecodeError) as exc:
+        print(json.dumps({"schema": "ordax.routines-run/1", "ran": [],
+                          "error": str(exc)}), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

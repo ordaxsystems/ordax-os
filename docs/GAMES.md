@@ -1,0 +1,42 @@
+# Jogos no OrdaX (sem barreiras, sem promessa falsa)
+
+## O que já entra na imagem
+
+- **Gamepad**: kernel `xpad` (Xbox, com rumble), `hid_playstation`,
+  `hid_nintendo`, `hid_steam`, `hid_sony`, `hid_microsoft`, interface
+  `joydev`, `uinput`/`uhid` (controle virtual/remap, estilo Steam Input)
+  e `fuse` (AppImage/pressure-vessel). Módulos fail-soft no coldplug.
+- **Vulkan/Mesa**: Mesa ANV (Intel), RADV (AMD) e lavapipe (software),
+  `vulkan-loader` + `vulkan-tools` (`vulkaninfo` para provar no device),
+  SDL2 Wayland e `libevdev` para jogo nativo. NVIDIA Vulkan (NVK) não tem
+  símbolo no Buildroot 2026.08 pinado — NVIDIA segue OpenGL/nouveau.
+- **Captura gameplay**: screenshot pelo `grim` (MCP/UI) e encode pelo
+  GStreamer já presente (`pipewire` + plugins wayland/VA/VPX/Matroska).
+  Não há `wf-recorder`/`obs`/`xdg-desktop-portal` no Buildroot pinado;
+  gravação de tela contínua é caminho futuro (vendorizar wf-recorder na
+  mesma receita do grim), não promessa atual.
+
+## Steam / Wine / Proton — caminho honesto
+
+Steam é userspace proprietário **glibc + 32-bit**; o runtime OrdaX é
+**musl x86_64 sem package manager**. Portanto Steam/Proton **não são
+assados na imagem** e nenhum símbolo inventado finge isso:
+
+- O Wine do Buildroot pinado só builda para alvo **i386**
+  (`depends on BR2_i386`) — inutilizável neste runtime.
+- O candidato canônico é o Wine 11.0 WoW64 pinado em
+  `bootstrap/windows-compat-runtime/` — **fonte pinada, ainda não
+  buildado nem ativável** (ver `docs/WINDOWS-COMPAT-RUNTIME.md`).
+- Caminho do dono hoje: instalar o runtime de jogo como **app local**
+  (checkout/caminho/URL `.zip`/`.tar.gz`, `verified:false`, em
+  `state/`) pela loja owner — nada bloqueia, mas glibc/32-bit precisa
+  vir dentro do pacote do dono (ex.: pressure-vessel/Steam Runtime
+  extraído), porque a imagem não fornece.
+- Próximo passo real para Proton jogável: buildar o Wine WoW64 pinado
+  contra o substrate musl (gate já documentado) ou um runtime glibc
+  side-by-side em `state/`; até lá, jogo nativo Linux (SDL2/Vulkan) é o
+  caminho suportado e gamepad/Vulkan/captura acima já servem a ele.
+
+Prova física (gamepad pareado, `vulkaninfo`, FPS) continua pendente de
+hardware; matriz marca `gamepad`/`vulkan` como `pending` e
+`steam-proton-gaming` como não-reivindicado.

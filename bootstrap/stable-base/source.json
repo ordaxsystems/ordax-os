@@ -40,7 +40,15 @@
       "uvcvideo",
       "amdgpu",
       "radeon",
-      "nouveau"
+      "nouveau",
+      "joydev",
+      "xpad",
+      "hid_playstation",
+      "hid_nintendo",
+      "hid_steam",
+      "uinput",
+      "uhid",
+      "fuse"
     ],
     "selected_with_dependencies": true,
     "coldplug_entrypoints": [
@@ -71,7 +79,15 @@
       "uvcvideo",
       "amdgpu",
       "radeon",
-      "nouveau"
+      "nouveau",
+      "joydev",
+      "xpad",
+      "hid_playstation",
+      "hid_nintendo",
+      "hid_steam",
+      "uinput",
+      "uhid",
+      "fuse"
     ]
   },
   "rootfs": {

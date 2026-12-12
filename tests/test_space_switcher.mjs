@@ -84,7 +84,7 @@ test("Native shell uses real ports; canonical Web preserves the Spaces interface
   assert.match(shell, /data-space-switcher-slot/);
   for (const composition of [native]) {
     assert.match(composition, /mountSpaceSwitcherControls\(/);
-    assert.match(composition, /spaceSwitcherControls\.destroy\(\)/);
+    assert.match(composition, /spaceSwitcherControls\?\.destroy\(\)/);
     assert.match(composition, /identitySession,\s*spaces,/);
     assert.match(composition, /appActivation,\s*surface,/);
   }

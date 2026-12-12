@@ -173,6 +173,21 @@ persistent_agent_pid_matches() {
     return 1
 }
 
+# Optional agents are fail-soft and must not tax every boot with a fixed
+# one-second sleep each (four of them = 4 s before graphics). Poll the
+# agent's own running check every 50 ms and return as soon as it proves
+# itself; the worst case is the same bounded ~1 s as before.
+wait_agent_running() {
+    check_function=$1
+    attempts=0
+    while [ "$attempts" -lt 20 ]; do
+        "$check_function" && return 0
+        /bin/busybox sleep 0.05
+        attempts=$((attempts + 1))
+    done
+    "$check_function"
+}
+
 base_telemetry_agent_running() {
     pid=""
     [ -s "$BASE_TELEMETRY_PID_FILE" ] && IFS= read -r pid <"$BASE_TELEMETRY_PID_FILE" || true
@@ -194,15 +209,27 @@ ensure_base_telemetry_agent() {
         base_agent_changed=0
     fi
 
-    temporary=$BASE_TELEMETRY_AGENT.tmp.$$
-    cp "$BASE_TELEMETRY_SOURCE" "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
-    chmod 700 "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
-    /bin/busybox mv -f "$temporary" "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+    # Unchanged agent/config are not recopied: rewriting ~125 KiB of
+    # agents to the USB on every boot is pure wear and latency. The cmp
+    # above already proved byte identity; only the mode is re-asserted.
+    if [ "$base_agent_changed" -eq 1 ]; then
+        temporary=$BASE_TELEMETRY_AGENT.tmp.$$
+        cp "$BASE_TELEMETRY_SOURCE" "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+        chmod 700 "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+        /bin/busybox mv -f "$temporary" "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+    else
+        chmod 700 "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+    fi
 
-    temporary=$BASE_TELEMETRY_CONFIG.tmp
-    cp "$BASE_TELEMETRY_CONFIG_SOURCE" "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
-    chmod 600 "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
-    /bin/busybox mv -f "$temporary" "$BASE_TELEMETRY_CONFIG" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+    if [ ! -f "$BASE_TELEMETRY_CONFIG" ] ||
+       ! /bin/busybox cmp "$BASE_TELEMETRY_CONFIG_SOURCE" "$BASE_TELEMETRY_CONFIG" >/dev/null 2>&1; then
+        temporary=$BASE_TELEMETRY_CONFIG.tmp
+        cp "$BASE_TELEMETRY_CONFIG_SOURCE" "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+        chmod 600 "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+        /bin/busybox mv -f "$temporary" "$BASE_TELEMETRY_CONFIG" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+    else
+        chmod 600 "$BASE_TELEMETRY_CONFIG" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+    fi
 
     if [ "$base_agent_changed" -eq 1 ] && base_telemetry_agent_running; then
         pid=""
@@ -223,8 +250,7 @@ ensure_base_telemetry_agent() {
         ORDAX_SOURCE_SHA="$SOURCE_SHA" \
             "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 </dev/null &
     fi
-    /bin/busybox sleep 1
-    base_telemetry_agent_running || {
+    wait_agent_running base_telemetry_agent_running || {
         echo "ordax-surface: base telemetry agent did not remain running" >>"$BASE_TELEMETRY_LOG"
         return 1
     }
@@ -269,10 +295,14 @@ ensure_base_update_agent() {
         owner_changed=0
     fi
 
-    temporary=$BASE_UPDATE_AGENT.tmp.$$
-    cp "$BASE_UPDATE_SOURCE" "$temporary" >>"$BASE_UPDATE_LOG" 2>&1 || return 1
-    chmod 700 "$temporary" >>"$BASE_UPDATE_LOG" 2>&1 || return 1
-    /bin/busybox mv -f "$temporary" "$BASE_UPDATE_AGENT" >>"$BASE_UPDATE_LOG" 2>&1 || return 1
+    if [ "$owner_changed" -eq 1 ]; then
+        temporary=$BASE_UPDATE_AGENT.tmp.$$
+        cp "$BASE_UPDATE_SOURCE" "$temporary" >>"$BASE_UPDATE_LOG" 2>&1 || return 1
+        chmod 700 "$temporary" >>"$BASE_UPDATE_LOG" 2>&1 || return 1
+        /bin/busybox mv -f "$temporary" "$BASE_UPDATE_AGENT" >>"$BASE_UPDATE_LOG" 2>&1 || return 1
+    else
+        chmod 700 "$BASE_UPDATE_AGENT" >>"$BASE_UPDATE_LOG" 2>&1 || return 1
+    fi
 
     if [ "$owner_changed" -eq 1 ] && base_update_agent_running; then
         pid=""
@@ -300,8 +330,7 @@ ensure_base_update_agent() {
     owner_pid=$!
     printf '%s\n' "$owner_pid" >"$BASE_UPDATE_PID_FILE"
     chmod 600 "$BASE_UPDATE_PID_FILE" >/dev/null 2>&1 || true
-    /bin/busybox sleep 1
-    base_update_agent_running || {
+    wait_agent_running base_update_agent_running || {
         echo "ordax-surface: base update owner did not remain running" >>"$BASE_UPDATE_LOG"
         rm -f "$BASE_UPDATE_PID_FILE"
         return 1
@@ -337,10 +366,14 @@ ensure_mcp_agent() {
     if [ -f "$MCP_AGENT" ] && /bin/busybox cmp "$MCP_AGENT_SOURCE" "$MCP_AGENT" >/dev/null 2>&1; then
         changed=0
     fi
-    temporary=$MCP_AGENT.tmp.$$
-    cp "$MCP_AGENT_SOURCE" "$temporary" >>"$MCP_AGENT_LOG" 2>&1 || return 1
-    chmod 700 "$temporary" >>"$MCP_AGENT_LOG" 2>&1 || return 1
-    /bin/busybox mv -f "$temporary" "$MCP_AGENT" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+    if [ "$changed" -eq 1 ]; then
+        temporary=$MCP_AGENT.tmp.$$
+        cp "$MCP_AGENT_SOURCE" "$temporary" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+        chmod 700 "$temporary" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+        /bin/busybox mv -f "$temporary" "$MCP_AGENT" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+    else
+        chmod 700 "$MCP_AGENT" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+    fi
     if [ "$changed" -eq 1 ] && mcp_agent_running; then
         pid=""
         IFS= read -r pid <"$MCP_AGENT_PID_FILE" || true
@@ -366,8 +399,7 @@ ensure_mcp_agent() {
             /usr/bin/python3 /ordax/state/ordax/mcp/agent.py >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
     fi
     echo $! >"$MCP_AGENT_PID_FILE"
-    /bin/busybox sleep 1
-    mcp_agent_running || {
+    wait_agent_running mcp_agent_running || {
         echo "ordax-surface: stick MCP agent did not remain running" >>"$MCP_AGENT_LOG"
         return 1
     }
@@ -396,10 +428,14 @@ ensure_rescue_agent() {
         rescue_agent_changed=0
     fi
 
-    temporary=$RESCUE_AGENT.tmp.$$
-    cp "$RESCUE_SOURCE" "$temporary" >>"$RESCUE_LOG" 2>&1 || return 1
-    chmod 700 "$temporary" >>"$RESCUE_LOG" 2>&1 || return 1
-    /bin/busybox mv -f "$temporary" "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 || return 1
+    if [ "$rescue_agent_changed" -eq 1 ]; then
+        temporary=$RESCUE_AGENT.tmp.$$
+        cp "$RESCUE_SOURCE" "$temporary" >>"$RESCUE_LOG" 2>&1 || return 1
+        chmod 700 "$temporary" >>"$RESCUE_LOG" 2>&1 || return 1
+        /bin/busybox mv -f "$temporary" "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 || return 1
+    else
+        chmod 700 "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 || return 1
+    fi
 
     if [ "$rescue_agent_changed" -eq 1 ] && rescue_agent_running; then
         pid=""
@@ -416,8 +452,7 @@ ensure_rescue_agent() {
     else
         "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 </dev/null &
     fi
-    /bin/busybox sleep 1
-    rescue_agent_running || {
+    wait_agent_running rescue_agent_running || {
         echo "ordax-surface: rescue agent did not remain running" >>"$RESCUE_LOG"
         return 1
     }
@@ -1486,13 +1521,16 @@ prepare_power_broker() {
 # readiness window expires. Its former 10s bound caused false cold-boot
 # failures under QEMU TCG despite the Guardian's 90s Surface health budget.
 wait_for_native_server() {
-    remaining=${1:-30}
+    # Argument is seconds; poll in 100 ms steps so a server that is ready
+    # is not held back up to a full extra second by sleep granularity
+    # (same pattern as start_network_broker).
+    remaining=$((${1:-30} * 10))
     while [ "$remaining" -gt 0 ]; do
         [ -n "$HTTP_PID" ] && kill -0 "$HTTP_PID" >/dev/null 2>&1 || return 1
         if /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 -c 'import socket; s=socket.create_connection(("127.0.0.1", 8765), 0.5); s.close()' >>"$HTTP_LOG" 2>&1; then
             return 0
         fi
-        /bin/busybox sleep 1
+        /bin/busybox sleep 0.1
         remaining=$((remaining - 1))
     done
     return 1

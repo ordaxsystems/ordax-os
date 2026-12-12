@@ -115,6 +115,13 @@ from owner_state_backup import (
     restore_owner_state,
     suggested_backup_name,
 )
+from owner_notes_tasks import OwnerNotesError, handle_owner_notes_action, list_notes_tasks
+from owner_calendar_contacts import (
+    OwnerCalendarContactsError,
+    apply_action as apply_calendar_contacts_action,
+)
+from owner_apps import OwnerApps, OwnerAppsError
+from owner_devtools import OwnerDevtoolsError, dispatch_owner_devtools
 from secure_boot_status import secure_boot_status
 from owner_devices import installer_plan, owner_devices, print_text
 from owner_media_share import (
@@ -153,6 +160,9 @@ from owner_local_accounts import (
     switch_account as owner_switch_account,
 )
 from owner_notifications import OwnerNotificationError, OwnerNotificationStore
+from voice_conversation import VoiceError, voice_conversation
+from owner_voice import status as voice_status, speak as voice_speak, transcribe as voice_transcribe
+from owner_routines import load as routines_load, upsert as routines_upsert, delete as routines_delete, run_due as routines_run_due
 
 SESSION_PATH = "/__ordax/native/session"
 POWER_PATH = "/__ordax/native/power"
@@ -235,6 +245,11 @@ STORE_LOCAL_UNINSTALL_PATH = "/__ordax/native/store-local-uninstall"
 OWNER_BACKUP_PATH = "/__ordax/native/owner-backup"
 SYSTEM_CLIPBOARD_PATH = "/__ordax/native/clipboard"
 TERMINAL_PATH = "/__ordax/native/terminal"
+DEVTOOLS_PATH = "/__ordax/native/devtools"
+MAX_DEVTOOLS_BODY = 2 * 1024 * 1024
+VOICE_CONVERSATION_PATH = "/__ordax/native/voice-conversation"
+OWNER_VOICE_PATH = "/__ordax/native/voice"
+OWNER_ROUTINES_PATH = "/__ordax/native/routines"
 SECURE_BOOT_PATH = "/__ordax/native/secure-boot"
 OWNER_DEVICES_PATH = "/__ordax/native/owner-devices"
 OWNER_PRINTER_PATH = "/__ordax/native/owner-printer"
@@ -248,6 +263,38 @@ OWNER_DNS_PATH = "/__ordax/native/owner-dns"
 OWNER_WIREGUARD_PATH = "/__ordax/native/owner-wireguard"
 OWNER_LOCAL_ACCOUNTS_PATH = "/__ordax/native/owner-local-accounts"
 OWNER_NOTIFICATIONS_PATH = "/__ordax/native/owner-notifications"
+CALENDAR_CONTACTS_PATH = "/__ordax/native/calendar-contacts"
+OWNER_NOTES_PATH = "/__ordax/native/owner-notes"
+MAX_OWNER_NOTES_BODY = 512 * 1024
+OWNER_APPS_PATH = "/__ordax/native/owner-apps"
+OWNER_APPS_FILE_PATH = "/__ordax/native/owner-apps-file"
+# Essential security, no product barrier: while the owner has locked the
+# local session, sensitive owner APIs are closed (423). Unlocked (or no
+# credential configured, the default owner-direct boot) they stay direct,
+# with no password/token ceremony added. Unlock, health, static assets,
+# network status and lock-screen basics are deliberately not in these sets.
+# Endpoints added after this guard (notes/calendar/apps/devtools/voice/
+# routines) are listed too, so the lock does not leak through them.
+LOCKED_SENSITIVE_GET_PATHS = frozenset({
+    MEMORY_PATH, DIAGNOSTIC_JOURNAL_PATH, STORE_LOCAL_APPS_PATH,
+    SYSTEM_CLIPBOARD_PATH, OWNER_DEVICES_PATH, OWNER_MEDIA_PATH,
+    BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH,
+    OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH,
+    NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH,
+    CALENDAR_CONTACTS_PATH, OWNER_NOTES_PATH, OWNER_APPS_FILE_PATH,
+})
+LOCKED_SENSITIVE_POST_PATHS = frozenset({
+    UPDATE_CHECK_PATH, PRODUCT_CONNECTOR_SETTINGS_PATH,
+    STORE_LOCAL_INSTALL_PATH, STORE_LOCAL_UNINSTALL_PATH, STORE_LIFECYCLE_PATH,
+    OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH,
+    OWNER_PRINTER_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH,
+    BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH,
+    OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH,
+    PROFILE_ACTIVATION_COMMAND_PATH, DISPLAY_OUTPUTS_PATH,
+    AUDIO_OUTPUTS_PATH, DEVTOOLS_PATH, OWNER_NOTES_PATH,
+    CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH,
+    OWNER_VOICE_PATH, OWNER_ROUTINES_PATH,
+})
 # Owner subject derives from the seeded stick key hash, never the raw key.
 # Host-side path first, then the same file seen from the runtime chroot.
 OWNER_MCP_KEY_FILES = ("/state/ordax/mcp/key", "/ordax/state/ordax/mcp/key")
@@ -593,6 +640,14 @@ def _owner_media_action(server, payload) -> dict:
             target = Path(directory)
         else:
             raise OwnerMediaError("lan-share-directory-outside-state", 403)
+        # Never share a tree containing owner secrets, even by accident:
+        # state root / ordax dir hold mcp key, Wi-Fi, backups, WireGuard.
+        resolved = target.resolve()
+        for sensitive in ("ordax/mcp", "ordax/backups", "ordax/wireguard",
+                          "ordax/network", "network"):
+            secret_dir = (state_root / sensitive).resolve()
+            if resolved == secret_dir or secret_dir.is_relative_to(resolved):
+                raise OwnerMediaError("lan-share-directory-contains-secrets", 403)
         share = LanShare(target)
         server.owner_lan_share = share
         return share.start()
@@ -781,18 +836,32 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
     for entry in source_dir.rglob("*"):
         if entry.is_symlink():
             raise LocalInstallError("local-install-source-contains-symlink")
-        if entry.is_file():
-            total += entry.stat().st_size
-            if total > MAX_LOCAL_INSTALL_BYTES:
-                raise LocalInstallError("local-install-source-too-large", 413)
+        if entry.is_dir():
+            continue
+        if not entry.is_file():
+            # FIFO/socket/device would hang copytree as root.
+            raise LocalInstallError("local-install-source-special-file")
+        total += entry.stat().st_size
+        if total > MAX_LOCAL_INSTALL_BYTES:
+            raise LocalInstallError("local-install-source-too-large", 413)
     destination_root = Path(install_root) / "local"
-    destination_root.mkdir(parents=True, exist_ok=True)
+    if destination_root.is_symlink():
+        raise LocalInstallError("local-install-root-symlink", 403)
+    destination_root.mkdir(parents=True, exist_ok=True, mode=0o700)
     destination = destination_root / app_id
-    staging = destination_root / f".{app_id}.tmp.{os.getpid()}.{threading.get_ident()}"
+    staging = destination_root / f".{app_id}.tmp.{secrets.token_hex(8)}"
     import shutil
 
     try:
         shutil.copytree(source_dir, staging)
+        # Never preserve setuid/setgid/sticky or group/other access from
+        # an owner-supplied tree into the component slot.
+        for entry in [staging, *staging.rglob("*")]:
+            if entry.is_dir():
+                os.chmod(entry, 0o700)
+            elif entry.is_file():
+                executable = bool(entry.stat().st_mode & 0o100)
+                os.chmod(entry, 0o700 if executable else 0o600)
         receipt = {
             "schema": "ordax.store-local-install/1",
             "appId": app_id,
@@ -805,7 +874,7 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
             json.dumps(receipt, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
-        previous = destination_root / f".{app_id}.previous.{os.getpid()}"
+        previous = destination_root / f".{app_id}.previous.{secrets.token_hex(8)}"
         if destination.exists():
             os.replace(destination, previous)
         try:
@@ -838,8 +907,8 @@ def persistent_telemetry_device_id() -> str:
     device_id = f"ordax-{secrets.token_hex(16)}"
     directory = os.path.dirname(TELEMETRY_DEVICE_ID_FILE)
     os.makedirs(directory, mode=0o700, exist_ok=True)
-    temporary = f"{TELEMETRY_DEVICE_ID_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
-    with open(temporary, "w", encoding="utf-8") as handle:
+    temporary = f"{TELEMETRY_DEVICE_ID_FILE}.tmp.{secrets.token_hex(8)}"
+    with open(temporary, "x", encoding="utf-8") as handle:
         handle.write(device_id)
         handle.write("\n")
         handle.flush()
@@ -1415,8 +1484,8 @@ def record_client_diagnostic(payload: dict) -> None:
         "source": payload["source"],
         "observedEpoch": max(0, int(time.time())),
     }
-    temporary = f"{CLIENT_DIAGNOSTIC_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
-    with open(temporary, "w", encoding="utf-8") as handle:
+    temporary = f"{CLIENT_DIAGNOSTIC_FILE}.tmp.{secrets.token_hex(8)}"
+    with open(temporary, "x", encoding="utf-8") as handle:
         os.fchmod(handle.fileno(), 0o600)
         json.dump(record, handle, separators=(",", ":"), sort_keys=True, allow_nan=False)
         handle.write("\n")
@@ -1571,9 +1640,9 @@ def write_keyboard_layout_id(layout_id: str) -> None:
         raise ValueError("invalid keyboard layout id")
     directory = os.path.dirname(KEYBOARD_LAYOUT_FILE)
     os.makedirs(directory, mode=0o700, exist_ok=True)
-    temporary = f"{KEYBOARD_LAYOUT_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+    temporary = f"{KEYBOARD_LAYOUT_FILE}.tmp.{secrets.token_hex(8)}"
     try:
-        with open(temporary, "w", encoding="utf-8") as handle:
+        with open(temporary, "x", encoding="utf-8") as handle:
             os.fchmod(handle.fileno(), 0o600)
             handle.write(layout_id)
             handle.write("\n")
@@ -1690,7 +1759,7 @@ def write_first_run_cursor(value: dict) -> None:
             raise ValueError("cannot checkpoint a completed first-run")
         if os.path.islink(FIRST_RUN_CURSOR_FILE):
             raise ValueError("first-run cursor cannot be a symlink")
-        temporary = f"{FIRST_RUN_CURSOR_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+        temporary = f"{FIRST_RUN_CURSOR_FILE}.tmp.{secrets.token_hex(8)}"
         try:
             with open(temporary, "x", encoding="utf-8") as handle:
                 os.fchmod(handle.fileno(), 0o600)
@@ -1781,7 +1850,7 @@ def write_first_run_state(state_value: dict) -> None:
                     return
                 raise ValueError("completed first-run receipt cannot be overwritten")
 
-        temporary = f"{FIRST_RUN_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+        temporary = f"{FIRST_RUN_FILE}.tmp.{secrets.token_hex(8)}"
         try:
             with open(temporary, "x", encoding="utf-8") as handle:
                 os.fchmod(handle.fileno(), 0o600)
@@ -1839,7 +1908,7 @@ def write_device_profile(profile: dict) -> None:
         raise ValueError("invalid device profile")
     directory = os.path.dirname(DEVICE_PROFILE_FILE)
     os.makedirs(directory, mode=0o700, exist_ok=True)
-    temporary = f"{DEVICE_PROFILE_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+    temporary = f"{DEVICE_PROFILE_FILE}.tmp.{secrets.token_hex(8)}"
     try:
         flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
         if hasattr(os, "O_NOFOLLOW"):
@@ -2061,7 +2130,7 @@ def remove_local_session_credential() -> None:
 
 def local_session_snapshot(server) -> dict:
     # Missing or corrupt file bytes must not revoke an already active lock.
-    locked = bool(server.local_session_locked)
+    locked = bool(getattr(server, "local_session_locked", False))
     credential_configured = locked or local_session_credential_present()
     return {
         "schema": "ordax.local-session/1",
@@ -2104,7 +2173,7 @@ def write_component_state_payload(payload: str | None) -> None:
         except FileNotFoundError:
             return
     else:
-        temporary = f"{COMPONENT_STATE_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+        temporary = f"{COMPONENT_STATE_FILE}.tmp.{secrets.token_hex(8)}"
         try:
             descriptor = os.open(
                 temporary,
@@ -2166,9 +2235,9 @@ def write_sync_state_payload(payload: str | None) -> None:
         except FileNotFoundError:
             return
     else:
-        temporary = f"{SYNC_STATE_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+        temporary = f"{SYNC_STATE_FILE}.tmp.{secrets.token_hex(8)}"
         try:
-            with open(temporary, "w", encoding="utf-8") as handle:
+            with open(temporary, "x", encoding="utf-8") as handle:
                 handle.write(payload)
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -2232,9 +2301,9 @@ def write_sync_checkpoint(value: dict | None) -> None:
         except FileNotFoundError:
             return
     else:
-        temporary = f"{SYNC_CHECKPOINT_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+        temporary = f"{SYNC_CHECKPOINT_FILE}.tmp.{secrets.token_hex(8)}"
         try:
-            with open(temporary, "w", encoding="utf-8") as handle:
+            with open(temporary, "x", encoding="utf-8") as handle:
                 os.fchmod(handle.fileno(), 0o600)
                 json.dump(value, handle, separators=(",", ":"), sort_keys=True, allow_nan=False)
                 handle.write("\n")
@@ -2292,7 +2361,7 @@ def write_diagnostic_journal_payload(payload: str | None) -> None:
     else:
         encoded = payload.encode("utf-8")
         temporary = (
-            f"{DIAGNOSTIC_JOURNAL_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+            f"{DIAGNOSTIC_JOURNAL_FILE}.tmp.{secrets.token_hex(8)}"
         )
         descriptor = None
         try:
@@ -3100,8 +3169,8 @@ def queue_network_broker_request(
         ])
     payload = ("\n".join(lines) + "\n").encode("ascii")
     request_dir = os.path.dirname(paths["request"])
-    temporary = f'{paths["request"]}.tmp.{os.getpid()}.{threading.get_ident()}'
-    with open(temporary, "wb") as handle:
+    temporary = f'{paths["request"]}.tmp.{secrets.token_hex(8)}'
+    with open(temporary, "xb") as handle:
         os.fchmod(handle.fileno(), 0o600)
         handle.write(payload)
         handle.flush()
@@ -4396,7 +4465,7 @@ def record_surface_heartbeat(source_sha: str) -> None:
         raise ValueError("invalid Surface heartbeat SHA")
     directory = os.path.dirname(SURFACE_HEARTBEAT_FILE)
     os.makedirs(directory, mode=0o700, exist_ok=True)
-    temporary = f"{SURFACE_HEARTBEAT_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
+    temporary = f"{SURFACE_HEARTBEAT_FILE}.tmp.{secrets.token_hex(8)}"
     boot_id = read_small_text(BOOT_ID_FILE, 128)
     if len(boot_id) != 32 or any(
         character not in "0123456789abcdef" for character in boot_id
@@ -4408,7 +4477,7 @@ def record_surface_heartbeat(source_sha: str) -> None:
         "observedEpoch": max(0, int(time.time())),
     }
     try:
-        with open(temporary, "w", encoding="utf-8") as handle:
+        with open(temporary, "x", encoding="utf-8") as handle:
             json.dump(payload, handle, separators=(",", ":"), sort_keys=True)
             handle.write("\n")
             handle.flush()
@@ -4424,8 +4493,8 @@ def record_surface_heartbeat(source_sha: str) -> None:
 def record_surface_health(source_sha: str) -> None:
     directory = os.path.dirname(HEALTH_STATE_FILE)
     os.makedirs(directory, exist_ok=True)
-    temporary = f"{HEALTH_STATE_FILE}.tmp.{os.getpid()}.{threading.get_ident()}"
-    with open(temporary, "w", encoding="utf-8") as handle:
+    temporary = f"{HEALTH_STATE_FILE}.tmp.{secrets.token_hex(8)}"
+    with open(temporary, "x", encoding="utf-8") as handle:
         handle.write(source_sha)
         handle.write("\n")
         handle.flush()
@@ -4642,6 +4711,39 @@ class NativeHostServer(ThreadingHTTPServer):
 
 class NativeHostHandler(SimpleHTTPRequestHandler):
     server_version = "OrdaXNativeHost/1"
+    # The Surface module graph is ~500 files / ~4 MiB fetched from this
+    # loopback server on every boot (no-store, tmpfs cache). HTTP/1.0
+    # paid a fresh TCP connection + handler thread per module. Keep-alive
+    # alone is a trap here: Nagle + delayed ACK on many small loopback
+    # writes made it ~3x SLOWER in measurement; HTTP/1.1 + TCP_NODELAY
+    # together measured ~2.8x faster than HTTP/1.0 for the full graph.
+    # Never enable one without the other. All responses carry an
+    # explicit Content-Length (304 has no body by definition), and
+    # non-GET/HEAD requests still close: an unread request body must
+    # never be reparsed as the next request on a reused connection.
+    protocol_version = "HTTP/1.1"
+
+    def setup(self) -> None:
+        super().setup()
+        try:
+            self.connection.setsockopt(
+                socket.IPPROTO_TCP, socket.TCP_NODELAY, 1
+            )
+        except OSError:
+            pass
+
+    def list_directory(self, path):  # noqa: N802 - stdlib override name
+        # Static root is Surface assets, never a browsable listing.
+        self._empty(404)
+        return None
+
+    def _method_not_allowed(self) -> None:
+        self._empty(405)
+
+    do_PUT = _method_not_allowed
+    do_DELETE = _method_not_allowed
+    do_PATCH = _method_not_allowed
+    do_TRACE = _method_not_allowed
 
     def guess_type(self, path: str) -> str:
         # ES module MIME must not depend on Alpine/Python's optional mime.types.
@@ -4653,6 +4755,14 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
     def parse_request(self) -> bool:
         if not super().parse_request():
             return False
+        try:
+            request_body_bytes = int(
+                self.headers.get("Content-Length", "0") or "0"
+            )
+        except ValueError:
+            request_body_bytes = 1
+        if self.command not in ("GET", "HEAD") or request_body_bytes > 0:
+            self.close_connection = True
         # One ingress decision for every HTTP method, including inherited
         # HEAD and any future capability-specific methods.
         return self._request_is_trusted()
@@ -4666,6 +4776,8 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         return False
 
     def end_headers(self) -> None:
+        if self.close_connection:
+            self.send_header("Connection", "close")
         parsed_path = urlsplit(self.path).path
         if not parsed_path.startswith("/__ordax/native/"):
             self.send_header("Cache-Control", "no-store, max-age=0")
@@ -4706,7 +4818,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         # Read-only readiness/discovery remains available while the screen is
         # locked; otherwise a one-shot boot probe cannot recover on unlock.
-        if method == "POST" and self.server.local_session_locked:
+        if method == "POST" and getattr(self.server, "local_session_locked", False):
             self._empty(423)
             return
         body = b""
@@ -4835,32 +4947,72 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
-    def _read_json_body(self, max_bytes: int = MAX_CONTROL_BODY) -> dict | None:
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
+    def _strict_content_length(self, max_bytes: int) -> int | None:
+        # One exact Content-Length, no Transfer-Encoding: ambiguous framing
+        # is how slow-drip / request-smuggling bodies hold threads.
+        if self.headers.get_all("Transfer-Encoding", []):
             return None
-        if length <= 0 or length > max_bytes:
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1:
+            return None
+        text = lengths[0].strip()
+        if not text.isascii() or not text.isdecimal() or len(text) > 10:
+            return None
+        length = int(text)
+        return length if 0 < length <= max_bytes else None
+
+    def _read_exact_deadline(self, length: int, seconds: float = 15.0) -> bytes | None:
+        deadline = time.monotonic() + seconds
+        previous = self.connection.gettimeout()
+        parts, remaining = [], length
+        try:
+            while remaining:
+                budget = deadline - time.monotonic()
+                if budget <= 0:
+                    return None
+                self.connection.settimeout(budget)
+                part = self.rfile.read1(min(remaining, 65536))
+                if not part:
+                    return None
+                parts.append(part)
+                remaining -= len(part)
+            return b"".join(parts)
+        except OSError:
+            return None
+        finally:
+            try:
+                self.connection.settimeout(previous)
+            except OSError:
+                pass
+
+    def _read_json_body(self, max_bytes: int = MAX_CONTROL_BODY) -> dict | None:
+        length = self._strict_content_length(max_bytes)
+        if length is None:
             return None
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
         if content_type != "application/json":
             return None
+        raw = self._read_exact_deadline(length)
+        if raw is None:
+            self.close_connection = True
+            return None
         try:
-            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            payload = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             return None
         return payload if isinstance(payload, dict) else None
 
     def _read_account_credentials(self) -> dict | None:
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            return None
-        if length <= 0 or length > MAX_ACCOUNT_CREDENTIAL_BODY:
+        length = self._strict_content_length(MAX_ACCOUNT_CREDENTIAL_BODY)
+        if length is None:
             return None
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        raw_bytes = self._read_exact_deadline(length)
+        if raw_bytes is None:
+            self.close_connection = True
+            return None
         try:
-            raw = self.rfile.read(length).decode("utf-8")
+            raw = raw_bytes.decode("utf-8")
             if content_type == "application/json":
                 payload = json.loads(raw)
                 return payload if isinstance(payload, dict) else None
@@ -4894,7 +5046,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             self._empty(403)
             return
         with self.server.local_session_lock:
-            if self.server.local_session_locked:
+            if getattr(self.server, "local_session_locked", False):
                 self._empty(423)
                 return
             handler()
@@ -4913,6 +5065,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
 
     def _do_GET(self) -> None:
         parsed_path = urlsplit(self.path).path
+        if getattr(self.server, "local_session_locked", False) and (
+            parsed_path in LOCKED_SENSITIVE_GET_PATHS
+            or parsed_path == PRODUCT_CONNECTOR_SETTINGS_PATH
+        ):
+            self._empty(423)
+            return
         if parsed_path == PRODUCT_CONNECTOR_SETTINGS_PATH:
             if urlsplit(self.path).query or self.client_address[0] != "127.0.0.1":
                 self._empty(403)
@@ -4930,7 +5088,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             self._serve_local_ai("GET", parsed_path)
             return
         if parsed_path in {ACCOUNT_SESSION_PATH, ACCOUNT_REGISTRATION_POLICY_PATH, ACCOUNT_EXPORT_PATH, ACCOUNT_SPACES_PATH, ACCOUNT_MEMORY_ENTITLEMENT_PATH, ACCOUNT_SYNC_OBJECTS_PATH, ACCOUNT_SYNC_SNAPSHOT_PATH, ACCOUNT_SYNC_CHANGES_PATH}:
-            if self.server.local_session_locked:
+            if getattr(self.server, "local_session_locked", False):
                 self._empty(423)
                 return
             if self.client_address[0] != "127.0.0.1":
@@ -4987,7 +5145,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(reply.status, payload)
             return
-        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, OWNER_DEVICES_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, CAPTIVE_PORTAL_PATH, POWER_CAPABILITIES_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
+        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, OWNER_NOTES_PATH, CALENDAR_CONTACTS_PATH, OWNER_DEVICES_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, CAPTIVE_PORTAL_PATH, POWER_CAPABILITIES_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
             self._empty(403)
             return
         if parsed_path.startswith(COMPONENT_MODULE_PREFIX) and self.client_address[0] != "127.0.0.1":
@@ -5039,6 +5197,25 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._empty(503)
                 return
             self._write_json(200, hardware_inventory)
+            return
+        if parsed_path == OWNER_APPS_FILE_PATH:
+            if self.client_address[0] != "127.0.0.1":
+                self._empty(403); return
+            from urllib.parse import parse_qs as _pq
+            _qs = _pq(urlsplit(self.path).query)
+            _raw = (_qs.get("path") or [""])[0]
+            _apps = getattr(self.server, "owner_apps", None) or OwnerApps(_owner_state_root(self.server))
+            _target = Path(_raw)
+            if not _raw or not _within_roots(_target, tuple(_apps.media_roots)) or not _target.is_file():
+                self._empty(404); return
+            import mimetypes as _mt
+            _data = _target.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", _mt.guess_type(_target.name)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(len(_data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(_data)
             return
         if parsed_path == STORE_LOCAL_APPS_PATH:
             self._write_json(200, list_local_apps(self.server.component_slot_root))
@@ -5092,6 +5269,31 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             except OwnerNotificationError as exc:
                 self._write_json(
                     exc.status, {"ok": False, "reason": exc.reason})
+            return
+        if parsed_path == CALENDAR_CONTACTS_PATH:
+            # Owner-local calendar/contacts: no account/sync gate.
+            try:
+                state_root = _owner_state_root(self.server)
+                self._write_json(200, {
+                    **apply_calendar_contacts_action(state_root, {"action": "status"}),
+                    "events": apply_calendar_contacts_action(
+                        state_root, {"action": "list-events"})["events"],
+                    "contacts": apply_calendar_contacts_action(
+                        state_root, {"action": "list-contacts"})["contacts"],
+                })
+            except OwnerCalendarContactsError as exc:
+                self._write_json(exc.status, {"available": False, "reason": exc.reason})
+            return
+        if parsed_path == OWNER_NOTES_PATH:
+            params = parse_qs(urlsplit(self.path).query)
+            try:
+                self._write_json(200, list_notes_tasks(
+                    _owner_state_root(self.server),
+                    (params.get("q") or [None])[0],
+                    (params.get("kind") or [None])[0],
+                ))
+            except OwnerNotesError as exc:
+                self._write_json(exc.status, {"ok": False, "reason": exc.reason})
             return
         if parsed_path == SYSTEM_CLIPBOARD_PATH:
             clipboard = getattr(self.server, "system_clipboard", None) or WaylandSystemClipboard()
@@ -5562,14 +5764,17 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             self._write_json(
                 200,
                 {
+                    # Locked: only the power token (lock-screen power menu)
+                    # is handed out; every other capability token stays
+                    # blank until unlock. Unlocked: unchanged owner-direct.
                     "token": self.server.power_token,
-                    "networkToken": self.server.network_token,
-                    "displayOutputsToken": self.server.display_outputs_token,
-                    "audioOutputsToken": self.server.audio_outputs_token,
-                    "diagnosticToken": self.server.diagnostic_token,
+                    "networkToken": "" if getattr(self.server, "local_session_locked", False) else self.server.network_token,
+                    "displayOutputsToken": "" if getattr(self.server, "local_session_locked", False) else self.server.display_outputs_token,
+                    "audioOutputsToken": "" if getattr(self.server, "local_session_locked", False) else self.server.audio_outputs_token,
+                    "diagnosticToken": "" if getattr(self.server, "local_session_locked", False) else self.server.diagnostic_token,
                     "productMode": self.server.product_mode,
                     "profileActivationAvailable": self.server.profile_activation_available,
-                    "profileActivationToken": self.server.profile_activation_token,
+                    "profileActivationToken": "" if getattr(self.server, "local_session_locked", False) else self.server.profile_activation_token,
                     "componentSlotReadAvailable": self.server.component_slot_read_available,
                     "supportedActions": list(self.server.supported_actions),
                     "ownerSubjectId": owner_subject_id(
@@ -5599,7 +5804,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             else:
                 update_state = dict(update_state)
                 status = 200
-            update_state["healthToken"] = self.server.health_token
+            update_state["healthToken"] = "" if getattr(self.server, "local_session_locked", False) else self.server.health_token
             owner_usb = (
                 self.server.distribution_profile == "owner-development"
                 and self.server.product_mode == "usb"
@@ -5609,7 +5814,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             update_state["manualCheckPending"] = can_check and (
                 manual_update_request_pending() or update_state.get("status") == "updating"
             )
-            update_state["manualCheckToken"] = self.server.manual_update_token if can_check else ""
+            update_state["manualCheckToken"] = self.server.manual_update_token if can_check and not getattr(self.server, "local_session_locked", False) else ""
             update_state["manualCheckCompletedAt"] = manual_check_completed_at(
                 self.server, update_state, update_state["manualCheckPending"],
             )
@@ -5774,6 +5979,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
 
         parsed_path = urlsplit(self.path).path
+        if getattr(self.server, "local_session_locked", False) and (
+            parsed_path in LOCKED_SENSITIVE_POST_PATHS
+        ):
+            self._empty(423)
+            return
         if parsed_path == UPDATE_CHECK_PATH:
             if self.path != UPDATE_CHECK_PATH:
                 self._empty(400)
@@ -5881,10 +6091,53 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(200, result)
             return
-        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH}:
+        if parsed_path == DEVTOOLS_PATH:
+            # Owner devtools (git/editor/containers/vm/ssh/sync): loopback
+            # only, same admission as terminal/backup, no account gate.
+            # Operational failures ride in-band (ok/exitCode/reason) like
+            # the terminal; validation/traversal use the error status.
             if self.client_address[0] != "127.0.0.1":
                 self._empty(403); return
-            payload = self._read_json_body(262144) or {}
+            payload = self._read_json_body(MAX_DEVTOOLS_BODY)
+            if payload is None:
+                self._write_json(400, {"ok": False, "reason": "devtools-request-invalid"})
+                return
+            action = payload.get("action")
+            inner = payload.get("payload")
+            if inner is None:
+                inner = {k: v for k, v in payload.items() if k != "action"}
+            try:
+                tools = getattr(self.server, "owner_devtools", None)
+                if tools is not None:
+                    result = tools.dispatch(action, inner)
+                else:
+                    result = dispatch_owner_devtools(
+                        action, inner,
+                        checkout_roots=getattr(
+                            self.server, "owner_checkout_roots", OWNER_CHECKOUT_ROOTS
+                        ),
+                        state_roots=getattr(
+                            self.server, "owner_state_roots", OWNER_STATE_ROOTS
+                        ),
+                    )
+                self._write_json(200, result)
+            except OwnerDevtoolsError as exc:
+                self._write_json(exc.status, {"ok": False, "reason": exc.reason})
+            except OSError as exc:
+                self._write_json(503, {"ok": False, "reason": "devtools-failed",
+                                       "detail": str(exc)[:200]})
+            return
+        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH, OWNER_NOTES_PATH, CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH, OWNER_VOICE_PATH, OWNER_ROUTINES_PATH}:
+            if self.client_address[0] != "127.0.0.1":
+                self._empty(403); return
+            payload = self._read_json_body(
+                25165824 if parsed_path == OWNER_APPS_PATH else 2621440 if parsed_path == CALENDAR_CONTACTS_PATH else MAX_OWNER_NOTES_BODY if parsed_path == OWNER_NOTES_PATH else 262144
+            )
+            if payload is None:
+                if parsed_path == OWNER_NOTES_PATH:
+                    self._write_json(400, {"ok": False, "reason": "notes-request-invalid"})
+                    return
+                payload = {}
             try:
                 if parsed_path == STORE_LOCAL_UNINSTALL_PATH:
                     with self.server.store_lifecycle_lock:
@@ -5932,20 +6185,65 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     status, result = _owner_notifications_action(
                         self.server, payload)
                     self._write_json(status, result)
+                elif parsed_path == OWNER_NOTES_PATH:
+                    self._write_json(200, handle_owner_notes_action(
+                        _owner_state_root(self.server), payload))
+                elif parsed_path == CALENDAR_CONTACTS_PATH:
+                    self._write_json(200, apply_calendar_contacts_action(
+                        _owner_state_root(self.server), payload))
                 elif parsed_path == TERMINAL_PATH:
                     self._write_json(200, run_owner_terminal(payload.get("command"), cwd=_owner_state_root(self.server)))
+                elif parsed_path == OWNER_APPS_PATH:
+                    apps = getattr(self.server, "owner_apps", None) or OwnerApps(_owner_state_root(self.server))
+                    self._write_json(200, apps.dispatch(payload))
+                elif parsed_path == VOICE_CONVERSATION_PATH:
+                    try:
+                        self._write_json(200, voice_conversation(payload))
+                    except VoiceError as exc:
+                        self._write_json(503, {"schema": "ordax.voice-conversation/1", "available": False, "reason": exc.reason})
+                elif parsed_path == OWNER_VOICE_PATH:
+                    state_root = _owner_state_root(self.server)
+                    action = payload.get("action", "status")
+                    if action == "status":
+                        self._write_json(200, voice_status(state_root))
+                    elif action == "speak":
+                        self._write_json(200, voice_speak(state_root, payload.get("text")))
+                    elif action == "transcribe":
+                        audio = payload.get("audio")
+                        if not isinstance(audio, str) or not _within_roots(Path(audio), tuple(getattr(self.server, "owner_state_roots", OWNER_STATE_ROOTS))):
+                            self._write_json(403, {"ok": False, "reason": "audio-outside-state"}); return
+                        self._write_json(200, voice_transcribe(state_root, audio, payload.get("language", "pt")))
+                    else:
+                        self._write_json(400, {"ok": False, "reason": "voice-action-invalid"})
+                elif parsed_path == OWNER_ROUTINES_PATH:
+                    state_root = _owner_state_root(self.server)
+                    action = payload.get("action", "list")
+                    if action == "list":
+                        self._write_json(200, routines_load(state_root))
+                    elif action == "upsert":
+                        self._write_json(200, routines_upsert(state_root, payload.get("routine")))
+                    elif action == "delete":
+                        self._write_json(200, routines_delete(state_root, payload.get("id")))
+                    elif action == "run-due":
+                        self._write_json(200, routines_run_due(state_root, speak_fn=voice_speak))
+                    else:
+                        self._write_json(400, {"ok": False, "reason": "routines-action-invalid"})
                 else:
                     state_root = _owner_state_root(self.server)
                     action = payload.get("action", "export")
                     if action == "export":
                         destination = state_root / "ordax" / "backups" / suggested_backup_name()
-                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                        try:
+                            os.chmod(destination.parent, 0o700)
+                        except OSError:
+                            pass
                         self._write_json(200, export_owner_state(state_root, destination, overwrite=True))
                     elif action in {"inspect", "restore"}:
                         archive = payload.get("archive")
                         if not isinstance(archive, str) or not _within_roots(Path(archive), tuple(getattr(self.server, "owner_state_roots", OWNER_STATE_ROOTS))):
                             self._write_json(403, {"ok": False, "reason": "backup-archive-outside-state"}); return
-                        result = inspect_owner_state_backup(archive) if action == "inspect" else restore_owner_state(archive, state_root)
+                        result = inspect_owner_state_backup(archive) if action == "inspect" else restore_owner_state(archive, state_root, keep_rollback=False)
                         self._write_json(200 if result.get("ok") else 422, result)
                     else:
                         self._write_json(400, {"ok": False, "reason": "backup-action-invalid"})
@@ -5954,8 +6252,14 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     exc.status, {"ok": False, "reason": exc.reason})
             except OwnerMediaError as exc:
                 self._write_json(exc.status, {"state": "error", "reason": exc.reason})
+            except OwnerNotesError as exc:
+                self._write_json(exc.status, {"ok": False, "reason": exc.reason})
             except OwnerLocalAppError as exc:
                 self._write_json(exc.status, {"state": "error", "reason": exc.reason, "verified": False})
+            except OwnerCalendarContactsError as exc:
+                self._write_json(exc.status, {"state": "error", "reason": exc.reason})
+            except OwnerAppsError as exc:
+                self._write_json(exc.status, {"ok": False, "reason": exc.reason})
             except SystemClipboardError as exc:
                 self._write_json(503, {"available": False, "reason": exc.reason})
             except (ValueError, OSError) as exc:
@@ -6019,7 +6323,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
 
         if parsed_path in {ACCOUNT_LOGIN_PATH, ACCOUNT_REGISTER_PATH, ACCOUNT_LOGOUT_PATH, ACCOUNT_CLOSE_PATH, ACCOUNT_SYNC_MUTATE_PATH, NETWORK_MESSAGE_SEND_PATH}:
-            if self.server.local_session_locked:
+            if getattr(self.server, "local_session_locked", False):
                 self._empty(423)
                 return
             if self.server.account_gateway is None:
@@ -6219,7 +6523,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         credential_unreadable = True
                     now = time.monotonic()
                     if action == "configure-credential":
-                        if credential is not None or self.server.local_session_locked:
+                        if credential is not None or getattr(self.server, "local_session_locked", False):
                             self._empty(409)
                             return
                         write_local_session_credential(secret)
@@ -6232,7 +6536,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         if credential is None:
                             self._empty(409)
                             return
-                        if self.server.local_session_locked:
+                        if getattr(self.server, "local_session_locked", False):
                             self._empty(423)
                             return
                         if not verify_local_session_secret(secret):
@@ -7106,17 +7410,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         self._write_json(202, {"accepted": True, "action": action})
 
     def log_message(self, fmt: str, *args) -> None:
-        if urlsplit(self.path).path == PROFILE_CONTENT_CONTEXT_PATH:
-            # Query terms originate from a user's question and must never
-            # enter persistent access logs, including on 4xx/5xx responses.
-            print(
-                f"ordax-native-host: {self.address_string()} - "
-                f"{self.command} {PROFILE_CONTENT_CONTEXT_PATH} [query redacted]",
-                file=sys.stderr,
-                flush=True,
-            )
-            return
-        print(f"ordax-native-host: {self.address_string()} - {fmt % args}", file=sys.stderr, flush=True)
+        # Never log the query string: it can carry user terms or tokens.
+        print(
+            f"ordax-native-host: {self.address_string()} - "
+            f"{self.command} {urlsplit(self.path).path}",
+            file=sys.stderr, flush=True)
 
 
 def parse_args() -> argparse.Namespace:

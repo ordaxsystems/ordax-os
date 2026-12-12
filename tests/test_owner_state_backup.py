@@ -112,7 +112,7 @@ class OwnerStateBackupTests(unittest.TestCase):
         self.assertTrue(restored["ok"], restored)
         self.assertEqual((dest / "ordax/mcp/key").read_bytes(), SECRET.encode())
         self.assertEqual(stat.S_IMODE((dest / "ordax/mcp/key").stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE((dest / "bin/tool.sh").stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE((dest / "bin/tool.sh").stat().st_mode), 0o700)
         self.assertTrue((dest / "empty-dir").is_dir())
         self.assertIn(WIFI_SECRET, (dest / "network/wifi.json").read_text())
 
@@ -440,7 +440,7 @@ class OwnerStateBackupTests(unittest.TestCase):
         )
         dest = self.base / "dest"
         self.assertTrue(backup.restore_owner_state(forged, dest)["ok"])
-        self.assertEqual(stat.S_IMODE((dest / "preferences.json").stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE((dest / "preferences.json").stat().st_mode), 0o700)
 
     def test_large_file_and_non_utf8_name_fail_soft(self):
         payload = bytes(range(256)) * 12000  # ~3 MB, several chunks

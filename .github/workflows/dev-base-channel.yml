@@ -1003,7 +1003,9 @@ jobs:
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
           if-no-files-found: error
-          retention-days: 30
+          # The image carries the seeded owner MCP key (zero-typing boot):
+          # shortest retention, download promptly and delete the artifact.
+          retention-days: 1
 
       - name: Upload failed Owner USB Dev diagnostics
         if: ${{ always() && steps.owner-image.outputs.present == 'true' && steps.qemu-proof.outcome == 'failure' }}

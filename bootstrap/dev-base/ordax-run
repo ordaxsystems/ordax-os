@@ -324,7 +324,14 @@ esac
 # the durable First Run receipt; ordax-run must never pull before the UI starts.
 [ -x "$ENTRYPOINT" ] || fail "$ENTRYPOINT nao existe ou nao e executavel"
 
-source_sha=$("$GIT_BIN" -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
+# dev-init already interrogated git seconds ago on the boot path and
+# hands the answer over; asking again (rev-parse + full status scan on
+# USB) is duplicated boot latency. A manual ordax-run has no such env
+# and asks git itself, exactly as before.
+source_sha=${ORDAX_BOOT_HEAD_SHA:-}
+if ! is_sha "$source_sha"; then
+    source_sha=$("$GIT_BIN" -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
+fi
 is_sha "$source_sha" || fail "checkout Owner/Development sem SHA Git valida"
 recorded_sha=$(read_state_value "$CURRENT_FILE")
 if [ "$recorded_sha" != "$source_sha" ]; then
@@ -333,9 +340,17 @@ if [ "$recorded_sha" != "$source_sha" ]; then
     bb mkdir -p "$STATE_DIR" 2>/dev/null || true
     printf '%s\n' "$source_sha" >"$CURRENT_FILE" 2>/dev/null || true
 fi
-checkout_status=$("$GIT_BIN" -C "$WORKTREE" status --porcelain 2>/dev/null || true)
-[ -z "$checkout_status" ] || \
-    echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
+case "${ORDAX_BOOT_CHECKOUT_DIRTY:-}" in
+    0) ;;
+    1)
+        echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
+        ;;
+    *)
+        checkout_status=$("$GIT_BIN" -C "$WORKTREE" status --porcelain 2>/dev/null || true)
+        [ -z "$checkout_status" ] || \
+            echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
+        ;;
+esac
 
 prepare_status_log
 resolve_product_control_plane_url

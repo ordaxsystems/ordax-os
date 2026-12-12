@@ -288,7 +288,7 @@ esac
 
 coldplug_optional_hardware_modules() {
     # P1 audio/bluetooth/webcam/GPU: fail-soft, never boot-critical.
-    for module in snd_hda_intel snd_usb_audio btusb uvcvideo amdgpu radeon nouveau; do
+    for module in snd_hda_intel snd_usb_audio btusb uvcvideo amdgpu radeon nouveau joydev xpad hid_playstation hid_nintendo hid_steam uinput uhid fuse; do
         /bin/busybox timeout -k 1 3 /sbin/modprobe "$module" >/dev/null 2>&1 ||
             echo "ordax-stable-init: optional hardware module $module unresolved; continuing" >&2
     done

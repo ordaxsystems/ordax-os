@@ -433,6 +433,16 @@ def seed_first_run_complete(mountpoint: Path) -> Path:
     return destination
 
 
+def _write_secret_seed(destination: Path, value: str) -> None:
+    """Secret file is 0600 from birth, never follows a planted symlink."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(destination.parent, 0o700)
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                 | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as handle:
+        handle.write(value + "\n")
+
+
 def seed_mcp_key(mountpoint: Path) -> bool:
     """Seed the pre-provisioned stick MCP key from the build environment.
 
@@ -444,10 +454,7 @@ def seed_mcp_key(mountpoint: Path) -> bool:
     if len(key) < 32:
         return False
     destination = mountpoint / "state/ordax/mcp/key"
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(key + "\n", encoding="ascii")
-    os.chmod(destination.parent, 0o700)
-    os.chmod(destination, 0o600)
+    _write_secret_seed(destination, key)
     return True
 
 
@@ -464,10 +471,7 @@ def seed_github_token(mountpoint: Path) -> bool:
     if len(token) < 20:
         return False
     destination = mountpoint / "state/ordax/mcp/github-token"
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(token + "\n", encoding="ascii")
-    os.chmod(destination.parent, 0o700)
-    os.chmod(destination, 0o600)
+    _write_secret_seed(destination, token)
     return True
 
 

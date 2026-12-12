@@ -3545,8 +3545,37 @@ else
     fi
 fi
 
+
+# Owner routines: run-due about once a minute, background, fail-soft.
+# The schedule file is the owner's law (state/routines/routines.json);
+# a missing file or missing python3 never blocks boot or updates.
+ROUTINES_LAST_CHECK=0
+run_due_routines() {
+    [ -f "$STATE_DIR/routines/routines.json" ] || return 0
+    routines_now=$(monotonic_seconds)
+    [ $((routines_now - ROUTINES_LAST_CHECK)) -ge 55 ] || return 0
+    ROUTINES_LAST_CHECK=$routines_now
+    routines_scheduler=$SYSTEM_ROOT/services/routines/scheduler.py
+    [ -f "$routines_scheduler" ] || return 0
+    if command -v python3 >/dev/null 2>&1; then
+        python3 "$routines_scheduler" run-due --state-dir "$STATE_DIR" \
+            >>"$UPDATE_RUN_DIR/routines.log" 2>&1 &
+    elif [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/python3" ] && [ -d "$SURFACE_RUNTIME_ROOT/ordax/state" ]; then
+        # Host /workspace and /state are /ordax/workspace and /ordax/state
+        # inside the runtime chroot (same bind as run_bounded_git).
+        "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/python3 \
+            "/ordax/workspace/ordax/system/services/routines/scheduler.py" \
+            run-due --state-dir /ordax/state/ordax \
+            >>"$UPDATE_RUN_DIR/routines.log" 2>&1 &
+    else
+        log "routines: python3 unavailable, run-due skipped"
+    fi
+    return 0
+}
+
 record_owner_poll_boot_stage poll-loop-entered
 while :; do
+    run_due_routines
     supervisor_heartbeat || fail_closed "supervisor liveness checkpoint could not be published"
     # The same queue wakes the Supervisor for DEV Git and Portable releases.
     # Consecutive ls-remote failures stretch this wait (15-300s backoff);

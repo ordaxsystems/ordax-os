@@ -1,0 +1,33 @@
+/* Senhas/extensões do navegador (browser-vault-controls.mjs). Alvos >= 44px. */
+
+.ordax-browser-vault { display: grid; gap: 10px; min-width: 0; color: var(--ordax-text); }
+.ordax-browser-vault h3 { margin: 0; font-size: 0.92rem; }
+.ordax-browser-vault-description { margin: 0; color: var(--ordax-muted); font-size: 0.78rem; line-height: 1.5; }
+.ordax-browser-vault-status {
+  margin: 0; padding: 8px 12px; border-left: 3px solid var(--ordax-accent);
+  border-radius: 0 var(--ordax-radius-sm) var(--ordax-radius-sm) 0;
+  background: color-mix(in srgb, var(--ordax-accent) 8%, var(--ordax-panel));
+  font-size: 0.74rem; line-height: 1.5; overflow-wrap: anywhere;
+}
+.ordax-browser-vault-row { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ordax-browser-vault-input {
+  flex: 1 1 160px; min-width: 0; min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--ordax-border); border-radius: var(--ordax-radius-md);
+  background: var(--ordax-app-bg); color: var(--ordax-text); font: inherit; font-size: 0.85rem;
+}
+.ordax-browser-vault-button {
+  min-height: 44px; min-width: 44px; padding: 8px 14px;
+  border: 1px solid var(--ordax-border); border-radius: var(--ordax-radius-md);
+  background: var(--ordax-panel); color: var(--ordax-text); font: inherit;
+  font-size: 0.82rem; cursor: pointer;
+}
+.ordax-browser-vault-button:hover { background: var(--ordax-hover-bg); }
+.ordax-browser-vault-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ordax-browser-vault-entry {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0;
+  padding: 6px 10px; border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-md); background: var(--ordax-panel);
+  font-size: 0.85rem; overflow-wrap: anywhere;
+}
+.ordax-browser-vault-user { color: var(--ordax-muted); font-size: 0.8rem; }
+.ordax-browser-vault-revealed { font-family: monospace; font-size: 0.85rem; }

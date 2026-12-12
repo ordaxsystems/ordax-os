@@ -4,4 +4,5 @@ source "$BR2_EXTERNAL_ORDAX_SURFACE_PATH/package/ordax-wtype/Config.in"
 source "$BR2_EXTERNAL_ORDAX_SURFACE_PATH/package/ordax-wlrctl/Config.in"
 source "$BR2_EXTERNAL_ORDAX_SURFACE_PATH/package/ordax-wl-clipboard/Config.in"
 source "$BR2_EXTERNAL_ORDAX_SURFACE_PATH/package/ordax-wf-recorder/Config.in"
+source "$BR2_EXTERNAL_ORDAX_SURFACE_PATH/package/ordax-whisper-cpp/Config.in"
 endmenu

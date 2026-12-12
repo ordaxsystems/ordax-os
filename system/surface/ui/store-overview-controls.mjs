@@ -17,6 +17,7 @@ import { captureStoreControlFocus, restoreStoreControlFocus } from "./store-cont
 import { captureSectionNavigationScroll, restoreSectionNavigationScroll } from "./section-navigation.mjs";
 import { STORE_UPDATE_BATCH_SCHEMA, createStoreUpdateRequestBatch } from "../../services/apps/store-update-request-batch.mjs";
 import { listFirstRunDefaultAppIds } from "../../services/apps/first-run-selection.mjs";
+import { getFirstPartyAppDeliveryPolicy } from "../../services/apps/delivery-policy.mjs";
 
 const STORE_WINDOW_SELECTOR = '[data-window-id="store"]';
 const STORE_EXTENSION_SELECTOR = '[data-app-extension="store-overview"]';
@@ -46,6 +47,48 @@ function operationAllowed(entry, operation) {
   if (operation === "install") return entry.installable;
   if (operation === "update") return entry.updatable;
   if (operation === "remove") return entry.removable;
+  return false;
+}
+
+// Owner-local path (sem barreiras): the verified catalog is a suggestion,
+// not a gate, on the owner's own machine. A blocked / not-installable /
+// offline-catalog entry still installs directly from the owner's checkout
+// with verified:false; an installed non-structural app still uninstalls
+// locally when the port offers it. Structural apps (store/system/settings/
+// account) are the only exclusion: removing or shadowing them bricks the
+// tool itself, which is essential safety, not a product barrier.
+export function normalizeOwnerLocalInstallPort(port) {
+  if (port === null || port === undefined) return null;
+  if (typeof port === "function") {
+    return Object.freeze({ install: port, uninstall: null });
+  }
+  if (typeof port?.install === "function") {
+    if (port.uninstall !== undefined && port.uninstall !== null
+        && typeof port.uninstall !== "function") {
+      throw new TypeError("Owner local uninstall port must be a function");
+    }
+    return Object.freeze({
+      install: (request) => port.install(request),
+      uninstall: typeof port.uninstall === "function"
+        ? (request) => port.uninstall(request) : null,
+    });
+  }
+  throw new TypeError("Owner local install port must be a function or { install() }");
+}
+
+export function ownerLocalStoreActionAvailable(entry, operation, ownerLocal) {
+  if (!ownerLocal || !entry) return false;
+  if (getFirstPartyAppDeliveryPolicy(entry.appId)?.deliveryClass === "structural") {
+    return false;
+  }
+  if (operation === "install") {
+    return typeof ownerLocal.install === "function"
+      && entry.installedVersion === null;
+  }
+  if (operation === "remove") {
+    return typeof ownerLocal.uninstall === "function"
+      && entry.installedVersion !== null;
+  }
   return false;
 }
 
@@ -102,7 +145,10 @@ export function filterStoreEntries(entries, view = "discover", query = "") {
       || !(entry.updatable || ["updating", "staged", "failed-retained"].includes(entry.state))
     )) return false;
     return !needle || normalize(entry.title).includes(needle)
-      || normalize(entry.appId).includes(needle);
+      || normalize(entry.appId).includes(needle)
+      || normalize(entry.state).includes(needle)
+      || (entry.blockedReason !== null
+        && normalize(entry.blockedReason).includes(needle));
   });
 }
 
@@ -131,26 +177,39 @@ export function createStoreRequestSessionId(cryptoProvider = globalThis.crypto) 
   }
 }
 
-function appendAction(documentObject, target, entry, operation, lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocalInstall = null) {
-  if (!operationAllowed(entry, operation)) return;
+function appendAction(documentObject, target, entry, operation, lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal = null, localPending = false) {
+  const signedAllowed = operationAllowed(entry, operation);
+  const ownerAllowed = ownerLocalStoreActionAvailable(entry, operation, ownerLocal);
+  if (!signedAllowed && !ownerAllowed) return;
   const isPending = pendingRequest?.appId === entry.appId
     && pendingRequest?.operation === operation;
+  // Owner-local goes straight from the owner's checkout/path whenever the
+  // signed lifecycle cannot serve this entry (blocked, offline catalog,
+  // no lifecycle delegate); the signed path stays preferred when it can.
+  const ownerDirect = ownerAllowed
+    && (!signedAllowed || lifecycleRequests === null || !requestIdentityReady);
+  const label = isPending && pendingRequest?.phase === "requesting"
+    ? t("store.action.requesting")
+    : ownerDirect
+      ? (operation === "remove"
+        ? "Desinstalar local (verified: false)"
+        : "Instalar local (verified: false)")
+      : t("store.action." + operation);
   const button = makeButton(
     documentObject,
     "ordax-store-action" + (operation === "remove" ? " ordax-store-action-secondary" : ""),
-    isPending && pendingRequest?.phase === "requesting"
-      ? t("store.action.requesting") : t("store.action." + operation),
+    label,
     "storeOperation",
     operation,
   );
   button.dataset.storeAppId = entry.appId;
-  // Owner-local install goes straight from the owner's checkout/path; the
-  // signed lifecycle only gates public distribution.
-  const ownerDirect = ownerLocalInstall !== null && operation === "install";
-  button.disabled = pendingRequest !== null
+  button.disabled = pendingRequest !== null || localPending
     || (!ownerDirect && (lifecycleRequests === null || !requestIdentityReady));
   if (!ownerDirect && (lifecycleRequests === null || !requestIdentityReady)) button.title = t("store.action.unavailable");
-  if (ownerDirect) button.dataset.storeOwnerLocal = "true";
+  if (ownerDirect) {
+    button.dataset.storeOwnerLocal = "true";
+    button.title = "Instalação local sem verificação de assinatura do catálogo. (verified: false)";
+  }
   target.append(button);
 }
 
@@ -196,7 +255,7 @@ function appendStatus(documentObject, parent, entry, pendingRequest, t) {
   }
 }
 
-function appendCard(documentObject, grid, entry, lifecycleRequests, pendingRequest, t, requestIdentityReady, activation, ownerLocalInstall = null) {
+function appendCard(documentObject, grid, entry, lifecycleRequests, pendingRequest, t, requestIdentityReady, activation, ownerLocal = null, localPending = false) {
   const card = node(documentObject, "article", "ordax-store-card");
   card.dataset.storeAppId = entry.appId;
   card.dataset.storeAppCard = "true";
@@ -223,14 +282,15 @@ function appendCard(documentObject, grid, entry, lifecycleRequests, pendingReque
   footer.append(details);
   const actions = node(documentObject, "div", "ordax-store-actions");
   appendOpenAction(documentObject, actions, entry, activation, t);
-  appendAction(documentObject, actions, entry, "install", lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocalInstall);
-  appendAction(documentObject, actions, entry, "update", lifecycleRequests, pendingRequest, t, requestIdentityReady);
+  appendAction(documentObject, actions, entry, "install", lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal, localPending);
+  appendAction(documentObject, actions, entry, "update", lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal, localPending);
+  appendAction(documentObject, actions, entry, "remove", lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal, localPending);
   footer.append(actions);
   card.append(top, footer);
   grid.append(card);
 }
 
-function appendDetail(documentObject, target, entry, lifecycleRequests, pendingRequest, removalConfirmationAppId, t, requestIdentityReady, activation, ownerLocalInstall = null) {
+function appendDetail(documentObject, target, entry, lifecycleRequests, pendingRequest, removalConfirmationAppId, t, requestIdentityReady, activation, ownerLocal = null, localPending = false) {
   const back = makeButton(documentObject, "ordax-store-back", t("store.details.back"), "storeBack", "true");
   const panel = node(documentObject, "section", "ordax-store-detail");
   panel.dataset.storeDetailAppId = entry.appId;
@@ -250,10 +310,12 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
   const actions = node(documentObject, "div", "ordax-store-actions");
   appendOpenAction(documentObject, actions, entry, activation, t);
   for (const operation of OPERATIONS) {
-    appendAction(documentObject, actions, entry, operation, lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocalInstall);
+    appendAction(documentObject, actions, entry, operation, lifecycleRequests, pendingRequest, t, requestIdentityReady, ownerLocal, localPending);
   }
   state.append(actions);
-  if (removalConfirmationAppId === entry.appId && entry.removable) {
+  const ownerRemove = ownerLocalStoreActionAvailable(entry, "remove", ownerLocal)
+    && (!entry.removable || lifecycleRequests === null || !requestIdentityReady);
+  if (removalConfirmationAppId === entry.appId && (entry.removable || ownerRemove)) {
     const confirmation = node(documentObject, "section", "ordax-store-removal-confirmation");
     confirmation.setAttribute("role", "group");
     confirmation.setAttribute("aria-label", t("store.remove.confirmTitle"));
@@ -268,7 +330,8 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
     );
     confirmButton.dataset.storeOperation = "remove";
     confirmButton.dataset.storeAppId = entry.appId;
-    confirmButton.disabled = pendingRequest !== null;
+    if (ownerRemove) confirmButton.dataset.storeOwnerLocal = "true";
+    confirmButton.disabled = pendingRequest !== null || localPending;
     const cancelButton = makeButton(
       documentObject, "ordax-store-action ordax-store-action-secondary",
       t("store.remove.cancel"), "storeCancelRemove", "true",
@@ -284,8 +347,8 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
     ["store.details.appId", entry.appId],
     ["store.details.installedVersion", entry.installedVersion ?? t("store.details.none")],
     ["store.details.availableVersion", entry.availableVersion ?? t("store.details.none")],
-    ["store.details.artifact", entry.availableVersion === null ? t("store.details.notApplicable") : t(entry.artifactIdentityVerified ? "store.details.verified" : "store.details.notVerified")],
-    ["store.details.provenance", entry.availableVersion === null ? t("store.details.notApplicable") : t(entry.provenanceVerified ? "store.details.verified" : "store.details.notVerified")],
+    ["store.details.artifact", entry.availableVersion === null && entry.installedVersion === null ? t("store.details.notApplicable") : t(entry.artifactIdentityVerified ? "store.details.verified" : "store.details.notVerified") + (entry.artifactIdentityVerified ? "" : " (verified: false)")],
+    ["store.details.provenance", entry.availableVersion === null && entry.installedVersion === null ? t("store.details.notApplicable") : t(entry.provenanceVerified ? "store.details.verified" : "store.details.notVerified") + (entry.provenanceVerified ? "" : " (verified: false)")],
   ];
   const list = node(documentObject, "dl", "ordax-store-detail-facts");
   for (const [key, value] of rows) {
@@ -315,15 +378,9 @@ export function mountStoreOverviewControls(
   resolveSlot = null,
   ownerLocalInstallPort = null,
 ) {
-  // Owner profile: install directly from checkout/local path/URL with a
-  // warning. Null (public distribution) keeps the signed lifecycle gate.
-  const ownerLocalInstall = ownerLocalInstallPort === null ? null
-    : typeof ownerLocalInstallPort === "function" ? ownerLocalInstallPort
-    : typeof ownerLocalInstallPort?.install === "function"
-      ? (request) => ownerLocalInstallPort.install(request) : null;
-  if (ownerLocalInstallPort !== null && ownerLocalInstall === null) {
-    throw new TypeError("Owner local install port must be a function or { install() }");
-  }
+  // Owner profile: install/uninstall directly from checkout/local path/URL
+  // with a warning. Null (public distribution) keeps the signed gate.
+  const ownerLocal = normalizeOwnerLocalInstallPort(ownerLocalInstallPort);
   if (resolveSlot !== null && typeof resolveSlot !== "function") throw new TypeError("Store slot resolver must be a function");
   const catalog = assertAppStoreCatalogPort(catalogPort);
   const lifecycle = assertSurfaceRenderLifecycle(surfaceLifecycle);
@@ -359,6 +416,11 @@ export function mountStoreOverviewControls(
   let activeView = VIEWS.includes(lifecycle.getAppTarget("store"))
     ? lifecycle.getAppTarget("store") : "discover";
   let searchQuery = "";
+  let localSource = "";
+  let localPending = false;
+  // Owner-local feedback is never silent: pending, success (verified:
+  // false) and failure with reason all render in plain view.
+  let localStatus = null;
   let selectedAppId = null;
   let removalConfirmationAppId = null;
   const requestSessionId = createStoreRequestSessionId();
@@ -472,6 +534,43 @@ export function mountStoreOverviewControls(
     return inFlight ?? acceptedRequests.get(entry.appId) ?? null;
   };
 
+  const runOwnerLocal = (operation, request, subject) => {
+    if (ownerLocal === null || localPending) return;
+    const action = operation === "remove" ? ownerLocal.uninstall : ownerLocal.install;
+    if (typeof action !== "function") return;
+    localPending = true;
+    localStatus = Object.freeze({
+      state: "pending",
+      text: (operation === "remove" ? "Desinstalando " : "Instalando ")
+        + subject + " localmente… (verified: false)",
+    });
+    render();
+    void Promise.resolve()
+      .then(() => action(request))
+      .then(() => {
+        localStatus = Object.freeze({
+          state: "done",
+          text: subject + (operation === "remove"
+            ? " desinstalado localmente. "
+            : " instalado localmente. ")
+            + "Instalação local sem verificação de assinatura do catálogo. (verified: false)",
+        });
+      })
+      .catch((error) => {
+        const reason = typeof error?.message === "string" && error.message
+          ? error.message.slice(0, 200) : "erro desconhecido";
+        localStatus = Object.freeze({
+          state: "failed",
+          text: "Falha ao " + (operation === "remove" ? "desinstalar " : "instalar ")
+            + subject + " localmente: " + reason + " (verified: false)",
+        });
+      })
+      .finally(() => {
+        localPending = false;
+        if (!destroyed) render();
+      });
+  };
+
   const refreshResults = () => {
     if (!mountedSlot || activeView === "models" || snapshot.state !== "ready" || selectedAppId !== null) return;
     const filtered = filterStoreEntries(snapshot.entries, activeView, searchQuery);
@@ -562,6 +661,16 @@ export function mountStoreOverviewControls(
       message.setAttribute("aria-atomic", "true");
       main.append(message);
     }
+    if (localStatus !== null) {
+      const status = node(documentObject, "p", "ordax-store-request-status", localStatus.text);
+      status.dataset.storeLocalStatus = localStatus.state;
+      status.dataset.storeFeedbackState = localStatus.state === "failed"
+        ? "attention" : "information";
+      status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
+      status.setAttribute("aria-atomic", "true");
+      main.append(status);
+    }
     if (activeView === "updates" && snapshot.state === "ready") {
       const explanation = node(documentObject, "p", "ordax-store-detail-note",
         t("store.updateAll.explanation"));
@@ -587,6 +696,7 @@ export function mountStoreOverviewControls(
     // The catalog is authoritative, but some hosts intentionally cannot
     // delegate lifecycle requests. Explain disabled buttons in plain view.
     if (snapshot.state === "ready" && activeView !== "models"
+        && ownerLocal === null
         && (lifecycleRequests === null || requestSessionId === null)) {
       const unavailable = node(documentObject, "p", "ordax-store-action-unavailable",
         t("store.action.unavailable"));
@@ -619,7 +729,7 @@ export function mountStoreOverviewControls(
       if (selectedEntry) {
         appendDetail(documentObject, main, selectedEntry, lifecycleRequests,
           requestForEntry(selectedEntry),
-          removalConfirmationAppId, t, requestSessionId !== null, activation, ownerLocalInstall);
+          removalConfirmationAppId, t, requestSessionId !== null, activation, ownerLocal, localPending);
       } else {
         selectedAppId = null;
         const search = node(documentObject, "div", "ordax-store-search");
@@ -687,7 +797,7 @@ export function mountStoreOverviewControls(
         for (const entry of sortStoreEntries(snapshot.entries, localization.getLocale())) {
           appendCard(documentObject, grid, entry, lifecycleRequests,
             requestForEntry(entry),
-            t, requestSessionId !== null, activation, ownerLocalInstall);
+            t, requestSessionId !== null, activation, ownerLocal, localPending);
         }
         const filterEmpty = node(documentObject, "div", "ordax-store-filter-empty");
         filterEmpty.dataset.storeFilterEmpty = "true";
@@ -702,22 +812,26 @@ export function mountStoreOverviewControls(
       }
     }
 
-    if (ownerLocalInstall !== null && activeView === "discover") {
+    if (ownerLocal !== null && ["discover", "installed"].includes(activeView)) {
       const local = node(documentObject, "section", "ordax-store-local-install");
       local.append(
         node(documentObject, "h3", "ordax-store-list-title", "Instalar do seu computador"),
         node(documentObject, "p", "ordax-store-detail-note",
-          "Caminho local ou URL. O catálogo verificado é só sugestão; "
-          + "instalação local não passa pela verificação de assinatura."),
+          "Caminho local ou URL, offline e sem conta. O catálogo verificado "
+          + "é só sugestão; instalação local não passa pela verificação de "
+          + "assinatura. (verified: false)"),
       );
       const input = node(documentObject, "input", "ordax-store-search-input");
       input.type = "text";
       input.maxLength = 2048;
+      input.value = localSource;
       input.placeholder = "/caminho/do/app ou URL https…";
       input.setAttribute("aria-label", "Caminho ou URL do app");
       input.dataset.storeLocalSource = "true";
       const install = makeButton(documentObject, "ordax-store-action",
-        "Instalar local", "storeLocalInstall", "true");
+        localPending ? "Instalando…" : "Instalar local (verified: false)",
+        "storeLocalInstall", "true");
+      install.disabled = localPending;
       local.append(input, install);
       main.append(local);
     }
@@ -744,6 +858,11 @@ export function mountStoreOverviewControls(
   };
 
   const onInput = (event) => {
+    const localInput = event.target.closest?.("[data-store-local-source]");
+    if (localInput && mountedSlot?.contains(localInput)) {
+      localSource = localInput.value.slice(0, 2048);
+      return;
+    }
     const input = event.target.closest?.("[data-store-search]");
     if (!input || !mountedSlot?.contains(input)) return;
     searchQuery = input.value.slice(0, 160);
@@ -856,36 +975,61 @@ export function mountStoreOverviewControls(
     }
 
     const localInstallButton = event.target.closest?.("[data-store-local-install]");
-    if (localInstallButton && mountedSlot.contains(localInstallButton) && ownerLocalInstall !== null) {
-      const source = mountedSlot.querySelector("[data-store-local-source]")?.value?.trim() ?? "";
-      if (!source) return;
-      void Promise.resolve(ownerLocalInstall({
+    if (localInstallButton && mountedSlot.contains(localInstallButton) && ownerLocal !== null) {
+      const source = (mountedSlot.querySelector("[data-store-local-source]")?.value ?? localSource).trim();
+      if (!source) {
+        localStatus = Object.freeze({
+          state: "failed",
+          text: "Informe um caminho local ou URL para instalar. (verified: false)",
+        });
+        render();
+        mountedSlot?.querySelector("[data-store-local-source]")?.focus?.();
+        return;
+      }
+      runOwnerLocal("install", {
         source,
         kind: /^https?:\/\//i.test(source) ? "local-url" : "local-path",
+        verified: false,
         warningAcknowledged: true,
-      })).catch(() => {});
+      }, source);
       return;
     }
     const button = event.target.closest?.("[data-store-operation][data-store-app-id]");
-    if (button && mountedSlot.contains(button) && ownerLocalInstall !== null
-        && button.dataset.storeOperation === "install"
-        && (lifecycleRequests === null || requestSessionId === null)) {
-      void Promise.resolve(ownerLocalInstall({
-        appId: button.dataset.storeAppId,
-        source: "checkout:system/apps/" + button.dataset.storeAppId,
-        kind: "local-path",
-        warningAcknowledged: true,
-      })).catch(() => {});
-      return;
-    }
-    if (!button || !mountedSlot.contains(button) || lifecycleRequests === null || requestSessionId === null || pendingRequest !== null || batchInFlight) return;
+    if (!button || !mountedSlot.contains(button)) return;
     const appId = button.dataset.storeAppId;
     const operation = button.dataset.storeOperation;
     if (!OPERATIONS.has(operation)) return;
-    const entry = snapshot.entries.find((candidate) => candidate.appId === appId);
-    if (!entry || !operationAllowed(entry, operation)
+    const entry = snapshot.state === "ready"
+      ? snapshot.entries.find((candidate) => candidate.appId === appId) : null;
+    if (!entry) return;
+    // Owner-direct action rendered as such: catalog state (blocked,
+    // offline, not installable/removable) never vetoes the owner's path.
+    if (button.dataset.storeOwnerLocal === "true"
+        && ownerLocalStoreActionAvailable(entry, operation, ownerLocal)) {
+      if (operation === "remove" && button.dataset.storeConfirmRemove !== "true") {
+        selectedAppId = appId;
+        removalConfirmationAppId = appId;
+        render();
+        mountedSlot?.querySelector("[data-store-confirm-remove]")?.focus?.();
+        return;
+      }
+      if (operation === "remove") removalConfirmationAppId = null;
+      runOwnerLocal(operation, operation === "remove"
+        ? { appId, verified: false, warningAcknowledged: true }
+        : {
+          appId,
+          source: "checkout:system/apps/" + appId,
+          kind: "local-path",
+          verified: false,
+          warningAcknowledged: true,
+        }, entry.title);
+      return;
+    }
+    if (lifecycleRequests === null || requestSessionId === null || pendingRequest !== null || batchInFlight) return;
+    if (!operationAllowed(entry, operation)
         || acceptedRequests.has(appId)) return;
     if (operation === "remove" && button.dataset.storeConfirmRemove !== "true") {
+      selectedAppId = appId;
       removalConfirmationAppId = appId;
       render();
       mountedSlot?.querySelector("[data-store-confirm-remove]")?.focus?.();

@@ -355,6 +355,14 @@ def inspect_rootfs_tar(rootfs_tar: Path, source: dict) -> dict:
             "usr/bin/wf-recorder",
             "usr/bin/seatd-launch", "sbin/udevd", "bin/busybox",
             "bin/sh", "bin/mount", "bin/umount",
+            # Owner devtools: guaranteed binaries from pinned Buildroot
+            # 2026.08 packages (see ordax_surface_defconfig comments).
+            "usr/bin/ssh", "usr/sbin/sshd", "usr/bin/ssh-keygen",
+            "usr/bin/rsync", "usr/bin/podman", "usr/bin/docker",
+            "usr/bin/dockerd", "usr/bin/nerdctl", "usr/bin/containerd",
+            "usr/bin/runc", "usr/bin/crun", "usr/bin/qemu-system-x86_64",
+            "usr/bin/qemu-img", "usr/bin/nano", "usr/bin/vim",
+            "usr/bin/tmux", "usr/bin/curl", "usr/bin/wget", "usr/bin/make",
         } and target.mode & 0o111 == 0:
             raise SurfaceBuildError(f"Surface runtime executable is not executable: {path}")
 
@@ -403,6 +411,8 @@ GRAPHICAL_KCONFIG_REQUIRED = (
         "BR2_PACKAGE_ORDAX_WTYPE=y",
         "BR2_PACKAGE_ORDAX_WL_CLIPBOARD=y",
         "BR2_PACKAGE_ORDAX_WF_RECORDER=y",
+        "BR2_PACKAGE_ORDAX_WHISPER_CPP=y",
+        "BR2_PACKAGE_ESPEAK=y",
         "BR2_PACKAGE_WEBKITGTK=y",
         "BR2_PACKAGE_WEBKITGTK_WAYLAND=y",
         "BR2_PACKAGE_LIBGTK3=y",
@@ -441,6 +451,42 @@ GRAPHICAL_KCONFIG_REQUIRED = (
     "BR2_PACKAGE_LUA_5_4=y",
     "BR2_PACKAGE_WIREPLUMBER=y",
     "BR2_PACKAGE_DBUS=y",
+    # Owner devtools: resolved-config proof that no devtool symbol was
+    # silently dropped by unmet depends in pinned Buildroot 2026.08.
+    "BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y",
+    "BR2_PACKAGE_OPENSSH=y",
+    "BR2_PACKAGE_OPENSSH_CLIENT=y",
+    "BR2_PACKAGE_OPENSSH_SERVER=y",
+    "BR2_PACKAGE_OPENSSH_KEY_UTILS=y",
+    "BR2_PACKAGE_RSYNC=y",
+    "BR2_PACKAGE_PODMAN=y",
+    "BR2_PACKAGE_PODMAN_NET_PASST=y",
+    "BR2_PACKAGE_DOCKER_ENGINE=y",
+    "BR2_PACKAGE_DOCKER_CLI=y",
+    "BR2_PACKAGE_NERDCTL=y",
+    "BR2_PACKAGE_CONTAINERD=y",
+    "BR2_PACKAGE_RUNC=y",
+    "BR2_PACKAGE_CRUN=y",
+    "BR2_PACKAGE_QEMU=y",
+    "BR2_PACKAGE_QEMU_SYSTEM=y",
+    "BR2_PACKAGE_QEMU_SYSTEM_KVM=y",
+    "BR2_PACKAGE_QEMU_SYSTEM_TCG=y",
+    "BR2_PACKAGE_QEMU_CHOOSE_TARGETS=y",
+    "BR2_PACKAGE_QEMU_TARGET_X86_64=y",
+    "BR2_PACKAGE_QEMU_TOOLS=y",
+    "BR2_PACKAGE_QEMU_SLIRP=y",
+    "BR2_PACKAGE_QEMU_SDL=y",
+    "BR2_PACKAGE_NANO=y",
+    "BR2_PACKAGE_VIM=y",
+    "BR2_PACKAGE_TMUX=y",
+    "BR2_PACKAGE_LIBCURL_CURL=y",
+    "BR2_PACKAGE_WGET=y",
+    "BR2_PACKAGE_MAKE=y",
+    "BR2_PACKAGE_IPROUTE2=y",
+    "BR2_PACKAGE_NFTABLES=y",
+    "BR2_PACKAGE_IPTABLES=y",
+    "BR2_PACKAGE_IPTABLES_NFTABLES=y",
+    "BR2_PACKAGE_FUSE_OVERLAYFS=y",
 )
 
 

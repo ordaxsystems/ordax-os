@@ -23,11 +23,13 @@ function resolveCssUrls(css, base) {
  * @param {HTMLElement} host
  * @param {{catalogPort:any, surfaceLifecycle:any, lifecycleRequestPort?:any,
  * modelHardwareReader?:any, modelMetricsPort?:any, appActivationPort?:any,
+ * ownerLocalInstallPort?:any,
  * presentationAssets?:{template:string,styles:string,tokens:string}|null, material?:string}} options
  */
 export function mountStoreExperience(host, {
   catalogPort, surfaceLifecycle, lifecycleRequestPort = null,
   modelHardwareReader = null, modelMetricsPort = null, appActivationPort = null,
+  ownerLocalInstallPort = null,
   presentationAssets = null, material = 'paper',
 }) {
   const documentObject = host.ownerDocument;
@@ -91,8 +93,11 @@ export function mountStoreExperience(host, {
   }
   const onSwitch = () => {mode = mode === 'official' ? 'planned' : 'official';renderContext();};
   toggle.addEventListener('click', onSwitch);
+  // Owner-local install (sem barreiras) is forwarded like every other port:
+  // compositions must not bypass this experience to reach the owner's path.
   const controls = mountStoreOverviewControls(host, catalogPort, surfaceLifecycle,
-    lifecycleRequestPort, modelHardwareReader, modelMetricsPort, appActivationPort, () => slot);
+    lifecycleRequestPort, modelHardwareReader, modelMetricsPort, appActivationPort, () => slot,
+    ownerLocalInstallPort);
   const unsubscribe = surfaceLifecycle.localization.subscribe(renderContext);
   renderContext();
   return Object.freeze({
@@ -107,7 +112,8 @@ export function mountStoreExperience(host, {
 
 /** Native window lifecycle adapter; no alternate Store renderer or catalog. */
 export function mountStoreWindows(root, catalogPort, surfaceLifecycle,
-  lifecycleRequestPort = null, modelHardwareReader = null, modelMetricsPort = null, appActivationPort = null) {
+  lifecycleRequestPort = null, modelHardwareReader = null, modelMetricsPort = null, appActivationPort = null,
+  ownerLocalInstallPort = null) {
   let slot = null, instance = null;
   // Shares the same verified read-only Store port as the Store window.
   const nativePreview = mountNativeStoreCatalogPreview(root, catalogPort, surfaceLifecycle);
@@ -116,7 +122,8 @@ export function mountStoreWindows(root, catalogPort, surfaceLifecycle,
     if (next !== slot) {
       instance?.destroy();instance = null;slot = next;
       if (slot) instance = mountStoreExperience(slot, {catalogPort, surfaceLifecycle,
-        lifecycleRequestPort, modelHardwareReader, modelMetricsPort, appActivationPort});
+        lifecycleRequestPort, modelHardwareReader, modelMetricsPort, appActivationPort,
+        ownerLocalInstallPort});
     }
     const materialRoot = root.closest?.('[data-material]') ?? root.ownerDocument.documentElement;
     instance?.setMaterial(root.dataset.ordaxTheme === 'dark' || materialRoot.dataset.material === 'ink' ? 'ink' : 'paper');

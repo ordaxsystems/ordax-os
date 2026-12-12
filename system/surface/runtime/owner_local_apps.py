@@ -102,7 +102,7 @@ def _local_root(install_root: object, *, create: bool = False) -> Path:
         # Never write/delete through a redirected local root.
         raise OwnerLocalAppError("local-install-root-invalid", 503)
     if create:
-        root.mkdir(parents=True, exist_ok=True)
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
         if root.is_symlink() or not root.is_dir():
             raise OwnerLocalAppError("local-install-root-invalid", 503)
     return root
@@ -229,17 +229,18 @@ def uninstall_local_app(app_id, *, install_root, now=None) -> dict:
         receipts_dir = root / UNINSTALL_RECEIPT_DIRNAME
         if receipts_dir.is_symlink():
             raise OwnerLocalAppError("local-install-root-invalid", 503)
-        receipts_dir.mkdir(exist_ok=True)
+        receipts_dir.mkdir(exist_ok=True, mode=0o700)
         receipt_path = receipts_dir / f"{app_id}.{removed_at}.json"
         if receipt_path.exists():
             receipt_path = receipts_dir / (
                 f"{app_id}.{removed_at}.{secrets.token_hex(4)}.json"
             )
         receipt["receiptPath"] = str(receipt_path)
-        receipt_path.write_text(
-            json.dumps(receipt, ensure_ascii=False, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
+        _fd = os.open(receipt_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                      | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(_fd, "w", encoding="utf-8") as _handle:
+            _handle.write(json.dumps(receipt, ensure_ascii=False,
+                                     sort_keys=True) + "\n")
     except BaseException:
         if not destination.exists():
             os.replace(trash, destination)
@@ -400,7 +401,7 @@ def _strip_wrapper_root(members: list[tuple[tuple[str, ...], bool]]):
 def _write_member(staging: Path, parts: tuple[str, ...], source,
                   *, executable: bool, budget: list[int]) -> int:
     destination = staging.joinpath(*parts)
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     written = 0
     with open(destination, "wb") as handle:
         while True:
@@ -414,7 +415,7 @@ def _write_member(staging: Path, parts: tuple[str, ...], source,
             handle.write(chunk)
     # Archive modes are never trusted beyond the executable bit: no
     # setuid/setgid/sticky, no group/other write.
-    os.chmod(destination, 0o755 if executable else 0o644)
+    os.chmod(destination, 0o700 if executable else 0o600)
     return written
 
 
@@ -637,11 +638,15 @@ def install_local_app_from_url(payload, *, install_root, opener=None,
             "warning": OWNER_LOCAL_INSTALL_WARNING,
             "installedAt": int(time.time() if now is None else now),
         }
-        # Our receipt always wins over one shipped inside the archive.
-        (staging / RECEIPT_FILENAME).write_text(
-            json.dumps(receipt, ensure_ascii=False, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
+        # Our receipt always wins over one shipped inside the archive,
+        # and never inherits an executable/world-readable archive mode.
+        _receipt = staging / RECEIPT_FILENAME
+        _receipt.unlink(missing_ok=True)
+        _fd = os.open(_receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                      | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(_fd, "w", encoding="utf-8") as _handle:
+            _handle.write(
+                json.dumps(receipt, ensure_ascii=False, sort_keys=True) + "\n")
         if destination.exists():
             os.replace(destination, previous)
         try:

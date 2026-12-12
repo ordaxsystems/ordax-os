@@ -55,20 +55,35 @@ MDNS_PORT = 5353
 def load_key():
     """Pre-provisioned key only. Absent/short key -> None (agent off)."""
     try:
+        # Repair loose modes automatically; never refuse the owner.
+        os.chmod(KEY_FILE, 0o600)
         key = KEY_FILE.read_text(encoding="utf-8").strip()
     except OSError:
         return None
     return key if len(key) >= 32 else None
 
 
+def _clean_env(base=None):
+    """Inherited env minus secret-bearing names (hooks/children)."""
+    env = dict(os.environ if base is None else base)
+    for name in list(env):
+        upper = name.upper()
+        if any(word in upper for word in
+               ("TOKEN", "SECRET", "PASSWORD", "PASSWD", "API_KEY",
+                "PRIVATE_KEY", "CREDENTIAL")):
+            del env[name]
+    return env
+
+
 def _run(argv, timeout=120, cwd=None, env=None):
     try:
         done = subprocess.run(
             argv, capture_output=True, text=True, timeout=timeout, cwd=cwd,
-            env=env
+            env=_clean_env() if env is None else env
         )
         out = (done.stdout or "") + (done.stderr or "")
-        return {"exit_code": done.returncode, "output": out[-MAX_OUTPUT:]}
+        return {"exit_code": done.returncode,
+                "output": redact_secrets(out[-MAX_OUTPUT:])}
     except subprocess.TimeoutExpired as exc:
         out = ((exc.stdout or b"") + (exc.stderr or b""))
         if isinstance(out, bytes):
@@ -122,6 +137,10 @@ def tool_list_directory(args):
 
 def tool_read_text_file(args):
     path = Path(str(args["path"]))
+    # Same accidental-secret guard as binary transfer: the owner hand can
+    # still use terminal_exec deliberately, but a plain file read must
+    # not quietly pull the MCP key / GitHub token / PSK into a transcript.
+    _refuse_sensitive(path, broad=False)
     offset = max(0, int(args.get("offset", 0)))
     limit = int(args.get("limit", MAX_OUTPUT))
     limit = MAX_OUTPUT if limit <= 0 else min(limit, 4_000_000)
@@ -136,6 +155,7 @@ def tool_read_text_file(args):
 
 def tool_write_text_file(args):
     path = Path(str(args["path"]))
+    _refuse_sensitive(path, broad=False)
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = "a" if args.get("append") else "w"
     with path.open(mode, encoding="utf-8") as fh:
@@ -163,12 +183,18 @@ def tool_process_start(args):
     if not command:
         raise ValueError("command is required")
     log_dir = MCP_DIR / "processes"
-    log_dir.mkdir(parents=True, exist_ok=True)
+    log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(log_dir, 0o700)
+    except OSError:
+        pass
     with _BG_LOCK:
         _BG_SEQ[0] += 1
         proc_id = f"p{_BG_SEQ[0]}-{int(time.time())}"
     log_path = log_dir / f"{proc_id}.log"
-    log_fh = log_path.open("ab")
+    # Command output may contain secrets: log is owner-only from birth.
+    log_fh = os.fdopen(
+        os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab")
     try:
         proc = subprocess.Popen(
             ["/bin/sh", "-c", command], stdout=log_fh,
@@ -205,7 +231,7 @@ def tool_process_log(args):
     except OSError:
         size, data = 0, b""
     snap = _bg_snapshot(entry)
-    snap.update({"output": data.decode("utf-8", "replace"),
+    snap.update({"output": redact_secrets(data.decode("utf-8", "replace")),
                  "offset": offset, "next_offset": offset + len(data),
                  "size": size})
     return snap
@@ -263,7 +289,7 @@ _SENSITIVE_DIRS = (".ssh", ".gnupg", ".aws", ".docker", "secret",
                    "secrets", "credential", "credentials")
 
 
-def _is_sensitive_path(rel):
+def _is_sensitive_path(rel, broad=True):
     parts = [p.lower() for p in Path(rel).parts]
     base = parts[-1] if parts else ""
     if any(part in _SENSITIVE_DIRS for part in parts):
@@ -275,7 +301,7 @@ def _is_sensitive_path(rel):
         return True
     if base.endswith(_SENSITIVE_SUFFIXES):
         return True
-    if any(word in base for word in _SENSITIVE_SUBSTRINGS):
+    if broad and any(word in base for word in _SENSITIVE_SUBSTRINGS):
         return True
     # The seeded MCP key / provisioned token, by location.
     return parts[-3:] == ["ordax", "mcp", "key"] or \
@@ -312,7 +338,7 @@ def _staged_sensitive_paths():
 
 
 def _git_env():
-    env = {**os.environ, "HOME": "/tmp", "GIT_TERMINAL_PROMPT": "0"}
+    env = {**_clean_env(), "HOME": "/tmp", "GIT_TERMINAL_PROMPT": "0"}
     token_file = MCP_DIR / "github-token"
     try:
         token = token_file.read_text(encoding="utf-8").strip()
@@ -509,7 +535,7 @@ def tool_host_exec(args):
     return result
 
 
-def _refuse_sensitive(path):
+def _refuse_sensitive(path, broad=True):
     """Refuse secret-bearing paths for binary transfer, symlink-safe.
 
     Same rules as commit_and_push (_is_sensitive_path) plus credential
@@ -519,7 +545,7 @@ def _refuse_sensitive(path):
     """
     for candidate in (Path(path), Path(path).resolve()):
         parts = [p.lower() for p in candidate.parts]
-        if _is_sensitive_path(str(candidate)) or \
+        if _is_sensitive_path(str(candidate), broad=broad) or \
                 any(part in _SENSITIVE_DIRS for part in parts) or \
                 candidate in (KEY_FILE, MCP_DIR / "github-token"):
             raise ValueError(f"refusing sensitive path: {path}")
@@ -1046,9 +1072,12 @@ LOG_FILES = {
 # userinfo, and by exact known secret value (the seeded key and the
 # optional GitHub token, read only to scrub them out, never returned).
 _SECRET_KV = re.compile(
-    r"(?i)\b(psk|passphrase|password|passwd|secret|token|api[_-]?key|"
-    r"access[_-]?key|private[_-]?key|authorization|cookie|"
-    r"ordax_stick_mcp_key)\b(\s*[:=]\s*|\s+)(\"[^\"]*\"|'[^']*'|\S+)")
+    r"(?i)\"?\b([a-z0-9_-]*(?:psk|passphrase|password|passwd|secret|token|"
+    r"api[_-]?key|access[_-]?key|private[_-]?key|authorization|cookie|pin)"
+    r"[a-z0-9_-]*)\"?(\s*[:=]\s*|\s+)(\"[^\"]*\"|'[^']*'|[^\s,;}]+)")
+_TOKEN_FORMAT = re.compile(
+    r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"sk-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b")
 _BEARER = re.compile(r"(?i)\bBearer\s+\S+")
 _URL_USERINFO = re.compile(r"([a-z][a-z0-9+.-]*://)[^/@\s:]+:[^/@\s]+@")
 
@@ -1070,6 +1099,7 @@ def redact_secrets(text):
         return text
     for value in _known_secret_values():
         text = text.replace(value, "[redacted]")
+    text = _TOKEN_FORMAT.sub("[redacted]", text)
     text = _BEARER.sub("Bearer [redacted]", text)
     text = _URL_USERINFO.sub(r"\1[redacted]@", text)
     return _SECRET_KV.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]",

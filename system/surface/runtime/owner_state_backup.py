@@ -290,6 +290,10 @@ def _scan_state_root(
             if child.is_symlink():
                 excluded.append({"path": rel.as_posix(), "reason": "symlink_dir"})
                 continue
+            if rel.as_posix() == "ordax/backups":
+                # Never nest prior backups (each carries the owner's keys).
+                excluded.append({"path": rel.as_posix(), "reason": "prior_backups"})
+                continue
             if name.startswith(_ROLLBACK_PREFIX) or name.startswith(_STAGED_PREFIX):
                 excluded.append({"path": rel.as_posix(), "reason": "rollback_dir"})
                 continue
@@ -382,7 +386,7 @@ def _scan_state_root(
                     "source": source,
                     "size": size,
                     "sha256": digest,
-                    "mode": stat.S_IMODE(info.st_mode) & 0o777,
+                    "mode": stat.S_IMODE(info.st_mode) & 0o700,
                     "mtime": int(info.st_mtime),
                 }
             )
@@ -854,16 +858,21 @@ def restore_owner_state(
     staged: list[dict] = []  # {item, tmp, dest}
     committed: list[dict] = []  # {dest, prior: Path|None}
     try:
-        root.mkdir(parents=True, exist_ok=True)
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
         for rel_dir in sorted(manifest["dirs"], key=lambda p: p.count("/")):
             target = root.joinpath(*rel_dir.split("/"))
             if not target.exists():
-                target.mkdir(parents=True, exist_ok=True)
+                target.mkdir(parents=True, exist_ok=True, mode=0o700)
                 created_dirs.append(target)
+            # Tighten restored dirs: state tree holds keys/PSKs.
+            try:
+                os.chmod(target, 0o700)
+            except OSError:
+                pass
         for item in manifest["files"]:
             parent = root.joinpath(*item["path"].split("/")[:-1]) if "/" in item["path"] else root
             if not parent.exists():
-                parent.mkdir(parents=True, exist_ok=True)
+                parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                 created_dirs.append(parent)
 
         # Stage + re-verify hashes (archive could have been swapped
@@ -900,7 +909,10 @@ def restore_owner_state(
                     _silent_unlink(tmp)
                     raise OwnerStateBackupError("hash_mismatch", item["path"])
                 staged.append({"item": item, "tmp": tmp, "dest": dest})
-                os.chmod(tmp, (item.get("mode", 0o600) & 0o777) or 0o600)
+                # Owner state is owner-only: a loose/crafted archive mode
+                # must never restore the MCP key/token/PSK world-readable.
+                # Executable bit for the owner is preserved.
+                os.chmod(tmp, (item.get("mode", 0o600) & 0o700) or 0o600)
                 if item.get("mtime"):
                     os.utime(tmp, (item["mtime"], item["mtime"]))
         if len(staged) != len(manifest["files"]):

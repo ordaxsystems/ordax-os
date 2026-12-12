@@ -1,0 +1,253 @@
+/* Devtools clicável (devtools-controls.mjs). Alvos de clique >= 44px:
+   o uso principal é mouse/trackpad + OSK, sem teclado físico. */
+
+.ordax-devtools {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  color: var(--ordax-text);
+}
+
+.ordax-devtools-title {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.ordax-devtools-subtitle {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+}
+
+.ordax-devtools-copy {
+  margin: 0;
+  color: var(--ordax-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.ordax-devtools-status {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--ordax-accent);
+  border-radius: 0 var(--ordax-radius-sm) var(--ordax-radius-sm) 0;
+  background: color-mix(in srgb, var(--ordax-accent) 8%, var(--ordax-panel));
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+.ordax-devtools-status[data-state="error"] {
+  border-left-color: var(--ordax-danger);
+  background: var(--ordax-danger-bg);
+}
+
+.ordax-devtools-status[data-state="unavailable"] {
+  border-left-color: var(--ordax-warning);
+  background: var(--ordax-warning-bg);
+}
+
+.ordax-devtools-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ordax-devtools-tab {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-sm);
+  background: var(--ordax-panel);
+  color: var(--ordax-muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ordax-devtools-tab[data-selected="true"] {
+  border-color: var(--ordax-accent);
+  background: color-mix(in srgb, var(--ordax-accent) 18%, var(--ordax-panel));
+  color: var(--ordax-text);
+}
+
+.ordax-devtools-panel {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ordax-devtools-panel[hidden] {
+  display: none;
+}
+
+.ordax-devtools-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ordax-devtools-button,
+.ordax-devtools-entry {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-sm);
+  background: var(--ordax-panel);
+  color: var(--ordax-text);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.ordax-devtools-button-primary {
+  border-color: var(--ordax-accent);
+  background: color-mix(in srgb, var(--ordax-accent) 18%, var(--ordax-panel));
+  font-weight: 700;
+}
+
+.ordax-devtools-button[data-armed="true"] {
+  border-color: var(--ordax-danger);
+  background: var(--ordax-danger-bg);
+}
+
+.ordax-devtools button:hover {
+  background: var(--ordax-hover-bg);
+}
+
+.ordax-devtools button[data-blocked="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ordax-devtools-field {
+  display: grid;
+  gap: 4px;
+}
+
+.ordax-devtools-field-label {
+  color: var(--ordax-muted);
+  font-size: 0.74rem;
+}
+
+.ordax-devtools-input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-sm);
+  background: var(--ordax-app-bg);
+  color: var(--ordax-text);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.ordax-devtools-editor {
+  min-width: 0;
+  min-height: 220px;
+  padding: 12px;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-md);
+  background: var(--ordax-app-bg);
+  color: var(--ordax-text);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.ordax-devtools-output {
+  min-height: 90px;
+  max-height: 40dvh;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-md);
+  background: var(--ordax-app-bg);
+  color: var(--ordax-text);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.ordax-devtools-list {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ordax-devtools-empty {
+  margin: 0;
+  color: var(--ordax-muted);
+  font-size: 0.78rem;
+}
+
+.ordax-devtools-check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-sm);
+  background: var(--ordax-panel);
+  cursor: pointer;
+}
+
+.ordax-devtools-checkbox {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  cursor: pointer;
+}
+
+.ordax-devtools-check-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.82rem;
+}
+
+.ordax-devtools-check-state {
+  margin-left: auto;
+  color: var(--ordax-muted);
+  font-size: 0.74rem;
+}
+
+.ordax-devtools-entry {
+  text-align: left;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.ordax-devtools-item-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--ordax-border);
+  border-radius: var(--ordax-radius-sm);
+  background: var(--ordax-panel);
+}
+
+.ordax-devtools-item-name {
+  min-width: 0;
+  margin-right: auto;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.82rem;
+}
+
+.ordax-devtools button:focus-visible,
+.ordax-devtools-input:focus-visible,
+.ordax-devtools-editor:focus-visible,
+.ordax-devtools-output:focus-visible,
+.ordax-devtools-checkbox:focus-visible {
+  outline: 2px solid var(--ordax-accent);
+  outline-offset: 2px;
+}

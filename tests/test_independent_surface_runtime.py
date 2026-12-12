@@ -38,7 +38,7 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
         with tarfile.open(path, "w") as archive:
             for name in sorted(paths):
                 info = tarfile.TarInfo(name)
-                info.mode = 0o755 if "/bin/" in f"/{name}" or name.startswith(("bin/", "sbin/", "usr/bin/")) else 0o644
+                info.mode = 0o755 if "/bin/" in f"/{name}" or name.startswith(("bin/", "sbin/", "usr/bin/", "usr/sbin/")) else 0o644
                 if name in nonexec:
                     info.mode = 0o644
                 if name in symlinks:

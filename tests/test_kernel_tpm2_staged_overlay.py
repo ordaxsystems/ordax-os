@@ -50,12 +50,15 @@ class TPM2StagedKernelTests(unittest.TestCase):
         extra = BUILDER.parse_fragment(OVERLAY)
         self.assertFalse(set(baseline) & set(extra))
         expected = {
-            "CONFIG_KEYS", "CONFIG_TCG_TPM", "CONFIG_TCG_TIS",
+            "CONFIG_TCG_TPM", "CONFIG_TCG_TIS",
             "CONFIG_TCG_CRB", "CONFIG_TRUSTED_KEYS", "CONFIG_TRUSTED_KEYS_TPM",
         }
         self.assertEqual(set(extra), expected)
         self.assertEqual(set(extra.values()), {f"{name}=y" for name in expected})
         self.assertFalse(expected & baseline.keys())
+        # CONFIG_KEYS moved to the shipping fragment (container runtimes);
+        # the additive overlay must not repeat it.
+        self.assertEqual(baseline["CONFIG_KEYS"], "CONFIG_KEYS=y")
 
     def test_overlay_not_accepted_from_arbitrary_path_or_symlink(self):
         baseline = KERNEL / "config/ordax.fragment"

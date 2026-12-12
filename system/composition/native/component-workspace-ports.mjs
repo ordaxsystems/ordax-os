@@ -1,6 +1,7 @@
 // OS workspace capabilities for an externally verified component, never bundled Files UI.
 import { assertDeviceLocalFileSpacePort } from "../../contracts/file-space.mjs";
 import { assertRecentFilesPort } from "../../contracts/recent-files.mjs";
+import { assertFileSearchPort } from "../../contracts/file-search.mjs";
 import { assertProjectCatalogPort, assertProjectCatalogReader } from "../../contracts/project-catalog.mjs";
 import { PROJECT_MUTATIONS_SCHEMA, PROJECT_MUTATION_METHODS, assertProjectMutations } from "../../contracts/project-mutations.mjs";
 import { assertAppActivationPort } from "../../contracts/app-activation.mjs";
@@ -23,8 +24,11 @@ function resolveProjectMutations(projects, projectMutations) {
     ])),
   });
 }
-export function createNativeWorkspaceHostPorts({fileSpace=null,recentFiles=null,projects=null,projectMutations=null,appActivation=null}={}) {
+export function createNativeWorkspaceHostPorts({fileSpace=null,recentFiles=null,fileSearch=null,projects=null,projectMutations=null,appActivation=null}={}) {
   return Object.freeze({
+    // Optional so older verified Files builds keep their exact port set;
+    // when present it is the validated local (no-account) search port.
+    ...(fileSearch===null?{}:{fileSearch:assertFileSearchPort(fileSearch)}),
     fileSpace:assertDeviceLocalFileSpacePort(fileSpace),
     recentFiles:assertRecentFilesPort(recentFiles),
     projects:assertProjectCatalogReader(projects),
@@ -40,7 +44,7 @@ export function createNativeWorkspacePendingBootstrap({installProvider}={}) {
   });
 }
 export function installNativeWorkspaceVerifiedContext({
-  installed=[],fileSpace=null,recentFiles=null,projects=null,projectMutations=null,appActivation=null,
+  installed=[],fileSpace=null,recentFiles=null,fileSearch=null,projects=null,projectMutations=null,appActivation=null,
   installProvider=installTrustedComponentContextProvider,
 }={}) {
   if (!hasNativeExternalFirstPartyModuleRead(WORKSPACE_COMPONENT_ID)||getFirstPartyApp(WORKSPACE_COMPONENT_ID)) return false;
@@ -48,7 +52,7 @@ export function installNativeWorkspaceVerifiedContext({
   const verifiedCurrent=installed.find(entry=>entry.component.id===WORKSPACE_COMPONENT_ID)?.metadata??null;
   installProvider(createVerifiedSlotHostContextProvider({
     componentId:WORKSPACE_COMPONENT_ID,verifiedCurrent,
-    createPorts:()=>createNativeWorkspaceHostPorts({fileSpace,recentFiles,projects,projectMutations,appActivation}),
+    createPorts:()=>createNativeWorkspaceHostPorts({fileSpace,recentFiles,fileSearch,projects,projectMutations,appActivation}),
   }));
   return true;
 }

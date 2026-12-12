@@ -1,0 +1,85 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "system", "services", "routines"))
+import scheduler  # noqa: E402
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+
+
+def write_state(state_dir, routines):
+    path = os.path.join(state_dir, "routines", "routines.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"schema": scheduler.SCHEMA, "routines": routines}, handle)
+    return path
+
+
+class RoutinesSchedulerTest(unittest.TestCase):
+    def test_due_runs_and_reschedules_skipping_missed_periods(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_state(tmp, [{
+                "id": "eco", "enabled": True, "intervalSeconds": 3600,
+                "nextRunAt": 1000, "command": [sys.executable, "-c", "print('oi')"],
+            }])
+            receipts = scheduler.run_due(tmp, now=1000 + 3600 * 3 + 10)
+            self.assertEqual(len(receipts), 1)
+            self.assertEqual(receipts[0]["exitCode"], 0)
+            self.assertIn("oi", receipts[0]["stdoutTail"])
+            saved = scheduler.load_routines(path)[0]
+            self.assertGreater(saved["nextRunAt"], 1000 + 3600 * 3 + 10)
+            self.assertEqual(saved["lastExitCode"], 0)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "routines", "history.jsonl")))
+
+    def test_not_due_disabled_and_one_shot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_state(tmp, [
+                {"id": "depois", "enabled": True, "intervalSeconds": 3600,
+                 "nextRunAt": 99999, "command": ["/bin/true"]},
+                {"id": "off", "enabled": False, "intervalSeconds": 3600,
+                 "nextRunAt": 1, "command": ["/bin/true"]},
+                {"id": "uma-vez", "enabled": True, "intervalSeconds": None,
+                 "nextRunAt": 1, "command": ["/bin/false"]},
+            ])
+            receipts = scheduler.run_due(tmp, now=5000)
+            self.assertEqual([r["id"] for r in receipts], ["uma-vez"])
+            self.assertEqual(receipts[0]["exitCode"], 1)
+            saved = {r["id"]: r for r in scheduler.load_routines(path)}
+            self.assertFalse(saved["uma-vez"]["enabled"])
+            self.assertEqual(scheduler.run_due(tmp, now=6000), [])
+
+    def test_missing_file_and_lock_and_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(scheduler.run_due(tmp, now=1), [])
+            write_state(tmp, [{"id": "lenta", "enabled": True, "intervalSeconds": 60,
+                               "nextRunAt": 1, "timeoutSeconds": 1,
+                               "command": [sys.executable, "-c", "import time; time.sleep(5)"]}])
+            receipts = scheduler.run_due(tmp, now=100)
+            self.assertEqual(receipts[0]["error"], "timeout")
+            lock = os.path.join(tmp, "routines", "run-due.lock")
+            with open(lock, "w") as handle:
+                handle.write("1\n")
+            self.assertEqual(scheduler.run_due(tmp, now=200),
+                             [{"id": None, "skipped": "already-running"}])
+
+    def test_invalid_routine_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_state(tmp, [{"id": "x", "enabled": True, "intervalSeconds": 5,
+                               "nextRunAt": 1, "command": ["/bin/true"]}])
+            with self.assertRaises(scheduler.RoutineError):
+                scheduler.run_due(tmp, now=100)
+
+    def test_supervisor_calls_run_due_fail_soft(self):
+        with open(os.path.join(ROOT, "system", "supervisor"), encoding="utf-8") as handle:
+            supervisor = handle.read()
+        self.assertIn("run_due_routines()", supervisor)
+        self.assertIn("run-due --state-dir", supervisor)
+        self.assertIn("routines: python3 unavailable, run-due skipped", supervisor)
+
+
+if __name__ == "__main__":
+    unittest.main()

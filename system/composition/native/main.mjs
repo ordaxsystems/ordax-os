@@ -13,6 +13,7 @@ import { createNativeDiagnosticJournalStore } from "../../adapters/native/diagno
 import { createNativeFileSpace } from "../../adapters/native/file-space.mjs";
 import { createNativePersonalOrdaxFileActions } from "../../adapters/native/personal-ordax-file-actions.mjs";
 import { createNativeRecentFilesStore } from "../../adapters/native/recent-files.mjs";
+import { createNativeFileSearchStore } from "../../adapters/native/file-search.mjs";
 import { createNativeProjectStore } from "../../adapters/native/projects.mjs";
 import { createNativeProjectStateTransport } from "../../adapters/native/project-state.mjs";
 import { createNativeProjectCloudLinkStore } from "../../adapters/native/project-cloud-links.mjs";
@@ -80,6 +81,7 @@ import {
 import { listBundledFirstPartyIntelligenceManifests } from "../../apps/intelligence-catalog.mjs";
 import { createComponentManager } from "../../services/components/manager.mjs";
 import { createRecentFilesRuntime } from "../../services/files/recent-files.mjs";
+import { createFileSearchRuntime } from "../../services/files/file-search.mjs";
 import { createNativeProjectCatalogCasRuntime } from "../../services/files/native-project-catalog-runtime.mjs";
 import { createProjectNativeStateMigration } from "../../services/files/native-project-state-migration.mjs";
 import { createProjectCloudLinksRuntime } from "../../services/projects/cloud-links.mjs";
@@ -144,11 +146,8 @@ import { createNativeAccountSyncRuntime } from "./account-sync.mjs";
 import { createNativePersonalOrdaxComposition } from "./personal-ordax.mjs";
 import { createNativeStoreCatalogComposition } from "./store-catalog.mjs";
 import { installNativeIntelligenceHostBridge } from "./intelligence-host-bridge.mjs";
-import { mountAccountOverviewControls } from "../../surface/ui/account-overview-controls.mjs";
-import { mountSpaceSwitcherControls } from "../../surface/ui/space-switcher-controls.mjs";
 import { mountNetworkQuickPanel } from "../../surface/ui/network-quick-panel.mjs";
 import { mountNetworkTrayControls } from "../../surface/ui/network-tray-controls.mjs";
-import { mountNotificationCenterControls } from "../../surface/ui/notification-center-controls.mjs";
 import { mountBatteryQuickPanel } from "../../surface/ui/battery-quick-panel.mjs";
 import { mountBatteryTrayControls } from "../../surface/ui/battery-tray-controls.mjs";
 import { mountHomeContinuation } from "../../surface/ui/home-continuation.mjs";
@@ -158,11 +157,17 @@ import { mountHomeStatus } from "../../surface/ui/home-status.mjs";
 import { mountPowerControls } from "../../surface/ui/power-controls.mjs";
 import { mountSurface } from "../../surface/ui/surface.mjs";
 import { createSurfaceBootScreen } from "../../surface/ui/boot-screen.mjs";
-import { mountFirstRunExperience } from "../../surface/ui/first-run.mjs";
 import { createNativeFirstRunCursor } from "../../adapters/native/first-run-cursor.mjs";
 import { mountLocalSessionLock } from "../../surface/ui/local-session-lock.mjs";
-import { mountSettingsOverviewControls } from "../../surface/ui/settings-overview-controls.mjs";
-import { mountNativeStoreWindows } from "./store-windows.mjs";
+// Screens outside the first paint load lazily (see lazy-screens.mjs):
+// account/settings/system/space-switcher/notifications/store/terminal
+// after boot is ready, first-run only when its receipt is pending.
+import {
+  FIRST_RUN_STYLESHEET_HREF,
+  FIRST_RUN_STYLESHEET_ID,
+  loadStylesheetOnce,
+  scheduleAfterFirstPaint,
+} from "./lazy-screens.mjs";
 import {
   createOwnerIdentitySession,
   createOwnerLocalInstallPort,
@@ -170,13 +175,11 @@ import {
   createOwnerSystemPorts,
   resolveOwnerDirectIdentity,
 } from "./owner-direct.mjs";
-import { mountSystemOverviewControls } from "../../surface/ui/system-overview-controls.mjs";
 import { createNativeDesktopProductRuntimeStatus } from "../../adapters/native/desktop-product-runtime-status.mjs";
 import { mountNativeDesktopSurfaceStateReport } from "../../adapters/native/desktop-surface-state-report.mjs";
 import { mountNativeDesktopIntelligenceMcp } from "../../adapters/native/desktop-intelligence-mcp.mjs";
 import { mountSystemTrayQuickPanels } from "../../surface/ui/system-tray-quick-panels.mjs";
 import { mountUpdateControls } from "../../surface/ui/update-controls.mjs";
-import { mountTerminalControls } from "../../surface/ui/terminal-controls.mjs";
 import { mountOwnerMediaControls } from "../../surface/ui/owner-media-controls.mjs";
 import {
   ACCESSIBILITY_STORAGE_KEY,
@@ -186,6 +189,13 @@ import {
   normalizeAccessibilitySettings,
 } from "../../surface/ui/accessibility-controls.mjs";
 import { attachTouchpadGestures } from "../../surface/ui/touchpad-gestures.mjs";
+import { mountOwnerNotesControls } from "../../surface/ui/owner-notes-controls.mjs";
+import { mountCalendarContactsControls } from "../../surface/ui/calendar-contacts-controls.mjs";
+import { mountFileSearchControls } from "../../surface/ui/file-search-controls.mjs";
+import { mountBrowserVaultControls } from "../../surface/ui/browser-vault-controls.mjs";
+import { createBrowserOwnerBridge } from "../../adapters/native/browser-owner-bridge.mjs";
+import { mountOwnerAppsControls } from "../../surface/ui/owner-apps-controls.mjs";
+import { mountDevtoolsControls } from "../../surface/ui/devtools-controls.mjs";
 
 async function optionalNativeProbe(label, factory) {
   try {
@@ -567,6 +577,12 @@ async function start() {
   localWorkspaceStore.selectOwner(identitySession.getSnapshot());
   const recentFiles = fileSpace === null ? null : createRecentFilesRuntime({
     store: createNativeRecentFilesStore(window),
+  });
+  // Local name+content search over the same device file space: no account,
+  // no cloud; the index persists only in the native local store.
+  const fileSearch = fileSpace === null ? null : createFileSearchRuntime({
+    fileSpace,
+    store: createNativeFileSearchStore(window),
   });
   let projects = null;
   let projectMutations = null;
@@ -1029,7 +1045,7 @@ async function start() {
     : null;
   const sidebarAccount = mountNativeSidebarAccount(root, identitySession, host, surface);
   bootLocale = surface.localization.getLocale();
-  const notificationCenter = mountNotificationCenterControls(root, notifications, appActivation, surface);
+  let notificationCenter = null; // lazy: mounted after first paint
   let quickPanelControls = null;
   try {
     quickPanelControls = mountSystemTrayQuickPanels(root);
@@ -1175,15 +1191,7 @@ async function start() {
     });
   };
   window.addEventListener("online", onOnline, { passive: true });
-  const spaceSwitcherControls = mountSpaceSwitcherControls(
-    root,
-    identitySession,
-    spaces,
-    spaceSelection,
-    appActivation,
-    surface,
-    profileActivationState,
-  );
+  let spaceSwitcherControls = null; // lazy: mounted after first paint
   // OS composition owns platform adapters. The Surface consumes only the
   // authenticated command contract, and Linux/Web never construct this port.
   const spaceCreatePort = windowsDesktopHost
@@ -1210,29 +1218,7 @@ async function start() {
         projectCloudLinks,
       })
     : null;
-  const accountOverviewControls = mountAccountOverviewControls(
-    root,
-    identitySession,
-    identityActions,
-    surface,
-    accountSync,
-    workspaceMetadata.source,
-    appActivation,
-    identityCredentials,
-    spaces,
-    profileProvisioning,
-    memoryReview,
-    spaceSelection,
-    surface.preferences,
-    profileActivationState,
-    memoryConflictReview,
-    accountLifecycle,
-    profileTaxonomy,
-    spaceExperience,
-    { isAvailable: hasNativeHostBridge, postMessage: postNativeHostMessage },
-    spaceCreatePort,
-    projectBindingReview,
-  );
+  let accountOverviewControls = null; // lazy: mounted after first paint
   const homeContinuation = mountHomeContinuation(root, { projects, recentFiles, surfaceLifecycle: surface });
   const homePending = mountHomePending(root, { notifications, syncRuntime: accountSync, surfaceLifecycle: surface });
   const homeStatus = mountHomeStatus(root, {
@@ -1255,7 +1241,7 @@ async function start() {
   try {
     workspaceComponentBootstrap?.bind({
       root,
-      ports: { fileSpace: filesOwnerSpace, recentFiles, projects, projectMutations, appActivation },
+      ports: { fileSpace: filesOwnerSpace, recentFiles, fileSearch, projects, projectMutations, appActivation },
     });
   } catch (error) {
     console.warn("OrdaX optional workspace component probation unavailable", error);
@@ -1272,7 +1258,7 @@ async function start() {
   // Verified-current slot metadata is the only authority for workspace ports.
   installNativeWorkspaceVerifiedContext({
     installed: installedAppCatalog?.installed ?? [],
-    fileSpace: filesOwnerSpace, recentFiles, projects, projectMutations, appActivation,
+    fileSpace: filesOwnerSpace, recentFiles, fileSearch, projects, projectMutations, appActivation,
   });
   // The existing verified-current loader revalidates this same slot before
   // import and mount. Missing/removed Aura cannot obtain these host ports.
@@ -1290,80 +1276,104 @@ async function start() {
     );
   }
   const ownerSystemPorts = createOwnerSystemPorts(window);
-  let settingsOverviewControls;
-  try {
-    settingsOverviewControls = mountSettingsOverviewControls(
-      root,
-      host,
-      surface.preferences,
-      surface,
-      networkStatus,
-      networkManagement,
-      appActivation,
-      notifications,
-      keyboardLayout,
-      localSession,
-      localAi,
-      productConnector,
-      displayOutputs,
-      audioOutputs,
-      ownerSystemPorts,
-    );
-  } catch (error) {
-    reportClientDiagnostic("settings-network-management", error);
-    settingsOverviewControls = mountSettingsOverviewControls(
-      root,
-      host,
-      surface.preferences,
-      surface,
-      networkStatus,
-      null,
-      appActivation,
-      notifications,
-      keyboardLayout,
-      localSession,
-      localAi,
-      productConnector,
-      null,
-      audioOutputs,
-      ownerSystemPorts,
-    );
-  }
+  let settingsOverviewControls = null; // lazy: mounted after first paint
   // Store is optional: its asynchronous verified projection must not prevent
   // the visible shell from requesting legitimate Surface health.
   let storeCatalog = createUnavailableAppStoreCatalogPort();
   let storeOverviewControls = null;
-  const systemOverviewControls = mountSystemOverviewControls(
-    root,
-    host,
-    updateWatcher,
-    systemMetrics,
-    surface,
-    updateHistory,
-    appActivation,
-    diagnosticReviewController,
-    componentManager,
-    selectedSpaceIntelligence,
-    recoveryStatus,
-    desktopProductRuntimeStatus,
-  );
+  let systemOverviewControls = null; // lazy: mounted after first paint
   // Owner terminal inside the System window extension slot, mounted when
   // the window first renders (slot is created by the shell on open).
   let terminalControls = null;
+  let ownerNotesControls = null;
+  let fileSearchControls = null;
+  let browserVaultControls = null;
+  let devtoolsControls = null;
+  let ownerSlotControlsMounted = false;
+  const browserOwnerBridge = createBrowserOwnerBridge(window);
+  let terminalLoading = false;
   const mountTerminalWhenReady = () => {
+    // Files consome o fileSearch na própria janela quando ela existe;
+    // senão cai no slot do Sistema (sempre alcançável, sem duplicar).
+    if (!fileSearchControls) {
+      const filesSlot = root.querySelector(
+        '[data-window-id="files"] [data-app-extension], [data-window-id="files"] .ordax-app-panel',
+      ) ?? root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
+      if (filesSlot) {
+        fileSearchControls = mountFileSearchControls(filesSlot, {
+          documentObject: root.ownerDocument,
+          port: fileSearch,
+        });
+      }
+    }
+    // Senhas/extensões na janela Internet quando existe; senão Sistema.
+    if (!browserVaultControls) {
+      const internetSlot = root.querySelector(
+        '[data-window-id="internet"] [data-app-extension], [data-window-id="internet"] .ordax-app-panel',
+      ) ?? root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
+      if (internetSlot) {
+        browserVaultControls = mountBrowserVaultControls(internetSlot, {
+          documentObject: root.ownerDocument,
+          bridge: browserOwnerBridge,
+          getActiveTabId: () => browserSession.getSnapshot().activeTabId,
+        });
+      }
+    }
     const slot = root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
-    if (!slot || terminalControls) return;
+    if (!slot) return;
     // Labels from the i18n catalog (terminal.*/media.*, 5 locales).
     const translate = (id, params) => surface.localization.translate(id, params);
-    terminalControls = mountTerminalControls(slot, {
-      documentObject: root.ownerDocument,
-      port: ownerSystemPorts?.terminal ?? null,
-      translate,
-    });
-    mountOwnerMediaControls(slot, { documentObject: root.ownerDocument, translate });
+    if (!ownerSlotControlsMounted) {
+      ownerSlotControlsMounted = true;
+      mountOwnerMediaControls(slot, { documentObject: root.ownerDocument, translate });
+      // Notas/tarefas locais do dono, sem conta, no mesmo slot do Sistema.
+      ownerNotesControls = mountOwnerNotesControls(slot, {
+        documentObject: root.ownerDocument,
+        port: ownerSystemPorts?.notesTasks ?? null,
+      });
+      // Calendário/contatos locais do dono, sem conta/sync, mesmo slot.
+      mountCalendarContactsControls(slot, {
+        documentObject: root.ownerDocument,
+        port: ownerSystemPorts?.calendarContacts ?? null,
+      });
+      // Devtools do dono (git/editor/containers/vm/ssh/sync), mesmo slot;
+      // sem ownerSystemPorts.devtools monta honesto como indisponível.
+      devtoolsControls = mountDevtoolsControls(slot, {
+        documentObject: root.ownerDocument,
+        port: typeof ownerSystemPorts?.devtools === "function"
+          ? { devtools: ownerSystemPorts.devtools }
+          : null,
+        translate,
+      });
+    }
+    if (terminalControls || terminalLoading) return;
+    terminalLoading = true;
+    void import("../../surface/ui/terminal-controls.mjs")
+      .then(({ mountTerminalControls }) => {
+        // The System window may have closed while the module loaded; the
+        // observer re-runs on the next render and mounts into the live slot.
+        if (!slot.isConnected || terminalControls) return;
+        terminalControls = mountTerminalControls(slot, {
+          documentObject: root.ownerDocument,
+          port: ownerSystemPorts?.terminal ?? null,
+          translate,
+        });
+      })
+      .catch((error) => reportClientDiagnostic("terminal-controls", error))
+      .finally(() => { terminalLoading = false; });
   };
   mountTerminalWhenReady();
-  const terminalObserver = new MutationObserver(mountTerminalWhenReady);
+  let ownerAppsControls = null;
+  const mountOwnerAppsWhenReady = () => {
+    const slot = root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
+    if (!slot || ownerAppsControls) return;
+    ownerAppsControls = mountOwnerAppsControls(slot, {
+      documentObject: root.ownerDocument,
+      port: ownerSystemPorts?.apps ?? null,
+    });
+  };
+  mountOwnerAppsWhenReady();
+  const terminalObserver = new MutationObserver(() => { mountTerminalWhenReady(); mountOwnerAppsWhenReady(); });
   terminalObserver.observe(root, { childList: true, subtree: true });
   const updateControls = mountUpdateControls(root, updateWatcher, appActivation, surface);
   const powerControls = mountPowerControls(root, powerActions, surface, updateWatcher);
@@ -1391,6 +1401,126 @@ async function start() {
   // An incomplete First Run owns the foreground until its modal is ready.
   // If a PIN is already configured, the lock is above this still-active boot
   // screen and must be unlocked before any onboarding modal is created.
+
+  // Screens outside the first paint: dynamic-import and mount them only
+  // after the shell painted and health was acknowledged below. Each mount
+  // subscribes to Surface renders, so a window opened before its module
+  // arrives fills in on mount. Failures stay isolated per screen and are
+  // reported, never turning into a failed boot.
+  let deferredScreensStarted = false;
+  const mountDeferredScreens = async () => {
+    if (deferredScreensStarted) return;
+    deferredScreensStarted = true;
+    const [accountModule, settingsModule, systemModule, spaceModule, notificationModule] =
+      await Promise.all([
+        import("../../surface/ui/account-overview-controls.mjs"),
+        import("../../surface/ui/settings-overview-controls.mjs"),
+        import("../../surface/ui/system-overview-controls.mjs"),
+        import("../../surface/ui/space-switcher-controls.mjs"),
+        import("../../surface/ui/notification-center-controls.mjs"),
+      ]);
+    try {
+      notificationCenter = notificationModule.mountNotificationCenterControls(
+        root, notifications, appActivation, surface,
+      );
+    } catch (error) {
+      reportClientDiagnostic("notification-center", error);
+    }
+    try {
+      spaceSwitcherControls = spaceModule.mountSpaceSwitcherControls(
+        root, identitySession, spaces, spaceSelection, appActivation, surface,
+        profileActivationState,
+      );
+    } catch (error) {
+      reportClientDiagnostic("space-switcher", error);
+    }
+    try {
+      accountOverviewControls = accountModule.mountAccountOverviewControls(
+
+      root,
+      identitySession,
+      identityActions,
+      surface,
+      accountSync,
+      workspaceMetadata.source,
+      appActivation,
+      identityCredentials,
+      spaces,
+      profileProvisioning,
+      memoryReview,
+      spaceSelection,
+      surface.preferences,
+      profileActivationState,
+      memoryConflictReview,
+      accountLifecycle,
+      profileTaxonomy,
+      spaceExperience,
+      { isAvailable: hasNativeHostBridge, postMessage: postNativeHostMessage },
+      spaceCreatePort,
+      projectBindingReview,
+      );
+    } catch (error) {
+      reportClientDiagnostic("account-overview", error);
+    }
+    // Settings keeps its network-management fallback retry.
+    try {
+      settingsOverviewControls = settingsModule.mountSettingsOverviewControls(
+        root,
+        host,
+        surface.preferences,
+        surface,
+        networkStatus,
+        networkManagement,
+        appActivation,
+        notifications,
+        keyboardLayout,
+        localSession,
+        localAi,
+        productConnector,
+        displayOutputs,
+        audioOutputs,
+        ownerSystemPorts,
+      );
+    } catch (error) {
+      reportClientDiagnostic("settings-network-management", error);
+      settingsOverviewControls = settingsModule.mountSettingsOverviewControls(
+        root,
+        host,
+        surface.preferences,
+        surface,
+        networkStatus,
+        null,
+        appActivation,
+        notifications,
+        keyboardLayout,
+        localSession,
+        localAi,
+        productConnector,
+        null,
+        audioOutputs,
+        ownerSystemPorts,
+      );
+    }
+    try {
+      systemOverviewControls = systemModule.mountSystemOverviewControls(
+
+      root,
+      host,
+      updateWatcher,
+      systemMetrics,
+      surface,
+      updateHistory,
+      appActivation,
+      diagnosticReviewController,
+      componentManager,
+      selectedSpaceIntelligence,
+      recoveryStatus,
+      desktopProductRuntimeStatus,
+      );
+    } catch (error) {
+      reportClientDiagnostic("system-overview", error);
+    }
+  };
   const firstRunPending = !firstRunStateStore.load().completed;
   if (!firstRunPending) bootScreen.ready();
   const desktopSurfaceReporter = windowsDesktopHost
@@ -1399,6 +1529,10 @@ async function start() {
       )
     : null;
   componentManager.setCurrentHealth("surface-shell", "healthy");
+  scheduleAfterFirstPaint(window, () => {
+    void mountDeferredScreens().catch((error) =>
+      reportClientDiagnostic("deferred-screens", error));
+  });
   void updateWatcher.markHealthy();
   const surfaceHeartbeat = createNativeSurfaceHeartbeat(window);
   // WebKit's load-finished event precedes ES module composition. Starting
@@ -1533,6 +1667,7 @@ async function start() {
       reportClientDiagnostic("store-lifecycle-composition", error);
     }
   }
+  const { mountNativeStoreWindows } = await import("./store-windows.mjs");
   storeOverviewControls = mountNativeStoreWindows(
     root,
     storeCatalog,
@@ -1653,34 +1788,50 @@ async function start() {
   }
   // The slow/missing optional Device Profile can no longer delay the real
   // shell health acknowledgement. First Run still receives the verified port.
-  const deviceProfile = await deviceProfilePromise;
-  const resumeFirstRunCursor = await firstRunCursorPromise;
+  // Completed receipt (the owner-image default): First Run code, CSS and
+  // its device-profile/cursor probes are never needed on this boot.
+  const deviceProfile = firstRunPending ? await deviceProfilePromise : null;
+  const resumeFirstRunCursor = firstRunPending ? await firstRunCursorPromise : null;
   let firstRun = null;
+  let firstRunMounting = false;
   let unsubscribeFirstRunUnlock = null;
-  const mountFirstRunNow = () => {
-    if (firstRun) return;
-    firstRun = mountFirstRunExperience(root, {
-      stateStore: firstRunStateStore,
-      firstRunAppSelection,
-      preferences: surface.preferences,
-      networkManagement,
-      identitySession,
-      identityActions,
-      identityCredentials,
-      localSession,
-      deviceProfile,
-      keyboardLayout,
-      productMode: windowsDesktopHost ? "desktop" : "usb",
-      resumeCursor: resumeFirstRunCursor,
-      hostedSignupBridge: {
-        isAvailable: hasNativeHostBridge,
-        postMessage: postNativeHostMessage,
-      },
-    });
-    if (firstRunPending && windowsDesktopHost && firstRun?.shown !== true) {
-      throw new Error("Windows incomplete First Run did not mount its verified modal");
+  const mountFirstRunNow = async () => {
+    if (firstRun || firstRunMounting || !firstRunPending) return;
+    firstRunMounting = true;
+    try {
+      // Module and its 143 KB stylesheet load only for a pending receipt,
+      // in parallel, while the boot screen still covers the shell. A CSS
+      // failure degrades to an unstyled wizard instead of no wizard.
+      const [{ mountFirstRunExperience }] = await Promise.all([
+        import("../../surface/ui/first-run.mjs"),
+        loadStylesheetOnce(document, FIRST_RUN_STYLESHEET_HREF, FIRST_RUN_STYLESHEET_ID)
+          .catch((error) => reportClientDiagnostic("first-run-stylesheet", error)),
+      ]);
+      firstRun = mountFirstRunExperience(root, {
+        stateStore: firstRunStateStore,
+        firstRunAppSelection,
+        preferences: surface.preferences,
+        networkManagement,
+        identitySession,
+        identityActions,
+        identityCredentials,
+        localSession,
+        deviceProfile,
+        keyboardLayout,
+        productMode: windowsDesktopHost ? "desktop" : "usb",
+        resumeCursor: resumeFirstRunCursor,
+        hostedSignupBridge: {
+          isAvailable: hasNativeHostBridge,
+          postMessage: postNativeHostMessage,
+        },
+      });
+      if (firstRunPending && windowsDesktopHost && firstRun?.shown !== true) {
+        throw new Error("Windows incomplete First Run did not mount its verified modal");
+      }
+      if (firstRunPending) bootScreen.ready();
+    } finally {
+      firstRunMounting = false;
     }
-    if (firstRunPending) bootScreen.ready();
   };
   const onFirstRunFailure = error => {
     reportClientDiagnostic("first-run", error);
@@ -1690,8 +1841,10 @@ async function start() {
     else if (firstRunPending) bootScreen.ready();
   };
   try {
-    if (!firstRunPending || localSession?.getSnapshot().state !== "locked") {
-      mountFirstRunNow();
+    if (!firstRunPending) {
+      // Nothing to mount: no First Run module or CSS was loaded.
+    } else if (localSession?.getSnapshot().state !== "locked") {
+      await mountFirstRunNow();
     } else {
       // Locked users resume the same incomplete first-use receipt only after
       // authenticating. Never stack the higher-z First Run over the PIN dialog.
@@ -1699,7 +1852,7 @@ async function start() {
         if (snapshot.state !== "unlocked" || firstRun) return;
         unsubscribeFirstRunUnlock?.();
         unsubscribeFirstRunUnlock = null;
-        try { mountFirstRunNow(); } catch (error) { onFirstRunFailure(error); }
+        mountFirstRunNow().catch(onFirstRunFailure);
       });
     }
   } catch (error) {
@@ -1720,6 +1873,8 @@ async function start() {
       unsubscribeStoreCapabilityDiscovery?.();
       verifiedSemanticsRefresh?.dispose();
       nativeCapabilityDiscovery = null;
+      terminalObserver.disconnect();
+      terminalControls?.destroy?.();
       localSessionLock?.destroy();
       firstRun?.destroy();
       surfaceHeartbeat.dispose();
@@ -1730,15 +1885,15 @@ async function start() {
       homeSpaceCard.dispose();
       powerControls.destroy();
       updateControls.destroy();
-      systemOverviewControls.destroy();
+      systemOverviewControls?.destroy();
       storeOverviewControls?.destroy();
       storeCatalogComposition?.destroy();
-      settingsOverviewControls.destroy();
+      settingsOverviewControls?.destroy();
       accountConnectivityRecovery.dispose();
       networkTrayControls?.destroy();
       networkQuickPanel?.destroy();
       quickPanelControls?.destroy();
-      notificationCenter.destroy();
+      notificationCenter?.destroy();
       batteryTrayControls?.destroy();
       batteryQuickPanel?.destroy();
       workspaceComponentBootstrap?.destroy();
@@ -1747,8 +1902,8 @@ async function start() {
       projectReferences?.destroy();
       projectBindingReview?.dispose();
       projectCloudLinks?.destroy();
-      accountOverviewControls.destroy();
-      spaceSwitcherControls.destroy();
+      accountOverviewControls?.destroy();
+      spaceSwitcherControls?.destroy();
       accountLifecycle.dispose();
       memoryReview?.dispose();
       memoryReviewSession?.dispose();

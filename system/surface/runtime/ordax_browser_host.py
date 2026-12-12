@@ -45,6 +45,13 @@ from gi.repository import GLib, Gtk, WebKit2  # type: ignore  # noqa: E402
 from external_web_content import ExternalWebContent
 from browser_session_runtime import InternetBrowserSession
 from browser_tab_registry import InternetTabRegistry
+from browser_extensions import BrowserExtensionRegistry, ExtensionError
+from browser_password_vault import (
+    BrowserPasswordVault,
+    VaultError,
+    build_autofill_script,
+    canonical_origin,
+)
 from native_internet_downloads import InternetDownloadHost
 from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri
 from native_app_data_port_bootstrap import (
@@ -150,6 +157,7 @@ OFFICIAL_ACCOUNT_SIGNUP_URL = "https://ordax.com.br/cadastro/"
 APP_DATA_COMPOSITION_BOOTSTRAP_SCHEMA = "ordax.native-app-data-composition-bootstrap/1"
 TRUSTED_STATE_UID = 0
 TAB_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
+OWNER_REQUEST_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 INTELLIGENCE_HOST_TIMEOUT_SECONDS = 150.0
 INTELLIGENCE_HOST_REQUEST_EVENT = "ordax-native-intelligence-request"
 # Keep the privileged browser probe scope identical to the Native probation
@@ -331,6 +339,15 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             MAX_TABS,
         )
         self.tab_registry = InternetTabRegistry(TAB_ID_RE, MAX_TABS)
+        # Owner-local vault/extensions live in the browser profile (0700).
+        # Constructing them touches no disk; files appear on first save /
+        # install, and no secret is ever logged by these paths.
+        self.password_vault = BrowserPasswordVault(
+            os.path.join(self.profile_root, "vault")
+        )
+        self.extension_registry = BrowserExtensionRegistry(
+            os.path.join(self.profile_root, "extensions")
+        )
         # Existing WebKit callbacks consume the one registry-owned mapping.
         self.tabs: dict[str, BrowserTab] = self.tab_registry.tabs
         self.account_portal_window = None
@@ -1161,8 +1178,218 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 self.handle_intelligence_host_ready(payload)
             elif command == "intelligence.host.result":
                 self.handle_intelligence_host_result(payload)
+            elif isinstance(command, str) and command.startswith("vault."):
+                self.handle_vault_command(command, payload)
+            elif isinstance(command, str) and command.startswith("extensions."):
+                self.handle_extensions_command(command, payload)
         except (PermissionError, TypeError, ValueError) as exc:
             print(f"ordax-browser-host: rejected {command!r}: {exc}", file=sys.stderr, flush=True)
+
+    # -- owner vault / extensions (Surface bridge only) -------------------
+    def _owner_request_id(self, payload: dict) -> str:
+        request_id = payload.get("requestId")
+        if not isinstance(request_id, str) or OWNER_REQUEST_ID_RE.fullmatch(request_id) is None:
+            raise ValueError("invalid owner request id")
+        return request_id
+
+    def _emit_owner_result(self, kind: str, request_id: str, **fields) -> None:
+        self.emit_host_event({"type": f"{kind}.result", "requestId": request_id, **fields})
+
+    def handle_vault_command(self, command: str, payload: dict) -> None:
+        """Password CRUD/autofill.  Errors are fixed tokens, never secrets.
+
+        ``vault.list`` returns metadata only; a password leaves the host
+        only on explicit ``vault.reveal`` (to the trusted Surface) or
+        ``vault.autofill`` (straight into the matching tab, never via the
+        Surface).  Both require this user-triggered bridge command.
+        """
+        request_id = self._owner_request_id(payload)
+        try:
+            if command == "vault.list":
+                if set(payload) not in ({"type", "requestId"}, {"type", "requestId", "origin"}):
+                    raise VaultError("invalid-fields")
+                entries = self.password_vault.list_entries(payload.get("origin"))
+                self._emit_owner_result(
+                    "vault", request_id, ok=True,
+                    status=self.password_vault.status(), entries=entries,
+                )
+            elif command == "vault.save":
+                if set(payload) not in (
+                    {"type", "requestId", "origin", "username", "password"},
+                    {"type", "requestId", "origin", "username", "password", "label"},
+                ):
+                    raise VaultError("invalid-fields")
+                entry = self.password_vault.save(
+                    payload.get("origin"), payload.get("username"),
+                    payload.get("password"), payload.get("label", ""),
+                )
+                self._emit_owner_result("vault", request_id, ok=True, entry=entry)
+            elif command == "vault.reveal":
+                if set(payload) != {"type", "requestId", "id"}:
+                    raise VaultError("invalid-fields")
+                entry = self.password_vault.reveal(payload.get("id"))
+                self._emit_owner_result("vault", request_id, ok=True, entry=entry)
+            elif command == "vault.delete":
+                if set(payload) != {"type", "requestId", "id"}:
+                    raise VaultError("invalid-fields")
+                result = self.password_vault.delete(payload.get("id"))
+                self._emit_owner_result("vault", request_id, ok=True, **result)
+            elif command == "vault.autofill":
+                if set(payload) != {"type", "requestId", "tabId", "id"}:
+                    raise VaultError("invalid-fields")
+                self.autofill_vault_entry(request_id, payload.get("tabId"), payload.get("id"))
+            else:
+                raise VaultError("unknown-vault-command")
+        except VaultError as exc:
+            self._emit_owner_result("vault", request_id, ok=False, error=exc.code)
+
+    def autofill_vault_entry(self, request_id: str, tab_id_value: object, entry_id: object) -> None:
+        """Fill (never submit) only on this visible, explicit action.
+
+        The tab must be the active, visible, finished-loading tab and its
+        current URI origin must equal the entry origin exactly.
+        """
+        def fail(code: str) -> None:
+            self._emit_owner_result("vault", request_id, ok=False, error=code)
+
+        try:
+            tab_id = self.valid_tab_id(tab_id_value)
+        except ValueError:
+            fail("autofill-tab-unavailable")
+            return
+        tab = self.tabs.get(tab_id)
+        if (
+            tab is None or tab_id != self.active_tab_id or tab.loading
+            or not self.viewport.get("visible")
+        ):
+            fail("autofill-tab-unavailable")
+            return
+        uri = tab.view.get_uri() or ""
+        if uri != tab.url or not allowed_external_uri(uri):
+            fail("autofill-tab-unavailable")
+            return
+        try:
+            username, password = self.password_vault.credential_for_autofill(
+                entry_id, canonical_origin(uri)
+            )
+        except VaultError as exc:
+            fail(exc.code)
+            return
+        view = tab.view
+
+        def completed(_view: object, result: object) -> None:
+            current = self.tabs.get(tab_id)
+            if current is not tab or (view.get_uri() or "") != uri:
+                fail("autofill-tab-unavailable")
+                return
+            try:
+                answer = view.run_javascript_finish(result).get_js_value().to_string()
+            except Exception:
+                answer = ""
+            if answer == "filled":
+                self._emit_owner_result(
+                    "vault", request_id, ok=True, autofill="filled", tabId=tab_id
+                )
+            else:
+                fail("autofill-no-form")
+
+        try:
+            # The script embeds the secret by construction: never log it.
+            view.run_javascript(
+                build_autofill_script(username, password), None, completed, None
+            )
+        except Exception:
+            fail("autofill-tab-unavailable")
+
+    def handle_extensions_command(self, command: str, payload: dict) -> None:
+        request_id = self._owner_request_id(payload)
+        try:
+            if command == "extensions.list":
+                if set(payload) != {"type", "requestId"}:
+                    raise ExtensionError("invalid-fields")
+                self._emit_owner_result(
+                    "extensions", request_id, ok=True,
+                    extensions=self.extension_registry.list_extensions(),
+                )
+            elif command == "extensions.install":
+                if set(payload) != {"type", "requestId", "path"}:
+                    raise ExtensionError("invalid-fields")
+                record = self.extension_registry.install(payload.get("path"))
+                self.refresh_extension_injections()
+                self._emit_owner_result(
+                    "extensions", request_id, ok=True, extension=record
+                )
+            elif command == "extensions.set-enabled":
+                if set(payload) != {"type", "requestId", "id", "enabled"}:
+                    raise ExtensionError("invalid-fields")
+                record = self.extension_registry.set_enabled(
+                    payload.get("id"), payload.get("enabled")
+                )
+                self.refresh_extension_injections()
+                self._emit_owner_result(
+                    "extensions", request_id, ok=True, extension=record
+                )
+            elif command == "extensions.remove":
+                if set(payload) != {"type", "requestId", "id"}:
+                    raise ExtensionError("invalid-fields")
+                result = self.extension_registry.remove(payload.get("id"))
+                self.refresh_extension_injections()
+                self._emit_owner_result("extensions", request_id, ok=True, **result)
+            else:
+                raise ExtensionError("unknown-extensions-command")
+        except ExtensionError as exc:
+            self._emit_owner_result("extensions", request_id, ok=False, error=exc.code)
+
+    def create_external_view(self, tab_id: str) -> WebKit2.WebView:
+        view = super().create_external_view(tab_id)
+        self.apply_extension_injections(view)
+        return view
+
+    def refresh_extension_injections(self) -> None:
+        for tab in list(self.tabs.values()):
+            self.apply_extension_injections(tab.view)
+
+    def apply_extension_injections(self, view: WebKit2.WebView) -> None:
+        """Inject enabled content scripts/styles into one external view.
+
+        WebKitGTK has no WebExtensions API (no chrome.*, background or
+        popup); content scripts are the honest subset that really runs,
+        each in its own isolated world with its match-pattern allowlist.
+        External views carry no Surface bridge, so clearing their user
+        scripts/styles here cannot remove a privileged handler.
+        """
+        try:
+            specs = self.extension_registry.injection_specs()
+        except ExtensionError as exc:
+            print(
+                f"ordax-browser-host: extensions unavailable: {exc.code}",
+                file=sys.stderr, flush=True,
+            )
+            specs = []
+        manager = view.get_user_content_manager()
+        manager.remove_all_scripts()
+        manager.remove_all_style_sheets()
+        for spec in specs:
+            allowlist = spec["allowlist"]
+            if spec["kind"] == "js":
+                manager.add_script(WebKit2.UserScript.new_for_world(
+                    spec["source"],
+                    WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                    WebKit2.UserScriptInjectionTime.START
+                    if spec["runAt"] == "start"
+                    else WebKit2.UserScriptInjectionTime.END,
+                    f"ordax-ext-{spec['extensionId']}",
+                    allowlist,
+                    None,
+                ))
+            else:
+                manager.add_style_sheet(WebKit2.UserStyleSheet.new(
+                    spec["source"],
+                    WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                    WebKit2.UserStyleLevel.USER,
+                    allowlist,
+                    None,
+                ))
 
     @property
     def active_tab_id(self) -> str | None:

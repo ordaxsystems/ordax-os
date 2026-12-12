@@ -1,0 +1,254 @@
+// Senhas e extensões do navegador do dono, via bridge (vault.* /
+// extensions.*). Lista nunca traz senha: revelar é clique explícito e
+// ocultar limpa da tela; autofill vai direto pra aba ativa pelo host,
+// sem a senha passar pela UI. Sem bridge a UI diz indisponível; erro do
+// host (token fixo) aparece nomeado, nunca como sucesso.
+
+const LABELS = Object.freeze({
+  "browserVault.title": "Senhas do navegador",
+  "browserVault.description": "Guardadas só neste aparelho, cifradas com a chave do dono.",
+  "browserVault.unavailable": "Senhas/extensões indisponíveis neste host (sem bridge do navegador).",
+  "browserVault.origin": "Site (https://exemplo.com)",
+  "browserVault.username": "Usuário",
+  "browserVault.password": "Senha",
+  "browserVault.label": "Rótulo (opcional)",
+  "browserVault.save": "Salvar senha",
+  "browserVault.empty": "Nenhuma senha salva ainda.",
+  "browserVault.reveal": "Mostrar",
+  "browserVault.hide": "Ocultar",
+  "browserVault.delete": "Excluir",
+  "browserVault.autofill": "Preencher na aba",
+  "browserVault.saved": "Senha salva.",
+  "browserVault.deleted": "Senha excluída.",
+  "browserVault.filled": "Preenchido na aba (sem enviar).",
+  "browserVault.failed": "Falhou",
+  "extensions.title": "Extensões",
+  "extensions.description": "Content scripts locais; sem conta/loja. Instalar por pasta com manifest.json.",
+  "extensions.path": "Caminho da pasta da extensão",
+  "extensions.install": "Instalar extensão",
+  "extensions.empty": "Nenhuma extensão instalada.",
+  "extensions.enable": "Ativar",
+  "extensions.disable": "Desativar",
+  "extensions.remove": "Remover",
+  "extensions.installed": "Extensão instalada.",
+  "extensions.removed": "Extensão removida.",
+});
+
+function make(documentObject, tag, className, text) {
+  const element = documentObject.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function clear(element) {
+  while (element.children.length > 0) element.removeChild(element.children[0]);
+}
+
+function field(documentObject, label, type = "text") {
+  const input = make(documentObject, "input", "ordax-browser-vault-input");
+  input.setAttribute("type", type);
+  input.setAttribute("placeholder", label);
+  input.setAttribute("aria-label", label);
+  if (type === "password") input.setAttribute("autocomplete", "new-password");
+  return input;
+}
+
+function button(documentObject, label, onClick) {
+  const element = make(documentObject, "button", "ordax-browser-vault-button", label);
+  element.setAttribute("type", "button");
+  element.addEventListener("click", () => { void onClick(); });
+  return element;
+}
+
+export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
+  const root = rootOrOptions && typeof rootOrOptions.append === "function"
+    ? rootOrOptions
+    : (rootOrOptions?.root ?? null);
+  const options = root === rootOrOptions ? (maybeOptions ?? {}) : (rootOrOptions ?? {});
+  const documentObject = options.documentObject ?? options.document
+    ?? root?.ownerDocument ?? globalThis.document;
+  if (!documentObject || typeof documentObject.createElement !== "function") {
+    throw new TypeError("Browser vault controls require a document");
+  }
+  const translate = (id) => {
+    const translated = typeof options.translate === "function" ? options.translate(id) : null;
+    return translated && translated !== id ? translated : (LABELS[id] ?? id);
+  };
+  const bridge = options.bridge ?? null;
+  const getActiveTabId = typeof options.getActiveTabId === "function"
+    ? options.getActiveTabId : () => null;
+
+  const section = make(documentObject, "section", "ordax-browser-vault");
+  section.dataset.browserVault = "";
+  section.append(make(documentObject, "h3", "", translate("browserVault.title")));
+  section.append(make(documentObject, "p", "ordax-browser-vault-description",
+    translate("browserVault.description")));
+  const status = make(documentObject, "p", "ordax-browser-vault-status");
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+
+  if (bridge === null || typeof bridge.vaultList !== "function") {
+    status.textContent = translate("browserVault.unavailable");
+    section.append(status);
+    root?.append(section);
+    return Object.freeze({ element: section, dispose() {} });
+  }
+
+  const fail = (error) => {
+    status.textContent = `${translate("browserVault.failed")}: ${error?.code ?? error?.message ?? error}`;
+  };
+
+  // -- senhas ------------------------------------------------------------
+  const originInput = field(documentObject, translate("browserVault.origin"));
+  const usernameInput = field(documentObject, translate("browserVault.username"));
+  const passwordInput = field(documentObject, translate("browserVault.password"), "password");
+  const labelInput = field(documentObject, translate("browserVault.label"));
+  const saveRow = make(documentObject, "div", "ordax-browser-vault-row");
+  const vaultList = make(documentObject, "ul", "ordax-browser-vault-list");
+
+  const renderVault = async () => {
+    try {
+      const { entries } = await bridge.vaultList();
+      clear(vaultList);
+      if (!entries || entries.length === 0) {
+        vaultList.append(make(documentObject, "li", "", translate("browserVault.empty")));
+        return;
+      }
+      for (const entry of entries) {
+        const item = make(documentObject, "li", "ordax-browser-vault-entry");
+        item.dataset.entryId = entry.id;
+        const title = entry.label ? `${entry.label} · ${entry.origin}` : entry.origin;
+        item.append(
+          make(documentObject, "strong", "", title),
+          make(documentObject, "span", "ordax-browser-vault-user", entry.username),
+        );
+        const revealed = make(documentObject, "span", "ordax-browser-vault-revealed");
+        revealed.hidden = true;
+        let showing = false;
+        const revealButton = button(documentObject, translate("browserVault.reveal"), async () => {
+          if (showing) {
+            showing = false;
+            revealed.textContent = "";
+            revealed.hidden = true;
+            revealButton.textContent = translate("browserVault.reveal");
+            return;
+          }
+          try {
+            const result = await bridge.vaultReveal(entry.id);
+            revealed.textContent = result.entry?.password ?? "";
+            revealed.hidden = false;
+            showing = true;
+            revealButton.textContent = translate("browserVault.hide");
+          } catch (error) { fail(error); }
+        });
+        item.append(
+          revealed,
+          revealButton,
+          button(documentObject, translate("browserVault.autofill"), async () => {
+            const tabId = getActiveTabId();
+            if (!tabId) { fail(Object.assign(new Error("autofill-tab-unavailable"), { code: "autofill-tab-unavailable" })); return; }
+            try {
+              await bridge.vaultAutofill(tabId, entry.id);
+              status.textContent = translate("browserVault.filled");
+            } catch (error) { fail(error); }
+          }),
+          button(documentObject, translate("browserVault.delete"), async () => {
+            try {
+              await bridge.vaultDelete(entry.id);
+              status.textContent = translate("browserVault.deleted");
+              await renderVault();
+            } catch (error) { fail(error); }
+          }),
+        );
+        vaultList.append(item);
+      }
+    } catch (error) { fail(error); }
+  };
+
+  saveRow.append(
+    originInput, usernameInput, passwordInput, labelInput,
+    button(documentObject, translate("browserVault.save"), async () => {
+      try {
+        await bridge.vaultSave({
+          origin: String(originInput.value ?? "").trim(),
+          username: String(usernameInput.value ?? ""),
+          password: String(passwordInput.value ?? ""),
+          label: String(labelInput.value ?? "").trim(),
+        });
+        passwordInput.value = "";
+        status.textContent = translate("browserVault.saved");
+        await renderVault();
+      } catch (error) { fail(error); }
+    }),
+  );
+
+  // -- extensões -----------------------------------------------------------
+  const extensionsTitle = make(documentObject, "h3", "", translate("extensions.title"));
+  const extensionsDescription = make(documentObject, "p", "ordax-browser-vault-description",
+    translate("extensions.description"));
+  const pathInput = field(documentObject, translate("extensions.path"));
+  const installRow = make(documentObject, "div", "ordax-browser-vault-row");
+  const extensionsList = make(documentObject, "ul", "ordax-browser-vault-list");
+
+  const renderExtensions = async () => {
+    try {
+      const { extensions } = await bridge.extensionsList();
+      clear(extensionsList);
+      if (!extensions || extensions.length === 0) {
+        extensionsList.append(make(documentObject, "li", "", translate("extensions.empty")));
+        return;
+      }
+      for (const extension of extensions) {
+        const item = make(documentObject, "li", "ordax-browser-vault-entry");
+        item.dataset.extensionId = extension.id;
+        item.append(
+          make(documentObject, "strong", "", extension.name),
+          make(documentObject, "span", "ordax-browser-vault-user",
+            extension.enabled ? "ativa" : "desativada"),
+          button(documentObject,
+            translate(extension.enabled ? "extensions.disable" : "extensions.enable"),
+            async () => {
+              try {
+                await bridge.extensionsSetEnabled(extension.id, !extension.enabled);
+                await renderExtensions();
+              } catch (error) { fail(error); }
+            }),
+          button(documentObject, translate("extensions.remove"), async () => {
+            try {
+              await bridge.extensionsRemove(extension.id);
+              status.textContent = translate("extensions.removed");
+              await renderExtensions();
+            } catch (error) { fail(error); }
+          }),
+        );
+        extensionsList.append(item);
+      }
+    } catch (error) { fail(error); }
+  };
+
+  installRow.append(
+    pathInput,
+    button(documentObject, translate("extensions.install"), async () => {
+      try {
+        await bridge.extensionsInstall(String(pathInput.value ?? "").trim());
+        pathInput.value = "";
+        status.textContent = translate("extensions.installed");
+        await renderExtensions();
+      } catch (error) { fail(error); }
+    }),
+  );
+
+  section.append(
+    saveRow, vaultList, extensionsTitle, extensionsDescription,
+    installRow, extensionsList, status,
+  );
+  root?.append(section);
+  void renderVault();
+  void renderExtensions();
+  return Object.freeze({
+    element: section,
+    refresh: async () => { await renderVault(); await renderExtensions(); },
+    dispose() {},
+  });
+}

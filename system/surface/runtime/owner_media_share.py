@@ -8,6 +8,7 @@ of the shared directory.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import html
 import http.server
 import os
@@ -16,6 +17,7 @@ import secrets
 import shutil
 import subprocess
 import threading
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -133,23 +135,32 @@ class ScreenRecorder:
 class LanShare:
     """Read-only HTTP share of one directory on the local network."""
 
-    def __init__(self, directory, *, host="0.0.0.0", port=0, token=None):
+    def __init__(self, directory, *, host="0.0.0.0", port=0, token=None,
+                 ttl_seconds=3600):
         self.directory = Path(directory).resolve()
         if not self.directory.is_dir():
             raise OwnerMediaError("lan-share-directory-not-found", 404)
-        self.token = token or secrets.token_urlsafe(18)
+        # Fresh token per share instance; bounded lifetime so a captured
+        # URL does not read the directory forever. Owner just re-shares.
+        self.token = token or secrets.token_urlsafe(24)
+        self.expires_at = time.time() + ttl_seconds if ttl_seconds else None
         share = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            timeout = 30
+
             def log_message(self, *_args):
                 pass
 
             def do_GET(self):
+                if share.expires_at is not None and time.time() > share.expires_at:
+                    return self._send(410, b"share expired")
                 parsed = urllib.parse.urlparse(self.path)
-                prefix = f"/{share.token}/"
-                if not parsed.path.startswith(prefix):
+                parts = parsed.path.split("/", 2)
+                presented = parts[1] if len(parts) > 1 else ""
+                if not hmac.compare_digest(presented, share.token):
                     return self._send(404, b"not found")
-                rel = urllib.parse.unquote(parsed.path[len(prefix):])
+                rel = urllib.parse.unquote(parts[2] if len(parts) > 2 else "")
                 target = (share.directory / rel).resolve()
                 if target != share.directory and share.directory not in target.parents:
                     return self._send(403, b"forbidden")
@@ -164,10 +175,20 @@ class LanShare:
                     return self._send(200, body, "text/html; charset=utf-8")
                 if not target.is_file() or target.is_symlink():
                     return self._send(404, b"not found")
-                data = target.read_bytes()
-                return self._send(200, data, "application/octet-stream",
-                                  {"Content-Disposition":
-                                   f'attachment; filename="{target.name}"'})
+                # Stream: a large file must not OOM the host.
+                size = target.stat().st_size
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(size))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header(
+                    "Content-Disposition",
+                    "attachment; filename*=UTF-8''"
+                    + urllib.parse.quote(target.name, safe=""))
+                self.end_headers()
+                with target.open("rb") as handle:
+                    shutil.copyfileobj(handle, self.wfile, length=262144)
+                return None
 
             def _send(self, status, body, ctype="text/plain", extra=None):
                 self.send_response(status)
@@ -194,7 +215,8 @@ class LanShare:
             self.thread.start()
         return {"schema": "ordax.owner-lan-share/1", "state": "sharing",
                 "directory": str(self.directory), "port": self.port,
-                "url": self.url(), "readOnly": True}
+                "url": self.url(), "readOnly": True,
+                "expiresAt": self.expires_at}
 
     def stop(self) -> dict:
         self.server.shutdown()

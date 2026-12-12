@@ -1,0 +1,34 @@
+/* Busca local de arquivos (file-search-controls.mjs). Alvos >= 44px. */
+
+.ordax-file-search { display: grid; gap: 10px; min-width: 0; color: var(--ordax-text); }
+.ordax-file-search h3 { margin: 0; font-size: 0.92rem; }
+.ordax-file-search-description { margin: 0; color: var(--ordax-muted); font-size: 0.78rem; line-height: 1.5; }
+.ordax-file-search-status {
+  margin: 0; padding: 8px 12px; border-left: 3px solid var(--ordax-accent);
+  border-radius: 0 var(--ordax-radius-sm) var(--ordax-radius-sm) 0;
+  background: color-mix(in srgb, var(--ordax-accent) 8%, var(--ordax-panel));
+  font-size: 0.74rem; line-height: 1.5; overflow-wrap: anywhere;
+}
+.ordax-file-search-row { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ordax-file-search-input {
+  flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--ordax-border); border-radius: var(--ordax-radius-md);
+  background: var(--ordax-app-bg); color: var(--ordax-text); font: inherit; font-size: 0.85rem;
+}
+.ordax-file-search-button {
+  min-height: 44px; min-width: 44px; padding: 8px 14px;
+  border: 1px solid var(--ordax-border); border-radius: var(--ordax-radius-md);
+  background: var(--ordax-panel); color: var(--ordax-text); font: inherit;
+  font-size: 0.82rem; cursor: pointer;
+}
+.ordax-file-search-button:hover { background: var(--ordax-hover-bg); }
+.ordax-file-search-results { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ordax-file-search-open {
+  display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 8px 12px;
+  border: 1px solid var(--ordax-border); border-radius: var(--ordax-radius-md);
+  background: var(--ordax-panel); color: var(--ordax-text); font: inherit;
+  font-size: 0.85rem; text-align: left; cursor: pointer; overflow-wrap: anywhere;
+}
+.ordax-file-search-open:hover { background: var(--ordax-hover-bg); }
+.ordax-file-search-path, .ordax-file-search-snippet { color: var(--ordax-muted); font-size: 0.76rem; }
+.ordax-file-search-match { color: var(--ordax-accent); font-size: 0.72rem; }

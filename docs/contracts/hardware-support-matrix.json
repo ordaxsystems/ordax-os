@@ -264,6 +264,52 @@
         "CONFIG_DRM_NOUVEAU=m"
       ],
       "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending."
+    },
+    {
+      "id": "gamepad",
+      "source_status": "implemented-modules-physical-pending",
+      "physical_status": "pending",
+      "module_basenames": [
+        "joydev",
+        "xpad",
+        "hid_playstation",
+        "hid_nintendo",
+        "hid_steam",
+        "uinput",
+        "uhid",
+        "fuse"
+      ],
+      "coldplug_entrypoints": [
+        "joydev",
+        "xpad",
+        "hid_playstation",
+        "hid_nintendo",
+        "hid_steam",
+        "uinput",
+        "uhid",
+        "fuse"
+      ],
+      "kernel_requirements": [
+        "CONFIG_INPUT_JOYDEV=m",
+        "CONFIG_JOYSTICK_XPAD=m",
+        "CONFIG_HID_PLAYSTATION=m",
+        "CONFIG_HID_NINTENDO=m",
+        "CONFIG_HID_STEAM=m",
+        "CONFIG_INPUT_UINPUT=m",
+        "CONFIG_UHID=m",
+        "CONFIG_FUSE_FS=y"
+      ],
+      "claim_limit": "Module presence is not a supported-hardware claim; physical proof pending."
+    },
+    {
+      "id": "vulkan",
+      "source_status": "implemented-userspace-physical-pending",
+      "physical_status": "pending",
+      "kernel_requirements": [
+        "CONFIG_DRM_I915=y",
+        "CONFIG_DRM_AMDGPU=m"
+      ],
+      "claim_limit": "Mesa ANV/RADV/lavapipe selected; physical proof pending. NVIDIA Vulkan (NVK) has no pinned Buildroot symbol."
     }
   ],
   "not_claimed_for_mvp": [
@@ -300,6 +346,10 @@
     {
       "id": "arm64",
       "reason": "the pinned MVP build and base are x86_64"
+    },
+    {
+      "id": "steam-proton-gaming",
+      "reason": "Steam is proprietary glibc/32-bit userspace and is not baked into the musl runtime; Wine candidate is pinned-source only, not built. Owner-local install path in docs/GAMES.md."
     }
   ],
   "internal_storage_policy": {

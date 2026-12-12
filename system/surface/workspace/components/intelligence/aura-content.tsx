@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
-import { Send, Sparkles, Square, Plus } from 'lucide-react';
+import { Mic, Send, Sparkles, Square, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useIntelligenceClient } from './client-context';
 import { useWebAccount } from '../central/account-context';
@@ -27,6 +27,8 @@ export function AuraContent({ initialPrompt }: Props) {
   const visibleTurns = scoped ? turns : [];
   const productName = getSurfaceWindowTitle('intelligence');
   const [prompt, setPrompt] = useState('');
+  const [voiceState, setVoiceState] = useState<'idle' | 'recording' | 'processing' | 'error'>('idle');
+  const recorderRef = useRef<MediaRecorder | null>(null);
   const [result, setResult] = useState<ResultState>({ state: 'idle' });
   const activeRequest = useRef<AbortController | null>(null);
   const requestGeneration = useRef(0);
@@ -133,6 +135,55 @@ export function AuraContent({ initialPrompt }: Props) {
     void run(initialPrompt.text);
   }, [initialPrompt, run]);
 
+
+  // Voice conversation: mic -> transcribe -> llama -> speak (host pipeline).
+  // Audio stays on device; spoken answer plays from the host wav when a TTS
+  // engine exists, otherwise speechSynthesis reads the same answer aloud.
+  const toggleVoice = useCallback(async () => {
+    if (voiceState === 'recording') { recorderRef.current?.stop(); return; }
+    if (voiceState !== 'idle' || activeRequest.current) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach(track => track.stop());
+        setVoiceState('processing');
+        try {
+          const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+          const audioBase64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(',', 2)[1] || '');
+            reader.onerror = () => reject(new Error('audio-read-failed'));
+            reader.readAsDataURL(blob);
+          });
+          const response = await fetch('/__ordax/native/voice-conversation', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ audioBase64, mimeType: blob.type }),
+          });
+          const payload = await response.json().catch(() => null);
+          if (!response.ok || !payload?.transcript || !payload?.answer) throw new Error(payload?.reason || 'voice-unavailable');
+          conversation.record(payload.transcript, {
+            text: payload.answer, engineId: 'voice', modelId: payload.modelId || 'llama',
+          });
+          if (payload.audioBase64) {
+            const audio = new Audio('data:' + (payload.audioMimeType || 'audio/wav') + ';base64,' + payload.audioBase64);
+            void audio.play().catch(() => undefined);
+          } else if ('speechSynthesis' in window) {
+            const utterance = new SpeechSynthesisUtterance(payload.answer);
+            utterance.lang = 'pt-BR';
+            window.speechSynthesis.speak(utterance);
+          }
+          setVoiceState('idle');
+        } catch { setVoiceState('error'); }
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setVoiceState('recording');
+    } catch { setVoiceState('error'); }
+  }, [conversation, voiceState]);
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (result.state !== 'pending') void run(prompt);
@@ -167,12 +218,17 @@ export function AuraContent({ initialPrompt }: Props) {
     <form className="aura-search" onSubmit={submit}>
       <Sparkles className="aura-star" aria-hidden="true"/>
       <input aria-label="Pergunta para a Aura" placeholder={available ? 'Pergunte ou continue a conversa…' : 'Aguardando disponibilidade do motor…'} value={scoped ? prompt : ''} onChange={event => setPrompt(event.target.value)} disabled={pending || !scoped}/>
+      <Button type="button" variant="outline" onClick={() => void toggleVoice()} disabled={pending || voiceState === 'processing' || !scoped} aria-label={voiceState === 'recording' ? 'Parar gravação e enviar' : 'Falar com a Aura'} aria-pressed={voiceState === 'recording'}>
+        {voiceState === 'recording' ? <Square aria-hidden="true"/> : <Mic aria-hidden="true"/>}
+        {voiceState === 'recording' ? 'Parar' : voiceState === 'processing' ? 'Ouvindo…' : 'Falar'}
+      </Button>
       {pending ? <Button type="button" variant="outline" onClick={stop} aria-label="Interromper espera da resposta"><Square aria-hidden="true"/> Parar</Button>
         : <Button type="submit" className="send-button" aria-label="Enviar pergunta" disabled={!available || !scoped || !prompt.trim()}><Send aria-hidden="true"/></Button>}
     </form>
     {scoped && result.state === 'unavailable' && <p className="desktop-unconnected aura-feedback" role="status">O motor não está pronto. Sua pergunta foi preservada; tente novamente quando estiver disponível.</p>}
     {scoped && result.state === 'error' && <p className="desktop-unconnected aura-feedback" role="alert">Não foi possível concluir a solicitação. A pergunta foi preservada para nova tentativa.</p>}
     {scoped && result.state === 'timeout' && <p className="desktop-unconnected aura-feedback" role="alert">A Aura não respondeu dentro do prazo. A espera foi encerrada; nenhuma resposta foi confirmada.</p>}
+    {voiceState === 'error' && <p className="desktop-unconnected aura-feedback" role="alert">Voz indisponível: verifique microfone, transcrição (whisper) e o motor local (llama). Nada foi enviado para fora do aparelho.</p>}
     <p className="aura-footnote">Conversa temporária nesta sessão da Surface. Sem sincronização ou memória persistente; somente respostas confirmadas entram no contexto.</p>
   </section>;
 }

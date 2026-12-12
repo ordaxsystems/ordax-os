@@ -1,0 +1,269 @@
+// Notas e tarefas locais do dono (sem conta), na janela Sistema ao lado
+// do terminal. Mouse/OSK friendly: botões grandes, nenhum <form>, Enter
+// nos campos de título salva. Quem persiste é o `port` injetado
+// (createOwnerSystemPorts().notesTasks); sem port a UI diz indisponível
+// em vez de fingir, e erro do port aparece nomeado, nunca como sucesso.
+
+const LABELS = Object.freeze({
+  "notes.title": "Notas e tarefas",
+  "notes.description": "Locais, sem conta. Ficam no state/ e entram no backup do dono.",
+  "notes.unavailable": "Notas indisponíveis neste host.",
+  "notes.searchPlaceholder": "buscar…",
+  "notes.search": "Buscar",
+  "notes.noteTitlePlaceholder": "título da nota",
+  "notes.noteBodyPlaceholder": "texto da nota…",
+  "notes.saveNote": "Salvar nota",
+  "notes.newNote": "Nova nota",
+  "notes.taskTitlePlaceholder": "nova tarefa",
+  "notes.addTask": "Adicionar tarefa",
+  "notes.export": "Exportar Markdown",
+  "notes.empty": "Nada por aqui ainda.",
+  "notes.delete": "Excluir",
+  "notes.edit": "Editar",
+  "notes.due": "prazo",
+  "notes.saved": "Salvo.",
+  "notes.exported": "Exportado para",
+});
+
+function make(documentObject, tag, className, text) {
+  const element = documentObject.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function clear(element) {
+  while (element.children.length > 0) element.removeChild(element.children[0]);
+}
+
+export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
+  const root = rootOrOptions && typeof rootOrOptions.append === "function"
+    ? rootOrOptions
+    : (rootOrOptions?.root ?? null);
+  const options = root === rootOrOptions ? (maybeOptions ?? {}) : (rootOrOptions ?? {});
+  const documentObject = options.documentObject ?? options.document
+    ?? root?.ownerDocument ?? globalThis.document;
+  if (!documentObject || typeof documentObject.createElement !== "function") {
+    throw new TypeError("Owner notes controls require a document");
+  }
+  const translate = (id) => {
+    const translated = typeof options.translate === "function" ? options.translate(id) : null;
+    return translated && translated !== id ? translated : (LABELS[id] ?? id);
+  };
+  const port = options.port ?? null;
+  if (port !== null && typeof port.list !== "function") {
+    throw new TypeError("Owner notes port must implement list(query, kind)");
+  }
+
+  const section = make(documentObject, "section", "ordax-owner-notes");
+  section.dataset.ownerNotes = "";
+  section.append(
+    make(documentObject, "h4", "ordax-owner-notes-title", translate("notes.title")),
+    make(documentObject, "p", "ordax-owner-notes-copy", translate("notes.description")),
+  );
+  const status = make(documentObject, "p", "ordax-owner-notes-status");
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+
+  const field = (tag, className, datasetKey, placeholderId) => {
+    const element = make(documentObject, tag, className);
+    element.dataset[datasetKey] = "true";
+    if (placeholderId) element.setAttribute("placeholder", translate(placeholderId));
+    return element;
+  };
+  const button = (className, datasetKey, labelId) => {
+    const element = make(documentObject, "button", className, translate(labelId));
+    element.type = "button";
+    element.dataset[datasetKey] = "true";
+    return element;
+  };
+
+  const searchInput = field("input", "ordax-owner-notes-input", "notesSearch", "notes.searchPlaceholder");
+  searchInput.type = "search";
+  const searchButton = button("ordax-owner-notes-button", "notesSearchButton", "notes.search");
+  const searchRow = make(documentObject, "div", "ordax-owner-notes-row");
+  searchRow.append(searchInput, searchButton);
+
+  const noteTitle = field("input", "ordax-owner-notes-input", "notesNoteTitle", "notes.noteTitlePlaceholder");
+  noteTitle.type = "text";
+  const noteBody = field("textarea", "ordax-owner-notes-body", "notesNoteBody", "notes.noteBodyPlaceholder");
+  noteBody.rows = 3;
+  const saveNoteButton = button("ordax-owner-notes-button", "notesSaveNote", "notes.saveNote");
+  const newNoteButton = button("ordax-owner-notes-button", "notesNewNote", "notes.newNote");
+  const noteRow = make(documentObject, "div", "ordax-owner-notes-row");
+  noteRow.append(saveNoteButton, newNoteButton);
+
+  const taskTitle = field("input", "ordax-owner-notes-input", "notesTaskTitle", "notes.taskTitlePlaceholder");
+  taskTitle.type = "text";
+  const taskDue = field("input", "ordax-owner-notes-due", "notesTaskDue", null);
+  taskDue.type = "date";
+  taskDue.setAttribute("aria-label", translate("notes.due"));
+  const addTaskButton = button("ordax-owner-notes-button", "notesAddTask", "notes.addTask");
+  const taskRow = make(documentObject, "div", "ordax-owner-notes-row");
+  taskRow.append(taskTitle, taskDue, addTaskButton);
+
+  const exportButton = button("ordax-owner-notes-button", "notesExport", "notes.export");
+  const exportOutput = field("textarea", "ordax-owner-notes-export", "notesExportOutput", null);
+  exportOutput.readOnly = true;
+  exportOutput.rows = 6;
+  exportOutput.hidden = true;
+
+  const tasksList = make(documentObject, "ul", "ordax-owner-notes-list");
+  tasksList.dataset.notesTasksList = "true";
+  const notesList = make(documentObject, "ul", "ordax-owner-notes-list");
+  notesList.dataset.notesNotesList = "true";
+
+  section.append(status, searchRow, noteTitle, noteBody, noteRow,
+    taskRow, tasksList, notesList, exportButton, exportOutput);
+  if (root) root.append(section);
+
+  let editingNoteId = null;
+  let destroyed = false;
+  const handlers = [];
+  const listen = (element, name, handler) => {
+    element.addEventListener(name, handler);
+    handlers.push([element, name, handler]);
+  };
+  const setStatus = (state, text) => {
+    status.dataset.state = state;
+    status.textContent = text;
+  };
+  const fail = (error) => setStatus("error", String(error?.message ?? error));
+
+  function render(view) {
+    clear(tasksList);
+    clear(notesList);
+    const tasks = Array.isArray(view?.tasks) ? view.tasks : [];
+    const notes = Array.isArray(view?.notes) ? view.notes : [];
+    if (tasks.length === 0 && notes.length === 0) {
+      const item = make(documentObject, "li", "ordax-owner-notes-empty", translate("notes.empty"));
+      tasksList.append(item);
+    }
+    for (const task of tasks) {
+      const item = make(documentObject, "li", "ordax-owner-notes-item");
+      item.dataset.taskId = task.id;
+      const checkbox = make(documentObject, "input", "ordax-owner-notes-check");
+      checkbox.type = "checkbox";
+      checkbox.checked = task.done === true;
+      checkbox.dataset.notesTaskDone = task.id;
+      const label = make(documentObject, "span", "ordax-owner-notes-item-title",
+        task.due ? `${task.title} (${translate("notes.due")}: ${task.due})` : task.title);
+      if (task.done) label.dataset.done = "true";
+      const remove = make(documentObject, "button", "ordax-owner-notes-button", translate("notes.delete"));
+      remove.type = "button";
+      remove.dataset.notesDeleteTask = task.id;
+      listen(checkbox, "change", () => { void act(() => port.updateTask(task.id, { done: checkbox.checked })); });
+      listen(remove, "click", () => { void act(() => port.deleteTask(task.id)); });
+      item.append(checkbox, label, remove);
+      tasksList.append(item);
+    }
+    for (const note of notes) {
+      const item = make(documentObject, "li", "ordax-owner-notes-item");
+      item.dataset.noteId = note.id;
+      const label = make(documentObject, "span", "ordax-owner-notes-item-title", note.title);
+      const edit = make(documentObject, "button", "ordax-owner-notes-button", translate("notes.edit"));
+      edit.type = "button";
+      edit.dataset.notesEditNote = note.id;
+      const remove = make(documentObject, "button", "ordax-owner-notes-button", translate("notes.delete"));
+      remove.type = "button";
+      remove.dataset.notesDeleteNote = note.id;
+      listen(edit, "click", () => {
+        editingNoteId = note.id;
+        noteTitle.value = note.title ?? "";
+        noteBody.value = note.body ?? "";
+      });
+      listen(remove, "click", () => {
+        if (editingNoteId === note.id) editingNoteId = null;
+        void act(() => port.deleteNote(note.id));
+      });
+      item.append(label, edit, remove);
+      notesList.append(item);
+    }
+  }
+
+  async function refresh() {
+    if (!port || destroyed) return;
+    try {
+      render(await port.list(searchInput.value ?? "", "all"));
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  async function act(operation) {
+    if (!port || destroyed) return;
+    try {
+      await operation();
+      setStatus("ready", translate("notes.saved"));
+      await refresh();
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  const saveNote = () => {
+    const title = (noteTitle.value ?? "").trim();
+    if (!title) { setStatus("error", translate("notes.noteTitlePlaceholder")); return; }
+    const body = noteBody.value ?? "";
+    void act(async () => {
+      if (editingNoteId) await port.updateNote(editingNoteId, { title, body });
+      else await port.createNote(title, body);
+      editingNoteId = null;
+      noteTitle.value = "";
+      noteBody.value = "";
+    });
+  };
+  const addTask = () => {
+    const title = (taskTitle.value ?? "").trim();
+    if (!title) { setStatus("error", translate("notes.taskTitlePlaceholder")); return; }
+    void act(async () => {
+      await port.createTask(title, taskDue.value || null, "");
+      taskTitle.value = "";
+      taskDue.value = "";
+    });
+  };
+  const onEnter = (handler) => (event) => {
+    if (event.key === "Enter") { event.preventDefault?.(); handler(); }
+  };
+
+  listen(searchButton, "click", () => { void refresh(); });
+  listen(searchInput, "keydown", onEnter(() => { void refresh(); }));
+  listen(saveNoteButton, "click", saveNote);
+  listen(noteTitle, "keydown", onEnter(saveNote));
+  listen(newNoteButton, "click", () => {
+    editingNoteId = null;
+    noteTitle.value = "";
+    noteBody.value = "";
+  });
+  listen(addTaskButton, "click", addTask);
+  listen(taskTitle, "keydown", onEnter(addTask));
+  listen(exportButton, "click", () => {
+    if (!port) return;
+    void (async () => {
+      try {
+        const result = await port.exportMarkdown();
+        exportOutput.value = result?.markdown ?? "";
+        exportOutput.hidden = false;
+        setStatus("ready", `${translate("notes.exported")} ${result?.path ?? ""}`.trim());
+      } catch (error) {
+        fail(error);
+      }
+    })();
+  });
+
+  if (port === null) setStatus("unavailable", translate("notes.unavailable"));
+  else void refresh();
+
+  return Object.freeze({
+    element: section,
+    refresh,
+    destroy() {
+      destroyed = true;
+      for (const [element, name, handler] of handlers) {
+        element.removeEventListener(name, handler);
+      }
+      handlers.length = 0;
+      if (section.parentNode) section.parentNode.removeChild(section);
+    },
+  });
+}

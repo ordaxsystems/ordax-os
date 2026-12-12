@@ -243,7 +243,7 @@ class OwnerLocalAppsTests(unittest.TestCase):
         mode = stat.S_IMODE(
             (self.install_root / "local" / "tool" / "run.sh").stat().st_mode
         )
-        self.assertEqual(mode, 0o755)
+        self.assertEqual(mode, 0o700)
 
     # -- list / uninstall --------------------------------------------------
 

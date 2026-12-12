@@ -1,0 +1,11 @@
+/* Apps do dono: alvos grandes clicáveis (teclado quebrado/OSK). */
+.ordax-apps { display: flex; flex-direction: column; gap: 12px; }
+.ordax-apps-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.ordax-apps-button { min-height: 44px; padding: 10px 16px; border-radius: 10px; cursor: pointer; }
+.ordax-apps-button[aria-selected="true"] { font-weight: 700; text-decoration: underline; }
+.ordax-apps-field { display: flex; flex-direction: column; gap: 4px; }
+.ordax-apps-input { min-height: 44px; padding: 10px; border-radius: 8px; }
+textarea.ordax-apps-input { min-height: 120px; }
+.ordax-apps-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ordax-apps-media-element, .ordax-apps-photo-preview { max-width: 100%; }
+.ordax-apps-status { white-space: pre-wrap; }

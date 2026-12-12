@@ -1,0 +1,64 @@
+/* Calendário/contatos locais (calendar-contacts-controls.mjs).
+   Alvos de clique >= 44px: uso principal é mouse/trackpad + OSK. */
+
+.calendar-contacts {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  color: var(--ordax-text);
+}
+
+.calendar-contacts h3 { margin: 0; font-size: 0.92rem; }
+
+.calendar-contacts-hint,
+.calendar-contacts-status {
+  margin: 0;
+  color: var(--ordax-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.calendar-contacts ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.calendar-contacts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 0.82rem;
+}
+
+.calendar-contacts-field { display: grid; gap: 4px; font-size: 0.78rem; }
+
+.calendar-contacts input,
+.calendar-contacts textarea {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--ordax-border, currentColor);
+  border-radius: var(--ordax-radius-sm, 6px);
+  background: var(--ordax-panel);
+  color: var(--ordax-text);
+  font: inherit;
+}
+
+.calendar-contacts-transfer { min-height: 88px; resize: vertical; }
+
+.calendar-contacts-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.calendar-contacts button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--ordax-border, currentColor);
+  border-radius: var(--ordax-radius-sm, 6px);
+  background: var(--ordax-panel);
+  color: var(--ordax-text);
+  font: inherit;
+  cursor: pointer;
+}

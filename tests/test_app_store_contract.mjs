@@ -198,7 +198,9 @@ test("Store controls request lifecycle operations but cannot import component li
   assert.doesNotMatch(source, /runtime-component-channel/);
   assert.doesNotMatch(source, /promote\(/);
   assert.doesNotMatch(source, /rollback\(/);
-  assert.doesNotMatch(source, /uninstall\(/);
+  // Owner-local uninstall goes only through the injected owner port
+  // (verified: false), never a lifecycle authority import/call.
+  assert.doesNotMatch(source, /(?<!port\.)uninstall\(/);
 });
 
 test("Store catalog remains bounded and canonical", () => {

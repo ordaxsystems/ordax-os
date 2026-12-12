@@ -470,7 +470,7 @@ test("unknown first-party policy is visible only as blocked verified catalog met
   projection.destroy();
 });
 
-test("verified catalog unavailability propagates fail closed and live refresh cannot expose old entries", async () => {
+test("verified catalog unavailability falls back to the local catalog without minting installable entries", async () => {
   const catalog = catalogPort(ready());
   const projection = createVerifiedAppStoreProjection({
     verifiedCatalogPort: catalog.port,
@@ -495,8 +495,21 @@ test("verified catalog unavailability propagates fail closed and live refresh ca
     authority: "none",
   });
   await projection.refresh();
-  assert.equal(projection.port.getSnapshot().state, "unavailable");
-  assert.deepEqual(projection.port.getSnapshot().entries, []);
+  // Offline/sem conta: local catalog stays visible/searchable, but no old
+  // verified candidate is exposed and nothing becomes installable/verified.
+  const local = projection.port.getSnapshot();
+  assert.equal(local.state, "ready");
+  assert.ok(local.entries.length > 0);
+  for (const entry of local.entries) {
+    assert.equal(entry.installable, false);
+    assert.equal(entry.updatable, false);
+    assert.equal(entry.artifactIdentityVerified, false);
+    assert.equal(entry.provenanceVerified, false);
+    assert.equal(entry.availableVersion, null);
+  }
+  const notes = local.entries.find((entry) => entry.appId === "notes");
+  assert.equal(notes.state, "blocked");
+  assert.equal(notes.blockedReason, "verified-catalog-unavailable");
   projection.destroy();
 });
 

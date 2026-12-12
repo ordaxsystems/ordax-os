@@ -543,6 +543,7 @@ jobs:
           node --test tests/test_surface_workspace.mjs
           node --test tests/test_surface_external_app_catalog.mjs
           node --test tests/test_recent_files.mjs
+          node --test tests/test_file_search.mjs
           node --test tests/test_projects.mjs
           node --test tests/test_projects_app.mjs
           node --test tests/test_network_draft.mjs

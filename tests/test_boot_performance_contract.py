@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Boot/Surface performance: critical-path latency must not be fixed sleeps,
+blind module probes, duplicated git interrogations or HTTP/1.0 module fetches.
+
+Measured on the VM before this change (see docs/BOOT-PERFORMANCE.md):
+- four optional agents each slept a fixed 1 s in series before graphics;
+- ordax-network blindly modprobed 19 Wi-Fi families in series;
+- dev-init + ordax-run ran rev-parse 4x and a full status scan 2x;
+- the Surface module graph (502 files, ~4 MiB) was fetched over HTTP/1.0,
+  one connection per module; HTTP/1.1 keep-alive without TCP_NODELAY was
+  ~3x slower (Nagle/delayed ACK), with NODELAY ~2.8x faster than HTTP/1.0.
+"""
+
+from __future__ import annotations
+
+import http.client
+import importlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from functools import partial
+from http.server import ThreadingHTTPServer
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = ROOT / "system" / "surface" / "runtime"
+if str(RUNTIME) not in sys.path:
+    sys.path.insert(0, str(RUNTIME))
+host = importlib.import_module("native_host_server")
+
+
+def shell_function(path: Path, name: str) -> str:
+    text = path.read_text()
+    start = text.index(f"{name}() {{")
+    end = text.index("\n}\n", start) + 3
+    return text[start:end]
+
+
+class AgentWaitTest(unittest.TestCase):
+    def test_wait_returns_when_agent_proves_itself_not_after_fixed_second(self):
+        fn = shell_function(
+            ROOT / "system/surface/bin/ordax-surface", "wait_agent_running"
+        ).replace("/bin/busybox sleep", "sleep")
+        script = fn + """
+attempts_file=$1
+check() {
+    n=$(cat "$attempts_file" 2>/dev/null || echo 0)
+    n=$((n + 1)); printf '%s' "$n" >"$attempts_file"
+    [ "$n" -ge 4 ]
+}
+wait_agent_running check
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            counter = Path(tmp) / "n"
+            started = time.perf_counter()
+            result = subprocess.run(
+                ["sh", "-c", script, "sh", str(counter)],
+                capture_output=True, text=True, timeout=10,
+            )
+            elapsed = time.perf_counter() - started
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # 3 polls x 50 ms: far below the old fixed 1 s per agent.
+        self.assertLess(elapsed, 0.6)
+
+    def test_no_fixed_sleep_or_unconditional_copy_in_agent_bootstrap(self):
+        text = (ROOT / "system/surface/bin/ordax-surface").read_text()
+        for name in (
+            "ensure_base_telemetry_agent",
+            "ensure_base_update_agent",
+            "ensure_mcp_agent",
+            "ensure_rescue_agent",
+        ):
+            body = shell_function(ROOT / "system/surface/bin/ordax-surface", name)
+            self.assertNotIn("/bin/busybox sleep 1", body, name)
+            self.assertIn("wait_agent_running", body, name)
+        # Copies only happen when cmp proved the agent changed.
+        self.assertIn('if [ "$base_agent_changed" -eq 1 ]; then', text)
+        self.assertIn('if [ "$owner_changed" -eq 1 ]; then', text)
+        self.assertIn('if [ "$changed" -eq 1 ]; then', text)
+        self.assertIn('if [ "$rescue_agent_changed" -eq 1 ]; then', text)
+
+    def test_native_server_wait_polls_at_100ms(self):
+        body = shell_function(
+            ROOT / "system/surface/bin/ordax-surface", "wait_for_native_server"
+        )
+        self.assertIn("/bin/busybox sleep 0.1", body)
+        self.assertNotIn("/bin/busybox sleep 1", body)
+
+
+class NetworkColdplugTest(unittest.TestCase):
+    def run_load(self, sys_root: Path, create_wireless_on: str) -> list[str]:
+        network = ROOT / "bootstrap/dev-base/ordax-network"
+        functions = "\n".join(
+            shell_function(network, name)
+            for name in ("wireless_interface_present", "load_network_modules")
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "modprobe.log"
+            # Shell function, not a PATH executable: /tmp may be noexec.
+            fake = (
+                "modprobe() {\n"
+                f'  printf "%s\\n" "$1" >>"{log}"\n'
+                f'  if [ "$1" = "{create_wireless_on}" ]; then\n'
+                f'    mkdir -p "{sys_root}/class/net/wlan0/wireless"\n'
+                "  fi\n"
+                "  return 0\n"
+                "}\n"
+            )
+            script = (
+                f'NETWORK_SYS_ROOT="{sys_root}"\n' + fake + functions
+                + "\nload_network_modules\n"
+            )
+            result = subprocess.run(
+                ["sh", "-c", script], capture_output=True, text=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return log.read_text().splitlines() if log.exists() else []
+
+    def make_sys(self, tmp: str) -> Path:
+        sys_root = Path(tmp) / "sys"
+        (sys_root / "class/net/lo").mkdir(parents=True)
+        return sys_root
+
+    def test_modalias_coldplug_probes_only_present_network_devices(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sys_root = self.make_sys(tmp)
+            wifi = sys_root / "bus/pci/devices/0000:02:00.0"
+            wifi.mkdir(parents=True)
+            (wifi / "class").write_text("0x028000\n")
+            (wifi / "modalias").write_text("pci:v00008086d0000272B\n")
+            gpu = sys_root / "bus/pci/devices/0000:00:02.0"
+            gpu.mkdir(parents=True)
+            (gpu / "class").write_text("0x030000\n")
+            (gpu / "modalias").write_text("pci:v00008086d00005916\n")
+            bound = sys_root / "bus/pci/devices/0000:03:00.0"
+            bound.mkdir(parents=True)
+            (bound / "class").write_text("0x020000\n")
+            (bound / "modalias").write_text("pci:v00008086d000015B8\n")
+            (bound / "driver").mkdir()
+            calls = self.run_load(sys_root, "pci:v00008086d0000272B")
+        # Exactly one probe: the present, unbound, network-class device.
+        # No GPU probe, no bound-device probe, no 19-family blind list.
+        self.assertEqual(calls, ["pci:v00008086d0000272B"])
+
+    def test_fallback_blind_list_only_without_modalias_wireless(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sys_root = self.make_sys(tmp)
+            calls = self.run_load(sys_root, "mt76x2u")
+        # Fallback stops as soon as a wireless interface appears.
+        self.assertEqual(calls, ["iwlwifi", "rtl8xxxu", "mt76x2u"])
+
+
+class GitInterrogationTest(unittest.TestCase):
+    def test_dev_init_hands_git_answer_to_ordax_run(self):
+        dev_init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text()
+        run = (ROOT / "bootstrap/dev-base/ordax-run").read_text()
+        self.assertIn("BOOT_HEAD_SHA=$local_sha", dev_init)
+        self.assertIn("ORDAX_BOOT_HEAD_SHA=${BOOT_HEAD_SHA:-}", dev_init)
+        self.assertIn("ORDAX_BOOT_CHECKOUT_DIRTY=${BOOT_CHECKOUT_DIRTY:-}", dev_init)
+        self.assertIn("source_sha=${ORDAX_BOOT_HEAD_SHA:-}", run)
+        # Manual ordax-run still asks git itself.
+        self.assertIn('"$GIT_BIN" -C "$WORKTREE" rev-parse HEAD', run)
+        self.assertIn('"$GIT_BIN" -C "$WORKTREE" status --porcelain', run)
+
+
+class HostKeepAliveTest(unittest.TestCase):
+    def test_http11_keepalive_with_nodelay_and_post_closes(self):
+        handler = host.NativeHostHandler
+        self.assertEqual(handler.protocol_version, "HTTP/1.1")
+        source = (RUNTIME / "native_host_server.py").read_text()
+        # Keep-alive without NODELAY measured ~3x slower; never split them.
+        self.assertIn("TCP_NODELAY", source)
+
+        class TrustedHandler(handler):
+            def _request_is_trusted(self):  # noqa: D102 - test double
+                return True
+
+            def log_message(self, *args):  # noqa: D102 - test double
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "a.mjs").write_text("export const a = 1;\n")
+            Path(tmp, "b.mjs").write_text("export const b = 2;\n")
+            server = ThreadingHTTPServer(
+                ("127.0.0.1", 0),
+                partial(TrustedHandler, directory=tmp),
+            )
+            server.daemon_threads = True
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                conn = http.client.HTTPConnection(
+                    "127.0.0.1", server.server_address[1], timeout=5
+                )
+                conn.request("GET", "/a.mjs")
+                first = conn.getresponse()
+                self.assertEqual(first.status, 200)
+                self.assertEqual(first.version, 11)
+                self.assertFalse(first.will_close)
+                first.read()
+                # Second module on the SAME connection: no reconnect.
+                conn.request("GET", "/b.mjs")
+                second = conn.getresponse()
+                self.assertEqual(second.status, 200)
+                second.read()
+                # Non-GET closes: unread bodies are never reparsed.
+                conn.request("POST", "/a.mjs", body=b"{}",
+                             headers={"Content-Type": "application/json"})
+                posted = conn.getresponse()
+                posted.read()
+                self.assertEqual(posted.getheader("Connection"), "close")
+                self.assertTrue(posted.will_close)
+                conn.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

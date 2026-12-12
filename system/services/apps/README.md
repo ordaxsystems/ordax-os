@@ -303,3 +303,17 @@ próprio checkout ou de caminho/URL local instala direto com aviso
 (`classifyLocalInstallSource`, `projectFirstPartyAppDelivery(..., {ownerLocal:true})`,
 porta `ownerLocalInstallPort` da Store). Assinatura continua exigida para
 distribuição pública.
+
+Catálogo local offline/sem conta: quando o catálogo assinado está
+indisponível, `createVerifiedAppStoreProjection` projeta o catálogo local
+(ids first-party conhecidos + metadata current-slot do host local) —
+instalados seguem visíveis/buscáveis/removíveis com flags `verified`
+falsas, ausentes ficam `blocked/verified-catalog-unavailable` e nada vira
+`installable`/`updatable` sem candidato assinado. Só sem nenhuma leitura
+local a Store fica `unavailable`. Na UI, entrada bloqueada/offline com
+porta do dono oferece "Instalar local (verified: false)" (e
+"Desinstalar local (verified: false)" quando a porta traz `uninstall`),
+com feedback pendente/sucesso/falha sempre visível; apps estruturais
+(store/system/settings/account) são a única exclusão. A porta é
+repassada por `mountStoreExperience`/`mountStoreWindows`
+(`ownerLocalInstallPort`), sem bypass de composição.

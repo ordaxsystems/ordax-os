@@ -359,6 +359,78 @@ export function createVerifiedAppStoreProjection({
 
   const build = async (signal) => {
     const verified = validateVerifiedAppStoreCatalogSnapshot(catalog.getSnapshot());
+    if (verified.state !== "ready"
+        && !/(?:loading|refreshing|disposed)$/.test(verified.reason ?? "")) {
+      // Offline / sem conta (terminal unavailability only; loading/
+      // refreshing keeps revoking stale actions until the signed decision
+      // lands, without a duplicate local metadata sweep): the signed catalog is a suggestion for new
+      // installs, never a gate on seeing what is already on this machine.
+      // Project the LOCAL catalog (known first-party ids + current-slot
+      // metadata read from the local host): installed apps stay visible,
+      // searchable and removable; absent apps are honestly blocked with
+      // verified-catalog-unavailable and are NEVER minted installable or
+      // verified here. The owner-local install path (UI port, verified:
+      // false) is how they install without the signed catalog; public
+      // distribution still requires it. Only when no local metadata read
+      // succeeds at all is the Store truly unavailable.
+      const appIds = [...listExternalFirstPartyComponentIds()].sort();
+      const observed = new Map();
+      const resolved = await mapInSourceOrder(appIds, async (appId) => {
+        if (signal.aborted) return null;
+        const policy = getFirstPartyAppDeliveryPolicy(appId);
+        if (policy === null) return null;
+        let current;
+        try {
+          const raw = await readCurrentWithinDeadline({
+            fetchImpl, metadataUrl: source.metadataUrl(appId, "current"),
+            appId, signal, timeoutMs: metadataTimeoutMs,
+          });
+          current = validateComponentRuntimeMetadata(raw, {
+            componentId: appId, state: "current",
+          });
+        } catch {
+          return null;
+        }
+        if (signal.aborted) return null;
+        observed.set(appId, current);
+        if (current.source === "slot") {
+          return {
+            appId, title: appId, state: "installed",
+            installedVersion: current.version, availableVersion: null,
+            installable: false, updatable: false,
+            removable: policy.removable, blockedReason: null,
+            ...candidateFlags(null),
+          };
+        }
+        if (current.source === "bundled") {
+          return blockedEntry({
+            appId, title: appId,
+            reason: "component-slot-bundled-source-conflict",
+          });
+        }
+        return blockedEntry({
+          appId, title: appId,
+          reason: "verified-catalog-unavailable",
+        });
+      }, signal);
+      const entries = resolved.filter((entry) => entry !== null && entry !== undefined);
+      if (signal.aborted || entries.length === 0) {
+        return {
+          catalog: unavailable(verified.reason ?? "verified-catalog-unavailable"),
+          observations: [],
+        };
+      }
+      return {
+        catalog: validateAppStoreCatalogSnapshot({
+          schema: APP_STORE_CATALOG_SCHEMA,
+          state: "ready",
+          entries,
+          reason: null,
+          authority: "none",
+        }),
+        observations: appIds.map((appId) => observed.get(appId)).filter(Boolean),
+      };
+    }
     if (verified.state !== "ready") {
       return {
         catalog: unavailable(verified.reason ?? "verified-catalog-unavailable"),

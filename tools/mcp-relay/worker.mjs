@@ -177,6 +177,8 @@ export class Stick {
   }
 }
 
+const MAX_BODY_BYTES = 17 * 1024 * 1024; // LAN cap (16 MiB) + JSON envelope
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -184,13 +186,20 @@ export default {
       return json({ ok: true, service: "ordax-stick-mcp" });
     if (!["/mcp", "/agent/poll", "/agent/result"].includes(url.pathname))
       return json({ error: "not found" }, 404);
+    if (request.method !== "POST")
+      return json({ error: "method not allowed" }, 405);
+    const declared = Number(request.headers.get("Content-Length") || 0);
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES)
+      return json({ error: "request too large" }, 413);
+    // Fail closed: without the configured secret there is no owner key to
+    // match, so nothing is routed (never accept an arbitrary bearer).
+    if (!env.ORDAX_STICK_MCP_KEY)
+      return json({ error: "relay secret not configured" }, 503);
     const hash = await keyHash(request);
     if (!hash) return json({ error: "missing or short bearer key" }, 401);
-    if (env.ORDAX_STICK_MCP_KEY) {
-      const expected = await keyHash(new Request(request.url, {
-        headers: { Authorization: `Bearer ${env.ORDAX_STICK_MCP_KEY}` } }));
-      if (hash !== expected) return json({ error: "unauthorized" }, 401);
-    }
+    const expected = await keyHash(new Request(request.url, {
+      headers: { Authorization: `Bearer ${env.ORDAX_STICK_MCP_KEY}` } }));
+    if (hash !== expected) return json({ error: "unauthorized" }, 401);
     const stub = env.STICK.get(env.STICK.idFromName(hash));
     return stub.fetch(request);
   },

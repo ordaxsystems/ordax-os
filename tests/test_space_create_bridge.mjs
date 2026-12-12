@@ -452,7 +452,7 @@ test("Native Account receives Space create port only from the Windows compositio
   assert.match(source, /import\("\.\.\/\.\.\/adapters\/desktop\/space-create\.mjs"\)/);
   assert.match(source, /return createDesktopSpaceCreatePort\(window, identitySession\)/);
   assert.match(source, /\{ isAvailable: hasNativeHostBridge, postMessage: postNativeHostMessage \},\s*spaceCreatePort,/);
-  assert.match(source, /: null;\s*const accountOverviewControls = mountAccountOverviewControls/);
+  assert.match(source, /accountOverviewControls = accountModule\.mountAccountOverviewControls\(/);
   const identity = nativeIdentity();
   assert.throws(() => createDesktopSpaceCreatePort({ fetch: async () => {} }, identity), /Windows Desktop browser transport required/);
   assert.throws(() => createDesktopSpaceCreatePort({

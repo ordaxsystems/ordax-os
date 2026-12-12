@@ -201,7 +201,8 @@ export function createOwnerLocalInstallPort(windowRef = globalThis.window) {
 }
 
 // Owner-direct system ports: terminal, backup/restore, clipboard, media,
-// Secure Boot status and local-app inventory. No account/entitlement gate;
+// devtools (git/editor/containers/vm/ssh/sync), Secure Boot status and
+// local-app inventory. No account/entitlement gate;
 // the loopback host is the authority and fails honestly when unavailable.
 async function ownerJson(windowRef, path, body) {
   const response = await windowRef.fetch(path, body === undefined
@@ -232,6 +233,14 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       copy: (text) => ownerJson(windowRef, "/__ordax/native/clipboard", { text }),
       clear: () => ownerJson(windowRef, "/__ordax/native/clipboard", { action: "clear" }),
     }),
+    // devtools(action, payload): action is e.g. "git.status",
+    // "editor.write", "containers.list", "vm.start", "ssh.keygen" or
+    // "sync.apply". Operational failures come back in-band
+    // (ok/exitCode/reason, available:false naming the missing tool);
+    // only validation/traversal errors reject.
+    devtools: (action, payload = {}) => ownerJson(
+      windowRef, "/__ordax/native/devtools", { action, payload },
+    ),
     secureBoot: () => ownerJson(windowRef, "/__ordax/native/secure-boot"),
     media: Object.freeze({
       inventory: () => ownerJson(windowRef, "/__ordax/native/owner-media"),
@@ -248,9 +257,43 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       act: (action, address) => ownerJson(windowRef, "/__ordax/native/bluetooth", { action, address }),
     }),
     captivePortal: () => ownerJson(windowRef, "/__ordax/native/captive-portal"),
+    // Calendário/contatos locais do dono: CRUD + import/export ICS/vCard
+    // no state/, sem conta/sync. Lembrete é fail-soft no host.
+    calendarContacts: Object.freeze({
+      list: () => ownerJson(windowRef, "/__ordax/native/calendar-contacts"),
+      createEvent: (event) => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "create-event", event }),
+      updateEvent: (id, event) => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "update-event", id, event }),
+      deleteEvent: (id) => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "delete-event", id }),
+      createContact: (contact) => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "create-contact", contact }),
+      updateContact: (id, contact) => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "update-contact", id, contact }),
+      deleteContact: (id) => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "delete-contact", id }),
+      importIcs: (text) => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "import-ics", text }),
+      exportIcs: () => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "export-ics" }),
+      importVcard: (text) => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "import-vcard", text }),
+      exportVcard: () => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "export-vcard" }),
+      reminders: () => ownerJson(windowRef, "/__ordax/native/calendar-contacts", { action: "reminders" }),
+    }),
+    apps: Object.freeze({
+      call: (action, fields = {}) => ownerJson(windowRef, "/__ordax/native/owner-apps", { action, ...fields }),
+    }),
     localApps: Object.freeze({
       list: () => ownerJson(windowRef, "/__ordax/native/store-local-apps"),
       uninstall: (appId) => ownerJson(windowRef, "/__ordax/native/store-local-uninstall", { appId }),
+    }),
+    // Notas/tarefas locais do dono: CRUD + busca + export Markdown no
+    // state/, sem conta. O host é a autoridade; erro sobe nomeado.
+    notesTasks: Object.freeze({
+      list: (query = "", kind = "all") => ownerJson(
+        windowRef,
+        `/__ordax/native/owner-notes?q=${encodeURIComponent(query)}&kind=${encodeURIComponent(kind)}`,
+      ),
+      createNote: (title, body) => ownerJson(windowRef, "/__ordax/native/owner-notes", { action: "create-note", title, body }),
+      updateNote: (id, fields) => ownerJson(windowRef, "/__ordax/native/owner-notes", { action: "update-note", id, ...fields }),
+      deleteNote: (id) => ownerJson(windowRef, "/__ordax/native/owner-notes", { action: "delete-note", id }),
+      createTask: (title, due = null, body = "") => ownerJson(windowRef, "/__ordax/native/owner-notes", { action: "create-task", title, due, body }),
+      updateTask: (id, fields) => ownerJson(windowRef, "/__ordax/native/owner-notes", { action: "update-task", id, ...fields }),
+      deleteTask: (id) => ownerJson(windowRef, "/__ordax/native/owner-notes", { action: "delete-task", id }),
+      exportMarkdown: () => ownerJson(windowRef, "/__ordax/native/owner-notes", { action: "export" }),
     }),
   });
 }

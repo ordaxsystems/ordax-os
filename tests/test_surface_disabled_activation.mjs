@@ -25,7 +25,7 @@ test("disabled Store and Space-switcher buttons cannot be activated via delegati
   );
   // The destructive remove confirmation must itself render disabled while
   // another request is in flight, like every other operation button.
-  assert.match(store, /confirmButton\.disabled = pendingRequest !== null;/);
+  assert.match(store, /confirmButton\.disabled = pendingRequest !== null \|\| localPending;/);
 
   const switcher = await read("../system/surface/ui/space-switcher-controls.mjs");
   assert.match(

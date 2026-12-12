@@ -39,6 +39,8 @@ test("emulator loads the Native composition without owning another UI or first-r
     read("system/composition/native/index.html"),read("tools/windows-emulator/index.html"),
   ]);
   assert.ok(native.includes('mountFirstRunExperience(root,'));
+  assert.doesNotMatch(html,/<link[^>]+first-run\.css/,"first-run CSS loads conditionally, not as a blocking link");
+  assert.ok(native.includes('import("../../surface/ui/first-run.mjs")'));
   assert.ok(emulator.includes('"/system/composition/native/index.html"'));
   assert.ok(wrapper.includes('data-surface-src="/system/composition/native/index.html"'));
   assert.doesNotMatch(emulator,/mountFirstRunExperience|createEmulatedPreferences|composition\/web|preview=layout/);
@@ -46,7 +48,7 @@ test("emulator loads the Native composition without owning another UI or first-r
   assert.deepEqual(wrapperStyles, ["/system/surface/ui/meridian.tokens.css"], "development chrome may share tokens, never product render styles");
   assert.doesNotMatch(wrapper,/ordax-emulator-root/);
   let previous=-1;
-  for(const owner of ["tokens.css","color-palettes.css","first-run.css","meridian.tokens.css","meridian.css"]){
+  for(const owner of ["tokens.css","color-palettes.css","meridian.tokens.css","meridian.css"]){
     const index=html.indexOf("surface/ui/"+owner);
     assert.ok(index>previous);previous=index;
   }
@@ -94,7 +96,7 @@ test("incomplete Windows setup holds the boot curtain and never covers a locked 
   const pending = native.indexOf("const firstRunPending = !firstRunStateStore.load().completed;");
   const boot = native.indexOf("if (!firstRunPending) bootScreen.ready();");
   const health = native.indexOf('componentManager.setCurrentHealth("surface-shell", "healthy")');
-  const mounting = native.indexOf("const mountFirstRunNow = () => {");
+  const mounting = native.indexOf("const mountFirstRunNow = async () => {");
   const subscription = native.indexOf("unsubscribeFirstRunUnlock = localSession.subscribe(snapshot => {");
   assert.ok(lock >= 0 && pending > lock && boot > pending && health > boot && mounting > health,
     "PIN must be mounted first, pending First Run keeps the boot curtain until the modal exists");

@@ -347,7 +347,11 @@ raise SystemExit('Unknown subprocess proof mode')
         self.assertIn("mountFirstRunExperience", native_main)
         self.assertIn("createNativeFirstRunStateStore", native_main)
         self.assertIn('reportClientDiagnostic("first-run", error)', native_main)
-        self.assertIn('href="../../surface/ui/first-run.css"', native_html)
+        # first-run.css is conditional (lazy-screens.mjs), never a blocking
+        # stylesheet link: a completed receipt must not pay its 143 KB.
+        self.assertNotIn('<link rel="stylesheet" href="../../surface/ui/first-run.css"', native_html)
+        self.assertIn("loadStylesheetOnce(document, FIRST_RUN_STYLESHEET_HREF", native_main)
+        self.assertIn('import("../../surface/ui/first-run.mjs")', native_main)
         self.assertNotIn("mountFirstRunExperience", web_main)
         self.assertNotIn("first-run.css", web_html)
 

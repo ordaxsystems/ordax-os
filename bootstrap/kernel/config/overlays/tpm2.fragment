@@ -1,6 +1,7 @@
 # Experimental TPM2 Kconfig delta: never part of the default shipped kernel.
 # Explicit use only through bootstrap/kernel/build.py --config-overlay.
-CONFIG_KEYS=y
+# CONFIG_KEYS is in the shipping fragment (container runtimes), so the
+# overlay must not repeat it: overlays are additive-only.
 CONFIG_TCG_TPM=y
 CONFIG_TCG_TIS=y
 CONFIG_TCG_CRB=y
