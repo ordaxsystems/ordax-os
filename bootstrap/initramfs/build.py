@@ -54,7 +54,7 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 REQUIRED_APPLETS = {
     "blkid", "cat", "chmod", "cp", "echo", "findfs", "losetup", "mkdir", "mount",
-    "poweroff", "reboot", "sh", "sha256sum", "sleep", "switch_root", "sync", "test", "awk",
+    "poweroff", "reboot", "sh", "sha256sum", "sleep", "stat", "switch_root", "sync", "test", "awk",
     "[", "umount", "mv", "readlink",
 }
 REQUESTED_CONFIG = {
@@ -82,6 +82,8 @@ REQUESTED_CONFIG = {
     "CONFIG_SHA256SUM": "y",
     "CONFIG_FEATURE_MD5_SHA1_SUM_CHECK": "y",
     "CONFIG_SLEEP": "y",
+    "CONFIG_STAT": "y",
+    "CONFIG_FEATURE_STAT_FORMAT": "y",
     "CONFIG_SWITCH_ROOT": "y",
     "CONFIG_SYNC": "y",
     "CONFIG_TEST": "y",
