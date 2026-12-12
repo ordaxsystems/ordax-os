@@ -1,0 +1,32 @@
+{
+  "$schema": "prototype-ordax.network-bootstrap-source/1",
+  "status": "candidate-build-defined",
+  "prototype_scope": "ethernet-and-usb-tether-dhcp",
+  "wifi_in_bootstrap": false,
+  "consumer_wifi_required_before_promotion": true,
+  "busybox": {
+    "version": "1.38.0",
+    "archive_url": "https://busybox.net/downloads/busybox-1.38.0.tar.bz2",
+    "archive_sha256": "34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2",
+    "multicall_binary": "busybox",
+    "required_applets": [
+      "ifconfig",
+      "route",
+      "udhcpc"
+    ]
+  },
+  "runtime": {
+    "bring_up": "bootstrap/network/bring-up",
+    "bring_up_sha256": "6bf5d5d76c55bac5e3cec7cb626fdebc6809a946fa430eacc88f7a3a6e0a2b62",
+    "dhcp_script": "bootstrap/network/udhcpc.script",
+    "dhcp_script_sha256": "acb3a691b7237bd7687a4e861133b2fca34037440d79caf33b346229152aad29",
+    "target_netbox": "/ordax/bootstrap/network/bin/netbox",
+    "network_success_condition": "ipv4-address-present",
+    "https_verified_by_release_agent": true
+  },
+  "build": {
+    "canonical_entrypoint": "bootstrap/network/build.py",
+    "static_userspace": "busybox-musl",
+    "physical_artifact_authorized": false
+  }
+}

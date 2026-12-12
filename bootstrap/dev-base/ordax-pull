@@ -161,81 +161,48 @@ write_state() {
     mv -f "$temporary" "$destination"
 }
 
-# Lock owner record: pid, /proc starttime, boot id, monotonic expiry.
-# A reused pid, a different boot, an expired record or a malformed
-# record never blocks forever: it is quarantined and reclaimed.
-lock_monotonic() {
-    lock_uptime=""
-    IFS=' .' read -r lock_uptime _rest <"${ORDAX_PROC_UPTIME:-/proc/uptime}" 2>/dev/null || true
-    case "$lock_uptime" in ''|*[!0-9]*) printf '0' ;; *) printf '%s' "$lock_uptime" ;; esac
-}
-lock_boot_id() {
-    lock_boot=""
-    IFS= read -r lock_boot <"${ORDAX_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null || true
-    case "$lock_boot" in ''|*[!0-9a-f-]*) printf 'unknown-boot' ;; *) printf '%s' "$lock_boot" ;; esac
-}
-proc_starttime() {
-    [ -r "/proc/$1/stat" ] || return 1
-    lock_stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
-    lock_stat=${lock_stat##*) }
-    set -- $lock_stat
-    [ "$#" -ge 20 ] || return 1
-    shift 19
-    case "$1" in ''|*[!0-9]*) return 1 ;; esac
-    printf '%s' "$1"
-}
-write_lock_owner() {
-    lock_start=$(proc_starttime $$ || printf '0')
-    printf '%s %s %s %s\n' "$$" "$lock_start" "$(lock_boot_id)" \
-        "$(($(lock_monotonic) + ${ORDAX_PULL_LOCK_TTL_SECONDS:-1800}))" >"$PULL_LOCK_PID_FILE"
-}
-lock_owner_alive() {
-    [ -f "$PULL_LOCK_PID_FILE" ] && [ ! -L "$PULL_LOCK_PID_FILE" ] || return 1
-    read -r lock_pid lock_start lock_boot lock_expiry <"$PULL_LOCK_PID_FILE" || return 1
-    is_pid "$lock_pid" || return 1
-    [ "$lock_boot" = "$(lock_boot_id)" ] || return 1
-    case "$lock_expiry" in ''|*[!0-9]*) return 1 ;; esac
-    [ "$(lock_monotonic)" -lt "$lock_expiry" ] 2>/dev/null || return 1
-    kill -0 "$lock_pid" >/dev/null 2>&1 || return 1
-    [ "$(proc_starttime "$lock_pid" || true)" = "$lock_start" ] || return 1
-    [ -r "/proc/$lock_pid/cmdline" ] || return 1
-    lock_cmd=$(tr '\000' ' ' <"/proc/$lock_pid/cmdline" 2>/dev/null || true)
-    case "$lock_cmd" in *ordax-pull*) return 0 ;; *) return 1 ;; esac
-}
 acquire_pull_lock() {
     mkdir -p "$RUN_DIR"
     if mkdir "$PULL_LOCK_DIR" 2>/dev/null; then
-        write_lock_owner
+        printf '%s\n' "$$" >"$PULL_LOCK_PID_FILE"
         LOCK_HELD=1
         return 0
     fi
-    if lock_owner_alive; then
-        echo "ordax-git: another update transaction is active" >&2
+
+    [ -d "$PULL_LOCK_DIR" ] && [ ! -L "$PULL_LOCK_DIR" ] || {
+        echo "ordax-git: update lock path is unsafe; refusing transaction" >&2
+        return 1
+    }
+
+    owner=$(read_state "$PULL_LOCK_PID_FILE")
+    if ! is_pid "$owner"; then
+        echo "ordax-git: update lock has no trustworthy owner; refusing concurrent transaction" >&2
         return 1
     fi
-    # Dead, expired, reused-pid or malformed owner: quarantine the lock
-    # record for diagnosis and reclaim instead of refusing forever.
-    lock_quarantine=$PULL_LOCK_DIR.quarantine.$(lock_monotonic).$$
-    if [ -e "$PULL_LOCK_DIR" ] || [ -L "$PULL_LOCK_DIR" ]; then
-        mv "$PULL_LOCK_DIR" "$lock_quarantine" 2>/dev/null || {
-            echo "ordax-git: stale update lock could not be quarantined" >&2
-            return 1
-        }
-        echo "ordax-git: stale/invalid update lock quarantined at $lock_quarantine" >&2
+    if kill -0 "$owner" >/dev/null 2>&1; then
+        echo "ordax-git: another update transaction is active (pid=$owner)" >&2
+        return 1
+    fi
+
+    rm -f "$PULL_LOCK_PID_FILE"
+    if ! rmdir "$PULL_LOCK_DIR" 2>/dev/null; then
+        echo "ordax-git: stale update lock could not be reclaimed safely" >&2
+        return 1
     fi
     if ! mkdir "$PULL_LOCK_DIR" 2>/dev/null; then
         echo "ordax-git: update lock was acquired by another transaction" >&2
         return 1
     fi
-    write_lock_owner
+    printf '%s\n' "$$" >"$PULL_LOCK_PID_FILE"
     LOCK_HELD=1
+    echo "ordax-git: stale update lock reclaimed" >&2
     return 0
 }
 
 release_pull_lock() {
     [ "$LOCK_HELD" -eq 1 ] || return 0
-    read -r lock_pid _rest <"$PULL_LOCK_PID_FILE" 2>/dev/null || lock_pid=""
-    if [ "$lock_pid" = "$$" ]; then
+    owner=$(read_state "$PULL_LOCK_PID_FILE")
+    if [ "$owner" = "$$" ]; then
         rm -f "$PULL_LOCK_PID_FILE"
         rmdir "$PULL_LOCK_DIR" 2>/dev/null || true
     fi
@@ -302,64 +269,6 @@ record_dirty_checkout() {
     else
         rm -f "$patch_tmp"
     fi
-}
-
-# Owner edits never block an update and are never discarded: tracked
-# changes are saved as a binary patch, untracked files are copied, a
-# receipt names the quarantine, and only then is the live tree cleaned
-# for the atomic swap. Any copy failure aborts with edits untouched.
-quarantine_dirty_checkout() {
-    dirty_status=$(git -C "$WORKTREE" status --porcelain=v1 2>/dev/null) || return 1
-    [ -n "$dirty_status" ] || return 0
-    record_dirty_checkout
-    quarantine_dir=$DIRTY_CHECKOUT_DIR/quarantine-$(date +%s 2>/dev/null || printf 0)-$$
-    mkdir -p "$quarantine_dir/untracked" || return 1
-    chmod 700 "$quarantine_dir" 2>/dev/null || true
-    cp "$DIRTY_CHECKOUT_DIR/last-status.txt" "$quarantine_dir/status.txt" 2>/dev/null || true
-    if [ -f "$DIRTY_CHECKOUT_DIR/last-tracked-changes.patch" ]; then
-        cp "$DIRTY_CHECKOUT_DIR/last-tracked-changes.patch" "$quarantine_dir/tracked-changes.patch" || return 1
-    fi
-    untracked_list=$quarantine_dir/untracked.txt
-    : >"$untracked_list"
-    git -C "$WORKTREE" ls-files --others --exclude-standard >"$untracked_list.tmp" 2>/dev/null || return 1
-    while IFS= read -r untracked_path || [ -n "$untracked_path" ]; do
-        [ -n "$untracked_path" ] || continue
-        case "$untracked_path" in /*|../*|*/../*) echo "ordax-git: unsafe untracked path; edits preserved" >&2; return 1 ;; esac
-        untracked_src=$WORKTREE/$untracked_path
-        untracked_dst=$quarantine_dir/untracked/$untracked_path
-        mkdir -p "$(dirname "$untracked_dst")" || return 1
-        if [ -L "$untracked_src" ]; then
-            cp -P "$untracked_src" "$untracked_dst" || return 1
-        elif [ -f "$untracked_src" ]; then
-            cp -p "$untracked_src" "$untracked_dst" || return 1
-            cmp -s "$untracked_src" "$untracked_dst" || return 1
-        else
-            continue
-        fi
-        printf '%s\n' "$untracked_path" >>"$untracked_list"
-    done <"$untracked_list.tmp"
-    rm -f "$untracked_list.tmp"
-    {
-        printf 'head=%s\n' "$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || printf unknown)"
-        printf 'quarantine=%s\n' "$quarantine_dir"
-        printf 'tracked_patch=%s\n' "$quarantine_dir/tracked-changes.patch"
-        printf 'untracked_dir=%s\n' "$quarantine_dir/untracked"
-        printf 'restore=git -C %s apply %s; copy untracked back from %s\n' \
-            "$WORKTREE" "$quarantine_dir/tracked-changes.patch" "$quarantine_dir/untracked"
-    } >"$quarantine_dir/receipt.txt"
-    cp "$quarantine_dir/receipt.txt" "$DIRTY_CHECKOUT_DIR/last-quarantine-receipt.txt" 2>/dev/null || true
-    # Copies verified above; now clean the live tree for the swap.
-    git -C "$WORKTREE" reset --hard HEAD >/dev/null 2>&1 || return 1
-    while IFS= read -r untracked_path || [ -n "$untracked_path" ]; do
-        [ -n "$untracked_path" ] || continue
-        rm -rf "$WORKTREE/$untracked_path"
-    done <"$untracked_list"
-    checkout_is_clean "$WORKTREE" || {
-        echo "ordax-git: checkout still dirty after quarantine; edits preserved in $quarantine_dir" >&2
-        return 1
-    }
-    echo "ordax-git: edicoes locais preservadas em quarentena: $quarantine_dir (recibo: receipt.txt)" >&2
-    return 0
 }
 
 install_commit_helper_bootstrap() {
@@ -686,17 +595,9 @@ atomic_seal_state() {
 }
 
 recover_interrupted_swap() {
-    [ -e "$TRANSACTION_FILE" ] || [ -L "$TRANSACTION_FILE" ] || return 0
+    [ -e "$TRANSACTION_FILE" ] || return 0
     if ! read_pull_transaction; then
-        # A corrupt journal must not brick every future update: quarantine
-        # it and proceed; staging/retired trees are preserved untouched
-        # and the normal flow revalidates or rebuilds the checkout.
-        journal_quarantine=$TRANSACTION_FILE.invalid.$(lock_monotonic).$$
-        if mv "$TRANSACTION_FILE" "$journal_quarantine" 2>/dev/null; then
-            echo "ordax-git: invalid update journal quarantined at $journal_quarantine; continuing" >&2
-            return 0
-        fi
-        echo "ordax-git: invalid update journal could not be quarantined" >&2
+        echo "ordax-git: invalid update transaction; preserving checkout for diagnosis" >&2
         return 1
     fi
     stage=$STAGING_PREFIX.$TX_ID
@@ -868,24 +769,12 @@ remote_failure_phase() {
         printf '%s' remote-discovery-tls
     elif /bin/busybox grep -Eqi 'operation timed out|connection timed out|timed out' "$diagnostic_file"; then
         printf '%s' remote-discovery-timeout
-    elif /bin/busybox grep -Eqi 'network is unreachable|no route to host|failed to connect|connection refused|connection reset|empty reply from server' "$diagnostic_file"; then
+    elif /bin/busybox grep -Eqi 'network is unreachable|no route to host|failed to connect|connection refused' "$diagnostic_file"; then
         printf '%s' remote-discovery-connectivity
     elif /bin/busybox grep -Eqi 'authentication failed|http 401|http 403|requested URL returned error: (401|403)' "$diagnostic_file"; then
         printf '%s' remote-discovery-auth
-    elif /bin/busybox grep -Eqi 'repository not found|requested URL returned error: 404|http 404' "$diagnostic_file"; then
-        printf '%s' remote-discovery-repository-not-found
-    elif /bin/busybox grep -Eqi 'rate limit|requested URL returned error: 429|http 429' "$diagnostic_file"; then
-        printf '%s' remote-discovery-rate-limited
-    elif /bin/busybox grep -Eqi 'requested URL returned error: 5[0-9][0-9]|http 5[0-9][0-9]' "$diagnostic_file"; then
-        printf '%s' remote-discovery-http-error
-    elif /bin/busybox grep -Eqi 'no space left on device' "$diagnostic_file"; then
-        printf '%s' remote-discovery-disk-full
     elif /bin/busybox grep -Eqi 'transport .* not supported|unable to find remote helper|git-remote-https' "$diagnostic_file"; then
-        if runtime_git_available; then
-            printf '%s' remote-discovery-transport
-        else
-            printf '%s' remote-discovery-runtime-unavailable
-        fi
+        printf '%s' remote-discovery-transport
     else
         printf '%s' remote-discovery
     fi
@@ -1094,14 +983,9 @@ replace_runtime_checkout() {
     if [ -d "$WORKTREE/.git" ]; then
         old_sha=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
     fi
-    # Any local edits are quarantined with a receipt before staging;
-    # the swap then proceeds instead of refusing forever.
-    if [ -d "$WORKTREE/.git" ]; then
-        quarantine_dirty_checkout || {
-            echo "ordax-git: local edits could not be quarantined; checkout preserved" >&2
-            return 1
-        }
-    fi
+    case "$reason" in
+        dirty) record_dirty_checkout ;;
+    esac
     # F2: a fresh remote clone does not carry local-only commits.
     # When metadata is invalid, the replacement is a clean remote
     # clone: the old checkout is retired and removed, and only its
@@ -1134,16 +1018,13 @@ replace_runtime_checkout() {
     case "$reason" in
         update|reconciled)
             if ! checkout_metadata_valid "$WORKTREE" ||
+               ! checkout_is_clean "$WORKTREE" ||
                [ "$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)" != "$old_sha" ]; then
                 PULL_PHASE=preflight
                 echo "ordax-git: checkout mudou durante staging; edicoes preservadas, atualizacao cancelada" >&2
                 rm -rf "$stage"
                 return 1
             fi
-            quarantine_dirty_checkout || {
-                rm -rf "$stage"
-                return 1
-            }
             ;;
     esac
     PULL_PHASE=atomic-switch
@@ -1349,10 +1230,10 @@ if [ "$ROLLBACK_MODE" -eq 1 ]; then
         echo "ordax-rollback: checkout ou revisao anterior invalida; estado preservado" >&2
         exit 1
     fi
-    quarantine_dirty_checkout || {
-        echo "ordax-rollback: edicoes locais nao puderam ser preservadas em quarentena" >&2
+    if ! checkout_is_clean "$WORKTREE"; then
+        echo "ordax-rollback: edicoes locais preservadas; resolva as alteracoes antes de voltar" >&2
         exit 1
-    }
+    fi
     # Pin first: an interrupted checkout must not silently advance on boot.
     write_state "$PINNED_FILE" "$previous"
     if ! git -C "$WORKTREE" reset --keep "$previous" ||
@@ -1388,9 +1269,21 @@ if [ "$SEED_MODE" -eq 1 ]; then
     exit 0
 fi
 
-# Local edits never block discovery: they are quarantined with a
-# receipt inside replace_runtime_checkout, only when an update is
-# actually applied, and are never discarded.
+# Do not spend time discovering/fetching remote main, or replace a checkout
+# with broken origin/branch metadata, while it still contains readable edits.
+# This guard also protects manually edited assets during normal offline DEV.
+if [ -z "$EXPECTED_SHA" ] && [ -d "$WORKTREE/.git" ] && [ ! -L "$WORKTREE/.git" ] &&
+   early_status=$(git -C "$WORKTREE" status --porcelain 2>/dev/null) &&
+   [ -n "$early_status" ]; then
+    PULL_PHASE=preflight
+    record_dirty_checkout
+    install_commit_helper_bootstrap
+    if [ -n "$BOOTSTRAP_COMMIT_HELPER" ]; then
+        echo "ordax-git: ordax-commit disponivel em $BOOTSTRAP_COMMIT_HELPER; resolva com: sh $BOOTSTRAP_COMMIT_HELPER commit -m MENSAGEM (ou sh $BOOTSTRAP_COMMIT_HELPER stash)." >&2
+    fi
+    echo "ordax-git: checkout local alterado; edicoes preservadas no checkout. Snapshot em $DIRTY_CHECKOUT_DIR/last-status.txt e $DIRTY_CHECKOUT_DIR/last-tracked-changes.patch. Commit ou guarde suas alteracoes antes de atualizar." >&2
+    exit 1
+fi
 
 # A Supervisor-owned transaction arrives with an exact candidate SHA whose
 # tracking ref and Git objects were already fetched and checked by Supervisor.
@@ -1482,7 +1375,8 @@ if [ -n "$RECONCILE_PREVIOUS_SHA" ]; then
        [ "$remote_sha" = "$RECONCILE_PREVIOUS_SHA" ] ||
        [ "$(read_state "$CURRENT_FILE")" != "$RECONCILE_PREVIOUS_SHA" ] ||
        [ -s "$PINNED_FILE" ] || [ -s "$BOOT_REJECTED_FILE" ] ||
-       ! checkout_metadata_valid "$WORKTREE"; then
+       ! checkout_metadata_valid "$WORKTREE" ||
+       ! checkout_is_clean "$WORKTREE"; then
         echo "ordax-git: unsafe lineage recovery denied before checkout mutation" >&2
         exit 1
     fi
@@ -1494,7 +1388,16 @@ if ! checkout_metadata_valid "$WORKTREE"; then
 else
     current=$(git -C "$WORKTREE" rev-parse HEAD)
 
-    if [ "$current" != "$remote_sha" ]; then
+    if ! checkout_is_clean "$WORKTREE"; then
+        PULL_PHASE=preflight
+        record_dirty_checkout
+        install_commit_helper_bootstrap
+        if [ -n "$BOOTSTRAP_COMMIT_HELPER" ]; then
+            echo "ordax-git: ordax-commit disponivel em $BOOTSTRAP_COMMIT_HELPER; resolva com: sh $BOOTSTRAP_COMMIT_HELPER commit -m MENSAGEM (ou sh $BOOTSTRAP_COMMIT_HELPER stash)." >&2
+        fi
+        echo "ordax-git: checkout local alterado; edicoes preservadas no checkout. Snapshot em $DIRTY_CHECKOUT_DIR/last-status.txt e $DIRTY_CHECKOUT_DIR/last-tracked-changes.patch. Commit ou guarde suas alteracoes antes de atualizar." >&2
+        exit 1
+    elif [ "$current" != "$remote_sha" ]; then
         if [ -n "$RECONCILE_PREVIOUS_SHA" ]; then
             # The Supervisor is the sole authority to authorize this path.
             # A local maintenance Pull, dirty checkout, stale receipt or

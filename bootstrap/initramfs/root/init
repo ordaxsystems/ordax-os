@@ -1,0 +1,306 @@
+#!/bin/sh
+set -eu
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+BOOTSTRAP_PATH=/ordax/bootstrap/entrypoint
+RECOVERY_BOOTSTRAP_PATH=/ordax/bootstrap/recovery/entrypoint
+OWNER_ROOT_PROBE=/run/ordax-owner-root-probe
+OWNER_ESP_PROBE=/run/ordax-owner-esp-probe
+
+# Mirror boot diagnostics to the physical display (tty0) as well as the
+# serial console. On QEMU (-display none) /dev/tty0 is a harmless no-op;
+# on physical hardware it is the only visible output. Never fails the boot.
+# Uses test -c (not the bracket form): the fixed-initramfs contract test
+# forbids bracket conditionals in PID 1 (see test_initramfs_source_contract).
+say() {
+    printf '%s\n' "$*" >&2
+    if test -c /dev/tty0; then
+        printf '%s\n' "$*" >/dev/tty0 2>/dev/null || true
+    fi
+    if test -c /dev/ttyS0; then
+        printf '%s\n' "$*" >/dev/ttyS0 2>/dev/null || true
+    fi
+}
+
+rescue() {
+    # Clear the EXIT trap first: a failure inside recovery itself must
+    # exit instead of re-entering rescue() forever.
+    trap - EXIT
+    say "ordax-initramfs: local recovery (no automatic filesystem repair): $*"
+    say "OrdaX cannot safely continue. Do not remove the USB until the host is fully powered off."
+    say "A previous software version cannot fix damaged ext4 metadata."
+    say "For offline repair, preserve a disk image first and check the unmounted filesystem."
+    say "Type 'poweroff -f' to shut down, or use the local shell for diagnosis."
+    # PID 1 must NEVER exit: a shell that ends (EOF on a console without a
+    # controlling TTY on physical hardware) panics the kernel with
+    # "Attempted to kill init". Respawn on /dev/console forever.
+    while true; do
+        setsid -c sh </dev/console >/dev/console 2>&1 || sh </dev/console >/dev/console 2>&1 || true
+        sleep 1
+    done
+}
+
+# Last-resort net for PID 1: ANY unexpected exit of this shell (a failed
+# exec, a set -e trip on an unguarded command, ...) lands in the local
+# recovery shell instead of a kernel panic. Successful execs replace the
+# process and never trigger the trap.
+trap 'rescue "initramfs init exited unexpectedly"' EXIT
+
+mkdir -p /proc /sys /dev /run /ordax "$OWNER_ROOT_PROBE" "$OWNER_ESP_PROBE" ||
+    rescue "cannot create initramfs mountpoints"
+mount -t proc proc /proc || rescue "cannot mount /proc"
+mount -t sysfs sysfs /sys || rescue "cannot mount /sys"
+mount -t devtmpfs devtmpfs /dev || rescue "cannot mount /dev"
+
+probe_read_only_filesystem() {
+    device=$1
+    filesystem=$2
+    target=$3
+
+    case "$filesystem" in
+        ext4) options=ro,noload,nosuid,nodev,noexec ;;
+        vfat) options=ro,nosuid,nodev,noexec ;;
+        *) return 1 ;;
+    esac
+
+    if ! mount -t "$filesystem" -o "$options" "$device" "$target" 2>/dev/null; then
+        return 1
+    fi
+    if ! umount "$target" >/dev/null 2>&1; then
+        rescue "cannot unmount read-only $filesystem identity probe for $device"
+    fi
+    return 0
+}
+
+CMDLINE=" $(cat /proc/cmdline 2>/dev/null || true) "
+RECOVERY_MODE=0
+OWNER_DEVELOPMENT=0
+case "$CMDLINE" in
+    *" ordax.mode=recovery "*) RECOVERY_MODE=1 ;;
+esac
+case "$CMDLINE" in
+    *" ordax.distribution_profile=owner-development "*) OWNER_DEVELOPMENT=1 ;;
+esac
+
+discover_owner_development_device() {
+    ORDAX_DEVICE=""
+    ORDAX_DEVICE_MATCHES=0
+    ORDAX_ROOT_PROBE_FAILED=0
+
+    for sys in /sys/class/block/*; do
+        case "$(cat "$sys/partition" 2>/dev/null || true)" in
+            2) ;;
+            *) continue ;;
+        esac
+        case "$(cat "$sys/../removable" 2>/dev/null || true)" in
+            1) ;;
+            *) continue ;;
+        esac
+
+        name=${sys##*/}
+        identity="$(blkid "/dev/$name" 2>/dev/null || true)"
+        case "$identity" in
+            *'LABEL="ORDAX"'*) ;;
+            *) continue ;;
+        esac
+        # Keep media identity separate from filesystem health. On corrupt
+        # ext4, blkid can still prove the ORDAX label while a read-only
+        # mount fails. We must not misreport that USB as "not found".
+        root_probe_ok=1
+        if ! probe_read_only_filesystem "/dev/$name" ext4 "$OWNER_ROOT_PROBE"; then
+            root_probe_ok=0
+        fi
+
+        parent_dev="$(cat "$sys/../dev" 2>/dev/null || true)"
+        case "$parent_dev" in
+            "") continue ;;
+        esac
+
+        esp_matches=0
+        for esp_sys in /sys/class/block/*; do
+            case "$(cat "$esp_sys/partition" 2>/dev/null || true)" in
+                1) ;;
+                *) continue ;;
+            esac
+            case "$(cat "$esp_sys/../dev" 2>/dev/null || true)" in
+                "$parent_dev") ;;
+                *) continue ;;
+            esac
+
+            esp_name=${esp_sys##*/}
+            esp_identity="$(blkid "/dev/$esp_name" 2>/dev/null || true)"
+            case "$esp_identity" in
+                *'LABEL="ORDAX-ESP"'*) ;;
+                *) continue ;;
+            esac
+            if ! probe_read_only_filesystem "/dev/$esp_name" vfat "$OWNER_ESP_PROBE"; then
+                continue
+            fi
+            case "$esp_matches" in
+                0) esp_matches=1 ;;
+                *) esp_matches=many ;;
+            esac
+        done
+
+        case "$esp_matches" in
+            1) ;;
+            *) continue ;;
+        esac
+
+        case "$ORDAX_DEVICE_MATCHES" in
+            0) ORDAX_DEVICE_MATCHES=1 ;;
+            *) ORDAX_DEVICE_MATCHES=many ;;
+        esac
+        ORDAX_DEVICE="/dev/$name"
+        case "$root_probe_ok" in
+            0) ORDAX_ROOT_PROBE_FAILED=1 ;;
+        esac
+    done
+}
+
+case "$OWNER_DEVELOPMENT" in
+    1)
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            discover_owner_development_device
+            case "$ORDAX_DEVICE_MATCHES" in
+                1) break ;;
+                0)
+                    case "$attempt" in
+                        10) rescue "owner-development USB root not found on exactly one removable ORDAX/ORDAX-ESP device" ;;
+                        *) sleep 1 ;;
+                    esac
+                    ;;
+                *) rescue "multiple owner-development USB roots detected; refusing ambiguous writable mount" ;;
+            esac
+        done
+        # Do not mount a known-damaged Owner USB read-write, and do not
+        # confuse it with an absent device. The fixed initramfs is already
+        # an independent, read-only recovery environment.
+        case "$ORDAX_ROOT_PROBE_FAILED" in
+            1) rescue "ORDAX USB identified, but ext4 read-only probe failed; offline filesystem repair required" ;;
+        esac
+        ;;
+    *)
+        ORDAX_DEVICE="$(findfs LABEL=ORDAX 2>/dev/null || true)"
+        case "$ORDAX_DEVICE" in
+            "") rescue "ORDAX partition not found" ;;
+        esac
+        ;;
+esac
+
+enter_recovery() {
+    reason=$1
+    say "ordax-initramfs: $reason; opening read-only recovery"
+    mount -t ext4 -o ro,noload "$ORDAX_DEVICE" /ordax || rescue "cannot mount ORDAX read-only"
+    cat "$RECOVERY_BOOTSTRAP_PATH" >/dev/null 2>&1 || rescue "recovery entrypoint is missing or unreadable: $RECOVERY_BOOTSTRAP_PATH"
+    exec "$RECOVERY_BOOTSTRAP_PATH"
+    rescue "cannot exec recovery entrypoint: $RECOVERY_BOOTSTRAP_PATH"
+}
+
+case "$RECOVERY_MODE" in
+    1)
+        enter_recovery "recovery mode requested"
+        ;;
+esac
+
+health_rc=0
+/sbin/ordax-grow-ext4 --check "$ORDAX_DEVICE" || health_rc=$?
+case "$health_rc" in
+    0) ;;
+    *) enter_recovery "ORDAX filesystem requires offline repair (health rc=$health_rc)" ;;
+esac
+
+mount -t ext4 -o rw,errors=remount-ro "$ORDAX_DEVICE" /ordax ||
+    rescue "cannot mount ORDAX ext4 read-write; offline filesystem check required"
+if ! /sbin/ordax-grow-ext4 "$ORDAX_DEVICE" /ordax; then
+    say "ordax-initramfs: warning: ORDAX filesystem could not grow to partition capacity; continuing with current verified filesystem"
+fi
+
+owner_development_handoff() {
+    test -x /sbin/ordax-dev-init || rescue "Owner Development init is missing from fixed initramfs"
+    test -x /bin/sh || rescue "Owner Development init interpreter is missing: /bin/sh"
+
+    # Bind only the four persistent directories from the exact, already
+    # identity-verified ORDAX ext4 device. The rootfs selector and Git-first
+    # updater remain owned by ordax-dev-init after this handoff.
+    for directory in state workspace home versions; do
+        test -d "/ordax/$directory" && test ! -L "/ordax/$directory" ||
+            rescue "Owner Development persistent directory is missing or unsafe: $directory"
+        mkdir -p "/$directory" || rescue "cannot create Owner Development mountpoint: $directory"
+        test -d "/$directory" && test ! -L "/$directory" ||
+            rescue "Owner Development mountpoint is unsafe: $directory"
+        mount -o bind "/ordax/$directory" "/$directory" ||
+            rescue "cannot bind Owner Development persistent directory: $directory"
+    done
+
+    # The graphical Surface fails closed without the verified offline
+    # EROFS runtime handoff. The image seeds the runtime + sha256sum pin
+    # into state; verify and compose it here, before dev-init pivots into
+    # the versioned rootfs (its rbind of /run retains these mounts).
+    SURFACE_RUNTIME_IMAGE=/state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs
+    SURFACE_RUNTIME_PIN=/state/ordax/runtime/native-surface/offline/owner-surface-runtime.sha256
+    test -f "$SURFACE_RUNTIME_IMAGE" ||
+        rescue "Owner Development Surface runtime EROFS is missing: $SURFACE_RUNTIME_IMAGE"
+    test -f "$SURFACE_RUNTIME_PIN" ||
+        rescue "Owner Development Surface runtime pin is missing: $SURFACE_RUNTIME_PIN"
+    test -x /sbin/ordax-portable-mount ||
+        rescue "Owner Development Surface runtime mount helper is missing"
+    /bin/busybox sha256sum -c "$SURFACE_RUNTIME_PIN" >/dev/null 2>&1 ||
+        rescue "Owner Development Surface runtime SHA-256 mismatch"
+    set -- $(cat "$SURFACE_RUNTIME_PIN")
+    ORDAX_SURFACE_RUNTIME_SHA256=$1
+    mount -t tmpfs -o mode=0755 tmpfs /run ||
+        rescue "cannot mount ephemeral Owner runtime state"
+    # The tmpfs hides the archive's run/resolv.conf backing file, leaving
+    # etc/resolv.conf -> ../run/resolv.conf dangling until DHCP writes it.
+    # Recreate it empty so resolvers see a real file from the first read.
+    : > /run/resolv.conf ||
+        rescue "cannot create Owner resolver backing file"
+    chmod 0644 /run/resolv.conf ||
+        rescue "cannot set Owner resolver backing file mode"
+    mkdir -p /run/ordax/runtime/native-surface/lower \
+        /run/ordax/runtime/native-surface/upper \
+        /run/ordax/runtime/native-surface/work \
+        /run/ordax/runtime/native-surface/rootfs ||
+        rescue "cannot create Owner Surface runtime mountpoints"
+    /sbin/ordax-portable-mount mount-surface-runtime \
+        "$SURFACE_RUNTIME_IMAGE" \
+        /run/ordax/runtime/native-surface/lower \
+        /run/ordax/runtime/native-surface/upper \
+        /run/ordax/runtime/native-surface/work \
+        /run/ordax/runtime/native-surface/rootfs ||
+        rescue "cannot compose verified Owner Surface runtime EROFS and overlay"
+    ORDAX_SURFACE_RUNTIME_MODE=verified-erofs-overlay
+    ORDAX_SURFACE_RUNTIME_ROOT=/run/ordax/runtime/native-surface/rootfs
+    export ORDAX_SURFACE_RUNTIME_MODE ORDAX_SURFACE_RUNTIME_ROOT
+    export ORDAX_SURFACE_RUNTIME_SHA256
+    echo "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED"
+    printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" >/dev/tty0 2>/dev/null || true
+    printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" >/dev/ttyS0 2>/dev/null || true
+
+    ORDAX_DISTRIBUTION_PROFILE=owner-development
+    ORDAX_WORKTREE=/workspace/ordax
+    ORDAX_STATE_DIR=/state/ordax
+    ORDAX_NETWORK_STATE_DIR=/state/network
+    ORDAX_DEV_VERSION_ROOT=/versions
+    export ORDAX_DISTRIBUTION_PROFILE ORDAX_WORKTREE ORDAX_STATE_DIR
+    export ORDAX_NETWORK_STATE_DIR ORDAX_DEV_VERSION_ROOT
+
+    echo "ORDAX_OWNER_DEV_HANDOFF=READY"
+    # Mirror the handoff marker to the physical display without touching
+    # the stdout marker prove_boot.py reads from the serial log.
+    printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/tty0 2>/dev/null || true
+    printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/ttyS0 2>/dev/null || true
+    exec /sbin/ordax-dev-init
+    rescue "cannot exec Owner Development init: /sbin/ordax-dev-init"
+}
+
+case "$OWNER_DEVELOPMENT" in
+    1) owner_development_handoff ;;
+esac
+
+cat "$BOOTSTRAP_PATH" >/dev/null 2>&1 || rescue "bootstrap entrypoint is missing or unreadable: $BOOTSTRAP_PATH"
+exec "$BOOTSTRAP_PATH"
+rescue "cannot exec bootstrap entrypoint: $BOOTSTRAP_PATH"

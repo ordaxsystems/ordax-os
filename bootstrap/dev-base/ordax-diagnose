@@ -20,7 +20,6 @@ PULL_RESULT=${ORDAX_PULL_RESULT:-/run/ordax-update/pull-result}
 CURRENT_COMMIT_RECEIPT=${ORDAX_CURRENT_COMMIT_RECEIPT:-/state/ordax/current-commit}
 DEV_HELPERS_RECEIPT=${ORDAX_DEV_HELPERS_RECEIPT:-/state/ordax/dev-helpers-sha}
 GIT_FETCH_RECEIPT=${ORDAX_GIT_FETCH_RECEIPT:-/state/ordax/native-state/git-fetch-last.tsv}
-REMOTE_CHECK_RECEIPT=${ORDAX_REMOTE_CHECK_RECEIPT:-/state/ordax/native-state/remote-check-last.tsv}
 
 show_fs() {
     label=$1
@@ -88,7 +87,7 @@ show_update_power_receipts() {
     if [ -f "$PULL_RESULT" ] && [ ! -L "$PULL_RESULT" ] && [ -r "$PULL_RESULT" ]; then
         IFS= read -r pull_phase <"$PULL_RESULT" || pull_phase=""
         case "$pull_phase" in
-            completed|rollback|helpers-pending|preflight|remote-discovery|remote-discovery-dns|remote-discovery-tls|remote-discovery-timeout|remote-discovery-connectivity|remote-discovery-auth|remote-discovery-transport|remote-discovery-runtime-unavailable|remote-discovery-repository-not-found|remote-discovery-rate-limited|remote-discovery-http-error|remote-discovery-disk-full|handoff-validation|handoff-metadata-gitdir|handoff-metadata-head|handoff-metadata-origin|handoff-metadata-branch|handoff-metadata-entrypoint|handoff-metadata-unknown|handoff-ref-mismatch|handoff-commit-unavailable|remote-fetch|candidate-objects|isolated-checkout|remote-clone|atomic-switch|candidate-validation|state-commit|helper-refresh)
+            completed|rollback|helpers-pending|preflight|remote-discovery|remote-discovery-dns|remote-discovery-tls|remote-discovery-timeout|remote-discovery-connectivity|remote-discovery-auth|remote-discovery-transport|handoff-validation|handoff-metadata-gitdir|handoff-metadata-head|handoff-metadata-origin|handoff-metadata-branch|handoff-metadata-entrypoint|handoff-metadata-unknown|handoff-ref-mismatch|handoff-commit-unavailable|remote-fetch|candidate-objects|isolated-checkout|remote-clone|atomic-switch|candidate-validation|state-commit|helper-refresh)
                 printf 'pull.last_phase=%s\n' "$pull_phase" ;;
             *) printf 'pull.last_phase=unknown\n' ;;
         esac
@@ -111,7 +110,7 @@ show_git_fetch_receipt() {
     for number in "$started" "$elapsed" "$exit_code" "$failures" "$retry_epoch"; do
         case "$number" in ''|*[!0-9]*) return 0 ;; esac
     done
-    case "$category" in dns|tls|auth|timeout|connectivity|transport|runtime-unavailable|repository-not-found|rate-limited|http-error|disk-full|unknown) ;; *) return 0 ;; esac
+    case "$category" in dns|tls|auth|timeout|connectivity|unknown) ;; *) return 0 ;; esac
     printf 'git_fetch.last_target=%s\n' "$target"
     printf 'git_fetch.last_category=%s\n' "$category"
     printf 'git_fetch.last_elapsed_seconds=%s\n' "$elapsed"
@@ -274,14 +273,3 @@ mark_if_log_contains guardian.crash_budget "$GUARDIAN_LOG" "supervisor exceeded 
 
 show_update_power_receipts
 show_git_fetch_receipt
-if [ -f "$REMOTE_CHECK_RECEIPT" ] && [ ! -L "$REMOTE_CHECK_RECEIPT" ] && [ -r "$REMOTE_CHECK_RECEIPT" ]; then
-    IFS='\t' read -r rc_schema rc_category rc_code rc_elapsed rc_at <"$REMOTE_CHECK_RECEIPT" || true
-    case "${rc_category:-}" in
-        dns|tls|auth|timeout|connectivity|transport|runtime-unavailable|repository-not-found|rate-limited|http-error|disk-full|unknown)
-            printf 'remote_check.last_category=%s\n' "$rc_category"
-            printf 'remote_check.last_exit_code=%s\n' "${rc_code:-unknown}" ;;
-        *) printf 'remote_check.last_category=unknown\n' ;;
-    esac
-else
-    printf 'remote_check.last_category=unavailable\n'
-fi

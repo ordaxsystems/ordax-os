@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILDER_PATH = ROOT / "tools/owner-usb-dev-image/build.py"
+SPEC = importlib.util.spec_from_file_location("ordax_owner_usb_dev_image_test", BUILDER_PATH)
+assert SPEC is not None and SPEC.loader is not None
+IMAGE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = IMAGE
+SPEC.loader.exec_module(IMAGE)
+
+
+class OwnerUsbDevImageContractTests(unittest.TestCase):
+    def test_contract_is_internal_two_partition_git_first_image(self):
+        contract = IMAGE.load_contract()
+        self.assertEqual(contract["image_size_bytes"], 4_000_000_000)
+        self.assertEqual([part["label"] for part in contract["partition_layout"]], ["ORDAX-ESP", "ORDAX"])
+        self.assertEqual(contract["rootfs_profile"], "owner-development")
+        self.assertEqual(contract["update_mechanism"], "ordax-pull-git-first")
+        self.assertFalse(contract["physical_boot_authorized"])
+        self.assertFalse(contract["physical_write_authorized"])
+        self.assertFalse(contract["public_release"])
+        self.assertFalse(contract["secure_boot_proven"])
+        self.assertEqual(
+            contract["surface_runtime_path"],
+            "state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs",
+        )
+        self.assertEqual(
+            contract["surface_runtime_pin_path"],
+            "state/ordax/runtime/native-surface/offline/owner-surface-runtime.sha256",
+        )
+
+    def test_layout_is_sector_aligned_and_fills_ordax_partition(self):
+        layout = IMAGE.layout_for(4_000_000_000)
+        self.assertEqual(layout["image_size_bytes"] % 512, 0)
+        self.assertEqual(layout["esp_sectors"], 524288)
+        self.assertEqual(layout["ordax_start_sector"], 526336)
+        self.assertEqual(layout["total_sectors"] * 512, 4_000_000_000)
+        self.assertGreater(layout["ordax_sectors"], 7_000_000)
+        self.assertEqual(layout["ordax_sectors"], 7_286_131)
+        with self.assertRaises(IMAGE.ImageError):
+            IMAGE.layout_for(4_000_000_001)
+
+    def test_partition_table_accepts_only_canonical_two_partition_layout(self):
+        layout = IMAGE.layout_for(4_000_000_000)
+        table = {
+            "partitiontable": {
+                "label": "gpt",
+                "sectorsize": 512,
+                "partitions": [
+                    {"start": 2048, "size": 524288, "name": "ORDAX-ESP", "type": IMAGE.EFI_GUID},
+                    {"start": 526336, "size": layout["ordax_sectors"], "name": "ORDAX", "type": IMAGE.LINUX_GUID},
+                ],
+            }
+        }
+        with mock.patch.object(IMAGE, "run", side_effect=["", json.dumps(table)]):
+            result = IMAGE.verify_partition_table(Path("unused.img"), layout)
+        self.assertEqual(result["partition_count"], 2)
+        self.assertEqual(result["partitions"][1]["label"], "ORDAX")
+
+        table["partitiontable"]["partitions"].append(
+            {"start": 1, "size": 1, "name": "ORDAX-DATA", "type": IMAGE.LINUX_GUID}
+        )
+        with mock.patch.object(IMAGE, "run", side_effect=["", json.dumps(table)]):
+            with self.assertRaises(IMAGE.ImageError):
+                IMAGE.verify_partition_table(Path("unused.img"), layout)
+
+    def test_canonical_rootfs_consumer_is_loaded_for_materialization(self):
+        consumer = IMAGE.load_rootfs_consumer()
+        self.assertTrue(callable(consumer._validate_rootfs_archive))
+        self.assertTrue(callable(consumer.verify_rootfs_content))
+        self.assertTrue(callable(consumer._extract_compressed_rootfs))
+        self.assertTrue(callable(consumer._verify_materialized_tree))
+
+    def test_base_candidate_commit_mismatch_fails_before_asset_use(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            candidate = Path(temporary)
+            (candidate / "dev-base.json").write_text(
+                json.dumps({"source_commit": "1" * 40}), encoding="utf-8"
+            )
+            with mock.patch.object(IMAGE, "run", return_value=""):
+                with self.assertRaisesRegex(IMAGE.ImageError, "requested source commit"):
+                    IMAGE.candidate_inputs(candidate, "2" * 40)
+
+    def test_surface_runtime_seed_writes_erofs_and_sha256sum_pin(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "native-surface-runtime.erofs"
+            payload = b"erofs-fixture-bytes\n"
+            source.write_bytes(payload)
+            digest = hashlib.sha256(payload).hexdigest()
+            mountpoint = root / "mnt"
+            mountpoint.mkdir()
+            destination = IMAGE.install_surface_runtime(mountpoint, source, digest)
+            self.assertEqual(destination.read_bytes(), payload)
+            pin = mountpoint / IMAGE.SURFACE_RUNTIME_PIN_RELATIVE
+            self.assertEqual(
+                pin.read_text(encoding="ascii"),
+                f"{digest}  /state/ordax/runtime/native-surface/offline/"
+                "native-surface-runtime.erofs\n",
+            )
+            with self.assertRaises(IMAGE.ImageError):
+                IMAGE.install_surface_runtime(mountpoint, source, "0" * 64)
+
+    def test_first_run_seed_boots_straight_to_desktop(self):
+        # The native host reads /var/lib/ordax/first-run.json, bind-mounted
+        # from state/ordax/native-state; the seed must pass its real
+        # validator as a completed local-only receipt (no PIN/password).
+        host_path = ROOT / "system/surface/runtime/native_host_server.py"
+        spec = importlib.util.spec_from_file_location("ordax_native_host_seed_test", host_path)
+        assert spec is not None and spec.loader is not None
+        host = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = host
+        spec.loader.exec_module(host)
+        with tempfile.TemporaryDirectory() as temporary:
+            mountpoint = Path(temporary)
+            destination = IMAGE.seed_first_run_complete(mountpoint)
+            self.assertEqual(
+                destination,
+                mountpoint / "state/ordax/native-state/first-run.json",
+            )
+            payload = json.loads(destination.read_text(encoding="utf-8"))
+            self.assertTrue(host.valid_first_run_state(payload))
+            self.assertTrue(payload["completed"])
+            self.assertEqual(payload["locale"], "pt-BR")
+            self.assertEqual(payload["accountMode"], "local-only")
+            self.assertNotIn("systemTerms", payload)
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+
+    def test_partition_and_disk_guids_are_stable_per_commit(self):
+        commit = "a" * 40
+        self.assertEqual(IMAGE.deterministic_uuid(commit, "disk"), IMAGE.deterministic_uuid(commit, "disk"))
+        self.assertNotEqual(IMAGE.deterministic_uuid(commit, "disk"), IMAGE.deterministic_uuid(commit, "partition-1"))
+        with self.assertRaises(IMAGE.ImageError):
+            IMAGE.deterministic_uuid("A" * 40, "disk")
+
+
+if __name__ == "__main__":
+    unittest.main()

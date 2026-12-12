@@ -30,23 +30,6 @@ fail() {
     exit 1
 }
 
-# Clean boot splash, same contract as the initramfs: normal quiet boot
-# shows only "OrdaX" + stage on the display; recovery/verbose keeps the
-# log lines and the guardian tail. Never fails the boot.
-BOOT_SPLASH=0
-case " $(bb cat "${ORDAX_CMDLINE_FILE:-/proc/cmdline}" 2>/dev/null || true) " in
-    *" ordax.mode=recovery "*) ;;
-    *" quiet "*) BOOT_SPLASH=1 ;;
-esac
-
-splash() {
-    [ "$BOOT_SPLASH" = 1 ] || return 0
-    splash_tty=${ORDAX_SPLASH_TTY:-/dev/tty0}
-    [ -c "$splash_tty" ] || [ -f "$splash_tty" ] || return 0
-    printf '\033[2J\033[H\n\n  OrdaX\n\n  %s\n' "$1" >"$splash_tty" 2>/dev/null || true
-    return 0
-}
-
 is_sha() {
     value=${1:-}
     [ "${#value}" -eq 40 ] || return 1
@@ -108,20 +91,17 @@ resolve_product_control_plane_url() {
 prepare_status_log() {
     if [ -e "$UPDATE_RUN_DIR" ] || [ -L "$UPDATE_RUN_DIR" ]; then
         [ -d "$UPDATE_RUN_DIR" ] && [ ! -L "$UPDATE_RUN_DIR" ] || \
-            UPDATE_RUN_DIR=/tmp/ordax-update
+            fail "runtime status directory is unsafe: $UPDATE_RUN_DIR"
     else
-        bb mkdir -p "$UPDATE_RUN_DIR" 2>/dev/null || UPDATE_RUN_DIR=/tmp/ordax-update
-        bb mkdir -p "$UPDATE_RUN_DIR" 2>/dev/null || true
+        bb mkdir -p "$UPDATE_RUN_DIR" || fail "cannot create runtime status directory"
     fi
-    GUARDIAN_LOG=$UPDATE_RUN_DIR/guardian.log
-    bb chmod 700 "$UPDATE_RUN_DIR" 2>/dev/null || true
+    bb chmod 700 "$UPDATE_RUN_DIR" || fail "cannot protect runtime status directory"
 
     if [ -e "$GUARDIAN_LOG" ] || [ -L "$GUARDIAN_LOG" ]; then
         [ -f "$GUARDIAN_LOG" ] && [ ! -L "$GUARDIAN_LOG" ] || \
-            GUARDIAN_LOG=/tmp/ordax-guardian.log
+            fail "guardian log path is unsafe: $GUARDIAN_LOG"
     else
-        bb touch "$GUARDIAN_LOG" 2>/dev/null || GUARDIAN_LOG=/tmp/ordax-guardian.log
-        bb touch "$GUARDIAN_LOG" 2>/dev/null || true
+        bb touch "$GUARDIAN_LOG" || fail "cannot create guardian status log"
     fi
 }
 
@@ -289,15 +269,11 @@ esac
 source_sha=$("$GIT_BIN" -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
 is_sha "$source_sha" || fail "checkout Owner/Development sem SHA Git valida"
 recorded_sha=$(read_state_value "$CURRENT_FILE")
-if [ "$recorded_sha" != "$source_sha" ]; then
-    # Missing/divergent record heals from HEAD; boot never waits on paperwork.
-    echo "ordax-run: aviso: current-commit divergente; curando a partir do HEAD e seguindo" >&2
-    bb mkdir -p "$STATE_DIR" 2>/dev/null || true
-    printf '%s\n' "$source_sha" >"$CURRENT_FILE" 2>/dev/null || true
-fi
-checkout_status=$("$GIT_BIN" -C "$WORKTREE" status --porcelain 2>/dev/null || true)
-[ -z "$checkout_status" ] || \
-    echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
+is_sha "$recorded_sha" || fail "estado current-commit ausente ou invalido; execute ordax-pull antes de iniciar"
+[ "$recorded_sha" = "$source_sha" ] || fail "checkout diverge do commit registrado; execute ordax-pull para reconciliar"
+checkout_status=$("$GIT_BIN" -C "$WORKTREE" status --porcelain 2>/dev/null) || \
+    fail "nao foi possivel validar limpeza do checkout"
+[ -z "$checkout_status" ] || fail "checkout local possui alteracoes; use ordax-run --local COMANDO para testar ou resolva as edicoes antes do boot verificado"
 
 prepare_status_log
 resolve_product_control_plane_url
@@ -308,18 +284,13 @@ else
     unset ORDAX_PRODUCT_CONTROL_PLANE_URL
 fi
 
-if [ "$BOOT_SPLASH" = 1 ]; then
-    splash "Abrindo a área de trabalho..."
-else
-    echo "ordax-run: starting Owner/Development runtime at $source_sha"
-    echo "ordax-run: live status follows; canonical log: $GUARDIAN_LOG"
-    echo "ordax-run: Ctrl+C stops this runtime session cleanly"
-fi
+echo "ordax-run: starting Owner/Development runtime at $source_sha"
+echo "ordax-run: live status follows; canonical log: $GUARDIAN_LOG"
+echo "ordax-run: Ctrl+C stops this runtime session cleanly"
 
 # Observe only the canonical guardian log. TAIL_PID is the actual external tail
 # process, not a background shell-function wrapper, so cleanup can proveably reap it.
-# Quiet boot keeps the console clean: the log file remains canonical.
-[ "$BOOT_SPLASH" = 1 ] || start_guardian_tail || true
+start_guardian_tail
 
 # Start the canonical Surface/Guardian first. Checking the signed model EROFS
 # may read hundreds of MiB from a slow USB; optional Intelligence must never

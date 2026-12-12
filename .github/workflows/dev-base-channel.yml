@@ -224,15 +224,10 @@ jobs:
     runs-on: ubuntu-24.04
     # 360: a cold Surface EROFS Buildroot miss shares this job.
     timeout-minutes: 360
-    # One producer queue shared with independent-surface-runtime.yml (same
-    # group string): on main both resolve to refs/heads/main, so the Surface
-    # EROFS is never compiled twice in parallel; the queued run then hits
-    # the verified cache. queue: max keeps pending runs instead of letting
-    # a newer one evict them, and nothing here cancels a running publish.
+    # Serialize cold-cache Owner component producers for one exact source.
     concurrency:
-      group: ordax-surface-producer-${{ github.event.pull_request.number || github.ref }}
+      group: ordax-surface-producer-${{ github.event.pull_request.head.sha || github.sha }}
       cancel-in-progress: false
-      queue: max
     permissions:
       contents: write
     steps:
@@ -357,20 +352,12 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${ImageOS:-}"
-          # ImageVersion (runner image patch level) is deliberately NOT part
-          # of the fingerprint: it changes without any build input changing
-          # and used to cold-rebuild every component. ImageOS keeps the OS
-          # identity; pinned toolchains carry the rest.
-          export ORDAX_COMPONENT_CACHE_ENVIRONMENT="${RUNNER_OS:?}/${RUNNER_ARCH:?}/${ImageOS}"
+          test -n "${ImageVersion:-}"
+          export ORDAX_COMPONENT_CACHE_ENVIRONMENT="${RUNNER_OS:?}/${RUNNER_ARCH:?}/${ImageOS}/${ImageVersion}"
           printf 'ORDAX_COMPONENT_CACHE_ENVIRONMENT=%s\n' "$ORDAX_COMPONENT_CACHE_ENVIRONMENT" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/dev-base-channel/metadata"
           python3 tools/ci/portable_component_cache.py fingerprints --github-output "$GITHUB_OUTPUT"
 
-      # Verified component caches (kernel/owner/Surface) stay exact-key
-      # only: a prefix restore would hand back different bytes than the
-      # fingerprint receipt proves, and the builders wipe/reject a
-      # non-empty output dir anyway. Prefix fallback lives on the seed
-      # caches (ccache/downloads) below, where near is genuinely useful.
       - name: Restore verified kernel component
         if: steps.changes.outputs.publish == 'true'
         id: kernel-cache
@@ -429,16 +416,6 @@ jobs:
           path: out/dev-rootfs
           key: ordax-portable-component-v1-${{ runner.os }}-${{ runner.arch }}-independent-base-owner-${{ steps.component-fingerprints.outputs.independent_base_owner }}
 
-      - name: Restore Owner Buildroot download seed cache
-        if: steps.changes.outputs.publish == 'true' && steps.owner-base-cache.outputs.cache-hit != 'true'
-        id: owner-seed-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/dev-base-channel/buildroot-cache
-          key: ordax-owner-buildroot-seed-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/independent-base/source.json', 'bootstrap/independent-base/configs/**') }}
-          restore-keys: |
-            ordax-owner-buildroot-seed-v1-${{ runner.os }}-${{ runner.arch }}-
-
       - name: Build exact-commit development Base and initramfs
         if: steps.changes.outputs.publish == 'true'
         run: |
@@ -475,7 +452,6 @@ jobs:
               --profile owner-development --out "$owner_build_out" \
               --cache "$RUNNER_TEMP/dev-base-channel/buildroot-cache" --jobs 4
             sudo chown -R "$(id -u):$(id -g)" "$owner_build_out"
-            sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/dev-base-channel/buildroot-cache" || true
             python3 bootstrap/independent-base/build.py verify \
               --profile owner-development --out "$owner_build_out"
             mkdir -p out
@@ -527,22 +503,6 @@ jobs:
           path: out/dev-rootfs
           key: ordax-portable-component-v1-${{ runner.os }}-${{ runner.arch }}-independent-base-owner-${{ steps.component-fingerprints.outputs.independent_base_owner }}
 
-      - name: Make Owner Buildroot seed cache readable for save
-        if: always() && steps.changes.outputs.publish == 'true' && steps.owner-base-cache.outputs.cache-hit != 'true'
-        run: |
-          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/dev-base-channel/buildroot-cache" || true
-          if [ -d "$RUNNER_TEMP/dev-base-channel/buildroot-cache" ]; then
-            find "$RUNNER_TEMP/dev-base-channel/buildroot-cache" -type f \
-              \( -name '*.tmp' -o -name '*.part' -o -name '*.lock' \) -delete || true
-          fi
-
-      - name: Save Owner Buildroot download seed cache
-        if: always() && steps.changes.outputs.publish == 'true' && steps.owner-base-cache.outputs.cache-hit != 'true' && steps.owner-seed-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/dev-base-channel/buildroot-cache
-          key: ${{ steps.owner-seed-cache.outputs.cache-primary-key }}
-
       - name: Resolve exact Surface artifact fingerprint
         if: steps.changes.outputs.publish == 'true'
         id: surface-fingerprint
@@ -588,32 +548,6 @@ jobs:
           bash tools/ci/independent_surface_github_artifact.sh \
             "$RUNNER_TEMP/ordax-independent-surface" "$ORDAX_SOURCE_COMMIT" \
             "$ORDAX_PRODUCER_BRANCH" "$GITHUB_OUTPUT"
-
-      # Same seed-cache keys as independent-surface-runtime.yml: whichever
-      # workflow compiled last warms the other. Prefix restore-keys make a
-      # defconfig change fall back to the nearest compiler/download cache
-      # instead of a cold Buildroot.
-      - name: Restore Surface compiler cache on durable artifact miss
-        if: steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true'
-        id: surface-ccache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ordax-independent-surface-ccache
-          key: ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}-
-            ordax-independent-surface-ccache-v2-${{ runner.os }}-${{ runner.arch }}-
-            ordax-independent-surface-ccache-v1-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Restore Surface Buildroot source downloads on durable artifact miss
-        if: steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true'
-        id: surface-download-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ordax-independent-surface-dl
-          key: ordax-independent-surface-dl-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json') }}
-          restore-keys: |
-            ordax-independent-surface-dl-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build Surface runtime on durable artifact miss
         if: steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true'
@@ -676,28 +610,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/ordax-independent-surface
           key: ordax-independent-surface-artifact-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.surface-fingerprint.outputs.fingerprint }}
-
-      - name: Sanitize reusable Surface download cache
-        if: always() && steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true'
-        run: |
-          if [ -d "$RUNNER_TEMP/ordax-independent-surface-dl" ]; then
-            find "$RUNNER_TEMP/ordax-independent-surface-dl" -type f \
-              \( -name '*.tmp' -o -name '*.part' -o -name '*.lock' \) -delete
-          fi
-
-      - name: Save Surface Buildroot source download cache
-        if: always() && steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true' && steps.surface-download-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ordax-independent-surface-dl
-          key: ${{ steps.surface-download-cache.outputs.cache-primary-key }}
-
-      - name: Save Surface compiler cache
-        if: always() && steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true' && steps.surface-ccache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ordax-independent-surface-ccache
-          key: ${{ steps.surface-ccache.outputs.cache-primary-key }}
 
       - name: Prove and assemble exact-commit development Base
         if: steps.changes.outputs.publish == 'true'
@@ -873,7 +785,6 @@ jobs:
       - name: Assemble Owner USB Dev raw image as a regular file
         env:
           ORDAX_STICK_MCP_KEY: ${{ secrets.ORDAX_STICK_MCP_KEY }}
-          ORDAX_STICK_GITHUB_TOKEN: ${{ secrets.ORDAX_STICK_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/owner-usb-dev"
@@ -918,7 +829,7 @@ jobs:
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
 
       - name: Upload failed Owner USB Dev diagnostics
         if: ${{ always() && steps.qemu-proof.outcome == 'failure' }}

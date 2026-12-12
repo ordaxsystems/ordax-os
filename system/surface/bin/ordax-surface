@@ -1,0 +1,1601 @@
+#!/bin/sh
+set -eu
+
+SYSTEM_ROOT=${ORDAX_SYSTEM_ROOT:-}
+DISTRIBUTION_PROFILE=${ORDAX_DISTRIBUTION_PROFILE:-owner-development}
+PRODUCT_MODE=${ORDAX_PRODUCT_MODE:-}
+ACCOUNT_GATEWAY_ORIGIN=${ORDAX_ACCOUNT_GATEWAY_ORIGIN:-}
+ACCOUNT_GATEWAY_CONFIG=$SYSTEM_ROOT/services/account/gateway-base-url
+SOURCE_SHA_HINT=${ORDAX_SOURCE_SHA:-}
+SOURCE_SHA=unknown
+STATE_ROOT=${ORDAX_STATE_DIR:-/state/ordax}
+PERSISTENT_NATIVE_STATE=$STATE_ROOT/native-state
+KEYBOARD_LAYOUT_STATE=$PERSISTENT_NATIVE_STATE/keyboard-layout
+PERSISTENT_USER_HOME=${ORDAX_USER_HOME:-$STATE_ROOT/home}
+RESCUE_SOURCE=$SYSTEM_ROOT/rescue/agent.sh
+RESCUE_DIR=$STATE_ROOT/rescue
+RESCUE_AGENT=$RESCUE_DIR/agent.sh
+RESCUE_LOG=$RESCUE_DIR/launcher.log
+RESCUE_PID_FILE=$RESCUE_DIR/agent.pid
+MCP_AGENT_SOURCE=$SYSTEM_ROOT/services/mcp-agent/agent.py
+MCP_AGENT_DIR=$STATE_ROOT/mcp
+MCP_AGENT=$MCP_AGENT_DIR/agent.py
+MCP_AGENT_LOG=$MCP_AGENT_DIR/launcher.log
+MCP_AGENT_PID_FILE=$MCP_AGENT_DIR/agent.pid
+BASE_TELEMETRY_SOURCE=$SYSTEM_ROOT/services/telemetry/base-agent.sh
+BASE_TELEMETRY_CONFIG_SOURCE=$SYSTEM_ROOT/services/telemetry/relay.json
+BASE_TELEMETRY_DIR=$STATE_ROOT/telemetry
+BASE_TELEMETRY_AGENT=$BASE_TELEMETRY_DIR/agent.sh
+BASE_TELEMETRY_CONFIG=$BASE_TELEMETRY_DIR/relay.json
+BASE_TELEMETRY_LOG=$BASE_TELEMETRY_DIR/launcher.log
+BASE_TELEMETRY_PID_FILE=$BASE_TELEMETRY_DIR/agent.pid
+BASE_UPDATE_SOURCE=$SYSTEM_ROOT/services/base-update/agent.sh
+BASE_UPDATE_DIR=$STATE_ROOT/base-update
+BASE_UPDATE_AGENT=$BASE_UPDATE_DIR/agent.sh
+BASE_UPDATE_LOG=$BASE_UPDATE_DIR/agent.log
+BASE_UPDATE_PID_FILE=$BASE_UPDATE_DIR/agent.pid
+SESSION_DIR=/run/ordax-surface
+RUNTIME_PROOF_CONTEXT=$SESSION_DIR/runtime-proof-context
+HTTP_LOG=$SESSION_DIR/http.log
+HOST_LOG=$SESSION_DIR/host.log
+TIME_SYNC_LOG=$SESSION_DIR/time-sync.log
+NETWORK_LOG=$SESSION_DIR/network-broker.log
+NETWORK_CONTROL=$SESSION_DIR/network-control
+NETWORK_REQUEST=$SESSION_DIR/network-request
+NETWORK_RESPONSE=$SESSION_DIR/network-response
+NETWORK_SCAN_RAW=$SESSION_DIR/network-scan.raw
+NETWORK_LINK_RAW=$SESSION_DIR/network-link.raw
+NETWORK_SAVED_SSID=$SESSION_DIR/network-saved-ssid
+NETWORK_BROKER_SOURCE=$SYSTEM_ROOT/surface/runtime/network_broker.sh
+POWER_REQUEST=$SESSION_DIR/power-request
+HOST_POWER_REQUEST=${ORDAX_HOST_POWER_REQUEST:-/run/ordax-update/host-power-request}
+KEYBOARD_SESSION_RESTART_REQUEST=$SESSION_DIR/keyboard-session-restart-request
+SURFACE_PID=$$
+POWER_STATE_DIR=$STATE_ROOT/power
+POWER_RECEIPTS_MOUNT_RELATIVE=/srv/ordax-power-receipts
+POWER_LAST_REQUEST=$POWER_STATE_DIR/last-request
+POWER_PENDING_STALE_SECONDS=120
+POWER_TERM_GRACE_SECONDS=2
+POWER_KILL_SETTLE_SECONDS=1
+POWER_SYNC_TIMEOUT_SECONDS=12
+POWER_REMOUNT_TIMEOUT_SECONDS=5
+POWER_KERNEL_ACTION_TIMEOUT_SECONDS=5
+SEATD_SOCKET=/run/seatd.sock
+# The boot owner supplies the *only* trusted graphical root by an exact
+# offline EROFS/overlay handoff. No dynamic Alpine runtime or APK upgrade path.
+VERIFIED_RUNTIME_MODE=${ORDAX_SURFACE_RUNTIME_MODE:-}
+VERIFIED_RUNTIME_ROOT=${ORDAX_SURFACE_RUNTIME_ROOT:-}
+VERIFIED_RUNTIME_SHA256=${ORDAX_SURFACE_RUNTIME_SHA256:-}
+RUNTIME_ROOT=$VERIFIED_RUNTIME_ROOT
+HTTP_PID=""
+GRAPHICS_PID=""
+POWER_BROKER_PID=""
+KEYBOARD_SESSION_RESTART_BROKER_PID=""
+NETWORK_BROKER_PID=""
+TIME_SYNC_PID=""
+DEV_BOUND=0
+PROC_BOUND=0
+SYS_BOUND=0
+EFIVARFS_BOUND=0
+RUN_BOUND=0
+SYSTEM_BOUND=0
+REPO_BOUND=0
+ORDAX_BOUND=0
+STATE_BOUND=0
+USER_HOME_BOUND=0
+POWER_RECEIPTS_BOUND=0
+UDEV_ACTIVE=0
+
+mkdir -p "$SESSION_DIR" "$PERSISTENT_NATIVE_STATE" "$PERSISTENT_USER_HOME" "$RESCUE_DIR" "$BASE_TELEMETRY_DIR" "$BASE_UPDATE_DIR" "$POWER_STATE_DIR"
+chmod 700 "$SESSION_DIR" "$PERSISTENT_NATIVE_STATE" "$PERSISTENT_USER_HOME" "$RESCUE_DIR" "$BASE_TELEMETRY_DIR" "$BASE_UPDATE_DIR" "$POWER_STATE_DIR"
+: > "$HTTP_LOG"
+: > "$HOST_LOG"
+: > "$TIME_SYNC_LOG"
+: > "$NETWORK_LOG"
+rm -f "$RUNTIME_PROOF_CONTEXT" >/dev/null 2>&1 || true
+
+valid_account_gateway_base_url() {
+    value=${1:-}
+    case "$value" in
+        https://*) ;;
+        *) return 1 ;;
+    esac
+    remainder=${value#https://}
+    [ -n "$remainder" ] || return 1
+    case "$remainder" in
+        *\?*|*\#*|*@*|*[!A-Za-z0-9._:/-]*|*/) return 1 ;;
+    esac
+    authority=${remainder%%/*}
+    [ -n "$authority" ] || return 1
+    return 0
+}
+
+resolve_account_gateway_base_url() {
+    if [ -n "$ACCOUNT_GATEWAY_ORIGIN" ]; then
+        valid_account_gateway_base_url "$ACCOUNT_GATEWAY_ORIGIN" || {
+            echo "ordax-surface: configured account gateway URL is invalid; disabling online account" >>"$HOST_LOG"
+            ACCOUNT_GATEWAY_ORIGIN=
+        }
+        return 0
+    fi
+    [ -f "$ACCOUNT_GATEWAY_CONFIG" ] && [ ! -L "$ACCOUNT_GATEWAY_CONFIG" ] || return 0
+    configured=$(/bin/busybox cat "$ACCOUNT_GATEWAY_CONFIG" 2>/dev/null || true)
+    if valid_account_gateway_base_url "$configured"; then
+        ACCOUNT_GATEWAY_ORIGIN=$configured
+    else
+        echo "ordax-surface: signed account gateway config is invalid; disabling online account" >>"$HOST_LOG"
+    fi
+}
+
+case "$PRODUCT_MODE" in
+    usb|native-disk) ;;
+    *) echo "ordax-surface: product mode identity is missing or invalid" >&2; exit 1 ;;
+esac
+
+# Runtime identity must be proven by the boot owner before launching
+# optional agents, chroot services or a graphical shell on either profile.
+[ "$VERIFIED_RUNTIME_MODE" = "verified-erofs-overlay" ] || {
+    echo "ordax-surface: verified offline EROFS mode is mandatory" >&2
+    exit 1
+}
+[ "$VERIFIED_RUNTIME_ROOT" = "/run/ordax/runtime/native-surface/rootfs" ] || {
+    echo "ordax-surface: verified runtime root is invalid" >&2
+    exit 1
+}
+[ "${#VERIFIED_RUNTIME_SHA256}" -eq 64 ] || {
+    echo "ordax-surface: verified runtime digest is invalid" >&2
+    exit 1
+}
+case "$VERIFIED_RUNTIME_SHA256" in
+    *[!0-9a-f]*)
+        echo "ordax-surface: verified runtime digest is invalid" >&2
+        exit 1
+        ;;
+esac
+RUNTIME_ROOT=$VERIFIED_RUNTIME_ROOT
+
+persistent_agent_pid_matches() {
+    pid=${1:-}
+    expected_path=${2:-}
+    case "$pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$pid" -gt 1 ] 2>/dev/null || return 1
+    [ -n "$expected_path" ] || return 1
+    kill -0 "$pid" >/dev/null 2>&1 || return 1
+    [ -r "/proc/$pid/cmdline" ] || return 1
+    command_line=$(/bin/busybox tr '\000' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)
+    case "$command_line" in
+        *"$expected_path"*) return 0 ;;
+    esac
+    return 1
+}
+
+base_telemetry_agent_running() {
+    pid=""
+    [ -s "$BASE_TELEMETRY_PID_FILE" ] && IFS= read -r pid <"$BASE_TELEMETRY_PID_FILE" || true
+    persistent_agent_pid_matches "$pid" "$BASE_TELEMETRY_AGENT"
+}
+
+ensure_base_telemetry_agent() {
+    [ -f "$BASE_TELEMETRY_SOURCE" ] || {
+        echo "ordax-surface: base telemetry source unavailable: $BASE_TELEMETRY_SOURCE" >>"$BASE_TELEMETRY_LOG"
+        return 0
+    }
+    [ -f "$BASE_TELEMETRY_CONFIG_SOURCE" ] || {
+        echo "ordax-surface: base telemetry config unavailable: $BASE_TELEMETRY_CONFIG_SOURCE" >>"$BASE_TELEMETRY_LOG"
+        return 0
+    }
+
+    base_agent_changed=1
+    if [ -f "$BASE_TELEMETRY_AGENT" ] && /bin/busybox cmp "$BASE_TELEMETRY_SOURCE" "$BASE_TELEMETRY_AGENT" >/dev/null 2>&1; then
+        base_agent_changed=0
+    fi
+
+    temporary=$BASE_TELEMETRY_AGENT.tmp.$$
+    cp "$BASE_TELEMETRY_SOURCE" "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+    chmod 700 "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+    /bin/busybox mv -f "$temporary" "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+
+    temporary=$BASE_TELEMETRY_CONFIG.tmp
+    cp "$BASE_TELEMETRY_CONFIG_SOURCE" "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+    chmod 600 "$temporary" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+    /bin/busybox mv -f "$temporary" "$BASE_TELEMETRY_CONFIG" >>"$BASE_TELEMETRY_LOG" 2>&1 || return 1
+
+    if [ "$base_agent_changed" -eq 1 ] && base_telemetry_agent_running; then
+        pid=""
+        IFS= read -r pid <"$BASE_TELEMETRY_PID_FILE" || true
+        terminate_child "$pid" "base telemetry agent"
+        rm -f "$BASE_TELEMETRY_PID_FILE"
+        echo "ordax-surface: refreshed persistent base telemetry agent" >>"$BASE_TELEMETRY_LOG"
+    fi
+
+    base_telemetry_agent_running && return 0
+
+    if [ -x /bin/setsid ]; then
+        ORDAX_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
+        ORDAX_SOURCE_SHA="$SOURCE_SHA" \
+            /bin/setsid "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 </dev/null &
+    else
+        ORDAX_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
+        ORDAX_SOURCE_SHA="$SOURCE_SHA" \
+            "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 </dev/null &
+    fi
+    /bin/busybox sleep 1
+    base_telemetry_agent_running || {
+        echo "ordax-surface: base telemetry agent did not remain running" >>"$BASE_TELEMETRY_LOG"
+        return 1
+    }
+    echo "ordax-surface: persistent base telemetry agent is running" >>"$BASE_TELEMETRY_LOG"
+    return 0
+}
+
+base_update_agent_running() {
+    pid=""
+    [ -s "$BASE_UPDATE_PID_FILE" ] && IFS= read -r pid <"$BASE_UPDATE_PID_FILE" || true
+    persistent_agent_pid_matches "$pid" "$BASE_UPDATE_AGENT"
+}
+
+ensure_base_update_agent() {
+    if [ "$DISTRIBUTION_PROFILE" = "stable-mvp" ]; then
+        if base_update_agent_running; then
+            pid=""
+            IFS= read -r pid <"$BASE_UPDATE_PID_FILE" || true
+            terminate_child "$pid" "development base update owner"
+            rm -f "$BASE_UPDATE_PID_FILE"
+        fi
+        echo "ordax-surface: Base update owner is disabled in Stable/MVP until signed update integration is connected" >>"$BASE_UPDATE_LOG"
+        return 0
+    fi
+
+    # Only Owner/Development may launch the Git-owned Base update agent.
+    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
+
+    [ -f "$BASE_UPDATE_SOURCE" ] || {
+        echo "ordax-surface: base update owner source unavailable: $BASE_UPDATE_SOURCE" >>"$BASE_UPDATE_LOG"
+        return 0
+    }
+
+    # The Native executable may live in a verified immutable release slot.
+    # Git remains at the canonical Owner workspace for the Base update owner.
+    if ! resolve_owner_checkout_root; then
+        echo "ordax-surface: Owner/Development Git root unavailable for base update owner" >>"$BASE_UPDATE_LOG"
+        return 0
+    fi
+    owner_changed=1
+    if [ -f "$BASE_UPDATE_AGENT" ] && /bin/busybox cmp "$BASE_UPDATE_SOURCE" "$BASE_UPDATE_AGENT" >/dev/null 2>&1; then
+        owner_changed=0
+    fi
+
+    temporary=$BASE_UPDATE_AGENT.tmp.$$
+    cp "$BASE_UPDATE_SOURCE" "$temporary" >>"$BASE_UPDATE_LOG" 2>&1 || return 1
+    chmod 700 "$temporary" >>"$BASE_UPDATE_LOG" 2>&1 || return 1
+    /bin/busybox mv -f "$temporary" "$BASE_UPDATE_AGENT" >>"$BASE_UPDATE_LOG" 2>&1 || return 1
+
+    if [ "$owner_changed" -eq 1 ] && base_update_agent_running; then
+        pid=""
+        IFS= read -r pid <"$BASE_UPDATE_PID_FILE" || true
+        terminate_child "$pid" "base update owner"
+        rm -f "$BASE_UPDATE_PID_FILE"
+        echo "ordax-surface: refreshed persistent base update owner" >>"$BASE_UPDATE_LOG"
+    fi
+
+    base_update_agent_running && return 0
+
+    if [ -x /bin/setsid ]; then
+        ORDAX_BASE_RUNTIME_ROOT="$RUNTIME_ROOT" \
+        ORDAX_BASE_HOST_REPO_ROOT="$repo_root" \
+        ORDAX_BASE_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
+        ORDAX_BASE_SOURCE_SHA="$SOURCE_SHA" \
+            /bin/setsid "$BASE_UPDATE_AGENT" >>"$BASE_UPDATE_LOG" 2>&1 </dev/null &
+    else
+        ORDAX_BASE_RUNTIME_ROOT="$RUNTIME_ROOT" \
+        ORDAX_BASE_HOST_REPO_ROOT="$repo_root" \
+        ORDAX_BASE_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
+        ORDAX_BASE_SOURCE_SHA="$SOURCE_SHA" \
+            "$BASE_UPDATE_AGENT" >>"$BASE_UPDATE_LOG" 2>&1 </dev/null &
+    fi
+    owner_pid=$!
+    printf '%s\n' "$owner_pid" >"$BASE_UPDATE_PID_FILE"
+    chmod 600 "$BASE_UPDATE_PID_FILE" >/dev/null 2>&1 || true
+    /bin/busybox sleep 1
+    base_update_agent_running || {
+        echo "ordax-surface: base update owner did not remain running" >>"$BASE_UPDATE_LOG"
+        rm -f "$BASE_UPDATE_PID_FILE"
+        return 1
+    }
+    echo "ordax-surface: persistent base update owner is running" >>"$BASE_UPDATE_LOG"
+    return 0
+}
+
+rescue_agent_running() {
+    pid=""
+    [ -s "$RESCUE_PID_FILE" ] && IFS= read -r pid <"$RESCUE_PID_FILE" || true
+    persistent_agent_pid_matches "$pid" "$RESCUE_AGENT"
+}
+
+mcp_agent_running() {
+    pid=""
+    [ -s "$MCP_AGENT_PID_FILE" ] && IFS= read -r pid <"$MCP_AGENT_PID_FILE" || true
+    persistent_agent_pid_matches "$pid" "/ordax/state/ordax/mcp/agent.py"
+}
+
+ensure_mcp_agent() {
+    # Owner tool: pre-provisioned key only, outbound long-poll, fail-soft.
+    # The seeded key is the gate, not the profile: any image carrying a
+    # key gets the agent; without a key it stays off (checked below).
+    mkdir -p "$MCP_AGENT_DIR" || return 1
+    chmod 700 "$MCP_AGENT_DIR" || return 1
+    [ -s "$MCP_AGENT_DIR/key" ] || {
+        echo "ordax-surface: stick MCP key absent; agent stays off" >>"$MCP_AGENT_LOG"
+        return 0
+    }
+    [ -f "$MCP_AGENT_SOURCE" ] || return 0
+    changed=1
+    if [ -f "$MCP_AGENT" ] && /bin/busybox cmp "$MCP_AGENT_SOURCE" "$MCP_AGENT" >/dev/null 2>&1; then
+        changed=0
+    fi
+    temporary=$MCP_AGENT.tmp.$$
+    cp "$MCP_AGENT_SOURCE" "$temporary" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+    chmod 700 "$temporary" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+    /bin/busybox mv -f "$temporary" "$MCP_AGENT" >>"$MCP_AGENT_LOG" 2>&1 || return 1
+    if [ "$changed" -eq 1 ] && mcp_agent_running; then
+        pid=""
+        IFS= read -r pid <"$MCP_AGENT_PID_FILE" || true
+        terminate_child "$pid" "stick MCP agent"
+        rm -f "$MCP_AGENT_PID_FILE"
+    fi
+    mcp_agent_running && return 0
+    # python3 exists only inside the verified graphical runtime chroot;
+    # the static owner rootfs has none. Run there, like every other
+    # python service, after bind_runtime_mounts: /ordax exposes the
+    # partition (state + workspace) and the resolver was synced.
+    [ -n "$RUNTIME_ROOT" ] && [ -x "$RUNTIME_ROOT/usr/bin/python3" ] || {
+        echo "ordax-surface: graphical runtime python3 unavailable; MCP agent stays off" >>"$MCP_AGENT_LOG"
+        return 0
+    }
+    if [ -x /bin/setsid ]; then
+        ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax ORDAX_SESSION_DIR="$SESSION_DIR" \
+            /bin/setsid /bin/busybox chroot "$RUNTIME_ROOT" \
+            /usr/bin/python3 /ordax/state/ordax/mcp/agent.py >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
+    else
+        ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax ORDAX_SESSION_DIR="$SESSION_DIR" \
+            /bin/busybox chroot "$RUNTIME_ROOT" \
+            /usr/bin/python3 /ordax/state/ordax/mcp/agent.py >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
+    fi
+    echo $! >"$MCP_AGENT_PID_FILE"
+    /bin/busybox sleep 1
+    mcp_agent_running || {
+        echo "ordax-surface: stick MCP agent did not remain running" >>"$MCP_AGENT_LOG"
+        return 1
+    }
+    echo "ordax-surface: stick MCP agent is running" >>"$MCP_AGENT_LOG"
+    return 0
+}
+
+ensure_rescue_agent() {
+    if [ "$DISTRIBUTION_PROFILE" = "stable-mvp" ]; then
+        if rescue_agent_running; then
+            pid=""
+            IFS= read -r pid <"$RESCUE_PID_FILE" || true
+            terminate_child "$pid" "development rescue agent"
+            rm -f "$RESCUE_PID_FILE"
+        fi
+        echo "ordax-surface: development Git rescue is disabled in Stable/MVP" >>"$RESCUE_LOG"
+        return 0
+    fi
+    [ -f "$RESCUE_SOURCE" ] || {
+        echo "ordax-surface: rescue agent source unavailable: $RESCUE_SOURCE" >>"$RESCUE_LOG"
+        return 0
+    }
+
+    rescue_agent_changed=1
+    if [ -f "$RESCUE_AGENT" ] && /bin/busybox cmp "$RESCUE_SOURCE" "$RESCUE_AGENT" >/dev/null 2>&1; then
+        rescue_agent_changed=0
+    fi
+
+    temporary=$RESCUE_AGENT.tmp.$$
+    cp "$RESCUE_SOURCE" "$temporary" >>"$RESCUE_LOG" 2>&1 || return 1
+    chmod 700 "$temporary" >>"$RESCUE_LOG" 2>&1 || return 1
+    /bin/busybox mv -f "$temporary" "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 || return 1
+
+    if [ "$rescue_agent_changed" -eq 1 ] && rescue_agent_running; then
+        pid=""
+        IFS= read -r pid <"$RESCUE_PID_FILE" || true
+        terminate_child "$pid" "rescue agent"
+        rm -f "$RESCUE_PID_FILE"
+        echo "ordax-surface: refreshed persistent rescue agent" >>"$RESCUE_LOG"
+    fi
+
+    rescue_agent_running && return 0
+
+    if [ -x /bin/setsid ]; then
+        /bin/setsid "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 </dev/null &
+    else
+        "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 </dev/null &
+    fi
+    /bin/busybox sleep 1
+    rescue_agent_running || {
+        echo "ordax-surface: rescue agent did not remain running" >>"$RESCUE_LOG"
+        return 1
+    }
+    echo "ordax-surface: persistent rescue agent is running" >>"$RESCUE_LOG"
+    return 0
+}
+
+terminate_child() {
+    pid=${1:-}
+    label=${2:-child}
+    case "$pid" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+    [ "$pid" -gt 1 ] 2>/dev/null || return 0
+    kill -0 "$pid" >/dev/null 2>&1 || return 0
+
+    kill "$pid" >/dev/null 2>&1 || true
+    remaining=2
+    while kill -0 "$pid" >/dev/null 2>&1 && [ "$remaining" -gt 0 ]; do
+        /bin/busybox sleep 1
+        remaining=$((remaining - 1))
+    done
+    if kill -0 "$pid" >/dev/null 2>&1; then
+        echo "ordax-surface: forcing stale $label pid $pid" >>"$HOST_LOG"
+        kill -KILL "$pid" >/dev/null 2>&1 || true
+    fi
+    wait "$pid" 2>/dev/null || true
+}
+
+# SIGTERM all the Surface-owned children before waiting for any of them.
+# The previous serial two-second wait per broker could exceed the Supervisor's
+# entire shutdown grace budget even when each child responded promptly.
+# Only PIDs started by this launcher are eligible; never kill by process name.
+quiesce_surface_children() {
+    owned_pids=""
+    for child_pid in "$NETWORK_BROKER_PID" "$TIME_SYNC_PID" \
+                     "$POWER_BROKER_PID" "$KEYBOARD_SESSION_RESTART_BROKER_PID" \
+                     "$GRAPHICS_PID" "$HTTP_PID"; do
+        case "$child_pid" in
+            ''|*[!0-9]*) continue ;;
+        esac
+        [ "$child_pid" -gt 1 ] 2>/dev/null || continue
+        owned_pids="$owned_pids $child_pid"
+        kill "$child_pid" >/dev/null 2>&1 || true
+    done
+    remaining=4
+    while [ "$remaining" -gt 0 ]; do
+        active=0
+        for child_pid in $owned_pids; do
+            kill -0 "$child_pid" >/dev/null 2>&1 || continue
+            child_state=$(/bin/busybox awk '$1 == "State:" { print $2; exit }' "/proc/$child_pid/status" 2>/dev/null || true)
+            [ "$child_state" = Z ] && continue
+            active=1
+            break
+        done
+        [ "$active" -eq 0 ] && break
+        /bin/busybox sleep 1
+        remaining=$((remaining - 1))
+    done
+    for child_pid in $owned_pids; do
+        if kill -0 "$child_pid" >/dev/null 2>&1; then
+            child_state=$(/bin/busybox awk '$1 == "State:" { print $2; exit }' "/proc/$child_pid/status" 2>/dev/null || true)
+            if [ "$child_state" != Z ]; then
+                echo "ordax-surface: forcing unresponsive owned child pid $child_pid" >>"$HOST_LOG"
+                kill -KILL "$child_pid" >/dev/null 2>&1 || true
+            fi
+        fi
+        wait "$child_pid" 2>/dev/null || true
+    done
+}
+
+runtime_root_processes() {
+    [ -n "$RUNTIME_ROOT" ] && [ -d "$RUNTIME_ROOT" ] || return 0
+    for root_link in /proc/[0-9]*/root; do
+        [ -L "$root_link" ] || continue
+        pid=${root_link#/proc/}
+        pid=${pid%/root}
+        root_target=$(/bin/busybox readlink "$root_link" 2>/dev/null || true)
+        # Inspect only the exact verified runtime; never signal an unrelated chroot.
+        [ "$root_target" = "$RUNTIME_ROOT" ] && printf '%s\n' "$pid"
+    done
+    # No matching chroot process is a successful empty enumeration.
+    # The loop exit status otherwise inherits the final nonmatching [ ] test.
+    return 0
+}
+
+# Serial-side evidence exists only for the explicit disposable Owner QEMU
+# graphics proof. Show the kernel process state/parent, never its arguments,
+# environment, open files or user data. This cannot affect process selection,
+# cleanup authority or the fail-closed mount gate.
+owner_qemu_runtime_process_evidence() {
+    [ -r /proc/cmdline ] &&
+        /bin/busybox grep -qw 'ordax.owner_qemu_graphics_probe=1' /proc/cmdline || return 0
+    phase=$1
+    shift
+    recorded=0
+    for witness_pid in "$@"; do
+        case "$witness_pid" in ''|*[!0-9]*) continue ;; esac
+        [ "$witness_pid" -gt 1 ] 2>/dev/null || continue
+        witness_root=$(/bin/busybox readlink "/proc/$witness_pid/root" 2>/dev/null || true)
+        [ "$witness_root" = "$RUNTIME_ROOT" ] || continue
+        witness_state=$(/bin/busybox awk '$1 == "State:" { print $2; exit }' "/proc/$witness_pid/status" 2>/dev/null || true)
+        witness_parent=$(/bin/busybox awk '$1 == "PPid:" { print $2; exit }' "/proc/$witness_pid/status" 2>/dev/null || true)
+        case "$witness_state" in R|S|D|T|t|Z|X|I) ;; *) witness_state=unknown ;; esac
+        case "$witness_parent" in ''|*[!0-9]*) witness_parent=unknown ;; esac
+        echo "ordax-surface: QEMU runtime-process phase=$phase pid=$witness_pid state=$witness_state parent=$witness_parent" >>"$HOST_LOG"
+        recorded=$((recorded + 1))
+        [ "$recorded" -lt 12 ] || break
+    done
+}
+
+reap_stale_runtime_processes() {
+    stale_pids=$(runtime_root_processes) || return 1
+    [ -n "$stale_pids" ] || return 0
+
+    echo "ordax-surface: reaping stale processes rooted in graphical runtime" >>"$HOST_LOG"
+    owner_qemu_runtime_process_evidence discovered $stale_pids
+    for pid in $stale_pids; do
+        case "$pid" in
+            ''|*[!0-9]*) continue ;;
+        esac
+        [ "$pid" -gt 1 ] 2>/dev/null || continue
+        kill "$pid" >/dev/null 2>&1 || true
+    done
+
+    /bin/busybox sleep 1
+
+    # Re-scan: children can exit or fork between TERM and KILL. Acting on
+    # stale PIDs without rechecking their /proc/root can kill unrelated work.
+    stale_pids=$(runtime_root_processes) || return 1
+    for pid in $stale_pids; do
+        case "$pid" in
+            ''|*[!0-9]*) continue ;;
+        esac
+        [ "$pid" -gt 1 ] 2>/dev/null || continue
+        if kill -0 "$pid" >/dev/null 2>&1; then
+            echo "ordax-surface: forcing stale runtime pid $pid" >>"$HOST_LOG"
+            kill -KILL "$pid" >/dev/null 2>&1 || true
+        fi
+    done
+
+    # SIGKILL delivery is not a release of mounts or App Data authority.
+    # Prove the runtime has no remaining rooted processes before unmounting.
+    remaining=5
+    while [ "$remaining" -gt 0 ]; do
+        stale_pids=$(runtime_root_processes) || return 1
+        [ -z "$stale_pids" ] && return 0
+        /bin/busybox sleep 1
+        remaining=$((remaining - 1))
+    done
+    stale_pids=$(runtime_root_processes) || return 1
+    [ -z "$stale_pids" ] && return 0
+    echo "ordax-surface: runtime processes remain after bounded SIGKILL; refusing mount teardown" >>"$HOST_LOG"
+    owner_qemu_runtime_process_evidence unreaped $stale_pids
+    return 1
+}
+
+clear_runtime_mounts_at() {
+    runtime_root=$1
+    [ -d "$runtime_root" ] || return 0
+    for target in \
+        "$runtime_root/srv/ordax-power-receipts" \
+        "$runtime_root/var/lib/ordax-user" \
+        "$runtime_root/var/lib/ordax" \
+        "$runtime_root/ordax" \
+        "$runtime_root/srv/ordax-repo" \
+        "$runtime_root/srv/ordax-system" \
+        "$runtime_root/run" \
+        "$runtime_root/sys/firmware/efi/efivars" \
+        "$runtime_root/sys" \
+        "$runtime_root/proc" \
+        "$runtime_root/dev"
+    do
+        /bin/busybox umount "$target" >/dev/null 2>&1 || true
+    done
+}
+
+clear_stale_runtime_mounts() {
+    clear_runtime_mounts_at "$RUNTIME_ROOT"
+}
+
+seatd_process_running() {
+    for comm in /proc/[0-9]*/comm; do
+        [ -r "$comm" ] || continue
+        process_name=""
+        IFS= read -r process_name <"$comm" || true
+        [ "$process_name" = "seatd" ] && return 0
+    done
+    return 1
+}
+
+remove_stale_seatd_socket() {
+    [ -e "$SEATD_SOCKET" ] || return 0
+    if [ ! -S "$SEATD_SOCKET" ]; then
+        echo "ordax-surface: seatd path exists but is not a UNIX socket: $SEATD_SOCKET" >>"$HOST_LOG"
+        return 1
+    fi
+    if seatd_process_running; then
+        echo "ordax-surface: seatd socket is owned by a running seatd process; refusing to remove it" >>"$HOST_LOG"
+        return 1
+    fi
+    echo "ordax-surface: removing stale seatd socket $SEATD_SOCKET" >>"$HOST_LOG"
+    rm -f "$SEATD_SOCKET" >>"$HOST_LOG" 2>&1 || return 1
+    return 0
+}
+
+cleanup() {
+    rm -f "$RUNTIME_PROOF_CONTEXT" >/dev/null 2>&1 || true
+    quiesce_surface_children
+    NETWORK_BROKER_PID=""
+    TIME_SYNC_PID=""
+    POWER_BROKER_PID=""
+    KEYBOARD_SESSION_RESTART_BROKER_PID=""
+    GRAPHICS_PID=""
+    HTTP_PID=""
+    rm -f "$NETWORK_CONTROL" "$NETWORK_REQUEST" "$NETWORK_RESPONSE" "$NETWORK_SCAN_RAW" "$NETWORK_LINK_RAW" "$NETWORK_SAVED_SSID" >/dev/null 2>&1 || true
+    rm -f "$POWER_REQUEST" "$KEYBOARD_SESSION_RESTART_REQUEST" >/dev/null 2>&1 || true
+    if ! reap_stale_runtime_processes; then
+        # Preserve mounted state rather than unmount resources still used by
+        # an unverified live process. The next owner must fail closed too.
+        echo "ordax-surface: cleanup refused; runtime chroot remains active" >>"$HOST_LOG"
+        exit 1
+    fi
+    if [ "$UDEV_ACTIVE" -eq 1 ] && [ -x "$RUNTIME_ROOT/bin/udevadm" ]; then
+        /bin/busybox chroot "$RUNTIME_ROOT" /bin/udevadm control --exit >/dev/null 2>&1 || true
+        UDEV_ACTIVE=0
+    fi
+    if [ -S "$SEATD_SOCKET" ] && ! seatd_process_running; then
+        rm -f "$SEATD_SOCKET" >/dev/null 2>&1 || true
+    fi
+    if [ "$POWER_RECEIPTS_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT$POWER_RECEIPTS_MOUNT_RELATIVE" >/dev/null 2>&1 || true
+        POWER_RECEIPTS_BOUND=0
+    fi
+    if [ "$ORDAX_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/ordax" >/dev/null 2>&1 || true
+        ORDAX_BOUND=0
+    fi
+    if [ "$REPO_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/srv/ordax-repo" >/dev/null 2>&1 || true
+        REPO_BOUND=0
+    fi
+    if [ "$SYSTEM_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/srv/ordax-system" >/dev/null 2>&1 || true
+        SYSTEM_BOUND=0
+    fi
+    if [ "$USER_HOME_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/var/lib/ordax-user" >/dev/null 2>&1 || true
+        USER_HOME_BOUND=0
+    fi
+    if [ "$STATE_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/var/lib/ordax" >/dev/null 2>&1 || true
+        STATE_BOUND=0
+    fi
+    if [ "$RUN_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/run" >/dev/null 2>&1 || true
+        RUN_BOUND=0
+    fi
+    # Nested EFI bind must go away before /sys, including when shutdown
+    # failed and the Surface is being restarted by the Guardian.
+    if [ "$EFIVARFS_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/sys/firmware/efi/efivars" >>"$HOST_LOG" 2>&1 || {
+            echo "ordax-surface: cannot release runtime efivarfs mount" >>"$HOST_LOG"
+            return 1
+        }
+        EFIVARFS_BOUND=0
+    fi
+    if [ "$SYS_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/sys" >/dev/null 2>&1 || true
+        SYS_BOUND=0
+    fi
+    if [ "$PROC_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/proc" >/dev/null 2>&1 || true
+        PROC_BOUND=0
+    fi
+    if [ "$DEV_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/dev" >/dev/null 2>&1 || true
+        DEV_BOUND=0
+    fi
+}
+
+terminate() {
+    trap - EXIT HUP INT TERM
+    cleanup
+    exit 0
+}
+
+trap cleanup EXIT
+trap terminate HUP INT TERM
+
+console_fallback() {
+    cleanup
+    printf '\033[2J\033[H'
+    printf 'OrdaX\n'
+    printf 'Surface native host fallback\n'
+    printf 'Release root: %s\n' "${SYSTEM_ROOT:-unknown}"
+    printf 'Mode: %s\n' "${ORDAX_SURFACE_MODE:-unknown}"
+    printf '\nThe graphical host could not be started.\n'
+    printf 'Host log: %s\n' "$HOST_LOG"
+    printf 'HTTP log: %s\n' "$HTTP_LOG"
+    if [ -s "$HOST_LOG" ]; then
+        printf '\nDiagnostic:\n'
+        /bin/busybox tail -n 28 "$HOST_LOG" 2>/dev/null || cat "$HOST_LOG" 2>/dev/null || true
+    fi
+    if [ -s "$HTTP_LOG" ]; then
+        printf '\nHTTP diagnostic:\n'
+        /bin/busybox tail -n 20 "$HTTP_LOG" 2>/dev/null || cat "$HTTP_LOG" 2>/dev/null || true
+    fi
+    printf '\nThe checked-out system remains available for maintenance.\n'
+    trap 'exit 0' HUP INT TERM
+    while :; do sleep 3600; done
+}
+
+fallback_with_reason() {
+    printf 'ordax-surface: %s\n' "$*" >>"$HOST_LOG"
+    console_fallback
+}
+
+runtime_media_is_ready() {
+    # Baseline demuxers/decoders used by the platform's advertised file types.
+    # This checks the runtime payload, not physical audio/acceleration health.
+    for plugin in alsa playback isomp4 matroska mpg123 wavparse flac libav; do
+        [ -f "$RUNTIME_ROOT/usr/lib/gstreamer-1.0/libgst$plugin.so" ] || return 1
+    done
+}
+
+runtime_audio_is_ready() {
+    [ -x "$RUNTIME_ROOT/usr/bin/dbus-run-session" ] &&
+        [ -x "$RUNTIME_ROOT/usr/bin/pipewire" ] &&
+        [ -x "$RUNTIME_ROOT/usr/bin/wireplumber" ] &&
+        [ -x "$RUNTIME_ROOT/usr/bin/pipewire-pulse" ] &&
+        [ -x "$RUNTIME_ROOT/usr/bin/pactl" ] &&
+        [ -f "$RUNTIME_ROOT/usr/lib/gstreamer-1.0/libgstpipewire.so" ]
+}
+
+runtime_base_is_ready() {
+    # Every channel uses the same exact, externally verified offline EROFS.
+    # Refuse blank/relative paths, host /usr fallthrough and unverified payloads.
+    [ "$VERIFIED_RUNTIME_MODE" = "verified-erofs-overlay" ] &&
+        [ "$RUNTIME_ROOT" = "$VERIFIED_RUNTIME_ROOT" ] &&
+        [ "$RUNTIME_ROOT" = "/run/ordax/runtime/native-surface/rootfs" ] &&
+        [ -d "$RUNTIME_ROOT" ] &&
+        [ ! -L "$RUNTIME_ROOT" ] &&
+        [ -x "$RUNTIME_ROOT/usr/bin/cage" ] &&
+        [ -x "$RUNTIME_ROOT/usr/bin/python3" ] &&
+        [ -f "$RUNTIME_ROOT/usr/lib/girepository-1.0/Gtk-3.0.typelib" ] &&
+        [ -f "$RUNTIME_ROOT/usr/lib/girepository-1.0/WebKit2-4.1.typelib" ] &&
+        [ -x "$RUNTIME_ROOT/usr/bin/seatd-launch" ] &&
+        [ -x "$RUNTIME_ROOT/bin/busybox" ]
+}
+
+runtime_is_ready() {
+    runtime_base_is_ready &&
+        [ -x "$RUNTIME_ROOT/usr/bin/Xwayland" ] &&
+        [ -x "$RUNTIME_ROOT/sbin/udevd" ] &&
+        [ -x "$RUNTIME_ROOT/bin/udevadm" ] &&
+        [ -f "$RUNTIME_ROOT/usr/lib/udev/rules.d/60-input-id.rules" ]
+}
+
+ensure_runtime() {
+    case "$DISTRIBUTION_PROFILE" in
+        owner-development|stable-mvp) ;;
+        *) return 1 ;;
+    esac
+    runtime_is_ready || {
+        echo "ordax-surface: verified offline EROFS graphical runtime is unavailable" >>"$HOST_LOG"
+        return 1
+    }
+    echo "ordax-surface: using verified offline EROFS graphical runtime" >>"$HOST_LOG"
+    return 0
+}
+
+ensure_loopback() {
+    [ -x /sbin/ip ] || { echo "ordax-surface: /sbin/ip is unavailable; cannot configure loopback" >>"$HOST_LOG"; return 1; }
+    /sbin/ip link set dev lo up >>"$HOST_LOG" 2>&1 || return 1
+    /sbin/ip address replace 127.0.0.1/8 dev lo >>"$HOST_LOG" 2>&1 || return 1
+}
+
+sync_runtime_resolver() {
+    resolver_sync=$SYSTEM_ROOT/surface/runtime/resolver_sync.sh
+    [ -f "$resolver_sync" ] && [ ! -L "$resolver_sync" ] || return 1
+    /bin/sh "$resolver_sync" "$RUNTIME_ROOT" "$HOST_LOG"
+}
+
+ensure_shared_memory() {
+    mkdir -p /dev/shm >>"$HOST_LOG" 2>&1 || return 1
+    chmod 1777 /dev/shm >>"$HOST_LOG" 2>&1 || return 1
+}
+
+is_source_sha() {
+    value=${1:-}
+    [ "${#value}" -eq 40 ] || return 1
+    case "$value" in
+        ''|*[!0-9a-f]*) return 1 ;;
+    esac
+    return 0
+}
+
+# Resolve the only authorized Owner Git checkout independently of the
+# immutable Surface execution slot. No repository is copied into the slot;
+# the Supervisor stages/verifies that slot before launching this process.
+resolve_owner_checkout_root() {
+    is_source_sha "$SOURCE_SHA_HINT" || return 1
+    owner_worktree=${ORDAX_WORKTREE:-/workspace/ordax}
+    case "$owner_worktree" in /*) ;; *) return 1 ;; esac
+    [ -d "$owner_worktree" ] && [ ! -L "$owner_worktree" ] || return 1
+    [ -d "$owner_worktree/.git" ] || [ -f "$owner_worktree/.git" ] || return 1
+    [ ! -L "$owner_worktree/.git" ] || return 1
+    owner_release_root=${ORDAX_RELEASES_DIR:-$STATE_ROOT/releases}
+    case "$SYSTEM_ROOT" in
+        "$owner_release_root/$SOURCE_SHA_HINT/system")
+            owner_slot=${SYSTEM_ROOT%/system}
+            for owner_marker in .sha .ready .surface-source-sha; do
+                [ -f "$owner_slot/$owner_marker" ] && [ ! -L "$owner_slot/$owner_marker" ] || return 1
+            done
+            owner_slot_sha=""
+            IFS= read -r owner_slot_sha < "$owner_slot/.sha" || return 1
+            [ "$owner_slot_sha" = "$SOURCE_SHA_HINT" ] || return 1
+            # The Supervisor's existing ready gate validates the exact pinned
+            # visual source and all visual hashes before every start.
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+    repo_root=$owner_worktree
+}
+
+resolve_source_identity() {
+    case "$DISTRIBUTION_PROFILE" in
+        stable-mvp)
+            is_source_sha "$SOURCE_SHA_HINT" || {
+                echo "ordax-surface: Stable/MVP source SHA is invalid" >>"$HOST_LOG"
+                return 1
+            }
+            SOURCE_SHA=$SOURCE_SHA_HINT
+            ;;
+        owner-development)
+            is_source_sha "$SOURCE_SHA_HINT" || {
+                echo "ordax-surface: Owner/Development source SHA hint is invalid" >>"$HOST_LOG"
+                return 1
+            }
+            [ -x /usr/bin/git ] && resolve_owner_checkout_root || {
+                echo "ordax-surface: Owner/Development source repository or verified slot is unavailable" >>"$HOST_LOG"
+                return 1
+            }
+            candidate_sha=$(/usr/bin/git -C "$repo_root" rev-parse HEAD 2>/dev/null || printf 'unknown')
+            is_source_sha "$candidate_sha" || {
+                echo "ordax-surface: Owner/Development checkout SHA is invalid" >>"$HOST_LOG"
+                return 1
+            }
+            [ "$candidate_sha" = "$SOURCE_SHA_HINT" ] || {
+                echo "ordax-surface: Owner/Development checkout SHA does not match supervised source SHA" >>"$HOST_LOG"
+                return 1
+            }
+            SOURCE_SHA=$candidate_sha
+            ;;
+        *)
+            echo "ordax-surface: unknown distribution profile" >>"$HOST_LOG"
+            return 1
+            ;;
+    esac
+    return 0
+}
+
+configure_graphics_host() {
+    is_source_sha "$SOURCE_SHA" || {
+        echo "ordax-surface: exact source identity was not resolved before graphics setup" >>"$HOST_LOG"
+        return 1
+    }
+    [ -f "$SYSTEM_ROOT/surface/runtime/ordax_browser_host.py" ] || return 1
+    mkdir -p "$RUNTIME_ROOT/tmp/ordax-web-cache-$SOURCE_SHA" || return 1
+}
+
+# The ordinary /sys bind intentionally does not include its submounts.
+# A real UEFI boot mounts efivarfs beneath /sys; without an explicit bind,
+# the Base Update preflight inside the graphical runtime's chroot always
+# sees a directory instead of a *direct efivarfs mount*. Do not mount a new
+# efivarfs filesystem, spoof a receipt, or grant firmware access on BIOS.
+bind_owner_efivarfs_into_runtime() {
+    [ "$DISTRIBUTION_PROFILE" = owner-development ] && [ "$PRODUCT_MODE" = usb ] || return 0
+    host_efivars=/sys/firmware/efi/efivars
+    [ -d /sys/firmware/efi ] || return 0
+    if [ ! -d "$host_efivars" ] || [ -L "$host_efivars" ]; then
+        echo "ordax-surface: UEFI variables directory unavailable or unsafe; Base activation blocked" >>"$HOST_LOG"
+        return 0
+    fi
+    # The exact host mount must be a single root-backed efivarfs instance.
+    # No overmount and no nested/inferred path: the Python owner rechecks
+    # writable mount flags, UEFI identity and all activation constraints.
+    if ! /bin/busybox awk '
+        $5 == "/sys/firmware/efi/efivars" {
+            count++
+            for (i = 7; i <= NF; i++) {
+                if ($i == "-") {
+                    if ($4 == "/" && $(i+1) == "efivarfs" && $(i+2) == "efivarfs")
+                        valid++
+                    break
+                }
+            }
+        }
+        END { exit !(count == 1 && valid == 1) }
+    ' /proc/self/mountinfo; then
+        echo "ordax-surface: direct host efivarfs mount not proven; Base activation blocked" >>"$HOST_LOG"
+        return 0
+    fi
+    target=$RUNTIME_ROOT$host_efivars
+    [ -d "$target" ] && [ ! -L "$target" ] || return 1
+    # Never stack a bind over an existing mount of unknown provenance.
+    if /bin/busybox awk -v target="$target" '$5 == target { found=1 } END { exit !found }' /proc/self/mountinfo; then
+        echo "ordax-surface: runtime efivarfs destination already mounted" >>"$HOST_LOG"
+        return 1
+    fi
+    /bin/busybox mount -o bind "$host_efivars" "$target" >>"$HOST_LOG" 2>&1 || return 1
+    EFIVARFS_BOUND=1
+    return 0
+}
+
+bind_runtime_mounts() {
+    repo_root=
+    case "$DISTRIBUTION_PROFILE" in
+        owner-development)
+            resolve_owner_checkout_root || {
+                echo "ordax-surface: Owner/Development Git checkout or verified slot is unavailable" >>"$HOST_LOG"
+                return 1
+            }
+            ;;
+        stable-mvp)
+            # Stable/MVP owns a verified /system tree, not a Git checkout.
+            # Do not require or fabricate a development repository bind in the final USB.
+            repo_root=
+            ;;
+        *)
+            echo "ordax-surface: unsupported distribution profile for runtime bindings" >>"$HOST_LOG"
+            return 1
+            ;;
+    esac
+
+    [ -d "$SYSTEM_ROOT" ] && [ -d /ordax ] || return 1
+    mkdir -p \
+        "$RUNTIME_ROOT/srv/ordax-system" \
+        "$RUNTIME_ROOT/ordax" \
+        "$RUNTIME_ROOT/var/lib/ordax" \
+        "$RUNTIME_ROOT/var/lib/ordax-user" \
+        "$PERSISTENT_NATIVE_STATE" \
+        "$PERSISTENT_USER_HOME" || return 1
+    if [ "$DISTRIBUTION_PROFILE" = "owner-development" ]; then
+        mkdir -p "$RUNTIME_ROOT/srv/ordax-repo" || return 1
+    fi
+    chmod 700 "$PERSISTENT_NATIVE_STATE" "$PERSISTENT_USER_HOME" || return 1
+    /bin/busybox mount -o bind "$SYSTEM_ROOT" "$RUNTIME_ROOT/srv/ordax-system" >>"$HOST_LOG" 2>&1 || return 1
+    SYSTEM_BOUND=1
+    if [ "$DISTRIBUTION_PROFILE" = "owner-development" ]; then
+        /bin/busybox mount -o bind "$repo_root" "$RUNTIME_ROOT/srv/ordax-repo" >>"$HOST_LOG" 2>&1 || return 1
+        REPO_BOUND=1
+    fi
+    /bin/busybox mount -o bind /ordax "$RUNTIME_ROOT/ordax" >>"$HOST_LOG" 2>&1 || return 1
+    ORDAX_BOUND=1
+    /bin/busybox mount -o bind "$PERSISTENT_NATIVE_STATE" "$RUNTIME_ROOT/var/lib/ordax" >>"$HOST_LOG" 2>&1 || return 1
+    STATE_BOUND=1
+    /bin/busybox mount -o bind "$PERSISTENT_USER_HOME" "$RUNTIME_ROOT/var/lib/ordax-user" >>"$HOST_LOG" 2>&1 || return 1
+    USER_HOME_BOUND=1
+    /bin/busybox mount -o bind /dev "$RUNTIME_ROOT/dev" >>"$HOST_LOG" 2>&1 || return 1
+    DEV_BOUND=1
+    /bin/busybox mount -o bind /proc "$RUNTIME_ROOT/proc" >>"$HOST_LOG" 2>&1 || return 1
+    PROC_BOUND=1
+    /bin/busybox mount -o bind /sys "$RUNTIME_ROOT/sys" >>"$HOST_LOG" 2>&1 || return 1
+    SYS_BOUND=1
+    bind_owner_efivarfs_into_runtime || return 1
+    /bin/busybox mount -o bind /run "$RUNTIME_ROOT/run" >>"$HOST_LOG" 2>&1 || return 1
+    RUN_BOUND=1
+    # Owner USB receipts are written by the Guardian in /state/ordax/power.
+    # The graphical chroot's /ordax bind is NOT a contract for that host path.
+    # Bind only the dedicated state directory, never the whole host state tree.
+    if [ "$DISTRIBUTION_PROFILE" = "owner-development" ] && [ "$PRODUCT_MODE" = "usb" ]; then
+        [ -d "$POWER_STATE_DIR" ] && [ ! -L "$POWER_STATE_DIR" ] || return 1
+        receipts_target=$RUNTIME_ROOT$POWER_RECEIPTS_MOUNT_RELATIVE
+        [ ! -L "$receipts_target" ] || return 1
+        mkdir -p "$receipts_target" || return 1
+        /bin/busybox mount -o bind "$POWER_STATE_DIR" "$receipts_target" >>"$HOST_LOG" 2>&1 || return 1
+        POWER_RECEIPTS_BOUND=1
+        /bin/busybox mount -o remount,bind,ro "$receipts_target" >>"$HOST_LOG" 2>&1 || return 1
+        # Verify the mount flags, rather than guessing from the superblock.
+        receipts_options=$(/bin/busybox awk -v path="$receipts_target" '$2 == path { print $4; exit }' /proc/mounts 2>/dev/null || true)
+        case ",$receipts_options," in
+            *,ro,*) ;;
+            *) echo "ordax-surface: power receipts mount is not read-only" >>"$HOST_LOG"; return 1 ;;
+        esac
+    fi
+}
+
+bootstrap_verified_app_install_identities() {
+    case "$DISTRIBUTION_PROFILE" in
+        stable-mvp)
+            /bin/busybox chroot "$RUNTIME_ROOT" \
+                /usr/bin/python3 /srv/ordax-system/surface/runtime/native_app_install_identity_bootstrap.py \
+                >>"$HOST_LOG" 2>&1 || return 1
+            ;;
+        owner-development)
+            rm -f "$SESSION_DIR/app-install-identities.json" >/dev/null 2>&1 || return 1
+            echo "ordax-surface: verified app install identity bootstrap is unavailable in Owner/Development without a verified system-release handoff; App Data binding remains disabled" >>"$HOST_LOG"
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+    return 0
+}
+
+publish_runtime_proof_context() {
+    runtime_mode=
+    evidence_scope=
+    runtime_sha256=
+
+    case "$DISTRIBUTION_PROFILE" in
+        owner-development)
+            evidence_scope=development
+            [ "$VERIFIED_RUNTIME_MODE" = "verified-erofs-overlay" ] || return 1
+            [ "$RUNTIME_ROOT" = "/run/ordax/runtime/native-surface/rootfs" ] || return 1
+            [ "${#VERIFIED_RUNTIME_SHA256}" -eq 64 ] || return 1
+            case "$VERIFIED_RUNTIME_SHA256" in
+                *[!0-9a-f]*) return 1 ;;
+            esac
+            runtime_mode=verified-erofs-overlay
+            runtime_sha256=$VERIFIED_RUNTIME_SHA256
+            ;;
+        stable-mvp)
+            [ "$VERIFIED_RUNTIME_MODE" = "verified-erofs-overlay" ] || return 1
+            [ "$RUNTIME_ROOT" = "/run/ordax/runtime/native-surface/rootfs" ] || return 1
+            [ "${#VERIFIED_RUNTIME_SHA256}" -eq 64 ] || return 1
+            case "$VERIFIED_RUNTIME_SHA256" in
+                *[!0-9a-f]*) return 1 ;;
+            esac
+            runtime_mode=verified-erofs-overlay
+            evidence_scope=canonical-stable-mvp
+            runtime_sha256=$VERIFIED_RUNTIME_SHA256
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+
+    temporary=$RUNTIME_PROOF_CONTEXT.tmp.$$
+    {
+        printf 'distribution_profile=%s\n' "$DISTRIBUTION_PROFILE"
+        printf 'runtime_mode=%s\n' "$runtime_mode"
+        printf 'evidence_scope=%s\n' "$evidence_scope"
+        printf 'runtime_sha256=%s\n' "$runtime_sha256"
+    } >"$temporary" || {
+        rm -f "$temporary" >/dev/null 2>&1 || true
+        return 1
+    }
+    chmod 600 "$temporary" || {
+        rm -f "$temporary" >/dev/null 2>&1 || true
+        return 1
+    }
+    /bin/busybox mv -f "$temporary" "$RUNTIME_PROOF_CONTEXT" || {
+        rm -f "$temporary" >/dev/null 2>&1 || true
+        return 1
+    }
+    return 0
+}
+
+supervise_network_broker() (
+    # A failed broker must not strand network management for the rest of a
+    # graphical session. Keep its lifecycle under the existing Surface owner.
+    broker_pid=""
+    stop_broker_supervisor() {
+        trap - HUP INT TERM
+        if [ -n "$broker_pid" ]; then
+            kill -TERM "$broker_pid" >/dev/null 2>&1 || true
+            wait "$broker_pid" >/dev/null 2>&1 || true
+        fi
+        exit 0
+    }
+    trap 'stop_broker_supervisor' HUP INT TERM
+    while :; do
+        ORDAX_NETWORK_STATE_DIR=${ORDAX_NETWORK_STATE_DIR:-/state/network} \
+        ORDAX_NETWORK_SESSION_DIR="$SESSION_DIR" \
+        ORDAX_RUNTIME_RESOLVER_SYNC_SCRIPT="$SYSTEM_ROOT/surface/runtime/resolver_sync.sh" \
+        ORDAX_RUNTIME_RESOLVER_ROOT="$RUNTIME_ROOT" \
+        ORDAX_RUNTIME_RESOLVER_LOG="$NETWORK_LOG" \
+            /bin/sh "$NETWORK_BROKER_SOURCE" >>"$NETWORK_LOG" 2>&1 &
+        broker_pid=$!
+        broker_exit=0
+        wait "$broker_pid" || broker_exit=$?
+        broker_pid=""
+        echo "ordax-surface: Wi-Fi broker exited (status=$broker_exit); restarting its IPC owner" >>"$NETWORK_LOG"
+        /bin/busybox sleep 3
+    done
+)
+
+start_network_broker() {
+    [ -f "$NETWORK_BROKER_SOURCE" ] && [ ! -L "$NETWORK_BROKER_SOURCE" ] || return 1
+    rm -f "$NETWORK_CONTROL" "$NETWORK_REQUEST" "$NETWORK_RESPONSE" "$NETWORK_SCAN_RAW" "$NETWORK_LINK_RAW" "$NETWORK_SAVED_SSID" >/dev/null 2>&1 || true
+    supervise_network_broker &
+    NETWORK_BROKER_PID=$!
+
+    remaining=20
+    while [ "$remaining" -gt 0 ]; do
+        kill -0 "$NETWORK_BROKER_PID" >/dev/null 2>&1 || return 1
+        [ -p "$NETWORK_CONTROL" ] && return 0
+        /bin/busybox sleep 0.1
+        remaining=$((remaining - 1))
+    done
+    # The supervisor continues bounded retries without blocking boot.
+    return 1
+}
+
+supervise_time_sync_agent() (
+    # The clock must recover AFTER network readiness. Launching ntpd once
+    # before a saved Wi-Fi connection exists could leave the 2015 RTC intact
+    # for the entire graphical session after a transient DNS failure.
+    ntp_pid=""
+    stop_clock_supervisor() {
+        trap - HUP INT TERM
+        if [ -n "$ntp_pid" ]; then
+            kill -TERM "$ntp_pid" >/dev/null 2>&1 || true
+            wait "$ntp_pid" >/dev/null 2>&1 || true
+        fi
+        exit 0
+    }
+    trap 'stop_clock_supervisor' HUP INT TERM
+    while :; do
+        if ! /sbin/ip -4 -o addr show scope global 2>/dev/null |
+            /bin/busybox grep -q ' inet '; then
+            /bin/busybox sleep 5
+            continue
+        fi
+        # A broken RTC can boot days away from real time; the daemon only
+        # slews small offsets, so step once first (bounded, like
+        # ordax-network) or HTTPS/Git stay broken for the whole session.
+        if /bin/busybox timeout -k 1 10 /bin/busybox ntpd -q -n \
+            -p time.cloudflare.com \
+            -p time.google.com \
+            -p pool.ntp.org \
+            >>"$TIME_SYNC_LOG" 2>&1; then
+            echo "ordax-surface: clock stepped to network time" >>"$TIME_SYNC_LOG"
+        else
+            echo "ordax-surface: clock step failed; retrying after network recovery" >>"$TIME_SYNC_LOG"
+            /bin/busybox sleep 15
+            continue
+        fi
+        /bin/busybox ntpd -n \
+            -p time.cloudflare.com \
+            -p time.google.com \
+            -p pool.ntp.org \
+            >>"$TIME_SYNC_LOG" 2>&1 &
+        ntp_pid=$!
+        wait "$ntp_pid" >/dev/null 2>&1 || true
+        ntp_pid=""
+        echo "ordax-surface: clock synchronization exited; retrying after network recovery" >>"$TIME_SYNC_LOG"
+        /bin/busybox sleep 15
+    done
+)
+
+start_time_sync_agent() {
+    supervise_time_sync_agent &
+    TIME_SYNC_PID=$!
+    kill -0 "$TIME_SYNC_PID" >/dev/null 2>&1
+}
+
+configure_keyboard_layout() {
+    keyboard_layout_id=br-abnt2
+    if [ -r "$KEYBOARD_LAYOUT_STATE" ] && [ ! -L "$KEYBOARD_LAYOUT_STATE" ]; then
+        configured_layout=""
+        IFS= read -r configured_layout <"$KEYBOARD_LAYOUT_STATE" || configured_layout=""
+        case "$configured_layout" in
+            br-abnt2|us)
+                keyboard_layout_id=$configured_layout
+                ;;
+            "")
+                ;;
+            *)
+                echo "ordax-surface: invalid persisted keyboard layout; using br-abnt2" >>"$HOST_LOG"
+                ;;
+        esac
+    fi
+
+    XKB_DEFAULT_RULES=evdev
+    XKB_DEFAULT_VARIANT=
+    XKB_DEFAULT_OPTIONS=
+    case "$keyboard_layout_id" in
+        us)
+            XKB_DEFAULT_MODEL=pc105
+            XKB_DEFAULT_LAYOUT=us
+            ;;
+        *)
+            keyboard_layout_id=br-abnt2
+            XKB_DEFAULT_MODEL=abnt2
+            XKB_DEFAULT_LAYOUT=br
+            ;;
+    esac
+
+    ORDAX_KEYBOARD_LAYOUT_ID=$keyboard_layout_id
+    export XKB_DEFAULT_RULES XKB_DEFAULT_MODEL XKB_DEFAULT_LAYOUT
+    export XKB_DEFAULT_VARIANT XKB_DEFAULT_OPTIONS ORDAX_KEYBOARD_LAYOUT_ID
+    echo "ordax-surface: keyboard layout applied for Cage: $ORDAX_KEYBOARD_LAYOUT_ID" >>"$HOST_LOG"
+    return 0
+}
+
+write_power_request_record() {
+    action=${1:-}
+    request_boot_id=${2:-}
+    request_epoch=${3:-0}
+    status=${4:-pending}
+    case "$action" in
+        restart|shutdown) ;;
+        *) return 1 ;;
+    esac
+    case "$request_boot_id" in
+        ''|*[!0-9a-f]*) return 1 ;;
+    esac
+    [ "${#request_boot_id}" -le 128 ] || return 1
+    case "$request_epoch" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    case "$status" in
+        pending|stopping|syncing|rebooting|powering-off|failed) ;;
+        *) return 1 ;;
+    esac
+
+    temporary=$POWER_LAST_REQUEST.tmp.$$
+    printf '%s|%s|%s|%s\n' "$action" "$request_boot_id" "$request_epoch" "$status" >"$temporary" || return 1
+    chmod 600 "$temporary" || return 1
+    /bin/busybox mv -f "$temporary" "$POWER_LAST_REQUEST" || return 1
+    return 0
+}
+
+current_power_boot_id() {
+    current_boot_id=""
+    if [ -s /run/ordax-update/base-boot-id ]; then
+        IFS= read -r current_boot_id </run/ordax-update/base-boot-id || true
+    fi
+    case "$current_boot_id" in
+        ''|*[!0-9a-f]*) return 1 ;;
+    esac
+    [ "${#current_boot_id}" -le 128 ] || return 1
+    printf '%s\n' "$current_boot_id"
+}
+
+record_power_request() {
+    action=${1:-}
+    status=${2:-pending}
+    request_boot_id=$(current_power_boot_id 2>/dev/null || true)
+    [ -n "$request_boot_id" ] || return 1
+    request_epoch=$(/bin/busybox date +%s 2>/dev/null || true)
+    case "$request_epoch" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    write_power_request_record "$action" "$request_boot_id" "$request_epoch" "$status"
+}
+
+reconcile_stale_power_request() {
+    [ -s "$POWER_LAST_REQUEST" ] || return 0
+
+    action=""
+    request_boot_id=""
+    request_epoch=""
+    status=""
+    IFS='|' read -r action request_boot_id request_epoch status <"$POWER_LAST_REQUEST" || return 0
+    case "$status" in
+        pending|stopping|syncing|rebooting|powering-off) ;;
+        *) return 0 ;;
+    esac
+    case "$action" in restart|shutdown) ;; *) return 0 ;; esac
+    case "$request_boot_id" in ''|*[!0-9a-f]*) return 0 ;; esac
+    case "$request_epoch" in ''|*[!0-9]*) return 0 ;; esac
+
+    current_boot_id=$(current_power_boot_id 2>/dev/null || true)
+    [ -n "$current_boot_id" ] || return 0
+
+    # A different boot id is positive cross-boot evidence. Do not rewrite it as
+    # failure; the telemetry owner will report lastPowerRequestCrossedBoot=true.
+    [ "$request_boot_id" = "$current_boot_id" ] || return 0
+
+    now=$(/bin/busybox date +%s 2>/dev/null || true)
+    case "$now" in ''|*[!0-9]*) return 0 ;; esac
+    age=$((now - request_epoch))
+    [ "$age" -ge "$POWER_PENDING_STALE_SECONDS" ] 2>/dev/null || return 0
+
+    if write_power_request_record "$action" "$request_boot_id" "$request_epoch" failed; then
+        echo "ordax-surface: stale $action request remained in the same boot for ${age}s; marked failed" >>"$HOST_LOG"
+    fi
+}
+
+forward_host_power_request() {
+    action=$1
+    case "$action" in restart|shutdown) ;; *) return 1 ;; esac
+    [ -p "$HOST_POWER_REQUEST" ] || {
+        echo "ordax-surface: host power owner channel is unavailable" >>"$HOST_LOG"
+        return 1
+    }
+    # A FIFO can survive its Guardian reader. Plain shell redirection would
+    # block indefinitely if the host owner dies after the UI accepts a request.
+    # Keep the destructive handoff bounded and report failure to the broker.
+    if ! /bin/busybox timeout -k 1 3 /bin/sh -c \
+        'printf "%s\\n" "$1" >"$2"' sh "$action" "$HOST_POWER_REQUEST"; then
+        echo "ordax-surface: host power owner did not accept $action within timeout" >>"$HOST_LOG"
+        return 1
+    fi
+    return 0
+}
+
+prepare_keyboard_session_restart_broker() {
+    rm -f "$KEYBOARD_SESSION_RESTART_REQUEST" >/dev/null 2>&1 || true
+    /bin/busybox mkfifo "$KEYBOARD_SESSION_RESTART_REQUEST" >>"$HOST_LOG" 2>&1 || return 1
+    chmod 600 "$KEYBOARD_SESSION_RESTART_REQUEST" >>"$HOST_LOG" 2>&1 || return 1
+
+    (
+        exec 8<>"$KEYBOARD_SESSION_RESTART_REQUEST" || exit 1
+        while :; do
+            requested_layout=""
+            if IFS= read -r requested_layout <&8; then
+                case "$requested_layout" in
+                    br-abnt2|us) ;;
+                    *) continue ;;
+                esac
+                [ -r "$KEYBOARD_LAYOUT_STATE" ] && [ ! -L "$KEYBOARD_LAYOUT_STATE" ] || continue
+                configured_layout=""
+                IFS= read -r configured_layout <"$KEYBOARD_LAYOUT_STATE" || configured_layout=""
+                [ "$configured_layout" = "$requested_layout" ] || continue
+                [ "$configured_layout" != "$ORDAX_KEYBOARD_LAYOUT_ID" ] || continue
+                echo "ordax-surface: applying configured keyboard at next graphical session" >>"$HOST_LOG"
+                # Allow the HTTP response to drain, then revalidate: a later
+                # configure() may have replaced the pending layout meanwhile.
+                /bin/busybox sleep 2
+                [ -r "$KEYBOARD_LAYOUT_STATE" ] && [ ! -L "$KEYBOARD_LAYOUT_STATE" ] || continue
+                latest_layout=""
+                IFS= read -r latest_layout <"$KEYBOARD_LAYOUT_STATE" || latest_layout=""
+                [ "$latest_layout" = "$requested_layout" ] || continue
+                /bin/busybox kill -TERM "$SURFACE_PID" >/dev/null 2>&1 || true
+                exit 0
+            else
+                /bin/busybox sleep 1
+            fi
+        done
+    ) &
+    KEYBOARD_SESSION_RESTART_BROKER_PID=$!
+    kill -0 "$KEYBOARD_SESSION_RESTART_BROKER_PID" >/dev/null 2>&1 || return 1
+}
+
+prepare_power_broker() {
+    # Remove any stale local capability before checking the Guardian.
+    # Otherwise a previous FIFO could still be visible to the Native server.
+    rm -f "$POWER_REQUEST" >/dev/null 2>&1 || return 1
+    # Never advertise a functioning power control when its actual root-owned
+    # Guardian channel is missing. The graphical desktop must still boot.
+    [ -p "$HOST_POWER_REQUEST" ] || {
+        echo "ordax-surface: Guardian host power channel absent; controls disabled" >>"$HOST_LOG"
+        return 1
+    }
+    /bin/busybox mkfifo "$POWER_REQUEST" >>"$HOST_LOG" 2>&1 || return 1
+    chmod 600 "$POWER_REQUEST" >>"$HOST_LOG" 2>&1 || return 1
+
+    (
+        exec 9<>"$POWER_REQUEST" || exit 1
+        while :; do
+            action=""
+            if IFS= read -r action <&9; then
+                case "$action" in
+                    restart)
+                        echo "ordax-surface: host power broker accepted restart" >>"$HOST_LOG"
+                        if ! record_power_request restart pending; then
+                            echo "ordax-surface: refusing restart because pending power proof could not be persisted" >>"$HOST_LOG"
+                            continue
+                        fi
+                        /bin/busybox sleep 1
+                        if ! forward_host_power_request restart; then
+                            record_power_request restart failed || true
+                        fi
+                        ;;
+                    shutdown)
+                        echo "ordax-surface: host power broker accepted shutdown" >>"$HOST_LOG"
+                        if ! record_power_request shutdown pending; then
+                            echo "ordax-surface: refusing shutdown because pending power proof could not be persisted" >>"$HOST_LOG"
+                            continue
+                        fi
+                        /bin/busybox sleep 1
+                        if ! forward_host_power_request shutdown; then
+                            record_power_request shutdown failed || true
+                        fi
+                        ;;
+                    *)
+                        [ -n "$action" ] && echo "ordax-surface: rejected unknown host power request: $action" >>"$HOST_LOG"
+                        ;;
+                esac
+            else
+                /bin/busybox sleep 1
+            fi
+        done
+    ) &
+    POWER_BROKER_PID=$!
+    kill -0 "$POWER_BROKER_PID" >/dev/null 2>&1 || return 1
+}
+
+# The native Python HTTP server is not a boot blocker until the bounded
+# readiness window expires. Its former 10s bound caused false cold-boot
+# failures under QEMU TCG despite the Guardian's 90s Surface health budget.
+wait_for_native_server() {
+    remaining=${1:-30}
+    while [ "$remaining" -gt 0 ]; do
+        [ -n "$HTTP_PID" ] && kill -0 "$HTTP_PID" >/dev/null 2>&1 || return 1
+        if /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 -c 'import socket; s=socket.create_connection(("127.0.0.1", 8765), 0.5); s.close()' >>"$HTTP_LOG" 2>&1; then
+            return 0
+        fi
+        /bin/busybox sleep 1
+        remaining=$((remaining - 1))
+    done
+    return 1
+}
+
+prepare_input_stack() {
+    set -- /dev/input/event*
+    if [ ! -e "$1" ]; then
+        echo "ordax-surface: no /dev/input/event* devices are visible on the host" >>"$HOST_LOG"
+        [ -d /dev/input ] && ls -la /dev/input >>"$HOST_LOG" 2>&1 || true
+        return 1
+    fi
+    echo "ordax-surface: input event devices are present; starting eudev classification" >>"$HOST_LOG"
+    mkdir -p "$RUNTIME_ROOT/run/udev" || return 1
+    /bin/busybox chroot "$RUNTIME_ROOT" /sbin/udevd --daemon >>"$HOST_LOG" 2>&1 || return 1
+    UDEV_ACTIVE=1
+    /bin/busybox chroot "$RUNTIME_ROOT" /bin/udevadm control --reload-rules >>"$HOST_LOG" 2>&1 || return 1
+    /bin/busybox chroot "$RUNTIME_ROOT" /bin/udevadm trigger --subsystem-match=input --action=add >>"$HOST_LOG" 2>&1 || return 1
+    /bin/busybox chroot "$RUNTIME_ROOT" /bin/udevadm settle --timeout=5 >>"$HOST_LOG" 2>&1 || return 1
+    /bin/busybox chroot "$RUNTIME_ROOT" /bin/udevadm info --query=property --name="$1" >>"$HOST_LOG" 2>&1 || true
+    echo "ordax-surface: eudev input classification complete" >>"$HOST_LOG"
+}
+
+[ -n "$SYSTEM_ROOT" ] || fallback_with_reason "ORDAX_SYSTEM_ROOT is empty"
+reconcile_stale_power_request || echo "ordax-surface: stale power request reconciliation failed safely" >>"$HOST_LOG"
+ensure_base_telemetry_agent || echo "ordax-surface: base telemetry bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
+ensure_rescue_agent || echo "ordax-surface: rescue agent bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
+start_time_sync_agent || echo "ordax-surface: automatic time synchronization unavailable; continuing Surface startup" >>"$HOST_LOG"
+start_network_broker || echo "ordax-surface: native Wi-Fi management broker unavailable; continuing without network management" >>"$HOST_LOG"
+[ -f "$SYSTEM_ROOT/composition/native/index.html" ] || fallback_with_reason "native Surface composition is missing: $SYSTEM_ROOT/composition/native/index.html"
+[ -f "$SYSTEM_ROOT/surface/runtime/native_host_server.py" ] || fallback_with_reason "native Surface host server is missing: $SYSTEM_ROOT/surface/runtime/native_host_server.py"
+[ -f "$SYSTEM_ROOT/surface/runtime/native_app_data_runtime.py" ] || fallback_with_reason "private App Data Native runtime is missing: $SYSTEM_ROOT/surface/runtime/native_app_data_runtime.py"
+[ -f "$SYSTEM_ROOT/surface/runtime/native_app_install_identity_bootstrap.py" ] || fallback_with_reason "verified app install identity bootstrap is missing: $SYSTEM_ROOT/surface/runtime/native_app_install_identity_bootstrap.py"
+[ -f "$SYSTEM_ROOT/surface/runtime/ordax_browser_host.py" ] || fallback_with_reason "native browser host is missing: $SYSTEM_ROOT/surface/runtime/ordax_browser_host.py"
+[ -x /bin/busybox ] || fallback_with_reason "/bin/busybox is unavailable in the bootstrap base"
+[ -e /dev/dri/card0 ] || fallback_with_reason "DRM device /dev/dri/card0 is unavailable"
+reap_stale_runtime_processes || fallback_with_reason "stale runtime processes survived bounded termination; refusing mount reuse"
+clear_stale_runtime_mounts
+resolve_source_identity || fallback_with_reason "failed to resolve exact Surface source identity"
+# Bind the existing signed Account gateway after the exact Surface source is
+# resolved, even when the Supervisor starts this runtime without an exported
+# optional environment override. Missing/invalid settings stay offline-first.
+resolve_account_gateway_base_url
+ensure_runtime || fallback_with_reason "verified offline graphical runtime unavailable"
+ensure_loopback || fallback_with_reason "failed to configure IPv4 loopback for local Surface HTTP"
+sync_runtime_resolver || echo "ordax-surface: external DNS unavailable inside graphical runtime; continuing local Surface" >>"$HOST_LOG"
+ensure_shared_memory || fallback_with_reason "failed to prepare /dev/shm for wlroots/Xwayland"
+configure_graphics_host || fallback_with_reason "failed to configure OrdaX WebKit graphics host"
+bind_runtime_mounts || fallback_with_reason "failed to bind host resources into graphical runtime"
+ensure_mcp_agent || echo "ordax-surface: stick MCP agent bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
+bootstrap_verified_app_install_identities || fallback_with_reason "failed to bootstrap verified app install identities"
+prepare_input_stack || fallback_with_reason "failed to prepare physical keyboard/touchpad input devices"
+configure_keyboard_layout
+prepare_keyboard_session_restart_broker || echo "ordax-surface: keyboard session restart unavailable; next startup still applies configured layout" >>"$HOST_LOG"
+publish_runtime_proof_context || fallback_with_reason "failed to publish active Surface runtime proof context"
+remove_stale_seatd_socket || fallback_with_reason "failed to clear stale seatd socket before native host startup"
+prepare_power_broker || echo "ordax-surface: host power broker unavailable; continuing without power actions" >>"$HOST_LOG"
+ensure_base_update_agent || echo "ordax-surface: base update owner unavailable; continuing Surface startup" >>"$HOST_LOG"
+
+export XDG_RUNTIME_DIR="$SESSION_DIR"
+export HOME=/root
+export GDK_BACKEND=wayland
+export XDG_CACHE_HOME=/tmp/ordax-web-cache-$SOURCE_SHA
+export ORDAX_SURFACE_MODE=native-graphical
+
+/bin/busybox chroot "$RUNTIME_ROOT" \
+    /usr/bin/python3 /srv/ordax-system/surface/runtime/native_app_data_runtime.py \
+    --bind 127.0.0.1 --port 8765 --directory /srv/ordax-system \
+    --user-root /var/lib/ordax-user --power-request /run/ordax-surface/power-request \
+    --product-mode "$PRODUCT_MODE" \
+    --distribution-profile "$DISTRIBUTION_PROFILE" \
+    --component-channel-bin /srv/ordax-system/bin/ordax-runtime-component-channel \
+    --component-trust /srv/ordax-system/trust/runtime-components-ed25519.json \
+    --component-slot-root /var/lib/ordax/components \
+    --account-gateway-origin "$ACCOUNT_GATEWAY_ORIGIN" \
+    --telemetry-config /srv/ordax-system/services/telemetry/relay.json \
+    >"$HTTP_LOG" 2>&1 &
+HTTP_PID=$!
+wait_for_native_server 30 || fallback_with_reason "native Surface HTTP/control server failed readiness check"
+
+printf '\033[2J\033[H'
+printf 'OrdaX: iniciando Surface grafica...\n'
+
+# WebKitGTK 2.48 can negotiate DMA-BUF on a DRM device that cannot present
+# those buffers. Restrict shared-memory transport to the *active* virtio DRM
+# device in Owner Development; no global software-rendering switch, no
+# change to real Intel/AMD/NVIDIA devices, and no Stable/MVP contract change.
+# The driver identity comes from sysfs, not the QEMU proof's command line.
+select_owner_virtio_webkit_transport() {
+    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
+    # A DRM card may be represented as a PCI or virtio child in sysfs.
+    # Inspect the bound device and its kernel uevent, not the presence of a
+    # loaded module or a test-only command-line parameter.
+    drm_device=/sys/class/drm/card0/device
+    active_driver=$(/bin/busybox readlink -f "$drm_device/driver" 2>/dev/null || true)
+    active_device=$(/bin/busybox readlink -f "$drm_device" 2>/dev/null || true)
+    detected=0
+    case "$active_driver" in */virtio_gpu) detected=1 ;; esac
+    if [ "$detected" -eq 0 ] && [ -r "$drm_device/uevent" ]; then
+        /bin/busybox grep -qx 'DRIVER=virtio_gpu' "$drm_device/uevent" && detected=1
+    fi
+    case "$active_device" in
+        */virtio[0-9]*)
+            # Only a kernel-bound virtio child, not an arbitrary PCI alias.
+            [ -e /sys/module/virtio_gpu ] && detected=1
+            ;;
+    esac
+    # virtio-vga's DRM card0 may expose its *parent PCI device* as
+    # /sys/class/drm/card0/device (driver=virtio-pci). Require the documented
+    # exact modern VirtIO-GPU PCI vendor/device pair; never match the bus or
+    # vendor alone, which would misclassify other VirtIO devices.
+    if [ "$detected" -eq 0 ] && [ "$active_driver" = "/sys/bus/pci/drivers/virtio-pci" ] &&
+       [ -r "$drm_device/vendor" ] && [ -r "$drm_device/device" ] &&
+       /bin/busybox grep -qx '0x1af4' "$drm_device/vendor" &&
+       /bin/busybox grep -qx '0x1050' "$drm_device/device"; then
+        detected=1
+    fi
+    if [ "$detected" -eq 1 ]; then
+        # Virtio DRM without virgl has a working modeset, but Mesa softpipe
+        # EGL segfaults inside libgallium during Cage's first output modeset
+        # (Owner QEMU proof 40334704786, exit 139). Merely allowing wlroots
+        # software GLES still invokes the crashing Gallium path. Use wlroots'
+        # native pixman CPU compositor for this verified Owner virtio device.
+        # LIBGL/WLR renderer flags belong to Cage; the existing browser host
+        # strips those compositor-only overrides before importing WebKit while
+        # preserving WEBKIT_DISABLE_DMABUF_RENDERER for the WebProcess.
+        # Stable/MVP and physical GPUs retain their normal renderer policy.
+        export LIBGL_ALWAYS_SOFTWARE=1
+        export WLR_RENDERER=pixman
+        export WEBKIT_DISABLE_DMABUF_RENDERER=1
+        printf 'ordax-surface: owner virtio_gpu selected WebKit non-DMA-BUF transport\n'
+        return 0
+    fi
+    if [ -r /proc/cmdline ] &&
+       /bin/busybox grep -qw 'ordax.owner_qemu_graphics_probe=1' /proc/cmdline; then
+        # Bounded non-sensitive QEMU-only evidence to correct DRM classification.
+        printf 'ORDAX_OWNER_DRM_DRIVER_PATH=%s\n' "${active_driver:-unavailable}"
+        printf 'ORDAX_OWNER_DRM_DEVICE_PATH=%s\n' "${active_device:-unavailable}"
+        if [ -r "$drm_device/uevent" ]; then
+            /bin/busybox grep '^DRIVER=' "$drm_device/uevent" || true
+        fi
+        [ -r "$drm_device/vendor" ] && /bin/busybox sed -n '1s/^/ORDAX_OWNER_DRM_PCI_VENDOR=/p' "$drm_device/vendor" || true
+        [ -r "$drm_device/device" ] && /bin/busybox sed -n '1s/^/ORDAX_OWNER_DRM_PCI_DEVICE=/p' "$drm_device/device" || true
+    fi
+}
+select_owner_virtio_webkit_transport
+
+START_URI="http://127.0.0.1:8765/composition/native/index.html?source=$SOURCE_SHA"
+/bin/busybox chroot "$RUNTIME_ROOT" \
+    /bin/busybox sh /srv/ordax-system/surface/runtime/audio-session.sh \
+    --runtime-dir /run/ordax-surface/audio -- \
+    /usr/bin/seatd-launch -- /usr/bin/cage -s -- \
+    /usr/bin/python3 /srv/ordax-system/surface/runtime/ordax_browser_host.py \
+    --start-uri "$START_URI" --profile-root /var/lib/ordax-user/browser \
+    --component-channel-bin /srv/ordax-system/bin/ordax-runtime-component-channel \
+    --component-slot-root /var/lib/ordax/components \
+    --distribution-profile "$DISTRIBUTION_PROFILE" \
+    >"$HOST_LOG" 2>&1 &
+GRAPHICS_PID=$!
+host_rc=0
+while kill -0 "$GRAPHICS_PID" >/dev/null 2>&1; do
+    if ! kill -0 "$HTTP_PID" >/dev/null 2>&1; then
+        echo "ordax-surface: native HTTP/control server exited while graphics remained active" >>"$HOST_LOG"
+        terminate_child "$GRAPHICS_PID" "graphics host"
+        GRAPHICS_PID=""
+        exit 1
+    fi
+    /bin/busybox sleep 1
+done
+wait "$GRAPHICS_PID" 2>/dev/null || host_rc=$?
+GRAPHICS_PID=""
+
+[ "$host_rc" -eq 0 ] && exit 0
+
+fallback_with_reason "native Cage/OrdaX WebKit host exited with status $host_rc"
