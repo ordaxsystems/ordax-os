@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import select
+import shlex
 import threading
 import time
 from pathlib import Path
@@ -37,6 +38,79 @@ if NATIVE_HOST_AVAILABLE:
     spec.loader.exec_module(native_host)
 else:
     native_host = None
+
+
+def _busybox_shim(root):
+    """BusyBox applet shim for developer machines without /bin/busybox.
+
+    The broker targets the Base rootfs where /bin/busybox exists; behavior
+    tests substitute coreutils equivalents (sleep is shortened so poll
+    loops stay fast without changing their logic).
+    """
+    shim = root / "busybox"
+    shim.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = sleep ]; then exec sleep 0.05; fi\n'
+        'exec "$@"\n',
+        encoding="utf-8",
+    )
+    shim.chmod(0o700)
+    return shim
+
+
+def _broker_script(root, body, **variables):
+    """Checked-in broker functions with fake-tool variables, ready to run."""
+    text = BROKER.read_text(encoding="utf-8")
+    section = text.split("# --- broker functions ---", 1)[1].split(
+        "# --- broker main ---", 1
+    )[0]
+    section = section.replace("/bin/busybox", str(_busybox_shim(root)))
+    defaults = {
+        "WPA_CTRL_DIR": root / "wpa-ctrl",
+        "WPA_PID_FILE": root / "wpa.pid",
+        "WPA_CONF": root / "wpa.conf",
+        "AUTO_CONNECT_PAUSED": root / "autoconnect-paused",
+        "REQUEST": root / "network-request",
+        "RESPONSE": root / "network-response",
+        "LINK_RAW": root / "network-link.raw",
+        "SCAN_RAW": root / "network-scan.raw",
+        "SAVED_SSID_LINE": root / "network-saved-ssid",
+        "LINK_STATE": root / "network-link-state",
+        "CANDIDATE": root / "wpa.conf.candidate",
+        "DHCP_PID_DIR": root,
+        "DHCP_SCRIPT": root / "udhcpc.script",
+        "DHCP_NETBOX": root / "netbox",
+        "IP_BIN": "/bin/true",
+        "IW_BIN": "/bin/true",
+        "WPA_BIN": "/bin/true",
+        "WPA_CLI_BIN": "/bin/false",
+        "UDHCPC_BIN": "/bin/false",
+        "WIFI_TOOLS_READY": "1",
+        "RESOLVER_SYNC_SCRIPT": "",
+        "RESOLVER_ROOT": "",
+        "RESOLVER_LOG": root / "broker.log",
+        "AUTO_RECOVERY_ACTIVE": "0",
+        "RUNTIME_PAUSED": "0",
+        "AUTO_AUTH_FAILURES": "0",
+        "AUTO_PREV_WPA_STATE": "",
+        "AUTO_NUDGE_CYCLE": "0",
+        "AUTO_AUTH_BACKOFF_CYCLES": "0",
+        "LAST_AUTO_REASON": "",
+        "LAST_WIRED_REASON": "",
+        "LAST_LINK_REASON": "",
+        "SSID_CHECK_WARNED": "0",
+        "DHCP_WAIT_SECONDS": "3",
+        "WIFI_HANDSHAKE_ATTEMPTS": "18",
+        "AUTH_FAILURE_THRESHOLD": "2",
+        "connect_failure_reason": "",
+        "wifi_wait_reason": "",
+        "wifi_auth_failures": "0",
+    }
+    defaults.update(variables)
+    assignments = "\n".join(
+        f"{name}={shlex.quote(str(value))}" for name, value in defaults.items()
+    )
+    return "set -eu\n" + assignments + "\n" + section + "\n" + body + "\n"
 
 
 @unittest.skipUnless(NATIVE_HOST_AVAILABLE, "native network host tests require POSIX fcntl")
@@ -342,9 +416,10 @@ class NativeNetworkManagementTests(unittest.TestCase):
         # Execute the checked-in connection policy, not an independent mock
         # implementation. No real networking, credentials or host state touched.
         broker = BROKER.read_text(encoding="utf-8")
-        source = broker.split("restore_saved_network_if_needed() {", 1)[1].split("\n}\n", 1)[0]
         self.assertIn('read -r -t "$RECONNECT_INTERVAL" signal <&9', broker)
-        self.assertIn('restore_saved_network_if_needed >/dev/null 2>&1 || true', broker)
+        # Recovery logs its bounded reason instead of vanishing into /dev/null.
+        self.assertNotIn("restore_saved_network_if_needed >/dev/null", broker)
+        self.assertNotIn("restore_wired_network_if_needed >/dev/null", broker)
         self.assertIn("CANDIDATE=$STATE_DIR/wpa.conf.candidate.$$", broker)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -356,25 +431,25 @@ class NativeNetworkManagementTests(unittest.TestCase):
             wpa.write_text(
                 "#!/bin/sh\n"
                 'if [ "$NETWORK_TEST_WPA" = online ]; then\n'
-                '  case "$*" in *status*) echo wpa_state=COMPLETED ;; *ping*) echo PONG ;; esac\n'
-                'else exit 1; fi\n'
+                '  case "$*" in\n'
+                '    *status*) printf "%s\\n" "wpa_state=COMPLETED" "ssid=Casa" ;;\n'
+                "    *ping*) echo PONG ;;\n"
+                "  esac\n"
+                "else exit 1; fi\n"
             )
             wpa.chmod(0o700)
-            script = (
-                'set -eu\n'
+            body = (
                 'find_wifi_interface() { printf "%s\\n" wlan0; }\n'
                 'have_ipv4() { [ "$NETWORK_TEST_IP" = 1 ]; }\n'
+                'live_udhcpc_pid() { printf "%s" 4242; }\n'
                 'try_dhcp() { printf "dhcp\\n" >>"$NETWORK_TEST_EVENTS"; }\n'
                 'restore_saved_network() { printf "restore\\n" >>"$NETWORK_TEST_EVENTS"; }\n'
                 'sync_runtime_resolver() { printf "dns\\n" >>"$NETWORK_TEST_EVENTS"; }\n'
-                'restore_saved_network_if_needed() {' + source + '\n}\n'
-                'restore_saved_network_if_needed\n'
+                "restore_saved_network_if_needed\n"
             )
+            script = _broker_script(root, body, WPA_CLI_BIN=str(wpa))
             base = dict(
                 os.environ,
-                WPA_CONF=str(saved), AUTO_CONNECT_PAUSED=str(paused),
-                WPA_CTRL_DIR=str(root / "no-wpa-socket"), WPA_CLI_BIN=str(wpa),
-                WIFI_TOOLS_READY="1",
                 NETWORK_TEST_EVENTS=str(actions), NETWORK_TEST_IP="0",
                 NETWORK_TEST_WPA="offline",
             )
@@ -392,7 +467,7 @@ class NativeNetworkManagementTests(unittest.TestCase):
                 env = dict(base, NETWORK_TEST_WPA=wpa_state, NETWORK_TEST_IP=has_ip)
                 result = subprocess.run(
                     ["/bin/sh", "-c", script], env=env, text=True,
-                    capture_output=True, timeout=6, check=False,
+                    capture_output=True, timeout=10, check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(actions.read_text() if actions.exists() else "", expected)
@@ -408,13 +483,20 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn('if try_dhcp "$iface"; then', broker)
         wired_reconnect = broker.split('restore_wired_network_if_needed() {', 1)[1].split('\n}\n', 1)[0]
         self.assertIn('sync_runtime_resolver', wired_reconnect)
-        self.assertIn('restore_wired_network_if_needed >/dev/null 2>&1 || true', broker)
+        self.assertNotIn('restore_wired_network_if_needed >/dev/null', broker)
         self.assertIn('WIFI_TOOLS_READY=0', broker)
         self.assertIn('wifi-tools-unavailable', broker)
-        self.assertIn('timeout -k 1 8 "$UDHCPC_BIN"', broker)
+        self.assertIn('DHCP_WAIT_SECONDS=8', broker)
+        self.assertIn('timeout -k 1 "${DHCP_WAIT_SECONDS:-8}" "$UDHCPC_BIN"', broker)
+        # The lease owner is a renewing daemon with a pidfile, never the
+        # one-shot -q client whose lease silently expires.
+        self.assertNotIn('"$UDHCPC_BIN" -n -q', broker)
+        self.assertIn('-p "$_dhcp_pidfile"', broker)
+        self.assertIn('live_udhcpc_pid() {', broker)
+        self.assertIn('stop_udhcpc_client() {', broker)
         self.assertIn("DHCP_SCRIPT=/ordax/bootstrap/network/udhcpc.script", broker)
-        self.assertIn('-i "$wifi" -s "$DHCP_SCRIPT"', broker)
-        self.assertIn('[ -x "$DHCP_SCRIPT" ] || return 1', broker)
+        self.assertIn('-i "$_dhcp_iface" -s "$DHCP_SCRIPT"', broker)
+        self.assertIn('[ -x "$DHCP_SCRIPT" ] || {', broker)
 
     def test_early_bootstrap_never_dhcps_unassociated_wifi(self):
         # This boot helper previously tried DHCP on *all* NICs, including the
@@ -473,16 +555,19 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn("pause_tmp=$AUTO_CONNECT_PAUSED.tmp.$$", disconnect)
         self.assertNotIn("pause_tmp=$AUTO_CONNECT_PAUSED.tmp.$\n", disconnect)
         self.assertIn('"$AUTO_CONNECT_PAUSED"', disconnect)
-        # The persistent pause receipt must be committed before killing
-        # WPA; an interrupted shutdown can no longer reconnect accidentally.
+        # The durable pause is recorded only after the stop is confirmed:
+        # pausing first would strand auto-connect disabled while a failed
+        # stop leaves the network running. A runtime pause covers the
+        # broker lifetime if the durable receipt itself fails.
         self.assertLess(
+            disconnect.index('if ! stop_wifi "$wifi"; then'),
             disconnect.index('mv -f "$pause_tmp" "$AUTO_CONNECT_PAUSED"'),
-            disconnect.index('if ! stop_wifi "$wifi"; then'),
         )
         self.assertLess(
-            disconnect.index('/bin/busybox sync'),
             disconnect.index('if ! stop_wifi "$wifi"; then'),
+            disconnect.index('/bin/busybox sync'),
         )
+        self.assertIn("RUNTIME_PAUSED=1", disconnect)
         self.assertNotIn('rm -f "$WPA_CONF"', disconnect)
         self.assertIn('rm -f "$AUTO_CONNECT_PAUSED"', reconnect)
         self.assertIn('rm -f "$WPA_CONF" "$AUTO_CONNECT_PAUSED"', broker)
@@ -500,9 +585,11 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn('connect_failure_reason=reconnect-failed', reconnect)
         # Only replace global filesystem sync inside this isolated fixture;
         # the real policy still retains the original /bin/busybox sync.
-        reconnect_fixture = reconnect.replace("/bin/busybox sync", "true")
+        shim = _busybox_shim(Path(tempfile.mkdtemp()))
+        reconnect_fixture = reconnect.replace("/bin/busybox", str(shim))
         script = "\n".join((
             "set -eu",
+            "bounded() { shift; \"$@\"; }",
             "request_id=fixture",
             "wifi=wlan0",
             'respond() { printf "%s\\n" "$4" >>"$NETWORK_TEST_RECEIPTS"; }',
@@ -582,89 +669,77 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertNotIn("logger", text)
 
     def test_dhcp_timeout_reports_lost_wpa_link_as_authentication_failure(self):
-        # Exercise the checked-in connect_conf shell body with fake WPA/DHCP
-        # commands. No host interface or credentials are changed.
-        broker = BROKER.read_text(encoding="utf-8")
-        body = broker.split("connect_conf() {", 1)[1].split("\n}\n", 1)[0]
+        # Exercise the checked-in connect_conf with fake WPA/DHCP commands.
+        # No host interface or credentials are changed.
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for name in ("udhcpc.script", "netbox", "candidate.conf"):
+            for name in ("udhcpc.script", "netbox"):
                 path = root / name
                 path.write_text("fixture\n", encoding="utf-8")
                 path.chmod(0o700)
+            candidate = root / "candidate.conf"
+            candidate.write_text(
+                "network={\nssid=43617361\npsk=0\n}\n", encoding="utf-8"
+            )
+            candidate.chmod(0o600)
             wpa_cli = root / "fake-wpa-cli"
             wpa_cli.write_text(
                 "#!/bin/sh\n"
                 'if [ "$NETWORK_TEST_WPA_COMPLETED" = 1 ]; then\n'
-                '  printf "%s\\n" "wpa_state=COMPLETED"\n'
-                'else\n'
+                '  printf "%s\\n" "wpa_state=COMPLETED" "ssid=Casa"\n'
+                "else\n"
                 '  printf "%s\\n" "wpa_state=DISCONNECTED"\n'
-                'fi\n',
+                "fi\n",
                 encoding="utf-8",
             )
             wpa_cli.chmod(0o700)
-            script = (
-                "set -eu\n"
+            body = (
                 "stop_wifi() { :; }\n"
                 "wait_for_wifi_link() { return 0; }\n"
                 "try_dhcp() { return 1; }\n"
                 "sync_runtime_resolver() { :; }\n"
-                "connect_conf() {" + body + "\n}\n"
-                'connect_conf wlan0 "$NETWORK_TEST_CANDIDATE" || '
+                f'connect_conf wlan0 {shlex.quote(str(candidate))} || '
                 'printf "%s\\n" "$connect_failure_reason"\n'
             )
-            for completed, expected in (
-                ("1", "dhcp-failed\n"),
-                ("0", "authentication-failed\n"),
+            script = _broker_script(root, body, WPA_CLI_BIN=str(wpa_cli))
+            for completed, expected, state in (
+                ("1", "dhcp-failed\n", "state=dhcp-failed"),
+                ("0", "authentication-failed\n", "state=authentication-failed"),
             ):
-                env = {
-                    **os.environ,
-                    "DHCP_SCRIPT": str(root / "udhcpc.script"),
-                    "DHCP_NETBOX": str(root / "netbox"),
-                    "WPA_CTRL_DIR": str(root / "wpa"),
-                    "WPA_PID_FILE": str(root / "wpa.pid"),
-                    "WPA_BIN": "/bin/true",
-                    "WPA_CLI_BIN": str(wpa_cli),
-                    "NETWORK_TEST_CANDIDATE": str(root / "candidate.conf"),
-                    "NETWORK_TEST_WPA_COMPLETED": completed,
-                }
+                env = {**os.environ, "NETWORK_TEST_WPA_COMPLETED": completed}
                 result = subprocess.run(
                     ["/bin/sh", "-c", script],
                     env=env, text=True, capture_output=True,
-                    timeout=6, check=False,
+                    timeout=10, check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, expected)
+                # The bounded link state is published for the UI to surface.
+                self.assertIn(state, (root / "network-link-state").read_text())
 
     def test_unattended_wpa_recovery_yields_to_pending_first_use_request(self):
-        # Execute the checked-in WPA wait and auto-restoration functions with
+        # Execute the checked-in WPA wait and auto-restoration wrapper with
         # fake commands. Requests from the Native host must outrank automatic
         # reconnection, without interrupting the user's own connect attempt.
         broker = BROKER.read_text(encoding="utf-8")
-        wait_body = broker.split("wait_for_wifi_link() {", 1)[1].split("\n}\n", 1)[0]
-        restore_body = broker.split("auto_restore_saved_network_if_needed() {", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("auto_restore_saved_network_if_needed", broker.split('exec 9<>"$CONTROL"', 1)[1])
         connect_action = broker.split("        connect)\n", 1)[1].split("        disconnect)", 1)[0]
-        self.assertIn("auto_restore_saved_network_if_needed", connect_action)
+        # A failed connect restores the previous network before replying and
+        # reports both outcomes, instead of recovering after the response.
+        self.assertIn("previous-restored", connect_action)
+        self.assertIn('failure_reason="$failure_reason+$restore_result"', connect_action)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             request = root / "network-request"
             wpa = root / "wpa-cli"
-            wpa.write_text("#!/bin/sh\nprintf '%s\\n' 'wpa_state=COMPLETED'\n", encoding="utf-8")
+            wpa.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' 'wpa_state=COMPLETED' 'ssid=Casa'\n",
+                encoding="utf-8",
+            )
             wpa.chmod(0o700)
-            env = {
-                **os.environ,
-                "NETWORK_TEST_REQUEST": str(request),
-                "NETWORK_TEST_WPA_CLI": str(wpa),
-            }
-            wait_script = (
-                "set -eu\n"
-                'WPA_CLI_BIN=$NETWORK_TEST_WPA_CLI\n'
-                'WPA_CTRL_DIR=/run/test-wpa\n'
-                'REQUEST=$NETWORK_TEST_REQUEST\n'
-                'WIFI_HANDSHAKE_ATTEMPTS=18\n'
-                'wait_for_wifi_link() {' + wait_body + "\n}\n"
-                "wait_for_wifi_link wlan0\n"
+            wait_script = _broker_script(
+                root, "wait_for_wifi_link wlan0\n", WPA_CLI_BIN=str(wpa)
             )
             for active, pending, expected_rc in (
                 ("1", True, 1),
@@ -674,28 +749,37 @@ class NativeNetworkManagementTests(unittest.TestCase):
                 request.write_text("pending\n" if pending else "", encoding="utf-8")
                 result = subprocess.run(
                     ["/bin/sh", "-c", wait_script],
-                    env={**env, "AUTO_RECOVERY_ACTIVE": active},
-                    capture_output=True, text=True, timeout=5, check=False,
+                    env={**os.environ, "AUTO_RECOVERY_ACTIVE": active},
+                    capture_output=True, text=True, timeout=10, check=False,
                 )
+                # AUTO_RECOVERY_ACTIVE is a broker global, not environment:
+                # rerun with it set in the script when it must be active.
+                if active == "1":
+                    script = _broker_script(
+                        root,
+                        "AUTO_RECOVERY_ACTIVE=1\nwait_for_wifi_link wlan0\n",
+                        WPA_CLI_BIN=str(wpa),
+                    )
+                    result = subprocess.run(
+                        ["/bin/sh", "-c", script],
+                        capture_output=True, text=True, timeout=10, check=False,
+                    )
                 self.assertEqual(expected_rc, result.returncode, result.stderr)
 
             restored = root / "restored"
-            wrapper_script = (
-                "set -eu\n"
-                'REQUEST=$NETWORK_TEST_REQUEST\n'
-                'AUTO_RECOVERY_ACTIVE=0\n'
+            wrapper_script = _broker_script(
+                root,
                 'restore_saved_network_if_needed() { printf "restored\\n" >>"$NETWORK_TEST_RESTORED"; }\n'
-                'auto_restore_saved_network_if_needed() {' + restore_body + "\n}\n"
-                'auto_restore_saved_network_if_needed\n'
-                'test "$AUTO_RECOVERY_ACTIVE" -eq 0\n'
+                "auto_restore_saved_network_if_needed\n"
+                'test "$AUTO_RECOVERY_ACTIVE" -eq 0\n',
             )
             for pending in (True, False):
                 request.write_text("pending\n" if pending else "", encoding="utf-8")
                 restored.unlink(missing_ok=True)
                 result = subprocess.run(
                     ["/bin/sh", "-c", wrapper_script],
-                    env={**env, "NETWORK_TEST_RESTORED": str(restored)},
-                    capture_output=True, text=True, timeout=5, check=False,
+                    env={**os.environ, "NETWORK_TEST_RESTORED": str(restored)},
+                    capture_output=True, text=True, timeout=10, check=False,
                 )
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual(restored.exists(), not pending)
@@ -762,13 +846,14 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn('[ -n "$WPA_CLI_BIN" ]', text)
         self.assertIn('WPA_CTRL_DIR=/run/ordax-wpa-supplicant', text)
         self.assertIn('-O"$WPA_CTRL_DIR" -i "$wifi" -c "$conf"', text)
-        self.assertIn('grep -q \'^wpa_state=COMPLETED$\'', text)
+        self.assertIn('[ "$_wait_state" = COMPLETED ]', text)
+        self.assertIn('ssid_matches_expected', text)
         self.assertIn('/bin/busybox timeout -k 1 15 "$IW_BIN" dev "$wifi" scan', text)
         host = SERVER.read_text(encoding="utf-8")
         # Native must outlast the broker's own bounded 15s scan + cleanup.
         self.assertIn('20.0 if action == "scan" else 12.0', host)
         self.assertLess(
-            text.index('if ! wait_for_wifi_link "$wifi"; then'),
+            text.index('if ! wait_for_wifi_link "$wifi" "$_connect_expected"'),
             text.index('    if ! try_dhcp "$wifi"; then', text.index('connect_conf()')),
         )
         self.assertNotIn("grep -q '^Connected to '", text)
@@ -922,6 +1007,278 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn('/__ordax/native/network-management', adapter)
         for forbidden in ("shell", "command", "exec(", "terminal"):
             self.assertNotIn(forbidden, (contract + adapter).lower())
+
+
+    def test_dhcp_daemon_is_single_renewing_owner_per_interface(self):
+        # Real try_dhcp/stop_udhcpc_client with a fake daemonizing udhcpc:
+        # the first call starts one renewing owner, the second reuses it
+        # (no deconfig over the live lease), stop kills exactly that pid,
+        # a malformed pidfile fails closed and a stale pid is replaced.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "udhcpc.script").write_text("fixture\n")
+            (root / "udhcpc.script").chmod(0o700)
+            lease = root / "lease"
+            events = root / "udhcpc-events"
+            ip = root / "ip"
+            ip.write_text(
+                "#!/bin/sh\n"
+                'case "$*" in\n'
+                f'  *addr*) [ -e {shlex.quote(str(lease))} ] && '
+                'echo "2: wlan0    inet 192.168.1.50/24 scope global wlan0" ;;\n'
+                "esac\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            ip.chmod(0o700)
+            udhcpc = root / "udhcpc"
+            udhcpc.write_text(
+                "#!/usr/bin/env python3\n"
+                "import os, sys, time\n"
+                f"open({str(events)!r}, 'a').write('start\\n')\n"
+                "pidfile = sys.argv[sys.argv.index('-p') + 1]\n"
+                "if os.fork():\n"
+                "    sys.exit(0)\n"
+                "open(pidfile, 'w').write(str(os.getpid()) + '\\n')\n"
+                f"open({str(lease)!r}, 'w').write('lease\\n')\n"
+                "time.sleep(30)\n",
+                encoding="utf-8",
+            )
+            udhcpc.chmod(0o700)
+            pidfile = root / "ordax-udhcpc-wlan0.pid"
+            body = (
+                "try_dhcp wlan0\n"
+                "try_dhcp wlan0\n"
+                'live_pid=$(live_udhcpc_pid wlan0)\n'
+                '[ -n "$live_pid" ]\n'
+                "stop_udhcpc_client wlan0\n"
+                f'[ ! -e {shlex.quote(str(pidfile))} ]\n'
+                # Malformed pidfile: fail closed, never start a second client.
+                f'printf "garbage\\n" >{shlex.quote(str(pidfile))}\n'
+                "if try_dhcp wlan0; then exit 3; fi\n"
+                # Stale pidfile (dead owner): replaced by a fresh daemon.
+                f'printf "999999\\n" >{shlex.quote(str(pidfile))}\n'
+                "try_dhcp wlan0\n"
+                "stop_udhcpc_client wlan0\n"
+            )
+            script = _broker_script(
+                root, body, IP_BIN=str(ip), UDHCPC_BIN=str(udhcpc)
+            )
+            result = subprocess.run(
+                ["/bin/sh", "-c", script], text=True, capture_output=True,
+                timeout=20, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # Exactly two daemon starts: initial + stale replacement. The
+            # reuse and the malformed-pidfile attempt started nothing.
+            self.assertEqual(events.read_text(), "start\nstart\n")
+            self.assertIn("dhcp-owner-unavailable", result.stderr)
+
+    def test_wpa_wait_nudges_idle_and_counts_auth_rejections(self):
+        # Fake wpa_cli replaying a status sequence: idle states get one
+        # bounded reassociate push, repeated 4WAY drops are counted as
+        # authentication rejections and fail early, and COMPLETED on the
+        # wrong SSID does not satisfy the wait.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sequence = root / "sequence"
+            counter = root / "counter"
+            events = root / "wpa-events"
+            wpa = root / "wpa-cli"
+            wpa.write_text(
+                "#!/bin/sh\n"
+                'case "$*" in\n'
+                '  *reassociate*|*reconnect*) printf "%s\\n" "$*" >>"$NETWORK_TEST_EVENTS" ;;\n'
+                "  *status*)\n"
+                '    n=0; [ -s "$NETWORK_TEST_COUNTER" ] && n=$(cat "$NETWORK_TEST_COUNTER")\n'
+                '    n=$((n + 1)); printf "%s" "$n" >"$NETWORK_TEST_COUNTER"\n'
+                '    line=$(sed -n "${n}p" "$NETWORK_TEST_SEQUENCE")\n'
+                '    [ -n "$line" ] || line=$(tail -n 1 "$NETWORK_TEST_SEQUENCE")\n'
+                '    printf "wpa_state=%s\\n" "${line%% *}"\n'
+                '    case "$line" in *" "*) printf "ssid=%s\\n" "${line#* }" ;; esac\n'
+                "    ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            wpa.chmod(0o700)
+            env = {
+                **os.environ,
+                "NETWORK_TEST_SEQUENCE": str(sequence),
+                "NETWORK_TEST_COUNTER": str(counter),
+                "NETWORK_TEST_EVENTS": str(events),
+            }
+            cases = (
+                # (sequence, expected rc, expected reason, reassociates)
+                ("DISCONNECTED\nDISCONNECTED\nDISCONNECTED\nCOMPLETED Casa\n",
+                 0, "", 1),
+                ("4WAY_HANDSHAKE\nDISCONNECTED\n4WAY_HANDSHAKE\nDISCONNECTED\n"
+                 "COMPLETED Casa\n",
+                 1, "authentication-failed", 0),
+                ("COMPLETED Outra\nCOMPLETED Casa\n", 0, "", 1),
+                ("SCANNING\nSCANNING\nSCANNING\nSCANNING\nSCANNING\n"
+                 "SCANNING\nSCANNING\nSCANNING\n",
+                 1, "handshake-timeout", 2),
+            )
+            for states, expected_rc, expected_reason, nudges in cases:
+                sequence.write_text(states, encoding="utf-8")
+                counter.unlink(missing_ok=True)
+                events.unlink(missing_ok=True)
+                attempts = "8" if expected_reason == "handshake-timeout" else "18"
+                body = (
+                    "wait_rc=0\n"
+                    f"wait_for_wifi_link wlan0 43617361 {attempts} || wait_rc=$?\n"
+                    'printf "rc=%s reason=%s failures=%s\\n" '
+                    '"$wait_rc" "$wifi_wait_reason" "$wifi_auth_failures"\n'
+                )
+                script = _broker_script(root, body, WPA_CLI_BIN=str(wpa))
+                result = subprocess.run(
+                    ["/bin/sh", "-c", script], env=env, text=True,
+                    capture_output=True, timeout=15, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"rc={expected_rc} reason={expected_reason} ",
+                              result.stdout, states)
+                recorded = events.read_text() if events.exists() else ""
+                self.assertEqual(recorded.count("reassociate"), nudges, states)
+                if expected_reason == "authentication-failed":
+                    self.assertIn("failures=2", result.stdout)
+                    # Early exit: the COMPLETED line was never consumed.
+                    self.assertLessEqual(int(counter.read_text()), 4)
+
+    def test_failed_connect_restores_previous_and_reports_both_outcomes(self):
+        # handle_request with a stubbed connect_conf: candidate failure must
+        # restore the previous saved network before replying and report
+        # "<reason>+<previous-result>" in the existing detail field. A
+        # user-paused previous network is not resurrected.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "wpa.conf").write_text("network={\nssid=43617361\npsk=0\n}\n")
+            request = root / "network-request"
+            response = root / "network-response"
+            events = root / "connect-events"
+            paused = root / "autoconnect-paused"
+            request.write_text(
+                "req1\nconnect\n4e6f7661\n" + "a" * 64 + "\n", encoding="utf-8"
+            )
+            body = (
+                'find_wifi_interface() { printf "%s\\n" wlan0; }\n'
+                'wpa_completed() { [ "$NETWORK_TEST_WAS_CONNECTED" = 1 ]; }\n'
+                "connect_conf() {\n"
+                '  printf "%s\\n" "$2" >>"$NETWORK_TEST_EVENTS"\n'
+                '  case "$2" in\n'
+                '    *candidate*) connect_failure_reason=authentication-failed; return 1 ;;\n'
+                '    *) [ "$NETWORK_TEST_RESTORE_OK" = 1 ] ;;\n'
+                "  esac\n"
+                "}\n"
+                "capture_link() { :; }\n"
+                "capture_saved_ssid() { :; }\n"
+                "handle_request\n"
+            )
+            script = _broker_script(root, body)
+            cases = (
+                # (was_connected, restore_ok, paused, expected detail, calls)
+                ("1", "1", False, "authentication-failed+previous-restored", 2),
+                ("1", "0", False, "authentication-failed+previous-restore-failed", 2),
+                ("0", "1", True, "authentication-failed+previous-paused", 1),
+                ("0", "1", False, "authentication-failed+previous-restored", 2),
+            )
+            for was_connected, restore_ok, is_paused, detail, calls in cases:
+                events.unlink(missing_ok=True)
+                response.unlink(missing_ok=True)
+                if is_paused:
+                    paused.touch()
+                else:
+                    paused.unlink(missing_ok=True)
+                env = {
+                    **os.environ,
+                    "NETWORK_TEST_EVENTS": str(events),
+                    "NETWORK_TEST_WAS_CONNECTED": was_connected,
+                    "NETWORK_TEST_RESTORE_OK": restore_ok,
+                }
+                result = subprocess.run(
+                    ["/bin/sh", "-c", script], env=env, text=True,
+                    capture_output=True, timeout=15, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                fields = response.read_text().rstrip("\n").split("\t")
+                self.assertEqual(fields[1], "error")
+                self.assertEqual(fields[3], detail)
+                self.assertEqual(len(events.read_text().splitlines()), calls)
+
+    def test_disconnect_records_pause_only_after_confirmed_stop(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "wpa.conf").write_text("network={\nssid=43617361\npsk=0\n}\n")
+            request = root / "network-request"
+            response = root / "network-response"
+            paused = root / "autoconnect-paused"
+            seen = root / "pause-at-stop"
+            request.write_text("req1\ndisconnect\n", encoding="utf-8")
+            body = (
+                'find_wifi_interface() { printf "%s\\n" wlan0; }\n'
+                "stop_wifi() {\n"
+                '  if [ -e "$AUTO_CONNECT_PAUSED" ]; then echo present >"$NETWORK_TEST_SEEN";'
+                ' else echo absent >"$NETWORK_TEST_SEEN"; fi\n'
+                '  [ "$NETWORK_TEST_STOP_OK" = 1 ]\n'
+                "}\n"
+                "capture_link() { :; }\n"
+                "capture_saved_ssid() { :; }\n"
+                "handle_request\n"
+                'printf "runtime-paused=%s\\n" "$RUNTIME_PAUSED"\n'
+            )
+            script = _broker_script(root, body)
+            for stop_ok, detail, pause_exists, runtime in (
+                ("1", "disconnected", True, "runtime-paused=1"),
+                ("0", "network-owner-unavailable", False, "runtime-paused=0"),
+            ):
+                paused.unlink(missing_ok=True)
+                response.unlink(missing_ok=True)
+                env = {
+                    **os.environ,
+                    "NETWORK_TEST_SEEN": str(seen),
+                    "NETWORK_TEST_STOP_OK": stop_ok,
+                }
+                result = subprocess.run(
+                    ["/bin/sh", "-c", script], env=env, text=True,
+                    capture_output=True, timeout=15, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                # The pause never existed while the stop was in flight.
+                self.assertEqual(seen.read_text().strip(), "absent")
+                self.assertEqual(paused.exists(), pause_exists)
+                self.assertEqual(
+                    response.read_text().rstrip("\n").split("\t")[3], detail
+                )
+                self.assertIn(runtime, result.stdout)
+
+    def test_every_external_broker_call_is_time_bounded(self):
+        # No wpa_cli/iw/ip/udhcpc/supplicant or busybox applet invocation
+        # may run without a timeout: one wedged call would stall the single
+        # IPC owner and every queued user request behind it.
+        broker = BROKER.read_text(encoding="utf-8")
+        offenders = []
+        for number, line in enumerate(broker.splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            invokes_tool = (
+                '_BIN"' in line or "/bin/busybox" in line
+            ) and "command -v" not in line and "_BIN=" not in line
+            if not invokes_tool:
+                continue
+            if "timeout -k 1" in line or "bounded " in line:
+                continue
+            # sleep is self-bounded by its argument; assignments and tests
+            # of the variable are not invocations.
+            if "/bin/busybox sleep" in line or stripped.startswith(("[", "if [")):
+                continue
+            offenders.append(f"{number}: {stripped}")
+        self.assertEqual(offenders, [])
+        # Recovery is never silenced wholesale again.
+        self.assertNotIn("restore_saved_network_if_needed >/dev/null", broker)
+        self.assertNotIn("restore_wired_network_if_needed >/dev/null", broker)
+        self.assertIn("log_auto_reason", broker)
+        self.assertIn("network-link-state", broker)
 
 
 class RegulatoryDatabaseReloadTests(unittest.TestCase):

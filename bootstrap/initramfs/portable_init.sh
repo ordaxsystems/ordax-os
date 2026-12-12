@@ -92,6 +92,12 @@ mount -t proc proc /proc || rescue "cannot mount /proc"
 mount -t sysfs sysfs /sys || rescue "cannot mount /sys"
 mount -t devtmpfs devtmpfs /dev || rescue "cannot mount /dev"
 mount -t tmpfs -o mode=0755 tmpfs /run || rescue "cannot mount /run"
+# The tmpfs hides the archive's run/resolv.conf backing file, leaving
+# etc/resolv.conf -> ../run/resolv.conf dangling until DHCP writes it.
+# Recreate it empty; /run is moved into the Stable root at handoff.
+: > /run/resolv.conf || rescue "cannot create resolver backing file"
+/bin/busybox chmod 0644 /run/resolv.conf ||
+    rescue "cannot set resolver backing file mode"
 
 mkdir -p /run/ordax/bootstrap-tools ||
     rescue "cannot create runtime bootstrap-tools directory"

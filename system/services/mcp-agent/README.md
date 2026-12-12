@@ -5,7 +5,16 @@ Ferramenta do dono, não produto. Sobe sozinha com a sessão Surface
 só no perfil owner-development), conecta para fora por long-poll HTTP
 na ponte `tools/mcp-relay/` (Cloudflare Worker `ordax-stick-mcp`) e
 expõe: system_info, terminal_exec, list/read/write arquivos,
-process_list, git_status, screenshot (se houver grim no host).
+process_list, git_status, screenshot (se houver grim no runtime).
+
+Roda **dentro do chroot do runtime gráfico** (python3 só existe lá; o
+rootfs owner é estático e não tem python), lançado depois dos bind
+mounts: enxerga a partição em `/ordax` (state em `/ordax/state/ordax`,
+checkout em `/ordax/workspace/ordax`), `/proc`, `/sys`, `/dev` e `/run`
+do host. Limitação honesta: `terminal_exec` é o shell do chroot, não do
+host — binários só do rootfs owner (ex.: git) podem não existir lá, e
+`git_status`/`checkout_head` dependem disso; system_info, arquivos da
+partição e processos funcionam.
 
 ## Chave: zero digitação
 
@@ -18,3 +27,43 @@ O dono não digita nem cola nada em lugar nenhum.
 
 Deploy da ponte: `wrangler deploy` em `tools/mcp-relay/` +
 `wrangler secret put ORDAX_STICK_MCP_KEY`.
+
+## MCP direto na rede local (LAN, porta 17641)
+
+Além do long-poll para a ponte, o agente escuta **direto na rede local**
+na porta fixa **17641** (IPv4, todas as interfaces), com o mesmo
+protocolo MCP JSON-RPC da ponte (`initialize`, `ping`, `tools/list`,
+`tools/call` em `POST /mcp`). Assim o PC do dono acessa o notebook pela
+Wi-Fi, computador↔notebook, sem depender do relay — útil para corrigir
+o notebook mesmo se a ponte/internet estiver fora. O relay continua
+funcionando em paralelo; se a porta 17641 estiver ocupada ou o bind
+falhar, o servidor LAN não sobe, o agente registra no log e o long-poll
+segue normalmente (fail-soft).
+
+Autenticação obrigatória: `Authorization: Bearer <chave>`, a **mesma**
+chave pré-provisionada de `/state/ordax/mcp/key` (comparação em tempo
+constante). Sem chave na imagem, nada escuta — nem relay, nem LAN.
+Limites do servidor LAN: corpo da requisição até 1 MiB, timeout de
+socket de 30 s por leitura/escrita e no máximo 8 requisições
+simultâneas (excesso recebe `503`).
+
+Descobrir o IP do notebook: na lista de dispositivos conectados do
+roteador, ou no próprio notebook com `ip addr` (endereço `inet` da
+interface Wi-Fi, ex.: `192.168.0.42`). Exemplo do PC (a chave é a mesma
+do segredo `ORDAX_STICK_MCP_KEY`; não cole a chave real em documento
+nenhum):
+
+```sh
+curl -s http://192.168.0.42:17641/mcp \
+  -H "Authorization: Bearer $ORDAX_STICK_MCP_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Segurança: é HTTP sem TLS, pensado **só para a LAN confiável de casa**.
+Quem tem a chave tem `terminal_exec` no notebook, ou seja, acesso
+total — trate a chave como senha de root. Não faça port-forward da
+17641 no roteador nem exponha essa porta à internet; para acesso de
+fora da rede local, use a ponte (relay HTTPS). Em Wi-Fi pública ou de
+terceiros, considere o notebook alcançável por qualquer um na rede
+(a chave continua obrigatória, mas o tráfego não é cifrado).

@@ -312,7 +312,11 @@ export function mountNetworkQuickPanel(
           documentObject,
           "p",
           "ordax-quick-empty",
-          t("network.quick.empty"),
+          // No adapter is a live, re-probable state (hotplug), not an
+          // empty scan: say so, and Scan above re-checks on demand.
+          managementSnapshot.wifiInterface === null
+            ? t("network.management.error.noInterface")
+            : t("network.quick.empty"),
         ),
       );
     } else {
@@ -483,18 +487,29 @@ export function mountNetworkQuickPanel(
     }
   };
 
+  // While the panel is open, network state is live: removing the Wi-Fi
+  // adapter must flip the panel to disconnected within seconds, not
+  // only on the next open. Same 5s cadence as tray/settings.
+  let pollTimer = null;
   const onOpen = () => {
     messageId = null;
     selectedSsid = null;
     clearPasswordDraft();
     panel.scrollTop = 0;
     void refresh();
+    if (pollTimer === null) {
+      pollTimer = setInterval(() => { if (!pending) void refresh(); }, 5000);
+    }
   };
 
   const onClose = () => {
     selectedSsid = null;
     clearPasswordDraft();
     messageId = null;
+    if (pollTimer !== null) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
   };
 
   const onClick = (event) => {
@@ -566,6 +581,10 @@ export function mountNetworkQuickPanel(
     refresh,
     destroy() {
       destroyed = true;
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
       statusOrdinal += 1;
       managementOrdinal += 1;
       actionOrdinal += 1;

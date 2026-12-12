@@ -1,5 +1,8 @@
-# BusyBox applets required by bootstrap/stable-base/ordax-stable-init.
-# Buildroot 2026.08 merges this fragment with its upstream BusyBox config.
+# BusyBox applets shared by every Independent Base profile (minimal,
+# stable-mvp and owner-development): the defconfig selects this fragment
+# and the Owner fragment list prepends it. Buildroot 2026.08 merges it
+# with its upstream BusyBox config; listing a symbol here is what makes
+# the applet a guarantee instead of an upstream-default accident.
 # stat -c '%a' enforces the ephemeral local-AI secret's file mode;
 # timeout -k bounds Wi-Fi coldplug before the verified product handoff.
 CONFIG_ACPID=y
@@ -9,5 +12,14 @@ CONFIG_TIMEOUT=y
 CONFIG_FLOCK=y
 # Private, bounded Git discovery diagnostics in Owner/Development Pull.
 CONFIG_MKTEMP=y
+# The Surface time-sync agent steps/slews the clock with ntpd and the
+# telemetry/presence agents post with wget in EVERY profile (stable
+# included), so these cannot live in the Owner-only fragment.
+CONFIG_NTPD=y
+CONFIG_WGET=y
+# The canonical DHCP script publishes resolv.conf atomically (temp +
+# rename) in every profile.
+CONFIG_MV=y
+CONFIG_RM=y
 # iproute2 owns /sbin/ip: the BusyBox IP applet lacks address replace.
 # CONFIG_IP is not set

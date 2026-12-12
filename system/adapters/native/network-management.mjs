@@ -146,18 +146,23 @@ export async function createNativeNetworkManagement(windowRef = globalThis.windo
 
   assertNetworkManagementPort(port);
   try {
-    const first = await port.status();
-    // A confirmed no-WLAN response must never advertise Wi-Fi management.
-    if (first.wifiInterface === null) {
-      throw new Error("Native Wi-Fi management unavailable: no WLAN interface");
-    }
+    // Probe once so a host without the endpoint/session fails closed here
+    // instead of advertising a port that can never work. The result is NOT
+    // a frozen capability: a snapshot with wifiInterface === null (no
+    // adapter at boot) keeps the same port, and every status()/scan()
+    // re-probes the broker, so an adapter inserted after boot enables
+    // management without restarting the Surface.
+    await port.status();
   } catch (error) {
-    // A live broker can be busy or temporarily between supervisor restarts.
-    // Native returns either typed reason ONLY after checking real WLAN hardware.
-    // Keep the same port, but never invent success, replay POST or accept
-    // unverified 503/absent hardware as a management capability.
+    // A live broker can be busy or temporarily between supervisor restarts,
+    // and the host reports no-wifi-interface only after checking real WLAN
+    // hardware. All three are re-probable states, not absent capability:
+    // keep the same port and let the next status()/scan() observe the
+    // adapter or broker that appears later. Never invent success or
+    // replay a POST; unverified failures still fail closed.
     if (error?.status !== 503 || ![
       "network-broker-timeout", "network-broker-unavailable",
+      "no-wifi-interface",
     ].includes(error?.networkReason)) {
       throw error;
     }

@@ -56,7 +56,7 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
             line.strip() for line in WIFI_FRAGMENT.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         }
-        self.assertEqual(owner_lines, {"BR2_PACKAGE_GIT=y", OWNER_BUSYBOX_CONFIG})
+        self.assertEqual(owner_lines, {"BR2_PACKAGE_GIT=y", "BR2_PACKAGE_GIT_CURL=y", OWNER_BUSYBOX_CONFIG})
         required_wifi = {
             "BR2_PACKAGE_CA_CERTIFICATES=y",
             "BR2_PACKAGE_IW=y",
@@ -94,9 +94,13 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
             for line in OWNER_BUSYBOX_FRAGMENT.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         ]
-        self.assertEqual(lines, ["CONFIG_NTPD=y", "CONFIG_NSLOOKUP=y", "CONFIG_WGET=y",
-                                 "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_MV=y", "CONFIG_READLINK=y"])
+        # ntpd/wget/mv/rm are shared-profile applets (Surface, telemetry
+        # and DHCP run on stable too) and live in the portable fragment.
+        self.assertEqual(lines, ["CONFIG_NSLOOKUP=y",
+                                 "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y"])
         self.assertNotIn("CONFIG_TIMEOUT=y", lines)
+        self.assertNotIn("CONFIG_NTPD=y", lines)
+        self.assertNotIn("CONFIG_WGET=y", lines)
         self.assertNotIn("CONFIG_IP=y", lines)
 
     def test_owner_busybox_clock_capability_has_a_real_runtime_consumer(self) -> None:
@@ -152,8 +156,9 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
         self.assertIn("validate_wifi_hardware_fragment", text)
         self.assertIn('selected["shared_fragment_config"]', text)
         self.assertIn('selected["fragment_config"]', text)
-        self.assertIn('OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NTPD=y", "CONFIG_NSLOOKUP=y", "CONFIG_WGET=y",', text)
-        self.assertIn('"CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_MV=y", "CONFIG_READLINK=y")', text)
+        self.assertIn('OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y",', text)
+        self.assertIn('"CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y")', text)
+        self.assertIn('"CONFIG_NTPD=y", "CONFIG_WGET=y", "CONFIG_MV=y", "CONFIG_RM=y")', text)
         self.assertIn("OWNER_BUSYBOX_FRAGMENT_CONFIG", text)
         self.assertNotIn("OWNER_FIRMWARE_CONFIG = (", text)
         self.assertNotIn("IWLWIFI_22000", text)

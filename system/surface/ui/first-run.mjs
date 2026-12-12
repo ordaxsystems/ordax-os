@@ -538,7 +538,12 @@ export function mountFirstRunExperience(
       .sort((left, right) => right.signalDbm - left.signalDbm)
       .slice(0, 10);
     if (networks.length === 0) {
-      list.append(el(documentObject, "p", "ordax-first-run-empty", "Nenhuma rede listada. Use “Procurar redes”."));
+      // No adapter yet is re-probable: inserting one and tapping
+      // “Procurar redes” re-checks without restarting First Run.
+      list.append(el(documentObject, "p", "ordax-first-run-empty",
+        networkSnapshot.wifiInterface === null
+          ? "Nenhuma interface Wi-Fi foi detectada. Conecte o adaptador e use “Procurar redes”."
+          : "Nenhuma rede listada. Use “Procurar redes”."));
     }
     networks.forEach((entry) => {
       const button = action(documentObject, entry.ssid, "network-select");

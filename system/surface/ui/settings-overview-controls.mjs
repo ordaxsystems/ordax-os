@@ -1175,7 +1175,11 @@ export function mountSettingsOverviewControls(
           documentObject,
           "p",
           "ordax-settings-empty",
-          t("network.quick.empty"),
+          // No adapter is a live, re-probable state (hotplug), not an
+          // empty scan: say so, and Scan above re-checks on demand.
+          networkManagementSnapshot.wifiInterface === null
+            ? t("network.management.error.noInterface")
+            : t("network.quick.empty"),
         ),
       );
     } else {

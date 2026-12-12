@@ -130,6 +130,28 @@ const BOOT_MESSAGE_IDS = Object.freeze({
   "activation-ready": "system.updates.boot.pendingActivation",
 });
 
+// Every lastError token the supervisor/host can publish maps to a human
+// explanation. Unknown tokens fall back to a generic message; the raw code
+// only ever appears inside the collapsed technical detail.
+const UPDATE_DIAGNOSTIC_MESSAGE_IDS = Object.freeze({
+  "reconciling-main-history": "system.updates.diagnostic.reconciling",
+  "checkout-retry-wait": "system.updates.diagnostic.retryWait",
+  "fetch-retry-wait": "system.updates.diagnostic.retryWait",
+  "non-fast-forward": "system.updates.diagnostic.diverged",
+  "pull-helper-refresh-failed": "system.updates.diagnostic.helpers",
+  "helper-refresh-failed": "system.updates.diagnostic.helpers",
+  "remote-check-failed": "system.updates.diagnostic.remoteCheck",
+  "git-unavailable": "system.updates.diagnostic.gitUnavailable",
+  "local-edits-pending": "system.updates.diagnostic.localEdits",
+  "update-state-unavailable": "system.updates.diagnostic.stateUnavailable",
+});
+
+function updateDiagnosticMessageId(lastError) {
+  if (!lastError) return null;
+  return UPDATE_DIAGNOSTIC_MESSAGE_IDS[lastError]
+    ?? "system.updates.diagnostic.generic";
+}
+
 function overviewUpdateStatusMessageId(status) {
   return OVERVIEW_UPDATE_STATUS_MESSAGE_IDS[status]
     ?? "system.overview.update.status.unavailable";
@@ -381,6 +403,8 @@ export function mountSystemOverviewControls(
   let historyOrdinal = 0;
   let manualUpdatePending = false;
   let manualUpdateMessageId = null;
+  let manualUpdateResult = null;
+  let manualCheckBaseline = null;
   let activeSection = validSystemSection(lifecycle.getAppTarget("system"))
     ? lifecycle.getAppTarget("system")
     : "overview";
@@ -800,22 +824,55 @@ export function mountSystemOverviewControls(
       return;
     }
 
-    // Translate reason codes without hiding the existing technical diagnostic.
-    const updateReasonMessageId = {
-      "reconciling-main-history": "system.updates.diagnostic.reconciling",
-      "checkout-retry-wait": "system.updates.diagnostic.retryWait",
-      "non-fast-forward": "system.updates.diagnostic.diverged",
-      "pull-helper-refresh-failed": "system.updates.diagnostic.helpers",
-      "helper-refresh-failed": "system.updates.diagnostic.helpers",
-    }[updateSnapshot.lastError];
+    const locale = localization.getLocale();
+    const formatTimestamp = (value) => formatOverviewTimestamp(value, locale, regionalTimeZone()) ?? "—";
+    const checking = manualUpdatePending || updateSnapshot.manualCheckPending
+      || updateSnapshot.phase === "checking";
+    const alerting = updateIsAlerting(updateSnapshot);
+    // Hero: the human state first, network + last check beside it, announced
+    // politely so a state change is heard without reopening the page.
+    const hero = node(documentObject, "div", "ordax-system-update-hero");
+    hero.dataset.state = checking ? "checking" : alerting ? "attention" : "ok";
+    hero.setAttribute("aria-live", "polite");
+    const heroTitle = checking
+      ? t("system.updates.phase.checking")
+      : !alerting && ["running", "applied"].includes(updateSnapshot.status)
+        && updateSnapshot.phase === "idle"
+        ? t("system.updates.hero.upToDate")
+        : t(overviewUpdateSummaryMessageId(updateSnapshot));
+    hero.append(node(documentObject, "strong", "ordax-system-update-hero-title", heroTitle));
+    const connectivityMessageId = hostSnapshot.connectivity === "online"
+      ? "system.updates.hero.networkOnline"
+      : hostSnapshot.connectivity === "offline"
+        ? "system.updates.hero.networkOffline"
+        : "system.updates.hero.networkUnknown";
+    const checkedLabel = updateSnapshot.checkedAt && updateSnapshot.checkedAt !== "unknown"
+      ? t("system.updates.hero.lastChecked", { value: formatTimestamp(updateSnapshot.checkedAt) })
+      : t("system.updates.hero.neverChecked");
+    hero.append(node(
+      documentObject, "span", "ordax-system-update-hero-detail",
+      `${t(connectivityMessageId)} · ${checkedLabel}`,
+    ));
+    section.append(hero);
+    if (manualUpdateResult) {
+      const result = node(
+        documentObject, "p",
+        manualUpdateResult.ok ? "ordax-system-message" : "ordax-system-warning",
+        t(manualUpdateResult.ok
+          ? "system.updates.manual.resultOk"
+          : "system.updates.manual.resultFailed", { value: manualUpdateResult.at }),
+      );
+      section.append(markSurfaceFeedback(result, manualUpdateResult.ok ? "information" : "attention"));
+    }
+
+    const updateReasonMessageId = updateDiagnosticMessageId(updateSnapshot.lastError);
     if (updateReasonMessageId) {
       const explanation = node(
         documentObject, "p",
-        updateSnapshot.lastError === "non-fast-forward" ? "ordax-system-warning" : "ordax-system-message",
+        alerting ? "ordax-system-warning" : "ordax-system-message",
         t(updateReasonMessageId),
       );
-      section.append(markSurfaceFeedback(explanation,
-        updateSnapshot.lastError === "non-fast-forward" ? "attention" : "information"));
+      section.append(markSurfaceFeedback(explanation, alerting ? "attention" : "information"));
     }
 
     const facts = node(documentObject, "dl", "ordax-system-facts");
@@ -827,8 +884,6 @@ export function mountSystemOverviewControls(
       );
       facts.append(item);
     };
-    const locale = localization.getLocale();
-    const formatTimestamp = (value) => formatOverviewTimestamp(value, locale, regionalTimeZone()) ?? "—";
     const statusMessageId = overviewUpdateStatusMessageId(updateSnapshot.status);
     const modeMessageId = overviewUpdateModeMessageId(updateSnapshot.applyMode);
     const phaseMessageId = UPDATE_PHASE_MESSAGE_IDS[updateSnapshot.phase] ?? "system.updates.phase.idle";
@@ -864,7 +919,7 @@ export function mountSystemOverviewControls(
       addFact(t("system.updates.fact.checkedAt"), formatTimestamp(updateSnapshot.checkedAt));
     }
     if (updateSnapshot.lastError) {
-      addFact(t("system.updates.fact.diagnostic"), updateSnapshot.lastError);
+      addFact(t("system.updates.fact.diagnostic"), t(updateReasonMessageId));
     }
     if (updateSnapshot.lastAppliedAt !== "unknown") {
       addFact(t("system.updates.fact.lastApplied"), formatTimestamp(updateSnapshot.lastAppliedAt));
@@ -886,16 +941,34 @@ export function mountSystemOverviewControls(
       }
     }
     addFact(t("system.updates.fact.boot"), t(bootMessageId));
-    // These are stable, privacy-safe Owner/Dev diagnostic keys, mirrored
-    // by ordax-diagnose. Never render raw Guardian logs or boot identifiers.
-    if (updateSnapshot.hostPower) {
-      addFact("power.last_action", updateSnapshot.hostPower.lastAction);
-      addFact("power.last_status", updateSnapshot.hostPower.lastStatus);
-      addFact("power.last_stage", updateSnapshot.hostPower.lastStage);
-      addFact("power.last_failure", updateSnapshot.hostPower.lastFailure);
-      addFact("power.last_mount_error", updateSnapshot.hostPower.lastMountError);
-    }
     section.append(facts);
+    // Raw diagnostic codes live collapsed, for support, never as the headline.
+    // These are stable, privacy-safe Owner/Dev keys mirrored by ordax-diagnose.
+    const technicalLines = [];
+    if (updateSnapshot.lastError) {
+      technicalLines.push(`${t("system.updates.technical.code")}: ${updateSnapshot.lastError}`);
+    }
+    if (updateSnapshot.hostPower) {
+      for (const [label, value] of [
+        ["power.last_action", updateSnapshot.hostPower.lastAction],
+        ["power.last_status", updateSnapshot.hostPower.lastStatus],
+        ["power.last_stage", updateSnapshot.hostPower.lastStage],
+        ["power.last_failure", updateSnapshot.hostPower.lastFailure],
+        ["power.last_mount_error", updateSnapshot.hostPower.lastMountError],
+      ]) {
+        if (value && value !== "unavailable" && value !== "unknown") {
+          technicalLines.push(`${label}: ${value}`);
+        }
+      }
+    }
+    if (technicalLines.length > 0) {
+      const details = node(documentObject, "details", "ordax-system-technical");
+      details.append(node(documentObject, "summary", "", t("system.updates.technical.title")));
+      for (const line of technicalLines) {
+        details.append(node(documentObject, "p", "ordax-system-technical-line", line));
+      }
+      section.append(details);
+    }
     if (updateSnapshot.runtimeSurfaceSha) {
       section.append(node(
         documentObject, "p", "ordax-system-section-copy",
@@ -1772,6 +1845,12 @@ export function mountSystemOverviewControls(
           typeof updatePort?.requestCheck === "function") {
         manualUpdatePending = true;
         manualUpdateMessageId = null;
+        manualUpdateResult = null;
+        manualCheckBaseline = {
+          checkedAt: updateSnapshot?.checkedAt ?? "",
+          status: updateSnapshot?.status ?? "",
+          lastError: updateSnapshot?.lastError ?? "",
+        };
         replaceView();
         void updatePort.requestCheck().then(() => {
           if (!destroyed) manualUpdateMessageId = "system.updates.manual.accepted";
@@ -1889,6 +1968,17 @@ export function mountSystemOverviewControls(
     // Validate every host event, but avoid repainting an unchanged update.
     if (nextFingerprint === updateFingerprint) return;
     const previousAppliedSha = updateSnapshot?.lastAppliedSha ?? "";
+    if (manualCheckBaseline && !nextSnapshot.manualCheckPending
+        && (nextSnapshot.checkedAt !== manualCheckBaseline.checkedAt
+          || nextSnapshot.status !== manualCheckBaseline.status
+          || nextSnapshot.lastError !== manualCheckBaseline.lastError)) {
+      manualCheckBaseline = null;
+      manualUpdateMessageId = null;
+      manualUpdateResult = {
+        ok: !updateIsAlerting(nextSnapshot),
+        at: formatOverviewReceivedAt(Date.now(), localization.getLocale(), regionalTimeZone()) ?? "",
+      };
+    }
     updateSnapshot = nextSnapshot;
     updateFingerprint = nextFingerprint;
     replaceView();

@@ -92,8 +92,11 @@ class OwnerRootfsCapabilitiesTest(unittest.TestCase):
     def test_explicit_busybox_calls_are_separately_proven(self) -> None:
         inventory = capabilities.owner_inventory(ROOT)
         explicit = set(inventory["explicit_busybox_applets"])
+        # No shipped script calls /bin/busybox test (the [ builtin covers
+        # it), so "test" is not an explicit applet; build.py still
+        # guarantees the applet itself in the Owner closure.
         self.assertTrue({
-            "ntpd", "timeout", "setsid", "test", "mount", "switch_root",
+            "ntpd", "timeout", "setsid", "mount", "switch_root",
             "reboot", "sync", "stat", "flock",
         }.issubset(explicit))
 
@@ -136,9 +139,13 @@ done
         }.issubset(missing_packages))
         missing_applets = set(result["missing_busybox_symbols"])
         self.assertTrue({
-            "CONFIG_NTPD", "CONFIG_TEST", "CONFIG_STTY",
+            "CONFIG_STTY",
             "CONFIG_UDHCPC", "CONFIG_SETSID",
         }.issubset(missing_applets))
+        # ntpd/wget are shared-profile guarantees now (Surface/telemetry
+        # run on stable too), so the minimal fragment already carries them.
+        self.assertNotIn("CONFIG_NTPD", missing_applets)
+        self.assertNotIn("CONFIG_WGET", missing_applets)
 
 
     def test_helpers_are_manifest_owned_and_owner_sources_include_remote(self) -> None:

@@ -253,6 +253,13 @@ owner_development_handoff() {
     ORDAX_SURFACE_RUNTIME_SHA256=$1
     mount -t tmpfs -o mode=0755 tmpfs /run ||
         rescue "cannot mount ephemeral Owner runtime state"
+    # The tmpfs hides the archive's run/resolv.conf backing file, leaving
+    # etc/resolv.conf -> ../run/resolv.conf dangling until DHCP writes it.
+    # Recreate it empty so resolvers see a real file from the first read.
+    : > /run/resolv.conf ||
+        rescue "cannot create Owner resolver backing file"
+    chmod 0644 /run/resolv.conf ||
+        rescue "cannot set Owner resolver backing file mode"
     mkdir -p /run/ordax/runtime/native-surface/lower \
         /run/ordax/runtime/native-surface/upper \
         /run/ordax/runtime/native-surface/work \

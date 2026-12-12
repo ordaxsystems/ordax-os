@@ -517,3 +517,56 @@
     transition: none;
   }
 }
+
+.ordax-system-update-hero {
+  display: grid;
+  gap: 3px;
+  margin-top: 12px;
+  padding: 14px 15px;
+  border: 1px solid var(--ordax-border-soft);
+  border-left: 3px solid var(--ordax-accent);
+  border-radius: var(--ordax-radius-md);
+  background: color-mix(in srgb, var(--ordax-panel) 42%, transparent);
+}
+
+.ordax-system-update-hero[data-state="attention"] {
+  border-left-color: var(--ordax-danger);
+  background: var(--ordax-danger-bg);
+}
+
+.ordax-system-update-hero[data-state="checking"] {
+  border-left-color: var(--ordax-accent);
+}
+
+.ordax-system-update-hero-title {
+  font-size: 1.02rem;
+  font-weight: 640;
+  color: var(--ordax-text);
+}
+
+.ordax-system-update-hero-detail {
+  font-size: 0.75rem;
+  color: var(--ordax-muted);
+}
+
+.ordax-system-technical {
+  margin-top: 10px;
+  font-size: 0.72rem;
+  color: var(--ordax-muted);
+}
+
+.ordax-system-technical summary {
+  cursor: pointer;
+  font-weight: 620;
+}
+
+.ordax-system-technical summary:focus-visible {
+  outline: 2px solid var(--ordax-focus);
+  outline-offset: 2px;
+}
+
+.ordax-system-technical-line {
+  margin: 5px 0 0;
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}

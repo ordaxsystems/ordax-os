@@ -427,6 +427,15 @@ trap 'maintenance_shell "unexpected stage-1 exit"' EXIT
 mkdir -p "$WORKSPACE_DIR" "$STATE_DIR" "$NETWORK_STATE_DIR" /home /run /tmp /root ||
     maintenance_shell "cannot create stage-1 directories"
 chmod 1777 /tmp 2>/dev/null || true
+# etc/resolv.conf -> ../run/resolv.conf must never dangle over the /run
+# tmpfs. The handoff creates the backing file; re-assert it here for any
+# pivot path that mounted a fresh /run, without truncating a lease DHCP
+# already wrote (this init re-execs into the versioned rootfs).
+if [ ! -f /run/resolv.conf ]; then
+    : > /run/resolv.conf ||
+        maintenance_shell "cannot create resolver backing file"
+fi
+chmod 0644 /run/resolv.conf 2>/dev/null || true
 ensure_uefi_efivarfs
 select_development_rootfs
 # Only the real boot PID 1 owns the switch_root console handoff.

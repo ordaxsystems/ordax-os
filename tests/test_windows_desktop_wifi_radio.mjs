@@ -79,7 +79,11 @@ test("no WLAN returns real unavailable snapshot, denies localhost and all manage
         "Content-Type":"application/json"},body:JSON.stringify({action})});
       assert.equal(reply.status,503,action);
     }
-    await assert.rejects(createNativeNetworkManagement(h.client),/no WLAN interface/);
+    // No WLAN is a re-probable state, not a frozen absent capability:
+    // the port exists, reports the absent snapshot, and writes stay denied.
+    const port=await createNativeNetworkManagement(h.client);
+    assert.equal((await port.status()).unavailableReason,"no-wlan-interface");
+    await assert.rejects(port.scan(),error=>error.status===503);
   }finally{await h.stop();}
 });
 test("real WLAN detected, failed OS API and locked OrdaX session never advertise Wi-Fi controls",async()=>{

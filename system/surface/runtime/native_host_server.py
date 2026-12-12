@@ -2201,6 +2201,16 @@ def _read_bounded_bytes(path: str, max_bytes: int) -> bytes:
 
 
 def build_network_management_snapshot(paths: dict[str, str], wifi_interface: str) -> dict:
+    if wifi_interface == "":
+        # No Wi-Fi adapter present: a disconnected snapshot, so the UI
+        # stops showing the previous connection in real time.
+        return {
+            "wifiInterface": None,
+            "currentSsid": None,
+            "savedSsid": None,
+            "networks": [],
+            "unavailableReason": "no-wlan-interface",
+        }
     if not NETWORK_INTERFACE_RE.fullmatch(wifi_interface):
         raise ValueError("invalid Wi-Fi interface")
     link_payload = _read_bounded_bytes(paths["link"], 64 * 1024)
@@ -5456,11 +5466,18 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                          "wifi-tools-unavailable", "no-wifi-interface",
                          "credential-save-failed", "disconnect-state-failed",
                          "credential-delete-failed", "reconnect-state-failed"}
-                if detail in known:
-                    status = 409 if detail in {"authentication-failed", "dhcp-failed",
+                base, plus, suffix = detail.partition("+")
+                suffixes = {"previous-restored", "previous-restore-failed",
+                            "previous-none", "previous-paused",
+                            "previous-preserved"}
+                if base in known and (not plus or suffix in suffixes):
+                    status = 409 if base in {"authentication-failed", "dhcp-failed",
                                               "connect-failed", "reconnect-failed",
                                               "saved-network-unavailable"} else 503
-                    self._write_json(status, {"reason": detail})
+                    body = {"reason": base}
+                    if plus:
+                        body["previousConnection"] = suffix
+                    self._write_json(status, body)
                 else:
                     self._empty(503)
                 return

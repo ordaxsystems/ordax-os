@@ -3,6 +3,25 @@ set -eu
 
 NETBOX=/ordax/bootstrap/network/bin/netbox
 
+# Publish the resolver atomically: readers must never observe a truncated
+# or half-written resolv.conf while DHCP rewrites it. The canonical rootfs
+# links etc/resolv.conf -> ../run/resolv.conf, so write a temp file beside
+# the real target and rename over it; a regular etc/resolv.conf (other
+# roots) is replaced in place the same way. Content comes from stdin.
+write_resolver() {
+    if [ -L /etc/resolv.conf ]; then
+        resolver_target=/run/resolv.conf
+    else
+        resolver_target=/etc/resolv.conf
+    fi
+    resolver_tmp=${resolver_target%/*}/.resolv.conf.tmp.$$
+    # A stale temp from a killed earlier run must not leak into the result.
+    rm -f "$resolver_tmp"
+    cat > "$resolver_tmp"
+    chmod 0644 "$resolver_tmp"
+    mv -f "$resolver_tmp" "$resolver_target"
+}
+
 case "${1:-}" in
     deconfig)
         # Release every lease-owned state: address, default routes via this
@@ -12,7 +31,7 @@ case "${1:-}" in
         # missing address or route must not abort the remaining cleanup.
         "$NETBOX" ifconfig "$interface" 0.0.0.0 2>/dev/null || true
         while "$NETBOX" route del default dev "$interface" >/dev/null 2>&1; do :; done
-        : > /etc/resolv.conf 2>/dev/null || true
+        write_resolver </dev/null 2>/dev/null || true
         ;;
     bound|renew)
         # Drop the previous lease address first: ifconfig replaces only the
@@ -35,16 +54,17 @@ case "${1:-}" in
             metric=$((metric + 10))
         done
 
-        : > /etc/resolv.conf
-        for server in ${dns:-}; do
-            printf 'nameserver %s\n' "$server" >> /etc/resolv.conf
-        done
-        if [ -n "${domain:-}" ]; then
-            printf 'domain %s\n' "$domain" >> /etc/resolv.conf
-        fi
-        if [ -n "${search:-}" ]; then
-            printf 'search %s\n' "$search" >> /etc/resolv.conf
-        fi
+        {
+            for server in ${dns:-}; do
+                printf 'nameserver %s\n' "$server"
+            done
+            if [ -n "${domain:-}" ]; then
+                printf 'domain %s\n' "$domain"
+            fi
+            if [ -n "${search:-}" ]; then
+                printf 'search %s\n' "$search"
+            fi
+        } | write_resolver
         ;;
     *)
         exit 1

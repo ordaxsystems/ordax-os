@@ -65,7 +65,9 @@ class IndependentPortableBootIntegrationTest(unittest.TestCase):
         self.assertIn('BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ORDAX_MINIMAL_PATH)/configs/portable-handoff.busybox.fragment"', profile)
         self.assertEqual(
             [line for line in fragment.read_text().splitlines() if line.startswith("CONFIG_")],
-            ["CONFIG_ACPID=y", "CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CONFIG_TIMEOUT=y", "CONFIG_FLOCK=y", "CONFIG_MKTEMP=y"],
+            ["CONFIG_ACPID=y", "CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CONFIG_TIMEOUT=y", "CONFIG_FLOCK=y", "CONFIG_MKTEMP=y",
+             # Shared-profile Surface/telemetry/DHCP applets (stable too).
+             "CONFIG_NTPD=y", "CONFIG_WGET=y", "CONFIG_MV=y", "CONFIG_RM=y"],
         )
         build = (BASE / "build.py").read_text()
         self.assertIn("BUSYBOX_HANDOFF_SYMBOLS =", build)

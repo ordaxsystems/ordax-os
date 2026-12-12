@@ -1,10 +1,10 @@
 # BusyBox applets required only by the Owner/Development Dev USB helpers.
-# The portable handoff fragment already owns stat/timeout/flock. Keep this
-# fragment restricted to capabilities that must not widen the minimal profile.
-# ordax-network uses one-shot client mode before Git/HTTPS bootstrap.
-CONFIG_NTPD=y
+# The portable handoff fragment already owns the shared applets
+# (stat/timeout/flock/ntpd/wget/mv/rm). Keep this fragment restricted to
+# capabilities that must not widen the minimal/stable profiles.
+# ordax-network probes DNS before Git/HTTPS bootstrap (Owner only; the
+# Surface itself never calls nslookup).
 CONFIG_NSLOOKUP=y
-CONFIG_WGET=y
 # Owner USB sibling DATA identity is read-only; Stable remains unchanged.
 CONFIG_BLKID=y
 CONFIG_FEATURE_VOLUMEID_EXFAT=y
@@ -12,8 +12,6 @@ CONFIG_FEATURE_VOLUMEID_EXFAT=y
 CONFIG_PRINTF=y
 # Owner boot health and console identity probes use BusyBox awk.
 CONFIG_AWK=y
-# Base init records boot state atomically with mv.
-CONFIG_MV=y
 # Base init resolves the canonical /bin/sh -> busybox link with busybox
 # readlink; without it slot validation rejects a valid rootfs as forbidden.
 CONFIG_READLINK=y

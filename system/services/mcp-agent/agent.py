@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
-"""OrdaX stick MCP agent: outbound long-poll to the relay, no inbound port.
+"""OrdaX stick MCP agent: relay long-poll plus direct LAN MCP server.
 
 Owner tool, not a product surface: it starts with the Surface session,
 reads its pre-provisioned key from /state/ordax/mcp/key (seeded into the
 image from the ORDAX_STICK_MCP_KEY build secret, 0600) and never blocks
-boot. No key in the image = agent stays off. The owner types nothing.
+boot. No key in the image = agent stays off and nothing listens. With a
+key it also serves the same MCP JSON-RPC protocol directly on the local
+network (fixed port 17641, Bearer auth with the same key) so the owner's
+PC can reach the notebook over Wi-Fi without the relay. The owner types
+nothing.
 """
 from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import platform
 import subprocess
 import sys
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -29,6 +36,10 @@ RELAY_URL = os.environ.get(
 ).rstrip("/")
 POLL_TIMEOUT = 35
 MAX_OUTPUT = 200_000
+LAN_PORT = 17641
+LAN_MAX_REQUEST = 1_048_576  # 1 MiB request body cap on the LAN server
+LAN_SOCKET_TIMEOUT = 30  # per recv/send, not per tool execution
+LAN_MAX_CONCURRENT = 8
 
 
 def load_key():
@@ -147,6 +158,35 @@ TOOLS = {
 }
 
 
+# MCP tool declarations, mirroring tools/mcp-relay/worker.mjs so a client
+# sees the identical tools/list over the relay or directly on the LAN.
+TOOL_DEFS = [
+    {"name": name, "description": description,
+     "inputSchema": {"type": "object", "properties": props,
+                     "required": required}}
+    for name, description, props, required in [
+        ("system_info",
+         "Stick system info: hostname, kernel, checkout HEAD, uptime",
+         {}, []),
+        ("terminal_exec", "Run a shell command on the stick (sh -c)",
+         {"command": {"type": "string"},
+          "timeout_seconds": {"type": "number"}}, ["command"]),
+        ("list_directory", "List a directory on the stick",
+         {"path": {"type": "string"}}, []),
+        ("read_text_file", "Read a text file on the stick",
+         {"path": {"type": "string"}}, ["path"]),
+        ("write_text_file", "Write a text file on the stick",
+         {"path": {"type": "string"}, "content": {"type": "string"}},
+         ["path", "content"]),
+        ("process_list", "List processes on the stick", {}, []),
+        ("git_status", "git status of the OrdaX checkout on the stick",
+         {}, []),
+        ("screenshot", "Screenshot PNG base64 if grim exists on the host",
+         {}, []),
+    ]
+]
+
+
 def execute(task: dict) -> dict:
     name = task.get("tool", "")
     fn = TOOLS.get(name)
@@ -156,6 +196,155 @@ def execute(task: dict) -> dict:
         return {"ok": True, "result": fn(task.get("arguments") or {})}
     except Exception as exc:  # tool errors go back, agent stays alive
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def handle_mcp_rpc(rpc) -> tuple:
+    """One MCP JSON-RPC request -> (http_status, payload_or_None).
+
+    Same wire behavior as the relay Worker (tools/mcp-relay/worker.mjs),
+    except tools/call executes locally instead of queueing for the agent.
+    """
+    if not isinstance(rpc, dict) or rpc.get("jsonrpc") != "2.0":
+        return 400, {"error": "bad jsonrpc"}
+    rpc_id = rpc.get("id")
+
+    def reply(result):
+        return 200, {"jsonrpc": "2.0", "id": rpc_id, "result": result}
+
+    method = rpc.get("method")
+    if method == "initialize":
+        params = rpc.get("params") or {}
+        return reply({
+            "protocolVersion": params.get("protocolVersion") or "2025-03-26",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "ordax-stick-mcp", "version": "1.0.0"},
+        })
+    if method == "notifications/initialized":
+        return 202, None
+    if method == "ping":
+        return reply({})
+    if method == "tools/list":
+        return reply({"tools": TOOL_DEFS})
+    if method == "tools/call":
+        params = rpc.get("params") or {}
+        name = params.get("name")
+        if name not in TOOLS:
+            return reply({"content": [{"type": "text",
+                                        "text": f"unknown tool: {name}"}],
+                          "isError": True})
+        outcome = execute({"tool": name,
+                           "arguments": params.get("arguments") or {}})
+        if outcome["ok"]:
+            result = outcome["result"]
+            text = result if isinstance(result, str) else json.dumps(
+                result, indent=2)
+        else:
+            text = f"error: {outcome['error']}"
+        return reply({"content": [{"type": "text", "text": text}],
+                      "isError": not outcome["ok"]})
+    return 200, {"jsonrpc": "2.0", "id": rpc_id,
+                 "error": {"code": -32601,
+                           "message": f"method not found: {method}"}}
+
+
+class _LanHandler(BaseHTTPRequestHandler):
+    # Per-recv/send socket timeout: a stalled client cannot hold a thread,
+    # while a long terminal_exec is unaffected (no socket op while it runs).
+    timeout = LAN_SOCKET_TIMEOUT
+    server_version = "ordax-stick-mcp/1"
+
+    def log_message(self, *_args):  # one own line per request, never headers
+        pass
+
+    def _send(self, status, payload=None):
+        body = b"" if payload is None else json.dumps(payload).encode()
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            if status == 401:
+                self.send_header("WWW-Authenticate", "Bearer")
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+        except OSError:
+            pass
+        print(f"ordax-mcp-agent: lan {self.client_address[0]} "
+              f"{self.command} {self.path} -> {status}", flush=True)
+
+    def _authorized(self) -> bool:
+        header = self.headers.get("Authorization", "")
+        scheme, _, presented = header.partition(" ")
+        if scheme.lower() != "bearer" or not presented.strip():
+            return False
+        return hmac.compare_digest(presented.strip(), self.server.mcp_key)
+
+    def do_POST(self):
+        if not self._authorized():
+            return self._send(401, {"error": "unauthorized"})
+        if self.path != "/mcp":
+            return self._send(404, {"error": "not found"})
+        if not self.server.request_slots.acquire(blocking=False):
+            return self._send(503, {"error": "busy"})
+        try:
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                return self._send(411, {"error": "content-length required"})
+            if length < 0 or length > LAN_MAX_REQUEST:
+                return self._send(413, {"error": "request too large"})
+            try:
+                raw = self.rfile.read(length)
+            except OSError:
+                return  # client went away mid-body; nothing to answer
+            try:
+                rpc = json.loads(raw) if raw else None
+            except ValueError:
+                rpc = None
+            status, payload = handle_mcp_rpc(rpc)
+            self._send(status, payload)
+        finally:
+            self.server.request_slots.release()
+
+    def _method_not_allowed(self):
+        if not self._authorized():
+            return self._send(401, {"error": "unauthorized"})
+        self._send(405, {"error": "method not allowed"})
+
+    do_GET = _method_not_allowed
+    do_PUT = _method_not_allowed
+    do_DELETE = _method_not_allowed
+
+
+def make_lan_server(key: str, host: str = "0.0.0.0",
+                    port: int = LAN_PORT) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((host, port), _LanHandler)
+    server.daemon_threads = True
+    server.mcp_key = key
+    server.request_slots = threading.BoundedSemaphore(LAN_MAX_CONCURRENT)
+    return server
+
+
+def start_lan_server(key: str, host: str = "0.0.0.0",
+                     port: int = LAN_PORT):
+    """Start the LAN MCP server in a daemon thread, fail-soft.
+
+    A busy port or any bind error must never take down the agent or the
+    relay long-poll: log it and return None.
+    """
+    try:
+        server = make_lan_server(key, host, port)
+    except OSError as exc:
+        print(f"ordax-mcp-agent: lan server not started "
+              f"({host}:{port}): {exc}; relay continues", flush=True)
+        return None
+    thread = threading.Thread(target=server.serve_forever,
+                              name="ordax-mcp-lan", daemon=True)
+    thread.start()
+    print(f"ordax-mcp-agent: lan mcp listening on "
+          f"{host}:{server.server_address[1]} (bearer auth required)",
+          flush=True)
+    return server
 
 
 def _post(path: str, key: str, payload: dict, timeout: int):
@@ -194,6 +383,7 @@ def main() -> int:
         return 0
     print(f"ordax-mcp-agent: relay={RELAY_URL} key_fingerprint="
           f"{hashlib.sha256(key.encode()).hexdigest()[:12]}", flush=True)
+    start_lan_server(key)  # fail-soft: relay loop runs regardless
     backoff = 2
     while True:
         try:

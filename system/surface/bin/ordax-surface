@@ -317,7 +317,7 @@ rescue_agent_running() {
 mcp_agent_running() {
     pid=""
     [ -s "$MCP_AGENT_PID_FILE" ] && IFS= read -r pid <"$MCP_AGENT_PID_FILE" || true
-    persistent_agent_pid_matches "$pid" "$MCP_AGENT"
+    persistent_agent_pid_matches "$pid" "/ordax/state/ordax/mcp/agent.py"
 }
 
 ensure_mcp_agent() {
@@ -345,10 +345,22 @@ ensure_mcp_agent() {
         rm -f "$MCP_AGENT_PID_FILE"
     fi
     mcp_agent_running && return 0
+    # python3 exists only inside the verified graphical runtime chroot;
+    # the static owner rootfs has none. Run there, like every other
+    # python service, after bind_runtime_mounts: /ordax exposes the
+    # partition (state + workspace) and the resolver was synced.
+    [ -n "$RUNTIME_ROOT" ] && [ -x "$RUNTIME_ROOT/usr/bin/python3" ] || {
+        echo "ordax-surface: graphical runtime python3 unavailable; MCP agent stays off" >>"$MCP_AGENT_LOG"
+        return 0
+    }
     if [ -x /bin/setsid ]; then
-        /bin/setsid /usr/bin/python3 "$MCP_AGENT" >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
+        ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax \
+            /bin/setsid /bin/busybox chroot "$RUNTIME_ROOT" \
+            /usr/bin/python3 /ordax/state/ordax/mcp/agent.py >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
     else
-        /usr/bin/python3 "$MCP_AGENT" >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
+        ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax \
+            /bin/busybox chroot "$RUNTIME_ROOT" \
+            /usr/bin/python3 /ordax/state/ordax/mcp/agent.py >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
     fi
     echo $! >"$MCP_AGENT_PID_FILE"
     /bin/busybox sleep 1
@@ -1438,7 +1450,6 @@ prepare_input_stack() {
 reconcile_stale_power_request || echo "ordax-surface: stale power request reconciliation failed safely" >>"$HOST_LOG"
 ensure_base_telemetry_agent || echo "ordax-surface: base telemetry bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
 ensure_rescue_agent || echo "ordax-surface: rescue agent bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
-ensure_mcp_agent || echo "ordax-surface: stick MCP agent bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
 start_time_sync_agent || echo "ordax-surface: automatic time synchronization unavailable; continuing Surface startup" >>"$HOST_LOG"
 start_network_broker || echo "ordax-surface: native Wi-Fi management broker unavailable; continuing without network management" >>"$HOST_LOG"
 [ -f "$SYSTEM_ROOT/composition/native/index.html" ] || fallback_with_reason "native Surface composition is missing: $SYSTEM_ROOT/composition/native/index.html"
@@ -1461,6 +1472,7 @@ sync_runtime_resolver || echo "ordax-surface: external DNS unavailable inside gr
 ensure_shared_memory || fallback_with_reason "failed to prepare /dev/shm for wlroots/Xwayland"
 configure_graphics_host || fallback_with_reason "failed to configure OrdaX WebKit graphics host"
 bind_runtime_mounts || fallback_with_reason "failed to bind host resources into graphical runtime"
+ensure_mcp_agent || echo "ordax-surface: stick MCP agent bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
 bootstrap_verified_app_install_identities || fallback_with_reason "failed to bootstrap verified app install identities"
 prepare_input_stack || fallback_with_reason "failed to prepare physical keyboard/touchpad input devices"
 configure_keyboard_layout

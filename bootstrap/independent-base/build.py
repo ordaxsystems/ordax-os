@@ -43,9 +43,13 @@ OWNER_BUSYBOX_FRAGMENT_CONFIG = (
     'portable-handoff.busybox.fragment $(BR2_EXTERNAL_ORDAX_MINIMAL_PATH)/configs/'
     'owner-development.busybox.fragment"'
 )
-BUSYBOX_HANDOFF_SYMBOLS = ("CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CONFIG_TIMEOUT=y", "CONFIG_FLOCK=y", "CONFIG_MKTEMP=y")
-OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NTPD=y", "CONFIG_NSLOOKUP=y", "CONFIG_WGET=y",
-                         "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_MV=y", "CONFIG_READLINK=y")
+# Shared by every profile via the defconfig fragment: Surface time-sync
+# (ntpd), telemetry/presence posts (wget) and the DHCP script's atomic
+# resolv.conf publish (mv/rm) run on stable-mvp too, not only Owner.
+BUSYBOX_HANDOFF_SYMBOLS = ("CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CONFIG_TIMEOUT=y", "CONFIG_FLOCK=y", "CONFIG_MKTEMP=y",
+                           "CONFIG_NTPD=y", "CONFIG_WGET=y", "CONFIG_MV=y", "CONFIG_RM=y")
+OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y",
+                         "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y")
 SUPPORTED_PROFILES = ("minimal", "owner-development", "stable-mvp")
 # Component-private Python must not change any canonical OS boot profile.
 NATIVE_COMPONENT_PROFILE = "native-product-runtime"
@@ -164,7 +168,7 @@ def validate_owner_fragment(path: Path) -> set[str]:
     if path.is_symlink() or not path.is_file():
         raise BaseError("Owner/Development fragment is missing or unsafe")
     lines = config_lines(path)
-    required = {"BR2_PACKAGE_GIT=y", OWNER_BUSYBOX_FRAGMENT_CONFIG}
+    required = {"BR2_PACKAGE_GIT=y", "BR2_PACKAGE_GIT_CURL=y", OWNER_BUSYBOX_FRAGMENT_CONFIG}
     if lines != required:
         raise BaseError("Owner/Development fragment must contain only Dev-specific capabilities")
     validate_owner_busybox_fragment()
@@ -821,6 +825,15 @@ def verify_owner_target(target: Path) -> None:
     ca_store = target / "etc/ssl/certs/ca-certificates.crt"
     if not ca_store.is_file() or ca_store.stat().st_size == 0:
         raise BaseError("Owner/Development CA trust store is missing")
+    # Git built without curl ships no https transport helper and every
+    # remote check fails locally; require the helper, wherever git-core
+    # installs it, so that class of breakage cannot ship again.
+    git_https_helpers = (
+        target / "usr/libexec/git-core/git-remote-https",
+        target / "usr/lib/git-core/git-remote-https",
+    )
+    if not any(p.is_file() and os.access(p, os.X_OK) for p in git_https_helpers):
+        raise BaseError("Owner/Development git https transport helper is missing")
     marker = target / "etc/ordax/owner-development"
     if marker.read_text(encoding="utf-8") != "ORDAX_OWNER_DEVELOPMENT_PROFILE=YES\n":
         raise BaseError("Owner/Development profile marker is invalid")
@@ -856,15 +869,17 @@ def verify_target(target: Path, profile: str) -> dict:
     required_applets = {"sh", "mount", "umount", "ifconfig", "route", "udhcpc",
                         "poweroff", "grep", "sync", "modprobe", "timeout",
                         "od", "tr", "stat", "uname", "sleep", "true",
-                        "cat", "mkdir", "chmod", "flock", "mktemp"}
+                        "cat", "mkdir", "chmod", "flock", "mktemp",
+                        # Surface/telemetry/DHCP use these in every profile.
+                        "ntpd", "wget", "mv", "rm"}
     if profile == "owner-development":
         # Runtime closure for the canonical Owner helpers. Keep this list tied
         # to commands those scripts execute directly; built target verification
         # proves the applets exist before a candidate can be emitted.
         required_applets.update({
-            "awk", "date", "df", "dirname", "head", "killall", "mv", "ntpd",
-            "pivot_root", "reboot", "rm", "sed", "setsid", "stty", "tail",
-            "test", "touch", "wc", "nslookup", "wget", "blkid", "printf",
+            "awk", "date", "df", "dirname", "head", "killall",
+            "pivot_root", "reboot", "sed", "setsid", "stty", "tail",
+            "test", "touch", "wc", "nslookup", "blkid", "printf",
             # Every applet system/ and bootstrap/ scripts invoke directly;
             # tests/test_busybox_applet_contract.py keeps this closure exact.
             # (ip is deliberately absent: iproute2 owns /sbin/ip.)

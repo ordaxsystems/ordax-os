@@ -328,11 +328,16 @@ test("Native Wi-Fi keeps a proven live busy controller available after transient
   });
   assert.equal(posts, 1, "a mutating action is never automatically replayed");
 
+  // No adapter at probe time is a re-probable state, not a frozen absent
+  // capability: the same port must observe a later hotplug insertion.
   mode = "no-radio";
-  await assert.rejects(createNativeNetworkManagement(fakeWindow), error => {
+  const hotplugPort = await createNativeNetworkManagement(fakeWindow);
+  await assert.rejects(hotplugPort.status(), error => {
     assert.equal(error.networkReason, "no-wifi-interface");
     return true;
   });
+  mode = "healthy";
+  assert.deepEqual(await hotplugPort.status(), snapshot);
   mode = "unknown";
   await assert.rejects(createNativeNetworkManagement(fakeWindow), error => {
     assert.equal(error.networkReason, "network-native-failure");
@@ -374,14 +379,52 @@ test("Native Wi-Fi retains verified WLAN operations across cold-boot broker rest
   mode = "ready";
   assert.deepEqual(await management.status(), snapshot);
   assert.equal(statusReads, 2, "recovery uses the same Native port, not a parallel owner");
-  for (const [nextMode, expected] of [
-    ["no-wlan", "no-wifi-interface"],
-    ["unknown", "network-native-failure"],
-  ]) {
-    mode = nextMode;
-    await assert.rejects(createNativeNetworkManagement(fakeWindow), error => {
-      assert.equal(error.networkReason, expected);
-      return true;
-    });
-  }
+  // Boot without an adapter keeps a re-probable port (hotplug insertion
+  // must not require a Surface restart); unverified failures fail closed.
+  mode = "no-wlan";
+  const hotplug = await createNativeNetworkManagement(fakeWindow);
+  mode = "ready";
+  assert.deepEqual(await hotplug.status(), snapshot);
+  mode = "unknown";
+  await assert.rejects(createNativeNetworkManagement(fakeWindow), error => {
+    assert.equal(error.networkReason, "network-native-failure");
+    return true;
+  });
+});
+
+test("Native Wi-Fi port survives boot without adapter and enables management on hotplug", async () => {
+  const { createNativeNetworkManagement } = await import("../system/adapters/native/network-management.mjs");
+  const token = "d".repeat(64);
+  const absent = {
+    wifiInterface: null, currentSsid: null, savedSsid: null, networks: [],
+    unavailableReason: "no-wlan-interface",
+  };
+  const present = {
+    wifiInterface: "wlan0", currentSsid: null, savedSsid: null,
+    networks: [{ ssid: "Casa", signalDbm: -40, security: "wpa-psk", connected: false, saved: false }],
+  };
+  let inserted = false;
+  let reads = 0;
+  const fakeWindow = {
+    fetch: async (url, options) => {
+      if (url === "/__ordax/native/session") {
+        return { ok: true, json: async () => ({ networkToken: token }) };
+      }
+      reads += 1;
+      if (!inserted && options.method === "POST") {
+        return { ok: false, status: 503, json: async () => ({ reason: "no-wifi-interface" }) };
+      }
+      return { ok: true, json: async () => (inserted ? present : absent) };
+    },
+  };
+  const port = await createNativeNetworkManagement(fakeWindow);
+  assert.equal(reads, 1, "initial probe happens once, without polling");
+  assert.deepEqual(await port.status(), absent);
+  await assert.rejects(port.scan(), error => {
+    assert.equal(error.networkReason, "no-wifi-interface");
+    return true;
+  });
+  inserted = true; // USB Wi-Fi adapter plugged in after boot.
+  assert.deepEqual(await port.status(), present);
+  assert.deepEqual(await port.scan(), present);
 });

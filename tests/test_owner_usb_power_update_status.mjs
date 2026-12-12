@@ -57,9 +57,25 @@ test("System updates exposes exact canonical receipt keys without any new power 
     new URL("../system/surface/ui/system-overview-controls.mjs", import.meta.url),
     "utf8",
   );
-  assert.ok(source.includes('addFact("power.last_mount_error", updateSnapshot.hostPower.lastMountError)'));
+  // Receipt keys stay exposed, collapsed under Technical details, and
+  // unavailable/unknown values are never rendered as raw facts.
+  assert.ok(source.includes('["power.last_mount_error", updateSnapshot.hostPower.lastMountError]'));
   for (const field of ["lastAction", "lastStatus", "lastStage", "lastFailure"]) {
     const key = `power.last_${field.slice(4).toLowerCase()}`;
-    assert.ok(source.includes(`addFact("${key}", updateSnapshot.hostPower.${field})`));
+    assert.ok(source.includes(`["${key}", updateSnapshot.hostPower.${field}]`));
   }
+  assert.ok(source.includes('value !== "unavailable"'));
+  assert.ok(!source.includes("addFact(t(\"system.updates.fact.diagnostic\"), updateSnapshot.lastError)"));
+});
+
+test("Updates page translates diagnostic tokens and announces state", () => {
+  const source = readFileSync(
+    new URL("../system/surface/ui/system-overview-controls.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.ok(source.includes('"remote-check-failed": "system.updates.diagnostic.remoteCheck"'));
+  assert.ok(source.includes('"system.updates.diagnostic.generic"'));
+  assert.ok(source.includes('hero.setAttribute("aria-live", "polite")'));
+  assert.ok(source.includes('"system.updates.hero.networkOffline"'));
+  assert.ok(source.includes('"system.updates.manual.resultFailed"'));
 });

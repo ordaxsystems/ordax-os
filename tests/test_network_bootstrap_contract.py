@@ -56,9 +56,35 @@ class NetworkBootstrapContractTest(unittest.TestCase):
             bound.index('"$NETBOX" ifconfig "$interface" "$ip"'),
         )
         self.assertIn('while "$NETBOX" route del default dev "$interface"', deconfig)
-        self.assertIn(": > /etc/resolv.conf", deconfig)
+        # Resolver publication is atomic (temp beside the real target +
+        # rename), never an in-place truncation readers can observe.
+        self.assertIn("write_resolver </dev/null", deconfig)
+        self.assertIn("write_resolver", bound)
+        self.assertIn('mv -f "$resolver_tmp" "$resolver_target"', dhcp)
+        self.assertIn("chmod 0644", dhcp)
+        self.assertNotIn(": > /etc/resolv.conf", dhcp)
         self.assertIn('metric "$metric"', dhcp)
         self.assertNotIn("break", bound)
+
+    def test_resolver_backing_file_created_after_run_tmpfs(self):
+        # etc/resolv.conf -> ../run/resolv.conf dangles once a tmpfs covers
+        # /run unless the handoff recreates the backing file empty 0644.
+        for relative in (
+            "bootstrap/initramfs/root/init",
+            "bootstrap/initramfs/portable_init.sh",
+            "bootstrap/dev/entrypoint",
+        ):
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            tmpfs = text.index("mount -t tmpfs")
+            create = text.index(": >", tmpfs)
+            self.assertIn("run/resolv.conf", text[create:create + 60], relative)
+            self.assertIn("chmod 0644", text[create:create + 300], relative)
+        dev_init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(
+            encoding="utf-8"
+        )
+        # Re-exec into the versioned rootfs must not truncate a live lease.
+        self.assertIn("if [ ! -f /run/resolv.conf ]; then", dev_init)
+        self.assertIn("chmod 0644 /run/resolv.conf", dev_init)
 
     def test_runtime_sources_match_source_contract_hashes(self):
         runtime = SOURCE["runtime"]
