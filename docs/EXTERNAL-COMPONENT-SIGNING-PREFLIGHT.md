@@ -63,7 +63,7 @@ publication authority remain separate from runtime activation authority.
 
 ## CI proof
 
-`.github/workflows/runtime-component-external-signing-preflight.yml` runs the
+`.github/workflows/area-tests.yml (area: runtime-component-external-signing-preflight)` runs the
 preflight regression suite whenever the verifier, readiness checker, trust/package
 policies or preflight implementation change.
 

@@ -56,7 +56,6 @@ PRODUCER_NEUTRAL_LIGHT_PREFIXES = (
     "bootstrap/independent-base/",
 )
 OWNER_DEVELOPMENT_LIGHT_EXACT = {
-    ".github/workflows/owner-remote-recovery-contract.yml",
     "bootstrap/dev-base/ordax-run",
     "docs/REMOTE-CONTROL.md",
     "tests/test_dev_base_helper_refresh.py",
@@ -72,14 +71,6 @@ CI_GOVERNANCE_LIGHT_EXACT = {
     "tools/ci/area_tests_select.py",
     "tools/ci/area_tests_run.py",
     "tests/test_area_tests_matrix.py",
-    ".github/workflows/account-memory-sync-foundation.yml",
-    ".github/workflows/component-trusted-context.yml",
-    ".github/workflows/first-party-app-delivery.yml",
-    ".github/workflows/intelligence-foundation.yml",
-    ".github/workflows/runtime-component-candidate.yml",
-    ".github/workflows/app-sdk-contract.yml",
-    ".github/workflows/notes-externalization-boundary.yml",
-    ".github/workflows/service-update-inventory.yml",
     "tools/ci/app_sdk_impact.mjs",
     "tools/ci/service_update_impact.mjs",
     "tests/test_causal_workflow_impact.mjs",
@@ -147,7 +138,6 @@ PHYSICAL_PROOF_LIGHT_EXACT = {
     "system/surface/bin/ordax-proof-runtime.sh",
 }
 IMPACT_POLICY_LIGHT_EXACT = {
-    ".github/workflows/portable-qemu-impact-contract.yml",
     "tools/ci/portable_qemu_impact.py",
     "tests/test_portable_qemu_impact.py",
     "tests/test_independent_surface_portable_impact.py",
@@ -184,7 +174,6 @@ ACCOUNT_SPACE_SEMANTICS_LIGHT_EXACT = {
     "infra/supabase/product/migrations/20261031051500_space_owner_ssot_creation_fix_v1.sql",
     "tests/sql/test_space_creation_authority_v1.sql",
     "tests/test_space_creation_authority.mjs",
-    ".github/workflows/space-creation-authority-v1-proof.yml",
     "infra/supabase/functions/ordax-account-gateway/index.ts",
     "infra/supabase/product/migrations/20261015153000_space_semantics_v1.sql",
     "infra/supabase/product/migrations/20261015195800_space_semantics_write_guard_v1.sql",
@@ -194,7 +183,6 @@ ACCOUNT_SPACE_SEMANTICS_LIGHT_EXACT = {
     "tests/test_supabase_account_provider.py",
 }
 SPACE_COMPOSITION_LIGHT_EXACT = {
-    ".github/workflows/space-foundation-contract-proof.yml",
     "docs/contracts/spaces-and-profile-packs.json",
     "tests/test_account_canonical_navigation.py",
     "tests/test_space_aura_provider.mjs",

@@ -4,7 +4,7 @@ This document covers two **internal development** artifacts. Neither is a Stable
 
 ## Owner Development image
 
-The Owner Development artifact is named `ordax-owner-usb-dev.img` and is attached to a successful, owner-authorized `dev-base-channel` workflow run as `ordax-owner-usb-dev-<commit>`. It is retained for 7 days and is uploaded only after a disposable QEMU/OVMF USB-UEFI boot reaches the Owner Dev handoff, selects Base slot A, and verifies the preseeded local `main` checkout.
+The Owner Development artifact is named `ordax-owner-usb-dev.img` and is attached to an owner-authorized `dev-base-channel` workflow run as `ordax-owner-usb-dev-<commit>`. It is retained for 30 days. The image and its QEMU proof are uploaded even when the disposable QEMU/OVMF USB-UEFI boot proof fails (so the failure stays diagnosable), but the workflow run then fails at the boot-proof gate: only a green run, whose proof reached the Owner Dev handoff, selected Base slot A, verified the preseeded local `main` checkout and launched the Surface without it dying in the proof window, is a flashable candidate. The run summary publishes the structured markers and measured boot timing; a dispatch that assembled no image (superseded or an earlier build failure) skips the gate by name instead of inventing a verdict.
 
 The image is bound to one exact source commit and has this layout:
 
@@ -38,8 +38,19 @@ proof markers are userspace echoes to the serial port and are not
 affected by kernel loglevel. The recovery entry stays verbose
 (`loglevel=7`) on purpose: it is the explicitly chosen diagnostic path.
 
-Where boot time goes, in order (no per-stage hardware timing has been
-measured yet, so no stage numbers are claimed here):
+Where boot time goes, in order. Per-stage timing is measured, not
+estimated: the guest persists raw `/proc/uptime` stamps (seconds since
+kernel start, so firmware/loader time is excluded) per stage in
+`state/ordax/boot-timing.tsv` (`ordax.boot-timing/1`: initramfs start,
+USB discovered, root mounted, Surface runtime ready, initramfs
+handoff, dev-init start, rootfs selected, checkout verified, network
+hardware init, Surface handoff, plus a `complete` line with mode/SHA/
+end epoch). A boot that dies mid-way leaves an incomplete record
+naming the last stage reached. `ordax-diagnose` exposes it validated
+as `boot.timing.*_ms` plus `boot.last.*` from `boot-last.tsv`, and the
+QEMU proof records host monotonic time from QEMU launch to each
+required marker alongside the guest stages. No physical-hardware stage
+numbers are claimed here until measured on the device:
 
 1. Firmware/UEFI and USB enumeration, then the 1-second loader menu
    (was 3 seconds).
@@ -48,18 +59,18 @@ measured yet, so no stage numbers are claimed here):
    owner's notebook). Quiet boot also removes the slow physical-console
    writes of the full kernel log.
 3. Initramfs handoff: mounting the `ORDAX` partition and verifying /
-   composing the graphical Surface runtime EROFS (about 1 GiB). A full
-   SHA-256 pass over that image on every boot is the known expensive
-   step here; caching the verification by size+mtime is the identified
-   next cut and is not done yet.
+   composing the graphical Surface runtime EROFS (about 1 GiB). The
+   full SHA-256 verification is cached by size+mtime in state, so an
+   unchanged image skips the hash pass; a changed image or pin always
+   re-verifies.
 4. Versioned rootfs pivot, checkout verification, network bring-up and
    Surface start. Clock correction (NTP) and update checks happen
    after the Surface is up and do not block first paint.
 
-To measure on hardware: capture the serial log with timestamps, or
-compare `dmesg` timestamps against the Surface-ready marker; record
-the stick model and USB port speed with any number, since both change
-the result.
+To measure on hardware: run `ordax-diagnose` after boot and read
+`boot.timing.*_ms` (kernel-start based; add firmware/loader time
+separately), and record the stick model and USB port speed with any
+number, since both change the result.
 
 ### Rufus installation
 
@@ -70,6 +81,25 @@ the result.
 5. Boot it from the machine's UEFI boot menu. Secure Boot and physical USB boot are not yet proven; disable Secure Boot for this development test (see [Secure Boot](#secure-boot)).
 
 Do not flash an image from a failed workflow or without its receipt and QEMU proof. The build and proof use only disposable regular files; no physical device is accessed by CI.
+
+## Swap, hibernação e WireGuard (boot stock)
+
+Sem digitar nada: no boot normal o `ordax-dev-init` provisiona um
+swapfile em `state/ordax/swapfile` (metade da RAM, entre 1–4 GiB,
+limitado ao espaço livre menos 512 MiB de reserva), grava
+`ordax-resume.tsv` (PARTUUID + offset) na ESP, ativa o swap e arma
+`/sys/power/resume{,_offset}`. No boot seguinte o initramfs lê esse
+registro e tenta retomar a imagem de hibernação **antes** de montar o
+ext4 — um filesystem hibernado nunca é montado read-write pelo kernel
+novo. Tudo fail-soft e nomeado: sem espaço, sem ESP ou sem suporte do
+kernel/hardware, o boot segue normal e hibernar simplesmente não é
+anunciado na Surface. O modo Recovery nunca retoma.
+
+O rootfs host carrega `wg` + `wg-quick` (com bash e iptables, que o
+wg-quick exige) e o adaptador `ordax-resolvconf` para o DNS do túnel.
+Importar/ativar/desativar é pela Surface
+(`POST /__ordax/native/owner-wireguard`, ações `import|up|down`);
+hooks de script na config são recusados na importação.
 
 ## Secure Boot
 

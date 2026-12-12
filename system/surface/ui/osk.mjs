@@ -22,6 +22,13 @@ const SYMBOL_ROWS = [
   "`~",
 ];
 const SHIFTED_DIGITS = ")!@#$%^&*(";
+// Camada de acentos pt-BR: vogais acentuadas + ç/ü diretos, sem dead-key
+// (o dono digita com mouse; compor acento+letra seria dois cliques e um
+// estado invisível). Shift maiusculiza via toUpperCase (ç→Ç, á→Á, ü→Ü).
+const ACCENT_ROWS = [
+  "áéíóúâêô",
+  "ãõàüç",
+];
 
 export function isOskField(element) {
   if (!element || element.disabled || element.readOnly) return false;
@@ -31,11 +38,11 @@ export function isOskField(element) {
   return TEXT_TYPES.has(String(element.type || "text").toLowerCase());
 }
 
-export function oskRows({ shift = false, symbols = false } = {}) {
-  const base = symbols ? SYMBOL_ROWS : LETTER_ROWS;
+export function oskRows({ shift = false, symbols = false, accents = false } = {}) {
+  const base = accents ? ACCENT_ROWS : symbols ? SYMBOL_ROWS : LETTER_ROWS;
   return base.map((row) => [...row].map((key) => {
     if (!shift) return key;
-    if (/^[a-z]$/.test(key)) return key.toUpperCase();
+    if (/^[a-zçáéíóúâêôãõàü]$/.test(key)) return key.toUpperCase();
     const digit = "0123456789".indexOf(key);
     if (digit >= 0) return SHIFTED_DIGITS[digit];
     return key;
@@ -101,6 +108,14 @@ function placeCursor(field, position) {
   }
 }
 
+// Quanto rolar a página para o campo focado não ficar atrás do painel
+// (tela baixa: o painel fixo embaixo cobre o campo). 0 = já visível.
+// Margem de 8px entre o campo e o topo do painel.
+export function oskScrollDelta(fieldBottom, viewportHeight, panelHeight) {
+  const visibleBottom = viewportHeight - panelHeight - 8;
+  return fieldBottom > visibleBottom ? fieldBottom - visibleBottom : 0;
+}
+
 const STYLE = `
 .ordax-osk{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:2147483000;
  background:rgba(24,26,32,.96);border:1px solid rgba(255,255,255,.18);border-radius:14px;
@@ -115,6 +130,11 @@ const STYLE = `
 .ordax-osk button[data-osk-active="true"]{background:rgba(120,170,255,.55)}
 .ordax-osk .ordax-osk-wide{flex:1}
 .ordax-osk .ordax-osk-space{flex:4}
+@media (max-height:600px){
+ .ordax-osk{bottom:6px;padding:6px;gap:4px}
+ .ordax-osk-row{gap:4px}
+ .ordax-osk button{min-width:38px;height:36px;font-size:15px}
+}
 `;
 
 const installed = new WeakSet();
@@ -130,6 +150,7 @@ export function attachOnScreenKeyboard(documentObject) {
   let field = null;
   let shift = false;
   let symbols = false;
+  let accents = false;
   let panel = null;
 
   const close = () => {
@@ -151,7 +172,7 @@ export function attachOnScreenKeyboard(documentObject) {
       documentObject.body?.append(panel);
     }
     panel.replaceChildren();
-    for (const row of oskRows({ shift, symbols })) {
+    for (const row of oskRows({ shift, symbols, accents })) {
       const rowNode = documentObject.createElement("div");
       rowNode.className = "ordax-osk-row";
       for (const key of row) rowNode.append(keyButton(key, key));
@@ -161,6 +182,7 @@ export function attachOnScreenKeyboard(documentObject) {
     bottom.className = "ordax-osk-row";
     bottom.append(
       keyButton("⇧", "__shift", shift),
+      keyButton("áéç", "__accents", accents),
       keyButton(symbols ? "ABC" : "#@!", "__symbols", symbols),
       keyButton("Espaço", " ", false, "ordax-osk-space"),
       keyButton("⌫", "Backspace", false, "ordax-osk-wide"),
@@ -169,6 +191,19 @@ export function attachOnScreenKeyboard(documentObject) {
     );
     panel.append(bottom);
     panel.dataset.open = field ? "true" : "false";
+    ensureFieldVisible();
+  };
+
+  // Tela baixa: rola só o necessário para o campo sair de trás do painel.
+  // Nunca move o foco; sem layout mensurável (testes), não faz nada.
+  const ensureFieldVisible = () => {
+    const view = documentObject.defaultView;
+    if (!field || !panel || !view?.scrollBy) return;
+    const rect = field.getBoundingClientRect?.();
+    const panelHeight = panel.getBoundingClientRect?.().height ?? 0;
+    if (!rect || !panelHeight) return;
+    const delta = oskScrollDelta(rect.bottom, view.innerHeight ?? 0, panelHeight);
+    if (delta > 0) view.scrollBy(0, delta);
   };
 
   const keyButton = (label, key, active = false, className = "") => {
@@ -182,9 +217,12 @@ export function attachOnScreenKeyboard(documentObject) {
     button.addEventListener("click", () => {
       if (key === "__close") return close();
       if (key === "__shift") { shift = !shift; return render(); }
-      if (key === "__symbols") { symbols = !symbols; return render(); }
+      if (key === "__accents") { accents = !accents; symbols = false; return render(); }
+      if (key === "__symbols") { symbols = !symbols; accents = false; return render(); }
       if (field) applyOskKey(field, key);
-      if (shift && /^[A-Z]$/.test(key)) { shift = false; render(); }
+      if (shift && key.length === 1 && key !== key.toLowerCase()) {
+        shift = false; render();
+      }
     });
     return button;
   };

@@ -4,11 +4,13 @@
 from pathlib import Path
 import json
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = (ROOT / ".github" / "workflows" / "component-trust-toolkit.yml").read_text(
-    encoding="utf-8"
-)
+WORKFLOW = workflow_text("component-trust-toolkit")
 INITIALIZER = (
     ROOT
     / "tools"

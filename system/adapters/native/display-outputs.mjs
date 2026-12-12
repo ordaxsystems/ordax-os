@@ -52,6 +52,7 @@ export async function createNativeDisplayOutputs(windowRef = globalThis.window, 
     preview(outputId, modeId) { return request("POST", "preview", { outputId, modeId }); },
     confirm(previewId) { return request("POST", "confirm", { previewId }); },
     revert(previewId) { return request("POST", "revert", { previewId }); },
+    layout(mode) { return request("POST", "layout", { mode }); },
   };
   assertDisplayOutputsPort(port);
   // Linux still proves the provider at bootstrap. Windows has a real,

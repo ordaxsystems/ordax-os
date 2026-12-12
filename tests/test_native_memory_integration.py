@@ -1,5 +1,9 @@
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -8,7 +12,7 @@ COMPOSITION = ROOT / "system" / "composition" / "native" / "main.mjs"
 ACCOUNT_MEMORY_COMPOSITION = ROOT / "system" / "composition" / "native" / "account-memory.mjs"
 ACCOUNT_MEMORY_FOUNDATION = ROOT / "system" / "composition" / "native" / "account-memory-foundation.mjs"
 ACCOUNT_SYNC_COMPOSITION = ROOT / "system" / "composition" / "native" / "account-sync.mjs"
-WORKFLOW = ROOT / ".github" / "workflows" / "intelligence-foundation.yml"
+WORKFLOW = workflow_text("intelligence-foundation")
 INTELLIGENCE_CONTRACT = ROOT / "docs" / "contracts" / "intelligence.json"
 
 
@@ -124,7 +128,7 @@ class NativeMemoryIntegrationTests(unittest.TestCase):
         self.assertIn("spaceSelectionPort: spaceSelection", composition)
 
     def test_intelligence_workflow_covers_memory_owners_and_integration_regression(self):
-        workflow = WORKFLOW.read_text(encoding="utf-8")
+        workflow = WORKFLOW
 
         self.assertIn("'system/surface/runtime/native_host_server.py'", workflow)
         self.assertIn("'system/composition/native/account-memory.mjs'", workflow)

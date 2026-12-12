@@ -178,6 +178,14 @@ import { mountSystemTrayQuickPanels } from "../../surface/ui/system-tray-quick-p
 import { mountUpdateControls } from "../../surface/ui/update-controls.mjs";
 import { mountTerminalControls } from "../../surface/ui/terminal-controls.mjs";
 import { mountOwnerMediaControls } from "../../surface/ui/owner-media-controls.mjs";
+import {
+  ACCESSIBILITY_STORAGE_KEY,
+  applyAccessibilitySettings,
+  createAnnouncer,
+  loadAccessibilitySettings,
+  normalizeAccessibilitySettings,
+} from "../../surface/ui/accessibility-controls.mjs";
+import { attachTouchpadGestures } from "../../surface/ui/touchpad-gestures.mjs";
 
 async function optionalNativeProbe(label, factory) {
   try {
@@ -214,6 +222,44 @@ async function start() {
   if (!root) {
     throw new Error("OrdaX composition root is missing #ordax-root");
   }
+  // Owner accessibility applies from first paint: persisted zoom/contrast/
+  // motion, one screen-reader announcer, touchpad gestures (pinch = zoom,
+  // 3-finger swipe = switch window, up = launcher). Fail-soft, no gate.
+  let accessibilitySettings = loadAccessibilitySettings(window.localStorage);
+  applyAccessibilitySettings(document.documentElement, accessibilitySettings);
+  const announcer = createAnnouncer(document, root);
+  const updateAccessibilityZoom = (delta) => {
+    accessibilitySettings = normalizeAccessibilitySettings({
+      ...accessibilitySettings, zoom: accessibilitySettings.zoom + delta,
+    });
+    applyAccessibilitySettings(document.documentElement, accessibilitySettings);
+    try {
+      window.localStorage?.setItem(ACCESSIBILITY_STORAGE_KEY, JSON.stringify(accessibilitySettings));
+    } catch { /* fail-soft */ }
+    if (accessibilitySettings.announce) {
+      announcer.announce(`Zoom ${Math.round(accessibilitySettings.zoom * 100)}%`);
+    }
+  };
+  const gestures = attachTouchpadGestures(root, {
+    onGesture(gesture) {
+      if (gesture.type === "pinch") {
+        updateAccessibilityZoom(gesture.direction === "out" ? 0.1 : -0.1);
+        return;
+      }
+      if (gesture.type !== "swipe") return;
+      if (gesture.direction === "up" || gesture.direction === "down") {
+        root.querySelector("[data-launcher-toggle]")?.click?.();
+        return;
+      }
+      const buttons = [...root.querySelectorAll("[data-open-window]")];
+      if (buttons.length < 2) return;
+      const active = buttons.findIndex((button) => button.dataset.active === "true");
+      const step = gesture.direction === "right" ? 1 : -1;
+      const next = buttons[(Math.max(active, 0) + step + buttons.length) % buttons.length];
+      next?.click?.();
+    },
+  });
+  void gestures;
   workspaceComponentBootstrap = createNativeWorkspacePendingBootstrap();
   assistantPendingBootstrap = createNativeIntelligenceClientPendingBootstrap();
 
@@ -1243,6 +1289,7 @@ async function start() {
       }),
     );
   }
+  const ownerSystemPorts = createOwnerSystemPorts(window);
   let settingsOverviewControls;
   try {
     settingsOverviewControls = mountSettingsOverviewControls(
@@ -1260,6 +1307,7 @@ async function start() {
       productConnector,
       displayOutputs,
       audioOutputs,
+      ownerSystemPorts,
     );
   } catch (error) {
     reportClientDiagnostic("settings-network-management", error);
@@ -1278,6 +1326,7 @@ async function start() {
       productConnector,
       null,
       audioOutputs,
+      ownerSystemPorts,
     );
   }
   // Store is optional: its asynchronous verified projection must not prevent
@@ -1300,7 +1349,6 @@ async function start() {
   );
   // Owner terminal inside the System window extension slot, mounted when
   // the window first renders (slot is created by the shell on open).
-  const ownerSystemPorts = createOwnerSystemPorts(window);
   let terminalControls = null;
   const mountTerminalWhenReady = () => {
     const slot = root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');

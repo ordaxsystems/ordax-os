@@ -4,10 +4,14 @@
 from pathlib import Path
 import json
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 SQL = ROOT / "tests" / "sql" / "test_network_group_create_v2_prototype.sql"
-WORKFLOW = ROOT / ".github" / "workflows" / "network-multitenant-proof.yml"
+WORKFLOW = workflow_text("network-multitenant-proof")
 CONTRACT = ROOT / "docs" / "contracts" / "network-mutation-outcome-v2.json"
 
 
@@ -15,7 +19,7 @@ class NetworkGroupCreateV2ProofContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sql = SQL.read_text(encoding="utf-8").lower()
-        cls.workflow = WORKFLOW.read_text(encoding="utf-8").lower()
+        cls.workflow = WORKFLOW.lower()
         cls.contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
 
     def test_contract_requires_owner_space_scoped_idempotency(self):

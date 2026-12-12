@@ -2,6 +2,10 @@ import json
 import subprocess
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = json.loads((ROOT / "bootstrap/initramfs/source.json").read_text(encoding="utf-8"))
@@ -19,7 +23,7 @@ BOOT_STATUS_HELPER = (ROOT / "bootstrap/initramfs/boot_status.sh").read_text(enc
 STABLE_INIT = (ROOT / "bootstrap/stable-base/ordax-stable-init").read_text(encoding="utf-8")
 GROWTH_PROOF = (ROOT / "bootstrap/initramfs/prove_ext4_growth.sh").read_text(encoding="utf-8")
 STATE_IMAGE_GROWTH_PROOF = (ROOT / "bootstrap/initramfs/prove_state_image_growth.sh").read_text(encoding="utf-8")
-INITRAMFS_WORKFLOW = (ROOT / ".github/workflows/initramfs-candidate.yml").read_text(encoding="utf-8")
+INITRAMFS_WORKFLOW = workflow_text("initramfs-candidate")
 
 
 class InitramfsSourceContractTests(unittest.TestCase):

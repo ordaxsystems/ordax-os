@@ -3,6 +3,10 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "verify" / "repository_namespace_transfer_preflight.py"
@@ -300,7 +304,7 @@ class RepositoryNamespaceTransferPreflightTests(unittest.TestCase):
         self.assertEqual(counted["historical_count"], 1)
 
     def test_rename_workflow_gates_stay_live_only_for_exact_repo_and_ssot(self):
-        workflow = (ROOT / ".github/workflows/repository-namespace-transfer-preflight.yml").read_text(encoding="utf-8")
+        workflow = workflow_text("repository-namespace-transfer-preflight")
         allowed = "github.repository == 'ordaxsystems/ordax-os'"
         self.assertEqual(workflow.count(allowed), 3)
         self.assertIn("python3 tools/verify/repository_namespace_transfer_preflight.py --require-cutover", workflow)

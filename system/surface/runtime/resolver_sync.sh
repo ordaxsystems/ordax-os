@@ -19,6 +19,17 @@ case "$host_resolver" in /*) ;; *) exit 2 ;; esac
     exit 1
 }
 
+# Owner custom DNS wins over DHCP sync: a destination resolv.conf carrying
+# the owner marker (owner_network_extras.DNS_MARKER) is never overwritten;
+# restoring DHCP from the owner surface removes the marker and re-enables
+# this sync. Exit 0: keeping custom DNS is success, not a sync failure.
+if [ -f "$runtime_root/etc/resolv.conf" ] && grep -qxF \
+    '# Managed by OrdaX owner DNS (custom). Restore DHCP to undo.' \
+    "$runtime_root/etc/resolv.conf" 2>/dev/null; then
+    printf 'ordax-resolver: owner custom DNS present, DHCP sync skipped\n' >>"$log_path"
+    exit 0
+fi
+
 temporary=$(mktemp "$runtime_root/etc/.resolv.conf.ordax.XXXXXX") || exit 1
 trap 'rm -f "$temporary"' EXIT HUP INT TERM
 

@@ -92,11 +92,40 @@ class NtpSanityTest(unittest.TestCase):
         self.assertIn("rejected-absurd-step", result)
         self.assertIn("rc=1 epoch=1797050000", result)
 
-    def test_big_jump_from_plausible_clock_rejected(self):
-        # Inside the window but >366 days from a plausible clock.
+    def test_years_wrong_plausible_clock_heals(self):
+        # RTC plausible but >1 year wrong must not be a permanent barrier:
+        # jumps up to 5 years from a plausible clock are accepted.
         result = self.run_sync(1797050000, 1797050000 + 400 * 86400)
+        self.assertIn(f"rc=0 epoch={1797050000 + 400 * 86400}", result)
+        result = self.run_sync(1797050000, 1797050000 - 3 * 365 * 86400)
+        self.assertIn(f"rc=0 epoch={1797050000 - 3 * 365 * 86400}", result)
+
+    def test_absurd_jump_from_plausible_clock_rejected(self):
+        # More than 5 years from a plausible clock is still absurd.
+        result = self.run_sync(1797050000, 1797050000 + 6 * 365 * 86400)
         self.assertIn("rejected-absurd-step", result)
         self.assertIn("rc=1 epoch=1797050000", result)
+        result = self.run_sync(1797050000, 1797050000 - 6 * 365 * 86400)
+        self.assertIn("rejected-absurd-step", result)
+        self.assertIn("rc=1 epoch=1797050000", result)
+
+    def test_window_moves_no_fixed_expiry(self):
+        # 2040 was outside the old fixed 2024-2035 window; the relative
+        # window accepts it from a nearby plausible clock and from a
+        # dead RTC alike.
+        result = self.run_sync(2145916800, 2208988800)  # 2038 -> 2040
+        self.assertIn("rc=0 epoch=2208988800", result)
+        result = self.run_sync(1420070400, 2208988800)  # dead RTC -> 2040
+        self.assertIn("rc=0 epoch=2208988800", result)
+
+    def test_absurd_future_clock_steps_back_to_plausible(self):
+        result = self.run_sync(4102444800, 1797050000)  # 2100 -> 2026
+        self.assertIn("rc=0 epoch=1797050000", result)
+
+    def test_pre_2020_step_rejected(self):
+        result = self.run_sync(1420070400, 1546300800)  # 2015 -> 2019
+        self.assertIn("rejected-absurd-step", result)
+        self.assertIn("rc=1 epoch=1420070400", result)
 
 
 if __name__ == "__main__":

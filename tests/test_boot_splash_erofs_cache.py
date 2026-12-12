@@ -23,14 +23,27 @@ class SplashSourceTests(unittest.TestCase):
         self.assertNotIn("ttyS0", splash_body)
         self.assertIn("OrdaX", splash_body)
 
-    def test_init_splash_stages_are_pt_br(self):
-        for stage in (
+    def test_init_splash_stages_follow_state_locale(self):
+        for stage in ("finding", "preparing", "graphics", "desktop"):
+            self.assertIn(f"splash_stage {stage}", INIT)
+        # Locale comes from persisted state, whitelisted, pt-BR fallback.
+        self.assertIn("/state/ordax/native-state/preferences.json", INIT)
+        self.assertIn("/ordax/state/ordax/native-state/preferences.json", INIT)
+        self.assertIn("regional.locale", INIT)
+        for text in (
             "Procurando o sistema no pendrive...",
             "Preparando o sistema...",
             "Verificando o ambiente gráfico...",
             "Abrindo a área de trabalho...",
+            "Looking for the system on the USB drive...",
+            "Preparing the system...",
+            "Checking the graphics environment...",
+            "Opening the desktop...",
+            "Buscando el sistema en la memoria USB...",
+            "System auf dem USB-Stick wird gesucht...",
+            "Recherche du système sur la clé USB...",
         ):
-            self.assertIn(f'splash "{stage}"', INIT)
+            self.assertIn(f'splash "{text}"', INIT)
 
     def test_recovery_and_markers_stay_verbose(self):
         self.assertIn('say "ordax-initramfs: $reason; opening read-only recovery"', INIT)
@@ -66,7 +79,7 @@ class ErofsVerifyCacheSourceTests(unittest.TestCase):
 
 
 class OrdaxRunSplashBehaviorTests(unittest.TestCase):
-    def _run(self, cmdline: str):
+    def _run(self, cmdline: str, preferences: str = ""):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -89,6 +102,12 @@ class OrdaxRunSplashBehaviorTests(unittest.TestCase):
         cmdline_file.write_text(cmdline + "\n", encoding="utf-8")
         splash_tty = root / "tty0"
         splash_tty.write_text("", encoding="utf-8")
+        if preferences:
+            native_state = root / "state" / "native-state"
+            native_state.mkdir(parents=True)
+            (native_state / "preferences.json").write_text(
+                preferences, encoding="utf-8"
+            )
         env = dict(os.environ)
         env.update(
             ORDAX_WORKTREE=str(worktree),
@@ -111,6 +130,23 @@ class OrdaxRunSplashBehaviorTests(unittest.TestCase):
         self.assertNotIn("starting Owner/Development runtime", result.stdout)
         self.assertNotIn("live status follows", result.stdout)
         self.assertIn("runtime-up", result.stdout)
+
+    def test_quiet_boot_splash_uses_state_locale(self):
+        result, splash = self._run(
+            "console=tty0 quiet",
+            preferences='{"regional.locale":"en-US"}',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Opening the desktop...", splash)
+        self.assertNotIn("Abrindo a área de trabalho...", splash)
+
+    def test_quiet_boot_splash_unknown_locale_falls_back_pt_br(self):
+        result, splash = self._run(
+            "console=tty0 quiet",
+            preferences='{"regional.locale":"xx-YY"}',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Abrindo a área de trabalho...", splash)
 
     def test_recovery_boot_stays_verbose_without_splash(self):
         result, splash = self._run("console=tty0 loglevel=7 ordax.mode=recovery")

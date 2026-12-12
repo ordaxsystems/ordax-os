@@ -242,6 +242,12 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       shareStop: () => ownerJson(windowRef, "/__ordax/native/owner-media", { action: "share-stop" }),
       appUpdates: () => ownerJson(windowRef, "/__ordax/native/owner-media", { action: "app-updates" }),
     }),
+    bluetooth: Object.freeze({
+      read: () => ownerJson(windowRef, "/__ordax/native/bluetooth"),
+      scan: () => ownerJson(windowRef, "/__ordax/native/bluetooth", { action: "scan" }),
+      act: (action, address) => ownerJson(windowRef, "/__ordax/native/bluetooth", { action, address }),
+    }),
+    captivePortal: () => ownerJson(windowRef, "/__ordax/native/captive-portal"),
     localApps: Object.freeze({
       list: () => ownerJson(windowRef, "/__ordax/native/store-local-apps"),
       uninstall: (appId) => ownerJson(windowRef, "/__ordax/native/store-local-uninstall", { appId }),

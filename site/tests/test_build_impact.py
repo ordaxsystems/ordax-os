@@ -5,6 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_impact
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+from area_workflow import workflow_text
 
 
 class SiteVercelImpactTests(unittest.TestCase):
@@ -103,7 +105,7 @@ class SiteVercelImpactTests(unittest.TestCase):
 
 
     def test_ci_path_filters_match_deploy_source_owners(self):
-        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/public-site-candidate.yml").read_text(encoding="utf-8")
+        workflow = workflow_text("public-site-candidate")
         expected = (
             "api/account-proxy.mjs",
             "api/oauth-consent.mjs",
@@ -130,9 +132,10 @@ class SiteVercelImpactTests(unittest.TestCase):
         )
         for path in expected:
             with self.subTest(path=path):
-                self.assertEqual(workflow.splitlines().count('      - "' + path + '"'), 2)
-        self.assertNotIn('"api/**"', workflow)
-        self.assertNotIn('"infra/supabase/functions/**"', workflow)
+                # Both split areas carry the path in push and PR filters.
+                self.assertEqual(workflow.splitlines().count("      - '" + path + "'"), 4)
+        self.assertNotIn("'api/**'", workflow)
+        self.assertNotIn("'infra/supabase/functions/**'", workflow)
 
 if __name__ == "__main__":
     unittest.main()

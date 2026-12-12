@@ -1,0 +1,115 @@
+#!/bin/sh
+# ordax-resolvconf: the resolvconf interface wg-quick calls, owned by
+# OrdaX instead of openresolv. The host resolver is /run/resolv.conf
+# (etc/resolv.conf symlinks to it) and DHCP writes it directly, so a
+# second DNS manager must not replace the symlink or fight the lease:
+# this adapter snapshots the current resolver once, publishes the
+# tunnel DNS atomically, and restores the snapshot on delete.
+#
+# Supported (exactly what wg-quick linux.bash invokes):
+#   resolvconf -a <iface> -m 0 -x   < nameserver/search lines on stdin
+#   resolvconf -d <iface> -f
+#   resolvconf -l <iface>
+# Anything else is a named refusal. State lives in
+# /run/ordax-resolvconf (tmpfs: a reboot drops tunnel DNS with the
+# tunnel). ORDAX_RESOLVCONF_ROOT overrides the root for tests.
+set -eu
+umask 077
+
+ROOT=${ORDAX_RESOLVCONF_ROOT:-}
+STATE_DIR=$ROOT/run/ordax-resolvconf
+RESOLVER=$ROOT/run/resolv.conf
+BACKUP=$STATE_DIR/dhcp-backup
+
+fail() {
+    echo "ordax-resolvconf: $*" >&2
+    exit 1
+}
+
+valid_iface() {
+    case "$1" in
+        ''|*[!A-Za-z0-9_=+.-]*|.*|*..*) return 1 ;;
+    esac
+    [ "${#1}" -le 15 ]
+}
+
+publish() {
+    # $1 = file whose bytes become the resolver, atomically.
+    temporary=$RESOLVER.tmp.$$
+    rm -f "$temporary"
+    cat "$1" >"$temporary" || { rm -f "$temporary"; return 1; }
+    chmod 0644 "$temporary"
+    mv -f "$temporary" "$RESOLVER"
+}
+
+action=${1:-}
+iface=${2:-}
+valid_iface "$iface" || fail "invalid interface name"
+mkdir -p "$STATE_DIR"
+chmod 700 "$STATE_DIR" 2>/dev/null || true
+entry=$STATE_DIR/$iface
+
+case "$action" in
+    -a)
+        # Read and validate stdin: only nameserver/search/domain lines
+        # with bounded tokens ever reach the resolver file.
+        temporary=$entry.tmp.$$
+        rm -f "$temporary"
+        : >"$temporary"
+        lines=0
+        while IFS= read -r line || [ -n "$line" ]; do
+            set -- $line
+            case "${1:-}" in
+                nameserver)
+                    [ $# -eq 2 ] || { rm -f "$temporary"; fail "invalid nameserver line"; }
+                    case "$2" in
+                        *[!0-9A-Fa-f:.%]*) rm -f "$temporary"; fail "invalid nameserver address" ;;
+                    esac
+                    ;;
+                search|domain)
+                    [ $# -ge 2 ] || { rm -f "$temporary"; fail "invalid $1 line"; }
+                    for token in "$@"; do
+                        case "$token" in
+                            *[!A-Za-z0-9._-]*) rm -f "$temporary"; fail "invalid $1 token" ;;
+                        esac
+                    done
+                    ;;
+                '') continue ;;
+                *) rm -f "$temporary"; fail "unsupported resolver line: $1" ;;
+            esac
+            printf '%s\n' "$line" >>"$temporary"
+            lines=$((lines + 1))
+            [ "$lines" -le 16 ] || { rm -f "$temporary"; fail "too many resolver lines"; }
+        done
+        [ "$lines" -ge 1 ] || { rm -f "$temporary"; fail "empty resolver update"; }
+        # Snapshot the pre-tunnel resolver exactly once: a second
+        # tunnel (or a re-add) never overwrites the DHCP original.
+        if [ ! -f "$BACKUP" ] && [ -f "$RESOLVER" ]; then
+            cp "$RESOLVER" "$BACKUP.tmp.$$" && mv -f "$BACKUP.tmp.$$" "$BACKUP" ||
+                { rm -f "$temporary" "$BACKUP.tmp.$$"; fail "cannot snapshot current resolver"; }
+        fi
+        mv -f "$temporary" "$entry"
+        publish "$entry" || fail "cannot publish tunnel DNS"
+        ;;
+    -d)
+        rm -f "$entry"
+        # Restore the snapshot only when no tunnel entry remains.
+        remaining=0
+        for other in "$STATE_DIR"/*; do
+            [ -f "$other" ] || continue
+            [ "$other" = "$BACKUP" ] && continue
+            remaining=1
+        done
+        if [ "$remaining" -eq 0 ] && [ -f "$BACKUP" ]; then
+            publish "$BACKUP" || fail "cannot restore DHCP DNS"
+            rm -f "$BACKUP"
+        fi
+        ;;
+    -l)
+        [ -f "$entry" ] && cat "$entry"
+        ;;
+    *)
+        fail "unsupported action: ${action:-none} (only -a/-d/-l for wg-quick)"
+        ;;
+esac
+exit 0

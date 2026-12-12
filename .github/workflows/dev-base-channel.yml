@@ -29,6 +29,11 @@ on:
       - 'docs/contracts/owner-usb-dev-image.json'
       - 'tools/owner-usb-dev-image/**'
       - 'tests/test_owner_usb_dev_image.py'
+      - 'tests/test_prove_boot_markers.py'
+      - 'tests/test_owner_diagnose_receipts.py'
+      - 'tests/test_init_panic_rescue.py'
+      - 'bootstrap/dev-base/ordax-dev-init'
+      - 'bootstrap/dev-base/ordax-diagnose'
       - 'docs/USB-DEV-IMAGE.md'
       - '.github/workflows/dev-base-channel.yml'
   pull_request:
@@ -58,6 +63,11 @@ on:
       - 'docs/contracts/owner-usb-dev-image.json'
       - 'tools/owner-usb-dev-image/**'
       - 'tests/test_owner_usb_dev_image.py'
+      - 'tests/test_prove_boot_markers.py'
+      - 'tests/test_owner_diagnose_receipts.py'
+      - 'tests/test_init_panic_rescue.py'
+      - 'bootstrap/dev-base/ordax-dev-init'
+      - 'bootstrap/dev-base/ordax-diagnose'
       - 'docs/USB-DEV-IMAGE.md'
       - '.github/workflows/dev-base-channel.yml'
   workflow_dispatch:
@@ -117,6 +127,8 @@ jobs:
           # The runner image ships an unused Microsoft apt repo; its 403 breaks apt-get update.
           sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           for attempt in 1 2 3; do
+            # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
             if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends busybox-static; then break; fi
             [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
           done
@@ -359,6 +371,8 @@ jobs:
           # The runner image ships an unused Microsoft apt repo; its 403 breaks apt-get update.
           sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           for attempt in 1 2 3; do
+            # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
             if sudo apt-get update && sudo apt-get install -y --no-install-recommends \
               gcc-13 make bc perl bison flex openssl libssl-dev libelf-dev \
               dwarves kmod xz-utils pkg-config binutils bzip2 ccache \
@@ -662,6 +676,8 @@ jobs:
           # The runner image ships an unused Microsoft apt repo; its 403 breaks apt-get update.
           sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           for attempt in 1 2 3; do
+            # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
             if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends \
               build-essential ccache erofs-utils; then break; fi
             [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
@@ -829,6 +845,8 @@ jobs:
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    outputs:
+      qemu_boot_status: ${{ steps.qemu-gate.outputs.status }}
     concurrency:
       group: ordax-owner-usb-dev-image-${{ github.sha }}
       cancel-in-progress: false
@@ -852,6 +870,8 @@ jobs:
           # The runner image ships an unused Microsoft apt repo; its 403 breaks apt-get update.
           sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           for attempt in 1 2 3; do
+            # Ubuntu-archive packages only: a third-party runner repo (Microsoft 403, run 48950016573) must not gate apt-get update.
+            sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
             if sudo apt-get update && sudo apt-get install -y --no-install-recommends \
               binutils bc bison bzip2 cmake curl dosfstools dwarves e2fsprogs \
               exfat-fuse exfatprogs file flex gcc-13 g++ gdisk git gperf \
@@ -910,6 +930,9 @@ jobs:
           python3 bootstrap/initramfs/build.py check
           python3 -m unittest -v \
             tests.test_owner_usb_dev_image \
+            tests.test_prove_boot_markers \
+            tests.test_owner_diagnose_receipts \
+            tests.test_init_panic_rescue \
             tests.test_initramfs_source_contract \
             tests.test_portable_component_cache
 
@@ -932,9 +955,13 @@ jobs:
             --receipt "$work/image/ordax-owner-usb-dev.receipt.json" \
             --source-commit "$GITHUB_SHA"
 
-      # Advisory only: a missing readiness marker must never discard a
-      # built, hash-verified image. The proof result rides in the artifact.
-      - name: Prove disposable USB UEFI boot through OVMF (advisory)
+      # Required proof, deferred verdict: continue-on-error only so the
+      # image + diagnostics upload below always runs for diagnosis.
+      # The gate step after the uploads fails this job whenever an
+      # image was assembled but boot was not proven in QEMU; a red run
+      # is never a flashable candidate. Advisory subsystem markers
+      # (network/clock/git/MCP) stay classified, never fake-green.
+      - name: Prove disposable USB UEFI boot through OVMF (required)
         id: qemu-proof
         continue-on-error: true
         run: |
@@ -946,10 +973,25 @@ jobs:
             --source-commit "$GITHUB_SHA" \
             --out "$work/image/owner-usb-dev-qemu-boot-proof.json"
 
-      - name: Upload Owner USB Dev image
-        # always(): upload whenever the verified image exists, even if
-        # the advisory QEMU proof failed. if-no-files-found stays error.
+      - name: Detect assembled Owner USB Dev image
+        id: owner-image
         if: always()
+        run: |
+          work="$RUNNER_TEMP/owner-usb-dev"
+          if [ -s "$work/image/ordax-owner-usb-dev.img" ] && [ -s "$work/image/ordax-owner-usb-dev.receipt.json" ]; then
+            echo 'present=true' >> "$GITHUB_OUTPUT"
+            echo 'OWNER_USB_IMAGE_PRESENT=true'
+          else
+            echo 'present=false' >> "$GITHUB_OUTPUT"
+            echo 'OWNER_USB_IMAGE_PRESENT=false'
+          fi
+
+      - name: Upload Owner USB Dev image
+        # Upload whenever the verified image exists, even if the QEMU
+        # proof failed (diagnosis keeps the bytes; the gate below
+        # still fails the run). No image = nothing to upload, and the
+        # earlier step that failed keeps owning the red run.
+        if: always() && steps.owner-image.outputs.present == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ordax-owner-usb-dev-${{ github.sha }}
@@ -964,7 +1006,7 @@ jobs:
           retention-days: 30
 
       - name: Upload failed Owner USB Dev diagnostics
-        if: ${{ always() && steps.qemu-proof.outcome == 'failure' }}
+        if: ${{ always() && steps.owner-image.outputs.present == 'true' && steps.qemu-proof.outcome == 'failure' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ordax-owner-usb-dev-diagnostics-${{ github.sha }}
@@ -975,6 +1017,30 @@ jobs:
             ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.receipt.json
           if-no-files-found: ignore
           retention-days: 7
+
+      # Publish the structured verdict (markers + measured boot timing)
+      # to the run summary and fail the job if an assembled image was
+      # not proven to boot. Without an image this is a named skip:
+      # dispatch/superseded/build-failure runs keep their real verdict.
+      - name: Gate on QEMU boot proof and publish result
+        id: qemu-gate
+        if: always()
+        run: |
+          work="$RUNNER_TEMP/owner-usb-dev"
+          set +e
+          python3 tools/owner-usb-dev-image/prove_boot.py gate \
+            --image "$work/image/ordax-owner-usb-dev.img" \
+            --proof "$work/image/owner-usb-dev-qemu-boot-proof.json" \
+            --summary-out "$GITHUB_STEP_SUMMARY"
+          gate_rc=$?
+          set -e
+          if [ "$gate_rc" -eq 0 ]; then
+            echo 'status=pass-or-skipped-no-image' >> "$GITHUB_OUTPUT"
+          else
+            echo 'status=fail' >> "$GITHUB_OUTPUT"
+            echo '::error::Owner USB Dev image assembled but QEMU boot not proven; do not flash this run.'
+          fi
+          exit "$gate_rc"
 
   owner-usb-dev-contract:
     if: github.event_name == 'pull_request'
@@ -1004,5 +1070,8 @@ jobs:
           python3 -m py_compile tools/owner-usb-dev-image/build.py tools/owner-usb-dev-image/prove_boot.py
           python3 -m unittest -v \
             tests.test_owner_usb_dev_image \
+            tests.test_prove_boot_markers \
+            tests.test_owner_diagnose_receipts \
+            tests.test_init_panic_rescue \
             tests.test_initramfs_source_contract \
             tests.test_portable_component_cache

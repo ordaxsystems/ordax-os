@@ -126,6 +126,33 @@ from owner_media_share import (
     media_inventory,
 )
 from system_clipboard import SystemClipboardError, WaylandSystemClipboard
+from bluetooth_devices import BluetoothError, BluetoothProvider
+from captive_portal import probe_captive_portal
+from owner_power import (
+    power_capabilities,
+    request_hibernate as owner_request_hibernate,
+)
+from owner_disk import clean_caches as owner_clean_caches
+from owner_disk import disk_usage as owner_disk_usage
+from owner_network_extras import (
+    activate_wireguard,
+    deactivate_wireguard,
+    dns_status as owner_dns_status,
+    import_wireguard_config,
+    list_wireguard_configs,
+    restore_dhcp_dns,
+    set_custom_dns,
+    validate_wireguard_config,
+    wireguard_status,
+)
+from owner_local_accounts import (
+    OwnerLocalAccountError,
+    create_account as owner_create_account,
+    list_accounts as owner_list_accounts,
+    remove_account as owner_remove_account,
+    switch_account as owner_switch_account,
+)
+from owner_notifications import OwnerNotificationError, OwnerNotificationStore
 
 SESSION_PATH = "/__ordax/native/session"
 POWER_PATH = "/__ordax/native/power"
@@ -213,6 +240,14 @@ OWNER_DEVICES_PATH = "/__ordax/native/owner-devices"
 OWNER_PRINTER_PATH = "/__ordax/native/owner-printer"
 OWNER_INSTALLER_PLAN_PATH = "/__ordax/native/owner-installer-plan"
 OWNER_MEDIA_PATH = "/__ordax/native/owner-media"
+BLUETOOTH_PATH = "/__ordax/native/bluetooth"
+CAPTIVE_PORTAL_PATH = "/__ordax/native/captive-portal"
+POWER_CAPABILITIES_PATH = "/__ordax/native/power-capabilities"
+OWNER_DISK_PATH = "/__ordax/native/owner-disk"
+OWNER_DNS_PATH = "/__ordax/native/owner-dns"
+OWNER_WIREGUARD_PATH = "/__ordax/native/owner-wireguard"
+OWNER_LOCAL_ACCOUNTS_PATH = "/__ordax/native/owner-local-accounts"
+OWNER_NOTIFICATIONS_PATH = "/__ordax/native/owner-notifications"
 # Owner subject derives from the seeded stick key hash, never the raw key.
 # Host-side path first, then the same file seen from the runtime chroot.
 OWNER_MCP_KEY_FILES = ("/state/ordax/mcp/key", "/ordax/state/ordax/mcp/key")
@@ -570,6 +605,163 @@ def _owner_media_action(server, payload) -> dict:
         apps = list_local_apps(server.component_slot_root)["apps"]
         return check_app_updates(apps)
     raise OwnerMediaError("owner-media-action-invalid", 400)
+
+
+def _owner_power_paths(server) -> dict:
+    paths = getattr(server, "owner_power_paths", None)
+    return dict(paths) if isinstance(paths, dict) else {}
+
+
+def _owner_resolv_conf(server) -> str:
+    return getattr(server, "owner_resolv_conf", "/etc/resolv.conf")
+
+
+def _owner_wireguard_dir(server) -> Path:
+    configured = getattr(server, "owner_wireguard_dir", None)
+    if configured:
+        return Path(configured)
+    return _owner_state_root(server) / "ordax" / "wireguard"
+
+
+def _owner_local_accounts_file(server) -> Path:
+    configured = getattr(server, "owner_local_accounts_path", None)
+    if configured:
+        return Path(configured)
+    return _owner_state_root(server) / "ordax" / "local-accounts.json"
+
+
+def _owner_notifications_store(server) -> OwnerNotificationStore:
+    configured = getattr(server, "owner_notifications_path", None)
+    if configured:
+        return OwnerNotificationStore(configured)
+    return OwnerNotificationStore(
+        _owner_state_root(server) / "ordax" / "notifications.json"
+    )
+
+
+def _owner_disk_action(server, payload) -> tuple[int, dict]:
+    if not isinstance(payload, dict) or payload.get("action") not in {
+        "clean", "clean-caches",
+    }:
+        return 400, {"ok": False, "reason": "owner-disk-action-invalid"}
+    dry_run = payload.get("dryRun", False)
+    if not isinstance(dry_run, bool):
+        return 400, {"ok": False, "reason": "owner-disk-dry-run-invalid"}
+    kwargs: dict = {"dry_run": dry_run}
+    # Module validates bounds/names and refuses unknown cache dirs; the
+    # host only forwards owner-supplied limits, never arbitrary paths.
+    for key, name in (("maxBytes", "max_bytes"), ("maxFiles", "max_files"),
+                      ("minAgeSeconds", "min_age_seconds"), ("only", "only")):
+        if key in payload:
+            kwargs[name] = payload[key]
+    result = owner_clean_caches(_owner_state_root(server), **kwargs)
+    return (200 if result.get("ok") else 422), result
+
+
+def _owner_dns_action(server, payload) -> tuple[int, dict]:
+    if not isinstance(payload, dict):
+        return 400, {"ok": False, "reason": "owner-dns-request-invalid"}
+    action = payload.get("action")
+    if action == "set":
+        result = set_custom_dns(payload.get("servers"), _owner_resolv_conf(server))
+    elif action in {"restore", "restore-dhcp"}:
+        result = restore_dhcp_dns(_owner_resolv_conf(server))
+    else:
+        return 400, {"ok": False, "reason": "owner-dns-action-invalid"}
+    return (200 if result.get("ok") else 422), result
+
+
+def _owner_wireguard_status(server) -> dict:
+    dest = _owner_wireguard_dir(server)
+    status = wireguard_status(dest)
+    # Full key-free config summaries, not just name/valid.
+    status["configs"] = list_wireguard_configs(dest)["configs"]
+    return status
+
+
+def _owner_wireguard_action(server, payload) -> tuple[int, dict]:
+    if not isinstance(payload, dict):
+        return 400, {"ok": False, "reason": "owner-wireguard-request-invalid"}
+    action = payload.get("action")
+    if action == "import":
+        overwrite = payload.get("overwrite", False)
+        if not isinstance(overwrite, bool):
+            return 400, {"ok": False, "reason": "owner-wireguard-overwrite-invalid"}
+        result = import_wireguard_config(
+            _owner_wireguard_dir(server),
+            config_text=payload.get("configText"),
+            name=payload.get("name"),
+            overwrite=overwrite,
+        )
+    elif action == "validate":
+        result = validate_wireguard_config(payload.get("configText"))
+    elif action in {"up", "activate", "connect"}:
+        result = activate_wireguard(
+            _owner_wireguard_dir(server), payload.get("name")
+        )
+    elif action in {"down", "deactivate", "disconnect"}:
+        result = deactivate_wireguard(
+            _owner_wireguard_dir(server), payload.get("name")
+        )
+    elif action in {"list", "status"}:
+        return 200, _owner_wireguard_status(server)
+    else:
+        return 400, {"ok": False, "reason": "owner-wireguard-action-invalid"}
+    return (200 if result.get("ok") else 422), result
+
+
+def _owner_local_accounts_action(server, payload) -> tuple[int, dict]:
+    if not isinstance(payload, dict):
+        raise OwnerLocalAccountError("owner-local-accounts-request-invalid", 400)
+    path = _owner_local_accounts_file(server)
+    action = payload.get("action")
+    if action == "create":
+        account = owner_create_account(
+            path, payload.get("displayName"), payload.get("pin"),
+            principal_pin=payload.get("principalPin"),
+        )
+        return 200, {"ok": True, "account": account,
+                     **owner_list_accounts(path)}
+    if action == "switch":
+        account = owner_switch_account(
+            path, payload.get("accountId"), payload.get("pin"))
+        return 200, {"ok": True, "account": account,
+                     **owner_list_accounts(path)}
+    if action == "remove":
+        account = owner_remove_account(
+            path, payload.get("accountId"), payload.get("pin"))
+        return 200, {"ok": True, "removed": account,
+                     **owner_list_accounts(path)}
+    raise OwnerLocalAccountError("owner-local-accounts-action-invalid", 400)
+
+
+def _owner_notifications_action(server, payload) -> tuple[int, dict]:
+    if not isinstance(payload, dict):
+        raise OwnerNotificationError("owner-notifications-request-invalid", 400)
+    store = _owner_notifications_store(server)
+    action = payload.get("action")
+    if action == "post":
+        entry = store.post(
+            payload.get("title"), payload.get("message"),
+            source_id=payload.get("sourceId") or "system",
+            level=payload.get("level") or "info",
+            destination=payload.get("destination"),
+        )
+        result = {"ok": True, "entry": entry}
+    elif action == "dismiss":
+        result = {"ok": True, "dismissed": store.dismiss(payload.get("id"))}
+    elif action == "clear":
+        result = {"ok": True, "removed": store.clear()}
+    elif action == "mark-read":
+        result = {"ok": True, "changed": store.mark_read(payload.get("id"))}
+    elif action == "mark-all-read":
+        result = {"ok": True, "changed": store.mark_all_read()}
+    elif action == "clear-read":
+        result = {"ok": True, "removed": store.clear_read()}
+    else:
+        raise OwnerNotificationError("owner-notifications-action-invalid", 400)
+    result["snapshot"] = store.snapshot()
+    return 200, result
 
 
 def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> dict:
@@ -952,6 +1144,24 @@ def start_suspend_thread(network_paths: dict[str, str] | None = None) -> None:
             )
 
     threading.Thread(target=run, name="ordax-suspend", daemon=True).start()
+
+
+def start_hibernate_thread(
+    network_paths: dict[str, str] | None = None,
+    power_paths: dict | None = None,
+) -> None:
+    def run() -> None:
+        try:
+            # Blocks until resume, like suspend; recovery is the same.
+            owner_request_hibernate(**(power_paths or {}))
+            recover_after_resume(network_paths)
+        except Exception as exc:
+            print(
+                f"ordax-native-host: hibernate failed safely: {exc}",
+                file=sys.stderr, flush=True,
+            )
+
+    threading.Thread(target=run, name="ordax-hibernate", daemon=True).start()
 
 
 def manual_update_request_pending(path: str = UPDATE_MANUAL_REQUEST_FILE) -> bool:
@@ -4245,6 +4455,15 @@ class NativeHostServer(ThreadingHTTPServer):
         actions = supported_power_actions(self.power_request_path)
         if suspend_token() is not None:
             actions = actions + ("suspend",)
+        # Hibernate only when swap+resume+disk mode really allow it;
+        # owner_power never advertises it on a stock boot.
+        try:
+            hibernate = power_capabilities(
+                **_owner_power_paths(self))["hibernate"]
+        except Exception:
+            hibernate = {"available": False}
+        if hibernate.get("available"):
+            actions = actions + ("hibernate",)
         return actions
 
     def __init__(
@@ -4768,7 +4987,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(reply.status, payload)
             return
-        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, OWNER_DEVICES_PATH, OWNER_MEDIA_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
+        if parsed_path in {SESSION_PATH, MEMORY_PATH, FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH, IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH, METRICS_PATH, RECOVERY_STATUS_PATH, POWER_STATUS_PATH, HARDWARE_INVENTORY_PATH, STORE_LOCAL_APPS_PATH, SYSTEM_CLIPBOARD_PATH, SECURE_BOOT_PATH, OWNER_DEVICES_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, CAPTIVE_PORTAL_PATH, POWER_CAPABILITIES_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH, NETWORK_STATUS_PATH, NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH, KEYBOARD_LAYOUT_PATH, COMPONENT_RUNTIME_PATH, STORE_CATALOG_PATH, UPDATE_HISTORY_PATH, DIAGNOSTIC_JOURNAL_PATH} and self.client_address[0] != "127.0.0.1":
             self._empty(403)
             return
         if parsed_path.startswith(COMPONENT_MODULE_PREFIX) and self.client_address[0] != "127.0.0.1":
@@ -4833,10 +5052,53 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         if parsed_path == OWNER_MEDIA_PATH:
             self._write_json(200, media_inventory())
             return
+        if parsed_path == BLUETOOTH_PATH:
+            provider = getattr(self.server, "bluetooth_provider", None) or BluetoothProvider()
+            self.server.bluetooth_provider = provider
+            self._write_json(200, provider.read())
+            return
+        if parsed_path == CAPTIVE_PORTAL_PATH:
+            probe = getattr(self.server, "captive_portal_probe", None) or probe_captive_portal
+            self._write_json(200, probe())
+            return
+        if parsed_path == POWER_CAPABILITIES_PATH:
+            self._write_json(
+                200, power_capabilities(**_owner_power_paths(self.server)))
+            return
+        if parsed_path == OWNER_DISK_PATH:
+            result = owner_disk_usage(_owner_state_root(self.server))
+            self._write_json(200 if result.get("ok") else 422, result)
+            return
+        if parsed_path == OWNER_DNS_PATH:
+            result = owner_dns_status(_owner_resolv_conf(self.server))
+            self._write_json(200 if result.get("ok") else 422, result)
+            return
+        if parsed_path == OWNER_WIREGUARD_PATH:
+            self._write_json(200, _owner_wireguard_status(self.server))
+            return
+        if parsed_path == OWNER_LOCAL_ACCOUNTS_PATH:
+            try:
+                self._write_json(
+                    200, owner_list_accounts(
+                        _owner_local_accounts_file(self.server)))
+            except OwnerLocalAccountError as exc:
+                self._write_json(
+                    exc.status, {"ok": False, "reason": exc.reason})
+            return
+        if parsed_path == OWNER_NOTIFICATIONS_PATH:
+            try:
+                self._write_json(
+                    200, _owner_notifications_store(self.server).snapshot())
+            except OwnerNotificationError as exc:
+                self._write_json(
+                    exc.status, {"ok": False, "reason": exc.reason})
+            return
         if parsed_path == SYSTEM_CLIPBOARD_PATH:
             clipboard = getattr(self.server, "system_clipboard", None) or WaylandSystemClipboard()
             try:
                 self._write_json(200, {"schema": "ordax.system-clipboard/1", **clipboard.status(), "text": clipboard.paste_text()})
+            except BluetoothError as exc:
+                self._write_json(400, {"ok": False, "reason": str(exc)[:200]})
             except SystemClipboardError as exc:
                 self._write_json(503, {"schema": "ordax.system-clipboard/1", "available": False, "reason": exc.reason, "text": None})
             return
@@ -5619,7 +5881,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             self._write_json(200, result)
             return
-        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH}:
+        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH}:
             if self.client_address[0] != "127.0.0.1":
                 self._empty(403); return
             payload = self._read_json_body(262144) or {}
@@ -5642,6 +5904,34 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     self._write_json(200 if result.get("ok") else 422, result)
                 elif parsed_path == OWNER_MEDIA_PATH:
                     self._write_json(200, _owner_media_action(self.server, payload))
+                elif parsed_path == BLUETOOTH_PATH:
+                    provider = getattr(self.server, "bluetooth_provider", None) or BluetoothProvider()
+                    self.server.bluetooth_provider = provider
+                    action = payload.get("action")
+                    if action == "scan":
+                        self._write_json(200, provider.scan(payload.get("seconds", 8)))
+                    elif action in {"pair", "trust", "connect", "disconnect", "remove", "untrust"}:
+                        self._write_json(200, provider.act(action, payload.get("address")))
+                    else:
+                        self._write_json(400, {"ok": False, "reason": "bluetooth-action-invalid"})
+                elif parsed_path == OWNER_DISK_PATH:
+                    status, result = _owner_disk_action(self.server, payload)
+                    self._write_json(status, result)
+                elif parsed_path == OWNER_DNS_PATH:
+                    status, result = _owner_dns_action(self.server, payload)
+                    self._write_json(status, result)
+                elif parsed_path == OWNER_WIREGUARD_PATH:
+                    status, result = _owner_wireguard_action(
+                        self.server, payload)
+                    self._write_json(status, result)
+                elif parsed_path == OWNER_LOCAL_ACCOUNTS_PATH:
+                    status, result = _owner_local_accounts_action(
+                        self.server, payload)
+                    self._write_json(status, result)
+                elif parsed_path == OWNER_NOTIFICATIONS_PATH:
+                    status, result = _owner_notifications_action(
+                        self.server, payload)
+                    self._write_json(status, result)
                 elif parsed_path == TERMINAL_PATH:
                     self._write_json(200, run_owner_terminal(payload.get("command"), cwd=_owner_state_root(self.server)))
                 else:
@@ -5659,6 +5949,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         self._write_json(200 if result.get("ok") else 422, result)
                     else:
                         self._write_json(400, {"ok": False, "reason": "backup-action-invalid"})
+            except (OwnerLocalAccountError, OwnerNotificationError) as exc:
+                self._write_json(
+                    exc.status, {"ok": False, "reason": exc.reason})
             except OwnerMediaError as exc:
                 self._write_json(exc.status, {"state": "error", "reason": exc.reason})
             except OwnerLocalAppError as exc:
@@ -6144,6 +6437,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         self._empty(400)
                         return
                     snapshot = self.server.display_outputs_provider.confirm(payload["previewId"])
+                elif action == "layout" and set(payload) == {"action", "mode"}:
+                    if payload["mode"] not in {"extend", "mirror"}:
+                        self._empty(400)
+                        return
+                    snapshot = self.server.display_outputs_provider.layout(payload["mode"])
                 elif action == "revert" and set(payload) == {"action", "previewId"}:
                     if not isinstance(payload["previewId"], str):
                         self._empty(400)
@@ -6774,6 +7072,22 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 return
             start_suspend_thread(self.server.network_paths)
             self._write_json(202, {"accepted": True, "action": "suspend"})
+            return
+        if action == "hibernate":
+            # Host-direct like suspend, but only when owner_power proves
+            # swap+resume+disk mode; otherwise a named refusal, and
+            # nothing is written to /sys/power/*.
+            power_paths = _owner_power_paths(self.server)
+            hibernate = power_capabilities(**power_paths)["hibernate"]
+            if not hibernate.get("available"):
+                self._write_json(409, {
+                    "accepted": False, "action": "hibernate",
+                    "reason": hibernate.get("reason") or "hibernate-unsupported",
+                    "missing": hibernate.get("missing") or [],
+                })
+                return
+            start_hibernate_thread(self.server.network_paths, power_paths)
+            self._write_json(202, {"accepted": True, "action": "hibernate"})
             return
         if action not in self.server.supported_actions:
             self._empty(409)

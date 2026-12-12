@@ -1,5 +1,9 @@
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFLIGHT_SCRIPT = ROOT / "tools/release-signing/windows/Preflight-PortableV4-Canonical.ps1"
@@ -12,7 +16,7 @@ SIGN_CMD = ROOT / "tools/release-signing/windows/4-Sign-Initial-OrdaXRelease.cmd
 VERIFY_CMD = ROOT / "tools/release-signing/windows/5-Verify-PortableV4-SignedHandoff.cmd"
 MATERIALIZE_CMD = ROOT / "tools/release-signing/windows/6-Materialize-Verify-PortableV4-Canonical.cmd"
 PROOF_CMD = ROOT / "tools/release-signing/windows/7-Verify-PortableV4-Canonical-Proof.cmd"
-SIGNING_WORKFLOW = ROOT / ".github/workflows/release-signing.yml"
+SIGNING_WORKFLOW = workflow_text("release-signing")
 SIGNING_DOC = ROOT / "docs/RELEASE-SIGNING.md"
 BUNDLE_DOC = ROOT / "docs/RELEASE-BUNDLE.md"
 PIPELINE_DOC = ROOT / "docs/RELEASE-PIPELINE.md"
@@ -158,7 +162,7 @@ class ReleaseV4SigningRunbookTests(unittest.TestCase):
         self.assertIn("7-Verify-PortableV4-Canonical-Proof.ps1", proof_cmd)
 
     def test_signing_tooling_publishes_windows_release_agent_for_operator_verification(self):
-        workflow = SIGNING_WORKFLOW.read_text(encoding="utf-8")
+        workflow = SIGNING_WORKFLOW
         self.assertIn("GOOS=windows GOARCH=amd64", workflow)
         self.assertIn("ordax-release-agent-windows-amd64.exe", workflow)
         self.assertIn("tools/release-signing/operator_receipt.py", workflow)

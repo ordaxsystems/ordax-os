@@ -64,3 +64,13 @@ CONFIG_TRUE=y
 CONFIG_UDHCPC=y
 CONFIG_UMOUNT=y
 CONFIG_WC=y
+# Swap/hibernate provisioning in ordax-dev-init (swapfile in state) and
+# wg-quick's sysctl call. Pinned, never upstream-default accidents:
+# fallocate+mkswap+swapon create/activate, findfs locates the ESP that
+# carries the resume metadata, BB_SYSCTL is wg-quick's sysctl.
+CONFIG_FALLOCATE=y
+CONFIG_MKSWAP=y
+CONFIG_SWAPON=y
+CONFIG_SWAPOFF=y
+CONFIG_FINDFS=y
+CONFIG_BB_SYSCTL=y

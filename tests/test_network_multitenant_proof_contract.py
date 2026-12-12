@@ -3,17 +3,21 @@
 
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 SQL = ROOT / "tests" / "sql" / "test_network_multitenant_hardening.sql"
-WORKFLOW = ROOT / ".github" / "workflows" / "network-multitenant-proof.yml"
+WORKFLOW = workflow_text("network-multitenant-proof")
 
 
 class NetworkMultitenantProofContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sql = SQL.read_text(encoding="utf-8").lower()
-        cls.workflow = WORKFLOW.read_text(encoding="utf-8").lower()
+        cls.workflow = WORKFLOW.lower()
 
     def test_workflow_runs_on_ephemeral_postgres_with_fail_fast_psql(self):
         self.assertIn("image: postgres:16", self.workflow)

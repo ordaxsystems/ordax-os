@@ -7,6 +7,10 @@ import json
 from pathlib import Path
 import subprocess
 import unittest
+try:
+    from area_workflow import workflow_text, workflow_or_area_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text, workflow_or_area_text
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOT = json.loads((ROOT / "docs/contracts/native-boot.json").read_text(encoding="utf-8"))
@@ -173,9 +177,7 @@ class NativeBootContractTests(unittest.TestCase):
             self.assertIn("dict.fromkeys(candidates)", text)
 
     def test_candidate_workflow_binds_checkout_and_provenance_to_exact_pr_head(self):
-        workflow = (
-            ROOT / ".github/workflows/native-initramfs-candidate.yml"
-        ).read_text(encoding="utf-8")
+        workflow = workflow_text("native-initramfs-candidate")
         identity = "${{ github.event.pull_request.head.sha || github.sha }}"
         self.assertIn(f"ref: {identity}", workflow)
         self.assertIn(f'-e GITHUB_SHA="{identity}"', workflow)
@@ -184,8 +186,7 @@ class NativeBootContractTests(unittest.TestCase):
     def test_native_initramfs_python_sources_contain_no_literal_nul_bytes(self):
         for path in (
             BUILDER,
-            ROOT / ".github/workflows/native-initramfs-environment.yml",
-            ROOT / ".github/workflows/native-initramfs-candidate.yml",
+            ROOT / "tools/ci/area-tests.json",
         ):
             self.assertNotIn(b"\x00", path.read_bytes(), str(path))
 

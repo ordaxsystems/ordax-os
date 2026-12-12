@@ -63,7 +63,7 @@
         "version": "11.0",
         "runtime_id": "wine-11.0-wow64-x86_64-candidate",
         "source_lock": "bootstrap/windows-compat-runtime/source.json",
-        "source_proof_workflow": ".github/workflows/windows-compat-runtime-source-proof.yml",
+        "source_proof_workflow": ".github/workflows/area-tests.yml (area: windows-compat-runtime-source-proof)",
         "build_performed": false,
         "binary_artifact_pinned": false,
         "activation_authorized": false,

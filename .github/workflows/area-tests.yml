@@ -1,19 +1,38 @@
 name: Area Tests
 
 # One matrix workflow replacing the per-area wrapper workflows. Entries in
-# tools/ci/area-tests.json preserve each wrapper's paths, timeout, setup and
-# verbatim run steps; tools/ci/area_tests_select.py picks the areas whose
-# paths changed, exactly as the wrappers' `paths:` filters did.
+# tools/ci/area-tests.json preserve each wrapper's paths, timeout, setup,
+# services, artifacts and verbatim run steps; tools/ci/area_tests_select.py
+# picks the areas whose paths changed, exactly as the wrappers' `paths:`
+# filters did. DB areas run in sibling jobs carrying the postgres service
+# the wrappers declared. Dispatch-only proofs run only when named in the
+# `area` input; an empty area runs every dispatchable area.
 on:
   push:
-    branches: [main, 'integration/capability-fabric-v1-*']
+    branches: [main, 'integration/capability-fabric-v1-*', 'integration/surface-source-consumer-20261023', feat/surface-owner-supervisor-stage-20261023]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       area:
         description: 'Single area to run (empty = every dispatchable area)'
         required: false
         type: string
+      aura_webkit_smoke:
+        description: 'Run optional real WebKitGTK unsigned Aura package smoke (component-trusted-context-aura-webkit-unsigned-smoke area)'
+        required: false
+        type: boolean
+        default: false
+      aura_source_commit:
+        description: 'Exact 40-hex ordax-apps commit for the optional WebKit proof'
+        required: false
+        type: string
+        default: ''
+      aura_package_sha256:
+        description: 'Expected SHA-256 of the unsigned Aura package from Windows'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -26,6 +45,10 @@ jobs:
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
       count: ${{ steps.select.outputs.count }}
+      matrix_db: ${{ steps.select.outputs.matrix_db }}
+      count_db: ${{ steps.select.outputs.count_db }}
+      matrix_db17: ${{ steps.select.outputs.matrix_db17 }}
+      count_db17: ${{ steps.select.outputs.count_db17 }}
     steps:
       - name: Checkout exact source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -41,17 +64,24 @@ jobs:
           SHA: ${{ github.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+          PR_ACTION: ${{ github.event.action }}
           REF: ${{ github.ref }}
           BASE_REF: ${{ github.base_ref }}
-          INPUT_AREA: ${{ inputs.area }}
           RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          INPUT_AREA: ${{ inputs.area }}
+          INPUT_AURA_WEBKIT_SMOKE: ${{ inputs.aura_webkit_smoke }}
+          INPUT_AURA_SOURCE_COMMIT: ${{ inputs.aura_source_commit }}
+          INPUT_AURA_PACKAGE_SHA256: ${{ inputs.aura_package_sha256 }}
         run: python3 tools/ci/area_tests_select.py
 
   area:
     name: ${{ matrix.area }}
     needs: changes
     if: needs.changes.outputs.count != '0'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runs_on }}
     timeout-minutes: ${{ matrix.timeout }}
     concurrency:
       group: ${{ matrix.concurrency_group }}
@@ -66,24 +96,607 @@ jobs:
           persist-credentials: false
           ref: ${{ matrix.checkout_head && github.event.pull_request.head.sha || github.sha }}
           fetch-depth: ${{ matrix.fetch_depth }}
-
       - name: Set up Python
         if: matrix.python != ''
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: ${{ matrix.python }}
-
+          check-latest: false
       - name: Set up Node
         if: matrix.node != ''
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: ${{ matrix.node }}
-
+          check-latest: false
+      - name: Set up Go
+        if: (matrix.go != '' || matrix.go_version_file != '') && (!matrix.go_repo_gate || github.repository == 'ordaxsystems/ordax-os')
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: ${{ matrix.go }}
+          go-version-file: ${{ matrix.go_version_file }}
+          cache-dependency-path: ${{ matrix.go_cache_dependency_path }}
+          cache: ${{ matrix.go_cache }}
+          check-latest: false
+      - name: Set up Bun
+        if: matrix.bun != ''
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ matrix.bun }}
+      - name: Prepare verified Surface
+        if: matrix.prepare_surface
+        uses: ./.github/actions/prepare-verified-surface
+      - name: Assemble Surface
+        if: matrix.assemble_surface
+        uses: ./.github/actions/assemble-surface
+        with:
+          out-root: ${{ runner.temp }}/ordax-assembled-system
+      - name: Assemble Intelligence
+        if: matrix.assemble_intelligence
+        uses: ./.github/actions/assemble-intelligence
+        with:
+          source-root: ${{ runner.temp }}/ordax-assembled-system
+          out-root: ${{ runner.temp }}/ordax-assembled-intelligence
       - name: Run area steps
+        id: area-run
+        if: true && !startsWith(matrix.runs_on, 'windows')
         env:
           AREA_SHA: ${{ github.sha }}
           AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
           AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
           AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 tools/ci/area_tests_run.py "${{ matrix.area }}"
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+        run: python3 tools/ci/area_tests_run.py "${{ matrix.area }}" 1
+      - name: Run area steps (Windows)
+        id: area-run-win
+        if: true && startsWith(matrix.runs_on, 'windows')
+        shell: pwsh
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+        run: python tools/ci/area_tests_run.py "${{ matrix.area }}" 1
+      - name: Checkout second source
+        if: matrix.has_phase2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ steps.area-run.outputs.checkout2_repository || steps.area-run-win.outputs.checkout2_repository || matrix.checkout2_repository }}
+          ref: ${{ steps.area-run.outputs.checkout2_ref || steps.area-run-win.outputs.checkout2_ref || matrix.checkout2_ref }}
+          path: ${{ matrix.checkout2_path }}
+          persist-credentials: false
+      - name: Run area steps (phase 2)
+        id: area-run-2
+        if: matrix.has_phase2 && !startsWith(matrix.runs_on, 'windows')
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+          AREA_OUTPUTS_JSON: ${{ steps.area-run.outputs.area_outputs }}
+        run: python3 tools/ci/area_tests_run.py "${{ matrix.area }}" 2
+      - name: Run area steps (phase 2) (Windows)
+        id: area-run-2-win
+        if: matrix.has_phase2 && startsWith(matrix.runs_on, 'windows')
+        shell: pwsh
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+          AREA_OUTPUTS_JSON: ${{ steps.area-run.outputs.area_outputs }}
+        run: python tools/ci/area_tests_run.py "${{ matrix.area }}" 2
+      - name: Upload area artifact 1
+        if: always() && matrix.artifact1_retention != '' && (steps.area-run.outputs.artifact1_name != '' || steps.area-run-win.outputs.artifact1_name != '' || steps.area-run-2.outputs.artifact1_name != '' || steps.area-run-2-win.outputs.artifact1_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact1_name || steps.area-run-2-win.outputs.artifact1_name || steps.area-run.outputs.artifact1_name || steps.area-run-win.outputs.artifact1_name }}
+          path: ${{ steps.area-run-2.outputs.artifact1_path || steps.area-run-2-win.outputs.artifact1_path || steps.area-run.outputs.artifact1_path || steps.area-run-win.outputs.artifact1_path }}
+          if-no-files-found: ${{ matrix.artifact1_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact1_hidden }}
+          retention-days: ${{ matrix.artifact1_retention }}
+      - name: Upload area artifact 1
+        if: always() && matrix.artifact1_retention == '' && (steps.area-run.outputs.artifact1_name != '' || steps.area-run-win.outputs.artifact1_name != '' || steps.area-run-2.outputs.artifact1_name != '' || steps.area-run-2-win.outputs.artifact1_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact1_name || steps.area-run-2-win.outputs.artifact1_name || steps.area-run.outputs.artifact1_name || steps.area-run-win.outputs.artifact1_name }}
+          path: ${{ steps.area-run-2.outputs.artifact1_path || steps.area-run-2-win.outputs.artifact1_path || steps.area-run.outputs.artifact1_path || steps.area-run-win.outputs.artifact1_path }}
+          if-no-files-found: ${{ matrix.artifact1_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact1_hidden }}
+      - name: Upload area artifact 2
+        if: always() && matrix.artifact2_retention != '' && (steps.area-run.outputs.artifact2_name != '' || steps.area-run-win.outputs.artifact2_name != '' || steps.area-run-2.outputs.artifact2_name != '' || steps.area-run-2-win.outputs.artifact2_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact2_name || steps.area-run-2-win.outputs.artifact2_name || steps.area-run.outputs.artifact2_name || steps.area-run-win.outputs.artifact2_name }}
+          path: ${{ steps.area-run-2.outputs.artifact2_path || steps.area-run-2-win.outputs.artifact2_path || steps.area-run.outputs.artifact2_path || steps.area-run-win.outputs.artifact2_path }}
+          if-no-files-found: ${{ matrix.artifact2_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact2_hidden }}
+          retention-days: ${{ matrix.artifact2_retention }}
+      - name: Upload area artifact 2
+        if: always() && matrix.artifact2_retention == '' && (steps.area-run.outputs.artifact2_name != '' || steps.area-run-win.outputs.artifact2_name != '' || steps.area-run-2.outputs.artifact2_name != '' || steps.area-run-2-win.outputs.artifact2_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact2_name || steps.area-run-2-win.outputs.artifact2_name || steps.area-run.outputs.artifact2_name || steps.area-run-win.outputs.artifact2_name }}
+          path: ${{ steps.area-run-2.outputs.artifact2_path || steps.area-run-2-win.outputs.artifact2_path || steps.area-run.outputs.artifact2_path || steps.area-run-win.outputs.artifact2_path }}
+          if-no-files-found: ${{ matrix.artifact2_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact2_hidden }}
+      - name: Upload area artifact 3
+        if: always() && matrix.artifact3_retention != '' && (steps.area-run.outputs.artifact3_name != '' || steps.area-run-win.outputs.artifact3_name != '' || steps.area-run-2.outputs.artifact3_name != '' || steps.area-run-2-win.outputs.artifact3_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact3_name || steps.area-run-2-win.outputs.artifact3_name || steps.area-run.outputs.artifact3_name || steps.area-run-win.outputs.artifact3_name }}
+          path: ${{ steps.area-run-2.outputs.artifact3_path || steps.area-run-2-win.outputs.artifact3_path || steps.area-run.outputs.artifact3_path || steps.area-run-win.outputs.artifact3_path }}
+          if-no-files-found: ${{ matrix.artifact3_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact3_hidden }}
+          retention-days: ${{ matrix.artifact3_retention }}
+      - name: Upload area artifact 3
+        if: always() && matrix.artifact3_retention == '' && (steps.area-run.outputs.artifact3_name != '' || steps.area-run-win.outputs.artifact3_name != '' || steps.area-run-2.outputs.artifact3_name != '' || steps.area-run-2-win.outputs.artifact3_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact3_name || steps.area-run-2-win.outputs.artifact3_name || steps.area-run.outputs.artifact3_name || steps.area-run-win.outputs.artifact3_name }}
+          path: ${{ steps.area-run-2.outputs.artifact3_path || steps.area-run-2-win.outputs.artifact3_path || steps.area-run.outputs.artifact3_path || steps.area-run-win.outputs.artifact3_path }}
+          if-no-files-found: ${{ matrix.artifact3_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact3_hidden }}
+
+  area-db:
+    name: ${{ matrix.area }}
+    needs: changes
+    if: needs.changes.outputs.count_db != '0'
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: ${{ matrix.timeout }}
+    concurrency:
+      group: ${{ matrix.concurrency_group }}
+      cancel-in-progress: ${{ matrix.concurrency_cancel }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix_db) }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.checkout_head && github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ matrix.fetch_depth }}
+      - name: Set up Python
+        if: matrix.python != ''
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+          check-latest: false
+      - name: Set up Node
+        if: matrix.node != ''
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ matrix.node }}
+          check-latest: false
+      - name: Set up Go
+        if: (matrix.go != '' || matrix.go_version_file != '') && (!matrix.go_repo_gate || github.repository == 'ordaxsystems/ordax-os')
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: ${{ matrix.go }}
+          go-version-file: ${{ matrix.go_version_file }}
+          cache-dependency-path: ${{ matrix.go_cache_dependency_path }}
+          cache: ${{ matrix.go_cache }}
+          check-latest: false
+      - name: Set up Bun
+        if: matrix.bun != ''
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ matrix.bun }}
+      - name: Prepare verified Surface
+        if: matrix.prepare_surface
+        uses: ./.github/actions/prepare-verified-surface
+      - name: Assemble Surface
+        if: matrix.assemble_surface
+        uses: ./.github/actions/assemble-surface
+        with:
+          out-root: ${{ runner.temp }}/ordax-assembled-system
+      - name: Assemble Intelligence
+        if: matrix.assemble_intelligence
+        uses: ./.github/actions/assemble-intelligence
+        with:
+          source-root: ${{ runner.temp }}/ordax-assembled-system
+          out-root: ${{ runner.temp }}/ordax-assembled-intelligence
+      - name: Run area steps
+        id: area-run
+        if: true && !startsWith(matrix.runs_on, 'windows')
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+        run: python3 tools/ci/area_tests_run.py "${{ matrix.area }}" 1
+      - name: Run area steps (Windows)
+        id: area-run-win
+        if: true && startsWith(matrix.runs_on, 'windows')
+        shell: pwsh
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+        run: python tools/ci/area_tests_run.py "${{ matrix.area }}" 1
+      - name: Checkout second source
+        if: matrix.has_phase2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ steps.area-run.outputs.checkout2_repository || steps.area-run-win.outputs.checkout2_repository || matrix.checkout2_repository }}
+          ref: ${{ steps.area-run.outputs.checkout2_ref || steps.area-run-win.outputs.checkout2_ref || matrix.checkout2_ref }}
+          path: ${{ matrix.checkout2_path }}
+          persist-credentials: false
+      - name: Run area steps (phase 2)
+        id: area-run-2
+        if: matrix.has_phase2 && !startsWith(matrix.runs_on, 'windows')
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+          AREA_OUTPUTS_JSON: ${{ steps.area-run.outputs.area_outputs }}
+        run: python3 tools/ci/area_tests_run.py "${{ matrix.area }}" 2
+      - name: Run area steps (phase 2) (Windows)
+        id: area-run-2-win
+        if: matrix.has_phase2 && startsWith(matrix.runs_on, 'windows')
+        shell: pwsh
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+          AREA_OUTPUTS_JSON: ${{ steps.area-run.outputs.area_outputs }}
+        run: python tools/ci/area_tests_run.py "${{ matrix.area }}" 2
+      - name: Upload area artifact 1
+        if: always() && matrix.artifact1_retention != '' && (steps.area-run.outputs.artifact1_name != '' || steps.area-run-win.outputs.artifact1_name != '' || steps.area-run-2.outputs.artifact1_name != '' || steps.area-run-2-win.outputs.artifact1_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact1_name || steps.area-run-2-win.outputs.artifact1_name || steps.area-run.outputs.artifact1_name || steps.area-run-win.outputs.artifact1_name }}
+          path: ${{ steps.area-run-2.outputs.artifact1_path || steps.area-run-2-win.outputs.artifact1_path || steps.area-run.outputs.artifact1_path || steps.area-run-win.outputs.artifact1_path }}
+          if-no-files-found: ${{ matrix.artifact1_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact1_hidden }}
+          retention-days: ${{ matrix.artifact1_retention }}
+      - name: Upload area artifact 1
+        if: always() && matrix.artifact1_retention == '' && (steps.area-run.outputs.artifact1_name != '' || steps.area-run-win.outputs.artifact1_name != '' || steps.area-run-2.outputs.artifact1_name != '' || steps.area-run-2-win.outputs.artifact1_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact1_name || steps.area-run-2-win.outputs.artifact1_name || steps.area-run.outputs.artifact1_name || steps.area-run-win.outputs.artifact1_name }}
+          path: ${{ steps.area-run-2.outputs.artifact1_path || steps.area-run-2-win.outputs.artifact1_path || steps.area-run.outputs.artifact1_path || steps.area-run-win.outputs.artifact1_path }}
+          if-no-files-found: ${{ matrix.artifact1_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact1_hidden }}
+      - name: Upload area artifact 2
+        if: always() && matrix.artifact2_retention != '' && (steps.area-run.outputs.artifact2_name != '' || steps.area-run-win.outputs.artifact2_name != '' || steps.area-run-2.outputs.artifact2_name != '' || steps.area-run-2-win.outputs.artifact2_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact2_name || steps.area-run-2-win.outputs.artifact2_name || steps.area-run.outputs.artifact2_name || steps.area-run-win.outputs.artifact2_name }}
+          path: ${{ steps.area-run-2.outputs.artifact2_path || steps.area-run-2-win.outputs.artifact2_path || steps.area-run.outputs.artifact2_path || steps.area-run-win.outputs.artifact2_path }}
+          if-no-files-found: ${{ matrix.artifact2_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact2_hidden }}
+          retention-days: ${{ matrix.artifact2_retention }}
+      - name: Upload area artifact 2
+        if: always() && matrix.artifact2_retention == '' && (steps.area-run.outputs.artifact2_name != '' || steps.area-run-win.outputs.artifact2_name != '' || steps.area-run-2.outputs.artifact2_name != '' || steps.area-run-2-win.outputs.artifact2_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact2_name || steps.area-run-2-win.outputs.artifact2_name || steps.area-run.outputs.artifact2_name || steps.area-run-win.outputs.artifact2_name }}
+          path: ${{ steps.area-run-2.outputs.artifact2_path || steps.area-run-2-win.outputs.artifact2_path || steps.area-run.outputs.artifact2_path || steps.area-run-win.outputs.artifact2_path }}
+          if-no-files-found: ${{ matrix.artifact2_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact2_hidden }}
+      - name: Upload area artifact 3
+        if: always() && matrix.artifact3_retention != '' && (steps.area-run.outputs.artifact3_name != '' || steps.area-run-win.outputs.artifact3_name != '' || steps.area-run-2.outputs.artifact3_name != '' || steps.area-run-2-win.outputs.artifact3_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact3_name || steps.area-run-2-win.outputs.artifact3_name || steps.area-run.outputs.artifact3_name || steps.area-run-win.outputs.artifact3_name }}
+          path: ${{ steps.area-run-2.outputs.artifact3_path || steps.area-run-2-win.outputs.artifact3_path || steps.area-run.outputs.artifact3_path || steps.area-run-win.outputs.artifact3_path }}
+          if-no-files-found: ${{ matrix.artifact3_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact3_hidden }}
+          retention-days: ${{ matrix.artifact3_retention }}
+      - name: Upload area artifact 3
+        if: always() && matrix.artifact3_retention == '' && (steps.area-run.outputs.artifact3_name != '' || steps.area-run-win.outputs.artifact3_name != '' || steps.area-run-2.outputs.artifact3_name != '' || steps.area-run-2-win.outputs.artifact3_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact3_name || steps.area-run-2-win.outputs.artifact3_name || steps.area-run.outputs.artifact3_name || steps.area-run-win.outputs.artifact3_name }}
+          path: ${{ steps.area-run-2.outputs.artifact3_path || steps.area-run-2-win.outputs.artifact3_path || steps.area-run.outputs.artifact3_path || steps.area-run-win.outputs.artifact3_path }}
+          if-no-files-found: ${{ matrix.artifact3_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact3_hidden }}
+
+  area-db17:
+    name: ${{ matrix.area }}
+    needs: changes
+    if: needs.changes.outputs.count_db17 != '0'
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: ${{ matrix.timeout }}
+    concurrency:
+      group: ${{ matrix.concurrency_group }}
+      cancel-in-progress: ${{ matrix.concurrency_cancel }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix_db17) }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: ordax_storage_synthetic
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ordax_storage_synthetic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.checkout_head && github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ matrix.fetch_depth }}
+      - name: Set up Python
+        if: matrix.python != ''
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+          check-latest: false
+      - name: Set up Node
+        if: matrix.node != ''
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ matrix.node }}
+          check-latest: false
+      - name: Set up Go
+        if: (matrix.go != '' || matrix.go_version_file != '') && (!matrix.go_repo_gate || github.repository == 'ordaxsystems/ordax-os')
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: ${{ matrix.go }}
+          go-version-file: ${{ matrix.go_version_file }}
+          cache-dependency-path: ${{ matrix.go_cache_dependency_path }}
+          cache: ${{ matrix.go_cache }}
+          check-latest: false
+      - name: Set up Bun
+        if: matrix.bun != ''
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ matrix.bun }}
+      - name: Prepare verified Surface
+        if: matrix.prepare_surface
+        uses: ./.github/actions/prepare-verified-surface
+      - name: Assemble Surface
+        if: matrix.assemble_surface
+        uses: ./.github/actions/assemble-surface
+        with:
+          out-root: ${{ runner.temp }}/ordax-assembled-system
+      - name: Assemble Intelligence
+        if: matrix.assemble_intelligence
+        uses: ./.github/actions/assemble-intelligence
+        with:
+          source-root: ${{ runner.temp }}/ordax-assembled-system
+          out-root: ${{ runner.temp }}/ordax-assembled-intelligence
+      - name: Run area steps
+        id: area-run
+        if: true && !startsWith(matrix.runs_on, 'windows')
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+        run: python3 tools/ci/area_tests_run.py "${{ matrix.area }}" 1
+      - name: Run area steps (Windows)
+        id: area-run-win
+        if: true && startsWith(matrix.runs_on, 'windows')
+        shell: pwsh
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+        run: python tools/ci/area_tests_run.py "${{ matrix.area }}" 1
+      - name: Checkout second source
+        if: matrix.has_phase2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ steps.area-run.outputs.checkout2_repository || steps.area-run-win.outputs.checkout2_repository || matrix.checkout2_repository }}
+          ref: ${{ steps.area-run.outputs.checkout2_ref || steps.area-run-win.outputs.checkout2_ref || matrix.checkout2_ref }}
+          path: ${{ matrix.checkout2_path }}
+          persist-credentials: false
+      - name: Run area steps (phase 2)
+        id: area-run-2
+        if: matrix.has_phase2 && !startsWith(matrix.runs_on, 'windows')
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+          AREA_OUTPUTS_JSON: ${{ steps.area-run.outputs.area_outputs }}
+        run: python3 tools/ci/area_tests_run.py "${{ matrix.area }}" 2
+      - name: Run area steps (phase 2) (Windows)
+        id: area-run-2-win
+        if: matrix.has_phase2 && startsWith(matrix.runs_on, 'windows')
+        shell: pwsh
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_EVENT_NAME: ${{ github.event_name }}
+          AREA_REPOSITORY: ${{ github.repository }}
+          AREA_RUN_ID: ${{ github.run_id }}
+          AREA_RUN_NUMBER: ${{ github.run_number }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_NUMBER: ${{ github.event.pull_request.number }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AREA_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          AREA_RUNNER_TEMP: ${{ runner.temp }}
+          AREA_RUNNER_OS: ${{ runner.os }}
+          AREA_INPUTS_JSON: ${{ toJSON(inputs) }}
+          AREA_OUTPUTS_JSON: ${{ steps.area-run.outputs.area_outputs }}
+        run: python tools/ci/area_tests_run.py "${{ matrix.area }}" 2
+      - name: Upload area artifact 1
+        if: always() && matrix.artifact1_retention != '' && (steps.area-run.outputs.artifact1_name != '' || steps.area-run-win.outputs.artifact1_name != '' || steps.area-run-2.outputs.artifact1_name != '' || steps.area-run-2-win.outputs.artifact1_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact1_name || steps.area-run-2-win.outputs.artifact1_name || steps.area-run.outputs.artifact1_name || steps.area-run-win.outputs.artifact1_name }}
+          path: ${{ steps.area-run-2.outputs.artifact1_path || steps.area-run-2-win.outputs.artifact1_path || steps.area-run.outputs.artifact1_path || steps.area-run-win.outputs.artifact1_path }}
+          if-no-files-found: ${{ matrix.artifact1_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact1_hidden }}
+          retention-days: ${{ matrix.artifact1_retention }}
+      - name: Upload area artifact 1
+        if: always() && matrix.artifact1_retention == '' && (steps.area-run.outputs.artifact1_name != '' || steps.area-run-win.outputs.artifact1_name != '' || steps.area-run-2.outputs.artifact1_name != '' || steps.area-run-2-win.outputs.artifact1_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact1_name || steps.area-run-2-win.outputs.artifact1_name || steps.area-run.outputs.artifact1_name || steps.area-run-win.outputs.artifact1_name }}
+          path: ${{ steps.area-run-2.outputs.artifact1_path || steps.area-run-2-win.outputs.artifact1_path || steps.area-run.outputs.artifact1_path || steps.area-run-win.outputs.artifact1_path }}
+          if-no-files-found: ${{ matrix.artifact1_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact1_hidden }}
+      - name: Upload area artifact 2
+        if: always() && matrix.artifact2_retention != '' && (steps.area-run.outputs.artifact2_name != '' || steps.area-run-win.outputs.artifact2_name != '' || steps.area-run-2.outputs.artifact2_name != '' || steps.area-run-2-win.outputs.artifact2_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact2_name || steps.area-run-2-win.outputs.artifact2_name || steps.area-run.outputs.artifact2_name || steps.area-run-win.outputs.artifact2_name }}
+          path: ${{ steps.area-run-2.outputs.artifact2_path || steps.area-run-2-win.outputs.artifact2_path || steps.area-run.outputs.artifact2_path || steps.area-run-win.outputs.artifact2_path }}
+          if-no-files-found: ${{ matrix.artifact2_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact2_hidden }}
+          retention-days: ${{ matrix.artifact2_retention }}
+      - name: Upload area artifact 2
+        if: always() && matrix.artifact2_retention == '' && (steps.area-run.outputs.artifact2_name != '' || steps.area-run-win.outputs.artifact2_name != '' || steps.area-run-2.outputs.artifact2_name != '' || steps.area-run-2-win.outputs.artifact2_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact2_name || steps.area-run-2-win.outputs.artifact2_name || steps.area-run.outputs.artifact2_name || steps.area-run-win.outputs.artifact2_name }}
+          path: ${{ steps.area-run-2.outputs.artifact2_path || steps.area-run-2-win.outputs.artifact2_path || steps.area-run.outputs.artifact2_path || steps.area-run-win.outputs.artifact2_path }}
+          if-no-files-found: ${{ matrix.artifact2_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact2_hidden }}
+      - name: Upload area artifact 3
+        if: always() && matrix.artifact3_retention != '' && (steps.area-run.outputs.artifact3_name != '' || steps.area-run-win.outputs.artifact3_name != '' || steps.area-run-2.outputs.artifact3_name != '' || steps.area-run-2-win.outputs.artifact3_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact3_name || steps.area-run-2-win.outputs.artifact3_name || steps.area-run.outputs.artifact3_name || steps.area-run-win.outputs.artifact3_name }}
+          path: ${{ steps.area-run-2.outputs.artifact3_path || steps.area-run-2-win.outputs.artifact3_path || steps.area-run.outputs.artifact3_path || steps.area-run-win.outputs.artifact3_path }}
+          if-no-files-found: ${{ matrix.artifact3_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact3_hidden }}
+          retention-days: ${{ matrix.artifact3_retention }}
+      - name: Upload area artifact 3
+        if: always() && matrix.artifact3_retention == '' && (steps.area-run.outputs.artifact3_name != '' || steps.area-run-win.outputs.artifact3_name != '' || steps.area-run-2.outputs.artifact3_name != '' || steps.area-run-2-win.outputs.artifact3_name != '')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.area-run-2.outputs.artifact3_name || steps.area-run-2-win.outputs.artifact3_name || steps.area-run.outputs.artifact3_name || steps.area-run-win.outputs.artifact3_name }}
+          path: ${{ steps.area-run-2.outputs.artifact3_path || steps.area-run-2-win.outputs.artifact3_path || steps.area-run.outputs.artifact3_path || steps.area-run-win.outputs.artifact3_path }}
+          if-no-files-found: ${{ matrix.artifact3_if_no_files }}
+          include-hidden-files: ${{ matrix.artifact3_hidden }}

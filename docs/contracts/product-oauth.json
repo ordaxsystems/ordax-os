@@ -88,7 +88,7 @@
   "proofs": {
     "persistent_http_authority_e2e": {
       "status": "pass-disposable-postgresql-16",
-      "workflow": ".github/workflows/product-oauth-authority-v1-proof.yml",
+      "workflow": ".github/workflows/area-tests.yml (area: product-oauth-authority-v1-proof)",
       "setup": "tests/sql/setup_product_oauth_http_e2e.sql",
       "test": "tests/test_product_oauth_persistent_http_e2e.py",
       "covers": [

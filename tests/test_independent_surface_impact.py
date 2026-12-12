@@ -59,7 +59,7 @@ class IndependentSurfaceImpactTests(unittest.TestCase):
             "tools/ci/foundation_impact.py",
             ".github/workflows/independent-surface-runtime.yml",
             ".github/workflows/portable-v2-qemu-boot-proof.yml",
-            ".github/workflows/portable-qemu-impact-contract.yml",
+            "tools/ci/area-tests.json",
             ".github/workflows/external-source-lock-integration.yml",
             "tests/test_source_integration_advance.py",
             "docs/contracts/ci-supply-chain.json",
@@ -73,7 +73,7 @@ class IndependentSurfaceImpactTests(unittest.TestCase):
 
     def test_alpine_cleanup_metadata_and_tests_do_not_rebuild_surface(self):
         paths = (
-            ".github/workflows/public-auth-rate-limit-v1-proof.yml",
+            "tools/ci/area-tests.json",
             "desktop/runtime.test.cjs",
             "docs/contracts/distribution-profiles.json",
             "docs/evidence/surface-media-audio-package-resolution-2026-10-22.json",

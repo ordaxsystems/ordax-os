@@ -65,7 +65,7 @@
     "capsule_hash_pin_implemented": true,
     "canonical_public_anchor_currently_pinned": false,
     "capsule_hash_pin_builder_support": true,
-    "capsule_hash_pin_disposable_proof_workflow": ".github/workflows/portable-initramfs-capsule-pin.yml",
+    "capsule_hash_pin_disposable_proof_workflow": ".github/workflows/area-tests.yml (area: portable-initramfs-capsule-pin)",
     "pid1_hash_enforcement_implemented": false,
     "capsule_hash_pin_candidate_only": true,
     "capsule_hash_pin_default_candidate_build_enabled": false,
@@ -81,7 +81,7 @@
     "capsule_hash_verification_network_access": false
   },
   "proof": {
-    "workflow": ".github/workflows/portable-bootstrap-capsule.yml",
+    "workflow": ".github/workflows/area-tests.yml (area: portable-bootstrap-capsule)",
     "build_twice_and_compare_bytes": true,
     "verify_erofs_integrity": true,
     "verify_filesystem_identity": true,

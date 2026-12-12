@@ -139,3 +139,60 @@ class OwnerDiagnosticReceiptTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_boot_timing_exposed_validated_and_secret_free(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        marker = "show_boot_timing() {"
+        self.assertEqual(source.count(marker), 1)
+        func = marker + source.split(marker, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        # Guest runs busybox awk; the test host uses awk with same program.
+        func = func.replace("/bin/busybox awk", "awk")
+        sha = "a" * 40
+        cases = [
+            ("ordax.boot-timing/1\ninitramfs_start\t1.20\n"
+             "root_mounted\t4.00\nsurface_handoff\t12.34\n"
+             f"complete\tfast-graphical\t{sha}\t1792515039\n",
+             f"fast-graphical\t{sha}\t1792515039\n",
+             ["boot.timing.state=complete",
+              "boot.timing.initramfs_start_ms=1200",
+              "boot.timing.surface_handoff_ms=12340",
+              "boot.timing.elapsed_to_last_stage_ms=12340",
+              "boot.last.state=recorded", "boot.last.mode=fast-graphical"]),
+            ("ordax.boot-timing/1\ninitramfs_start\t1.00\nroot_mounted\t2.00\n",
+             "evil\tSECRET\t1\n",
+             ["boot.timing.state=incomplete",
+              "boot.timing.root_mounted_ms=2000",
+              "boot.last.state=invalid"]),
+            ("ordax.boot-timing/1\nsecret_stage\t1.00\n",
+             f"fast-graphical\t{sha}\t1792515039\n",
+             ["boot.timing.state=invalid"]),
+            ("ordax.boot-timing/1\nroot_mounted\t2.00\nusb_discovered\t1.00\n",
+             f"fast-graphical\t{sha}\t1792515039\n",
+             ["boot.timing.state=invalid"]),
+        ]
+        for timing, last, expected in cases:
+            with self.subTest(expected=expected):
+                with tempfile.TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    timing_file, last_file = root / "timing", root / "last"
+                    timing_file.write_text(timing, encoding="utf-8")
+                    last_file.write_text(last, encoding="utf-8")
+                    env = {**os.environ,
+                           "BOOT_TIMING_FILE": str(timing_file),
+                           "BOOT_LAST_FILE": str(last_file)}
+                    proc = subprocess.run(
+                        ["/bin/sh", "-c", func + "\nshow_boot_timing\n"],
+                        env=env, text=True, capture_output=True, check=True)
+                    for line in expected:
+                        self.assertIn(line, proc.stdout)
+                    self.assertNotIn("SECRET", proc.stdout)
+                    self.assertNotIn("secret_stage", proc.stdout)
+        with tempfile.TemporaryDirectory() as folder:
+            env = {**os.environ,
+                   "BOOT_TIMING_FILE": str(Path(folder) / "missing"),
+                   "BOOT_LAST_FILE": str(Path(folder) / "missing2")}
+            proc = subprocess.run(
+                ["/bin/sh", "-c", func + "\nshow_boot_timing\n"],
+                env=env, text=True, capture_output=True, check=True)
+            self.assertIn("boot.timing.state=unavailable", proc.stdout)
+            self.assertIn("boot.last.state=unavailable", proc.stdout)

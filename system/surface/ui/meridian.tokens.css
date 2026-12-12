@@ -5,7 +5,9 @@
   --md-surface:#fffcf7;
   --md-subtle:#eae7df;
   --md-ink:#282c29;
-  --md-muted:#676b63;
+  /* #5d6159: muted text on --md-subtle was 4.40:1 (#676b63), below
+     WCAG AA 4.5:1 for normal text; now 5.12:1 on subtle, 5.65:1 canvas. */
+  --md-muted:#5d6159;
   --md-border:#dcded4;
   --md-surface-alt:var(--md-subtle);
   --md-border-strong:color-mix(in srgb,var(--md-border) 65%,var(--md-ink));

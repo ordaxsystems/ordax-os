@@ -48,7 +48,7 @@ activation_authorized=false
 execution_authorized=false
 ```
 
-The CI workflow `.github/workflows/windows-compat-runtime-source-proof.yml` repeats this proof from fresh upstream bytes. No cached or extension-only identity is accepted as authority.
+The CI workflow `.github/workflows/area-tests.yml (area: windows-compat-runtime-source-proof)` repeats this proof from fresh upstream bytes. No cached or extension-only identity is accepted as authority.
 
 ## Why Wine 11.0
 

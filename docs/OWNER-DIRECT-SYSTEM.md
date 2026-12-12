@@ -20,6 +20,8 @@ nomeada, nunca sucesso fingido.
 | `POST /__ordax/native/store-local-install` | Checkout `checkout:system/apps/<id>`, caminho local ou URL http/https `.zip`/`.tar.gz`, sempre `verified:false` + aviso. |
 | `GET /__ordax/native/store-local-apps` | Lista apps locais instalados (recibo ou não). |
 | `POST /__ordax/native/store-local-uninstall` | `{appId}` remove e persiste recibo de remoção. |
+| `GET/POST /__ordax/native/owner-wireguard` | GET status+configs (sem chaves); POST `{action: import\|validate\|up\|down, name?, configText?}`. Import recusa hooks de script; `up`/`down` executam o `wg-quick` do rootfs host (via chroot `/proc/1/root`), idempotentes, erro nomeado sem saída crua. DNS do túnel via adaptador `ordax-resolvconf` (snapshot/restaura o DNS do DHCP). |
+| `GET /__ordax/native/power-capabilities` / `POST /__ordax/native/power` | Suspender/hibernar sondados ao vivo. O boot stock provisiona swapfile em `state/ordax/swapfile`, grava o alvo de resume (PARTUUID+offset) em `ordax-resume.tsv` na ESP e arma `/sys/power/resume{,_offset}`; o initramfs retoma antes de montar o ext4. Sem swap/resume, hibernar não é anunciado. |
 
 ## Módulos
 
@@ -28,6 +30,8 @@ nomeada, nunca sucesso fingido.
 - `system/surface/runtime/system_clipboard.py` + `system/surface/workspace/lib/clipboard.mjs` (`copyText`/`pasteText`)
 - `system/surface/runtime/secure_boot_status.py`
 - `system/surface/runtime/owner_media_share.py`
+- `system/surface/runtime/owner_network_extras.py` (DNS + WireGuard import/status/up/down)
+- `system/surface/runtime/owner_power.py` + provisionamento em `bootstrap/dev-base/ordax-dev-init` / resume em `bootstrap/initramfs/root/init`
 - `system/surface/ui/terminal-controls.mjs` + `owner-media-controls.mjs` (labels `terminal.*`/`media.*` no catálogo i18n, 5 locales)
 - Portas JS: `createOwnerSystemPorts` em `system/composition/native/owner-direct.mjs`
 

@@ -235,10 +235,14 @@ clock_epoch() {
 sync_clock() {
     # One bounded NTP transaction owns all peers. Clock recovery is useful for
     # HTTPS, but it may never turn an otherwise usable boot into a long stall.
-    # Sanity gate: the stepped clock must land in 2024-2035, and a clock
-    # that was already plausible may not jump more than 366 days (a dead
-    # RTC in 2015 may still step straight to today). An absurd step is
-    # rejected and the previous epoch restored, never kept.
+    # Sanity gate, moving/relative window (no fixed expiry year that turns
+    # into a barrier as time passes): the stepped clock must land in
+    # 2020..2100, and a clock that was already plausible (inside that span)
+    # may move at most 5 years either way -- enough to heal an RTC set
+    # years wrong, still absurd-proof against 2001/2100-style steps. A dead
+    # RTC (before 2020) or an absurd-future clock may step straight to any
+    # plausible time. An absurd step is rejected and the previous epoch
+    # restored, never kept; sync failure never blocks the boot.
     clock_before=$(clock_epoch)
     case "$clock_before" in ''|*[!0-9]*) clock_before=0 ;; esac
     clock_rc=0
@@ -249,17 +253,19 @@ sync_clock() {
         -p pool.ntp.org >/dev/null 2>&1 || clock_rc=$?
     clock_after=$(clock_epoch)
     case "$clock_after" in ''|*[!0-9]*) clock_after=0 ;; esac
+    # 1577836800 = 2020-01-01, 4102444800 = 2100-01-01,
+    # 157766400 = 5 years (1826 days, leap-inclusive).
     clock_absurd=0
-    if [ "$clock_after" -lt 1704067200 ] || [ "$clock_after" -ge 2082758400 ]; then
-        # Outside 2024-01-01..2035-12-31: only absurd if NTP moved it
-        # there or claimed success; an untouched dead RTC is just unsynced.
+    if [ "$clock_after" -lt 1577836800 ] || [ "$clock_after" -ge 4102444800 ]; then
+        # Outside 2020..2100: only absurd if NTP moved it there or claimed
+        # success; an untouched dead RTC is just unsynced.
         if [ "$clock_rc" -eq 0 ] || [ "$clock_after" != "$clock_before" ]; then
             clock_absurd=1
         fi
-    elif [ "$clock_before" -ge 1704067200 ] && [ "$clock_before" -lt 2082758400 ]; then
+    elif [ "$clock_before" -ge 1577836800 ] && [ "$clock_before" -lt 4102444800 ]; then
         clock_jump=$((clock_after - clock_before))
         [ "$clock_jump" -ge 0 ] || clock_jump=$((-clock_jump))
-        [ "$clock_jump" -le 31622400 ] || clock_absurd=1
+        [ "$clock_jump" -le 157766400 ] || clock_absurd=1
     fi
     if [ "$clock_absurd" -eq 1 ]; then
         if [ "$clock_before" -gt 0 ]; then

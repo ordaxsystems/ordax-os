@@ -72,7 +72,7 @@ vincular o owner da instalação e revalidar todos os dados imediatamente
 antes de qualquer mudança de ativação.
 
 **Prova cruzada com o atualizador oficial:** o workflow
-`.github/workflows/native-app-data.yml` agora executa também regressões
+`.github/workflows/area-tests.yml (area: native-app-data)` agora executa também regressões
 reais em Go do mesmo writer `tools/runtime-component-channel`: upgrade
 com estado inalterado, criação de novo estado persistente, prevenção de
 upgrade sem caminho de retorno e rollback cuja faixa de leitura parece

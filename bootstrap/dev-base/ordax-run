@@ -31,8 +31,10 @@ fail() {
 }
 
 # Clean boot splash, same contract as the initramfs: normal quiet boot
-# shows only "OrdaX" + stage on the display; recovery/verbose keeps the
-# log lines and the guardian tail. Never fails the boot.
+# shows only "OrdaX" + stage on the display, in the locale persisted in
+# state (regional.locale, first-run locale as fallback; pt-BR default),
+# mirroring system/services/i18n/catalog/boot.mjs. Recovery/verbose keeps
+# the log lines and the guardian tail. Never fails the boot.
 BOOT_SPLASH=0
 case " $(bb cat "${ORDAX_CMDLINE_FILE:-/proc/cmdline}" 2>/dev/null || true) " in
     *" ordax.mode=recovery "*) ;;
@@ -48,6 +50,39 @@ splash() {
     [ -c "$splash_tty" ] || [ -f "$splash_tty" ] || return 0
     printf '\033[2J\033[H\n\n  OrdaX\n\n  %s\n' "$1" >"$splash_tty" 2>/dev/null || true
     return 0
+}
+
+# Only the five shipped locales are accepted; anything unreadable or
+# unknown keeps the pt-BR fallback. Never fails the boot.
+splash_desktop() {
+    splash_locale=pt-BR
+    for splash_file in \
+        "$STATE_DIR/native-state/preferences.json" \
+        "$STATE_DIR/native-state/first-run.json"
+    do
+        [ -f "$splash_file" ] || continue
+        splash_content=$(bb cat "$splash_file" 2>/dev/null || true)
+        case "$splash_file" in
+            */preferences.json) splash_key=regional.locale ;;
+            *) splash_key=locale ;;
+        esac
+        case "$splash_content" in
+            *"\"$splash_key\":\"en-US\""*|*"\"$splash_key\": \"en-US\""*) splash_locale=en-US ;;
+            *"\"$splash_key\":\"es-ES\""*|*"\"$splash_key\": \"es-ES\""*) splash_locale=es-ES ;;
+            *"\"$splash_key\":\"de-DE\""*|*"\"$splash_key\": \"de-DE\""*) splash_locale=de-DE ;;
+            *"\"$splash_key\":\"fr-FR\""*|*"\"$splash_key\": \"fr-FR\""*) splash_locale=fr-FR ;;
+            *"\"$splash_key\":\"pt-BR\""*|*"\"$splash_key\": \"pt-BR\""*) splash_locale=pt-BR ;;
+            *) continue ;;
+        esac
+        break
+    done
+    case "$splash_locale" in
+        en-US) splash "Opening the desktop..." ;;
+        es-ES) splash "Abriendo el escritorio..." ;;
+        de-DE) splash "Desktop wird geöffnet..." ;;
+        fr-FR) splash "Ouverture du bureau..." ;;
+        *) splash "Abrindo a área de trabalho..." ;;
+    esac
 }
 
 is_sha() {
@@ -312,7 +347,7 @@ else
 fi
 
 if [ "$BOOT_SPLASH" = 1 ]; then
-    splash "Abrindo a área de trabalho..."
+    splash_desktop
 else
     echo "ordax-run: starting Owner/Development runtime at $source_sha"
     echo "ordax-run: live status follows; canonical log: $GUARDIAN_LOG"

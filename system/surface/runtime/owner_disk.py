@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+"""Owner-direct disk: usage by state area + bounded cache cleanup.
+
+The owner can see where the state disk went and reclaim cache space
+without barriers -- and without any risk to owner data:
+
+- ``disk_usage`` reports the filesystem totals plus bytes/files per area
+  of the state root (top-level entries, with ``ordax/*`` broken out),
+  each classified ``cache`` / ``owner-data`` / ``system`` / ``other``.
+  The scan is bounded (``max_entries``) and never follows symlinks;
+  a truncated scan says so instead of presenting partial numbers as
+  complete.
+- ``clean_caches`` deletes *only* inside known cache directories: a
+  fixed allowlist of relative paths under the state root, plus
+  ``__pycache__`` / ``.pytest_cache`` nested under ``ordax/`` (system
+  area, regenerable bytecode).  It takes no arbitrary paths, so owner
+  data (home, captures, backups, shared, downloads, a user folder that
+  merely happens to be named ``cache``) is unreachable by construction.
+  Symlinked cache dirs are skipped, symlink entries are unlinked
+  without following them, and the cache directories themselves stay.
+- Cleanup is bounded by ``max_bytes`` and ``max_files`` (oldest files
+  first) and returns a receipt: bytes actually freed (hardlinked files
+  count 0 -- unlinking one link frees nothing), files/dirs removed,
+  per-cache breakdown, skips and errors.  ``dry_run=True`` reports what
+  would be freed and deletes nothing.
+
+Fail-soft like the other owner modules: operational problems return
+``ok=False`` / named ``reason`` values, never raise.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import stat
+import time
+from pathlib import Path
+from typing import Any
+
+SCHEMA = "ordax.owner-disk/1"
+DEFAULT_STATE_ROOT = "/state"
+DEFAULT_MAX_ENTRIES = 200_000
+DEFAULT_MAX_CLEAN_BYTES = 512 * 1024 * 1024
+DEFAULT_MAX_CLEAN_FILES = 10_000
+_MAX_ERRORS = 20
+_MAX_AREAS = 256
+
+#: The only directories cleanup may empty, relative to the state root.
+#: Anything not listed here is owner/system data and is never touched.
+KNOWN_CACHE_DIRS = (
+    "cache", "caches", ".cache", "tmp", "temp", ".tmp", "browser-cache",
+    "ordax/cache", "ordax/caches", "ordax/.cache", "ordax/tmp",
+    "ordax/temp", "ordax/.tmp", "ordax/browser-cache",
+)
+#: Regenerable dirs discovered nested under the system area only.
+_NESTED_CACHE_NAMES = frozenset({"__pycache__", ".pytest_cache"})
+_NESTED_CACHE_PARENT = "ordax"
+_NESTED_MAX_DEPTH = 6
+
+_OWNER_DATA_NAMES = frozenset({
+    "home", "documents", "downloads", "pictures", "music", "videos",
+    "captures", "shared", "backups", "workspace",
+})
+_SYSTEM_NAMES = frozenset({
+    "runtime", "releases", "mcp", "native-state", "ordax",
+})
+_FORBIDDEN_ROOTS = frozenset({"/", "/etc", "/usr", "/bin", "/sbin", "/boot", "/proc", "/sys", "/dev"})
+
+
+def _root(state_root: Any) -> Path | None:
+    if not isinstance(state_root, (str, os.PathLike)) or not str(state_root):
+        return None
+    root = Path(state_root)
+    try:
+        resolved = root.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    if not resolved.is_dir() or str(resolved) in _FORBIDDEN_ROOTS:
+        return None
+    return resolved
+
+
+def _kind(rel: str) -> str:
+    name = rel.rsplit("/", 1)[-1].lower()
+    if rel in KNOWN_CACHE_DIRS or (
+        name in _NESTED_CACHE_NAMES and rel.startswith(_NESTED_CACHE_PARENT + "/")
+    ):
+        return "cache"
+    if name in _OWNER_DATA_NAMES:
+        return "owner-data"
+    if name in _SYSTEM_NAMES or rel.startswith("ordax/"):
+        return "system"
+    return "other"
+
+
+def _scan(path: Path, budget: list[int]) -> dict[str, Any]:
+    """Bounded, symlink-free size scan. ``budget`` is a shared countdown."""
+    total = {"bytes": 0, "files": 0, "dirs": 0, "symlinks": 0, "truncated": False}
+    stack = [path]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        for entry in entries:
+            if budget[0] <= 0:
+                total["truncated"] = True
+                return total
+            budget[0] -= 1
+            try:
+                st = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                total["symlinks"] += 1
+            elif stat.S_ISDIR(st.st_mode):
+                total["dirs"] += 1
+                stack.append(Path(entry.path))
+            elif stat.S_ISREG(st.st_mode):
+                total["files"] += 1
+                total["bytes"] += st.st_size
+    return total
+
+
+def _cache_dirs(root: Path) -> list[str]:
+    """Existing known cache dirs (relative), allowlist + nested ordax ones."""
+    found: list[str] = []
+    for rel in KNOWN_CACHE_DIRS:
+        candidate = root / rel
+        try:
+            st = candidate.lstat()
+        except OSError:
+            continue
+        if stat.S_ISDIR(st.st_mode):  # a symlinked cache dir is not a dir here
+            found.append(rel)
+    parent = root / _NESTED_CACHE_PARENT
+    if parent.is_dir() and not parent.is_symlink():
+        stack: list[tuple[Path, int]] = [(parent, 0)]
+        seen = 0
+        while stack and seen < DEFAULT_MAX_ENTRIES:
+            current, depth = stack.pop()
+            if depth >= _NESTED_MAX_DEPTH:
+                continue
+            try:
+                with os.scandir(current) as it:
+                    entries = list(it)
+            except OSError:
+                continue
+            for entry in entries:
+                seen += 1
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if not stat.S_ISDIR(st.st_mode):
+                    continue
+                rel = Path(entry.path).relative_to(root).as_posix()
+                if entry.name in _NESTED_CACHE_NAMES and rel not in found:
+                    found.append(rel)  # do not descend: it is cleaned whole
+                elif rel not in KNOWN_CACHE_DIRS:
+                    stack.append((Path(entry.path), depth + 1))
+    return sorted(found)
+
+
+def disk_usage(state_root: Any = DEFAULT_STATE_ROOT,
+               max_entries: int = DEFAULT_MAX_ENTRIES) -> dict[str, Any]:
+    root = _root(state_root)
+    if root is None:
+        return {"schema": SCHEMA, "ok": False, "reason": "state-root-unavailable",
+                "areas": [], "totalBytes": 0}
+    if not isinstance(max_entries, int) or isinstance(max_entries, bool) or max_entries <= 0:
+        return {"schema": SCHEMA, "ok": False, "reason": "max-entries-invalid",
+                "areas": [], "totalBytes": 0}
+    try:
+        fs = shutil.disk_usage(root)
+        filesystem: dict[str, Any] | None = {
+            "totalBytes": fs.total, "usedBytes": fs.used, "freeBytes": fs.free,
+            "percentUsed": round(fs.used * 100 / fs.total, 1) if fs.total else None,
+        }
+    except OSError:
+        filesystem = None
+    budget = [max_entries]
+    areas: list[dict[str, Any]] = []
+    total_bytes = 0
+    truncated = False
+
+    def add_area(rel: str, path: Path, counts_toward_total: bool) -> None:
+        nonlocal total_bytes, truncated
+        try:
+            st = path.lstat()
+        except OSError:
+            return
+        if stat.S_ISDIR(st.st_mode):
+            size = _scan(path, budget)
+        elif stat.S_ISREG(st.st_mode):
+            size = {"bytes": st.st_size, "files": 1, "dirs": 0,
+                    "symlinks": 0, "truncated": False}
+        else:  # symlink / special: listed, never followed, zero bytes
+            size = {"bytes": 0, "files": 0, "dirs": 0,
+                    "symlinks": 1 if stat.S_ISLNK(st.st_mode) else 0,
+                    "truncated": False}
+        truncated = truncated or size["truncated"]
+        if counts_toward_total:
+            total_bytes += size["bytes"]
+        kind = _kind(rel)
+        areas.append({
+            "name": rel, "path": rel, "kind": kind,
+            "cleanable": kind == "cache",
+            "bytes": size["bytes"], "files": size["files"],
+            "dirs": size["dirs"], "symlinks": size["symlinks"],
+            "truncated": size["truncated"],
+        })
+
+    try:
+        with os.scandir(root) as it:
+            top = sorted(it, key=lambda e: e.name)[:_MAX_AREAS]
+    except OSError:
+        return {"schema": SCHEMA, "ok": False, "reason": "state-root-unreadable",
+                "areas": [], "totalBytes": 0}
+    for entry in top:
+        add_area(entry.name, Path(entry.path), counts_toward_total=True)
+        if entry.name == "ordax" and entry.is_dir(follow_symlinks=False):
+            try:
+                with os.scandir(entry.path) as it:
+                    children = sorted(it, key=lambda e: e.name)[:_MAX_AREAS]
+            except OSError:
+                children = []
+            for child in children:
+                add_area(f"ordax/{child.name}", Path(child.path),
+                         counts_toward_total=False)
+    areas.sort(key=lambda a: a["bytes"], reverse=True)
+    caches = _cache_dirs(root)
+    cache_budget = [max_entries]
+    cache_bytes = sum(_scan(root / rel, cache_budget)["bytes"] for rel in caches)
+    return {
+        "schema": SCHEMA, "ok": True, "reason": None,
+        "stateRoot": str(root), "filesystem": filesystem,
+        "areas": areas, "totalBytes": total_bytes, "truncated": truncated,
+        "cache": {"dirs": caches, "bytes": cache_bytes,
+                  "cleanableBytes": cache_bytes},
+    }
+
+
+def _cache_candidates(root: Path, rel: str, errors: list[dict[str, Any]],
+                      budget: list[int]) -> list[tuple[float, Path, int, bool]]:
+    """(mtime, path, freedBytes, isSymlink) for every entry in one cache dir."""
+    base = root / rel
+    candidates: list[tuple[float, Path, int, bool]] = []
+    stack = [base]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                entries = list(it)
+        except OSError as exc:
+            if len(errors) < _MAX_ERRORS:
+                errors.append({"path": current.relative_to(root).as_posix(),
+                               "reason": f"unreadable: {exc.strerror or exc}"})
+            continue
+        for entry in entries:
+            if budget[0] <= 0:
+                return candidates
+            budget[0] -= 1
+            try:
+                st = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISDIR(st.st_mode):
+                stack.append(Path(entry.path))
+            elif stat.S_ISREG(st.st_mode):
+                freed = st.st_size if st.st_nlink == 1 else 0
+                candidates.append((st.st_mtime, Path(entry.path), freed, False))
+            elif stat.S_ISLNK(st.st_mode):
+                candidates.append((st.st_mtime, Path(entry.path), 0, True))
+            # sockets/fifos/devices inside a cache are left alone.
+    return candidates
+
+
+def clean_caches(state_root: Any = DEFAULT_STATE_ROOT, *,
+                 dry_run: bool = False,
+                 max_bytes: int = DEFAULT_MAX_CLEAN_BYTES,
+                 max_files: int = DEFAULT_MAX_CLEAN_FILES,
+                 min_age_seconds: float = 0,
+                 only: Any = None,
+                 now: float | None = None) -> dict[str, Any]:
+    """Empty known cache dirs (bounded, oldest first); return a receipt.
+
+    ``only`` optionally restricts to a subset of the known cache dirs by
+    relative path; unknown names are refused, never interpreted as paths.
+    """
+    receipt: dict[str, Any] = {
+        "schema": SCHEMA, "ok": False, "reason": None, "dryRun": bool(dry_run),
+        "bytesFreed": 0, "bytesWouldFree": 0, "filesRemoved": 0,
+        "dirsRemoved": 0, "skipped": 0, "bounded": False,
+        "ownerDataTouched": False, "perCache": [], "errors": [],
+    }
+    root = _root(state_root)
+    if root is None:
+        receipt["reason"] = "state-root-unavailable"
+        return receipt
+    for value, name in ((max_bytes, "max-bytes"), (max_files, "max-files")):
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            receipt["reason"] = f"{name}-invalid"
+            return receipt
+    if not isinstance(min_age_seconds, (int, float)) or min_age_seconds < 0:
+        receipt["reason"] = "min-age-invalid"
+        return receipt
+    known = _cache_dirs(root)
+    if only is not None:
+        if not isinstance(only, (list, tuple)) or not all(
+                isinstance(item, str) for item in only):
+            receipt["reason"] = "only-invalid"
+            return receipt
+        unknown = [item for item in only if item not in known]
+        if unknown:
+            receipt["reason"] = "unknown-cache-dir"
+            receipt["unknown"] = unknown[:_MAX_ERRORS]
+            return receipt
+        known = [rel for rel in known if rel in set(only)]
+    # A symlinked allowlist entry is reported, never followed.
+    for rel in KNOWN_CACHE_DIRS:
+        if (root / rel).is_symlink() and (only is None or rel in only):
+            receipt["skipped"] += 1
+            if len(receipt["errors"]) < _MAX_ERRORS:
+                receipt["errors"].append({"path": rel, "reason": "symlink-cache-dir-skipped"})
+
+    cutoff = (time.time() if now is None else now) - float(min_age_seconds)
+    scan_budget = [DEFAULT_MAX_ENTRIES]
+    per_cache: dict[str, dict[str, Any]] = {
+        rel: {"path": rel, "bytesFreed": 0, "bytesWouldFree": 0,
+              "filesRemoved": 0, "dirsRemoved": 0, "skipped": 0}
+        for rel in known
+    }
+    tagged: list[tuple[float, str, Path, int, bool]] = []
+    for rel in known:
+        for mtime, path, freed, is_link in _cache_candidates(
+                root, rel, receipt["errors"], scan_budget):
+            if mtime > cutoff:
+                per_cache[rel]["skipped"] += 1
+                receipt["skipped"] += 1
+                continue
+            tagged.append((mtime, rel, path, freed, is_link))
+    if scan_budget[0] <= 0:
+        receipt["bounded"] = True
+    tagged.sort(key=lambda item: item[0])  # oldest first
+
+    for _mtime, rel, path, freed, _is_link in tagged:
+        if receipt["filesRemoved"] >= max_files or \
+                receipt["bytesWouldFree"] + freed > max_bytes:
+            receipt["bounded"] = True
+            receipt["skipped"] += 1
+            per_cache[rel]["skipped"] += 1
+            continue
+        if not dry_run:
+            try:
+                # Re-check at delete time: still inside its cache dir and
+                # still not a directory (guards against swaps mid-clean).
+                if not path.is_symlink():
+                    path.resolve().relative_to((root / rel).resolve())
+                if path.is_dir() and not path.is_symlink():
+                    receipt["skipped"] += 1
+                    continue
+                path.unlink()
+            except (OSError, ValueError) as exc:
+                receipt["skipped"] += 1
+                per_cache[rel]["skipped"] += 1
+                if len(receipt["errors"]) < _MAX_ERRORS:
+                    receipt["errors"].append({
+                        "path": path.relative_to(root).as_posix(),
+                        "reason": f"unlink-failed: {getattr(exc, 'strerror', None) or exc}"})
+                continue
+        receipt["filesRemoved"] += 1
+        receipt["bytesWouldFree"] += freed
+        per_cache[rel]["filesRemoved"] += 1
+        per_cache[rel]["bytesWouldFree"] += freed
+    if not dry_run:
+        receipt["bytesFreed"] = receipt["bytesWouldFree"]
+        for rel in known:  # prune now-empty subdirs, keep the cache dir itself
+            base = root / rel
+            for dirpath, _dirnames, _filenames in os.walk(base, topdown=False):
+                if Path(dirpath) == base or os.path.islink(dirpath):
+                    continue
+                try:
+                    os.rmdir(dirpath)
+                except OSError:
+                    continue
+                receipt["dirsRemoved"] += 1
+                per_cache[rel]["dirsRemoved"] += 1
+        for entry in per_cache.values():
+            entry["bytesFreed"] = entry["bytesWouldFree"]
+    receipt["perCache"] = [per_cache[rel] for rel in known]
+    receipt["ok"] = True
+    return receipt
+
+
+def owner_disk(state_root: Any = DEFAULT_STATE_ROOT) -> dict[str, Any]:
+    return disk_usage(state_root)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Owner disk usage / cache cleanup")
+    parser.add_argument("--state-root", default=DEFAULT_STATE_ROOT)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("usage")
+    clean = sub.add_parser("clean-caches")
+    clean.add_argument("--dry-run", action="store_true")
+    clean.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_CLEAN_BYTES)
+    clean.add_argument("--max-files", type=int, default=DEFAULT_MAX_CLEAN_FILES)
+    clean.add_argument("--min-age-seconds", type=float, default=0)
+    args = parser.parse_args(argv)
+    if args.command == "usage":
+        result = disk_usage(args.state_root)
+    else:
+        result = clean_caches(args.state_root, dry_run=args.dry_run,
+                              max_bytes=args.max_bytes, max_files=args.max_files,
+                              min_age_seconds=args.min_age_seconds)
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    return 0 if result.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

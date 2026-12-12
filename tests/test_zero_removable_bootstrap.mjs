@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
+import {workflowText} from "./area_workflow.mjs";
 import {listFirstPartyApps} from "../system/apps/catalog.mjs";
 import {listFirstPartyAppDeliveryPolicies,getFirstPartyAppDeliveryPolicy} from "../system/services/apps/delivery-policy.mjs";
 import {listFirstRunDefaultAppIds,planFirstRunAppSelection} from "../system/services/apps/first-run-selection.mjs";
@@ -35,7 +36,7 @@ test("first-run Store Essentials are suggestions, never installed payloads or in
 });
 
 test("First-party CI owns and executes the zero-removable-bootstrap regression",async()=>{
-  const workflow=await readFile(new URL("../.github/workflows/first-party-app-delivery.yml",import.meta.url),"utf8");
+  const workflow=workflowText("first-party-app-delivery");
   const testPath="tests/test_zero_removable_bootstrap.mjs";
   assert.equal(workflow.split("- '"+testPath+"'").length-1,2,"push and PR path triggers");
   assert.equal(workflow.split("node --check "+testPath).length-1,1);

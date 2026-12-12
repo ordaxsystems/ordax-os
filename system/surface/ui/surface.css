@@ -247,6 +247,11 @@ kbd {
   outline: none;
 }
 
+/* Focus must be more than the hover wash: keyboard users get a ring. */
+.ordax-space-link:focus-visible:not(:disabled) {
+  box-shadow: inset 0 0 0 2px var(--ordax-focus);
+}
+
 .ordax-space-link:disabled {
   cursor: not-allowed;
   opacity: 0.42;
@@ -327,6 +332,13 @@ kbd {
   border-bottom: 1px solid var(--ordax-border);
   background: var(--ordax-surface-strong);
   user-select: none;
+}
+
+/* The titlebar is the Alt+arrows keyboard-move target (tabindex=0);
+   its focus was invisible. Inset ring survives window clipping. */
+.ordax-window-titlebar:focus-visible {
+  outline: 2px solid var(--ordax-focus);
+  outline-offset: -2px;
 }
 
 .ordax-window-identity {

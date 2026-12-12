@@ -881,6 +881,55 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn('.ordax-window[data-maximized="true"]', css)
         self.assertIn('.ordax-preference-choice[data-selected="true"]', css)
 
+    def test_accessibility_focus_names_and_muted_contrast(self):
+        # Meridian light muted text sits on canvas/surface/subtle in
+        # real components (home search, navigation search, badges):
+        # WCAG AA normal text needs >= 4.5:1 on every one.
+        import re
+
+        def luminance(hex_color):
+            channels = [int(hex_color[i:i + 2], 16) / 255
+                        for i in (1, 3, 5)]
+            channels = [c / 12.92 if c <= 0.03928
+                        else ((c + 0.055) / 1.055) ** 2.4
+                        for c in channels]
+            return (0.2126 * channels[0] + 0.7152 * channels[1]
+                    + 0.0722 * channels[2])
+
+        def contrast(a, b):
+            la, lb = luminance(a), luminance(b)
+            return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+        tokens = (SURFACE / "meridian.tokens.css").read_text(
+            encoding="utf-8")
+        light = tokens.split('[data-theme="dark"]')[0]
+        values = dict(re.findall(r"(--md-[a-z-]+):(#[0-9a-f]{6});", light))
+        for background in ("--md-canvas", "--md-surface", "--md-subtle"):
+            self.assertGreaterEqual(
+                contrast(values["--md-muted"], values[background]), 4.5,
+                f"muted on {background}")
+        # Keyboard focus is visible on the space links, the window
+        # titlebar (Alt+arrows move target) and the command card.
+        surface_css = (SURFACE / "surface.css").read_text(encoding="utf-8")
+        self.assertIn(".ordax-space-link:focus-visible", surface_css)
+        self.assertIn("box-shadow: inset 0 0 0 2px var(--ordax-focus)",
+                      surface_css)
+        self.assertIn(".ordax-window-titlebar:focus-visible", surface_css)
+        meridian_css = (SURFACE / "meridian.css").read_text(
+            encoding="utf-8")
+        self.assertIn(".meridian-command:focus-within", meridian_css)
+        # Placeholder-only fields carry a real accessible name.
+        shell = DESKTOP_SHELL.read_text(encoding="utf-8")
+        self.assertIn("data-meridian-navigation-query", shell)
+        self.assertIn('aria-label="${english ? "Search destinations',
+                      shell)
+        memory = (SURFACE / "memory-review-controls.mjs").read_text(
+            encoding="utf-8")
+        self.assertIn('search.setAttribute("aria-label", '
+                      "copy.searchPlaceholder)", memory)
+        self.assertIn('createInput.setAttribute("aria-label", '
+                      "copy.addPlaceholder)", memory)
+
     def test_web_candidate_rebuilds_when_shared_and_native_product_sources_change(self):
         workflow = WEB_WORKFLOW.read_text(encoding="utf-8")
         self.assertGreaterEqual(workflow.count("'system/apps/**'"), 2)

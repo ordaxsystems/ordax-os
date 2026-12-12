@@ -3,17 +3,21 @@
 
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 SQL = ROOT / "tests" / "sql" / "test_network_block_change_v2_prototype.sql"
-WORKFLOW = ROOT / ".github" / "workflows" / "network-multitenant-proof.yml"
+WORKFLOW = workflow_text("network-multitenant-proof")
 
 
 class NetworkBlockChangeV2ProofContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.sql = SQL.read_text(encoding="utf-8").lower()
-        cls.workflow = WORKFLOW.read_text(encoding="utf-8").lower()
+        cls.workflow = WORKFLOW.lower()
 
     def test_proof_is_transient(self):
         self.assertIn("begin;", self.sql)

@@ -6,6 +6,7 @@ import {
   attachOnScreenKeyboard,
   isOskField,
   oskRows,
+  oskScrollDelta,
 } from "../system/surface/ui/osk.mjs";
 
 function fakeField(value = "", type = "password") {
@@ -81,6 +82,32 @@ test("osk linhas: shift maiúsculas/dígitos e símbolos", () => {
   for (const key of ["@", "#", "-", "_", ".", "/", ":"]) {
     assert.ok(symbols.includes(key), key);
   }
+});
+
+test("osk camada de acentos pt-BR completa, com shift maiúsculo", () => {
+  const accents = oskRows({ accents: true }).flat();
+  for (const key of ["ç", "á", "é", "í", "ó", "ú", "â", "ê", "ô", "ã", "õ", "à", "ü"]) {
+    assert.ok(accents.includes(key), key);
+  }
+  const shifted = oskRows({ accents: true, shift: true }).flat();
+  for (const key of ["Ç", "Á", "É", "Í", "Ó", "Ú", "Â", "Ê", "Ô", "Ã", "Õ", "À", "Ü"]) {
+    assert.ok(shifted.includes(key), key);
+  }
+  // Acentos vencem símbolos; digitar acento é inserção normal no cursor.
+  assert.deepEqual(oskRows({ accents: true, symbols: true }), oskRows({ accents: true }));
+  const field = fakeField("ma");
+  assert.equal(applyOskKey(field, "ç"), true);
+  applyOskKey(field, "ã");
+  assert.equal(field.value, "maçã");
+  assert.equal(field.events.at(-1).data, "ã");
+});
+
+test("osk rolagem mantém o campo visível atrás do painel em tela baixa", () => {
+  // Viewport 600, painel 280: campo terminando em 500 fica atrás do painel.
+  assert.equal(oskScrollDelta(500, 600, 280), 188);
+  assert.equal(oskScrollDelta(312, 600, 280), 0);
+  assert.equal(oskScrollDelta(200, 600, 280), 0);
+  assert.equal(oskScrollDelta(900, 1080, 280), 108);
 });
 
 test("attach instala uma vez por documento", () => {

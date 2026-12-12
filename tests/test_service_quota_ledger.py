@@ -2,6 +2,10 @@ import json
 import re
 import unittest
 from pathlib import Path
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = (
@@ -21,7 +25,7 @@ REDUCTION_MIGRATION = (
     / "20261007083105_service_quota_usage_reduction_v1.sql"
 )
 CONTRACT = ROOT / "docs" / "contracts" / "service-quotas.json"
-WORKFLOW = ROOT / ".github" / "workflows" / "service-quota-contract.yml"
+WORKFLOW = workflow_text("service-quota-contract")
 POSTGRES_PROOF = ROOT / "tests" / "sql" / "test_service_quota_ledger_v1.sql"
 REDUCTION_PROOF = ROOT / "tests" / "sql" / "test_service_quota_usage_reduction_v1.sql"
 CONCURRENCY_PROOF = ROOT / "tests" / "test_service_quota_ledger_concurrency.sh"
@@ -33,7 +37,7 @@ class ServiceQuotaLedgerTests(unittest.TestCase):
         cls.sql = MIGRATION.read_text(encoding="utf-8").lower()
         cls.reduction_sql = REDUCTION_MIGRATION.read_text(encoding="utf-8").lower()
         cls.contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
-        cls.workflow = WORKFLOW.read_text(encoding="utf-8").lower()
+        cls.workflow = WORKFLOW.lower()
         cls.postgres_proof = POSTGRES_PROOF.read_text(encoding="utf-8").lower()
         cls.reduction_proof = REDUCTION_PROOF.read_text(encoding="utf-8").lower()
         cls.concurrency_proof = CONCURRENCY_PROOF.read_text(encoding="utf-8").lower()

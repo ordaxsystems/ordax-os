@@ -37,13 +37,15 @@ INTERPRETERS = (
 # the package alone is not a guarantee: the binary must also appear in
 # build.py's verified executable set.
 PACKAGE_INTERPRETERS = {
-    "BR2_PACKAGE_PYTHON3": "python3",
-    "BR2_PACKAGE_NODEJS": "node",
-    "BR2_PACKAGE_PERL": "perl",
-    "BR2_PACKAGE_RUBY": "ruby",
-    "BR2_PACKAGE_PHP": "php",
-    "BR2_PACKAGE_LUA": "lua",
-    "BR2_PACKAGE_BASH": "bash",
+    "BR2_PACKAGE_PYTHON3": "/usr/bin/python3",
+    "BR2_PACKAGE_NODEJS": "/usr/bin/node",
+    "BR2_PACKAGE_PERL": "/usr/bin/perl",
+    "BR2_PACKAGE_RUBY": "/usr/bin/ruby",
+    "BR2_PACKAGE_PHP": "/usr/bin/php",
+    "BR2_PACKAGE_LUA": "/usr/bin/lua",
+    # Buildroot's bash package installs /bin/bash (wg-quick's shebang),
+    # not /usr/bin/bash.
+    "BR2_PACKAGE_BASH": "/bin/bash",
 }
 
 
@@ -276,8 +278,8 @@ class InterpreterContractTests(unittest.TestCase):
         for package, binary in PACKAGE_INTERPRETERS.items():
             if f"{package}=y" in lines:
                 self.assertIn(
-                    f"/usr/bin/{binary}", paths,
-                    f"{package} selected but /usr/bin/{binary} is not in "
+                    binary, paths,
+                    f"{package} selected but {binary} is not in "
                     "build.py's verified Owner executable set",
                 )
 

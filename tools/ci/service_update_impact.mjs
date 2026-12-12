@@ -9,7 +9,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const SERVICES_PREFIX = "system/services/";
 const COMPONENTS_PREFIX = "system/services/components/";
 const OWNED_EXACT = new Set([
-  ".github/workflows/service-update-inventory.yml",
+  "tools/ci/area-tests.json",
   "system/apps/component-catalog.mjs",
   "docs/contracts/runtime-component-package.json",
   "docs/contracts/runtime-component-trust-policy.json",

@@ -8,7 +8,7 @@ const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const SHA = /^[0-9a-f]{40}$/;
 const CONTRACT_PREFIX = "system/contracts/";
 const OWNED_EXACT = new Set([
-  ".github/workflows/app-sdk-contract.yml",
+  "tools/ci/area-tests.json",
   "tools/ci/app_sdk_impact.mjs",
   "tests/test_causal_workflow_impact.mjs",
   "tests/test_app_sdk_app_data.mjs",

@@ -35,4 +35,4 @@ não atômica. Não criar outro CAS nem mecanismo paralelo de trust.
 com `st_nlink == 1`, reutilização válida, corrupção, permissões, symlinks
 e a corrida na qual outro escritor cria arquivo regular ou symlink
 imediatamente antes da publicação. A suíte é executada pelo workflow
-`runtime-component-candidate.yml`, que controla este mesmo owner.
+`area-tests.yml` (area: runtime-component-candidate), que controla este mesmo owner.

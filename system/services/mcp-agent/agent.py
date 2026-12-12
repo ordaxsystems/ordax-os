@@ -18,6 +18,7 @@ import hmac
 import json
 import os
 import platform
+import re
 import shlex
 import shutil
 import socket
@@ -1038,6 +1039,49 @@ LOG_FILES = {
 }
 
 
+# --- secret redaction for anything diagnostic that may be shared ---
+# Logs are written by many components; a Wi-Fi PSK, bearer token or the
+# provisioned MCP key must never ride along in `logs`/`crash_bundle`
+# output. Redact by key name, by Authorization/Bearer shape, by URL
+# userinfo, and by exact known secret value (the seeded key and the
+# optional GitHub token, read only to scrub them out, never returned).
+_SECRET_KV = re.compile(
+    r"(?i)\b(psk|passphrase|password|passwd|secret|token|api[_-]?key|"
+    r"access[_-]?key|private[_-]?key|authorization|cookie|"
+    r"ordax_stick_mcp_key)\b(\s*[:=]\s*|\s+)(\"[^\"]*\"|'[^']*'|\S+)")
+_BEARER = re.compile(r"(?i)\bBearer\s+\S+")
+_URL_USERINFO = re.compile(r"([a-z][a-z0-9+.-]*://)[^/@\s:]+:[^/@\s]+@")
+
+
+def _known_secret_values():
+    values = []
+    for path in (KEY_FILE, MCP_DIR / "github-token"):
+        try:
+            value = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if len(value) >= 8:
+            values.append(value)
+    return values
+
+
+def redact_secrets(text):
+    if not text:
+        return text
+    for value in _known_secret_values():
+        text = text.replace(value, "[redacted]")
+    text = _BEARER.sub("Bearer [redacted]", text)
+    text = _URL_USERINFO.sub(r"\1[redacted]@", text)
+    return _SECRET_KV.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]",
+                           text)
+
+
+def _log_tail(path, lines, max_bytes=262_144):
+    data = path.read_bytes()[-max_bytes:]
+    text = data.decode("utf-8", "replace")
+    return redact_secrets("\n".join(text.splitlines()[-lines:]))
+
+
 def tool_logs(args):
     lines = min(max(int(args.get("lines", 100)), 1), 2000)
     name = args.get("name")
@@ -1049,14 +1093,138 @@ def tool_logs(args):
             raise ValueError(f"unknown log: {log_name} "
                              f"(known: {', '.join(LOG_FILES)})")
         try:
-            data = path.read_bytes()[-262_144:]
-            text = data.decode("utf-8", "replace")
             out[log_name] = {"path": str(path),
-                             "tail": "\n".join(text.splitlines()[-lines:])}
+                             "tail": _log_tail(path, lines)}
         except OSError as exc:
             out[log_name] = {"path": str(path), "tail": None,
                              "error": str(exc)}
     return out
+
+
+# One-click crash/log bundle: everything needed to diagnose a sick
+# stick in a single MCP call, as bounded JSON (no tar/zip: the relay
+# already carries JSON text, and the owner can save it as-is). Hard
+# caps keep it relay-safe; every text field passes redact_secrets, and
+# state files are an allowlist read by name, never a directory dump.
+CRASH_BUNDLE_MAX_BYTES = 262_144  # serialized JSON ceiling
+CRASH_BUNDLE_LOG_BYTES = 32_768   # per-log read ceiling before lines
+_STATE_FILES = (("healthy-sha", "healthy_sha"),
+                ("surface-health-state", "surface_health"))
+
+
+def _boot_timing(now):
+    """Uptime/boot epoch from /proc; honest Nones when unavailable."""
+    timing = {"generated_at_epoch": round(now, 3),
+              "uptime_seconds": None, "boot_epoch": None}
+    try:
+        timing["uptime_seconds"] = float(
+            Path("/proc/uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        for line in Path("/proc/stat").read_text().splitlines():
+            if line.startswith("btime "):
+                timing["boot_epoch"] = int(line.split()[1])
+                break
+    except (OSError, ValueError, IndexError):
+        pass
+    if timing["boot_epoch"] is None and timing["uptime_seconds"] is not None:
+        timing["boot_epoch"] = round(now - timing["uptime_seconds"], 3)
+    return timing
+
+
+def _small_state():
+    state = {}
+    for filename, key in _STATE_FILES:
+        try:
+            value = (UPDATE_RUN_DIR / filename).read_text(
+                encoding="utf-8", errors="replace").strip()[:200]
+            state[key] = redact_secrets(value) or None
+        except OSError:
+            state[key] = None
+    # Heartbeat: allowlist sourceSha/observedEpoch only. bootId stays
+    # on the stick; it correlates boots but is not needed to diagnose.
+    heartbeat = None
+    try:
+        raw = json.loads((UPDATE_RUN_DIR / "surface-heartbeat.json")
+                         .read_text(encoding="utf-8")[:4096])
+        if isinstance(raw, dict):
+            heartbeat = {k: raw[k] for k in
+                         ("sourceSha", "observedEpoch") if k in raw}
+    except (OSError, ValueError):
+        pass
+    state["surface_heartbeat"] = heartbeat
+    state["surface_pids"] = _surface_pids()
+    try:
+        load = Path("/proc/loadavg").read_text().split()[:3]
+        state["loadavg"] = [float(v) for v in load]
+    except (OSError, ValueError):
+        state["loadavg"] = None
+    memory = {}
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            name, _, rest = line.partition(":")
+            if name in ("MemTotal", "MemAvailable", "SwapTotal",
+                        "SwapFree"):
+                memory[name] = int(rest.split()[0]) * 1024
+    except (OSError, ValueError, IndexError):
+        memory = {}
+    state["memory_bytes"] = memory or None
+    try:
+        usage = shutil.disk_usage("/")
+        state["root_disk_bytes"] = {"total": usage.total,
+                                    "used": usage.used,
+                                    "free": usage.free}
+    except OSError:
+        state["root_disk_bytes"] = None
+    return state
+
+
+def tool_crash_bundle(args):
+    lines = min(max(int(args.get("lines", 200)), 1), 500)
+    now = time.time()
+    timing = _boot_timing(now)
+    boot_epoch = timing["boot_epoch"]
+    logs = {}
+    paths = dict(LOG_FILES)
+    paths["guardian"] = UPDATE_RUN_DIR / "guardian.log"
+    for log_name, path in paths.items():
+        entry = {"path": str(path), "tail": None}
+        try:
+            stat = path.stat()
+            entry["size_bytes"] = stat.st_size
+            entry["modified_age_seconds"] = round(now - stat.st_mtime, 3)
+            if boot_epoch is not None:
+                entry["modified_seconds_after_boot"] = round(
+                    stat.st_mtime - boot_epoch, 3)
+            entry["tail"] = _log_tail(path, lines,
+                                      CRASH_BUNDLE_LOG_BYTES)
+        except OSError as exc:
+            entry["error"] = str(exc)
+        logs[log_name] = entry
+    bundle = {
+        "schema": "ordax.crash-bundle/1",
+        "boot_timing": timing,
+        "system": tool_system_info({}),
+        "state": _small_state(),
+        "logs": logs,
+        "redacted": True,
+        "truncated": False,
+        "bundle_bytes": 0,
+    }
+    # Enforce the serialized ceiling by shedding oldest log lines
+    # (largest tail first) rather than failing the one-click call.
+    while len(json.dumps(bundle).encode("utf-8")) > CRASH_BUNDLE_MAX_BYTES:
+        tails = [(len(e["tail"] or ""), name)
+                 for name, e in bundle["logs"].items() if e["tail"]]
+        if not tails:
+            break
+        _, name = max(tails)
+        kept = bundle["logs"][name]["tail"].splitlines()
+        bundle["logs"][name]["tail"] = "\n".join(kept[len(kept) // 2:])
+        bundle["truncated"] = True
+    bundle["bundle_bytes"] = len(json.dumps(bundle).encode("utf-8"))
+    return bundle
 
 
 TOOLS = {
@@ -1082,6 +1250,7 @@ TOOLS = {
     "host_exec": tool_host_exec,
     "read_binary_chunk": tool_read_binary_chunk,
     "write_binary_chunk": tool_write_binary_chunk,
+    "crash_bundle": tool_crash_bundle,
 }
 
 
@@ -1154,6 +1323,9 @@ TOOL_DEFS = [
           "data_base64": {"type": "string"},
           "offset": {"type": "number"}, "sha256": {"type": "string"},
           "truncate": {"type": "boolean"}}, ["path", "data_base64"]),
+        ("crash_bundle",
+         "One-click crash bundle: redacted logs, state and boot timing (bounded JSON)",
+         {"lines": {"type": "number"}}, []),
     ]
 ]
 

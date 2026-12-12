@@ -139,6 +139,10 @@ if test "$PROFILE" = owner-development || test "$PROFILE" = stable-mvp; then
             "$TARGET_DIR/usr/local/bin/ordax-diagnose" \
             "$TARGET_DIR/usr/local/bin/ordax-checkout-exchange" \
             "$TARGET_DIR/usr/local/bin/ordax-usb-mountattr" \
+            "$TARGET_DIR/usr/local/bin/ordax-swap-offset" \
+            "$TARGET_DIR/usr/bin/wg" \
+            "$TARGET_DIR/usr/bin/wg-quick" \
+            "$TARGET_DIR/usr/sbin/resolvconf" \
             "$TARGET_DIR/etc/ordax/owner-development" \
             "$TARGET_DIR/workspace"
         do
@@ -237,7 +241,8 @@ if test "$PROFILE" = owner-development || test "$PROFILE" = stable-mvp; then
     fi
     for native in \
         ordax_usb_mountattr:ordax-usb-mountattr \
-        ordax_checkout_exchange:ordax-checkout-exchange
+        ordax_checkout_exchange:ordax-checkout-exchange \
+        ordax_swap_offset:ordax-swap-offset
     do
         source_name=${native%%:*}
         binary_name=${native#*:}
@@ -257,6 +262,11 @@ if test "$PROFILE" = owner-development || test "$PROFILE" = stable-mvp; then
         echo "Owner/Development native atomic exchange ABI mismatch" >&2
         exit 1
     fi
+    # wg-quick calls resolvconf for tunnel DNS; the OrdaX adapter owns
+    # that interface against the DHCP-written /run/resolv.conf.
+    test -f "$ROOT/bootstrap/dev-base/ordax-resolvconf"
+    cp "$ROOT/bootstrap/dev-base/ordax-resolvconf" "$TARGET_DIR/usr/sbin/resolvconf"
+    chmod 0755 "$TARGET_DIR/usr/sbin/resolvconf"
     test -f "$ROOT/bootstrap/dev-base/ordax-dev-init"
     cp "$ROOT/bootstrap/dev-base/ordax-dev-init" "$TARGET_DIR/sbin/ordax-dev-init"
     chmod 0755 "$TARGET_DIR/sbin/ordax-dev-init"
@@ -281,7 +291,11 @@ else
         "$TARGET_DIR/etc/ordax/owner-development" \
         "$TARGET_DIR/etc/ordax/stable-mvp-candidate" \
         "$TARGET_DIR/usr/local/bin/ordax-checkout-exchange" \
-        "$TARGET_DIR/usr/local/bin/ordax-usb-mountattr"
+        "$TARGET_DIR/usr/local/bin/ordax-usb-mountattr" \
+        "$TARGET_DIR/usr/local/bin/ordax-swap-offset" \
+        "$TARGET_DIR/usr/bin/wg" \
+        "$TARGET_DIR/usr/bin/wg-quick" \
+        "$TARGET_DIR/usr/sbin/resolvconf"
     do
         if test -e "$unexpected"; then
             echo "Owner/Development capability leaked into minimal profile: $unexpected" >&2

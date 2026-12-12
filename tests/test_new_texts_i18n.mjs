@@ -16,7 +16,10 @@ import {
 } from "../system/services/i18n/catalog/system.mjs";
 import {
   SURFACE_BOOT_ENGLISH_MESSAGES,
+  SURFACE_BOOT_FRENCH_MESSAGES,
+  SURFACE_BOOT_GERMAN_MESSAGES,
   SURFACE_BOOT_SOURCE_MESSAGES,
+  SURFACE_BOOT_SPANISH_MESSAGES,
 } from "../system/services/i18n/catalog/boot.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -67,7 +70,7 @@ test("baseResolution texts live in the system catalog", () => {
   assert.doesNotMatch(overview, /Base do sistema|Pedido aguardando|há menos de/);
 });
 
-test("splash stages are catalogued and shell mirrors the pt-BR source", () => {
+test("splash stages are catalogued and shell mirrors every locale", () => {
   const keys = [
     "surface.boot.splash.findingSystem",
     "surface.boot.splash.preparingSystem",
@@ -75,14 +78,27 @@ test("splash stages are catalogued and shell mirrors the pt-BR source", () => {
     "surface.boot.splash.openingDesktop",
   ];
   assertPair(SURFACE_BOOT_SOURCE_MESSAGES, SURFACE_BOOT_ENGLISH_MESSAGES, keys);
-  // Pre-locale shell (initramfs/ordax-run) cannot load the JS catalog; it
-  // mirrors the pt-BR source strings exactly so the two never drift.
+  // The boot shell (initramfs/ordax-run) cannot load the JS catalog; it
+  // reads the persisted locale from state and mirrors the catalog strings
+  // for all five locales exactly so the two never drift.
+  const catalogs = [
+    SURFACE_BOOT_SOURCE_MESSAGES,
+    SURFACE_BOOT_ENGLISH_MESSAGES,
+    SURFACE_BOOT_SPANISH_MESSAGES,
+    SURFACE_BOOT_GERMAN_MESSAGES,
+    SURFACE_BOOT_FRENCH_MESSAGES,
+  ];
   const init = read("bootstrap/initramfs/root/init");
   const run = read("bootstrap/dev-base/ordax-run");
-  for (const key of keys) {
-    assert.ok(init.includes(`splash "${SURFACE_BOOT_SOURCE_MESSAGES[key]}"`), key);
+  assert.match(init, /regional\.locale/);
+  assert.match(run, /native-state\/preferences\.json/);
+  for (const catalog of catalogs) {
+    for (const key of keys) {
+      assert.ok(init.includes(`splash "${catalog[key]}"`), `${key} init`);
+    }
+    assert.ok(
+      run.includes(`splash "${catalog["surface.boot.splash.openingDesktop"]}"`),
+      "openingDesktop run",
+    );
   }
-  assert.ok(
-    run.includes(`splash "${SURFACE_BOOT_SOURCE_MESSAGES["surface.boot.splash.openingDesktop"]}"`),
-  );
 });

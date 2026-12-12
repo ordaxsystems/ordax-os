@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT=Path(__file__).resolve().parents[1]
-WORKFLOW=(ROOT/'.github/workflows/profile-content-trust-toolkit.yml').read_text(encoding='utf-8')
+WORKFLOW=workflow_text("profile-content-trust-toolkit")
 INIT=(ROOT/'tools/profile-content-channel/windows/Initialize-OrdaXProfileContentTrust.ps1').read_text(encoding='utf-8')
 FINAL=(ROOT/'tools/profile-content-channel/windows/Complete-OrdaXProfileContentTrust.ps1').read_text(encoding='utf-8')
 DOC=(ROOT/'docs/PROFILE-CONTENT-TRUST-CEREMONY.md').read_text(encoding='utf-8')

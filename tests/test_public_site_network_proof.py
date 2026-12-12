@@ -8,6 +8,10 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "tools/public-site/probe_public_network.py"
@@ -75,7 +79,7 @@ class PublicNetworkProofTests(unittest.TestCase):
             content = (root / ".github/workflows" / workflow).read_text(encoding="utf-8")
             self.assertEqual(content.count("'site/scripts/public_identity_state.py'"), 2, workflow)
             self.assertIn("test_public_site_network_proof.py", content)
-        site = (root / ".github/workflows/public-site-candidate.yml").read_text(encoding="utf-8")
+        site = workflow_text("public-site-candidate")
         self.assertIn("tests.test_public_site_network_proof", site)
         self.assertIn("python3 -m unittest discover -s site/tests -q", site)
         self.assertIn("npm ci --workspace=site", site)

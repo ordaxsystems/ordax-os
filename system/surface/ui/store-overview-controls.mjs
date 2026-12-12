@@ -713,7 +713,7 @@ export function mountStoreOverviewControls(
       const input = node(documentObject, "input", "ordax-store-search-input");
       input.type = "text";
       input.maxLength = 2048;
-      input.placeholder = "/caminho/do/app ou https://…";
+      input.placeholder = "/caminho/do/app ou URL https…";
       input.setAttribute("aria-label", "Caminho ou URL do app");
       input.dataset.storeLocalSource = "true";
       const install = makeButton(documentObject, "ordax-store-action",

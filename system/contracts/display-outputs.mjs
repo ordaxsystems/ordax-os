@@ -48,12 +48,20 @@ function validateOutput(output) {
   if (current.length > 1 || (output.enabled && current.length !== 1)) {
     throw new TypeError("An enabled display output must have exactly one current mode");
   }
+  const position = output.position && typeof output.position === "object"
+    && Number.isInteger(output.position.x) && Number.isInteger(output.position.y)
+    ? Object.freeze({ x: output.position.x, y: output.position.y })
+    : Object.freeze({ x: 0, y: 0 });
+  const scale = typeof output.scale === "number" && Number.isFinite(output.scale)
+    && output.scale >= 0.25 && output.scale <= 4 ? output.scale : 1;
   return Object.freeze({
     id: output.id,
     name: output.name,
     enabled: output.enabled,
     currentModeId: current[0]?.id ?? null,
     modes: Object.freeze(modes),
+    position,
+    scale,
   });
 }
 
@@ -120,6 +128,9 @@ export function assertDisplayOutputsPort(port) {
     if (typeof port[method] !== "function") {
       throw new TypeError(`Display outputs port must implement ${method}()`);
     }
+  }
+  if (port.layout !== undefined && typeof port.layout !== "function") {
+    throw new TypeError("Display outputs port layout must be a function");
   }
   return port;
 }

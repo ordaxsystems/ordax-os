@@ -19,8 +19,18 @@ ausentes), restart_surface (mata a Surface, o
 supervisor relança, verificação de morte/relançamento), update_now
 (escreve `manual-check-request` do supervisor), network_status
 (IP/rota/SSID, sem senha) e logs (update, launcher do MCP, broker de
-rede, host). São **22 ferramentas** no total, idênticas na ponte e no
-LAN (`tools/list` igual nos dois).
+rede, host) e crash_bundle (1 clique: JSON limitado a 256 KiB com
+logs conhecidos + guardian, estado allowlist — healthy-sha, saúde/
+heartbeat da Surface sem bootId, load/memória/disco — e boot timing
+de `/proc/uptime`+`btime` com idade/`seconds_after_boot` de cada log;
+todo texto passa por redação de segredo: PSK/senha/token/secret/
+Authorization/Bearer, userinfo de URL e o valor exato da chave
+semeada e do token GitHub opcional, que são lidos só para serem
+removidos; `logs` usa a mesma redação). São **23 ferramentas** no
+total, idênticas na ponte e no LAN (`tools/list` igual nos dois).
+Ferramenta nova na ponte exige redeploy do Worker
+(`wrangler deploy` em `tools/mcp-relay/`); sem redeploy, o relay
+responde `unknown tool: crash_bundle` e só o LAN direto a expõe.
 
 Roda **dentro do chroot do runtime gráfico** (python3 só existe lá; o
 rootfs owner é estático e não tem python), lançado depois dos bind

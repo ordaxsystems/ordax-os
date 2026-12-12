@@ -43,7 +43,7 @@
         "Memory persistence cannot confirm durability",
         "coordination state requires recovery"
       ],
-      "workflow": ".github/workflows/account-memory-sync-foundation.yml",
+      "workflow": ".github/workflows/area-tests.yml (area: account-memory-sync-foundation)",
       "test": "tests/test_native_cloud_memory_fresh_restore.mjs",
       "proves": [
         "createNativeAccountMemoryFoundation and createNativeAccountSyncRuntime execute together",

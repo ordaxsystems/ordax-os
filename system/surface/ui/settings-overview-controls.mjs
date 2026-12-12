@@ -49,6 +49,8 @@ import { assertDisplayOutputsPort } from "../../contracts/display-outputs.mjs";
 import { mountDisplayOutputControls } from "./display-output-controls.mjs";
 import { assertAudioOutputsPort } from "../../contracts/audio-outputs.mjs";
 import { mountAudioOutputControls } from "./audio-output-controls.mjs";
+import { mountAccessibilityControls } from "./accessibility-controls.mjs";
+import { mountBluetoothControls, captivePortalBanner } from "./bluetooth-controls.mjs";
 
 const SETTINGS_WINDOW_SELECTOR = '[data-window-id="settings"]';
 const SETTINGS_EXTENSION_SELECTOR = '[data-app-extension="settings-overview"]';
@@ -252,6 +254,7 @@ export function mountSettingsOverviewControls(
   productConnectorPort = null,
   displayOutputs = null,
   audioOutputs = null,
+  ownerPorts = null,
 ) {
   if (!(root instanceof Element)) {
     throw new TypeError("Settings overview controls require a Surface root Element");
@@ -322,6 +325,9 @@ export function mountSettingsOverviewControls(
   let paintPending = false;
   let displayControls = null;
   let audioControls = null;
+  let accessibilityControls = null;
+  let bluetoothControls = null;
+  let captiveOrdinal = 0;
 
   // Host-backed display/audio controls own in-flight reads, DOM listeners,
   // and (for display previews) a confirmation countdown. Detaching their
@@ -331,6 +337,11 @@ export function mountSettingsOverviewControls(
     displayControls = null;
     audioControls?.destroy();
     audioControls = null;
+    accessibilityControls?.destroy();
+    accessibilityControls = null;
+    bluetoothControls?.destroy();
+    bluetoothControls = null;
+    captiveOrdinal += 1;
   };
 
   const findSlot = () =>
@@ -763,6 +774,56 @@ export function mountSettingsOverviewControls(
       port: displayOutputsPort,
       mode: "native",
       onExamples: () => settingsExamples?.open("display"),
+    });
+    if (typeof displayOutputsPort?.layout === "function") {
+      const layoutRow = node(documentObject, "div", "ordax-display-layout");
+      const layoutStatus = node(documentObject, "p", "");
+      layoutStatus.setAttribute("role", "status");
+      layoutStatus.setAttribute("aria-live", "polite");
+      for (const [mode, label] of [["extend", "Monitores lado a lado"], ["mirror", "Espelhar monitores"]]) {
+        const button = node(documentObject, "button", "ordax-settings-action", label);
+        button.type = "button";
+        button.dataset.displayLayout = mode;
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          try {
+            await displayOutputsPort.layout(mode);
+            layoutStatus.textContent = mode === "extend" ? "Monitores lado a lado." : "Monitores espelhados.";
+          } catch {
+            layoutStatus.textContent = "Não foi possível mudar o layout dos monitores.";
+          } finally { button.disabled = false; }
+        });
+        layoutRow.append(button);
+      }
+      layoutRow.append(layoutStatus);
+      view.append(layoutRow);
+    }
+  };
+
+  const renderAccessibilityCapability = (view) => {
+    const mountPoint = node(documentObject, "div", "ordax-settings-accessibility-host-mount");
+    view.append(mountPoint);
+    accessibilityControls = mountAccessibilityControls(mountPoint, { documentObject });
+  };
+
+  const renderBluetoothAndCaptive = (view) => {
+    const captiveMount = node(documentObject, "div", "ordax-settings-captive-host-mount");
+    view.append(captiveMount);
+    if (typeof ownerPorts?.captivePortal === "function") {
+      const ordinal = ++captiveOrdinal;
+      ownerPorts.captivePortal().then((probe) => {
+        if (destroyed || ordinal !== captiveOrdinal) return;
+        const banner = captivePortalBanner(documentObject, probe, {
+          onOpenPortal: (url) => { try { documentObject.defaultView?.open?.(url, "_blank", "noopener"); } catch { /* fail-soft */ } },
+        });
+        if (banner) captiveMount.replaceChildren(banner);
+      }).catch(() => { /* offline/unknown: no banner */ });
+    }
+    const mountPoint = node(documentObject, "div", "ordax-settings-bluetooth-host-mount");
+    view.append(mountPoint);
+    bluetoothControls = mountBluetoothControls(mountPoint, {
+      documentObject,
+      port: ownerPorts?.bluetooth ?? null,
     });
   };
 
@@ -1458,9 +1519,11 @@ export function mountSettingsOverviewControls(
     if (["appearance", "display", "accessibility", "regional"].includes(activeSection)) {
       renderPreferences(view, activeSection);
       if (activeSection === "display") renderDisplayCapability(view);
+      if (activeSection === "accessibility") renderAccessibilityCapability(view);
       if (activeSection === "regional") renderKeyboardLayout(view);
     } else if (activeSection === "network") {
       renderNetwork(view);
+      renderBluetoothAndCaptive(view);
     } else if (activeSection === "audio") {
       renderAudioCapability(view);
     } else if (activeSection === "intelligence") {

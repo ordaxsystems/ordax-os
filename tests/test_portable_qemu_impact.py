@@ -18,7 +18,7 @@ spec.loader.exec_module(impact)
 
 
 OWNER_REMOTE_SLICE = [
-    ".github/workflows/owner-remote-recovery-contract.yml",
+    "tools/ci/area-tests.json",
     "bootstrap/base-update/owner-development/ordax-remote",
     "bootstrap/base-update/owner-development/owner-recovery-source.json",
     "docs/REMOTE-CONTROL.md",
@@ -28,7 +28,7 @@ OWNER_REMOTE_SLICE = [
 ]
 
 OWNER_RUN_VISIBLE_STATUS_SLICE = [
-    ".github/workflows/owner-remote-recovery-contract.yml",
+    "tools/ci/area-tests.json",
     "bootstrap/dev-base/ordax-run",
     "tests/test_dev_base_helper_refresh.py",
     "tests/test_dev_git_flow.py",
@@ -497,7 +497,7 @@ class PortableQemuImpactTests(unittest.TestCase):
     def test_impact_policy_change_uses_focused_contract_instead_of_qemu(self):
         result = impact.classify_paths(
             [
-                ".github/workflows/portable-qemu-impact-contract.yml",
+                "tools/ci/area-tests.json",
                 "tools/ci/portable_qemu_impact.py",
                 "tests/test_portable_qemu_impact.py",
             ],
@@ -526,16 +526,16 @@ class PortableQemuImpactTests(unittest.TestCase):
     def test_ci_scope_migration_does_not_require_portable_qemu(self):
         result = impact.classify_paths(
             [
-                ".github/workflows/account-memory-sync-foundation.yml",
+                "tools/ci/area-tests.json",
                 ".github/workflows/area-tests.yml",
                 "tools/ci/area-tests.json",
                 "tools/ci/area_tests_select.py",
                 "tools/ci/area_tests_run.py",
                 "tests/test_area_tests_matrix.py",
-                ".github/workflows/component-trusted-context.yml",
-                ".github/workflows/first-party-app-delivery.yml",
-                ".github/workflows/intelligence-foundation.yml",
-                ".github/workflows/runtime-component-candidate.yml",
+                "tools/ci/area-tests.json",
+                "tools/ci/area-tests.json",
+                "tools/ci/area-tests.json",
+                "tools/ci/area-tests.json",
                 "tools/ci/portable_qemu_impact.py",
                 "tests/test_portable_qemu_impact.py",
                 "tests/test_heavy_workflow_path_scope.py",

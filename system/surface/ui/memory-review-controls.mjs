@@ -129,6 +129,8 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
     search.maxLength = 1024;
     search.value = snapshot.query;
     search.placeholder = copy.searchPlaceholder;
+    // Placeholder is not an accessible name once text is typed.
+    search.setAttribute("aria-label", copy.searchPlaceholder);
     search.dataset.memoryReviewSearch = "";
     search.disabled = mutationPending;
     toolbar.append(search);
@@ -208,6 +210,7 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
     const createInput = documentObject.createElement("textarea");
     createInput.maxLength = 32768;
     createInput.placeholder = copy.addPlaceholder;
+    createInput.setAttribute("aria-label", copy.addPlaceholder);
     createInput.dataset.memoryReviewNew = "";
     createInput.disabled = mutationPending;
     const createButton = node(

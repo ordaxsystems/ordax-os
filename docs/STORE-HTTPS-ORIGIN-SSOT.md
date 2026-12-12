@@ -45,5 +45,5 @@ pelas três entradas (SSOT, catálogo e artefatos) e a derivação das
 URLs finais. Os testes do próprio catálogo e do transporte de
 artefatos permanecem como provas de regressão.
 
-CI: `.github/workflows/runtime-component-candidate.yml` valida
+CI: `.github/workflows/area-tests.yml (area: runtime-component-candidate)` valida
 o novo owner e executa os testes, sem gate duplicado.

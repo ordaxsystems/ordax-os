@@ -1,6 +1,10 @@
 """Patch manifest changes must not rebuild the current Stable/Portable OS."""
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_or_area_text
+except ImportError:
+    from tests.area_workflow import workflow_or_area_text
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = (
@@ -55,13 +59,13 @@ class KernelCandidateCIScopeTests(unittest.TestCase):
                 "docs/contracts/kernel-build-environment.json",
             ),
         ):
-            source = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+            source = workflow_or_area_text(f".github/workflows/{workflow}")
             trigger = source.split("\njobs:\n", 1)[0]
             with self.subTest(workflow=workflow):
                 for path in test_paths:
                     self.assertNotIn(path, trigger)
                 self.assertEqual(trigger.count(source_path), 2)
-                self.assertIn(f".github/workflows/{workflow}", trigger)
+                self.assertTrue(f".github/workflows/{workflow}" in trigger or ".github/workflows/area-tests.yml" in trigger, workflow)
                 self.assertIn("workflow_dispatch:", trigger)
                 self.assertIn("github.event_name != 'pull_request' || !github.event.pull_request.draft",
                               source)
@@ -70,7 +74,7 @@ class KernelCandidateCIScopeTests(unittest.TestCase):
     def test_stable_consumers_exclude_only_candidate_metadata(self):
         for workflow in WORKFLOWS:
             with self.subTest(workflow=workflow):
-                value = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+                value = workflow_or_area_text(f".github/workflows/{workflow}")
                 lines = value.splitlines()
                 for i, line in enumerate(lines):
                     if "bootstrap/kernel/**" not in line or "!bootstrap/kernel" in line:
@@ -86,7 +90,7 @@ class KernelCandidateCIScopeTests(unittest.TestCase):
         exclusion = "!bootstrap/kernel/module_archive.py"
         for workflow in MODULE_ARCHIVE_NON_CONSUMERS:
             with self.subTest(workflow=workflow):
-                value = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+                value = workflow_or_area_text(f".github/workflows/{workflow}")
                 self.assertEqual(value.count(exclusion), 2, workflow)
 
     def test_module_archive_fingerprint_consumers_trigger_on_helper_changes(self):
@@ -94,7 +98,7 @@ class KernelCandidateCIScopeTests(unittest.TestCase):
         fingerprint = "hashFiles('bootstrap/kernel/module_archive.py'"
         for workflow in MODULE_ARCHIVE_FINGERPRINT_CONSUMERS:
             with self.subTest(workflow=workflow):
-                value = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+                value = workflow_or_area_text(f".github/workflows/{workflow}")
                 self.assertEqual(value.count(exclusion), 0, workflow)
                 self.assertGreaterEqual(value.count(fingerprint), 1, workflow)
 

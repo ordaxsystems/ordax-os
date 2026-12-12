@@ -1,5 +1,9 @@
 import unittest
 from pathlib import Path
+try:
+    from area_workflow import workflow_or_area_text
+except ImportError:
+    from tests.area_workflow import workflow_or_area_text
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,14 +34,12 @@ ADMIN_EXCLUDES = (
 class ReleaseSigningHeavyWorkflowScopeTests(unittest.TestCase):
     def test_heavy_media_workflows_ignore_administrative_trust_only_changes(self):
         for relative in SIGNER_SOURCE_BOUND_HEAVY_WORKFLOWS:
-            text = (ROOT / relative).read_text(encoding="utf-8")
+            text = workflow_or_area_text(relative)
             self.assertIn("tools/release-signing/**", text, relative)
             for excluded in ADMIN_EXCLUDES:
                 self.assertIn(excluded, text, f"{relative}: {excluded}")
 
-        canonical = (ROOT / CANONICAL_TRUST_BOUND_WORKFLOW).read_text(
-            encoding="utf-8"
-        )
+        canonical = workflow_or_area_text(CANONICAL_TRUST_BOUND_WORKFLOW)
         self.assertIn("bootstrap/trust/**", canonical)
         self.assertIn("tools/release-signing/**", canonical)
         for excluded in ADMIN_EXCLUDES:
@@ -45,7 +47,7 @@ class ReleaseSigningHeavyWorkflowScopeTests(unittest.TestCase):
 
     def test_local_ai_runtime_still_tracks_canonical_release_signer(self):
         relative = ".github/workflows/local-ai-runtime-candidate.yml"
-        text = (ROOT / relative).read_text(encoding="utf-8")
+        text = workflow_or_area_text(relative)
         canonical = "- 'tools/release-signing/**'"
         self.assertIn(canonical, text)
         self.assertLess(
@@ -63,7 +65,7 @@ class ReleaseSigningHeavyWorkflowScopeTests(unittest.TestCase):
 
     def test_dedicated_signing_and_toolkit_owners_remain_broad(self):
         for relative in BROAD_OWNER_WORKFLOWS:
-            text = (ROOT / relative).read_text(encoding="utf-8")
+            text = workflow_or_area_text(relative)
             self.assertIn("tools/release-signing/**", text, relative)
             self.assertNotIn(
                 "!tools/release-signing/promote_public_trust.py",
@@ -79,7 +81,7 @@ class ReleaseSigningHeavyWorkflowScopeTests(unittest.TestCase):
             "ordax-physical-release-signing",
         )
         for relative in HEAVY_WORKFLOWS:
-            body = (ROOT / relative).read_text(encoding="utf-8")
+            body = workflow_or_area_text(relative)
             executable_body = "\n".join(
                 line
                 for line in body.splitlines()

@@ -213,6 +213,57 @@ class InitPanicRescueTests(unittest.TestCase):
         tail = body.split('exec /bin/busybox switch_root "$root" /sbin/ordax-dev-init', 1)[1]
         self.assertIn("return 1", tail)
 
+    def test_boot_timing_stages_written_in_order_and_fail_soft(self) -> None:
+        # Initramfs buffers early stamps, flushes on root mount, then
+        # appends; dev-init appends its stages and closes the record.
+        for stage in ("initramfs_start", "usb_discovered", "root_mounted",
+                      "surface_runtime_ready", "initramfs_handoff"):
+            self.assertIn(stage, INITRAMFS_SOURCE)
+        self.assertIn("ordax.boot-timing/1", INITRAMFS_SOURCE)
+        self.assertLess(INITRAMFS_SOURCE.index("root_mounted"),
+                        INITRAMFS_SOURCE.index("surface_runtime_ready"))
+        for stage in ("dev_init_start", "rootfs_selected",
+                      "checkout_verified", "network_hardware_init",
+                      "surface_handoff"):
+            self.assertIn(stage, DEV_INIT_SOURCE)
+        # record_boot_handoff closes the timing record without ever
+        # killing PID 1, even when the timing file is absent.
+        function = _function_body(DEV_INIT_SOURCE, "record_boot_handoff")
+        helpers = _function_body(DEV_INIT_SOURCE, "say_err")
+        function = function.replace("/bin/busybox date", "date")
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / "state"
+            state.mkdir()
+            timing = state / "boot-timing.tsv"
+            timing.write_text(
+                "ordax.boot-timing/1\ninitramfs_start\t1.00\n",
+                encoding="utf-8")
+            script = helpers + function + "record_boot_handoff fast-graphical\n"
+            env = os.environ.copy()
+            env.update({
+                "WORKTREE": temp,
+                "BOOT_METRICS_FILE": str(state / "boot-last.tsv"),
+                "BOOT_TIMING_FILE": str(timing),
+            })
+            result = subprocess.run(
+                ["/bin/sh", "-c", script],
+                env=env, capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = timing.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(lines[-2].startswith("surface_handoff\t"), lines)
+            self.assertRegex(
+                lines[-1],
+                r"^complete\tfast-graphical\tunknown\t[0-9]+$")
+            # Missing timing file: still succeeds, creates nothing.
+            env["BOOT_TIMING_FILE"] = str(state / "absent.tsv")
+            result = subprocess.run(
+                ["/bin/sh", "-c", script],
+                env=env, capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((state / "absent.tsv").exists())
+
     def test_prove_boot_markers_intact_and_ordered(self) -> None:
         self.assertIn("ORDAX_OWNER_DEV_HANDOFF=READY", INITRAMFS_SOURCE)
         self.assertIn("OrdaX Development Base", DEV_INIT_SOURCE)

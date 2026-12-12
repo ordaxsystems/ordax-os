@@ -3,6 +3,10 @@ from __future__ import annotations
 import pathlib
 import re
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MIGRATION = (
@@ -13,7 +17,7 @@ MIGRATION = (
     / "migrations"
     / "20261007152010_space_subject_access_ssot_v1.sql"
 )
-WORKFLOW = ROOT / ".github" / "workflows" / "account-memory-sync-foundation.yml"
+WORKFLOW = workflow_text("account-memory-sync-foundation")
 POSTGRES_PROOF = ROOT / "tests" / "sql" / "test_space_subject_access_ssot_v1.sql"
 
 
@@ -21,7 +25,7 @@ class SpaceSubjectAccessSsotTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.sql = MIGRATION.read_text(encoding="utf-8").lower()
-        cls.workflow = WORKFLOW.read_text(encoding="utf-8").lower()
+        cls.workflow = WORKFLOW.lower()
         cls.postgres_proof = POSTGRES_PROOF.read_text(encoding="utf-8").lower()
 
     def function_body(self, signature: str) -> str:

@@ -30,6 +30,12 @@ CONFIG_ACPI_BUTTON=y
 CONFIG_POWER_SUPPLY=y
 CONFIG_ACPI_AC=y
 CONFIG_ACPI_BATTERY=y
+# Hibernate (suspend-to-disk) on the stock Owner boot: dev-init
+# provisions a swapfile in state and the initramfs resumes from it
+# before mounting the ext4 root. Explicit, never a defconfig accident:
+# HIBERNATION depends on SWAP (Linux 6.6 kernel/power/Kconfig).
+CONFIG_SWAP=y
+CONFIG_HIBERNATION=y
 CONFIG_X86_LOCAL_APIC=y
 CONFIG_X86_IO_APIC=y
 CONFIG_HPET=y
@@ -189,6 +195,31 @@ CONFIG_USB_NET_RNDIS_HOST=y
 # Realtek USB gigabit adapters (RTL8152/8153/8156) are the common USB-C dock
 # Ethernet; built in for the same first-acquisition reason.
 CONFIG_USB_RTL8152=y
+
+# WireGuard VPN (owner import/status/activation in owner_network_extras):
+# built in so a tunnel never waits on module loading; selects its crypto
+# primitives. wg-quick's default-route mode also needs the iptables raw
+# table + comment/connmark/mark xtables (Linux 6.6 net/netfilter and
+# net/ipv{4,6}/netfilter Kconfig; the xtables options depend on
+# NETFILTER_ADVANCED), built in so activation never waits on modules.
+CONFIG_WIREGUARD=y
+CONFIG_NETFILTER=y
+CONFIG_NETFILTER_ADVANCED=y
+CONFIG_NF_CONNTRACK=y
+CONFIG_NF_CONNTRACK_MARK=y
+CONFIG_IP_NF_IPTABLES=y
+CONFIG_IP_NF_FILTER=y
+CONFIG_IP_NF_MANGLE=y
+CONFIG_IP_NF_RAW=y
+CONFIG_IP6_NF_IPTABLES=y
+CONFIG_IP6_NF_FILTER=y
+CONFIG_IP6_NF_MANGLE=y
+CONFIG_IP6_NF_RAW=y
+CONFIG_NETFILTER_XT_MATCH_COMMENT=y
+CONFIG_NETFILTER_XT_MATCH_CONNMARK=y
+CONFIG_NETFILTER_XT_TARGET_CONNMARK=y
+CONFIG_NETFILTER_XT_MATCH_MARK=y
+CONFIG_NETFILTER_XT_TARGET_MARK=y
 
 # Wireless stack and known baseline adapters. Stable Base coldplugs the exact
 # kernel modules after switch_root, once its pinned firmware tree is available.

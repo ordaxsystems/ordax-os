@@ -17,6 +17,7 @@ import {
   writeOutput as serviceWriteOutput,
 } from "../tools/ci/service_update_impact.mjs";
 
+import { workflowText } from "./area_workflow.mjs";
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8").split(/\r?\n/u).join("\n");
 const appBundle = JSON.parse(read("sdk/app-sdk-v1/bundle.json"));
 const exported = exportedContractSources(appBundle);
@@ -102,7 +103,7 @@ test("App SDK runs for exported contracts and its explicit non-contract owners",
   assert.equal(exported.has("system/contracts/spaces.mjs"), true);
   assert.equal(classifyAppSdkImpact(["system/contracts/spaces.mjs"], exported).required, true);
   assert.equal(classifyAppSdkImpact(["tools/app-sdk/export.py"], exported).required, true);
-  assert.equal(classifyAppSdkImpact([".github/workflows/app-sdk-contract.yml"], exported).required, true);
+  assert.equal(classifyAppSdkImpact(["tools/ci/area-tests.json"], exported).required, true);
 });
 
 test("Internet source reintroduction triggers the fail-closed absence proof", () => {
@@ -110,8 +111,8 @@ test("Internet source reintroduction triggers the fail-closed absence proof", ()
     classifyAppSdkImpact(["system/apps/internet/runtime.mjs"], exported).required,
     true,
   );
-  const workflow = read(".github/workflows/app-sdk-contract.yml");
-  assert.equal(workflow.split('"system/apps/internet/**"').length - 1, 2);
+  const workflow = workflowText("app-sdk-contract");
+  assert.equal(workflow.split("- 'system/apps/internet/**'").length - 1, 2);
 });
 
 test("service inventory skips content-only changes inside an existing service domain", () => {
@@ -161,13 +162,13 @@ test("service update readiness rechecks the canonical trust anchor on main and P
   const result = classifyServiceUpdateImpact([path], services, new Set(services));
   assert.equal(result.required, true);
   assert.ok(result.reasons.includes(`owned-input:${path}`));
-  const workflow = read(".github/workflows/service-update-inventory.yml");
+  const workflow = workflowText("service-update-inventory");
   assert.equal(workflow.split(`- '${path}'`).length - 1, 2);
   assert.match(workflow, /python3 tools\/runtime-component-channel\/check_production_readiness\.py/u);
 });
 
 test("Notes absence workflow is scoped to the files the proof actually reads", () => {
-  const workflow = read(".github/workflows/notes-externalization-boundary.yml");
+  const workflow = workflowText("notes-externalization-boundary");
   for (const broad of [
     "system/apps/**",
     "system/adapters/**",
@@ -198,22 +199,23 @@ test("Notes absence workflow is scoped to the files the proof actually reads", (
 });
 
 test("App SDK workflow gates its expensive proof on causal public-contract impact", () => {
-  const workflow = read(".github/workflows/app-sdk-contract.yml");
-  assert.match(workflow, /app-sdk-impact:\n    name: App SDK Causal Impact/u);
-  assert.match(workflow, /app-sdk-contract:\n    needs: app-sdk-impact\n    if: needs\.app-sdk-impact\.outputs\.required == 'true'/u);
-  assert.equal(workflow.split('"tools/ci/app_sdk_impact.mjs"').length - 1, 2);
-  assert.equal(workflow.split('"tests/test_app_sdk_projects_ports.mjs"').length - 1, 2);
-  assert.equal(workflow.split('"tests/test_causal_workflow_impact.mjs"').length - 1, 2);
+  const workflow = workflowText("app-sdk-contract");
+  // Merged area: classify step first, expensive steps gated on its output.
+  assert.match(workflow, /id: classify/u);
+  assert.match(workflow, /if: steps\.classify\.outputs\.required == 'true'/u);
+  assert.equal(workflow.split("- 'tools/ci/app_sdk_impact.mjs'").length - 1, 2);
+  assert.equal(workflow.split("- 'tests/test_app_sdk_projects_ports.mjs'").length - 1, 2);
+  assert.equal(workflow.split("- 'tests/test_causal_workflow_impact.mjs'").length - 1, 2);
   assert.match(workflow, /fetch-depth: 0/u);
 });
 
 test("service inventory keeps directory discovery broad but gates expensive audit causally", () => {
-  const workflow = read(".github/workflows/service-update-inventory.yml");
+  const workflow = workflowText("service-update-inventory");
   assert.equal(workflow.split("- 'system/services/**'").length - 1, 2);
   assert.equal(workflow.includes("- 'system/apps/**'"), false);
   assert.equal(workflow.split("- 'system/apps/component-catalog.mjs'").length - 1, 2);
-  assert.match(workflow, /impact:\n    name: Native service inventory impact/u);
-  assert.match(workflow, /audit-native-services:\n    needs: impact\n    if: needs\.impact\.outputs\.required == 'true'/u);
+  assert.match(workflow, /id: classify/u);
+  assert.match(workflow, /if: steps\.classify\.outputs\.required == 'true'/u);
   assert.equal(workflow.split("- 'tools/ci/service_update_impact.mjs'").length - 1, 2);
   assert.equal(workflow.split("- 'tests/test_causal_workflow_impact.mjs'").length - 1, 2);
   assert.match(workflow, /fetch-depth: 0/u);

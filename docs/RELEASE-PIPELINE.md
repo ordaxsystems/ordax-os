@@ -42,7 +42,7 @@ There is no separate helper download channel and no compilation on the user's de
 
 ## CI integration proof
 
-`.github/workflows/release-pipeline.yml` composes the real tools against an isolated temporary system fixture. It proves:
+`.github/workflows/area-tests.yml (area: release-pipeline)` composes the real tools against an isolated temporary system fixture. It proves:
 
 ```text
 SOURCE_TO_BUNDLE=PASS

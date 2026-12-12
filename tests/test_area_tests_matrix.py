@@ -25,13 +25,16 @@ BY_AREA = {a["area"]: a for a in AREAS}
 
 class AreaTestsMatrixTests(unittest.TestCase):
     def test_matrix_shape(self):
-        self.assertEqual(len(AREAS), 47)
-        self.assertEqual(len(BY_AREA), 47)
-        self.assertEqual(sum(len(a["steps"]) for a in AREAS), 115)
+        self.assertEqual(len(AREAS), 115)
+        self.assertEqual(len(BY_AREA), 115)
+        self.assertEqual(sum(len(a["steps"]) for a in AREAS), 407)
         for area in AREAS:
             with self.subTest(area=area["area"]):
                 self.assertTrue(area["steps"])
                 for step in area["steps"]:
+                    if step.get("checkout2"):
+                        self.assertIn("checkout2", area)
+                        continue
                     self.assertTrue(step["run"].strip())
                 # The wrapper file is gone; its self-trigger became the
                 # matrix workflow, which re-runs every area via INFRA_PATHS.
@@ -43,7 +46,7 @@ class AreaTestsMatrixTests(unittest.TestCase):
                 )
 
     def test_families_present(self):
-        for prefix, count in (("account-", 9), ("native-", 10), ("memory-", 4)):
+        for prefix, count in (("account-", 11), ("native-", 14), ("memory-", 4), ("network-", 8), ("space-", 5)):
             self.assertEqual(
                 sum(a["area"].startswith(prefix) for a in AREAS), count, prefix
             )
@@ -90,12 +93,32 @@ class AreaTestsMatrixTests(unittest.TestCase):
         chosen = select.select(
             AREAS, "push", ["tools/ci/area-tests.json"], ref="refs/heads/main"
         )
-        self.assertEqual(len(chosen), 47)
+        # Infra changes re-run every push-eligible area; dispatch-only and
+        # PR-only areas keep their original trigger scope.
+        self.assertEqual(len(chosen), 108)
 
     def test_dispatch_respects_no_dispatch(self):
         chosen = select.select(AREAS, "workflow_dispatch", None)
         self.assertTrue(chosen)
         self.assertFalse(any(a.get("no_dispatch") for a in chosen))
+        self.assertFalse(any(a.get("dispatch_only") for a in chosen))
+        named = select.select(
+            AREAS, "workflow_dispatch", None,
+            dispatch_area="intelligence-windows-candidate",
+        )
+        self.assertEqual([a["area"] for a in named], ["intelligence-windows-candidate"])
+        # The Aura smoke also keeps its original boolean-input gate.
+        aura = select.select(
+            AREAS, "workflow_dispatch", None,
+            dispatch_area="component-trusted-context-aura-webkit-unsigned-smoke",
+        )
+        self.assertEqual(aura, [])
+        aura = select.select(
+            AREAS, "workflow_dispatch", None,
+            dispatch_area="component-trusted-context-aura-webkit-unsigned-smoke",
+            inputs={"aura_webkit_smoke": "true"},
+        )
+        self.assertEqual(len(aura), 1)
         single = select.select(
             AREAS, "workflow_dispatch", None, dispatch_area="studio-runtime-v3"
         )
@@ -140,6 +163,93 @@ class AreaTestsMatrixTests(unittest.TestCase):
             )
         )
 
+    def test_phase2_3_consolidation_shape(self):
+        # 98 workflows -> 36: image/foundation/heavy/schedule/secret and
+        # ceremony workflows stay; converted wrappers are gone.
+        workflows = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
+        self.assertEqual(len(workflows), 36)
+        for kept in (
+            "dev-base-channel.yml", "foundation.yml", "area-tests.yml",
+            "branch-hygiene.yml", "kernel-lts-update-proposal.yml",
+            "public-legal-integrity.yml", "public-network-proof.yml",
+            "portable-v2-qemu-boot-proof.yml", "windows-desktop-dev.yml",
+            "surface-web-candidate.yml", "independent-base-experiment.yml",
+            "independent-surface-runtime.yml", "local-ai-runtime-candidate.yml",
+            "kernel-lts-candidate.yml", "portable-release-image.yml",
+            "release-agent-refresh.yml",
+        ):
+            self.assertIn(kept, workflows)
+        for gone in (
+            "network-multitenant-proof.yml", "space-lifecycle-authority-v1-proof.yml",
+            "release-pipeline.yml", "intelligence-foundation.yml",
+            "repository-namespace-transfer-preflight.yml",
+        ):
+            self.assertNotIn(gone, workflows)
+        # DB service molde: 15 postgres:16 areas + 1 postgres:17 (storage).
+        self.assertEqual(sum(a.get("db") == "postgres16" for a in AREAS), 15)
+        self.assertEqual(
+            [a["area"] for a in AREAS if a.get("db") == "postgres17"],
+            ["storage-destination-migration-proof"],
+        )
+        self.assertEqual(sum(len(a.get("artifacts") or []) for a in AREAS), 24)
+        # No area may carry a secret reference or write permission: those
+        # workflows were deliberately not consolidated.
+        for area in AREAS:
+            self.assertNotIn("secrets.", json.dumps(area), area["area"])
+
+    def test_draft_gate_and_ready_for_review(self):
+        draft = select.select(
+            AREAS, "pull_request", ["bootstrap/kernel/source.json"],
+            base_ref="main", pr_draft=True,
+        )
+        self.assertNotIn("kernel-pinned-environment", {a["area"] for a in draft})
+        ready = select.select(
+            AREAS, "pull_request", ["bootstrap/kernel/source.json"],
+            base_ref="main", pr_action="ready_for_review",
+        )
+        self.assertTrue(ready)
+        self.assertTrue(all(a.get("pr_ready_for_review") for a in ready))
+
+    def test_runner_condition_evaluation(self):
+        ctx = run.Context({"AREA_EVENT_NAME": "pull_request", "AREA_PR_DRAFT": "true",
+                           "AREA_REF": "refs/heads/main", "AREA_REPOSITORY": "ordaxsystems/ordax-os"})
+        self.assertFalse(run.evaluate(
+            "github.event_name != 'pull_request' || !github.event.pull_request.draft", ctx))
+        self.assertTrue(run.evaluate("github.ref == 'refs/heads/main'", ctx))
+        ctx.outputs = {"classify": {"required": "true"}}
+        self.assertTrue(run.evaluate("steps.classify.outputs.required == 'true'", ctx))
+        self.assertTrue(run.evaluate("always()", ctx))
+        ctx.failed = True
+        self.assertFalse(run.step_runs({"name": "x"}, ctx))
+        self.assertTrue(run.step_runs({"name": "x", "if": "always()"}, ctx))
+        with self.assertRaises(ValueError):
+            run.evaluate("hashFiles('x') == 'y'", ctx)
+
+    def test_runner_outputs_and_artifact_gate(self):
+        import os
+        import tempfile
+        area = {
+            "area": "synthetic", "name": "Synthetic", "paths": [],
+            "steps": [
+                {"name": "emit", "id": "env",
+                 "run": "echo image=img-1 >> \"$GITHUB_OUTPUT\""},
+                {"name": "use", "env": {"IMG": "${{ steps.env.outputs.image }}"},
+                 "run": "test \"$IMG\" = img-1"},
+            ],
+            "artifacts": [{"name": "art-${{ github.sha }}", "path": "out/",
+                           "if": "steps.env.outputs.image == 'other'"}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            output = os.path.join(tmp, "out")
+            Path(output).touch()
+            env = dict(os.environ, GITHUB_OUTPUT=output, AREA_SHA="abc123",
+                       AREA_EVENT_NAME="push")
+            self.assertEqual(run.run_area(area, 1, env), 0)
+            values = run.parse_output_file(output)
+            # Artifact gate false -> empty name, upload step is skipped.
+            self.assertEqual(values["artifact1_name"], "")
+
+
     def test_workflow_wiring(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("fail-fast: false", text)
@@ -147,6 +257,12 @@ class AreaTestsMatrixTests(unittest.TestCase):
         self.assertIn("python3 tools/ci/area_tests_run.py", text)
         self.assertIn("contents: read", text)
         self.assertNotIn("secrets.", text)
+        self.assertNotIn("contents: write", text)
+        for job in ("area:", "area-db:", "area-db17:"):
+            self.assertIn(job, text)
+        self.assertIn("image: postgres:16", text)
+        self.assertIn("image: postgres:17", text)
+        self.assertIn("ready_for_review", text)
         # A one-character typo in a pinned action SHA makes every matrix
         # job fail at setup; the pin must match every other workflow.
         pins = set()

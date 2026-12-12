@@ -32,7 +32,7 @@ def test_space_owner_sql_fix_has_focused_postgres_proof_without_boot_rebuild():
         "infra/supabase/product/migrations/20261031051500_space_owner_ssot_creation_fix_v1.sql",
         "tests/sql/test_space_creation_authority_v1.sql",
         "tests/test_space_creation_authority.mjs",
-        ".github/workflows/space-creation-authority-v1-proof.yml",
+        "tools/ci/area-tests.json",
     ])
     assert result.required is False
     heavy = impact.classify_paths(["bootstrap/initramfs/entrypoint"])
@@ -46,7 +46,7 @@ def test_native_account_transport_and_focused_contracts_do_not_require_portable_
         "infra/supabase/functions/ordax-account-gateway/index.ts",
         "infra/supabase/functions/_shared/space_create_contract.mjs",
         ".github/workflows/ordax-account-gateway-destination.yml",
-        ".github/workflows/space-foundation-contract-proof.yml",
+        "tools/ci/area-tests.json",
         "tests/test_native_account_gateway.py",
         "tests/test_native_account_session_contract.py",
         "tests/test_space_create_bridge.mjs",

@@ -190,6 +190,10 @@ class DevelopmentGitFlowTest(unittest.TestCase):
                 "ORDAX_DEV_HELPER_TARGET_ROOT": str(self.root / "installed-rootfs"),
                 "ORDAX_UPDATE_RUN_DIR": str(self.root / "run/ordax-update"),
                 "ORDAX_CHECKOUT_EXCHANGE_BIN": str(self.exchange_bin),
+                # Maintenance respawns on /dev/console forever on hardware
+                # (PID 1 must never exit); the harness runs it once so the
+                # shell exits on stdin EOF instead of hanging the suite.
+                "ORDAX_MAINTENANCE_ONCE": "1",
             }
         )
         return env
@@ -256,6 +260,7 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             text=True,
             env=env or self._env(),
             stdin=subprocess.DEVNULL,
+            timeout=180,
         )
         if check and completed.returncode != 0:
             # A failed fixture must preserve the actual subprocess reason.
@@ -333,21 +338,27 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.assertIn("exit 17", source.read_text())
         self.assertFalse((self.root / "run/ordax-update/guardian.log").exists())
 
-    def test_ordax_run_rejects_dirty_or_unregistered_checkout(self) -> None:
+    def test_ordax_run_boots_dirty_checkout_and_heals_divergent_record(self) -> None:
+        # No-barriers contract: local edits and paperwork divergence warn
+        # and heal; neither blocks the owner's runtime from starting.
         self._script(PULL)
         dirty = self.worktree / "system/local-dirty.txt"
         dirty.write_text("dirty\n", encoding="utf-8")
         result = self._script(RUN, check=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("checkout local possui alteracoes", result.stderr)
-        self.assertNotIn("runtime-v1", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("checkout com edicoes locais; iniciando como esta", result.stderr)
+        self.assertIn("runtime-v1", result.stdout)
+        self.assertEqual(dirty.read_text(encoding="utf-8"), "dirty\n")
 
         dirty.unlink()
         (self.state / "current-commit").write_text("0" * 40 + "\n", encoding="ascii")
         result = self._script(RUN, check=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("checkout diverge do commit registrado", result.stderr)
-        self.assertNotIn("runtime-v1", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("current-commit divergente; curando a partir do HEAD", result.stderr)
+        self.assertIn("runtime-v1", result.stdout)
+        self.assertEqual(
+            (self.state / "current-commit").read_text().strip(), self.commit_v1
+        )
 
     def test_helper_refresh_reuses_identical_installed_files_and_repairs_mode(self) -> None:
         self._script(PULL)
@@ -431,14 +442,22 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         def function_body(name: str) -> str:
             marker = name + "() {\n"
             self.assertEqual(supervisor.count(marker), 1, name)
-            return marker + supervisor.split(marker, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+            body = marker + supervisor.split(marker, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+            if not Path("/bin/busybox").exists():
+                # The owner host guarantees /bin/busybox (CI installs it);
+                # on a dev VM without it, run the same applets (mv/sed/
+                # head/awk) from PATH instead of failing the handoff.
+                body = body.replace("/bin/busybox ", "")
+            return body
 
         script = "\n".join([
             "set -eu",
             function_body("apply_remote_checkout"),
             function_body("write_update_state"),
+            function_body("base_resolution_json"),
             function_body("derive_base_update_progress"),
             function_body("set_update_context"),
+            function_body("run_bounded_update_job"),
             "REPO_URL=$ORDAX_REPO_URL",
             "BRANCH=main",
             "WORKTREE=$ORDAX_WORKTREE",
@@ -452,6 +471,9 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             "PULL_BIN=" + shlex.quote(str(PULL)),
             "GIT_BIN=git",
             "FETCH_TIMEOUT=25",
+            "PULL_TIMEOUT=180",
+            "UPDATE_JOB_PID=",
+            "supervisor_heartbeat() { :; }",
             "BOOT_REFRESH_FILE=$STATE_DIR/boot-refresh-required",
             "LAST_APPLIED_SHA_FILE=$STATE_DIR/last-applied-sha",
             "LAST_APPLIED_AT_FILE=$STATE_DIR/last-applied-at",
@@ -467,6 +489,8 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             "DEV_BASE_READY_FILE=$STATE_DIR/dev-base-ready-sha",
             "DEV_BASE_FETCHING_FILE=$STATE_DIR/dev-base-fetching-sha",
             "DEV_BASE_REQUEST_FILE=$STATE_DIR/dev-base-request-sha",
+            "DEV_BASE_RESOLUTION_FILE=$STATE_DIR/dev-base-resolution.json",
+            "is_sha() { case \"$1\" in *[!0-9a-f]*|'') return 1;; esac; [ \"${#1}\" -eq 40 ]; }",
             "UPDATE_PHASE=idle",
             # The extracted Supervisor writer uses the already-validated Dev profile.
             "UPDATE_TRANSPORT=git-main",
@@ -647,10 +671,18 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.assertEqual(observe(new_sha), "")
         self.assertEqual(observe(self.commit_v1, "health-wait"), "")
         self.assertIn("RESTART:-TERM 1234", observe(self.commit_v1))
+        # No-barriers: an untracked owner file does not block the drift
+        # refresh; a tracked edit still does, so work is never interrupted
+        # mid-change.
         marker = self.worktree / "system/local-edit.txt"
         marker.write_text("edited\n")
-        self.assertEqual(observe(self.commit_v1), "")
+        self.assertIn("RESTART:-TERM 1234", observe(self.commit_v1))
         marker.unlink()
+        entrypoint = self.worktree / "system/entrypoint"
+        original = entrypoint.read_bytes()
+        entrypoint.write_bytes(original + b"# tracked local edit\n")
+        self.assertEqual(observe(self.commit_v1), "")
+        entrypoint.write_bytes(original)
         (self.state / "current-commit").write_text(self.commit_v1 + "\n")
         self.assertEqual(observe(self.commit_v1), "")
 
@@ -678,6 +710,25 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         result_file = self.root / "run/ordax-update/pull-result"
         initial_result_mtime = result_file.stat().st_mtime_ns
         watcher = ROOT / "bootstrap/dev-base/ordax-main-watch"
+        if not Path("/bin/busybox").exists():
+            # Owner host/CI guarantee /bin/busybox; on a dev VM without
+            # it, point the copied watcher at an applet shim dispatching
+            # to the same tools on PATH (grep), nothing else changes.
+            shim = bin_dir / "busybox"
+            shim.write_text(
+                '#!/bin/sh\napplet=$1; shift; exec "$applet" "$@"\n',
+                encoding="utf-8",
+            )
+            shim.chmod(0o755)
+            copied = self.root / "ordax-main-watch"
+            copied.write_text(
+                watcher.read_text(encoding="utf-8").replace(
+                    "/bin/busybox", str(shim)
+                ),
+                encoding="utf-8",
+            )
+            copied.chmod(0o755)
+            watcher = copied
 
         process = subprocess.Popen(
             ["/bin/sh", str(watcher)],
@@ -754,30 +805,37 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             process.terminate()
             process.wait(timeout=5)
 
-    def test_unavailable_promisor_blobs_preserve_checkout_and_report_stage(self) -> None:
+    def test_fetched_candidate_applies_offline_from_local_cache(self) -> None:
+        # The Supervisor fetch already acquired the candidate into the
+        # local object cache; losing the remote afterwards must not block
+        # applying that exact verified commit (no second clone/fetch).
         self._script(PULL)
         new_sha = self._commit_runtime("runtime-v2")
         self._run([
             "git", "-C", str(self.worktree), "fetch", "--no-tags", "origin",
             "refs/heads/main:refs/remotes/origin/main",
         ])
-        # The initial fetch supplies the commit/tree but not necessarily the
-        # sparse contents. GitHub fails before missing promised blobs arrive.
         self.remote.rename(self.root / "temporarily-unreachable-origin.git")
         env = self._env()
         env["ORDAX_EXPECTED_SHA"] = new_sha
         result = self._script(PULL, env=env, check=False)
 
-        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"ORDAX_SOURCE_SHA={new_sha}", result.stdout)
         self.assertEqual(
             (self.root / "run/ordax-update/pull-result").read_text().strip(),
-            "candidate-objects",
+            "completed",
         )
         self.assertEqual(
             self._run(["git", "-C", str(self.worktree), "rev-parse", "HEAD"]).stdout.strip(),
-            self.commit_v1,
+            new_sha,
         )
-        self.assertEqual((self.state / "current-commit").read_text().strip(), self.commit_v1)
+        self.assertEqual((self.state / "current-commit").read_text().strip(), new_sha)
+        self.assertEqual((self.state / "previous-commit").read_text().strip(), self.commit_v1)
+        self.assertIn(
+            "runtime-v2",
+            (self.worktree / "system/entrypoint").read_text(encoding="utf-8"),
+        )
 
     def test_supervisor_expected_sha_must_match_fetched_tracking_ref(self) -> None:
         self._script(PULL)
@@ -876,32 +934,54 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.assertEqual((self.state / "previous-commit").read_text().strip(), self.commit_v1)
         self.assertEqual((self.state / "current-commit").read_text().strip(), self.commit_v2)
 
-        # Manual rollback must preserve local source and must use the
-        # existing Pull lock rather than racing a checkout exchange.
+        # No-barriers rollback: local work never blocks it and is never
+        # discarded. Tracked edits are quarantined as a patch with a
+        # receipt; non-colliding untracked files stay exactly in place;
+        # a malformed lock record is quarantined and reclaimed.
         entry = self.worktree / "system/entrypoint"
         original = entry.read_bytes()
         entry.write_bytes(original + b"# local edit\n")
-        blocked = self._script(ROLLBACK, check=False)
-        self.assertNotEqual(blocked.returncode, 0)
-        self.assertIn("edicoes locais preservadas", blocked.stderr)
-        self.assertEqual(entry.read_bytes(), original + b"# local edit\n")
+        rollback = self._script(ROLLBACK, check=False)
+        self.assertEqual(rollback.returncode, 0, rollback.stderr)
+        self.assertIn("edicoes locais preservadas em quarentena", rollback.stderr)
+        self.assertIn(f"ORDAX_ROLLBACK_SHA={self.commit_v1}", rollback.stdout)
+        self.assertIn("runtime-v1", entry.read_text(encoding="utf-8"))
+        self.assertEqual((self.state / "pinned-commit").read_text().strip(), self.commit_v1)
+        quarantine_patches = sorted(
+            (self.state / "dirty-checkout").glob("quarantine-*/tracked-changes.patch")
+        )
+        self.assertTrue(quarantine_patches)
+        self.assertIn(
+            "# local edit",
+            quarantine_patches[-1].read_text(encoding="utf-8", errors="replace"),
+        )
+        self.assertTrue(
+            (self.state / "dirty-checkout/last-quarantine-receipt.txt").is_file()
+        )
+        # Explicit pull releases the pin and returns to main.
+        self._script(PULL)
         self.assertFalse((self.state / "pinned-commit").exists())
-        entry.write_bytes(original)
+        self.assertEqual((self.state / "current-commit").read_text().strip(), self.commit_v2)
+        self.assertEqual(entry.read_bytes(), original)
+
         untracked = self.worktree / "system/local-note"
         untracked.write_text("keep me", encoding="utf-8")
-        blocked = self._script(ROLLBACK, check=False)
-        self.assertNotEqual(blocked.returncode, 0)
+        rollback = self._script(ROLLBACK, check=False)
+        self.assertEqual(rollback.returncode, 0, rollback.stderr)
         self.assertEqual(untracked.read_text(encoding="utf-8"), "keep me")
-        untracked.unlink()
+        self.assertEqual((self.state / "pinned-commit").read_text().strip(), self.commit_v1)
+        self._script(PULL)
+        self.assertEqual((self.state / "current-commit").read_text().strip(), self.commit_v2)
+
         lock = self.root / "run/ordax-update/pull.lock"
         lock.mkdir()
         (lock / "pid").write_text(str(os.getpid()) + "\n", encoding="ascii")
-        blocked = self._script(ROLLBACK, check=False)
-        self.assertEqual(blocked.returncode, 75)
-        self.assertFalse((self.state / "pinned-commit").exists())
-        (lock / "pid").unlink()
-        lock.rmdir()
-        rollback = self._script(ROLLBACK)
+        rollback = self._script(ROLLBACK, check=False)
+        self.assertEqual(rollback.returncode, 0, rollback.stderr)
+        self.assertIn("stale/invalid update lock quarantined", rollback.stderr)
+        self.assertTrue(
+            list((self.root / "run/ordax-update").glob("pull.lock.quarantine.*"))
+        )
         self.assertIn(f"ORDAX_ROLLBACK_SHA={self.commit_v1}", rollback.stdout)
         self.assertIn(f"ORDAX_PINNED_SHA={self.commit_v1}", rollback.stdout)
         self.assertEqual((self.state / "pinned-commit").read_text().strip(), self.commit_v1)
@@ -1043,10 +1123,10 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         boot_metrics = (self.state / "boot-last.tsv").read_text(encoding="utf-8")
         self.assertTrue(boot_metrics.startswith("fast-graphical\t"))
 
-    def test_dirty_checkout_boot_records_dirty_mode_not_missing_checkout(self) -> None:
+    def test_dirty_checkout_boots_as_is_with_warning(self) -> None:
         self._script(PULL)
-        # A present checkout with uncommitted edits: the verified boot
-        # refuses it, but it is neither absent nor broken.
+        # No-barriers: a present checkout with uncommitted edits boots
+        # as-is with a warning; it is neither absent nor a recovery case.
         dirty = self.worktree / "system/local-change.txt"
         dirty.write_text("local\n", encoding="utf-8")
 
@@ -1083,12 +1163,13 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         )
         result = self._script(DEV_INIT, env=env)
 
-        self.assertIn("edicoes nao confirmadas", result.stderr)
+        self.assertIn("checkout com edicoes locais; iniciando como esta", result.stderr)
         self.assertNotIn("ausente ou inconsistente", result.stderr)
         self.assertFalse(pull_marker.exists())
-        self.assertFalse(runtime_marker.exists())
+        self.assertTrue(runtime_marker.exists())
+        self.assertEqual(dirty.read_text(encoding="utf-8"), "local\n")
         boot_metrics = (self.state / "boot-last.tsv").read_text(encoding="utf-8")
-        self.assertTrue(boot_metrics.startswith("recovery-dirty-checkout\t"))
+        self.assertTrue(boot_metrics.startswith("fast-graphical\t"))
 
     def test_absent_checkout_boot_keeps_missing_mode(self) -> None:
         # No Pull has ever seeded the worktree: the checkout is absent,
@@ -1259,10 +1340,15 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.assertIn('"$BIN_DIR/ordax-network" --init-hardware', dev_init)
         self.assertIn('start_local_surface fast-graphical', dev_init)
         self.assertIn('record_boot_handoff recovery-no-checkout', dev_init)
-        self.assertNotIn('"$BIN_DIR/ordax-pull"', dev_init)
+        # No-barriers recovery: an absent/inconsistent checkout tries
+        # network + pull + run automatically before any shell; the
+        # healthy fast-graphical path above still never pulls (proven
+        # behaviorally by the boot tests with pull markers).
+        self.assertIn('"$BIN_DIR/ordax-pull"', dev_init)
+        self.assertIn('start_local_surface recovered-graphical', dev_init)
         self.assertNotIn('start_main_watch_background()', dev_init)
 
-    def test_pull_preserves_local_edits_and_repairs_invalid_clean_checkout(self) -> None:
+    def test_pull_quarantines_local_edits_applies_update_and_repairs_origin(self) -> None:
         self._script(PULL)
 
         entrypoint = self.worktree / "system/entrypoint"
@@ -1273,19 +1359,20 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.commit_v2 = self._commit_runtime("runtime-v2")
         result = self._script(PULL, check=False)
 
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("checkout local alterado", result.stderr)
-        self.assertIn("edicoes preservadas", result.stderr)
-        self.assertTrue(dirty.exists())
-        self.assertEqual(dirty.read_text(encoding="utf-8"), "local\n")
-        self.assertIn("locally-corrupted", entrypoint.read_text(encoding="utf-8"))
+        # No-barriers: edits are quarantined (patch + untracked copy +
+        # receipt, never discarded) and the update still applies.
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("edicoes locais preservadas em quarentena", result.stderr)
+        self.assertIn("checkout atomico ativado", result.stdout)
+        self.assertFalse(dirty.exists())
+        self.assertIn("runtime-v2", entrypoint.read_text(encoding="utf-8"))
         self.assertEqual(
             (self.state / "current-commit").read_text().strip(),
-            self.commit_v1,
+            self.commit_v2,
         )
         self.assertEqual(
             self._run(["git", "-C", str(self.worktree), "rev-parse", "HEAD"]).stdout.strip(),
-            self.commit_v1,
+            self.commit_v2,
         )
         diagnostic = self.state / "dirty-checkout/last-status.txt"
         patch = self.state / "dirty-checkout/last-tracked-changes.patch"
@@ -1294,14 +1381,16 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.assertIn("system/local-change.txt", diagnostic.read_text(encoding="utf-8"))
         self.assertTrue(patch.is_file())
         self.assertIn("locally-corrupted", patch.read_text(encoding="utf-8"))
-
-        # Resolve the local edits explicitly and resume the same Git updater.
-        dirty.unlink()
-        self._run(["git", "-C", str(self.worktree), "restore", "--", "system/entrypoint"])
-        result = self._script(PULL)
-        self.assertIn("checkout atomico ativado", result.stdout)
-        self.assertIn("runtime-v2", entrypoint.read_text(encoding="utf-8"))
-        self.assertEqual((self.state / "current-commit").read_text().strip(), self.commit_v2)
+        quarantined = sorted(
+            (self.state / "dirty-checkout").glob(
+                "quarantine-*/untracked/system/local-change.txt"
+            )
+        )
+        self.assertTrue(quarantined)
+        self.assertEqual(quarantined[-1].read_text(encoding="utf-8"), "local\n")
+        self.assertTrue(
+            (self.state / "dirty-checkout/last-quarantine-receipt.txt").is_file()
+        )
 
         # Broken metadata in a clean checkout still uses canonical recovery.
         # A valid remote is cloned and swapped only after validation.
@@ -1327,7 +1416,10 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             self.commit_v2,
         )
 
-    def test_dirty_checkout_with_wrong_origin_is_not_replaced(self) -> None:
+    def test_dirty_checkout_with_wrong_origin_is_quarantined_and_repaired(self) -> None:
+        # No-barriers: wrong origin + local work heals by quarantining
+        # the work and rebuilding from the configured remote, instead of
+        # refusing forever.
         self._script(PULL)
         dirty = self.worktree / "system/local-change.txt"
         dirty.write_text("local work\n", encoding="utf-8")
@@ -1335,12 +1427,20 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self._run(["git", "-C", str(self.worktree), "remote", "set-url",
                    "origin", wrong_origin])
         result = self._script(PULL, check=False)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("edicoes preservadas", result.stderr)
-        self.assertEqual(dirty.read_text(encoding="utf-8"), "local work\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("edicoes locais preservadas em quarentena", result.stderr)
+        self.assertIn("checkout ausente ou inconsistente", result.stderr)
+        self.assertFalse(dirty.exists())
+        quarantined = sorted(
+            (self.state / "dirty-checkout").glob(
+                "quarantine-*/untracked/system/local-change.txt"
+            )
+        )
+        self.assertTrue(quarantined)
+        self.assertEqual(quarantined[-1].read_text(encoding="utf-8"), "local work\n")
         self.assertEqual(self._run(["git", "-C", str(self.worktree),
                                     "remote", "get-url", "origin"]).stdout.strip(),
-                         wrong_origin)
+                         self.remote.as_uri())
         self.assertEqual((self.state / "current-commit").read_text().strip(),
                          self.commit_v1)
 
@@ -1491,20 +1591,40 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.assertEqual((self.state / "current-commit").read_text().strip(), old_sha)
 
     def test_pull_lock_blocks_concurrent_owner_and_reclaims_stale_owner(self) -> None:
+        # Lock owner record is pid + /proc starttime + boot id + expiry,
+        # and the owner cmdline must be ordax-pull. A live valid owner
+        # blocks (75); once it dies the record is quarantined and the
+        # lock reclaimed instead of refusing forever.
         self._script(PULL)
         run_dir = self.root / "run/ordax-update"
         lock_dir = run_dir / "pull.lock"
         lock_dir.mkdir(parents=True)
-        (lock_dir / "pid").write_text(f"{os.getpid()}\n", encoding="ascii")
+        owner = subprocess.Popen(
+            ["sh", "-c", "while :; do sleep 1; done", str(PULL)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        try:
+            stat_text = Path(f"/proc/{owner.pid}/stat").read_text(encoding="utf-8")
+            starttime = stat_text.rsplit(") ", 1)[1].split()[19]
+            boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(
+                encoding="ascii"
+            ).strip()
+            uptime = int(float(Path("/proc/uptime").read_text().split()[0]))
+            (lock_dir / "pid").write_text(
+                f"{owner.pid} {starttime} {boot_id} {uptime + 1800}\n",
+                encoding="ascii",
+            )
+            blocked = self._script(PULL, check=False)
+            self.assertEqual(blocked.returncode, 75)
+            self.assertIn("another update transaction is active", blocked.stderr)
+        finally:
+            owner.terminate()
+            owner.wait(timeout=5)
 
-        blocked = self._script(PULL, check=False)
-        self.assertEqual(blocked.returncode, 75)
-        self.assertIn("another update transaction is active", blocked.stderr)
-
-        (lock_dir / "pid").write_text("99999999\n", encoding="ascii")
         recovered = self._script(PULL)
-        self.assertIn("stale update lock reclaimed", recovered.stderr)
+        self.assertIn("stale/invalid update lock quarantined", recovered.stderr)
         self.assertFalse(lock_dir.exists())
+        self.assertTrue(list(run_dir.glob("pull.lock.quarantine.*")))
 
     def test_abandoned_legacy_retired_tree_blocks_clone_without_data_loss(self) -> None:
         self._script(PULL)
@@ -1547,11 +1667,19 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         env["ORDAX_REPO_URL"] = (self.root / "offline.git").as_uri()
         result = self._script(PULL, env=env, check=False)
 
+        # No-barriers: discovery failure is named the same with or
+        # without local edits; the local checkout (and the edit, still
+        # in place because no update was applied) is preserved.
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("edicoes preservadas", result.stderr)
-        self.assertNotIn("main remota indisponivel", result.stderr)
+        self.assertIn("main remota indisponivel", result.stderr)
+        self.assertIn(f"atualizacao falhou; usando versao local {before}", result.stderr)
+        self.assertIn("checkout local possui alteracoes", result.stderr)
         self.assertEqual(marker.read_text(encoding="utf-8"), "keep-me\n")
-        # With no edits, the same offline request retains the original
+        self.assertEqual(
+            self._run(["git", "-C", str(self.worktree), "rev-parse", "HEAD"]).stdout.strip(),
+            before,
+        )
+        # With no edits, the same offline request retains the
         # remote-failure diagnostic and last known local revision.
         marker.unlink()
         result = self._script(PULL, env=env, check=False)

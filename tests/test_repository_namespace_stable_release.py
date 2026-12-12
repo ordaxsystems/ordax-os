@@ -7,6 +7,10 @@ import json
 import os
 from pathlib import Path
 from unittest import TestCase, main, mock
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools/verify/repository_namespace_stable_release.py"
@@ -146,7 +150,7 @@ class NamespaceStableReleaseGateTests(TestCase):
                         self.assertEqual(gate.main(), 1)
 
     def test_metadata_is_not_misrepresented_as_crypto_verification(self):
-        workflow = (ROOT / ".github/workflows/repository-namespace-transfer-preflight.yml").read_text()
+        workflow = workflow_text("repository-namespace-transfer-preflight")
         self.assertIn("repository_namespace_stable_release.py", workflow)
         self.assertIn("go run . inspect", workflow)
         self.assertIn("--repository \"$GITHUB_REPOSITORY\"", workflow)

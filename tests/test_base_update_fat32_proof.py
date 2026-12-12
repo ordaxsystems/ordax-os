@@ -1,10 +1,14 @@
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 PROOF = ROOT / "bootstrap" / "base-update" / "prove_fat32_staging.sh"
 SIGNED_PROOF = ROOT / "bootstrap" / "base-update" / "prove_signed_fat32_staging.sh"
-WORKFLOW = ROOT / ".github" / "workflows" / "base-update-fat32-proof.yml"
+WORKFLOW = workflow_text("base-update-fat32-proof")
 STAGE = ROOT / "bootstrap" / "base-update" / "stage.py"
 
 
@@ -75,7 +79,7 @@ class BaseUpdateFat32ProofTests(unittest.TestCase):
         self.assertIn('if [[ "$ORDAX_CREATED" -eq 1 ]]; then', proof)
 
     def test_workflow_uploads_only_proof_metadata(self):
-        workflow = WORKFLOW.read_text(encoding="utf-8")
+        workflow = WORKFLOW
         self.assertIn("out/base-update/fat32-staging-proof.json", workflow)
         self.assertIn("out/base-update/signed-fat32-staging-proof.json", workflow)
         self.assertIn("Prove signed release verification through product CLI on FAT32", workflow)

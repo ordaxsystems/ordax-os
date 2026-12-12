@@ -1,6 +1,9 @@
 export const POWER_ACTIONS_SCHEMA = "ordax.power-actions/1";
 
-const KNOWN_ACTIONS = new Set(["restart", "shutdown", "suspend"]);
+// "hibernate" is known but capability-gated: the host advertises it in
+// supportedActions only when owner_power probes disk state + a real disk
+// mode + usable swap + a resume target (else hibernate-swap-resume-absent).
+const KNOWN_ACTIONS = new Set(["restart", "shutdown", "suspend", "hibernate"]);
 
 export function validatePowerActionsSnapshot(value) {
   if (!value || typeof value !== "object") {

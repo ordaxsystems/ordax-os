@@ -11,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT.parent / "tests"))
+from area_workflow import workflow_text
 import build
 from browser_smoke import responsive_breakpoint_audit
 from public_release_catalog import render_catalog, validate_catalog, PublicReleaseCatalogError, _same_origin_path
@@ -1142,7 +1144,7 @@ class SiteContractTests(unittest.TestCase):
         self.assertEqual(package["engines"], {"node": "24.x"})
         self.assertEqual(lock["packages"]["site"]["engines"], package["engines"])
         self.assertFalse((ROOT / "package-lock.json").exists())
-        workflow = (ROOT.parent / ".github/workflows/public-site-candidate.yml").read_text(encoding="utf-8")
+        workflow = workflow_text("public-site-candidate")
         self.assertIn("branches: [main]", workflow)
         self.assertIn("site/**", workflow)
         self.assertIn("python3 tools/vercel/build.py", workflow)
@@ -1157,7 +1159,7 @@ class SiteContractTests(unittest.TestCase):
         self.assertNotIn("HEAD^", wrapper)
 
     def test_ci_candidate_uses_current_os_revision(self):
-        workflow = (ROOT.parent / ".github/workflows/public-site-candidate.yml").read_text(encoding="utf-8")
+        workflow = workflow_text("public-site-candidate")
         self.assertIn("branches: [main]", workflow)
         self.assertIn("site/**", workflow)
         self.assertIn("VERCEL_GIT_COMMIT_SHA: " + chr(36) + "{{ github.sha }}", workflow)

@@ -42,7 +42,7 @@ INTERNAL_COMMANDS = {
     "ordax-run", "ordax-diagnose", "ordax-main-watch", "ordax-release-agent",
     "ordax-portable-state", "ordax-remote", "ordax-usb-mountattr",
     "ordax-commit", "ordax-owner-usb-git",
-    "ordax-checkout-exchange", "entrypoint",
+    "ordax-checkout-exchange", "ordax-swap-offset", "entrypoint",
 }
 # Fixed initramfs utilities are not Dev rootfs packages or helper-manifest
 # entries. A use from bootstrap/dev/entrypoint is accepted only when the
@@ -81,6 +81,17 @@ BUILDROOT_PROGRAMS = {
     "wpa_supplicant": "BR2_PACKAGE_WPA_SUPPLICANT",
     "wpa_cli": "BR2_PACKAGE_WPA_SUPPLICANT_CLI",
     "wpa_passphrase": "BR2_PACKAGE_WPA_SUPPLICANT",
+    # WireGuard owner tunnel: wg/wg-quick plus the iptables closure
+    # wg-quick's default-route mode shells out to.
+    "wg": "BR2_PACKAGE_WIREGUARD_TOOLS",
+    "wg-quick": "BR2_PACKAGE_WIREGUARD_TOOLS",
+    "bash": "BR2_PACKAGE_BASH",
+    "iptables": "BR2_PACKAGE_IPTABLES",
+    "iptables-restore": "BR2_PACKAGE_IPTABLES",
+    "iptables-save": "BR2_PACKAGE_IPTABLES",
+    "ip6tables": "BR2_PACKAGE_IPTABLES",
+    "ip6tables-restore": "BR2_PACKAGE_IPTABLES",
+    "ip6tables-save": "BR2_PACKAGE_IPTABLES",
 }
 BUSYBOX_SYMBOLS = {
     "acpid": "CONFIG_ACPID", "awk": "CONFIG_AWK", "base64": "CONFIG_BASE64", "cat": "CONFIG_CAT", "chmod": "CONFIG_CHMOD",
@@ -102,6 +113,10 @@ BUSYBOX_SYMBOLS = {
     "tr": "CONFIG_TR", "true": "CONFIG_TRUE", "udhcpc": "CONFIG_UDHCPC",
     "wget": "CONFIG_WGET",
     "touch": "CONFIG_TOUCH", "umount": "CONFIG_UMOUNT", "uname": "CONFIG_UNAME", "wc": "CONFIG_WC",
+    # Swap/hibernate provisioning in ordax-dev-init + wg-quick sysctl.
+    "fallocate": "CONFIG_FALLOCATE", "mkswap": "CONFIG_MKSWAP",
+    "swapon": "CONFIG_SWAPON", "swapoff": "CONFIG_SWAPOFF",
+    "findfs": "CONFIG_FINDFS", "sysctl": "CONFIG_BB_SYSCTL",
 }
 _FUNCTION_RE = re.compile(r"(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{")
 _DEFAULT_PATH_RE = re.compile(r"(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)=\$\{[A-Za-z_][A-Za-z0-9_]*:-(/[^}\s]+)\}")
@@ -184,10 +199,63 @@ def _strip_heredocs(text: str) -> str:
     return "".join(out)
 
 
+_CASE_LABEL_RE = re.compile(r"[ \t]*[^ \t(){};]+\)[ \t]*")
+
+
+def _quote_state_after(text: str, quote: str | None) -> tuple[str | None, bool]:
+    """Quote state after scanning shell text, plus line-continuation flag."""
+    escaped = False
+    comment = False
+    continued = False
+    previous = "\n"
+    for ch in text:
+        continued = escaped and ch == "\n"
+        if comment:
+            if ch == "\n":
+                comment = False
+        elif escaped:
+            escaped = False
+        elif ch == "\\" and quote != "'":
+            escaped = True
+        elif quote is None:
+            if ch in {"'", '"'}:
+                quote = ch
+            elif ch == "#" and previous.isspace():
+                comment = True
+        elif ch == quote:
+            quote = None
+        previous = ch
+    return quote, continued
+
+
+def _strip_case_labels(text: str) -> str:
+    """Drop case labels at line starts without eating quoted pattern text.
+
+    A multiline quoted pattern (ordax-pull's newline-anchored membership
+    test) ends on a line like ``"*) continue ;;`` whose first character is
+    the closing quote. A quote-blind label regex strips that quote and
+    flips quote parity for the rest of the file, so only strip a label
+    when the line starts unquoted and the label itself is quote-balanced.
+    """
+    out: list[str] = []
+    quote: str | None = None
+    continued = False
+    for raw in text.splitlines(keepends=True):
+        line = raw
+        if quote is None and not continued:
+            match = _CASE_LABEL_RE.match(line)
+            if match and not match.group(0).lstrip().startswith("#"):
+                if _quote_state_after(match.group(0), None)[0] is None:
+                    line = line[match.end():]
+        out.append(line)
+        quote, continued = _quote_state_after(line, quote)
+    return "".join(out)
+
+
 def _normalize_shell(text: str) -> str:
     """Turn unquoted newlines into ';' while preserving quoted shell words."""
     text = _strip_heredocs(text)
-    text = re.sub(r"(?m)^[ \t]*[^ \t(){};]+\)[ \t]*", "", text)
+    text = _strip_case_labels(text)
     out: list[str] = []
     quote: str | None = None
     escaped = False

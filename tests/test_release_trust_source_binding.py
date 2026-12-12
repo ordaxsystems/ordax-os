@@ -1,9 +1,13 @@
 from pathlib import Path
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 INITIALIZER = (ROOT / "tools/release-signing/windows/Initialize-OrdaXReleaseTrust.ps1").read_text(encoding="utf-8")
 FINALIZER = (ROOT / "tools/release-signing/windows/Complete-OrdaXReleaseTrust.ps1").read_text(encoding="utf-8")
-TOOLKIT = (ROOT / ".github/workflows/windows-release-trust-toolkit.yml").read_text(encoding="utf-8")
+TOOLKIT = workflow_text("windows-release-trust-toolkit")
 PREFLIGHT_WRAPPER = (ROOT / "tools/release-signing/windows/1-Verify-OrdaXTrustToolkit.cmd").read_text(encoding="utf-8")
 INITIALIZER_WRAPPER = (ROOT / "tools/release-signing/windows/2-Initialize-OrdaXTrust.cmd").read_text(encoding="utf-8")
 

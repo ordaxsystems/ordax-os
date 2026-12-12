@@ -3,13 +3,17 @@
 
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = ROOT / "tools" / "release-signing" / "windows"
 INITIALIZER = WINDOWS / "Initialize-OrdaXReleaseTrust.ps1"
 FINALIZER = WINDOWS / "Complete-OrdaXReleaseTrust.ps1"
 WRAPPER = WINDOWS / "3-Verify-OrdaXTrustRecovery.cmd"
-TOOLKIT_WORKFLOW = ROOT / ".github" / "workflows" / "windows-release-trust-toolkit.yml"
+TOOLKIT_WORKFLOW = workflow_text("windows-release-trust-toolkit")
 
 
 class ReleaseTrustRecoveryProofTests(unittest.TestCase):
@@ -80,7 +84,7 @@ class ReleaseTrustRecoveryProofTests(unittest.TestCase):
 
     def test_windows_handoff_is_present_and_toolkit_ships_it(self):
         wrapper = WRAPPER.read_text(encoding="utf-8")
-        workflow = TOOLKIT_WORKFLOW.read_text(encoding="utf-8")
+        workflow = TOOLKIT_WORKFLOW
         self.assertIn("Complete-OrdaXReleaseTrust.ps1", wrapper)
         self.assertIn("RECUPERACAO_OFFLINE=VERIFICADA", wrapper)
         self.assertIn("Complete-OrdaXReleaseTrust.ps1", workflow)

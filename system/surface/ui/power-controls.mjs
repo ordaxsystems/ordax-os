@@ -27,6 +27,19 @@ const ACTIONS = Object.freeze([
     requestMessageId: "power.controls.request.suspend",
     mark: "☾",
   }),
+  // Rendered only when the host advertises the hibernate capability in
+  // supportedActions (availableActions filters by it); without usable
+  // swap/resume the host never advertises it, so it never appears.
+  Object.freeze({
+    id: "hibernate",
+    labelMessageId: "power.controls.hibernate.label",
+    confirmingMessageId: "power.controls.hibernate.confirm",
+    pendingMessageId: "power.controls.hibernate.pending",
+    descriptionMessageId: "power.controls.hibernate.description",
+    confirmationMessageId: "power.controls.hibernate.confirmation",
+    requestMessageId: "power.controls.request.hibernate",
+    mark: "❄",
+  }),
   Object.freeze({
     id: "shutdown",
     labelMessageId: "power.controls.shutdown.label",

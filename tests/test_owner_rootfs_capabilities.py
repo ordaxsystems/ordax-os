@@ -133,6 +133,26 @@ done
         self.assertTrue({"ntpd", "setsid", "true", "iw", "wpa_cli"}.issubset(commands))
         self.assertFalse({"usb", "native-disk", "reload", "--help", "helper"} & commands)
 
+    def test_parser_multiline_quoted_case_pattern_keeps_quote_parity(self) -> None:
+        # ordax-pull's newline-anchored membership test: the closing quote
+        # of the pattern sits at the start of the label line. Stripping it
+        # as part of the label flipped quote parity for the whole file and
+        # the lexer died with "No closing quotation".
+        source = """#!/bin/sh
+case "$colliding" in *"
+$needle
+"*) continue ;; esac
+/bin/busybox ntpd -q -n -p pool.ntp.org
+printf '%s\\n' done
+/bin/busybox flock /tmp/lock true
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fixture.sh"
+            path.write_text(source, encoding="utf-8")
+            commands = capabilities.extract_commands(path)
+        self.assertTrue({"ntpd", "flock", "true"}.issubset(commands))
+        self.assertFalse({"needle", "colliding", "continue"} & commands)
+
     def test_current_minimal_buildroot_is_not_mislabeled_owner_ready(self) -> None:
         result = capabilities.check_buildroot(
             ROOT / "bootstrap/independent-base/configs/ordax_minimal_defconfig",

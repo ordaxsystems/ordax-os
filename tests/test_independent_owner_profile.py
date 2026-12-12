@@ -56,7 +56,16 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
             line.strip() for line in WIFI_FRAGMENT.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         }
-        self.assertEqual(owner_lines, {"BR2_PACKAGE_GIT=y", OWNER_BUSYBOX_CONFIG})
+        self.assertEqual(owner_lines, {
+            "BR2_PACKAGE_GIT=y",
+            # WireGuard owner tunnel closure (wg-quick needs bash,
+            # bash needs SHOW_OTHERS, default-route mode needs iptables).
+            "BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y",
+            "BR2_PACKAGE_BASH=y",
+            "BR2_PACKAGE_WIREGUARD_TOOLS=y",
+            "BR2_PACKAGE_IPTABLES=y",
+            OWNER_BUSYBOX_CONFIG,
+        })
         required_wifi = {
             "BR2_PACKAGE_CA_CERTIFICATES=y",
             "BR2_PACKAGE_IW=y",

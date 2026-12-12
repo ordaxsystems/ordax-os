@@ -2,6 +2,16 @@
 # canonical wifi-hardware.fragment by the single Independent Base builder.
 # Stable/MVP must never inherit Git or development helpers.
 BR2_PACKAGE_GIT=y
+# WireGuard owner tunnel: wg + wg-quick in the host rootfs. Verified in
+# pinned Buildroot 2026.08 package/wireguard-tools: wg-quick is only
+# installed when BR2_PACKAGE_BASH=y (WITH_WGQUICK), and bash depends on
+# BR2_PACKAGE_BUSYBOX_SHOW_OTHERS. wg-quick's default-route mode shells
+# out to iptables/ip6tables (+save/restore), so iptables is part of the
+# same capability, not an optional extra.
+BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y
+BR2_PACKAGE_BASH=y
+BR2_PACKAGE_WIREGUARD_TOOLS=y
+BR2_PACKAGE_IPTABLES=y
 # No GIT_CURL here: this base is BR2_STATIC_LIBS and libcurl does not
 # build static. The https transport lives in the shared-libs Surface
 # runtime; supervisor/ordax-pull run remote git there via chroot.

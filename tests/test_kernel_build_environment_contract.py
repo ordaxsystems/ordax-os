@@ -2,6 +2,10 @@ import json
 from pathlib import Path
 import re
 import unittest
+try:
+    from area_workflow import workflow_text, workflow_or_area_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text, workflow_or_area_text
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "docs" / "contracts" / "kernel-build-environment.json"
@@ -107,9 +111,7 @@ class KernelBuildEnvironmentContractTests(unittest.TestCase):
         self.assertNotIn('if observed != expected_digest', verifier)
 
     def test_pinned_workflow_binds_source_to_exact_pr_head_without_expanding_toolchain(self):
-        workflow = (
-            ROOT / ".github/workflows/kernel-pinned-environment.yml"
-        ).read_text(encoding="utf-8")
+        workflow = workflow_text("kernel-pinned-environment")
         identity = "${{ github.event.pull_request.head.sha || github.sha }}"
         self.assertIn(f"ref: {identity}", workflow)
         canonical = f"          ORDAX_SOURCE_COMMIT: {identity}\n"
@@ -120,7 +122,7 @@ class KernelBuildEnvironmentContractTests(unittest.TestCase):
         self.assertNotIn('"git"', self.load()["apt"]["packages"])
 
     def test_pinned_snapshot_network_retry_is_bounded_and_fail_closed(self):
-        workflow = (ROOT / ".github/workflows/kernel-pinned-environment.yml").read_text(encoding="utf-8")
+        workflow = workflow_text("kernel-pinned-environment")
         self.assertIn('snapshot_uri="https://snapshot.ubuntu.com/ubuntu/$SNAPSHOT_ID"', workflow)
         self.assertIn('apt_snapshot_update() {', workflow)
         self.assertIn('for attempt in 1 2 3; do', workflow)
@@ -144,7 +146,7 @@ class KernelBuildEnvironmentContractTests(unittest.TestCase):
         )
         for name in workflows:
             with self.subTest(workflow=name):
-                workflow = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+                workflow = workflow_or_area_text(f".github/workflows/{name}")
                 mount = "--mount type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/run/ordax-host-ca.pem,readonly"
                 ca = 'Acquire::https::snapshot.ubuntu.com::CaInfo \\"/run/ordax-host-ca.pem\\";'
                 self.assertEqual(workflow.count(mount), 1)
@@ -161,9 +163,7 @@ class KernelBuildEnvironmentContractTests(unittest.TestCase):
                 )
 
     def test_pinned_apt_retry_uses_single_shell_continuation(self):
-        workflow = (
-            ROOT / ".github/workflows/kernel-pinned-environment.yml"
-        ).read_text(encoding="utf-8")
+        workflow = workflow_text("kernel-pinned-environment")
         apt_line = next(line for line in workflow.splitlines()
                         if "if apt-get -o Acquire::Retries=2" in line)
         # A doubled backslash passes a literal backslash to apt-get and

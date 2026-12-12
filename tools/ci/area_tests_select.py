@@ -86,14 +86,24 @@ def branch_selected(patterns, branch):
     return any(pattern_regex(p).match(branch or "") for p in patterns)
 
 
-def select(areas, event, changed, ref="", base_ref="", dispatch_area=""):
+def select(areas, event, changed, ref="", base_ref="", dispatch_area="",
+           pr_draft=False, pr_action="", inputs=None):
+    inputs = inputs or {}
     if event == "workflow_dispatch":
-        chosen = [
-            a
-            for a in areas
-            if not a.get("no_dispatch")
-            and (not dispatch_area or a["area"] == dispatch_area)
-        ]
+        chosen = []
+        for a in areas:
+            if a.get("no_dispatch"):
+                continue
+            # Dispatch-only proofs run only when named explicitly, never as
+            # part of an empty-area dispatch of every dispatchable area.
+            if a.get("dispatch_only") and dispatch_area != a["area"]:
+                continue
+            if dispatch_area and a["area"] != dispatch_area:
+                continue
+            required = a.get("requires_input") or {}
+            if any(str(inputs.get(k, "")) != v for k, v in required.items()):
+                continue
+            chosen.append(a)
         return chosen
     if changed is None or INFRA_PATHS & set(changed):
         candidates = list(areas)
@@ -125,7 +135,13 @@ def select(areas, event, changed, ref="", base_ref="", dispatch_area=""):
         candidates = [
             a for a in candidates if branch_selected(a.get("pr_branches"), base_ref)
         ]
-    return candidates
+        # Draft-gated jobs (heavy builds) skip draft PRs; ready_for_review
+        # re-runs only the workflows that declared that PR type.
+        if pr_draft:
+            candidates = [a for a in candidates if not a.get("pr_draft_skip")]
+        if pr_action == "ready_for_review":
+            candidates = [a for a in candidates if a.get("pr_ready_for_review")]
+    return [a for a in candidates if not a.get("dispatch_only")]
 
 
 def changed_paths(event, env):
@@ -155,27 +171,89 @@ def changed_paths(event, env):
     return [p for p in out.decode("utf-8", "surrogateescape").split("\0") if p]
 
 
+def substitute(text, area, env):
+    """Resolve the GitHub expressions wrappers used in concurrency groups,
+    artifact names/paths and second-checkout refs, from select-step env."""
+    values = {
+        "github.workflow": area["name"],
+        "github.ref": env.get("REF", ""),
+        "github.event_name": env.get("EVENT_NAME", ""),
+        "github.sha": env.get("SHA", ""),
+        "github.run_id": env.get("RUN_ID", ""),
+        "github.run_number": env.get("RUN_NUMBER", ""),
+        "runner.temp": env.get("RUNNER_TEMP", ""),
+        "inputs.aura_source_commit": env.get("INPUT_AURA_SOURCE_COMMIT", ""),
+        "inputs.aura_package_sha256": env.get("INPUT_AURA_PACKAGE_SHA256", ""),
+    }
+    def repl(match):
+        expr = match.group(1).strip()
+        for part in expr.split("||"):
+            part = part.strip()
+            if part in values and values[part]:
+                return values[part]
+            if part == "github.event.pull_request.number" and env.get("PR_NUMBER"):
+                return env["PR_NUMBER"]
+            if part == "github.event.pull_request.head.sha" and env.get("PR_HEAD_SHA"):
+                return env["PR_HEAD_SHA"]
+            if part.startswith("'") and part.endswith("'"):
+                return part[1:-1]
+        return values.get(expr, "")
+    return re.sub(r"\$\{\{([^}]*)\}\}", repl, str(text))
+
+
 def matrix_entry(area, env):
     concurrency = area.get("concurrency")
     if concurrency:
-        group = concurrency["group"].replace(
-            "${{ github.ref }}", env.get("REF", "")
-        )
-        cancel = bool(concurrency.get("cancel"))
+        group = substitute(concurrency["group"], area, env)
+        cancel = concurrency.get("cancel", False)
+        if isinstance(cancel, str):
+            cancel = substitute(cancel, area, env) == "true" or (
+                "pull_request" in cancel and env.get("EVENT_NAME") == "pull_request"
+            ) or (
+                "workflow_dispatch" in cancel
+                and env.get("EVENT_NAME") == "workflow_dispatch"
+            )
     else:
         group = f"area-tests-{area['area']}-{env.get('RUN_ID', 'local')}"
         cancel = False
-    return {
+    entry = {
         "area": area["area"],
         "name": area["name"],
         "timeout": area.get("timeout") or 360,
         "python": area.get("python") or "",
         "node": area.get("node") or "",
+        "go": area.get("go") or "",
+        "go_version_file": area.get("go_version_file") or "",
+        "go_cache_dependency_path": area.get("go_cache_dependency_path") or "",
+        "go_cache": bool(area.get("go_cache")),
+        "go_repo_gate": "github.repository" in str(area.get("go_if") or ""),
+        "bun": area.get("bun") or "",
+        "prepare_surface": bool(area.get("prepare_surface")),
+        "assemble_surface": bool(area.get("assemble_surface")),
+        "assemble_intelligence": bool(area.get("assemble_intelligence")),
+        "runs_on": area.get("runs_on") or "ubuntu-24.04",
         "checkout_head": bool(area.get("checkout_head")),
         "fetch_depth": area.get("fetch_depth", 1),
         "concurrency_group": group,
-        "concurrency_cancel": cancel,
+        "concurrency_cancel": bool(cancel),
+        "has_phase2": any(s.get("checkout2") for s in area["steps"]),
     }
+    checkout2 = area.get("checkout2") or {}
+    entry["checkout2_repository"] = substitute(checkout2.get("repository", ""), area, env)
+    entry["checkout2_ref"] = substitute(checkout2.get("ref", ""), area, env)
+    entry["checkout2_path"] = checkout2.get("path", "")
+    artifacts = area.get("artifacts") or []
+    for slot in (1, 2, 3):
+        art = artifacts[slot - 1] if slot <= len(artifacts) else {}
+        name = substitute(art.get("name", ""), area, env)
+        if art.get("only_dispatch") and env.get("EVENT_NAME") != "workflow_dispatch":
+            name = ""
+        entry[f"artifact{slot}_name"] = name
+        entry[f"artifact{slot}_path"] = substitute(art.get("path", ""), area, env)
+        entry[f"artifact{slot}_if_no_files"] = art.get("if_no_files_found") or "warn"
+        entry[f"artifact{slot}_retention"] = art.get("retention_days") or ""
+        entry[f"artifact{slot}_hidden"] = bool(art.get("include_hidden_files"))
+    return entry
 
 
 def main():
@@ -194,16 +272,25 @@ def main():
         ref=env.get("REF", ""),
         base_ref=env.get("BASE_REF", ""),
         dispatch_area=(env.get("INPUT_AREA") or "").strip(),
+        pr_draft=env.get("PR_DRAFT") == "true",
+        pr_action=env.get("PR_ACTION", ""),
+        inputs={"aura_webkit_smoke": env.get("INPUT_AURA_WEBKIT_SMOKE", "")},
     )
-    include = [matrix_entry(a, env) for a in chosen]
+    # DB areas run in sibling jobs carrying the exact postgres service the
+    # wrappers declared; everything else shares the plain matrix job.
+    groups = {"": [], "_db": [], "_db17": []}
+    for a in chosen:
+        suffix = {"postgres16": "_db", "postgres17": "_db17"}.get(a.get("db"), "")
+        groups[suffix].append(matrix_entry(a, env))
     print("Selected areas:", ", ".join(a["area"] for a in chosen) or "(none)")
     output = env.get("GITHUB_OUTPUT")
     if output:
         with open(output, "a", encoding="utf-8") as fh:
-            fh.write(f"matrix={json.dumps({'include': include})}\n")
-            fh.write(f"count={len(include)}\n")
+            for suffix, include in groups.items():
+                fh.write(f"matrix{suffix}={json.dumps({'include': include})}\n")
+                fh.write(f"count{suffix}={len(include)}\n")
     else:
-        print(json.dumps({"include": include}, indent=1))
+        print(json.dumps(groups, indent=1))
     return 0
 
 

@@ -1,6 +1,10 @@
 import json
 from pathlib import Path
 import unittest
+try:
+    from area_workflow import workflow_text, workflow_or_area_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text, workflow_or_area_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +35,7 @@ class HeavyWorkflowPathScopeTests(unittest.TestCase):
         )
         for name in domain_workflows:
             with self.subTest(workflow=name):
-                text = (WORKFLOW_DIR / name).read_text(encoding="utf-8")
+                text = workflow_or_area_text(f".github/workflows/{name}")
                 self.assertNotIn(native_main, text)
 
         # Areas consolidated into the area-tests matrix keep the same scope:
@@ -51,7 +55,7 @@ class HeavyWorkflowPathScopeTests(unittest.TestCase):
                     "system/composition/native/main.mjs", by_area[name]["paths"]
                 )
 
-        intelligence = (WORKFLOW_DIR / "intelligence-foundation.yml").read_text(encoding="utf-8")
+        intelligence = workflow_text("intelligence-foundation")
         self.assertNotIn("system/surface/ui/account-overview-controls.mjs", intelligence)
         self.assertNotIn("system/surface/ui/account.css", intelligence)
 
@@ -78,7 +82,7 @@ class HeavyWorkflowPathScopeTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
 
     def test_generic_system_payload_is_owned_by_lightweight_release_bundle_gate(self):
-        text = (WORKFLOW_DIR / "release-bundle.yml").read_text(encoding="utf-8")
+        text = workflow_text("release-bundle")
         self.assertEqual(text.count(SYSTEM_INCLUDE), 2)
         self.assertEqual(text.count(SYSTEM_MARKDOWN_EXCLUDE), 2)
         self.assertIn("Prove current repository system tree is releasable", text)
@@ -87,12 +91,12 @@ class HeavyWorkflowPathScopeTests(unittest.TestCase):
     def test_packaging_proofs_do_not_rerun_for_arbitrary_system_payload_changes(self):
         for name in PACKAGING_WORKFLOWS:
             with self.subTest(workflow=name):
-                text = (WORKFLOW_DIR / name).read_text(encoding="utf-8")
+                text = workflow_or_area_text(f".github/workflows/{name}")
                 self.assertNotIn(SYSTEM_INCLUDE, text)
                 self.assertNotIn(SYSTEM_MARKDOWN_EXCLUDE, text)
 
     def test_impact_contract_prepares_canonical_surface_before_source_graph(self):
-        text = (WORKFLOW_DIR / "portable-qemu-impact-contract.yml").read_text(encoding="utf-8")
+        text = workflow_text("portable-qemu-impact-contract")
         self.assertIn("uses: ./.github/actions/prepare-verified-surface", text)
         self.assertLess(
             text.index("uses: ./.github/actions/prepare-verified-surface"),
@@ -123,8 +127,14 @@ class HeavyWorkflowPathScopeTests(unittest.TestCase):
         names = (*PACKAGING_WORKFLOWS, QEMU_WORKFLOW, "release-bundle.yml")
         for name in names:
             with self.subTest(workflow=name):
-                text = (WORKFLOW_DIR / name).read_text(encoding="utf-8")
-                self.assertIn(f"      - '.github/workflows/{name}'", text)
+                text = workflow_or_area_text(f".github/workflows/{name}")
+                # Converted areas self-trigger via the matrix workflow,
+                # which re-runs every area on infra changes.
+                self.assertTrue(
+                    f"      - '.github/workflows/{name}'" in text
+                    or "      - '.github/workflows/area-tests.yml'" in text,
+                    name,
+                )
 
 
 if __name__ == "__main__":

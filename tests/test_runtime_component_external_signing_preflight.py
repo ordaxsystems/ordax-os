@@ -18,6 +18,10 @@ assert spec.loader is not None
 spec.loader.exec_module(preflight)
 
 from tests.test_runtime_component_unsigned_candidate import make_candidate
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 
 def canonical(value):
@@ -36,9 +40,7 @@ def make_platform(root: Path):
 
 class ExternalSigningPreflightTests(unittest.TestCase):
     def test_ci_revalidates_public_anchor_and_policies_on_main_and_pr(self):
-        workflow = (ROOT / ".github" / "workflows" / "runtime-component-external-signing-preflight.yml").read_text(
-            encoding="utf-8"
-        )
+        workflow = workflow_text("runtime-component-external-signing-preflight")
         push, remainder = workflow.split("  pull_request:", 1)
         pull_request = remainder.split("  workflow_dispatch:", 1)[0]
         self.assertIn("    branches: [main]", push)

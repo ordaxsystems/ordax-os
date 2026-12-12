@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 BUILDER_DIR = pathlib.Path(__file__).resolve().parents[1] / "tools" / "inference-builder"
 sys.path.insert(0, str(BUILDER_DIR))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "tests"))
+from area_workflow import workflow_text
 spec = importlib.util.spec_from_file_location("windows_candidate", BUILDER_DIR / "windows-candidate.py")
 candidate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(candidate)
@@ -289,8 +291,7 @@ class WindowsInferenceCandidateTest(unittest.TestCase):
 
     def test_canonical_windows_ci_requires_complete_multivariant_hash_equivalence(self):
         root = BUILDER_DIR.parents[3]
-        workflow = (root / ".github" / "workflows"
-                    / "intelligence-windows-candidate.yml").read_text(encoding="utf-8")
+        workflow = workflow_text("intelligence-windows-candidate")
         self.assertNotIn("repository: ordaxsystems/ordax-os", workflow)
         self.assertNotIn("ref: main", workflow)
         self.assertNotIn("_upstream/ordax-os", workflow)

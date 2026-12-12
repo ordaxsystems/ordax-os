@@ -1,6 +1,10 @@
 import json
 import unittest
 from pathlib import Path
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "docs" / "contracts" / "repository-ownership.json"
@@ -67,7 +71,7 @@ class RepositoryOwnershipContractTests(unittest.TestCase):
         action = (ROOT / ".github/actions/prepare-verified-surface/action.yml").read_text(encoding="utf-8")
         self.assertIn("materialize.py verify", action)
         self.assertNotIn("repository: ordaxsystems/ordax-surface", action)
-        workflow = (ROOT / ".github/workflows/surface-source-consumer.yml").read_text(encoding="utf-8")
+        workflow = workflow_text("surface-source-consumer")
         self.assertEqual(workflow.count("      - 'system/surface/ui/**'"), 2)
         self.assertEqual(workflow.count("      - 'system/surface/workspace/**'"), 2)
 

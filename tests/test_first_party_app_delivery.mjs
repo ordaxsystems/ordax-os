@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { workflowText } from "./area_workflow.mjs";
 
 import { listFirstPartyApps } from "../system/apps/catalog.mjs";
 import {
@@ -226,10 +227,7 @@ test("invalid delivery observations fail closed", () => {
 });
 
 test("First-party app CI validates the same policy sources in PR and main push", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const workflow = (await readFile(
-    new URL("../.github/workflows/first-party-app-delivery.yml", import.meta.url), "utf8"
-  )).replaceAll("\r\n", "\n");
+  const workflow = workflowText("first-party-app-delivery");
   const push = workflow.split("  push:\n    branches: [main]\n    paths:\n")[1]?.split("  pull_request:\n")[0];
   const pr = workflow.split("  pull_request:\n    paths:\n")[1]?.split("  workflow_dispatch:\n")[0];
   assert.ok(push && pr, "both PR and main-push gates must exist");

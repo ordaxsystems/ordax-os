@@ -13,6 +13,7 @@ BIN_DIR=${ORDAX_BIN_DIR:-/usr/local/bin}
 PINNED_FILE=$STATE_DIR/pinned-commit
 BOOT_REJECTED_FILE=$STATE_DIR/boot-rejected-commit
 BOOT_METRICS_FILE=$STATE_DIR/boot-last.tsv
+BOOT_TIMING_FILE=${ORDAX_BOOT_TIMING_FILE:-$STATE_DIR/boot-timing.tsv}
 ROOTFS_SELECTION_DIR=$STATE_DIR/base-update/rootfs
 ROOTFS_VERSIONS_ROOT=${ORDAX_DEV_VERSION_ROOT:-/versions}
 ROOTFS_SELECTED=${ORDAX_DEV_ROOT_SELECTED:-0}
@@ -75,6 +76,21 @@ local_checkout_bootable() {
     return 0
 }
 
+# Per-stage boot timing (ordax.boot-timing/1, started by the initramfs):
+# append raw /proc/uptime stamps for allowlisted stages only. Bounded,
+# secret-free, fail-soft; readers (ordax-diagnose, prove_boot.py)
+# validate stage names and convert to ms. Never fails the boot.
+boot_timing_mark() {
+    [ -n "${BOOT_TIMING_FILE:-}" ] && [ -f "$BOOT_TIMING_FILE" ] || return 0
+    timing_stamp=""
+    read -r timing_stamp _timing_idle </proc/uptime 2>/dev/null || timing_stamp=""
+    case "$timing_stamp" in
+        ''|*[!0-9.]*|*.*.*|.*|*.) return 0 ;;
+    esac
+    printf '%s\t%s\n' "$1" "$timing_stamp" >>"$BOOT_TIMING_FILE" 2>/dev/null || true
+    return 0
+}
+
 record_boot_handoff() {
     mode=$1
     source_sha=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || printf 'unknown')
@@ -93,6 +109,17 @@ record_boot_handoff() {
     if ! mv -f "$temporary" "$BOOT_METRICS_FILE"; then
         say_err 'OrdaX: cannot record boot metrics; continuing without boot-last.tsv'
         rm -f "$temporary" 2>/dev/null || true
+    fi
+    # Close this boot's timing record (last complete line wins, so a
+    # recovery handoff followed by a recovered Surface stays honest).
+    if [ -n "${BOOT_TIMING_FILE:-}" ] && [ -f "$BOOT_TIMING_FILE" ]; then
+        timing_stamp=""
+        read -r timing_stamp _timing_idle </proc/uptime 2>/dev/null || timing_stamp=""
+        case "$timing_stamp" in
+            ''|*[!0-9.]*|*.*.*|.*|*.) ;;
+            *) printf 'surface_handoff\t%s\n' "$timing_stamp" >>"$BOOT_TIMING_FILE" 2>/dev/null || true ;;
+        esac
+        printf 'complete\t%s\t%s\t%s\n' "$mode" "$source_sha" "$ended" >>"$BOOT_TIMING_FILE" 2>/dev/null || true
     fi
     return 0
 }
@@ -128,6 +155,177 @@ initialize_network_hardware() {
     if ! "$BIN_DIR/ordax-network" --init-hardware >/dev/null 2>&1; then
         printf 'OrdaX: Wi-Fi hardware init failed; local Surface can still start.\n' >&2
     fi
+    boot_timing_mark network_hardware_init
+}
+
+
+# Stock hibernate: provision a swapfile in state, persist its resume
+# target on the ESP (the only place readable before the ext4 root is
+# mounted), activate swap and point the kernel at it. Every step is
+# fail-soft and named: any failure leaves the boot exactly as it was,
+# with hibernate simply unavailable (owner_power probes swap+resume
+# and never advertises what is not there). The initramfs counterpart
+# (attempt_hibernate_resume) reads the ESP metadata and resumes before
+# mounting ORDAX read-write.
+provision_swap_resume() {
+    power_dir=${ORDAX_POWER_DIR:-/sys/power}
+    swap_file=${ORDAX_SWAP_FILE:-$STATE_DIR/swapfile}
+    swaps_file=${ORDAX_PROC_SWAPS:-/proc/swaps}
+    meminfo_file=${ORDAX_MEMINFO:-/proc/meminfo}
+
+    power_states=$(cat "$power_dir/state" 2>/dev/null || true)
+    case " $power_states " in
+        *" disk "*) ;;
+        *) say_err 'OrdaX: hibernacao indisponivel neste kernel/hardware; seguindo sem swap.'; return 0 ;;
+    esac
+    if [ ! -w "$power_dir/resume" ] || [ ! -w "$power_dir/resume_offset" ]; then
+        say_err 'OrdaX: resume de hibernacao indisponivel; seguindo sem swap.'
+        return 0
+    fi
+    for tool in fallocate mkswap swapon findfs blkid; do
+        command -v "$tool" >/dev/null 2>&1 || {
+            say_err "OrdaX: $tool ausente; hibernacao indisponivel, seguindo."
+            return 0
+        }
+    done
+    [ -x "$BIN_DIR/ordax-swap-offset" ] || {
+        say_err 'OrdaX: ordax-swap-offset ausente; hibernacao indisponivel, seguindo.'
+        return 0
+    }
+
+    swap_active=0
+    if awk -v path="$swap_file" '$1 == path { found=1 } END { exit !found }' \
+        "$swaps_file" 2>/dev/null; then
+        swap_active=1
+    fi
+
+    if [ "$swap_active" -eq 0 ]; then
+        existing_bytes=0
+        if [ -f "$swap_file" ] && [ ! -L "$swap_file" ]; then
+            existing_bytes=$(stat -c %s "$swap_file" 2>/dev/null || printf '0')
+            case "$existing_bytes" in ''|*[!0-9]*) existing_bytes=0 ;; esac
+        fi
+        # Reuse a sane existing swapfile; otherwise size a new one at
+        # half of RAM (the compressed image target is 2/5 of RAM),
+        # clamped to [1 GiB, 4 GiB] and to free space minus a 512 MiB
+        # reserve so provisioning can never fill the owner's state.
+        if [ "$existing_bytes" -lt 1073741824 ]; then
+            mem_kib=$(awk '$1 == "MemTotal:" { print $2; exit }' "$meminfo_file" 2>/dev/null || true)
+            case "$mem_kib" in ''|*[!0-9]*) mem_kib=2097152 ;; esac
+            desired_bytes=$((mem_kib * 512))
+            [ "$desired_bytes" -lt 1073741824 ] && desired_bytes=1073741824
+            [ "$desired_bytes" -gt 4294967296 ] && desired_bytes=4294967296
+            free_kib=$(df -Pk "$STATE_DIR" 2>/dev/null | awk 'NR == 2 { print $4 }')
+            case "$free_kib" in ''|*[!0-9]*) free_kib=0 ;; esac
+            cap_bytes=$((free_kib * 1024 - 536870912))
+            if [ "$cap_bytes" -lt 1073741824 ]; then
+                say_err 'OrdaX: espaco livre insuficiente para swap de hibernacao; seguindo sem.'
+                return 0
+            fi
+            [ "$desired_bytes" -gt "$cap_bytes" ] && desired_bytes=$cap_bytes
+            swap_tmp=$swap_file.tmp.$$
+            rm -f "$swap_tmp" 2>/dev/null || true
+            if ! fallocate -l "$desired_bytes" "$swap_tmp" 2>/dev/null; then
+                rm -f "$swap_tmp" 2>/dev/null || true
+                say_err 'OrdaX: nao foi possivel criar o swapfile; seguindo sem hibernacao.'
+                return 0
+            fi
+            chmod 600 "$swap_tmp" 2>/dev/null || true
+            sync 2>/dev/null || true
+            if ! mv -f "$swap_tmp" "$swap_file" 2>/dev/null; then
+                rm -f "$swap_tmp" 2>/dev/null || true
+                say_err 'OrdaX: nao foi possivel instalar o swapfile; seguindo sem hibernacao.'
+                return 0
+            fi
+            sync 2>/dev/null || true
+        fi
+        chmod 600 "$swap_file" 2>/dev/null || true
+        # Fresh header every boot: clears any stale hibernation
+        # signature before the resume target is armed below, so arming
+        # can never trigger a restore over the already-mounted root.
+        if ! mkswap "$swap_file" >/dev/null 2>&1; then
+            say_err 'OrdaX: mkswap falhou; seguindo sem hibernacao.'
+            return 0
+        fi
+        sync 2>/dev/null || true
+    fi
+
+    resume_offset=$("$BIN_DIR/ordax-swap-offset" "$swap_file" 2>/dev/null || true)
+    case "$resume_offset" in
+        ''|*[!0-9]*)
+            say_err 'OrdaX: offset de resume nao calculado; seguindo sem hibernacao.'
+            return 0
+            ;;
+    esac
+    swap_bytes=$(stat -c %s "$swap_file" 2>/dev/null || printf '0')
+
+    # Resume device identity: major:minor of the state mount now,
+    # PARTUUID for the next boot (device names are not stable).
+    device_majmin=${ORDAX_SWAP_DEVICE_MAJMIN:-}
+    if [ -z "$device_majmin" ]; then
+        device_majmin=$(awk '$5 == "/state" || $5 == "/ordax" { print $3; exit }' \
+            /proc/self/mountinfo 2>/dev/null || true)
+    fi
+    case "$device_majmin" in
+        [0-9]*:[0-9]*) ;;
+        *) say_err 'OrdaX: dispositivo do state nao identificado; seguindo sem hibernacao.'; return 0 ;;
+    esac
+    device_name=$(readlink "/sys/dev/block/$device_majmin" 2>/dev/null || true)
+    device_name=${device_name##*/}
+    partuuid=""
+    if [ -n "$device_name" ]; then
+        partuuid=$(blkid "/dev/$device_name" 2>/dev/null |
+            sed -n 's/.*PARTUUID="\([^"]*\)".*/\1/p' | head -n 1)
+    fi
+    case "$partuuid" in
+        ''|*[!0-9A-Fa-f-]*)
+            say_err 'OrdaX: PARTUUID do state nao identificado; seguindo sem hibernacao.'
+            return 0
+            ;;
+    esac
+
+    # Persist the resume target on the ESP. Without this record the
+    # next boot cannot resume, so failure here means swap may still
+    # activate but the resume target is NOT armed and hibernate stays
+    # honestly unavailable.
+    esp_device=$(findfs LABEL=ORDAX-ESP 2>/dev/null || true)
+    esp_mount=${ORDAX_SWAP_ESP_MOUNT:-/run/ordax-esp-resume}
+    metadata_ok=0
+    if [ -n "$esp_device" ]; then
+        mkdir -p "$esp_mount" 2>/dev/null || true
+        if mount -t vfat -o rw,nosuid,nodev,noexec "$esp_device" "$esp_mount" 2>/dev/null; then
+            if printf 'schema=ordax.hibernate-resume/1\npartuuid=%s\noffset=%s\nsize_bytes=%s\n' \
+                "$partuuid" "$resume_offset" "$swap_bytes" \
+                >"$esp_mount/ordax-resume.tsv.tmp" 2>/dev/null &&
+               mv -f "$esp_mount/ordax-resume.tsv.tmp" "$esp_mount/ordax-resume.tsv" 2>/dev/null; then
+                metadata_ok=1
+            fi
+            sync 2>/dev/null || true
+            umount "$esp_mount" 2>/dev/null || true
+        fi
+    fi
+    if [ "$metadata_ok" -ne 1 ]; then
+        say_err 'OrdaX: metadados de resume nao gravados na ESP; hibernacao indisponivel.'
+    fi
+
+    if [ "$swap_active" -eq 0 ]; then
+        if ! swapon "$swap_file" 2>/dev/null; then
+            say_err 'OrdaX: swapon falhou; seguindo sem hibernacao.'
+            return 0
+        fi
+    fi
+    if [ "$metadata_ok" -eq 1 ]; then
+        # Offset first, then the device: writing resume triggers the
+        # kernel's image check, which must find the fresh header.
+        if printf '%s\n' "$resume_offset" >"$power_dir/resume_offset" 2>/dev/null &&
+           printf '%s\n' "$device_majmin" >"$power_dir/resume" 2>/dev/null; then
+            say "OrdaX: swap de hibernacao ativo ($swap_bytes bytes, resume $device_majmin offset $resume_offset)."
+        else
+            say_err 'OrdaX: nao foi possivel armar o resume; hibernacao indisponivel.'
+        fi
+    fi
+    boot_timing_mark swap_provisioned
+    return 0
 }
 
 rebind_independent_console() {
@@ -429,6 +627,13 @@ select_development_rootfs() {
 # the maintenance shell itself) replace the process and never trigger it.
 trap 'maintenance_shell "unexpected stage-1 exit"' EXIT
 
+# Once per boot: the versioned-rootfs switch_root re-exec inherits the
+# guard, so dev_init_start keeps the first (seed) stamp.
+if [ "${ORDAX_BOOT_TIMING_DEV_INIT:-0}" != "1" ]; then
+    ORDAX_BOOT_TIMING_DEV_INIT=1
+    export ORDAX_BOOT_TIMING_DEV_INIT
+    boot_timing_mark dev_init_start
+fi
 mkdir -p "$WORKSPACE_DIR" "$STATE_DIR" "$NETWORK_STATE_DIR" /home /run /tmp /root 2>/dev/null || true
 chmod 1777 /tmp 2>/dev/null || true
 # etc/resolv.conf -> ../run/resolv.conf must never dangle over the /run
@@ -441,6 +646,7 @@ fi
 chmod 0644 /run/resolv.conf 2>/dev/null || true
 ensure_uefi_efivarfs
 select_development_rootfs
+boot_timing_mark rootfs_selected
 # Only the real boot PID 1 owns the switch_root console handoff.
 # CLI/CI invocations do not own host console and must not reopen it;
 # the actual kernel boot must establish independent stdout/stderr
@@ -456,6 +662,12 @@ if [ "$boot_pid" -eq 1 ]; then
     fi
 fi
 
+# Stock swap+resume for hibernate, before any Surface starts. Only
+# the real boot PID 1 provisions; CLI/CI invocations never touch swap.
+if [ "$boot_pid" -eq 1 ]; then
+    provision_swap_resume || true
+fi
+
 printf '\033[2J\033[H'
 say 'OrdaX Development Base'
 printf 'Kernel + drivers + network + Git\n\n'
@@ -467,6 +679,7 @@ if [ -s "$PINNED_FILE" ]; then
     pinned=$(cat "$PINNED_FILE")
     current=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
     if is_commit_sha "$pinned" && [ "$current" = "$pinned" ] && [ -x "$WORKTREE/system/entrypoint" ]; then
+        boot_timing_mark checkout_verified
         initialize_network_hardware
         start_local_surface pinned-graphical
     fi
@@ -481,6 +694,7 @@ fi
 if local_checkout_bootable; then
     current=$(git -C "$WORKTREE" rev-parse HEAD)
     say "Checkout local verificado: $current"
+    boot_timing_mark checkout_verified
     initialize_network_hardware
     start_local_surface fast-graphical
 fi

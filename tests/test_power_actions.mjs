@@ -29,8 +29,14 @@ test("power action contract rejects unknown and duplicate actions", () => {
     () => validatePowerActionsSnapshot({ supportedActions: ["restart", "restart"] }),
     TypeError,
   );
+  // Hibernate is a known action, advertised only with the capability
+  // (disk state + usable swap + resume); unknown actions still reject.
+  assert.deepEqual(
+    validatePowerActionsSnapshot({ supportedActions: ["suspend", "hibernate"] }).supportedActions,
+    ["suspend", "hibernate"],
+  );
   assert.throws(
-    () => validatePowerActionsSnapshot({ supportedActions: ["hibernate"] }),
+    () => validatePowerActionsSnapshot({ supportedActions: ["poweroff"] }),
     TypeError,
   );
 });

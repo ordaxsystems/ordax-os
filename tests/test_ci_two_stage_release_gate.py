@@ -7,6 +7,10 @@ the Owner release gate. Draft means 'development'; ready means candidate.
 from pathlib import Path
 import re
 import unittest
+try:
+    from area_workflow import workflow_text, workflow_or_area_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text, workflow_or_area_text
 
 ROOT = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 TARGETS = {
@@ -15,12 +19,12 @@ TARGETS = {
     "independent-base-experiment.yml": ("buildroot-qemu:", "if: " + chr(36) + "{{ github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}"),
     "independent-portable-v2-integration.yml": ("independent-real-portable-qemu:", "if: " + chr(36) + "{{ github.event_name == 'workflow_dispatch' }}"),
     "kernel-candidate.yml": ("kernel:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
-    "kernel-pinned-environment.yml": ("prove-pinned-environment:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
-    "kernel-tpm2-staged-candidate.yml": ("staged-tpm2:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
+    "kernel-pinned-environment.yml": ("kernel-pinned-environment:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
+    "kernel-tpm2-staged-candidate.yml": ("kernel-tpm2-staged-candidate:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
     "kernel-lts-candidate.yml": ("proposed-kernel-build:", "if: needs.proposed-kernel-contract.outputs.available == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)"),
     "local-ai-runtime-candidate.yml": ("candidate:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
-    "native-initramfs-candidate.yml": ("candidate:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
-    "native-initramfs-environment.yml": ("observe:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
+    "native-initramfs-candidate.yml": ("native-initramfs-candidate:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
+    "native-initramfs-environment.yml": ("native-initramfs-environment:", "if: github.event_name != 'pull_request' || !github.event.pull_request.draft"),
 }
 
 
@@ -28,7 +32,7 @@ class ReleaseCandidateGateTests(unittest.TestCase):
     def test_every_heavy_workflow_runs_on_ready_and_manual_dispatch(self):
         for filename, (job, guard) in TARGETS.items():
             with self.subTest(filename=filename):
-                text = (ROOT / filename).read_text(encoding="utf-8")
+                text = workflow_or_area_text(f".github/workflows/{filename}")
                 events = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
                 self.assertIn("pull_request:", events)
                 self.assertIn("ready_for_review", events)
@@ -40,18 +44,23 @@ class ReleaseCandidateGateTests(unittest.TestCase):
                 self.assertIn(marker, jobs_text, filename)
                 section = jobs_text.split(marker, 1)[1]
                 first = "\n" + re.split(r"(?m)^  [A-Za-z][\w-]*:\s*$", section, maxsplit=1)[0]
-                self.assertIn("\n    " + guard + "\n", first)
+                # Job-level guard (kept workflows) or step-level guard (merged areas).
+                self.assertIn(guard, first)
                 self.assertNotIn("cancel-in-progress: true", text)
 
     def test_tpm2_draft_checks_overlay_before_any_kernel_build(self):
-        text = (ROOT / "kernel-tpm2-staged-candidate.yml").read_text(encoding="utf-8")
-        contract = text.split("\n  contract:\n", 1)[1].split("\n  staged-tpm2:\n", 1)[0]
-        heavy = text.split("\n  staged-tpm2:\n", 1)[1]
+        # Merged area: cheap contract steps run first (also on drafts);
+        # heavy staged steps carry the draft gate as their step if:.
+        text = workflow_text("kernel-tpm2-staged-candidate")
+        contract, heavy = text.split("Install kernel candidate build dependencies", 1)
         self.assertIn("python bootstrap/kernel/build.py check --config-overlay", contract)
         self.assertIn("test_kernel_tpm2_staged_overlay.py", contract)
         self.assertNotIn("bootstrap/kernel/build.py build", contract)
         self.assertNotIn("sudo apt-get", contract)
-        self.assertIn("needs: contract", heavy)
+        self.assertIn(
+            "if: github.event_name != 'pull_request' || !github.event.pull_request.draft",
+            heavy,
+        )
         self.assertIn("bootstrap/kernel/build.py build", heavy)
         self.assertIn("ORDAX_SOURCE_COMMIT:", heavy)
         self.assertIn("physical_artifact_authorized", heavy)
@@ -116,7 +125,7 @@ class ReleaseCandidateGateTests(unittest.TestCase):
             "portable-v2-qemu-boot-proof.yml",
         ):
             with self.subTest(filename=filename):
-                text = (ROOT / filename).read_text(encoding="utf-8")
+                text = workflow_or_area_text(f".github/workflows/{filename}")
                 self.assertIn("vars.ORDAX_SURFACE_PRODUCER_ENVIRONMENT", text)
                 self.assertIn('test -n "${ImageOS:-}"', text)
                 self.assertNotIn("env.ImageOS", text)
@@ -249,7 +258,7 @@ class ReleaseCandidateGateTests(unittest.TestCase):
     def test_no_heavy_test_waiver_for_release(self):
         for filename, (_, guard) in TARGETS.items():
             with self.subTest(filename=filename):
-                text = (ROOT / filename).read_text(encoding="utf-8")
+                text = workflow_or_area_text(f".github/workflows/{filename}")
                 self.assertIn(guard, text)
                 self.assertIn("ready_for_review", text)
 

@@ -8,6 +8,10 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
+try:
+    from area_workflow import workflow_text
+except ImportError:  # run as tests.<module>
+    from tests.area_workflow import workflow_text
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "bootstrap/initramfs/build.py"
@@ -67,7 +71,7 @@ class OwnerPinnedBusyBoxSourceTests(unittest.TestCase):
         net = (ROOT / "bootstrap/network/build.py").read_text(encoding="utf-8")
         self.assertIn('ROOT / "out" / "upstream" / "busybox"', init)
         self.assertIn('ROOT / "out" / "upstream" / "busybox"', net)
-        workflow = (ROOT / ".github/workflows/initramfs-candidate.yml").read_text(encoding="utf-8")
+        workflow = workflow_text("initramfs-candidate")
         self.assertIn("bootstrap/initramfs/build.py", workflow)
 
 

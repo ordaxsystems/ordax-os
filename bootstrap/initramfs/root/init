@@ -25,10 +25,15 @@ say() {
 }
 
 # Clean boot splash: normal quiet boot shows only "OrdaX" + the current
-# stage in pt-BR on the physical display, no log dump. Recovery stays
-# verbose (SPLASH_MODE stays 0 there) and rescue() always speaks.
-# Never fails the boot; serial markers are untouched.
+# stage on the physical display, no log dump. Stage text follows the
+# locale persisted in state (regional.locale in native-state
+# preferences.json, first-run.json as fallback), mirroring
+# system/services/i18n/catalog/boot.mjs exactly; before the state is
+# mounted (finding-system stage) or when unreadable it falls back to
+# pt-BR. Recovery stays verbose (SPLASH_MODE stays 0 there) and rescue()
+# always speaks. Never fails the boot; serial markers are untouched.
 SPLASH_MODE=0
+SPLASH_LOCALE=""
 splash() {
     case "$SPLASH_MODE" in
         1) ;;
@@ -37,6 +42,103 @@ splash() {
     if test -c /dev/tty0; then
         printf '\033[2J\033[H\n\n  OrdaX\n\n  %s\n' "$1" >/dev/tty0 2>/dev/null || true
     fi
+    return 0
+}
+
+# Resolve once a state file is readable; a miss is not cached, so the
+# stage before the mount cannot pin pt-BR for the whole boot. Only the
+# five shipped locales are accepted, anything else keeps the fallback.
+resolve_splash_locale() {
+    case "$SPLASH_LOCALE" in
+        ?*) return 0 ;;
+    esac
+    for splash_file in \
+        /state/ordax/native-state/preferences.json \
+        /ordax/state/ordax/native-state/preferences.json
+    do
+        test -f "$splash_file" || continue
+        splash_content=$(cat "$splash_file" 2>/dev/null || true)
+        case "$splash_content" in
+            *'"regional.locale":"en-US"'*|*'"regional.locale": "en-US"'*) SPLASH_LOCALE=en-US ;;
+            *'"regional.locale":"es-ES"'*|*'"regional.locale": "es-ES"'*) SPLASH_LOCALE=es-ES ;;
+            *'"regional.locale":"de-DE"'*|*'"regional.locale": "de-DE"'*) SPLASH_LOCALE=de-DE ;;
+            *'"regional.locale":"fr-FR"'*|*'"regional.locale": "fr-FR"'*) SPLASH_LOCALE=fr-FR ;;
+            *'"regional.locale":"pt-BR"'*|*'"regional.locale": "pt-BR"'*) SPLASH_LOCALE=pt-BR ;;
+        esac
+        case "$SPLASH_LOCALE" in
+            ?*) return 0 ;;
+        esac
+    done
+    for splash_file in \
+        /state/ordax/native-state/first-run.json \
+        /ordax/state/ordax/native-state/first-run.json
+    do
+        test -f "$splash_file" || continue
+        splash_content=$(cat "$splash_file" 2>/dev/null || true)
+        case "$splash_content" in
+            *'"locale":"en-US"'*|*'"locale": "en-US"'*) SPLASH_LOCALE=en-US ;;
+            *'"locale":"es-ES"'*|*'"locale": "es-ES"'*) SPLASH_LOCALE=es-ES ;;
+            *'"locale":"de-DE"'*|*'"locale": "de-DE"'*) SPLASH_LOCALE=de-DE ;;
+            *'"locale":"fr-FR"'*|*'"locale": "fr-FR"'*) SPLASH_LOCALE=fr-FR ;;
+            *'"locale":"pt-BR"'*|*'"locale": "pt-BR"'*) SPLASH_LOCALE=pt-BR ;;
+        esac
+        case "$SPLASH_LOCALE" in
+            ?*) return 0 ;;
+        esac
+    done
+    return 0
+}
+
+splash_stage() {
+    resolve_splash_locale
+    case "${SPLASH_LOCALE:-pt-BR}:$1" in
+        en-US:finding) splash "Looking for the system on the USB drive..." ;;
+        en-US:preparing) splash "Preparing the system..." ;;
+        en-US:graphics) splash "Checking the graphics environment..." ;;
+        en-US:desktop) splash "Opening the desktop..." ;;
+        es-ES:finding) splash "Buscando el sistema en la memoria USB..." ;;
+        es-ES:preparing) splash "Preparando el sistema..." ;;
+        es-ES:graphics) splash "Comprobando el entorno gráfico..." ;;
+        es-ES:desktop) splash "Abriendo el escritorio..." ;;
+        de-DE:finding) splash "System auf dem USB-Stick wird gesucht..." ;;
+        de-DE:preparing) splash "System wird vorbereitet..." ;;
+        de-DE:graphics) splash "Grafik-Umgebung wird geprüft..." ;;
+        de-DE:desktop) splash "Desktop wird geöffnet..." ;;
+        fr-FR:finding) splash "Recherche du système sur la clé USB..." ;;
+        fr-FR:preparing) splash "Préparation du système..." ;;
+        fr-FR:graphics) splash "Vérification de l’environnement graphique..." ;;
+        fr-FR:desktop) splash "Ouverture du bureau..." ;;
+        *:finding) splash "Procurando o sistema no pendrive..." ;;
+        *:preparing) splash "Preparando o sistema..." ;;
+        *:graphics) splash "Verificando o ambiente gráfico..." ;;
+        *) splash "Abrindo a área de trabalho..." ;;
+    esac
+}
+
+# Per-stage boot timing (ordax.boot-timing/1): raw /proc/uptime stamps
+# (seconds since kernel start; firmware/loader excluded), buffered in
+# variables until the ORDAX root is mounted rw, then persisted to
+# state/ordax/boot-timing.tsv and appended per stage. Bounded,
+# secret-free, fail-soft: timing never blocks or fails the boot, and
+# a boot that dies mid-way leaves an incomplete file naming the last
+# stage reached. No arithmetic in PID 1: readers convert to ms.
+BOOT_TIMING_FILE=/state/ordax/boot-timing.tsv
+TIMING_INITRAMFS_START=""
+TIMING_USB_DISCOVERED=""
+boot_uptime() {
+    uptime_value=""
+    read -r uptime_value _uptime_idle </proc/uptime 2>/dev/null || uptime_value=""
+    case "$uptime_value" in
+        *[!0-9.]*|*.*.*|.*|*.) uptime_value="" ;;
+    esac
+    printf '%s' "$uptime_value"
+}
+boot_timing_mark() {
+    timing_stamp=$(boot_uptime)
+    case "$timing_stamp" in
+        "") return 0 ;;
+    esac
+    printf '%s\t%s\n' "$1" "$timing_stamp" >>"$BOOT_TIMING_FILE" 2>/dev/null || true
     return 0
 }
 
@@ -74,6 +176,7 @@ mkdir -p /proc /sys /dev /run /ordax "$OWNER_ROOT_PROBE" "$OWNER_ESP_PROBE" ||
 mount -t proc proc /proc || rescue "cannot mount /proc"
 mount -t sysfs sysfs /sys || rescue "cannot mount /sys"
 mount -t devtmpfs devtmpfs /dev || rescue "cannot mount /dev"
+TIMING_INITRAMFS_START=$(boot_uptime)
 
 probe_read_only_filesystem() {
     device=$1
@@ -111,7 +214,92 @@ case "$RECOVERY_MODE" in
         esac
         ;;
 esac
-splash "Procurando o sistema no pendrive..."
+splash_stage finding
+
+
+# Hibernate resume, before anything mounts the ORDAX ext4: a
+# hibernated filesystem must never be mounted read-write (or probed)
+# by the fresh kernel, or the restored image and the disk diverge.
+# dev-init persists the resume target (PARTUUID + swapfile offset) on
+# the ESP, the only partition readable without touching ORDAX. Every
+# failure here is fail-soft and named: no metadata, no ESP or a failed
+# resume check simply continues the normal boot. Recovery mode never
+# resumes: choosing recovery must reach recovery.
+attempt_hibernate_resume() {
+    case "$OWNER_DEVELOPMENT:$RECOVERY_MODE" in
+        1:0) ;;
+        *) return 0 ;;
+    esac
+    case "$CMDLINE" in
+        *" noresume "*|*" noresume="*) return 0 ;;
+    esac
+    test -w /sys/power/resume || return 0
+    test -w /sys/power/resume_offset || return 0
+
+    esp_device=""
+    for resume_attempt in 1 2 3 4 5 6 7 8 9 10; do
+        esp_device=$(findfs LABEL=ORDAX-ESP 2>/dev/null || true)
+        case "$esp_device" in
+            ?*) break ;;
+        esac
+        sleep 1
+    done
+    case "$esp_device" in
+        "") return 0 ;;
+    esac
+
+    esp_probe=/run/ordax-esp-resume-probe
+    mkdir -p "$esp_probe" 2>/dev/null || return 0
+    if ! mount -t vfat -o ro,nosuid,nodev,noexec "$esp_device" "$esp_probe" 2>/dev/null; then
+        return 0
+    fi
+    resume_schema=""
+    resume_partuuid=""
+    resume_offset=""
+    if test -f "$esp_probe/ordax-resume.tsv"; then
+        while IFS= read -r resume_line || test -n "$resume_line"; do
+            case "$resume_line" in
+                schema=*) resume_schema=${resume_line#schema=} ;;
+                partuuid=*) resume_partuuid=${resume_line#partuuid=} ;;
+                offset=*) resume_offset=${resume_line#offset=} ;;
+            esac
+        done <"$esp_probe/ordax-resume.tsv"
+    fi
+    umount "$esp_probe" >/dev/null 2>&1 || true
+
+    case "$resume_schema" in
+        ordax.hibernate-resume/1) ;;
+        *) return 0 ;;
+    esac
+    case "$resume_partuuid" in
+        ''|*[!0-9A-Fa-f-]*) return 0 ;;
+    esac
+    case "$resume_offset" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+
+    resume_device=$(findfs "PARTUUID=$resume_partuuid" 2>/dev/null || true)
+    case "$resume_device" in
+        /dev/?*) ;;
+        *) say "ordax-initramfs: hibernate resume device not found; normal boot"; return 0 ;;
+    esac
+    resume_name=${resume_device##*/}
+    resume_majmin=$(cat "/sys/class/block/$resume_name/dev" 2>/dev/null || true)
+    case "$resume_majmin" in
+        [0-9]*:[0-9]*) ;;
+        *) return 0 ;;
+    esac
+
+    say "ordax-initramfs: checking hibernation image on $resume_majmin offset $resume_offset"
+    # Offset first, then the device write triggers the kernel resume
+    # check. Success never returns (the restored kernel takes over);
+    # no image or a failed check returns here and boot continues.
+    printf '%s\n' "$resume_offset" >/sys/power/resume_offset 2>/dev/null || return 0
+    printf '%s\n' "$resume_majmin" >/sys/power/resume 2>/dev/null || true
+    say "ordax-initramfs: no resumable hibernation image; normal boot"
+    return 0
+}
+attempt_hibernate_resume
 
 discover_owner_development_device() {
     ORDAX_DEVICE=""
@@ -218,6 +406,7 @@ case "$OWNER_DEVELOPMENT" in
         esac
         ;;
 esac
+TIMING_USB_DISCOVERED=$(boot_uptime)
 
 enter_recovery() {
     reason=$1
@@ -247,12 +436,38 @@ case "$health_rc" in
     *) enter_recovery "ORDAX filesystem requires offline repair (health rc=$health_rc)" ;;
 esac
 
-splash "Preparando o sistema..."
 mount -t ext4 -o rw,errors=remount-ro "$ORDAX_DEVICE" /ordax ||
     rescue "cannot mount ORDAX ext4 read-write; offline filesystem check required"
+# After the mount the persisted locale is readable from state.
+splash_stage preparing
 if ! /sbin/ordax-grow-ext4 "$ORDAX_DEVICE" /ordax; then
     say "ordax-initramfs: warning: ORDAX filesystem could not grow to partition capacity; continuing with current verified filesystem"
 fi
+# First writable state: replace last boot's timing with this boot's
+# stages so far (a later death leaves this boot's incomplete record,
+# not a stale complete one). Owner profile only; canonical/recovery
+# boots keep the previous record with its end epoch in boot-last.tsv.
+case "$OWNER_DEVELOPMENT" in
+    1)
+        mkdir -p /ordax/state/ordax 2>/dev/null || true
+        {
+            printf 'ordax.boot-timing/1\n'
+            case "$TIMING_INITRAMFS_START" in
+                "") ;;
+                *) printf 'initramfs_start\t%s\n' "$TIMING_INITRAMFS_START" ;;
+            esac
+            case "$TIMING_USB_DISCOVERED" in
+                "") ;;
+                *) printf 'usb_discovered\t%s\n' "$TIMING_USB_DISCOVERED" ;;
+            esac
+            timing_root_mounted=$(boot_uptime)
+            case "$timing_root_mounted" in
+                "") ;;
+                *) printf 'root_mounted\t%s\n' "$timing_root_mounted" ;;
+            esac
+        } >/ordax/state/ordax/boot-timing.tsv 2>/dev/null || true
+        ;;
+esac
 
 owner_development_handoff() {
     test -x /sbin/ordax-dev-init || rescue "Owner Development init is missing from fixed initramfs"
@@ -274,7 +489,7 @@ owner_development_handoff() {
     # EROFS runtime handoff. The image seeds the runtime + sha256sum pin
     # into state; verify and compose it here, before dev-init pivots into
     # the versioned rootfs (its rbind of /run retains these mounts).
-    splash "Verificando o ambiente gráfico..."
+    splash_stage graphics
     SURFACE_RUNTIME_IMAGE=/state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs
     SURFACE_RUNTIME_PIN=/state/ordax/runtime/native-surface/offline/owner-surface-runtime.sha256
     SURFACE_RUNTIME_CACHE=/state/ordax/runtime/native-surface/offline/.erofs-verify-cache
@@ -376,6 +591,7 @@ owner_development_handoff() {
             /run/ordax/runtime/native-surface/rootfs 2>/dev/null ||
             say "OrdaX: aviso: montagem do runtime falhou; seguindo degradado."
     fi
+    boot_timing_mark surface_runtime_ready
     ORDAX_SURFACE_RUNTIME_MODE=verified-erofs-overlay
     ORDAX_SURFACE_RUNTIME_ROOT=/run/ordax/runtime/native-surface/rootfs
     export ORDAX_SURFACE_RUNTIME_MODE ORDAX_SURFACE_RUNTIME_ROOT
@@ -397,7 +613,8 @@ owner_development_handoff() {
     # the stdout marker prove_boot.py reads from the serial log.
     printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/tty0 2>/dev/null || true
     printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/ttyS0 2>/dev/null || true
-    splash "Abrindo a área de trabalho..."
+    splash_stage desktop
+    boot_timing_mark initramfs_handoff
     exec /sbin/ordax-dev-init
     rescue "cannot exec Owner Development init: /sbin/ordax-dev-init"
 }

@@ -21,6 +21,8 @@ CURRENT_COMMIT_RECEIPT=${ORDAX_CURRENT_COMMIT_RECEIPT:-/state/ordax/current-comm
 DEV_HELPERS_RECEIPT=${ORDAX_DEV_HELPERS_RECEIPT:-/state/ordax/dev-helpers-sha}
 GIT_FETCH_RECEIPT=${ORDAX_GIT_FETCH_RECEIPT:-/state/ordax/native-state/git-fetch-last.tsv}
 REMOTE_CHECK_RECEIPT=${ORDAX_REMOTE_CHECK_RECEIPT:-/state/ordax/native-state/remote-check-last.tsv}
+BOOT_TIMING_FILE=${ORDAX_BOOT_TIMING_FILE:-/state/ordax/boot-timing.tsv}
+BOOT_LAST_FILE=${ORDAX_BOOT_LAST_FILE:-/state/ordax/boot-last.tsv}
 
 show_fs() {
     label=$1
@@ -235,6 +237,92 @@ mark_if_log_contains() {
     printf '%s=%s\n' "$name" "$outcome"
 }
 
+show_boot_timing() {
+    # Per-stage boot timing (ordax.boot-timing/1): allowlisted stage
+    # names + numeric /proc/uptime stamps only, converted to ms here.
+    # Malformed/untrusted content reports invalid; raw lines, paths and
+    # arbitrary text are never printed. No complete line = the boot
+    # died or is still in progress before Surface handoff.
+    if [ ! -f "$BOOT_TIMING_FILE" ] || [ -L "$BOOT_TIMING_FILE" ] || [ ! -r "$BOOT_TIMING_FILE" ]; then
+        printf 'boot.timing.state=unavailable\n'
+    else
+        /bin/busybox awk -F '\t' '
+            BEGIN {
+                split("initramfs_start usb_discovered root_mounted surface_runtime_ready initramfs_handoff dev_init_start rootfs_selected checkout_verified network_hardware_init surface_handoff", order, " ")
+                for (i in order) allowed[order[i]] = 1
+                split("fast-graphical pinned-graphical recovered-graphical recovery-no-checkout recovery-dirty-checkout", modes, " ")
+                for (i in modes) mode_ok[modes[i]] = 1
+                prev = -1; invalid = 0; complete = 0; seen = 0
+            }
+            NR == 1 { if ($0 != "ordax.boot-timing/1") invalid = 1; next }
+            NR > 32 { invalid = 1; next }
+            $1 == "complete" {
+                if (NF != 4 || !($2 in mode_ok) ||
+                    !($3 == "unknown" || (length($3) == 40 && $3 ~ /^[0-9a-f]+$/)) ||
+                    $4 !~ /^[0-9]+$/ || length($4) > 12) invalid = 1
+                else { complete = 1; cmode = $2; csha = $3; cepoch = $4 }
+                next
+            }
+            {
+                if (NF != 2 || !($1 in allowed) ||
+                    $2 !~ /^[0-9]+\.[0-9]+$/) { invalid = 1; next }
+                split($2, parts, ".")
+                if (length(parts[1]) > 6 || length(parts[2]) > 3 ||
+                    parts[1] + 0 > 86400) { invalid = 1; next }
+                frac = parts[2]
+                while (length(frac) < 3) frac = frac "0"
+                ms = parts[1] * 1000 + frac
+                if (ms < prev) { invalid = 1; next }
+                prev = ms; seen = 1
+                if (!($1 in stage_ms) || $1 == "surface_handoff") stage_ms[$1] = ms
+                if (ms > last_ms) last_ms = ms
+            }
+            END {
+                if (invalid || NR == 0 || (NR == 1)) {
+                    print "boot.timing.state=invalid"; exit
+                }
+                if (complete) {
+                    print "boot.timing.state=complete"
+                    print "boot.timing.mode=" cmode
+                    print "boot.timing.source_commit=" csha
+                    print "boot.timing.ended_epoch=" cepoch
+                } else if (seen) print "boot.timing.state=incomplete"
+                else { print "boot.timing.state=invalid"; exit }
+                for (i = 1; i <= 10; i++)
+                    if (order[i] in stage_ms)
+                        printf "boot.timing.%s_ms=%d\n", order[i], stage_ms[order[i]]
+                if (seen) printf "boot.timing.elapsed_to_last_stage_ms=%d\n", last_ms
+            }
+        ' "$BOOT_TIMING_FILE" 2>/dev/null || printf 'boot.timing.state=invalid\n'
+    fi
+    # boot-last.tsv: mode, source SHA, end epoch (validated, bounded).
+    if [ -f "$BOOT_LAST_FILE" ] && [ ! -L "$BOOT_LAST_FILE" ] && [ -r "$BOOT_LAST_FILE" ]; then
+        IFS='	' read -r last_mode last_sha last_epoch <"$BOOT_LAST_FILE" || true
+        case "$last_mode" in
+            fast-graphical|pinned-graphical|recovered-graphical|recovery-no-checkout|recovery-dirty-checkout) ;;
+            *) last_mode="" ;;
+        esac
+        case "$last_sha" in
+            unknown) ;;
+            *[!0-9a-f]*|'') last_sha="" ;;
+            *) [ "${#last_sha}" -eq 40 ] || last_sha="" ;;
+        esac
+        case "$last_epoch" in
+            ''|*[!0-9]*) last_epoch="" ;;
+        esac
+        if [ -n "$last_mode" ] && [ -n "$last_sha" ] && [ -n "$last_epoch" ]; then
+            printf 'boot.last.state=recorded\n'
+            printf 'boot.last.mode=%s\n' "$last_mode"
+            printf 'boot.last.source_commit=%s\n' "$last_sha"
+            printf 'boot.last.ended_epoch=%s\n' "$last_epoch"
+            return 0
+        fi
+        printf 'boot.last.state=invalid\n'
+    else
+        printf 'boot.last.state=unavailable\n'
+    fi
+}
+
 printf 'schema=ordax.dev-boot-diagnostics/1\n'
 printf 'scope=owner-development-local-only\n'
 printf 'network_actions=none\n'
@@ -285,3 +373,4 @@ if [ -f "$REMOTE_CHECK_RECEIPT" ] && [ ! -L "$REMOTE_CHECK_RECEIPT" ] && [ -r "$
 else
     printf 'remote_check.last_category=unavailable\n'
 fi
+show_boot_timing

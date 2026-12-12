@@ -135,6 +135,70 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertFalse(self.agent.execute(
             {"tool": "logs", "arguments": {"name": "nope"}})["ok"])
 
+    def test_crash_bundle_bounded_redacted_with_boot_timing(self):
+        run_dir = Path(self.tmp.name) / "run-update"
+        run_dir.mkdir()
+        self.agent.UPDATE_RUN_DIR = run_dir
+        (run_dir / "healthy-sha").write_text("a" * 40 + "\n")
+        (run_dir / "surface-heartbeat.json").write_text(json.dumps(
+            {"sourceSha": "b" * 40, "bootId": "c" * 32,
+             "observedEpoch": 123}))
+        (run_dir / "guardian.log").write_text("guardian line\n")
+        key_dir = Path(self.tmp.name) / "mcp"
+        key_dir.mkdir(parents=True, exist_ok=True)
+        (key_dir / "key").write_text("k" * 40)
+        log_path = Path(self.tmp.name) / "host.log"
+        log_path.write_text("\n".join([
+            "boot ok",
+            "psk=hunter2psk ssid=Casa",
+            "Authorization: Bearer abcdefghij",
+            "token: ghp_shouldnotleak",
+            "clone https://user:s3cretpass@example.com/repo",
+            "key is " + "k" * 40,
+            "sha " + "d" * 40 + " kept",
+        ]))
+        self.agent.LOG_FILES = {"host": log_path}
+        out = self.agent.execute({"tool": "crash_bundle",
+                                  "arguments": {"lines": 50}})
+        self.assertTrue(out["ok"], out)
+        bundle = out["result"]
+        blob = json.dumps(bundle)
+        self.assertEqual(bundle["schema"], "ordax.crash-bundle/1")
+        self.assertLessEqual(len(blob.encode()),
+                             self.agent.CRASH_BUNDLE_MAX_BYTES + 64)
+        for leaked in ("hunter2psk", "abcdefghij", "ghp_shouldnotleak",
+                       "s3cretpass", "k" * 40, "c" * 32):
+            self.assertNotIn(leaked, blob)
+        self.assertIn("[redacted]", blob)
+        self.assertIn("d" * 40, blob)  # git SHAs stay useful
+        self.assertEqual(bundle["state"]["healthy_sha"], "a" * 40)
+        self.assertEqual(
+            bundle["state"]["surface_heartbeat"],
+            {"sourceSha": "b" * 40, "observedEpoch": 123})
+        self.assertIn("guardian line", bundle["logs"]["guardian"]["tail"])
+        timing = bundle["boot_timing"]
+        self.assertIn("generated_at_epoch", timing)
+        self.assertIn("uptime_seconds", timing)
+        self.assertIn("modified_seconds_after_boot",
+                      bundle["logs"]["host"])
+        # logs tool shares the same redaction (root cause, not bundle-only)
+        tail = self.agent.execute({"tool": "logs", "arguments": {
+            "name": "host", "lines": 50}})["result"]["host"]["tail"]
+        self.assertNotIn("hunter2psk", tail)
+
+    def test_crash_bundle_truncates_to_ceiling(self):
+        log_path = Path(self.tmp.name) / "big.log"
+        log_path.write_text("\n".join(
+            f"line{i} " + "x" * 200 for i in range(500)))
+        self.agent.LOG_FILES = {f"log{i}": log_path for i in range(12)}
+        self.agent.UPDATE_RUN_DIR = Path(self.tmp.name) / "no-run"
+        bundle = self.agent.execute({"tool": "crash_bundle",
+                                     "arguments": {"lines": 500}})["result"]
+        self.assertTrue(bundle["truncated"])
+        self.assertLessEqual(
+            len(json.dumps(bundle).encode()),
+            self.agent.CRASH_BUNDLE_MAX_BYTES + 64)
+
     def test_network_status_shape_no_secrets(self):
         out = self.agent.execute({"tool": "network_status"})
         self.assertTrue(out["ok"], out)
@@ -454,8 +518,8 @@ class StickMcpAgentTests(unittest.TestCase):
             check=True).stdout.splitlines()
         self.assertNotIn("notes.txt", tree)
 
-    def test_tool_count_is_22_and_defs_match_tools(self):
-        self.assertEqual(len(self.agent.TOOLS), 22)
+    def test_tool_count_is_23_and_defs_match_tools(self):
+        self.assertEqual(len(self.agent.TOOLS), 23)
         self.assertEqual([d["name"] for d in self.agent.TOOL_DEFS],
                          list(self.agent.TOOLS))
         for name in ("host_exec", "read_binary_chunk",

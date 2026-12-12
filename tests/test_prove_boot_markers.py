@@ -201,6 +201,133 @@ class ProveBootMarkerTests(unittest.TestCase):
             # Evidence map never carries secret-bearing paths.
             self.assertNotIn("key", " ".join(evidence))
 
+class ProveBootTimingAndGateTests(unittest.TestCase):
+    TIMING = (
+        "ordax.boot-timing/1\n"
+        "initramfs_start\t1.20\nusb_discovered\t3.45\n"
+        "root_mounted\t4.00\nsurface_runtime_ready\t9.5\n"
+        "initramfs_handoff\t9.75\ndev_init_start\t9.80\n"
+        "rootfs_selected\t10.10\ncheckout_verified\t11.00\n"
+        "network_hardware_init\t11.40\nsurface_handoff\t11.50\n"
+        f"complete\tfast-graphical\t{SHA}\t1792515039\n")
+
+    def test_surface_launch_and_survival_are_required(self):
+        markers = prove_boot.evaluate_markers(BOOT_LOG, SHA, {})
+        self.assertEqual(markers["surface_launch_started"]["status"], "pass")
+        self.assertTrue(markers["surface_launch_started"]["required"])
+        self.assertEqual(markers["surface_not_failed_in_window"]["status"],
+                         "pass")
+        for suffix in ("\nOrdaX: Surface falhou; checkout preservado.",
+                       "\nOrdaX: sessao grafica encerrada; manutencao disponivel."):
+            markers = prove_boot.evaluate_markers(BOOT_LOG + suffix, SHA, {})
+            self.assertEqual(
+                markers["surface_not_failed_in_window"]["status"], "fail")
+        markers = prove_boot.evaluate_markers(
+            BOOT_LOG.replace("iniciando a Surface local", "aguardando"),
+            SHA, {})
+        self.assertEqual(markers["surface_launch_started"]["status"], "fail")
+
+    def test_guest_boot_timing_parsed_bounded_and_honest(self):
+        timing = prove_boot.parse_boot_timing(self.TIMING)
+        self.assertEqual(timing["state"], "complete")
+        self.assertEqual(timing["mode"], "fast-graphical")
+        self.assertEqual(timing["stages_ms"]["initramfs_start"], 1200)
+        self.assertEqual(timing["stages_ms"]["surface_handoff"], 11500)
+        self.assertEqual(timing["elapsed_to_last_stage_ms"], 11500)
+        incomplete = prove_boot.parse_boot_timing(
+            "ordax.boot-timing/1\ninitramfs_start\t1.00\nroot_mounted\t2.00\n")
+        self.assertEqual(incomplete["state"], "incomplete")
+        self.assertNotIn("mode", incomplete)
+        self.assertEqual(prove_boot.parse_boot_timing(None)["state"],
+                         "unavailable")
+        for bad in (
+                "ordax.boot-timing/1\nsecret_stage\t1.00\n",
+                "ordax.boot-timing/1\nroot_mounted\t2.00\nusb_discovered\t1.00\n",
+                "ordax.boot-timing/1\nroot_mounted\t999999.00\n",
+                "other/9\nroot_mounted\t2.00\n",
+                "ordax.boot-timing/1\n" + "root_mounted\t2.00\n" * 40,
+                f"ordax.boot-timing/1\ncomplete\tevil\t{SHA}\t1\n"):
+            parsed = prove_boot.parse_boot_timing(bad)
+            self.assertEqual(parsed["state"], "invalid", bad)
+            self.assertNotIn("secret", str(parsed))
+        last = prove_boot.parse_boot_last(f"fast-graphical\t{SHA}\t1792515039\n")
+        self.assertEqual(last["state"], "recorded")
+        self.assertEqual(prove_boot.parse_boot_last("evil\tSECRET\t1\n"),
+                         {"state": "invalid"})
+
+    def test_gate_fails_only_when_image_present_and_unproven(self):
+        import json as _json
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            image, proof, summary = (root / "img", root / "proof.json",
+                                     root / "summary.md")
+            # Dispatch without an assembled image: named skip, no failure.
+            self.assertEqual(prove_boot.gate(image, proof, summary), 0)
+            image.write_bytes(b"image")
+            # Image present, proof missing: fail.
+            self.assertEqual(prove_boot.gate(image, proof, summary), 1)
+            markers = prove_boot.evaluate_markers(BOOT_LOG, SHA, {})
+            good = {"status": "pass", "qemu_usb_uefi_boot_proven": True,
+                    "source_commit": SHA, "markers": markers,
+                    "boot_timing": {
+                        "host": {"required_ready_seconds": 42.5,
+                                 "outcome": "required-ready"},
+                        "guest": prove_boot.parse_boot_timing(self.TIMING)}}
+            proof.write_text(_json.dumps(good))
+            self.assertEqual(prove_boot.gate(image, proof, summary), 0)
+            text = summary.read_text()
+            self.assertIn("42.5s", text)
+            self.assertIn("surface_handoff=11500ms", text)
+            self.assertIn("surface_launch_started", text)
+            # Fake-green shapes all fail: status pass without proof flag,
+            # and proof flag with a failed required marker.
+            for mutated in (
+                    {**good, "qemu_usb_uefi_boot_proven": False},
+                    {**good, "status": "fail"},
+                    {**good, "markers": {
+                        **markers,
+                        "surface_launch_started": {
+                            "status": "fail", "code": "marker-missing",
+                            "required": True}}}):
+                proof.write_text(_json.dumps(mutated))
+                self.assertEqual(prove_boot.gate(image, proof, summary), 1)
+
+    def test_failure_receipt_is_always_structured(self):
+        import json as _json
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            out = root / "proof.json"
+            rc = prove_boot.main([
+                "--image", str(root / "missing.img"),
+                "--receipt", str(root / "missing.json"),
+                "--source-commit", SHA, "--out", str(out)])
+            self.assertEqual(rc, 1)
+            failed = _json.loads(out.read_text())
+            self.assertEqual(failed["status"], "fail")
+            self.assertEqual(failed["code"], "image-verification-failed")
+            self.assertFalse(failed["qemu_usb_uefi_boot_proven"])
+            required = [m for m in failed["markers"].values() if m["required"]]
+            self.assertTrue(required)
+            self.assertTrue(all(m["status"] == "fail" for m in required))
+            self.assertTrue(all(
+                m["code"] == "image-verification-failed" for m in required))
+            self.assertEqual(failed["boot_timing"]["host"]["outcome"],
+                             "not-started")
+            self.assertFalse(any(failed["checks"].values()))
+
+    def test_workflow_gate_runs_after_upload_and_publishes(self):
+        workflow = (ROOT / ".github/workflows/dev-base-channel.yml").read_text(
+            encoding="utf-8")
+        self.assertNotIn("(advisory)", workflow)
+        proof_at = workflow.index("Prove disposable USB UEFI boot")
+        upload_at = workflow.index("Upload Owner USB Dev image")
+        gate_at = workflow.index("Gate on QEMU boot proof and publish result")
+        self.assertLess(proof_at, upload_at)
+        self.assertLess(upload_at, gate_at)
+        self.assertIn("prove_boot.py gate", workflow)
+        self.assertIn("GITHUB_STEP_SUMMARY", workflow)
+        self.assertIn("steps.owner-image.outputs.present == 'true'", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

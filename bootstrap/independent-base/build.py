@@ -49,7 +49,9 @@ OWNER_BUSYBOX_FRAGMENT_CONFIG = (
 BUSYBOX_HANDOFF_SYMBOLS = ("CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CONFIG_TIMEOUT=y", "CONFIG_FLOCK=y", "CONFIG_MKTEMP=y",
                            "CONFIG_NTPD=y", "CONFIG_WGET=y", "CONFIG_MV=y", "CONFIG_RM=y",
                            "CONFIG_IFCONFIG=y", "CONFIG_ROUTE=y", "CONFIG_UNAME=y")
-OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y", "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y", "CONFIG_RFKILL=y", "CONFIG_ASH=y", "CONFIG_BASE64=y", "CONFIG_CAT=y", "CONFIG_CHMOD=y", "CONFIG_CHROOT=y", "CONFIG_CMP=y", "CONFIG_CP=y", "CONFIG_CUT=y", "CONFIG_DATE=y", "CONFIG_DF=y", "CONFIG_DIRNAME=y", "CONFIG_ECHO=y", "CONFIG_FIND=y", "CONFIG_GREP=y", "CONFIG_HEAD=y", "CONFIG_KILL=y", "CONFIG_KILLALL=y", "CONFIG_MKDIR=y", "CONFIG_MKFIFO=y", "CONFIG_MODPROBE=y", "CONFIG_MOUNT=y", "CONFIG_OD=y", "CONFIG_PIVOT_ROOT=y", "CONFIG_POWEROFF=y", "CONFIG_REBOOT=y", "CONFIG_RMDIR=y", "CONFIG_SED=y", "CONFIG_SETSID=y", "CONFIG_SHA256SUM=y", "CONFIG_SLEEP=y", "CONFIG_SORT=y", "CONFIG_STTY=y", "CONFIG_SWITCH_ROOT=y", "CONFIG_SYNC=y", "CONFIG_TAIL=y", "CONFIG_TAR=y", "CONFIG_TEST=y", "CONFIG_TOUCH=y", "CONFIG_TR=y", "CONFIG_TRUE=y", "CONFIG_UDHCPC=y", "CONFIG_UMOUNT=y", "CONFIG_WC=y")
+OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y", "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y", "CONFIG_RFKILL=y", "CONFIG_ASH=y", "CONFIG_BASE64=y", "CONFIG_CAT=y", "CONFIG_CHMOD=y", "CONFIG_CHROOT=y", "CONFIG_CMP=y", "CONFIG_CP=y", "CONFIG_CUT=y", "CONFIG_DATE=y", "CONFIG_DF=y", "CONFIG_DIRNAME=y", "CONFIG_ECHO=y", "CONFIG_FIND=y", "CONFIG_GREP=y", "CONFIG_HEAD=y", "CONFIG_KILL=y", "CONFIG_KILLALL=y", "CONFIG_MKDIR=y", "CONFIG_MKFIFO=y", "CONFIG_MODPROBE=y", "CONFIG_MOUNT=y", "CONFIG_OD=y", "CONFIG_PIVOT_ROOT=y", "CONFIG_POWEROFF=y", "CONFIG_REBOOT=y", "CONFIG_RMDIR=y", "CONFIG_SED=y", "CONFIG_SETSID=y", "CONFIG_SHA256SUM=y", "CONFIG_SLEEP=y", "CONFIG_SORT=y", "CONFIG_STTY=y", "CONFIG_SWITCH_ROOT=y", "CONFIG_SYNC=y", "CONFIG_TAIL=y", "CONFIG_TAR=y", "CONFIG_TEST=y", "CONFIG_TOUCH=y", "CONFIG_TR=y", "CONFIG_TRUE=y", "CONFIG_UDHCPC=y", "CONFIG_UMOUNT=y", "CONFIG_WC=y",
+                        "CONFIG_FALLOCATE=y", "CONFIG_MKSWAP=y", "CONFIG_SWAPON=y", "CONFIG_SWAPOFF=y",
+                        "CONFIG_FINDFS=y", "CONFIG_BB_SYSCTL=y")
 SUPPORTED_PROFILES = ("minimal", "owner-development", "stable-mvp")
 # Component-private Python must not change any canonical OS boot profile.
 NATIVE_COMPONENT_PROFILE = "native-product-runtime"
@@ -77,7 +79,16 @@ WIFI_USERSPACE_CONFIG = (
     "BR2_PACKAGE_WPA_SUPPLICANT_CLI=y",
     "BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y",
 )
-OWNER_USERSPACE_CONFIG = WIFI_USERSPACE_CONFIG + ("BR2_PACKAGE_GIT=y",)
+OWNER_USERSPACE_CONFIG = WIFI_USERSPACE_CONFIG + (
+    "BR2_PACKAGE_GIT=y",
+    # WireGuard owner tunnel: wg-quick only installs with bash in the
+    # pinned Buildroot, bash needs SHOW_OTHERS, and wg-quick's
+    # default-route mode shells out to iptables.
+    "BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y",
+    "BR2_PACKAGE_BASH=y",
+    "BR2_PACKAGE_WIREGUARD_TOOLS=y",
+    "BR2_PACKAGE_IPTABLES=y",
+)
 OWNER_FIRMWARE_CONFIG_PREFIX = "BR2_PACKAGE_LINUX_FIRMWARE"
 HASH = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -169,7 +180,7 @@ def validate_owner_fragment(path: Path) -> set[str]:
     if path.is_symlink() or not path.is_file():
         raise BaseError("Owner/Development fragment is missing or unsafe")
     lines = config_lines(path)
-    required = {"BR2_PACKAGE_GIT=y", OWNER_BUSYBOX_FRAGMENT_CONFIG}
+    required = {line for line in OWNER_USERSPACE_CONFIG if line not in WIFI_USERSPACE_CONFIG} | {OWNER_BUSYBOX_FRAGMENT_CONFIG}
     if lines != required:
         raise BaseError("Owner/Development fragment must contain only Dev-specific capabilities")
     validate_owner_busybox_fragment()
@@ -806,6 +817,20 @@ def verify_owner_target(target: Path) -> None:
         "usr/local/bin/ordax-owner-usb-git": ROOT / "bootstrap/dev-base/ordax-owner-usb-git",
         "usr/local/bin/ordax-checkout-exchange": None,
         "usr/local/bin/ordax-usb-mountattr": None,
+        "usr/local/bin/ordax-swap-offset": None,
+        # WireGuard owner tunnel closure: wg-quick is a bash script and
+        # its default-route mode needs iptables; resolvconf is the
+        # OrdaX adapter wg-quick calls for DNS.
+        "bin/bash": None,
+        "usr/bin/wg": None,
+        "usr/bin/wg-quick": None,
+        "usr/sbin/iptables": None,
+        "usr/sbin/iptables-restore": None,
+        "usr/sbin/iptables-save": None,
+        "usr/sbin/ip6tables": None,
+        "usr/sbin/ip6tables-restore": None,
+        "usr/sbin/ip6tables-save": None,
+        "usr/sbin/resolvconf": ROOT / "bootstrap/dev-base/ordax-resolvconf",
         "usr/local/bin/ordax-rollback": ROOT / "bootstrap/dev-base/ordax-rollback",
         "usr/local/bin/ordax-commit": ROOT / "bootstrap/dev-base/ordax-commit",
         "usr/local/bin/ordax-run": ROOT / "bootstrap/dev-base/ordax-run",
@@ -877,6 +902,8 @@ def verify_target(target: Path, profile: str) -> dict:
             # (ip is deliberately absent: iproute2 owns /sbin/ip.)
             "acpid", "base64", "chroot", "cmp", "cp", "cut", "find", "kill", "mkfifo",
             "readlink", "rfkill", "rmdir", "sha256sum", "sort", "switch_root", "tar",
+            # Swap/hibernate provisioning + wg-quick sysctl.
+            "fallocate", "mkswap", "swapon", "swapoff", "findfs", "sysctl",
         })
     missing = required_applets - applets
     if missing:

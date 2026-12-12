@@ -26,7 +26,7 @@
   "expected_product_mode": "native-disk",
   "expected_pool_label": "ORDAX-POOL",
   "proof_owner": "bootstrap/native-initramfs/prove_runtime.py",
-  "execution_owner": ".github/workflows/native-initramfs-candidate.yml",
+  "execution_owner": ".github/workflows/area-tests.yml (area: native-initramfs-candidate)",
   "proof_output": "out/native-initramfs-runtime-proof/proof.json",
   "forbidden_claims": [
     "uefi-boot-proven",

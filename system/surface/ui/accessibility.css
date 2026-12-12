@@ -1,0 +1,13 @@
+.ordax-visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ordax-accessibility-action{min-height:44px;min-width:44px;margin:4px}
+.ordax-high-contrast{--ordax-bg:#000;--ordax-surface:#000;--ordax-text:#fff;--ordax-muted:#e8e8e8;--ordax-border:#fff;--ordax-accent:#ffff00}
+.ordax-high-contrast *{text-shadow:none!important;box-shadow:none!important}
+.ordax-high-contrast :focus-visible{outline:3px solid #ffff00!important;outline-offset:2px}
+.ordax-reduce-motion *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+@media (prefers-contrast:more){:focus-visible{outline:3px solid currentColor;outline-offset:2px}}
+.ordax-bluetooth-list{list-style:none;padding:0;display:grid;gap:8px}
+.ordax-bluetooth-list li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ordax-bluetooth button,.ordax-captive-portal button,.ordax-display-layout button{min-height:44px;min-width:44px;margin:4px}
+.ordax-captive-portal{border:2px solid var(--ordax-accent,#b45309);border-radius:12px;padding:12px;margin:12px 0}
+.ordax-display-layout{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}

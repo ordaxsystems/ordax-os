@@ -156,6 +156,9 @@
 .meridian-command-icon svg {width:26px;height:26px;}
 .meridian-command form,.meridian-command-input-row {display:flex;align-items:center;gap:10px;min-width:0;}
 .meridian-command input {min-height:44px;flex:1;width:0;min-width:0;outline:none;border:0;background:transparent;font:inherit;color:var(--md-ink);}
+/* Input outline is none by design; the card itself carries focus. */
+.meridian-command:focus-within {border-color:var(--md-focus);box-shadow:0 0 0 2px var(--md-focus);}
+.meridian-command :is(form,.meridian-command-input-row) button:focus-visible {outline:2px solid var(--md-focus);outline-offset:2px;}
 .meridian-command form button,.meridian-command-input-row button {min-width:44px;min-height:44px;display:grid;place-items:center;background:transparent;border:0;padding:8px;border-radius:8px;}
 .meridian-command form button[type=submit],.meridian-command-input-row button[type=submit] {background:var(--md-ink);color:var(--md-canvas);}
 .meridian-command-input-row button.meridian-command-send {background:var(--md-ink);color:var(--md-canvas);}
