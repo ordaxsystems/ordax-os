@@ -25,6 +25,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 try:
     from owner_local_apps import owner_path_with_local_apps
@@ -118,7 +119,24 @@ class OwnerDevtools:
     def _env(self, extra=None) -> dict:
         env = dict(self.environ) if self.environ is not None else dict(os.environ)
         env["GIT_TERMINAL_PROMPT"] = "0"
-        env.setdefault("HOME", str(self.home_dir))
+        # The host launcher exports HOME=/root; the owner's keys/config
+        # live in the persistent state home (where ssh_keygen writes).
+        # Inheriting /root made git-over-ssh miss every generated key.
+        home = env.get("HOME")
+        if not home or not any(
+            Path(home).resolve() == root.resolve()
+            or root.resolve() in Path(home).resolve().parents
+            for root in self.roots
+        ):
+            env["HOME"] = str(self.home_dir)
+        # Zero typing: ssh must never prompt for host key or password.
+        # accept-new records a first-seen host key (TOFU); a changed
+        # key still fails honestly. Owner-provided command wins.
+        env.setdefault(
+            "GIT_SSH_COMMAND",
+            "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
+            " -o ConnectTimeout=15",
+        )
         # Locally installed apps run by name, same PATH as the terminal.
         # With an injected environ and no local apps this is a no-op, so
         # honest-unavailability tests keep their empty PATH.
@@ -146,14 +164,32 @@ class OwnerDevtools:
                 "exitCode": None, "stdout": "", "stderr": "",
             }
         try:
-            proc = subprocess.run(
+            # Own session/process group: on timeout the whole tree
+            # (git-remote-https, ssh, ...) dies with the parent.
+            # Killing only git left orphans writing into a partial
+            # clone that then blocked every retry as dest-exists.
+            proc = subprocess.Popen(
                 [exe, *argv[1:]], cwd=str(cwd) if cwd else None,
-                timeout=timeout, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, env=self._env(env_extra),
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                env=self._env(env_extra), start_new_session=True,
             )
-            out, err, code = proc.stdout, proc.stderr, proc.returncode
-        except subprocess.TimeoutExpired as exc:
-            out, err, code = exc.stdout or b"", exc.stderr or b"", 124
+            try:
+                out, err = proc.communicate(timeout=timeout)
+                code = proc.returncode
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except (ProcessLookupError, PermissionError):
+                    pass
+                try:
+                    out, err = proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+                    out, err = proc.communicate()
+                code = 124
         except OSError as exc:
             return {
                 "ok": False, "available": True, "reason": "command-failed",
@@ -187,6 +223,42 @@ class OwnerDevtools:
             try:
                 resolved.relative_to(root.resolve())
                 return resolved
+            except ValueError:
+                continue
+        _fail(f"devtools-{what}-outside-roots", 403)
+
+    def _resolve_entry(self, value, *, what="path") -> Path:
+        """Resolve the parent, keep the final component as named.
+
+        _resolve() canonicalizes the final component too, so editor
+        rename/delete acted on a symlink's TARGET: deleting a link to
+        a directory recursively deleted the real directory and left
+        the dangling link, renaming a link renamed its target, and a
+        broken link could not be deleted at all. Entry operations
+        (create/rename/delete, and the write target check) must name
+        the entry itself; only the parent chain is resolved and
+        required inside the roots, so a parent symlink escaping the
+        roots is still refused.
+        """
+        if not isinstance(value, str) or not value.strip() or "\0" in value:
+            _fail(f"devtools-{what}-invalid")
+        candidate = Path(value.strip())
+        if not candidate.is_absolute():
+            base = next((r for r in self.roots if r.is_dir()), self.roots[0])
+            candidate = base / candidate
+        if candidate.name in ("", ".", ".."):
+            return self._resolve(value, what=what)
+        # The root itself (not a symlink to it) keeps its identity so
+        # delete/create/write refuse it by name instead of by parent.
+        if not candidate.is_symlink():
+            for root in self.roots:
+                if candidate.resolve() == root.resolve():
+                    return root.resolve()
+        parent = candidate.parent.resolve()
+        for root in self.roots:
+            try:
+                parent.relative_to(root.resolve())
+                return parent / candidate.name
             except ValueError:
                 continue
         _fail(f"devtools-{what}-outside-roots", 403)
@@ -423,7 +495,14 @@ class OwnerDevtools:
 
     def git_clone(self, payload):
         url = self._str(payload, "url", max_len=2048)
-        if url.startswith("-") or url.lower().startswith("ext::"):
+        # Any "<transport>::<address>" runs git-remote-<transport>
+        # from PATH (local apps included); only ext:: was blocked.
+        # Schemes are allowlisted; scp-like and local paths stay.
+        if (
+            url.startswith("-")
+            or any(ord(ch) < 0x20 for ch in url)
+            or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*::", url)
+        ):
             _fail("git-clone-url-invalid")
         if "://" in url:
             if url.split("://", 1)[0].lower() not in {"https", "http", "ssh", "git"}:
@@ -432,14 +511,85 @@ class OwnerDevtools:
             # Local clone only from inside the owner roots; a bare
             # /etc/... path must not become a read primitive.
             self._resolve(url, what="clone-source")
+        sanitized_url = None
+        secret = None
+        if "://" in url:
+            parts = urlsplit(url)
+            if parts.scheme.lower() not in ("https", "http", "ssh", "git", "file"):
+                _fail("git-clone-url-invalid")
+            if parts.password:
+                # A pasted token must not persist in .git/config:
+                # clone with it once, then rewrite origin without it
+                # and redact it from any output.
+                secret = unquote(parts.password)
+                netloc = parts.hostname or ""
+                if ":" in netloc and not netloc.startswith("["):
+                    netloc = f"[{netloc}]"
+                if parts.username:
+                    netloc = f"{quote(unquote(parts.username), safe='')}@{netloc}"
+                if parts.port:
+                    netloc = f"{netloc}:{parts.port}"
+                sanitized_url = urlunsplit(parts._replace(netloc=netloc))
         dest = self._resolve(payload.get("dest"), what="dest")
+        if dest in [root.resolve() for root in self.roots]:
+            _fail("git-clone-dest-invalid")
         if dest.is_dir() and any(dest.iterdir()) or dest.is_file():
             _fail("git-clone-dest-exists", 409)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        result = self._run(
-            ["git", "clone", "--", url, str(dest)],
-            timeout=self._timeout(payload, 120),
-        )
+        args = ["git", "clone"]
+        if payload.get("branch") is not None:
+            args += ["--branch", self._branch_name(
+                {"name": payload["branch"]})]
+        depth = payload.get("depth")
+        if depth is not None:
+            if isinstance(depth, bool) or not isinstance(depth, int) \
+                    or not 1 <= depth <= 10000:
+                _fail("git-clone-depth-invalid")
+            args += ["--depth", str(depth)]
+        if payload.get("recurseSubmodules") is True:
+            args.append("--recurse-submodules")
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            # Clone into a staging sibling and rename on success:
+            # a failed/timed-out clone used to leave a partial dest
+            # that made every retry fail dest-exists forever.
+            staging = Path(tempfile.mkdtemp(
+                dir=str(dest.parent), prefix=".ordax-clone-"))
+        except OSError:
+            _fail("git-clone-dest-invalid", 409)
+        # ssh needs the state home to exist for known_hosts/keys.
+        try:
+            self.ssh_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(self.ssh_dir, 0o700)
+        except OSError:
+            pass
+        try:
+            result = self._run(
+                [*args, "--", url, str(staging)],
+                timeout=self._timeout(payload, 120),
+            )
+            if not result["ok"]:
+                shutil.rmtree(staging, ignore_errors=True)
+                if secret:
+                    for key in ("stdout", "stderr"):
+                        result[key] = result[key].replace(secret, "***")
+                return {**result, "dest": str(dest)}
+            if sanitized_url:
+                self._run(
+                    ["git", "-C", str(staging), "remote", "set-url",
+                     "origin", sanitized_url],
+                    timeout=10,
+                )
+            if dest.is_dir():
+                dest.rmdir()  # pre-existing empty dir
+            os.replace(staging, dest)
+        except OSError:
+            shutil.rmtree(staging, ignore_errors=True)
+            _fail("git-clone-dest-invalid", 409)
+        if secret:
+            for key in ("stdout", "stderr"):
+                result[key] = result[key].replace(secret, "***")
+        for key in ("stdout", "stderr"):
+            result[key] = result[key].replace(str(staging), str(dest))
         return {**result, "dest": str(dest)}
 
     # -- editor -------------------------------------------------------
@@ -490,7 +640,51 @@ class OwnerDevtools:
             "truncated": len(entries) >= MAX_TREE_ENTRIES,
         }
 
+    @staticmethod
+    def _decode_editor(data: bytes):
+        """(content, encoding) or None when the bytes are not text.
+
+        UTF-8 alone classified every legacy Windows-1252 file (the
+        common case for older Brazilian code/config) and every
+        UTF-16 file with BOM as binary, so the editor could not open
+        them at all. The encoding is reported so a save round-trips
+        the same bytes instead of silently converting the file.
+        Windows-1252 is only accepted without C0/C1 controls, so
+        real binary stays binary.
+        """
+        def clean(text):
+            return all(
+                char in "\t\n\r\f\v" or not (ord(char) < 32 or 127 <= ord(char) < 160)
+                for char in text
+            )
+        for bom, encoding, codec in (
+            (b"\xff\xfe", "utf-16le", "utf-16-le"),
+            (b"\xfe\xff", "utf-16be", "utf-16-be"),
+            (b"\xef\xbb\xbf", "utf-8-bom", "utf-8-sig"),
+        ):
+            if data.startswith(bom):
+                try:
+                    content = data.decode(codec) if codec == "utf-8-sig" \
+                        else data[len(bom):].decode(codec)
+                except UnicodeDecodeError:
+                    return None
+                return (content, encoding) if clean(content) else None
+        if b"\0" in data:
+            return None
+        try:
+            return data.decode("utf-8"), "utf-8"
+        except UnicodeDecodeError:
+            pass
+        try:
+            content = data.decode("cp1252")
+        except UnicodeDecodeError:
+            return None
+        return (content, "windows-1252") if clean(content) else None
+
     def editor_read(self, payload):
+        entry = self._resolve_entry(payload.get("path"), what="path")
+        if entry.is_symlink() and not entry.exists():
+            _fail("editor-symlink-broken", 404)
         path = self._resolve(payload.get("path"), what="path")
         if not path.is_file():
             _fail("editor-file-not-found", 404)
@@ -516,16 +710,13 @@ class OwnerDevtools:
                 "limit": MAX_EDITOR_BYTES,
             }
         revision = hashlib.sha256(data).hexdigest()
-        if b"\0" in data:
+        decoded = self._decode_editor(data)
+        if decoded is None:
             return {"path": str(path), "size": len(data), "binary": True,
-                    "content": None, "revision": revision}
-        try:
-            content = data.decode("utf-8")
-        except UnicodeDecodeError:
-            return {"path": str(path), "size": len(data), "binary": True,
-                    "content": None, "revision": revision}
+                    "content": None, "encoding": None, "revision": revision}
+        content, encoding = decoded
         return {"path": str(path), "size": len(data), "binary": False,
-                "content": content, "revision": revision}
+                "content": content, "encoding": encoding, "revision": revision}
 
     @staticmethod
     def _atomic_write(path: Path, data: bytes, mode=None, exclusive=False):
@@ -568,13 +759,38 @@ class OwnerDevtools:
         content = payload.get("content", "")
         if not isinstance(content, str):
             _fail("editor-content-invalid")
-        data = content.encode("utf-8")
+        encoding = payload.get("encoding", "utf-8")
+        codecs = {
+            "utf-8": ("utf-8", b""),
+            "utf-8-bom": ("utf-8", b"\xef\xbb\xbf"),
+            "utf-16le": ("utf-16-le", b"\xff\xfe"),
+            "utf-16be": ("utf-16-be", b"\xfe\xff"),
+            "windows-1252": ("cp1252", b""),
+        }
+        if encoding not in codecs:
+            _fail("editor-encoding-invalid")
+        codec, bom = codecs[encoding]
+        try:
+            data = bom + content.encode(codec)
+        except UnicodeEncodeError:
+            # e.g. an emoji typed into a Windows-1252 file: refuse by
+            # name instead of mangling or silently converting.
+            _fail("editor-content-not-encodable", 422)
         if len(data) > MAX_EDITOR_BYTES:
             _fail("editor-content-too-large", 413)
         return data
 
     def editor_write(self, payload):
-        path = self._resolve(payload.get("path"), what="path")
+        entry = self._resolve_entry(payload.get("path"), what="path")
+        if entry.is_symlink():
+            # Writing through a valid link edits its target (inside
+            # the roots only); a broken link used to silently create
+            # the missing target file.
+            if not entry.exists():
+                _fail("editor-symlink-broken", 409)
+            path = self._resolve(payload.get("path"), what="path")
+        else:
+            path = entry
         if path.is_dir():
             _fail("editor-path-is-a-directory")
         data = self._editor_content(payload)
@@ -595,10 +811,13 @@ class OwnerDevtools:
         mode = path.stat().st_mode & 0o777 if path.exists() else None
         self._atomic_write(path, data, mode)
         return {"path": str(path), "size": len(data),
-                "revision": hashlib.sha256(data).hexdigest()}
+                "revision": hashlib.sha256(data).hexdigest(),
+                "encoding": payload.get("encoding", "utf-8")}
 
     def editor_create(self, payload):
-        path = self._resolve(payload.get("path"), what="path")
+        # Entry identity: creating over a broken symlink is a
+        # conflict, not a silent creation of its missing target.
+        path = self._resolve_entry(payload.get("path"), what="path")
         if path.exists() or path.is_symlink():
             _fail("editor-path-exists", 409)
         kind = payload.get("kind", "file")
@@ -613,28 +832,45 @@ class OwnerDevtools:
                 "revision": hashlib.sha256(data).hexdigest()}
 
     def editor_rename(self, payload):
-        source = self._resolve(payload.get("from"), what="from")
-        dest = self._resolve(payload.get("to"), what="to")
-        if not source.exists():
+        # Entry identity on both sides: renaming a symlink moves the
+        # link, never its target; a broken link can be renamed.
+        source = self._resolve_entry(payload.get("from"), what="from")
+        dest = self._resolve_entry(payload.get("to"), what="to")
+        if not source.exists() and not source.is_symlink():
             _fail("editor-file-not-found", 404)
         if dest.exists() or dest.is_symlink():
             _fail("editor-path-exists", 409)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if source.is_file() and not source.is_symlink():
-            # Same no-overwrite guarantee as create: a destination
-            # appearing after the exists check is never clobbered.
+        if source.is_dir() and not source.is_symlink():
+            os.replace(source, dest)
+        else:
+            # link+unlink never clobbers a destination that appeared
+            # after the exists check; follow_symlinks=False hardlinks
+            # the link itself, so the moved entry stays a symlink.
             try:
-                os.link(source, dest)
+                os.link(source, dest, follow_symlinks=False)
             except FileExistsError:
                 _fail("editor-path-exists", 409)
+            except OSError as exc:
+                if exc.errno != 18:  # EXDEV: checkout/state mounts differ
+                    raise
+                if source.is_symlink():
+                    os.symlink(os.readlink(source), dest)
+                else:
+                    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                                 source.stat().st_mode & 0o777)
+                    with os.fdopen(fd, "wb") as handle:
+                        handle.write(source.read_bytes())
             source.unlink()
-        else:
-            os.replace(source, dest)
         return {"from": str(source), "to": str(dest)}
 
     def editor_delete(self, payload):
-        path = self._resolve(payload.get("path"), what="path")
-        if any(path == root.resolve() for root in self.roots):
+        # Entry identity: deleting a symlink removes only the link.
+        # Resolving it first made recursive delete of a link to a
+        # directory wipe the real directory and leave the link.
+        path = self._resolve_entry(payload.get("path"), what="path")
+        if not path.is_symlink() and any(
+                path == root.resolve() for root in self.roots):
             _fail("editor-delete-root-refused", 403)
         if not path.exists() and not path.is_symlink():
             _fail("editor-file-not-found", 404)
@@ -787,6 +1023,23 @@ class OwnerDevtools:
 
     def containers_stop(self, payload):
         return self._container_run(payload, ["stop", self._container_ref(payload)])
+
+    def containers_start(self, payload):
+        return self._container_run(payload, ["start", self._container_ref(payload)])
+
+    def containers_restart(self, payload):
+        return self._container_run(
+            payload, ["restart", self._container_ref(payload)], timeout=120)
+
+    def containers_logs(self, payload):
+        tail = payload.get("tail", 200)
+        if isinstance(tail, bool) or not isinstance(tail, int) \
+                or not 1 <= tail <= 2000:
+            _fail("containers-tail-invalid")
+        return self._container_run(
+            payload,
+            ["logs", "--tail", str(tail), self._container_ref(payload)],
+            timeout=30)
 
     def containers_remove(self, payload):
         args = ["rm"]
@@ -1480,6 +1733,9 @@ class OwnerDevtools:
         "containers.images": containers_images,
         "containers.run": containers_run,
         "containers.stop": containers_stop,
+        "containers.start": containers_start,
+        "containers.restart": containers_restart,
+        "containers.logs": containers_logs,
         "containers.remove": containers_remove,
         "vm.status": vm_status, "vm.list": vm_list,
         "vm.start": vm_start, "vm.stop": vm_stop,

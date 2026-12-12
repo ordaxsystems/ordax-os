@@ -47,6 +47,8 @@ HOST_POWER_REQUEST=$UPDATE_RUN_DIR/host-power-request
 ACPI_ACTION_SOURCE=$SYSTEM_ROOT/services/power/acpi-button-action.sh
 ACPI_DIR=$UPDATE_RUN_DIR/acpi
 ACPI_BUTTON_PID=""
+ACPI_LISTENER_FAILURES=0
+ACPI_LISTENER_RETRY_AT=0
 POWER_STATE_DIR=${ORDAX_STATE_DIR:-/state/ordax}/power
 POWER_LAST_REQUEST=$POWER_STATE_DIR/last-request
 POWER_LAST_STAGE=$POWER_STATE_DIR/last-stage
@@ -763,12 +765,35 @@ prepare_host_power_channel() {
     return 0
 }
 
+acpi_listener_alive() {
+    # kill -0 alone is not proof: an unreaped zombie still answers it,
+    # and a recycled PID would belong to an unrelated process. The
+    # listener is alive only as a non-zombie acpid.
+    is_pid "$ACPI_BUTTON_PID" || return 1
+    kill -0 "$ACPI_BUTTON_PID" >/dev/null 2>&1 || return 1
+    listener_stat=$(/bin/busybox cat "/proc/$ACPI_BUTTON_PID/stat" 2>/dev/null || true)
+    listener_state=${listener_stat##*) }
+    case "${listener_state%% *}" in
+        ''|Z|X|x) return 1 ;;
+    esac
+    listener_cmdline=$(/bin/busybox tr '\0' ' ' <"/proc/$ACPI_BUTTON_PID/cmdline" 2>/dev/null || true)
+    case "$listener_cmdline" in
+        *acpid*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 start_acpi_button_listener() {
     [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
-    if [ -n "$ACPI_BUTTON_PID" ] && kill -0 "$ACPI_BUTTON_PID" >/dev/null 2>&1; then
+    if acpi_listener_alive; then
         return 0
     fi
-    ACPI_BUTTON_PID=""
+    if [ -n "$ACPI_BUTTON_PID" ]; then
+        # Reap our dead child; never signal the PID again, it may have
+        # been recycled by an unrelated process.
+        wait "$ACPI_BUTTON_PID" 2>/dev/null || true
+        ACPI_BUTTON_PID=""
+    fi
     [ -f "$ACPI_ACTION_SOURCE" ] && [ ! -L "$ACPI_ACTION_SOURCE" ] || return 1
     /bin/busybox acpid --help >/dev/null 2>&1 || return 1
     mkdir -p "$ACPI_DIR" || return 1
@@ -797,9 +822,47 @@ start_acpi_button_listener() {
 
 stop_acpi_button_listener() {
     [ -n "$ACPI_BUTTON_PID" ] || return 0
-    kill "$ACPI_BUTTON_PID" >/dev/null 2>&1 || true
+    # Only signal a process still proven to be our acpid; a dead or
+    # recycled PID must never receive the kill.
+    if acpi_listener_alive; then
+        kill "$ACPI_BUTTON_PID" >/dev/null 2>&1 || true
+    fi
     wait "$ACPI_BUTTON_PID" 2>/dev/null || true
     ACPI_BUTTON_PID=""
+    ACPI_LISTENER_RETRY_AT=0
+}
+
+ensure_acpi_button_listener() {
+    # The physical power button (and lid, once mapped) must not die
+    # silently with one acpid exit -- at boot /dev/input may not be
+    # ready yet, and a later crash/OOM would otherwise leave the
+    # owner with no power button until reboot. Restart with bounded
+    # backoff from the Guardian loop; never during a power transition.
+    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
+    [ "$STOPPING" -eq 0 ] || return 0
+    if acpi_listener_alive; then
+        ACPI_LISTENER_FAILURES=0
+        return 0
+    fi
+    now=$(epoch_now)
+    case "$now" in ''|*[!0-9]*) now=0 ;; esac
+    if [ "$now" -gt 0 ] && [ "$now" -lt "$ACPI_LISTENER_RETRY_AT" ]; then
+        return 0
+    fi
+    if start_acpi_button_listener; then
+        if [ "$ACPI_LISTENER_FAILURES" -gt 0 ]; then
+            log "physical ACPI button listener recovered after $ACPI_LISTENER_FAILURES failure(s)"
+        fi
+        ACPI_LISTENER_FAILURES=0
+        ACPI_LISTENER_RETRY_AT=0
+        return 0
+    fi
+    ACPI_LISTENER_FAILURES=$((ACPI_LISTENER_FAILURES + 1))
+    retry_delay=$((CHECK_INTERVAL * ACPI_LISTENER_FAILURES))
+    [ "$retry_delay" -le 120 ] || retry_delay=120
+    ACPI_LISTENER_RETRY_AT=$((now + retry_delay))
+    log "acpi-listener-unavailable: physical power button listener down (failure $ACPI_LISTENER_FAILURES); retrying in ${retry_delay}s"
+    return 0
 }
 
 close_host_power_channel() {
@@ -1066,7 +1129,7 @@ trap pid1_exit_guard EXIT
 trap terminate HUP INT TERM
 
 prepare_host_power_channel || fail_closed "host power request channel could not be initialized"
-start_acpi_button_listener || log "physical ACPI button listener unavailable; checking base ACPI driver/applet"
+ensure_acpi_button_listener
 write_pid "$GUARDIAN_PID_FILE" "$$"
 log "guardian started pid=$$"
 ensure_base_boot_id || fail_closed "boot session id could not be initialized"
@@ -1086,6 +1149,7 @@ while :; do
             continue
         fi
         [ "$STOPPING" -eq 0 ] || pid1_quiescent_wait "Guardian PID1 reached STOPPING after host power transition"
+        ensure_acpi_button_listener
 
         now=$(epoch_now)
         heartbeat=$(state_epoch)

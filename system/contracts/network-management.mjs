@@ -180,14 +180,16 @@ export function validateWifiCredentials(value) {
   }
   if (ssid === null) throw new WifiCredentialsValidationError("Wi-Fi SSID is required");
   // Empty password is an open network; a present password keeps the
-  // WPA passphrase bounds (8-63 bytes, no control characters).
+  // WPA passphrase bounds (8-63 bytes, no control characters), except
+  // a 64-hex-digit raw PSK, which the host uses verbatim.
   const passwordBytes = typeof value.password === "string" ? textEncoder.encode(value.password).length : 0;
+  const rawPsk = typeof value.password === "string" && /^[0-9a-fA-F]{64}$/.test(value.password);
   if (
     typeof value.password !== "string"
-    || (passwordBytes !== 0 && (passwordBytes < 8 || passwordBytes > 63))
+    || (!rawPsk && passwordBytes !== 0 && (passwordBytes < 8 || passwordBytes > 63))
     || hasControlCharacter(value.password)
   ) {
-    throw new WifiCredentialsValidationError("Wi-Fi password must be empty (open) or contain 8 to 63 valid bytes");
+    throw new WifiCredentialsValidationError("Wi-Fi password must be empty (open), contain 8 to 63 valid bytes, or be a 64-hex-digit PSK");
   }
   return Object.freeze({ ssid, password: value.password });
 }

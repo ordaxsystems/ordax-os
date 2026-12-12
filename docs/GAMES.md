@@ -10,6 +10,16 @@
   coldplug — inclusive `hid_sony`/`hid_microsoft`/`hidp`, que estavam
   no fragmento do kernel mas fora do arquivo de módulos/coldplug, ou
   seja, DualShock 4 e Xbox Bluetooth nunca carregavam.
+  `joydev`, `uinput`/`uhid` (controle virtual/remap, estilo Steam Input)
+  e `fuse` (AppImage/pressure-vessel). Módulos fail-soft no coldplug.
+- **Navegação da Surface por controle**: o gamepad também comanda o
+  shell (`system/surface/ui/gamepad-navigation.mjs`, Gamepad API,
+  mapeamento padrão): direcional/analógico esquerdo move o foco
+  (setas para os handlers existentes de menu/launcher, movimento
+  espacial como fallback), A ativa, B volta (Escape), LB/RB cicla o
+  foco. Ao conectar, o aparelho é nomeado numa live region localizada
+  nos 5 locales. Sem Gamepad API no motor, o mount é inerte — nada é
+  prometido. Prova física (parear e navegar no notebook) pendente.
 - **Vulkan/Mesa**: RADV (AMD) e lavapipe (software), `vulkan-loader`,
   SDL2 **e SDL3** com drivers Wayland, X11 (via Xwayland), KMSDRM e
   OpenGL/GLES (antes só SDL2 Wayland: jogo que força X11 e jogo moderno
@@ -32,6 +42,13 @@
   (`vulkaninfo`/demos) saiu por ser só diagnóstico; o loader fica e
   `build.py` agora falha se qualquer símbolo de games cair do
   `.config` resolvido.
+- **Cache de shaders persistente**: `ordax-surface` exporta
+  `MESA_SHADER_CACHE_DIR=/var/lib/ordax-user/.cache/mesa_shader_cache`
+  (teto `MESA_SHADER_CACHE_MAX_SIZE=1G`, sobrescrevível pelo dono).
+  Sem isso o cache Mesa seguia o `XDG_CACHE_HOME` em tmpfs por-SHA e
+  todo boot recompilava todos os shaders Vulkan/OpenGL — travadas e
+  carregamento lento a cada partida. Apagar essa pasta só custa uma
+  recompilação; ela nunca guarda dado do dono.
 - **Captura gameplay**: screenshot pelo `grim` (MCP/UI) e gravação de tela
   contínua pelo `wf-recorder` **vendorizado** 0.6.0
   (`bootstrap/surface-runtime/external/package/ordax-wf-recorder/`,
@@ -53,8 +70,10 @@ assados na imagem** e nenhum símbolo inventado finge isso:
   `bootstrap/windows-compat-runtime/` (existe na árvore: `source.json` +
   probe) — **fonte pinada, ainda não buildado nem ativável** (ver `docs/WINDOWS-COMPAT-RUNTIME.md`).
 - Caminho do dono hoje: instalar o runtime de jogo como **app local**
-  (checkout/caminho/URL `.zip`/`.tar.gz`, `verified:false`, em
-  `state/`) pela loja owner — nada bloqueia, mas glibc/32-bit precisa
+  (checkout/caminho/URL `.zip`/`.tar.gz`/`.tar.xz`/`.tar.bz2`,
+  `verified:false`, em `state/`) pela loja owner — os formatos reais de
+  Wine/Steam/Proton (xz/bzip2, com hardlinks internos materializados
+  como cópia) instalam; nada bloqueia, mas glibc/32-bit precisa
   vir dentro do pacote do dono (ex.: pressure-vessel/Steam Runtime
   extraído), porque a imagem não fornece.
 - Próximo passo real para Proton jogável: buildar o Wine WoW64 pinado

@@ -15,6 +15,8 @@ SUPERVISOR_HEARTBEAT_FILE=$RUN_DIR/supervisor-heartbeat
 CURRENT_FILE=$STATE_DIR/current-commit
 UPDATE_STATE=$RUN_DIR/state.json
 OWNER_STATE=""
+PULL_FAILURE_STREAK=0
+MANUAL_CHECK_REQUEST=$RUN_DIR/manual-check-request
 SLEEP_PID=""
 LOCK_HELD=0
 
@@ -134,6 +136,64 @@ sleep_interval() {
     SLEEP_PID=$!
     wait "$SLEEP_PID" 2>/dev/null || true
     SLEEP_PID=""
+}
+
+# Canonical bounded exponential delay, same policy as the Supervisor:
+# 15s doubling per consecutive pull failure, capped at 300s. Without it
+# this fallback watcher hammered ls-remote every INTERVAL (5s) forever
+# while offline/rate-limited, spamming the log each time.
+retry_backoff_seconds() {
+    retry_count=$1
+    case "$retry_count" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$retry_count" -ge 1 ] 2>/dev/null || return 1
+    retry_delay=15
+    retry_index=1
+    while [ "$retry_index" -lt "$retry_count" ]; do
+        retry_delay=$((retry_delay * 2))
+        [ "$retry_delay" -le 300 ] || { retry_delay=300; break; }
+        retry_index=$((retry_index + 1))
+    done
+    printf '%s' "$retry_delay"
+}
+
+note_pull_result() {
+    if [ "${1:-1}" = 0 ]; then
+        PULL_FAILURE_STREAK=0
+        return 0
+    fi
+    case "$PULL_FAILURE_STREAK" in ''|*[!0-9]*) PULL_FAILURE_STREAK=0 ;; esac
+    [ "$PULL_FAILURE_STREAK" -lt 16 ] 2>/dev/null &&
+        PULL_FAILURE_STREAK=$((PULL_FAILURE_STREAK + 1))
+    return 0
+}
+
+# Wait after a pull attempt: INTERVAL while healthy, backoff while
+# failing. Sliced at 1s so a manual check request (owner pressed
+# "check now") or a supervisor appearing breaks the wait at once;
+# the manual request is consumed here because this watcher is the
+# owner performing the check the supervisor would have queued.
+wait_after_pull() {
+    wait_seconds=$INTERVAL
+    if [ "$PULL_FAILURE_STREAK" -ge 1 ] 2>/dev/null; then
+        backoff=$(retry_backoff_seconds "$PULL_FAILURE_STREAK") || backoff=300
+        [ "$backoff" -gt "$wait_seconds" ] 2>/dev/null && wait_seconds=$backoff
+    fi
+    waited=0
+    while [ "$waited" -lt "$wait_seconds" ]; do
+        if [ -f "$MANUAL_CHECK_REQUEST" ] && [ ! -L "$MANUAL_CHECK_REQUEST" ]; then
+            rm -f "$MANUAL_CHECK_REQUEST"
+            PULL_FAILURE_STREAK=0
+            log "manual check request breaks update backoff"
+            return 0
+        fi
+        supervisor_pid=$(active_supervisor_pid || true)
+        [ -z "$supervisor_pid" ] || return 0
+        sleep 1 &
+        SLEEP_PID=$!
+        wait "$SLEEP_PID" 2>/dev/null || true
+        SLEEP_PID=""
+        waited=$((waited + 1))
+    done
 }
 
 trap 'cleanup_watch' EXIT
@@ -258,18 +318,20 @@ while :; do
             OWNER_STATE=recovery
         fi
         if output=$(ORDAX_AUTOMATIC_ROLLBACK_RECOVERY=1 "$BIN_DIR/ordax-pull" 2>&1); then
+            note_pull_result 0
             after=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
             if [ -n "$after" ] && [ "$after" != "$before" ]; then
                 log "automatic rollback recovery applied: $before -> $after"
             fi
         else
             status=$?
+            note_pull_result 1
             case "$output" in
                 *"rollback preservado"*|*"entrega rejeitada"*) ;;
                 *) log "automatic rollback recovery unavailable (status=$status); keeping known-good checkout" ;;
             esac
         fi
-        sleep_interval
+        wait_after_pull
         continue
     fi
 
@@ -279,12 +341,14 @@ while :; do
     fi
 
     if output=$("$BIN_DIR/ordax-pull" 2>&1); then
+        note_pull_result 0
         after=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
         if [ -n "$after" ] && [ "$after" != "$before" ]; then
             log "main aplicada: ${before:-unknown} -> $after"
         fi
     else
         status=$?
+        note_pull_result 1
         pull_phase=$(read_state_value "$RUN_DIR/pull-result")
         case "$pull_phase" in
             completed|rollback|helpers-pending|preflight|remote-discovery|remote-discovery-dns|remote-discovery-tls|remote-discovery-timeout|remote-discovery-connectivity|remote-discovery-auth|remote-discovery-transport|remote-discovery-runtime-unavailable|remote-discovery-repository-not-found|remote-discovery-rate-limited|remote-discovery-http-error|remote-discovery-disk-full|handoff-validation|handoff-metadata-gitdir|handoff-metadata-head|handoff-metadata-origin|handoff-metadata-branch|handoff-metadata-entrypoint|handoff-metadata-unknown|handoff-ref-mismatch|handoff-commit-unavailable|remote-fetch|candidate-objects|isolated-checkout|remote-clone|atomic-switch|candidate-validation|state-commit|helper-refresh) ;;
@@ -292,5 +356,5 @@ while :; do
         esac
         log "checagem da main indisponivel (status=$status phase=$pull_phase); mantendo checkout local"
     fi
-    sleep_interval
+    wait_after_pull
 done

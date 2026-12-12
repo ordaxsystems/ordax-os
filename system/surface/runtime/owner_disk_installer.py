@@ -37,6 +37,7 @@ Safety design (deliberate, see docs/ARM64-AND-DISK-INSTALLER.md):
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import hmac
 import json
@@ -53,6 +54,8 @@ CONFIRM_PREFIX = "INSTALAR "
 CHUNK = 1024 * 1024
 _DEVICE_PATH_RE = re.compile(r"^/dev/[a-z][a-z0-9_-]*$")
 _BLKGETSIZE64 = 0x80081272
+TAIL_ZERO_MAX = 1024 * 1024  # apaga backup GPT/assinaturas antigas no fim
+_BLKFLSBUF = 0x1261  # flush buffer cache: readback lê a mídia, não a RAM
 
 
 class InstallRefused(Exception):
@@ -74,6 +77,7 @@ class DiskInfo:
     mounted: list[str] = field(default_factory=list)  # mountpoints on it
     rdev: str = ""  # "major:minor" from sysfs dev; binds the opened fd
     in_use: list[str] = field(default_factory=list)  # swap/holders on it
+    logical_block_size: int = 512
 
 
 def _unescape_mount(value: str) -> str:
@@ -151,6 +155,19 @@ def probe_disk(path: str, *, sysfs: Path = Path("/sys/class/block"),
     # Partitions of this disk, by sysfs structure (not name prefix games:
     # sda1, nvme0n1p1 and mmcblk0p1 all appear as subdirs with partition).
     belonging = {name}
+    logical_block_size = 512
+    try:
+        raw_lbs = (base / "queue" / "logical_block_size").read_text().strip()
+        logical_block_size = int(raw_lbs)
+        if (logical_block_size < 512 or logical_block_size > 65536
+                or logical_block_size & (logical_block_size - 1)):
+            raise ValueError(raw_lbs)
+    except FileNotFoundError:
+        pass  # sysfs antigo/fake: 512 é o piso seguro
+    except (OSError, ValueError) as exc:
+        raise InstallRefused(
+            "logical-block-size-unknown",
+            f"tamanho de bloco lógico de {path} ilegível") from exc
     try:
         for entry in base.iterdir():
             if (entry / "partition").exists():
@@ -197,7 +214,8 @@ def probe_disk(path: str, *, sysfs: Path = Path("/sys/class/block"),
             in_use.append(f"swap:{parts[0]}")
     return DiskInfo(path=path, serial=serial, size_bytes=sectors * 512,
                     removable=removable_raw == "1", is_boot_disk=boot,
-                    mounted=mounted, rdev=rdev, in_use=in_use)
+                    mounted=mounted, rdev=rdev, in_use=in_use,
+                    logical_block_size=logical_block_size)
 
 
 def _hash_stream(handle, size: int | None = None) -> tuple[str, int]:
@@ -218,15 +236,32 @@ def sha256_file(path: Path) -> str:
         return _hash_stream(handle)[0]
 
 
+def _padded(image_size: int, logical_block_size: int) -> int:
+    return -(-image_size // logical_block_size) * logical_block_size
+
+
+def _tail_zero_bytes(disk: DiskInfo, padded_size: int) -> int:
+    excess = disk.size_bytes - padded_size
+    if excess <= 0:
+        return 0  # imagem ocupa o disco: o backup GPT dela é o válido
+    return min(TAIL_ZERO_MAX, excess) // disk.logical_block_size \
+        * disk.logical_block_size
+
+
 def _token(disk: DiskInfo, image_sha256: str, image_size: int) -> str:
     material = json.dumps(
         ["ordax.disk-install-plan/2", disk.path, disk.rdev, disk.serial,
-         disk.size_bytes, image_sha256, image_size],
+         disk.size_bytes, disk.logical_block_size,
+         image_sha256, image_size],
         ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(material.encode()).hexdigest()
 
 
 def _check(disk: DiskInfo, image_size: int, *, allow_removable: bool) -> None:
+    if image_size <= 0:
+        raise InstallRefused(
+            "image-empty",
+            "recusado: imagem vazia não instala nada (sucesso falso)")
     if disk.is_boot_disk:
         raise InstallRefused("boot-disk",
                              "recusado: é o disco de boot/estado atual")
@@ -242,7 +277,7 @@ def _check(disk: DiskInfo, image_size: int, *, allow_removable: bool) -> None:
         raise InstallRefused(
             "removable-needs-flag",
             "recusado: mídia removível exige --allow-removable explícito")
-    if disk.size_bytes < image_size:
+    if disk.size_bytes < _padded(image_size, disk.logical_block_size):
         raise InstallRefused(
             "disk-too-small",
             f"recusado: disco {disk.size_bytes} B < imagem {image_size} B")
@@ -275,6 +310,10 @@ def make_plan(disk: DiskInfo, image: Path, *,
         "image": str(image),
         "imageSizeBytes": image_size,
         "imageSha256": image_sha,
+        "logicalBlockSize": disk.logical_block_size,
+        "paddedImageSizeBytes": _padded(image_size, disk.logical_block_size),
+        "tailZeroBytes": _tail_zero_bytes(
+            disk, _padded(image_size, disk.logical_block_size)),
         "confirmPhrase": CONFIRM_PREFIX + disk.path,
         "token": _token(disk, image_sha, image_size),
         "warning": "APAGA o disco inteiro. Use só disco descartável.",
@@ -337,6 +376,20 @@ def _write_all(dst, chunk: bytes) -> int:
             raise OSError("escrita retornou 0 bytes")
         total += written
     return total
+
+
+def _flush_buffer_cache(dst) -> None:
+    """BLKFLSBUF antes do readback: sem isto a leitura volta da page
+    cache e "verifica" a RAM, não a mídia (USB falhando passaria)."""
+    try:
+        if not stat.S_ISBLK(os.fstat(dst.fileno()).st_mode):
+            return
+        fcntl.ioctl(dst.fileno(), _BLKFLSBUF, 0)
+    except (OSError, ValueError) as exc:
+        raise InstallRefused(
+            "readback-unverified",
+            "não foi possível invalidar o cache para verificar a mídia"
+        ) from exc
 
 
 def execute(plan: dict, *, phrase: str, probe, image: Path,
@@ -407,11 +460,39 @@ def execute(plan: dict, *, phrase: str, probe, image: Path,
                         "image-changed-during-write",
                         "imagem mudou durante a escrita; disco não "
                         "confiável, regrave")
+                # 4Kn: completa o último bloco com zeros; cauda além da
+                # imagem apaga backup GPT/assinaturas do sistema antigo.
+                padded = _padded(image_size, disk.logical_block_size)
+                tail_zero = _tail_zero_bytes(disk, padded)
+                if padded > written:
+                    _write_all(dst, b"\x00" * (padded - written))
+                if tail_zero:
+                    dst.seek(disk.size_bytes - tail_zero)
+                    remaining_tail = tail_zero
+                    while remaining_tail > 0:
+                        block = b"\x00" * min(CHUNK, remaining_tail)
+                        _write_all(dst, block)
+                        remaining_tail -= len(block)
                 dst.flush()
                 os.fsync(dst.fileno())
+                _flush_buffer_cache(dst)
                 # Readback verification of exactly the written region.
                 dst.seek(0)
                 readback_sha, readback_size = _hash_stream(dst, written)
+                padding_ok = True
+                if padded > written:
+                    dst.seek(written)
+                    padding_ok = dst.read(padded - written) == b"\x00" * (padded - written)
+                tail_ok = True
+                if tail_zero:
+                    dst.seek(disk.size_bytes - tail_zero)
+                    left = tail_zero
+                    while left > 0:
+                        chunk = dst.read(min(CHUNK, left))
+                        if not chunk or chunk.strip(b"\x00"):
+                            tail_ok = False
+                            break
+                        left -= len(chunk)
         except InstallRefused:
             raise
         except OSError as exc:
@@ -430,7 +511,9 @@ def execute(plan: dict, *, phrase: str, probe, image: Path,
         "device": disk.path, "deviceRdev": disk.rdev,
         "serial": disk.serial,
         "imageSha256": image_sha, "bytesWritten": written,
-        "readbackVerified": True, "startedAtEpoch": started,
+        "readbackVerified": True, "logicalBlockSize": disk.logical_block_size,
+        "paddingBytes": padded - written, "tailZeroBytes": tail_zero,
+        "startedAtEpoch": started,
         "finishedAtEpoch": int(time.time()),
     }
     if receipt_dir is not None:

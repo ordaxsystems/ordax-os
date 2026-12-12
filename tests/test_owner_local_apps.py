@@ -279,6 +279,10 @@ class OwnerLocalAppsTests(unittest.TestCase):
         self.assertIs(receipt["verified"], False)
         self.assertEqual(receipt["removedAt"], 1_700_000_000)
         self.assertEqual(receipt["source"], "https://example.test/notes.zip")
+        # No separate data partition owner-local: the receipt must say the
+        # app directory (and data inside it) was removed, not imply the
+        # verified-install "data remains separate" fate.
+        self.assertEqual(receipt["dataFate"], "app-directory-removed")
         self.assertFalse((self.install_root / "local" / "notes").exists())
         persisted = json.loads(Path(receipt["receiptPath"]).read_text("utf-8"))
         self.assertEqual(persisted["appId"], "notes")
@@ -451,7 +455,7 @@ class OwnerLocalAppsTests(unittest.TestCase):
             self.install, "https://example.test/dup.zip", buffer.getvalue(),
         )
 
-    def test_tar_traversal_symlink_and_hardlink_rejected(self):
+    def test_tar_traversal_and_escaping_links_rejected(self):
         archive = make_tar_gz({"../evil.txt": b"evil", "index.html": b"x"})
         self.assert_reason(
             "local-install-archive-unsafe-path", 400,
@@ -470,17 +474,56 @@ class OwnerLocalAppsTests(unittest.TestCase):
             self.install, "https://example.test/link.tar.gz", archive,
         )
 
-        def add_hardlink(bundle):
-            info = tarfile.TarInfo("hard")
-            info.type = tarfile.LNKTYPE
-            info.linkname = "index.html"
-            bundle.addfile(info)
+        # Hardlink escaping the archive / to a missing target: refused.
+        for target, reason in (
+            ("../etc/passwd", "local-install-archive-unsafe-path"),
+            ("missing.bin", "local-install-archive-unsafe-entry"),
+        ):
+            def add_bad_hardlink(bundle, target=target):
+                info = tarfile.TarInfo("hard")
+                info.type = tarfile.LNKTYPE
+                info.linkname = target
+                bundle.addfile(info)
 
-        archive = make_tar_gz({"index.html": b"x"}, extra=add_hardlink)
-        self.assert_reason(
-            "local-install-archive-unsafe-entry", 400,
-            self.install, "https://example.test/hard.tar.gz", archive,
-        )
+            archive = make_tar_gz(
+                {"index.html": b"x"}, extra=add_bad_hardlink)
+            self.assert_reason(
+                reason, 400,
+                self.install, "https://example.test/hard.tar.gz", archive,
+            )
+
+    def test_tar_xz_bz2_and_internal_hardlink_copy(self):
+        # Wine/Steam payloads ship as .tar.xz and are full of hardlinks;
+        # both used to kill the documented owner-local install path.
+        for mode, fmt, url in (
+            ("w:xz", "tar.xz", "https://example.test/wine-11.0.tar.xz"),
+            ("w:bz2", "tar.bz2", "https://example.test/wine.tar.bz2"),
+        ):
+            with self.subTest(format=fmt):
+                buffer = io.BytesIO()
+                with tarfile.open(fileobj=buffer, mode=mode) as bundle:
+                    data = b"#!/bin/sh\necho wine\n"
+                    info = tarfile.TarInfo("wine-11.0/bin/wine")
+                    info.size = len(data)
+                    info.mode = 0o755
+                    bundle.addfile(info, io.BytesIO(data))
+                    hard = tarfile.TarInfo("wine-11.0/bin/wine64")
+                    hard.type = tarfile.LNKTYPE
+                    hard.linkname = "wine-11.0/bin/wine"
+                    bundle.addfile(hard)
+                result = self.install(
+                    url, buffer.getvalue(),
+                    payload_extra={"appId": "wine"},
+                )
+                self.assertEqual(result["format"], fmt)
+                app = self.install_root / "local" / "wine"
+                wine64 = app / "bin" / "wine64"
+                self.assertFalse(wine64.is_symlink())
+                self.assertEqual(wine64.read_bytes(), data)
+                self.assertTrue(wine64.stat().st_mode & 0o100)
+                self.assertEqual(result["binDirs"], [str(app / "bin")])
+                listed = ola.list_local_apps(self.install_root)["apps"]
+                self.assertEqual(listed[0]["format"], fmt)
 
     def test_internal_symlinks_preserved_zip_and_tar(self):
         archive = make_zip(

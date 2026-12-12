@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import stat
+import unicodedata
 
 # The filesystem, quota and free space determine download capacity. There is
 # deliberately no per-file byte ceiling: SSD/HD installations may download
@@ -45,19 +46,34 @@ def ensure_download_space(directory: str, required_bytes: int | None = None) -> 
         raise DownloadStorageSpaceError("not enough free disk space for download")
     return available
 
-MAX_DOWNLOAD_NAME_LENGTH = 90  # prefix download-<16-hex>- keeps full filename below 120
-SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,119}$")
+MAX_DOWNLOAD_NAME_BYTES = 120  # prefix download-<16-hex>- keeps full filename below 255 bytes
 OPAQUE_ID_RE = re.compile(r"^download-[0-9a-f]{16}$")
+
+def _truncate_utf8(value: str, budget: int) -> str:
+    encoded = value.encode("utf-8")[:budget]
+    return encoded.decode("utf-8", errors="ignore").rstrip(" ._")
 
 def safe_download_name(value: object) -> str:
     if not isinstance(value, str):
         raise ValueError("invalid filename")
-    filename = value.replace("\\", "/").split("/")[-1]
-    filename = re.sub(r"[^A-Za-z0-9 ._-]", "_", filename).strip(" ._")
-    filename = filename[:MAX_DOWNLOAD_NAME_LENGTH].rstrip(" ._")
-    if filename in {"", ".", ".."} or SAFE_FILENAME_RE.fullmatch(filename) is None:
+    filename = unicodedata.normalize("NFC", value.replace("\\", "/").split("/")[-1])
+    # Keep the owner's real name (accents included); only characters that
+    # are unsafe on disk or spoof display (controls, bidi overrides,
+    # separators) become underscores.
+    filename = "".join(
+        char if (char.isalnum() or char in " ._-") else "_"
+        for char in filename
+    ).strip(" ._")
+    if not filename:
         return "download.bin"
-    return filename
+    if len(filename.encode("utf-8")) > MAX_DOWNLOAD_NAME_BYTES:
+        stem, dot, extension = filename.rpartition(".")
+        if dot and stem and 0 < len(extension.encode("utf-8")) <= 16:
+            keep = MAX_DOWNLOAD_NAME_BYTES - len(extension.encode("utf-8")) - 1
+            filename = f"{_truncate_utf8(stem, keep)}.{extension}"
+        else:
+            filename = _truncate_utf8(filename, MAX_DOWNLOAD_NAME_BYTES)
+    return filename or "download.bin"
 
 def download_destination(user_root: str, download_id: str, suggested_name: object) -> tuple[str, str]:
     if not isinstance(download_id, str) or OPAQUE_ID_RE.fullmatch(download_id) is None:
@@ -65,20 +81,28 @@ def download_destination(user_root: str, download_id: str, suggested_name: objec
     root = os.path.abspath(user_root)
     folder = os.path.join(root, "Downloads")
     try:
-        info = os.lstat(folder)
-        if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
-            raise ValueError("unsafe downloads directory")
-    except FileNotFoundError:
         os.mkdir(folder, 0o700)
+    except FileExistsError:
+        pass
+    info = os.lstat(folder)
+    if not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+        raise ValueError("unsafe downloads directory")
+    if stat.S_IMODE(info.st_mode) != 0o700:
+        os.chmod(folder, 0o700)
     filename = f"{download_id}-{safe_download_name(suggested_name)}"
     path = os.path.join(folder, filename)
     if os.path.lexists(path):
         raise FileExistsError("download destination already exists")
     return path, filename
 
-def verified_download(path: str) -> int:
+def verified_download(path: str, declared_bytes: int | None = None) -> int:
     info = os.lstat(path)
-    if not stat.S_ISREG(info.st_mode) or info.st_size < 0:
+    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode) or info.st_size < 0:
         raise ValueError("download destination invalid")
+    # A finished signal with fewer bytes than the declared length is a
+    # truncated file, never a saved download. Larger is allowed: the
+    # engine may store the decoded body of a compressed response.
+    if declared_bytes is not None and info.st_size < declared_bytes:
+        raise ValueError("download truncated")
     os.chmod(path, 0o600, follow_symlinks=False)
     return info.st_size

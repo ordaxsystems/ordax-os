@@ -55,6 +55,7 @@ test("network management enforces real SSID and WPA passphrase byte limits", () 
   assert.doesNotThrow(() => validateWifiCredentials({ ssid: "á".repeat(16), password: "12345678" }));
   assert.throws(() => validateWifiCredentials({ ssid: "á".repeat(17), password: "12345678" }));
   assert.throws(() => validateWifiCredentials({ ssid: "Casa", password: "x".repeat(64) }));
+  assert.doesNotThrow(() => validateWifiCredentials({ ssid: "Casa", password: "ab".repeat(32) }));
   assert.throws(() => validateWifiCredentials({ ssid: "Casa", password: "senha\ninvalida" }));
 });
 

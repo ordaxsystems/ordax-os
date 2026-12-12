@@ -163,6 +163,30 @@ class OwnerAppsTest(unittest.TestCase):
         doc = self.apps.doc_save("Minha Nota", "corpo")["document"]
         self.assertEqual(self.apps.doc_export(doc["id"], "md")["filename"],
                          "Minha-Nota.md")
+    def test_sheet_and_slides_roundtrip_export(self):
+        sheet = self.apps.dispatch({"action": "docs.save", "title": "Vendas", "kind": "sheet",
+            "rows": [["item", "qtd"], ["peça, rara", 2], ["=2+2", -3.5]]})["document"]
+        self.assertEqual(sheet["kind"], "sheet")
+        listed = self.apps.docs_list("peça")["documents"]
+        self.assertEqual(listed[0]["kind"], "sheet")
+        self.assertNotIn("rows", listed[0])
+        csv_out = self.apps.doc_export(sheet["id"], "csv")["content"]
+        self.assertIn('"peça, rara",2', csv_out)
+        self.assertIn("'=2+2,-3.5", csv_out)  # formula injection neutralized
+        self.assertIn("| item | qtd |", self.apps.doc_export(sheet["id"], "md")["content"])
+        slides = self.apps.doc_save("Pitch", kind="slides",
+            slides=[{"title": "Capa", "body": "oi"}, {"title": "Fim", "body": ""}])["document"]
+        self.assertIn("<section><h2>Capa</h2>", self.apps.doc_export(slides["id"], "html")["content"])
+        with self.assertRaises(OwnerAppsError):
+            self.apps.doc_export(slides["id"], "csv")
+        with self.assertRaises(OwnerAppsError):
+            self.apps.doc_save("X", kind="sheet", rows=[[{"nested": 1}]])
+        with self.assertRaises(OwnerAppsError):
+            self.apps.doc_save("X", kind="video")
+        # Switching kind drops the stale payload.
+        moved = self.apps.doc_save("Vendas", "texto", doc_id=sheet["id"])["document"]
+        self.assertEqual(moved["kind"], "text")
+        self.assertNotIn("rows", moved)
 
     def test_unknown_action_rejected(self):
         with self.assertRaises(OwnerAppsError):

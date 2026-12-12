@@ -316,6 +316,72 @@ class NativeAppDataTests(unittest.TestCase):
             self.assertEqual(conflict.exception.status_code, 409)
             self.assertEqual(conflict.exception.actual_revision, 1)
 
+    def test_erase_partition_removes_data_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = str(Path(temporary) / "app-data")
+            # Absent partition: no-op, creates nothing.
+            self.assertEqual(
+                app_data.erase_app_data_partition(identity(), root),
+                {"erased": False, "appId": "notes"},
+            )
+            self.assertFalse(Path(root).exists())
+            app_data.put_app_data(identity(), "secret", b"value", 0, root)
+            app_data.put_app_data(identity("other"), "keep", b"mine", 0, root)
+            self.assertEqual(
+                app_data.erase_app_data_partition(identity(), root),
+                {"erased": True, "appId": "notes"},
+            )
+            # Data is gone (not resurrected), neighbour partition untouched,
+            # and no erasing residue remains.
+            self.assertEqual(app_data.list_app_data(identity(), root)["keys"], [])
+            self.assertEqual(app_data.list_app_data(identity("other"), root)["keys"], ["keep"])
+            self.assertEqual(
+                [p.name for p in Path(root).iterdir() if "erasing" in p.name], []
+            )
+            self.assertEqual(
+                app_data.erase_app_data_partition(identity(), root)["erased"], False
+            )
+
+
+    def test_erase_for_app_resolves_publisher_from_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = str(Path(temporary) / "app-data")
+            # Absent root/app: idempotent no-op, creates nothing.
+            self.assertEqual(
+                app_data.erase_app_data_for_app("notes", root),
+                {"erased": False, "appId": "notes", "partitionsErased": 0},
+            )
+            self.assertFalse(Path(root).exists())
+            # Same appId under two publishers + a neighbour app: the UI
+            # names only appId, host resolves identities from manifests.
+            app_data.put_app_data(identity(), "secret", b"value", 0, root)
+            app_data.put_app_data(
+                identity(publisher_id="other.publisher"), "secret", b"v2", 0, root)
+            app_data.put_app_data(identity("other"), "keep", b"mine", 0, root)
+            self.assertEqual(
+                app_data.erase_app_data_for_app("notes", root),
+                {"erased": True, "appId": "notes", "partitionsErased": 2},
+            )
+            self.assertEqual(app_data.list_app_data(identity(), root)["keys"], [])
+            self.assertEqual(app_data.list_app_data(identity("other"), root)["keys"], ["keep"])
+            self.assertEqual(
+                app_data.erase_app_data_for_app("notes", root)["erased"], False)
+            with self.assertRaises(ValueError):
+                app_data.erase_app_data_for_app("../notes", root)
+
+    def test_erase_partition_refuses_symlinked_partition(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "app-data"
+            root.mkdir(mode=0o700)
+            outside = Path(temporary) / "outside"
+            outside.mkdir()
+            (outside / "precious").write_text("keep", encoding="utf-8")
+            digest = app_data._partition_digest(app_data._identity(identity()))
+            os.symlink(outside, root / digest)
+            with self.assertRaises(ValueError):
+                app_data.erase_app_data_partition(identity(), str(root))
+            self.assertTrue((outside / "precious").exists())
+
     def test_owner_source_contains_required_filesystem_hardening(self):
         source = MODULE.read_text(encoding="utf-8")
         for marker in ("O_NOFOLLOW", "fcntl.flock", "LOCK_SH", "os.fsync", "os.replace", "0o600", "sha256"):

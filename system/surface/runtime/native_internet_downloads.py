@@ -182,7 +182,7 @@ class InternetDownloadHost:
         path = item["path"]
         if item["status"] == "downloading" and item["created"] and path:
             try:
-                verified_download(path)
+                verified_download(path, item.get("declared_bytes"))
                 self.emit_download_state(item, "saved")
                 return
             except (OSError, ValueError):

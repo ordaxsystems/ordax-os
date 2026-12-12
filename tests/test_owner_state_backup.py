@@ -349,6 +349,54 @@ class OwnerStateBackupTests(unittest.TestCase):
         self.assertEqual(limited["errors"][0]["code"], "limit_exceeded")
         self.assertFalse((self.base / "d").exists())
 
+    def test_file_ancestor_of_another_path_refused_before_touching_dest(self):
+        # Crafted manifest: file "a" plus file "a/b" (and a dir under a
+        # file).  Per-path checks all pass, but no filesystem can hold
+        # both; inspect must refuse and restore must not create the dest.
+        for dirs, paths in (([], ["a", "a/b"]), (["a/b"], ["a"])):
+            files = [
+                {
+                    "path": path,
+                    "size": 1,
+                    "sha256": hashlib.sha256(b"x").hexdigest(),
+                    "mode": 0o600,
+                    "mtime": 1,
+                }
+                for path in paths
+            ]
+            manifest = {
+                "schema": backup.SCHEMA,
+                "createdAt": "2026-01-01T00:00:00+00:00",
+                "sourceRootName": "state",
+                "fileCount": len(files),
+                "totalBytes": len(files),
+                "complete": True,
+                "dirs": dirs,
+                "files": files,
+                "excluded": [],
+            }
+            archive = self.base / "crafted.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                blob = json.dumps(manifest).encode()
+                info = tarfile.TarInfo("manifest.json")
+                info.size = len(blob)
+                tar.addfile(info, io.BytesIO(blob))
+                for rel_dir in dirs:
+                    info = tarfile.TarInfo(f"state/{rel_dir}/")
+                    info.type = tarfile.DIRTYPE
+                    tar.addfile(info)
+                for path in paths:
+                    info = tarfile.TarInfo(f"state/{path}")
+                    info.size = 1
+                    tar.addfile(info, io.BytesIO(b"x"))
+            inspected = backup.inspect_owner_state_backup(archive)
+            self.assertFalse(inspected["ok"], inspected)
+            self.assertEqual(inspected["errors"][0]["code"], "manifest_invalid")
+            dest = self.base / "crafted-dest"
+            result = backup.restore_owner_state(archive, dest)
+            self.assertFalse(result["ok"], result)
+            self.assertFalse(dest.exists())
+
     # -- restore semantics -------------------------------------------------
 
     def test_restore_keeps_prior_files_in_rollback_and_unrelated_files(self):
@@ -501,6 +549,47 @@ class OwnerStateBackupTests(unittest.TestCase):
             self.assertEqual(backup._main(["restore", str(archive), str(dest)]), 0)
             self.assertEqual(backup._main(["inspect", str(self.base / "nope.tar.gz")]), 1)
         self.assertEqual((dest / "ordax/mcp/key").read_bytes(), SECRET.encode())
+
+
+class ExportVerificationTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "state"
+        write(self.root / "ordax" / "note.txt", b"hello")
+        self.dest = Path(self.tmp.name) / "backups" / "b.tar.gz"
+
+    def test_export_is_verified_before_publish(self):
+        result = backup.export_owner_state(self.root, self.dest)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["verified"])
+        self.assertTrue(backup.inspect_owner_state_backup(self.dest)["ok"])
+
+    def test_failed_verification_discards_and_keeps_previous(self):
+        first = backup.export_owner_state(self.root, self.dest)
+        self.assertTrue(first["ok"], first)
+        before = self.dest.read_bytes()
+        write(self.root / "ordax" / "note.txt", b"changed")
+        with mock.patch.object(
+            backup, "_validate_archive",
+            return_value=(None, [{"code": "hash_mismatch"}]),
+        ):
+            result = backup.export_owner_state(self.root, self.dest, overwrite=True)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["errors"][0]["code"], "archive_verification_failed")
+        self.assertEqual(self.dest.read_bytes(), before)
+        self.assertEqual(list(self.dest.parent.glob(".*.tmp-*")), [])
+
+    def test_disk_full_is_named_insufficient_space(self):
+        import errno as errno_mod
+        with mock.patch.object(
+            backup.os, "fsync",
+            side_effect=OSError(errno_mod.ENOSPC, "No space left on device"),
+        ):
+            result = backup.export_owner_state(self.root, self.dest)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["errors"][0]["code"], "insufficient_space")
+        self.assertFalse(self.dest.exists())
 
 
 if __name__ == "__main__":

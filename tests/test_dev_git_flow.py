@@ -956,6 +956,10 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.assertIn(f"ORDAX_ROLLBACK_SHA={self.commit_v1}", rollback.stdout)
         self.assertIn("runtime-v1", entry.read_text(encoding="utf-8"))
         self.assertEqual((self.state / "pinned-commit").read_text().strip(), self.commit_v1)
+        # Receipts swap: previous-commit names the commit rolled back
+        # from, so undoing the rollback works fully offline.
+        self.assertEqual((self.state / "current-commit").read_text().strip(), self.commit_v1)
+        self.assertEqual((self.state / "previous-commit").read_text().strip(), self.commit_v2)
         quarantine_patches = sorted(
             (self.state / "dirty-checkout").glob("quarantine-*/tracked-changes.patch")
         )
@@ -1041,6 +1045,42 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             self._run(["git", "-C", str(self.worktree), "rev-parse", "HEAD"]).stdout.strip(),
             self.commit_v2,
         )
+
+    def test_rollback_toggles_offline_and_completes_interrupted_reset(self) -> None:
+        self._script(PULL)
+        self.commit_v2 = self._commit_runtime("runtime-v2")
+        self._script(PULL)
+        self.assertEqual((self.state / "previous-commit").read_text().strip(), self.commit_v1)
+
+        # Rollback, then rollback again: the second explicit rollback
+        # undoes the first without any remote pull.
+        self._script(ROLLBACK)
+        self.assertEqual((self.state / "current-commit").read_text().strip(), self.commit_v1)
+        self.assertEqual((self.state / "previous-commit").read_text().strip(), self.commit_v2)
+        undo = self._script(ROLLBACK, check=False)
+        self.assertEqual(undo.returncode, 0, undo.stderr)
+        self.assertIn(f"ORDAX_ROLLBACK_SHA={self.commit_v2}", undo.stdout)
+        self.assertEqual((self.state / "current-commit").read_text().strip(), self.commit_v2)
+        self.assertEqual((self.state / "previous-commit").read_text().strip(), self.commit_v1)
+        self.assertEqual((self.state / "pinned-commit").read_text().strip(), self.commit_v2)
+
+        # Interrupted after reset --keep, before the receipts landed:
+        # HEAD and pin on the target, current-commit still on v2.
+        self._run(["git", "-C", str(self.worktree), "reset", "--hard", self.commit_v1])
+        (self.state / "pinned-commit").write_text(self.commit_v1 + "\n", encoding="ascii")
+        completed = self._script(ROLLBACK, check=False)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn(f"ORDAX_ROLLBACK_SHA={self.commit_v1}", completed.stdout)
+        self.assertEqual((self.state / "current-commit").read_text().strip(), self.commit_v1)
+        self.assertEqual((self.state / "previous-commit").read_text().strip(), self.commit_v2)
+
+        # Interrupted after the previous receipt swapped but before
+        # current-commit landed: previous already names v2.
+        (self.state / "current-commit").write_text(self.commit_v2 + "\n", encoding="ascii")
+        completed = self._script(ROLLBACK, check=False)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual((self.state / "current-commit").read_text().strip(), self.commit_v1)
+        self.assertEqual((self.state / "previous-commit").read_text().strip(), self.commit_v2)
 
     def test_graphical_boot_runs_local_runtime_without_remote_pull_or_runtime_rollback(self) -> None:
         self._script(PULL)

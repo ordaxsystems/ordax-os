@@ -152,5 +152,42 @@ class Clean(unittest.TestCase):
                              ("home", "documents", "downloads", "workspace"))
             self.assertNotIn("..", rel)
 
+class ProgressAndTotals(unittest.TestCase):
+    def test_many_areas_aggregate_without_losing_total_or_biggest(self):
+        with tempfile.TemporaryDirectory() as t:
+            r = Path(t) / "state"
+            for i in range(300):
+                put(r, f"a{i:03d}/f", b"x" * 100)
+            put(r, "zzzz-big/f", b"x" * 100_000)  # biggest, alphabetically last
+            d = disk_usage(r)
+            self.assertTrue(d["ok"]); self.assertFalse(d["truncated"])
+            self.assertEqual(d["totalBytes"], 300 * 100 + 100_000)
+            areas = {a["name"]: a for a in d["areas"]}
+            self.assertEqual(areas["zzzz-big"]["bytes"], 100_000)
+            agg = areas["other-areas"]
+            self.assertGreater(agg["aggregatedAreas"], 0)
+            self.assertEqual(sum(a["bytes"] for a in d["areas"]), d["totalBytes"])
+            self.assertLessEqual(len(d["areas"]), 256)
+    def test_single_file_larger_than_budget_is_deletable(self):
+        with tempfile.TemporaryDirectory() as t:
+            r = Path(t) / "state"; now = time.time()
+            put(r, "cache/huge.bin", b"h" * 6000, mtime=now - 300)
+            put(r, "cache/small.bin", b"s" * 10, mtime=now - 100)
+            receipt = clean_caches(r, max_bytes=5000)
+            self.assertFalse((r / "cache/huge.bin").exists())  # progress, not stuck
+            self.assertEqual(receipt["bytesFreed"], 6000)
+            self.assertTrue(receipt["bounded"])
+            self.assertTrue((r / "cache/small.bin").exists())  # rest stays bounded
+            receipt = clean_caches(r, max_bytes=5000)
+            self.assertEqual(receipt["bytesFreed"], 10)
+    def test_dry_run_receipt_field_the_ui_reads(self):
+        with tempfile.TemporaryDirectory() as t:
+            r = fixture(t)
+            receipt = clean_caches(r, dry_run=True)
+            self.assertEqual(receipt["bytesWouldFree"], 80)
+            ui = (ROOT / "system/surface/ui/owner-system-controls.mjs").read_text()
+            self.assertIn("r?.bytesWouldFree", ui)
+            self.assertNotIn("r?.cleanableBytes ?? r?.bytes", ui)
+
 if __name__ == "__main__":
     unittest.main()

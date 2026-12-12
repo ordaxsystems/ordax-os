@@ -23,6 +23,25 @@ class CageWaylandProtocolsContract(unittest.TestCase):
         for path in ("usr/bin/cage", "usr/bin/grim", "usr/bin/wlrctl", "usr/bin/wtype"):
             self.assertIn(path, source["required_runtime_paths"])
 
+    def test_touchpad_tap_patch_wired_via_global_patch_dir(self):
+        # libinput defaults leave tap-to-click off and cage has no input
+        # configuration: without this patch a notebook touchpad moves
+        # the pointer but never clicks by tapping.
+        defconfig = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
+        self.assertIn(
+            'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_ORDAX_SURFACE_PATH)/patches"',
+            defconfig)
+        patch = (ROOT / "bootstrap/surface-runtime/external/patches/cage"
+                 / "0001-seat-touchpad-tap-clickfinger-natural-scroll.patch").read_text()
+        for needle in ("wlr_libinput_get_device_handle",
+                       "libinput_device_config_tap_set_enabled",
+                       "LIBINPUT_CONFIG_TAP_MAP_LRM",
+                       "LIBINPUT_CONFIG_CLICK_METHOD_CLICKFINGER",
+                       "libinput_device_config_scroll_set_natural_scroll_enabled",
+                       "ORDAX_TOUCHPAD_TAP",
+                       "dependency('libinput')"):
+            self.assertIn(needle, patch)
+
     def test_launcher_starts_cage_without_protocol_flags(self):
         launcher = (ROOT / "system/surface/bin/ordax-surface").read_text()
         self.assertIn("/usr/bin/cage -s --", launcher)  # -s = VT switching only

@@ -47,6 +47,31 @@ class PhysicalPowerGuardianTests(unittest.TestCase):
         self.assertNotIn('acpid -f -c "$ACPI_DIR"', listener)
         self.assertNotIn(' -l /var/log/', listener)
 
+
+    def test_dead_acpi_listener_is_restarted_with_backoff(self):
+        # One acpid exit (or /dev/input not ready at boot) must not
+        # leave the physical power button dead until reboot: the
+        # Guardian loop supervises the listener with bounded backoff.
+        guardian = GUARDIAN.read_text(encoding="utf-8")
+        self.assertIn("ensure_acpi_button_listener() {", guardian)
+        self.assertIn("acpi-listener-unavailable", guardian)
+        self.assertIn("ACPI_LISTENER_RETRY_AT", guardian)
+        loop = guardian.split("while is_pid \"$SUPERVISOR_PID\"", 1)[1]
+        self.assertIn("ensure_acpi_button_listener", loop.split("state_epoch", 1)[0])
+        ensure = guardian.split("ensure_acpi_button_listener() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('[ "$STOPPING" -eq 0 ] || return 0', ensure)
+        self.assertIn("retry_delay=120", ensure)
+
+    def test_listener_liveness_rejects_zombie_and_recycled_pid(self):
+        guardian = GUARDIAN.read_text(encoding="utf-8")
+        alive = guardian.split("acpi_listener_alive() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("/proc/$ACPI_BUTTON_PID/stat", alive)
+        self.assertIn("''|Z|X|x) return 1", alive)
+        self.assertIn("*acpid*) return 0", alive)
+        stop = guardian.split("stop_acpi_button_listener() {", 1)[1].split("\n}\n", 1)[0]
+        # A dead/recycled PID is reaped, never signalled.
+        self.assertLess(stop.index("if acpi_listener_alive"), stop.index('kill "$ACPI_BUTTON_PID"'))
+
     def test_shell_syntax(self):
         for script in (GUARDIAN, ACTION):
             subprocess.run(["sh", "-n", str(script)], check=True)

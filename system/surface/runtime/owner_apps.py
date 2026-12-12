@@ -10,6 +10,8 @@ at (defaults inside the state root). Writes are atomic (tmp+rename, 0600).
 from __future__ import annotations
 
 import base64
+import csv
+import io
 import hashlib
 import json
 import os
@@ -474,33 +476,103 @@ class OwnerApps:
                 pass
         return {"schema": SCHEMA, "path": str(dest), "size": len(raw)}
 
-    # -- documents -------------------------------------------------------
+    # -- documents (text / spreadsheet / presentation) -------------------
+    @staticmethod
+    def _doc_kind(doc):
+        return doc.get("kind") if doc.get("kind") in {"text", "sheet", "slides"} else "text"
+
+    @staticmethod
+    def _validate_rows(rows):
+        if rows is None:
+            return []
+        if not isinstance(rows, list) or len(rows) > 1000:
+            raise OwnerAppsError("document-rows-invalid")
+        cells = 0
+        clean = []
+        for row in rows:
+            if not isinstance(row, list) or len(row) > 64:
+                raise OwnerAppsError("document-rows-invalid")
+            cells += len(row)
+            if cells > 20000:
+                raise OwnerAppsError("document-rows-invalid")
+            out = []
+            for cell in row:
+                if cell is None or isinstance(cell, bool) or isinstance(cell, (int, float)):
+                    if isinstance(cell, float) and cell != cell:  # NaN is not JSON
+                        raise OwnerAppsError("document-rows-invalid")
+                    out.append(cell)
+                elif isinstance(cell, str) and len(cell) <= 4096:
+                    out.append(cell)
+                else:
+                    raise OwnerAppsError("document-rows-invalid")
+            clean.append(out)
+        return clean
+
+    @staticmethod
+    def _validate_slides(slides):
+        if slides is None:
+            return []
+        if not isinstance(slides, list) or len(slides) > 200:
+            raise OwnerAppsError("document-slides-invalid")
+        clean = []
+        for slide in slides:
+            if not isinstance(slide, dict):
+                raise OwnerAppsError("document-slides-invalid")
+            clean.append({
+                "title": _clean_text(slide.get("title", ""), limit=512, field="slide-title"),
+                "body": _clean_text(slide.get("body", ""), limit=16384, field="slide-body"),
+            })
+        return clean
+
     def docs_list(self, query=""):
         query = _clean_text(query, limit=512, field="query").lower()
         docs = self._load("documents", [])
         if query:
-            docs = [d for d in docs if query in (d.get("title", "") + d.get("body", "")).lower()]
-        return {"schema": SCHEMA, "documents": [
-            {k: v for k, v in d.items() if k != "body"} | {
-                "words": len((d.get("body") or "").split()),
-                "preview": (d.get("body") or "")[:160]}
-            for d in sorted(docs, key=lambda d: d.get("updatedAt", 0), reverse=True)]}
+            docs = [d for d in docs if query in json.dumps(d, ensure_ascii=False).lower()]
+        out = []
+        for d in sorted(docs, key=lambda d: d.get("updatedAt", 0), reverse=True):
+            kind = self._doc_kind(d)
+            if kind == "sheet":
+                rows = d.get("rows") or []
+                words = sum(len(str(c).split()) for r in rows for c in r if c is not None)
+                preview = " · ".join(str(c) for c in (rows[0] if rows else []) if c is not None)[:160]
+            elif kind == "slides":
+                slides = d.get("slides") or []
+                words = sum(len((s.get("title", "") + " " + s.get("body", "")).split()) for s in slides)
+                preview = (slides[0].get("title", "") if slides else "")[:160]
+            else:
+                words = len((d.get("body") or "").split())
+                preview = (d.get("body") or "")[:160]
+            out.append({k: v for k, v in d.items() if k not in {"body", "rows", "slides"}}
+                       | {"kind": kind, "words": words, "preview": preview})
+        return {"schema": SCHEMA, "documents": out}
 
     def doc_get(self, doc_id):
         for d in self._load("documents", []):
             if d.get("id") == doc_id:
-                return {"schema": SCHEMA, "document": d}
+                return {"schema": SCHEMA, "document": d | {"kind": self._doc_kind(d)}}
         raise OwnerAppsError("document-not-found", 404)
 
     @_mutating
-    def doc_save(self, title, body, *, doc_id=None):
+    def doc_save(self, title, body="", *, doc_id=None, kind="text", rows=None, slides=None):
+        if kind not in {"text", "sheet", "slides"}:
+            raise OwnerAppsError("document-kind-invalid")
         docs = self._load("documents", [])
         doc = next((d for d in docs if d.get("id") == doc_id), None)
         if doc is None:
             doc = {"id": _new_id(), "createdAt": _now()}
             docs.append(doc)
         doc.update(title=_clean_text(title, limit=512, required=True, field="title"),
-                   body=_clean_text(body, field="body"), updatedAt=_now())
+                   kind=kind, updatedAt=_now())
+        # Only the active kind's payload survives: switching kind never
+        # leaves stale rows/slides/body behind to resurrect later.
+        doc.pop("body", None); doc.pop("rows", None); doc.pop("slides", None)
+        if kind == "sheet":
+            doc["rows"] = self._validate_rows(rows)
+        elif kind == "slides":
+            doc["slides"] = self._validate_slides(slides)
+        else:
+            doc["body"] = _clean_text(body, field="body")
         self._save("documents", docs)
         return {"schema": SCHEMA, "document": doc}
 
@@ -514,20 +586,69 @@ class OwnerApps:
         return {"schema": SCHEMA, "deleted": doc_id}
 
     def doc_export(self, doc_id, fmt="md"):
-        if fmt not in {"txt", "md", "html"}:
+        if fmt not in {"txt", "md", "html", "csv"}:
             raise OwnerAppsError("document-format-invalid")
         doc = self.doc_get(doc_id)["document"]
-        if fmt == "html":
-            import html as _html
-            content = (f"<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\">"
-                       f"<title>{_html.escape(doc['title'])}</title>"
-                       f"<h1>{_html.escape(doc['title'])}</h1>"
-                       + "".join(f"<p>{_html.escape(p)}</p>" for p in doc["body"].split("\n\n"))
-                       + "</html>")
-        elif fmt == "md":
-            content = f"# {doc['title']}\n\n{doc['body']}\n"
+        kind = doc["kind"]
+        if fmt == "csv" and kind != "sheet":
+            raise OwnerAppsError("document-format-invalid")
+        import html as _html
+        if kind == "sheet":
+            rows = doc.get("rows") or []
+            if fmt == "csv":
+                buf = io.StringIO()
+                writer = csv.writer(buf)
+                for row in rows:
+                    # Neutralize spreadsheet formula injection from text cells.
+                    writer.writerow([
+                        ("'" + c) if isinstance(c, str) and c[:1] in "=+@\t\r" or
+                        (isinstance(c, str) and c.startswith("-") and not c[1:].replace(".", "", 1).isdigit())
+                        else "" if c is None else c for c in row])
+                content = buf.getvalue()
+            elif fmt == "html":
+                content = ("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\">"
+                           f"<title>{_html.escape(doc['title'])}</title><table>"
+                           + "".join("<tr>" + "".join(f"<td>{_html.escape('' if c is None else str(c))}</td>" for c in r) + "</tr>" for r in rows)
+                           + "</table></html>")
+            elif fmt == "md":
+                esc = lambda c: ("" if c is None else str(c)).replace("|", "\\|").replace("\n", " ")
+                width = max((len(r) for r in rows), default=0)
+                lines = [f"# {doc['title']}", ""]
+                if width:
+                    lines.append("| " + " | ".join(esc(c) for c in rows[0] + [None] * (width - len(rows[0]))) + " |")
+                    lines.append("| " + " | ".join("---" for _ in range(width)) + " |")
+                    for r in rows[1:]:
+                        lines.append("| " + " | ".join(esc(c) for c in r + [None] * (width - len(r))) + " |")
+                content = "\n".join(lines) + "\n"
+            else:
+                content = "\n".join("\t".join("" if c is None else str(c) for c in r) for r in rows) + "\n"
+        elif kind == "slides":
+            slides = doc.get("slides") or []
+            if fmt == "html":
+                content = ("<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\">"
+                           f"<title>{_html.escape(doc['title'])}</title>"
+                           + "".join(f"<section><h2>{_html.escape(s['title'])}</h2>"
+                                     + "".join(f"<p>{_html.escape(p)}</p>" for p in s["body"].split("\n\n"))
+                                     + "</section>" for s in slides)
+                           + "</html>")
+            elif fmt == "md":
+                content = f"# {doc['title']}\n" + "".join(
+                    f"\n## {s['title']}\n\n{s['body']}\n" for s in slides)
+            else:
+                content = doc["title"] + "\n" + "".join(
+                    f"\n{s['title']}\n{s['body']}\n" for s in slides)
         else:
-            content = f"{doc['title']}\n\n{doc['body']}\n"
+            body = doc.get("body") or ""
+            if fmt == "html":
+                content = (f"<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\">"
+                           f"<title>{_html.escape(doc['title'])}</title>"
+                           f"<h1>{_html.escape(doc['title'])}</h1>"
+                           + "".join(f"<p>{_html.escape(p)}</p>" for p in body.split("\n\n"))
+                           + "</html>")
+            elif fmt == "md":
+                content = f"# {doc['title']}\n\n{body}\n"
+            else:
+                content = f"{doc['title']}\n\n{body}\n"
         return {"schema": SCHEMA, "format": fmt,
                 "filename": (re.sub(r"[^\w.-]+", "-", doc["title"]).strip("-")
                              or "documento") + f".{fmt}",
@@ -558,7 +679,7 @@ class OwnerApps:
             "photos.saveEdited": lambda: self.photo_save_edited(payload.get("name", ""), payload.get("dataBase64", "")),
             "docs.list": lambda: self.docs_list(payload.get("query", "")),
             "docs.get": lambda: self.doc_get(payload.get("id")),
-            "docs.save": lambda: self.doc_save(payload.get("title", ""), payload.get("body", ""), doc_id=payload.get("id")),
+            "docs.save": lambda: self.doc_save(payload.get("title", ""), payload.get("body", ""), doc_id=payload.get("id"), kind=payload.get("kind", "text"), rows=payload.get("rows"), slides=payload.get("slides")),
             "docs.delete": lambda: self.doc_delete(payload.get("id")),
             "docs.export": lambda: self.doc_export(payload.get("id"), payload.get("format", "md")),
         }

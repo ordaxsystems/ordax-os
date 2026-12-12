@@ -18,6 +18,10 @@ BR2_PACKAGE_PYTHON3_SSL=y
 # first-run time zones resolve through Python zoneinfo in this runtime;
 # without tzdata every ZoneInfo() lookup fails in the image.
 BR2_TARGET_TZ_INFO=y
+# Owner-local installs accept .tar.xz/.tar.bz2 payloads (Wine/Steam ship
+# xz); python3 builds _lzma/_bz2 only when liblzma/libbz2 are present.
+BR2_PACKAGE_XZ=y
+BR2_PACKAGE_BZIP2=y
 # Git https transport lives here: the owner base is BR2_STATIC_LIBS and
 # libcurl does not build static, so supervisor/ordax-pull run remote git
 # (ls-remote/fetch/clone) inside this shared-libs runtime via chroot.
@@ -75,6 +79,13 @@ BR2_PACKAGE_CUPS=y
 BR2_PACKAGE_GUTENPRINT=y
 # Scanner: SANE backends + scanimage (multifunction USB/network scanners).
 BR2_PACKAGE_SANE_BACKENDS=y
+# OCR: Tesseract for scanned pages. Pinned Buildroot 2026.08 offers only
+# eng/fra/deu/spa/chi language data -- no Portuguese option exists in its
+# Config.in -- so eng+spa ship and owner_ocr reports portuguese-missing
+# honestly until por.traineddata is vendored; never a silent wrong model.
+BR2_PACKAGE_TESSERACT_OCR=y
+BR2_PACKAGE_TESSERACT_OCR_LANG_ENG=y
+BR2_PACKAGE_TESSERACT_OCR_LANG_SPA=y
 BR2_PACKAGE_PULSEAUDIO=y
 BR2_PACKAGE_LUA=y
 BR2_PACKAGE_LUA_5_4=y
@@ -90,6 +101,10 @@ BR2_PACKAGE_CAGE=y
 # wlr-randr (wlr-output-management client, in the pinned Buildroot
 # package tree); without it the provider is always provider-missing.
 BR2_PACKAGE_WLR_RANDR=y
+# Cage has no input configuration and libinput defaults leave
+# tap-to-click off: the global patch dir carries the cage seat patch
+# enabling tap-to-click/clickfinger/natural scroll on touchpads.
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_ORDAX_SURFACE_PATH)/patches"
 # grim/wlrctl/wtype/wl-clipboard/wf-recorder are absent from pinned
 # Buildroot 2026.08, vendored as a Buildroot external tree
 # (bootstrap/surface-runtime/external, pinned upstream + sha256 +

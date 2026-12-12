@@ -245,7 +245,7 @@ export function mountOwnerSystemControls(container, {
       button(disk.actions, "ownerSystem.refresh", { ownerAction: "disk-refresh" }, () => run(disk, () => ports.disk.usage(), show));
       button(disk.actions, "ownerSystem.diskDryRun", { ownerAction: "disk-dry-run" }, () =>
         run(disk, () => ports.disk.cleanCaches(true), (r) => {
-          disk.status.textContent = t("ownerSystem.diskSummary", { percent: "?", cache: fmtBytes(r?.cleanableBytes ?? r?.bytes) });
+          disk.status.textContent = t("ownerSystem.diskSummary", { percent: "?", cache: fmtBytes(r?.bytesWouldFree) });
         }));
       button(disk.actions, "ownerSystem.diskClean", { ownerAction: "disk-clean" }, () =>
         run(disk, () => ports.disk.cleanCaches(false), () => run(disk, () => ports.disk.usage(), show)));

@@ -1814,6 +1814,11 @@ def tool_power(args):
 # --- wifi_connect: same broker request the Surface UI makes ---
 # SSID/PSK travel hex-encoded in the 0600 request file, never argv or
 # logs; the result never carries the password or derived PSK.
+def _is_raw_psk(password):
+    return (isinstance(password, str) and len(password) == 64
+            and all(c in "0123456789abcdefABCDEF" for c in password))
+
+
 def _wifi_validate(ssid, password):
     if not isinstance(ssid, str) or not ssid \
             or not 1 <= len(ssid.encode("utf-8")) <= 32 \
@@ -1821,11 +1826,14 @@ def _wifi_validate(ssid, password):
         raise ValueError("ssid must be 1-32 bytes, no control chars")
     if password == "":
         return
+    if _is_raw_psk(password):
+        return
     if not isinstance(password, str) \
             or not 8 <= len(password.encode("utf-8")) <= 63 \
             or any(ord(c) < 32 for c in password):
         raise ValueError(
-            "password must be empty (open network) or 8-63 chars")
+            "password must be empty (open network), 8-63 chars, "
+            "or a 64-hex-digit raw PSK")
 
 
 def tool_wifi_connect(args):
@@ -1839,11 +1847,18 @@ def tool_wifi_connect(args):
     if action == "connect":
         password = args.get("password", "")
         _wifi_validate(ssid, password)
-        psk = hashlib.pbkdf2_hmac(
-            "sha1", password.encode("utf-8"), ssid.encode("utf-8"),
-            4096, dklen=32).hex() if password else ""
+        if _is_raw_psk(password):
+            # Raw PSK verbatim; no passphrase exists for SAE line 6.
+            psk, passphrase_hex = password.lower(), ""
+        elif password:
+            psk = hashlib.pbkdf2_hmac(
+                "sha1", password.encode("utf-8"), ssid.encode("utf-8"),
+                4096, dklen=32).hex()
+            passphrase_hex = password.encode("utf-8").hex()
+        else:
+            psk, passphrase_hex = "", ""
         lines.extend([ssid.encode("utf-8").hex(), psk, "scan_ssid=1",
-                      password.encode("utf-8").hex() if password else ""])
+                      passphrase_hex])
     control = SESSION_DIR / "network-control"
     request = SESSION_DIR / "network-request"
     response = SESSION_DIR / "network-response"

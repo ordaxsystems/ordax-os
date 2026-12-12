@@ -10,9 +10,13 @@ CONFIG_PRINTK_TIME=y
 # Host restart fallback used when firmware reboot returns without resetting.
 CONFIG_MAGIC_SYSRQ=y
 
-# Keep the pre-init boot payload compact.
+# Keep the pre-init boot payload compact without paying XZ's slow
+# single-threaded decompression on old laptop CPUs before any splash:
+# zstd decompresses several times faster at near-XZ size, so firmware
+# hands over to a running kernel sooner on the Owner notebook class.
 # CONFIG_KERNEL_GZIP is not set
-CONFIG_KERNEL_XZ=y
+# CONFIG_KERNEL_XZ is not set
+CONFIG_KERNEL_ZSTD=y
 
 # UEFI boot.
 CONFIG_EFI=y
@@ -191,6 +195,12 @@ CONFIG_PSTORE_PMSG=y
 CONFIG_MODULES=y
 CONFIG_MODULE_UNLOAD=y
 CONFIG_FW_LOADER=y
+# No sysfs firmware fallback: the initramfs has no udev/userspace helper
+# to answer /sys/class/firmware requests, so a built-in driver probing
+# before the rootfs (GPU/Wi-Fi firmware) would stall on the fallback
+# loading timeout instead of failing fast and retrying after coldplug
+# from the real firmware directory. Direct filesystem loading only.
+# CONFIG_FW_LOADER_USER_HELPER is not set
 
 # First-acquisition network path. Keep common wired Ethernet and USB tether
 # drivers built in so DHCP can work before a module loader or full release.

@@ -141,6 +141,24 @@ class AudioOutputsProviderTests(unittest.TestCase):
         self.assertEqual(self.runner.default, "alsa_output.pci-0000_00_1f.3.analog-stereo")
         self.assertFalse(any(args[0] == "set-default-sink" for args in self.runner.calls))
 
+    def test_setting_an_audible_volume_unmutes_after_the_level_lands(self) -> None:
+        headset = "alsa_output.usb-Headset.analog-stereo"
+        self.assertTrue(self.runner.sinks[headset]["muted"])
+        adjusted = self.provider.set_volume(headset, 30)
+        output = next(item for item in adjusted["outputs"] if item["id"] == headset)
+        self.assertEqual(output["volumePercent"], 30)
+        self.assertFalse(output["muted"])
+        writes = [args for args in self.runner.calls if args[0].startswith("set-sink-")]
+        self.assertEqual(writes, [
+            ["set-sink-volume", headset, "30%"],
+            ["set-sink-mute", headset, "0"],
+        ])
+        # Zero is silence on purpose: it must not unmute.
+        self.provider.set_muted(headset, True)
+        zeroed = self.provider.set_volume(headset, 0)
+        output = next(item for item in zeroed["outputs"] if item["id"] == headset)
+        self.assertTrue(output["muted"])
+
     def test_actions_reject_unavailable_or_unsafe_targets_and_volume(self) -> None:
         with self.assertRaises(audio_outputs.AudioOutputError):
             self.provider.set_volume("../../etc/passwd", 20)

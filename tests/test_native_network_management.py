@@ -143,6 +143,11 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertFalse(native_host.valid_wifi_password("x" * 7))
         self.assertFalse(native_host.valid_wifi_password("x" * 64))
         self.assertFalse(native_host.valid_wifi_password("senha\nindevida"))
+        # 64 hex digits = raw PSK, used verbatim (never re-derived).
+        raw = "AB" * 32
+        self.assertTrue(native_host.valid_wifi_password(raw))
+        self.assertEqual(native_host.derive_wpa_psk("Casa", raw), raw.lower())
+        self.assertFalse(native_host.valid_wifi_password("g" * 64))
 
     def test_scan_parser_keeps_psk_and_open_networks_and_strongest_bss(self):
         scan = (
@@ -189,6 +194,51 @@ class NativeNetworkManagementTests(unittest.TestCase):
                 },
             ],
         )
+
+    def test_connected_signal_is_associated_bss_not_strongest_same_ssid(self):
+        # Sticky roaming: associated to the weak AP (-82) while another
+        # AP with the same SSID scans at -41. The connected entry must
+        # report the associated/live signal, never the strongest BSS.
+        scan = (
+            "BSS aa:aa:aa:aa:aa:01(on wlan0)\n"
+            "\tsignal: -82.00 dBm\n"
+            "\tSSID: Casa\n"
+            "\tRSN:\n"
+            "\t\tAuthentication suites: PSK\n"
+            "BSS aa:aa:aa:aa:aa:02(on wlan0)\n"
+            "\tsignal: -41.00 dBm\n"
+            "\tSSID: Casa\n"
+            "\tRSN:\n"
+            "\t\tAuthentication suites: PSK\n"
+        )
+        ssid, bssid, signal = native_host.parse_iw_link_info(
+            "Connected to aa:aa:aa:aa:aa:01 (on wlan0)\n"
+            "\tSSID: Casa\n"
+            "\tsignal: -79 dBm\n"
+        )
+        self.assertEqual((ssid, bssid, signal), ("Casa", "aa:aa:aa:aa:aa:01", -79))
+        networks = native_host.parse_iw_scan(
+            scan,
+            current_ssid=ssid,
+            saved_ssid="Casa",
+            current_bssid=bssid,
+            current_signal_dbm=signal,
+        )
+        self.assertEqual(networks[0]["signalDbm"], -79)
+        self.assertTrue(networks[0]["connected"])
+        # Without a live link signal, the associated BSS scan value wins.
+        networks = native_host.parse_iw_scan(
+            scan,
+            current_ssid="Casa",
+            saved_ssid="Casa",
+            current_bssid="aa:aa:aa:aa:aa:01",
+        )
+        self.assertEqual(networks[0]["signalDbm"], -82)
+        # Not connected: strongest BSS still represents the SSID.
+        networks = native_host.parse_iw_scan(
+            scan, current_ssid=None, saved_ssid="Casa"
+        )
+        self.assertEqual(networks[0]["signalDbm"], -41)
 
     def test_snapshot_reads_only_ssid_state_and_never_secret_material(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -1570,7 +1620,7 @@ class RegulatoryDatabaseReloadTests(unittest.TestCase):
         # never logs it. Transition/PSK keep the derived PSK (covered
         # by the WPA3 test above, whose request has no line 6).
         host = SERVER.read_text(encoding="utf-8")
-        self.assertIn('password.encode("utf-8").hex() if password else ""', host)
+        self.assertIn("not is_raw_wpa_psk(password)", host)
         passphrase = 'senha"com\\barra'
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

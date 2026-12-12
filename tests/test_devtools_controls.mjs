@@ -198,6 +198,13 @@ test("git: status lista arquivos com checkbox, stage/commit/diff enviam payload 
     [["git.commit", { repo: "/home/dono/projeto", message: "feat: x" }]]);
   assert.equal(field("devtoolsCommitMessage").value, "", "limpa a mensagem após commit");
 
+  action("git.fetch")[0].dispatch("click");
+  await settle();
+  action("git.switch")[0].dispatch("click");
+  await settle();
+  assert.equal(calls.filter(([name]) => name === "git.switch").length, 0,
+    "switch sem nome de branch não chama o backend");
+  assert.equal(status.dataset.state, "error");
   action("git.log")[0].dispatch("click");
   await settle();
   action("git.pull")[0].dispatch("click");
@@ -207,10 +214,13 @@ test("git: status lista arquivos com checkbox, stage/commit/diff enviam payload 
   field("devtoolsBranchName").value = "feature/y";
   action("git.branch")[0].dispatch("click");
   await settle();
+  action("git.switch")[0].dispatch("click");
+  await settle();
   const repo = { repo: "/home/dono/projeto" };
-  assert.deepEqual(calls.filter(([name]) => ["git.log", "git.pull", "git.push", "git.branch"].includes(name)),
-    [["git.log", repo], ["git.pull", repo], ["git.push", repo],
-     ["git.branch", { ...repo, name: "feature/y" }]]);
+  assert.deepEqual(calls.filter(([name]) => ["git.fetch", "git.log", "git.pull", "git.push", "git.branch", "git.switch"].includes(name)),
+    [["git.fetch", repo], ["git.log", repo], ["git.pull", repo], ["git.push", repo],
+     ["git.branch", { ...repo, name: "feature/y" }],
+     ["git.switch", { ...repo, name: "feature/y" }]]);
   mounted.destroy();
 });
 
@@ -236,7 +246,7 @@ test("editor: tree clicável abre arquivo no textarea monospace e salvar envia c
     "editor.tree": ({ path }) => path === "."
       ? { entries: [{ path: "src", type: "directory" }, { path: "README.md", type: "file" }] }
       : { entries: [{ path: "src/main.mjs", type: "file" }] },
-    "editor.read": ({ path }) => ({ content: `conteúdo de ${path}\n` }),
+    "editor.read": ({ path }) => ({ content: `conteúdo de ${path}\n`, encoding: "windows-1252" }),
   });
   const mounted = mountDevtoolsControls({ document: documentObject, port, initialTab: "editor" });
   const { action, field } = parts(mounted);
@@ -265,7 +275,7 @@ test("editor: tree clicável abre arquivo no textarea monospace e salvar envia c
   action("editor.write")[0].dispatch("click");
   await settle();
   assert.deepEqual(calls.at(-1),
-    ["editor.write", { path: "src/main.mjs", content: "editado\n" }]);
+    ["editor.write", { path: "src/main.mjs", content: "editado\n", encoding: "windows-1252" }]);
   mounted.destroy();
 });
 

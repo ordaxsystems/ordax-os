@@ -940,16 +940,35 @@ while [ "$setup_attempt" -le "$WIFI_SETUP_ATTEMPTS" ]; do
     read_password_with_feedback
 
     password_length=${#password}
-    if [ "$password_length" -lt 8 ] 2>/dev/null || [ "$password_length" -gt 63 ] 2>/dev/null; then
+    raw_psk=0
+    case "$password" in
+        *[!0-9a-fA-F]*) ;;
+        *) [ "$password_length" -eq 64 ] && raw_psk=1 ;;
+    esac
+    if [ "$raw_psk" -eq 0 ] && { [ "$password_length" -lt 8 ] || [ "$password_length" -gt 63 ]; }; then
         unset password
-        echo "ordax-network: a senha WPA/WPA2 deve ter entre 8 e 63 caracteres; tente novamente" >&2
+        echo "ordax-network: a senha WPA/WPA2 deve ter entre 8 e 63 caracteres (ou PSK de 64 hexadecimais); tente novamente" >&2
         setup_attempt=$((setup_attempt + 1))
         force_choose=1
         continue
     fi
 
     umask 077
-    if ! wpa_passphrase "$ssid" "$password" | sed '/^[[:space:]]*#psk=/d' > "$CANDIDATE_CONF"; then
+    if [ "$raw_psk" -eq 1 ]; then
+        # 64 hex digits are the raw PSK: wpa_passphrase would refuse or
+        # re-derive it. Write the candidate directly, SSID hex-encoded.
+        ssid_hex=$(printf '%s' "$ssid" | /bin/busybox od -An -tx1 | tr -d ' \n')
+        if [ -z "$ssid_hex" ] || ! {
+            printf 'network={\n    ssid=%s\n    psk=%s\n}\n' "$ssid_hex" "$password"
+        } > "$CANDIDATE_CONF"; then
+            unset password
+            rm -f "$CANDIDATE_CONF"
+            echo "ordax-network: nao foi possivel preparar a credencial; tente novamente" >&2
+            setup_attempt=$((setup_attempt + 1))
+            force_choose=1
+            continue
+        fi
+    elif ! wpa_passphrase "$ssid" "$password" | sed '/^[[:space:]]*#psk=/d' > "$CANDIDATE_CONF"; then
         unset password
         rm -f "$CANDIDATE_CONF"
         echo "ordax-network: nao foi possivel preparar a credencial; tente novamente" >&2

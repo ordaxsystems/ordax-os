@@ -2017,6 +2017,9 @@ rollback_boot_candidate() {
         fail_closed "cold-boot rollback blocked: local checkout must be reconciled without discarding edits"
     fi
 
+    # Swap the receipts like manual rollback: previous-commit names
+    # the delivery rolled back from, never the commit now active.
+    write_state_value "$PREVIOUS_FILE" "$failed_sha"
     write_state_value "$CURRENT_FILE" "$previous_sha"
     append_application_history "$failed_sha" supervisor-restart rolled-back "$(utc_now)"
     restore_dev_helpers_after_rollback "$previous_sha" ||
@@ -2048,6 +2051,7 @@ rollback_update() {
         write_update_state "$failed_sha" rollback-error "$failed_mode"
         fail_closed "automatic rollback blocked: local checkout must be reconciled without discarding edits"
     fi
+    write_state_value "$PREVIOUS_FILE" "$failed_sha"
     write_state_value "$CURRENT_FILE" "$previous_sha"
     restore_dev_helpers_after_rollback "$previous_sha" ||
         fail_closed "rollback restored Git but could not restore Base helpers"

@@ -161,6 +161,9 @@ import { mountHomeSpaceCard } from "../../surface/ui/home-space-card.mjs";
 import { mountHomeStatus } from "../../surface/ui/home-status.mjs";
 import { mountPowerControls } from "../../surface/ui/power-controls.mjs";
 import { mountSurface } from "../../surface/ui/surface.mjs";
+import { mountAudioVolumeKeys } from "../../surface/ui/audio-volume-keys.mjs";
+import { mountAudioVolumeOsd } from "../../surface/ui/audio-volume-osd.mjs";
+import { mountBrightnessKeys } from "../../surface/ui/brightness-keys.mjs";
 import { installFileDropGuard } from "../../surface/ui/file-drop-guard.mjs";
 import { createSurfaceBootScreen } from "../../surface/ui/boot-screen.mjs";
 import { ensureStylesheetsLoaded } from "../../surface/ui/stylesheet-load.mjs";
@@ -996,6 +999,10 @@ async function start() {
     workspaceStore,
     appActivation,
   );
+  // Notebook volume/mute keys land on the Surface document (cage is a
+  // kiosk compositor); without this owner they did nothing anywhere.
+  const audioVolumeOsd = mountAudioVolumeOsd(document);
+  mountAudioVolumeKeys(document, { port: audioOutputs, onResult: (snapshot) => audioVolumeOsd.show(snapshot) });
   // Select the verified workspace partition before downstream Account Sync
   // subscribers, and make the mounted Surface adopt that owner's record:
   // keeping the previous owner's windows would show them to the new owner
@@ -1308,6 +1315,16 @@ async function start() {
     );
   }
   const ownerSystemPorts = createOwnerSystemPorts(window);
+  // Notebook brightness keys land on the Surface document too; they
+  // drive the same owner-devices brightness port as the Settings
+  // slider and share the volume level OSD for confirmed feedback.
+  mountBrightnessKeys(document, {
+    port: ownerSystemPorts?.devices ?? null,
+    onResult: (result) => audioVolumeOsd.showLevel({
+      icon: result.kind === "keyboard" ? "⌨" : "☀",
+      percent: result.percent,
+    }),
+  });
   let settingsOverviewControls = null; // lazy: mounted after first paint
   // Store is optional: its asynchronous verified projection must not prevent
   // the visible shell from requesting legitimate Surface health.

@@ -5,16 +5,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SETTINGS_SECTIONS } from "../system/services/surface/settings-sections.mjs";
 
-// Gamepad / alternative-input sweep guard: the Surface has no gamepad,
-// switch-access, eye/head-tracking or voice-control host port,
-// preference, settings section or copy today. The real input owners are
-// keyboard, pointer and touch (focus, shortcuts and drag are swept
-// separately), and voice entry is disabled and named unavailable, never
-// promised. A real gamepad or alternative-input flow may only land
-// together with its host port, a named connected device, focus that a
-// controller can actually reach and move, and honest copy in every
-// locale; inventing a provider here would be a new feature in the
-// wrong owner (host input).
+// Gamepad navigation landed with its real owner
+// (system/surface/ui/gamepad-navigation.mjs, wired in surface.mjs):
+// standard-mapping D-pad/stick moves focus, A activates, B is Escape,
+// and the connected device is named in a localized live region. What
+// still must not appear is any *other* alternative-input promise
+// (switch access, eye/head tracking, voice control) without its own
+// host port, reachable focus and honest copy in every locale; and
+// gamepad code must stay in its owner instead of spreading ad-hoc
+// getGamepads polling across the Surface.
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -33,16 +32,30 @@ const surfaceCode = [
 ].filter((path) => /\.(mjs|tsx|ts|js)$/.test(path));
 
 const alternativeInput =
-  /gamepad|getGamepads|joystick|switchAccess|switch-access|eyeTrack|eye-track|gazeControl|headTrack|head-track|voiceControl|voice-control|alternativeInput|alternative-input/i;
+  /switchAccess|switch-access|eyeTrack|eye-track|gazeControl|headTrack|head-track|voiceControl|voice-control|alternativeInput|alternative-input/i;
+const gamepadOwners = new Set([
+  "system/surface/ui/gamepad-navigation.mjs",
+  "system/surface/ui/surface.mjs",
+]);
 
-test("no gamepad or alternative-input port, API or control in Surface code", () => {
+test("gamepad code stays in its owner; no other alternative-input port in Surface code", () => {
   const offenders = surfaceCode
-    .filter((path) => alternativeInput.test(readFileSync(path, "utf8")))
+    .filter((path) => {
+      const relative = path.slice(root.length);
+      const text = readFileSync(path, "utf8");
+      if (alternativeInput.test(text)) return true;
+      return /gamepad|getGamepads|joystick/i.test(text) && !gamepadOwners.has(relative);
+    })
     .map((path) => path.slice(root.length));
   assert.deepEqual(offenders, []);
+  // The owner is real, not a stub: standard mapping + named device.
+  const owner = readFileSync(join(root, "system/surface/ui/gamepad-navigation.mjs"), "utf8");
+  assert.match(owner, /getGamepads/);
+  assert.match(owner, /gamepad\.connected/);
+  assert.match(owner, /aria-live/);
 });
 
-test("settings sections name no gamepad or alternative-input section", () => {
+test("settings sections name no alternative-input section", () => {
   // Sections live in their canonical owner module now; the Settings view
   // and the navigation search both render/index from it. Exactly nine.
   assert.deepEqual(
@@ -73,12 +86,16 @@ test("preference catalog and catalog copy promise no gamepad or alternative inpu
     [],
   );
   const promise =
-    /gamepad|joystick|manete|manette|game controller|controlador de jogo|mando de juego|switch access|eye.?track|rastreamento ocular|seguimiento ocular|gaze control|controle por voz|voice control|control por voz|sprachsteuerung|commande vocale|ditado por voz|voice dictation|alternative input|entrada alternativa|head.?track/i;
+    /joystick|switch access|eye.?track|rastreamento ocular|seguimiento ocular|gaze control|controle por voz|voice control|control por voz|sprachsteuerung|commande vocale|ditado por voz|voice dictation|alternative input|entrada alternativa|head.?track/i;
   const offenders = [];
   for (const path of walk(join(root, "system/services/i18n/catalog")).filter(
     (entry) => entry.endsWith(".mjs"),
   )) {
     for (const line of readFileSync(path, "utf8").split("\n")) {
+      if (/gamepad|\bmanete\b|\bmanette\b|\bmando\b/i.test(line)
+        && !/"gamepad\.(connected|disconnected)":/.test(line)) {
+        offenders.push(`${path.slice(root.length)}: ${line.trim()}`);
+      }
       if (promise.test(line)) {
         offenders.push(`${path.slice(root.length)}: ${line.trim()}`);
       }

@@ -1788,6 +1788,20 @@ export XDG_RUNTIME_DIR="$SESSION_DIR"
 export HOME=/root
 export GDK_BACKEND=wayland
 export XDG_CACHE_HOME=/tmp/ordax-web-cache-$SOURCE_SHA
+# Mesa (RADV/lavapipe/iris/radeonsi) shader cache must survive reboots
+# and Surface updates: the default location follows XDG_CACHE_HOME,
+# which above is a per-SHA tmpfs dir, so every boot recompiled every
+# Vulkan/OpenGL shader (game stutter + long first loads) and burned
+# RAM. Point it at the persistent user home (bind-mounted into the
+# runtime at /var/lib/ordax-user), capped so it cannot eat the stick.
+# An owner-provided MESA_SHADER_CACHE_DIR always wins.
+if [ -z "${MESA_SHADER_CACHE_DIR:-}" ]; then
+    if mkdir -p "$PERSISTENT_USER_HOME/.cache/mesa_shader_cache" 2>/dev/null; then
+        chmod 700 "$PERSISTENT_USER_HOME/.cache" "$PERSISTENT_USER_HOME/.cache/mesa_shader_cache" 2>/dev/null || true
+        export MESA_SHADER_CACHE_DIR=/var/lib/ordax-user/.cache/mesa_shader_cache
+        export MESA_SHADER_CACHE_MAX_SIZE=${MESA_SHADER_CACHE_MAX_SIZE:-1G}
+    fi
+fi
 export ORDAX_SURFACE_MODE=native-graphical
 
 /bin/busybox chroot "$RUNTIME_ROOT" \

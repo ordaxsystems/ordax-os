@@ -32,18 +32,40 @@ ROOTFS_SELECTED_COMMIT=${ORDAX_DEV_ROOT_COMMIT:-seed}
 CMDLINE_FILE=${ORDAX_CMDLINE_FILE:-/proc/cmdline}
 
 
+# Clean boot splash, same contract as the initramfs and ordax-run:
+# normal quiet boot shows only "OrdaX" + stage on the physical display.
+# dev-init is the middle link of that chain (initramfs splash ->
+# dev-init -> ordax-run splash); without this gate it cleared the
+# splash, printed the development banner and mirrored every diagnostic
+# to tty0 for the whole swap/checkout/network stretch, then ordax-run
+# redrew the splash -- a log dump and a flicker on every quiet boot.
+# In splash mode dev-init leaves the initramfs splash untouched on
+# screen; stdout/stderr and the serial mirror keep every marker for
+# prove_boot.py. Recovery/verbose keeps the banner and tty0 lines,
+# and entering maintenance or a candidate failure turns verbose so
+# the failure always speaks on the display. Never fails the boot.
+BOOT_SPLASH=0
+case " $(cat "$CMDLINE_FILE" 2>/dev/null || true) " in
+    *" ordax.mode=recovery "*) ;;
+    *" quiet "*) BOOT_SPLASH=1 ;;
+esac
+# Recovery entered at runtime (init health failure, rescue shell) has no
+# cmdline token; the recovery owner exports this instead. Verbose wins.
+[ "${ORDAX_BOOT_VERBOSE:-0}" = 1 ] && BOOT_SPLASH=0
+
 # Mirror boot diagnostics to the physical display (tty0) as well as the
 # serial console. On QEMU (-display none) /dev/tty0 is a harmless no-op;
 # on physical hardware it is the only visible output. Never fails the boot.
 # say() keeps stdout (the prove_boot.py markers stay on the serial log);
-# say_err() keeps stderr.
+# say_err() keeps stderr. The tty0 mirror is verbose-only: in splash
+# mode the display keeps the clean splash instead of the log.
 say() {
     printf '%s\n' "$*"
     # stderr is redirected first: with >/dev/tty0 first, a tty the caller
     # cannot open (CI runner, unprivileged shell) reports the failed
     # redirection on the real stderr before 2>/dev/null applies. The -w
     # guard skips consoles this process cannot write at all.
-    if [ -c /dev/tty0 ] && [ -w /dev/tty0 ]; then
+    if [ "$BOOT_SPLASH" != 1 ] && [ -c /dev/tty0 ] && [ -w /dev/tty0 ]; then
         printf '%s\n' "$*" 2>/dev/null >/dev/tty0 || true
     fi
     if [ -c /dev/ttyS0 ] && [ -w /dev/ttyS0 ]; then
@@ -53,7 +75,7 @@ say() {
 
 say_err() {
     printf '%s\n' "$*" >&2
-    if [ -c /dev/tty0 ] && [ -w /dev/tty0 ]; then
+    if [ "$BOOT_SPLASH" != 1 ] && [ -c /dev/tty0 ] && [ -w /dev/tty0 ]; then
         printf '%s\n' "$*" 2>/dev/null >/dev/tty0 || true
     fi
 }
@@ -456,6 +478,9 @@ start_local_surface() {
 }
 
 maintenance_shell() {
+    # Maintenance is verbose even from a quiet splash boot: the owner
+    # must see why the Surface did not start and what to type.
+    BOOT_SPLASH=0
     # Clear the EXIT trap first: a failure inside maintenance itself
     # must exit instead of re-entering maintenance_shell() forever.
     trap - EXIT
@@ -613,6 +638,9 @@ activate_versioned_rootfs() {
 }
 
 candidate_root_failure() {
+    # A candidate failure reboots: speak on the display first, splash
+    # or not, so the reason is visible before the restart.
+    BOOT_SPLASH=0
     message=$1
     say_err ''
     say_err "Falha ao ativar Base candidata: $message"
@@ -742,9 +770,18 @@ if [ "$boot_pid" -eq 1 ]; then
     provision_swap_resume || true
 fi
 
-printf '\033[2J\033[H'
-say 'OrdaX Development Base'
-printf 'Kernel + drivers + network + Git\n\n'
+# Verbose/recovery keeps the development banner; a quiet boot leaves
+# the initramfs splash on screen until ordax-run redraws the desktop
+# stage, so the splash holds for the whole dev-init stretch instead
+# of being cleared and replaced by the banner and log lines. The
+# banner text stays on stdout/serial either way (prove_boot marker).
+if [ "$BOOT_SPLASH" = 1 ]; then
+    printf 'OrdaX Development Base\nKernel + drivers + network + Git\n\n'
+else
+    printf '\033[2J\033[H'
+    say 'OrdaX Development Base'
+    printf 'Kernel + drivers + network + Git\n\n'
+fi
 
 # Rollback pins start immediately. The running supervisor owns the remote retry:
 # if this was an automatic boot rejection, it releases the pin only after main

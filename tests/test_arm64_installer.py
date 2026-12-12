@@ -100,6 +100,42 @@ class InstallerTest(unittest.TestCase):
                                    allow_removable=True)
         self.assertTrue(plan["removable"])
 
+    def test_empty_image_refuses_instead_of_false_success(self):
+        empty = self.dir / "empty.img"; empty.write_bytes(b"")
+        with self.assertRaises(installer.InstallRefused) as ctx:
+            installer.make_plan(disk(), empty)
+        self.assertEqual(ctx.exception.code, "image-empty")
+
+    def test_4kn_padding_and_stale_tail_zeroed(self):
+        # Imagem não alinhada a 4096 (como a oficial de 4 GB decimais):
+        # completa o bloco com zeros e apaga a cauda (backup GPT antigo).
+        self.image.write_bytes(b"I" * 5000)
+        self.target.write_bytes(b"G" * (64 * 1024 * 1024))
+        info = disk(logical_block_size=4096)
+        plan = installer.make_plan(info, self.image)
+        self.assertEqual(plan["paddedImageSizeBytes"], 8192)
+        self.assertEqual(plan["tailZeroBytes"], 1024 * 1024)
+        receipt = installer.execute(
+            plan, phrase=plan["confirmPhrase"], probe=lambda _p: info,
+            image=self.image,
+            opener=lambda _p: open(self.target, "r+b", buffering=0))
+        data = self.target.read_bytes()
+        self.assertEqual(data[:5000], b"I" * 5000)
+        self.assertEqual(data[5000:8192], b"\x00" * 3192)
+        self.assertEqual(data[-1024 * 1024:], b"\x00" * (1024 * 1024))
+        self.assertEqual(receipt["paddingBytes"], 3192)
+        self.assertTrue(receipt["readbackVerified"])
+
+    def test_probe_reads_logical_block_size(self):
+        sysfs = self.dir / "block"; base = sysfs / "sdz"
+        (base / "queue").mkdir(parents=True); (base / "device").mkdir()
+        (base / "size").write_text(str(64 * 1024 * 1024 // 512))
+        (base / "queue" / "logical_block_size").write_text("4096")
+        (base / "device" / "serial").write_text("SER-4KN")
+        mounts = self.dir / "mounts"; mounts.write_text("")
+        info = installer.probe_disk("/dev/sdz", sysfs=sysfs, mounts_file=mounts)
+        self.assertEqual(info.logical_block_size, 4096)
+
     def test_cli_dry_run_writes_nothing(self):
         # probe_disk on a nonexistent device refuses cleanly (exit 2),
         # proving the CLI never reaches a write without a real disk.

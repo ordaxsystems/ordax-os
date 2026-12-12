@@ -106,6 +106,7 @@ from native_app_lifecycle_executor import (
 )
 from display_outputs import DisplayOutputError, WaylandDisplayOutputProvider
 from audio_outputs import AudioOutputError, PipeWirePulseOutputProvider
+from native_app_data import DEFAULT_APP_DATA_ROOT, erase_app_data_for_app
 from owner_local_apps import (
     MAX_EXTRACTED_BYTES as _MAX_LOCAL_INSTALL_BYTES,
     OwnerLocalAppError,
@@ -133,7 +134,7 @@ from owner_calendar_contacts import (
 from owner_apps import OwnerApps, OwnerAppsError
 from owner_devtools import OwnerDevtoolsError, dispatch_owner_devtools
 from secure_boot_status import secure_boot_status
-from owner_devices import (installer_plan, owner_devices, print_text, printer_add,
+from owner_devices import (installer_plan, owner_devices, print_file, print_text, printer_add,
                            printer_cancel, printer_discover, printer_jobs,
                            scan_document, scanner_status, set_brightness)
 from http_byte_range import (
@@ -142,6 +143,7 @@ from http_byte_range import (
     parse_byte_range,
     strong_etag,
 )
+from owner_ocr import ocr_image, ocr_status
 from owner_media_share import (
     LanShare,
     OwnerMediaError,
@@ -265,6 +267,7 @@ STORE_LIFECYCLE_PATH = "/__ordax/native/store-lifecycle"
 STORE_LOCAL_INSTALL_PATH = "/__ordax/native/store-local-install"
 STORE_LOCAL_APPS_PATH = "/__ordax/native/store-local-apps"
 STORE_LOCAL_UNINSTALL_PATH = "/__ordax/native/store-local-uninstall"
+STORE_ERASE_APP_DATA_PATH = "/__ordax/native/store-erase-app-data"
 OWNER_BACKUP_PATH = "/__ordax/native/owner-backup"
 SYSTEM_CLIPBOARD_PATH = "/__ordax/native/clipboard"
 TERMINAL_PATH = "/__ordax/native/terminal"
@@ -278,6 +281,7 @@ OWNER_DEVICES_PATH = "/__ordax/native/owner-devices"
 OWNER_PRINTER_PATH = "/__ordax/native/owner-printer"
 OWNER_BRIGHTNESS_PATH = "/__ordax/native/owner-brightness"
 OWNER_SCANNER_PATH = "/__ordax/native/owner-scanner"
+OWNER_OCR_PATH = "/__ordax/native/owner-ocr"
 OWNER_INSTALLER_PLAN_PATH = "/__ordax/native/owner-installer-plan"
 OWNER_MEDIA_PATH = "/__ordax/native/owner-media"
 BLUETOOTH_PATH = "/__ordax/native/bluetooth"
@@ -313,9 +317,10 @@ LOCKED_SENSITIVE_GET_PATHS = frozenset({
 })
 LOCKED_SENSITIVE_POST_PATHS = frozenset({
     UPDATE_CHECK_PATH, PRODUCT_CONNECTOR_SETTINGS_PATH,
-    STORE_LOCAL_INSTALL_PATH, STORE_LOCAL_UNINSTALL_PATH, STORE_LIFECYCLE_PATH,
+    STORE_LOCAL_INSTALL_PATH, STORE_LOCAL_UNINSTALL_PATH, STORE_ERASE_APP_DATA_PATH,
+    STORE_LIFECYCLE_PATH,
     OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH,
-    OWNER_PRINTER_PATH, OWNER_BRIGHTNESS_PATH, OWNER_INSTALLER_PLAN_PATH,
+    OWNER_PRINTER_PATH, OWNER_BRIGHTNESS_PATH, OWNER_SCANNER_PATH, OWNER_OCR_PATH, OWNER_INSTALLER_PLAN_PATH,
     OWNER_MEDIA_PATH, BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH,
     OWNER_PROXY_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH,
     OWNER_NOTIFICATIONS_PATH, PROFILE_ACTIVATION_COMMAND_PATH,
@@ -712,6 +717,39 @@ def start_owner_routines_thread(server, *, interval_seconds=30):
     thread = threading.Thread(target=loop, name="ordax-routines", daemon=True)
     thread.start()
     return thread
+def _terminal_env(cwd, install_root):
+    """Session environment for the owner's shell, not the host's raw env.
+
+    The Surface launcher exports ``HOME=/root`` for the host process, so
+    inheriting it verbatim made ``~`` in the terminal point at /root
+    instead of the persistent user home (``<state>/home``, or
+    ``ORDAX_USER_HOME`` when the launcher names one): files, git config
+    and ssh keys created from the terminal landed outside the owner's
+    home. TERM/LANG/SHELL also arrive empty, which breaks pagers,
+    prompts and UTF-8 output, and a pager or git credential prompt
+    would hang until the timeout because there is no tty to answer it.
+    """
+    env = dict(os.environ)
+    home = env.get("ORDAX_USER_HOME")
+    if not (home and Path(home).is_dir()):
+        candidate = Path(cwd) / "home" if cwd else None
+        home = str(candidate) if candidate and candidate.is_dir() else None
+    if home:
+        env["HOME"] = home
+    if env.get("TERM") in (None, "", "dumb"):
+        env["TERM"] = "xterm-256color"
+    if not env.get("LANG"):
+        env["LANG"] = "C.UTF-8"
+    if not env.get("SHELL"):
+        env["SHELL"] = "/bin/sh"
+    # No tty: a pager or credential prompt can only hang. Default both
+    # off unless the owner configured them explicitly.
+    env.setdefault("PAGER", "cat")
+    env.setdefault("GIT_PAGER", "cat")
+    env.setdefault("GIT_TERMINAL_PROMPT", "0")
+    if install_root:
+        env["PATH"] = owner_path_with_local_apps(env.get("PATH"), install_root)
+    return env
 
 
 def run_owner_terminal(command, *, cwd=None, timeout_seconds=30,
@@ -730,16 +768,19 @@ def run_owner_terminal(command, *, cwd=None, timeout_seconds=30,
     rides back on fd 3 so ``cd`` persists across commands like a real
     terminal session.
     """
-    if not isinstance(command, str) or not command.strip() or len(command) > 8192:
+    if (not isinstance(command, str) or not command.strip()
+            or len(command) > 8192 or "\x00" in command):
         raise ValueError("terminal-command-invalid")
     if command_id is not None and (
             not isinstance(command_id, str)
             or not re.fullmatch(r"[\w-]{1,64}", command_id)):
         raise ValueError("terminal-command-id-invalid")
+    if (isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
+        raise ValueError("terminal-timeout-invalid")
     workdir = str(cwd) if cwd and Path(cwd).is_dir() else None
-    env = dict(os.environ)
-    if install_root:
-        env["PATH"] = owner_path_with_local_apps(env.get("PATH"), install_root)
+    env = _terminal_env(cwd, install_root)
     cwd_read, cwd_write = os.pipe()
     # pass_fds preserves the descriptor number in the child.
     script = f"trap 'printf %s \"$PWD\" >&{cwd_write}' EXIT\n" + command
@@ -839,13 +880,13 @@ def run_owner_terminal(command, *, cwd=None, timeout_seconds=30,
         "cwd": final_cwd if final_cwd and Path(final_cwd).is_dir() else workdir,
         "truncated": any(
             total > _TERMINAL_OUTPUT_LIMIT for total in totals.values()),
+        "timedOut": timed_out,
     }
     if interrupted:
         result["interrupted"] = True
     if timed_out:
-        result["timedOut"] = True
-        if not result["stderr"]:
-            result["stderr"] = f"tempo esgotado ({timeout_seconds}s)"
+        note = f"tempo esgotado ({timeout_seconds:g}s)"
+        result["stderr"] = f"{result['stderr']}\n{note}" if result["stderr"] else note
     return result
 
 
@@ -1521,7 +1562,20 @@ def request_suspend(
     return {**result, "recovery": recovery}
 
 
-def start_suspend_thread(network_paths: dict[str, str] | None = None) -> None:
+# One power transition at a time, shared by suspend and hibernate. The
+# write to /sys/power/state blocks until resume, so a second request
+# accepted while the first is in flight (double click, UI + lid, UI
+# retry) would queue behind the kernel PM lock and suspend/hibernate
+# the machine again the moment the owner wakes it. Refuse it by name
+# instead of accepting work that fires on wake.
+_POWER_TRANSITION_LOCK = threading.Lock()
+
+
+def start_suspend_thread(network_paths: dict[str, str] | None = None) -> bool:
+    """Start suspend in a thread; False when a transition is in flight."""
+    if not _POWER_TRANSITION_LOCK.acquire(blocking=False):
+        return False
+
     def run() -> None:
         try:
             request_suspend(network_paths=network_paths)
@@ -1530,14 +1584,21 @@ def start_suspend_thread(network_paths: dict[str, str] | None = None) -> None:
                 f"ordax-native-host: suspend failed safely: {exc}",
                 file=sys.stderr, flush=True,
             )
+        finally:
+            _POWER_TRANSITION_LOCK.release()
 
     threading.Thread(target=run, name="ordax-suspend", daemon=True).start()
+    return True
 
 
 def start_hibernate_thread(
     network_paths: dict[str, str] | None = None,
     power_paths: dict | None = None,
-) -> None:
+) -> bool:
+    """Start hibernate in a thread; False when a transition is in flight."""
+    if not _POWER_TRANSITION_LOCK.acquire(blocking=False):
+        return False
+
     def run() -> None:
         try:
             # Blocks until resume, like suspend; recovery is the same.
@@ -1548,8 +1609,11 @@ def start_hibernate_thread(
                 f"ordax-native-host: hibernate failed safely: {exc}",
                 file=sys.stderr, flush=True,
             )
+        finally:
+            _POWER_TRANSITION_LOCK.release()
 
     threading.Thread(target=run, name="ordax-hibernate", daemon=True).start()
+    return True
 
 
 def manual_update_request_pending(path: str = UPDATE_MANUAL_REQUEST_FILE) -> bool:
@@ -3167,10 +3231,23 @@ def valid_wifi_ssid(value: object) -> bool:
     )
 
 
+def is_raw_wpa_psk(value: object) -> bool:
+    # A 64-hex-digit password is the raw 256-bit PSK itself (the form
+    # routers and wpa_passphrase print), not a passphrase: it must be
+    # used verbatim, never PBKDF2-derived again.
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(character in "0123456789abcdefABCDEF" for character in value)
+    )
+
+
 def valid_wifi_password(value: object) -> bool:
     # Empty password is an open network (key_mgmt=NONE), not an error:
     # the owner must be able to join open/hidden SSIDs without a barrier.
     if value == "":
+        return True
+    if is_raw_wpa_psk(value):
         return True
     if not isinstance(value, str):
         return False
@@ -3219,6 +3296,8 @@ def _pbkdf2_hmac_sha1(password: bytes, salt: bytes, iterations: int, dklen: int)
 def derive_wpa_psk(ssid: str, password: str) -> str:
     if not valid_wifi_ssid(ssid) or not password or not valid_wifi_password(password):
         raise ValueError("invalid Wi-Fi credentials")
+    if is_raw_wpa_psk(password):
+        return password.lower()
     derive_key = getattr(hashlib, "pbkdf2_hmac", None)
     password_bytes = password.encode("utf-8")
     ssid_bytes = ssid.encode("utf-8")
@@ -3259,17 +3338,44 @@ def decode_wpa_ssid_line(line: str) -> str | None:
 
 
 def parse_iw_link(text: str) -> str | None:
+    return parse_iw_link_info(text)[0]
+
+
+def parse_iw_link_info(text: str) -> tuple[str | None, str | None, int | None]:
+    """SSID, associated BSSID and live signal from `iw dev <iface> link`.
+
+    The associated BSS is the roaming truth: in a multi-AP ESS the scan's
+    strongest BSS for the SSID may be a different access point than the
+    one actually carrying traffic (sticky client on a weak AP).
+    """
+    ssid = None
+    bssid = None
+    signal_dbm = None
     for raw_line in text.splitlines():
         line = raw_line.strip()
-        if not line.startswith("SSID:"):
-            continue
-        ssid = line[5:].strip()
-        return ssid if valid_wifi_ssid(ssid) else None
-    return None
+        if line.startswith("Connected to "):
+            candidate = line[len("Connected to "):].split(" ", 1)[0].strip().lower()
+            if re.fullmatch(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}", candidate):
+                bssid = candidate
+        elif line.startswith("SSID:"):
+            candidate = line[5:].strip()
+            ssid = candidate if valid_wifi_ssid(candidate) else None
+        elif line.startswith("signal:"):
+            raw_signal = line[7:].strip().split(" ", 1)[0]
+            try:
+                signal_value = float(raw_signal)
+            except ValueError:
+                continue
+            if math.isfinite(signal_value) and -200 <= signal_value <= 0:
+                signal_dbm = int(round(signal_value))
+    if ssid is None:
+        return None, None, None
+    return ssid, bssid, signal_dbm
 
 
-def parse_iw_scan(text: str, *, current_ssid: str | None, saved_ssid: str | None) -> list[dict]:
+def parse_iw_scan(text: str, *, current_ssid: str | None, saved_ssid: str | None, current_bssid: str | None = None, current_signal_dbm: int | None = None) -> list[dict]:
     networks: dict[str, dict] = {}
+    associated: dict[str, dict] = {}
     block: list[str] = []
 
     def consume(lines: list[str]) -> None:
@@ -3277,11 +3383,16 @@ def parse_iw_scan(text: str, *, current_ssid: str | None, saved_ssid: str | None
             return
         ssid = None
         signal_dbm = None
+        bssid = None
         supports_psk = False
         has_security = False
         for raw_line in lines:
             line = raw_line.strip()
-            if line.startswith("SSID:"):
+            if raw_line.startswith("BSS "):
+                candidate = raw_line[4:].split("(", 1)[0].strip().lower()
+                if re.fullmatch(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}", candidate):
+                    bssid = candidate
+            elif line.startswith("SSID:"):
                 candidate = line[5:].strip()
                 if valid_wifi_ssid(candidate):
                     ssid = candidate
@@ -3304,16 +3415,23 @@ def parse_iw_scan(text: str, *, current_ssid: str | None, saved_ssid: str | None
         # password; secured non-PSK (802.1X) stays unsupported.
         if ssid is None or signal_dbm is None or (has_security and not supports_psk):
             return
-        existing = networks.get(ssid)
-        if existing is not None and existing["signalDbm"] >= signal_dbm:
-            return
-        networks[ssid] = {
+        entry = {
             "ssid": ssid,
             "signalDbm": signal_dbm,
             "security": "wpa-psk" if supports_psk else "open",
             "connected": ssid == current_ssid,
             "saved": ssid == saved_ssid,
         }
+        # The associated BSS wins for the connected SSID even when a
+        # stronger AP with the same SSID exists: reporting the strongest
+        # hid sticky roaming on a weak AP behind a "strong" label.
+        if ssid == current_ssid and current_bssid is not None and bssid == current_bssid:
+            associated[ssid] = entry
+            return
+        existing = networks.get(ssid)
+        if existing is not None and existing["signalDbm"] >= signal_dbm:
+            return
+        networks[ssid] = entry
 
     for raw_line in text.splitlines():
         if raw_line.startswith("BSS "):
@@ -3322,6 +3440,14 @@ def parse_iw_scan(text: str, *, current_ssid: str | None, saved_ssid: str | None
         elif block:
             block.append(raw_line)
     consume(block)
+
+    for ssid, entry in associated.items():
+        networks[ssid] = entry
+    # `iw link` signal is live; the scan snapshot may predate a roam.
+    if current_ssid is not None and current_signal_dbm is not None:
+        connected_entry = networks.get(current_ssid)
+        if connected_entry is not None:
+            connected_entry["signalDbm"] = current_signal_dbm
 
     return sorted(
         networks.values(),
@@ -3515,7 +3641,7 @@ def build_network_management_snapshot(paths: dict[str, str], wifi_interface: str
         # previous lease, not a confirmed current one.
         ip_address = None
         ipv6_address = None
-    current_ssid = parse_iw_link(link_text)
+    current_ssid, current_bssid, current_signal_dbm = parse_iw_link_info(link_text)
     saved_ssid = None
     for line in saved_text.splitlines()[:1]:
         saved_ssid = decode_wpa_ssid_line(line)
@@ -3527,6 +3653,8 @@ def build_network_management_snapshot(paths: dict[str, str], wifi_interface: str
             scan_text,
             current_ssid=current_ssid,
             saved_ssid=saved_ssid,
+            current_bssid=current_bssid,
+            current_signal_dbm=current_signal_dbm,
         ),
         # Auth failure must be visible with an action, not silence.
         "linkState": link_state,
@@ -3609,7 +3737,8 @@ def queue_network_broker_request(
             # the raw PSK. Hex on its own line of this 0600 request file
             # (never log/argv); broker writes it only as sae_password=
             # in the SAE candidate. PSK/transitional keep the derived PSK.
-            password.encode("utf-8").hex() if password else "",
+            password.encode("utf-8").hex()
+            if password and not is_raw_wpa_psk(password) else "",
         ])
     payload = ("\n".join(lines) + "\n").encode("ascii")
     request_dir = os.path.dirname(paths["request"])
@@ -6798,7 +6927,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._write_json(503, {"ok": False, "reason": "devtools-failed",
                                        "detail": str(exc)[:200]})
             return
-        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_BRIGHTNESS_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_PROXY_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH, OWNER_NOTES_PATH, CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH, OWNER_VOICE_PATH, OWNER_ROUTINES_PATH}:
+        if parsed_path in {STORE_LOCAL_UNINSTALL_PATH, STORE_ERASE_APP_DATA_PATH, OWNER_BACKUP_PATH, SYSTEM_CLIPBOARD_PATH, TERMINAL_PATH, OWNER_PRINTER_PATH, OWNER_BRIGHTNESS_PATH, OWNER_SCANNER_PATH, OWNER_OCR_PATH, OWNER_INSTALLER_PLAN_PATH, OWNER_MEDIA_PATH, BLUETOOTH_PATH, OWNER_DISK_PATH, OWNER_DNS_PATH, OWNER_PROXY_PATH, OWNER_WIREGUARD_PATH, OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH, OWNER_NOTES_PATH, CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH, OWNER_VOICE_PATH, OWNER_ROUTINES_PATH}:
             if self.client_address[0] != "127.0.0.1":
                 self._empty(403); return
             payload = self._read_json_body(
@@ -6813,6 +6942,25 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 if parsed_path == STORE_LOCAL_UNINSTALL_PATH:
                     with self.server.store_lifecycle_lock:
                         self._write_json(200, uninstall_local_app(payload.get("appId"), install_root=self.server.component_slot_root))
+                elif parsed_path == STORE_ERASE_APP_DATA_PATH:
+                    # Explicit owner erase of the separate App Data
+                    # partition(s); uninstall alone never touches them.
+                    # Host resolves publisher identity from the partition
+                    # manifest; the UI only names the catalog appId.
+                    try:
+                        with self.server.store_lifecycle_lock:
+                            result = erase_app_data_for_app(
+                                payload.get("appId"),
+                                root=getattr(self.server, "app_data_root", None)
+                                or DEFAULT_APP_DATA_ROOT,
+                            )
+                    except ValueError as exc:
+                        self._write_json(400, {"ok": False,
+                                               "reason": "store-erase-app-data-invalid",
+                                               "detail": str(exc)[:200]})
+                    else:
+                        self._write_json(200, {"schema": "ordax.store-erase-app-data/1",
+                                               "ok": True, **result})
                 elif parsed_path == SYSTEM_CLIPBOARD_PATH:
                     clipboard = getattr(self.server, "system_clipboard", None)
                     if clipboard is None:
@@ -6834,6 +6982,10 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         result = printer_jobs()
                     elif action == "cancel":
                         result = printer_cancel(payload.get("job"))
+                    elif action == "print-file":
+                        roots = tuple(getattr(self.server, "owner_state_roots", OWNER_STATE_ROOTS)) + ("/var/lib/ordax-user",)
+                        result = print_file(payload.get("path"), payload.get("printer"),
+                                            payload.get("copies", 1), roots=roots)
                     elif action in (None, "print"):
                         result = print_text(payload.get("text"), payload.get("printer"))
                     else:
@@ -6851,6 +7003,17 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     else:
                         result = {"ok": False, "reason": "scanner-action-invalid"}
                     self._write_json(200 if result.get("ok", result.get("available")) else 422, result)
+                elif parsed_path == OWNER_OCR_PATH:
+                    if payload.get("action") == "status":
+                        self._write_json(200, ocr_status())
+                    elif payload.get("action") == "recognize":
+                        roots = (self.server.user_root,
+                                 str(_owner_state_root(self.server)))
+                        result = ocr_image(payload.get("path"), roots,
+                                           payload.get("language"))
+                        self._write_json(200 if result.get("ok") else 422, result)
+                    else:
+                        self._write_json(400, {"ok": False, "reason": "ocr-action-invalid"})
                 elif parsed_path == OWNER_INSTALLER_PLAN_PATH:
                     result = installer_plan(payload.get("device"))
                     self._write_json(200 if result.get("ok") else 422, result)
@@ -8139,7 +8302,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     "reason": "suspend-unsupported",
                 })
                 return
-            start_suspend_thread(self.server.network_paths)
+            if not start_suspend_thread(self.server.network_paths):
+                self._write_json(409, {
+                    "accepted": False, "action": "suspend",
+                    "reason": "power-transition-in-progress",
+                })
+                return
             self._write_json(202, {"accepted": True, "action": "suspend"})
             return
         if action == "hibernate":
@@ -8155,7 +8323,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     "missing": hibernate.get("missing") or [],
                 })
                 return
-            start_hibernate_thread(self.server.network_paths, power_paths)
+            if not start_hibernate_thread(self.server.network_paths, power_paths):
+                self._write_json(409, {
+                    "accepted": False, "action": "hibernate",
+                    "reason": "power-transition-in-progress",
+                })
+                return
             self._write_json(202, {"accepted": True, "action": "hibernate"})
             return
         if action not in self.server.supported_actions:

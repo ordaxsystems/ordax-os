@@ -2,6 +2,7 @@ import { mountNativeSidebarFit, sidebarIsExpanded, sidebarItemIsActive } from ".
 import { notifySurfaceRenderObservers, renderWithObserverRecovery } from "./render-observers.mjs";
 import { notifyCallbackListeners, subscribeWithInitialCall } from "./callback-listeners.mjs";
 import { mountSidebarHints } from "./sidebar-hints.mjs";
+import { mountGamepadNavigation } from "./gamepad-navigation.mjs";
 import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
 import { assertAppRuntimeCatalog, defaultAppRuntimeCatalog } from "../../apps/runtime-catalog.mjs";
 import { externalAppCopy } from "../../apps/external-app-definition.mjs";
@@ -594,6 +595,9 @@ export function mountSurface(
 
   const desktopClock = mountDesktopClock(root, preferences, localization);
   const sidebarHints = mountSidebarHints(root, root.querySelector(".ordax-rail"));
+  const gamepadNavigation = mountGamepadNavigation(root, {
+    translate: (key, values) => localization.translate(key, values),
+  });
   function syncSidebarToggle() {
     const toggle = root.querySelector("[data-sidebar-toggle]");
     const expanded = sidebarIsExpanded(root.querySelector(".ordax-rail"));
@@ -2210,6 +2214,7 @@ export function mountSurface(
       }
       sidebarFit.destroy();
       sidebarHints.destroy();
+      gamepadNavigation.destroy();
       desktopClock.destroy();
       localization.dispose();
       if (dragSession) {

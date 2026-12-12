@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import errno
 import fnmatch
 import hashlib
 import io
@@ -110,6 +111,16 @@ _MESSAGES = {
     "destination_unwritable": (
         "Não foi possível escrever o arquivo de backup.",
         "Could not write the backup file.",
+    ),
+    "insufficient_space": (
+        "Sem espaço livre para gravar o backup; libere espaço e tente de novo.",
+        "Not enough free space to write the backup; free space and try again.",
+    ),
+    "archive_verification_failed": (
+        "O backup gravado não passou na verificação e foi descartado; "
+        "o backup anterior foi mantido.",
+        "The written backup failed verification and was discarded; "
+        "the previous backup was kept.",
     ),
     "source_unreadable": (
         "Arquivo do estado não pôde ser lido e ficou fora do backup.",
@@ -569,19 +580,45 @@ def export_owner_state(
             raw.flush()
             os.fsync(raw.fileno())
         os.chmod(tmp, 0o600)
+        # Verify before publishing: a scheduled backup that only fails at
+        # restore time is worse than no backup -- the routine marks the day
+        # done and the owner believes the state is protected.  Re-open the
+        # temp archive and check manifest + every hash; on failure discard
+        # it and keep any previous backup untouched.
+        _manifest, verify_errors = _validate_archive(
+            tmp,
+            max_files=None,
+            max_total_bytes=None,
+            verify_hashes=True,
+            lang=lang,
+        )
+        if verify_errors:
+            raise OwnerStateBackupError("archive_verification_failed", str(dest))
         os.replace(tmp, dest)
         _fsync_dir(dest.parent)
     except OwnerStateBackupError as exc:
         errors.append(exc.as_dict(lang))
         _silent_unlink(tmp)
         return result
-    except (OSError, tarfile.TarError):
+    except OSError as exc:
+        # Disk-full on the stick is the common scheduled-backup failure and
+        # needs a different owner action than a permission error; name it.
+        code = (
+            "insufficient_space"
+            if exc.errno in (errno.ENOSPC, errno.EDQUOT)
+            else "destination_unwritable"
+        )
+        _err(errors, code, lang, str(dest))
+        _silent_unlink(tmp)
+        return result
+    except tarfile.TarError:
         _err(errors, "destination_unwritable", lang, str(dest))
         _silent_unlink(tmp)
         return result
 
     result.update(
         ok=True,
+        verified=True,
         complete=complete,
         archive=str(dest),
         manifest={
@@ -699,6 +736,10 @@ def _validate_archive(
                 if key not in seen:
                     _err(errors, "manifest_mismatch", lang, key)
                     return None, errors
+            for rel_dir in manifest["dirs"]:
+                if not seen[_MEMBER_PREFIX + rel_dir].isdir():
+                    _err(errors, "manifest_mismatch", lang, rel_dir)
+                    return None, errors
             for item in manifest["files"]:
                 member = seen[_MEMBER_PREFIX + item["path"]]
                 if not member.isfile() or member.size != item["size"]:
@@ -773,6 +814,17 @@ def _validate_manifest_shape(manifest, max_files, max_total_bytes) -> str | None
         if rel in seen_dirs or rel in seen_paths:
             return "duplicate_member"
         seen_dirs.add(rel)
+    # Topology: a file can never be the ancestor of another file or
+    # directory (``a`` plus ``a/b``).  Such a manifest passed every
+    # per-path check, then restore staged ``a/b`` inside a directory it
+    # created at ``a``, moved that directory (staged file included) into
+    # rollback mid-commit, and failed leaving residue behind while
+    # claiming a clean rollback.  Refuse the archive up front instead.
+    for rel in seen_paths | seen_dirs:
+        parts = rel.split("/")
+        for index in range(1, len(parts)):
+            if "/".join(parts[:index]) in seen_paths:
+                return "manifest_invalid"
     return None
 
 

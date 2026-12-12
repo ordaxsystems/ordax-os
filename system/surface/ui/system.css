@@ -575,3 +575,40 @@
   font-family: var(--ordax-font-mono);
   overflow-wrap: anywhere;
 }
+
+.ordax-volume-osd {
+  position: fixed;
+  left: 50%;
+  bottom: 48px;
+  transform: translateX(-50%);
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: var(--ordax-surface, rgba(20, 20, 24, 0.92));
+  color: var(--ordax-text, #fff);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  font-size: 1rem;
+  font-weight: 620;
+}
+.ordax-volume-osd[hidden] { display: none; }
+.ordax-volume-osd-track {
+  width: 180px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(127, 127, 140, 0.35);
+  overflow: hidden;
+}
+.ordax-volume-osd-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--ordax-accent, #4da3ff);
+  transition: width 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ordax-volume-osd-fill { transition: none; }
+}

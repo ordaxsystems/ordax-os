@@ -15,6 +15,7 @@ M = json.loads((ROOT / "docs/contracts/hardware-support-matrix.json").read_text(
 ST = json.loads((ROOT / "bootstrap/stable-base/source.json").read_text())
 INIT = (ROOT / "bootstrap/stable-base/ordax-stable-init").read_text()
 DOC = (ROOT / "docs/GAMES.md").read_text()
+SURFACE = (ROOT / "system/surface/bin/ordax-surface").read_text()
 
 class Games(unittest.TestCase):
     def test_kernel_gamepad(self):
@@ -81,6 +82,17 @@ class Games(unittest.TestCase):
                   "BR2_PACKAGE_SDL3=y", "BR2_PACKAGE_SDL3_WAYLAND=y",
                   "BR2_PACKAGE_SDL3_X11=y", "BR2_PACKAGE_SDL3_KMSDRM=y"):
             self.assertIn(s, build, s)
+    def test_shader_cache_persistent(self):
+        # Regression: Mesa cache followed the per-SHA tmpfs
+        # XDG_CACHE_HOME, recompiling every shader each boot.
+        self.assertIn(
+            "export MESA_SHADER_CACHE_DIR=/var/lib/ordax-user/.cache/mesa_shader_cache",
+            SURFACE)
+        self.assertIn("MESA_SHADER_CACHE_MAX_SIZE", SURFACE)
+        self.assertNotIn("MESA_SHADER_CACHE_DIR=/tmp", SURFACE)
+        # Owner override wins; creation is fail-soft.
+        self.assertIn('[ -z "${MESA_SHADER_CACHE_DIR:-}" ]', SURFACE)
+        self.assertIn("mesa_shader_cache", DOC)
     def test_doc_honest_path(self):
         for needle in ("glibc", "musl", "BR2_i386", "não são",
                        "app local", "wf-recorder", "ANV", "lavapipe",

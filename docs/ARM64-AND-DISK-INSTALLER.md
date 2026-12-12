@@ -105,6 +105,24 @@ Três camadas, só a última escreve:
    0600 `O_EXCL`. Falha de escrita/readback é reportada com contagem de
    bytes como disco não confiável; sem rollback fingido — o contrato é
    disco descartável.
+3. **Trava anti-troca (TOCTOU)** — o token amarra caminho + serial +
+   tamanho do disco + sha256/tamanho da imagem. Na execução o disco é
+   re-probado e a imagem re-hasheada; qualquer divergência recusa antes
+   do primeiro byte. Recusas nomeadas: `boot-disk`, `disk-mounted`,
+   `disk-too-small`, `removable-needs-flag`, `serial-unknown`,
+   `phrase-mismatch`, `plan-drift`.
+4. **Escrita + prova** — stream da imagem inteira (sem editar tabela de
+   partição por conta própria), `fsync`, leitura de volta da região
+   escrita com sha256 conferido, recibo JSON 0600. Falha de readback é
+   reportada como disco não confiável; sem rollback fingido — o contrato
+   é disco descartável. Imagem vazia recusa (`image-empty`, nunca sucesso
+   falso); disco 4Kn recebe o último bloco completado com zeros (a
+   imagem oficial de 4 GB decimais não alinha a 4096); disco maior que a
+   imagem tem a cauda final zerada para o backup GPT/assinaturas do
+   sistema antigo não ressuscitarem; o readback invalida o buffer cache
+   (`BLKFLSBUF`) para verificar a mídia, não a RAM. O inventário guarda
+   todas as montagens de cada partição (bind mount não esconde o disco
+   de boot) e expõe o serial para identificação inequívoca.
 
 Uso (quando o dono decidir, com disco descartável conectado):
 

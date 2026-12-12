@@ -452,13 +452,22 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   // ---- Documentos ----
   const docs = panels.docs;
   const docTitle = field(doc, translate("ownerApps.docs.title"), "docTitle");
+  const docKind = make(doc, "select", "ordax-apps-input");
+  docKind.dataset.docKind = "true";
+  for (const [value, key] of [["text", "ownerApps.docs.kindText"],
+      ["sheet", "ownerApps.docs.kindSheet"], ["slides", "ownerApps.docs.kindSlides"]]) {
+    const option = make(doc, "option", "", translate(key));
+    option.value = value;
+    docKind.append(option);
+  }
+  docKind.value = "text";
   const docBody = field(doc, translate("ownerApps.docs.body"), "docBody", true);
   const docSave = button(doc, translate("ownerApps.docs.save"), "docSave");
   const docNew = button(doc, translate("ownerApps.docs.new"), "docNew");
   const docsRefresh = button(doc, translate("ownerApps.docs.refresh"), "docsRefresh");
   const docsSearch = field(doc, translate("ownerApps.common.search"), "docsSearch");
   const docsListBox = make(doc, "div", "ordax-apps-listbox");
-  const docExportButtons = ["md", "txt", "html"].map((format) => {
+  const docExportButtons = ["md", "txt", "html", "csv"].map((format) => {
     const b = button(doc, translate("ownerApps.docs.export", { format }), "docExport", format);
     listen(b, "click", async () => {
       if (!currentDoc) { setStatus(translate("ownerApps.docs.needOpen")); return; }
@@ -478,7 +487,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     });
     return b;
   });
-  docs.append(docsSearch.wrap, docTitle.wrap, docBody.wrap, docSave, docNew,
+  docs.append(docsSearch.wrap, docTitle.wrap, docKind, docBody.wrap, docSave, docNew,
     docsRefresh, ...docExportButtons, docsListBox);
   let currentDoc = null;
   async function refreshDocs() {
@@ -493,7 +502,12 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
         if (full) {
           currentDoc = d.id;
           docTitle.input.value = full.document.title;
-          docBody.input.value = full.document.body;
+          docKind.value = full.document.kind ?? "text";
+          docBody.input.value = full.document.kind === "sheet"
+            ? (full.document.rows ?? []).map((r) => r.map((c) => c ?? "").join(";")).join("\n")
+            : full.document.kind === "slides"
+              ? (full.document.slides ?? []).map((sl) => [sl.title, sl.body].filter(Boolean).join("\n")).join("\n\n")
+              : (full.document.body ?? "");
           setStatus(translate("ownerApps.docs.opened", { title: d.title }));
         }
       });
@@ -507,9 +521,25 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     });
   }
   listen(docsRefresh, "click", refreshDocs);
-  listen(docNew, "click", () => { currentDoc = null; docTitle.input.value = ""; docBody.input.value = ""; });
+  listen(docNew, "click", () => { currentDoc = null; docTitle.input.value = ""; docBody.input.value = ""; docKind.value = "text"; });
   listen(docSave, "click", async () => {
-    const r = await call("docs.save", { id: currentDoc, title: docTitle.input.value, body: docBody.input.value });
+    const kind = docKind.value || "text";
+    const text = docBody.input.value;
+    const payload = { id: currentDoc, title: docTitle.input.value, kind, body: text };
+    if (kind === "sheet") {
+      payload.rows = text.split("\n").filter((l) => l.length)
+        .map((l) => l.split(/[;\t]/).map((c) => {
+          const v = c.trim();
+          return v !== "" && Number.isFinite(Number(v.replace(",", "."))) && /^-?\d/.test(v)
+            ? Number(v.replace(",", ".")) : v;
+        }));
+    } else if (kind === "slides") {
+      payload.slides = text.split(/\n\s*\n/).filter((b) => b.trim()).map((b) => {
+        const [title, ...rest] = b.split("\n");
+        return { title: title.trim(), body: rest.join("\n").trim() };
+      });
+    }
+    const r = await call("docs.save", payload);
     if (r) { currentDoc = r.document.id; setStatus(translate("ownerApps.docs.saved")); refreshDocs(); }
   });
 

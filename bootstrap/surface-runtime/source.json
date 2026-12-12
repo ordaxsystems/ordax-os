@@ -66,6 +66,7 @@
     "usr/bin/wf-recorder",
     "usr/bin/lp",
     "usr/bin/lpstat",
+    "usr/bin/tesseract",
     "usr/sbin/cupsd",
     "usr/sbin/lpadmin",
     "usr/sbin/lpinfo",

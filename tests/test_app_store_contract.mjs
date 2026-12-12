@@ -313,9 +313,9 @@ test("Store discovery uses accessible interaction and localized metadata without
     "store.navigation.updates", "store.search.placeholder",
     "store.details.permissionNote", "store.details.openFor",
     "store.details.notApplicable", "store.remove.confirmTitle",
-    "store.remove.confirmDescription", "store.remove.confirmAction",
-    "store.remove.cancel",
-  ]) assert.equal(locale.split(key).length, 3, key + " must exist in both locales");
+    "store.remove.confirmDescription", "store.remove.confirmDescriptionOwnerLocal",
+    "store.remove.confirmAction", "store.remove.cancel",
+  ]) assert.equal(locale.split(`"${key}"`).length, 3, key + " must exist in both locales");
   assert.doesNotMatch(source, /fetch\(|localStorage|sessionStorage|innerHTML|new Worker/);
 });
 
@@ -500,4 +500,30 @@ test("Store details metadata fails closed on unsafe or malformed values", () => 
   ]) {
     assert.throws(() => validateAppStoreCatalogSnapshot(snapshot(entry(bad))));
   }
+});
+
+test("Store erase-data is explicit, confirmed, and reachable after uninstall", async () => {
+  const { normalizeOwnerLocalInstallPort, ownerLocalStoreActionAvailable } =
+    await import("../system/surface/ui/store-overview-controls.mjs");
+  const port = normalizeOwnerLocalInstallPort({
+    install: async () => {}, uninstall: async () => {}, eraseData: async () => {},
+  });
+  const gone = entry({ installedVersion: null });
+  // Orphan partition after uninstall: erase stays available, remove does not.
+  assert.equal(ownerLocalStoreActionAvailable(gone, "erase-data", port), true);
+  assert.equal(ownerLocalStoreActionAvailable(gone, "remove", port), false);
+  assert.throws(
+    () => normalizeOwnerLocalInstallPort({ install: async () => {}, eraseData: "x" }),
+    /erase app data port/);
+  const source = await readFile(
+    new URL("../system/surface/ui/store-overview-controls.mjs", import.meta.url), "utf8");
+  for (const marker of [
+    "data-store-erase-data", "data-store-confirm-erase-data",
+    "data-store-cancel-erase-data", "store.eraseData.confirmDescription",
+    'runOwnerLocal("erase-data"',
+  ]) assert.ok(source.includes(marker), marker);
+  const composition = await readFile(
+    new URL("../system/composition/native/owner-direct.mjs", import.meta.url), "utf8");
+  assert.ok(composition.includes("/__ordax/native/store-erase-app-data"));
+  assert.ok(composition.includes("/__ordax/native/store-local-uninstall"));
 });

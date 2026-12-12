@@ -2,6 +2,8 @@ import importlib.util
 import os
 from pathlib import Path
 import tempfile
+import threading
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,6 +91,58 @@ class SuspendTests(unittest.TestCase):
             self.assertEqual(result["state"], "mem")
             self.assertIn("network", result["recovery"])
             self.assertIn("clock", result["recovery"])
+
+    def test_second_power_transition_is_refused_while_one_is_in_flight(self):
+        # The /sys/power/state write blocks until resume; a second
+        # accepted request would fire on wake and re-suspend the
+        # machine the owner just woke. Suspend and hibernate share
+        # one in-flight slot, and it frees after completion/failure.
+        entered = []
+        release = threading.Event()
+        original_suspend = native_host.request_suspend
+        original_hibernate = native_host.owner_request_hibernate
+        original_recover = native_host.recover_after_resume
+        native_host.request_suspend = lambda network_paths=None: (
+            entered.append("suspend"), release.wait(5))
+        native_host.owner_request_hibernate = lambda **kw: (
+            entered.append("hibernate"), release.wait(5))
+        native_host.recover_after_resume = lambda paths=None: {}
+        try:
+            self.assertTrue(native_host.start_suspend_thread())
+            deadline = time.monotonic() + 5
+            while not entered and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(entered, ["suspend"])
+            self.assertFalse(native_host.start_suspend_thread())
+            self.assertFalse(native_host.start_hibernate_thread())
+            release.set()
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if native_host.start_hibernate_thread():
+                    break
+                time.sleep(0.01)
+            else:
+                self.fail("power transition slot never freed after resume")
+            deadline = time.monotonic() + 5
+            while len(entered) < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(entered, ["suspend", "hibernate"])
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if native_host._POWER_TRANSITION_LOCK.acquire(blocking=False):
+                    native_host._POWER_TRANSITION_LOCK.release()
+                    break
+                time.sleep(0.01)
+            else:
+                self.fail("power transition slot never freed after hibernate")
+        finally:
+            release.set()
+            native_host.request_suspend = original_suspend
+            native_host.owner_request_hibernate = original_hibernate
+            native_host.recover_after_resume = original_recover
+        # The HTTP handler names the refusal instead of answering 202.
+        source = SERVER.read_text(encoding="utf-8")
+        self.assertEqual(source.count('"power-transition-in-progress"'), 2)
 
     def test_resume_recovery_never_raises_without_broker(self):
         result = native_host.recover_after_resume(

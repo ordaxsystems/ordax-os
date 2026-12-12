@@ -1922,7 +1922,7 @@ export function mountFirstRunExperience(
         } catch {
           networkValidationInvalid = true;
           networkFeedbackTone = "attention";
-          networkMessage = "A senha precisa ter de 8 a 63 bytes UTF-8 e não pode conter caracteres de controle.";
+          networkMessage = "A senha precisa ter de 8 a 63 bytes UTF-8 (ou ser um PSK de 64 hexadecimais) e não pode conter caracteres de controle.";
           render();
           overlay.querySelector("[data-first-run-wifi-password]")?.focus({ preventScroll: true });
           return;

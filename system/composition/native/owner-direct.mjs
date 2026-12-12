@@ -190,6 +190,17 @@ export function createOwnerLocalInstallPort(windowRef = globalThis.window) {
       }
       return response.json();
     },
+    // Verified/local uninstall and explicit App Data erase are separate
+    // owner actions: uninstall keeps the data partition, erase deletes
+    // it. Both were unreachable from the Store before this wiring.
+    uninstall(request) {
+      return ownerJson(windowRef, "/__ordax/native/store-local-uninstall",
+        { appId: typeof request?.appId === "string" ? request.appId : null });
+    },
+    eraseData(request) {
+      return ownerJson(windowRef, "/__ordax/native/store-erase-app-data",
+        { appId: typeof request?.appId === "string" ? request.appId : null });
+    },
   });
 }
 
@@ -261,6 +272,9 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
     devices: Object.freeze({
       read: () => ownerJson(windowRef, "/__ordax/native/owner-devices"),
       printText: (text, printer = null) => ownerJson(windowRef, "/__ordax/native/owner-printer", { text, printer }),
+      printFile: (path, printer = null, copies = 1) => ownerJson(windowRef, "/__ordax/native/owner-printer", { action: "print-file", path, printer, copies }),
+      ocrStatus: () => ownerJson(windowRef, "/__ordax/native/owner-ocr", { action: "status" }),
+      ocrRecognize: (path, language = null) => ownerJson(windowRef, "/__ordax/native/owner-ocr", { action: "recognize", path, language }),
       installerPlan: (device) => ownerJson(windowRef, "/__ordax/native/owner-installer-plan", { device }),
       setBrightness: (kind, percent, name = null) => ownerJson(windowRef, "/__ordax/native/owner-brightness", { kind, percent, name }),
     }),

@@ -274,14 +274,26 @@ class PipeWirePulseOutputProvider:
         if isinstance(volume_percent, bool) or not isinstance(volume_percent, int) or not 0 <= volume_percent <= 100:
             raise AudioOutputError("audio output volume must be an integer from 0 to 100")
         with self._lock:
-            self._require_output_locked(output_id)
+            current = self._require_output_locked(output_id)
             try:
                 self._run(["set-sink-volume", output_id, f"{volume_percent}%"])
+                if volume_percent > 0 and current["muted"]:
+                    # Asking for an audible level is asking for sound:
+                    # moving the slider (or pressing a volume key) while
+                    # muted used to change a silent number and leave the
+                    # owner with no audio and no explanation. Unmute after
+                    # the new level lands so a muted 100% sink never blasts
+                    # at the old level on the way to a quieter one.
+                    self._run(["set-sink-mute", output_id, "0"])
             except (FileNotFoundError, subprocess.SubprocessError, OSError) as exc:
                 raise AudioOutputError("audio output volume could not be changed") from exc
             snapshot = self._read_locked()
             output = next((item for item in snapshot.get("outputs", []) if item["id"] == output_id), None)
-            if not snapshot["available"] or output is None or output["volumePercent"] != volume_percent:
+            if (
+                not snapshot["available"] or output is None
+                or output["volumePercent"] != volume_percent
+                or (volume_percent > 0 and output["muted"])
+            ):
                 raise AudioOutputError("audio server did not confirm the requested output volume")
             return snapshot
 

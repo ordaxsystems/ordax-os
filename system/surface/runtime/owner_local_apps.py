@@ -7,11 +7,14 @@ the checkout / state roots, but rejects ``http(s)://`` sources and has no
 list/uninstall. This module adds exactly those three operations so the
 coordinator only has to wire endpoints:
 
-* :func:`install_local_app_from_url` -- bounded download of a ``.zip`` or
-  ``.tar.gz`` archive from an owner-supplied http/https URL, safe extraction
-  (no path traversal, no hardlinks/devices, no setuid; relative symlinks
+* :func:`install_local_app_from_url` -- bounded download of a ``.zip``,
+  ``.tar.gz``, ``.tar.xz`` or ``.tar.bz2`` archive from an owner-supplied
+  http/https URL (the formats real payloads ship in: the pinned Wine
+  source is ``.tar.xz``, Steam/Proton payloads are xz/bzip2 tars), safe
+  extraction (no path traversal, no devices, no setuid; relative symlinks
   that resolve inside the app are preserved, created last so no member is
-  ever written through one), atomic swap into
+  ever written through one; hardlinks to a regular file inside the app
+  are materialized as copies, never as inode aliases), atomic swap into
   ``<install_root>/local/<appId>``.
 * :func:`list_local_apps` -- inventory of ``<install_root>/local``.
 * :func:`uninstall_local_app` -- removal with a persisted receipt.
@@ -338,7 +341,7 @@ def _receipt_view(app_dir: Path, receipt: dict | None) -> dict:
             view["source"] = receipt["source"]
         if isinstance(receipt.get("installedAt"), int):
             view["installedAt"] = receipt["installedAt"]
-        if receipt.get("format") in {"zip", "tar.gz"}:
+        if receipt.get("format") in {"zip", "tar.gz", "tar.xz", "tar.bz2"}:
             view["format"] = receipt["format"]
         digest = receipt.get("archiveSha256")
         if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -423,6 +426,11 @@ def _uninstall_local_app(app_id, *, install_root, now=None) -> dict:
         "installedAt": previous["installedAt"],
         "removedAt": removed_at,
         "installPath": str(destination),
+        # Owner-local apps have no separate data partition: everything the
+        # app wrote inside its own directory is removed with it. Record
+        # that fate explicitly instead of implying data survives, which is
+        # only true for verified installs (appDataTouched: False).
+        "dataFate": "app-directory-removed",
     }
 
     # Move aside first: if persisting the receipt fails, put the app back
@@ -487,7 +495,8 @@ def _validate_url(value: object) -> str:
 def _derive_app_id(url: str) -> str:
     filename = parse.unquote(parse.urlsplit(url).path.rsplit("/", 1)[-1])
     lowered = filename.lower()
-    for suffix in (".tar.gz", ".tgz", ".zip"):
+    for suffix in (".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".txz",
+                   ".tbz2", ".zip"):
         if lowered.endswith(suffix):
             filename = filename[: -len(suffix)]
             break
@@ -761,10 +770,12 @@ def _extract_zip(archive: Path, staging: Path, max_extracted_bytes: int):
     return file_count, extracted, prefix, symlink_count
 
 
-def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
+def _extract_tar(archive: Path, staging: Path, max_extracted_bytes: int,
+                 mode: str):
     try:
-        bundle = tarfile.open(archive, "r:gz")
-    except (tarfile.TarError, OSError, EOFError):
+        bundle = tarfile.open(archive, mode)
+    except (tarfile.TarError, OSError, EOFError, ImportError):
+        # ImportError: runtime python without lzma/bz2 -- named, not a crash.
         raise OwnerLocalAppError("local-install-archive-invalid") from None
     with bundle:
         entries = []
@@ -777,11 +788,10 @@ def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
                         "local-install-archive-too-many-entries", 413
                     )
                 parts = _validate_member_path(member.name)
-                if member.islnk() or (member.linkname and not member.issym()):
-                    # Hardlinks stay rejected: they alias inodes, unlike a
-                    # validated internal symlink created after extraction.
+                if member.linkname and not (member.issym() or member.islnk()):
                     raise OwnerLocalAppError("local-install-archive-unsafe-entry")
-                if not (member.isfile() or member.isdir() or member.issym()):
+                if not (member.isfile() or member.isdir()
+                        or member.issym() or member.islnk()):
                     # Devices, fifos, sparse/pax extensions, etc.
                     raise OwnerLocalAppError("local-install-archive-unsafe-entry")
                 if parts in seen:
@@ -803,6 +813,28 @@ def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
         except (tarfile.TarError, OSError, EOFError):
             raise OwnerLocalAppError("local-install-archive-invalid") from None
 
+        # Hardlinks (Steam/Wine payloads are full of them) never alias an
+        # inode: each one is materialized as a copy of a regular file
+        # inside the same archive, counted against the extracted budget.
+        # A target outside the archive, a symlink/dir target, or a chain
+        # of hardlinks is refused by name instead of killing the install
+        # only when it is genuinely unresolvable.
+        by_parts = {parts: member for member, parts in entries}
+        hardlink_copies: dict[tuple[str, ...], object] = {}
+        for member, parts in entries:
+            if not member.islnk():
+                continue
+            target_parts = _validate_member_path(member.linkname)
+            target = by_parts.get(target_parts)
+            if target is None or not target.isfile():
+                raise OwnerLocalAppError("local-install-archive-unsafe-entry")
+            declared_total += target.size
+            if declared_total > max_extracted_bytes:
+                raise OwnerLocalAppError(
+                    "local-install-archive-too-large", 413
+                )
+            hardlink_copies[parts] = target
+
         prefix = _strip_wrapper_root(
             [(parts, member.isdir()) for member, parts in entries]
         )
@@ -812,6 +844,7 @@ def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
         file_count = 0
         links = []
         for member, parts in entries:
+            original_parts = parts
             if prefix is not None:
                 parts = parts[1:]
                 if not parts:
@@ -822,14 +855,17 @@ def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
             if member.issym():
                 links.append((parts, member.linkname))
                 continue
-            source = bundle.extractfile(member)
+            source_member = hardlink_copies.get(original_parts, member)
+            source = bundle.extractfile(source_member)
             if source is None:
                 raise OwnerLocalAppError("local-install-archive-invalid")
             try:
                 with source:
                     extracted += _write_member(
                         staging, parts, source,
-                        executable=bool(member.mode & 0o111), budget=budget,
+                        executable=bool(
+                            (member.mode | source_member.mode) & 0o111),
+                        budget=budget,
                     )
             except OwnerLocalAppError:
                 raise
@@ -844,11 +880,20 @@ def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
 def _extract_archive(archive: Path, staging: Path, max_extracted_bytes: int):
     """Detect format by magic bytes only; extensions/Content-Type lie."""
     with open(archive, "rb") as handle:
-        magic = handle.read(4)
+        magic = handle.read(6)
     if magic[:2] == b"PK" and magic[2:4] in {b"\x03\x04", b"\x05\x06"}:
         return "zip", *_extract_zip(archive, staging, max_extracted_bytes)
     if magic[:2] == b"\x1f\x8b":
-        return "tar.gz", *_extract_tar_gz(archive, staging, max_extracted_bytes)
+        return "tar.gz", *_extract_tar(
+            archive, staging, max_extracted_bytes, "r:gz")
+    if magic[:6] == b"\xfd7zXZ\x00":
+        # Wine/Proton/Steam payloads ship as .tar.xz; refusing the format
+        # made the documented owner-local path unusable for them.
+        return "tar.xz", *_extract_tar(
+            archive, staging, max_extracted_bytes, "r:xz")
+    if magic[:3] == b"BZh":
+        return "tar.bz2", *_extract_tar(
+            archive, staging, max_extracted_bytes, "r:bz2")
     raise OwnerLocalAppError("local-install-archive-unsupported", 415)
 
 
@@ -872,7 +917,7 @@ def _install_local_app_from_url(payload, *, install_root, opener=None,
                                max_download_bytes=MAX_DOWNLOAD_BYTES,
                                max_extracted_bytes=MAX_EXTRACTED_BYTES,
                                now=None) -> dict:
-    """Install an owner-supplied http/https ``.zip``/``.tar.gz`` app archive.
+    """Install an owner-supplied http/https app archive (zip/tar.gz/xz/bz2).
 
     ``payload`` mirrors the host's local-install request so the coordinator
     can forward it unchanged: ``{"source": url, "appId": optional,

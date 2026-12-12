@@ -254,8 +254,12 @@ Runner = Callable[..., subprocess.CompletedProcess]
 
 
 def _run(argv: list[str], runner: Runner | None, **kw: Any) -> subprocess.CompletedProcess:
+    # CUPS localizes lpstat/lp output; parsing it under the owner's pt-BR
+    # locale made every printer invisible ("impressora X está ociosa").
+    # Pin the C locale for the tools we parse, never for the owner session.
+    env = {**os.environ, "LC_ALL": "C", "LANG": "C"}
     return (runner or subprocess.run)(argv, capture_output=True, text=True,
-                                      timeout=10, check=False, **kw)
+                                      timeout=10, check=False, env=env, **kw)
 
 
 def printer_status(runner: Runner | None = None, which=shutil.which) -> dict[str, Any]:
@@ -269,11 +273,12 @@ def printer_status(runner: Runner | None = None, which=shutil.which) -> dict[str
         return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable",
                 "printers": [], "defaultPrinter": None, "guidance": "cupsd não respondeu."}
     if proc.returncode != 0:
-        # lpstat exits nonzero and explains on stderr when cupsd is down;
-        # ignoring that reported a dead daemon as "available, no printers".
+        # cupsd down used to fall through as available/no-printers, sending
+        # the owner hunting for a printer that was already configured.
         return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable",
                 "printers": [], "defaultPrinter": None,
-                "guidance": "cupsd não respondeu: " + (proc.stderr or "").strip()[:160]}
+                "guidance": "cupsd não respondeu.",
+                "detail": (proc.stderr or "").strip()[:200]}
     printers, default = [], None
     for line in (proc.stdout or "").splitlines():
         m = re.match(r"printer (\S+) (?:is )?(.*)", line)
@@ -440,11 +445,65 @@ def scan_document(device: Any = None, output_dir: str | Path = "/var/lib/ordax-u
     except OSError as exc:
         return {"ok": False, "reason": "scan-save-failed", "detail": str(exc)[:160]}
     return {"ok": True, "reason": None, "path": str(target), "bytes": len(data)}
+PRINT_FILE_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".md"}
+MAX_PRINT_FILE_BYTES = 512 * 1024**2
+
+
+def print_file(path: Any, printer: Any = None, copies: Any = 1,
+               roots: Any = ("/var/lib/ordax-user", "/state", "/ordax/state"),
+               runner: Runner | None = None, which=shutil.which) -> dict[str, Any]:
+    """Print an owner document/photo, not just typed text.
+
+    The file must resolve inside an owner root (symlink escape refused),
+    be a regular file of a CUPS-filterable type, and copies are bounded.
+    """
+    if printer is not None and not (isinstance(printer, str) and _PRINTER_RE.fullmatch(printer)):
+        return {"ok": False, "reason": "printer-name-invalid"}
+    if not isinstance(copies, int) or isinstance(copies, bool) or not 1 <= copies <= 99:
+        return {"ok": False, "reason": "print-copies-invalid"}
+    if not isinstance(path, str) or not path or len(path) > 1024 or "\x00" in path:
+        return {"ok": False, "reason": "print-file-invalid"}
+    try:
+        target = Path(path).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return {"ok": False, "reason": "print-file-not-found"}
+    allowed = []
+    for root in roots or ():
+        try:
+            allowed.append(Path(root).resolve())
+        except (OSError, RuntimeError):
+            continue
+    if not any(target == root or root in target.parents for root in allowed):
+        return {"ok": False, "reason": "print-file-outside-owner-roots"}
+    if not target.is_file():
+        return {"ok": False, "reason": "print-file-not-found"}
+    if target.suffix.lower() not in PRINT_FILE_EXTENSIONS:
+        return {"ok": False, "reason": "print-file-type-unsupported"}
+    try:
+        if target.stat().st_size > MAX_PRINT_FILE_BYTES:
+            return {"ok": False, "reason": "print-file-too-large"}
+    except OSError:
+        return {"ok": False, "reason": "print-file-not-found"}
+    if which("lp") is None:
+        return {"ok": False, "reason": "cups-missing"}
+    argv = ["lp"] + (["-d", printer] if printer else []) + \
+        ["-n", str(copies), "-t", target.name[:120], "--", str(target)]
+    try:
+        proc = _run(argv, runner)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"ok": False, "reason": "cups-unreachable"}
+    if proc.returncode != 0:
+        return {"ok": False, "reason": "print-failed",
+                "detail": (proc.stderr or "").strip()[:200]}
+    return {"ok": True, "reason": None, "detail": (proc.stdout or "").strip()[:200]}
 
 
 # ------------------------------------------------------------------- disk
-def _mounts(proc_mounts: str | Path = "/proc/mounts") -> dict[str, str]:
-    result = {}
+def _mounts(proc_mounts: str | Path = "/proc/mounts") -> dict[str, list[str]]:
+    # Um dispositivo pode estar montado várias vezes (bind mounts): guardar
+    # só o último escondia o mount em "/" e o plano liberava o disco de
+    # boot. Todas as montagens contam.
+    result: dict[str, list[str]] = {}
     try:
         lines = Path(proc_mounts).read_text(encoding="utf-8", errors="ignore").splitlines()
     except OSError:
@@ -452,7 +511,7 @@ def _mounts(proc_mounts: str | Path = "/proc/mounts") -> dict[str, str]:
     for line in lines:
         parts = line.split()
         if len(parts) >= 2 and parts[0].startswith("/dev/"):
-            result[parts[0][5:]] = parts[1]
+            result.setdefault(parts[0][5:], []).append(parts[1])
     return result
 
 
@@ -471,16 +530,28 @@ def disk_inventory(block_root: str | Path = "/sys/block",
         if not sectors:
             continue
         partitions = []
-        for child in sorted(os.listdir(path)):
+        try:
+            children = sorted(os.listdir(path))
+        except OSError:
+            children = []  # disco removido no meio do scan: fail-soft
+        for child in children:
             if (path / child / "partition").exists():
+                points = mounts.get(child, [])
                 partitions.append({"name": child,
                                    "sizeBytes": (_int(path / child / "size") or 0) * 512,
-                                   "mountPoint": mounts.get(child)})
-        boot = any(p["mountPoint"] in ("/", "/state", "/ordax/state") for p in partitions) \
-            or mounts.get(name) in ("/", "/state")
+                                   "mountPoint": points[0] if points else None,
+                                   "mountPoints": points})
+        whole_points = mounts.get(name, [])
+        boot = any(point in ("/", "/state", "/ordax/state")
+                   for p in partitions for point in p["mountPoints"]) \
+            or any(point in ("/", "/state", "/ordax/state")
+                   for point in whole_points)
         disks.append({
             "name": name, "device": f"/dev/{name}", "sizeBytes": sectors * 512,
             "model": _text(path / "device" / "model") or None,
+            "serial": (_text(path / "device" / "serial")
+                       or _text(path / "wwid") or None),
+            "mountPoints": whole_points,
             "removable": _int(path / "removable") == 1,
             "rotational": _int(path / "queue" / "rotational") == 1,
             "isBootDisk": boot, "partitions": partitions,
@@ -504,7 +575,9 @@ def installer_plan(device: Any, block_root: str | Path = "/sys/block",
         return {"ok": False, "reason": "device-removable-use-usb-image", "writes": False, "disk": disk}
     if disk["sizeBytes"] < MIN_INSTALL_BYTES:
         return {"ok": False, "reason": "device-too-small", "writes": False, "disk": disk}
-    mounted = [p["name"] for p in disk["partitions"] if p["mountPoint"]]
+    mounted = [p["name"] for p in disk["partitions"] if p["mountPoints"]]
+    if disk.get("mountPoints"):
+        mounted.append(disk["name"])  # filesystem no disco inteiro
     return {
         "ok": True, "reason": None, "writes": False, "disk": disk,
         "mountedPartitions": mounted,

@@ -94,6 +94,65 @@ class OwnerDevtoolsTest(unittest.TestCase):
         with self.assertRaises(devtools.OwnerDevtoolsError):
             self.call("editor.delete", path=str(self.checkout))
 
+    def test_editor_symlink_identity_and_encodings(self):
+        # Apagar link de pasta remove só o link, nunca a pasta real.
+        real = self.checkout / "real"
+        real.mkdir()
+        (real / "keep.txt").write_text("keep")
+        linkdir = self.checkout / "linkdir"
+        linkdir.symlink_to(real, target_is_directory=True)
+        self.call("editor.delete", path=str(linkdir), recursive=True)
+        self.assertFalse(linkdir.is_symlink())
+        self.assertEqual((real / "keep.txt").read_text(), "keep")
+        # Renomear link move o link; alvo fica.
+        target = self.checkout / "f.txt"
+        target.write_text("x")
+        link = self.checkout / "lf.txt"
+        link.symlink_to(target)
+        self.call("editor.rename", **{
+            "from": str(link), "to": str(self.checkout / "moved.txt")})
+        self.assertTrue(target.exists())
+        self.assertTrue((self.checkout / "moved.txt").is_symlink())
+        # Link quebrado: apaga, não ressuscita alvo no write/create.
+        broken = self.checkout / "broken"
+        broken.symlink_to(self.checkout / "nope.txt")
+        with self.assertRaises(devtools.OwnerDevtoolsError) as ctx:
+            self.call("editor.write", path=str(broken), content="hi")
+        self.assertEqual(ctx.exception.reason, "editor-symlink-broken")
+        self.assertFalse((self.checkout / "nope.txt").exists())
+        with self.assertRaises(devtools.OwnerDevtoolsError) as ctx:
+            self.call("editor.create", path=str(broken), content="hi")
+        self.assertEqual(ctx.exception.reason, "editor-path-exists")
+        self.call("editor.delete", path=str(broken))
+        self.assertFalse(broken.is_symlink())
+        # Windows-1252 e UTF-16 abrem e salvam nos mesmos bytes.
+        lat = self.checkout / "lat.txt"
+        lat.write_bytes("coração\n".encode("cp1252"))
+        read = self.call("editor.read", path=str(lat))
+        self.assertFalse(read["binary"])
+        self.assertEqual(read["encoding"], "windows-1252")
+        self.assertEqual(read["content"], "coração\n")
+        self.call("editor.write", path=str(lat), content="ação\n",
+                  encoding=read["encoding"])
+        self.assertEqual(lat.read_bytes(), "ação\n".encode("cp1252"))
+        with self.assertRaises(devtools.OwnerDevtoolsError) as ctx:
+            self.call("editor.write", path=str(lat), content="emoji \U0001f600",
+                      encoding="windows-1252")
+        self.assertEqual(ctx.exception.reason,
+                         "editor-content-not-encodable")
+        uni = self.checkout / "u.txt"
+        uni.write_bytes(b"\xff\xfe" + "ola\n".encode("utf-16-le"))
+        read = self.call("editor.read", path=str(uni))
+        self.assertEqual(read["encoding"], "utf-16le")
+        self.call("editor.write", path=str(uni), content="tchau\n",
+                  encoding=read["encoding"])
+        self.assertEqual(uni.read_bytes(),
+                         b"\xff\xfe" + "tchau\n".encode("utf-16-le"))
+        # Binário com controles continua binário.
+        blob = self.checkout / "blob.dat"
+        blob.write_bytes(bytes(range(1, 32)) + b"\xe7\xe3o")
+        self.assertTrue(self.call("editor.read", path=str(blob))["binary"])
+
     def test_editor_size_cap(self):
         big = self.checkout / "big.txt"
         big.write_bytes(b"x" * (devtools.MAX_EDITOR_BYTES + 1))
@@ -161,6 +220,14 @@ class OwnerDevtoolsTest(unittest.TestCase):
         self.call("git.stage", repo=str(repo), paths=["f.txt"])
         commit = self.call("git.commit", repo=str(repo), message="primeiro")
         self.assertTrue(commit["ok"], commit)
+        (repo / "g.txt").write_text("g\n")
+        (repo / "f.txt").write_text("dois\n")
+        only = self.call("git.diff", repo=str(repo), paths=["f.txt"])
+        self.assertIn("f.txt", only["diff"])
+        self.assertNotIn("g.txt", only["diff"], "paths[] limita o diff à seleção")
+        subprocess.run(["git", "-C", str(repo), "checkout", "--", "f.txt"],
+                       check=True, env=env)
+        (repo / "g.txt").unlink()
         log = self.call("git.log", repo=str(repo))
         self.assertEqual(log["commits"][0]["subject"], "primeiro")
         self.assertTrue(self.call("git.branch", repo=str(repo), name="feature")["ok"])
@@ -181,6 +248,61 @@ class OwnerDevtoolsTest(unittest.TestCase):
         # Repo outside roots is refused.
         with self.assertRaises(devtools.OwnerDevtoolsError):
             self.call("git.status", repo="/etc")
+
+    @unittest.skipUnless(HAS_GIT, "git não disponível")
+    def test_git_clone_failure_leaves_no_partial_and_retry_works(self):
+        repo = self.checkout / "src"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)],
+                       check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.email",
+                        "dono@ordax"], check=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.name",
+                        "Dono"], check=True)
+        (repo / "f.txt").write_text("um\n")
+        subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(repo), "commit", "-qm", "c1"],
+                       check=True)
+        dest = self.state / "clone"
+        failed = self.call(
+            "git.clone", url="https://127.0.0.1:9/x.git", dest=str(dest),
+            timeoutSeconds=5)
+        self.assertFalse(failed["ok"])
+        # No partial dest, no staging residue: retry is not bricked.
+        self.assertFalse(dest.exists())
+        self.assertFalse(list(self.state.glob(".ordax-clone-*")))
+        retried = self.call("git.clone", url=str(repo), dest=str(dest),
+                            branch="main", depth=1)
+        self.assertTrue(retried["ok"], retried)
+        self.assertTrue((dest / "f.txt").is_file())
+        self.assertNotIn(".ordax-clone-", retried["stderr"])
+        # Transport-helper URLs never reach git-remote-* in PATH.
+        for url in ("fd::17", "foo::bar", "ext::sh -c id",
+                    "ftp://example.com/x.git"):
+            with self.assertRaises(devtools.OwnerDevtoolsError) as ctx:
+                self.call("git.clone", url=url,
+                           dest=str(self.state / "nope"))
+            self.assertEqual(ctx.exception.reason, "git-clone-url-invalid")
+        with self.assertRaises(devtools.OwnerDevtoolsError):
+            self.call("git.clone", url=str(repo),
+                       dest=str(self.state / "d2"), depth=0)
+        # Dest under a regular file is named, not a raw OSError.
+        blocker = self.state / "blocker"
+        blocker.write_text("x")
+        with self.assertRaises(devtools.OwnerDevtoolsError) as ctx:
+            self.call("git.clone", url=str(repo),
+                       dest=str(blocker / "sub"))
+        self.assertEqual(ctx.exception.reason, "git-clone-dest-invalid")
+
+    def test_git_env_never_prompts_and_uses_state_home(self):
+        tools = devtools.OwnerDevtools(
+            checkout_roots=(self.checkout,), state_roots=(self.state,),
+            environ={**os.environ, "HOME": "/root"})
+        env = tools._env()
+        self.assertEqual(env["HOME"], str(self.state / "ordax" / "home"))
+        self.assertIn("BatchMode=yes", env["GIT_SSH_COMMAND"])
+        self.assertIn("accept-new", env["GIT_SSH_COMMAND"])
+        self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
 
     # -- sync -----------------------------------------------------------
 
@@ -283,6 +405,9 @@ class OwnerDevtoolsTest(unittest.TestCase):
             ("containers.images", {}, "containers-unavailable"),
             ("containers.run", {"image": "alpine"}, "containers-unavailable"),
             ("containers.stop", {"container": "x"}, "containers-unavailable"),
+            ("containers.start", {"container": "x"}, "containers-unavailable"),
+            ("containers.restart", {"container": "x"}, "containers-unavailable"),
+            ("containers.logs", {"container": "x"}, "containers-unavailable"),
             ("containers.remove", {"container": "x"}, "containers-unavailable"),
             ("vm.status", {}, "vm-unavailable"),
             ("vm.list", {}, "vm-unavailable"),
@@ -444,6 +569,30 @@ class OwnerDevtoolsTest(unittest.TestCase):
         with self.assertRaises(devtools.OwnerDevtoolsError):
             self.call("ssh.authorized-keys.add",
                       publicKey="ssh-ed25519 AAAABogusBlob dono")
+    def test_container_lifecycle_start_restart_logs(self):
+        # Fake runtime records argv; stopped container must be startable
+        # again and its logs readable without recreating it.
+        bin_dir = self.state / "bin"; bin_dir.mkdir()
+        log = self.state / "argv.log"
+        exe = bin_dir / "podman"
+        exe.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + str(log) + "\necho ok\n")
+        exe.chmod(0o755)
+        tools = devtools.OwnerDevtools(
+            checkout_roots=(self.checkout,), state_roots=(self.state,),
+            environ={"PATH": str(bin_dir)},
+            kvm_path=str(self.state / "no-kvm"),
+            local_install_root=str(self.state / "no-slots"))
+        for action, payload in (
+                ("containers.start", {"container": "web"}),
+                ("containers.restart", {"container": "web"}),
+                ("containers.logs", {"container": "web", "tail": 50})):
+            self.assertTrue(tools.dispatch(action, payload)["ok"], action)
+        self.assertEqual(log.read_text().splitlines(),
+                         ["start web", "restart web", "logs --tail 50 web"])
+        for tail in (0, 2001, "50", True):
+            with self.assertRaises(devtools.OwnerDevtoolsError):
+                tools.dispatch("containers.logs",
+                               {"container": "web", "tail": tail})
 
     def test_unknown_action_and_bad_payload(self):
         with self.assertRaises(devtools.OwnerDevtoolsError):

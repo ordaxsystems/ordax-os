@@ -64,17 +64,23 @@ function operationAllowed(entry, operation) {
 export function normalizeOwnerLocalInstallPort(port) {
   if (port === null || port === undefined) return null;
   if (typeof port === "function") {
-    return Object.freeze({ install: port, uninstall: null });
+    return Object.freeze({ install: port, uninstall: null, eraseData: null });
   }
   if (typeof port?.install === "function") {
     if (port.uninstall !== undefined && port.uninstall !== null
         && typeof port.uninstall !== "function") {
       throw new TypeError("Owner local uninstall port must be a function");
     }
+    if (port.eraseData !== undefined && port.eraseData !== null
+        && typeof port.eraseData !== "function") {
+      throw new TypeError("Owner erase app data port must be a function");
+    }
     return Object.freeze({
       install: (request) => port.install(request),
       uninstall: typeof port.uninstall === "function"
         ? (request) => port.uninstall(request) : null,
+      eraseData: typeof port.eraseData === "function"
+        ? (request) => port.eraseData(request) : null,
     });
   }
   throw new TypeError("Owner local install port must be a function or { install() }");
@@ -92,6 +98,11 @@ export function ownerLocalStoreActionAvailable(entry, operation, ownerLocal) {
   if (operation === "remove") {
     return typeof ownerLocal.uninstall === "function"
       && entry.installedVersion !== null;
+  }
+  if (operation === "erase-data") {
+    // Uninstall keeps the separate App Data partition, so erasing must
+    // stay reachable after removal too, not only while installed.
+    return typeof ownerLocal.eraseData === "function";
   }
   return false;
 }
@@ -309,7 +320,7 @@ function appendCard(documentObject, grid, entry, lifecycleRequests, pendingReque
   grid.append(card);
 }
 
-function appendDetail(documentObject, target, entry, lifecycleRequests, pendingRequest, removalConfirmationAppId, t, requestIdentityReady, activation, ownerLocal = null, localPending = null, pinnedApps = null) {
+function appendDetail(documentObject, target, entry, lifecycleRequests, pendingRequest, removalConfirmationAppId, eraseConfirmationAppId, t, requestIdentityReady, activation, ownerLocal = null, localPending = null, pinnedApps = null) {
   const back = makeButton(documentObject, "ordax-store-back", t("store.details.back"), "storeBack", "true");
   const panel = node(documentObject, "section", "ordax-store-detail");
   panel.dataset.storeDetailAppId = entry.appId;
@@ -341,7 +352,11 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
     confirmation.setAttribute("aria-label", t("store.remove.confirmTitle", { app: entry.title }));
     confirmation.append(
       node(documentObject, "strong", "", t("store.remove.confirmTitle", { app: entry.title })),
-      node(documentObject, "p", "", t("store.remove.confirmDescription")),
+      // Owner-local removal deletes the app directory itself, including
+      // data stored inside it; only verified removal keeps data separate.
+      node(documentObject, "p", "", t(ownerRemove
+        ? "store.remove.confirmDescriptionOwnerLocal"
+        : "store.remove.confirmDescription")),
     );
     const controls = node(documentObject, "div", "ordax-store-actions");
     const confirmButton = makeButton(
@@ -398,6 +413,38 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
       presentation.append(list);
     }
   }
+  if (ownerLocalStoreActionAvailable(entry, "erase-data", ownerLocal)) {
+    const eraseActions = node(documentObject, "div", "ordax-store-actions");
+    const eraseButton = makeButton(
+      documentObject, "ordax-store-action ordax-store-action-secondary",
+      t("store.eraseData.action"), "storeEraseData", entry.appId,
+    );
+    eraseButton.disabled = pendingRequest !== null || localPending;
+    eraseActions.append(eraseButton);
+    state.append(eraseActions);
+    if (eraseConfirmationAppId === entry.appId) {
+      const confirmation = node(documentObject, "section", "ordax-store-removal-confirmation");
+      confirmation.setAttribute("role", "group");
+      confirmation.setAttribute("aria-label", t("store.eraseData.confirmTitle", { app: entry.title }));
+      confirmation.append(
+        node(documentObject, "strong", "", t("store.eraseData.confirmTitle", { app: entry.title })),
+        node(documentObject, "p", "", t("store.eraseData.confirmDescription")),
+      );
+      const controls = node(documentObject, "div", "ordax-store-actions");
+      const confirmButton = makeButton(
+        documentObject, "ordax-store-action ordax-store-action-danger",
+        t("store.eraseData.confirmAction"), "storeConfirmEraseData", entry.appId,
+      );
+      confirmButton.disabled = pendingRequest !== null || localPending;
+      const cancelButton = makeButton(
+        documentObject, "ordax-store-action ordax-store-action-secondary",
+        t("store.remove.cancel"), "storeCancelEraseData", "true",
+      );
+      controls.append(confirmButton, cancelButton);
+      confirmation.append(controls);
+      state.append(confirmation);
+    }
+  }
 
   const technical = node(documentObject, "section", "ordax-store-detail-technical");
   technical.append(node(documentObject, "h4", "", t("store.details.technical")));
@@ -408,13 +455,13 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
     ["store.details.artifact", entry.availableVersion === null && entry.installedVersion === null ? t("store.details.notApplicable") : t(entry.artifactIdentityVerified ? "store.details.verified" : "store.details.notVerified") + (entry.artifactIdentityVerified ? "" : " (verified: false)")],
     ["store.details.provenance", entry.availableVersion === null && entry.installedVersion === null ? t("store.details.notApplicable") : t(entry.provenanceVerified ? "store.details.verified" : "store.details.notVerified") + (entry.provenanceVerified ? "" : " (verified: false)")],
   ];
-  const list = node(documentObject, "dl", "ordax-store-detail-facts");
+  const facts = node(documentObject, "dl", "ordax-store-detail-facts");
   for (const [key, value] of rows) {
     const fact = node(documentObject, "div", "ordax-store-detail-fact");
     fact.append(node(documentObject, "dt", "", t(key)), node(documentObject, "dd", "", value));
-    list.append(fact);
+    facts.append(fact);
   }
-  technical.append(list);
+  technical.append(facts);
   if (entry.permissions === null || entry.permissions === undefined) {
     const permissions = node(documentObject, "p", "ordax-store-detail-note", t("store.details.permissionNote"));
     technical.append(permissions);
@@ -492,6 +539,7 @@ export function mountStoreOverviewControls(
   let paintedPlace = null;
   let savedListScroll = null;
   let removalConfirmationAppId = null;
+  let eraseConfirmationAppId = null;
   const requestSessionId = createStoreRequestSessionId();
   const updateAll = lifecycleRequests === null || requestSessionId === null ? null
     : createStoreUpdateRequestBatch({
@@ -605,13 +653,15 @@ export function mountStoreOverviewControls(
 
   const runOwnerLocal = (operation, request, subject, key = subject) => {
     if (ownerLocal === null || localPending.has(key)) return;
-    const action = operation === "remove" ? ownerLocal.uninstall : ownerLocal.install;
+    const action = operation === "remove" ? ownerLocal.uninstall
+      : operation === "erase-data" ? ownerLocal.eraseData : ownerLocal.install;
     if (typeof action !== "function") return;
     localPending.set(key, operation);
     localStatuses.set(key, Object.freeze({
       state: "pending",
-      text: t(operation === "remove"
-        ? "store.ownerLocal.removing" : "store.ownerLocal.installing", { app: subject }),
+      text: t(operation === "remove" ? "store.ownerLocal.removing"
+        : operation === "erase-data" ? "store.ownerLocal.erasingData"
+        : "store.ownerLocal.installing", { app: subject }),
     }));
     render();
     void Promise.resolve()
@@ -619,8 +669,9 @@ export function mountStoreOverviewControls(
       .then(() => {
         localStatuses.set(key, Object.freeze({
           state: "done",
-          text: t(operation === "remove"
-            ? "store.ownerLocal.removed" : "store.ownerLocal.installed", { app: subject }),
+          text: t(operation === "remove" ? "store.ownerLocal.removed"
+            : operation === "erase-data" ? "store.ownerLocal.dataErased"
+            : "store.ownerLocal.installed", { app: subject }),
         }));
       })
       .catch((error) => {
@@ -628,8 +679,9 @@ export function mountStoreOverviewControls(
           ? error.message.slice(0, 200) : t("store.ownerLocal.unknownError");
         localStatuses.set(key, Object.freeze({
           state: "failed",
-          text: t(operation === "remove"
-            ? "store.ownerLocal.removeFailed" : "store.ownerLocal.installFailed",
+          text: t(operation === "remove" ? "store.ownerLocal.removeFailed"
+            : operation === "erase-data" ? "store.ownerLocal.eraseDataFailed"
+            : "store.ownerLocal.installFailed",
             { app: subject, reason }),
         }));
       })
@@ -816,7 +868,7 @@ export function mountStoreOverviewControls(
       if (selectedEntry) {
         appendDetail(documentObject, main, selectedEntry, lifecycleRequests,
           requestForEntry(selectedEntry),
-          removalConfirmationAppId, t, requestSessionId !== null, activation, ownerLocal, localPending, pinnedApps);
+          removalConfirmationAppId, eraseConfirmationAppId, t, requestSessionId !== null, activation, ownerLocal, localPending, pinnedApps);
       } else {
         selectedAppId = null;
         const search = node(documentObject, "div", "ordax-store-search");
@@ -1022,9 +1074,41 @@ export function mountStoreOverviewControls(
       });
       return;
     }
+    const eraseButton = event.target.closest?.("[data-store-erase-data]");
+    if (eraseButton && mountedSlot.contains(eraseButton)) {
+      const entry = snapshot.state === "ready"
+        ? snapshot.entries.find((candidate) => candidate.appId === eraseButton.dataset.storeEraseData)
+        : null;
+      if (!entry || !ownerLocalStoreActionAvailable(entry, "erase-data", ownerLocal)) return;
+      eraseConfirmationAppId = entry.appId;
+      removalConfirmationAppId = null;
+      eraseConfirmationAppId = null;
+      render();
+      mountedSlot?.querySelector("[data-store-cancel-erase-data]")?.focus?.();
+      return;
+    }
+    const cancelEraseButton = event.target.closest?.("[data-store-cancel-erase-data]");
+    if (cancelEraseButton && mountedSlot.contains(cancelEraseButton)) {
+      eraseConfirmationAppId = null;
+      render();
+      mountedSlot?.querySelector("[data-store-erase-data]")?.focus?.();
+      return;
+    }
+    const confirmEraseButton = event.target.closest?.("[data-store-confirm-erase-data]");
+    if (confirmEraseButton && mountedSlot.contains(confirmEraseButton)) {
+      const entry = snapshot.state === "ready"
+        ? snapshot.entries.find((candidate) => candidate.appId === confirmEraseButton.dataset.storeConfirmEraseData)
+        : null;
+      if (!entry || eraseConfirmationAppId !== entry.appId
+          || !ownerLocalStoreActionAvailable(entry, "erase-data", ownerLocal)) return;
+      eraseConfirmationAppId = null;
+      runOwnerLocal("erase-data", { appId: entry.appId }, entry.title);
+      return;
+    }
     const cancelButton = event.target.closest?.("[data-store-cancel-remove]");
     if (cancelButton && mountedSlot.contains(cancelButton)) {
       removalConfirmationAppId = null;
+      eraseConfirmationAppId = null;
       render();
       mountedSlot?.querySelector('[data-store-operation="remove"]')?.focus?.();
       return;
@@ -1050,6 +1134,7 @@ export function mountStoreOverviewControls(
       activeView = viewButton.dataset.storeView;
       selectedAppId = null;
       removalConfirmationAppId = null;
+      eraseConfirmationAppId = null;
       render();
       mountedSlot?.querySelector('[data-store-view="' + activeView + '"]')?.focus?.();
       if (activeView === "models" && modelReadState === "idle") {
@@ -1063,6 +1148,7 @@ export function mountStoreOverviewControls(
       if (!snapshot.entries.some((entry) => entry.appId === appId)) return;
       selectedAppId = appId;
       removalConfirmationAppId = null;
+      eraseConfirmationAppId = null;
       render();
       mountedSlot?.querySelector("[data-store-back]")?.focus?.({ preventScroll: true });
       return;
@@ -1072,6 +1158,7 @@ export function mountStoreOverviewControls(
       const previousAppId = selectedAppId;
       selectedAppId = null;
       removalConfirmationAppId = null;
+      eraseConfirmationAppId = null;
       render();
       focusStoreCatalogReturn(previousAppId);
       return;
@@ -1255,6 +1342,7 @@ export function mountStoreOverviewControls(
     if (event.key !== "Escape" || !mountedSlot?.contains(event.target)) return;
     if (removalConfirmationAppId !== null) {
       removalConfirmationAppId = null;
+      eraseConfirmationAppId = null;
       render();
       mountedSlot?.querySelector('[data-store-operation="remove"]')?.focus?.();
       event.preventDefault();

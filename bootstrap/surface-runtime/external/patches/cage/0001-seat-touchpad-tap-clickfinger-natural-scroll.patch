@@ -1,0 +1,93 @@
+From: OrdaX <ordax@local>
+Subject: [PATCH] seat: tap-to-click, clickfinger and natural scroll on touchpads
+
+libinput defaults leave tap-to-click off and cage exposes no input
+configuration, so a notebook touchpad could move the pointer but
+never click by tapping. Configure libinput touchpads at hotplug:
+tap-to-click (LRM map), clickfinger and natural scroll, with
+ORDAX_TOUCHPAD_TAP=0 / ORDAX_TOUCHPAD_NATURAL_SCROLL=0 opt-outs.
+Mice keep libinput defaults.
+
+--- a/meson.build
++++ b/meson.build
+@@ -40,6 +40,7 @@
+ wlroots        = dependency('wlroots-0.20', fallback: ['wlroots', 'wlroots'])
+ wayland_server = dependency('wayland-server')
+ xkbcommon      = dependency('xkbcommon')
++libinput       = dependency('libinput')
+ math           = cc.find_library('m')
+ 
+ have_xwayland = wlroots.get_variable(pkgconfig: 'have_xwayland', internal: 'have_xwayland') == 'true'
+@@ -113,6 +114,7 @@
+     wayland_server,
+     wlroots,
+     xkbcommon,
++    libinput,
+     math,
+   ],
+   install: true,
+--- a/seat.c
++++ b/seat.c
+@@ -14,8 +14,10 @@
+ #include <linux/input-event-codes.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <libinput.h>
+ #include <wayland-server-core.h>
+ #include <wlr/backend.h>
++#include <wlr/backend/libinput.h>
+ #include <wlr/backend/multi.h>
+ #include <wlr/backend/session.h>
+ #include <wlr/types/wlr_cursor.h>
+@@ -203,6 +205,43 @@
+ 	update_capabilities(seat);
+ }
+ 
++/* OrdaX: libinput defaults leave tap-to-click off and cage exposes no
++ * input configuration, so a notebook touchpad could move the pointer
++ * but never click by tapping. Configure every libinput pointer at
++ * hotplug time: tap-to-click + clickfinger + natural scroll on
++ * touchpads (tap finger count > 0), untouched mouse defaults.
++ * ORDAX_TOUCHPAD_TAP=0 / ORDAX_TOUCHPAD_NATURAL_SCROLL=0 opt out. */
++static bool
++env_enabled(const char *name)
++{
++	const char *value = getenv(name);
++	return !value || strcmp(value, "0") != 0;
++}
++
++static void
++configure_libinput_pointer(struct wlr_input_device *device)
++{
++	struct libinput_device *handle = wlr_libinput_get_device_handle(device);
++	if (!handle || libinput_device_config_tap_get_finger_count(handle) == 0) {
++		return;
++	}
++	if (env_enabled("ORDAX_TOUCHPAD_TAP")) {
++		libinput_device_config_tap_set_enabled(handle,
++			LIBINPUT_CONFIG_TAP_ENABLED);
++		libinput_device_config_tap_set_button_map(handle,
++			LIBINPUT_CONFIG_TAP_MAP_LRM);
++	}
++	if (libinput_device_config_click_get_methods(handle) &
++			LIBINPUT_CONFIG_CLICK_METHOD_CLICKFINGER) {
++		libinput_device_config_click_set_method(handle,
++			LIBINPUT_CONFIG_CLICK_METHOD_CLICKFINGER);
++	}
++	if (env_enabled("ORDAX_TOUCHPAD_NATURAL_SCROLL") &&
++			libinput_device_config_scroll_has_natural_scroll(handle)) {
++		libinput_device_config_scroll_set_natural_scroll_enabled(handle, 1);
++	}
++}
++
+ static void
+ handle_new_pointer(struct cg_seat *seat, struct wlr_pointer *wlr_pointer)
+ {
+@@ -214,6 +253,7 @@
+ 
+ 	pointer->seat = seat;
+ 	pointer->pointer = wlr_pointer;
++	configure_libinput_pointer(&wlr_pointer->base);
+ 	wlr_cursor_attach_input_device(seat->cursor, &wlr_pointer->base);
+ 
+ 	wl_list_insert(&seat->pointers, &pointer->link);

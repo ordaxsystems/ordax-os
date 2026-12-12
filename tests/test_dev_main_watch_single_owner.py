@@ -165,6 +165,51 @@ class DevMainWatchSingleOwnerTest(unittest.TestCase):
 
             self.assertFalse(lock_dir.exists())
 
+    def test_failing_pull_backs_off_and_manual_request_breaks_wait(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env, state, run_dir, _marker = self._watch_fixture(root)
+            calls = root / "pull-calls"
+            pull = Path(env["ORDAX_BIN_DIR"]) / "ordax-pull"
+            pull.write_text(
+                f'#!/bin/sh\necho x >> "{calls}"\nexit 1\n', encoding="utf-8"
+            )
+            pull.chmod(0o755)
+            (state / "native-state").mkdir()
+            (state / "native-state/first-run.json").write_text(
+                '{"completed":true}\n', encoding="utf-8"
+            )
+            process = subprocess.Popen(
+                ["/bin/sh", str(MAIN_WATCH)],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+            try:
+                self._wait_for_log(
+                    state / "main-watch.log", "checagem da main indisponivel", process
+                )
+                # Past the 5s interval but inside the 15s first backoff:
+                # no second ls-remote hammering while failing.
+                time.sleep(6)
+                self.assertEqual(len(calls.read_text().splitlines()), 1)
+                # Owner pressing "check now" breaks the backoff at once
+                # and the request is consumed by this watcher.
+                (run_dir / "manual-check-request").write_text(
+                    "check-main\n", encoding="utf-8"
+                )
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    if len(calls.read_text().splitlines()) >= 2:
+                        break
+                    time.sleep(0.05)
+                self.assertEqual(len(calls.read_text().splitlines()), 2)
+                self.assertFalse((run_dir / "manual-check-request").exists())
+            finally:
+                process.terminate()
+                process.wait(timeout=3)
+
 
 if __name__ == "__main__":
     unittest.main()

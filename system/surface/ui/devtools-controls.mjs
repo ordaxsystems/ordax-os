@@ -20,19 +20,20 @@
 // { ok: false, reason, detail } aparece como erro com o corpo visível):
 //   git.*        todo payload leva { repo } (caminho do repositório)
 //   git.status   { repo }                 -> { branch, entries: [{ status: "XY", path }] }
-//   git.diff     { repo, path?, staged? } -> { diff }
+//   git.diff     { repo, paths?, staged? } -> { diff } (path singular legado)
 //   git.log      { repo }                 -> { commits: [{ shortHash, subject, ... }] }
 //   git.stage    { repo, paths: [...] }
 //   git.commit   { repo, message }
 //   git.branch   { repo } (listar) | { repo, name } (criar)
-//   git.pull     { repo }   git.push { repo }
+//   git.switch   { repo, name } (trocar para branch existente)
+//   git.fetch    { repo }   git.pull { repo }   git.push { repo }
 //   editor.tree  { path }                 -> { entries|files: [{ path|name,
 //                                              type|kind? ("directory"|"file") } | "path"] }
 //   editor.read  { path }                 -> { content|text } ou texto puro
 //   editor.write { path, content }
 //   containers.status {}  containers.list {}
 //        list -> { containers|items: [{ id?, name?, image?, status|state? }] }
-//   containers.run  { image, name? }      containers.stop { container }
+//   containers.run  { image, name? }      containers.stop/start/restart/logs { container }
 //   vm.status {}  vm.list {}
 //        list -> { vms|items: [{ id?, name?, status|state? }] }
 //   vm.start { name }  vm.stop { name }
@@ -438,6 +439,9 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
           },
         });
       }),
+      makeButton("devtools.git.fetch", "git.fetch", () => {
+        gitAction("git.fetch", gitPayload(), { then: gitRefresh() });
+      }),
       makeButton("devtools.git.pull", "git.pull", () => {
         gitAction("git.pull", gitPayload(), { then: gitRefresh() });
       }),
@@ -487,6 +491,11 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
           },
         });
       }),
+      makeButton("devtools.git.switch", "git.switch", () => {
+        const name = String(branchField.input.value ?? "").trim();
+        if (!name) return refuse("devtools.git.emptyBranch");
+        return gitAction("git.switch", gitPayload({ name }), { then: gitRefresh() });
+      }),
     ),
     makeOutput("git"),
   );
@@ -531,6 +540,10 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
     discardArmedFor = null;
     editorText.dataset.dirty = String(editorDirty());
   });
+  // Encoding do arquivo aberto: salvar devolve o mesmo encoding ao
+  // host, senão um arquivo Windows-1252/UTF-16 seria convertido em
+  // UTF-8 em silêncio no primeiro save.
+  let editorEncodingFor = null;
   const openEditorFile = (path) => {
     if (!confirmDiscard(path)) return false;
     return perform("editor", "editor.read", { path }, {
@@ -551,6 +564,8 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
       openedLineEnding = content.includes("\r\n") ? "\r\n" : "\n";
       discardArmedFor = null;
       editorText.dataset.dirty = "false";
+      editorEncodingFor = typeof result.encoding === "string"
+        ? { path, encoding: result.encoding } : null;
       return translate("devtools.editor.openedFile", { path, count: content.length });
     },
     });
@@ -636,6 +651,8 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
           // salvar com outro caminho é "salvar como", sem revisão.
           ...(sameFile && openedRevision
             ? { expectedRevision: openedRevision } : {}),
+          ...(editorEncodingFor?.path === path
+            ? { encoding: editorEncodingFor.encoding } : {}),
         }, {
           successId: "devtools.editor.saved",
           onResult: (result) => {
@@ -687,9 +704,10 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
       for (const { labelId, action, payload } of itemActions(item, name)) {
         row.append(makeButton(labelId, action, () => {
           void perform("containers-vm", action, payload, {
-            then: action.startsWith("vm.")
-              ? { action: "vm.list", payload: {}, onResult: renderVmList }
-              : { action: "containers.list", payload: {}, onResult: renderContainerList },
+            then: action.endsWith(".logs") ? undefined
+              : action.startsWith("vm.")
+                ? { action: "vm.list", payload: {}, onResult: renderVmList }
+                : { action: "containers.list", payload: {}, onResult: renderContainerList },
           });
         }));
       }
@@ -710,6 +728,13 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
         action: "containers.stop",
         payload: { container: (typeof item === "object" && item !== null && item.id) || name },
       }];
+      const container = (typeof item === "object" && item !== null && item.id) || name;
+      return [
+        { labelId: "devtools.containers.start", action: "containers.start", payload: { container } },
+        { labelId: "devtools.containers.stop", action: "containers.stop", payload: { container } },
+        { labelId: "devtools.containers.restart", action: "containers.restart", payload: { container } },
+        { labelId: "devtools.containers.logs", action: "containers.logs", payload: { container } },
+      ];
     },
   );
   const renderVmList = (result) => renderItemList(

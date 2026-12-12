@@ -19,7 +19,13 @@ without barriers -- and without any risk to owner data:
   Symlinked cache dirs are skipped, symlink entries are unlinked
   without following them, and the cache directories themselves stay.
 - Cleanup is bounded by ``max_bytes`` and ``max_files`` (oldest files
-  first) and returns a receipt: bytes actually freed (hardlinked files
+  first), but one file may cross the byte budget per run: a single cache
+  file larger than ``max_bytes`` must still be deletable, otherwise it
+  could never be cleaned no matter how often the owner clicks.  Every
+  run therefore makes progress, overshooting by at most one file.
+  Area lists are capped for payload size by aggregating the smallest
+  areas into one ``other-areas`` entry -- totals stay exact and the
+  biggest area is never the one dropped.  Returns a receipt: bytes actually freed (hardlinked files
   count 0 -- unlinking one link frees nothing), files/dirs removed,
   per-cache breakdown, skips and errors.  ``dry_run=True`` reports what
   would be freed and deletes nothing.
@@ -184,11 +190,13 @@ def disk_usage(state_root: Any = DEFAULT_STATE_ROOT,
     except OSError:
         filesystem = None
     budget = [max_entries]
-    areas: list[dict[str, Any]] = []
+    top_areas: list[dict[str, Any]] = []
+    child_areas: list[dict[str, Any]] = []
     total_bytes = 0
     truncated = False
 
-    def add_area(rel: str, path: Path, counts_toward_total: bool) -> None:
+    def add_area(rel: str, path: Path, counts_toward_total: bool,
+                 bucket: list[dict[str, Any]]) -> None:
         nonlocal total_bytes, truncated
         try:
             st = path.lstat()
@@ -207,7 +215,7 @@ def disk_usage(state_root: Any = DEFAULT_STATE_ROOT,
         if counts_toward_total:
             total_bytes += size["bytes"]
         kind = _kind(rel)
-        areas.append({
+        bucket.append({
             "name": rel, "path": rel, "kind": kind,
             "cleanable": kind == "cache",
             "bytes": size["bytes"], "files": size["files"],
@@ -217,31 +225,54 @@ def disk_usage(state_root: Any = DEFAULT_STATE_ROOT,
 
     try:
         with os.scandir(root) as it:
-            top = sorted(it, key=lambda e: e.name)[:_MAX_AREAS]
+            top = sorted(it, key=lambda e: e.name)
     except OSError:
         return {"schema": SCHEMA, "ok": False, "reason": "state-root-unreadable",
                 "areas": [], "totalBytes": 0}
     for entry in top:
-        add_area(entry.name, Path(entry.path), counts_toward_total=True)
+        add_area(entry.name, Path(entry.path), counts_toward_total=True,
+                 bucket=top_areas)
         if entry.name == "ordax" and entry.is_dir(follow_symlinks=False):
             try:
                 with os.scandir(entry.path) as it:
-                    children = sorted(it, key=lambda e: e.name)[:_MAX_AREAS]
+                    children = sorted(it, key=lambda e: e.name)
             except OSError:
                 children = []
             for child in children:
                 add_area(f"ordax/{child.name}", Path(child.path),
-                         counts_toward_total=False)
+                         counts_toward_total=False, bucket=child_areas)
+
+    def cap_areas(bucket: list[dict[str, Any]], aggregate_name: str) -> list[dict[str, Any]]:
+        bucket.sort(key=lambda a: a["bytes"], reverse=True)
+        if len(bucket) <= _MAX_AREAS:
+            return bucket
+        kept, rest = bucket[:_MAX_AREAS - 1], bucket[_MAX_AREAS - 1:]
+        kept.append({
+            "name": aggregate_name, "path": aggregate_name, "kind": "other",
+            "cleanable": False,
+            "bytes": sum(a["bytes"] for a in rest),
+            "files": sum(a["files"] for a in rest),
+            "dirs": sum(a["dirs"] for a in rest),
+            "symlinks": sum(a["symlinks"] for a in rest),
+            "truncated": any(a["truncated"] for a in rest),
+            "aggregatedAreas": len(rest),
+        })
+        return kept
+
+    areas = cap_areas(top_areas, "other-areas") + cap_areas(child_areas, "ordax/other-areas")
     areas.sort(key=lambda a: a["bytes"], reverse=True)
     caches = _cache_dirs(root)
     cache_budget = [max_entries]
-    cache_bytes = sum(_scan(root / rel, cache_budget)["bytes"] for rel in caches)
+    cache_scans = [_scan(root / rel, cache_budget) for rel in caches]
+    cache_bytes = sum(scan["bytes"] for scan in cache_scans)
+    cache_truncated = any(scan["truncated"] for scan in cache_scans)
     return {
         "schema": SCHEMA, "ok": True, "reason": None,
         "stateRoot": str(root), "filesystem": filesystem,
         "areas": areas, "totalBytes": total_bytes, "truncated": truncated,
         "cache": {"dirs": caches, "bytes": cache_bytes,
-                  "cleanableBytes": cache_bytes},
+                  "cleanableBytes": cache_bytes,
+                  "truncated": cache_truncated},
     }
 
 
@@ -348,13 +379,23 @@ def clean_caches(state_root: Any = DEFAULT_STATE_ROOT, *,
         receipt["bounded"] = True
     tagged.sort(key=lambda item: item[0])  # oldest first
 
+    budget_crossed = False
     for _mtime, rel, path, freed, _is_link in tagged:
-        if receipt["filesRemoved"] >= max_files or \
-                receipt["bytesWouldFree"] + freed > max_bytes:
+        crosses = receipt["bytesWouldFree"] + freed > max_bytes
+        # Only a file that alone exceeds the whole budget may cross it;
+        # ordinary files keep the strict bound.
+        may_cross = freed > max_bytes and not budget_crossed
+        if receipt["filesRemoved"] >= max_files or (crosses and not may_cross):
             receipt["bounded"] = True
             receipt["skipped"] += 1
             per_cache[rel]["skipped"] += 1
             continue
+        if crosses and may_cross:
+            # One oversized file may cross the byte budget per run, so a cache file
+            # larger than max_bytes is deletable instead of stuck forever;
+            # everything after it is bounded as before.
+            budget_crossed = True
+            receipt["bounded"] = True
         if not dry_run:
             try:
                 # Re-check at delete time: still inside its cache dir and

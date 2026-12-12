@@ -15,6 +15,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import stat
 
 APP_DATA_PARTITION_SCHEMA = "ordax.native-app-data-partition/2"
@@ -995,3 +996,102 @@ def delete_app_data(
         _write_manifest(manifest, root)
         _cleanup_unreferenced_blobs(manifest, root)
         return {"revision": manifest["revision"], "deleted": True}
+
+
+def erase_app_data_partition(identity: object, root: str = DEFAULT_APP_DATA_ROOT) -> dict:
+    """Erase one app's whole data partition at the owner's request.
+
+    Verified uninstall deliberately keeps App Data (``appDataTouched:
+    False``), so without this the partition outlived the app forever:
+    orphaned quota on disk, no erase path anywhere, and a later reinstall
+    silently resurrected the old data. Erasing is explicit and separate
+    from uninstall. Absent partition is an idempotent no-op; a symlinked
+    or non-private partition is refused, never followed.
+    """
+    bound = _identity(identity)
+    paths = _existing_partition_paths(root, bound)
+    if paths is None:
+        return {"erased": False, "appId": bound["appId"]}
+    partition, _manifest, lock_path, _blobs = paths
+    if not os.path.lexists(lock_path):
+        raise ValueError("App Data partition lock is missing")
+    _validate_private_regular(lock_path, "App Data partition lock")
+    flags = os.O_RDWR | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(lock_path, flags)
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode) or stat.S_IMODE(metadata.st_mode) & 0o077:
+            raise ValueError("App Data partition lock is unsafe")
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        # Move aside under the lock first: writers holding the old lock
+        # inode finish against the renamed tree, and a crash mid-erase
+        # leaves a clearly-named residue instead of a half partition that
+        # reads as corrupt genesis.
+        trash = os.path.join(
+            root, f".{_partition_digest(bound)}.erasing.{os.getpid()}.{secrets.token_hex(4)}"
+        )
+        os.replace(partition, trash)
+        directory = os.open(
+            root,
+            os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
+        )
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+    shutil.rmtree(trash)
+    return {"erased": True, "appId": bound["appId"]}
+
+
+def erase_app_data_for_app(app_id: object, root: str = DEFAULT_APP_DATA_ROOT) -> dict:
+    """Erase every App Data partition belonging to one app, by appId only.
+
+    The Store UI knows the catalog appId, never the publisher identity
+    (that binding is host authority, not presentation data). Each
+    partition manifest carries its identity, so the host resolves the
+    partition(s) itself: scan digest-named private partitions, read the
+    manifest identity, verify the directory name is that identity's
+    digest, and erase only exact appId matches. An unreadable or
+    mismatched manifest fails named instead of being silently skipped,
+    because it might be the very partition the owner asked to erase.
+    No partition is an idempotent no-op (already erased / never had data).
+    """
+    if not isinstance(app_id, str) or not _APP_ID_RE.fullmatch(app_id):
+        raise ValueError("App Data app id is invalid")
+    _validate_absolute_root(root)
+    if not _validate_private_directory(root, "App Data root"):
+        return {"erased": False, "appId": app_id, "partitionsErased": 0}
+    matches = []
+    for name in sorted(os.listdir(root)):
+        if not _DIGEST_RE.fullmatch(name):
+            continue
+        partition = os.path.join(root, name)
+        if not _validate_private_directory(partition, "App Data partition directory"):
+            continue
+        manifest_path = os.path.join(partition, "manifest.json")
+        if not os.path.lexists(manifest_path):
+            raise ValueError("App Data manifest is missing from existing partition")
+        payload = _read_regular_file(
+            manifest_path, "App Data manifest", MAX_APP_DATA_MANIFEST_BYTES)
+        try:
+            parsed = json.loads(payload.decode("utf-8", errors="strict"))
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("App Data manifest is corrupt") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("App Data manifest shape is invalid")
+        identity = _identity(parsed.get("identity"))
+        if _partition_digest(identity) != name:
+            raise ValueError("App Data partition identity binding mismatch")
+        if identity["appId"] == app_id:
+            matches.append(identity)
+    erased = 0
+    for identity in matches:
+        if erase_app_data_partition(identity, root)["erased"]:
+            erased += 1
+    return {"erased": erased > 0, "appId": app_id, "partitionsErased": erased}

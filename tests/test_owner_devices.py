@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "system/surface/runtime"))
 from owner_devices import (brightness_status, disk_inventory, installer_plan,
-                           power_detail, print_text, printer_add, printer_cancel,
+                           power_detail, print_file, print_text, printer_add, printer_cancel,
                            printer_discover, printer_jobs, printer_status,
                            scan_document, scanner_status, set_brightness,
                            thermal_status)
@@ -102,6 +102,34 @@ class Printer(unittest.TestCase):
         self.assertTrue(print_text("ola", "HP_Laser", runner=runner, which=lambda _: "/usr/bin/lp")["ok"])
         self.assertEqual(print_text("x", "bad;rm", which=lambda _: "/usr/bin/lp")["reason"],
                          "printer-name-invalid")
+    def test_cupsd_down_is_not_no_printers_and_locale_pinned(self):
+        seen = {}
+        def down(argv, **kw):
+            seen.update(kw)
+            return subprocess.CompletedProcess(argv, 1, "", "lpstat: Unable to connect to server")
+        d = printer_status(runner=down, which=lambda _: "/usr/bin/lpstat")
+        self.assertFalse(d["available"]); self.assertEqual(d["reason"], "cups-unreachable")
+        self.assertEqual(seen["env"]["LC_ALL"], "C")
+    def test_print_file_confined_copies_and_type(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t); doc = root / "boleto.pdf"; doc.write_bytes(b"%PDF-1.4")
+            calls = []
+            def runner(argv, **kw):
+                calls.append(argv)
+                return subprocess.CompletedProcess(argv, 0, "request id is HP-2\n", "")
+            ok = print_file(str(doc), "HP", 2, roots=(root,), runner=runner, which=lambda _: "/usr/bin/lp")
+            self.assertTrue(ok["ok"])
+            self.assertEqual(calls[0][:5], ["lp", "-d", "HP", "-n", "2"])
+            self.assertEqual(print_file("/etc/passwd", roots=(root,), which=lambda _: "/usr/bin/lp")["reason"],
+                             "print-file-outside-owner-roots")
+            exe = root / "x.exe"; exe.write_bytes(b"MZ")
+            self.assertEqual(print_file(str(exe), roots=(root,), which=lambda _: "/usr/bin/lp")["reason"],
+                             "print-file-type-unsupported")
+            self.assertEqual(print_file(str(doc), copies=0, roots=(root,), which=lambda _: "/usr/bin/lp")["reason"],
+                             "print-copies-invalid")
+            link = root / "link.pdf"; link.symlink_to("/etc/passwd")
+            self.assertEqual(print_file(str(link), roots=(root,), which=lambda _: "/usr/bin/lp")["reason"],
+                             "print-file-outside-owner-roots")
 
 class PrinterDaemonAndQueue(unittest.TestCase):
     def test_cupsd_down_is_not_available(self):
@@ -185,6 +213,22 @@ class Disk(unittest.TestCase):
             self.assertIn("apaga TODO", plan["warning"])
             self.assertEqual(installer_plan("../../etc", r, m)["reason"], "device-invalid")
             self.assertEqual(installer_plan("sdz", r, m)["reason"], "device-not-found")
+
+    def test_bind_mount_does_not_hide_boot_disk_and_serial_shown(self):
+        with tempfile.TemporaryDirectory() as t:
+            r, m = self.fixture(t)
+            put(r, "sda/device/serial", "SER-BOOT-1")
+            # Mesma partição montada em / e num bind depois: o último
+            # mount não pode esconder que é o disco de boot.
+            m.write_text("/dev/sdap1 / ext4 rw 0 0\n"
+                         "/dev/sdap1 /mnt/bind ext4 rw 0 0\n")
+            disks = {d["name"]: d for d in disk_inventory(r, m)["disks"]}
+            self.assertTrue(disks["sda"]["isBootDisk"])
+            self.assertEqual(disks["sda"]["serial"], "SER-BOOT-1")
+            self.assertEqual(disks["sda"]["partitions"][0]["mountPoints"],
+                             ["/", "/mnt/bind"])
+            self.assertEqual(installer_plan("/dev/sda", r, m)["reason"],
+                             "device-is-boot-disk")
 
 class Brightness(unittest.TestCase):
     def fixture(self, t):
