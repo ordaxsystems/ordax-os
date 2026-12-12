@@ -113,7 +113,11 @@ class OwnerP1HostTests(unittest.TestCase):
     def test_terminal_bounded_output_and_timeout_kills_children(self):
         result = host.run_owner_terminal(
             "yes abcdefghij | head -c 5000000")
-        self.assertEqual(len(result["stdout"]), 65536)
+        # Bounded at the cap, cut on a line boundary behind the
+        # truncation marker (see test_owner_terminal_output_lines).
+        self.assertLessEqual(len(result["stdout"]), 65536)
+        self.assertTrue(result["stdout"].startswith(
+            host.TERMINAL_OUTPUT_TRUNCATED_MARKER))
         self.assertTrue(result["truncated"])
         self.assertEqual(result["exitCode"], 0)
         # Background segurando o pipe não prende a requisição.

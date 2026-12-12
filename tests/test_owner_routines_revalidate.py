@@ -84,7 +84,7 @@ class RoutineTriggerRevalidation(unittest.TestCase):
         calls = []
         out = self._run(backup_calls=calls)
         self.assertEqual([r["id"] for r in out["ran"]], ["a", "b"])
-        self.assertEqual(out["skipped"], [])
+        self.assertEqual(out.get("skipped", []), [])
         self.assertEqual(len(calls), 1)
         stored = {r["id"]: r for r in owner_routines.load(self.root)["routines"]}
         self.assertEqual(stored["b"]["last_run_date"], "2026-12-14")

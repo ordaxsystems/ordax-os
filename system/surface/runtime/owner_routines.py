@@ -505,7 +505,7 @@ def _run_due_locked(state_root, now, speak_fn, backup_fn, command_timeout):
             pass  # audit append never breaks execution; last_result still records it
         results.append({"id": routine["id"], "result": result})
     out = {"ok": True, "ran": results}
-    if skipped or results:
+    if skipped:
         out["skipped"] = skipped
     return out
 

@@ -611,7 +611,7 @@ class VoiceDiscoveryTest(unittest.TestCase):
                     (d / "whisper-cli").write_bytes(b"x")
                     os.chmod(d / "whisper-cli", 0o755)
                 self.assertEqual(
-                    voice.transcribe(b"RIFFfake", runner=runner, state_root=tmp), "oi")
+                    voice.transcribe(READY_WAV, runner=runner, state_root=tmp), "oi")
                 self.assertIn(str(d / "ggml-tiny.bin"), seen["argv"])
             finally:
                 for k, v in old.items():
