@@ -33,7 +33,7 @@ export function WorkspaceNavigation({state,dispatch,view,onToggleView,onCentral,
   const [expanded,setExpanded]=useState(false);
   const collapseLabel=translateSurfaceMessage(String(snapshot[REGIONAL_LOCALE_PREFERENCE_ID]??'pt-BR'),expanded?'shell.sidebar.collapse':'shell.sidebar.expand');
   const [menuContainer,setMenuContainer]=useState<HTMLElement|null>(null);
-  const sidebar=useRef<HTMLElement>(null);
+  const sidebar=useRef<HTMLDivElement>(null);
   const nav=useRef<HTMLElement>(null);
   const hintHost=useRef<HTMLDivElement>(null);
   const menuTrigger=useRef<HTMLElement|null>(null);

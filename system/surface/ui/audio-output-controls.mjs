@@ -28,7 +28,7 @@ export function mountAudioOutputControls(root, {
   // Receives integer percent points (0-100) and returns the localized
   // percent text, e.g. "62%" (pt-BR) or "62 %" (fr-FR). Callers with a
   // localization port pass its formatter; the fallback keeps the raw form.
-  formatPercent = null,
+  formatPercent = /** @type {null | ((value: number) => string)} */ (null),
   port = null,
   mode = "native",
   onExamples = /** @type {null | (() => void)} */ (null),
