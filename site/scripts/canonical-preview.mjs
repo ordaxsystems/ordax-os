@@ -40,7 +40,7 @@ const used=new Set([
 const identityMock="import {projectSidebarAccount} from '"+resolve(root,'system/surface/ui/sidebar-account.mjs').replaceAll('\\','/')+"';export function useWebAccount(t){const identity={state:'signed-out'};const sidebarAccount=projectSidebarAccount(identity,false,t);return {identity,actions:{supportedActions:[],pending:false},displayName:sidebarAccount.displayName,initials:sidebarAccount.initials,sidebarAccount,offline:false,authorized:{ready:false,visibleSpaces:[],activeSpace:null}}}";
 const adapters=new Map([
  ['account-context',identityMock],
- ['preferences-context',"export function useWebPreferences(){return {theme:'light',colorTheme:'light',snapshot:{},persistence:{state:'memory'},setColorTheme(){},setPreference(){}}}"],
+ ['preferences-context',"import {translateSurfaceMessage} from '"+resolve(root,'system/services/i18n/surface.mjs').replaceAll('\\','/')+"';export function useWebPreferences(){return {theme:'light',colorTheme:'light',snapshot:{},persistence:{state:'memory'},setColorTheme(){},setPreference(){}}}export function useWebI18n(){return {locale:'pt-BR',t:(id,values)=>translateSurfaceMessage('pt-BR',id,values)}}export function useOptionalWebPreferences(){return useWebPreferences()}export function WebPreferencesProvider({children}){return children}"],
  ['client-context',"export function useIntelligenceClient(){return {snapshot:{state:'unavailable',inferenceAvailable:false}}}"]
 ]);
 const plugin={

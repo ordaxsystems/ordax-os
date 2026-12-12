@@ -76,7 +76,7 @@ class NetworkBootstrapContractTest(unittest.TestCase):
         ):
             text = (ROOT / relative).read_text(encoding="utf-8")
             tmpfs = text.index("mount -t tmpfs")
-            create = text.index(": >", tmpfs)
+            create = text.index("run/resolv.conf", text.index("printf", tmpfs))
             self.assertIn("run/resolv.conf", text[create:create + 60], relative)
             self.assertIn("chmod 0644", text[create:create + 300], relative)
         dev_init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(

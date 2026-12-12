@@ -72,7 +72,7 @@
         {
           "source_path": "boot/esp/loader/entries/ordax-recovery.conf",
           "target_path": "/loader/entries/ordax-recovery.conf",
-          "sha256": "1856bdb05cbe8b9c69114f2f83b17d36acdf41d9acbde37170b12a0f37aab50f",
+          "sha256": "009525ec20f431284a9dd6848140f98b64ce1bccfd7056962405bcb7ae94f3af",
           "mode": "0644",
           "logical_owner": "uefi-boot",
           "reason": "Explicit read-only recovery boot entry"

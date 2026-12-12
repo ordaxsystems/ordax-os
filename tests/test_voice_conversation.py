@@ -94,7 +94,7 @@ class VoiceConversationTest(unittest.TestCase):
             adapter = handle.read()
         self.assertIn("/__ordax/native/voice-conversation", adapter)
         self.assertIn("speechSynthesis", ui)
-        self.assertIn("Falar com a Aura", ui)
+        self.assertIn("web.aura.chat.voice.talk", ui)
 
 
 if __name__ == "__main__":
