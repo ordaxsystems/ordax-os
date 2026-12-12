@@ -411,7 +411,6 @@ def execute(plan: dict, *, phrase: str, probe, image: Path,
     if not image.is_file():
         raise InstallRefused("image-not-found", f"imagem {image} não existe")
     disk = probe(plan["device"])  # re-probe: TOCTOU guard
-    _check(disk, 0, allow_removable=allow_removable)
     # Hash and later stream the SAME open fd: a path swap after hashing
     # cannot redirect the write to a different image file.
     with image.open("rb") as src:

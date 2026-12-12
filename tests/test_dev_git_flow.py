@@ -1354,7 +1354,7 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.assertIn('WIFI_LINK_TIMEOUT=${ORDAX_WIFI_LINK_TIMEOUT_SECONDS:-8}', network)
         self.assertIn('/bin/busybox timeout -k 1 "$CLOCK_SYNC_TIMEOUT"', network)
         self.assertIn('/bin/busybox timeout -k 1 "$DHCP_TIMEOUT"', network)
-        self.assertIn('[ "$carrier" = 1 ] || continue', network)
+        self.assertIn('wait_for_carrier', network)
         self.assertIn('while [ "$attempts" -lt "$WIFI_LINK_TIMEOUT" ]', network)
         finish_network = network.split("finish_network() {", 1)[1].split("\\n}", 1)[0]
         self.assertIn("return 0", finish_network)
