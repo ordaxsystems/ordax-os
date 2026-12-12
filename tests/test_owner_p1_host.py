@@ -30,7 +30,7 @@ class FakeClipboard:
     def paste_text(self):
         return "copiado"
 
-    def copy_text(self, text):
+    def copy_text(self, text, **_kwargs):
         self.text = text
         return True
 

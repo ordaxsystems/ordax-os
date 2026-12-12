@@ -130,6 +130,8 @@ class InstallerTest(unittest.TestCase):
         sysfs = self.dir / "block"; base = sysfs / "sdz"
         (base / "queue").mkdir(parents=True); (base / "device").mkdir()
         (base / "size").write_text(str(64 * 1024 * 1024 // 512))
+        (base / "dev").write_text("8:32")
+        (base / "removable").write_text("1")
         (base / "queue" / "logical_block_size").write_text("4096")
         (base / "device" / "serial").write_text("SER-4KN")
         mounts = self.dir / "mounts"; mounts.write_text("")
@@ -236,6 +238,8 @@ class ProbeDiskTest(unittest.TestCase):
         base = self.sysfs / "sdz"
         (base / "device").mkdir(parents=True)
         (base / "size").write_text(str(64 * 1024 * 1024 // 512))
+        (base / "dev").write_text("8:32")
+        (base / "removable").write_text("1")
         (base / "dev").write_text("8:240")
         (base / "removable").write_text("1")
         (base / "device" / "serial").write_text("SERIAL-1\n")
