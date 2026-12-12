@@ -263,7 +263,10 @@
         "CONFIG_DRM_RADEON=m",
         "CONFIG_DRM_NOUVEAU=m"
       ],
-      "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending."
+      "firmware_optional_modules": [
+        "nouveau"
+      ],
+      "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending. Nouveau NVIDIA per-generation firmware is intentionally not shipped (no pinned Buildroot linux-firmware NVIDIA family); newer NVIDIA falls back to simpledrm, and the firmware coverage receipt names nouveau uncovered."
     },
     {
       "id": "gamepad",

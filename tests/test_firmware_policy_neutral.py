@@ -50,6 +50,31 @@ class NeutralFirmwarePolicyTests(unittest.TestCase):
             with self.assertRaises(POLICY.FirmwareSelectionError):
                 POLICY.coverage_receipt(root, log_prefix="ORDAX_TEST")
 
+    def test_optional_nouveau_firmware_is_named_not_silent(self) -> None:
+        # Run 48956996686: nouveau.ko declares per-generation NVIDIA blobs
+        # that are intentionally not shipped; coverage must name it in the
+        # receipt instead of failing the build, while other modules stay
+        # fail-closed (test_missing_firmware_fails_closed).
+        with tempfile.TemporaryDirectory() as raw:
+            root = self.make_rootfs(Path(raw), with_firmware=True)
+            nouveau = root / "lib/modules/6.6.158/kernel/drivers/gpu/drm/nouveau/nouveau.ko"
+            nouveau.parent.mkdir(parents=True)
+            nouveau.write_bytes(
+                b"fixture\x00firmware=nvidia/ga102/acr/ucode_asb.bin\x00"
+            )
+            receipt = POLICY.coverage_receipt(root, log_prefix="ORDAX_TEST")
+            self.assertEqual(
+                receipt["status"],
+                "kernel-declarations-covered-with-optional-uncovered",
+            )
+            self.assertEqual(
+                [item["module"] for item in receipt["optional_uncovered_modules"]],
+                ["nouveau.ko"],
+            )
+            self.assertIn(
+                "simpledrm", receipt["optional_uncovered_modules"][0]["reason"]
+            )
+
     def test_unsafe_firmware_declaration_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

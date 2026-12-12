@@ -300,8 +300,10 @@ CONFIG_VIDEO_DEV=m
 CONFIG_USB_VIDEO_CLASS=m
 
 # GPU basic (P1): AMD amdgpu/radeon + NVIDIA nouveau modeset modules.
-# Nouveau GSP firmware is not selected (no pinned Buildroot option);
-# newer NVIDIA may fall back to simpledrm until that is proven.
+# Nouveau GSP firmware is not selected (no pinned Buildroot linux-firmware
+# NVIDIA family exists); newer NVIDIA falls back to simpledrm. The firmware
+# coverage policy names nouveau as its one optional-firmware module and
+# records it uncovered in the receipt (run 48956996686).
 CONFIG_DRM_AMDGPU=m
 CONFIG_DRM_RADEON=m
 CONFIG_DRM_NOUVEAU=m

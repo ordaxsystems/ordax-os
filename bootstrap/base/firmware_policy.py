@@ -19,6 +19,20 @@ import stat
 
 FIRMWARE_FIELD_RE = re.compile(rb"(?:^|\x00)firmware=([^\x00]+)")
 
+# Modules whose declared firmware is intentionally not shipped. Nouveau's
+# declarations are per-generation NVIDIA blobs (ACR/GR/GSP); the pinned
+# Buildroot linux-firmware package has no NVIDIA family to select, and the
+# kernel fragment documents the design: blobless generations use nouveau,
+# newer NVIDIA falls back to simpledrm. Coverage for every other module
+# stays fail-closed; an uncovered optional module is named in the log and
+# in the coverage receipt instead of failing the build or passing silently.
+OPTIONAL_FIRMWARE_MODULES = {
+    "nouveau.ko": (
+        "NVIDIA per-generation firmware not shipped (no pinned Buildroot "
+        "linux-firmware NVIDIA family); newer NVIDIA falls back to simpledrm"
+    ),
+}
+
 
 class FirmwareSelectionError(RuntimeError):
     pass
@@ -170,6 +184,23 @@ def available_firmware_names(
         flush=True,
     )
 
+    optional_uncovered = [
+        (module, names)
+        for module, names in uncovered
+        if module.name in OPTIONAL_FIRMWARE_MODULES
+    ]
+    uncovered = [
+        (module, names)
+        for module, names in uncovered
+        if module.name not in OPTIONAL_FIRMWARE_MODULES
+    ]
+    for module, names in optional_uncovered:
+        print(
+            f"{log_prefix}_FIRMWARE_OPTIONAL_UNCOVERED={module.name} "
+            f"declared={len(names)}",
+            flush=True,
+        )
+
     if uncovered:
         details = []
         for module, names in uncovered[:6]:
@@ -291,9 +322,30 @@ def coverage_receipt(rootfs: Path, *, log_prefix: str) -> dict:
             "sha256": sha256_file(source),
             "size": source.stat().st_size,
         })
+    declarations = module_firmware_declarations(rootfs)
+    firmware_root = rootfs / "lib/firmware"
+    optional_uncovered = [
+        {
+            "module": module.name,
+            "reason": OPTIONAL_FIRMWARE_MODULES[module.name],
+            "declared_firmware_count": len(names),
+        }
+        for module, names in sorted(declarations.items())
+        if names
+        and module.name in OPTIONAL_FIRMWARE_MODULES
+        and not any(
+            resolve_firmware_source_chain(firmware_root, name) is not None
+            for name in names
+        )
+    ]
     return {
         "$schema": "prototype-ordax.firmware-coverage/1",
-        "status": "kernel-declarations-covered",
+        "status": (
+            "kernel-declarations-covered-with-optional-uncovered"
+            if optional_uncovered
+            else "kernel-declarations-covered"
+        ),
+        "optional_uncovered_modules": optional_uncovered,
         "selected_firmware_count": len(files),
         "files": files,
         "firmware_downloaded_by_policy": False,
