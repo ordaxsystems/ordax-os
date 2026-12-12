@@ -28,8 +28,11 @@ class NativePreferencePersistenceViewTests(unittest.TestCase):
         # The Surface delegates the accessible live region to the shared owner.
         self.assertIn('import { markSurfaceFeedback } from "./surface-feedback.mjs";', controls)
         self.assertIn("view.append(markSurfaceFeedback(status));", controls)
-        self.assertIn('element.setAttribute("role", "status");', feedback)
-        self.assertIn('element.setAttribute("aria-live", "polite");', feedback)
+        # Default tone ("information", used by the settings call above) is
+        # the polite status live region; only "attention" escalates.
+        self.assertIn('export function markSurfaceFeedback(element, tone = "information")', feedback)
+        self.assertIn('element.setAttribute("role", tone === "attention" ? "alert" : "status");', feedback)
+        self.assertIn('element.setAttribute("aria-live", tone === "attention" ? "assertive" : "polite");', feedback)
         self.assertIn('element.setAttribute("aria-atomic", "true");', feedback)
         self.assertNotIn('"settings.preference.persistence.not-written"', messages)
         for state in ("pending", "saved", "session-only"):

@@ -33,6 +33,10 @@ const clean=(markup:string)=>markup
   .replace(/<link rel="preload"[^>]*>/g,'')
   .replace(/ href="https?:[^"]*"/g,' aria-disabled="true"');
 
+// Fixture normalization, not user-facing copy: this static preview renders
+// in the pt-BR source locale (components fall back via useWebI18n), and the
+// snapshot pins the clock/greeting so the published demo is deterministic.
+// The pinned strings intentionally stay pt-BR; do not localize them.
 const snapshotHome=(markup:string)=>markup
   .replace(/<time dateTime="[^"]*">[^<]*<\/time>/,
     '<time dateTime="2000-01-01T09:00:00.000Z">sábado, 1 de janeiro</time>')
@@ -56,11 +60,15 @@ export function renderMeridianPresentation() {
     </div>
   );
   const examples=createSpaceExamples();
+  // spacesCategory is an internal filter key compared against the view's
+  // own localized "all" label (meridian.text.0804 in the source locale),
+  // not rendered copy of its own; resolve it from the catalog id so the
+  // key cannot drift from the label it must match.
   const spaces=createSpacesView().spacesView({
     spaces:examples.spaceExamples,spaceActivity:examples.spaceActivityExamples,
     spaceTemplates:examples.spaceTemplateExamples,
     activeSpace:'achegue',presentationSubject:'examples',networkOnline:true
-  },{spacesQuery:'',spacesCategory:'Todos',spacesSort:'recent',spaceFavorites:{}});
+  },{spacesQuery:'',spacesCategory:translateSurfaceMessage('pt-BR','meridian.text.0804'),spacesSort:'recent',spaceFavorites:{}});
   const render=(node:React.ReactElement)=>clean(renderToStaticMarkup(node));
   const views:Record<string,string>={
     home:clean(snapshotHome(renderToStaticMarkup(
@@ -78,6 +86,8 @@ export function renderMeridianPresentation() {
     chrome:clean(body),
     views,
     navigation:navigation.map(({name,target,rail})=>({name,target:target??name,rail:!!rail})),
+    // pt-BR -> en-US copy map for every catalog id, including web.* ids;
+    // duplicate pt-BR strings collapse to one entry (last id wins).
     sourceCopy:Object.fromEntries(surfaceMessageIds().map(id=>[
       translateSurfaceMessage('pt-BR',id),translateSurfaceMessage('en-US',id)
     ])),

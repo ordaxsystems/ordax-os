@@ -74,12 +74,12 @@ for (const file of surfaceFiles) {
     );
   }
 }
-// galleryCaptions is demo image alt text, never a caption track.
+// galleryCaptionIds is demo image alt text, never a caption track.
 const results = fs.readFileSync(
   path.join(root, "system/surface/workspace/components/intelligence/results.tsx"),
   "utf8",
 );
-assert.ok(results.includes("alt: galleryCaptions[k]!"));
+assert.ok(results.includes("alt: t(galleryCaptionIds[k]!)"));
 checks += 1;
 
 // 2. The named owners' ports and honesty: owner-media is mounted by the

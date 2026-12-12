@@ -5,6 +5,17 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 HOME=/root
 export PATH HOME
 
+# BusyBox applet when the Base provides it; the same applet name from PATH
+# elsewhere (dev host/CI), mirroring ordax-run/ordax-remote. Without this,
+# a missing /bin/busybox silently disables guards and classification.
+bb() {
+    if [ -x /bin/busybox ]; then
+        /bin/busybox "$@"
+    else
+        command "$@"
+    fi
+}
+
 WORKTREE=${ORDAX_WORKTREE:-/workspace/ordax}
 WORKSPACE_DIR=${ORDAX_WORKSPACE_DIR:-${WORKTREE%/*}}
 STATE_DIR=${ORDAX_STATE_DIR:-/state/ordax}
@@ -158,10 +169,10 @@ ensure_uefi_efivarfs() {
 
     # Never mount over an existing filesystem, including unexpected mounts:
     # the strict efivarfs preflight rejects those independently.
-    if /bin/busybox awk '$2 == "/sys/firmware/efi/efivars" { present=1 } END { exit !present }' /proc/mounts; then
+    if bb awk '$2 == "/sys/firmware/efi/efivars" { present=1 } END { exit !present }' /proc/mounts; then
         return 0
     fi
-    if ! /bin/busybox mount -t efivarfs efivarfs "$efivars"; then
+    if ! bb mount -t efivarfs efivarfs "$efivars"; then
         printf 'OrdaX: cannot mount UEFI efivarfs; Base activation stays blocked.\n' >&2
     fi
     return 0

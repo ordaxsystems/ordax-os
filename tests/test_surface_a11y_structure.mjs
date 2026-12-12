@@ -48,7 +48,7 @@ assert.ok(results.includes('className="oi-bars" role="group"'));
 const webWindow = await read("system/surface/workspace/components/web/window.tsx");
 assert.ok(webWindow.includes('className="web-window-titlebar" tabIndex={0}'));
 assert.ok(webWindow.includes("e.altKey"));
-assert.ok(webWindow.includes("Mover ${app.name}. Use Alt mais setas"));
+assert.ok(webWindow.includes("t('surface.window.move', { app: appName })"));
 const styles = await read("system/surface/workspace/styles.css");
 assert.ok(styles.includes(".web-window-titlebar:focus-visible"));
 

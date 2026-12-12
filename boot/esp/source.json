@@ -16,7 +16,7 @@
     "normal_entry": "boot/esp/loader/entries/ordax.conf",
     "normal_entry_sha256": "a0cbed8e3f9886f6a44f7288b4501cbffa908903d060abad992c6d34503ef928",
     "recovery_entry": "boot/esp/loader/entries/ordax-recovery.conf",
-    "recovery_entry_sha256": "1856bdb05cbe8b9c69114f2f83b17d36acdf41d9acbde37170b12a0f37aab50f"
+    "recovery_entry_sha256": "009525ec20f431284a9dd6848140f98b64ce1bccfd7056962405bcb7ae94f3af"
   },
   "target_layout": [
     "EFI/BOOT/BOOTX64.EFI",

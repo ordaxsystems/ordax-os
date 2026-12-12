@@ -62,7 +62,7 @@ class CurrentExecutionStateTests(unittest.TestCase):
     def test_ci_and_source_integration_cannot_claim_physical_success(self):
         index = source("docs/CURRENT-STATE.md")
         self.assertIn(
-            "Gates verdes não comprovam instalação, boot ou disponibilidade física",
+            "Gates verdes não comprovam instalação, boot ou disponibilidade física.",
             index,
         )
         # The Owner Development USB image is a separate owner channel and

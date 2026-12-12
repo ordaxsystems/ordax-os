@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,13 +51,19 @@ class NotesPlatformAbsenceTests(unittest.TestCase):
         for forbidden in (
             "/__ordax/native/notes",
             "/var/lib/ordax/notes.json",
-            "NOTES_PATH",
-            "NOTES_FILE",
             "read_notes_payload",
             "write_notes_payload",
-            "MAX_NOTES_PAYLOAD",
         ):
             self.assertNotIn(forbidden, host)
+        # Bare legacy identifiers stay forbidden. Owner notes/tasks is a
+        # separate, intentional owner-direct feature (OWNER_NOTES_PATH =
+        # /__ordax/native/owner-notes, owner_notes_tasks.py, dedicated
+        # tests/test_owner_notes_tasks.py), not the removed platform Notes
+        # app, so its prefixed names must not false-positive here.
+        for forbidden in ("NOTES_PATH", "NOTES_FILE", "MAX_NOTES_PAYLOAD"):
+            self.assertNotRegex(
+                host, rf"(?<![A-Z_]){forbidden}(?![A-Z_])", forbidden)
+        self.assertIn('OWNER_NOTES_PATH = "/__ordax/native/owner-notes"', host)
 
     def test_fixed_notes_launcher_is_gone(self):
         shell = (ROOT / "system/surface/ui/desktop-shell.mjs").read_text(encoding="utf-8")

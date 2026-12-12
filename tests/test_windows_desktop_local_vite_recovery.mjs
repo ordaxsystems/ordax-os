@@ -48,7 +48,9 @@ async function runIsolatedNativeSupervisor(t,{alwaysFail=false}={}){
   const marker=join(fixture,"attempts.txt");
   mkdirSync(emulator,{recursive:true});
   mkdirSync(dirname(vite),{recursive:true});
-  for(const name of ["dev-supervisor.mjs","dev-restart-policy.mjs"])
+  // Copy every local module the supervisor imports (dev-restart-policy and
+  // surface-source-overlay), or the isolated copy dies on module resolution.
+  for(const name of ["dev-supervisor.mjs","dev-restart-policy.mjs","surface-source-overlay.mjs"])
     copyFileSync(new URL("../tools/windows-emulator/"+name,import.meta.url),
       join(emulator,name));
   writeFileSync(vite,`

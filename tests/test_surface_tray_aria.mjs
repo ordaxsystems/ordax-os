@@ -182,8 +182,9 @@ test("clock tray accessible name carries live time and time zone", () => {
   let clock;
   try {
     clock = mountDesktopClock(h.rootWith(nodes), h.preferences, h.localization, {
-      setInterval: () => 1,
-      clearInterval: () => {},
+      // Visibility-poll contract: one-shot timeout, not an interval.
+      setTimeout: () => 1,
+      clearTimeout: () => {},
     });
     assert.match(button.ariaLabel, /^\d{2}:\d{2}\. /);
     assert.match(button.ariaLabel, /shell\.clock\.timeZone/);
@@ -203,17 +204,24 @@ test("shell localization sync does not reset live tray names", () => {
   const surface = read("system/surface/ui/surface.mjs");
   assert.match(surface, /shell\.network\.quickOpen/);
   // Remaining status controls inventoried with the same pattern.
+  const webShell = read("system/surface/workspace/components/web/shell.tsx");
+  assert.match(webShell, /t\('web\.shell\.account\.identityMenuAvailable'\)/);
+  // Dock accessible name carries the live window state (pinned, minimized,
+  // active/compact/maximized or focusable) and is the button's aria-label.
   assert.match(
-    read("system/surface/workspace/components/web/shell.tsx"),
-    /Menu de identidade\. \$\{webServices\.identity/,
+    webShell,
+    /webServices\.identity === 'unavailable' \? t\('web\.shell\.account\.identityMenuUnavailable'\)/,
   );
   assert.match(
-    read("system/surface/workspace/components/web/shell.tsx"),
-    /pelo dock\$\{win \? `, janela /,
+    webShell,
+    /t\('web\.shell\.dock\.openPinned', \{ app: dockAppName \}\)/,
   );
+  assert.match(webShell, /win\.mode === 'minimized' \? t\('web\.shell\.dock\.restoreMinimized'/);
+  assert.match(webShell, /aria-label=\{dockLabel\}/);
+  assert.doesNotMatch(webShell, /pelo dock|Dock de aplicativos/);
   assert.match(
     read("system/surface/workspace/components/central/meridian-navigation.tsx"),
-    /aria-label="Estado do sistema: Web"/,
+    /aria-label=\{t\('shell\.nav\.systemWebAria'\)\}/,
   );
   assert.match(
     read("system/surface/ui/sidebar-account.mjs"),

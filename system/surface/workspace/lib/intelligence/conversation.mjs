@@ -51,18 +51,21 @@ export function createAuraConversationStore() {
       publish();
       return turn;
     },
-    context() {
+    context(translate) {
       // Never send unconfirmed streamed text, failures or timeouts as history.
+      // Labels follow the active locale; the excerpt itself is user/model text.
+      if (typeof translate !== "function")
+        throw new TypeError("Aura conversation context requires a translator");
       return Object.freeze(turns.slice(-MAX_CONTEXT_TURNS).flatMap(turn => [
         Object.freeze({
           scope: "user", id: "aura-turn-" + turn.id + "-user",
           provenance: "surface.aura.session.user",
-          text: "Mensagem anterior do usuário: " + contextExcerpt(turn.prompt, 1600),
+          text: translate("web.aura.chat.context.userPrefix") + contextExcerpt(turn.prompt, 1600),
         }),
         Object.freeze({
           scope: "document", id: "aura-turn-" + turn.id + "-reply",
           provenance: "surface.aura.session.inference",
-          text: "Resposta anterior da Aura: " + contextExcerpt(turn.answer, 2400),
+          text: translate("web.aura.chat.context.replyPrefix") + contextExcerpt(turn.answer, 2400),
         }),
       ]));
     },

@@ -6,6 +6,7 @@ import { createScopedMemberActionAttempts } from '../system/services/spaces/memb
 const membersSurface = readFileSync(new URL('../system/surface/workspace/components/central/space-members-panel.tsx', import.meta.url), 'utf8');
 const accountContext = readFileSync(new URL('../system/surface/workspace/components/central/account-context.tsx', import.meta.url), 'utf8');
 const spacesExperience = readFileSync(new URL('../system/surface/workspace/components/central/spaces-experience.tsx', import.meta.url), 'utf8');
+const webHomeSpacesCatalog = readFileSync(new URL('../system/services/i18n/catalog/web-home-spaces.mjs', import.meta.url), 'utf8');
 
 test('Space members Surface consumes canonical read, actor capability and membership action boundaries', () => {
   assert.match(membersSurface, /useWebAccount\(\)/);
@@ -21,7 +22,7 @@ test('Space members Surface consumes canonical read, actor capability and member
   assert.match(membersSurface, /attempt\.confirm\(\)/);
   assert.match(membersSurface, /reloadRemoteState\(spaceId, returnCursor\)/);
   assert.match(membersSurface, /page\.nextCursor/);
-  assert.match(membersSurface, /Carregar mais/);
+  assert.match(membersSurface, /web\.spaces\.members\.loadMore/);
   assert.doesNotMatch(membersSurface, /\bfetch\s*\(/);
   assert.doesNotMatch(membersSurface, /supabase|ordax_mutate_space_membership_v1|\/account\/space-membership-actions/);
   assert.doesNotMatch(membersSurface, /localStorage|sessionStorage|indexedDB/);
@@ -71,7 +72,7 @@ test('Space members Surface isolates stale mutation completions and retains unce
   assert.doesNotMatch(membersSurface, /idempotency\.current/);
   assert.match(membersSurface, /setItems\(\[\]\)/);
   assert.match(membersSurface, /setNextCursor\(null\)/);
-  assert.match(membersSurface, /Nenhum membro é persistido no navegador/);
+  assert.match(membersSurface, /web\.spaces\.members\.intro/);
 });
 
 test('Space members list serializes duplicate page requests and recovers a failed append without duplicating actions', () => {
@@ -81,9 +82,9 @@ test('Space members list serializes duplicate page requests and recovers a faile
   assert.match(membersSurface, /finally \{\s*if \(isCurrent\(\)\) membersReadInFlight\.current = null/);
   assert.match(membersSurface, /membersReadGeneration\.current \+= 1;\s*membersReadInFlight\.current = null;\s*pageAnchors\.current\.reset\(\);\s*setWindowCursor\(cursor\);\s*setItems\(\[\]\)/);
   assert.match(membersSurface, /loadState === 'error' && items\.length > 0 && <span role="alert">/);
-  assert.match(membersSurface, /Os membros já carregados foram preservados/);
-  assert.match(membersSurface, /loadState === 'error' \? 'Tentar página novamente' : 'Carregar mais'/);
-  assert.match(membersSurface, /Atualizar lista/);
+  assert.match(membersSurface, /web\.spaces\.members\.pageError/);
+  assert.match(membersSurface, /loadState === 'error' \? 'web\.spaces\.members\.retryPage' : 'web\.spaces\.members\.loadMore'/);
+  assert.match(membersSurface, /ownerApps\.docs\.refresh/);
   assert.match(membersSurface, /if \(!membersReadInFlight\.current && !pendingAction\.current\) \{ setActionNotice\(null\); void reloadRemoteState\(spaceId, windowCursor\); \}/);
   assert.equal((membersSurface.match(/readPage\(spaceId, nextCursor, true\)/g) ?? []).length, 1);
   assert.doesNotMatch(membersSurface, /loadState === 'error' && items\.length > 0 && <Button/);
@@ -97,8 +98,8 @@ test('confirmed member actions return to a freshly read page window, never stale
   assert.match(membersSurface, /pageAnchors\.current\.reset\(\);\s*setWindowCursor\(cursor\)/);
   assert.match(membersSurface, /membersReadGeneration\.current \+= 1;\s*membersReadInFlight\.current = null;\s*pageAnchors\.current\.reset\(\)/);
   assert.match(membersSurface, /readPage\(spaceId, windowCursor, false\)/);
-  assert.match(membersSurface, /Atualizar trecho/);
-  assert.match(membersSurface, /Voltar ao início/);
+  assert.match(membersSurface, /web\.spaces\.members\.refreshSegment/);
+  assert.match(membersSurface, /web\.spaces\.members\.backToStart/);
   assert.match(membersSurface, /actionNotice && <p/);
   assert.doesNotMatch(membersSurface, /localStorage|sessionStorage|indexedDB/);
 });
@@ -112,9 +113,9 @@ test('account context exposes only composed domain interfaces to the Surface', (
 
 test('Spaces experience documents real member management without weakening server authority', () => {
   assert.match(spacesExperience, /<SpaceMembersPanel\/>/);
-  assert.match(spacesExperience, /lista e a gestão de membros do Space selecionado usam contratos reais/);
-  assert.match(spacesExperience, /capability do servidor autoriza a sessão/);
-  assert.match(spacesExperience, /servidor continua sendo a autoridade final/);
+  assert.match(spacesExperience, /web\.spaces\.integrationNote/);
+  assert.match(webHomeSpacesCatalog, /capability do servidor autoriza a sessão/);
+  assert.match(webHomeSpacesCatalog, /servidor continua sendo a autoridade final/);
 });
 
 test('retry key survives a transient disconnect and is scoped to both subject and Space', () => {

@@ -5,7 +5,13 @@ import test from "node:test";
 import {
   surfaceMessageIds,
   translateSurfaceMessage,
+  loadSurfaceLocale,
 } from "../system/services/i18n/surface.mjs";
+
+// es-ES/de-DE/fr-FR tables load lazily (see surface-locale-tables.mjs);
+// preload them so synchronous translation assertions see real tables.
+await Promise.all(["es-ES", "de-DE", "fr-FR"].map((locale) => loadSurfaceLocale(locale)));
+
 
 // Canonical terminology per concept/locale lives in docs/LOCALIZATION.md
 // ("Terminology glossary"). This trap fails when a rejected variant returns

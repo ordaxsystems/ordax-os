@@ -20,7 +20,9 @@ import { applyScalePreferences } from '../../services/preferences/scale.mjs';
 import { applyColorAppearance } from '../../services/preferences/color-palette.mjs';
 import { createSurfaceBootScreen } from '../../surface/ui/boot-screen.mjs';
 import { installFileDropGuard } from '../../surface/ui/file-drop-guard.mjs';
-import { SURFACE_BOOT_SOURCE_MESSAGES } from '../../services/i18n/catalog/boot.mjs';
+import { translateSurfaceMessage } from '../../services/i18n/surface.mjs';
+import { REGIONAL_LOCALE_PREFERENCE_ID } from '../../services/preferences/regional.mjs';
+import { createLocaleProfile } from '../../contracts/locale-profile.mjs';
 import '../../surface/ui/tokens.css';
 import '../../surface/ui/color-palettes.css';
 import '../../surface/ui/settings.css';
@@ -52,8 +54,18 @@ document.documentElement.setAttribute('data-meridian', '');
 // boot screen must not navigate the browser away from the workspace.
 const disposeFileDropGuard = installFileDropGuard(window);
 const boot = createSurfaceBootScreen(document);
-// This composition currently uses pt-BR; boot text still has one canonical catalog.
-const text = (id: keyof typeof SURFACE_BOOT_SOURCE_MESSAGES) => SURFACE_BOOT_SOURCE_MESSAGES[id];
+// The preference runtime is created before the first boot stage so boot
+// text, the error boundary and document lang/dir follow the saved locale
+// from first paint; the workspace provider keeps projecting later changes.
+const preferences = createPreferenceRuntime(createWebPreferenceStore(window));
+const currentLocale = () => String(preferences.getSnapshot()[REGIONAL_LOCALE_PREFERENCE_ID] ?? 'pt-BR');
+const text = (id: string) => translateSurfaceMessage(currentLocale(), id);
+const applyDocumentLocale = () => {
+  const profile = createLocaleProfile(currentLocale());
+  document.documentElement.lang = profile.locale;
+  document.documentElement.dir = profile.direction;
+};
+applyDocumentLocale();
 boot.setStage(text('surface.boot.loadingSurface'));
 const rootCandidate = document.querySelector('#ordax-root');
 if (!rootCandidate) throw new Error('OrdaX composition root is missing #ordax-root');
@@ -67,7 +79,6 @@ const storeCatalog = createUnavailableAppStoreCatalogPort('web-store-transport-u
 // the adapter remains explicitly unavailable rather than owning a second provider or API.
 const intelligence = createUnavailableWebIntelligencePort();
 const accountSession = createWebAccountSession(window);
-const preferences = createPreferenceRuntime(createWebPreferenceStore(window));
 // Saved theme, contrast/motion and scale apply before the boot screen and
 // identity gate leave; the workspace provider keeps projecting later
 // changes through the same owners, so none flashes at the default.
@@ -93,13 +104,13 @@ import.meta.hot?.dispose(() => { reactRoot?.unmount(); window.removeEventListene
 // would otherwise cover it) and retry remounts the workspace in place;
 // reload stays available for cached-resource failures, with the draft warning.
 function WorkspaceBoundary({children}: {children: ReactNode}) {
-  return <SurfaceErrorBoundary label="a interface"
+  return <SurfaceErrorBoundary label={text('web.shell.boundary.label')}
     onError={() => { boot.ready(); }}
     fallback={(_error, retry) => <div role="alert">
       <p>{text('surface.boot.failed')}</p>
-      <p>Tentar novamente reinicia a interface sem recarregar a página. Recarregar pode perder rascunhos não salvos.</p>
-      <button type="button" onClick={retry}>Tentar novamente</button>
-      <button type="button" onClick={() => window.location.reload()}>Recarregar página</button>
+      <p>{text('web.shell.boundary.retryNote')}</p>
+      <button type="button" onClick={retry}>{text('settings.display.host.retry')}</button>
+      <button type="button" onClick={() => window.location.reload()}>{text('web.shell.boundary.reload')}</button>
     </div>}>
     {children}
   </SurfaceErrorBoundary>;
@@ -166,7 +177,7 @@ releaseEntryLifecycle = () => entry.dispose();
 
 async function startAuthenticatedWorkspace() {
   boot.setStage(text('surface.boot.loadingApps'));
-  document.documentElement.lang = 'pt-BR';
+  applyDocumentLocale();
 
   // Subscribed before the first request, but no Surface mounts until the
   // initial same-origin session read completes. The existing account session

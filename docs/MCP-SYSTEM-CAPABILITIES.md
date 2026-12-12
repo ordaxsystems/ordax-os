@@ -52,10 +52,15 @@ Além do Product MCP da Platform acima, o pendrive Owner Development roda um
 agente MCP próprio do dono: `system/services/mcp-agent/agent.py` (README do
 serviço é a referência operacional completa). São **29 ferramentas**,
 incluindo `terminal_exec`, `host_exec`, `commit_and_push` e `crash_bundle`,
-expostas por dois transportes com a mesma chave semeada na imagem (zero
+expostas por dois transportes a partir da chave semeada na imagem (zero
 digitação): relay HTTPS `tools/mcp-relay/worker.mjs` (Cloudflare Worker,
-long-poll) e LAN direta na porta **17641** com Bearer da mesma chave
-(`ordax.local:17641` via mDNS).
+long-poll, chave mestra) e LAN direta na porta **17641**
+(`https://ordax.local:17641` via mDNS) com TLS de certificado
+autoassinado pinado por fingerprint/SPKI e bearer **derivado** por
+HMAC-SHA256 (`ordax-mcp-lan-v1`) — a chave mestra nunca trafega nem é
+aceita na LAN, então captura na rede local não vira acesso ao relay.
+Sem `openssl` no runtime, a LAN degrada nomeada para HTTP só com a
+derivada. Detalhes operacionais no README do serviço.
 
 Por desenho owner-direct, esse caminho **não** passa por grant, entitlement,
 policy review ou quota da Platform: a chave do dono é a autoridade, igual ao

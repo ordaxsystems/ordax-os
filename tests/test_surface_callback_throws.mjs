@@ -27,13 +27,21 @@ test("a throwing listener blocks neither later listeners nor the committed opera
   assert.deepEqual(errors, ["cb"]);
 
   const store = createAuraConversationStore();
+  // The store only commits turns for its bound scope (account/Space
+  // isolation); bind before subscribing so the commit under test is the
+  // record below, not the scope bind.
+  store.bindScope("callback-throws-scope");
   const seen = [];
   const originalError = console.error;
   console.error = () => {};
   try {
     store.subscribe(() => { seen.push("bad"); throw new Error("cb"); });
     store.subscribe(() => seen.push("good"));
-    const turn = store.record("oi", { text: "ola", engineId: "e", modelId: "m" });
+    assert.equal(
+      store.record("oi", { text: "ola", engineId: "e", modelId: "m" }, "other-scope"),
+      null, "a turn for another scope never lands in the bound one");
+    const turn = store.record(
+      "oi", { text: "ola", engineId: "e", modelId: "m" }, "callback-throws-scope");
     assert.equal(turn.id, 1);
     assert.deepEqual(seen, ["bad", "good"]);
     assert.equal(store.getSnapshot().length, 1);

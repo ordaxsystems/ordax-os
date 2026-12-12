@@ -6,7 +6,13 @@ import {
   surfaceCatalogCoverage,
   surfaceMessageIds,
   translateSurfaceMessage,
+  loadSurfaceLocale,
 } from "../system/services/i18n/surface.mjs";
+
+// es-ES/de-DE/fr-FR tables load lazily (see surface-locale-tables.mjs);
+// preload them so synchronous translation assertions see real tables.
+await Promise.all(["es-ES", "de-DE", "fr-FR"].map((locale) => loadSurfaceLocale(locale)));
+
 import {
   FIRST_RUN_TRANSLATION_LOCALES,
   translateFirstRunText,
@@ -85,6 +91,10 @@ const ENGLISH_NATIVE_LANGUAGE_EXCEPTIONS = new Set([
   "settings.preference.locale.option.ptBr.description",
   "settings.keyboard.option.brAbnt2.label",
   "settings.keyboard.option.brAbnt2.description",
+  // OSK accent rows/label are keyboard data (characters to type), not copy:
+  // the en-US rows intentionally offer accented characters.
+  "osk.accentRows",
+  "osk.accentsLabel",
 ]);
 
 const PORTUGUESE_MARKER = /(?:[ãõáéíóúâêôç])|\b(?:abrir|ajustes|agora|aguarde|arquivo|arquivos|atualização|atualizando|bateria|carregando|conectar|conectado|conta|continuar|criar|desconectado|disponível|documentos|energia|excluir|falha|fechar|fuso|idioma|indisponível|início|nenhum|nenhuma|notas|ontem|pendrive|primeiro|privacidade|pronto|procurar|rede|região|renomear|salvar|salvo|salva|segurança|senha|sessão|sinal|sistema|somente|termos|tudo|celular|descrever|rotina|aprova|crie|confirme|vigentes|voltar)\b/iu;

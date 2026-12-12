@@ -5,6 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { useWebI18n } from "../central/preferences-context";
 
 const Dialog = DialogPrimitive.Root;
 
@@ -32,7 +33,9 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { placement?: "center" | "bottom" | "custom"; portalContainer?: HTMLElement | null; overlayClassName?: string }
->(({ className, children, placement = "center", portalContainer, overlayClassName, ...props }, ref) => (
+>(({ className, children, placement = "center", portalContainer, overlayClassName, ...props }, ref) => {
+  const { t } = useWebI18n();
+  return (
   <DialogPortal container={portalContainer ?? undefined}>
     <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
@@ -52,11 +55,12 @@ const DialogContent = React.forwardRef<
       {children}
       <DialogPrimitive.Close data-slot="dialog-close" className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background cursor-pointer transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
         <X className="h-4 w-4"  aria-hidden="true"/>
-        <span className="sr-only">Fechar</span>
+        <span className="sr-only">{t('meridian.text.0726')}</span>
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
-));
+  );
+});
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (

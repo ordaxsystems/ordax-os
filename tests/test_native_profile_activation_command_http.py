@@ -246,7 +246,10 @@ class ProfileActivationCommandHttpTests(unittest.TestCase):
                 payload=self.command_payload(),
             )
             self.assertEqual(status, 503)
-            self.assertEqual(body, b"")
+            # _empty() deliberately names the cause in JSON for
+            # auth/unavailable failures so the UI can explain instead of
+            # showing a dead end; the token is fixed, never request data.
+            self.assertEqual(json.loads(body), {"reason": "service-unavailable"})
         finally:
             native_host.execute_profile_activation_command = original
             self.stop_server(temporary, server, thread)

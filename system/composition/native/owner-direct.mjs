@@ -250,6 +250,52 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       act: (action, address) => ownerJson(windowRef, "/__ordax/native/bluetooth", { action, address }),
     }),
     captivePortal: () => ownerJson(windowRef, "/__ordax/native/captive-portal"),
+    // Portas owner que existiam no host sem consumidor UI (auditoria
+    // 12/12/2026): dispositivos/impressora/instalador, disco, DNS,
+    // WireGuard, contas locais, notificações persistentes, rotinas e
+    // capacidades de energia. Mesmo contrato ownerJson: erro nomeado.
+    devices: Object.freeze({
+      read: () => ownerJson(windowRef, "/__ordax/native/owner-devices"),
+      printText: (text, printer = null) => ownerJson(windowRef, "/__ordax/native/owner-printer", { text, printer }),
+      installerPlan: (device) => ownerJson(windowRef, "/__ordax/native/owner-installer-plan", { device }),
+    }),
+    powerCapabilities: () => ownerJson(windowRef, "/__ordax/native/power-capabilities"),
+    disk: Object.freeze({
+      usage: () => ownerJson(windowRef, "/__ordax/native/owner-disk"),
+      cleanCaches: (dryRun = true) => ownerJson(windowRef, "/__ordax/native/owner-disk", { action: "clean-caches", dryRun }),
+    }),
+    dns: Object.freeze({
+      status: () => ownerJson(windowRef, "/__ordax/native/owner-dns"),
+      set: (servers) => ownerJson(windowRef, "/__ordax/native/owner-dns", { action: "set", servers }),
+      restoreDhcp: () => ownerJson(windowRef, "/__ordax/native/owner-dns", { action: "restore-dhcp" }),
+    }),
+    wireguard: Object.freeze({
+      status: () => ownerJson(windowRef, "/__ordax/native/owner-wireguard"),
+      importConfig: (name, configText, overwrite = false) => ownerJson(windowRef, "/__ordax/native/owner-wireguard", { action: "import", name, configText, overwrite }),
+      validate: (configText) => ownerJson(windowRef, "/__ordax/native/owner-wireguard", { action: "validate", configText }),
+      up: (name) => ownerJson(windowRef, "/__ordax/native/owner-wireguard", { action: "up", name }),
+      down: (name) => ownerJson(windowRef, "/__ordax/native/owner-wireguard", { action: "down", name }),
+    }),
+    localAccounts: Object.freeze({
+      list: () => ownerJson(windowRef, "/__ordax/native/owner-local-accounts"),
+      create: (displayName, pin, principalPin = null) => ownerJson(windowRef, "/__ordax/native/owner-local-accounts", { action: "create", displayName, pin, principalPin }),
+      switch: (accountId, pin) => ownerJson(windowRef, "/__ordax/native/owner-local-accounts", { action: "switch", accountId, pin }),
+      remove: (accountId, pin) => ownerJson(windowRef, "/__ordax/native/owner-local-accounts", { action: "remove", accountId, pin }),
+    }),
+    notifications: Object.freeze({
+      snapshot: () => ownerJson(windowRef, "/__ordax/native/owner-notifications"),
+      post: (title, message) => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "post", title, message }),
+      dismiss: (id) => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "dismiss", id }),
+      markAllRead: () => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "mark-all-read" }),
+      clearRead: () => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "clear-read" }),
+      clear: () => ownerJson(windowRef, "/__ordax/native/owner-notifications", { action: "clear" }),
+    }),
+    routines: Object.freeze({
+      list: () => ownerJson(windowRef, "/__ordax/native/routines", { action: "list" }),
+      upsert: (routine) => ownerJson(windowRef, "/__ordax/native/routines", { action: "upsert", routine }),
+      remove: (id) => ownerJson(windowRef, "/__ordax/native/routines", { action: "delete", id }),
+      runDue: () => ownerJson(windowRef, "/__ordax/native/routines", { action: "run-due" }),
+    }),
     voiceConversation: createNativeVoiceConversation(windowRef),
     // Calendário/contatos locais do dono: CRUD + import/export ICS/vCard
     // no state/, sem conta/sync. Lembrete é fail-soft no host.

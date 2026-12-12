@@ -51,9 +51,9 @@ test('Web Settings claims saved only after the write is confirmed', () => {
 
 test('favorite shortcuts mirror the same confirmation states', () => {
   assert.match(favorites, /persistence === 'session-only'/);
-  assert.match(favorites, /persistence === 'saved' \? 'Alterações salvas neste navegador\.'/);
-  assert.match(favorites, /persistence === 'pending' \? 'Aplicado nesta sessão · aguardando confirmação/);
-  assert.match(favorites, /'As escolhas são salvas neste navegador ao marcar ou desmarcar\.'/);
+  assert.match(favorites, /persistence === 'saved' \? 'webFavorites\.persistence\.saved'/);
+  assert.match(favorites, /persistence === 'pending' \? 'webFavorites\.persistence\.pending'/);
+  assert.match(favorites, /'webFavorites\.persistence\.not-written'/);
 });
 
 test('native Settings and the README keep the success-state rule', () => {

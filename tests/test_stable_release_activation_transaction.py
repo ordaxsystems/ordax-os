@@ -183,7 +183,7 @@ class StableReleaseActivationTransactionTests(unittest.TestCase):
         guard = function_body(text, "write_stable_activation_guard")
         self.assertIn('printf \'%s %s %s', guard)
         self.assertIn('mv -f "$temporary" "$STABLE_ACTIVATION_GUARD_FILE"', guard)
-        self.assertIn("/bin/busybox sync", guard)
+        self.assertIn("bb sync", guard)
 
         activate = function_body(text, "activate_health_ready_stable_release")
         staged = 'staged_sha=$(read_state_value "$STAGED_RELEASE_FILE")'

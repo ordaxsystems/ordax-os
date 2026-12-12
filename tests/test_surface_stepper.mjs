@@ -5,6 +5,12 @@ import { readFile } from "node:fs/promises";
 import { createJourneyScenarios } from "../system/surface/ui/journeys/scenarios.mjs";
 import { createJourneyView } from "../system/surface/ui/journeys/view.mjs";
 import { translateFirstRunText } from "../system/services/i18n/first-run.mjs";
+import { loadSurfaceLocale } from "../system/services/i18n/surface.mjs";
+
+// es-ES/de-DE/fr-FR tables load lazily (see surface-locale-tables.mjs);
+// preload them so synchronous translation assertions see real tables.
+await Promise.all(["es-ES", "de-DE", "fr-FR"].map((locale) => loadSurfaceLocale(locale)));
+
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 const data = {

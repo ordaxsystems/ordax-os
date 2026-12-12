@@ -10,7 +10,14 @@ import {
   SURFACE_OWNER_TERMINAL_MEDIA_GERMAN_MESSAGES,
   SURFACE_OWNER_TERMINAL_MEDIA_FRENCH_MESSAGES,
 } from "../system/services/i18n/catalog/owner-terminal-media-locales.mjs";
-import { translateSurfaceMessage } from "../system/services/i18n/surface.mjs";
+import { translateSurfaceMessage,
+  loadSurfaceLocale,
+} from "../system/services/i18n/surface.mjs";
+
+// es-ES/de-DE/fr-FR tables load lazily (see surface-locale-tables.mjs);
+// preload them so synchronous translation assertions see real tables.
+await Promise.all(["es-ES", "de-DE", "fr-FR"].map((locale) => loadSurfaceLocale(locale)));
+
 
 const TABLES = {
   "pt-BR": OWNER_TERMINAL_MEDIA_SOURCE_MESSAGES,

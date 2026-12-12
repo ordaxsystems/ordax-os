@@ -8,6 +8,9 @@ import {
 } from "../system/surface/workspace/lib/intelligence/conversation.mjs";
 import { createIntelligenceClient } from "../system/surface/workspace/lib/intelligence/client.mjs";
 import { INTELLIGENCE_MAX_PROMPT_CHARS } from "../system/contracts/intelligence.mjs";
+import { translateSurfaceMessage } from "../system/services/i18n/surface.mjs";
+
+const t = (id, values) => translateSurfaceMessage("pt-BR", id, values);
 
 const response = (text) => ({ text, engineId: "engine-test", modelId: "model-test" });
 const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -23,7 +26,7 @@ test("Aura conversation store refuses late answers from another scope", () => {
   assert.equal(store.record("segredo A tardio", response("tarde"), "A"), null,
     "late answer from the previous account/Space must not land in the current one");
   assert.deepEqual(store.getSnapshot(), []);
-  assert.deepEqual(store.context(), [], "nothing from the old scope enters the next context");
+  assert.deepEqual(store.context(t), [], "nothing from the old scope enters the next context");
   assert.ok(store.record("pergunta B", response("resposta B"), "B"));
   assert.equal(store.getSnapshot()[0].prompt, "pergunta B");
 });
@@ -33,14 +36,14 @@ test("Aura context excerpts are code-point safe and mark the cut", () => {
   store.bindScope("A");
   store.record("a".repeat(1599) + "\u{1F680}" + "b".repeat(100),
     response("c".repeat(2399) + "\u{1F680}" + "d".repeat(100)), "A");
-  const context = store.context();
+  const context = store.context(t);
   assert.equal(context.length, 2);
   for (const item of context) {
     assert.equal(loneSurrogate.test(item.text), false, "no lone surrogate reaches the provider");
     assert.ok(item.text.endsWith("…"), "a cut excerpt says it was cut");
   }
   store.record("curta", response("inteira"), "A");
-  const whole = store.context().slice(-2);
+  const whole = store.context(t).slice(-2);
   assert.ok(whole.every(item => !item.text.endsWith("…")), "whole turns carry no cut marker");
 });
 
@@ -50,7 +53,7 @@ test("Aura transcript bounds are exported for disclosure and enforced", () => {
   for (let i = 1; i <= AURA_MAX_VISIBLE_TURNS + 2; i++)
     store.record("p" + i, response("r" + i), "A");
   assert.equal(store.getSnapshot().length, AURA_MAX_VISIBLE_TURNS);
-  assert.equal(store.context().filter(item => item.scope === "user").length,
+  assert.equal(store.context(t).filter(item => item.scope === "user").length,
     AURA_MAX_CONTEXT_TURNS);
 });
 
@@ -86,7 +89,7 @@ test("Aura presentation keeps unconfirmed partials and names the prompt limit", 
   assert.match(source, /state: 'stopped'; prompt: string; partial: string/);
   assert.match(source, /state: 'too-long'/);
   assert.match(source, /normalized\.length > INTELLIGENCE_MAX_PROMPT_CHARS/);
-  assert.match(source, /resposta não confirmada/);
+  assert.match(source, /web\.aura\.chat\.speaker\.unconfirmed/); // unconfirmed answer label
   assert.match(source, /conversation\.record\(normalized, response, scopeKey\)/);
   assert.match(source, /AURA_MAX_VISIBLE_TURNS/);
   assert.match(source, /AURA_MAX_CONTEXT_TURNS/);

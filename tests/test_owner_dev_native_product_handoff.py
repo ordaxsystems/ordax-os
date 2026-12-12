@@ -172,7 +172,7 @@ class OwnerDevNativeHandoffTests(unittest.TestCase):
         self.assertIn('owner_dev_native_stage_on_mounted_data "$owner_cache_mount"',supervisor)
         self.assertLess(
             supervisor.index('owner_dev_native_stage_on_mounted_data "$owner_cache_mount"'),
-            supervisor.index('if ! /bin/busybox umount "$owner_cache_mount"'),
+            supervisor.index('if ! bb umount "$owner_cache_mount"'),
         )
         self.assertIn('owner_dev_native_verified_plan',native)
         self.assertIn(

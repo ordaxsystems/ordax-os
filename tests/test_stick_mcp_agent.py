@@ -204,7 +204,11 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertTrue(out["ok"], out)
         self.assertEqual(set(out["result"]), {
             "hostname", "mdns_name", "lan_port", "primary_ip",
+            "lan_scheme", "lan_auth", "lan_tls_fingerprint_sha256",
+            "lan_tls_spki_pin_sha256", "lan_tls_error",
             "lan_url", "lan_ip_url", "addresses", "routes", "wifi"})
+        self.assertEqual(out["result"]["lan_auth"],
+                         "derived-hmac-sha256-v1")
         self.assertEqual(out["result"]["mdns_name"], "ordax.local")
         self.assertEqual(out["result"]["lan_port"], 17641)
         self.assertNotIn("psk", str(out["result"]).lower())
@@ -679,14 +683,17 @@ class StickMcpAgentTests(unittest.TestCase):
             self.assertIn(needle, out["error"])
 
     def _lan_post(self, port, rpc, key=None):
+        import ssl as _ssl
         headers = {"Content-Type": "application/json"}
         if key is not None:
             headers["Authorization"] = f"Bearer {key}"
         req = urllib.request.Request(
-            f"http://127.0.0.1:{port}/mcp",
+            f"https://127.0.0.1:{port}/mcp",
             data=json.dumps(rpc).encode(), headers=headers, method="POST")
+        ctx = _ssl._create_unverified_context()
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with urllib.request.urlopen(req, timeout=10,
+                                        context=ctx) as resp:
                 body = resp.read()
                 return resp.status, json.loads(body) if body else None
         except urllib.error.HTTPError as exc:
@@ -700,16 +707,20 @@ class StickMcpAgentTests(unittest.TestCase):
         try:
             port = server.server_address[1]
             rpc = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            derived = self.agent.derive_lan_key(key)
             self.assertEqual(self._lan_post(port, rpc)[0], 401)
             self.assertEqual(self._lan_post(port, rpc, key="x" * 40)[0], 401)
-            status, payload = self._lan_post(port, rpc, key=key)
+            # The master key itself is never accepted on the LAN.
+            self.assertEqual(self._lan_post(port, rpc, key=key)[0], 401)
+            status, payload = self._lan_post(port, rpc, key=derived)
             self.assertEqual(status, 200)
             names = [t["name"] for t in payload["result"]["tools"]]
             self.assertEqual(names, list(self.agent.TOOLS))
             status, payload = self._lan_post(port, {
                 "jsonrpc": "2.0", "id": 2, "method": "tools/call",
                 "params": {"name": "terminal_exec",
-                           "arguments": {"command": "echo lan-oi"}}}, key=key)
+                           "arguments": {"command": "echo lan-oi"}}},
+                           key=derived)
             self.assertEqual(status, 200)
             self.assertFalse(payload["result"]["isError"])
             self.assertIn("lan-oi", payload["result"]["content"][0]["text"])

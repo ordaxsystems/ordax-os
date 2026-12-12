@@ -67,6 +67,6 @@ test("project binding result is announced with a result tone", () => {
 test("intelligence PDF export confirms success like copy does", () => {
   assert.match(
     intelligence,
-    /exportEntryPdf\(active\)\.then\(\(\) => toast\.success\('PDF exportado'/,
+    /exportEntryPdf\(active, t, locale\)\.then\(\(\) => toast\.success\(t\('web\.aura\.surface\.toast\.pdfExported'\)/,
   );
 });

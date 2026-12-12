@@ -40,7 +40,7 @@ test("loading regions carry aria-busy and a status name; spinner class is mounte
   assert.match(account, /loadingNote\.setAttribute\("role", "status"\)/);
   const members = read("workspace/components/central/space-members-panel.tsx");
   assert.match(members, /aria-busy=\{loadingMore( \|\| undefined)?\}/);
-  assert.match(members, /<span role="status">Verificando permissões/);
+  assert.match(members, /<span role="status">\{t\('web\.spaces\.members\.capabilityLoading'\)\}/);
   const results = read("workspace/components/intelligence/results.tsx");
   assert.doesNotMatch(results, /oi-spin/);
   assert.equal((results.match(/Loader2 className="animate-spin" aria-hidden="true"/g) || []).length, 2);

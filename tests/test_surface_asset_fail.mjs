@@ -74,6 +74,8 @@ test("inventory: every workspace img goes through AssetImage, vanilla owners wat
     "failed cover restores the fallback art it suppressed");
   // Background/font/icon owners keep a non-asset fallback layer.
   assert.match(readFileSync("system/surface/ui/tokens.css", "utf8"), /font-display: swap/);
-  assert.match(readFileSync("system/surface/ui/meridian.tokens.css", "utf8"), /--md-font:Inter,system-ui/);
+  assert.match(readFileSync("system/surface/ui/meridian.tokens.css", "utf8"),
+    /--md-font:Inter,"Inter Fallback",system-ui/,
+    "Meridian font stack keeps the metric-matched Inter Fallback before system-ui");
   assert.match(readFileSync("system/surface/ui/meridian/icons.mjs", "utf8"), /\?\? paths\.central/);
 });

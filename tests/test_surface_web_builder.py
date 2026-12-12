@@ -423,7 +423,7 @@ class SurfaceWebBuilderTests(unittest.TestCase):
         self.assertNotIn("localStorage", main)
         self.assertIn('href="/conta/"', shell)
         self.assertIn('href="/"', shell)
-        self.assertIn("Spaces não conectados", shell)
+        self.assertIn("web.shell.spacesDialog.notConnected", shell)
         for field in ("intelligence", "fileSpace", "projects", "spaces", "lifecycle", "sync"):
             self.assertIn(f"{field}: 'unavailable'", model)
         for path in (ROOT / "system/composition/web", ROOT / "system/surface/workspace"):

@@ -4,11 +4,13 @@ import { deriveAuthorizedSpaces } from '../../../../services/spaces/authorized-v
 import { meridianHomeContextKey } from '../../../ui/meridian-home-context.mjs';
 import { useWebAccount } from './account-context';
 import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
+import { useWebI18n } from './preferences-context';
 
 // Navigation context only: the Account-owned selection runtime validates the
 // current subject and catalog. No local persistence or permission grant.
 export function HomeSpacePicker({ onManage }: { onManage: () => void }) {
   const { session, identity, authorized, offline } = useWebAccount();
+  const { t } = useWebI18n();
   const selectId = useId();
   const [error, setError] = useState<string | null>(null);
   const active = authorized.activeSpace;
@@ -21,7 +23,7 @@ export function HomeSpacePicker({ onManage }: { onManage: () => void }) {
     setError(null);
     // Verify again at the click boundary; UI renders can precede revocation.
     if (session.surface.getSnapshot().connectivity === 'offline') {
-      setError('Reconecte para selecionar um Space.');
+      setError('shell.home.spacePicker.error.offline');
       return;
     }
     const liveIdentity = session.identity.getSnapshot();
@@ -34,7 +36,7 @@ export function HomeSpacePicker({ onManage }: { onManage: () => void }) {
     if (!live.ready || !authorized.ready
       || meridianHomeContextKey(liveIdentity, live.activeSpace)
         !== meridianHomeContextKey(identity, active)) {
-      setError('O contexto da conta mudou. Atualize seus Spaces para continuar.');
+      setError('shell.home.spacePicker.error.contextChanged');
       return;
     }
     try {
@@ -46,23 +48,23 @@ export function HomeSpacePicker({ onManage }: { onManage: () => void }) {
         session.selection.select(match.id);
       }
     } catch {
-      setError('Não foi possível selecionar este Space. Consulte seus Spaces e tente novamente.');
+      setError('shell.home.spacePicker.error.failed');
     }
   }
 
-  return <div className="meridian-context meridian-home-space-picker" role="group" aria-label="Contexto autorizado desta sessão">
+  return <div className="meridian-context meridian-home-space-picker" role="group" aria-label={t('shell.home.spacePicker.aria')}>
     <Layers3 aria-hidden="true"/>
     <div className="meridian-home-space-picker-body">
-      <label htmlFor={selectId}>SEU CONTEXTO</label>
+      <label htmlFor={selectId}>{t('shell.home.spacePicker.label')}</label>
       {authorized.ready && !offline && choices.length === 0
-        ? <p className="meridian-home-space-picker-empty" role="status">Nenhum Space nesta conta ainda.<small>A criação de Spaces ainda não está conectada nesta sessão. Consulte Espaços para acompanhar.</small></p>
+        ? <p className="meridian-home-space-picker-empty" role="status">{t('shell.home.spacePicker.empty')}<small>{t('shell.home.spacePicker.emptyDetail')}</small></p>
         : <><select id={selectId} data-home-space-picker-select="" value={active?.id ?? ''} disabled={offline || !authorized.ready || choices.length === 0} onChange={event => choose(event.currentTarget.value)}>
-        <option value="">{offline ? 'Sem conexão' : authorized.ready ? 'Escolher um Space' : 'Consultando Spaces'}</option>
+        <option value="">{offline ? t('home.status.network.disconnected') : authorized.ready ? t('shell.home.spacePicker.choose') : t('shell.home.spacePicker.loading')}</option>
         {choices.map(space => <option key={space.id} value={space.id}>{isolateDisplayText(space.name)}</option>)}
       </select>
-      <small>Seleção nesta página; recarregar exige escolher novamente.</small></>}
-      {error && <small role="alert" className="meridian-home-space-picker-error">{error}</small>}
+      <small>{t('shell.home.spacePicker.note')}</small></>}
+      {error && <small role="alert" className="meridian-home-space-picker-error">{t(error)}</small>}
     </div>
-    <button type="button" onClick={onManage} title="Gerenciar meus Spaces" aria-label="Gerenciar meus Spaces">{authorized.ready && !offline && choices.length === 0 ? <span>Consultar Espaços</span> : null}<ArrowUpRight size="1.0625rem" aria-hidden="true"/></button>
+    <button type="button" onClick={onManage} title={t('shell.home.spacePicker.manage')} aria-label={t('shell.home.spacePicker.manage')}>{authorized.ready && !offline && choices.length === 0 ? <span>{t('shell.home.spacePicker.consult')}</span> : null}<ArrowUpRight size="1.0625rem" aria-hidden="true"/></button>
   </div>;
 }

@@ -87,9 +87,23 @@ class PhysicalMvpHardeningTests(unittest.TestCase):
         self.assertRegex(card, r"min-height\s*:\s*0")
         self.assertRegex(body, r"overflow\s*:\s*auto")
         self.assertRegex(footer, r"flex\s*:\s*0\s+0\s+auto")
-        # The shell remains viewport-bounded with a fixed or responsive gutter.
-        self.assertRegex(shell, r"height\s*:\s*min\(\d+px,\s*calc\(100dvh\s*-\s*(?:\d+px|var\(--ordax-first-run-gutter\)(?:\s*-\s*var\(--ordax-first-run-gutter\))?)\)\)")
-        self.assertRegex(shell, r"max-height\s*:\s*calc\(100dvh\s*-")
+        # The shell remains viewport-bounded with a fixed or responsive
+        # gutter. The viewport term is the display-scale variable (whose
+        # fallback is 100dvh): pinning the literal 100dvh here broke when
+        # first-run adopted scaled viewports, even though the footer row
+        # stayed exactly as bounded as before.
+        viewport = r"(?:var\(--ordax-display-scale-viewport-height,\s*100dvh\)|100dvh)"
+        gutter = r"(?:\d+px|var\(--ordax-first-run-gutter\))"
+        self.assertRegex(
+            shell,
+            r"height\s*:\s*min\(\d+px,\s*calc\(" + viewport
+            + r"\s*-\s*" + gutter + r"(?:\s*-\s*" + gutter + r")?\)\)",
+        )
+        self.assertRegex(
+            shell,
+            r"max-height\s*:\s*calc\(" + viewport
+            + r"\s*-\s*" + gutter + r"(?:\s*-\s*" + gutter + r")?\)",
+        )
 
         # USB/native First Run is desktop-only: its Meridian rail and content
         # panel remain the same layout instead of switching to a phone flow.

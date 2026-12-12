@@ -442,16 +442,16 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         def function_body(name: str) -> str:
             marker = name + "() {\n"
             self.assertEqual(supervisor.count(marker), 1, name)
-            body = marker + supervisor.split(marker, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
-            if not Path("/bin/busybox").exists():
-                # The owner host guarantees /bin/busybox (CI installs it);
-                # on a dev VM without it, run the same applets (mv/sed/
-                # head/awk) from PATH instead of failing the handoff.
-                body = body.replace("/bin/busybox ", "")
-            return body
+            return marker + supervisor.split(marker, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
 
         script = "\n".join([
             "set -eu",
+            # Canonical bb() dispatch: BusyBox on the owner host, the same
+            # applet names from PATH on a dev VM without it.
+            "BUSYBOX_BIN=\n" + supervisor.split("BUSYBOX_BIN=\n", 1)[1].split(
+                "bb() {", 1
+            )[0],
+            function_body("bb"),
             function_body("apply_remote_checkout"),
             function_body("write_update_state"),
             function_body("base_resolution_json"),

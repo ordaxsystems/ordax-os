@@ -55,7 +55,8 @@ test("central dock label matches focus/restore dispatch", () => {
   // each with the state suffix, matching the focus/open dispatch below.
   assert.match(
     navigation,
-    /aria-label=\{window\?\(window\.minimized\?`Restaurar janela \$\{window\.title\} · \$\{label\}`:selected\?`Janela \$\{window\.title\} ativa · \$\{label\}`:`Focar janela \$\{window\.title\} · \$\{label\}`\)/,
+    // Localized catalog ids; pt-BR sources keep the same wording.
+    /aria-label=\{window\?t\(window\.minimized\?'web\.central\.dock\.restoreAria':selected\?'web\.central\.dock\.activeAria':'web\.central\.dock\.focusAria',\{title:displayCentralName\(t,window\.title\),state:label\}\)/,
   );
   assert.match(
     navigation,

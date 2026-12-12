@@ -62,6 +62,12 @@ class ESPContractTest(unittest.TestCase):
         )
         # Recovery is always verbose, never the quiet splash.
         self.assertIn("ORDAX_BOOT_VERBOSE=1", RECOVERY)
+        self.assertIn("abrindo recuperacao somente leitura", INIT)
+        self.assertIn("recuperacao local (sem reparo automatico", INIT)
+        self.assertIn(
+            "Sem rede, acesso remoto ou alteracao automatica neste modo.",
+            RECOVERY,
+        )
         # Automatic recovery (network hardware, pull, run) exists only for
         # the explicit Owner/Development USB profile with the manual tools
         # actually installed; Stable/MVP recovery never starts networking,
@@ -104,6 +110,25 @@ class ESPContractTest(unittest.TestCase):
         # into a kernel panic.
         self.assertIn("while true; do", after_gate)
         self.assertIn("setsid -c sh </dev/console", after_gate)
+
+    def test_recovery_loader_titles_are_pt_br(self):
+        titles = {
+            "boot/esp/loader/entries/ordax-recovery.conf":
+                "title OrdaX - Recuperacao",
+            "boot/native/loader/ordax-native-recovery.conf.in":
+                "title OrdaX Native - Recuperacao",
+            "boot/portable-v2/loader/entries/ordax-portable-recovery.conf":
+                "title OrdaX Portable v2 - Recuperacao",
+        }
+        for relative, title in titles.items():
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            self.assertIn(title, text)
+            self.assertIn("ordax.mode=recovery", text)
+        for relative in (
+            "tools/owner-usb-dev-image/build.py",
+            "bootstrap/base-update/promote.py",
+        ):
+            self.assertIn("Recuperacao", (ROOT / relative).read_text(encoding="utf-8"))
 
     def test_only_normal_and_recovery_loader_entries_exist(self):
         entries = ESP / "loader" / "entries"

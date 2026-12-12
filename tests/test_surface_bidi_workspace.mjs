@@ -54,7 +54,7 @@ const renderers = {
   ],
   'components/central/space-profile-apps.tsx': ['isolateDisplayText(space.name)'],
   'components/intelligence/surface.tsx': [
-    'isolateDisplayText(e.title)',
+    'isolateDisplayText(entryTitle(e, t))',
     'isolateDisplayText(active.prompt)',
   ],
 };

@@ -79,6 +79,22 @@ class RoutinesSchedulerTest(unittest.TestCase):
         self.assertIn("run_due_routines()", supervisor)
         self.assertIn("run-due --state-dir", supervisor)
         self.assertIn("routines: python3 unavailable, run-due skipped", supervisor)
+        # Interpreter contract: the host rootfs has no python3, so the
+        # supervisor must never try one from PATH; run-due goes through
+        # the graphical runtime chroot, where SYSTEM_ROOT is bound at
+        # /srv/ordax-system in both profiles (not the owner-only
+        # /ordax/workspace/ordax checkout path).
+        self.assertNotIn("command -v python3", supervisor)
+        self.assertIn(
+            'chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/python3', supervisor)
+        self.assertIn(
+            "/srv/ordax-system/services/routines/scheduler.py", supervisor)
+        self.assertNotIn(
+            "/ordax/workspace/ordax/system/services/routines", supervisor)
+        # The chroot state dir is derived from STATE_DIR (/state ->
+        # /ordax/state), never hardcoded to one owner's layout.
+        self.assertIn("routines_state_dir=/ordax$STATE_DIR", supervisor)
+        self.assertNotIn("--state-dir /ordax/state/ordax", supervisor)
 
 
 if __name__ == "__main__":

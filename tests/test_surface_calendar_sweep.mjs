@@ -17,7 +17,7 @@ const ALLOWED = new Map([
   // Fictional, opt-in Space presentation example (featured app id only).
   ["system/surface/ui/spaces/presentation/examples.mjs", /"calendar"/],
   // Honest unavailable state: no authorized agenda in this session.
-  ["system/surface/workspace/components/central/meridian-home.tsx", /Nenhum compromisso disponível/],
+  ["system/surface/workspace/components/central/meridian-home.tsx", /webHome\.horizon\.empty/],
   // Planned-feature preview dialog: no real commitment is changed.
   ["system/surface/workspace/components/central/central.tsx", /compromisso real é alterado/],
 ]);
@@ -80,7 +80,7 @@ test("today and greeting follow the regional time zone across midnight", async (
     new URL("../system/surface/workspace/components/central/meridian-home.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(home, /DateTimeFormat\('pt-BR',\{timeZone,weekday:'long'/);
+  assert.match(home, /DateTimeFormat\(locale,\{timeZone,weekday:'long'/);
   const shell = await readFile(
     new URL("../system/surface/ui/desktop-shell.mjs", import.meta.url),
     "utf8",

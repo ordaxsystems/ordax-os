@@ -153,11 +153,11 @@ rescue() {
     SPLASH_MODE=0
     ORDAX_BOOT_VERBOSE=1
     export ORDAX_BOOT_VERBOSE
-    say "ordax-initramfs: local recovery (no automatic filesystem repair): $*"
-    say "OrdaX cannot safely continue. Do not remove the USB until the host is fully powered off."
-    say "A previous software version cannot fix damaged ext4 metadata."
-    say "For offline repair, preserve a disk image first and check the unmounted filesystem."
-    say "Type 'poweroff -f' to shut down, or use the local shell for diagnosis."
+    say "ordax-initramfs: recuperacao local (sem reparo automatico do sistema de arquivos): $*"
+    say "O OrdaX nao pode continuar com seguranca. Nao remova o pendrive ate desligar totalmente."
+    say "Uma versao anterior nao conserta metadados ext4 danificados."
+    say "Para reparo offline, preserve uma imagem do disco e verifique o sistema de arquivos desmontado."
+    say "Digite 'poweroff -f' para desligar, ou use o shell local para diagnostico."
     # PID 1 must NEVER exit: a shell that ends (EOF on a console without a
     # controlling TTY on physical hardware) panics the kernel with
     # "Attempted to kill init". Respawn on /dev/console forever.
@@ -418,16 +418,16 @@ enter_recovery() {
     SPLASH_MODE=0
     ORDAX_BOOT_VERBOSE=1
     export ORDAX_BOOT_VERBOSE
-    say "ordax-initramfs: $reason; opening read-only recovery"
-    mount -t ext4 -o ro,noload "$ORDAX_DEVICE" /ordax || rescue "cannot mount ORDAX read-only"
-    cat "$RECOVERY_BOOTSTRAP_PATH" >/dev/null 2>&1 || rescue "recovery entrypoint is missing or unreadable: $RECOVERY_BOOTSTRAP_PATH"
+    say "ordax-initramfs: $reason; abrindo recuperacao somente leitura"
+    mount -t ext4 -o ro,noload "$ORDAX_DEVICE" /ordax || rescue "nao foi possivel montar ORDAX somente leitura"
+    cat "$RECOVERY_BOOTSTRAP_PATH" >/dev/null 2>&1 || rescue "entrada de recuperacao ausente ou ilegivel: $RECOVERY_BOOTSTRAP_PATH"
     exec "$RECOVERY_BOOTSTRAP_PATH"
-    rescue "cannot exec recovery entrypoint: $RECOVERY_BOOTSTRAP_PATH"
+    rescue "nao foi possivel executar a entrada de recuperacao: $RECOVERY_BOOTSTRAP_PATH"
 }
 
 case "$RECOVERY_MODE" in
     1)
-        enter_recovery "recovery mode requested"
+        enter_recovery "modo de recuperacao solicitado"
         ;;
 esac
 
@@ -435,7 +435,7 @@ health_rc=0
 /sbin/ordax-grow-ext4 --check "$ORDAX_DEVICE" || health_rc=$?
 case "$health_rc" in
     0) ;;
-    *) enter_recovery "ORDAX filesystem requires offline repair (health rc=$health_rc)" ;;
+    *) enter_recovery "sistema de arquivos ORDAX exige reparo offline (health rc=$health_rc)" ;;
 esac
 
 mount -t ext4 -o rw,errors=remount-ro "$ORDAX_DEVICE" /ordax ||

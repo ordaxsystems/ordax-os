@@ -7519,9 +7519,12 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args) -> None:
         # Never log the query string: it can carry user terms or tokens.
+        # Keep only the marker that a query was present and redacted.
+        parsed = urlsplit(self.path)
+        suffix = " ?[query redacted]" if parsed.query else ""
         print(
             f"ordax-native-host: {self.address_string()} - "
-            f"{self.command} {urlsplit(self.path).path}",
+            f"{self.command} {parsed.path}{suffix}",
             file=sys.stderr, flush=True)
 
 

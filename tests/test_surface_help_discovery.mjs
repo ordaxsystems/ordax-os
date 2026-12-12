@@ -13,9 +13,10 @@ const ANNOUNCED = [
    "system/surface/ui/surface.mjs", "event.key.toLocaleLowerCase() === \"k\""],
   ["system/surface/ui/desktop-shell.mjs", "<kbd>Esc</kbd>",
    "system/surface/ui/surface.mjs", "event.key === \"Escape\" && state.launcherOpen"],
-  ["system/surface/workspace/components/central/meridian-navigation.tsx", "Buscar · Ctrl K",
+  // Announcement copy lives in the catalog (pt-BR: 'Buscar · Ctrl K').
+  ["system/surface/workspace/components/central/meridian-navigation.tsx", "t('shell.nav.searchShortcut')",
    "system/surface/workspace/components/central/meridian-navigation.tsx", "event.key.toLowerCase()==='k'"],
-  ["system/surface/workspace/components/web/shell.tsx", "Pesquisar aplicativos (Ctrl K)",
+  ["system/surface/workspace/components/web/shell.tsx", "web.shell.chrome.searchAppsTitle",
    "system/surface/workspace/components/web/shell.tsx", "event.key.toLowerCase() === 'k'"],
   ["system/surface/workspace/components/store/presentation/template.html", "<kbd>/</kbd>",
    "system/surface/workspace/components/store/presentation/app.js", "e.key==='/'"],

@@ -38,7 +38,7 @@ test("account model section SSOT names an owner and status for every section", a
   const model = await read("system/surface/workspace/lib/account/model.ts");
   const sections = [...model.matchAll(/path: '\/([a-z-]*)'/g)].map((match) => match[1]);
   const owned = new Set(
-    [...model.matchAll(/'\/([a-z-]*)': \{ owner:/g)].map((match) => match[1]),
+    [...model.matchAll(/'\/([a-z-]*)': \{ ownerId:/g)].map((match) => match[1]),
   );
   assert.ok(sections.includes("suporte"), "help section declared");
   for (const section of sections) {

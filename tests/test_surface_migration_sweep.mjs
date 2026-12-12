@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Migration sweep guard: the Surface has no data-migration / import-data
-// host port today. The only import-shaped control is the disabled Web
+// host port today. The owner backup/restore port (owner-direct backup
+// export/inspect/restore over owner_state_backup.py, covered by the
+// backup sweep) moves an OrdaX state archive, not a migration/import
+// flow from another system, so it does not back migration copy. The
+// only import-shaped control is the disabled Web
 // resource-app "Importar" button (service not connected), and the only
 // migration copy says importing Web preferences is not available yet.
 // Internal state migrations (legacy -> Native, memory format evolution)
@@ -55,8 +59,9 @@ test("migration/import-data flow is not promised without a host port", () => {
     join(root, "system/surface/workspace/components/web/app-content.tsx"),
     "utf8",
   );
-  assert.match(appContent, /<Button disabled size="sm">.*'Importar'/s);
-  assert.match(appContent, /não conectados/);
+  assert.match(appContent, /<Button disabled size="sm" aria-label=\{t\('web\.shell\.resource\.newDisabledAria'[^>]*title=\{t\('web\.shell\.serviceNotConnected'\)\}>/);
+  assert.match(appContent, /'web\.shell\.resource\.import'/);
+  assert.match(appContent, /web\.shell\.serviceNotConnected/);
 });
 
 test("web-preferences import stays named unavailable in every locale", () => {

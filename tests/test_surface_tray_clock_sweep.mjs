@@ -56,9 +56,11 @@ function mount() {
   });
   let tick = null;
   let cleared = false;
+  // Visibility-poll contract: one-shot timeout to the next minute boundary,
+  // cleared on destroy/hide — no free-running interval.
   const fakeClock = {
-    setInterval: (fn, ms) => { tick = { fn, ms }; return 7; },
-    clearInterval: () => { cleared = true; },
+    setTimeout: (fn, ms) => { tick = { fn, ms }; return 7; },
+    clearTimeout: () => { cleared = true; },
   };
   const clock = withFakeDate(() => mountDesktopClock(root, preferences, null, fakeClock));
   return { nodes, preferences, clock, tick: () => tick, cleared: () => cleared, listeners };

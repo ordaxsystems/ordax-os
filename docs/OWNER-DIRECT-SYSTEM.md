@@ -6,14 +6,18 @@ informativo, apps locais e notas/tarefas locais
 funcionam sem conta, sem entitlement e sem authority de catálogo.
 Calendário/contatos locais idem: JSON no `state/`, sem sync obrigatório. O host
 loopback (`native_host_server.py`) é a autoridade; falha é honesta e
-nomeada, nunca sucesso fingido.
+nomeada, nunca sucesso fingido. Todas as rotas owner têm consumidor UI:
+painéis `owner-system-controls.mjs` em Ajustes (Rede: DNS/WireGuard;
+Segurança: dispositivos/impressora/plano de instalação, disco, energia,
+backup, Secure Boot, apps locais, contas locais, rotinas; Notificações:
+notificações guardadas), ligados via `createOwnerSystemPorts`.
 
 ## Endpoints (loopback)
 
 | Rota | Uso |
 |---|---|
 | `POST /__ordax/native/terminal` | `{command}` → `{stdout, stderr, exitCode}` (30s, saída limitada). UI clicável/OSK na janela Sistema. |
-| `POST /__ordax/native/owner-backup` | `{action: export\|inspect\|restore, archive?}`. Export grava `state/ordax/backups/ordax-state-*.tar.gz` 0600 com manifesto sha256 (inclui chave/Wi-Fi/dados; exclui caches/tmp). Restore valida hash/traversal antes de tocar o destino e guarda rollback. Sem senha obrigatória — guarde o arquivo como guarda a chave. |
+| `POST /__ordax/native/owner-backup` | `{action: export\|inspect\|restore, archive?}`. Export grava `state/ordax/backups/ordax-state-*.tar.gz` 0600 com manifesto sha256 (inclui chave/Wi-Fi/dados; exclui caches/tmp). Restore valida hash/traversal antes de tocar o destino e guarda rollback. Sem senha obrigatória — guarde o arquivo como guarda a chave. UI na janela Sistema (`owner-backup-controls.mjs`): criar, verificar e restaurar (restore só após verificar o mesmo arquivo e confirmar). |
 | `GET/POST /__ordax/native/clipboard` | GET devolve status+texto; POST `{text}` copia, `{action:"clear"}` limpa. Backend Wayland `wl-copy`/`wl-paste` (vendorizado, cage expõe data-control); sem sessão/provider, `503` com `reason`. |
 | `GET /__ordax/native/owner-media` | Inventário câmera/microfone/alto-falantes (`/dev/video*`, ALSA pcm). |
 | `POST /__ordax/native/owner-media` | `{action: screenshot\|record-start\|record-stop\|share-start\|share-stop\|app-updates}`. Capturas em `state/ordax/captures/` (grim/wf-recorder vendorizados); share LAN somente leitura com token em `state/ordax/shared/` (ou diretório dentro do state); ferramenta ausente = erro nomeado. |
@@ -160,7 +164,10 @@ Ressalvas honestas:
 `{id, enabled, intervalSeconds|null, nextRunAt, command:[argv], timeoutSeconds}`.
 `intervalSeconds:null` roda uma vez e desliga. O supervisor chama
 `system/services/routines/scheduler.py run-due` ~1×/min em background
-(host python3 ou chroot do runtime), com lock anti-duplicação, timeout
+(sempre pelo chroot do runtime gráfico, único lugar com python3 — o
+rootfs host estático não tem interpretador; dentro do chroot o
+scheduler é `/srv/ordax-system/services/routines/scheduler.py` e o
+state `/state/...` vira `/ordax/state/...`), com lock anti-duplicação, timeout
 por rotina, recibo em `state/routines/history.jsonl` e estado regravado
 atomicamente após cada execução. Sem arquivo/sem python3: pula com log,
 nunca bloqueia boot/update. Períodos perdidos são pulados, sem rajada.

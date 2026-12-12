@@ -11,9 +11,12 @@ import { fileURLToPath } from "node:url";
 // composed in owner-direct.mjs against /__ordax/native/bluetooth, and
 // served loopback-only by native_host_server.py from
 // bluetooth_devices.py (real bluetoothctl/BlueZ calls, fail-soft named
-// reasons). Those two named UI files are the only Surface/preference/
-// catalog files allowed to mention Bluetooth; any other file promising
-// pairing/connection controls without that port fails here. The
+// reasons). Labels live in the owner-accessibility-bluetooth catalogs
+// (shared with accessibility-controls.mjs, which only consumes the
+// accessibilityControls.* keys). The named UI/catalog files below are
+// the only Surface/preference/catalog files allowed to mention
+// Bluetooth; any other file promising pairing/connection controls
+// without that port fails here. The
 // hardware matrix still lists Bluetooth as not claimed for the MVP
 // launch proof (physical proof pending), and a Bluetooth audio sink
 // already paired on the host stays visible as a physical audio output.
@@ -39,6 +42,12 @@ const surfaceFiles = [
 const BLUETOOTH_UI_FILES = new Set([
   "system/surface/ui/bluetooth-controls.mjs",
   "system/surface/ui/settings-overview-controls.mjs",
+  // Shares the label catalog with the Bluetooth controls; proven below
+  // to consume only accessibilityControls.* keys, never Bluetooth ones.
+  "system/surface/ui/accessibility-controls.mjs",
+  // Label catalogs for the port-backed controls (5 locales).
+  "system/services/i18n/catalog/owner-accessibility-bluetooth.mjs",
+  "system/services/i18n/catalog/owner-accessibility-bluetooth-locales.mjs",
 ]);
 
 test("bluetooth owner port is real end to end", () => {
@@ -92,7 +101,21 @@ test("bluetooth owner port is real end to end", () => {
     "utf8",
   );
   assert.match(controls, /scanButton\.disabled = pending \|\| !port;/);
-  assert.match(controls, /Bluetooth disponível no OrdaX instalado no pendrive\./);
+  // No port: the installed-only limitation is named via the catalog,
+  // whose pt-BR source carries the exact copy and is the fallback.
+  assert.match(controls, /translate\("bluetoothControls\.installedOnly"\)/);
+  assert.match(
+    controls,
+    /import \{ OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES \} from "..\/..\/services\/i18n\/catalog\/owner-accessibility-bluetooth\.mjs";/,
+  );
+  const catalog = readFileSync(
+    join(root, "system/services/i18n/catalog/owner-accessibility-bluetooth.mjs"),
+    "utf8",
+  );
+  assert.match(
+    catalog,
+    /"bluetoothControls\.installedOnly": "Bluetooth disponível no OrdaX instalado no pendrive\.",/,
+  );
   for (const reason of ["provider-missing", "no-controller", "host-unavailable"]) {
     assert.ok(controls.includes(`"${reason}"`), `controls lost reason ${reason}`);
   }
@@ -115,6 +138,13 @@ test("bluetooth controls are promised only in the named port-backed files", () =
     }
   }
   assert.deepEqual(offenders, []);
+  // The shared-catalog consumer must not promise Bluetooth controls:
+  // it may name the catalog, never a bluetoothControls.* key or mount.
+  const accessibility = readFileSync(
+    join(root, "system/surface/ui/accessibility-controls.mjs"),
+    "utf8",
+  );
+  assert.doesNotMatch(accessibility, /bluetoothControls\.|mountBluetoothControls|pairDevice|pairedDevices/);
 });
 
 test("hardware matrix keeps bluetooth unclaimed for the MVP launch proof", () => {

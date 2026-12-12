@@ -124,7 +124,19 @@ record_fetch_failure() {{ :; }}
             self.assertNotIn(forbidden, stage)
         builder = (ROOT / "bootstrap/independent-base/build.py").read_text(encoding="utf-8")
         fragment = (ROOT / "bootstrap/independent-base/configs/owner-development.busybox.fragment").read_text(encoding="utf-8")
-        self.assertIn('"wget", "blkid",', builder)
+        # wget is now required in every profile (telemetry/DHCP), while
+        # blkid stays owner-only for the read-only USB identity probe.
+        # Prove each applet in its own required set, not old adjacency.
+        base_applets = builder.split("required_applets = {", 1)[1].split("}", 1)[0]
+        self.assertIn('"wget"', base_applets)
+        self.assertNotIn('"blkid"', base_applets)
+        owner_applets = builder.split("required_applets.update({", 1)[1].split("})", 1)[0]
+        self.assertIn('"blkid"', owner_applets)
+        self.assertIn('"CONFIG_WGET=y"', builder.split("BUSYBOX_HANDOFF_SYMBOLS", 1)[1].split(")", 1)[0])
+        self.assertIn('"CONFIG_BLKID=y"', builder.split("OWNER_BUSYBOX_SYMBOLS", 1)[1].split("SUPPORTED_PROFILES", 1)[0])
+        portable = (ROOT / "bootstrap/independent-base/configs/portable-handoff.busybox.fragment").read_text(encoding="utf-8")
+        self.assertIn("CONFIG_WGET=y", portable)
+        self.assertNotIn("CONFIG_BLKID=y", portable)
         self.assertIn("CONFIG_BLKID=y", fragment)
         self.assertIn("CONFIG_FEATURE_VOLUMEID_EXFAT=y", fragment)
         subprocess.run([BASH, "-n", str(SUPERVISOR)], check=True, timeout=15)

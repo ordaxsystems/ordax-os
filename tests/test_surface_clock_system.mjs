@@ -52,12 +52,15 @@ test("desktop clock follows time-zone changes live and system-clock jumps on the
   };
   let tick = null;
   let cleared = false;
+  // The clock wakes through the visibility poll's one-shot timeout aligned
+  // to the next minute boundary, not a free-running interval; firing the
+  // captured callback re-renders and reschedules the following wake-up.
   const clock = {
-    setInterval: (fn) => {
+    setTimeout: (fn) => {
       tick = fn;
       return 1;
     },
-    clearInterval: () => {
+    clearTimeout: () => {
       cleared = true;
     },
   };
@@ -120,4 +123,15 @@ test("no Surface copy promises automatic or manual time setting without a time p
   };
   walk(catalogDir);
   assert.deepEqual(offenders, []);
+});
+
+test("partial injected clock degrades to global timers instead of crashing", () => {
+  const nodes = Object.fromEntries(
+    ["[data-ordax-tray-clock]", "[data-ordax-quick-clock]", "[data-ordax-quick-date]", "[data-ordax-timezone]"]
+      .map((selector) => [selector, fakeNode()]),
+  );
+  const root = { querySelector: (selector) => nodes[selector] ?? null };
+  const handle = mountDesktopClock(root, null, null, {});
+  assert.match(nodes["[data-ordax-tray-clock]"].textContent, /^\d{2}:\d{2}$/);
+  handle.destroy();
 });

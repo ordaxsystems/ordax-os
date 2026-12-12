@@ -35,8 +35,9 @@ class SupervisorProcessHeartbeatTests(unittest.TestCase):
         self.assertNotIn('log "guardian started pid=$"', GUARDIAN_TEXT)
 
     def test_runtime_supervisor_heartbeat_matches_the_running_shell(self):
-        source = shell_function(SUPERVISOR_TEXT, "supervisor_heartbeat")
-        source = source.replace("/bin/busybox mv -f", "mv -f")
+        source = shell_function(SUPERVISOR_TEXT, "bb") + shell_function(
+            SUPERVISOR_TEXT, "supervisor_heartbeat"
+        )
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "beat"
             script = (
@@ -58,9 +59,10 @@ class SupervisorProcessHeartbeatTests(unittest.TestCase):
             self.assertEqual(output.read_text(encoding="utf-8").strip(), live_pid)
 
     def test_guardian_accepts_current_pid_and_rejects_mismatched_heartbeat(self):
-        beat = shell_function(SUPERVISOR_TEXT, "supervisor_heartbeat")
+        beat = shell_function(SUPERVISOR_TEXT, "bb") + shell_function(
+            SUPERVISOR_TEXT, "supervisor_heartbeat"
+        )
         epoch = shell_function(GUARDIAN_TEXT, "state_epoch")
-        beat = beat.replace("/bin/busybox mv -f", "mv -f")
         epoch = epoch.replace("/bin/busybox ", "")
         with tempfile.TemporaryDirectory() as directory:
             pulse = Path(directory) / "supervisor-heartbeat"

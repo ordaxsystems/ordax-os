@@ -361,7 +361,7 @@ export function mountNetworkQuickPanel(
       // the IP too when the host snapshot carries one.
       const ip = managementSnapshot.ipAddress ?? null;
       const ipv6 = managementSnapshot.ipv6Address ?? null;
-      const parts = ["ordax.local:17641"];
+      const parts = ["https://ordax.local:17641"];
       if (ip) parts.push(`IP ${ip}:17641`);
       if (ipv6) parts.push(`IPv6 [${ipv6}]:17641`);
       const access = node(

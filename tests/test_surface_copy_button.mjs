@@ -259,7 +259,7 @@ test("intelligence copy confirms on the button, guards double activation and dro
   assert.match(source, /copyPhase === 'copied' \? <Check/, "success stays visible on the button");
   assert.match(source, /activeId\.current !== entry\.id\) return;/,
     "a result landing after moving on is not announced");
-  assert.match(source, /toast\.success\('Resultado copiado', \{ id: 'intelligence-copy-result' \}\)/,
+  assert.match(source, /toast\.success\(t\('web\.aura\.surface\.toast\.copied'\), \{ id: 'intelligence-copy-result' \}\)/,
     "toast is deduplicated by id");
 });
 

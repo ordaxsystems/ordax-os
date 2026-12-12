@@ -38,6 +38,7 @@ import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
 import { withIdentityActionTimeout } from "./identity-action-timeout.mjs";
 import { SYSTEM_TERMS_DOCUMENT, createSystemTermsAcceptance } from "../../contracts/system-terms.mjs";
 import { translateFirstRunText } from "../../services/i18n/first-run.mjs";
+import { translateSurfaceMessage } from "../../services/i18n/surface.mjs";
 import { FIRST_RUN_JOURNEY } from "../../services/first-run/journey.mjs";
 import { deriveFirstRunCapabilities } from "../../services/first-run/capabilities.mjs";
 import { completeFirstRunState, matchesFirstRunIdentitySelection, validateFirstRunState, verifyFirstRunIdentitySession } from "../../services/state/first-run.mjs";
@@ -124,7 +125,6 @@ export function mountFirstRunExperience(
   if (!(root instanceof Element)) {
     throw new TypeError("First-run experience requires the Surface root Element");
   }
-  attachOnScreenKeyboard(root.ownerDocument);
   if (!["usb", "native-disk", "desktop"].includes(productMode)) {
     throw new TypeError("Unsupported First Run product mode");
   }
@@ -219,6 +219,8 @@ export function mountFirstRunExperience(
   let spacesMessage = "";
 
   syncFirstRunDocumentLocale(documentObject, draft.locale);
+  const oskTranslate = (id, params) => translateSurfaceMessage(draft.locale, id, params);
+  attachOnScreenKeyboard(root.ownerDocument, { translate: oskTranslate });
 
   const previousInert = root.inert;
   const previousAriaHidden = root.getAttribute("aria-hidden");
@@ -2033,6 +2035,7 @@ export function mountFirstRunExperience(
   const onChange = (event) => {
     if (event.target.matches("[data-first-run-locale]")) {
       draft.locale = event.target.value;
+      attachOnScreenKeyboard(root.ownerDocument, { translate: oskTranslate });
       syncFirstRunDocumentLocale(documentObject, draft.locale);
       render();
     } else if (event.target.matches("[data-first-run-time-zone]")) {

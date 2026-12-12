@@ -11,6 +11,20 @@ function fallbackTranslate(id, params = {}) {
   return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
 }
 
+function resolveTranslate(options) {
+  if (typeof options.translate !== "function") return fallbackTranslate;
+  return (id, params = {}) => {
+    try {
+      const translated = options.translate(id, params);
+      return typeof translated === "string" && translated && translated !== id
+        ? translated
+        : fallbackTranslate(id, params);
+    } catch {
+      return fallbackTranslate(id, params);
+    }
+  };
+}
+
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
   if (className) element.className = className;
@@ -32,10 +46,7 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
   if (!documentObject || typeof documentObject.createElement !== "function") {
     throw new TypeError("Owner notes controls require a document");
   }
-  const translate = (id, params) => {
-    const translated = typeof options.translate === "function" ? options.translate(id, params) : null;
-    return translated && translated !== id ? translated : fallbackTranslate(id, params);
-  };
+  const translate = resolveTranslate(options);
   const port = options.port ?? null;
   if (port !== null && typeof port.list !== "function") {
     throw new TypeError("Owner notes port must implement list(query, kind)");
@@ -43,6 +54,7 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
 
   const section = make(documentObject, "section", "ordax-owner-notes");
   section.dataset.ownerNotes = "";
+  section.setAttribute("aria-label", translate("notes.title"));
   section.append(
     make(documentObject, "h4", "ordax-owner-notes-title", translate("notes.title")),
     make(documentObject, "p", "ordax-owner-notes-copy", translate("notes.description")),
@@ -51,10 +63,11 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
 
-  const field = (tag, className, datasetKey, placeholderId) => {
+  const field = (tag, className, datasetKey, placeholderId, labelId) => {
     const element = make(documentObject, tag, className);
     element.dataset[datasetKey] = "true";
     if (placeholderId) element.setAttribute("placeholder", translate(placeholderId));
+    if (labelId) element.setAttribute("aria-label", translate(labelId));
     return element;
   };
   const button = (className, datasetKey, labelId) => {
@@ -64,22 +77,22 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
     return element;
   };
 
-  const searchInput = field("input", "ordax-owner-notes-input", "notesSearch", "notes.searchPlaceholder");
+  const searchInput = field("input", "ordax-owner-notes-input", "notesSearch", "notes.searchPlaceholder", "notes.searchLabel");
   searchInput.type = "search";
   const searchButton = button("ordax-owner-notes-button", "notesSearchButton", "notes.search");
   const searchRow = make(documentObject, "div", "ordax-owner-notes-row");
   searchRow.append(searchInput, searchButton);
 
-  const noteTitle = field("input", "ordax-owner-notes-input", "notesNoteTitle", "notes.noteTitlePlaceholder");
+  const noteTitle = field("input", "ordax-owner-notes-input", "notesNoteTitle", "notes.noteTitlePlaceholder", "notes.noteTitleLabel");
   noteTitle.type = "text";
-  const noteBody = field("textarea", "ordax-owner-notes-body", "notesNoteBody", "notes.noteBodyPlaceholder");
+  const noteBody = field("textarea", "ordax-owner-notes-body", "notesNoteBody", "notes.noteBodyPlaceholder", "notes.noteBodyLabel");
   noteBody.rows = 3;
   const saveNoteButton = button("ordax-owner-notes-button", "notesSaveNote", "notes.saveNote");
   const newNoteButton = button("ordax-owner-notes-button", "notesNewNote", "notes.newNote");
   const noteRow = make(documentObject, "div", "ordax-owner-notes-row");
   noteRow.append(saveNoteButton, newNoteButton);
 
-  const taskTitle = field("input", "ordax-owner-notes-input", "notesTaskTitle", "notes.taskTitlePlaceholder");
+  const taskTitle = field("input", "ordax-owner-notes-input", "notesTaskTitle", "notes.taskTitlePlaceholder", "notes.taskTitleLabel");
   taskTitle.type = "text";
   const taskDue = field("input", "ordax-owner-notes-due", "notesTaskDue", null);
   taskDue.type = "date";
@@ -89,15 +102,17 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
   taskRow.append(taskTitle, taskDue, addTaskButton);
 
   const exportButton = button("ordax-owner-notes-button", "notesExport", "notes.export");
-  const exportOutput = field("textarea", "ordax-owner-notes-export", "notesExportOutput", null);
+  const exportOutput = field("textarea", "ordax-owner-notes-export", "notesExportOutput", null, "notes.exportOutputLabel");
   exportOutput.readOnly = true;
   exportOutput.rows = 6;
   exportOutput.hidden = true;
 
   const tasksList = make(documentObject, "ul", "ordax-owner-notes-list");
   tasksList.dataset.notesTasksList = "true";
+  tasksList.setAttribute("aria-label", translate("notes.tasksLabel"));
   const notesList = make(documentObject, "ul", "ordax-owner-notes-list");
   notesList.dataset.notesNotesList = "true";
+  notesList.setAttribute("aria-label", translate("notes.notesLabel"));
 
   section.append(status, searchRow, noteTitle, noteBody, noteRow,
     taskRow, tasksList, notesList, exportButton, exportOutput);
@@ -134,11 +149,12 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
       checkbox.dataset.notesTaskDone = task.id;
       checkbox.setAttribute("aria-label", task.title);
       const label = make(documentObject, "span", "ordax-owner-notes-item-title",
-        task.due ? `${task.title} (${translate("notes.due")}: ${task.due})` : task.title);
+        task.due ? `${task.title} (${translate("notes.dueDate", { date: task.due })})` : task.title);
       if (task.done) label.dataset.done = "true";
       const remove = make(documentObject, "button", "ordax-owner-notes-button", translate("notes.delete"));
       remove.type = "button";
       remove.dataset.notesDeleteTask = task.id;
+      remove.setAttribute("aria-label", translate("notes.deleteNamed", { title: task.title }));
       listen(checkbox, "change", () => { void act(() => port.updateTask(task.id, { done: checkbox.checked })); });
       listen(remove, "click", () => { void act(() => port.deleteTask(task.id)); });
       item.append(checkbox, label, remove);
@@ -151,9 +167,11 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
       const edit = make(documentObject, "button", "ordax-owner-notes-button", translate("notes.edit"));
       edit.type = "button";
       edit.dataset.notesEditNote = note.id;
+      edit.setAttribute("aria-label", translate("notes.editNamed", { title: note.title }));
       const remove = make(documentObject, "button", "ordax-owner-notes-button", translate("notes.delete"));
       remove.type = "button";
       remove.dataset.notesDeleteNote = note.id;
+      remove.setAttribute("aria-label", translate("notes.deleteNamed", { title: note.title }));
       listen(edit, "click", () => {
         editingNoteId = note.id;
         noteTitle.value = note.title ?? "";
@@ -190,7 +208,7 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
 
   const saveNote = () => {
     const title = (noteTitle.value ?? "").trim();
-    if (!title) { setStatus("error", translate("notes.noteTitlePlaceholder")); return; }
+    if (!title) { setStatus("error", translate("notes.noteTitleRequired")); return; }
     const body = noteBody.value ?? "";
     void act(async () => {
       if (editingNoteId) await port.updateNote(editingNoteId, { title, body });
@@ -202,7 +220,7 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
   };
   const addTask = () => {
     const title = (taskTitle.value ?? "").trim();
-    if (!title) { setStatus("error", translate("notes.taskTitlePlaceholder")); return; }
+    if (!title) { setStatus("error", translate("notes.taskTitleRequired")); return; }
     void act(async () => {
       await port.createTask(title, taskDue.value || null, "");
       taskTitle.value = "";
@@ -231,7 +249,9 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
         const result = await port.exportMarkdown();
         exportOutput.value = result?.markdown ?? "";
         exportOutput.hidden = false;
-        setStatus("ready", `${translate("notes.exported")} ${result?.path ?? ""}`.trim());
+        setStatus("ready", result?.path
+          ? translate("notes.exported", { path: result.path })
+          : translate("notes.exportedPlain"));
       } catch (error) {
         fail(error);
       }

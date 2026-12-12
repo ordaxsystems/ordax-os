@@ -3,195 +3,7 @@ import { SIDEBAR_SOURCE_MESSAGES, SIDEBAR_ENGLISH_MESSAGES } from "./catalog/sid
 import {
   SURFACE_BOOT_SOURCE_MESSAGES,
   SURFACE_BOOT_ENGLISH_MESSAGES,
-  SURFACE_BOOT_SPANISH_MESSAGES,
-  SURFACE_BOOT_GERMAN_MESSAGES,
-  SURFACE_BOOT_FRENCH_MESSAGES,
 } from "./catalog/boot.mjs";
-import {
-  SURFACE_SHELL_SPANISH_MESSAGES,
-  SURFACE_SHELL_GERMAN_MESSAGES,
-  SURFACE_SHELL_FRENCH_MESSAGES,
-} from "./catalog/shell-locales.mjs";
-import {
-  SURFACE_SETTINGS_PREFERENCE_SPANISH_MESSAGES,
-  SURFACE_SETTINGS_PREFERENCE_GERMAN_MESSAGES,
-  SURFACE_SETTINGS_PREFERENCE_FRENCH_MESSAGES,
-} from "./catalog/settings-preference-locales.mjs";
-import {
-  SURFACE_SETTINGS_SECTION_SPANISH_MESSAGES,
-  SURFACE_SETTINGS_SECTION_GERMAN_MESSAGES,
-  SURFACE_SETTINGS_SECTION_FRENCH_MESSAGES,
-} from "./catalog/settings-section-locales.mjs";
-import {
-  SURFACE_SETTINGS_HOST_SPANISH_MESSAGES,
-  SURFACE_SETTINGS_HOST_GERMAN_MESSAGES,
-  SURFACE_SETTINGS_HOST_FRENCH_MESSAGES,
-} from "./catalog/settings-host-locales.mjs";
-import {
-  SURFACE_NETWORK_SPANISH_MESSAGES,
-  SURFACE_NETWORK_GERMAN_MESSAGES,
-  SURFACE_NETWORK_FRENCH_MESSAGES,
-} from "./catalog/network-locales.mjs";
-import {
-  SURFACE_NOTIFICATIONS_SPANISH_MESSAGES,
-  SURFACE_NOTIFICATIONS_GERMAN_MESSAGES,
-  SURFACE_NOTIFICATIONS_FRENCH_MESSAGES,
-} from "./catalog/notifications-locales.mjs";
-import {
-  SURFACE_POWER_SPANISH_MESSAGES,
-  SURFACE_POWER_GERMAN_MESSAGES,
-  SURFACE_POWER_FRENCH_MESSAGES,
-} from "./catalog/power-locales.mjs";
-import {
-  SURFACE_STORE_SPANISH_MESSAGES,
-  SURFACE_STORE_GERMAN_MESSAGES,
-  SURFACE_STORE_FRENCH_MESSAGES,
-} from "./catalog/store-locales.mjs";
-import {
-  SURFACE_CORE_SPANISH_MESSAGES,
-  SURFACE_CORE_GERMAN_MESSAGES,
-  SURFACE_CORE_FRENCH_MESSAGES,
-} from "./catalog/core-locales.mjs";
-import {
-  SURFACE_SYSTEM_OVERVIEW_SPANISH_MESSAGES,
-  SURFACE_SYSTEM_OVERVIEW_GERMAN_MESSAGES,
-  SURFACE_SYSTEM_OVERVIEW_FRENCH_MESSAGES,
-} from "./catalog/system-overview-locales.mjs";
-import {
-  SURFACE_SYSTEM_UPDATES_SPANISH_MESSAGES,
-  SURFACE_SYSTEM_UPDATES_GERMAN_MESSAGES,
-  SURFACE_SYSTEM_UPDATES_FRENCH_MESSAGES,
-} from "./catalog/system-updates-locales.mjs";
-import {
-  SURFACE_SYSTEM_COMPONENTS_RECOVERY_SPANISH_MESSAGES,
-  SURFACE_SYSTEM_COMPONENTS_RECOVERY_GERMAN_MESSAGES,
-  SURFACE_SYSTEM_COMPONENTS_RECOVERY_FRENCH_MESSAGES,
-} from "./catalog/system-components-recovery-locales.mjs";
-import {
-  SURFACE_SYSTEM_AUX_SPANISH_MESSAGES,
-  SURFACE_SYSTEM_AUX_GERMAN_MESSAGES,
-  SURFACE_SYSTEM_AUX_FRENCH_MESSAGES,
-} from "./catalog/system-aux-locales.mjs";
-import {
-  SURFACE_SYSTEM_DIAGNOSTICS_UPDATE_SPANISH_MESSAGES,
-  SURFACE_SYSTEM_DIAGNOSTICS_UPDATE_GERMAN_MESSAGES,
-  SURFACE_SYSTEM_DIAGNOSTICS_UPDATE_FRENCH_MESSAGES,
-} from "./catalog/system-diagnostics-update-locales.mjs";
-import {
-  SURFACE_SYSTEM_DIAGNOSTICS_ACTIONS_SPANISH_MESSAGES,
-  SURFACE_SYSTEM_DIAGNOSTICS_ACTIONS_GERMAN_MESSAGES,
-  SURFACE_SYSTEM_DIAGNOSTICS_ACTIONS_FRENCH_MESSAGES,
-} from "./catalog/system-diagnostics-actions-locales.mjs";
-import {
-  SURFACE_SYSTEM_DIAGNOSTICS_STATUS_SPANISH_MESSAGES,
-  SURFACE_SYSTEM_DIAGNOSTICS_STATUS_GERMAN_MESSAGES,
-  SURFACE_SYSTEM_DIAGNOSTICS_STATUS_FRENCH_MESSAGES,
-} from "./catalog/system-diagnostics-status-locales.mjs";
-import {
-  SURFACE_ACCOUNT_CORE_SPANISH_MESSAGES,
-  SURFACE_ACCOUNT_CORE_GERMAN_MESSAGES,
-  SURFACE_ACCOUNT_CORE_FRENCH_MESSAGES,
-} from "./catalog/account-core-locales.mjs";
-import {
-  SURFACE_ACCOUNT_MEMORY_SPACES_SPANISH_MESSAGES,
-  SURFACE_ACCOUNT_MEMORY_SPACES_GERMAN_MESSAGES,
-  SURFACE_ACCOUNT_MEMORY_SPACES_FRENCH_MESSAGES,
-} from "./catalog/account-memory-spaces-locales.mjs";
-import {
-  SURFACE_ACCOUNT_PROFILES_CARD_SPANISH_MESSAGES,
-  SURFACE_ACCOUNT_PROFILES_CARD_GERMAN_MESSAGES,
-  SURFACE_ACCOUNT_PROFILES_CARD_FRENCH_MESSAGES,
-} from "./catalog/account-profiles-card-locales.mjs";
-import {
-  SURFACE_SETTINGS_OPERATIONAL_SPANISH_MESSAGES,
-  SURFACE_SETTINGS_OPERATIONAL_GERMAN_MESSAGES,
-  SURFACE_SETTINGS_OPERATIONAL_FRENCH_MESSAGES,
-} from "./catalog/settings-operational-locales.mjs";
-import {
-  SURFACE_HOME_SPANISH_MESSAGES,
-  SURFACE_HOME_GERMAN_MESSAGES,
-  SURFACE_HOME_FRENCH_MESSAGES,
-} from "./catalog/home-locales.mjs";
-import {
-  SURFACE_SHELL_PREVIEW_SPANISH_MESSAGES,
-  SURFACE_SHELL_PREVIEW_GERMAN_MESSAGES,
-  SURFACE_SHELL_PREVIEW_FRENCH_MESSAGES,
-} from "./catalog/shell-preview-locales.mjs";
-import {
-  SURFACE_MERIDIAN_SYSTEM_FIXTURE_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_SYSTEM_FIXTURE_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_SYSTEM_FIXTURE_FRENCH_MESSAGES,
-} from "./catalog/meridian-system-fixture-locales.mjs";
-import {
-  SURFACE_MERIDIAN_UPDATE_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_UPDATE_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_UPDATE_FRENCH_MESSAGES,
-} from "./catalog/meridian-update-locales.mjs";
-import {
-  SURFACE_MERIDIAN_RECOVERY_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_RECOVERY_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_RECOVERY_FRENCH_MESSAGES,
-} from "./catalog/meridian-recovery-locales.mjs";
-import {
-  SURFACE_MERIDIAN_IDENTITY_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_IDENTITY_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_IDENTITY_FRENCH_MESSAGES,
-} from "./catalog/meridian-identity-locales.mjs";
-import {
-  SURFACE_MERIDIAN_POWER_STORAGE_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_POWER_STORAGE_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_POWER_STORAGE_FRENCH_MESSAGES,
-} from "./catalog/meridian-power-storage-locales.mjs";
-import {
-  SURFACE_MERIDIAN_FILES_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_FILES_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_FILES_FRENCH_MESSAGES,
-} from "./catalog/meridian-files-locales.mjs";
-import {
-  SURFACE_MERIDIAN_STORE_PROFILE_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_STORE_PROFILE_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_STORE_PROFILE_FRENCH_MESSAGES,
-} from "./catalog/meridian-store-profile-locales.mjs";
-import {
-  SURFACE_MERIDIAN_SPACE_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_SPACE_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_SPACE_FRENCH_MESSAGES,
-} from "./catalog/meridian-space-locales.mjs";
-import {
-  SURFACE_MERIDIAN_INTELLIGENCE_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_INTELLIGENCE_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_INTELLIGENCE_FRENCH_MESSAGES,
-} from "./catalog/meridian-intelligence-locales.mjs";
-import {
-  SURFACE_MERIDIAN_SETTINGS_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_SETTINGS_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_SETTINGS_FRENCH_MESSAGES,
-} from "./catalog/meridian-settings-locales.mjs";
-import {
-  SURFACE_MERIDIAN_DEVICE_COMMUNICATION_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_DEVICE_COMMUNICATION_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_DEVICE_COMMUNICATION_FRENCH_MESSAGES,
-} from "./catalog/meridian-device-communication-locales.mjs";
-import {
-  SURFACE_MERIDIAN_SPACE_EXAMPLES_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_SPACE_EXAMPLES_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_SPACE_EXAMPLES_FRENCH_MESSAGES,
-} from "./catalog/meridian-space-examples-locales.mjs";
-import {
-  SURFACE_MERIDIAN_JOURNEY_VIEW_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_JOURNEY_VIEW_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_JOURNEY_VIEW_FRENCH_MESSAGES,
-} from "./catalog/meridian-journey-view-locales.mjs";
-import {
-  SURFACE_MERIDIAN_SPACES_UI_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_SPACES_UI_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_SPACES_UI_FRENCH_MESSAGES,
-} from "./catalog/meridian-spaces-ui-locales.mjs";
-import {
-  SURFACE_MERIDIAN_NATIVE_COMMON_SPANISH_MESSAGES,
-  SURFACE_MERIDIAN_NATIVE_COMMON_GERMAN_MESSAGES,
-  SURFACE_MERIDIAN_NATIVE_COMMON_FRENCH_MESSAGES,
-} from "./catalog/meridian-native-common-locales.mjs";
 import { LOCALIZATION_SCHEMA, assertLocalizationPort } from "../../contracts/localization.mjs";
 import { createLocaleProfile } from "../../contracts/locale-profile.mjs";
 import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.mjs";
@@ -207,29 +19,16 @@ import { POWER_SOURCE_MESSAGES, POWER_ENGLISH_MESSAGES } from "./catalog/power.m
 import { NOTIFICATIONS_SOURCE_MESSAGES, NOTIFICATIONS_ENGLISH_MESSAGES } from "./catalog/notifications.mjs";
 import { LOCAL_SESSION_SOURCE_MESSAGES, LOCAL_SESSION_ENGLISH_MESSAGES } from "./catalog/local-session.mjs";
 import { OWNER_TERMINAL_MEDIA_SOURCE_MESSAGES, OWNER_TERMINAL_MEDIA_ENGLISH_MESSAGES } from "./catalog/owner-terminal-media.mjs";
-import {
-  SURFACE_OWNER_TERMINAL_MEDIA_SPANISH_MESSAGES,
-  SURFACE_OWNER_TERMINAL_MEDIA_GERMAN_MESSAGES,
-  SURFACE_OWNER_TERMINAL_MEDIA_FRENCH_MESSAGES,
-} from "./catalog/owner-terminal-media-locales.mjs";
 import { OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES, OWNER_ACCESSIBILITY_BLUETOOTH_ENGLISH_MESSAGES } from "./catalog/owner-accessibility-bluetooth.mjs";
-import {
-  SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_SPANISH_MESSAGES,
-  SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_GERMAN_MESSAGES,
-  SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_FRENCH_MESSAGES,
-} from "./catalog/owner-accessibility-bluetooth-locales.mjs";
 import { OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES, OWNER_DEVTOOLS_APPS_VAULT_ENGLISH_MESSAGES } from "./catalog/owner-devtools-apps-vault.mjs";
-import {
-  SURFACE_OWNER_DEVTOOLS_APPS_VAULT_SPANISH_MESSAGES,
-  SURFACE_OWNER_DEVTOOLS_APPS_VAULT_GERMAN_MESSAGES,
-  SURFACE_OWNER_DEVTOOLS_APPS_VAULT_FRENCH_MESSAGES,
-} from "./catalog/owner-devtools-apps-vault-locales.mjs";
 import { OWNER_SYSTEM_PANELS_SOURCE_MESSAGES, OWNER_SYSTEM_PANELS_ENGLISH_MESSAGES } from "./catalog/owner-system-panels.mjs";
-import {
-  SURFACE_OWNER_SYSTEM_PANELS_SPANISH_MESSAGES,
-  SURFACE_OWNER_SYSTEM_PANELS_GERMAN_MESSAGES,
-  SURFACE_OWNER_SYSTEM_PANELS_FRENCH_MESSAGES,
-} from "./catalog/owner-system-panels-locales.mjs";
+import { WEB_DESKTOP_HOME_SOURCE_MESSAGES, WEB_DESKTOP_HOME_ENGLISH_MESSAGES } from "./catalog/web-desktop-home.mjs";
+import { WEB_PROFILE_LAUNCHER_SOURCE_MESSAGES, WEB_PROFILE_LAUNCHER_ENGLISH_MESSAGES } from "./catalog/web-profile-launcher.mjs";
+import { WEB_CENTRAL_SOURCE_MESSAGES, WEB_CENTRAL_ENGLISH_MESSAGES } from "./catalog/web-central.mjs";
+import { WEB_HOME_SPACES_SOURCE_MESSAGES, WEB_HOME_SPACES_ENGLISH_MESSAGES } from "./catalog/web-home-spaces.mjs";
+import { WEB_AURA_SOURCE_MESSAGES, WEB_AURA_ENGLISH_MESSAGES } from "./catalog/web-aura.mjs";
+import { WEB_SHELL_SOURCE_MESSAGES, WEB_SHELL_ENGLISH_MESSAGES } from "./catalog/web-shell.mjs";
+import { WEB_STORE_ACCOUNT_SOURCE_MESSAGES, WEB_STORE_ACCOUNT_ENGLISH_MESSAGES } from "./catalog/web-store-account.mjs";
 
 export const SURFACE_SOURCE_LOCALE = "pt-BR";
 export const SURFACE_COMPLETE_LOCALES = Object.freeze(["pt-BR", "en-US"]);
@@ -239,6 +38,12 @@ const SOURCE = Object.freeze({
   ...MERIDIAN_SOURCE_MESSAGES,
   ...SIDEBAR_SOURCE_MESSAGES,
   "shell.rail.aria": "Aplicativos principais",
+  "shell.theme.toggle": "Alternar tema",
+  "shell.destination.home": "Início",
+  "shell.destination.spaces": "Espaços",
+  "shell.destination.apps": "Aplicativos",
+  "shell.destination.devices": "Dispositivos",
+  "shell.destination.store": "Loja",
   "shell.home.title": "Visão geral",
   "shell.profile.open": "Abrir meu perfil",
   "shell.sidebar.expand": "Expandir sidebar",
@@ -252,6 +57,19 @@ const SOURCE = Object.freeze({
   "shell.home.greeting.afternoon": "Boa tarde.",
   "shell.home.greeting.evening": "Boa noite.",
   "shell.home.tagline": "Retome seu trabalho, encontre ferramentas e gerencie seu Space.",
+  "shell.home.spacePicker.aria": "Contexto autorizado desta sessão",
+  "shell.home.spacePicker.label": "SEU CONTEXTO",
+  "shell.home.spacePicker.empty": "Nenhum Space nesta conta ainda.",
+  "shell.home.spacePicker.emptyDetail": "A criação de Spaces ainda não está conectada nesta sessão. Consulte Espaços para acompanhar.",
+  "shell.home.spacePicker.offline": "Sem conexão",
+  "shell.home.spacePicker.choose": "Escolher um Space",
+  "shell.home.spacePicker.loading": "Consultando Spaces",
+  "shell.home.spacePicker.note": "Seleção nesta página; recarregar exige escolher novamente.",
+  "shell.home.spacePicker.manage": "Gerenciar meus Spaces",
+  "shell.home.spacePicker.consult": "Consultar Espaços",
+  "shell.home.spacePicker.error.offline": "Reconecte para selecionar um Space.",
+  "shell.home.spacePicker.error.contextChanged": "O contexto da conta mudou. Atualize seus Spaces para continuar.",
+  "shell.home.spacePicker.error.failed": "Não foi possível selecionar este Space. Consulte seus Spaces e tente novamente.",
   "shell.home.quickDescription": "Suas ferramentas do dia a dia.",
   "shell.home.explore.title": "Outros recursos",
   "shell.home.explore.description": "Dispositivos, perfis e Loja, quando precisar.",
@@ -502,13 +320,26 @@ const SOURCE = Object.freeze({
   ...OWNER_TERMINAL_MEDIA_SOURCE_MESSAGES,
   ...OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES,
   ...OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES,
-  ...OWNER_SYSTEM_PANELS_SOURCE_MESSAGES
+  ...OWNER_SYSTEM_PANELS_SOURCE_MESSAGES,
+  ...WEB_DESKTOP_HOME_SOURCE_MESSAGES,
+  ...WEB_PROFILE_LAUNCHER_SOURCE_MESSAGES,
+  ...WEB_CENTRAL_SOURCE_MESSAGES,
+  ...WEB_HOME_SPACES_SOURCE_MESSAGES,
+  ...WEB_AURA_SOURCE_MESSAGES,
+  ...WEB_SHELL_SOURCE_MESSAGES,
+  ...WEB_STORE_ACCOUNT_SOURCE_MESSAGES
 });
 
 const ENGLISH = Object.freeze({
   ...MERIDIAN_ENGLISH_MESSAGES,
   ...SIDEBAR_ENGLISH_MESSAGES,
   "shell.rail.aria": "Main applications",
+  "shell.theme.toggle": "Toggle theme",
+  "shell.destination.home": "Home",
+  "shell.destination.spaces": "Spaces",
+  "shell.destination.apps": "Applications",
+  "shell.destination.devices": "Devices",
+  "shell.destination.store": "Store",
   "shell.home.title": "Overview",
   "shell.profile.open": "Open my profile",
   "shell.sidebar.expand": "Expand sidebar",
@@ -522,6 +353,19 @@ const ENGLISH = Object.freeze({
   "shell.home.greeting.afternoon": "Good afternoon.",
   "shell.home.greeting.evening": "Good evening.",
   "shell.home.tagline": "Resume work, find tools and manage your current Space.",
+  "shell.home.spacePicker.aria": "Authorized context for this session",
+  "shell.home.spacePicker.label": "YOUR CONTEXT",
+  "shell.home.spacePicker.empty": "No Space in this account yet.",
+  "shell.home.spacePicker.emptyDetail": "Space creation is not connected in this session yet. Check Spaces to follow along.",
+  "shell.home.spacePicker.offline": "Offline",
+  "shell.home.spacePicker.choose": "Choose a Space",
+  "shell.home.spacePicker.loading": "Loading Spaces",
+  "shell.home.spacePicker.note": "Selection on this page only; reloading requires choosing again.",
+  "shell.home.spacePicker.manage": "Manage my Spaces",
+  "shell.home.spacePicker.consult": "View Spaces",
+  "shell.home.spacePicker.error.offline": "Reconnect to select a Space.",
+  "shell.home.spacePicker.error.contextChanged": "The account context changed. Refresh your Spaces to continue.",
+  "shell.home.spacePicker.error.failed": "Could not select this Space. Check your Spaces and try again.",
   "shell.home.quickDescription": "Your everyday tools, close at hand.",
   "shell.home.explore.title": "More resources",
   "shell.home.explore.description": "Devices, profiles and Store when you need them.",
@@ -772,29 +616,94 @@ const ENGLISH = Object.freeze({
   ...OWNER_TERMINAL_MEDIA_ENGLISH_MESSAGES,
   ...OWNER_ACCESSIBILITY_BLUETOOTH_ENGLISH_MESSAGES,
   ...OWNER_DEVTOOLS_APPS_VAULT_ENGLISH_MESSAGES,
-  ...OWNER_SYSTEM_PANELS_ENGLISH_MESSAGES
+  ...OWNER_SYSTEM_PANELS_ENGLISH_MESSAGES,
+  ...WEB_DESKTOP_HOME_ENGLISH_MESSAGES,
+  ...WEB_PROFILE_LAUNCHER_ENGLISH_MESSAGES,
+  ...WEB_CENTRAL_ENGLISH_MESSAGES,
+  ...WEB_HOME_SPACES_ENGLISH_MESSAGES,
+  ...WEB_AURA_ENGLISH_MESSAGES,
+  ...WEB_SHELL_ENGLISH_MESSAGES,
+  ...WEB_STORE_ACCOUNT_ENGLISH_MESSAGES
 });
 
-// The three additional locales remain partial until the full catalog is
-// reviewed. Boot, shell, settings, host controls, network, notifications,
-// power, Store, core apps, System lifecycle, diagnostic review, account
-// identity/session/Project MCP, memory, Spaces, profiles, continuity cards and
-// active Settings, Home, Aura, shell preview and boot labels are translated;
-// Meridian's system fixture, update, recovery, identity, power, storage, Files, Store/Profile, Space, Intelligence, Settings, device, community, Space examples, journey UI and native/common labels are localized.
+// The three additional locales (es-ES, de-DE, fr-FR) are complete but lazy:
+// their tables live in ./surface-locale-tables.mjs behind dynamic import(),
+// so a pt-BR/en-US boot never parses the ~588 KB of *-locales catalog files.
+// Selecting a lazy locale renders the source table until its table arrives,
+// then subscribers are notified and the Surface re-renders in that locale.
+// A failed load is named and retried on the next request; it never blocks
+// boot or leaves the shell without strings.
+export const SURFACE_LAZY_LOCALES = Object.freeze(["es-ES", "de-DE", "fr-FR"]);
+
 const TABLES = Object.freeze({
   [SURFACE_SOURCE_LOCALE]: SOURCE,
   [SURFACE_ENGLISH_TARGET_LOCALE]: ENGLISH,
-  "es-ES": Object.freeze({ ...SURFACE_BOOT_SPANISH_MESSAGES, ...SURFACE_SHELL_SPANISH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_SPANISH_MESSAGES, ...SURFACE_SETTINGS_SECTION_SPANISH_MESSAGES, ...SURFACE_SETTINGS_HOST_SPANISH_MESSAGES, ...SURFACE_NETWORK_SPANISH_MESSAGES, ...SURFACE_NOTIFICATIONS_SPANISH_MESSAGES, ...SURFACE_POWER_SPANISH_MESSAGES, ...SURFACE_STORE_SPANISH_MESSAGES, ...SURFACE_CORE_SPANISH_MESSAGES, ...SURFACE_SYSTEM_OVERVIEW_SPANISH_MESSAGES, ...SURFACE_SYSTEM_UPDATES_SPANISH_MESSAGES, ...SURFACE_SYSTEM_COMPONENTS_RECOVERY_SPANISH_MESSAGES, ...SURFACE_SYSTEM_AUX_SPANISH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_UPDATE_SPANISH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_ACTIONS_SPANISH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_STATUS_SPANISH_MESSAGES, ...SURFACE_ACCOUNT_CORE_SPANISH_MESSAGES, ...SURFACE_ACCOUNT_MEMORY_SPACES_SPANISH_MESSAGES, ...SURFACE_ACCOUNT_PROFILES_CARD_SPANISH_MESSAGES, ...SURFACE_SETTINGS_OPERATIONAL_SPANISH_MESSAGES, ...SURFACE_HOME_SPANISH_MESSAGES, ...SURFACE_SHELL_PREVIEW_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_SYSTEM_FIXTURE_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_UPDATE_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_RECOVERY_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_IDENTITY_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_POWER_STORAGE_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_FILES_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_STORE_PROFILE_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_SPACE_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_INTELLIGENCE_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_SETTINGS_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_DEVICE_COMMUNICATION_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_SPACE_EXAMPLES_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_JOURNEY_VIEW_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_SPACES_UI_SPANISH_MESSAGES, ...SURFACE_MERIDIAN_NATIVE_COMMON_SPANISH_MESSAGES, ...SURFACE_OWNER_TERMINAL_MEDIA_SPANISH_MESSAGES, ...SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_SPANISH_MESSAGES, ...SURFACE_OWNER_DEVTOOLS_APPS_VAULT_SPANISH_MESSAGES, ...SURFACE_OWNER_SYSTEM_PANELS_SPANISH_MESSAGES }),
-  "de-DE": Object.freeze({ ...SURFACE_BOOT_GERMAN_MESSAGES, ...SURFACE_SHELL_GERMAN_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_GERMAN_MESSAGES, ...SURFACE_SETTINGS_SECTION_GERMAN_MESSAGES, ...SURFACE_SETTINGS_HOST_GERMAN_MESSAGES, ...SURFACE_NETWORK_GERMAN_MESSAGES, ...SURFACE_NOTIFICATIONS_GERMAN_MESSAGES, ...SURFACE_POWER_GERMAN_MESSAGES, ...SURFACE_STORE_GERMAN_MESSAGES, ...SURFACE_CORE_GERMAN_MESSAGES, ...SURFACE_SYSTEM_OVERVIEW_GERMAN_MESSAGES, ...SURFACE_SYSTEM_UPDATES_GERMAN_MESSAGES, ...SURFACE_SYSTEM_COMPONENTS_RECOVERY_GERMAN_MESSAGES, ...SURFACE_SYSTEM_AUX_GERMAN_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_UPDATE_GERMAN_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_ACTIONS_GERMAN_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_STATUS_GERMAN_MESSAGES, ...SURFACE_ACCOUNT_CORE_GERMAN_MESSAGES, ...SURFACE_ACCOUNT_MEMORY_SPACES_GERMAN_MESSAGES, ...SURFACE_ACCOUNT_PROFILES_CARD_GERMAN_MESSAGES, ...SURFACE_SETTINGS_OPERATIONAL_GERMAN_MESSAGES, ...SURFACE_HOME_GERMAN_MESSAGES, ...SURFACE_SHELL_PREVIEW_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_SYSTEM_FIXTURE_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_UPDATE_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_RECOVERY_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_IDENTITY_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_POWER_STORAGE_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_FILES_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_STORE_PROFILE_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_SPACE_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_INTELLIGENCE_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_SETTINGS_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_DEVICE_COMMUNICATION_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_SPACE_EXAMPLES_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_JOURNEY_VIEW_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_SPACES_UI_GERMAN_MESSAGES, ...SURFACE_MERIDIAN_NATIVE_COMMON_GERMAN_MESSAGES, ...SURFACE_OWNER_TERMINAL_MEDIA_GERMAN_MESSAGES, ...SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_GERMAN_MESSAGES, ...SURFACE_OWNER_DEVTOOLS_APPS_VAULT_GERMAN_MESSAGES, ...SURFACE_OWNER_SYSTEM_PANELS_GERMAN_MESSAGES }),
-  "fr-FR": Object.freeze({ ...SURFACE_BOOT_FRENCH_MESSAGES, ...SURFACE_SHELL_FRENCH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_FRENCH_MESSAGES, ...SURFACE_SETTINGS_SECTION_FRENCH_MESSAGES, ...SURFACE_SETTINGS_HOST_FRENCH_MESSAGES, ...SURFACE_NETWORK_FRENCH_MESSAGES, ...SURFACE_NOTIFICATIONS_FRENCH_MESSAGES, ...SURFACE_POWER_FRENCH_MESSAGES, ...SURFACE_STORE_FRENCH_MESSAGES, ...SURFACE_CORE_FRENCH_MESSAGES, ...SURFACE_SYSTEM_OVERVIEW_FRENCH_MESSAGES, ...SURFACE_SYSTEM_UPDATES_FRENCH_MESSAGES, ...SURFACE_SYSTEM_COMPONENTS_RECOVERY_FRENCH_MESSAGES, ...SURFACE_SYSTEM_AUX_FRENCH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_UPDATE_FRENCH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_ACTIONS_FRENCH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_STATUS_FRENCH_MESSAGES, ...SURFACE_ACCOUNT_CORE_FRENCH_MESSAGES, ...SURFACE_ACCOUNT_MEMORY_SPACES_FRENCH_MESSAGES, ...SURFACE_ACCOUNT_PROFILES_CARD_FRENCH_MESSAGES, ...SURFACE_SETTINGS_OPERATIONAL_FRENCH_MESSAGES, ...SURFACE_HOME_FRENCH_MESSAGES, ...SURFACE_SHELL_PREVIEW_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SYSTEM_FIXTURE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_UPDATE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_RECOVERY_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_IDENTITY_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_POWER_STORAGE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_FILES_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_STORE_PROFILE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SPACE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_INTELLIGENCE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SETTINGS_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_DEVICE_COMMUNICATION_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SPACE_EXAMPLES_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_JOURNEY_VIEW_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SPACES_UI_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_NATIVE_COMMON_FRENCH_MESSAGES, ...SURFACE_OWNER_TERMINAL_MEDIA_FRENCH_MESSAGES, ...SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_FRENCH_MESSAGES, ...SURFACE_OWNER_DEVTOOLS_APPS_VAULT_FRENCH_MESSAGES, ...SURFACE_OWNER_SYSTEM_PANELS_FRENCH_MESSAGES }),
 });
 
-// Locale resolution for message tables: exact table first, then the
-// table for the same language (en, es-MX and EN-US resolve to en-US /
-// es-ES instead of silently rendering Portuguese), then the source
-// table. A known message missing from the resolved table falls back
-// to the source text; an unknown message id still fails closed below.
-function resolveSurfaceTable(locale) {
+const lazyTables = new Map();
+const lazyLoadListeners = new Set();
+let lazyLoadPromise = null;
+let lazyLoadError = null;
+
+function lazyLocaleFor(locale) {
+  if (typeof locale !== "string" || !locale.trim()) return null;
+  const requested = locale.trim().replace(/_/g, "-").toLowerCase();
+  for (const lazyLocale of SURFACE_LAZY_LOCALES) {
+    if (lazyLocale.toLowerCase() === requested) return lazyLocale;
+  }
+  const language = requested.split("-")[0];
+  for (const lazyLocale of SURFACE_LAZY_LOCALES) {
+    if (lazyLocale.split("-")[0].toLowerCase() === language) return lazyLocale;
+  }
+  return null;
+}
+
+export function isSurfaceLocaleLoaded(locale) {
+  if (resolveEagerTable(locale)) return true;
+  const lazyLocale = lazyLocaleFor(locale);
+  return lazyLocale !== null && lazyTables.has(lazyLocale);
+}
+
+export function surfaceLocaleLoadError() {
+  return lazyLoadError;
+}
+
+/**
+ * Ensure the table for `locale` is available. Resolves true when the exact
+ * locale table is ready (immediately for pt-BR/en-US), false for an unknown
+ * locale or a failed load (see surfaceLocaleLoadError()). Safe to call
+ * repeatedly; concurrent calls share one load.
+ */
+export function loadSurfaceLocale(locale) {
+  if (resolveEagerTable(locale)) return Promise.resolve(true);
+  const lazyLocale = lazyLocaleFor(locale);
+  if (!lazyLocale) return Promise.resolve(false);
+  if (lazyTables.has(lazyLocale)) return Promise.resolve(true);
+  lazyLoadPromise ??= import("./surface-locale-tables.mjs")
+    .then((module) => module.loadSurfaceLazyLocaleTables())
+    .then((tables) => {
+      for (const [tableLocale, table] of Object.entries(tables)) {
+        lazyTables.set(tableLocale, table);
+      }
+      lazyLoadError = null;
+      for (const listener of [...lazyLoadListeners]) listener();
+      return true;
+    })
+    .catch((error) => {
+      // Do not poison later attempts (e.g. after an update replaces files).
+      lazyLoadPromise = null;
+      lazyLoadError = error instanceof Error ? error.message : String(error);
+      return false;
+    });
+  return lazyLoadPromise;
+}
+
+function onSurfaceLocaleLoaded(listener) {
+  lazyLoadListeners.add(listener);
+  return () => lazyLoadListeners.delete(listener);
+}
+
+function resolveEagerTable(locale) {
   if (typeof locale !== "string" || !locale.trim()) return SOURCE;
   const requested = locale.trim().replace(/_/g, "-").toLowerCase();
   for (const [tableLocale, table] of Object.entries(TABLES)) {
@@ -804,6 +713,23 @@ function resolveSurfaceTable(locale) {
   for (const [tableLocale, table] of Object.entries(TABLES)) {
     if (tableLocale.split("-")[0].toLowerCase() === language) return table;
   }
+  return null;
+}
+
+// Locale resolution for message tables: exact table first, then the
+// table for the same language (en, es-MX and EN-US resolve to en-US /
+// es-ES instead of silently rendering Portuguese), then the source
+// table. A lazy locale whose table has not arrived yet resolves to the
+// source table and kicks off its load; an unknown message id still
+// fails closed in translateSurfaceMessage below.
+function resolveSurfaceTable(locale) {
+  const eager = resolveEagerTable(locale);
+  if (eager) return eager;
+  const lazyLocale = lazyLocaleFor(locale);
+  if (!lazyLocale) return SOURCE;
+  const table = lazyTables.get(lazyLocale);
+  if (table) return table;
+  void loadSurfaceLocale(lazyLocale);
   return SOURCE;
 }
 
@@ -859,6 +785,7 @@ export function createSurfaceLocalization(preferenceRuntime) {
     },
     dispose() {
       unsubscribePreferences();
+      unsubscribeLazyLoad();
       listeners.clear();
     },
   };
@@ -867,8 +794,18 @@ export function createSurfaceLocalization(preferenceRuntime) {
     const next = snapshot[REGIONAL_LOCALE_PREFERENCE_ID] ?? SURFACE_SOURCE_LOCALE;
     if (next === observedLocale) return;
     observedLocale = next;
+    void loadSurfaceLocale(observedLocale);
     for (const listener of [...listeners]) listener(observedLocale);
   });
+
+  // A lazy locale selected before its table arrived rendered the source
+  // table; re-notify so subscribers re-render in the real locale.
+  const unsubscribeLazyLoad = onSurfaceLocaleLoaded(() => {
+    if (isSurfaceLocaleLoaded(observedLocale)) {
+      for (const listener of [...listeners]) listener(observedLocale);
+    }
+  });
+  void loadSurfaceLocale(observedLocale);
 
   assertLocalizationPort(port);
   return Object.freeze(port);
@@ -879,7 +816,7 @@ export function surfaceMessageIds() {
 }
 
 export function surfaceCatalogCoverage(locale) {
-  const table = TABLES[locale] ?? null;
+  const table = TABLES[locale] ?? lazyTables.get(locale) ?? null;
   const sourceIds = Object.keys(SOURCE);
   const tableIds = table ? Object.keys(table) : [];
   const total = sourceIds.length;
@@ -896,5 +833,6 @@ export function surfaceCatalogCoverage(locale) {
     translated,
     total,
     complete: locale === SURFACE_SOURCE_LOCALE || exactIdentity,
+    loaded: table !== null,
   });
 }

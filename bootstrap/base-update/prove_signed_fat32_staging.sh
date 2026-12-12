@@ -130,7 +130,7 @@ sudo mount -t vfat -o rw,umask=0022 "$LOOP" "$MOUNT"
 sudo mkdir -p "$MOUNT/loader/entries" "$MOUNT/ordax"
 printf 'title OrdaX\nlinux /ordax/vmlinuz\ninitrd /ordax/initrd.gz\noptions console=tty0 ordax.mode=normal\n' \
   | sudo tee "$MOUNT/loader/entries/ordax.conf" >/dev/null
-printf 'title OrdaX Recovery\nlinux /ordax/vmlinuz\ninitrd /ordax/initrd.gz\noptions console=tty0 ordax.mode=recovery\n' \
+printf 'title OrdaX - Recuperacao\nlinux /ordax/vmlinuz\ninitrd /ordax/initrd.gz\noptions console=tty0 ordax.mode=recovery\n' \
   | sudo tee "$MOUNT/loader/entries/ordax-recovery.conf" >/dev/null
 printf 'known-good-kernel\n' | sudo tee "$MOUNT/ordax/vmlinuz" >/dev/null
 printf 'known-good-initramfs\n' | sudo tee "$MOUNT/ordax/initrd.gz" >/dev/null

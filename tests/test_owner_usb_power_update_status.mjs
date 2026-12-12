@@ -83,6 +83,8 @@ test("Updates page translates diagnostic tokens and announces state", () => {
   assert.ok(source.includes('"remote-check-dns"'));
   assert.ok(source.includes('"remote-check-runtime-unavailable"'));
   assert.ok(source.includes("REMOTE_CHECK_REASON_MESSAGE_IDS"));
+  assert.ok(source.includes('"system.updates.diagnostic.remoteCheckReason.dns"'));
+  assert.ok(source.includes('"system.updates.diagnostic.remoteCheckReason.diskFull"'));
   assert.ok(source.includes("updateSnapshot.manualCheckCompletedAt"));
   assert.ok(source.includes("remote_check_reason:"));
 });
@@ -97,7 +99,7 @@ test("Updates page reads dev Base resolution defensively (age + reason)", () => 
   assert.ok(source.includes("snapshot?.baseResolution ?? snapshot?.devBaseResolution"));
   assert.ok(source.includes("BASE_RESOLUTION_REASON_MESSAGE_IDS"));
   assert.ok(source.includes("exact-unpublished-newer-published"));
-  assert.ok(source.includes("system.updates.baseResolution.waitingAge"));
+  assert.ok(source.includes('"system.updates.baseResolution.waitingAge"'));
   assert.ok(source.includes("base_resolution_age_seconds:"));
   assert.ok(source.includes("base_resolution_reason:"));
 });

@@ -17,7 +17,8 @@ const PROMISE =
 
 const ALLOWED = new Map([
   // Fictional Intelligence recipe example: oven temperature, not weather.
-  ["system/surface/workspace/components/intelligence/results.tsx", /180 °C/],
+  ["system/services/i18n/catalog/web-aura.mjs", /180 °C/],
+  ["system/services/i18n/catalog/web-aura-locales.mjs", /180 °C/],
 ]);
 
 async function* walk(dir) {
@@ -30,6 +31,7 @@ async function* walk(dir) {
 
 test("no weather promise without a port in ui+workspace+catalog", async () => {
   const offenders = [];
+  const allowedUsed = new Set();
   for (const base of [
     "system/surface/ui",
     "system/surface/workspace",
@@ -41,13 +43,14 @@ test("no weather promise without a port in ui+workspace+catalog", async () => {
       for (const line of text.split("\n")) {
         if (!PROMISE.test(line)) continue;
         const allowed = ALLOWED.get(rel);
-        if (!allowed || !allowed.test(line)) {
-          offenders.push(`${rel}: ${line.trim().slice(0, 120)}`);
-        }
+        if (allowed?.test(line)) allowedUsed.add(rel);
+        else offenders.push(`${rel}: ${line.trim().slice(0, 120)}`);
       }
     }
   }
   assert.deepEqual(offenders, [], "weather copy appeared without a weather port");
+  assert.deepEqual([...ALLOWED.keys()].filter((rel) => !allowedUsed.has(rel)), [],
+    "stale weather allowlist entry: the named line moved or vanished, update ALLOWED");
 });
 
 test("location stays a dormant consent-gated contract, no Surface consumer", async () => {

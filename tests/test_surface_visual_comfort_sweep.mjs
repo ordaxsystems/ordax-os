@@ -87,9 +87,14 @@ test("catalog copy promises no night light and no new brightness", () => {
   assert.deepEqual(nightOffenders, []);
   // Only the known display-journey detail may mention brightness, and
   // the queued display fix removes even that; anything else is a new
-  // promise without a port.
+  // promise without a port. The Web settings planned-body copy names
+  // physical brightness only to say it stays a reference journey
+  // without commands on the computer (explicit non-promise).
   assert.deepEqual(
-    [...brightnessKeys].filter((key) => key !== "meridian.text.0874"),
+    [...brightnessKeys].filter(
+      (key) => key !== "meridian.text.0874"
+        && key !== "web.settings.complete.plannedBody",
+    ),
     [],
   );
 });

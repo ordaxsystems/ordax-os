@@ -121,7 +121,15 @@ class SystemCanonicalNavigationTests(unittest.TestCase):
         self.assertIn(".ordax-system-navigation-item", css)
         self.assertIn('overflow-x: auto', css)
         self.assertIn("mountUpdateControls(root, updateWatcher, appActivation, surface)", native)
-        self.assertIn("updateHistory,\n    appActivation,", native)
+        # System overview receives update history + the shared activation
+        # channel in its own mount call (indentation changed with the
+        # deferred composition; scope proves wiring, not any mention).
+        overview_mount = native.split(
+            "systemModule.mountSystemOverviewControls(", 1)[1].split(");", 1)[0]
+        self.assertIn("updateHistory,", overview_mount)
+        self.assertIn("appActivation,", overview_mount)
+        self.assertLess(overview_mount.index("updateHistory,"),
+                        overview_mount.index("appActivation,"))
 
 
 if __name__ == "__main__":

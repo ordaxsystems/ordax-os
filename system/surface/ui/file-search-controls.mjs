@@ -10,6 +10,20 @@ function fallbackTranslate(id, params = {}) {
   return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
 }
 
+function resolveTranslate(options) {
+  if (typeof options.translate !== "function") return fallbackTranslate;
+  return (id, params = {}) => {
+    try {
+      const translated = options.translate(id, params);
+      return typeof translated === "string" && translated && translated !== id
+        ? translated
+        : fallbackTranslate(id, params);
+    } catch {
+      return fallbackTranslate(id, params);
+    }
+  };
+}
+
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
   if (className) element.className = className;
@@ -31,10 +45,7 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
   if (!documentObject || typeof documentObject.createElement !== "function") {
     throw new TypeError("File search controls require a document");
   }
-  const translate = (id, params) => {
-    const translated = typeof options.translate === "function" ? options.translate(id, params) : null;
-    return translated && translated !== id ? translated : fallbackTranslate(id, params);
-  };
+  const translate = resolveTranslate(options);
   const port = options.port ?? null;
   if (port !== null && typeof port.search !== "function") {
     throw new TypeError("File search port must implement search(query)");
@@ -48,6 +59,7 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
     element.addEventListener(type, handler, { signal: listenerController.signal });
   const section = make(documentObject, "section", "ordax-file-search");
   section.dataset.fileSearch = "";
+  section.setAttribute("aria-label", translate("fileSearch.title"));
   section.append(make(documentObject, "h3", "", translate("fileSearch.title")));
   section.append(make(documentObject, "p", "ordax-file-search-description",
     translate("fileSearch.description")));
@@ -66,7 +78,7 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
   const input = make(documentObject, "input", "ordax-file-search-input");
   input.setAttribute("type", "search");
   input.setAttribute("placeholder", translate("fileSearch.placeholder"));
-  input.setAttribute("aria-label", translate("fileSearch.title"));
+  input.setAttribute("aria-label", translate("fileSearch.inputLabel"));
   const searchButton = make(documentObject, "button", "ordax-file-search-button",
     translate("fileSearch.search"));
   searchButton.setAttribute("type", "button");
@@ -78,15 +90,16 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
   clearButton.setAttribute("type", "button");
   row.append(input, searchButton, refreshButton, clearButton);
   const results = make(documentObject, "ul", "ordax-file-search-results");
+  results.setAttribute("aria-label", translate("fileSearch.resultsLabel"));
   section.append(row, status, results);
 
   const describeSnapshot = (snapshot) => {
     if (!snapshot) return "";
     if (snapshot.state === "indexing") return translate("fileSearch.indexing");
     if (snapshot.state === "idle") return translate("fileSearch.idle");
-    const label = snapshot.state === "partial"
-      ? translate("fileSearch.partial") : translate("fileSearch.ready");
-    return `${label} · ${snapshot.indexedEntries} ${translate("fileSearch.entries")}`;
+    return translate(
+      snapshot.state === "partial" ? "fileSearch.indexPartial" : "fileSearch.indexReady",
+      { count: snapshot.indexedEntries });
   };
   const showSnapshot = () => {
     try { status.textContent = describeSnapshot(port.getSnapshot()); } catch { /* keep last */ }
@@ -126,14 +139,14 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
         }
         listen(button, "click", () => {
           if (onOpen) onOpen(result);
-          else status.textContent = `${translate("fileSearch.selected")}: ${result.path}`;
+          else status.textContent = translate("fileSearch.selected", { path: result.path });
         });
         item.append(button);
         results.append(item);
       }
     } catch (error) {
       if (mine !== generation) return;
-      status.textContent = `${translate("fileSearch.failed")}: ${error?.message ?? error}`;
+      status.textContent = translate("fileSearch.failed", { error: error?.message ?? error });
     } finally {
       if (mine === generation) searchButton.removeAttribute?.("aria-disabled");
     }

@@ -1,10 +1,11 @@
 #!/bin/sh
 set -eu
 
-# Stable/MVP recovery retains the minimal environment and never starts
-# networking, updates, or disk mutation automatically. Only the explicit
-# Owner/Development USB profile (manual tools installed) first tries the
-# fail-soft automatic recovery below: network hardware, pull, run.
+# Stable/MVP recovery retains the minimal environment. Only the explicit
+# Owner/Development USB profile exposes the preinstalled manual Git tools.
+# Stable/MVP never starts networking, updates, or disk mutation
+# automatically. Only the explicit Owner/Development USB profile below
+# tries network, update and start on its own (fail-soft, no typing).
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 OWNER_DEV_MANUAL_TOOLS=0
 if [ "${ORDAX_DISTRIBUTION_PROFILE:-}" = "owner-development" ] &&
@@ -22,6 +23,9 @@ export ORDAX_BOOT_VERBOSE
 
 echo "OrdaX: recuperacao"
 echo "A particao ORDAX esta montada somente leitura em /ordax."
+if [ "$OWNER_DEV_MANUAL_TOOLS" -eq 0 ]; then
+    echo "Sem rede, acesso remoto ou alteracao automatica neste modo."
+fi
 # Automatic recovery first: network hardware, pull, run. No typing needed;
 # every step is fail-soft and the shell below is only the last layer.
 if [ "$OWNER_DEV_MANUAL_TOOLS" -eq 1 ]; then

@@ -178,6 +178,7 @@ class OwnerUsbDevImageContractTests(unittest.TestCase):
             recovery = (esp / "loader/entries/ordax-dev-recovery.conf").read_text(encoding="utf-8")
             self.assertIn("console=ttyS0,115200n8 console=tty0 loglevel=7", recovery)
             self.assertNotIn("quiet", recovery)
+            self.assertIn("title OrdaX Owner Development - Recuperacao", recovery)
 
     def test_partition_and_disk_guids_are_stable_per_commit(self):
         commit = "a" * 40

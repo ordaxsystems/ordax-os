@@ -35,7 +35,7 @@ def run_sh(script, env=None):
 class ManualCheckBackoffTests(unittest.TestCase):
     def wait(self, interval, action, request_exists):
         text = SUPERVISOR.read_text(encoding="utf-8")
-        fn = extract(text, "wait_poll_interval").replace("/bin/busybox sleep 1", ":")
+        fn = extract(text, "wait_poll_interval").replace("bb sleep 1", ":")
         with tempfile.TemporaryDirectory() as tmp:
             request = Path(tmp) / "manual-check-request"
             if request_exists:

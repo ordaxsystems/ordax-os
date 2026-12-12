@@ -27,11 +27,16 @@ def source_function(name: str) -> str:
 
 
 def portable_shell(functions: tuple[str, ...]) -> str:
-    # CI exercises the exact checked-in shell bodies with system utilities;
-    # the target rootfs still requires BusyBox setsid/timeout capability.
-    parts = [source_function(name) for name in functions]
-    script = "\n".join(parts)
-    return script.replace("/bin/busybox ", "")
+    # CI exercises the exact checked-in shell bodies, bb() dispatch
+    # included: without /bin/busybox it resolves the same applet names
+    # from PATH; the target rootfs still requires BusyBox capability.
+    source = SUPERVISOR.read_text(encoding="utf-8")
+    busybox_bin = "BUSYBOX_BIN=\n" + source.split("BUSYBOX_BIN=\n", 1)[1].split(
+        "bb() {", 1
+    )[0]
+    parts = [busybox_bin, source_function("bb")]
+    parts += [source_function(name) for name in functions]
+    return "\n".join(parts)
 
 
 def active_process(pid: int) -> bool:

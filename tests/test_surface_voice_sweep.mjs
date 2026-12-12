@@ -83,10 +83,10 @@ test("capture APIs live only in the named owners, each backed by its port", () =
   assert.match(aura, /recorderRef\.current\?\.stop\(\)/);
   assert.match(aura, /stream\.getTracks\(\)\.forEach\(track => track\.stop\(\)\)/);
   assert.match(aura, /aria-pressed=\{voiceState === 'recording'\}/);
-  assert.match(aura, /'Parar gravação e enviar' : 'Falar com a Aura'/);
+  assert.match(aura, /web\.aura\.chat\.voice\.stopAria'\) : t\('web\.aura\.chat\.voice\.aria'/);
   assert.match(
     aura,
-    /voiceState === 'error' && <p[^>]*role="alert">Voz indisponível: verifique microfone, transcrição \(whisper\) e o motor local \(llama\)\./,
+    /voiceState === 'error' && <p[^>]*role="alert">\{t\('web\.aura\.chat\.feedback\.voice'\)\}/,
   );
   assert.ok(
     aura.indexOf("if (payload.audioBase64)") <
@@ -156,7 +156,7 @@ test("voice entries without a port stay disabled and named unavailable", () => {
   );
   assert.match(
     intelligence,
-    /disabled aria-label="Voz — não conectada" title="Entrada por voz não conectada"/,
+    /disabled aria-label=\{t\('web\.aura\.surface\.voice\.aria'\)\} title=\{t\('web\.aura\.surface\.voice\.title'\)\}/,
   );
 
   // The connected entry is the Aura button: a live toggle, never
@@ -215,6 +215,15 @@ test("no voice preference or settings section, catalog copy stays honest", async
   const allowed =
     /não está disponível|indisponível|unavailable|not available|isn't available|no está disponible|no disponible|nicht verfügbar|pas encore disponible|n['’]est pas disponible|n’a été utilisé|foi acessado|was accessed|accedió|zugegriffen|Rede \/ câmera \/ microfone|Network \/ camera \/ microphone|Réseau \/ caméra \/ microphone|Red \/ cámara \/ micrófono|Netzwerk \/ Kamera \/ Mikrofon/i;
   const mediaCameraLabel = /"media\.camera(Button|On|Off|Failed|Unavailable)":/;
+  // Aura chat voice labels are backed by the Aura voice port
+  // (microphone -> transcription -> local engine, failure named in
+  // web.aura.chat.feedback.voice); the demo surface voice labels name
+  // the missing connection. Both live in the web-aura catalogs.
+  const auraVoiceLabel = /"web\.aura\.(chat|surface)\.voice\.|"web\.aura\.chat\.feedback\.voice":/;
+  // Named non-voice copy swept in by substring: the Web shell settings
+  // detail denies microphone grants (honest unavailability), and the
+  // account billing labels only contain "voice" inside "invoices".
+  const namedNonVoice = /"web\.shell\.settingsApp\.permissionsDetail":|"web\.account\.(capability\.invoicesReceipts|section\.billing\.title)":/;
   const offenders = [];
   for (const path of [
     ...walk(join(root, "system/services/i18n/catalog")),
@@ -223,9 +232,12 @@ test("no voice preference or settings section, catalog copy stays honest", async
   ].filter((entry) => entry.endsWith(".mjs"))) {
     const backedByMediaPort =
       basename(path).startsWith("owner-terminal-media");
+    const backedByAuraVoicePort = basename(path).startsWith("web-aura");
     for (const line of readFileSync(path, "utf8").split("\n")) {
       if (!voiceLine.test(line) || allowed.test(line)) continue;
       if (backedByMediaPort && mediaCameraLabel.test(line)) continue;
+      if (backedByAuraVoicePort && auraVoiceLabel.test(line)) continue;
+      if (namedNonVoice.test(line)) continue;
       offenders.push(`${path.slice(root.length)}: ${line.trim()}`);
     }
   }

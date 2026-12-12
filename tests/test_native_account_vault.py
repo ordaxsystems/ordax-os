@@ -339,6 +339,21 @@ class NativeAccountVaultTests(unittest.TestCase):
         self.assertIn("self.server.account_gateway.unlock_local_session(secret)", host)
         self.assertIn("self.server.account_gateway.clear_local_session_vault()", host)
         self.assertIn("if getattr(self.server, \"local_session_locked\", False):", host)
+        # The lock guard was generalized from a bare attribute check to
+        # getattr(...) forms. Prove 423 coverage on every locked surface
+        # instead of pinning one snippet shape: sensitive GET/POST sets,
+        # account GET/POST routes, and user-file requests.
+        for guard in (
+            r"local_session_locked[^)]*\) and \(\s*parsed_path in LOCKED_SENSITIVE_GET_PATHS.{0,400}?self\._empty\(423\)",
+            r"local_session_locked[^)]*\) and \(\s*parsed_path in LOCKED_SENSITIVE_POST_PATHS.{0,400}?self\._empty\(423\)",
+            r"ACCOUNT_SESSION_PATH, ACCOUNT_REGISTRATION_POLICY_PATH.{0,400}?local_session_locked.{0,400}?self\._empty\(423\)",
+            r"ACCOUNT_LOGIN_PATH, ACCOUNT_REGISTER_PATH, ACCOUNT_LOGOUT_PATH.{0,400}?local_session_locked.{0,400}?self\._empty\(423\)",
+        ):
+            self.assertRegex(host, "(?s)" + guard)
+        user_files = host.split("def _serve_unlocked_user_file_request", 1)[1].split(
+            "def do_HEAD", 1)[0]
+        self.assertIn("local_session_locked", user_files)
+        self.assertIn("self._empty(423)", user_files)
         surface = (ROOT / "system" / "composition" / "native" / "main.mjs").read_text(encoding="utf-8")
         self.assertNotIn("session.vault", surface)
 

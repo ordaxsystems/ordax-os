@@ -18,6 +18,7 @@ class FakeElement {
     this.tagName = tagName;
     this.children = [];
     this.dataset = {};
+    this.style = {};
     this.listeners = new Map();
     this.attributes = new Map();
     this.parentNode = null;

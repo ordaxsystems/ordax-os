@@ -12,6 +12,12 @@ import {newStoryboard,moveStoryboard} from '../system/surface/ui/journeys/naviga
 import {createSpaceExamples} from '../system/surface/ui/spaces/presentation/examples.mjs';
 import {createSpacesView} from '../system/surface/ui/spaces/presentation/view.mjs';
 import {mountSettingsJourneys} from '../system/surface/ui/journeys/settings-mount.mjs';
+import { loadSurfaceLocale } from "../system/services/i18n/surface.mjs";
+
+// es-ES/de-DE/fr-FR tables load lazily (see surface-locale-tables.mjs);
+// preload them so synchronous translation assertions see real tables.
+await Promise.all(["es-ES", "de-DE", "fr-FR"].map((locale) => loadSurfaceLocale(locale)));
+
 
 test('Meridian catalog contains only ids referenced by Surface presentation code',()=>{
  const root=fileURLToPath(new URL('../system/surface/ui/',import.meta.url));

@@ -160,7 +160,10 @@ test("a missing capability token remains unavailable even if another session tok
   assert.equal(audio.status, "rejected");
   assert.match(audio.reason.message, /audio output token is unavailable/);
   assert.equal(network.status, "rejected");
-  assert.match(network.reason.message, /network token is unavailable/);
+  // Network failures carry a generic message by design (never leak token
+  // or transport detail); the machine-readable cause is networkReason.
+  assert.equal(network.reason.networkReason, "network-session-unavailable");
+  assert.match(network.reason.message, /did not yield a verified result/);
   assert.equal(diagnostics.status, "rejected");
   assert.match(diagnostics.reason.message, /diagnostic token is unavailable/);
 });

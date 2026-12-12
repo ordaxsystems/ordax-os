@@ -3,6 +3,7 @@ import { Mic, Send, Sparkles, Square, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useIntelligenceClient } from './client-context';
 import { useWebAccount } from '../central/account-context';
+import { useWebI18n } from '../central/preferences-context';
 import { meridianHomeContextKey } from '../../../ui/meridian-home-context.mjs';
 import { deriveAuthorizedSpaces } from '../../../../services/spaces/authorized-view.mjs';
 import { getSurfaceWindowTitle } from '../../../../services/surface/destination-catalog.mjs';
@@ -29,6 +30,7 @@ export function AuraContent({ initialPrompt }: Props) {
   const { client, snapshot, conversation, voiceConversation } = useIntelligenceClient();
   const turns = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot, conversation.getSnapshot);
   const { session, identity, authorized } = useWebAccount();
+  const { t, locale } = useWebI18n();
   const scopeKey = meridianHomeContextKey(identity, authorized.activeSpace);
   const scoped = conversation.getScope() === scopeKey;
   const visibleTurns = scoped ? turns : [];
@@ -116,7 +118,7 @@ export function AuraContent({ initialPrompt }: Props) {
     const controller = new AbortController();
     activeRequest.current = controller;
     const generation = ++requestGeneration.current;
-    const context = conversation.context();
+    const context = conversation.context(t);
     setResult({ state: 'pending', prompt: normalized, partial: '' });
     let partialText = '';
     let timedOut = false;
@@ -151,7 +153,7 @@ export function AuraContent({ initialPrompt }: Props) {
       clearTimeout(watchdog);
       if (activeRequest.current === controller) activeRequest.current = null;
     }
-  }, [client, conversation, scopeKey, session, snapshot.inferenceAvailable, snapshot.state]);
+  }, [client, conversation, scopeKey, session, snapshot.inferenceAvailable, snapshot.state, t]);
 
   useEffect(() => {
     if (initialPrompt === undefined || consumedInitialPrompt.current === initialPrompt) return;
@@ -197,7 +199,7 @@ export function AuraContent({ initialPrompt }: Props) {
             void audio.play().catch(() => undefined);
           } else if ('speechSynthesis' in window) {
             const utterance = new SpeechSynthesisUtterance(payload.answer);
-            utterance.lang = 'pt-BR';
+            utterance.lang = locale;
             window.speechSynthesis.speak(utterance);
           }
           setVoiceState('idle');
@@ -207,7 +209,7 @@ export function AuraContent({ initialPrompt }: Props) {
       recorder.start();
       setVoiceState('recording');
     } catch { setVoiceState('error'); }
-  }, [conversation, voiceConversation, voiceState]);
+  }, [conversation, voiceConversation, voiceState, locale]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -216,46 +218,46 @@ export function AuraContent({ initialPrompt }: Props) {
 
   const pending = scoped && result.state === 'pending';
   const available = snapshot.state === 'ready' && snapshot.inferenceAvailable;
-  const serviceLabel = snapshot.state === 'ready' ? 'Pronta · ' + snapshot.modelId
-    : snapshot.state === 'busy' ? 'Motor em uso · aguarde a liberação'
-    : snapshot.state === 'error' ? 'Falha no serviço de IA local'
-    : 'Motor de IA não disponível nesta sessão';
+  const serviceLabel = snapshot.state === 'ready' && snapshot.modelId ? t('web.aura.chat.service.ready', { model: snapshot.modelId })
+    : snapshot.state === 'busy' ? t('web.aura.chat.service.busy')
+    : snapshot.state === 'error' ? t('web.aura.chat.service.error')
+    : t('web.aura.chat.service.unavailable');
 
-  return <section className="aura-experience" aria-label="Conversa com Aura">
+  return <section className="aura-experience" aria-label={t('web.aura.chat.aria')}>
     <header className="aura-toolbar">
       <div className="desktop-content-heading"><Sparkles aria-hidden="true"/><h2>{productName}</h2></div>
       <Button type="button" variant="outline" size="sm" onClick={startNewConversation} disabled={!visibleTurns.length && !pending && !prompt.trim()}>
-        <Plus aria-hidden="true"/> Nova conversa
+        <Plus aria-hidden="true"/> {t('ownerApps.chat.newTitle')}
       </Button>
     </header>
     <p className="service-state" role="status" data-intelligence-state={snapshot.state}>{serviceLabel}</p>
-    <div className="aura-thread" role="log" aria-label="Mensagens desta conversa" aria-live="polite">
-      {visibleTurns.length === 0 && !pending && !(scoped && 'prompt' in result && result.prompt) && <p className="aura-thread-empty">Faça uma pergunta para começar. As respostas reais aparecerão aqui quando o motor estiver pronto.</p>}
+    <div className="aura-thread" role="log" aria-label={t('web.aura.chat.thread.aria')} aria-live="polite">
+      {visibleTurns.length === 0 && !pending && !(scoped && 'prompt' in result && result.prompt) && <p className="aura-thread-empty">{t('web.aura.chat.empty')}</p>}
       {visibleTurns.map(turn => <div key={turn.id} className="aura-exchange">
-        <article className="aura-turn" data-speaker="user"><span className="aura-speaker">Você</span><p>{turn.prompt}</p></article>
+        <article className="aura-turn" data-speaker="user"><span className="aura-speaker">{t('web.aura.chat.you')}</span><p>{turn.prompt}</p></article>
         <article className="aura-turn" data-speaker="aura"><span className="aura-speaker">{productName}</span><p>{turn.answer}</p><p className="service-state">{turn.engineId} · {turn.modelId}</p></article>
       </div>)}
       {scoped && result.state !== 'idle' && result.state !== 'too-long' && 'prompt' in result && result.prompt && <div className="aura-exchange" aria-busy={pending || undefined}>
-        <article className="aura-turn" data-speaker="user"><span className="aura-speaker">Você</span><p>{result.prompt}</p></article>
-        <article className="aura-turn" data-speaker="aura"><span className="aura-speaker">{productName} · {pending ? 'processando' : 'resposta não confirmada'}</span><p>{result.partial || (pending ? 'Aguardando resposta do motor…' : 'Nenhuma resposta foi confirmada.')}</p></article>
+        <article className="aura-turn" data-speaker="user"><span className="aura-speaker">{t('web.aura.chat.you')}</span><p>{result.prompt}</p></article>
+        <article className="aura-turn" data-speaker="aura"><span className="aura-speaker">{productName} · {pending ? t('web.aura.chat.speaker.processing') : t('web.aura.chat.speaker.unconfirmed')}</span><p>{result.partial || (pending ? t('web.aura.chat.pending.waiting') : t('web.aura.chat.pending.none'))}</p></article>
       </div>}
     </div>
     <form className="aura-search" onSubmit={submit}>
       <Sparkles className="aura-star" aria-hidden="true"/>
-      <input spellCheck={true} aria-label="Pergunta para a Aura" placeholder={available ? 'Pergunte ou continue a conversa…' : 'Aguardando disponibilidade do motor…'} value={scoped ? prompt : ''} onChange={event => setPrompt(event.target.value)} disabled={pending || !scoped}/>
-      <Button type="button" variant="outline" onClick={() => void toggleVoice()} disabled={pending || voiceState === 'processing' || !scoped} aria-label={voiceState === 'recording' ? 'Parar gravação e enviar' : 'Falar com a Aura'} aria-pressed={voiceState === 'recording'}>
+      <input spellCheck={true} aria-label={t('web.aura.chat.input.aria')} placeholder={available ? t('web.aura.chat.input.placeholder') : t('web.aura.chat.input.placeholderWaiting')} value={scoped ? prompt : ''} onChange={event => setPrompt(event.target.value)} disabled={pending || !scoped}/>
+      <Button type="button" variant="outline" onClick={() => void toggleVoice()} disabled={pending || voiceState === 'processing' || !scoped} aria-label={voiceState === 'recording' ? t('web.aura.chat.voice.stopAria') : t('web.aura.chat.voice.aria')} aria-pressed={voiceState === 'recording'}>
         {voiceState === 'recording' ? <Square aria-hidden="true"/> : <Mic aria-hidden="true"/>}
-        {voiceState === 'recording' ? 'Parar' : voiceState === 'processing' ? 'Ouvindo…' : 'Falar'}
+        {voiceState === 'recording' ? t('devtools.vm.stop') : voiceState === 'processing' ? t('web.aura.chat.voice.listening') : t('web.aura.chat.voice.talk')}
       </Button>
-      {pending ? <Button type="button" variant="outline" onClick={stop} aria-label="Interromper espera da resposta"><Square aria-hidden="true"/> Parar</Button>
-        : <Button type="submit" className="send-button" aria-label="Enviar pergunta" disabled={!available || !scoped || !prompt.trim()}><Send aria-hidden="true"/></Button>}
+      {pending ? <Button type="button" variant="outline" onClick={stop} aria-label={t('web.aura.chat.stop.aria')}><Square aria-hidden="true"/> {t('devtools.vm.stop')}</Button>
+        : <Button type="submit" className="send-button" aria-label={t('web.aura.chat.send.aria')} disabled={!available || !scoped || !prompt.trim()}><Send aria-hidden="true"/></Button>}
     </form>
-    {scoped && result.state === 'unavailable' && <p className="desktop-unconnected aura-feedback" role="status">O motor não está pronto. Sua pergunta foi preservada; tente novamente quando estiver disponível.</p>}
-    {scoped && result.state === 'error' && <p className="desktop-unconnected aura-feedback" role="alert">Não foi possível concluir a solicitação. A pergunta foi preservada para nova tentativa.</p>}
-    {scoped && result.state === 'timeout' && <p className="desktop-unconnected aura-feedback" role="alert">A Aura não respondeu dentro do prazo. A espera foi encerrada; nenhuma resposta foi confirmada.</p>}
-    {voiceState === 'error' && <p className="desktop-unconnected aura-feedback" role="alert">Voz indisponível: verifique microfone, transcrição (whisper) e o motor local (llama). Nada foi enviado para fora do aparelho.</p>}
-    {scoped && result.state === 'stopped' && <p className="desktop-unconnected aura-feedback" role="status">Espera interrompida. O texto parcial acima não foi confirmado nem entrou no contexto.</p>}
-    {scoped && result.state === 'too-long' && <p className="desktop-unconnected aura-feedback" role="alert">A pergunta passa do limite de {INTELLIGENCE_MAX_PROMPT_CHARS} caracteres e não foi enviada. Encurte o texto e tente novamente.</p>}
-    <p className="aura-footnote">Conversa temporária nesta sessão da Surface. Sem sincronização ou memória persistente; somente respostas confirmadas entram no contexto. Mostra as últimas {AURA_MAX_VISIBLE_TURNS} trocas; o contexto usa as {AURA_MAX_CONTEXT_TURNS} mais recentes.</p>
+    {scoped && result.state === 'unavailable' && <p className="desktop-unconnected aura-feedback" role="status">{t('web.aura.chat.feedback.unavailable')}</p>}
+    {scoped && result.state === 'error' && <p className="desktop-unconnected aura-feedback" role="alert">{t('web.aura.chat.feedback.error')}</p>}
+    {scoped && result.state === 'timeout' && <p className="desktop-unconnected aura-feedback" role="alert">{t('web.aura.chat.feedback.timeout')}</p>}
+    {voiceState === 'error' && <p className="desktop-unconnected aura-feedback" role="alert">{t('web.aura.chat.feedback.voice')}</p>}
+    {scoped && result.state === 'stopped' && <p className="desktop-unconnected aura-feedback" role="status">{t('web.aura.chat.feedback.stopped')}</p>}
+    {scoped && result.state === 'too-long' && <p className="desktop-unconnected aura-feedback" role="alert">{t('web.aura.chat.feedback.tooLong', { limit: new Intl.NumberFormat(locale).format(INTELLIGENCE_MAX_PROMPT_CHARS) })}</p>}
+    <p className="aura-footnote">{t('web.aura.chat.footnote', { visible: AURA_MAX_VISIBLE_TURNS, context: AURA_MAX_CONTEXT_TURNS })}</p>
   </section>;
 }

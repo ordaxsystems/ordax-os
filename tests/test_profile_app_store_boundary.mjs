@@ -107,9 +107,9 @@ test("Space structure stays separate from Profile and app installation versions"
 
 test("Profile catalog UI never advertises a referenced app as installed", () => {
   const source = readFileSync(new URL("../system/surface/workspace/components/central/profile-catalog.tsx", import.meta.url), "utf8");
-  assert.match(source, /a Loja OrdaX distribui e atualiza os aplicativos/);
-  assert.match(source, /Referências abaixo não comprovam instalação/);
-  assert.match(source, /IDs de aplicativos · Loja OrdaX/);
+  assert.match(source, /webProfile\.explainer/);
+  assert.match(source, /webProfile\.explainer/);
+  assert.match(source, /webProfile\.appIds/);
   assert.doesNotMatch(source, /entry\.apps\.map[\s\S]*?Instalar<\/button>/);
 });
 

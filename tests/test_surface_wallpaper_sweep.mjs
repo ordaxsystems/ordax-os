@@ -41,14 +41,22 @@ test("wallpaper is not promised as a choice without a preference owner", () => {
   const offenders = scanned
     .filter((path) => /wallpaper|papel de parede/i.test(readFileSync(path, "utf8")))
     .map((path) => path.slice(root.length));
-  assert.deepEqual(offenders, []);
+  // Localized Web-shell preview copy lives in the web-shell catalogs; it
+  // declares itself session-only below and owns no preference.
+  assert.deepEqual(offenders, [
+    "system/services/i18n/catalog/web-shell-locales.mjs",
+    "system/services/i18n/catalog/web-shell.mjs",
+  ]);
 
   // The only user-facing wallpaper copy is declared non-product: the
   // unmounted Web shell preview says session-only, and the store theme
   // package is an illustrative catalog example.
   const webPreview = read("system/surface/workspace/components/web/app-content.tsx");
-  assert.match(webPreview, /Papel de parede/);
-  assert.match(webPreview, /apenas nesta sessão/);
+  assert.match(webPreview, /web\.shell\.settingsApp\.wallpaper/);
+  assert.match(webPreview, /web\.shell\.settingsApp\.previewNote/);
+  const webShellCatalog = read("system/services/i18n/catalog/web-shell.mjs");
+  assert.match(webShellCatalog, /"web\.shell\.settingsApp\.wallpaper": "Papel de parede"/);
+  assert.match(webShellCatalog, /apenas nesta sessão/);
   const compositions = walk(join(root, "system/composition"))
     .filter((path) => /\.(tsx|ts|mjs|html)$/.test(path))
     .map((path) => readFileSync(path, "utf8"))

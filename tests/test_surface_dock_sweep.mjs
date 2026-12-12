@@ -67,6 +67,6 @@ test("both dock owners render through the shared stable order and honest indicat
   assert.match(meridianCss, /\.desktop-task\[data-open="true"\]\)::after/);
   assert.doesNotMatch(meridianCss, /desktop-task\[data-pinned="false"\]/);
   // The accessible name matches the window state instead of always "restore".
-  assert.doesNotMatch(navigation, /aria-label=\{window\?`Restaurar janela/);
-  assert.match(navigation, /window\.minimized\?`Restaurar janela/);
+  assert.doesNotMatch(navigation, /aria-label=\{window\?t\('web\.central\.dock\.restoreAria'/);
+  assert.match(navigation, /window\.minimized\?'web\.central\.dock\.restoreAria'/);
 });

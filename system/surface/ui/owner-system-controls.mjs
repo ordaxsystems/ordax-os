@@ -1,0 +1,384 @@
+// Owner system panels: UI consumer for the owner host ports that had no
+// surface (devices/printer/installer-plan, disk, DNS, WireGuard, local
+// accounts, saved notifications, routines, power capabilities) plus the
+// already-ported backup/Secure Boot/local-apps. Ports are injected by
+// the native composition (createOwnerSystemPorts); without a port the
+// card names itself unavailable instead of hiding. Labels come from the
+// owner-system-panels catalog (5 locales) via injected translate.
+import { OWNER_SYSTEM_PANELS_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-system-panels.mjs";
+
+function fallbackTranslate(id, params = {}) {
+  const text = OWNER_SYSTEM_PANELS_SOURCE_MESSAGES[id] ?? id;
+  return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
+
+const fmtBytes = (n) => {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "?";
+  if (v >= 1e9) return `${(v / 1e9).toFixed(1)} GB`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(1)} MB`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(1)} KB`;
+  return `${v} B`;
+};
+
+// group: "system" (security section) | "network" | "notifications"
+export function mountOwnerSystemControls(container, {
+  documentObject = container?.ownerDocument,
+  ports = null,
+  translate = fallbackTranslate,
+  group = "system",
+} = {}) {
+  if (!container || !documentObject) throw new TypeError("Owner system controls require a container and document");
+  const t = translate;
+  let destroyed = false;
+  const cleanups = [];
+  const section = documentObject.createElement("section");
+  section.className = "ordax-owner-system";
+  section.dataset.ownerSystemGroup = group;
+  const title = documentObject.createElement("h4");
+  title.textContent = t("ownerSystem.title");
+  section.append(title);
+  container.replaceChildren(section);
+
+  function card(id, titleId) {
+    const el = documentObject.createElement("div");
+    el.className = "ordax-owner-system-card";
+    el.dataset.ownerCard = id;
+    const head = documentObject.createElement("h5");
+    head.textContent = t(titleId);
+    const status = documentObject.createElement("p");
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    const list = documentObject.createElement("ul");
+    const actions = documentObject.createElement("div");
+    el.append(head, status, list, actions);
+    section.append(el);
+    return { el, status, list, actions };
+  }
+  function button(parent, labelId, dataset, onClick) {
+    const b = documentObject.createElement("button");
+    b.type = "button";
+    b.textContent = t(labelId);
+    for (const [k, v] of Object.entries(dataset)) b.dataset[k] = v;
+    const handler = () => { void onClick(b); };
+    b.addEventListener("click", handler);
+    cleanups.push(() => b.removeEventListener("click", handler));
+    parent.append(b);
+    return b;
+  }
+  function input(parent, placeholderId, dataset, type = "text") {
+    const i = documentObject.createElement("input");
+    i.type = type;
+    i.placeholder = t(placeholderId);
+    i.setAttribute("aria-label", t(placeholderId));
+    for (const [k, v] of Object.entries(dataset)) i.dataset[k] = v;
+    parent.append(i);
+    return i;
+  }
+  // Run a port call, rendering failure by name; never fake success.
+  async function run(c, operation, render) {
+    if (destroyed) return;
+    try {
+      const result = await operation();
+      if (destroyed) return;
+      if (result && result.ok === false) {
+        c.status.textContent = t("ownerSystem.failed", { reason: result.reason ?? "?" });
+        return;
+      }
+      render?.(result);
+    } catch (error) {
+      if (!destroyed) c.status.textContent = t("ownerSystem.failed", { reason: error?.message ?? "?" });
+    }
+  }
+  const unavailable = (c) => { c.status.textContent = t("ownerSystem.unavailable"); };
+  const items = (c, lines) => {
+    c.list.replaceChildren(...lines.map((line) => {
+      const li = documentObject.createElement("li");
+      if (typeof line === "string") li.textContent = line;
+      else li.append(...line);
+      return li;
+    }));
+  };
+  const span = (text) => {
+    const s = documentObject.createElement("span");
+    s.textContent = text;
+    return s;
+  };
+
+  if (group === "network") {
+    const dns = card("dns", "ownerSystem.dns");
+    if (!ports?.dns) unavailable(dns);
+    else {
+      const show = (r) => { dns.status.textContent = t("ownerSystem.dnsSummary", { servers: (r?.nameservers ?? r?.servers ?? []).join(", ") || "—" }); };
+      button(dns.actions, "ownerSystem.refresh", { ownerAction: "dns-refresh" }, () => run(dns, () => ports.dns.status(), show));
+      const field = input(dns.actions, "ownerSystem.dnsPlaceholder", { ownerInput: "dns-servers" });
+      button(dns.actions, "ownerSystem.dnsSet", { ownerAction: "dns-set" }, () =>
+        run(dns, () => ports.dns.set(field.value.split(/[,\s]+/).filter(Boolean)), show));
+      button(dns.actions, "ownerSystem.dnsRestore", { ownerAction: "dns-restore" }, () =>
+        run(dns, () => ports.dns.restoreDhcp(), show));
+      void run(dns, () => ports.dns.status(), show);
+    }
+    const wg = card("wireguard", "ownerSystem.wireguard");
+    if (!ports?.wireguard) unavailable(wg);
+    else {
+      const show = (r) => {
+        const configs = r?.configs ?? [];
+        wg.status.textContent = configs.length ? "" : t("ownerSystem.wgEmpty");
+        items(wg, configs.map((cfg) => {
+          const row = [span(`${cfg.name}${cfg.active ? " · ●" : ""}`)];
+          const b = documentObject.createElement("button");
+          b.type = "button";
+          b.textContent = t(cfg.active ? "ownerSystem.wgDown" : "ownerSystem.wgUp");
+          b.dataset.ownerAction = cfg.active ? "wg-down" : "wg-up";
+          b.dataset.ownerName = cfg.name;
+          const handler = () => void run(wg, () => (cfg.active ? ports.wireguard.down(cfg.name) : ports.wireguard.up(cfg.name)),
+            () => run(wg, () => ports.wireguard.status(), show));
+          b.addEventListener("click", handler);
+          cleanups.push(() => b.removeEventListener("click", handler));
+          row.push(b);
+          return row;
+        }));
+      };
+      button(wg.actions, "ownerSystem.refresh", { ownerAction: "wg-refresh" }, () => run(wg, () => ports.wireguard.status(), show));
+      const name = input(wg.actions, "ownerSystem.wgName", { ownerInput: "wg-name" });
+      const text = input(wg.actions, "ownerSystem.wgText", { ownerInput: "wg-text" });
+      button(wg.actions, "ownerSystem.wgImport", { ownerAction: "wg-import" }, () =>
+        run(wg, () => ports.wireguard.importConfig(name.value.trim(), text.value), () => {
+          text.value = "";
+          return run(wg, () => ports.wireguard.status(), show);
+        }));
+      void run(wg, () => ports.wireguard.status(), show);
+    }
+  }
+
+  if (group === "notifications") {
+    const c = card("notifications", "ownerSystem.notifications");
+    if (!ports?.notifications) unavailable(c);
+    else {
+      const show = (r) => {
+        const snap = r?.snapshot ?? r;
+        const entries = snap?.entries ?? [];
+        c.status.textContent = t("ownerSystem.notificationsSummary", {
+          count: entries.length, unread: snap?.unreadCount ?? entries.filter((e) => !e.read).length,
+        });
+        items(c, entries.map((entry) => {
+          const row = [span(`${entry.title ?? ""} — ${entry.message ?? ""}`)];
+          const b = documentObject.createElement("button");
+          b.type = "button";
+          b.textContent = t("ownerSystem.notificationsDismiss");
+          b.dataset.ownerAction = "notification-dismiss";
+          b.dataset.ownerId = entry.id;
+          const handler = () => void run(c, () => ports.notifications.dismiss(entry.id), show);
+          b.addEventListener("click", handler);
+          cleanups.push(() => b.removeEventListener("click", handler));
+          row.push(b);
+          return row;
+        }));
+      };
+      button(c.actions, "ownerSystem.refresh", { ownerAction: "notifications-refresh" }, () => run(c, () => ports.notifications.snapshot(), show));
+      button(c.actions, "ownerSystem.notificationsMarkRead", { ownerAction: "notifications-mark-read" }, () => run(c, () => ports.notifications.markAllRead(), show));
+      button(c.actions, "ownerSystem.notificationsClearRead", { ownerAction: "notifications-clear-read" }, () => run(c, () => ports.notifications.clearRead(), show));
+      void run(c, () => ports.notifications.snapshot(), show);
+    }
+  }
+
+  if (group === "system") {
+    const devices = card("devices", "ownerSystem.devices");
+    if (!ports?.devices) unavailable(devices);
+    else {
+      const show = (r) => {
+        const printers = r?.printers?.printers ?? [];
+        const disks = r?.disks?.disks ?? [];
+        devices.status.textContent = t("ownerSystem.devicesSummary", { printers: printers.length, disks: disks.length });
+        items(devices, [
+          ...printers.map((p) => `${p.name} · ${p.state ?? ""}`),
+          ...disks.map((d) => `${d.device} · ${fmtBytes(d.sizeBytes)}${d.model ? ` · ${d.model}` : ""}${d.isBootDisk ? " · boot" : ""}`),
+        ]);
+      };
+      button(devices.actions, "ownerSystem.refresh", { ownerAction: "devices-refresh" }, () => run(devices, () => ports.devices.read(), show));
+      const printField = input(devices.actions, "ownerSystem.printPlaceholder", { ownerInput: "print-text" });
+      button(devices.actions, "ownerSystem.print", { ownerAction: "print" }, () =>
+        run(devices, () => ports.devices.printText(printField.value), () => { devices.status.textContent = t("ownerSystem.done"); }));
+      const planField = input(devices.actions, "ownerSystem.installerPlaceholder", { ownerInput: "installer-device" });
+      button(devices.actions, "ownerSystem.installerPlan", { ownerAction: "installer-plan" }, () =>
+        run(devices, () => ports.devices.installerPlan(planField.value.trim()), (r) => {
+          devices.status.textContent = r?.warning ?? t("ownerSystem.done");
+          items(devices, r?.steps ?? []);
+        }));
+      void run(devices, () => ports.devices.read(), show);
+    }
+
+    const disk = card("disk", "ownerSystem.disk");
+    if (!ports?.disk) unavailable(disk);
+    else {
+      const show = (r) => {
+        disk.status.textContent = t("ownerSystem.diskSummary", {
+          percent: r?.filesystem?.percentUsed ?? "?", cache: fmtBytes(r?.cache?.cleanableBytes),
+        });
+        items(disk, (r?.areas ?? []).slice(0, 8).map((a) => `${a.name} · ${fmtBytes(a.bytes)}`));
+      };
+      button(disk.actions, "ownerSystem.refresh", { ownerAction: "disk-refresh" }, () => run(disk, () => ports.disk.usage(), show));
+      button(disk.actions, "ownerSystem.diskDryRun", { ownerAction: "disk-dry-run" }, () =>
+        run(disk, () => ports.disk.cleanCaches(true), (r) => {
+          disk.status.textContent = t("ownerSystem.diskSummary", { percent: "?", cache: fmtBytes(r?.cleanableBytes ?? r?.bytes) });
+        }));
+      button(disk.actions, "ownerSystem.diskClean", { ownerAction: "disk-clean" }, () =>
+        run(disk, () => ports.disk.cleanCaches(false), () => run(disk, () => ports.disk.usage(), show)));
+      void run(disk, () => ports.disk.usage(), show);
+    }
+
+    const power = card("power-capabilities", "ownerSystem.powerCap");
+    if (typeof ports?.powerCapabilities !== "function") unavailable(power);
+    else {
+      const cap = (c) => (c?.available ? t("ownerSystem.available") : t("ownerSystem.notAvailable", { reason: c?.reason ?? "?" }));
+      const show = (r) => {
+        power.status.textContent = t("ownerSystem.powerCapSummary", { suspend: cap(r?.suspend), hibernate: cap(r?.hibernate) });
+      };
+      button(power.actions, "ownerSystem.refresh", { ownerAction: "power-cap-refresh" }, () => run(power, () => ports.powerCapabilities(), show));
+      void run(power, () => ports.powerCapabilities(), show);
+    }
+
+    const backup = card("backup", "ownerSystem.backup");
+    if (!ports?.backup) unavailable(backup);
+    else {
+      button(backup.actions, "ownerSystem.backupExport", { ownerAction: "backup-export" }, () =>
+        run(backup, () => ports.backup.export(), (r) => {
+          backup.status.textContent = r?.archive ?? r?.path ?? t("ownerSystem.done");
+        }));
+      const field = input(backup.actions, "ownerSystem.backupPlaceholder", { ownerInput: "backup-archive" });
+      button(backup.actions, "ownerSystem.backupInspect", { ownerAction: "backup-inspect" }, () =>
+        run(backup, () => ports.backup.inspect(field.value.trim()), (r) => {
+          backup.status.textContent = JSON.stringify(r?.manifest ?? r ?? {}).slice(0, 200);
+        }));
+      // Restore overwrites state: first click arms, second confirms.
+      let armed = false;
+      const restoreBtn = button(backup.actions, "ownerSystem.backupRestore", { ownerAction: "backup-restore" }, () => {
+        if (!armed) {
+          armed = true;
+          restoreBtn.textContent = t("ownerSystem.backupRestoreConfirm");
+          return;
+        }
+        armed = false;
+        restoreBtn.textContent = t("ownerSystem.backupRestore");
+        return run(backup, () => ports.backup.restore(field.value.trim()), () => {
+          backup.status.textContent = t("ownerSystem.done");
+        });
+      });
+    }
+
+    const secureBoot = card("secure-boot", "ownerSystem.secureBoot");
+    if (typeof ports?.secureBoot !== "function") unavailable(secureBoot);
+    else {
+      const show = (r) => {
+        secureBoot.status.textContent = t("ownerSystem.secureBootSummary", { status: r?.status ?? "?" });
+      };
+      button(secureBoot.actions, "ownerSystem.refresh", { ownerAction: "secure-boot-refresh" }, () => run(secureBoot, () => ports.secureBoot(), show));
+      void run(secureBoot, () => ports.secureBoot(), show);
+    }
+
+    const localApps = card("local-apps", "ownerSystem.localApps");
+    if (!ports?.localApps) unavailable(localApps);
+    else {
+      const show = (r) => {
+        const apps = r?.apps ?? [];
+        localApps.status.textContent = apps.length ? "" : t("ownerSystem.localAppsEmpty");
+        items(localApps, apps.map((app) => {
+          const row = [span(app.name ?? app.id ?? "?")];
+          const b = documentObject.createElement("button");
+          b.type = "button";
+          b.textContent = t("ownerSystem.uninstall");
+          b.dataset.ownerAction = "local-app-uninstall";
+          b.dataset.ownerId = app.id;
+          const handler = () => void run(localApps, () => ports.localApps.uninstall(app.id),
+            () => run(localApps, () => ports.localApps.list(), show));
+          b.addEventListener("click", handler);
+          cleanups.push(() => b.removeEventListener("click", handler));
+          row.push(b);
+          return row;
+        }));
+      };
+      button(localApps.actions, "ownerSystem.refresh", { ownerAction: "local-apps-refresh" }, () => run(localApps, () => ports.localApps.list(), show));
+      void run(localApps, () => ports.localApps.list(), show);
+    }
+
+    const accounts = card("local-accounts", "ownerSystem.accounts");
+    if (!ports?.localAccounts) unavailable(accounts);
+    else {
+      const pin = input(accounts.actions, "ownerSystem.accountPin", { ownerInput: "account-pin" }, "password");
+      const show = (r) => {
+        const list = r?.accounts ?? [];
+        accounts.status.textContent = "";
+        items(accounts, list.map((account) => {
+          const row = [span(`${account.displayName}${account.isActive ? ` · ${t("ownerSystem.accountActive")}` : ""}`)];
+          for (const [action, label, call] of [
+            ["account-switch", "ownerSystem.accountSwitch", () => ports.localAccounts.switch(account.id, pin.value)],
+            ["account-remove", "ownerSystem.accountRemove", () => ports.localAccounts.remove(account.id, pin.value)],
+          ]) {
+            const b = documentObject.createElement("button");
+            b.type = "button";
+            b.textContent = t(label);
+            b.dataset.ownerAction = action;
+            b.dataset.ownerId = account.id;
+            const handler = () => void run(accounts, call, show);
+            b.addEventListener("click", handler);
+            cleanups.push(() => b.removeEventListener("click", handler));
+            row.push(b);
+          }
+          return row;
+        }));
+      };
+      const name = input(accounts.actions, "ownerSystem.accountName", { ownerInput: "account-name" });
+      button(accounts.actions, "ownerSystem.accountCreate", { ownerAction: "account-create" }, () =>
+        run(accounts, () => ports.localAccounts.create(name.value.trim(), pin.value), show));
+      button(accounts.actions, "ownerSystem.refresh", { ownerAction: "accounts-refresh" }, () => run(accounts, () => ports.localAccounts.list(), show));
+      void run(accounts, () => ports.localAccounts.list(), show);
+    }
+
+    const routines = card("routines", "ownerSystem.routines");
+    if (!ports?.routines) unavailable(routines);
+    else {
+      const show = (r) => {
+        const list = r?.routines ?? [];
+        routines.status.textContent = list.length ? "" : t("ownerSystem.routinesEmpty");
+        items(routines, list.map((routine) => {
+          const row = [span(`${routine.name ?? routine.id} · ${routine.time ?? ""}`)];
+          const b = documentObject.createElement("button");
+          b.type = "button";
+          b.textContent = t("ownerSystem.accountRemove");
+          b.dataset.ownerAction = "routine-remove";
+          b.dataset.ownerId = routine.id;
+          const handler = () => void run(routines, () => ports.routines.remove(routine.id),
+            () => run(routines, () => ports.routines.list(), show));
+          b.addEventListener("click", handler);
+          cleanups.push(() => b.removeEventListener("click", handler));
+          row.push(b);
+          return row;
+        }));
+      };
+      const name = input(routines.actions, "ownerSystem.routineName", { ownerInput: "routine-name" });
+      const time = input(routines.actions, "ownerSystem.routineName", { ownerInput: "routine-time" }, "time");
+      const text = input(routines.actions, "ownerSystem.routineText", { ownerInput: "routine-text" });
+      button(routines.actions, "ownerSystem.routineAdd", { ownerAction: "routine-add" }, () =>
+        run(routines, () => ports.routines.upsert({
+          id: `routine-${Date.now().toString(36)}`,
+          name: name.value.trim() || text.value.trim(),
+          enabled: true,
+          time: time.value || "08:00",
+          days: null,
+          action: { type: "speak", text: text.value.trim() },
+        }), () => run(routines, () => ports.routines.list(), show)));
+      button(routines.actions, "ownerSystem.routineRunDue", { ownerAction: "routine-run-due" }, () =>
+        run(routines, () => ports.routines.runDue(), () => { routines.status.textContent = t("ownerSystem.done"); }));
+      void run(routines, () => ports.routines.list(), show);
+    }
+  }
+
+  return Object.freeze({
+    element: section,
+    destroy() {
+      destroyed = true;
+      for (const cleanup of cleanups) cleanup();
+      if (container.contains?.(section)) container.replaceChildren();
+    },
+  });
+}

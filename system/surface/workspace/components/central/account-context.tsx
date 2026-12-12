@@ -9,6 +9,7 @@ import type { validateSpaceMembershipActionResult } from '../../../../contracts/
 import type { validateSpaceSelectionSnapshot } from '../../../../contracts/space-selection.mjs';
 import type { validateSurfaceSnapshot } from '../../../../contracts/surface-host.mjs';
 import { deriveAuthorizedSpaces } from '../../../../services/spaces/authorized-view.mjs';
+import { useWebI18n } from './preferences-context';
 
 // UI reads canonical public ports; the OS Web composition alone constructs them.
 type SnapshotPort<T> = Readonly<{
@@ -48,6 +49,10 @@ export function WebAccountProvider({ session, children }: { session: AccountSess
 }
 
 export function useWebAccount(translate?: (id: string) => string) {
+  // Default to the preferences locale so sidebar account labels localize for
+  // every caller; an explicit translator still wins. Outside the preferences
+  // provider useWebI18n falls back to the pt-BR source copy.
+  const { t } = useWebI18n();
   const session = useContext(AccountSessionContext);
   if (session === null) throw new Error('Web account composition is missing');
   const identity = useSyncExternalStore(session.identity.subscribe, session.identity.getSnapshot, session.identity.getSnapshot);
@@ -57,7 +62,7 @@ export function useWebAccount(translate?: (id: string) => string) {
   const surface = useSyncExternalStore(session.surface.subscribe, session.surface.getSnapshot, session.surface.getSnapshot);
   const offline = surface.connectivity === 'offline';
   const authorized: { ready: boolean; visibleSpaces: readonly ReturnType<typeof validateSpace>[]; activeSpace: ReturnType<typeof validateSpace> | null } = deriveAuthorizedSpaces(identity, catalog, selection);
-  const sidebarAccount = projectSidebarAccount(identity, offline, translate);
+  const sidebarAccount = projectSidebarAccount(identity, offline, translate ?? t);
   const { displayName, initials } = sidebarAccount;
   return { session, identity, actions, catalog, members: session.members, actorCapability: session.actorCapability, membershipActions: session.membershipActions, selection, surface, offline, authorized, displayName, initials, sidebarAccount };
 }

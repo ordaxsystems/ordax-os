@@ -45,14 +45,17 @@ class DevUefiMountOwnerTest(unittest.TestCase):
             marker = root / "mount-invocations"
 
             source = DEV_INIT.read_text(encoding="utf-8")
-            function = "ensure_uefi_efivarfs() {" + source.split(
+            # bb() is the production BusyBox/PATH applet selector; extract
+            # it too so the guard runs exactly as shipped on this host.
+            bb = "bb() {" + source.split("bb() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+            function = bb + "ensure_uefi_efivarfs() {" + source.split(
                 "ensure_uefi_efivarfs() {", 1
             )[1].split("\n}\n", 1)[0] + "\n}\n"
             function = function.replace("/sys/firmware/efi", str(efi_root))
             function = function.replace("/proc/mounts", str(mounts))
             # Mock only the side-effecting mount command, not the shell guards
             # or real awk parsing. No test has access to host EFI variables.
-            function = function.replace("/bin/busybox mount -t efivarfs", "record_mount -t efivarfs")
+            function = function.replace("bb mount -t efivarfs", "record_mount -t efivarfs")
             rc = 1 if mount_fails else 0
             script = (
                 "record_mount() {\n"

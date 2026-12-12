@@ -2,14 +2,26 @@ import { useEffect, useState } from 'react';
 import type { validateSpace } from '../../../../contracts/spaces.mjs';
 import { projectSpaceProfileStoreStatus } from '../../../../services/spaces/profile-store-status.mjs';
 import { useStoreCatalog } from '../store/catalog-context';
-import { storeAppStatusLabel } from '../store/app-status-labels';
 import { useProfileCatalogReader, type ProfileEntry } from './profile-catalog-context';
 import { useWebAccount } from './account-context';
 import { Panel } from './primitives';
 import { Button } from '@/components/ui/button';
 import { runWorkspaceActionWithDeadline } from '../../lib/action-deadline.mjs';
 import './space-profile-apps.css';
+import { useWebI18n } from './preferences-context';
 import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
+// Display labels for the canonical Store status identities; semantics stay
+// with the Store projector, only presentation is localized here.
+const STORE_STATUS_IDS: Readonly<Record<string, string>> = Object.freeze({
+  unknown: 'store.state.unknown', 'not-listed': 'store.state.not-listed',
+  installed: 'store.state.installed', 'update-available': 'store.state.update-available',
+  available: 'web.spaces.storeStatus.available', blocked: 'store.state.blocked',
+  'failed-retained': 'web.spaces.storeStatus.failedRetained', 'in-progress': 'store.state.in-progress',
+  installing: 'store.state.installing', updating: 'store.state.updating', removing: 'store.state.removing',
+  staged: 'store.state.staged', unavailable: 'home.space.stateUnavailable',
+});
+const storeStatusId = (status: string) => STORE_STATUS_IDS[status] ?? 'store.state.unknownState';
+
 
 type Space = ReturnType<typeof validateSpace>;
 type AppRow = Readonly<{
@@ -30,41 +42,43 @@ type CatalogRead =
 
 const EMPTY_PROFILES: readonly ProfileEntry[] = Object.freeze([]);
 
-const projectionMessages: Readonly<Record<string, string>> = Object.freeze({
-  'no-profile': 'Este Space não possui Profile Pack vinculado.',
-  'profile-unpinned': 'O vínculo deste Space não informa uma versão do Profile Pack. Não é seguro selecionar uma versão automaticamente.',
-  'profile-invalid-binding': 'A referência de Profile Pack deste Space é inválida.',
-  'profile-not-listed': 'A versão vinculada não está publicada no catálogo de perfis desta versão.',
-  'profile-kind-mismatch': 'O tipo deste Space não corresponde ao Profile Pack vinculado.',
-  'space-inactive': 'O Space selecionado não está ativo e não pode consultar o estado de aplicativos.',
+const projectionMessageIds: Readonly<Record<string, string>> = Object.freeze({
+  'no-profile': 'webSpaceApps.projection.no-profile',
+  'profile-unpinned': 'webSpaceApps.projection.profile-unpinned',
+  'profile-invalid-binding': 'webSpaceApps.projection.profile-invalid-binding',
+  'profile-not-listed': 'webSpaceApps.projection.profile-not-listed',
+  'profile-kind-mismatch': 'webSpaceApps.projection.profile-kind-mismatch',
+  'space-inactive': 'webSpaceApps.projection.space-inactive',
 });
 
 export function SpaceProfileAppsStatus({ projection }: { projection: Projection }) {
+  const { t } = useWebI18n();
   if (projection.state !== 'ready' && projection.state !== 'store-unavailable') {
-    return <p role="status" className="service-state">{projectionMessages[projection.state] ?? 'Não foi possível verificar o vínculo de aplicativos deste Space.'}</p>;
+    return <p role="status" className="service-state">{t(projectionMessageIds[projection.state] ?? 'webSpaceApps.projection.unknown')}</p>;
   }
   return <>
-    <p className="service-state">Composição vinculada: <strong>{projection.profile}</strong>. A Loja é a única autoridade para instalação e atualização.</p>
-    {projection.state === 'store-unavailable' && <p role="status" className="service-state">Estado da Loja indisponível nesta sessão. Os aplicativos abaixo são referências do perfil; a instalação não pode ser confirmada.</p>}
+    <p className="service-state">{t('web.spaces.profileApps.linkedComposition', { profile: projection.profile ?? '' })}</p>
+    {projection.state === 'store-unavailable' && <p role="status" className="service-state">{t('webSpaceApps.storeUnavailable')}</p>}
     {projection.entries.length === 0
-      ? <p className="service-state">Este Profile Pack não referencia aplicativos.</p>
+      ? <p className="service-state">{t('webSpaceApps.noApps')}</p>
       : <ul className="meridian-space-app-list" role="list">{projection.entries.map(app =>
           <li key={app.appId}>
             <span className="meridian-space-app-details">
               <strong>{app.appId}</strong>
               {(app.installedVersion || app.availableVersion) && <small>
-                {app.installedVersion ? `Instalada: ${app.installedVersion}` : ''}
+                {app.installedVersion ? t('store.version.installed', { version: app.installedVersion }) : ''}
                 {app.installedVersion && app.availableVersion ? ' · ' : ''}
-                {app.availableVersion ? `Loja: ${app.availableVersion}` : ''}
+                {app.availableVersion ? t('web.spaces.profileApps.storeVersion', { version: app.availableVersion }) : ''}
               </small>}
             </span>
-            <span className="meridian-space-app-state" data-state={app.status}>{storeAppStatusLabel(app.status)}</span>
+            <span className="meridian-space-app-state" data-state={app.status}>{t(storeStatusId(app.status))}</span>
           </li>,
         )}</ul>}
   </>;
 }
 
 function ActiveSpaceApps({ space }: { space: Space }) {
+  const { t } = useWebI18n();
   const readCatalog = useProfileCatalogReader();
   const storeSnapshot = useStoreCatalog();
   const [catalog, setCatalog] = useState<CatalogRead>({ state: 'loading', entries: null });
@@ -91,9 +105,9 @@ function ActiveSpaceApps({ space }: { space: Space }) {
 
   let content;
   if (pinned && catalog.state === 'loading') {
-    content = <p role="status" className="service-state">Consultando o Profile Pack publicado…</p>;
+    content = <p role="status" className="service-state">{t('webSpaceApps.loading')}</p>;
   } else if (pinned && catalog.state === 'failed') {
-    content = <div role="alert"><p>Não foi possível verificar o catálogo publicado. Nenhum estado de aplicativo foi presumido.</p><Button variant="outline" onClick={() => setAttempt(value => value + 1)}>Tentar novamente</Button></div>;
+    content = <div role="alert"><p>{t('webSpaceApps.loadFailed')}</p><Button variant="outline" onClick={() => setAttempt(value => value + 1)}>{t('settings.display.host.retry')}</Button></div>;
   } else {
     try {
       const projection = projectSpaceProfileStoreStatus({
@@ -101,14 +115,14 @@ function ActiveSpaceApps({ space }: { space: Space }) {
       });
       content = <SpaceProfileAppsStatus projection={projection} />;
     } catch {
-      content = <p role="alert" className="service-state">Os dados do perfil ou da Loja não passaram na validação. Nenhuma instalação foi presumida.</p>;
+      content = <p role="alert" className="service-state">{t('webSpaceApps.invalid')}</p>;
     }
   }
 
-  return <Panel title="Aplicativos do Space" className="meridian-account-spaces meridian-space-profile-apps">
-    <p className="meridian-space-app-intro">Aplicativos referenciados pelo Profile Pack deste Space em uso: <strong>{isolateDisplayText(space.name)}</strong>.</p>
+  return <Panel title={t('webSpaceApps.title')} className="meridian-account-spaces meridian-space-profile-apps">
+    <p className="meridian-space-app-intro">{t('web.spaces.profileApps.intro', { name: isolateDisplayText(space.name) })}</p>
     {content}
-    <p className="meridian-space-app-footnote">Consulta somente leitura. O vínculo ao Space não instala aplicativos, não concede permissões e não autoriza execução.</p>
+    <p className="meridian-space-app-footnote">{t('webSpaceApps.footnote')}</p>
   </Panel>;
 }
 

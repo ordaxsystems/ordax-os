@@ -14,13 +14,7 @@ import { getDesktopShortcutGlyphMarkup } from "../../services/surface/desktop-sh
 import { resolveHomeScene } from "../../services/surface/home-scene.mjs";
 import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
 import { homeConceptSections } from "./home-concept.mjs";
-import { OWNER_SYSTEM_PANELS_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-system-panels.mjs";
-
-// pt-BR source fallback for the clock when no localization port is wired;
-// never a raw message id.
-function fallbackTranslate(id) {
-  return OWNER_SYSTEM_PANELS_SOURCE_MESSAGES[id] ?? id;
-}
+import { translateSurfaceMessage } from "../../services/i18n/surface.mjs";
 
 function syncControlAttribute(button, name, value) {
   if (typeof button.getAttribute !== "function" || button.getAttribute(name) !== value) {
@@ -30,6 +24,25 @@ function syncControlAttribute(button, name, value) {
 
 function syncControlTitle(button, value) {
   if (button.title !== value) button.title = value;
+}
+
+// Destination copy lives in the Surface catalog (all five locales); the
+// Meridian service only owns structure/identity, never presentation copy.
+const DESTINATION_MESSAGE_IDS = Object.freeze({
+  home: "shell.destination.home",
+  spaces: "shell.destination.spaces",
+  apps: "shell.destination.apps",
+  devices: "shell.destination.devices",
+  store: "shell.destination.store",
+});
+
+function destinationLabel(destination, t) {
+  const messageId = DESTINATION_MESSAGE_IDS[destination.key];
+  return messageId ? t(messageId) : destination.name;
+}
+
+function navGroupLabel(group, t) {
+  return t(group === "ecossistema" ? "desktopShell.groupEcosystem" : "desktopShell.groupDevice");
 }
 
 export function syncDesktopPresentationToggle(button, presentation, localization) {
@@ -47,7 +60,8 @@ export function syncDesktopPresentationToggle(button, presentation, localization
 export function syncDesktopThemeToggle(button, appearance, localization) {
   const nextScheme = appearance.scheme === "dark" ? "light" : "dark";
   const label = localization.translate(
-    nextScheme === "light" ? "desktopShell.themeLight" : "desktopShell.themeDark");
+    nextScheme === "light" ? "desktopShell.themeLight" : "desktopShell.themeDark",
+  );
   syncControlAttribute(button, "aria-label", label);
   syncControlTitle(button, label);
   // Initial markup has no glyph; afterwards only real theme changes touch SVG.
@@ -168,7 +182,7 @@ function homeDestinationCards(localization, t) {
   return MERIDIAN_RAIL_DESTINATIONS.filter(destination =>
     ["spaces", "profiles", "devices", "store"].includes(destination.key),
   ).map(destination => {
-    const label = localization.getLocale().toLowerCase().startsWith("en") ? destination.englishName : destination.name;
+    const label = destinationLabel(destination, t);
     if (MERIDIAN_NATIVE_UNAVAILABLE_DESTINATIONS.has(destination.key)) {
       const reason = t("surface.capability.unavailable");
       const unavailableLabel = unavailableDestinationLabel(label, t);
@@ -188,8 +202,7 @@ function homeDestinationCards(localization, t) {
 }
 
 function meridianDestinationButton(destination, localization, t, groupLabel = "") {
-  const locale = localization.getLocale();
-  const label = locale.toLowerCase().startsWith("en") ? destination.englishName : destination.name;
+  const label = destinationLabel(destination, t);
   if (destination.key === "apps") {
     return `<div class="meridian-nav-destination" data-meridian-destination-group="${destination.group}">${groupLabel}<button type="button" class="os-nav-item meridian-application-launcher" data-launcher-toggle data-meridian-application-launcher data-meridian-destination="${destination.key}" aria-label="${label}" title="${label}"><span class="ordax-rail-icon">${ICONS.apps}</span><span>${label}</span></button></div>`;
   }
@@ -219,8 +232,7 @@ function meridianNavigation(localization, t) {
 
 function meridianNavigationMenu(localization, t) {
   const destinationButton = destination => {
-    const english = localization.getLocale().toLowerCase().startsWith("en");
-    const label = english ? destination.englishName : destination.name;
+    const label = destinationLabel(destination, t);
     if (destination.key === "home") return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-native-navigation-home><span class="ordax-rail-icon">${ICONS.home}</span><span>${label}</span></button>`;
     if (destination.key === "apps") return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-launcher-toggle><span class="ordax-rail-icon">${ICONS.apps}</span><span>${label}</span></button>`;
     if (MERIDIAN_NATIVE_UNAVAILABLE_DESTINATIONS.has(destination.key)) {
@@ -247,7 +259,7 @@ function meridianNavigationMenu(localization, t) {
   // Settings on that section; the section list has one owner shared with the
   // Settings view, so search can never miss a section that exists.
   const settingsSections = SETTINGS_SECTIONS.map(section => `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="settings" data-nav-menu-app="settings" data-app-target="${section.id}" data-nav-menu-settings-section="${section.id}"><span class="ordax-rail-icon">${ICONS.settings}</span><span>${t("app.settings.title")} · ${t(section.messageId)}</span></button>`).join("");
-  return `<section id="ordax-native-navigation" class="meridian-navigation-menu ordax-native-navigation-menu" data-native-navigation-menu role="dialog" aria-modal="false" aria-labelledby="ordax-native-navigation-title" hidden><header class="ordax-native-navigation-heading"><div><p class="ordax-section-kicker">MERIDIAN</p><h2 id="ordax-native-navigation-title">${t("desktopShell.navTitle")}</h2></div><button type="button" class="ordax-quick-close" data-navigation-menu-close aria-label="${t("shell.quick.dateTimeClose")}">×</button></header><label class="ordax-native-navigation-search" role="search" aria-label="${t("desktopShell.navSearch")}"><span class="ordax-command-icon">${ICONS.search}</span><input type="search" data-native-navigation-query data-meridian-navigation-query placeholder="${t("desktopShell.navSearch")}" aria-label="${t("desktopShell.navSearch")}" autocomplete="off"></label><div class="ordax-native-navigation-list"><div data-nav-menu-group="principal">${principal}</div><div data-nav-menu-group="ecossistema"><p class="meridian-nav-label" data-nav-menu-group-label="ecossistema">${t("desktopShell.groupEcosystem")}</p>${ecosystem}</div><div data-nav-menu-group="dispositivo"><p class="meridian-nav-label" data-nav-menu-group-label="dispositivo">${t("desktopShell.groupDevice")}</p>${deviceApps}<div data-native-navigation-installed-apps></div></div><div data-nav-menu-group="ajustes"><p class="meridian-nav-label" data-nav-menu-group-label="ajustes">${t("app.settings.title")}</p>${settingsSections}</div><p class="ordax-native-navigation-empty" data-native-navigation-empty role="status" aria-live="polite" aria-atomic="true" hidden></p></div></section>`;
+  return `<section id="ordax-native-navigation" class="meridian-navigation-menu ordax-native-navigation-menu" data-native-navigation-menu role="dialog" aria-modal="false" aria-labelledby="ordax-native-navigation-title" hidden><header class="ordax-native-navigation-heading"><div><p class="ordax-section-kicker">MERIDIAN</p><h2 id="ordax-native-navigation-title">${t("desktopShell.navTitle")}</h2></div><button type="button" class="ordax-quick-close" data-navigation-menu-close aria-label="${t("shell.quick.dateTimeClose")}">×</button></header><label class="ordax-native-navigation-search" role="search" aria-label="${t("desktopShell.navSearch")}"><span class="ordax-command-icon">${ICONS.search}</span><input type="search" data-native-navigation-query data-meridian-navigation-query placeholder="${t("desktopShell.navSearch")}" aria-label="${t("desktopShell.navSearch")}" autocomplete="off"></label><div class="ordax-native-navigation-list"><div data-nav-menu-group="principal">${principal}</div><div data-nav-menu-group="ecossistema"><p class="meridian-nav-label" data-nav-menu-group-label="ecossistema">${t("desktopShell.groupEcosystem")}</p>${ecosystem}</div><div data-nav-menu-group="dispositivo"><p class="meridian-nav-label" data-nav-menu-group-label="dispositivo">${t("desktopShell.groupDevice")}</p>${deviceApps}<div data-native-navigation-installed-apps></div></div><div data-nav-menu-group="settings"><p class="meridian-nav-label" data-nav-menu-group-label="settings">${t("app.settings.title")}</p>${settingsSections}</div><p class="ordax-native-navigation-empty" data-native-navigation-empty role="status" aria-live="polite" aria-atomic="true" hidden></p></div></section>`;
 }
 
 export function createDesktopShellMarkup(localization) {
@@ -340,7 +352,7 @@ export function createDesktopShellMarkup(localization) {
         <div class="meridian-native-dock"><div class="ordax-dock-shortcuts meridian-dock-shortcuts" role="group" aria-label="${t("shell.home.quickAccess")}">
           ${DOCK_PINNED_APP_IDS.map((id) => `<button type="button" class="ordax-dock-shortcut" data-launch-app="${id}" data-dock-pinned-app="${id}" title="${t(`app.${id}.title`)}" aria-label="${t("surface.launcher.open", { app: t(`app.${id}.title`) })}"><span class="ordax-rail-icon">${ICONS[id]}</span><span>${t(`app.${id}.title`)}</span></button>`).join("")}
         </div><div class="ordax-running-apps meridian-dock" data-running-apps role="group" aria-label="${t("shell.runningApps.aria")}"></div><span class="meridian-dock-divider" aria-hidden="true"></span><button type="button" class="ordax-dock-shortcut ordax-dock-launcher" data-launcher-toggle aria-label="${t("shell.launcher.command")}" title="${t("shell.launcher.command")}"><span class="ordax-rail-icon">${ICONS.apps}</span></button></div>
-        <div class="meridian-taskbar-end"><button type="button" class="ordax-native-theme-toggle" data-native-theme-toggle aria-label="Alternar tema" title="Alternar tema"><span class="ordax-rail-icon"></span></button><div class="ordax-system-tray meridian-taskbar-system-tray" role="group" aria-label="${t("shell.systemStatus.aria")}">
+        <div class="meridian-taskbar-end"><button type="button" class="ordax-native-theme-toggle" data-native-theme-toggle aria-label="${t("shell.theme.toggle")}" title="${t("shell.theme.toggle")}"><span class="ordax-rail-icon"></span></button><div class="ordax-system-tray meridian-taskbar-system-tray" role="group" aria-label="${t("shell.systemStatus.aria")}">
           <button type="button" class="ordax-tray-item ordax-tray-network" data-connectivity-tray data-quick-panel-toggle="network" aria-expanded="false" aria-controls="ordax-quick-network" aria-label="${t("shell.network.quickOpen")}"><span class="ordax-tray-icon ordax-tray-network-icon" data-connectivity-icon data-state="unknown" data-network-kind="unknown" data-signal-level="0" aria-hidden="true">${ICONS.networkWifi}${ICONS.networkEthernet}${ICONS.networkOther}</span><span class="ordax-tray-label" data-connectivity-label>${t("surface.connectivity.unknown")}</span></button>
           <button type="button" class="ordax-tray-item ordax-tray-battery" data-battery-tray data-quick-panel-toggle="battery" aria-expanded="false" aria-controls="ordax-quick-battery" aria-label="${t("shell.battery.quickOpen")}" hidden><span class="ordax-tray-icon ordax-tray-battery-icon" data-battery-icon data-battery-level="0" data-charging="false" aria-hidden="true">${ICONS.battery}</span><span class="ordax-tray-label" data-battery-label>--%</span></button>
           <button type="button" class="ordax-tray-item ordax-tray-clock" data-quick-panel-toggle="datetime" aria-expanded="false" aria-controls="ordax-quick-datetime" aria-label="${t("shell.datetime.quickOpen")}"><span class="ordax-tray-icon" aria-hidden="true">${ICONS.clock}</span><time data-ordax-tray-clock>--:--</time></button>
@@ -414,7 +426,6 @@ export function syncDesktopShellLocalization(root, localization) {
   // identical text/ARIA/title values on every workspace or host render.
   const text = (selector, messageId) => setText(root.querySelector(selector), t(messageId));
   const aria = (selector, messageId) => setAttr(root.querySelector(selector), "aria-label", t(messageId));
-  const english = localizationPort.getLocale().toLowerCase().startsWith("en");
 
   aria(".ordax-rail", "shell.rail.aria");
   for (const button of root.querySelectorAll("[data-sidebar-app]")) {
@@ -430,12 +441,12 @@ export function syncDesktopShellLocalization(root, localization) {
   setAttr(root.querySelector(".meridian-home-destination"), "title", t("shell.home.title"));
   const nativeContextTitle = root.querySelector("[data-native-context-title]");
   const nativeContextSubtitle = root.querySelector("[data-native-context-subtitle]");
-  setText(nativeContextTitle, english ? "This device" : "Este dispositivo");
+  setText(nativeContextTitle, t("desktopShell.thisDevice"));
   setText(nativeContextSubtitle, t("meridian.native.workspace"));
   const continuityButton = root.querySelector("[data-native-rail-continuity]");
   if (continuityButton) {
-    setAttr(continuityButton, "aria-label", english ? "Continuity" : "Continuidade");
-    setTitle(continuityButton, english ? "Continuity" : "Continuidade");
+    setAttr(continuityButton, "aria-label", t("desktopShell.continuity"));
+    setTitle(continuityButton, t("desktopShell.continuity"));
   }
   text("[data-central-shortcut-label]", "shell.presentation.centralTitle");
   aria('[data-desktop-action="central"]', "shell.presentation.central");
@@ -460,7 +471,7 @@ export function syncDesktopShellLocalization(root, localization) {
     if (button.hasAttribute("data-meridian-application-launcher")) {
       const destination = MERIDIAN_RAIL_DESTINATIONS.find(item => item.key === button.dataset.meridianDestination);
       if (destination) {
-        const label = localization.getLocale().toLowerCase().startsWith("en") ? destination.englishName : destination.name;
+        const label = destinationLabel(destination, t);
         setAttr(button, "aria-label", label);
         setTitle(button, label);
         const labelNode = button.querySelector("span:nth-child(2)");
@@ -522,11 +533,10 @@ export function syncDesktopShellLocalization(root, localization) {
   aria('[data-quick-panel="datetime"] [data-quick-panel-close]', "shell.quick.dateTimeClose");
   text("[data-ordax-timezone-label]", "shell.quick.timeZone");
 
-  const locale = localization.getLocale().toLowerCase();
   for (const button of root.querySelectorAll("[data-meridian-destination]")) {
     const destination = MERIDIAN_RAIL_DESTINATIONS.find(item => item.key === button.dataset.meridianDestination);
     if (!destination) continue;
-    const label = locale.startsWith("en") ? destination.englishName : destination.name;
+    const label = destinationLabel(destination, t);
     const unavailable = button.hasAttribute("data-destination-unavailable");
     const accessibleLabel = unavailable ? unavailableDestinationLabel(label, t) : label;
     setTitle(button, accessibleLabel);
@@ -536,13 +546,12 @@ export function syncDesktopShellLocalization(root, localization) {
     if (unavailable) setText(button.querySelector("[data-home-destination-unavailable]"), t("surface.capability.unavailable"));
   }
   for (const label of root.querySelectorAll("[data-nav-group-label]")) {
-    setText(label, t(label.dataset.navGroupLabel === "ecossistema"
-      ? "desktopShell.groupEcosystem" : "desktopShell.groupDevice"));
+    setText(label, navGroupLabel(label.dataset.navGroupLabel, t));
   }
   for (const button of root.querySelectorAll("[data-meridian-menu-destination]")) {
     const destination = MERIDIAN_RAIL_DESTINATIONS.find(item => item.key === button.dataset.meridianMenuDestination);
     if (!destination) continue;
-    const label = locale.startsWith("en") ? destination.englishName : destination.name;
+    const label = destinationLabel(destination, t);
     const accessibleLabel = button.hasAttribute("data-destination-unavailable")
       ? unavailableDestinationLabel(label, t)
       : label;
@@ -567,8 +576,7 @@ export function syncDesktopShellLocalization(root, localization) {
   for (const label of root.querySelectorAll("[data-nav-menu-group-label]")) {
     setText(label, label.dataset.navMenuGroupLabel === "settings"
       ? t("app.settings.title")
-      : t(label.dataset.navMenuGroupLabel === "ecossistema"
-        ? "desktopShell.groupEcosystem" : "desktopShell.groupDevice"));
+      : navGroupLabel(label.dataset.navMenuGroupLabel, t));
   }
   const navigationQuery = root.querySelector("[data-meridian-navigation-query]");
   if (navigationQuery) {
@@ -636,11 +644,7 @@ export function mountDesktopClock(
     if (greetingNode) {
       greetingNode.dataset.homeGreeting = greetingId;
       greetingNode.textContent = localizationPort?.translate(greetingId)
-        ?? fallbackTranslate({
-          "shell.home.greeting.morning": "desktopShell.greetingMorning",
-          "shell.home.greeting.afternoon": "desktopShell.greetingAfternoon",
-          "shell.home.greeting.evening": "desktopShell.greetingEvening",
-        }[greetingId]);
+        ?? translateSurfaceMessage(SURFACE_LOCALE, greetingId);
     }
     const formattedTime = timeFormatter.format(now);
     trayTimeNode.textContent = formattedTime;
@@ -664,7 +668,7 @@ export function mountDesktopClock(
       // same live time and hover time zone in the accessible name.
       const quickOpen = localizationPort
         ? localizationPort.translate("shell.datetime.quickOpen")
-        : fallbackTranslate("desktopShell.dateTimeQuickOpen");
+        : translateSurfaceMessage(SURFACE_LOCALE, "shell.datetime.quickOpen");
       trayClockButton.ariaLabel = `${formattedTime}. ${timeZoneTitle}. ${quickOpen}`;
     }
   };
@@ -680,8 +684,22 @@ export function mountDesktopClock(
     documentObject: root.ownerDocument,
     nextDelayMs: () => 60_000 - (Date.now() % 60_000) + 25,
     task: render,
-    setTimeoutFn: clock.setTimeout.bind(clock),
-    clearTimeoutFn: clock.clearTimeout.bind(clock),
+    // Partial clock ports (setInterval-only embedders) must not crash the
+    // tray: emulate the one-shot minute wakeup on their interval timer,
+    // and only fall back to host timers when they inject nothing usable.
+    setTimeoutFn: typeof clock.setTimeout === "function"
+      ? clock.setTimeout.bind(clock)
+      : typeof clock.setInterval === "function"
+        ? (fn, ms) => {
+          const id = clock.setInterval(() => { clock.clearInterval?.(id); fn(); }, ms);
+          return id;
+        }
+        : globalThis.setTimeout.bind(globalThis),
+    clearTimeoutFn: typeof clock.clearTimeout === "function"
+      ? clock.clearTimeout.bind(clock)
+      : typeof clock.clearInterval === "function"
+        ? clock.clearInterval.bind(clock)
+        : globalThis.clearTimeout.bind(globalThis),
   });
   return Object.freeze({
     destroy() {

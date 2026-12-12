@@ -84,6 +84,17 @@ esac
 GIT_TERMINAL_PROMPT=0
 export GIT_TERMINAL_PROMPT
 
+# BusyBox applet when the Base provides it; the same applet name from PATH
+# elsewhere (dev host/CI), mirroring ordax-run/ordax-remote. Without this,
+# a missing /bin/busybox silently disables guards and classification.
+bb() {
+    if [ -x /bin/busybox ]; then
+        /bin/busybox "$@"
+    else
+        command "$@"
+    fi
+}
+
 # Remote git needs the https transport, which only the shared-libs
 # Surface runtime can build; the static owner base cannot. When that
 # runtime is mounted with /ordax bound, bounded git runs there via
@@ -977,25 +988,25 @@ remote_failure_phase() {
         return 0
     }
     # Fixed, non-secret tokens. Unknown errors retain the existing reason.
-    if /bin/busybox grep -Eqi 'could not resolve host|could not resolve proxy|temporary failure in name resolution|name or service not known' "$diagnostic_file"; then
+    if bb grep -Eqi 'could not resolve host|could not resolve proxy|temporary failure in name resolution|name or service not known' "$diagnostic_file"; then
         printf '%s' remote-discovery-dns
-    elif /bin/busybox grep -Eqi 'SSL certificate problem|certificate verify failed|certificate has expired|unable to get local issuer certificate' "$diagnostic_file"; then
+    elif bb grep -Eqi 'SSL certificate problem|certificate verify failed|certificate has expired|unable to get local issuer certificate' "$diagnostic_file"; then
         printf '%s' remote-discovery-tls
-    elif /bin/busybox grep -Eqi 'operation timed out|connection timed out|timed out' "$diagnostic_file"; then
+    elif bb grep -Eqi 'operation timed out|connection timed out|timed out' "$diagnostic_file"; then
         printf '%s' remote-discovery-timeout
-    elif /bin/busybox grep -Eqi 'network is unreachable|no route to host|failed to connect|connection refused|connection reset|empty reply from server' "$diagnostic_file"; then
+    elif bb grep -Eqi 'network is unreachable|no route to host|failed to connect|connection refused|connection reset|empty reply from server' "$diagnostic_file"; then
         printf '%s' remote-discovery-connectivity
-    elif /bin/busybox grep -Eqi 'authentication failed|http 401|http 403|requested URL returned error: (401|403)' "$diagnostic_file"; then
+    elif bb grep -Eqi 'authentication failed|http 401|http 403|requested URL returned error: (401|403)' "$diagnostic_file"; then
         printf '%s' remote-discovery-auth
-    elif /bin/busybox grep -Eqi 'repository not found|requested URL returned error: 404|http 404' "$diagnostic_file"; then
+    elif bb grep -Eqi 'repository not found|requested URL returned error: 404|http 404' "$diagnostic_file"; then
         printf '%s' remote-discovery-repository-not-found
-    elif /bin/busybox grep -Eqi 'rate limit|requested URL returned error: 429|http 429' "$diagnostic_file"; then
+    elif bb grep -Eqi 'rate limit|requested URL returned error: 429|http 429' "$diagnostic_file"; then
         printf '%s' remote-discovery-rate-limited
-    elif /bin/busybox grep -Eqi 'requested URL returned error: 5[0-9][0-9]|http 5[0-9][0-9]' "$diagnostic_file"; then
+    elif bb grep -Eqi 'requested URL returned error: 5[0-9][0-9]|http 5[0-9][0-9]' "$diagnostic_file"; then
         printf '%s' remote-discovery-http-error
-    elif /bin/busybox grep -Eqi 'no space left on device' "$diagnostic_file"; then
+    elif bb grep -Eqi 'no space left on device' "$diagnostic_file"; then
         printf '%s' remote-discovery-disk-full
-    elif /bin/busybox grep -Eqi 'transport .* not supported|unable to find remote helper|git-remote-https' "$diagnostic_file"; then
+    elif bb grep -Eqi 'transport .* not supported|unable to find remote helper|git-remote-https' "$diagnostic_file"; then
         if runtime_git_available; then
             printf '%s' remote-discovery-transport
         else

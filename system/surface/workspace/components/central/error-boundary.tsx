@@ -1,7 +1,10 @@
 import { Component, Fragment, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { useWebI18n } from './preferences-context';
+import type { CentralTranslate } from './config';
 
 type Props = {
+  // Already-localized display fragment naming the region (e.g. t('web.central.error.area.central')).
   label: string;
   children: ReactNode;
   fallback?: (error: unknown, retry: () => void) => ReactNode;
@@ -14,7 +17,7 @@ type State = { failed: boolean; error: unknown; attempt: number };
 // subtree (attempt key), never the whole workspace. Callers whose failure
 // cannot be retried in place (cached lazy resource, compact actions) pass a
 // fallback that offers the honest recovery instead of a retry button.
-export class SurfaceErrorBoundary extends Component<Props, State> {
+class SurfaceErrorBoundaryView extends Component<Props & { t: CentralTranslate }, State> {
   state: State = { failed: false, error: null, attempt: 0 };
   static getDerivedStateFromError(error: unknown) { return { failed: true, error }; }
   componentDidCatch(error: unknown) { this.props.onError?.(error); }
@@ -23,11 +26,18 @@ export class SurfaceErrorBoundary extends Component<Props, State> {
     if (this.state.failed) {
       if (this.props.fallback) return this.props.fallback(this.state.error, this.retry);
       return <div role="alert">
-        <h2>Não foi possível carregar {this.props.label}.</h2>
-        <p className="service-state">As outras áreas continuam disponíveis. Tentar novamente reinicia apenas esta área.</p>
-        <Button variant="outline" onClick={this.retry}>Tentar novamente</Button>
+        <h2>{this.props.t('web.central.error.loadFailed', { label: this.props.label })}</h2>
+        <p className="service-state">{this.props.t('web.central.error.otherAreas')}</p>
+        <Button variant="outline" onClick={this.retry}>{this.props.t('settings.display.host.retry')}</Button>
       </div>;
     }
     return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>;
   }
+}
+
+// The class boundary cannot read hooks; the wrapper supplies the active
+// locale translator (pt-BR fallback outside the preferences provider).
+export function SurfaceErrorBoundary(props: Props) {
+  const { t } = useWebI18n();
+  return <SurfaceErrorBoundaryView {...props} t={t}/>;
 }

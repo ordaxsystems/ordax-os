@@ -150,8 +150,8 @@ class RuntimeGitTransport(unittest.TestCase):
             (runtime / "ordax/workspace").mkdir(parents=True)
             functions = extract(
                 ROOT / "system/supervisor",
-                ("runtime_git_available", "classify_fetch_error"),
-            ).replace("/bin/busybox grep", "grep")
+                ("bb", "runtime_git_available", "classify_fetch_error"),
+            )
             for root, expected in (
                 (runtime, "transport"),
                 (Path(tmp) / "absent", "runtime-unavailable"),

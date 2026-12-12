@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 // entryToText, so "Copiar resultado" can never drop what is on screen
 // (gallery/report/document/project once copied only header + notice, and
 // the mission copied its raw English phase).
-const CONTENTS = ["recipeContent", "galleryCaptions", "reportContent", "documentContent", "projectContent", "missionContent"];
+const CONTENTS = ["recipeContent", "galleryCaptionIds", "reportContent", "documentContent", "projectContent", "missionContent"];
 
 test("result views and copy/export consume the same content SSOT", async () => {
   const [demo, results, exporter] = await Promise.all([

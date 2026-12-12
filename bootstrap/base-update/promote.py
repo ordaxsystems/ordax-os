@@ -468,7 +468,7 @@ def promote(
         atomic_replace_regular(
             root,
             RECOVERY_ENTRY,
-            entry_payload("OrdaX Recovery", previous_slot, "recovery"),
+            entry_payload("OrdaX - Recuperacao", previous_slot, "recovery"),
         )
         try:
             candidate.unlink()

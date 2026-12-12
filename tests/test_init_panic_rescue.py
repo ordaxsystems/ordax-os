@@ -78,7 +78,7 @@ class InitPanicRescueTests(unittest.TestCase):
 
     def test_initramfs_rescue_mirrors_to_tty0(self) -> None:
         body = _function_body(INITRAMFS_SOURCE, "rescue")
-        self.assertIn('say "ordax-initramfs: local recovery', body)
+        self.assertIn('say "ordax-initramfs: recuperacao local', body)
         say_body = _function_body(INITRAMFS_SOURCE, "say")
         self.assertIn("/dev/tty0", say_body)
         self.assertIn("|| true", say_body)

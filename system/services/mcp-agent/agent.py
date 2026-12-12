@@ -6,9 +6,15 @@ reads its pre-provisioned key from /state/ordax/mcp/key (seeded into the
 image from the ORDAX_STICK_MCP_KEY build secret, 0600) and never blocks
 boot. No key in the image = agent stays off and nothing listens. With a
 key it also serves the same MCP JSON-RPC protocol directly on the local
-network (fixed port 17641, Bearer auth with the same key) so the owner's
-PC can reach the notebook over Wi-Fi without the relay. The owner types
-nothing.
+network (fixed port 17641) so the owner's PC can reach the notebook
+over Wi-Fi without the relay. The master key never travels on the LAN:
+the LAN bearer is a domain-separated HMAC derivative of it, and the
+transport is TLS with a persistent self-signed EC certificate generated
+on first start (pin its fingerprint/SPKI, published by network_status
+and mDNS TXT). If TLS cannot be set up (no openssl binary), the LAN
+server still starts as plain HTTP with the derived key only -- the
+master key is never accepted or sent on the LAN either way -- and logs
+the downgrade loudly. The owner types nothing.
 """
 from __future__ import annotations
 
@@ -30,6 +36,7 @@ import shutil
 import socket
 import struct
 import signal
+import ssl
 import subprocess
 import sys
 import threading
@@ -52,6 +59,12 @@ LAN_PORT = 17641
 LAN_MAX_REQUEST = 16 * 1_048_576  # 16 MiB request body cap on the LAN server
 LAN_SOCKET_TIMEOUT = 30  # per recv/send, not per tool execution
 LAN_MAX_CONCURRENT = 8
+LAN_MAX_CONNECTIONS = 16  # accepted sockets, incl. unauthenticated
+LAN_AUTH_FAIL_LIMIT = 30  # failures per source IP per window -> 429
+LAN_AUTH_FAIL_WINDOW = 60.0
+LAN_AUTH_FAIL_DELAY = 0.25  # seconds, slows online guessing
+LAN_TLS_DIR = MCP_DIR / "lan-tls"
+LAN_DERIVATION_LABEL = b"ordax-mcp-lan-v1"
 MDNS_NAME = "ordax.local"
 MDNS_SERVICE = "_ordax-mcp._tcp.local"
 MDNS_ADDR = "224.0.0.251"
@@ -316,8 +329,12 @@ def _is_sensitive_path(rel, broad=True):
     if broad and any(word in base for word in _SENSITIVE_SUBSTRINGS):
         return True
     # The seeded MCP key / provisioned token, by location.
-    return parts[-3:] == ["ordax", "mcp", "key"] or \
-        parts[-3:] == ["ordax", "mcp", "github-token"]
+    if parts[-3:] == ["ordax", "mcp", "key"] or \
+            parts[-3:] == ["ordax", "mcp", "github-token"]:
+        return True
+    # LAN TLS private key directory (key.pem is already *.pem, but the
+    # whole directory is credential material by location).
+    return "lan-tls" in parts and "mcp" in parts
 
 
 def _staged_sensitive_paths():
@@ -866,11 +883,19 @@ def tool_update_now(args):
 
 def tool_network_status(_args):
     ip = primary_ipv4()
+    tls = lan_tls_status()
+    scheme = "https" if tls["enabled"] else "http"
     result = {"hostname": platform.node() or "ordax",
               "mdns_name": MDNS_NAME, "lan_port": LAN_PORT,
               "primary_ip": ip,
-              "lan_url": f"http://{MDNS_NAME}:{LAN_PORT}/mcp",
-              "lan_ip_url": f"http://{ip}:{LAN_PORT}/mcp" if ip else None,
+              "lan_scheme": scheme,
+              "lan_auth": "derived-hmac-sha256-v1",
+              "lan_tls_fingerprint_sha256": tls["fingerprint_sha256"],
+              "lan_tls_spki_pin_sha256": tls["spki_pin_sha256"],
+              "lan_tls_error": tls["error"],
+              "lan_url": f"{scheme}://{MDNS_NAME}:{LAN_PORT}/mcp",
+              "lan_ip_url": (f"{scheme}://{ip}:{LAN_PORT}/mcp"
+                             if ip else None),
               "addresses": None, "routes": None, "wifi": None}
     for key, args in (("addresses", ["-j", "addr", "show"]),
                       ("routes", ["-j", "route", "show"])):
@@ -967,7 +992,16 @@ def _mdns_answers(ip):
             MDNS_NAME, 1, socket.inet_aton(ip))))
     srv = struct.pack(">HHH", 0, 0, LAN_PORT) + _dns_name(MDNS_NAME)
     answers.append((MDNS_SERVICE, 33, _dns_record(MDNS_SERVICE, 33, srv)))
-    txt = b"\x09path=/mcp"
+    identity = _existing_tls_identity()
+    strings = [b"path=/mcp",
+               b"scheme=" + (b"https" if identity else b"http"),
+               b"auth=derived-hmac-sha256-v1"]
+    if identity:
+        # Discovery hint only: mDNS is unauthenticated, so a client must
+        # confirm this fingerprint over a trusted channel (the relay's
+        # network_status, or the notebook screen) before pinning it.
+        strings.append(b"fp=" + identity["fingerprint_sha256"].encode())
+    txt = b"".join(bytes([len(item)]) + item for item in strings)
     answers.append((MDNS_SERVICE, 16, _dns_record(MDNS_SERVICE, 16, txt)))
     ptr = _dns_name(MDNS_SERVICE)
     answers.append((MDNS_SERVICE, 12, _dns_record(
@@ -1103,6 +1137,9 @@ def _known_secret_values():
             continue
         if len(value) >= 8:
             values.append(value)
+    # The LAN derivative is a full LAN credential: scrub it too.
+    if values:
+        values.append(derive_lan_key(values[0]))
     return values
 
 
@@ -2151,6 +2188,164 @@ def handle_mcp_rpc(rpc) -> tuple:
                            "message": f"method not found: {method}"}}
 
 
+# --- LAN transport security: derived key + TLS with a pinned cert ---
+# The master key is the relay credential and must never cross the LAN,
+# where a passive sniffer (shared-PSK Wi-Fi, public network, ARP spoof)
+# or an mDNS-spoofed fake ordax.local could harvest it and reuse it
+# against the relay from anywhere. The LAN bearer is therefore a
+# domain-separated HMAC derivative: leaking it grants LAN access only,
+# never the relay, and it is computable by the owner's PC from the
+# master key it already holds (zero typing on the notebook).
+def derive_lan_key(master_key: str) -> str:
+    return hmac.new(master_key.encode("utf-8"), LAN_DERIVATION_LABEL,
+                    hashlib.sha256).hexdigest()
+
+
+def _openssl_bin():
+    override = os.environ.get("ORDAX_OPENSSL_BIN", "").strip()
+    if override:
+        return override if os.access(override, os.X_OK) else None
+    return shutil.which("openssl") or (
+        "/usr/bin/openssl" if os.access("/usr/bin/openssl", os.X_OK)
+        else None)
+
+
+def _pem_der(pem: bytes) -> bytes:
+    body = b"".join(line.strip() for line in pem.splitlines()
+                    if line.strip() and not line.startswith(b"-----"))
+    return base64.b64decode(body)
+
+
+_TLS_IDENTITY_CACHE = {}
+
+
+def _tls_identity(cert_path: Path):
+    """Public identity of the LAN cert: fingerprint + SPKI pin.
+
+    Both are safe to publish (network_status, mDNS TXT, logs); pinning
+    either on the client is what defeats a spoofed ordax.local.
+    """
+    try:
+        stat = cert_path.stat()
+        cache_key = (str(cert_path), stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return None
+    cached = _TLS_IDENTITY_CACHE.get("value")
+    if cached and cached[0] == cache_key:
+        return cached[1]
+    try:
+        der = _pem_der(cert_path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    identity = {"fingerprint_sha256": hashlib.sha256(der).hexdigest(),
+                "spki_pin_sha256": None}
+    openssl = _openssl_bin()
+    if openssl:
+        done = subprocess.run(
+            [openssl, "x509", "-in", str(cert_path), "-pubkey", "-noout"],
+            capture_output=True, timeout=10, env=_clean_env())
+        if done.returncode == 0 and done.stdout:
+            try:
+                spki = _pem_der(done.stdout)
+                identity["spki_pin_sha256"] = base64.b64encode(
+                    hashlib.sha256(spki).digest()).decode()
+            except ValueError:
+                pass
+    _TLS_IDENTITY_CACHE["value"] = (cache_key, identity)
+    return identity
+
+
+def _existing_tls_identity():
+    if os.environ.get("ORDAX_MCP_LAN_TLS", "").strip().lower() in \
+            ("off", "0", "false", "no"):
+        return None
+    return _tls_identity(LAN_TLS_DIR / "cert.pem")
+
+
+def _load_tls_context(cert_path: Path, key_path: Path):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(cert_path, key_path)
+    return context
+
+
+def _cert_expired(openssl, cert_path: Path) -> bool:
+    done = subprocess.run(
+        [openssl, "x509", "-in", str(cert_path), "-checkend", "0",
+         "-noout"], capture_output=True, timeout=10, env=_clean_env())
+    return done.returncode != 0
+
+
+def ensure_lan_tls():
+    """(SSLContext, identity, error): persistent self-signed EC cert.
+
+    Generated once into state/ordax/mcp/lan-tls/ (0700 dir, 0600 key)
+    with the openssl binary from the graphical runtime -- no custom
+    crypto, no typing. A corrupt/mismatched/expired pair is regenerated
+    (the fingerprint changes; clients re-pin from network_status).
+    Failure is named, never fatal: the caller falls back to plain HTTP
+    with the derived key only.
+    """
+    if os.environ.get("ORDAX_MCP_LAN_TLS", "").strip().lower() in \
+            ("off", "0", "false", "no"):
+        return None, None, "disabled-by-env"
+    openssl = _openssl_bin()
+    if not openssl:
+        return None, None, "openssl-binary-missing"
+    cert_path = LAN_TLS_DIR / "cert.pem"
+    key_path = LAN_TLS_DIR / "key.pem"
+    try:
+        LAN_TLS_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(LAN_TLS_DIR, 0o700)
+        if cert_path.exists() and key_path.exists():
+            os.chmod(key_path, 0o600)
+            if not _cert_expired(openssl, cert_path):
+                context = _load_tls_context(cert_path, key_path)
+                return context, _tls_identity(cert_path), None
+    except (OSError, ssl.SSLError):
+        pass  # fall through to regeneration
+    suffix = f".tmp{os.getpid()}"
+    tmp_cert = LAN_TLS_DIR / ("cert.pem" + suffix)
+    tmp_key = LAN_TLS_DIR / ("key.pem" + suffix)
+    try:
+        done = subprocess.run(
+            [openssl, "req", "-x509", "-newkey", "ec",
+             "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
+             "-keyout", str(tmp_key), "-out", str(tmp_cert),
+             "-days", "3650", "-subj", "/CN=ordax.local",
+             "-addext",
+             "subjectAltName=DNS:ordax.local,DNS:localhost,IP:127.0.0.1"],
+            capture_output=True, timeout=20, env=_clean_env())
+        if done.returncode != 0:
+            return None, None, "cert-generation-failed"
+        os.chmod(tmp_key, 0o600)
+        os.chmod(tmp_cert, 0o644)
+        context = _load_tls_context(tmp_cert, tmp_key)  # prove pair first
+        os.replace(tmp_key, key_path)
+        os.replace(tmp_cert, cert_path)
+        return context, _tls_identity(cert_path), None
+    except (OSError, ssl.SSLError, subprocess.TimeoutExpired):
+        return None, None, "cert-generation-failed"
+    finally:
+        for tmp in (tmp_cert, tmp_key):
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def lan_tls_status():
+    """TLS state for network_status; ensures the cert so the owner can
+    pin the fingerprint over the trusted relay before first LAN use."""
+    _context, identity, error = ensure_lan_tls()
+    return {"enabled": identity is not None,
+            "fingerprint_sha256": (identity or {}).get(
+                "fingerprint_sha256"),
+            "spki_pin_sha256": (identity or {}).get("spki_pin_sha256"),
+            "error": error}
+
+
+
 class _LanHandler(BaseHTTPRequestHandler):
     # Per-recv/send socket timeout: a stalled client cannot hold a thread,
     # while a long terminal_exec is unaffected (no socket op while it runs).
@@ -2173,29 +2368,73 @@ class _LanHandler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
         except OSError:
             pass
+        # Path is attacker-controlled: strip control/escape bytes and cap
+        # it so a request cannot forge log lines or terminal escapes.
+        safe_path = re.sub(r"[^\x21-\x7e]", "?", self.path)[:200]
         print(f"ordax-mcp-agent: lan {self.client_address[0]} "
-              f"{self.command} {self.path} -> {status}", flush=True)
+              f"{self.command} {safe_path} -> {status}", flush=True)
 
     def _authorized(self) -> bool:
         header = self.headers.get("Authorization", "")
         scheme, _, presented = header.partition(" ")
         if scheme.lower() != "bearer" or not presented.strip():
             return False
-        return hmac.compare_digest(presented.strip(), self.server.mcp_key)
+        # Bytes compare: compare_digest(str, str) raises TypeError on
+        # non-ASCII header bytes, which would crash the handler thread.
+        # Only the derived LAN key is accepted, never the master key.
+        return hmac.compare_digest(
+            presented.strip().encode("utf-8", "replace"),
+            self.server.lan_key.encode("utf-8"))
+
+    def _auth_blocked(self) -> bool:
+        now = time.monotonic()
+        with self.server.auth_lock:
+            fails = [t for t in self.server.auth_failures.get(
+                self.client_address[0], [])
+                if now - t < LAN_AUTH_FAIL_WINDOW]
+            self.server.auth_failures[self.client_address[0]] = fails
+            return len(fails) >= LAN_AUTH_FAIL_LIMIT
+
+    def _record_auth_failure(self):
+        with self.server.auth_lock:
+            self.server.auth_failures.setdefault(
+                self.client_address[0], []).append(time.monotonic())
+        time.sleep(LAN_AUTH_FAIL_DELAY)
+
+    def _gate(self) -> bool:
+        """True when the request may proceed; sends 401/429 otherwise."""
+        if self._auth_blocked():
+            self._send(429, {"error": "too many auth failures"})
+            return False
+        if not self._authorized():
+            self._record_auth_failure()
+            self._send(401, {"error": "unauthorized"})
+            return False
+        with self.server.auth_lock:
+            self.server.auth_failures.pop(self.client_address[0], None)
+        return True
 
     def do_POST(self):
-        if not self._authorized():
-            return self._send(401, {"error": "unauthorized"})
+        if not self._gate():
+            return
         if self.path != "/mcp":
             return self._send(404, {"error": "not found"})
         if not self.server.request_slots.acquire(blocking=False):
             return self._send(503, {"error": "busy"})
         try:
+            # Ambiguous framing is refused, never guessed: duplicate
+            # differing Content-Length or any Transfer-Encoding.
+            lengths = self.headers.get_all("Content-Length") or []
+            if len(set(lengths)) > 1 or \
+                    self.headers.get("Transfer-Encoding"):
+                return self._send(400, {"error": "bad request framing"})
             try:
-                length = int(self.headers.get("Content-Length", ""))
+                length = int(lengths[0]) if lengths else -1
             except ValueError:
                 return self._send(411, {"error": "content-length required"})
-            if length < 0 or length > LAN_MAX_REQUEST:
+            if length < 0:
+                return self._send(411, {"error": "content-length required"})
+            if length > LAN_MAX_REQUEST:
                 return self._send(413, {"error": "request too large"})
             try:
                 raw = self.rfile.read(length)
@@ -2211,8 +2450,8 @@ class _LanHandler(BaseHTTPRequestHandler):
             self.server.request_slots.release()
 
     def _method_not_allowed(self):
-        if not self._authorized():
-            return self._send(401, {"error": "unauthorized"})
+        if not self._gate():
+            return
         self._send(405, {"error": "method not allowed"})
 
     do_GET = _method_not_allowed
@@ -2220,36 +2459,136 @@ class _LanHandler(BaseHTTPRequestHandler):
     do_DELETE = _method_not_allowed
 
 
+class _LanServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def process_request(self, request, client_address):
+        # Bound accepted sockets too, not just executing requests: an
+        # unauthenticated flood must not spawn unbounded threads.
+        if not self.connection_slots.acquire(blocking=False):
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            request.close()
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connection_slots.release()
+
+    def handle_error(self, request, client_address):
+        # TLS handshake failures / vanished clients: one sanitized line,
+        # never a traceback an attacker can spam into the log.
+        print(f"ordax-mcp-agent: lan connection from "
+              f"{client_address[0]} dropped", flush=True)
+
+    def server_close(self):
+        twin = getattr(self, "ipv6_server", None)
+        if twin is not None:
+            self.ipv6_server = None
+            twin.shutdown()
+            twin.server_close()
+        super().server_close()
+
+
+class _LanServerV6(_LanServer):
+    address_family = socket.AF_INET6
+
+    def server_bind(self):
+        # V6-only: the IPv4 twin owns 0.0.0.0 on the same port.
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        super().server_bind()
+
+
+def _bind_lan(master_key, host, port, shared=None, use_tls=True):
+    """One bound LAN server (v4 or v6) sharing auth/slots/TLS state."""
+    if shared is None:
+        context, identity, error = \
+            ensure_lan_tls() if use_tls else (None, None, "disabled-by-caller")
+        shared = {
+            "lan_key": derive_lan_key(master_key),
+            "request_slots": threading.BoundedSemaphore(LAN_MAX_CONCURRENT),
+            "connection_slots": threading.BoundedSemaphore(
+                LAN_MAX_CONNECTIONS),
+            "auth_failures": {},
+            "auth_lock": threading.Lock(),
+            "tls_context": context,
+            "tls_identity": identity,
+            "tls_error": error,
+        }
+    cls = _LanServerV6 if ":" in host else _LanServer
+    server = cls((host, port), _LanHandler)
+    for name, value in shared.items():
+        setattr(server, name, value)
+    server.ipv6_server = None
+    if shared["tls_context"] is not None:
+        server.socket = shared["tls_context"].wrap_socket(
+            server.socket, server_side=True)
+    return server, shared
+
+
 def make_lan_server(key: str, host: str = "0.0.0.0",
-                    port: int = LAN_PORT) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((host, port), _LanHandler)
-    server.daemon_threads = True
-    server.mcp_key = key
-    server.request_slots = threading.BoundedSemaphore(LAN_MAX_CONCURRENT)
+                    port: int = LAN_PORT,
+                    use_tls: bool = True) -> ThreadingHTTPServer:
+    server, _shared = _bind_lan(key, host, port, use_tls=use_tls)
     return server
 
 
 def start_lan_server(key: str, host: str = "0.0.0.0",
-                     port: int = LAN_PORT):
+                     port: int = LAN_PORT, use_tls: bool = True):
     """Start the LAN MCP server in a daemon thread, fail-soft.
 
     A busy port or any bind error must never take down the agent or the
-    relay long-poll: log it and return None.
+    relay long-poll: log it and return None. The default all-interfaces
+    bind also tries an IPv6 twin on the same port (the network panel
+    advertises the IPv6 address), sharing auth, slots and TLS state;
+    either family alone is enough to serve.
     """
+    server = None
+    shared = None
     try:
-        server = make_lan_server(key, host, port)
+        server, shared = _bind_lan(key, host, port, use_tls=use_tls)
     except OSError as exc:
         print(f"ordax-mcp-agent: lan server not started "
               f"({host}:{port}): {exc}; relay continues", flush=True)
+        if host != "0.0.0.0":
+            return None
+    if host == "0.0.0.0":
+        v6_port = server.server_address[1] if server else port
+        try:
+            twin, shared = _bind_lan(key, "::", v6_port, shared=shared,
+                                     use_tls=use_tls)
+            threading.Thread(target=twin.serve_forever,
+                             name="ordax-mcp-lan-v6", daemon=True).start()
+            if server is None:
+                server = twin
+            else:
+                server.ipv6_server = twin
+            print(f"ordax-mcp-agent: lan mcp listening on "
+                  f"[::]:{v6_port} (ipv6)", flush=True)
+        except OSError as exc:
+            print(f"ordax-mcp-agent: lan ipv6 not started: {exc}",
+                  flush=True)
+    if server is None:
         return None
-    thread = threading.Thread(target=server.serve_forever,
-                              name="ordax-mcp-lan", daemon=True)
-    thread.start()
+    threading.Thread(target=server.serve_forever,
+                     name="ordax-mcp-lan", daemon=True).start()
+    scheme = "https" if shared["tls_identity"] else "http"
     print(f"ordax-mcp-agent: lan mcp listening on "
-          f"{host}:{server.server_address[1]} (bearer auth required)",
-          flush=True)
+          f"{scheme}://{host}:{server.server_address[1]} "
+          f"(derived-key bearer auth required)", flush=True)
+    if shared["tls_identity"]:
+        print("ordax-mcp-agent: lan tls fingerprint sha256="
+              + shared["tls_identity"]["fingerprint_sha256"], flush=True)
+    else:
+        print(f"ordax-mcp-agent: WARNING lan tls unavailable "
+              f"({shared['tls_error']}); plain HTTP with derived key "
+              f"only, master key never accepted on LAN", flush=True)
     return server
-
 
 def _post(path: str, key: str, payload: dict, timeout: int):
     req = urllib.request.Request(

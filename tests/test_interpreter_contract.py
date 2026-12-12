@@ -288,7 +288,9 @@ class InterpreterContractTests(unittest.TestCase):
         consumers = {"ntpd": set(), "wget": set(), "nslookup": set()}
         for path, text in shell_scripts():
             for applet in consumers:
-                if re.search(r"/bin/busybox " + applet + r"\b", text):
+                if re.search(
+                    r"(?:/bin/busybox|(?<![\w/-])bb) " + applet + r"\b", text
+                ):
                     consumers[applet].add(str(path.relative_to(ROOT)))
         self.assertTrue(any(p.startswith("system/") for p in consumers["ntpd"]))
         self.assertTrue(any(p.startswith("system/") for p in consumers["wget"]))

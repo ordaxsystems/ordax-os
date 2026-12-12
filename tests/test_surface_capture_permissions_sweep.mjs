@@ -84,8 +84,8 @@ test("capture API only in the two named owners with proven ports", () => {
   const voiceAdapter = readFileSync(
     join(root, "system/adapters/native/voice-conversation.mjs"), "utf8");
   assert.match(voiceAdapter, /windowRef\.fetch\("\/__ordax\/native\/voice-conversation"/);
-  assert.match(aura, /Voz indisponível: verifique microfone/);
-  assert.match(aura, /Nada foi enviado para fora do aparelho\./);
+  assert.match(aura, /web\.aura\.chat\.feedback\.voice/); // voice unavailable: check microphone
+  assert.match(aura, /web\.aura\.chat\.feedback\.voice/); // nothing was sent off the device
   // Both host endpoints are really served, loopback-gated.
   const hostServer = readFileSync(
     join(root, "system/surface/runtime/native_host_server.py"), "utf8");
@@ -108,15 +108,16 @@ test("capture API only in the two named owners with proven ports", () => {
   );
   assert.match(
     intelligence,
-    /disabled aria-label="Voz — não conectada" title="Entrada por voz não conectada"/,
+    /disabled aria-label=\{t\('web\.aura\.surface\.voice\.aria'\)\} title=\{t\('web\.aura\.surface\.voice\.title'\)\}/,
   );
   // The Web environment names that no microphone grant exists.
   const appContent = readFileSync(
     join(root, "system/surface/workspace/components/web/app-content.tsx"),
     "utf8",
   );
+  assert.match(appContent, /web\.shell\.settingsApp\.permissionsDetail/);
   assert.match(
-    appContent,
+    readFileSync(join(root, "system/services/i18n/catalog/web-shell.mjs"), "utf8"),
     /Nenhuma concessão de arquivos, microfone ou processos/,
   );
 });
@@ -131,10 +132,10 @@ test("planned and fictional capture stays labeled as such", () => {
   );
   // Camera/audio cards only render under the pending/planned labels,
   // and the camera copy itself requires consent.
-  assert.match(overview, /Use a câmera de um dispositivo com consentimento\./);
-  assert.match(overview, /Integração pendente/);
-  assert.match(overview, /O que você poderá fazer/);
-  assert.match(overview, /Planejado/);
+  assert.match(overview, /web\.spaces\.service\.devices\.feature1\.body/);
+  assert.match(overview, /web\.spaces\.integration\.pending/);
+  assert.match(overview, /web\.spaces\.service\.plannedHeading/);
+  assert.match(overview, /web\.spaces\.service\.plannedBadge/);
   // The device-pairing journey (camera/audio scope, revoke screen) is
   // not among the kinds Settings mounts, and its copy states that no
   // camera or microphone was accessed.

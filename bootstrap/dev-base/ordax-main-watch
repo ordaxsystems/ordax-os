@@ -16,6 +16,7 @@ CURRENT_FILE=$STATE_DIR/current-commit
 UPDATE_STATE=$RUN_DIR/state.json
 OWNER_STATE=""
 SLEEP_PID=""
+LOCK_HELD=0
 
 case "$INTERVAL" in
     ''|*[!0-9]*) INTERVAL=5 ;;
@@ -23,6 +24,17 @@ esac
 [ "$INTERVAL" -ge 5 ] 2>/dev/null || INTERVAL=5
 
 mkdir -p "$STATE_DIR" "$RUN_DIR"
+
+# BusyBox applet when the Base provides it; the same applet name from PATH
+# elsewhere (dev host/CI), mirroring ordax-run/ordax-remote. Without this,
+# a missing /bin/busybox silently disables guards and classification.
+bb() {
+    if [ -x /bin/busybox ]; then
+        /bin/busybox "$@"
+    else
+        command "$@"
+    fi
+}
 
 log() {
     printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || printf unknown-time)" "$*" >>"$LOG_FILE"
@@ -95,40 +107,18 @@ watch_lock_owner_alive() {
     return 1
 }
 
-acquire_watch_lock() {
-    if mkdir "$LOCK_DIR" 2>/dev/null; then
-        write_lock_owner
-        return 0
-    fi
-    if watch_lock_owner_alive; then
-        return 1
-    fi
-    lock_quarantine=$LOCK_DIR.quarantine.$(lock_monotonic).$$
-    mv "$LOCK_DIR" "$lock_quarantine" 2>/dev/null || {
-        log "stale watch lock could not be quarantined"
-        return 2
-    }
-    log "stale/invalid watch lock quarantined at $lock_quarantine"
-    mkdir "$LOCK_DIR" 2>/dev/null || return 1
-    write_lock_owner
-    return 0
-}
-
-lock_status=0
-acquire_watch_lock || lock_status=$?
-case "$lock_status" in
-    0) ;;
-    1) exit 0 ;;
-    *) exit 1 ;;
-esac
 cleanup_watch() {
     if is_pid "${SLEEP_PID:-}"; then
         kill "$SLEEP_PID" >/dev/null 2>&1 || true
         wait "$SLEEP_PID" 2>/dev/null || true
     fi
     SLEEP_PID=""
-    rm -f "$LOCK_PID_FILE"
-    rmdir "$LOCK_DIR" 2>/dev/null || true
+    # Traps are installed before acquisition, so a watcher that deferred
+    # to a live owner must never remove that owner's lock on exit.
+    if [ "$LOCK_HELD" -eq 1 ]; then
+        rm -f "$LOCK_PID_FILE"
+        rmdir "$LOCK_DIR" 2>/dev/null || true
+    fi
 }
 
 terminate_watch() {
@@ -151,6 +141,34 @@ trap 'terminate_watch 129' HUP
 trap 'terminate_watch 130' INT
 trap 'terminate_watch 143' TERM
 
+acquire_watch_lock() {
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+        LOCK_HELD=1
+        write_lock_owner
+        return 0
+    fi
+    if watch_lock_owner_alive; then
+        return 1
+    fi
+    lock_quarantine=$LOCK_DIR.quarantine.$(lock_monotonic).$$
+    mv "$LOCK_DIR" "$lock_quarantine" 2>/dev/null || {
+        log "stale watch lock could not be quarantined"
+        return 2
+    }
+    log "stale/invalid watch lock quarantined at $lock_quarantine"
+    mkdir "$LOCK_DIR" 2>/dev/null || return 1
+    LOCK_HELD=1
+    write_lock_owner
+    return 0
+}
+
+lock_status=0
+acquire_watch_lock || lock_status=$?
+case "$lock_status" in
+    0) ;;
+    1) exit 0 ;;
+    *) exit 1 ;;
+esac
 active_supervisor_pid() {
     pid=$(read_state_value "$SUPERVISOR_HEARTBEAT_FILE")
     is_pid "$pid" || return 1
@@ -198,7 +216,7 @@ while :; do
     # before the exact First Run completion receipt exists.
     first_run_receipt=$STATE_DIR/native-state/first-run.json
     if [ ! -f "$first_run_receipt" ] || [ -L "$first_run_receipt" ] ||
-       ! /bin/busybox grep -q '"completed"[[:space:]]*:[[:space:]]*true' "$first_run_receipt"; then
+       ! bb grep -q '"completed"[[:space:]]*:[[:space:]]*true' "$first_run_receipt"; then
         sleep_interval
         continue
     fi

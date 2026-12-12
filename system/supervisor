@@ -69,6 +69,7 @@ GIT_BIN=${ORDAX_GIT_BIN:-/usr/bin/git}
 # via chroot; otherwise it falls back to the host git (local operations
 # still work, remote ones fail classified, never silently).
 SURFACE_RUNTIME_ROOT=${ORDAX_SURFACE_RUNTIME_ROOT:-/run/ordax/runtime/native-surface/rootfs}
+# argv binary (env-overridable); the bb() shell function cannot be argv.
 CHROOT_BIN=${ORDAX_CHROOT_BIN:-/bin/busybox}
 PULL_BIN=${ORDAX_PULL_BIN:-/usr/local/bin/ordax-pull}
 REPO_URL=${ORDAX_REPO_URL:-https://github.com/ordaxsystems/ordax-os.git}
@@ -140,6 +141,29 @@ REMOTE_CHECK_FAILURE_STREAK=0
 OWNER_INITIAL_HEALTH_SINCE=0
 OWNER_INITIAL_HEALTH_STATE=""
 
+# Canonical BusyBox dispatch, same contract as ordax-run/ordax-remote/
+# dev-helpers: on the Owner rootfs every applet runs through the verified
+# /bin/busybox; on a dev/test host without it, the same applet name resolves
+# from PATH. One resolution point instead of ~100 hardcoded paths. Applet
+# closure stays audited: tools/ci/owner_rootfs_capabilities.py and
+# tests/test_busybox_applet_contract.py both scan `bb <applet>` calls.
+# Pid-sensitive background launches cannot go through bb(): backgrounding
+# a shell function forks a subshell, so $! would name the subshell instead
+# of the session leader / timer that cancel and watchdog signalling must
+# reach (proven by test_owner_fetch_power_regression). Those launches
+# expand BUSYBOX_BIN directly; empty on a dev host means the PATH applet.
+BUSYBOX_BIN=
+if [ -x /bin/busybox ]; then
+    BUSYBOX_BIN=/bin/busybox
+fi
+bb() {
+    if [ -x /bin/busybox ]; then
+        /bin/busybox "$@"
+    else
+        command "$@"
+    fi
+}
+
 log() {
     echo "ordax-system: $*" >&2
 }
@@ -161,13 +185,13 @@ record_owner_poll_boot_stage() {
     witness_tmp=$OWNER_POLL_BOOT_FILE.tmp.$$
     stamp=$(utc_now)
     if printf '{"schema":"ordax.owner-supervisor-first-poll/1","stage":"%s","observedAt":"%s"}\n' "$stage" "$stamp" >"$witness_tmp" &&
-       /bin/busybox chmod 600 "$witness_tmp" &&
-       /bin/busybox mv -f "$witness_tmp" "$OWNER_POLL_BOOT_FILE"
+       bb chmod 600 "$witness_tmp" &&
+       bb mv -f "$witness_tmp" "$OWNER_POLL_BOOT_FILE"
     then
         OWNER_POLL_BOOT_STAGE=$stage
         case "$stage" in git-remote-failed|git-remote-completed) OWNER_POLL_BOOT_FINISHED=1 ;; esac
     else
-        /bin/busybox rm -f "$witness_tmp" >/dev/null 2>&1 || true
+        bb rm -f "$witness_tmp" >/dev/null 2>&1 || true
     fi
     return 0
 }
@@ -177,7 +201,7 @@ supervisor_heartbeat() {
     # The guardian verifies that this beat belongs to its current child PID.
     temporary=$SUPERVISOR_HEARTBEAT_FILE.tmp.$$
     printf '%s\n' "$$" >"$temporary" || return 1
-    /bin/busybox mv -f "$temporary" "$SUPERVISOR_HEARTBEAT_FILE"
+    bb mv -f "$temporary" "$SUPERVISOR_HEARTBEAT_FILE"
 }
 
 # Retry deadlines use monotonic uptime scoped to this boot, never wall
@@ -295,13 +319,15 @@ run_bounded_update_job() {
     # BusyBox timeout forks a detached watchdog that may outlive an aborted
     # fetch, retain writable FDs and block the ext4 power seal. Keep both the
     # update worker AND its bounded watchdog in one session we can always reap.
-    /bin/busybox setsid /bin/sh -c '
+    ${BUSYBOX_BIN:+$BUSYBOX_BIN} setsid /bin/sh -c '
+        BUSYBOX_BIN=
+        if [ -x /bin/busybox ]; then BUSYBOX_BIN=/bin/busybox; fi
         deadline=$1
         shift
         "$@" &
         worker_pid=$!
         (
-            /bin/busybox sleep "$deadline" &
+            ${BUSYBOX_BIN:+$BUSYBOX_BIN} sleep "$deadline" &
             timer_sleep_pid=$!
             trap "kill $timer_sleep_pid 2>/dev/null || :; wait $timer_sleep_pid 2>/dev/null || :; exit 0" HUP INT TERM
             wait "$timer_sleep_pid" || exit 0
@@ -327,7 +353,7 @@ run_bounded_update_job() {
             while kill -0 "$UPDATE_JOB_PID" 2>/dev/null &&
                   kill -0 "$supervisor_pid" 2>/dev/null; do
                 supervisor_heartbeat || exit 1
-                /bin/busybox sleep 2
+                bb sleep 2
             done
         ) &
         heartbeat_pid=$!
@@ -384,7 +410,7 @@ cancel_active_update_job() {
     # Process-group signalling reaches the update worker, its children and the bounded watchdog.
     # This group was created by setsid, never by the Guardian or the Surface.
     kill -TERM "-$active_update_pid" 2>/dev/null || true
-    /bin/busybox sleep 1
+    bb sleep 1
     kill -KILL "-$active_update_pid" 2>/dev/null || true
     wait "$active_update_pid" 2>/dev/null || true
     UPDATE_JOB_PID=""
@@ -395,27 +421,27 @@ classify_fetch_error() {
     diagnostic=$1
     result_code=$2
     case "$result_code" in 124|137|143) printf 'timeout'; return 0 ;; esac
-    if /bin/busybox grep -Eqi 'could not resolve host|could not resolve proxy|temporary failure in name resolution|name or service not known' "$diagnostic"; then
+    if bb grep -Eqi 'could not resolve host|could not resolve proxy|temporary failure in name resolution|name or service not known' "$diagnostic"; then
         printf 'dns'
-    elif /bin/busybox grep -Eqi 'SSL certificate problem|certificate verify failed|certificate has expired|unable to get local issuer certificate|SSL connect error|gnutls_handshake|tlsv1 alert' "$diagnostic"; then
+    elif bb grep -Eqi 'SSL certificate problem|certificate verify failed|certificate has expired|unable to get local issuer certificate|SSL connect error|gnutls_handshake|tlsv1 alert' "$diagnostic"; then
         printf 'tls'
-    elif /bin/busybox grep -Eqi 'repository not found|repo not found|requested URL returned error: 404|http 404' "$diagnostic"; then
+    elif bb grep -Eqi 'repository not found|repo not found|requested URL returned error: 404|http 404' "$diagnostic"; then
         printf 'repository-not-found'
-    elif /bin/busybox grep -Eqi 'rate limit|requested URL returned error: 429|http 429|too many requests' "$diagnostic"; then
+    elif bb grep -Eqi 'rate limit|requested URL returned error: 429|http 429|too many requests' "$diagnostic"; then
         printf 'rate-limited'
-    elif /bin/busybox grep -Eqi 'authentication failed|http 401|http 403|requested URL returned error: (401|403)|permission denied' "$diagnostic"; then
+    elif bb grep -Eqi 'authentication failed|http 401|http 403|requested URL returned error: (401|403)|permission denied' "$diagnostic"; then
         printf 'auth'
-    elif /bin/busybox grep -Eqi 'requested URL returned error: 5[0-9][0-9]|http 5[0-9][0-9]|internal server error|bad gateway|service unavailable' "$diagnostic"; then
+    elif bb grep -Eqi 'requested URL returned error: 5[0-9][0-9]|http 5[0-9][0-9]|internal server error|bad gateway|service unavailable' "$diagnostic"; then
         printf 'http-error'
-    elif /bin/busybox grep -Eqi 'timed out|timeout|operation too slow' "$diagnostic"; then
+    elif bb grep -Eqi 'timed out|timeout|operation too slow' "$diagnostic"; then
         printf 'timeout'
-    elif /bin/busybox grep -Eqi 'network is unreachable|no route to host|failed to connect|connection refused|connection reset|empty reply from server|recv failure|send failure' "$diagnostic"; then
+    elif bb grep -Eqi 'network is unreachable|no route to host|failed to connect|connection refused|connection reset|empty reply from server|recv failure|send failure' "$diagnostic"; then
         printf 'connectivity'
-    elif /bin/busybox grep -Eqi 'transport .* not supported|unable to find remote helper|git-remote-https|remote helper.*not found' "$diagnostic"; then
+    elif bb grep -Eqi 'transport .* not supported|unable to find remote helper|git-remote-https|remote helper.*not found' "$diagnostic"; then
         # Host git has no https transport by design; name the real cause
         # when the shared runtime that provides it is not mounted.
         if runtime_git_available; then printf 'transport'; else printf 'runtime-unavailable'; fi
-    elif /bin/busybox grep -Eqi 'no space left on device|disk quota exceeded' "$diagnostic"; then
+    elif bb grep -Eqi 'no space left on device|disk quota exceeded' "$diagnostic"; then
         printf 'disk-full'
     else
         printf 'unknown'
@@ -480,7 +506,7 @@ wait_poll_interval() {
         if [ -n "$MANUAL_CHECK_ACTION" ] && [ -f "$MANUAL_CHECK_REQUEST" ]; then
             break
         fi
-        /bin/busybox sleep 1
+        bb sleep 1
         poll_waited=$((poll_waited + 1))
         if [ $((poll_waited % 15)) -eq 0 ]; then
             supervisor_heartbeat || return 1
@@ -515,13 +541,13 @@ record_fetch_failure() {
     retry_tmp=$FETCH_RETRY_FILE.tmp.$$
     printf '%s %s %s %s\n' "$fetch_target" "$fetch_count" "$(current_boot_id)" "$fetch_deadline" >"$retry_tmp"
     chmod 600 "$retry_tmp"
-    /bin/busybox mv -f "$retry_tmp" "$FETCH_RETRY_FILE"
+    bb mv -f "$retry_tmp" "$FETCH_RETRY_FILE"
     receipt_tmp=$FETCH_FAILURE_RECEIPT.tmp.$$
     printf 'ordax.git-fetch-failure/1\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$fetch_target" "$fetch_started" "$fetch_elapsed" "$fetch_rc" \
         "$fetch_reason" "$fetch_count" "$fetch_next" >"$receipt_tmp"
     chmod 600 "$receipt_tmp"
-    /bin/busybox mv -f "$receipt_tmp" "$FETCH_FAILURE_RECEIPT"
+    bb mv -f "$receipt_tmp" "$FETCH_FAILURE_RECEIPT"
 }
 
 fetch_retry_pending() {
@@ -557,7 +583,7 @@ record_checkout_failure() {
     printf '%s %s %s %s %s %s\n' "$checkout_retry_source" "$checkout_retry_target" \
         "$checkout_retry_count" "$(current_boot_id)" "$checkout_retry_at" "$checkout_retry_reason" >"$checkout_retry_tmp"
     chmod 600 "$checkout_retry_tmp"
-    /bin/busybox mv -f "$checkout_retry_tmp" "$CHECKOUT_RETRY_FILE"
+    bb mv -f "$checkout_retry_tmp" "$CHECKOUT_RETRY_FILE"
     log "checkout retry throttled for ${checkout_retry_delay}s (reason=$checkout_retry_reason; target=$checkout_retry_target)"
 }
 
@@ -618,7 +644,7 @@ record_non_ff_target() {
     blocked_temp=$NON_FF_BLOCKED_FILE.tmp.$
     printf '%s %s\n' "$1" "$2" >"$blocked_temp"
     chmod 600 "$blocked_temp"
-    /bin/busybox mv -f "$blocked_temp" "$NON_FF_BLOCKED_FILE"
+    bb mv -f "$blocked_temp" "$NON_FF_BLOCKED_FILE"
 }
 
 automatic_main_reconcile_allowed() {
@@ -664,7 +690,7 @@ write_state_value() {
     value=$2
     temporary=$destination.tmp.$$
     printf '%s\n' "$value" >"$temporary"
-    /bin/busybox mv -f "$temporary" "$destination"
+    bb mv -f "$temporary" "$destination"
 }
 
 candidate_file_to_temp() {
@@ -873,6 +899,8 @@ stage_candidate_release() {
         return 1
     fi
 
+    # argv context: a shell function cannot be passed to the bounded job,
+    # so this one call keeps the BusyBox binary path (like CHROOT_BIN).
     if ! run_bounded_update_job yes "$STAGE_TIMEOUT" /bin/busybox tar -xf "$stage_archive" -C "$stage_dir" >>"$UPDATE_LOG" 2>&1; then
         log "candidate release extraction failed for $candidate_sha"
         rm -rf "$stage_dir"
@@ -890,7 +918,7 @@ stage_candidate_release() {
         "$stage_dir/system/supervisor" \
         "$stage_dir/system/surface/entrypoint" \
         "$stage_dir/system/surface/bin/ordax-surface"; do
-        [ -f "$staged_entry" ] && /bin/busybox chmod +x "$staged_entry" 2>>"$UPDATE_LOG" || true
+        [ -f "$staged_entry" ] && bb chmod +x "$staged_entry" 2>>"$UPDATE_LOG" || true
     done
 
     # The same Owner Supervisor owns the exact cross-repository candidate.
@@ -928,7 +956,7 @@ stage_candidate_release() {
     printf '%s\n' "$candidate_sha" >"$stage_dir/.sha"
     printf 'ready\n' >"$stage_dir/.ready"
     rm -rf "$release_slot"
-    if ! /bin/busybox mv "$stage_dir" "$release_slot"; then
+    if ! bb mv "$stage_dir" "$release_slot"; then
         rm -rf "$stage_dir"
         record_elapsed_seconds "$stage_started" "$LAST_STAGE_DURATION_FILE"
         return 1
@@ -1131,17 +1159,17 @@ apply_remote_checkout() {
     return 0
 }
 
-/bin/busybox mkdir -p "$UPDATE_RUN_DIR" "$STATE_DIR" "$RELEASES_DIR" "$STATE_DIR/native-state"
+bb mkdir -p "$UPDATE_RUN_DIR" "$STATE_DIR" "$RELEASES_DIR" "$STATE_DIR/native-state"
 chmod 700 "$UPDATE_RUN_DIR" "$RELEASES_DIR" "$STATE_DIR/native-state"
 rm -f "$SUPERVISOR_POWER_QUIESCED_FILE" >/dev/null 2>&1 || true
 : >"$UPDATE_LOG"
 
 utc_now() {
-    /bin/busybox date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || printf 'unknown\n'
+    bb date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || printf 'unknown\n'
 }
 
 epoch_now() {
-    /bin/busybox date +%s 2>/dev/null || printf '0\n'
+    bb date +%s 2>/dev/null || printf '0\n'
 }
 
 read_state_value() {
@@ -1172,7 +1200,7 @@ record_elapsed_seconds() {
 stable_current_release_sha() {
     current=$STABLE_ROOT/current
     [ -L "$current" ] || return 1
-    target=$(/bin/busybox readlink "$current" 2>/dev/null || true)
+    target=$(bb readlink "$current" 2>/dev/null || true)
     case "$target" in
         releases/*) value=${target#releases/} ;;
         *) return 1 ;;
@@ -1258,9 +1286,9 @@ delivery_number_for_sha() {
 release_title_for_sha() {
     source_sha=$1
     title=$("$GIT_BIN" -C "$WORKTREE" show -s --format=%B "$source_sha" 2>/dev/null |
-        /bin/busybox sed -n '3p' |
-        /bin/busybox tr '\t\r\n' '   ' |
-        /bin/busybox cut -c 1-160 || true)
+        bb sed -n '3p' |
+        bb tr '\t\r\n' '   ' |
+        bb cut -c 1-160 || true)
     [ -n "$title" ] || title="Atualização OrdaX"
     printf '%s' "$title"
 }
@@ -1285,7 +1313,7 @@ refresh_release_history() {
         release_title=$(release_title_for_sha "$release_sha")
         printf '%s\t%s\t%s\t%s\n' "$release_delivery" "$released_at" "$release_sha" "$release_title" >>"$temporary"
     done
-    /bin/busybox mv -f "$temporary" "$RELEASE_HISTORY_FILE"
+    bb mv -f "$temporary" "$RELEASE_HISTORY_FILE"
 }
 
 append_application_history() {
@@ -1305,14 +1333,14 @@ append_application_history() {
 
     temporary=$UPDATE_HISTORY_FILE.tmp.$$
     if [ -f "$UPDATE_HISTORY_FILE" ]; then
-        /bin/busybox cat "$UPDATE_HISTORY_FILE" >"$temporary"
+        bb cat "$UPDATE_HISTORY_FILE" >"$temporary"
     else
         : >"$temporary"
     fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$delivery_number" "$applied_at" "$source_sha" "$apply_mode" "$result" "$apply_duration" "$stage_duration" >>"$temporary"
-    /bin/busybox tail -n "$UPDATE_HISTORY_MAX_ENTRIES" "$temporary" >"$temporary.trimmed"
-    /bin/busybox mv -f "$temporary.trimmed" "$UPDATE_HISTORY_FILE"
+    bb tail -n "$UPDATE_HISTORY_MAX_ENTRIES" "$temporary" >"$temporary.trimmed"
+    bb mv -f "$temporary.trimmed" "$UPDATE_HISTORY_FILE"
     rm -f "$temporary"
 }
 
@@ -1341,8 +1369,8 @@ derive_base_update_progress() {
     BASE_UPDATE_SHA=$base_progress_pending_sha
 
     base_progress_ready_sha=$(read_state_value "$DEV_BASE_READY_FILE")
-    base_progress_ready_request=$(/bin/busybox sed -n '2p' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
-    base_progress_ready_lines=$(/bin/busybox awk 'END { print NR }' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
+    base_progress_ready_request=$(bb sed -n '2p' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
+    base_progress_ready_lines=$(bb awk 'END { print NR }' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
     if [ "$base_progress_ready_lines" = 2 ] &&
        is_sha "$base_progress_ready_sha" && is_sha "$base_progress_ready_request" &&
        [ "$base_progress_ready_request" = "$base_progress_pending_sha" ]; then
@@ -1382,19 +1410,19 @@ derive_base_update_progress() {
 # is allowlist/shape checked here; a malformed file never breaks the snapshot.
 base_resolution_json() {
     if [ ! -s "$DEV_BASE_RESOLUTION_FILE" ]; then printf 'null'; return 0; fi
-    resolution_requested=$(/bin/busybox sed -n 's/.*"requested_source_commit":[[:space:]]*"\([0-9a-f]*\)".*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | /bin/busybox head -n 1)
+    resolution_requested=$(bb sed -n 's/.*"requested_source_commit":[[:space:]]*"\([0-9a-f]*\)".*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | bb head -n 1)
     if ! is_sha "$resolution_requested"; then printf 'null'; return 0; fi
-    resolution_relation=$(/bin/busybox sed -n 's/.*"relation":[[:space:]]*"\([a-z-]*\)".*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | /bin/busybox head -n 1)
+    resolution_relation=$(bb sed -n 's/.*"relation":[[:space:]]*"\([a-z-]*\)".*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | bb head -n 1)
     case "$resolution_relation" in
         exact|compatible-ancestor|newer-published|latest-published|waiting) ;;
         *) printf 'null'; return 0 ;;
     esac
-    resolution_reason=$(/bin/busybox sed -n 's/.*"reason":[[:space:]]*"\([a-z-]*\)".*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | /bin/busybox head -n 1)
+    resolution_reason=$(bb sed -n 's/.*"reason":[[:space:]]*"\([a-z-]*\)".*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | bb head -n 1)
     case "$resolution_reason" in
         exact-commit-published|exact-commit-cached|exact-unpublished-compatible-ancestor|exact-unpublished-newer-published|exact-unpublished-latest-published|no-published-candidate-known) ;;
         *) printf 'null'; return 0 ;;
     esac
-    resolution_source=$(/bin/busybox sed -n 's/.*"source_commit":[[:space:]]*"\([0-9a-f]*\)".*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | /bin/busybox head -n 1)
+    resolution_source=$(bb sed -n 's/.*"source_commit":[[:space:]]*"\([0-9a-f]*\)".*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | bb head -n 1)
     if is_sha "$resolution_source"; then
         resolution_source_json="\"$resolution_source\""
         resolution_waiting=false
@@ -1402,8 +1430,8 @@ base_resolution_json() {
         resolution_source_json=null
         resolution_waiting=true
     fi
-    resolution_first_seen=$(/bin/busybox sed -n 's/.*"first_seen_epoch":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | /bin/busybox head -n 1)
-    resolution_age=$(/bin/busybox sed -n 's/.*"age_seconds":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | /bin/busybox head -n 1)
+    resolution_first_seen=$(bb sed -n 's/.*"first_seen_epoch":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | bb head -n 1)
+    resolution_age=$(bb sed -n 's/.*"age_seconds":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$DEV_BASE_RESOLUTION_FILE" 2>/dev/null | bb head -n 1)
     resolution_now=$(epoch_now)
     case "$resolution_first_seen" in ''|*[!0-9]*) resolution_first_seen=0 ;; esac
     case "$resolution_age" in ''|*[!0-9]*) resolution_age=0 ;; esac
@@ -1445,7 +1473,7 @@ write_update_state() {
     printf '{"sourceSha":"%s","deliveryNumber":%s,"versionNumber":%s,"runtimeSurfaceSha":"%s","targetSha":"%s","status":"%s","phase":"%s","applyMode":"%s","updateTransport":"%s","attemptId":"%s","bootRefreshRequired":%s,"baseUpdatePhase":"%s","baseUpdateSha":"%s","checkedAt":"%s","lastAppliedSha":"%s","lastAppliedAt":"%s","stagedReleaseSha":"%s","lastApplyDurationSeconds":%s,"lastStageDurationSeconds":%s,"rejectedSha":"%s","lastError":"%s","baseResolution":%s}\n' \
         "$source_sha" "$delivery_number" "$delivery_number" "$runtime_surface_sha" "$UPDATE_TARGET_SHA" "$status" "$UPDATE_PHASE" "$apply_mode" "$UPDATE_TRANSPORT" "$UPDATE_ATTEMPT_ID" \
         "$boot_refresh" "$BASE_UPDATE_PHASE" "$BASE_UPDATE_SHA" "$checked_at" "$last_applied_sha" "$last_applied_at" "$staged_release_sha" "$last_apply_duration" "$last_stage_duration" "$rejected_sha" "$UPDATE_ERROR" "$base_resolution" >"$temporary"
-    /bin/busybox mv -f "$temporary" "$UPDATE_STATE"
+    bb mv -f "$temporary" "$UPDATE_STATE"
 }
 
 record_applied() {
@@ -1458,10 +1486,10 @@ record_applied() {
     fi
     temporary=$LAST_APPLIED_SHA_FILE.tmp.$$
     printf '%s\n' "$source_sha" >"$temporary"
-    /bin/busybox mv -f "$temporary" "$LAST_APPLIED_SHA_FILE"
+    bb mv -f "$temporary" "$LAST_APPLIED_SHA_FILE"
     temporary=$LAST_APPLIED_AT_FILE.tmp.$$
     utc_now >"$temporary"
-    /bin/busybox mv -f "$temporary" "$LAST_APPLIED_AT_FILE"
+    bb mv -f "$temporary" "$LAST_APPLIED_AT_FILE"
     applied_at=$(read_state_value "$LAST_APPLIED_AT_FILE")
     refresh_release_history
     append_application_history "$source_sha" "$apply_mode" applied "$applied_at"
@@ -1476,7 +1504,7 @@ mark_boot_refresh_required() {
     source_sha=$1
     temporary=$BOOT_REFRESH_FILE.tmp.$$
     printf '%s\n' "$source_sha" >"$temporary"
-    /bin/busybox mv -f "$temporary" "$BOOT_REFRESH_FILE"
+    bb mv -f "$temporary" "$BOOT_REFRESH_FILE"
 }
 
 
@@ -1484,8 +1512,8 @@ dev_base_candidate_ready_for() {
     source_sha=$1
     [ -s "$DEV_BASE_READY_FILE" ] || return 1
     ready_sha=$(read_state_value "$DEV_BASE_READY_FILE")
-    ready_request_sha=$(/bin/busybox sed -n '2p' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
-    ready_lines=$(/bin/busybox awk 'END { print NR }' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
+    ready_request_sha=$(bb sed -n '2p' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
+    ready_lines=$(bb awk 'END { print NR }' "$DEV_BASE_READY_FILE" 2>/dev/null || true)
     [ "$ready_lines" = 2 ] && is_sha "$ready_sha" && is_sha "$ready_request_sha" &&
         [ "$ready_request_sha" = "$source_sha" ]
 }
@@ -1602,11 +1630,11 @@ native_host_quiesced() {
     while [ "$attempts" -gt 0 ]; do
         # BusyBox flock is part of the verified portable Base. Contention,
         # absence of the applet, or a lock error all fail closed.
-        if /bin/busybox flock -n "$native_lock" /bin/true >/dev/null 2>&1; then
+        if bb flock -n "$native_lock" /bin/true >/dev/null 2>&1; then
             return 0
         fi
         attempts=$((attempts - 1))
-        [ "$attempts" -eq 0 ] || /bin/busybox sleep 1
+        [ "$attempts" -eq 0 ] || bb sleep 1
     done
     return 1
 }
@@ -1630,7 +1658,7 @@ stop_surface() {
             # Give the owner enough time for that bounded sequence.
             remaining=14
             while kill -0 "$SURFACE_PID" >/dev/null 2>&1 && [ "$remaining" -gt 0 ]; do
-                /bin/busybox sleep 1
+                bb sleep 1
                 remaining=$((remaining - 1))
             done
             if kill -0 "$SURFACE_PID" >/dev/null 2>&1; then
@@ -1655,7 +1683,7 @@ surface_stays_running() {
     while [ "$seconds" -gt 0 ]; do
         supervisor_heartbeat || return 1
         [ -n "$SURFACE_PID" ] && kill -0 "$SURFACE_PID" >/dev/null 2>&1 || return 1
-        /bin/busybox sleep 1
+        bb sleep 1
         seconds=$((seconds - 1))
     done
     return 0
@@ -1663,7 +1691,7 @@ surface_stays_running() {
 
 surface_heartbeat_sha() {
     [ -s "$SURFACE_HEARTBEAT_FILE" ] || return 0
-    /bin/busybox sed -n 's/.*"sourceSha":"\([0-9a-f]*\)".*/\1/p' "$SURFACE_HEARTBEAT_FILE" 2>/dev/null | /bin/busybox head -n 1
+    bb sed -n 's/.*"sourceSha":"\([0-9a-f]*\)".*/\1/p' "$SURFACE_HEARTBEAT_FILE" 2>/dev/null | bb head -n 1
 }
 
 surface_heartbeat_epoch() {
@@ -1671,7 +1699,7 @@ surface_heartbeat_epoch() {
         printf '0\n'
         return 0
     }
-    /bin/busybox stat -c %Y "$SURFACE_HEARTBEAT_FILE" 2>/dev/null || printf '0\n'
+    bb stat -c %Y "$SURFACE_HEARTBEAT_FILE" 2>/dev/null || printf '0\n'
 }
 
 surface_heartbeat_is_fresh() {
@@ -1739,7 +1767,7 @@ write_surface_health_state() {
     case "$state" in starting|waiting-health|healthy|failed) ;; *) return 1 ;; esac
     temporary=$SURFACE_HEALTH_STATE_FILE.tmp.$$
     printf '%s|%s\n' "$state" "$expected_sha" >"$temporary" || return 1
-    /bin/busybox mv -f "$temporary" "$SURFACE_HEALTH_STATE_FILE"
+    bb mv -f "$temporary" "$SURFACE_HEALTH_STATE_FILE"
 }
 
 surface_health_matches() {
@@ -1760,7 +1788,7 @@ wait_for_surface_health() {
         if surface_health_matches "$expected_sha"; then
             return 0
         fi
-        /bin/busybox sleep 1
+        bb sleep 1
         seconds=$((seconds - 1))
     done
     surface_health_matches "$expected_sha"
@@ -1787,11 +1815,11 @@ owner_qemu_surface_failure_diagnostics() {
     # first-failure evidence to its serial stream, never on physical hardware.
     # No health marker, release state or acceptance condition is modified.
     [ -r /proc/cmdline ] || return 0
-    /bin/busybox grep -qw 'ordax.owner_qemu_graphics_probe=1' /proc/cmdline || return 0
+    bb grep -qw 'ordax.owner_qemu_graphics_probe=1' /proc/cmdline || return 0
     for report in /run/ordax-surface/host.log /run/ordax-surface/http.log; do
         [ -f "$report" ] && [ ! -L "$report" ] || continue
         log "QEMU first-boot Surface diagnostic from $report (last 24 lines)"
-        /bin/busybox tail -n 24 "$report" 2>/dev/null || true
+        bb tail -n 24 "$report" 2>/dev/null || true
     done
 }
 
@@ -1872,7 +1900,7 @@ terminate() {
     temporary=$SUPERVISOR_POWER_QUIESCED_FILE.tmp.$
     printf '%s\n' "$$" >"$temporary" || exit 1
     chmod 600 "$temporary" || exit 1
-    /bin/busybox mv -f "$temporary" "$SUPERVISOR_POWER_QUIESCED_FILE" || exit 1
+    bb mv -f "$temporary" "$SUPERVISOR_POWER_QUIESCED_FILE" || exit 1
     exit 0
 }
 
@@ -2063,7 +2091,7 @@ classify_changes() {
     # Missing or malformed policy evidence is not an exemption.
     if [ "$helper_manifest_ready" -eq 1 ] &&
        base_impact=$(printf '%s\n' "$changed_paths" |
-           /bin/busybox awk -f "$SYSTEM_ROOT/services/base-update/dev-impact.awk" "$helper_manifest" - 2>>"$UPDATE_LOG"); then
+           bb awk -f "$SYSTEM_ROOT/services/base-update/dev-impact.awk" "$helper_manifest" - 2>>"$UPDATE_LOG"); then
         case "$base_impact" in
             0|1) LOW_LEVEL_CHANGED=$base_impact ;;
             *) LOW_LEVEL_CHANGED=1 ;;
@@ -2090,7 +2118,7 @@ classify_changes() {
             continue
         fi
         if [ "$helper_manifest_ready" -eq 1 ] && \
-           /bin/busybox awk -F "$(printf '\t')" -v candidate="$path" '
+           bb awk -F "$(printf '\t')" -v candidate="$path" '
                $1 == candidate { found = 1 }
                END { exit(found ? 0 : 1) }
            ' "$helper_manifest"; then
@@ -2175,7 +2203,7 @@ stable_channel_url() {
     [ -f "$STABLE_CHANNEL_FILE" ] || return 1
     [ ! -L "$STABLE_CHANNEL_FILE" ] || return 1
 
-    line_count=$(/bin/busybox awk 'END { print NR }' "$STABLE_CHANNEL_FILE" 2>/dev/null || true)
+    line_count=$(bb awk 'END { print NR }' "$STABLE_CHANNEL_FILE" 2>/dev/null || true)
     [ "$line_count" = "1" ] || return 1
 
     url=""
@@ -2193,7 +2221,7 @@ stable_channel_url() {
 stable_receipt_string() {
     receipt=$1
     key=$2
-    /bin/busybox awk -F'"' -v key="$key" '
+    bb awk -F'"' -v key="$key" '
         $2 == key {
             value = $4
             count += 1
@@ -2227,8 +2255,8 @@ write_stable_activation_guard() {
     temporary=$STABLE_ACTIVATION_GUARD_FILE.tmp.$$
     printf '%s %s %s\n' "$previous_sha" "$candidate_sha" "$attempt_id" >"$temporary"
     chmod 600 "$temporary"
-    /bin/busybox mv -f "$temporary" "$STABLE_ACTIVATION_GUARD_FILE"
-    /bin/busybox sync
+    bb mv -f "$temporary" "$STABLE_ACTIVATION_GUARD_FILE"
+    bb sync
 }
 
 stable_activate_exact_to() {
@@ -2237,7 +2265,7 @@ stable_activate_exact_to() {
 
     is_sha "$expected_sha" || return 1
     rm -f "$receipt"
-    /bin/busybox timeout -k 5 "$STABLE_ACTIVATION_TIMEOUT" \
+    bb timeout -k 5 "$STABLE_ACTIVATION_TIMEOUT" \
         "$STABLE_RELEASE_AGENT" activate-exact \
         --trust "$STABLE_TRUST_FILE" \
         --root "$STABLE_ROOT" \
@@ -2282,7 +2310,7 @@ activate_health_ready_stable_release() {
     active_sha=$(stable_current_release_sha 2>/dev/null || true)
     if [ "$active_sha" = "$previous_sha" ]; then
         rm -f "$STABLE_ACTIVATION_RECEIPT" "$STABLE_ACTIVATION_GUARD_FILE"
-        /bin/busybox sync
+        bb sync
         set_update_context error "$candidate_sha" "$attempt_id" "stable-release-activation-failed-before-swap"
         write_update_state "$previous_sha" activation-error signed-release
         log "exact Stable activation failed before current changed; known-good remains active"
@@ -2350,7 +2378,7 @@ rollback_stable_activation() {
 
     write_state_value "$STABLE_HEALTH_REJECTED_FILE" "$failed_sha"
     rm -f "$STABLE_HEALTH_READY_FILE" "$STABLE_ACTIVATION_GUARD_FILE"
-    /bin/busybox sync
+    bb sync
     write_update_state "$previous_sha" rolled-back signed-release
     log "Stable/MVP cold health failed for $failed_sha; exact known-good $previous_sha restored"
     trap - EXIT HUP INT TERM
@@ -2385,7 +2413,7 @@ handle_stable_activation_guard() {
             fail_closed "Stable known-good did not recover after interrupted activation"
         fi
         rm -f "$STABLE_ACTIVATION_GUARD_FILE"
-        /bin/busybox sync
+        bb sync
         record_runtime_surface_sha "$guard_previous"
         clear_update_context
         write_update_state "$guard_previous" running signed-release
@@ -2408,7 +2436,7 @@ handle_stable_activation_guard() {
             "$STAGED_RELEASE_FILE" \
             "$STABLE_HEALTH_READY_FILE" \
             "$STABLE_HEALTH_REJECTED_FILE"
-        /bin/busybox sync
+        bb sync
         clear_update_context
         write_update_state "$guard_candidate" running signed-release
         log "Stable/MVP exact release committed after cold health: $guard_candidate"
@@ -2517,7 +2545,7 @@ check_stable_signed_update() {
     fi
 
     rm -f "$STABLE_INSPECT_RECEIPT"
-    if ! /bin/busybox timeout -k 5 "$STABLE_INSPECT_TIMEOUT" \
+    if ! bb timeout -k 5 "$STABLE_INSPECT_TIMEOUT" \
         "$STABLE_RELEASE_AGENT" inspect \
         --envelope-url "$channel_url" \
         --trust "$STABLE_TRUST_FILE" \
@@ -2576,7 +2604,7 @@ check_stable_signed_update() {
     write_update_state "$current" updating signed-release
     rm -f "$STABLE_MATERIALIZE_RECEIPT"
 
-    if ! /bin/busybox timeout -k 5 "$STABLE_MATERIALIZE_TIMEOUT" \
+    if ! bb timeout -k 5 "$STABLE_MATERIALIZE_TIMEOUT" \
         "$STABLE_RELEASE_AGENT" materialize \
         --envelope-url "$channel_url" \
         --trust "$STABLE_TRUST_FILE" \
@@ -2754,10 +2782,10 @@ portable_rollback_candidate() {
 portable_reboot_now() {
     reason=$1
     log "$reason"
-    /bin/busybox sync >/dev/null 2>&1 || true
+    bb sync >/dev/null 2>&1 || true
     stop_surface
     trap - EXIT HUP INT TERM
-    /bin/busybox reboot -f >/dev/null 2>&1 ||
+    bb reboot -f >/dev/null 2>&1 ||
         fail_closed "Portable Stable/MVP reboot request failed"
     fail_closed "Portable Stable/MVP reboot returned unexpectedly"
 }
@@ -2921,7 +2949,7 @@ handle_portable_candidate_boot() {
         record_applied "$candidate_sha" signed-release
         record_runtime_surface_sha "$candidate_sha"
         rm -f "$STAGED_RELEASE_FILE" "$STABLE_HEALTH_READY_FILE" "$STABLE_HEALTH_REJECTED_FILE"
-        /bin/busybox sync >/dev/null 2>&1 || true
+        bb sync >/dev/null 2>&1 || true
         clear_update_context
         write_update_state "$candidate_sha" running signed-release
         log "Portable Stable/MVP candidate committed after cold health: $candidate_sha"
@@ -2944,24 +2972,24 @@ handle_portable_candidate_boot() {
 # media identity already proven by the fixed Owner initramfs. Never select an
 # arbitrary ORDAX-DATA label from another connected disk.
 owner_usb_data_device() {
-    owner_root_mm=$(/bin/busybox awk '$5 == "/" { print $3; exit }' /proc/self/mountinfo 2>/dev/null || true)
+    owner_root_mm=$(bb awk '$5 == "/" { print $3; exit }' /proc/self/mountinfo 2>/dev/null || true)
     case "$owner_root_mm" in *:*) ;; *) return 1 ;; esac
     owner_root_sys=/sys/dev/block/$owner_root_mm
     [ -f "$owner_root_sys/partition" ] &&
-    [ "$(/bin/busybox cat "$owner_root_sys/partition" 2>/dev/null)" = 2 ] &&
-    [ "$(/bin/busybox cat "$owner_root_sys/../removable" 2>/dev/null)" = 1 ] || return 1
-    owner_parent_mm=$(/bin/busybox cat "$owner_root_sys/../dev" 2>/dev/null || true)
+    [ "$(bb cat "$owner_root_sys/partition" 2>/dev/null)" = 2 ] &&
+    [ "$(bb cat "$owner_root_sys/../removable" 2>/dev/null)" = 1 ] || return 1
+    owner_parent_mm=$(bb cat "$owner_root_sys/../dev" 2>/dev/null || true)
     [ -n "$owner_parent_mm" ] || return 1
     owner_data_count=0
     owner_data_found=""
     for owner_data_sys in /sys/class/block/*; do
         [ -f "$owner_data_sys/partition" ] || continue
-        [ "$(/bin/busybox cat "$owner_data_sys/partition" 2>/dev/null)" = 3 ] || continue
-        [ "$(/bin/busybox cat "$owner_data_sys/../dev" 2>/dev/null)" = "$owner_parent_mm" ] || continue
+        [ "$(bb cat "$owner_data_sys/partition" 2>/dev/null)" = 3 ] || continue
+        [ "$(bb cat "$owner_data_sys/../dev" 2>/dev/null)" = "$owner_parent_mm" ] || continue
         owner_data_name=${owner_data_sys##*/}
         owner_data_candidate=/dev/$owner_data_name
         [ -b "$owner_data_candidate" ] || continue
-        owner_data_identity=$(/bin/busybox blkid "$owner_data_candidate" 2>/dev/null || true)
+        owner_data_identity=$(bb blkid "$owner_data_candidate" 2>/dev/null || true)
         case "$owner_data_identity" in *' LABEL="ORDAX-DATA"'*) ;; *) continue ;; esac
         case "$owner_data_identity" in *' TYPE="exfat"'*) ;; *) continue ;; esac
         owner_data_count=$((owner_data_count + 1))
@@ -2986,27 +3014,27 @@ owner_stage_usb_git_once() {
     }
     owner_cache_mount=$UPDATE_RUN_DIR/owner-usb-data
     [ ! -L "$owner_cache_mount" ] || return 0
-    /bin/busybox mkdir -p "$owner_cache_mount" || return 0
-    if ! /bin/busybox mount -t exfat -o ro,nosuid,nodev,noexec "$owner_data_dev" "$owner_cache_mount" 2>>"$UPDATE_LOG"; then
+    bb mkdir -p "$owner_cache_mount" || return 0
+    if ! bb mount -t exfat -o ro,nosuid,nodev,noexec "$owner_data_dev" "$owner_cache_mount" 2>>"$UPDATE_LOG"; then
         log "Owner USB DATA read-only mount failed; normal runtime preserved"
         return 0
     fi
     owner_bundle_dir=$owner_cache_mount/.ordax/updates/owner-git
     owner_cache_receipt=$UPDATE_RUN_DIR/.owner-usb-git-receipt.$$
     if [ -d "$owner_bundle_dir" ] && [ ! -L "$owner_bundle_dir" ]; then
-        /bin/busybox rm -f "$owner_cache_receipt"
+        bb rm -f "$owner_cache_receipt"
         if ORDAX_DISTRIBUTION_PROFILE=owner-development \
            ORDAX_WORKTREE="$WORKTREE" ORDAX_UPDATE_RUN_DIR="$UPDATE_RUN_DIR" \
-           /bin/busybox timeout -k 2 90 "$owner_usb_git_bin" stage "$owner_bundle_dir" \
+           bb timeout -k 2 90 "$owner_usb_git_bin" stage "$owner_bundle_dir" \
                 >"$owner_cache_receipt" 2>>"$UPDATE_LOG"; then
             log "Owner USB Git objects cached; activation still requires verified GitHub main"
         else
             log "Owner USB Git cache rejected; active checkout preserved"
         fi
         if [ -f "$owner_cache_receipt" ] && [ ! -L "$owner_cache_receipt" ]; then
-            /bin/busybox cat "$owner_cache_receipt" >>"$UPDATE_LOG" 2>/dev/null || true
+            bb cat "$owner_cache_receipt" >>"$UPDATE_LOG" 2>/dev/null || true
         fi
-        /bin/busybox rm -f "$owner_cache_receipt"
+        bb rm -f "$owner_cache_receipt"
     fi
     # Consume the new Native Linux artifact through the SAME disk-identity
     # bound, read-only data mount. This is a DEV-only optional stage; signed
@@ -3019,7 +3047,7 @@ owner_stage_usb_git_once() {
             log "Owner USB Native component rejected; active Runtime remains unchanged"
         fi
     fi
-    if ! /bin/busybox umount "$owner_cache_mount" >>"$UPDATE_LOG" 2>&1; then
+    if ! bb umount "$owner_cache_mount" >>"$UPDATE_LOG" 2>&1; then
         log "Owner USB DATA read-only mount remains; no writable mount was attempted"
     fi
     return 0
@@ -3031,14 +3059,14 @@ reconcile_dev_base_promotion() {
     [ -s "$DEV_BASE_PROMOTED_FILE" ] && [ ! -L "$DEV_BASE_PROMOTED_FILE" ] || return 0
     [ -s "$DEV_BASE_PROMOTION_RESULT_FILE" ] && [ ! -L "$DEV_BASE_PROMOTION_RESULT_FILE" ] || return 0
     completed_artifact=$(read_state_value "$DEV_BASE_PROMOTED_FILE")
-    completed_request=$(/bin/busybox sed -n '2p' "$DEV_BASE_PROMOTED_FILE")
+    completed_request=$(bb sed -n '2p' "$DEV_BASE_PROMOTED_FILE")
     is_sha "$completed_artifact" && is_sha "$completed_request" || return 0
     [ "$(read_state_value "$BOOT_REFRESH_FILE")" = "$completed_request" ] || return 0
-    /bin/busybox grep -Fq "\"source_commit\": \"$completed_artifact\"" "$DEV_BASE_PROMOTION_RESULT_FILE" &&
-        /bin/busybox grep -Fq "\"requested_source_commit\": \"$completed_request\"" "$DEV_BASE_PROMOTION_RESULT_FILE" &&
-        /bin/busybox grep -Fq '"status": "promoted"' "$DEV_BASE_PROMOTION_RESULT_FILE" &&
-        /bin/busybox grep -Fq '"postflight_verified": true' "$DEV_BASE_PROMOTION_RESULT_FILE" &&
-        /bin/busybox grep -Fq '"health_verified": true' "$DEV_BASE_PROMOTION_RESULT_FILE" || return 0
+    bb grep -Fq "\"source_commit\": \"$completed_artifact\"" "$DEV_BASE_PROMOTION_RESULT_FILE" &&
+        bb grep -Fq "\"requested_source_commit\": \"$completed_request\"" "$DEV_BASE_PROMOTION_RESULT_FILE" &&
+        bb grep -Fq '"status": "promoted"' "$DEV_BASE_PROMOTION_RESULT_FILE" &&
+        bb grep -Fq '"postflight_verified": true' "$DEV_BASE_PROMOTION_RESULT_FILE" &&
+        bb grep -Fq '"health_verified": true' "$DEV_BASE_PROMOTION_RESULT_FILE" || return 0
     # Only the Supervisor owns the pending marker and request lifecycle.
     # A completed older request must never erase a more recent Base request.
     rm -f "$BOOT_REFRESH_FILE"
@@ -3097,7 +3125,7 @@ check_for_update() {
     # This is the same persistent state bound to /var/lib/ordax in Cage.
     first_run_receipt=$STATE_DIR/native-state/first-run.json
     if [ ! -f "$first_run_receipt" ] || [ -L "$first_run_receipt" ] ||
-       ! /bin/busybox grep -q '"completed"[[:space:]]*:[[:space:]]*true' "$first_run_receipt"; then
+       ! bb grep -q '"completed"[[:space:]]*:[[:space:]]*true' "$first_run_receipt"; then
         record_owner_poll_boot_stage first-run-pending
         return 0
     fi
@@ -3149,7 +3177,7 @@ check_for_update() {
             "$remote_check_reason" "$remote_check_rc" \
             "$(( $(epoch_now) - remote_check_started ))" "$(utc_now)" >"$remote_receipt_tmp" 2>/dev/null &&
             chmod 600 "$remote_receipt_tmp" &&
-            /bin/busybox mv -f "$remote_receipt_tmp" "$REMOTE_CHECK_RECEIPT" || rm -f "$remote_receipt_tmp"
+            bb mv -f "$remote_receipt_tmp" "$REMOTE_CHECK_RECEIPT" || rm -f "$remote_receipt_tmp"
         record_owner_poll_boot_stage git-remote-failed
         note_remote_check_result 1
         log "remote check failed (category=$remote_check_reason, exit=$remote_check_rc); keeping running Surface"
@@ -3159,7 +3187,7 @@ check_for_update() {
     fi
     rm -f "$FETCH_ERROR_FILE" "$REMOTE_CHECK_RECEIPT"
     record_owner_poll_boot_stage git-remote-completed
-    remote_output=$(/bin/busybox cat "$remote_output_file" 2>/dev/null || true)
+    remote_output=$(bb cat "$remote_output_file" 2>/dev/null || true)
     rm -f "$remote_output_file"
     set -- $remote_output
     remote_sha=${1:-}
@@ -3404,7 +3432,7 @@ check_for_update() {
             set_update_context activating "$new_sha" "$attempt_id" ""
             temporary=$SUPERVISOR_GUARD_FILE.tmp.$$
             printf '%s %s %s\n' "$old_sha" "$new_sha" "$attempt_id" >"$temporary"
-            /bin/busybox mv -f "$temporary" "$SUPERVISOR_GUARD_FILE"
+            bb mv -f "$temporary" "$SUPERVISOR_GUARD_FILE"
             write_update_state "$new_sha" applied supervisor-restart
             log "supervisor update applied; asking guardian to restart supervisor without reboot"
             stop_surface
@@ -3565,24 +3593,35 @@ fi
 
 # Owner routines: run-due about once a minute, background, fail-soft.
 # The schedule file is the owner's law (state/routines/routines.json);
-# a missing file or missing runtime never blocks boot or updates. The
-# static host base has no python3 (it does not build static), so the
-# scheduler runs in the shared Surface runtime chroot, like remote git
-# and the MCP agent; there is no host-python3 path to keep in closure.
+# a missing file or missing python3 never blocks boot or updates.
+# Interpreter contract: the static host rootfs has no python3 at all --
+# it exists only inside the verified graphical runtime chroot -- so
+# run-due always goes through that chroot, never a host python3 that
+# happens to be on PATH. Inside the chroot SYSTEM_ROOT is bound at
+# /srv/ordax-system in both profiles (bind_runtime_mounts) and host
+# /state is /ordax/state (same bind run_bounded_git relies on).
 ROUTINES_LAST_CHECK=0
 run_due_routines() {
     [ -f "$STATE_DIR/routines/routines.json" ] || return 0
     routines_now=$(monotonic_seconds)
     [ $((routines_now - ROUTINES_LAST_CHECK)) -ge 55 ] || return 0
     ROUTINES_LAST_CHECK=$routines_now
-    routines_scheduler=$SYSTEM_ROOT/services/routines/scheduler.py
-    [ -f "$routines_scheduler" ] || return 0
-    if [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/python3" ] && [ -d "$SURFACE_RUNTIME_ROOT/ordax/state" ]; then
-        # Host /workspace and /state are /ordax/workspace and /ordax/state
-        # inside the runtime chroot (same bind as run_bounded_git).
+    case "$STATE_DIR" in
+        /state|/state/*) routines_state_dir=/ordax$STATE_DIR ;;
+        *)
+            log "routines: state dir outside /state has no chroot mapping, run-due skipped"
+            return 0
+            ;;
+    esac
+    # Prove the binds are really mounted, not empty mountpoints: the
+    # scheduler and the very schedule file that triggered this check
+    # must both be visible through the chroot root before launching.
+    if [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/python3" ] &&
+       [ -f "$SURFACE_RUNTIME_ROOT/srv/ordax-system/services/routines/scheduler.py" ] &&
+       [ -f "$SURFACE_RUNTIME_ROOT$routines_state_dir/routines/routines.json" ]; then
         "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/python3 \
-            "/ordax/workspace/ordax/system/services/routines/scheduler.py" \
-            run-due --state-dir /ordax/state/ordax \
+            "/srv/ordax-system/services/routines/scheduler.py" \
+            run-due --state-dir "$routines_state_dir" \
             >>"$UPDATE_RUN_DIR/routines.log" 2>&1 &
     else
         log "routines: python3 unavailable, run-due skipped"
@@ -3602,7 +3641,7 @@ while :; do
     OWNER_MANUAL_CHECK=0
     if [ -n "$MANUAL_CHECK_ACTION" ] && [ -f "$MANUAL_CHECK_REQUEST" ]; then
         if [ ! -L "$MANUAL_CHECK_REQUEST" ] &&
-           [ "$(/bin/busybox cat "$MANUAL_CHECK_REQUEST" 2>/dev/null || true)" = "$MANUAL_CHECK_ACTION" ]; then
+           [ "$(bb cat "$MANUAL_CHECK_REQUEST" 2>/dev/null || true)" = "$MANUAL_CHECK_ACTION" ]; then
             if [ "$DISTRIBUTION_PROFILE" = "owner-development" ]; then
                 OWNER_MANUAL_CHECK=1
             fi
@@ -3610,7 +3649,7 @@ while :; do
         else
             log "ignoring invalid manual update request"
         fi
-        /bin/busybox rm -f "$MANUAL_CHECK_REQUEST"
+        bb rm -f "$MANUAL_CHECK_REQUEST"
     fi
 
     if [ "$OWNER_INITIAL_HEALTH_PENDING" -eq 0 ] &&

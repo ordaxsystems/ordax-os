@@ -1,5 +1,10 @@
 // Reviewed translations for Surface physical display, audio and keyboard controls.
 export const SURFACE_SETTINGS_HOST_SPANISH_MESSAGES = Object.freeze({
+  "settings.display.layout.extend": "Monitores lado a lado",
+  "settings.display.layout.mirror": "Duplicar monitores",
+  "settings.display.layout.extended": "Monitores lado a lado.",
+  "settings.display.layout.mirrored": "Monitores duplicados.",
+  "settings.display.layout.failed": "No se pudo cambiar la disposición de los monitores.",
   "settings.display.host.kicker": "MONITOR",
   "settings.display.host.title": "Resolución y frecuencia",
   "settings.display.host.description": "Consulta los modos que informa el monitor. Si hay otra opción disponible, podrás probarla antes de conservar el cambio.",
@@ -59,6 +64,11 @@ export const SURFACE_SETTINGS_HOST_SPANISH_MESSAGES = Object.freeze({
   "settings.keyboard.message.saveFailed": "No se pudo guardar la distribución del teclado. Se conservó la distribución actualmente aplicada."
 });
 export const SURFACE_SETTINGS_HOST_GERMAN_MESSAGES = Object.freeze({
+  "settings.display.layout.extend": "Monitore nebeneinander",
+  "settings.display.layout.mirror": "Monitore spiegeln",
+  "settings.display.layout.extended": "Monitore nebeneinander.",
+  "settings.display.layout.mirrored": "Monitore gespiegelt.",
+  "settings.display.layout.failed": "Das Monitorlayout konnte nicht geändert werden.",
   "settings.display.host.kicker": "MONITOR",
   "settings.display.host.title": "Auflösung und Bildwiederholrate",
   "settings.display.host.description": "Sieh dir die vom Monitor gemeldeten Modi an. Wenn eine weitere Option verfügbar ist, kannst du sie testen, bevor du die Änderung übernimmst.",
@@ -118,6 +128,11 @@ export const SURFACE_SETTINGS_HOST_GERMAN_MESSAGES = Object.freeze({
   "settings.keyboard.message.saveFailed": "Das Tastaturlayout konnte nicht gespeichert werden. Das aktuell angewendete Layout bleibt erhalten."
 });
 export const SURFACE_SETTINGS_HOST_FRENCH_MESSAGES = Object.freeze({
+  "settings.display.layout.extend": "Moniteurs côte à côte",
+  "settings.display.layout.mirror": "Dupliquer les moniteurs",
+  "settings.display.layout.extended": "Moniteurs côte à côte.",
+  "settings.display.layout.mirrored": "Moniteurs dupliqués.",
+  "settings.display.layout.failed": "Impossible de modifier la disposition des moniteurs.",
   "settings.display.host.kicker": "MONITEUR",
   "settings.display.host.title": "Résolution et fréquence",
   "settings.display.host.description": "Consultez les modes signalés par le moniteur. Si une autre option est disponible, vous pourrez la tester avant de conserver le changement.",

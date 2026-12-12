@@ -197,6 +197,7 @@ import {
 } from "../../surface/ui/accessibility-controls.mjs";
 import { attachTouchpadGestures } from "../../surface/ui/touchpad-gestures.mjs";
 import { mountOwnerNotesControls } from "../../surface/ui/owner-notes-controls.mjs";
+import { mountOwnerBackupControls } from "../../surface/ui/owner-backup-controls.mjs";
 import { mountCalendarContactsControls } from "../../surface/ui/calendar-contacts-controls.mjs";
 import { mountFileSearchControls } from "../../surface/ui/file-search-controls.mjs";
 import { mountBrowserVaultControls } from "../../surface/ui/browser-vault-controls.mjs";
@@ -238,6 +239,12 @@ let assistantPendingBootstrap = null;
 const bootText = (messageId) => translateSurfaceMessage(bootLocale, messageId);
 
 async function start() {
+  // Pending probation providers install synchronously, before boot can
+  // yield: a Files/Aura probe that arrives while stylesheets are still
+  // loading must queue on the pending bootstrap, never observe a missing
+  // provider. Boot failure below rejects them via fail(error).
+  workspaceComponentBootstrap = createNativeWorkspacePendingBootstrap();
+  assistantPendingBootstrap = createNativeIntelligenceClientPendingBootstrap();
   // A stylesheet that failed to load must never mount a half-styled Surface
   // whose controls lie; retry once in cascade position, then fail closed
   // through the boot screen below.
@@ -289,8 +296,6 @@ async function start() {
     },
   });
   void gestures;
-  workspaceComponentBootstrap = createNativeWorkspacePendingBootstrap();
-  assistantPendingBootstrap = createNativeIntelligenceClientPendingBootstrap();
 
   const browserSession = createNativeBrowserSession(window);
   const windowsDesktopHost = hasDesktopBrowserTransport(window);
@@ -1366,6 +1371,13 @@ async function start() {
       ownerNotesControls = mountOwnerNotesControls(slot, {
         documentObject: root.ownerDocument,
         port: ownerSystemPorts?.notesTasks ?? null,
+        translate,
+      });
+      // Backup do dono: consumidor UI da porta owner-backup (export/
+      // inspect/restore), mesmo slot, sem conta. Sem port diz indisponível.
+      mountOwnerBackupControls(slot, {
+        documentObject: root.ownerDocument,
+        port: ownerSystemPorts?.backup ?? null,
         translate,
       });
       // Calendário/contatos locais do dono, sem conta/sync, mesmo slot.

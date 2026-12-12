@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -9,6 +11,32 @@ INIT = (ROOT / "bootstrap/initramfs/root/init").read_text(encoding="utf-8")
 RUN = ROOT / "bootstrap/dev-base/ordax-run"
 RUN_SOURCE = RUN.read_text(encoding="utf-8")
 SURFACE = (ROOT / "system/surface/bin/ordax-surface").read_text(encoding="utf-8")
+BOOT_CATALOG = (
+    ROOT / "system/services/i18n/catalog/boot.mjs"
+).read_text(encoding="utf-8")
+
+
+def _catalog_splash_messages():
+    """Splash copy SSOT: derive expectations from the i18n catalog.
+
+    The initramfs/init and ordax-run shell mirrors cannot import the
+    catalog, so this test pins them to it. Hardcoding the strings here
+    let the mirrors and catalog move to the single-character ellipsis
+    (…) while the test kept demanding three dots (...).
+    """
+    messages = {}
+    for key, raw in re.findall(
+        r'"(surface\.boot\.splash\.[^"]+)":\s*"((?:[^"\\]|\\.)*)"',
+        BOOT_CATALOG,
+    ):
+        messages.setdefault(key, []).append(json.loads(f'"{raw}"'))
+    return messages
+
+
+SPLASH_MESSAGES = _catalog_splash_messages()
+# Catalog order is pt-BR, en-US, es-ES, de-DE, fr-FR.
+OPENING_DESKTOP_PT = SPLASH_MESSAGES["surface.boot.splash.openingDesktop"][0]
+OPENING_DESKTOP_EN = SPLASH_MESSAGES["surface.boot.splash.openingDesktop"][1]
 
 
 class SplashSourceTests(unittest.TestCase):
@@ -30,23 +58,27 @@ class SplashSourceTests(unittest.TestCase):
         self.assertIn("/state/ordax/native-state/preferences.json", INIT)
         self.assertIn("/ordax/state/ordax/native-state/preferences.json", INIT)
         self.assertIn("regional.locale", INIT)
-        for text in (
-            "Procurando o sistema no pendrive…",
-            "Preparando o sistema…",
-            "Verificando o ambiente gráfico…",
-            "Abrindo a área de trabalho…",
-            "Looking for the system on the USB drive…",
-            "Preparing the system…",
-            "Checking the graphics environment…",
-            "Opening the desktop…",
-            "Buscando el sistema en la memoria USB…",
-            "System auf dem USB-Stick wird gesucht…",
-            "Recherche du système sur la clé USB…",
-        ):
-            self.assertIn(f'splash "{text}"', INIT)
+        # Every stage in every shipped locale mirrors the catalog exactly
+        # (5 locales x 4 stages), ellipsis included.
+        self.assertEqual(
+            sorted(SPLASH_MESSAGES),
+            [
+                "surface.boot.splash.checkingGraphics",
+                "surface.boot.splash.findingSystem",
+                "surface.boot.splash.openingDesktop",
+                "surface.boot.splash.preparingSystem",
+            ],
+        )
+        for key, texts in SPLASH_MESSAGES.items():
+            self.assertEqual(len(texts), 5, key)
+            for text in texts:
+                self.assertIn(f'splash "{text}"', INIT)
+        # ordax-run repeats only the desktop stage, in all five locales.
+        for text in SPLASH_MESSAGES["surface.boot.splash.openingDesktop"]:
+            self.assertIn(f'splash "{text}"', RUN_SOURCE)
 
     def test_recovery_and_markers_stay_verbose(self):
-        self.assertIn('say "ordax-initramfs: $reason; opening read-only recovery"', INIT)
+        self.assertIn('say "ordax-initramfs: $reason; abrindo recuperacao somente leitura"', INIT)
         self.assertIn('echo "ORDAX_OWNER_DEV_HANDOFF=READY"', INIT)
         self.assertIn('echo "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED"', INIT)
 
@@ -126,7 +158,7 @@ class OrdaxRunSplashBehaviorTests(unittest.TestCase):
         result, splash = self._run("console=ttyS0,115200n8 console=tty0 quiet loglevel=3")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("OrdaX", splash)
-        self.assertIn("Abrindo a área de trabalho…", splash)
+        self.assertIn(OPENING_DESKTOP_PT, splash)
         self.assertNotIn("starting Owner/Development runtime", result.stdout)
         self.assertNotIn("live status follows", result.stdout)
         self.assertIn("runtime-up", result.stdout)
@@ -137,8 +169,8 @@ class OrdaxRunSplashBehaviorTests(unittest.TestCase):
             preferences='{"regional.locale":"en-US"}',
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Opening the desktop…", splash)
-        self.assertNotIn("Abrindo a área de trabalho…", splash)
+        self.assertIn(OPENING_DESKTOP_EN, splash)
+        self.assertNotIn(OPENING_DESKTOP_PT, splash)
 
     def test_quiet_boot_splash_unknown_locale_falls_back_pt_br(self):
         result, splash = self._run(
@@ -146,7 +178,7 @@ class OrdaxRunSplashBehaviorTests(unittest.TestCase):
             preferences='{"regional.locale":"xx-YY"}',
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Abrindo a área de trabalho…", splash)
+        self.assertIn(OPENING_DESKTOP_PT, splash)
 
     def test_recovery_boot_stays_verbose_without_splash(self):
         result, splash = self._run("console=tty0 loglevel=7 ordax.mode=recovery")

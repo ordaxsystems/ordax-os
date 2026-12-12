@@ -128,6 +128,7 @@ test("every layout-read and observer owner is registered with its grouping", asy
   // scroll properties only, observer callback with guarded write, or a
   // discrete user gesture. A new owner must be classified here.
   const registered = {
+    "system/surface/ui/boot-screen.mjs": "one computed-style read per discrete boot/failure transition, then conditional inline writes, no read after write",
     "system/surface/ui/first-run-keyboard-focus.mjs": "client-rects presence filter, reads only, discrete focus restore",
     "system/surface/ui/osk.mjs": "field+panel rects grouped, one scroll write, discrete focus",
     "system/surface/ui/notification-center-controls.mjs": "one rect read, write guarded by moved edge",
@@ -135,16 +136,20 @@ test("every layout-read and observer owner is registered with its grouping", asy
     "system/surface/ui/sidebar-hints.mjs": "grouped reads after showing hint, then position writes, discrete hover",
     "system/surface/ui/sidebar-layout.mjs": "grouped read batch decides overflow; capacity reads without writes",
     "system/surface/ui/surface.mjs": "dock scroll properties with guarded dataset; drag geometry captured at pointerdown",
+    "system/surface/workspace/components/central/central.tsx": "client-rects presence filter, reads only, discrete focus restore",
     "system/surface/workspace/components/central/favorite-shortcuts.tsx": "client-rects presence check on dialog close, discrete",
     "system/surface/workspace/components/central/meridian-navigation.tsx": "dock scroll properties, equality-guarded state",
     "system/surface/workspace/components/central/window-layer.tsx": "client-rects presence filter, reads only, discrete focus restore",
     "system/surface/workspace/components/web/shell.tsx": "observer contentRect, no geometry read in callback beyond client rects presence",
     "system/surface/workspace/components/web/window.tsx": "container captured at drag start, discrete gesture reads",
   };
-  // Mutation/Intersection observers with no geometry read: childList-only
-  // shielding of nodes mounted while locked (lock-apply sweep).
+  // Mutation/Intersection observers whose callback cannot thrash:
+  // childList-only shielding of nodes mounted while locked (lock-apply
+  // sweep), or attributes-only revalidation that groups its reads before
+  // any write and never reads after writing.
   const registeredObservers = {
     "system/surface/ui/local-session-lock.mjs": "childList only, shields added body children, no layout read",
+    "system/surface/ui/sidebar-hints.mjs": "attributes only, early-return unless hint active, one expanded-check read before any write",
   };
   const roots = ["../system/surface/ui/", "../system/surface/workspace/"];
   const owners = [];

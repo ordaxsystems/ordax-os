@@ -128,7 +128,7 @@ test("store toast pauses, dismisses and announces failures as alerts", async () 
 test("intelligence toasts dedupe by id and errors stay dismissible longer", async () => {
   const surface = await readFile(new URL(
     "../system/surface/workspace/components/intelligence/surface.tsx", import.meta.url), "utf8");
-  assert.match(surface, /toast\.success\('Resultado copiado', \{ id: 'intelligence-copy-result' \}\)/);
-  assert.match(surface, /toast\.error\('Não foi possível copiar', \{ id: 'intelligence-copy-result', duration: 8000, closeButton: true \}\)/);
-  assert.match(surface, /toast\.error\('Falha ao gerar PDF', \{ id: 'intelligence-export-pdf', duration: 8000, closeButton: true \}\)/);
+  assert.match(surface, /toast\.success\(t\('web\.aura\.surface\.toast\.copied'\), \{ id: 'intelligence-copy-result' \}\)/);
+  assert.match(surface, /toast\.error\(t\('web\.aura\.surface\.toast\.copyFailed'\), \{ id: 'intelligence-copy-result', duration: 8000, closeButton: true \}\)/);
+  assert.match(surface, /toast\.error\(t\('web\.aura\.surface\.toast\.pdfFailed'\), \{ id: 'intelligence-export-pdf', duration: 8000, closeButton: true \}\)/);
 });

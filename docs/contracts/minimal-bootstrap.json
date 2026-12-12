@@ -239,7 +239,7 @@
         {
           "source_path": "bootstrap/recovery/entrypoint",
           "target_path": "/ordax/bootstrap/recovery/entrypoint",
-          "sha256": "2e4a4717328968cf5cd36a233733060a861a5ff223081ae057e9d783ecf421cc",
+          "sha256": "d84e41848829c5001f9a3eb4b3f987a0bba75991e7eabdb34e51e88804732b72",
           "mode": "0755",
           "logical_owner": "bootstrap-recovery",
           "reason": "Local read-only recovery shell without automatic networking or mutation"

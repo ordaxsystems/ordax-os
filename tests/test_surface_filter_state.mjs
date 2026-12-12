@@ -8,8 +8,8 @@ test("web apps page search trims, announces empty and can clear back to the full
   const pages = read("system/surface/workspace/components/web/pages.tsx");
   assert.match(pages, /query\.trim\(\)\.toLocaleLowerCase/);
   assert.match(pages, /visibleApps\.length === 0/);
-  assert.match(pages, /role="status">Nenhum aplicativo corresponde à busca\./);
-  assert.match(pages, /onClick=\{\(\) => setQuery\(''\)\}>Limpar busca/);
+  assert.match(pages, /role="status">\{t\('webPages\.noResults'\)\}/);
+  assert.match(pages, /onClick=\{\(\) => setQuery\(''\)\}>\{t\('webPages\.clearSearch'\)\}/);
 });
 
 test("store clear action resets every filter field, including model task", () => {

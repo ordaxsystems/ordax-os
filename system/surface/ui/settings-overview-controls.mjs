@@ -57,6 +57,7 @@ import { assertAudioOutputsPort } from "../../contracts/audio-outputs.mjs";
 import { mountAudioOutputControls } from "./audio-output-controls.mjs";
 import { mountAccessibilityControls } from "./accessibility-controls.mjs";
 import { mountBluetoothControls, captivePortalBanner } from "./bluetooth-controls.mjs";
+import { mountOwnerSystemControls } from "./owner-system-controls.mjs";
 import { runSettingsActionWithDeadline } from "./settings-action-deadline.mjs";
 import { SETTINGS_SECTIONS, isSettingsSection as validSettingsSection } from "../../services/surface/settings-sections.mjs";
 import { createLocaleFormatting } from "../../services/i18n/formatting.mjs";
@@ -324,6 +325,7 @@ export function mountSettingsOverviewControls(
   let audioControls = null;
   let accessibilityControls = null;
   let bluetoothControls = null;
+  let ownerSystemControls = null;
   let captiveOrdinal = 0;
 
   // Host-backed display/audio controls own in-flight reads, DOM listeners,
@@ -338,6 +340,8 @@ export function mountSettingsOverviewControls(
     accessibilityControls = null;
     bluetoothControls?.destroy();
     bluetoothControls = null;
+    ownerSystemControls?.destroy();
+    ownerSystemControls = null;
     captiveOrdinal += 1;
   };
 
@@ -795,7 +799,7 @@ export function mountSettingsOverviewControls(
       const layoutStatus = node(documentObject, "p", "");
       layoutStatus.setAttribute("role", "status");
       layoutStatus.setAttribute("aria-live", "polite");
-      for (const [mode, label] of [["extend", "Monitores lado a lado"], ["mirror", "Espelhar monitores"]]) {
+      for (const [mode, label] of [["extend", t("settings.display.layout.extend")], ["mirror", t("settings.display.layout.mirror")]]) {
         const button = node(documentObject, "button", "ordax-settings-action", label);
         button.type = "button";
         button.dataset.displayLayout = mode;
@@ -806,7 +810,7 @@ export function mountSettingsOverviewControls(
               () => displayOutputsPort.layout(mode),
               settingsActionTimeoutMs,
             );
-            layoutStatus.textContent = t(mode === "extend" ? "settings.display.layout.extend" : "settings.display.layout.mirror");
+            layoutStatus.textContent = t(mode === "extend" ? "settings.display.layout.extended" : "settings.display.layout.mirrored");
           } catch {
             layoutStatus.textContent = t("settings.display.layout.failed");
           } finally { button.disabled = false; }
@@ -821,7 +825,7 @@ export function mountSettingsOverviewControls(
   const renderAccessibilityCapability = (view) => {
     const mountPoint = node(documentObject, "div", "ordax-settings-accessibility-host-mount");
     view.append(mountPoint);
-    accessibilityControls = mountAccessibilityControls(mountPoint, { documentObject, translate: t });
+    accessibilityControls = mountAccessibilityControls(mountPoint, { documentObject });
   };
 
   const renderBluetoothAndCaptive = (view) => {
@@ -832,7 +836,6 @@ export function mountSettingsOverviewControls(
       ownerPorts.captivePortal().then((probe) => {
         if (destroyed || ordinal !== captiveOrdinal) return;
         const banner = captivePortalBanner(documentObject, probe, {
-          translate: t,
           onOpenPortal: (url) => { try { documentObject.defaultView?.open?.(url, "_blank", "noopener"); } catch { /* fail-soft */ } },
         });
         if (banner) captiveMount.replaceChildren(banner);
@@ -842,8 +845,21 @@ export function mountSettingsOverviewControls(
     view.append(mountPoint);
     bluetoothControls = mountBluetoothControls(mountPoint, {
       documentObject,
-      translate: t,
       port: ownerPorts?.bluetooth ?? null,
+    });
+  };
+
+  // Owner host ports (devices/disk/DNS/WireGuard/accounts/routines/
+  // backup/Secure Boot/local apps/saved notifications): one panel per
+  // Settings section, ports injected by native composition.
+  const renderOwnerSystem = (view, group) => {
+    const mountPoint = node(documentObject, "div", "ordax-settings-owner-system-host-mount");
+    view.append(mountPoint);
+    ownerSystemControls = mountOwnerSystemControls(mountPoint, {
+      documentObject,
+      translate: t,
+      ports: ownerPorts ?? null,
+      group,
     });
   };
 
@@ -1603,6 +1619,7 @@ export function mountSettingsOverviewControls(
     } else if (activeSection === "network") {
       renderNetwork(view);
       renderBluetoothAndCaptive(view);
+      renderOwnerSystem(view, "network");
     } else if (activeSection === "audio") {
       renderAudioCapability(view);
     } else if (activeSection === "intelligence") {
@@ -1610,8 +1627,10 @@ export function mountSettingsOverviewControls(
     } else if (activeSection === "security") {
       renderSecurity(view);
       renderConnector(view);
+      renderOwnerSystem(view, "system");
     } else if (activeSection === "notifications") {
       renderNotifications(view);
+      renderOwnerSystem(view, "notifications");
     }
     slot.append(view);
     restoreInteractionState(slot, interaction);

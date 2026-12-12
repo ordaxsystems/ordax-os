@@ -21,7 +21,7 @@
     },
     "recovery_entry_template": {
       "source": "boot/native/loader/ordax-native-recovery.conf.in",
-      "sha256": "7d302fe3e273009c336751a87fe4b4b78d45e3069e39c3d109c506e9b5f5c0d5",
+      "sha256": "b0f52904ad935453fbef83c23a982a58e84af2f2d3bd62448bdd673026ef8eb2",
       "target": "loader/entries/ordax-native-recovery.conf",
       "placeholder": "@ORDAX_POOL_UUID@"
     }

@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { createFileOpenRegistry } from "../system/services/files/file-open-registry.mjs";
+import { SETTINGS_SECTIONS } from "../system/services/surface/settings-sections.mjs";
 
 // Default-apps sweep: file association is a dormant contract
 // (ordax.file-association-manifest/1 + file-open registry) with no Surface
@@ -74,12 +75,20 @@ test("no Surface promise of default app or open-with without a wired flow", () =
 });
 
 test("settings sections and preferences carry no default-app choice", () => {
-  const settings = readFileSync(
-    "system/surface/ui/settings-overview-controls.mjs", "utf8",
-  );
-  const sections = [...settings.matchAll(/\{ id: "([a-z-]+)", messageId: "settings\.section\./g)]
-    .map((match) => match[1]);
-  assert.ok(sections.length > 0);
+  // Sections live in their canonical owner module now; the Settings view
+  // and the navigation search both render/index from it. Exactly nine.
+  const sections = SETTINGS_SECTIONS.map((section) => section.id);
+  assert.deepEqual(sections, [
+    "appearance",
+    "audio",
+    "display",
+    "accessibility",
+    "regional",
+    "network",
+    "intelligence",
+    "security",
+    "notifications",
+  ]);
   assert.ok(
     !sections.some((id) => /(^|-)apps?(-|$)|default|files?/.test(id)),
     sections.join(","),

@@ -1,5 +1,10 @@
 export const SETTINGS_SOURCE_MESSAGES = Object.freeze({
   "settings.eyebrow": "Ajustes",
+  "settings.display.layout.extend": "Monitores lado a lado",
+  "settings.display.layout.mirror": "Espelhar monitores",
+  "settings.display.layout.extended": "Monitores lado a lado.",
+  "settings.display.layout.mirrored": "Monitores espelhados.",
+  "settings.display.layout.failed": "Não foi possível mudar o layout dos monitores.",
   "settings.navigation.aria": "Seções de Ajustes",
   "settings.section.appearance": "Aparência",
   "settings.section.audio": "Áudio",
@@ -242,6 +247,11 @@ export const SETTINGS_SOURCE_MESSAGES = Object.freeze({
 
 export const SETTINGS_ENGLISH_MESSAGES = Object.freeze({
   "settings.eyebrow": "Settings",
+  "settings.display.layout.extend": "Monitors side by side",
+  "settings.display.layout.mirror": "Mirror monitors",
+  "settings.display.layout.extended": "Monitors side by side.",
+  "settings.display.layout.mirrored": "Monitors mirrored.",
+  "settings.display.layout.failed": "Could not change the monitor layout.",
   "settings.navigation.aria": "Settings sections",
   "settings.section.appearance": "Appearance",
   "settings.section.audio": "Audio",

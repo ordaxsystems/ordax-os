@@ -208,6 +208,8 @@ class DevRootfsMountHandoffTests(unittest.TestCase):
         """
         if shutil.which("unshare") is None:
             self.skipTest("mount namespaces unavailable on this runner")
+        if not os.access("/bin/busybox", os.X_OK):
+            self.skipTest("busybox unavailable on this runner")
         with tempfile.TemporaryDirectory() as temp:
             source = Path(temp) / "source"
             ordinary = Path(temp) / "ordinary-bind"

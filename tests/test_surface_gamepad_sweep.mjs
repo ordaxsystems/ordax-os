@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SETTINGS_SECTIONS } from "../system/services/surface/settings-sections.mjs";
 
 // Gamepad / alternative-input sweep guard: the Surface has no gamepad,
 // switch-access, eye/head-tracking or voice-control host port,
@@ -42,25 +43,10 @@ test("no gamepad or alternative-input port, API or control in Surface code", () 
 });
 
 test("settings sections name no gamepad or alternative-input section", () => {
-  // The section list may live in the settings owner or in a dedicated
-  // sections module; either way the ids are the same nine.
-  const candidates = [
-    "system/surface/ui/settings-sections.mjs",
-    "system/surface/ui/settings-overview-controls.mjs",
-  ]
-    .map((path) => join(root, path))
-    .filter((path) => existsSync(path));
-  assert.ok(candidates.length > 0, "settings section owner not found");
-  const ids = new Set();
-  for (const path of candidates) {
-    for (const match of readFileSync(path, "utf8").matchAll(
-      /\{\s*id:\s*"([a-z-]+)",\s*messageId:\s*"settings\.section\./g,
-    )) {
-      ids.add(match[1]);
-    }
-  }
+  // Sections live in their canonical owner module now; the Settings view
+  // and the navigation search both render/index from it. Exactly nine.
   assert.deepEqual(
-    [...ids].sort(),
+    SETTINGS_SECTIONS.map((section) => section.id).sort(),
     [
       "accessibility",
       "appearance",

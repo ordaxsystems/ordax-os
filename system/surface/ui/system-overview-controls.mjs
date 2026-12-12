@@ -142,9 +142,9 @@ const UPDATE_DIAGNOSTIC_MESSAGE_IDS = Object.freeze({
   "pull-helper-refresh-failed": "system.updates.diagnostic.helpers",
   "helper-refresh-failed": "system.updates.diagnostic.helpers",
   "remote-check-failed": "system.updates.diagnostic.remoteCheck",
-  // Supervisor classification tokens (remote-check-<reason>): every one
-  // maps to the human remote-check explanation; the specific cause
-  // below wins when present. Raw token stays in technical detail only.
+  // Supervisor classification tokens (remote-check-<reason>): the
+  // specific localized cause below wins when a reason is present; this
+  // map is the fallback. Raw token stays in technical detail only.
   "remote-check-dns": "system.updates.diagnostic.remoteCheck",
   "remote-check-tls": "system.updates.diagnostic.remoteCheck",
   "remote-check-repository-not-found": "system.updates.diagnostic.remoteCheck",
@@ -169,22 +169,23 @@ function updateDiagnosticMessageId(lastError) {
     ?? "system.updates.diagnostic.generic";
 }
 
-// Specific cause for each Supervisor remote-check classification,
-// localized in the owner-system-panels catalog (5 locales).
+// Specific cause for each Supervisor remote-check classification, in
+// every locale through the system catalog; the raw reason code stays in
+// the collapsed technical detail only.
 const REMOTE_CHECK_REASON_MESSAGE_IDS = Object.freeze({
-  dns: "systemOverview.remoteCheckReason.dns",
-  tls: "systemOverview.remoteCheckReason.tls",
-  "repository-not-found": "systemOverview.remoteCheckReason.repositoryNotFound",
-  "rate-limited": "systemOverview.remoteCheckReason.rateLimited",
-  auth: "systemOverview.remoteCheckReason.auth",
-  "http-error": "systemOverview.remoteCheckReason.httpError",
-  timeout: "systemOverview.remoteCheckReason.timeout",
-  connectivity: "systemOverview.remoteCheckReason.connectivity",
-  transport: "systemOverview.remoteCheckReason.transport",
-  "runtime-unavailable": "systemOverview.remoteCheckReason.runtimeUnavailable",
-  "disk-full": "systemOverview.remoteCheckReason.diskFull",
-  unknown: "systemOverview.remoteCheckReason.unknown",
-  failed: "systemOverview.remoteCheckReason.unknown",
+  dns: "system.updates.diagnostic.remoteCheckReason.dns",
+  tls: "system.updates.diagnostic.remoteCheckReason.tls",
+  "repository-not-found": "system.updates.diagnostic.remoteCheckReason.repositoryNotFound",
+  "rate-limited": "system.updates.diagnostic.remoteCheckReason.rateLimited",
+  auth: "system.updates.diagnostic.remoteCheckReason.auth",
+  "http-error": "system.updates.diagnostic.remoteCheckReason.httpError",
+  timeout: "system.updates.diagnostic.remoteCheckReason.timeout",
+  connectivity: "system.updates.diagnostic.remoteCheckReason.connectivity",
+  transport: "system.updates.diagnostic.remoteCheckReason.transport",
+  "runtime-unavailable": "system.updates.diagnostic.remoteCheckReason.runtimeUnavailable",
+  "disk-full": "system.updates.diagnostic.remoteCheckReason.diskFull",
+  unknown: "system.updates.diagnostic.remoteCheckReason.unknown",
+  failed: "system.updates.diagnostic.remoteCheckReason.unknown",
 });
 
 function remoteCheckReasonOf(snapshot) {
@@ -250,7 +251,7 @@ function baseResolutionText(resolution, t) {
   return `${t(reasonMessageId)}${waitingText}`;
 }
 
-function updateDiagnosticText(snapshot, locale, t) {
+function updateDiagnosticText(snapshot, t) {
   const reason = remoteCheckReasonOf(snapshot);
   if (reason) {
     return t(REMOTE_CHECK_REASON_MESSAGE_IDS[reason]
@@ -1024,7 +1025,7 @@ export function mountSystemOverviewControls(
     }
 
     const updateReasonMessageId = updateDiagnosticMessageId(updateSnapshot.lastError);
-    const updateReasonText = updateDiagnosticText(updateSnapshot, locale, t);
+    const updateReasonText = updateDiagnosticText(updateSnapshot, t);
     if (updateReasonText) {
       const explanation = node(
         documentObject, "p",

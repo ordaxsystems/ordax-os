@@ -6,6 +6,9 @@ import { applyColorAppearance, resolveColorAppearance, selectColorTheme } from '
 import { DISPLAY_SCALE_PREFERENCE_ID } from '../../../../services/preferences/display.mjs';
 import { createDocumentColorSchemeOwner } from '../../../ui/color-scheme.mjs';
 import { applyScalePreferences } from '../../../../services/preferences/scale.mjs';
+import { REGIONAL_LOCALE_PREFERENCE_ID } from '../../../../services/preferences/regional.mjs';
+import { translateSurfaceMessage } from '../../../../services/i18n/surface.mjs';
+import { createLocaleProfile } from '../../../../contracts/locale-profile.mjs';
 
 type Preferences = ReturnType<typeof createPreferenceRuntime>;
 const PreferencesContext = createContext<Preferences | null>(null);
@@ -17,6 +20,7 @@ export function WebPreferencesProvider({ port, children }: { port: Preferences; 
   const motion = String(snapshot[ACCESSIBILITY_MOTION_PREFERENCE_ID]);
   const textScale = String(snapshot[ACCESSIBILITY_TEXT_SCALE_PREFERENCE_ID]);
   const displayScale = String(snapshot[DISPLAY_SCALE_PREFERENCE_ID]);
+  const locale = String(snapshot[REGIONAL_LOCALE_PREFERENCE_ID] ?? 'pt-BR');
   useLayoutEffect(() => {
     const root = document.documentElement;
     const documentColorScheme = createDocumentColorSchemeOwner(root);
@@ -33,7 +37,32 @@ export function WebPreferencesProvider({ port, children }: { port: Preferences; 
       documentColorScheme.restore();
     };
   }, [theme, colorTheme, contrast, motion, textScale, displayScale]);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const profile = createLocaleProfile(locale);
+    const previousLang = root.lang;
+    const previousDir = root.dir;
+    root.lang = profile.locale;
+    root.dir = profile.direction;
+    return () => { root.lang = previousLang; root.dir = previousDir; };
+  }, [locale]);
   return <PreferencesContext.Provider value={port}>{children}</PreferencesContext.Provider>;
+}
+
+const noSubscribe = () => () => {};
+const emptySnapshot = () => EMPTY_SNAPSHOT;
+const EMPTY_SNAPSHOT: Record<string, unknown> = {};
+// Shell/tray labels need the locale but must never crash a composition
+// that mounts the shell outside the preferences provider: absent provider
+// means the pt-BR source locale, not a thrown render.
+export function useOptionalWebPreferences() {
+  const port = useContext(PreferencesContext);
+  const snapshot = useSyncExternalStore(
+    port ? port.subscribe : noSubscribe,
+    port ? port.getSnapshot : emptySnapshot,
+    port ? port.getSnapshot : emptySnapshot,
+  );
+  return port ? { snapshot } : null;
 }
 
 export function useWebPreferences() {
@@ -52,5 +81,22 @@ export function useWebPreferences() {
     const value = preferences.getSnapshot()[HOME_SHORTCUTS_PREFERENCE_ID];
     preferences.set(HOME_SHORTCUTS_PREFERENCE_ID, setFavoriteShortcutValue(value, id, included));
   }
-  return { preferences, theme, colorTheme, persistence, setColorTheme, snapshot, setPreference: port.set, setFavoriteShortcut };
+  const locale = String(snapshot[REGIONAL_LOCALE_PREFERENCE_ID] ?? 'pt-BR');
+  const t = (id: string, values?: Record<string, string | number>) => translateSurfaceMessage(locale, id, values);
+  return { preferences, theme, colorTheme, persistence, setColorTheme, snapshot, setPreference: port.set, setFavoriteShortcut, locale, t };
 }
+
+/** Locale + translator for any Web component; falls back to the source
+ * locale when rendered outside the preferences provider (static preview). */
+export function useWebI18n() {
+  const port = useContext(PreferencesContext);
+  const snapshot = useSyncExternalStore(
+    port?.subscribe ?? (() => () => {}),
+    port?.getSnapshot ?? (() => ({})),
+    port?.getSnapshot ?? (() => ({})),
+  );
+  const locale = String((snapshot as Record<string, unknown>)[REGIONAL_LOCALE_PREFERENCE_ID] ?? 'pt-BR');
+  const t = (id: string, values?: Record<string, string | number>) => translateSurfaceMessage(locale, id, values);
+  return { locale, t };
+}
+

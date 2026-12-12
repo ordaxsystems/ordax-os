@@ -44,7 +44,7 @@ sudo mount -t vfat -o rw,umask=0022 "$LOOP" "$MOUNT"
 sudo mkdir -p "$MOUNT/loader/entries" "$MOUNT/ordax/base/a"
 printf 'title OrdaX Current\nlinux /ordax/base/a/vmlinuz\ninitrd /ordax/base/a/initrd.gz\noptions console=tty0 ordax.mode=normal ordax.base_slot=a\n' \
   | sudo tee "$MOUNT/loader/entries/ordax.conf" >/dev/null
-printf 'title OrdaX Recovery\nlinux /ordax/base/a/vmlinuz\ninitrd /ordax/base/a/initrd.gz\noptions console=tty0 ordax.mode=recovery ordax.base_slot=a\n' \
+printf 'title OrdaX - Recuperacao\nlinux /ordax/base/a/vmlinuz\ninitrd /ordax/base/a/initrd.gz\noptions console=tty0 ordax.mode=recovery ordax.base_slot=a\n' \
   | sudo tee "$MOUNT/loader/entries/ordax-recovery.conf" >/dev/null
 printf 'known-good-kernel\n' | sudo tee "$MOUNT/ordax/base/a/vmlinuz" >/dev/null
 printf 'known-good-initramfs\n' | sudo tee "$MOUNT/ordax/base/a/initrd.gz" >/dev/null

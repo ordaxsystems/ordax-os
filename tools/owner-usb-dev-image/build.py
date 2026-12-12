@@ -402,7 +402,7 @@ def install_loader(esp: Path, bootloader: Path, kernel: Path, initramfs: Path, e
         encoding="utf-8",
     )
     (entries / "ordax-dev-recovery.conf").write_text(
-        "title OrdaX Owner Development Recovery\nlinux /ordax/vmlinuz\ninitrd /ordax/initrd.gz\n"
+        "title OrdaX Owner Development - Recuperacao\nlinux /ordax/vmlinuz\ninitrd /ordax/initrd.gz\n"
         "options console=ttyS0,115200n8 console=tty0 loglevel=7 ordax.mode=recovery ordax.distribution_profile=owner-development\n",
         encoding="utf-8",
     )

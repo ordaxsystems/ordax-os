@@ -27,10 +27,12 @@ test("mixed-tone account messages carry their tone to the owner", async () => {
   const account = await read("system/surface/ui/account-overview-controls.mjs");
   assert.match(account, /let projectBindingMessageTone = "information";/);
   assert.match(account, /projectBindingMessage = t\("account\.projects\.mcp\.failed"\); projectBindingMessageTone = "attention";/);
-  assert.match(account, /markSurfaceFeedback\(node\(documentObject, "p", "ordax-account-message", projectBindingMessage\), projectBindingMessageTone\)/);
+  assert.match(account, /markSurfaceFeedback\(\s*node\(documentObject, "p", "ordax-account-message", projectBindingMessage\),\s*projectBindingMessageTone,?\s*\)/);
   assert.match(account, /let memoryConflictMessageTone = "information";/);
   assert.match(account, /memoryConflictMessage = t\("account\.memory\.conflicts\.failed"\); memoryConflictMessageTone = "attention";/);
-  assert.match(account, /markSurfaceFeedback\(node\(documentObject, "p", "ordax-account-subtitle", memoryConflictMessage\), memoryConflictMessageTone\)/);
+  // The message class carries the tone styling (attention danger,
+  // information neutral); the plain subtitle class has no tone variant.
+  assert.match(account, /markSurfaceFeedback\(\s*node\(documentObject, "p", "ordax-account-message", memoryConflictMessage\),\s*memoryConflictMessageTone,?\s*\)/);
 });
 
 test("memory and store failures escalate from polite status to alert", async () => {

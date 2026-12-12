@@ -41,12 +41,61 @@ const isProduction = (f) =>
   !f.startsWith('tests/') && !f.includes('/tests/') && !f.endsWith('.test.cjs') &&
   !f.startsWith('docs/') && !f.startsWith('.github/');
 
+// A comment mentioning an asset path ("see ui/tokens.css") is prose, not a
+// loader: scanning raw text read those mentions as unresolved references.
+// Strip comments before scanning, preserving string literals verbatim so a
+// real reference inside a string (or a URL) still counts. Block comments
+// apply to code/CSS, line comments only to JS-like files (CSS url(//…)
+// is not a comment), HTML comments to markup. A single/double quote that
+// never closes on its line (JSX text apostrophe) ends at the newline.
+function stripComments(text, file) {
+  const blockComments = /\.(mjs|cjs|js|ts|tsx|jsx|css|go|c|h)$/i.test(file);
+  const lineComments = /\.(mjs|cjs|js|ts|tsx|jsx|go|c|h)$/i.test(file);
+  const htmlComments = /\.(html?|md)$/i.test(file);
+  if (!blockComments && !lineComments && !htmlComments) return text;
+  let out = '';
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    const next = text[i + 1] ?? '';
+    if (quote) {
+      out += ch;
+      if (ch === '\\') {
+        if (next) { out += next; i += 1; }
+      } else if (ch === quote || (ch === '\n' && quote !== '`')) {
+        quote = null;
+      }
+      continue;
+    }
+    if (htmlComments && text.startsWith('<!--', i)) {
+      const end = text.indexOf('-->', i + 4);
+      out += ' ';
+      i = end === -1 ? text.length : end + 2;
+      continue;
+    }
+    if (blockComments && ch === '/' && next === '*') {
+      const end = text.indexOf('*/', i + 2);
+      out += ' ';
+      i = end === -1 ? text.length : end + 1;
+      continue;
+    }
+    if (lineComments && ch === '/' && next === '/') {
+      const end = text.indexOf('\n', i + 2);
+      i = end === -1 ? text.length : end - 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') quote = ch;
+    out += ch;
+  }
+  return out;
+}
+
 const texts = new Map();
 for (const f of tracked) {
   if (BINARY_EXT.test(f) || !isProduction(f)) continue;
   try {
     if (statSync(f).size > 3_000_000) continue;
-    texts.set(f, readFileSync(f, 'utf8'));
+    texts.set(f, stripComments(readFileSync(f, 'utf8'), f));
   } catch { /* unreadable tracked path: not a reference source */ }
 }
 
@@ -58,6 +107,12 @@ function resolveRef(from, ref) {
   candidates.push(normalize(join(dirname(from), ref)));
   const i = ref.indexOf('system/');
   if (i >= 0) candidates.push(ref.slice(i));
+  // Surface-relative shorthand: sheets and docs point at sibling owners as
+  // `ui/tokens.css` / `workspace/...` relative to system/surface/ (the
+  // convention system/surface/README.md uses throughout). Tried last, so a
+  // real relative file still wins; a shorthand naming no real file under
+  // system/surface/ stays unresolved and still fails below.
+  if (/^(?:ui|workspace)\//.test(ref)) candidates.push(`system/surface/${ref}`);
   return candidates.find((c) => existsSync(c)) || null;
 }
 
@@ -110,4 +165,22 @@ test('no two Surface assets carry identical content', () => {
 
 test('asset references from Surface code resolve to real files', () => {
   assert.deepEqual(missing, [], `unresolved asset references:\n${missing.join('\n')}`);
+});
+
+test('comment mentions are not asset references, string references still are', () => {
+  const css = stripComments(
+    '/* see ui/tokens.css */\n@import "real.css";\n.a{content:"/* kept */"}',
+    'x.css',
+  );
+  assert.ok(!css.includes('ui/tokens.css'), 'CSS comment mention stripped');
+  assert.ok(css.includes('"real.css"'), 'CSS string reference preserved');
+  assert.ok(css.includes('"/* kept */"'), 'comment markers inside a string preserved');
+  const js = stripComments(
+    '// see ui/tokens.css\nconst u = "https://x.test/a.png";\n/* b.css */ load("c.css");',
+    'x.mjs',
+  );
+  assert.ok(!js.includes('ui/tokens.css'), 'line comment mention stripped');
+  assert.ok(!js.includes('b.css'), 'block comment mention stripped');
+  assert.ok(js.includes('"https://x.test/a.png"'), 'URL in a string preserved');
+  assert.ok(js.includes('"c.css"'), 'string reference preserved');
 });

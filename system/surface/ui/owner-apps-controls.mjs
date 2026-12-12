@@ -65,6 +65,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     element.addEventListener(type, handler, { signal: listenerController.signal });
   const section = make(doc, "section", "ordax-apps");
   section.dataset.ownerApps = "";
+  section.setAttribute("aria-label", translate("ownerApps.ariaLabel"));
   section.append(make(doc, "h4", "ordax-apps-title", translate("ownerApps.title")));
   const status = make(doc, "p", "ordax-apps-status");
   status.setAttribute("role", "status");
@@ -74,6 +75,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
 
   const tabRow = make(doc, "div", "ordax-apps-tabs");
   tabRow.setAttribute("role", "tablist");
+  tabRow.setAttribute("aria-label", translate("ownerApps.tabsLabel"));
   const panels = {};
   const tabButtons = {};
   for (const [id, labelId] of OWNER_APPS_TABS) {
@@ -132,7 +134,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     mailListBox.children.length = 0;
     listInto(mailListBox, result.messages ?? [], (li, m) => {
       li.append(make(doc, "strong", "", m.subject || translate("ownerApps.mail.noSubject")),
-        make(doc, "span", "", ` — ${m.from || m.to || ""} ${m.preview ?? ""}`));
+        make(doc, "span", "", translate("ownerApps.mail.meta", { sender: m.from || m.to || "", preview: m.preview ?? "" })));
     });
     setStatus(translate("ownerApps.mail.count", { count: (result.messages ?? []).length }));
   }
@@ -165,9 +167,9 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
       listen(open, "click", async () => {
         currentConversation = c.id;
         const full = await call("chat.get", { id: c.id });
-        if (full) setStatus((full.conversation.messages ?? []).map((m) => `${m.author}: ${m.text}`).join("\n") || translate("ownerApps.chat.emptyConversation"));
+        if (full) setStatus((full.conversation.messages ?? []).map((m) => translate("ownerApps.chat.messageLine", { author: m.author, text: m.text })).join("\n") || translate("ownerApps.chat.emptyConversation"));
       });
-      li.append(open, make(doc, "span", "", ` ${c.lastMessage ?? ""}`));
+      li.append(open, make(doc, "span", "", translate("ownerApps.chat.lastMessage", { lastMessage: c.lastMessage ?? "" })));
     });
   }
   listen(chatCreate, "click", async () => {
@@ -255,7 +257,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
     const dataUrl = canvas.toDataURL("image/png");
     const r = await call("photos.saveEdited", {
-      name: `${(editor.name ?? "foto").replace(/\.[^.]+$/, "")}-editada.png`,
+      name: translate("ownerApps.photos.editedFileName", { name: (editor.name ?? translate("ownerApps.photos.fallbackName")).replace(/\.[^.]+$/, "") }),
       dataBase64: dataUrl.split(",")[1] ?? "",
     });
     if (r) setStatus(translate("ownerApps.photos.editedSaved", { path: r.path }));

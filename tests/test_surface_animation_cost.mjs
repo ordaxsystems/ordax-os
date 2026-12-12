@@ -30,6 +30,12 @@ const LAYOUT_ALLOWLIST = new Map([
   // 5px progress bar: layout cost is the bar itself, and scaleX would squash
   // the gradient the width animation stretches.
   [".oi-progress b", "tiny progress bar, gradient fidelity"],
+  // Document zoom: transform scale() does not resize the scroll area, so
+  // marginRight/marginBottom compensate it inline. Animating margin keeps
+  // the scroll box and the flex centering in sync with the visual scale;
+  // snapping margin while transform animates would jump the sheet sideways.
+  // One sheet, discrete zoom step, 200ms.
+  [".oi-doc-sheet", "margin compensates zoom scale for scroll area/centering"],
 ]);
 
 function cssFiles(dir) {

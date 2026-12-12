@@ -191,9 +191,9 @@ function appendAction(documentObject, target, entry, operation, lifecycleRequest
   const label = isPending && pendingRequest?.phase === "requesting"
     ? t("store.action.requesting")
     : ownerDirect
-      ? (operation === "remove"
-        ? "Desinstalar local (verified: false)"
-        : "Instalar local (verified: false)")
+      ? t(operation === "remove"
+        ? "store.ownerLocal.removeAction"
+        : "store.ownerLocal.installAction")
       : t("store.action." + operation);
   const button = makeButton(
     documentObject,
@@ -208,7 +208,7 @@ function appendAction(documentObject, target, entry, operation, lifecycleRequest
   if (!ownerDirect && (lifecycleRequests === null || !requestIdentityReady)) button.title = t("store.action.unavailable");
   if (ownerDirect) {
     button.dataset.storeOwnerLocal = "true";
-    button.title = t("storeOverview.local.unverifiedNote");
+    button.title = t("store.ownerLocal.unverifiedNote");
   }
   target.append(button);
 }
@@ -547,7 +547,7 @@ export function mountStoreOverviewControls(
     localStatus = Object.freeze({
       state: "pending",
       text: t(operation === "remove"
-        ? "storeOverview.local.uninstalling" : "storeOverview.local.installing", { subject }),
+        ? "store.ownerLocal.removing" : "store.ownerLocal.installing", { app: subject }),
     });
     render();
     void Promise.resolve()
@@ -556,18 +556,17 @@ export function mountStoreOverviewControls(
         localStatus = Object.freeze({
           state: "done",
           text: t(operation === "remove"
-            ? "storeOverview.local.uninstalled" : "storeOverview.local.installed", { subject })
-            + " " + t("storeOverview.local.unverifiedNote"),
+            ? "store.ownerLocal.removed" : "store.ownerLocal.installed", { app: subject }),
         });
       })
       .catch((error) => {
         const reason = typeof error?.message === "string" && error.message
-          ? error.message.slice(0, 200) : t("storeOverview.local.unknownError");
+          ? error.message.slice(0, 200) : t("store.ownerLocal.unknownError");
         localStatus = Object.freeze({
           state: "failed",
           text: t(operation === "remove"
-            ? "storeOverview.local.uninstallFailed" : "storeOverview.local.installFailed",
-            { subject, reason }),
+            ? "store.ownerLocal.removeFailed" : "store.ownerLocal.installFailed",
+            { app: subject, reason }),
         });
       })
       .finally(() => {
@@ -839,19 +838,19 @@ export function mountStoreOverviewControls(
     if (ownerLocal !== null && ["discover", "installed"].includes(activeView)) {
       const local = node(documentObject, "section", "ordax-store-local-install");
       local.append(
-        node(documentObject, "h3", "ordax-store-list-title", t("storeOverview.local.title")),
+        node(documentObject, "h3", "ordax-store-list-title", t("store.ownerLocal.title")),
         node(documentObject, "p", "ordax-store-detail-note",
-          t("storeOverview.local.hint")),
+          t("store.ownerLocal.description")),
       );
       const input = node(documentObject, "input", "ordax-store-search-input");
       input.type = "text";
       input.maxLength = 2048;
       input.value = localSource;
-      input.placeholder = t("storeOverview.local.placeholder");
-      input.setAttribute("aria-label", t("storeOverview.local.sourceAria"));
+      input.placeholder = t("store.ownerLocal.sourcePlaceholder");
+      input.setAttribute("aria-label", t("store.ownerLocal.sourceLabel"));
       input.dataset.storeLocalSource = "true";
       const install = makeButton(documentObject, "ordax-store-action",
-        localPending ? t("storeOverview.local.installingLabel") : t("storeOverview.local.install"),
+        localPending ? t("store.ownerLocal.installingAction") : t("store.ownerLocal.installAction"),
         "storeLocalInstall", "true");
       install.disabled = localPending;
       local.append(input, install);
@@ -1009,7 +1008,7 @@ export function mountStoreOverviewControls(
       if (!source) {
         localStatus = Object.freeze({
           state: "failed",
-          text: "Informe um caminho local ou URL para instalar. (verified: false)",
+          text: t("store.ownerLocal.sourceRequired"),
         });
         render();
         mountedSlot?.querySelector("[data-store-local-source]")?.focus?.();

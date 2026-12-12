@@ -38,7 +38,11 @@ test("continuation order is real activity across kinds, ties deterministic", () 
 test("out-of-Date-range activity cannot crash the Home render", () => {
   const source = readFileSync(
     new URL("../system/surface/ui/home-continuation.mjs", import.meta.url), "utf8");
-  assert.match(source, /8_640_000_000_000_000/);
+  // The guard is the Invalid Date check itself, not a range constant:
+  // Date/Intl represent only +/-8.64e15 ms, so an out-of-range activity
+  // yields NaN from getTime() and must render as unknown, never crash.
+  assert.match(source, /Number\.isNaN\(date\.getTime\(\)\)/);
+  assert.equal(Number.isNaN(new Date(Number.MAX_SAFE_INTEGER).getTime()), true);
   const presentation = createHomeContinuationPresentation({
     recentFiles: {
       persistence: "device",

@@ -54,8 +54,8 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn("record_owner_poll_boot_stage git-remote-started", text)
         self.assertIn("record_owner_poll_boot_stage git-remote-failed", text)
         self.assertIn("record_owner_poll_boot_stage git-remote-completed", text)
-        if not Path("/bin/busybox").exists():
-            return  # Structural contract still applies to non-BusyBox hosts.
+        # bb() dispatch runs this on BusyBox and non-BusyBox hosts alike.
+        bb = "bb() {" + text.split("bb() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
         with tempfile.TemporaryDirectory() as temporary:
             native = Path(temporary) / "native-state"
             native.mkdir()
@@ -67,7 +67,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
                 f"OWNER_POLL_BOOT_FILE={shlex.quote(str(destination))}\n"
                 'OWNER_POLL_BOOT_STAGE=""\n'
                 "OWNER_POLL_BOOT_FINISHED=0\n"
-                + witness
+                + bb + witness
             )
             completed = script + "\n".join(
                 f"record_owner_poll_boot_stage {stage}"
@@ -126,7 +126,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         # primitive belongs only to immutable Portable Stable activation.
         self.assertEqual(text.count("reboot -f"), 1)
         portable_reboot = text.split("portable_reboot_now() {", 1)[1].split("\n}", 1)[0]
-        self.assertIn("/bin/busybox reboot -f", portable_reboot)
+        self.assertIn("bb reboot -f", portable_reboot)
         for owner_function in (
             "apply_remote_checkout",
             "stage_candidate_release",
@@ -167,7 +167,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         )
     def test_git_update_operations_are_bounded(self):
         text = SYSTEM_SUPERVISOR.read_text(encoding="utf-8")
-        self.assertIn('/bin/busybox setsid /bin/sh -c', text)
+        self.assertIn('${BUSYBOX_BIN:+$BUSYBOX_BIN} setsid /bin/sh -c', text)
         self.assertIn('wait "$watchdog_pid" 2>/dev/null || true', text)
         self.assertIn('kill -TERM "-$$"', text)
         self.assertIn('-c http.lowSpeedLimit=1', text)
@@ -186,7 +186,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn('PULL_BIN=${ORDAX_PULL_BIN:-/usr/local/bin/ordax-pull}', text)
         self.assertIn('ORDAX_EXPECTED_SHA="$checkout_target_sha"', text)
         self.assertIn('"$PULL_BIN" >>"$UPDATE_LOG" 2>&1', text)
-        apply = text.split("apply_remote_checkout() {", 1)[1].split("\n}\n\n/bin/busybox mkdir -p", 1)[0]
+        apply = text.split("apply_remote_checkout() {", 1)[1].split("\n}\n\nbb mkdir -p", 1)[0]
         self.assertNotIn('reset --hard "$expected_sha"', apply)
         self.assertNotIn('sparse-checkout set --no-cone', apply)
         self.assertNotIn("repair_dirty_checkout", apply)
@@ -224,9 +224,9 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         def function(name):
             return name + "() {" + source.split(name + "() {", 1)[1].split("\n}\n", 1)[0] + "\n}"
         script = "\n".join(function(name) for name in (
-            "read_state_value", "is_sha", "dev_base_candidate_ready_for",
+            "bb", "read_state_value", "is_sha", "dev_base_candidate_ready_for",
             "derive_base_update_progress",
-        )).replace("/bin/busybox sed", "sed").replace("/bin/busybox awk", "awk")
+        ))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             artifact, requested, current = "a" * 40, "b" * 40, "c" * 40
@@ -278,8 +278,8 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         def function(name):
             return name + "() {" + source.split(name + "() {", 1)[1].split("\n}\n", 1)[0] + "\n}"
         script = "\n".join(function(name) for name in (
-            "read_state_value", "is_sha", "reconcile_dev_base_promotion",
-        )).replace("/bin/busybox sed", "sed").replace("/bin/busybox grep", "grep")
+            "bb", "read_state_value", "is_sha", "reconcile_dev_base_promotion",
+        ))
         script += "\nlog() { :; }\nreconcile_dev_base_promotion\n"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -462,7 +462,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         text = SYSTEM_SUPERVISOR.read_text(encoding="utf-8")
         staging = text.split("stage_candidate_release() {", 1)[1].split("\n}\n", 1)[0]
         self.assertIn('"$stage_dir/system/surface/bin/ordax-surface"', staging)
-        self.assertIn('/bin/busybox chmod +x "$staged_entry"', staging)
+        self.assertIn('bb chmod +x "$staged_entry"', staging)
         self.assertLess(
             staging.index("chmod +x"),
             staging.index("staged_release_tree_is_valid"),
@@ -535,7 +535,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn("RELEASE_HISTORY_MAX_ENTRIES=80", text)
         self.assertIn("refresh_release_history()", text)
         self.assertIn("append_application_history()", text)
-        self.assertIn('/bin/busybox tail -n "$UPDATE_HISTORY_MAX_ENTRIES"', text)
+        self.assertIn('bb tail -n "$UPDATE_HISTORY_MAX_ENTRIES"', text)
         self.assertIn('"deliveryNumber":%s', text)
         self.assertIn('"versionNumber":%s', text)
         self.assertIn('record_applied "$guard_current" supervisor-restart', text)
@@ -619,7 +619,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
             "classify_changes() {", 1
         )[1].split("\n}\n", 1)[0] + "\n}"
         # Exercise the actual classifier with disposable Git commits.
-        fn = fn.replace("/bin/busybox awk", "awk")
+        fn = ("bb() {" + source.split("bb() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n" + fn)
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
             def git(*args):
@@ -1169,7 +1169,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         helper = text.split("native_host_quiesced() {", 1)[1].split("\n}", 1)[0]
         stopped = text.split("stop_surface() {", 1)[1].split("\n}", 1)[0]
         self.assertIn('native_lock=/run/ordax-surface/native-host-instance.lock', helper)
-        self.assertIn('/bin/busybox flock -n "$native_lock" /bin/true', helper)
+        self.assertIn('bb flock -n "$native_lock" /bin/true', helper)
         self.assertIn('[ ! -L "$native_lock" ] || return 1', helper)
         starter = text.split("start_surface_from_system() {", 1)[1].split("\n}", 1)[0]
         self.assertIn('if ! native_host_quiesced; then', starter)
@@ -1196,7 +1196,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
             # isolated lock path. No environment-controlled production override.
             helper = helper.replace(
                 "/run/ordax-surface/native-host-instance.lock", str(lock_path)
-            ).replace("/bin/busybox flock -n", host_flock + " -n")
+            ).replace("bb flock -n", host_flock + " -n")
             def probe():
                 return subprocess.run(["sh", "-c", helper + "\nnative_host_quiesced"],
                                       capture_output=True, timeout=10)
@@ -1226,10 +1226,8 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         chosen = "b" * 40
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            shim = root / "busybox"
-            shim.write_text('#!/bin/sh\nexec "$@"\n', encoding="utf-8")
-            shim.chmod(0o755)
             resolution = root / "dev-base-resolution.json"
+            bb = "bb() {" + text.split("bb() {", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
 
             def run(now=1_700_003_600):
                 script = (
@@ -1237,8 +1235,8 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
                     'is_sha() { [ "${#1}" -eq 40 ] || return 1; '
                     'case "$1" in ""|*[!0-9a-f]*) return 1 ;; esac; }\n'
                     f"epoch_now() {{ printf '%s\\n' {now}; }}\n"
-                    "base_resolution_json() {" + body.replace("/bin/busybox", str(shim)) + "\n}\n"
-                    "base_resolution_json\n"
+                    + bb + "base_resolution_json() {" + body + "\n}\n"
+                    + "base_resolution_json\n"
                 )
                 result = subprocess.run(
                     ["sh", "-c", script], check=True, capture_output=True, text=True,

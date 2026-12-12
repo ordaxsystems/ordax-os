@@ -13,7 +13,7 @@ test("rail chrome is not complementary and its nav slot carries the name", async
   assert.doesNotMatch(layout, /<aside/);
   assert.match(layout, /slot\.key === "navigation" \? ` aria-label=/);
   assert.doesNotMatch(navigation, /<aside/);
-  assert.match(navigation, /'aria-label':slot\.key==='navigation'\?'Navegação principal'/);
+  assert.match(navigation, /'aria-label':slot\.key==='navigation'\?t\('shell\.nav\.primaryAria'\)/);
   assert.doesNotMatch(account, /<section class="account sidebar-account"/);
   assert.doesNotMatch(account, /card\.setAttribute\("aria-label"/);
 });
@@ -27,7 +27,7 @@ test("taskbar and dock are named groups, not contentinfo", async () => {
   assert.doesNotMatch(shell, /<footer class="ordax-dock/);
   assert.match(shell, /<div class="ordax-dock[^>]*role="group" aria-label=/);
   assert.doesNotMatch(navigation, /<footer className="desktop-taskbar/);
-  assert.match(navigation, /<div className="desktop-taskbar[^>]*role="group" aria-label="Navegação inferior"/);
+  assert.match(navigation, /<div className="desktop-taskbar[^>]*role="group" aria-label=\{t\('shell\.nav\.bottomAria'\)\}/);
   assert.doesNotMatch(web, /<footer className="web-systembar"/);
   assert.match(web, /<nav className="web-dock" aria-label=/);
 });
@@ -43,7 +43,7 @@ test("home wrapper does not duplicate main as a region; embedded store mints no 
   assert.doesNotMatch(template, /<(aside|header|footer)[ >]/);
   assert.match(template, /<nav id="navigation" aria-label=/);
   assert.match(firstRun, /el\(documentObject, "div", "ordax-first-run-progress"\)/);
-  assert.match(central, /<main className="os-main" aria-label="Central">/);
+  assert.match(central, /<main className="os-main" aria-label=\{t\('shell\.presentation\.centralTitle'\)\}>/);
 });
 
 test("every primary search field sits in a named search landmark", async () => {

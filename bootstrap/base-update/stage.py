@@ -185,7 +185,7 @@ def write_candidate_entry(esp_root: Path, target: Path, plan: dict) -> None:
     initramfs = plan["stage"]["initramfs"]["target_path"]
     options = " ".join(plan["stage"]["kernel_options"])
     payload = (
-        "title OrdaX Candidate\n"
+        "title OrdaX - Candidato\n"
         f"linux {kernel}\n"
         f"initrd {initramfs}\n"
         f"options console=tty0 {options}\n"

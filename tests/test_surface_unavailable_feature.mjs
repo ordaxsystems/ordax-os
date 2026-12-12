@@ -5,7 +5,9 @@ import { readFile } from "node:fs/promises";
 // Unavailable-feature rule: a control gated by a missing host capability or
 // service stays disabled with the reason on the control itself (accessible
 // name or described-by hint), never as a clickable promise.
-const REASON = /aria-label=(?:"[^"]*(?:indispon|não conect)|\{`[^`]*(?:indispon|não conect))|title="[^"]*(?:indispon|não conect)|aria-describedby/;
+// Reason may be literal copy or a localized message id naming the
+// unavailable/not-connected state (web.shell.*Unavailable / *DisabledAria).
+const REASON = /aria-label=(?:"[^"]*(?:indispon|não conect)|\{`[^`]*(?:indispon|não conect)|\{t\('[^']*(?:Unavailable|DisabledAria|notConnected)')|title="[^"]*(?:indispon|não conect)|aria-describedby/;
 
 test("bare disabled workspace buttons carry the unavailable reason", async () => {
   const source = await readFile(
@@ -24,7 +26,7 @@ test("unsupported sign-in explains itself like registration does", async () => {
     new URL("../system/surface/workspace/components/central/primitives.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(source, /Entrada indisponível até confirmação do serviço\./);
+  assert.match(source, /web\.central\.account\.signInUnavailable/); // Sign-in unavailable until the service confirms.
   assert.match(source, /aria-describedby=\{!actions\.supportedActions\.includes\('sign-in'\) \? signInHint/);
-  assert.match(source, /Cadastro indisponível até confirmação do serviço\./);
+  assert.match(source, /web\.central\.account\.registerUnavailable/); // Registration unavailable until the service confirms.
 });

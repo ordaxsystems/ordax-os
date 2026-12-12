@@ -138,7 +138,7 @@ test("deferred screen CSS preloads without blocking and activates in place", asy
   ]);
   // Screens outside the first paint: preload, never a blocking sheet.
   const deferred = [
-    "system.css", "terminal.css", "owner-notes.css", "calendar-contacts.css",
+    "system.css", "terminal.css", "owner-notes.css", "owner-backup.css", "calendar-contacts.css",
     "file-search.css", "browser-vault.css", "owner-apps.css", "devtools.css",
     "account.css", "settings.css", "store.css",
   ];

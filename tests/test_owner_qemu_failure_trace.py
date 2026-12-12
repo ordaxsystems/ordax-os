@@ -11,7 +11,7 @@ class OwnerQemuFailureTraceTests(unittest.TestCase):
         block = script.split("owner_qemu_surface_failure_diagnostics() {", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("/proc/cmdline", block)
         self.assertIn("ordax.owner_qemu_graphics_probe=1", block)
-        self.assertIn("/bin/busybox tail -n 24", block)
+        self.assertIn("bb tail -n 24", block)
         self.assertIn("[ ! -L \"$report\" ]", block)
         self.assertNotIn("healthy-sha", block)
         self.assertNotIn("surface-heartbeat.json", block)

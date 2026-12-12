@@ -6,7 +6,8 @@ import { entryToText, exportEntryPdf } from '@/lib/intelligence/export';
 import { copyText } from '@/lib/clipboard.mjs';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { demoCommands, stages } from '@/lib/intelligence/demo';
+import { demoCommands, entryTitle, stages } from '@/lib/intelligence/demo';
+import { useWebI18n } from '../central/preferences-context';
 import { activeEntry } from '@/lib/intelligence/session';
 import { ResultRenderer, DemoTag } from './results';
 import { useIntelligenceSession } from './session';
@@ -23,6 +24,7 @@ export type Presentation = 'page' | 'panel' | 'compact';
  */
 export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExpand }: { presentation?: Presentation; onOpenStudio?: (() => void) | undefined; onExpand?: (() => void) | undefined }) {
   const { state, dispatch, submit } = useIntelligenceSession();
+  const { t, locale } = useWebI18n();
   const input = useRef<HTMLTextAreaElement>(null);
   const active = activeEntry(state);
   const exportable = !!active && (active.kind !== 'unknown' || active.ai?.state === 'ready');
@@ -34,7 +36,7 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
   const exportPdf = () => {
     if (!active || exporting.current) return;
     exporting.current = true;
-    void exportEntryPdf(active).then(() => toast.success('PDF exportado', { id: 'intelligence-export-pdf' }), () => toast.error('Falha ao gerar PDF', { id: 'intelligence-export-pdf', duration: 8000, closeButton: true })).finally(() => { exporting.current = false; });
+    void exportEntryPdf(active, t, locale).then(() => toast.success(t('web.aura.surface.toast.pdfExported'), { id: 'intelligence-export-pdf' }), () => toast.error(t('web.aura.surface.toast.pdfFailed'), { id: 'intelligence-export-pdf', duration: 8000, closeButton: true })).finally(() => { exporting.current = false; });
   };
   // Copy confirmation lives on the button itself, not only in a toast that
   // expires: copying is guarded against double activation without disabling
@@ -50,14 +52,14 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
     if (!active || copyPhase === 'copying') return;
     const entry = active;
     setCopyState({ id: entry.id, state: 'copying' });
-    void copyText(entryToText(entry)).then(copied => {
+    void copyText(entryToText(entry, t, locale)).then(copied => {
       if (activeId.current !== entry.id) return;
       if (copied) {
         setCopyState({ id: entry.id, state: 'copied' });
-        toast.success('Resultado copiado', { id: 'intelligence-copy-result' });
+        toast.success(t('web.aura.surface.toast.copied'), { id: 'intelligence-copy-result' });
       } else {
         setCopyState({ id: entry.id, state: 'failed' });
-        toast.error('Não foi possível copiar', { id: 'intelligence-copy-result', duration: 8000, closeButton: true });
+        toast.error(t('web.aura.surface.toast.copyFailed'), { id: 'intelligence-copy-result', duration: 8000, closeButton: true });
       }
     });
   };
@@ -65,27 +67,27 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
   useEffect(() => { const el = input.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; }, [state.draft]);
 
   const composer = <form className="oi-composer" onSubmit={e => { e.preventDefault(); submit(state.draft); }}>
-    <Button type="button" variant="ghost" size="icon" disabled aria-label="Anexar arquivo — não conectado" title="Anexos não conectados"><Plus aria-hidden="true"/></Button>
-    <textarea ref={input} rows={1} spellCheck={true} aria-label="Comando para OrdaX Intelligence" placeholder={active ? 'Continue a partir deste resultado…' : 'Pergunte, peça ou descreva um objetivo…'} value={state.draft} onChange={e => dispatch({ type: 'draft', value: e.target.value })} onKeyDown={e => { if (shouldSubmitTextInputOnEnter(e.nativeEvent) && !e.shiftKey) { e.preventDefault(); submit(state.draft); } }}/>
-    <Button type="button" variant="ghost" size="icon" disabled aria-label="Voz — não conectada" title="Entrada por voz não conectada"><Mic aria-hidden="true"/></Button>
-    <Button type="submit" size="icon" className="oi-send" disabled={!state.draft.trim() || busy} aria-label="Enviar comando de demonstração"><ArrowUp aria-hidden="true"/></Button>
+    <Button type="button" variant="ghost" size="icon" disabled aria-label={t('web.aura.surface.attach.aria')} title={t('web.aura.surface.attach.title')}><Plus aria-hidden="true"/></Button>
+    <textarea ref={input} rows={1} spellCheck={true} aria-label={t('web.aura.surface.composer.aria')} placeholder={active ? t('web.aura.surface.composer.placeholderContinue') : t('web.aura.surface.composer.placeholder')} value={state.draft} onChange={e => dispatch({ type: 'draft', value: e.target.value })} onKeyDown={e => { if (shouldSubmitTextInputOnEnter(e.nativeEvent) && !e.shiftKey) { e.preventDefault(); submit(state.draft); } }}/>
+    <Button type="button" variant="ghost" size="icon" disabled aria-label={t('web.aura.surface.voice.aria')} title={t('web.aura.surface.voice.title')}><Mic aria-hidden="true"/></Button>
+    <Button type="submit" size="icon" className="oi-send" disabled={!state.draft.trim() || busy} aria-label={t('web.aura.surface.send.aria')}><ArrowUp aria-hidden="true"/></Button>
   </form>;
 
-  const historyMenu = <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Histórico desta sessão" title="Histórico"><History aria-hidden="true"/></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="oi-history"><DropdownMenuLabel>Resultados desta sessão</DropdownMenuLabel>{state.entries.length === 0 ? <DropdownMenuItem disabled>Nenhum resultado ainda</DropdownMenuItem> : state.entries.map(e => <DropdownMenuItem key={e.id} onSelect={() => dispatch({ type: 'select', id: e.id })}>{isolateDisplayText(e.title)}{e.id === state.activeId ? ' · atual' : ''}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>;
-  const expand = onExpand && <Button variant="ghost" size="icon" aria-label="Abrir Intelligence expandido" title="Expandir" onClick={onExpand}><Maximize2 aria-hidden="true"/></Button>;
+  const historyMenu = <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={t('web.aura.surface.history.aria')} title={t('web.aura.surface.history.title')}><History aria-hidden="true"/></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="oi-history"><DropdownMenuLabel>{t('web.aura.surface.history.label')}</DropdownMenuLabel>{state.entries.length === 0 ? <DropdownMenuItem disabled>{t('web.aura.surface.history.empty')}</DropdownMenuItem> : state.entries.map(e => <DropdownMenuItem key={e.id} onSelect={() => dispatch({ type: 'select', id: e.id })}>{isolateDisplayText(entryTitle(e, t))}{e.id === state.activeId ? t('web.aura.surface.history.currentSuffix') : ''}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>;
+  const expand = onExpand && <Button variant="ghost" size="icon" aria-label={t('web.aura.surface.expand.aria')} title={t('web.aura.surface.expand.title')} onClick={onExpand}><Maximize2 aria-hidden="true"/></Button>;
 
   const processing = <div className="oi-processing" aria-live="polite">
-    <span className="oi-sim-tag">Simulação</span>
-    <h2>Entendendo sua solicitação…</h2><p className="oi-pending">“{state.pending}”</p>
-    <ol className="oi-stages" role="list">{stages.map((s, k) => { const idx = stages.findIndex(x => x.id === state.stage); return <li key={s.id} className={k < idx ? 'done' : k === idx ? 'current' : ''} aria-current={k === idx ? 'step' : undefined}><span/>{s.label}</li>; })}</ol>
-    {!compact && <small>Demonstração local · nenhum provedor de IA, arquivo ou GPT envolvido</small>}
+    <span className="oi-sim-tag">{t('web.aura.surface.processing.tag')}</span>
+    <h2>{t('web.aura.surface.processing.title')}</h2><p className="oi-pending">“{state.pending}”</p>
+    <ol className="oi-stages" role="list">{stages.map((s, k) => { const idx = stages.findIndex(x => x.id === state.stage); return <li key={s.id} className={k < idx ? 'done' : k === idx ? 'current' : ''} aria-current={k === idx ? 'step' : undefined}><span/>{t(s.labelId)}</li>; })}</ol>
+    {!compact && <small>{t('web.aura.surface.processing.note')}</small>}
   </div>;
 
   if (compact) return <div className={`oi-surface oi-compact oi-${mode}`} role="group" aria-label="OrdaX Intelligence">
-    <header className="oi-compact-head"><AssetImage src={mark} alt="" width={36} height={36}/><div><span>OrdaX Intelligence</span><strong>{active ? active.title : 'O que você gostaria de realizar?'}</strong></div>{expand}</header>
-    {busy ? processing : active ? <p className="oi-compact-note">Resultado de demonstração pronto. <button type="button" onClick={onExpand}>Ver resultado</button></p> : null}
+    <header className="oi-compact-head"><AssetImage src={mark} alt="" width={36} height={36}/><div><span>OrdaX Intelligence</span><strong>{active ? isolateDisplayText(entryTitle(active, t)) : t('web.aura.surface.question')}</strong></div>{expand}</header>
+    {busy ? processing : active ? <p className="oi-compact-note">{t('web.aura.surface.compact.ready')} <button type="button" onClick={onExpand}>{t('web.aura.surface.compact.view')}</button></p> : null}
     {composer}
-    <p className="oi-foot"><Paperclip aria-hidden="true"/>Simulação · IA não conectada</p>
+    <p className="oi-foot"><Paperclip aria-hidden="true"/>{t('web.aura.surface.compact.foot')}</p>
   </div>;
 
   return <div className={`oi-surface oi-${presentation} oi-${mode}`}>
@@ -94,15 +96,15 @@ export function IntelligenceSurface({ presentation = 'page', onOpenStudio, onExp
       {presentation === 'panel' && <div className="oi-panel-tools">{historyMenu}{expand}</div>}
       <div className={`oi-orb ${busy ? 'oi-orb-busy' : ''}`}><span className="oi-ring"/><span className="oi-ring r2"/><AssetImage src={mark} alt="" width={120} height={120}/></div>
       {busy ? processing : <div className="oi-rest">
-        {presentation === 'panel' ? <h2>OrdaX <span>Intelligence</span></h2> : <h1>OrdaX <span>Intelligence</span></h1>}<p className="oi-question">O que você gostaria de realizar?</p>
+        {presentation === 'panel' ? <h2>OrdaX <span>Intelligence</span></h2> : <h1>OrdaX <span>Intelligence</span></h1>}<p className="oi-question">{t('web.aura.surface.question')}</p>
         {composer}
-        {presentation === 'page' && <div className="oi-rest-tools">{historyMenu}<Button variant="ghost" size="icon" disabled aria-label="Configurações — não conectadas" title="Configurações não conectadas"><Settings2 aria-hidden="true"/></Button></div>}
-        <details className="oi-demo-commands"><summary>Comandos de demonstração</summary><div>{demoCommands.map(c => <button type="button" key={c.label} onClick={() => submit(c.prompt)}>{c.label}</button>)}</div></details>
+        {presentation === 'page' && <div className="oi-rest-tools">{historyMenu}<Button variant="ghost" size="icon" disabled aria-label={t('web.aura.surface.settings.aria')} title={t('web.aura.surface.settings.title')}><Settings2 aria-hidden="true"/></Button></div>}
+        <details className="oi-demo-commands"><summary>{t('web.aura.surface.demoCommands.title')}</summary><div>{demoCommands.map(c => <button type="button" key={c.labelId} onClick={() => submit(t(c.promptId))}>{t(c.labelId)}</button>)}</div></details>
       </div>}
     </div> : active && <div className="oi-result">
-      <header className="oi-result-bar"><AssetImage src={mark} alt="" width={28} height={28}/><p title={isolateDisplayText(active.prompt)}>{isolateDisplayText(active.prompt)}</p>{active.kind !== 'unknown' && <DemoTag/>}{exportable && <><Button variant="ghost" size="icon" aria-label={copyPhase === 'copied' ? 'Resultado copiado' : 'Copiar resultado'} title={copyPhase === 'copied' ? 'Copiado' : 'Copiar'} aria-disabled={copyPhase === 'copying' || undefined} aria-busy={copyPhase === 'copying' || undefined} onClick={copyResult}>{copyPhase === 'copied' ? <Check aria-hidden="true"/> : <Copy aria-hidden="true"/>}</Button><Button variant="ghost" size="icon" aria-label="Exportar PDF" title="Exportar PDF" onClick={exportPdf}><FileDown aria-hidden="true"/></Button></>}{historyMenu}{expand}<Button variant="ghost" size="icon" aria-label="Nova missão" title="Nova missão" onClick={() => dispatch({ type: 'reset' })}><RotateCcw aria-hidden="true"/></Button><Button variant="ghost" size="icon" aria-label="Voltar ao início" title="Fechar resultado" onClick={() => dispatch({ type: 'reset' })}><X aria-hidden="true"/></Button></header>
+      <header className="oi-result-bar"><AssetImage src={mark} alt="" width={28} height={28}/><p title={isolateDisplayText(active.prompt)}>{isolateDisplayText(active.prompt)}</p>{active.kind !== 'unknown' && <DemoTag/>}{exportable && <><Button variant="ghost" size="icon" aria-label={copyPhase === 'copied' ? t('web.aura.surface.toast.copied') : t('web.aura.surface.copy.aria')} title={copyPhase === 'copied' ? t('web.aura.surface.copied.title') : t('web.aura.surface.copy.title')} aria-disabled={copyPhase === 'copying' || undefined} aria-busy={copyPhase === 'copying' || undefined} onClick={copyResult}>{copyPhase === 'copied' ? <Check aria-hidden="true"/> : <Copy aria-hidden="true"/>}</Button><Button variant="ghost" size="icon" aria-label={t('web.aura.surface.exportPdf')} title={t('web.aura.surface.exportPdf')} onClick={exportPdf}><FileDown aria-hidden="true"/></Button></>}{historyMenu}{expand}<Button variant="ghost" size="icon" aria-label={t('web.aura.surface.newMission')} title={t('web.aura.surface.newMission')} onClick={() => dispatch({ type: 'reset' })}><RotateCcw aria-hidden="true"/></Button><Button variant="ghost" size="icon" aria-label={t('web.aura.surface.back.aria')} title={t('web.aura.surface.back.title')} onClick={() => dispatch({ type: 'reset' })}><X aria-hidden="true"/></Button></header>
       <div className="oi-result-body" key={active.id}><ResultRenderer entry={active} onPrompt={submit} onOpenStudio={onOpenStudio} onMission={a => dispatch({ type: 'mission', id: active.id, action: a })}/></div>
-      <div className="oi-result-composer">{active.followUps.length > 0 && <div className="oi-followups">{active.followUps.map(f => <button type="button" key={f} onClick={() => submit(f)}>{f}</button>)}</div>}{composer}<p className="oi-foot"><Paperclip aria-hidden="true"/>Simulação: só os seis cenários usam dados fictícios; outros pedidos indicam IA não conectada.</p></div>
+      <div className="oi-result-composer">{active.followUps.length > 0 && <div className="oi-followups">{active.followUps.map(f => <button type="button" key={f} onClick={() => submit(t(f))}>{t(f)}</button>)}</div>}{composer}<p className="oi-foot"><Paperclip aria-hidden="true"/>{t('web.aura.surface.foot')}</p></div>
     </div>}
   </div>;
 }

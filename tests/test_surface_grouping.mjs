@@ -39,10 +39,10 @@ test("react segmented toggles are named groups", () => {
   assert.match(read("system/surface/workspace/components/intelligence/results.tsx"),
     /className="oi-seg" role="group" aria-label=/);
   const web = read("system/surface/workspace/components/web/app-content.tsx");
-  assert.match(web, /<div role="group" aria-label="Visualização">/);
+  assert.match(web, /<div role="group" aria-label=\{t\('web\.shell\.files\.viewGroup'\)\}>/);
   // The group covers only the two layout toggles, not the Novo action.
-  assert.ok(web.indexOf('aria-label="Visualização"') < web.indexOf("Visualização em grade"));
-  assert.ok(web.indexOf("</div><Button disabled") > web.indexOf("Visualização em lista"));
+  assert.ok(web.indexOf("web.shell.files.viewGroup") < web.indexOf("web.shell.files.viewGrid"));
+  assert.ok(web.indexOf("</div><Button disabled") > web.indexOf("web.shell.files.viewList"));
 });
 
 test("memory owner group copy exists in all five locales and is required", () => {

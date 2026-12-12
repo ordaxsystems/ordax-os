@@ -75,11 +75,11 @@ test("Aura voice capture is explicit, visible, stoppable and named on failure", 
     "Aura voice must start from the explicit toggle");
   assert.match(aura, /aria-pressed=\{voiceState === 'recording'\}/,
     "Recording state must be visible to assistive tech");
-  assert.match(aura, /'Parar gravação e enviar'/,
+  assert.match(aura, /web\.aura\.chat\.voice\.stopAria/,
     "Recording control must name the stop action");
   assert.match(aura, /stream\.getTracks\(\)\.forEach\(track => track\.stop\(\)\)/,
     "Microphone tracks must stop when recording ends");
-  assert.match(aura, /Voz indisponível: verifique microfone/,
+  assert.match(aura, /web\.aura\.chat\.feedback\.voice/,
     "Voice failure must be named, never silent");
 });
 
@@ -109,7 +109,7 @@ test("prose fields accept insertion through input/change owners", () => {
 
 test("microphone entries stay disabled and named unavailable, with no second promise", () => {
   const intelligence = byPath.get("system/surface/workspace/components/intelligence/surface.tsx") ?? "";
-  assert.match(intelligence, /disabled aria-label="Voz — não conectada"/,
+  assert.match(intelligence, /disabled aria-label=\{t\('web\.aura\.surface\.voice\.aria'\)\}/,
     "Intelligence microphone must stay disabled and named not connected");
   const firstRun = byPath.get("system/surface/ui/first-run.mjs") ?? "";
   assert.match(firstRun, /describe\.disabled = true;/,

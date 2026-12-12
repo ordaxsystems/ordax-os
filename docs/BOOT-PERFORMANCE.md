@@ -48,6 +48,7 @@ Respostas não-GET/HEAD continuam fechando a conexão: corpo não lido nunca
   entrou depois dessa medição; remediar o grafo atual antes de citar novo
   número. Cache continua tmpfs por SHA e respostas `no-store` (necessário
   para hot reload não servir código velho).
+- i18n: catálogos es/de/fr saíram do grafo ansioso (lazy por locale em `surface-locale-tables.mjs`); pt-BR/en-US seguem ansiosos.
 - Tempo físico de boot (firmware do dongle, hash EROFS, cage/WebKit) só se
   mede no notebook; os itens acima removem espera artificial do caminho.
 

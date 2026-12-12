@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { listSystemComponents } from "../system/apps/component-catalog.mjs";
-import { translateSurfaceMessage } from "../system/services/i18n/surface.mjs";
+import { translateSurfaceMessage,
+  loadSurfaceLocale,
+} from "../system/services/i18n/surface.mjs";
+
+// es-ES/de-DE/fr-FR tables load lazily (see surface-locale-tables.mjs);
+// preload them so synchronous translation assertions see real tables.
+await Promise.all(["es-ES", "de-DE", "fr-FR"].map((locale) => loadSurfaceLocale(locale)));
+
 import { COMPONENT_TITLE_MESSAGE_IDS } from "../system/surface/ui/system-overview-controls.mjs";
 
 // The System window renders each component's title through

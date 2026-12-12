@@ -69,7 +69,7 @@ def observe_rescue(inputs: dict, disk: Path, work: Path, *,
     """Use the real kernel + original initramfs; require a recovery marker, never a handoff."""
     serial = work / (name + ".serial.log")
     stderr = work / (name + ".stderr.log")
-    reason = ("portable-v2 recovery mode requested" if recovery
+    reason = ("modo de recuperacao portable-v2 solicitado" if recovery
               else "no candidate/current/known-good release is safely selectable and exactly verified")
     command = [
         qemu.ARCH["qemuBinary"], "-machine", qemu.ARCH["qemuMachine"], "-accel", "tcg,thread=multi",
@@ -91,7 +91,7 @@ def observe_rescue(inputs: dict, disk: Path, work: Path, *,
         deadline = time.monotonic() + 150
         while time.monotonic() < deadline:
             text = serial.read_text(encoding="utf-8", errors="replace") if serial.exists() else ""
-            if reason in text and "No network or automatic mutation is started from this recovery path." in text:
+            if reason in text and "Sem rede ou alteracao automatica neste caminho de recuperacao." in text:
                 seen = True
                 break
             if proc.poll() is not None:

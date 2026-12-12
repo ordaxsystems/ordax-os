@@ -8,7 +8,7 @@ const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
 test('web dock state is in the accessible name, not only in the dot color', async () => {
   const shell = await read('system/surface/workspace/components/web/shell.tsx');
-  assert.match(shell, /const dockState = !win \? 'Fixado'/);
+  assert.match(shell, /const dockState = t\(!win \? 'shell\.nav\.dockState\.pinned'/);
   assert.match(shell, /aria-label=\{dockLabel\}/);
   assert.match(shell, /aria-current=\{active === id \? 'true' : undefined\}/);
   assert.doesNotMatch(shell, /' · ' \+ win\.mode/);
@@ -16,7 +16,9 @@ test('web dock state is in the accessible name, not only in the dot color', asyn
 
 test('central dock state label is in the accessible name, not only in the title', async () => {
   const nav = await read('system/surface/workspace/components/central/meridian-navigation.tsx');
-  assert.match(nav, /aria-label=\{window\?\(window\.minimized\?`Restaurar janela \$\{window\.title\} · \$\{label\}`:selected\?`Janela \$\{window\.title\} ativa · \$\{label\}`:`Focar janela \$\{window\.title\} · \$\{label\}`\)/);
+  // Accessible name carries the localized state label via catalog ids
+  // (pt-BR sources: 'Restaurar janela {title} · {state}' etc.).
+  assert.match(nav, /aria-label=\{window\?t\(window\.minimized\?'web\.central\.dock\.restoreAria':selected\?'web\.central\.dock\.activeAria':'web\.central\.dock\.focusAria',\{title:displayCentralName\(t,window\.title\),state:label\}\)/);
 });
 
 test('legal links are underlined without hover or focus', async () => {

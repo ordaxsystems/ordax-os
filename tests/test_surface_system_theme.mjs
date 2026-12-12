@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { appearancePreference } from '../system/services/preferences/appearance.mjs';
 import {
@@ -9,7 +10,7 @@ import {
   selectColorTheme,
 } from '../system/services/preferences/color-palette.mjs';
 
-const ROOT = new URL('..', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 function walk(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -66,8 +67,11 @@ test('inventory: no Surface owner consumes the system color scheme', () => {
   for (const path of files) {
     const source = readFileSync(path, 'utf8');
     if (source.includes('prefers-color-scheme')) systemSchemeConsumers.push(path);
-    for (const match of source.matchAll(/matchMedia\?\.\('([^']+)'\)|matchMedia\('([^']+)'\)/g)) {
-      matchMediaQueries.push(match[1] ?? match[2]);
+    // Any quote style: a double-quoted query (motion-preference.mjs) once
+    // escaped this inventory, which then reported reduced-motion missing
+    // and would have missed a double-quoted prefers-color-scheme consumer.
+    for (const match of source.matchAll(/matchMedia\s*(?:\?\.)?\s*\(\s*(['"`])((?:(?!\1).)+)\1\s*\)/g)) {
+      matchMediaQueries.push(match[2]);
     }
   }
   assert.deepEqual(systemSchemeConsumers, [], 'no owner may silently follow the system scheme');

@@ -175,7 +175,13 @@ test("store experience forwards owner-local port; owner actions are never silent
   // No silent owner install/uninstall: feedback carries verified: false.
   assert.doesNotMatch(controls, /ownerLocal\w*\(\{[^}]*\}\)\)\.catch\(\(\) => \{\}\)/s);
   assert.match(controls, /data-store-local-status|dataset\.storeLocalStatus/);
-  assert.match(controls, /Instalar local \(verified: false\)/);
-  assert.match(controls, /Desinstalar local \(verified: false\)/);
+  // Labels live in the store catalog (all locales); pt-BR keeps the
+  // explicit verified: false wording, never a silent owner action.
+  assert.match(controls, /"store\.ownerLocal\.installAction"/);
+  assert.match(controls, /"store\.ownerLocal\.removeAction"/);
+  assert.match(controls, /"store\.ownerLocal\.unverifiedNote"/);
+  const storeCatalog = await read("../system/services/i18n/catalog/store.mjs");
+  assert.match(storeCatalog, /Instalar local \(verified: false\)/);
+  assert.match(storeCatalog, /Desinstalar local \(verified: false\)/);
   assert.match(controls, /\["discover", "installed"\]\.includes\(activeView\)/);
 });

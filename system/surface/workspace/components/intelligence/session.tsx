@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { activeEntry, flowFor, initialSession, sessionReducer, type SessionAction, type SessionState } from '@/lib/intelligence/session';
-import { classify, type ResultEntry } from '@/lib/intelligence/demo';
+import { classify, entryTitle, type ResultEntry } from '@/lib/intelligence/demo';
+import { useWebI18n } from '../central/preferences-context';
 import { askIntelligence } from '@/lib/intelligence/ai.functions';
 import { createUnsavedExitGuard } from '../../../../services/surface/unsaved-exit-guard.mjs';
 import { prefersReducedMotion } from '../../../ui/motion-preference.mjs';
@@ -12,6 +13,7 @@ const reduced = () => typeof window !== 'undefined' && prefersReducedMotion(wind
 /** Owns the one Intelligence session; every presentation reads it, so results survive switching between them. */
 export function IntelligenceSessionProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(sessionReducer, initialSession);
+  const { t } = useWebI18n();
   const ref = useRef(state); ref.current = state;
   const timers = useRef<number[]>([]);
   const submitting = useRef(false);
@@ -43,11 +45,11 @@ export function IntelligenceSessionProvider({ children }: { children: ReactNode 
     const shown = new Promise<void>(res => timers.current.push(window.setTimeout(() => { submitting.current = false; dispatch({ type: 'complete', prompt, id }); res(); }, flow.length * step)));
     if (live) {
       const apply = (ai: NonNullable<ResultEntry['ai']>) => void shown.then(() => dispatch({ type: 'ai', id, ai }));
-      askIntelligence({ data: { prompt: prompt.slice(0, 2000), ...(current ? { context: current.title.slice(0, 300) } : {}) } })
-        .then(r => apply(r.ok ? { state: 'ready', ...r.reply } : { state: 'error', answer: '', steps: [], error: r.message }))
-        .catch(() => apply({ state: 'error', answer: '', steps: [], error: 'Falha de conexão com o servidor.' }));
+      askIntelligence({ data: { prompt: prompt.slice(0, 2000), ...(current ? { context: entryTitle(current, t).slice(0, 300) } : {}) } })
+        .then(r => apply(r.ok ? { state: 'ready', ...r.reply } : { state: 'error', answer: '', steps: [], errorId: r.messageId }))
+        .catch(() => apply({ state: 'error', answer: '', steps: [], errorId: 'web.aura.ai.connectionFailed' }));
     }
-  }, []);
+  }, [t]);
 
   const active = activeEntry(state);
   const phase = active?.mission?.phase; const step = active?.mission?.step; const activeId = active?.id;
@@ -62,6 +64,6 @@ export function IntelligenceSessionProvider({ children }: { children: ReactNode 
 }
 export function useIntelligenceSession() {
   const ctx = useContext(SessionContext);
-  if (!ctx) throw new Error('IntelligenceSessionProvider ausente');
+  if (!ctx) throw new Error('IntelligenceSessionProvider is missing');
   return ctx;
 }

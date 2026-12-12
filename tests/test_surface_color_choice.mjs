@@ -76,7 +76,7 @@ test('color options are an exclusive radio choice in both owners', () => {
   assert.match(native, /button\.tabIndex = selected \? 0 : -1/);
   assert.match(native, /ArrowRight/);
   const central = read('../system/surface/workspace/components/central/settings.tsx');
-  assert.match(central, /role="radiogroup" aria-label="Material e aparência"/);
+  assert.match(central, /role="radiogroup" aria-label=\{t\('web\.settings\.appearance\.materialAria'\)\}/);
   assert.match(central, /role="radio" aria-checked=\{colorTheme===option\.value\}/);
   assert.doesNotMatch(central, /aria-pressed=\{colorTheme===option\.value\}/);
   const css = read('../system/surface/ui/journeys/settings.css');

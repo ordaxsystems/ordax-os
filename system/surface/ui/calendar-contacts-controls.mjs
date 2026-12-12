@@ -103,7 +103,7 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
       eventsList.textContent = "";
       for (const event of data.events ?? []) {
         const when = event.occurrenceStart ?? event.start;
-        eventsList.append(row(`${when} — ${event.title}`,
+        eventsList.append(row(translate("calendarContacts.eventRow", { when, title: event.title }),
           () => port.deleteEvent(event.id)));
       }
       if (!(data.events ?? []).length) {
@@ -112,7 +112,9 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
       contactsList.textContent = "";
       for (const contact of data.contacts ?? []) {
         const detail = [...(contact.phones ?? []), ...(contact.emails ?? [])].join(" · ");
-        contactsList.append(row(detail ? `${contact.name} — ${detail}` : contact.name,
+        contactsList.append(row(detail
+          ? translate("calendarContacts.contactRow", { name: contact.name, detail })
+          : contact.name,
           () => port.deleteContact(contact.id)));
       }
       if (!(data.contacts ?? []).length) {

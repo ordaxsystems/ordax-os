@@ -13,16 +13,16 @@ test('a manager row with no projected action explains the absence instead of hid
   }
   // ...and the zero-grant row for an authorized manager carries a visible
   // reason sourced from the server projection, never inferred from role.
-  assert.match(panel, /canManageMembers && !editable && <span className="meridian-space-member-no-actions">Sem ações de gestão para este membro — o servidor não as autorizou para a sua sessão\.<\/span>/);
+  assert.match(panel, /canManageMembers && !editable && <span className="meridian-space-member-no-actions">\{t\('web\.spaces\.members\.noActions'\)\}<\/span>/);
   assert.doesNotMatch(panel, /role\s*===\s*['"](?:admin|owner)['"]/);
 });
 
 test('read-only and suspended sessions name who can grant access', () => {
-  assert.match(panel, /Modo somente leitura; sem permissão para gerenciar membros\. Para gerenciar membros, peça a um proprietário ou administrador deste Space que altere a sua função\./);
-  assert.match(panel, /Acesso suspenso; ações de gestão indisponíveis\. Peça a um proprietário ou administrador deste Space para reativar o seu acesso\./);
+  assert.match(panel, /web\.spaces\.members\.readOnly/);
+  assert.match(panel, /web\.spaces\.members\.suspendedAccess/);
   // Capability failure keeps a retry path and enables nothing meanwhile.
-  assert.match(panel, /Não foi possível confirmar permissões administrativas\./);
-  assert.match(panel, /Nenhuma ação habilitada\./);
+  assert.match(panel, /web\.spaces\.members\.capabilityError/);
+  assert.match(panel, /web\.spaces\.members\.capabilityInvalid/);
 });
 
 test('account Space gates explain unavailability instead of vanishing', () => {

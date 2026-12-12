@@ -43,7 +43,28 @@ class OwnerLiveFixesContractTest(unittest.TestCase):
         host = read("system/surface/runtime/native_host_server.py")
         self.assertIn('"unavailableReason": "no-wlan-interface"', host)
         panel = read("system/surface/ui/network-quick-panel.mjs")
-        self.assertIn("pollTimer = setInterval", panel)
+        # Live while open: the panel polls through the shared visibility
+        # poll (immediate refresh on open, 5s cadence while visible, one
+        # refresh on return from hidden), never a raw setInterval that
+        # keeps reading host ports against a hidden document. Removing
+        # the adapter therefore flips the open panel to disconnected
+        # within one cadence instead of only on the next open.
+        self.assertIn(
+            'import { createVisibilityPoll } '
+            'from "../../services/surface/visibility-poll.mjs";',
+            panel,
+        )
+        self.assertIn("poll = createVisibilityPoll({", panel)
+        self.assertIn("intervalMs: 5000,", panel)
+        self.assertIn("task: () => { void refresh(); },", panel)
+        self.assertNotIn("pollTimer = setInterval", panel)
+        # The poll exists only while the panel is open: created on the
+        # open event, destroyed on close and on panel destroy.
+        self.assertIn(
+            'panel.addEventListener("ordax:quick-panel-open", onOpen);', panel)
+        self.assertIn(
+            'panel.addEventListener("ordax:quick-panel-close", onClose);', panel)
+        self.assertEqual(panel.count("poll?.destroy();"), 2)
 
     def test_stale_wpa_owner_is_recovered(self):
         broker = read("system/surface/runtime/network_broker.sh")

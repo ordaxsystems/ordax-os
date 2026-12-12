@@ -37,7 +37,7 @@ test("only the PDF path transliterates; entryToText stays faithful", async () =>
     new URL("../system/surface/workspace/lib/intelligence/export.ts", import.meta.url),
     "utf8",
   );
-  assert.match(source, /pdfSafeText\(entryToText\(e\)\)/);
+  assert.match(source, /pdfSafeText\(entryToText\(e, t, locale\)\)/);
   const entryToTextBody = source.slice(source.indexOf("export function entryToText"), source.indexOf("export async function exportEntryPdf"));
   assert.doesNotMatch(entryToTextBody, /pdfSafeText/);
 });

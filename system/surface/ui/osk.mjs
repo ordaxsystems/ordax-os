@@ -4,12 +4,31 @@
 // (mousedown com preventDefault) e inserção na posição do cursor com evento
 // `input` real, para os handlers existentes (validação, rascunho, submit)
 // enxergarem a digitação como se viesse do teclado físico.
-
+//
+// Labels and the accent layer come from the i18n catalog (osk.* in
+// owner-system-panels catalogs, 5 locales) via the injected
+// translate; without one (or if it does not know an id yet), the
+// pt-BR source catalog is the fallback, never a raw message id. The
+// accent rows are keyboard data per locale, not copy.
 import { OWNER_SYSTEM_PANELS_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-system-panels.mjs";
 
 function fallbackTranslate(id, params = {}) {
   const text = OWNER_SYSTEM_PANELS_SOURCE_MESSAGES[id] ?? id;
   return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
+
+function resolveTranslate(translate) {
+  if (typeof translate !== "function") return fallbackTranslate;
+  return (id, params = {}) => {
+    try {
+      const translated = translate(id, params);
+      return typeof translated === "string" && translated && translated !== id
+        ? translated
+        : fallbackTranslate(id, params);
+    } catch {
+      return fallbackTranslate(id, params);
+    }
+  };
 }
 
 const TEXT_TYPES = new Set([
@@ -29,14 +48,20 @@ const SYMBOL_ROWS = [
   "`~",
 ];
 const SHIFTED_DIGITS = ")!@#$%^&*(";
-// Camada de acentos por locale (osk.accentRow1/2 no catálogo; pt-BR é o
-// fallback): caracteres diretos, sem dead-key (o dono digita com mouse;
-// compor acento+letra seria dois cliques e um estado invisível). Shift
-// maiusculiza via toUpperCase (ç→Ç, á→Á, ü→Ü).
-const ACCENT_ROWS = [
-  OWNER_SYSTEM_PANELS_SOURCE_MESSAGES["osk.accentRow1"],
-  OWNER_SYSTEM_PANELS_SOURCE_MESSAGES["osk.accentRow2"],
-];
+// Camada de acentos por locale (osk.accentRows no catálogo, fileiras
+// separadas por "|"): caracteres diretos, sem dead-key (o dono digita
+// com mouse; compor acento+letra seria dois cliques e um estado
+// invisível). Sem translate, o fallback é a fileira pt-BR do SOURCE.
+// Shift maiusculiza via toUpperCase, com ß virando ẞ (não "SS").
+function accentRows(translate) {
+  const rows = translate("osk.accentRows")
+    .split("|")
+    .map((row) => row.trim())
+    .filter(Boolean);
+  return rows.length > 0
+    ? rows
+    : OWNER_SYSTEM_PANELS_SOURCE_MESSAGES["osk.accentRows"].split("|");
+}
 
 export function isOskField(element) {
   if (!element || element.disabled || element.readOnly) return false;
@@ -46,11 +71,14 @@ export function isOskField(element) {
   return TEXT_TYPES.has(String(element.type || "text").toLowerCase());
 }
 
-export function oskRows({ shift = false, symbols = false, accents = false, accentRows = ACCENT_ROWS } = {}) {
-  const base = accents ? accentRows : symbols ? SYMBOL_ROWS : LETTER_ROWS;
+export function oskRows({ shift = false, symbols = false, accents = false, translate } = {}) {
+  const base = accents
+    ? accentRows(resolveTranslate(translate))
+    : symbols ? SYMBOL_ROWS : LETTER_ROWS;
   return base.map((row) => [...row].map((key) => {
     if (!shift) return key;
-    if (/^\p{L}$/u.test(key)) return key.toUpperCase();
+    if (key === "ß") return "ẞ";
+    if (key.toLowerCase() !== key.toUpperCase()) return key.toUpperCase();
     const digit = "0123456789".indexOf(key);
     if (digit >= 0) return SHIFTED_DIGITS[digit];
     return key;
@@ -149,13 +177,29 @@ const installed = new WeakMap();
 
 // Instala uma vez por documento: qualquer campo de texto/senha que ganhar
 // foco abre o teclado; fechar é pelo botão ✕ ou tirando o foco do campo.
-export function attachOnScreenKeyboard(documentObject, { translate = fallbackTranslate } = {}) {
-  if (!documentObject?.addEventListener || installed.has(documentObject)) {
+// `options.translate` é opcional: chamadores antigos (só o documento)
+// seguem no fallback pt-BR do SOURCE. Reanexar com um translate novo
+// não duplica listeners (retorna false), só troca os labels/fileiras —
+// assim quem instalou cedo sem locale não trava o teclado em pt-BR.
+export function attachOnScreenKeyboard(documentObject, options = {}) {
+  if (!documentObject?.addEventListener) return false;
+  const existing = installed.get(documentObject);
+  if (existing) {
+    if (typeof options?.translate === "function") {
+      existing.setTranslate(options.translate);
+    }
     return false;
   }
   const listenerController = new AbortController();
   const { signal } = listenerController;
-  installed.set(documentObject, listenerController);
+  let translate = resolveTranslate(options?.translate);
+  installed.set(documentObject, {
+    controller: listenerController,
+    setTranslate(next) {
+      translate = resolveTranslate(next);
+      if (panel) render();
+    },
+  });
 
   let field = null;
   let shift = false;
@@ -176,13 +220,13 @@ export function attachOnScreenKeyboard(documentObject, { translate = fallbackTra
       panel = documentObject.createElement("div");
       panel.className = "ordax-osk";
       panel.setAttribute("role", "group");
-      panel.setAttribute("aria-label", translate("osk.ariaLabel"));
       // Nunca roubar o foco do campo: mousedown prevenido mantém o cursor.
       panel.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
       documentObject.body?.append(panel);
     }
+    panel.setAttribute("aria-label", translate("osk.ariaLabel"));
     panel.replaceChildren();
-    for (const row of oskRows({ shift, symbols, accents, accentRows: [translate("osk.accentRow1"), translate("osk.accentRow2")] })) {
+    for (const row of oskRows({ shift, symbols, accents, translate })) {
       const rowNode = documentObject.createElement("div");
       rowNode.className = "ordax-osk-row";
       for (const key of row) rowNode.append(keyButton(key, key));
@@ -191,13 +235,16 @@ export function attachOnScreenKeyboard(documentObject, { translate = fallbackTra
     const bottom = documentObject.createElement("div");
     bottom.className = "ordax-osk-row";
     bottom.append(
-      keyButton("⇧", "__shift", shift),
-      keyButton(translate("osk.accentsToggle"), "__accents", accents),
-      keyButton(symbols ? "ABC" : "#@!", "__symbols", symbols),
+      keyButton("⇧", "__shift", shift, "", translate("osk.shift")),
+      keyButton(translate("osk.accentsLabel"), "__accents", accents, "",
+        translate("osk.accents")),
+      keyButton(symbols ? "ABC" : "#@!", "__symbols", symbols, "",
+        translate("osk.symbols")),
       keyButton(translate("osk.space"), " ", false, "ordax-osk-space"),
-      keyButton("⌫", "Backspace", false, "ordax-osk-wide"),
-      keyButton("Enter", "Enter", false, "ordax-osk-wide"),
-      keyButton("✕", "__close"),
+      keyButton("⌫", "Backspace", false, "ordax-osk-wide",
+        translate("osk.backspace")),
+      keyButton(translate("osk.enter"), "Enter", false, "ordax-osk-wide"),
+      keyButton("✕", "__close", false, "", translate("osk.close")),
     );
     panel.append(bottom);
     panel.dataset.open = field ? "true" : "false";
@@ -216,11 +263,12 @@ export function attachOnScreenKeyboard(documentObject, { translate = fallbackTra
     if (delta > 0) view.scrollBy(0, delta);
   };
 
-  const keyButton = (label, key, active = false, className = "") => {
+  const keyButton = (label, key, active = false, className = "", ariaLabel = "") => {
     const button = documentObject.createElement("button");
     button.type = "button";
     button.tabIndex = -1;
     if (className) button.className = className;
+    if (ariaLabel) button.setAttribute("aria-label", ariaLabel);
     button.textContent = label;
     button.dataset.oskKey = key;
     if (active) button.dataset.oskActive = "true";
@@ -258,9 +306,9 @@ export function attachOnScreenKeyboard(documentObject, { translate = fallbackTra
 // Remove o teclado deste documento: aborta os listeners (focusin/focusout,
 // painel e teclas) e tira painel/estilo, permitindo reinstalar limpo.
 export function detachOnScreenKeyboard(documentObject) {
-  const controller = installed.get(documentObject);
-  if (!controller) return false;
-  controller.abort();
+  const record = installed.get(documentObject);
+  if (!record) return false;
+  record.controller.abort();
   installed.delete(documentObject);
   documentObject.querySelector?.(".ordax-osk")?.remove?.();
   return true;

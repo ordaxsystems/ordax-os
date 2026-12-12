@@ -6,6 +6,7 @@ import { projectSidebarAccount, sidebarAccountMarkup, sidebarProfileButtonMarkup
 import { SIDEBAR_ENGLISH_MESSAGES } from "../system/services/i18n/catalog/sidebar.mjs";
 import { MERIDIAN_RAIL_DESTINATIONS } from "../system/services/surface/meridian-navigation.mjs";
 import { getSurfaceWindowTitle } from "../system/services/surface/destination-catalog.mjs";
+import { translateSurfaceMessage } from "../system/services/i18n/surface.mjs";
 import { listSurfaceShortcutAppIds } from "../system/services/surface/shortcut-catalog.mjs";
 import { syncDesktopSidebarToggle, getNativeAppGlyphMarkup } from "../system/surface/ui/desktop-shell.mjs";
 
@@ -90,13 +91,16 @@ test("OS Surface intelligence presentation reuses its canonical destination titl
   const rail = MERIDIAN_RAIL_DESTINATIONS.find(item => item.key === "intelligence");
   assert.equal(rail.name, title);
   assert.equal(rail.englishName, title);
-  for (const path of [
-    "../system/surface/workspace/components/intelligence/aura-content.tsx",
-    "../system/surface/workspace/lib/web/model.ts",
-  ]) {
-    const source = await readFile(new URL(path, import.meta.url), "utf8");
-    assert.match(source, /getSurfaceWindowTitle|getSurfaceDestination/, path);
-    assert.doesNotMatch(source, /(?:'Aura'|"Aura"|>Aura<)/, path);
+  const auraContent = await readFile(new URL("../system/surface/workspace/components/intelligence/aura-content.tsx", import.meta.url), "utf8");
+  assert.match(auraContent, /getSurfaceWindowTitle|getSurfaceDestination/);
+  assert.doesNotMatch(auraContent, /(?:'Aura'|"Aura"|>Aura<)/);
+  // The Web model stores only the display message id; its source text must
+  // stay identical to the canonical destination title in every locale.
+  const model = await readFile(new URL("../system/surface/workspace/lib/web/model.ts", import.meta.url), "utf8");
+  assert.match(model, /nameId: 'meridian\.text\.1155'/);
+  assert.doesNotMatch(model, /(?:'Aura'|"Aura"|>Aura<)/);
+  for (const locale of ["pt-BR", "en-US", "es-ES", "de-DE", "fr-FR"]) {
+    assert.equal(translateSurfaceMessage(locale, "meridian.text.1155"), title, locale);
   }
 });
 
@@ -153,7 +157,7 @@ test("Web and Native desktop shortcuts share Meridian geometry tokens", async ()
   assert.ok(meridianStyles.includes("-webkit-line-clamp:var(--md-desktop-shortcut-label-lines)"), "long shortcut labels stay within two lines in both hosts");
   assert.ok(nativeShell.includes('class="ordax-desktop-shortcuts"'));
   assert.ok(webDesktop.includes('className="desktop-shortcuts"'));
-  assert.ok(webDesktop.includes("title={item.name}"), "truncated Web labels retain a full-name tooltip");
+  assert.ok(webDesktop.includes("title={displayCentralName(t, item.name)}"), "truncated Web labels retain a full-name localized tooltip");
   assert.ok(nativeEntry.includes('href="../../surface/ui/meridian.css"'));
   assert.ok(webEntry.includes("../../surface/ui/meridian.css"));
   assert.doesNotMatch(nativeStyles, /\.ordax-desktop-shortcuts\s*\{/);

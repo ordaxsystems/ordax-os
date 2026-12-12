@@ -9,6 +9,7 @@ import { useWebAccount } from './account-context';
 import { runWorkspaceActionWithDeadline } from '../../lib/action-deadline.mjs';
 import './space-members-panel.css';
 import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
+import { useWebI18n } from './preferences-context';
 
 type SpaceMember = ReturnType<typeof validateSpaceMembersPage>['members'][number];
 type ActorCapability = ReturnType<typeof validateSpaceActorCapability>;
@@ -16,13 +17,13 @@ type LoadState = 'idle' | 'loading' | 'ready' | 'error';
 type ActionRole = 'admin' | 'member' | 'viewer';
 type ActionKind = 'change-role' | 'suspend' | 'reactivate' | 'remove';
 
-const roleLabels: Readonly<Record<string, string>> = Object.freeze({
-  owner: 'Proprietário',
-  admin: 'Administrador',
-  member: 'Membro',
-  viewer: 'Visualizador',
+const roleLabelIds: Readonly<Record<string, string>> = Object.freeze({
+  owner: 'account.spaces.access.owner',
+  admin: 'web.spaces.members.role.admin',
+  member: 'account.spaces.access.member',
+  viewer: 'web.spaces.members.role.viewer',
 });
-const stateLabels: Readonly<Record<string, string>> = Object.freeze({ active: 'Ativo', suspended: 'Suspenso' });
+const stateLabelIds: Readonly<Record<string, string>> = Object.freeze({ active: 'account.spaces.state.active', suspended: 'web.spaces.members.state.suspended' });
 
 function isProjectedActionAllowed(member: SpaceMember, action: ActionKind, role?: ActionRole) {
   if (action === 'change-role') {
@@ -35,6 +36,7 @@ function isProjectedActionAllowed(member: SpaceMember, action: ActionKind, role?
 
 export function SpaceMembersPanel() {
   const { authorized, identity, members, actorCapability, membershipActions, offline } = useWebAccount();
+  const { t } = useWebI18n();
   const subjectId = identity.state === 'signed-in' ? identity.subjectId : null;
   const spaceId = authorized.activeSpace?.id ?? null;
   const activeSpaceName = authorized.activeSpace?.name ?? null;
@@ -159,13 +161,13 @@ export function SpaceMembersPanel() {
       if (verified.spaceId !== spaceId || verified.userId !== subjectId) {
         setCapability(null);
         setCapabilityState('error');
-        setActionError('Não foi possível confirmar a permissão da conta atual. Nenhuma alteração foi enviada.');
+        setActionError('web.spaces.members.errorConfirmPermission');
         return;
       }
       setCapability(verified);
       setCapabilityState('ready');
       if (verified.state !== 'active' || !verified.canManageMembers) {
-        setActionError('A permissão de gerenciar membros foi revogada ou suspensa. Nenhuma alteração foi enviada.');
+        setActionError('web.spaces.members.errorRevoked');
         return;
       }
       // The server remains the final authority if row-level grants changed
@@ -180,16 +182,16 @@ export function SpaceMembersPanel() {
       attempt.confirm();
       if (isCurrent()) {
         await reloadRemoteState(spaceId, returnCursor);
-        if (isCurrent()) setActionNotice('Ação confirmada pelo servidor. O trecho da lista foi consultado novamente; se a leitura falhar, tente novamente.');
+        if (isCurrent()) setActionNotice('web.spaces.members.noticeConfirmed');
       }
     } catch {
       if (isCurrent()) {
         if (!mutationStarted) {
           setCapability(null);
           setCapabilityState('error');
-          setActionError('Não foi possível revalidar suas permissões. Nenhuma alteração foi enviada.');
+          setActionError('web.spaces.members.errorRevalidate');
         } else {
-          setActionError('A ação não foi confirmada pelo servidor. Você pode tentar novamente; a mesma tentativa reutilizará a chave de idempotência.');
+          setActionError('web.spaces.members.errorNotConfirmed');
           await readCapability(spaceId);
         }
       }
@@ -249,21 +251,21 @@ export function SpaceMembersPanel() {
   return <section className="meridian-space-members" aria-labelledby="space-members-title">
     <header>
       <span className="meridian-space-symbol"><UsersRound aria-hidden="true"/></span>
-      <div><small>MEMBROS DO SPACE</small><h3 id="space-members-title">{activeSpaceName ? isolateDisplayText(activeSpaceName) : activeSpaceName}</h3><p>Leitura autorizada da Conta OrdaX. Nenhum membro é persistido no navegador.</p></div>
+      <div><small>{t('web.spaces.members.kicker')}</small><h3 id="space-members-title">{activeSpaceName ? isolateDisplayText(activeSpaceName) : activeSpaceName}</h3><p>{t('web.spaces.members.intro')}</p></div>
     </header>
     {!offline && <div className="meridian-space-members-capability" data-state={capabilityState}>
-      {capabilityState === 'loading' ? <span role="status">Verificando permissões no servidor…</span>
-        : capabilityState === 'error' ? <><span>Não foi possível confirmar permissões administrativas.</span><Button variant="outline" onClick={() => void readCapability(spaceId)}>Tentar novamente</Button></>
-        : capabilityCurrent ? <span>Sua função: <strong>{roleLabels[capability.role] ?? 'Função não reconhecida'}</strong>. {canManageMembers ? 'Gestão de membros autorizada pelo servidor para esta sessão.' : capability.state === 'suspended' ? 'Acesso suspenso; ações de gestão indisponíveis. Peça a um proprietário ou administrador deste Space para reativar o seu acesso.' : 'Modo somente leitura; sem permissão para gerenciar membros. Para gerenciar membros, peça a um proprietário ou administrador deste Space que altere a sua função.'}</span>
-        : capabilityState === 'ready' ? <span>Não foi possível validar suas permissões para esta conta e Space. Nenhuma ação habilitada.</span> : null}
+      {capabilityState === 'loading' ? <span role="status">{t('web.spaces.members.capabilityLoading')}</span>
+        : capabilityState === 'error' ? <><span>{t('web.spaces.members.capabilityError')}</span><Button variant="outline" onClick={() => void readCapability(spaceId)}>{t('settings.display.host.retry')}</Button></>
+        : capabilityCurrent ? <span>{t('web.spaces.members.yourRole', { role: t(roleLabelIds[capability.role] ?? 'web.spaces.members.role.unknown') })} {t(canManageMembers ? 'web.spaces.members.manageAuthorized' : capability.state === 'suspended' ? 'web.spaces.members.suspendedAccess' : 'web.spaces.members.readOnly')}</span>
+        : capabilityState === 'ready' ? <span>{t('web.spaces.members.capabilityInvalid')}</span> : null}
     </div>}
-    {actionError && <div className="meridian-space-members-action-error" role="alert">{actionError}</div>}
-    {actionNotice && <p className="meridian-space-members-confirmation" role="status">{actionNotice}</p>}
-    {offline ? <div className="meridian-space-members-state" role="status"><strong>Sem conexão</strong><span>Reconecte para consultar os membros deste Space.</span></div>
-      : initialLoading ? <div className="meridian-space-members-state" role="status"><strong>Consultando membros…</strong><span>A lista vem do serviço autorizado da sua conta.</span></div>
-      : loadState === 'error' && items.length === 0 ? <div className="meridian-space-members-state" role="alert"><strong>Não foi possível consultar os membros.</strong><span>O Space continua selecionado, mas a lista não será simulada.</span><Button variant="outline" onClick={() => void readPage(spaceId, windowCursor, false)}>Tentar novamente</Button>{windowCursor !== null && <Button variant="outline" onClick={() => { setActionNotice(null); void reloadRemoteState(spaceId); }}>Voltar ao início</Button>}</div>
+    {actionError && <div className="meridian-space-members-action-error" role="alert">{t(actionError)}</div>}
+    {actionNotice && <p className="meridian-space-members-confirmation" role="status">{t(actionNotice)}</p>}
+    {offline ? <div className="meridian-space-members-state" role="status"><strong>{t('home.status.network.disconnected')}</strong><span>{t('web.spaces.members.offlineNote')}</span></div>
+      : initialLoading ? <div className="meridian-space-members-state" role="status"><strong>{t('web.spaces.members.loading')}</strong><span>{t('web.spaces.members.loadingNote')}</span></div>
+      : loadState === 'error' && items.length === 0 ? <div className="meridian-space-members-state" role="alert"><strong>{t('web.spaces.members.loadError')}</strong><span>{t('web.spaces.members.loadErrorNote')}</span><Button variant="outline" onClick={() => void readPage(spaceId, windowCursor, false)}>{t('settings.display.host.retry')}</Button>{windowCursor !== null && <Button variant="outline" onClick={() => { setActionNotice(null); void reloadRemoteState(spaceId); }}>{t('web.spaces.members.backToStart')}</Button>}</div>
       : <>
-        {items.length > 0 ? <div className="meridian-space-members-list" role="list" aria-label="Membros carregados" aria-busy={loadingMore}>{items.map(member => {
+        {items.length > 0 ? <div className="meridian-space-members-list" role="list" aria-label={t('web.spaces.members.loadedAria')} aria-busy={loadingMore}>{items.map(member => {
           const memberRole = String(member.role);
           const memberState = String(member.state);
           const actions = member.actions;
@@ -273,33 +275,33 @@ export function SpaceMembersPanel() {
           const editable = canManageMembers && ((actions.canChangeRole && assignableRoles.length > 0) || actions.canSuspend || actions.canReactivate || actions.canRemove);
           return <article key={member.userId} role="listitem" className="meridian-space-member-row" data-state={memberState}>
             <span className="meridian-space-member-avatar" aria-hidden="true"><UsersRound aria-hidden="true"/></span>
-            <div className="meridian-space-member-identity"><strong>{isolateDisplayText(member.userId)}</strong><small>Identificador da Conta OrdaX</small></div>
-            <span className="meridian-space-member-role">{roleLabels[memberRole] ?? 'Função não reconhecida'}</span>
-            <span className="meridian-space-member-state">{stateLabels[memberState] ?? 'Estado não reconhecido'}</span>
-            {editable && <div className="meridian-space-member-actions" role="group" aria-label={`Ações para ${isolateDisplayText(member.userId)}`}>
-              {actions.canChangeRole && assignableRoles.length > 0 && <label><span>Alterar função</span><select value="" disabled={actionPending !== null} aria-label={`Alterar função de ${isolateDisplayText(member.userId)}`} onChange={event => void runAction('change-role', member, event.currentTarget.value as ActionRole)}><option value="" disabled>Escolha uma função</option>{assignableRoles.map((role: ActionRole) => <option key={role} value={role}>{roleLabels[role]}</option>)}</select></label>}
-              {actions.canSuspend && <Button variant="outline" disabled={actionPending !== null} onClick={() => void runAction('suspend', member)}>Suspender</Button>}
-              {actions.canReactivate && <Button variant="outline" disabled={actionPending !== null} onClick={() => void runAction('reactivate', member)}>Reativar</Button>}
-              {actions.canRemove && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (window.confirm(`Remover ${member.userId} do Space ${activeSpaceName ?? ''}? O membro perde o acesso a este Space.`)) void runAction('remove', member); }}>Remover</Button>}
+            <div className="meridian-space-member-identity"><strong>{isolateDisplayText(member.userId)}</strong><small>{t('web.spaces.members.accountId')}</small></div>
+            <span className="meridian-space-member-role">{t(roleLabelIds[memberRole] ?? 'web.spaces.members.role.unknown')}</span>
+            <span className="meridian-space-member-state">{t(stateLabelIds[memberState] ?? 'web.spaces.members.state.unknown')}</span>
+            {editable && <div className="meridian-space-member-actions" role="group" aria-label={t('web.spaces.members.actionsFor', { userId: member.userId })}>
+              {actions.canChangeRole && assignableRoles.length > 0 && <label><span>{t('web.spaces.members.changeRole')}</span><select value="" disabled={actionPending !== null} aria-label={t('web.spaces.members.changeRoleFor', { userId: member.userId })} onChange={event => void runAction('change-role', member, event.currentTarget.value as ActionRole)}><option value="" disabled>{t('web.spaces.members.chooseRole')}</option>{assignableRoles.map((role: ActionRole) => <option key={role} value={role}>{t(roleLabelIds[role])}</option>)}</select></label>}
+              {actions.canSuspend && <Button variant="outline" disabled={actionPending !== null} onClick={() => void runAction('suspend', member)}>{t('web.spaces.members.suspend')}</Button>}
+              {actions.canReactivate && <Button variant="outline" disabled={actionPending !== null} onClick={() => void runAction('reactivate', member)}>{t('web.spaces.members.reactivate')}</Button>}
+              {actions.canRemove && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (window.confirm(t('web.spaces.members.removeConfirm', { userId: member.userId, spaceName: activeSpaceName ?? '' }))) void runAction('remove', member); }}>{t('meridian.text.0894')}</Button>}
             </div>}
             {/* A manager whose row projection grants nothing must see why the
                 row has no actions instead of a silent gap next to editable
                 rows. The reason stays with the server projection; authority
                 is never inferred from the member role here. */}
-            {canManageMembers && !editable && <span className="meridian-space-member-no-actions">Sem ações de gestão para este membro — o servidor não as autorizou para a sua sessão.</span>}
+            {canManageMembers && !editable && <span className="meridian-space-member-no-actions">{t('web.spaces.members.noActions')}</span>}
           </article>;
         })}</div>
-          : <div className="meridian-space-members-state" role="status"><strong>{windowCursor === null ? 'Nenhum membro retornado.' : 'Nenhum membro neste trecho.'}</strong><span>Esta é a resposta real do serviço para o trecho consultado. Você pode voltar ao início.</span></div>}
+          : <div className="meridian-space-members-state" role="status"><strong>{t(windowCursor === null ? 'web.spaces.members.noneReturned' : 'web.spaces.members.noneInSegment')}</strong><span>{t('web.spaces.members.emptyNote')}</span></div>}
         <footer>
-          <span>{items.length} {items.length === 1 ? 'membro carregado' : 'membros carregados'}{nextCursor ? ' · há mais resultados' : ''}</span>
-          {windowCursor !== null && <span className="meridian-space-members-window">Trecho da lista consultado após a última alteração.</span>}
-          {loadState === 'error' && items.length > 0 && <span role="alert">Não foi possível carregar a próxima página. Os membros já carregados foram preservados.</span>}
+          <span>{t(items.length === 1 ? 'web.spaces.members.loadedOne' : 'web.spaces.members.loadedOther', { count: items.length })}{nextCursor ? ` · ${t('web.spaces.members.moreResults')}` : ''}</span>
+          {windowCursor !== null && <span className="meridian-space-members-window">{t('web.spaces.members.segmentNote')}</span>}
+          {loadState === 'error' && items.length > 0 && <span role="alert">{t('web.spaces.members.pageError')}</span>}
           {/* Not disabled while loading: disabling the focused button drops
               keyboard focus to <body>; readPage already dedupes the same
               in-flight page, so a repeat click cannot append twice. */}
-          {nextCursor && <Button variant="outline" disabled={actionPending !== null} aria-busy={loadingMore || undefined} onClick={() => void readPage(spaceId, nextCursor, true)}>{loadingMore ? 'Carregando…' : loadState === 'error' ? 'Tentar página novamente' : 'Carregar mais'}</Button>}
-          {loadState !== 'loading' && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (!membersReadInFlight.current && !pendingAction.current) { setActionNotice(null); void reloadRemoteState(spaceId, windowCursor); } }}>{windowCursor === null ? 'Atualizar lista' : 'Atualizar trecho'}</Button>}
-          {windowCursor !== null && loadState !== 'loading' && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (!membersReadInFlight.current && !pendingAction.current) { setActionNotice(null); void reloadRemoteState(spaceId); } }}>Voltar ao início</Button>}
+          {nextCursor && <Button variant="outline" disabled={actionPending !== null} aria-busy={loadingMore || undefined} onClick={() => void readPage(spaceId, nextCursor, true)}>{t(loadingMore ? 'web.spaces.members.loadingMore' : loadState === 'error' ? 'web.spaces.members.retryPage' : 'web.spaces.members.loadMore')}</Button>}
+          {loadState !== 'loading' && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (!membersReadInFlight.current && !pendingAction.current) { setActionNotice(null); void reloadRemoteState(spaceId, windowCursor); } }}>{t(windowCursor === null ? 'ownerApps.docs.refresh' : 'web.spaces.members.refreshSegment')}</Button>}
+          {windowCursor !== null && loadState !== 'loading' && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (!membersReadInFlight.current && !pendingAction.current) { setActionNotice(null); void reloadRemoteState(spaceId); } }}>{t('web.spaces.members.backToStart')}</Button>}
         </footer>
       </>}
   </section>;

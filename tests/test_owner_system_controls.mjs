@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import test from "node:test";
+import { mountOwnerSystemControls } from "../system/surface/ui/owner-system-controls.mjs";
+import { createOwnerSystemPorts } from "../system/composition/native/owner-direct.mjs";
+
+// Minimal fake DOM: enough for the panel (createElement/append/dataset/
+// listeners). Real rendering proof stays with the browser smoke in CI.
+class FakeNode {
+  constructor(tag) {
+    this.tagName = tag; this.children = []; this.dataset = {};
+    this.className = ""; this.textContent = ""; this.value = "";
+    this.listeners = new Map(); this.ownerDocument = null;
+  }
+  setAttribute() {}
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren(...nodes) { this.children = [...nodes]; }
+  contains(node) { return this.children.includes(node); }
+  addEventListener(type, fn) { this.listeners.set(type, fn); }
+  removeEventListener(type) { this.listeners.delete(type); }
+  click() { this.listeners.get("click")?.(); }
+  walk(out = []) {
+    out.push(this);
+    for (const child of this.children) child.walk?.(out);
+    return out;
+  }
+}
+function fakeDocument() {
+  const doc = { createElement: (tag) => { const n = new FakeNode(tag); n.ownerDocument = doc; return n; } };
+  return doc;
+}
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test("owner ports call the previously orphan host endpoints", async () => {
+  const calls = [];
+  const windowRef = {
+    fetch: async (path, options) => {
+      calls.push([path, options?.body ? JSON.parse(options.body) : null]);
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+  };
+  const ports = createOwnerSystemPorts(windowRef);
+  await ports.devices.read();
+  await ports.devices.printText("oi");
+  await ports.devices.installerPlan("/dev/sda");
+  await ports.powerCapabilities();
+  await ports.disk.usage();
+  await ports.disk.cleanCaches(true);
+  await ports.dns.status();
+  await ports.dns.set(["1.1.1.1"]);
+  await ports.dns.restoreDhcp();
+  await ports.wireguard.status();
+  await ports.wireguard.importConfig("casa", "[Interface]");
+  await ports.wireguard.up("casa");
+  await ports.wireguard.down("casa");
+  await ports.localAccounts.list();
+  await ports.localAccounts.create("Ana", "1234");
+  await ports.notifications.snapshot();
+  await ports.notifications.markAllRead();
+  await ports.routines.list();
+  await ports.routines.upsert({ id: "r1", action: { type: "speak", text: "oi" } });
+  await ports.routines.runDue();
+  const paths = calls.map(([path]) => path);
+  for (const expected of [
+    "/__ordax/native/owner-devices", "/__ordax/native/owner-printer",
+    "/__ordax/native/owner-installer-plan", "/__ordax/native/power-capabilities",
+    "/__ordax/native/owner-disk", "/__ordax/native/owner-dns",
+    "/__ordax/native/owner-wireguard", "/__ordax/native/owner-local-accounts",
+    "/__ordax/native/owner-notifications", "/__ordax/native/routines",
+  ]) assert.ok(paths.includes(expected), expected);
+});
+
+test("system panel renders cards and wires actions, failure named", async () => {
+  const doc = fakeDocument();
+  const container = new FakeNode("div"); container.ownerDocument = doc;
+  const calls = [];
+  const ports = {
+    devices: {
+      read: async () => ({ printers: { printers: [{ name: "HP", state: "idle" }] }, disks: { disks: [{ device: "/dev/sda", sizeBytes: 2e9 }] } }),
+      printText: async (text) => { calls.push(["print", text]); return { ok: true }; },
+      installerPlan: async () => ({ ok: false, reason: "device-is-boot-disk" }),
+    },
+    disk: { usage: async () => ({ filesystem: { percentUsed: 42 }, cache: { cleanableBytes: 5e6 }, areas: [] }), cleanCaches: async () => ({ ok: true }) },
+    powerCapabilities: async () => ({ suspend: { available: true }, hibernate: { available: false, reason: "hibernate-swap-resume-absent" } }),
+    backup: { export: async () => ({ archive: "/state/backup.tar.gz" }), inspect: async () => ({}), restore: async () => { calls.push(["restore"]); return { ok: true }; } },
+    secureBoot: async () => ({ status: "enabled" }),
+    localApps: { list: async () => ({ apps: [{ id: "a1", name: "App" }] }), uninstall: async () => ({ ok: true }) },
+    localAccounts: { list: async () => ({ accounts: [{ id: "u1", displayName: "Ana", isActive: true }] }), create: async () => ({}), switch: async () => ({}), remove: async () => ({}) },
+    routines: { list: async () => ({ routines: [{ id: "r1", name: "Bom dia", time: "08:00" }] }), upsert: async () => ({}), remove: async () => ({}), runDue: async () => ({ ok: true }) },
+  };
+  const mounted = mountOwnerSystemControls(container, { documentObject: doc, ports, group: "system" });
+  await tick(); await tick();
+  const nodes = container.walk();
+  const cards = nodes.filter((n) => n.dataset.ownerCard).map((n) => n.dataset.ownerCard);
+  assert.deepEqual(cards, ["devices", "disk", "power-capabilities", "backup", "secure-boot", "local-apps", "local-accounts", "routines"]);
+  const text = nodes.map((n) => n.textContent).join(" ");
+  assert.match(text, /HP/);
+  assert.match(text, /42%/);
+  assert.match(text, /hibernate-swap-resume-absent/);
+  // Installer plan refusal is named, never faked as a plan.
+  nodes.find((n) => n.dataset.ownerAction === "installer-plan").click();
+  await tick();
+  assert.match(container.walk().map((n) => n.textContent).join(" "), /device-is-boot-disk/);
+  // Restore needs arm + confirm.
+  const restore = nodes.find((n) => n.dataset.ownerAction === "backup-restore");
+  restore.click(); await tick();
+  assert.equal(calls.filter(([c]) => c === "restore").length, 0);
+  restore.click(); await tick();
+  assert.equal(calls.filter(([c]) => c === "restore").length, 1);
+  mounted.destroy();
+  assert.equal(container.children.length, 0);
+});
+
+test("network and notifications groups mount their cards; missing port named", async () => {
+  const doc = fakeDocument();
+  const container = new FakeNode("div"); container.ownerDocument = doc;
+  const ports = {
+    dns: { status: async () => ({ nameservers: ["1.1.1.1"] }), set: async () => ({}), restoreDhcp: async () => ({}) },
+    wireguard: { status: async () => ({ configs: [{ name: "casa", active: false }] }), importConfig: async () => ({}), up: async () => ({}), down: async () => ({}) },
+  };
+  mountOwnerSystemControls(container, { documentObject: doc, ports, group: "network" });
+  await tick(); await tick();
+  assert.match(container.walk().map((n) => n.textContent).join(" "), /1\.1\.1\.1/);
+  assert.match(container.walk().map((n) => n.textContent).join(" "), /casa/);
+
+  const empty = new FakeNode("div"); empty.ownerDocument = doc;
+  mountOwnerSystemControls(empty, { documentObject: doc, ports: null, group: "notifications" });
+  assert.match(empty.walk().map((n) => n.textContent).join(" "), /Indisponível neste host/);
+});
+
+test("no native host endpoint is left without a UI/composition consumer", () => {
+  const server = readFileSync("system/surface/runtime/native_host_server.py", "utf8");
+  const endpoints = [...new Set([...server.matchAll(/"\/(__ordax\/native\/[a-z0-9/_-]+)"/g)].map((m) => m[1]))];
+  let corpus = "";
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const path = `${dir}/${name}`;
+      if (statSync(path).isDirectory()) walk(path);
+      else if (/\.(mjs|js|ts|tsx|html)$/.test(name)) corpus += readFileSync(path, "utf8");
+    }
+  };
+  for (const dir of ["system/surface/ui", "system/composition", "system/adapters"]) walk(dir);
+  const orphans = endpoints.filter((ep) => !corpus.includes(ep));
+  assert.deepEqual(orphans, []);
+});

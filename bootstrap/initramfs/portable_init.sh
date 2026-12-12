@@ -53,8 +53,8 @@ recovery_shell_loop() {
 
 rescue() {
     recovery_reason=$*
-    echo "ordax-portable-init: entering local read-only recovery shell stage=${BOOT_STAGE:-unknown}: $recovery_reason" > /dev/console 2>&1 || true
-    echo "No network or automatic mutation is started from this recovery path." > /dev/console 2>&1 || true
+    echo "ordax-portable-init: abrindo shell local de recuperacao somente leitura stage=${BOOT_STAGE:-unknown}: $recovery_reason" > /dev/console 2>&1 || true
+    echo "Sem rede ou alteracao automatica neste caminho de recuperacao." > /dev/console 2>&1 || true
     recovery_shell_loop "$recovery_reason"
 }
 
@@ -190,8 +190,8 @@ esac
 case "$RECOVERY_MODE" in
     1)
         mount -t exfat -o ro,nodev,nosuid "$DATA_DEVICE" "$DATA_MOUNT" ||
-            rescue "cannot mount ORDAX-DATA read-only for recovery"
-        rescue "portable-v2 recovery mode requested"
+            rescue "nao foi possivel montar ORDAX-DATA somente leitura para recuperacao"
+        rescue "modo de recuperacao portable-v2 solicitado"
         ;;
 esac
 

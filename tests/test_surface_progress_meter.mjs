@@ -57,7 +57,7 @@ test("custom bars expose a value or hide behind adjacent text", () => {
   // track and never a 0% meter.
   assert.match(sidebar, /storage-track storage-unavailable" data-sidebar-storage role="img" aria-label=/);
   const results = read("workspace/components/intelligence/results.tsx");
-  assert.ok(results.includes('aria-valuetext={`${pct}%`}'));
+  assert.ok(results.includes('aria-valuetext={formatDemoPercent(locale, pct)}'));
   assert.ok(results.includes('<i aria-hidden="true"><b style='));
   const store = read("workspace/components/store/presentation/app.js");
   assert.ok(store.includes('aria-valuetext="${percent}%"'));
