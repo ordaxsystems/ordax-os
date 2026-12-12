@@ -362,6 +362,7 @@
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
+}
 
 /* Meridian placeholder policy: muted token at full opacity (see tokens.css). */
 [data-meridian] :is(input, textarea)::placeholder {

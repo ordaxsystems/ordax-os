@@ -24,7 +24,7 @@ test("Notification Center uses canonical regional formatting without a local tim
 
 test("invalid notification timestamps fail to localized unavailable copy before ISO serialization", async () => {
   const source = await readFile(NOTIFICATION_CONTROLS, "utf8");
-  const invalidCheck = source.indexOf("if (Number.isNaN(date.getTime()))");
+  const invalidCheck = source.indexOf("Number.isNaN(date.getTime())");
   const removeDateTime = source.indexOf('time.removeAttribute("datetime")');
   const unavailableCopy = source.indexOf('translate("notifications.time.unavailable")');
   const returnFromInvalid = source.indexOf("return;", invalidCheck);

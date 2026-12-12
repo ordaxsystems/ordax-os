@@ -811,6 +811,7 @@ input::-ms-reveal, input::-ms-clear { display: none; }
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
+}
 
 /* Select dropdown policy: the native arrow keeps its room, long choices
    ellipsize instead of sliding under it, and the opened list paints with
@@ -829,6 +830,7 @@ select :is(option, optgroup) {
 }
 select option:disabled {
   color: var(--ordax-muted);
+}
 
 /* Search match highlight: the span that kept a filtered result visible.
    Accent ink on accent keeps AA contrast in both appearances; no padding,
