@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Gesture sweep: every reachable drag owner must claim its gesture from the
 // browser (touch-action: none, so touch/pen drags are not stolen for scroll
@@ -10,13 +11,13 @@ import { join } from "node:path";
 // swipe/pinch are owned by ui/touchpad-gestures.mjs (wired by the Native
 // composition); long-press and stylus have no owner or copy promise, so they
 // may not appear in code without an owner here.
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (path) => readFileSync(join(root, path), "utf8");
 
 function surfaceFiles(dir) {
   return readdirSync(join(root, dir), { recursive: true })
     .filter((name) => /\.(mjs|tsx|ts)$/.test(name))
-    .map((name) => join(dir, name));
+    .map((name) => join(dir, name).replaceAll("\\", "/"));
 }
 
 test("native window titlebar claims the touch/pen drag gesture", () => {

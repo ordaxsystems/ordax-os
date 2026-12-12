@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createTitlebarDoubleClickGuard } from "../system/services/surface/titlebar-double-click.mjs";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 test("two unmoved primary presses on the same window maximize", () => {
   const guard = createTitlebarDoubleClickGuard();
@@ -46,7 +47,7 @@ test("inventory: exactly two double-click owners, both guarded, titlebars unsele
       if (entry.isDirectory()) await walk(path);
       else if (/\.(mjs|tsx)$/.test(entry.name)) {
         const text = await readFile(join(root, path), "utf8");
-        if (/dblclick|onDoubleClick/.test(text)) owners.push(path);
+        if (/dblclick|onDoubleClick/.test(text)) owners.push(path.replaceAll("\\", "/"));
       }
     }
   }

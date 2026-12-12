@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from "node:url";
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (p) => readFileSync(join(root, p), 'utf8');
 const forcedBlock = (css) => {
   const start = css.indexOf('@media (forced-colors: active)');
@@ -51,7 +52,7 @@ test('forced-color-adjust opt-out stays limited to the brand symbol', () => {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith('.css') && /forced-color-adjust\s*:/.test(read(path))) offenders.push(path);
+      else if (entry.name.endsWith('.css') && /forced-color-adjust\s*:/.test(read(path))) offenders.push(path.replaceAll('\\', '/'));
     }
   };
   walk('system/surface/ui');

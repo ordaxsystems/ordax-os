@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 // Icon size rule: glyph and icon-box dimensions are rem, never px, so icons
 // follow accessibility.text-scale (root font-size) instead of freezing at the
@@ -9,7 +10,7 @@ import test from "node:test";
 // string for the same reason. An icon svg never flex-shrinks: a squeezed
 // glyph in a narrow row reads as a smaller, off-size icon.
 
-const surfaceRoot = new URL("../system/surface/", import.meta.url).pathname;
+const surfaceRoot = fileURLToPath(new URL("../system/surface/", import.meta.url));
 
 function walk(dir, exts) {
   const out = [];

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (path) => readFileSync(join(root, path), "utf8");
 
 const OWNERS = [
@@ -106,7 +107,7 @@ test("inventory: no contrast owner is missing a source and forced colors stay op
     for (const entry of readdirSync(join(root, directory))) {
       const path = join(directory, entry);
       if (statSync(join(root, path)).isDirectory()) walk(path);
-      else if (path.endsWith(".css")) cssFiles.push(path);
+      else if (path.endsWith(".css")) cssFiles.push(path.replaceAll("\\", "/"));
     }
   };
   walk("system/surface/ui");
