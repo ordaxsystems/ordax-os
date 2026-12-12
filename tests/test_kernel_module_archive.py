@@ -42,6 +42,19 @@ class KernelModuleArchiveTests(unittest.TestCase):
             "kernel/rtw88_8822ce.ko": ["kernel/rtw88_core.ko"],
             "kernel/rtw88_8821ce.ko": ["kernel/rtw88_core.ko"],
             "kernel/rtw88_core.ko": ["kernel/mac80211.ko"],
+            "kernel/ath10k_pci.ko": [],
+            "kernel/brcmfmac.ko": [],
+            "kernel/rtw89_8851be.ko": [],
+            "kernel/rtw89_8852ae.ko": [],
+            "kernel/rtw89_8852be.ko": [],
+            "kernel/rtw89_8852ce.ko": [],
+            "kernel/snd_hda_intel.ko": [],
+            "kernel/snd_usb_audio.ko": [],
+            "kernel/btusb.ko": [],
+            "kernel/uvcvideo.ko": [],
+            "kernel/amdgpu.ko": [],
+            "kernel/radeon.ko": [],
+            "kernel/nouveau.ko": [],
             "kernel/cfg80211.ko": [],
             "kernel/mac80211.ko": ["kernel/cfg80211.ko"],
             "kernel/mt76x2_common.ko": ["kernel/mt76.ko"],
@@ -110,11 +123,11 @@ class KernelModuleArchiveTests(unittest.TestCase):
         policy = MODULE.load_wifi_policy()
         self.assertEqual(
             set(policy["module_basenames"]),
-            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce"},
+            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "snd_hda_intel", "snd_usb_audio", "btusb", "uvcvideo", "amdgpu", "radeon", "nouveau"},
         )
         self.assertEqual(
             set(policy["coldplug_entrypoints"]),
-            {"iwlwifi", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce"},
+            {"iwlwifi", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce"},
         )
 
     def test_selects_required_wifi_modules_dependency_closure_and_metadata(self):

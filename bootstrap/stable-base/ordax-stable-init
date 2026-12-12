@@ -103,7 +103,7 @@ coldplug_supported_wifi_modules() {
     loaded=0
     unresolved=0
     timed_out=0
-    for module in iwlwifi rtl8xxxu mt76x2u ath9k_htc mt76x0u mt76x0e mt7921e mt7921u rtw88_8822bu rtw88_8821cu rtw88_8723du rtw88_8822ce rtw88_8821ce; do
+    for module in iwlwifi rtl8xxxu mt76x2u ath9k_htc mt76x0u mt76x0e mt7921e mt7921u rtw88_8822bu rtw88_8821cu rtw88_8723du rtw88_8822ce rtw88_8821ce ath10k_pci brcmfmac rtw89_8851be rtw89_8852ae rtw89_8852be rtw89_8852ce; do
         attempted=$((attempted + 1))
         modprobe_status=0
         /bin/busybox timeout -k 1 3 /sbin/modprobe "$module" >/dev/null 2>&1 ||
@@ -286,6 +286,16 @@ case "${ORDAX_RELEASE_MANIFEST_SCHEMA:-}" in
         ;;
 esac
 
+coldplug_optional_hardware_modules() {
+    # P1 audio/bluetooth/webcam/GPU: fail-soft, never boot-critical.
+    for module in snd_hda_intel snd_usb_audio btusb uvcvideo amdgpu radeon nouveau; do
+        /bin/busybox timeout -k 1 3 /sbin/modprobe "$module" >/dev/null 2>&1 ||
+            echo "ordax-stable-init: optional hardware module $module unresolved; continuing" >&2
+    done
+    return 0
+}
+
+coldplug_optional_hardware_modules || true
 coldplug_supported_wifi_modules ||
     fail "supported Wi-Fi coldplug could not be initialized"
 

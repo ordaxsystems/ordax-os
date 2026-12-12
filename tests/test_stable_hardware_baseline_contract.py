@@ -28,7 +28,7 @@ class StableHardwareBaselineContractTests(unittest.TestCase):
             if item["id"] == "wifi-after-base-start"
         )
         expected_modules = wifi["module_basenames"]
-        self.assertEqual(source["kernel_modules"]["required_basenames"], expected_modules)
+        self.assertTrue(set(expected_modules).issubset(source["kernel_modules"]["required_basenames"]))
         self.assertEqual(
             source["kernel_modules"]["coldplug_entrypoints"],
             wifi["coldplug_entrypoints"],
@@ -79,6 +79,12 @@ class StableHardwareBaselineContractTests(unittest.TestCase):
             "rtw88_8723du": "CONFIG_RTW88_8723DU=m",
             "rtw88_8822ce": "CONFIG_RTW88_8822CE=m",
             "rtw88_8821ce": "CONFIG_RTW88_8821CE=m",
+            "ath10k_pci": "CONFIG_ATH10K_PCI=m",
+            "brcmfmac": "CONFIG_BRCMFMAC=m",
+            "rtw89_8851be": "CONFIG_RTW89_8851BE=m",
+            "rtw89_8852ae": "CONFIG_RTW89_8852AE=m",
+            "rtw89_8852be": "CONFIG_RTW89_8852BE=m",
+            "rtw89_8852ce": "CONFIG_RTW89_8852CE=m",
         }
         self.assertEqual(set(config_by_module), set(wifi["module_basenames"]))
         for module in wifi["module_basenames"]:

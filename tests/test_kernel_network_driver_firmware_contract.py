@@ -40,6 +40,11 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
             "CONFIG_RTW88_8723DU=m": "rtw88/rtw*_fw.bin",
             "CONFIG_RTW88_8822CE=m": "rtw88/rtw*_fw.bin",
             "CONFIG_RTW88_8821CE=m": "rtw88/rtw*_fw.bin",
+            "CONFIG_ATH10K_PCI=m": "ath10k QCA9377/QCA988X",
+            "CONFIG_BRCMFMAC=m": "brcm/brcmfmac43",
+            "CONFIG_RTW89_8852AE=m": "rtw89/rtw*.bin",
+            "CONFIG_RTW89_8852BE=m": "rtw89/rtw*.bin",
+            "CONFIG_RTW89_8852CE=m": "rtw89/rtw*.bin",
         }
         for selector, firmware_evidence in pairing.items():
             self.assertIn(selector + "\n", KERNEL, selector)
@@ -61,6 +66,20 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
             "BR2_PACKAGE_LINUX_FIRMWARE_RTL_87XX=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_RTL_88XX=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_10K_QCA9377=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_10K_QCA998X=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XX=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XXX=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM4366B1=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM4366C0=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW89=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_IBT=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7921_BT=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_RTL_87XX_BT=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_RTL_88XX_BT=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_AMDGPU=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_RADEON=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_INTEL_SST_DSP=y",
         }
         selections = {
             line.strip()

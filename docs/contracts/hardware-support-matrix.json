@@ -147,7 +147,13 @@
         "rtw88_8821cu",
         "rtw88_8723du",
         "rtw88_8822ce",
-        "rtw88_8821ce"
+        "rtw88_8821ce",
+        "ath10k_pci",
+        "brcmfmac",
+        "rtw89_8851be",
+        "rtw89_8852ae",
+        "rtw89_8852be",
+        "rtw89_8852ce"
       ],
       "claim_limit": "Presence of these modules/firmware does not claim every adapter in the corresponding vendor families is supported.",
       "coldplug_entrypoints": [
@@ -163,7 +169,13 @@
         "rtw88_8821cu",
         "rtw88_8723du",
         "rtw88_8822ce",
-        "rtw88_8821ce"
+        "rtw88_8821ce",
+        "ath10k_pci",
+        "brcmfmac",
+        "rtw89_8851be",
+        "rtw89_8852ae",
+        "rtw89_8852be",
+        "rtw89_8852ce"
       ],
       "module_dependency_note": "iwlmvm is packaged as an iwlwifi dependency and is not a direct coldplug entrypoint. mt76/rtw88 core modules arrive via dependency closure; a module whose firmware is absent fails named and fail-soft, never blocking boot."
     }
@@ -178,6 +190,78 @@
         "CONFIG_ACPI_AC=y",
         "CONFIG_ACPI_BATTERY=y"
       ]
+    },
+    {
+      "id": "audio",
+      "source_status": "implemented-modules-firmware-physical-pending",
+      "physical_status": "pending",
+      "module_basenames": [
+        "snd_hda_intel",
+        "snd_usb_audio"
+      ],
+      "coldplug_entrypoints": [
+        "snd_hda_intel",
+        "snd_usb_audio"
+      ],
+      "kernel_requirements": [
+        "CONFIG_SND=m",
+        "CONFIG_SND_HDA_INTEL=m",
+        "CONFIG_SND_USB_AUDIO=m"
+      ],
+      "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending."
+    },
+    {
+      "id": "bluetooth",
+      "source_status": "implemented-modules-firmware-physical-pending",
+      "physical_status": "pending",
+      "module_basenames": [
+        "btusb"
+      ],
+      "coldplug_entrypoints": [
+        "btusb"
+      ],
+      "kernel_requirements": [
+        "CONFIG_BT=m",
+        "CONFIG_BT_HCIBTUSB=m"
+      ],
+      "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending."
+    },
+    {
+      "id": "webcam",
+      "source_status": "implemented-modules-firmware-physical-pending",
+      "physical_status": "pending",
+      "module_basenames": [
+        "uvcvideo"
+      ],
+      "coldplug_entrypoints": [
+        "uvcvideo"
+      ],
+      "kernel_requirements": [
+        "CONFIG_MEDIA_SUPPORT=m",
+        "CONFIG_USB_VIDEO_CLASS=m"
+      ],
+      "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending."
+    },
+    {
+      "id": "amd-nvidia-gpu-basic",
+      "source_status": "implemented-modules-firmware-physical-pending",
+      "physical_status": "pending",
+      "module_basenames": [
+        "amdgpu",
+        "radeon",
+        "nouveau"
+      ],
+      "coldplug_entrypoints": [
+        "amdgpu",
+        "radeon",
+        "nouveau"
+      ],
+      "kernel_requirements": [
+        "CONFIG_DRM_AMDGPU=m",
+        "CONFIG_DRM_RADEON=m",
+        "CONFIG_DRM_NOUVEAU=m"
+      ],
+      "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending."
     }
   ],
   "not_claimed_for_mvp": [

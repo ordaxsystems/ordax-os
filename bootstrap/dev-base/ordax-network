@@ -78,7 +78,7 @@ ensure_hostname() {
 load_network_modules() {
     # Network hardware discovery is not part of OrdaX local boot readiness.
     # Load the supported Wi-Fi families only when the network owner actually runs.
-    for module in iwlwifi rtl8xxxu mt76x2u ath9k_htc mt76x0u mt76x0e mt7921e mt7921u rtw88_8822bu rtw88_8821cu rtw88_8723du rtw88_8822ce rtw88_8821ce; do
+    for module in iwlwifi rtl8xxxu mt76x2u ath9k_htc mt76x0u mt76x0e mt7921e mt7921u rtw88_8822bu rtw88_8821cu rtw88_8723du rtw88_8822ce rtw88_8821ce ath10k_pci brcmfmac rtw89_8851be rtw89_8852ae rtw89_8852be rtw89_8852ce; do
         # Fail-soft and named: a missing module/firmware never blocks
         # network startup, but the failure is recorded by module name.
         modprobe "$module" >/dev/null 2>&1 ||

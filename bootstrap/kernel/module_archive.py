@@ -76,8 +76,14 @@ def load_wifi_policy(matrix_path: Path = HARDWARE_MATRIX) -> dict:
     if len(matches) != 1:
         raise ModuleArchiveError("hardware matrix must contain exactly one Wi-Fi capability")
     wifi = matches[0]
-    modules = wifi.get("module_basenames")
+    modules = list(wifi.get("module_basenames") or [])
     coldplug = wifi.get("coldplug_entrypoints")
+    # P1 optional hardware (audio/bluetooth/webcam/GPU) modules are packaged
+    # with the same dependency closure; only Wi-Fi stays the boot coldplug
+    # receipt list, optional entrypoints coldplug fail-soft in stable init.
+    for item in value.get("optional_observed_capabilities", []):
+        if isinstance(item, dict):
+            modules += item.get("module_basenames") or []
     if not isinstance(modules, list) or not modules:
         raise ModuleArchiveError("Wi-Fi module basename policy is missing")
     if not isinstance(coldplug, list) or not coldplug:

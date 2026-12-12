@@ -54,7 +54,8 @@
     "runtime_wiring_enabled": true,
     "runtime_entrypoint": "system/surface/runtime/native_app_data_runtime.py",
     "stable_runtime_state_uid": 0,
-    "owner_development_mints_bindings": false
+    "owner_development_mints_bindings": false,
+    "stable_binding_failure_behavior": "clear-handoff-disable-app-data-and-continue-surface-boot"
   },
   "trusted_composition_handoff": {
     "schema": "ordax.native-app-data-port-bootstrap/1",

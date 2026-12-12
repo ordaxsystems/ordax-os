@@ -40,9 +40,17 @@ class VerifiedInstallRuntimeWiringTest(unittest.TestCase):
             'bind_runtime_mounts || fallback_with_reason '
             '"failed to bind host resources into graphical runtime"'
         )
+        # No-barriers boot: a failed identity bootstrap disables only the
+        # App Data feature (the runtime degrades the same way); it must not
+        # fall back and take the whole Surface down.
         bootstrap_offset = self.launcher.index(
-            'bootstrap_verified_app_install_identities || fallback_with_reason '
-            '"failed to bootstrap verified app install identities"'
+            'bootstrap_verified_app_install_identities || echo '
+            '"ordax-surface: aviso: identidades de apps indisponiveis; '
+            'recurso desligado" >>"$HOST_LOG"'
+        )
+        self.assertNotIn(
+            'bootstrap_verified_app_install_identities || fallback_with_reason',
+            self.launcher,
         )
         native_host_offset = self.launcher.index(NATIVE_HOST_RUNTIME)
         self.assertLess(bind_offset, bootstrap_offset)
@@ -92,6 +100,10 @@ class VerifiedInstallRuntimeWiringTest(unittest.TestCase):
         self.assertEqual(
             bootstrap["owner_development_behavior"],
             "remove-stale-session-index-and-leave-binding-unavailable",
+        )
+        self.assertEqual(
+            bootstrap["stable_failure_behavior"],
+            "disable-app-data-feature-and-continue-surface-boot",
         )
         self.assertTrue(implementation["receipt_bootstrap_runtime_wiring"])
         self.assertTrue(implementation["native_app_data_route_implemented"])

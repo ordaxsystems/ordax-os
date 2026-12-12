@@ -81,7 +81,8 @@
     "runtime_wiring_enabled": true,
     "runtime_wiring_owner": "system/surface/bin/ordax-surface",
     "runtime_wiring_profiles": ["stable-mvp"],
-    "owner_development_behavior": "remove-stale-session-index-and-leave-binding-unavailable"
+    "owner_development_behavior": "remove-stale-session-index-and-leave-binding-unavailable",
+    "stable_failure_behavior": "disable-app-data-feature-and-continue-surface-boot"
   },
   "capability_boundary": {
     "receipt_is_runtime_capability": false,

@@ -186,15 +186,17 @@ def _serve_native_host(args) -> int:
             device_profile_reader=read_device_profile,
         )
 
+    # App Data is an optional capability: its preparation stays fail-closed
+    # (no binding is minted or published from unverified identity), but a
+    # failure disables only that feature. The Surface itself still boots,
+    # matching the launcher, which already degrades a failed verified
+    # identity bootstrap instead of falling back.
+    binding_count = 0
     try:
         binding_count = prepare_private_app_data_authority(
             server,
             args.distribution_profile,
         )
-        # TCP readiness is the launcher gate for starting the privileged WebKit
-        # host. Do not accept connections until the one-shot App Data handoff
-        # is fully published, otherwise the browser can race the producer.
-        server.activate_private_listener()
     except (
         NativeAppDataPortBootstrapError,
         NativeAppDataSessionBindingError,
@@ -205,7 +207,36 @@ def _serve_native_host(args) -> int:
         ValueError,
     ) as exc:
         print(
-            f"ordax-native-host: refusing App Data startup: {exc}",
+            "ordax-native-host: aviso: App Data indisponivel; "
+            f"recurso desligado, Surface segue: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        # A partially published handoff from this attempt must never reach
+        # the privileged browser host. If it cannot be cleared, serving
+        # would expose stale capabilities, so that failure stays fatal.
+        try:
+            clear_app_data_port_bootstrap(
+                DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
+                expected_uid=os.geteuid(),
+            )
+        except Exception as clear_exc:
+            print(
+                "ordax-native-host: refusing startup; stale App Data "
+                f"handoff could not be cleared: {clear_exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            server.server_close()
+            return 3
+    try:
+        # TCP readiness is the launcher gate for starting the privileged WebKit
+        # host. Do not accept connections until the one-shot App Data handoff
+        # is fully published, otherwise the browser can race the producer.
+        server.activate_private_listener()
+    except Exception as exc:
+        print(
+            f"ordax-native-host: refusing startup; listener activation failed: {exc}",
             file=sys.stderr,
             flush=True,
         )

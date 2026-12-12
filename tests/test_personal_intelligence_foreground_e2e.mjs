@@ -139,7 +139,7 @@ async function harness(answer = candidate()) {
   return { personal, account, files, ai, actions };
 }
 
-test("natural-language Work -> model suggestion -> visible consent -> grant -> Native mutation -> receipt", async () => {
+test("natural-language Work -> model suggestion -> visible owner consent -> Native mutation -> receipt", async () => {
   const { personal, files, ai, actions } = await harness();
   try {
     const work = personal.create("Crie a pasta /Documentos/Relatorios para os relatórios.");
@@ -172,8 +172,12 @@ test("natural-language Work -> model suggestion -> visible consent -> grant -> N
     assert.equal(personal.approvalConsent.canApprove(work.id, pending.id), true);
     const decision = personal.approvalConsent.approve(work.id, pending.id);
     assert.equal(decision.decision, "allow");
-    assert.equal(decision.authoritySource, "intelligence-tool-grant");
-    assert.ok(decision.grantRef);
+    // Native composition is owner-direct (owner's own machine): the visible
+    // consent click is the authority, logged by the gateway. No scoped
+    // intelligence tool grant or TTL is issued on this path; that grant
+    // path remains only for non-owner compositions.
+    assert.equal(decision.authoritySource, "user-grant");
+    assert.equal(decision.grantRef, "owner-direct");
     assert.deepEqual(files.mutations, []);
 
     const receipt = await personal.executeApprovedAction(work.id, pending.id);

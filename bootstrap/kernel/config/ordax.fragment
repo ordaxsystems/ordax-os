@@ -217,3 +217,51 @@ CONFIG_RTW88_8821CU=m
 CONFIG_RTW88_8723DU=m
 CONFIG_RTW88_8822CE=m
 CONFIG_RTW88_8821CE=m
+
+# Wider Wi-Fi (P1): ath10k PCIe, brcmfmac FullMAC, rtw89 Wi-Fi 6/6E PCIe.
+# Symbols verified in pinned Linux 6.6.158 Kconfig; firmware selections
+# verified in pinned Buildroot 2026.08 package/linux-firmware/Config.in.
+CONFIG_WLAN_VENDOR_ATH=y
+CONFIG_ATH10K=m
+CONFIG_ATH10K_PCI=m
+CONFIG_WLAN_VENDOR_BROADCOM=y
+CONFIG_BRCMFMAC=m
+# Bus interfaces are bool in 6.6 (not tristate): =y is the only selection.
+CONFIG_BRCMFMAC_PCIE=y
+CONFIG_BRCMFMAC_USB=y
+CONFIG_WLAN_VENDOR_REALTEK=y
+CONFIG_RTW89=m
+CONFIG_RTW89_8851BE=m
+CONFIG_RTW89_8852AE=m
+CONFIG_RTW89_8852BE=m
+CONFIG_RTW89_8852CE=m
+
+# Audio (P1): HDA (Intel/AMD/NVIDIA HDMI codecs) + USB audio. Modules only,
+# fail-soft coldplug; PipeWire in the Surface runtime is the userspace.
+CONFIG_SND=m
+CONFIG_SND_PCI=y
+CONFIG_SND_HDA_INTEL=m
+CONFIG_SND_HDA_CODEC_REALTEK=m
+CONFIG_SND_HDA_CODEC_HDMI=m
+CONFIG_SND_HDA_GENERIC=m
+CONFIG_SND_USB_AUDIO=m
+
+# Bluetooth (P1): USB HCI covers Intel/Realtek/MediaTek/Broadcom combos.
+CONFIG_BT=m
+CONFIG_BT_HCIBTUSB=m
+CONFIG_BT_RTL=m
+CONFIG_BT_MTK=m
+CONFIG_BT_BCM=m
+
+# Webcam (P1): UVC is the commodity notebook/USB camera class.
+CONFIG_MEDIA_SUPPORT=m
+CONFIG_MEDIA_CAMERA_SUPPORT=y
+CONFIG_VIDEO_DEV=m
+CONFIG_USB_VIDEO_CLASS=m
+
+# GPU basic (P1): AMD amdgpu/radeon + NVIDIA nouveau modeset modules.
+# Nouveau GSP firmware is not selected (no pinned Buildroot option);
+# newer NVIDIA may fall back to simpledrm until that is proven.
+CONFIG_DRM_AMDGPU=m
+CONFIG_DRM_RADEON=m
+CONFIG_DRM_NOUVEAU=m

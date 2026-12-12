@@ -65,9 +65,15 @@ Personal OrdaX:
 - does not become an inference provider;
 - does not import concrete platform adapters;
 - does not turn prompt/model/Profile/Memory content into authority;
-- does not bypass `ordax.intelligence-tool-grant/1`, Device Agent grants or the Action Gateway;
 - does not gain generic shell, raw-disk, release-key or physical-write authority;
-- fails closed when an expected grant or scope is missing.
+- on the owner's own machine (Native composition) runs owner-direct: the
+  owner's visible consent is the authority (`user-grant`, grantRef
+  `owner-direct`), the Action Gateway executes with a log and only
+  destructive irreversible actions keep a confirmation step — no scoped
+  `ordax.intelligence-tool-grant/1` TTL grant gates the owner;
+- outside the owner-direct path, does not bypass
+  `ordax.intelligence-tool-grant/1`, Device Agent grants or the Action
+  Gateway, and fails closed when an expected grant or scope is missing.
 
 This preserves the existing dependency direction:
 

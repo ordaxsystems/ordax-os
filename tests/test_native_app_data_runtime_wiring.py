@@ -52,9 +52,17 @@ class NativeAppDataRuntimeWiringTest(unittest.TestCase):
             'bind_runtime_mounts || fallback_with_reason '
             '"failed to bind host resources into graphical runtime"'
         )
+        # No-barriers boot: a failed identity bootstrap disables only the
+        # App Data feature (the runtime degrades the same way); it must not
+        # fall back and take the whole Surface down.
         bootstrap_offset = self.launcher.index(
-            'bootstrap_verified_app_install_identities || fallback_with_reason '
-            '"failed to bootstrap verified app install identities"'
+            'bootstrap_verified_app_install_identities || echo '
+            '"ordax-surface: aviso: identidades de apps indisponiveis; '
+            'recurso desligado" >>"$HOST_LOG"'
+        )
+        self.assertNotIn(
+            'bootstrap_verified_app_install_identities || fallback_with_reason',
+            self.launcher,
         )
         runtime_offset = self.launcher.index(PRIVATE_RUNTIME)
         self.assertLess(bind_offset, bootstrap_offset)
@@ -138,6 +146,10 @@ class NativeAppDataRuntimeWiringTest(unittest.TestCase):
         self.assertEqual(self.contract["status"], "trusted-first-party-port-injection-active")
         self.assertTrue(receipt_index["runtime_wiring_enabled"])
         self.assertEqual(
+            receipt_index["stable_binding_failure_behavior"],
+            "clear-handoff-disable-app-data-and-continue-surface-boot",
+        )
+        self.assertEqual(
             receipt_index["runtime_entrypoint"],
             "system/surface/runtime/native_app_data_runtime.py",
         )
@@ -154,6 +166,66 @@ class NativeAppDataRuntimeWiringTest(unittest.TestCase):
         self.assertFalse(self.contract["binding"]["capability_published_in_global_native_session"])
         self.assertFalse(app_surface["same_realm_third_party_isolation_claimed"])
 
+
+    def test_app_data_failure_disables_feature_but_surface_still_serves(self):
+        # No-barriers boot: verified-identity/App Data failure must not take
+        # the Surface down; only the feature is disabled, after clearing any
+        # partially published handoff. If clearing fails, startup stays fatal
+        # so stale capabilities are never exposed.
+        for clear_fails, expected in ((False, 0), (True, 3)):
+            with self.subTest(clear_fails=clear_fails):
+                server = SimpleNamespace(
+                    account_gateway=None,
+                    supported_actions=[],
+                )
+                server.activate_private_listener = unittest.mock.Mock()
+                server.serve_forever = unittest.mock.Mock()
+                server.server_close = unittest.mock.Mock()
+                args = SimpleNamespace(
+                    bind="127.0.0.1", port=8765, directory="/srv", user_root="/tmp/user",
+                    power_request="/run/power", network_session_dir="/run/net",
+                    product_mode="owner", distribution_profile="stable-mvp",
+                    component_channel_bin="/bin/channel",
+                    component_trust="/trust.json",
+                    component_slot_root="/slots",
+                    account_gateway_origin=None, telemetry_config="/t.json",
+                )
+                clear = unittest.mock.Mock(
+                    side_effect=OSError("cannot clear") if clear_fails else None
+                )
+                with (
+                    patch.object(
+                        runtime, "ensure_standard_user_directories",
+                        return_value=runtime.STANDARD_USER_DIRECTORIES,
+                    ),
+                    patch.object(
+                        runtime, "NativeAppDataHostServer", return_value=server
+                    ),
+                    patch.object(
+                        runtime, "prepare_private_app_data_authority",
+                        side_effect=runtime.NativeAppDataSessionBindingError(
+                            "index unavailable"
+                        ),
+                    ),
+                    patch.object(
+                        runtime, "clear_app_data_port_bootstrap", clear
+                    ),
+                    patch.object(
+                        runtime, "start_telemetry_heartbeat", return_value=False
+                    ),
+                ):
+                    self.assertEqual(runtime._serve_native_host(args), expected)
+                clear.assert_called_once_with(
+                    runtime.DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
+                    expected_uid=os.geteuid(),
+                )
+                if clear_fails:
+                    server.activate_private_listener.assert_not_called()
+                    server.serve_forever.assert_not_called()
+                    server.server_close.assert_called()
+                else:
+                    server.activate_private_listener.assert_called_once_with()
+                    server.serve_forever.assert_called_once()
 
 
 class NativeHostInstanceLifetimeTest(unittest.TestCase):

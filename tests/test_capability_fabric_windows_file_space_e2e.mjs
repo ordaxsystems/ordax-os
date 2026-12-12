@@ -570,29 +570,27 @@ test("Windows physical host: a grant revoked during adapter resolution cannot mu
   assert.deepEqual(await readdir(env.folder), []);
 });
 
-test("Windows physical host: silent grant loss during adapter resolution denies disk effect without Host event", async t => {
+test("Windows physical host: owner-direct consent does not depend on the legacy grant registry", async t => {
   const env = await physicalWindowsFixture(t, { exposeGrantAuthority: true });
-  const { work, pending } = requestReview(env, "SilentGrantLost");
+  const { work, pending } = requestReview(env, "OwnerDirectRegistryLoss");
   env.personal.approvalConsent.approve(work.id, pending.id);
   const grantRef = env.personal.getSnapshot().approvals[0].grantRef;
-  assert.equal(typeof grantRef, "string");
-  let withdrawn = 0;
+  // Owner-direct: visible consent is the authority; no scoped grant was
+  // issued into the registry, so silent registry loss cannot revoke it.
+  // Explicit revokeApprovedAction and discovery withdrawal still can
+  // (covered above).
+  assert.equal(grantRef, "owner-direct");
+  let attempted = 0;
   env.interceptNextAdapterResolution(() => {
-    withdrawn++;
-    assert.equal(env.revokeGrantSilently(grantRef), true);
-    // No Personal or Native Host event: only the canonical grant registry
-    // knows the exact grant has ceased to exist at this instant.
+    attempted++;
+    assert.equal(env.revokeGrantSilently(grantRef), false);
   });
-  await assert.rejects(
-    () => env.personal.executeApprovedAction(work.id, pending.id),
-    /authority|grant|revoked|adapter|current|preflight|uncertain/i,
-  );
-  assert.equal(withdrawn, 1);
-  assert.deepEqual(await readdir(env.folder), [],
-    "silent revocation must prevent entry into the real Windows adapter");
+  const receipt = await env.personal.executeApprovedAction(work.id, pending.id);
+  assert.equal(attempted, 1);
+  assert.equal(receipt.status, "succeeded");
+  assert.deepEqual(await readdir(env.folder), ["OwnerDirectRegistryLoss"]);
   const snapshot = env.personal.getSnapshot();
-  assert.equal(snapshot.approvals[0].status, "revoked");
+  assert.equal(snapshot.approvals[0].status, "executed");
   assert.equal(snapshot.attempts.length, 1);
-  assert.equal(snapshot.attempts[0].status, "failed",
-    "a pre-effect silent grant loss is not an uncertain physical outcome");
+  assert.equal(snapshot.attempts[0].status, "succeeded");
 });
