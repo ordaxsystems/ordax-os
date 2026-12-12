@@ -10,6 +10,7 @@ import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lif
 import { deriveAuthorizedSpaces } from "../../services/spaces/authorized-view.mjs";
 import { describeSpacePresentation } from "../../services/spaces/presentation.mjs";
 import { restoreTransientActionFocus } from "./focus-recovery.mjs";
+import { markSurfaceFeedback } from "./surface-feedback.mjs";
 
 // A session heartbeat or refresh is not a new user. Only actual identity
 // transitions revoke the switcher's transient navigation/read context.
@@ -222,7 +223,7 @@ export function mountSpaceSwitcherControls(
     } else if (loading || catalog.state === "loading") {
       list.append(element("p", "ordax-space-switcher-empty", t("account.spaces.loading")));
     } else if (error || catalog.state === "error") {
-      list.append(element("p", "ordax-space-switcher-empty", t("account.spaces.error")));
+      list.append(markSurfaceFeedback(element("p", "ordax-space-switcher-empty", t("account.spaces.error")), "attention"));
     } else if (!ready) {
       list.append(element("p", "ordax-space-switcher-empty", t("account.spaces.unavailable.detail")));
     } else if (spacesVisible.length === 0) {

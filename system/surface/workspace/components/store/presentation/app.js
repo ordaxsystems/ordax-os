@@ -1,5 +1,6 @@
 import { items, sections, copy, kindMeta, operationSteps } from './preview-data.js';
 import { advanceQueue, cancelRequest } from './session.js';
+import { createToastQueue } from './toast-queue.mjs';
 import { icon as meridianIcon } from './icons.mjs';
 import { initialStore, storeReducer, statusOf, activeOps } from '../../../lib/store/state.mjs';
 import { searchCatalog, evaluateModel, platformLabel } from '../../../lib/store/catalog.mjs';
@@ -36,8 +37,8 @@ const icon=(n,s=20)=>extra[n]?`<svg width="${s}" height="${s}" viewBox="0 0 24 2
 const find=id=>items.find(i=>i.id===id);
 const essential=new Set(listFirstRunDefaultAppIds());
 let state=structuredClone(initialStore);
-const ui={route:'discover',query:'',type:'all',sort:'catalog',category:'all',platform:'all',tab:'models',libraryTab:'resources',detailTab:'overview',returnTo:'discover',collection:null,modelTask:'all',updatesTab:'available',returnContext:null,scene:'ready',removed:new Set(),steps:new Map()};
-let dialogAction=null,dialogCancel=null,toastTimer=null;
+const ui={route:'discover',query:'',type:'all',sort:'catalog',category:'all',platform:'all',tab:'models',libraryTab:'resources',detailTab:'overview',returnTo:'discover',collection:null,modelTask:'all',updatesTab:'available',returnContext:null,pendingReturn:null,scene:'ready',removed:new Set(),steps:new Map()};
+let dialogAction=null,dialogCancel=null;
 function snapshotUi(focusItem=null){
  const focus=root.activeElement ?? documentObject.activeElement;
  return {route:ui.route,itemId:ui.itemId??null,query:ui.query,type:ui.type,category:ui.category,platform:ui.platform,sort:ui.sort,tab:ui.tab,modelTask:ui.modelTask,libraryTab:ui.libraryTab,updatesTab:ui.updatesTab,collection:ui.collection,returnTo:ui.returnTo,detailTab:ui.detailTab,returnContext:ui.route==='detail'?ui.returnContext:null,scroll:scrollPosition(),focusItem,focus:focus&&focus!==documentObject.body?{action:focus.dataset?.action??null,id:focus.dataset?.id??null,domId:focus.id||null,href:focus.getAttribute?.('href')??null}:null};
@@ -203,7 +204,16 @@ function render(){
   if(match&&!match.disabled)match.focus({preventScroll:true});
  }
 }
-function notify(message){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,4200);}
+const toastQueue=createToastQueue({
+ show({message,tone}){const toast=$('toast');toast.setAttribute('role',tone==='attention'?'alert':'status');toast.setAttribute('aria-live',tone==='attention'?'assertive':'polite');toast.dataset.tone=tone;$('toast-message').textContent=message;toast.hidden=false;},
+ hide(){$('toast').hidden=true;$('toast-message').textContent='';},
+});
+function notify(message,tone){toastQueue.notify(message,tone);}
+listen($('toast'),'mouseenter',()=>toastQueue.pause());
+listen($('toast'),'mouseleave',()=>toastQueue.resume());
+listen($('toast'),'focusin',()=>toastQueue.pause());
+listen($('toast'),'focusout',event=>{if(!$('toast').contains(event.relatedTarget))toastQueue.resume();});
+listen($('toast-dismiss'),'click',()=>{const hadFocus=documentObject.activeElement===$('toast-dismiss');toastQueue.dismiss();if(hadFocus&&$('toast').hidden)$('content').focus({preventScroll:true});});
 function dispatch(a){state=storeReducer(state,a);render();}
 function navigate(route,id=null){
  if(route==='detail'){
@@ -219,13 +229,13 @@ function showDialog(title,text,confirmLabel,onConfirm,content='',danger=false){
  $('confirmation').setAttribute('aria-describedby','dialog-description');$('confirmation').showModal();
 }
 function request(i,op){
- if(!i||unavailable()){notify('Esta ação precisa do catálogo disponível na demonstração.');return;}
+ if(!i||unavailable()){notify('Esta ação precisa do catálogo disponível na demonstração.','attention');return;}
  dispatch({type:'request',itemId:i.id,op,id:`preview-${crypto.randomUUID()}`});notify('Solicitação simulada criada. Acompanhe em Atualizações.');
 }
 function connect(i){
  if(!i||unavailable())return;
  if(status(i)!=='authorization-required')state=storeReducer(state,{type:'request',itemId:i.id,op:'connect',id:`preview-${crypto.randomUUID()}`});
- render();if(status(i)!=='authorization-required'){notify('Este provedor não está disponível no exemplo.');return;}
+ render();if(status(i)!=='authorization-required'){notify('Este provedor não está disponível no exemplo.','attention');return;}
  showDialog(`Revisar acesso a ${i.name}`,'Revisão demonstrativa. Nenhum login externo, token ou chave será solicitado.','Simular autorização',()=>dispatch({type:'authorize',itemId:i.id,approve:true}),permissions(i));
  dialogCancel=()=>dispatch({type:'authorize',itemId:i.id,approve:false});
 }
@@ -299,13 +309,14 @@ $('brand-symbol').className='brand-symbol';$('brand-symbol').style.setProperty('
 $('search-icon').innerHTML=icon('search',17);$('menu-toggle').innerHTML=icon('menu',20);$('material-toggle').innerHTML=icon('moon',20);
 listen($('material-toggle'),'click',()=>{const ink=materialRoot.dataset.material!=='ink';materialRoot.dataset.material=ink?'ink':'paper';$('material-toggle').innerHTML=icon(ink?'sun':'moon',20);$('material-toggle').setAttribute('aria-label',ink?'Usar material Argila':'Usar material Grafite');});
 listen($('menu-toggle'),'click',()=>{const open=$('sidebar').classList.toggle('is-open');$('menu-toggle').setAttribute('aria-expanded',String(open));});
+listen(root,'focusin',e=>{const sidebar=$('sidebar');if(!sidebar.classList.contains('is-open'))return;if(sidebar.contains(e.target)||$('menu-toggle').contains(e.target))return;sidebar.classList.remove('is-open');$('menu-toggle').setAttribute('aria-expanded','false');});
 listen($('search'),'input',e=>{ui.query=e.target.value;ui.type='all';render();});
 listen($('scene'),'change',e=>{ui.scene=e.target.value;render();});
 listen($('reset'),'click',()=>showDialog('Reiniciar esta prévia?','Favoritos, histórico e operações simuladas voltarão ao estado inicial.','Reiniciar exemplo',()=>{state=structuredClone(initialStore);ui.removed.clear();ui.steps.clear();ui.scene='ready';$('scene').value='ready';navigate('discover');render();notify('Dados demonstrativos reiniciados.');}));
 listen(root.querySelector('.skip'),'click',e=>{e.preventDefault();$('content').focus();});
 listen(root,'click',e=>{const t=e.target.closest('[data-action]');if(t&&!t.disabled)handleAction(t.dataset.action,t.dataset.id);});
 listen(root,'change',e=>{if(e.target.id==='sort'){ui.sort=e.target.value;render();}if(e.target.id==='category'){ui.category=e.target.value;render();}if(e.target.id==='type'){ui.type=e.target.value;render();}if(e.target.id==='model-task'){ui.modelTask=e.target.value;render();}});
-listen(root,'keydown',e=>{if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!['INPUT','TEXTAREA','SELECT'].includes((root.activeElement ?? documentObject.activeElement)?.tagName)&&!$('confirmation').open){e.preventDefault();$('search').focus();}if(e.key==='Escape'){$('sidebar').classList.remove('is-open');$('menu-toggle').setAttribute('aria-expanded','false');}});
+listen(root,'keydown',e=>{if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!['INPUT','TEXTAREA','SELECT'].includes((root.activeElement ?? documentObject.activeElement)?.tagName)&&!$('confirmation').open){e.preventDefault();$('search').focus();}if(e.key==='Escape'&&!$('confirmation').open&&$('sidebar').classList.contains('is-open')){const focusInside=$('sidebar').contains(root.activeElement??documentObject.activeElement);$('sidebar').classList.remove('is-open');$('menu-toggle').setAttribute('aria-expanded','false');if(focusInside)$('menu-toggle').focus({preventScroll:true});}});
 listen($('confirmation'),'cancel',()=>{const cb=dialogCancel;dialogAction=null;dialogCancel=null;cb?.();});
 if(!embedded)listen(viewWindow,'hashchange',()=>readHash());
 // Serial demonstration queue. All transitions use the existing session-only reducer.
@@ -318,15 +329,19 @@ function advancePreviewQueue(){
  if(result){
   if(result.state==='succeeded'&&result.op==='remove')ui.removed.add(result.itemId);
   if(result.state==='succeeded'&&result.op==='install')ui.removed.delete(result.itemId);
-  notify(result.state==='failed'?'Falha simulada. A versão anterior foi mantida.':'Operação concluída na demonstração.');
+  notify(result.state==='failed'?'Falha simulada. A versão anterior foi mantida.':'Operação concluída na demonstração.',result.state==='failed'?'attention':'information');
  }
  render();
 }
 
 let timer=null;
-function startQueue(){if(timer===null)timer=window.setInterval(advancePreviewQueue,1100);}
-listen(viewWindow,'pagehide',()=>{clearInterval(timer);timer=null;clearTimeout(toastTimer);});
-listen(viewWindow,'pageshow',()=>{startQueue();if(!$('toast').hidden){clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4200);}});
+function startQueue(){if(timer===null&&documentObject.visibilityState!=='hidden')timer=window.setInterval(advancePreviewQueue,1100);}
+function stopQueue(){clearInterval(timer);timer=null;}
+listen(viewWindow,'pagehide',()=>{clearInterval(timer);timer=null;toastQueue.pause();});
+listen(viewWindow,'pageshow',()=>{startQueue();toastQueue.resume();});
+// The demonstration queue must not advance unseen while hidden; returning
+// resumes it from the same step, without replaying missed ticks.
+listen(documentObject,'visibilitychange',()=>{if(documentObject.visibilityState==='hidden')stopQueue();else startQueue();});
 listen(root,'click',event=>{const link=event.target.closest('a[href^="#"]');if(link&&!event.defaultPrevented){event.preventDefault();setHash(link.getAttribute('href'));}});
 materialRoot.dataset.material=material;
 if(embedded){
@@ -342,6 +357,6 @@ startQueue();
 readHash();
 return {
  setMaterial(value){materialRoot.dataset.material=value;},
- destroy(){listeners.abort();clearInterval(timer);clearTimeout(toastTimer);$('confirmation').close();if(embedded)root.replaceChildren();},
+ destroy(){listeners.abort();clearInterval(timer);toastQueue.destroy();$('confirmation').close();if(embedded)root.replaceChildren();},
 };
 }

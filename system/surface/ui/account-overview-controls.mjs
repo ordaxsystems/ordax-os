@@ -4,6 +4,7 @@ import { withIdentityActionTimeout } from "./identity-action-timeout.mjs";
 import { assertAppActivationPort } from "../../contracts/app-activation.mjs";
 import { deriveAuthorizedSpaces } from "../../services/spaces/authorized-view.mjs";
 import { readRememberedLoginEmail } from "../../services/account/remembered-login-email.mjs";
+import { normalizeDisplayName } from "../../services/surface/name-normalization.mjs";
 import { HOSTED_ACCOUNT_SIGNUP_URL, isHostedSignupEnabled, requestNativeHostedSignup } from "../../services/account/hosted-signup.mjs";
 import { describeSpacePresentation } from "../../services/spaces/presentation.mjs";
 import { SPACE_TYPE_CATALOG, getSpaceType } from "../../services/spaces/type-catalog.mjs";
@@ -230,6 +231,7 @@ export function mountAccountOverviewControls(
     ? validateProjectBindingReviewSnapshot(projectBindingPort.getSnapshot())
     : null;
   let projectBindingMessage = "";
+  let projectBindingMessageTone = "information";
   let pendingProjectBinding = null;
   let projectBindingOrdinal = 0;
   let pendingAction = null;
@@ -253,6 +255,7 @@ export function mountAccountOverviewControls(
   let createUnconfirmed = false;
   let createOrdinal = 0;
   let memoryConflictMessage = "";
+  let memoryConflictMessageTone = "information";
   let pendingMemoryConflict = null;
   let memoryConflictOrdinal = 0;
   let credentialEmailDraft = readRememberedLoginEmail(documentObject.defaultView);
@@ -752,6 +755,9 @@ export function mountAccountOverviewControls(
     if (spaceCreatePort && CREATABLE_SPACE_TYPES.length > 0
         && (spacesSnapshot.state === "ready" || createUnconfirmed)) {
       const form = node(documentObject, "form", "ordax-account-section ordax-account-space-create-form");
+      // Custom localized feedback owns validation; the host bubble
+      // (host locale, no live region) must never be the message.
+      form.noValidate = true;
       form.dataset.accountSpaceCreate = "";
       form.dataset.accountSpaceRecovery = String(createUnconfirmed);
       form.append(
@@ -786,7 +792,7 @@ export function mountAccountOverviewControls(
       submit.type = "submit";
       // Pending catalog reads cannot be raced by a second recovery attempt.
       submit.disabled = createPending || spacesSnapshot.state === "loading"
-        || createNameDraft.trim().length === 0;
+        || normalizeDisplayName(createNameDraft).length === 0;
       if (createUnconfirmed) {
         submit.setAttribute("aria-label", t("account.spaces.create.retryUnconfirmed"));
       }
@@ -808,7 +814,7 @@ export function mountAccountOverviewControls(
       return;
     }
     if (spacesSnapshot.state === "error") {
-      section.append(node(documentObject, "p", "ordax-account-message", t("account.spaces.error")));
+      section.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", t("account.spaces.error")), "attention"));
       view.append(section);
       return;
     }
@@ -928,7 +934,7 @@ export function mountAccountOverviewControls(
     actions.append(refresh);
     section.append(actions);
     if (projectBindingMessage) {
-      section.append(node(documentObject, "p", "ordax-account-message", projectBindingMessage));
+      section.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", projectBindingMessage), projectBindingMessageTone));
     }
     if (projectBindingSnapshot.state !== "ready") {
       const key = projectBindingSnapshot.state === "loading"
@@ -936,7 +942,8 @@ export function mountAccountOverviewControls(
         : projectBindingSnapshot.state === "error"
           ? "account.projects.mcp.error"
           : "account.projects.mcp.unavailable";
-      section.append(node(documentObject, "p", "ordax-account-message", t(key)));
+      section.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-message", t(key)),
+        projectBindingSnapshot.state === "error" ? "attention" : "information"));
       view.append(section);
       return;
     }
@@ -1218,7 +1225,7 @@ export function mountAccountOverviewControls(
         node(documentObject, "p", "ordax-account-subtitle", t("account.memory.conflicts.description")),
       );
       if (memoryConflictMessage) {
-        conflicts.append(node(documentObject, "p", "ordax-account-subtitle", memoryConflictMessage));
+        conflicts.append(markSurfaceFeedback(node(documentObject, "p", "ordax-account-subtitle", memoryConflictMessage), memoryConflictMessageTone));
       }
       const grid = node(documentObject, "div", "ordax-account-grid");
       for (const conflict of conflictSnapshot.conflicts) {
@@ -1647,7 +1654,7 @@ export function mountAccountOverviewControls(
       createReceipt = null;
       createMessage = "";
       const submit = root.querySelector("[data-account-space-create] button[type=submit]");
-      if (submit) submit.disabled = createNameDraft.trim().length === 0;
+      if (submit) submit.disabled = normalizeDisplayName(createNameDraft).length === 0;
     } else if (input.matches("[data-account-credential-email]")) {
       credentialEmailDraft = input.value;
     } else if (input.matches("[data-account-credential-password]")) {
@@ -1686,7 +1693,7 @@ export function mountAccountOverviewControls(
         || spacesSnapshot?.state === "loading"
         || (spacesSnapshot?.state !== "ready" && !createUnconfirmed)) return;
     const selectedType = CREATABLE_SPACE_TYPES.find(type => type.key === createTypeDraft);
-    const name = createNameDraft.trim();
+    const name = normalizeDisplayName(createNameDraft);
     if (!selectedType || name.length === 0 || name.length > 120) return;
     const crypto = desktopWindow?.crypto;
     if (!createIdempotencyKey) {
@@ -1815,12 +1822,12 @@ export function mountAccountOverviewControls(
       void projectBindingPort.link(localProjectId, cloudProjectId)
         .then(() => {
           if (isCurrentBinding()) {
-            projectBindingMessage = t("account.projects.mcp.linkedPending");
+            projectBindingMessage = t("account.projects.mcp.linkedPending"); projectBindingMessageTone = "information";
           }
         })
         .catch(() => {
           if (isCurrentBinding()) {
-            projectBindingMessage = t("account.projects.mcp.failed");
+            projectBindingMessage = t("account.projects.mcp.failed"); projectBindingMessageTone = "attention";
           }
         })
         .finally(() => {
@@ -1858,10 +1865,11 @@ export function mountAccountOverviewControls(
           memoryConflictMessage = decision === "preserve-local-intent"
             ? t("account.memory.conflicts.preserved")
             : t("account.memory.conflicts.remoteAccepted");
+          memoryConflictMessageTone = "information";
         })
         .catch(() => {
           if (isCurrentConflict()) {
-            memoryConflictMessage = t("account.memory.conflicts.failed");
+            memoryConflictMessage = t("account.memory.conflicts.failed"); memoryConflictMessageTone = "attention";
           }
         })
         .finally(() => {

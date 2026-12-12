@@ -121,6 +121,10 @@ export function mountLocalSessionLock(
     const copy = documentObject.createElement("p");
     copy.textContent = t("localSession.lock.description");
     const form = documentObject.createElement("form");
+    // The Surface owns validation feedback: native required/minLength
+    // would block submit with the host bubble (host locale, no live
+    // region) and the localized message below would never run.
+    form.noValidate = true;
     form.className = "ordax-local-session-lock-form";
     form.dataset.localSessionUnlockForm = "";
     const label = documentObject.createElement("label");
@@ -179,8 +183,11 @@ export function mountLocalSessionLock(
 
   const onSubmit = (event) => {
     const form = event.target.closest?.("[data-local-session-unlock-form]");
-    if (!form || !overlay?.contains(form) || pending) return;
+    if (!form || !overlay?.contains(form)) return;
+    // Own the submit before any guard: a submit during pending must
+    // never fall through to native navigation away from the lock.
     event.preventDefault();
+    if (pending) return;
     const input = form.querySelector("[data-local-session-secret]");
     if (!(input instanceof HTMLInputElement)) return;
     let secret = input.value;

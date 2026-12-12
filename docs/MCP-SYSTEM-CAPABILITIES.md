@@ -1,6 +1,6 @@
 # MCP e capacidades compartilhadas do OrdaX OS
 
-Status: **fronteira de arquitetura + preflight compartilhado implementado; OrdaX MCP é a única superfície MCP externa para ChatGPT; despacho geral de apps NÃO ativado**.
+Status: **fronteira de arquitetura + preflight compartilhado implementado; OrdaX MCP (Platform) é a única superfície MCP externa de produto para ChatGPT; despacho geral de apps NÃO ativado. Separado disso existe o stick MCP owner-direct do dono (seção própria abaixo), que não é superfície de produto.**
 
 ## Decisão de ownership
 
@@ -45,6 +45,25 @@ O Forge continua sendo um aplicativo do owner `ordax-apps`: conserva seu catálo
 O endpoint MCP público histórico `https://forge-mcp.ordax.com.br/mcp` e os caminhos OAuth discovery estão aposentados (`410`); o único servidor MCP do ChatGPT é `https://mcp.ordax.com.br/mcp`. Até a atualização física do cliente Forge estar comprovada, o hostname antigo mantém somente uma ponte temporária para as rotas nativas autenticadas `/v1/forge/instance/*`, roteadas ao mesmo gateway canônico; quaisquer outros caminhos respondem `410`. Remover essa compatibilidade em mudança separada após presença e receipts comprovados pela rota canônica. Não apagar instâncias, projetos, Tasks, SQLite, auditoria ou receipts.
 
 Essa integração é específica do Forge e **não** ativa um broker genérico para execução de qualquer aplicativo. Os gates de identidade de pacote, Space, capability, permissão local, grant remoto e receipt continuam obrigatórios para cada capacidade nativa.
+
+## Stick MCP (owner-direct) — ferramenta do dono, não produto
+
+Além do Product MCP da Platform acima, o pendrive Owner Development roda um
+agente MCP próprio do dono: `system/services/mcp-agent/agent.py` (README do
+serviço é a referência operacional completa). São **23 ferramentas**,
+incluindo `terminal_exec`, `host_exec`, `commit_and_push` e `crash_bundle`,
+expostas por dois transportes com a mesma chave semeada na imagem (zero
+digitação): relay HTTPS `tools/mcp-relay/worker.mjs` (Cloudflare Worker,
+long-poll) e LAN direta na porta **17641** com Bearer da mesma chave
+(`ordax.local:17641` via mDNS).
+
+Por desenho owner-direct, esse caminho **não** passa por grant, entitlement,
+policy review ou quota da Platform: a chave do dono é a autoridade, igual ao
+terminal local. Isso não enfraquece o Product MCP: são fronteiras distintas —
+produto/usuário final usa Platform + grants; o stick do dono é ferramenta
+pessoal dele. Auditoria de segurança deve tratar o stick MCP como terminal
+remoto do dono: quem tem a chave tem a máquina; sem chave semeada, nada
+escuta (nem relay, nem LAN). Segredo nunca é versionado nem impresso.
 
 ## Responsabilidades
 

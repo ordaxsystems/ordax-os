@@ -10,11 +10,14 @@
   `vulkan-loader` + `vulkan-tools` (`vulkaninfo` para provar no device),
   SDL2 Wayland e `libevdev` para jogo nativo. NVIDIA Vulkan (NVK) não tem
   símbolo no Buildroot 2026.08 pinado — NVIDIA segue OpenGL/nouveau.
-- **Captura gameplay**: screenshot pelo `grim` (MCP/UI) e encode pelo
-  GStreamer já presente (`pipewire` + plugins wayland/VA/VPX/Matroska).
-  Não há `wf-recorder`/`obs`/`xdg-desktop-portal` no Buildroot pinado;
-  gravação de tela contínua é caminho futuro (vendorizar wf-recorder na
-  mesma receita do grim), não promessa atual.
+- **Captura gameplay**: screenshot pelo `grim` (MCP/UI) e gravação de tela
+  contínua pelo `wf-recorder` **vendorizado** 0.6.0
+  (`bootstrap/surface-runtime/external/package/ordax-wf-recorder/`,
+  `BR2_PACKAGE_ORDAX_WF_RECORDER=y`, binário em required paths; uso em
+  `owner_media_share.py`), além do encode GStreamer já presente
+  (`pipewire` + plugins wayland/VA/VPX/Matroska). `obs`/`xdg-desktop-portal`
+  não existem no Buildroot pinado e não são prometidos. Prova física da
+  gravação continua pendente de hardware.
 
 ## Steam / Wine / Proton — caminho honesto
 
@@ -25,8 +28,8 @@ assados na imagem** e nenhum símbolo inventado finge isso:
 - O Wine do Buildroot pinado só builda para alvo **i386**
   (`depends on BR2_i386`) — inutilizável neste runtime.
 - O candidato canônico é o Wine 11.0 WoW64 pinado em
-  `bootstrap/windows-compat-runtime/` — **fonte pinada, ainda não
-  buildado nem ativável** (ver `docs/WINDOWS-COMPAT-RUNTIME.md`).
+  `bootstrap/windows-compat-runtime/` (existe na árvore: `source.json` +
+  probe) — **fonte pinada, ainda não buildado nem ativável** (ver `docs/WINDOWS-COMPAT-RUNTIME.md`).
 - Caminho do dono hoje: instalar o runtime de jogo como **app local**
   (checkout/caminho/URL `.zip`/`.tar.gz`, `verified:false`, em
   `state/`) pela loja owner — nada bloqueia, mas glibc/32-bit precisa

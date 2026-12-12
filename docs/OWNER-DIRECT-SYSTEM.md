@@ -28,6 +28,21 @@ nomeada, nunca sucesso fingido.
 | `POST /__ordax/native/owner-notes` | `{action: create-note\|update-note\|delete-note\|create-task\|update-task\|delete-task\|export\|list, ...}`. Tarefa tem `done`/`due` (data ou datetime ISO); export grava Markdown em `state/ordax/exports/notas-tarefas-*.md` 0600 e devolve caminho+conteúdo. Dados em `state/ordax/notes-tasks.json` 0600 (escrita atômica; entra no backup do dono; arquivo corrompido → `notes-store-corrupt`, nunca apagado). UI na janela Sistema, ao lado do terminal. |
 | `POST /__ordax/native/owner-apps` | Apps do dono local-first (abas na janela Sistema): `mail.*` (rascunho/envio/import `.eml`; sem SMTP em `state/ordax/apps-data/mail-config.json` o envio fica na caixa de saída local e diz isso), `chat.*` (conversas/mensagens locais, sem protocolo de rede alegado), `media.list`/`playlist.*`, `photos.list`/`photos.saveEdited` (editor canvas girar/espelhar/P&B), `docs.*` (CRUD + export txt/md/html). Dados em `state/ordax/apps-data/` 0600; mídia/fotos varrem `state/ordax/media` e `state/media`. |
 | `GET /__ordax/native/owner-apps-file?path=` | Serve arquivo de mídia/foto só dentro das raízes de mídia (loopback), para `<audio>/<video>/<img>`. |
+| `GET /__ordax/native/bluetooth` / `POST /__ordax/native/bluetooth` | GET lista/status; POST `{action: scan\|pair\|trust\|connect\|disconnect\|remove\|untrust, address?}` via bluetoothctl bounded, MAC validado, indisponível nomeado, nunca auto-aceita desconhecido. |
+| `GET /__ordax/native/captive-portal` | Probe 204: `online\|captive\|offline` + URL de login quando captive. |
+| `GET /__ordax/native/display-outputs` / `GET /__ordax/native/audio-outputs` | Saídas de vídeo/áudio detectadas (layout extend/mirror e rollback na UI; guarda última tela). |
+| `GET /__ordax/native/owner-devices` | Bateria ponderada por capacidade (saúde/ciclos/voltagem/temperatura/minutos, flags low/critical, AC), fail-soft. |
+| `POST /__ordax/native/owner-printer` | `{action: status\|print-text, ...}` CUPS `lpstat`/`lp` via stdin bounded, nome validado, erro honesto. |
+| `GET /__ordax/native/owner-disk` / `POST /__ordax/native/owner-disk` | Uso por área (cache/dado/sistema) e limpeza allowlist de caches com recibo, dry-run, symlink nunca segue dado. |
+| `POST /__ordax/native/owner-installer-plan` | Plano somente leitura de instalação em disco descartável; recusa boot/removível/pequeno, frase `INSTALAR /dev/<disco>`. Executor destrutivo não tem endpoint (CLI local, ver `ARM64-AND-DISK-INSTALLER.md`). |
+| `GET/POST /__ordax/native/owner-dns` | DNS custom com backup do DHCP e restore exato; marcador para o resolver_sync não sobrescrever. |
+| `GET/POST /__ordax/native/owner-local-accounts` | Contas locais multiusuário; principal protegido, PIN scrypt em state 0600, criar exige PIN do principal, trocar exige PIN do destino. |
+| `GET/POST /__ordax/native/owner-notifications` | Notificações persistentes bounded (64), concorrência segura. |
+| `POST /__ordax/native/devtools` | Git UI/editor/containers/VM/SSH/sync do dono (seção Devtools abaixo). |
+| `POST /__ordax/native/routines` | Rotinas do dono `list\|upsert\|delete\|run-due` (seção Rotinas abaixo). |
+| `POST /__ordax/native/voice` | Status/speak/transcribe local (ver `OWNER-VOICE-AI.md`). |
+| `POST /__ordax/native/voice-conversation` | Conversa por voz transcribe→LLM→speak (seção Conversa por voz abaixo). |
+| `GET/POST /__ordax/native/local-ai/*` | Bridge same-origin para o llama-server local-ai (loopback 17865, chave efêmera); não confundir com `ORDAX_LLAMA_URL` da conversa por voz. |
 
 ## Módulos
 
@@ -150,3 +165,83 @@ em wav base64; sem TTS, a UI lê a resposta com `speechSynthesis` pt-BR.
 Cada etapa falha nomeada (`whisper-unavailable`, `llama-unavailable`,
 `tts-unavailable`); áudio não sai do aparelho. Módulo:
 `system/surface/runtime/voice_conversation.py`.
+
+## Inventário completo de rotas do host (loopback)
+
+Gerado dos constantes `*_PATH` de `native_host_server.py` (74 rotas + prefixo local-ai); método e payload de cada rota estão no handler correspondente. Rotas owner-direct estão detalhadas na tabela acima; as demais são superfície interna da Surface (sessão, arquivos, rede, update, loja, diagnóstico).
+
+- `/__ordax/native/audio-outputs`
+- `/__ordax/native/bluetooth`
+- `/__ordax/native/calendar-contacts`
+- `/__ordax/native/captive-portal`
+- `/__ordax/native/client-diagnostic`
+- `/__ordax/native/clipboard`
+- `/__ordax/native/component-runtime`
+- `/__ordax/native/component-state`
+- `/__ordax/native/device-profile`
+- `/__ordax/native/devtools`
+- `/__ordax/native/diagnostic-journal`
+- `/__ordax/native/display-outputs`
+- `/__ordax/native/document-preview`
+- `/__ordax/native/file-content`
+- `/__ordax/native/file-export`
+- `/__ordax/native/file-import`
+- `/__ordax/native/files`
+- `/__ordax/native/first-run`
+- `/__ordax/native/first-run-cursor`
+- `/__ordax/native/hardware-inventory`
+- `/__ordax/native/health`
+- `/__ordax/native/image-preview`
+- `/__ordax/native/intelligence-memory`
+- `/__ordax/native/keyboard-layout`
+- `/__ordax/native/keyboard-layout/apply`
+- `/__ordax/native/local-session`
+- `/__ordax/native/media-preview`
+- `/__ordax/native/metrics`
+- `/__ordax/native/network-management`
+- `/__ordax/native/network-status`
+- `/__ordax/native/owner-apps`
+- `/__ordax/native/owner-apps-file`
+- `/__ordax/native/owner-backup`
+- `/__ordax/native/owner-devices`
+- `/__ordax/native/owner-disk`
+- `/__ordax/native/owner-dns`
+- `/__ordax/native/owner-installer-plan`
+- `/__ordax/native/owner-local-accounts`
+- `/__ordax/native/owner-media`
+- `/__ordax/native/owner-notes`
+- `/__ordax/native/owner-notifications`
+- `/__ordax/native/owner-printer`
+- `/__ordax/native/owner-wireguard`
+- `/__ordax/native/power`
+- `/__ordax/native/power-capabilities`
+- `/__ordax/native/power-status`
+- `/__ordax/native/preferences`
+- `/__ordax/native/product-connector`
+- `/__ordax/native/profile-activation-command`
+- `/__ordax/native/profile-activation-state`
+- `/__ordax/native/profile-component-inventory`
+- `/__ordax/native/profile-content-context`
+- `/__ordax/native/profile-content-context-capability`
+- `/__ordax/native/project-state`
+- `/__ordax/native/recovery-status`
+- `/__ordax/native/routines`
+- `/__ordax/native/secure-boot`
+- `/__ordax/native/session`
+- `/__ordax/native/space-selection`
+- `/__ordax/native/store-catalog`
+- `/__ordax/native/store-lifecycle`
+- `/__ordax/native/store-local-apps`
+- `/__ordax/native/store-local-install`
+- `/__ordax/native/store-local-uninstall`
+- `/__ordax/native/surface-heartbeat`
+- `/__ordax/native/sync-checkpoint`
+- `/__ordax/native/sync-state`
+- `/__ordax/native/terminal`
+- `/__ordax/native/trash`
+- `/__ordax/native/update`
+- `/__ordax/native/update-check`
+- `/__ordax/native/update-history`
+- `/__ordax/native/voice`
+- `/__ordax/native/voice-conversation`
+- `/__ordax/native/local-ai/*` (prefixo, bridge local-ai)

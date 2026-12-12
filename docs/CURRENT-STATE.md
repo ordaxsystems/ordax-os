@@ -28,7 +28,7 @@
 
 - Não restaurar bootstrap/dev-base/build.py nem bootstrap/stable-base/build.py: foram retirados da main. Não recolocar Alpine/APK ou provisionamento gráfico dinâmico como solução de boot.
 - Um único Update Engine e política de integridade, ativação e rollback. Desktop e OS Native preservam seus adapters; o Supervisor é o único owner de atualização, sem outro updater.
-- O Pull no ambiente Native usa recuperação transacional. Não existe instalação Native em disco nem gravador de mídia ativo após ADR-032; árvores aposentadas são preservadas para diagnóstico, **não** reativadas.
+- O Pull no ambiente Native usa recuperação transacional. Stable/canonical segue sem imagem assinada nem gravador de mídia após ADR-032; separado disso, a imagem Owner Development gravável (`docs/USB-DEV-IMAGE.md`) e o executor owner em disco descartável (`docs/ARM64-AND-DISK-INSTALLER.md`, autorização destrutiva explícita) existem como ferramenta do dono. Árvores aposentadas são preservadas para diagnóstico, **não** reativadas.
 - O initramfs já contém verificação e crescimento ext4. Não duplicar o serviço ou supor que editar a GPT aumenta automaticamente o filesystem.
 - Conta, Ajustes, Sistema e Loja são funções proprietárias da composição Surface, não apps removíveis duplicados. Apps externos têm owners próprios.
 - Runtime MCP executa ações autorizadas; sessão, clientes OAuth, grants e vínculo são responsabilidades da Platform. Discovery ou heartbeat não substituem readiness.
@@ -44,6 +44,6 @@
 
 ## Regras de comprovação antes de declarar conclusão
 
-O Pull bem-sucedido no Desktop não homologa o ambiente Native do notebook. Wi-Fi não prova HTTPS ou Git. Capturar fase do Pull, erro, espaço, checkout, ativação e recibo do Supervisor no próprio notebook. O seed RAW é apenas bootstrap; não há imagem completa nem writer USB OrdaX disponível após ADR-032. Nenhum deles deve ser chamado de USB instalado.
+O Pull bem-sucedido no Desktop não homologa o ambiente Native do notebook. Wi-Fi não prova HTTPS ou Git. Capturar fase do Pull, erro, espaço, checkout, ativação e recibo do Supervisor no próprio notebook. O seed RAW canonical é apenas bootstrap e não há imagem Stable assinada nem writer USB OrdaX de distribuição após ADR-032; a imagem Owner Development gravável por Rufus DD é canal separado do dono e não deve ser chamada de release/instalação Stable.
 
 Referências operacionais: docs/DEVELOPMENT-WORKFLOW.md, código e testes no SHA inspecionado, manifestos publicados e recibos físicos. **Não acrescentar cronologias ou instruções oriundas de snapshots antigos neste índice.**

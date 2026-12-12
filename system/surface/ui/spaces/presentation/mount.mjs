@@ -1,6 +1,7 @@
 // Localized shared presentation. No account, device or backend authority.
 import {translateSurfaceMessage} from '../../../../services/i18n/surface.mjs';
 import { createSpacesView } from './view.mjs';
+import { normalizeDisplayName } from '../../../../services/surface/name-normalization.mjs';
 import { createSpaceExamples } from './examples.mjs';
 import { esc, button } from '../../meridian/primitives.mjs';
 
@@ -89,7 +90,7 @@ function mountSpacesPresentation(root, { onNavigate = () => { } } = {}) {
         field.setSelectionRange(position, position); }
     function confirm(event) { if (!event.target.closest('[data-example-create]'))
         return; const form = dialog.querySelector('form'); if (!form.reportValidity())
-        return; const name = form.elements.namedItem('spaceName').value.trim(); if (!name)
+        return; const name = normalizeDisplayName(form.elements.namedItem('spaceName').value); if (!name)
         return; dialog.querySelector('.md-space-example-note').textContent = `${name}${m("meridian.text.0847")}`; }
     function cancel() { returnFocus?.focus(); }
     function imageError(event) { if (event.target.matches?.('.md-spaces-hero-cover')) event.target.remove(); }

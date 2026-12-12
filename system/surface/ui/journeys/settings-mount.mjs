@@ -67,8 +67,10 @@ function mountSettingsJourneys(host, { onAccount } = {}) {
             states.set(key, newStoryboard(storyboards[kind], entity));
         const state = states.get(key);
         seed(storyboards[kind], state);
-        if (kind === 'settings' && !state.beforeEdit)
+        if (kind === 'settings' && !state.beforeEdit) {
             state.beforeEdit = { ...state.fields };
+            state.lastApplied = { ...state.fields };
+        }
         if (!dialog?.open)
             returnFocus = doc.activeElement;
         ensureDialog();
@@ -112,8 +114,21 @@ function mountSettingsJourneys(host, { onAccount } = {}) {
             next = moveStoryboard(definition, state, action === 'story-next' ? frame.next : action.slice(11));
         if (next === state)
             return;
-        if (kind === 'settings' && next.step === 'undo')
+        if (kind === 'settings' && next.step === 'undo') {
             next.fields = { ...next.fields, ...state.beforeEdit };
+            next.lastApplied = { ...state.beforeEdit };
+        }
+        if (kind === 'settings' && next.step === 'complete' && state.step !== 'complete') {
+            // Undo restores the configuration applied before this cycle, not
+            // the one from when the topic was first opened: a kept change
+            // followed by back -> re-edit -> complete must undo to the kept
+            // values, and an unapplied detour through pending must not
+            // become the restore point.
+            const applied = Object.fromEntries(Object.entries(next.fields)
+                .filter(([field]) => !field.startsWith('confirm:')));
+            next.beforeEdit = { ...(state.lastApplied ?? state.beforeEdit) };
+            next.lastApplied = applied;
+        }
         states.set(key, next);
         paint();
     }

@@ -58,6 +58,7 @@ INTERNET_BROWSER_SHORTCUTS = APPS / "internet" / "ui" / "browser-shortcuts.mjs"
 SYSTEM_OVERVIEW_CONTROLS = SURFACE / "system-overview-controls.mjs"
 ACCOUNT_OVERVIEW_CONTROLS = SURFACE / "account-overview-controls.mjs"
 SETTINGS_OVERVIEW_CONTROLS = SURFACE / "settings-overview-controls.mjs"
+SETTINGS_SECTIONS_OWNER = ROOT / "system" / "services" / "surface" / "settings-sections.mjs"
 SETTINGS_I18N = ROOT / "system" / "services" / "i18n" / "catalog" / "settings.mjs"
 SYSTEM_TRAY_QUICK_PANELS = SURFACE / "system-tray-quick-panels.mjs"
 NETWORK_QUICK_PANEL = SURFACE / "network-quick-panel.mjs"
@@ -86,7 +87,8 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("timeFormatter.format(now)", section)
         self.assertIn("dateFormatter.format(now)", section)
         self.assertIn("preferencePort?.subscribe(render)", section)
-        self.assertIn("clock.clearInterval(timer)", section)
+        self.assertIn("createVisibilityPoll({", section)
+        self.assertIn("poll.destroy()", section)
 
     def test_native_browser_smoke_loads_central_home_styles(self):
         # The Central home concept ships its layout in central.css, loaded
@@ -367,6 +369,7 @@ class SurfaceUiContractTests(unittest.TestCase):
     def test_settings_uses_live_preference_runtime_and_shared_overview(self):
         settings = APP_OWNERS["settings"].read_text(encoding="utf-8")
         overview = SETTINGS_OVERVIEW_CONTROLS.read_text(encoding="utf-8")
+        sections_owner = SETTINGS_SECTIONS_OWNER.read_text(encoding="utf-8")
         settings_i18n = SETTINGS_I18N.read_text(encoding="utf-8")
         appearance = APPEARANCE.read_text(encoding="utf-8")
         accessibility = ACCESSIBILITY.read_text(encoding="utf-8")
@@ -385,9 +388,9 @@ class SurfaceUiContractTests(unittest.TestCase):
         self.assertIn("listPreferenceDefinitions", overview)
         self.assertIn('t("settings.eyebrow")', overview)
         self.assertIn('"settings.eyebrow": "Ajustes"', settings_i18n)
-        self.assertIn('id: "appearance"', overview)
-        self.assertIn('id: "accessibility"', overview)
-        self.assertIn('id: "network"', overview)
+        self.assertIn('id: "appearance"', sections_owner)
+        self.assertIn('id: "accessibility"', sections_owner)
+        self.assertIn('id: "network"', sections_owner)
         self.assertIn("definition.sectionId !== sectionId", overview)
         self.assertIn("validSettingsSection", overview)
         self.assertIn("ordax-settings-navigation", css)
@@ -682,6 +685,13 @@ class SurfaceUiContractTests(unittest.TestCase):
                 ):
                     self.assertIn(destination, text)
                     text = text.replace(destination, "")
+            if path == SURFACE / "browser-vault-controls.mjs":
+                # Placeholder hint for the origin field, never fetched or
+                # loaded as an asset. Only this exact literal is allowed;
+                # any other remote URL in the file still fails below.
+                placeholder = '"browserVault.origin": "Site (https://exemplo.com)"'
+                self.assertIn(placeholder, text)
+                text = text.replace(placeholder, "")
             self.assertNotIn("http://", text, path)
             self.assertNotIn("https://", text, path)
             self.assertNotIn("cdn.", text.lower(), path)

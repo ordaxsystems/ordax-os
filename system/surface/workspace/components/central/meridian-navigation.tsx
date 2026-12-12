@@ -14,6 +14,8 @@ import { useWebAccount } from './account-context';
 import { useWebPreferences } from './preferences-context';
 import { HOME_SHORTCUTS_PREFERENCE_ID, readFavoriteShortcutIds } from '../../../../services/preferences/home-shortcuts.mjs';
 import { moveDockFocus, scrollDockFromWheel } from '../../../../services/surface/dock-navigation.mjs';
+import { bestSearchMatchIndex } from '../../../../services/surface/search-ranking.mjs';
+import { shouldSubmitTextInputOnEnter } from '../../../ui/keyboard-submit.mjs';
 import type { DesktopAction, DesktopState } from './desktop-state';
 import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
 
@@ -64,11 +66,38 @@ export function WorkspaceNavigation({state,dispatch,view,onToggleView,onCentral,
   const activeWindow=state.windows.find(window=>window.title===state.active&&!window.minimized);
   const active=activeWindow ? getWindowTitle(activeWindow.title) : undefined;
   const railDestinations=navigation.filter(item=>item.rail&&item.name!=='Início');
-  const menuItems=[...navigation,{name:'Atividades',icon:Clock3},{name:'Continuidade',icon:Clock3},{name:'Minha conta',icon:ShieldCheck},{name:'Notificações',icon:Bell}].filter(item=>item.name!=='Início'&&matchesNavigationQuery(item,search));
+  // Favorite destinations the rail/home already open (Editor 3D, Terminal)
+  // belong in the command menu too, deduped against the navigation names.
+  const menuItems=[...navigation,...favorites.filter(item=>!navigation.some(entry=>entry.name===item.name)),{name:'Atividades',icon:Clock3},{name:'Continuidade',icon:Clock3},{name:'Minha conta',icon:ShieldCheck},{name:'Notificações',icon:Bell}].filter(item=>item.name!=='Início'&&matchesNavigationQuery(item,search));
   const homeMatch=matchesNavigationQuery({name:'Central Início'},search);
   const dockItems=[...pinned,...state.windows.filter(window=>!pinned.some(item=>getWindowTitle(item.name)===getWindowTitle(window.title))).map(window=>({id:window.title,name:window.title,icon:getWindowIcon(window.title),tone:'green' as const}))];
   function open(title:string){menuNavigated.current=startOpen;setStartOpen(false);dispatch({type:'open',title:getWindowTitle(title)});}
   function home(){menuNavigated.current=startOpen;setStartOpen(false);dispatch({type:'show-desktop'});onCentral();}
+  // Enter opens the best-ranked visible result (exact/prefix label before an
+  // incidental substring or caption-only match), like the Native menu;
+  // arrows move between the search field and the result list.
+  function menuKeyDown(event:React.KeyboardEvent<HTMLElement>) {
+    const list=event.currentTarget.closest('.desktop-start-menu')?.querySelector('.desktop-menu-apps');
+    const items=list?Array.from(list.querySelectorAll<HTMLElement>('.desktop-menu-item')):[];
+    const input=event.currentTarget.closest('.desktop-start-menu')?.querySelector<HTMLInputElement>('.desktop-menu-search input');
+    if (event.target===input && shouldSubmitTextInputOnEnter(event)) {
+      const candidates=[...(homeMatch?[{name:'Central',caption:'Início'}]:[]),...menuItems];
+      if (!candidates.length) return;
+      event.preventDefault();
+      const best=bestSearchMatchIndex(candidates.map(item=>({label:item.name,haystack:item.name+' '+((item as {target?:string}).target??'')+' '+((item as {caption?:string}).caption??'')})),search,locale);
+      const chosen=candidates[best<0?0:best];
+      if (homeMatch && best<=0) home(); else open((chosen as {target?:string}).target??chosen.name);
+      return;
+    }
+    if (event.key!=='ArrowDown'&&event.key!=='ArrowUp') return;
+    if (!items.length) return;
+    event.preventDefault();
+    const index=items.indexOf(document.activeElement as HTMLElement);
+    if (event.target===input) { (event.key==='ArrowDown'?items[0]:items[items.length-1]).focus({preventScroll:true}); return; }
+    if (index<0) return;
+    const next=event.key==='ArrowDown'?items[index+1]:items[index-1];
+    if (next) next.focus({preventScroll:true}); else input?.focus({preventScroll:true});
+  }
   const renderRailItem=(item:(typeof railDestinations)[number], index:number)=>(
     <div className="meridian-nav-destination" key={item.name}>
       {item.group==='ecossistema'&&index===0&&<p className="meridian-nav-label">Ecossistema</p>}
@@ -96,7 +125,7 @@ export function WorkspaceNavigation({state,dispatch,view,onToggleView,onCentral,
     auxiliary:<button type="button" className="sidebar-collapse" aria-label={collapseLabel} title={collapseLabel} aria-controls="workspace-sidebar" aria-expanded={expanded} onClick={()=>onSidebarChange(expanded?'collapsed':'expanded')}>{expanded?<PanelLeftClose size={16}/>:<PanelLeftOpen size={16}/>}</button>,
   };
   return <Dialog open={startOpen} onOpenChange={setStartOpen}>
-    <DialogContent placement="custom" portalContainer={menuContainer} className="desktop-start-menu meridian-navigation-menu" onCloseAutoFocus={event=>{event.preventDefault();if(menuNavigated.current)return;const target=menuTrigger.current?.getClientRects().length&&menuTrigger.current.tabIndex>=0?menuTrigger.current:menuContainer?.querySelector<HTMLElement>('[data-navigation-trigger]');target?.focus({preventScroll:true});}}><DialogTitle>Aplicativos e navegação</DialogTitle><DialogDescription>Encontre um destino. Escape fecha este menu.</DialogDescription><label className="desktop-menu-search"><Search size={17}/><input aria-label="Pesquisar destinos" placeholder="Apps, Spaces e recursos" value={search} onChange={event=>setSearch(event.target.value)}/></label><div className="desktop-menu-apps">{homeMatch&&<Button variant="ghost" className="desktop-menu-item" onClick={home}><LayoutGrid/>Central<ChevronRight/></Button>}{menuItems.map(item=><Button variant="ghost" key={item.name} className="desktop-menu-item" onClick={()=>open('target'in item&&item.target?item.target:item.name)}><item.icon/>{item.name}<ChevronRight className="ml-auto"/></Button>)}</div>{!menuItems.length&&!homeMatch&&<p role="status">Nenhum destino encontrado.</p>}</DialogContent>
+    <DialogContent placement="custom" portalContainer={menuContainer} className="desktop-start-menu meridian-navigation-menu" onCloseAutoFocus={event=>{event.preventDefault();if(menuNavigated.current)return;const target=menuTrigger.current?.getClientRects().length&&menuTrigger.current.tabIndex>=0?menuTrigger.current:menuContainer?.querySelector<HTMLElement>('[data-navigation-trigger]');target?.focus({preventScroll:true});}}><DialogTitle>Aplicativos e navegação</DialogTitle><DialogDescription>Encontre um destino. Escape fecha este menu.</DialogDescription><label className="desktop-menu-search"><Search size={17}/><input aria-label="Pesquisar destinos" placeholder="Apps, Spaces e recursos" value={search} onChange={event=>setSearch(event.target.value)} onKeyDown={menuKeyDown}/></label><div className="desktop-menu-apps" onKeyDown={menuKeyDown}>{homeMatch&&<Button variant="ghost" className="desktop-menu-item" onClick={home}><LayoutGrid/>Central<ChevronRight/></Button>}{menuItems.map(item=><Button variant="ghost" key={item.name} className="desktop-menu-item" onClick={()=>open('target'in item&&item.target?item.target:item.name)}><item.icon/>{item.name}<ChevronRight className="ml-auto"/></Button>)}</div>{!menuItems.length&&!homeMatch&&<p role="status">Nenhum destino encontrado.</p>}</DialogContent>
     <aside ref={sidebar} id="workspace-sidebar" className="os-sidebar workspace-sidebar ordax-product-sidebar meridian-rail" aria-label="Navegação principal">{SIDEBAR_LAYOUT.map(slot=>createElement(slot.tag,{key:slot.key,className:slot.className,'data-sidebar-slot':slot.key,ref:slot.key==='navigation'?nav:undefined,'aria-label':slot.key==='navigation'?'Destinos':undefined},slots[slot.key]))}</aside><div ref={hintHost} data-sidebar-hint-host/>
     <footer className="desktop-taskbar workspace-navigation meridian-taskbar" aria-label="Navegação inferior"><div className="meridian-taskbar-start"><Button variant="ghost" size="icon" data-workspace-switch aria-label={view==='central'?'Abrir área de trabalho':'Abrir Central'} title={view==='central'?'Área de trabalho':'Voltar à Central'} aria-pressed={view==='desktop'} onClick={onToggleView}><DestinationIcon/></Button><button className="meridian-launcher" aria-label="Abrir aplicativos e navegação" title="Aplicativos e navegação" data-navigation-trigger onClick={event=>openMenu(event.currentTarget)}><LayoutGrid size={19}/></button><button className="meridian-dock-search" aria-label="Buscar aplicativos e recursos" title="Buscar · Ctrl K" onClick={event=>openMenu(event.currentTarget)}><Search size={18}/></button></div><div className="meridian-dock-frame" data-start={edges.start} data-end={edges.end}><div ref={dock} className="desktop-running-apps meridian-dock" role="group" aria-label="Aplicativos fixados e abertos" onKeyDown={event=>moveDockFocus(event,event.currentTarget,'.desktop-task')}>{dockItems.map(item=>{const window=state.windows.find(window=>getWindowTitle(window.title)===getWindowTitle(item.name));const selected=!!window&&!window.minimized&&state.active===window.title;const label=selected?'Ativo':window?.minimized?'Minimizado':window?'Aberto':'Fixado';return <Button variant="ghost" className="desktop-task" key={item.id} data-window-restore={window?.title} data-pinned={!window} data-active={selected} data-minimized={window?.minimized??false} aria-label={window?`Restaurar janela ${window.title}`:`Abrir ${item.name} · Fixado`} aria-current={selected?'true':undefined} title={`${item.name} · ${label}`} onClick={()=>window?dispatch({type:window.minimized?'open':'focus',title:window.title}):open(item.name)}><AppIcon icon={item.icon} tone={item.tone}/><span className="meridian-dock-label">{item.name}</span></Button>;})}</div><span className="meridian-dock-edge start" aria-hidden>‹</span><span className="meridian-dock-edge end" aria-hidden>›</span></div><div className="meridian-taskbar-end"><button aria-label="Notificações" title="Notificações" onClick={()=>open('Notificações')}><Bell size={18}/></button><button aria-label="Estado do sistema: Web" title="Sistema · consultar disponibilidade" onClick={()=>open('Configurações')}><ShieldCheck size={18}/><span>Web</span></button></div></footer>
   </Dialog>;

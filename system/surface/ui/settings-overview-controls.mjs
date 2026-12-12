@@ -53,25 +53,10 @@ import { mountAudioOutputControls } from "./audio-output-controls.mjs";
 import { mountAccessibilityControls } from "./accessibility-controls.mjs";
 import { mountBluetoothControls, captivePortalBanner } from "./bluetooth-controls.mjs";
 import { runSettingsActionWithDeadline } from "./settings-action-deadline.mjs";
+import { SETTINGS_SECTIONS, isSettingsSection as validSettingsSection } from "../../services/surface/settings-sections.mjs";
 
 const SETTINGS_WINDOW_SELECTOR = '[data-window-id="settings"]';
 const SETTINGS_EXTENSION_SELECTOR = '[data-app-extension="settings-overview"]';
-
-const SETTINGS_SECTIONS = Object.freeze([
-  Object.freeze({ id: "appearance", messageId: "settings.section.appearance" }),
-  Object.freeze({ id: "audio", messageId: "settings.section.audio" }),
-  Object.freeze({ id: "display", messageId: "settings.section.display" }),
-  Object.freeze({ id: "accessibility", messageId: "settings.section.accessibility" }),
-  Object.freeze({ id: "regional", messageId: "settings.section.regional" }),
-  Object.freeze({ id: "network", messageId: "settings.section.network" }),
-  Object.freeze({ id: "intelligence", messageId: "settings.section.intelligence" }),
-  Object.freeze({ id: "security", messageId: "settings.section.security" }),
-  Object.freeze({ id: "notifications", messageId: "settings.section.notifications" }),
-]);
-
-function validSettingsSection(value) {
-  return SETTINGS_SECTIONS.some((section) => section.id === value);
-}
 
 function node(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -889,9 +874,9 @@ export function mountSettingsOverviewControls(
     control.disabled = connectorPending || connectorSnapshot?.available !== true
       || (!connectorSnapshot.accountAuthenticated && !connectorSnapshot.canEnableWithoutLogin && !connectorSnapshot.enabled);
     section.append(control);
-    if (connectorError) section.append(node(
+    if (connectorError) section.append(markSurfaceFeedback(node(
       documentObject, "p", "ordax-settings-section-copy", t("settings.connector.error"),
-    ));
+    ), "attention"));
     section.append(node(documentObject, "p", "ordax-settings-section-copy", t("settings.connector.note")));
     view.append(section);
   };
@@ -1813,7 +1798,8 @@ export function mountSettingsOverviewControls(
   const networkWindowIsActive = () => {
     const windowNode = findSlot()?.closest(SETTINGS_WINDOW_SELECTOR);
     return !destroyed && activeSection === "network" && windowNode
-      && !windowNode.hidden && windowNode.dataset.active === "true";
+      && !windowNode.hidden && windowNode.dataset.active === "true"
+      && documentObject.visibilityState !== "hidden";
   };
   const refreshActiveNetwork = () => {
     if (!networkWindowIsActive()) return;
@@ -2167,6 +2153,10 @@ export function mountSettingsOverviewControls(
   root.addEventListener("click", onClick);
   root.addEventListener("change", onChange);
   root.addEventListener("keydown", onKeyDown);
+  // Hiding the document stops the network poll; returning restarts it with
+  // one immediate refresh through syncNetworkPoll, never a burst.
+  const onVisibilityChange = () => syncNetworkPoll();
+  documentObject.addEventListener?.("visibilitychange", onVisibilityChange, { passive: true });
   const unsubscribeRender = lifecycle.subscribeRender(() => {
     const persistedTarget = lifecycle.getAppTarget("settings");
     const nextSection = validSettingsSection(persistedTarget) ? persistedTarget : "appearance";
@@ -2243,6 +2233,7 @@ export function mountSettingsOverviewControls(
       root.removeEventListener("click", onClick);
       root.removeEventListener("change", onChange);
       root.removeEventListener("keydown", onKeyDown);
+      documentObject.removeEventListener?.("visibilitychange", onVisibilityChange);
       const slot = findSlot();
       if (slot?.dataset.ordaxSettingsOverviewView !== undefined) {
         slot.replaceChildren();

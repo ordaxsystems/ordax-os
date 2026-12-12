@@ -60,7 +60,7 @@ UEFI
  -> Git
  -> partial+sparse checkout of ordax-os/main into /workspace/ordax
  -> verify direct component locks and materialize exact external revisions
-    (for example the pinned ordax-surface visual tree) into disposable staging
+    into disposable staging (Surface visual is same-commit in system/surface/ui/)
  -> /workspace/ordax/system/entrypoint
  -> OrdaX
 ```
@@ -105,7 +105,7 @@ Canonical trust remains fail-closed. Ephemeral CI/development keys never satisfy
 ## Source/product shape
 
 ```text
-ordax-surface ── visual source ───────┐
+system/surface/ui ─ visual same-commit ┐
 ordax-apps ───── removable apps ──────┤
 ordax-os/system/intelligence ────────┤
                                       v
@@ -114,7 +114,7 @@ ordax-os/
   bootstrap/            # boot/base/recovery producers
   system/
     contracts/          # public/system contracts
-    surface/            # OS host/runtime boundary; visual bytes are staged here
+    surface/            # OS host/runtime + visual SSOT same-commit (ui/, workspace/)
     apps/               # catalogs/projections/integration, not app product source
     services/           # OS/domain services and lifecycle
     adapters/           # capability implementations
@@ -404,7 +404,7 @@ of each responsibility must be identified before an optimization:
   order, exact identity/path checks, immutable normalized results and fail-closed
   policy even when responses complete out of order. No additional worker,
   scheduler, catalog authority or background polling is created.
-- **Surface rendering:** the visual modules materialized at `system/surface/ui/` come from the exact pinned `ordax-surface` revision and own their presentation lifecycle; `ordax-os` owns only the host/composition boundary and platform adapters expose capabilities. An unopened/minimized window must
+- **Surface rendering:** the visual modules at `system/surface/ui/` (and `system/surface/workspace/`) are the same-commit SSOT in `ordax-os/main` per `docs/contracts/surface-source.json` (`source_ref: same-commit`, no external visual repository); they own their presentation lifecycle, and platform adapters expose capabilities. An unopened/minimized window must
   not keep performing its own optional network discovery.
 - **Always-visible indicators:** a single mounted tray owner may observe a
   capability at a bounded interval; a Settings panel should refresh on entry

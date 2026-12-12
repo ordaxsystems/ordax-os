@@ -297,14 +297,22 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
     status.setAttribute("aria-live", "polite");
     if (snapshot.persistenceState === "pending") status.textContent = copy.saving;
     if (snapshot.persistenceState === "saved") status.textContent = copy.saved;
-    if (snapshot.persistenceState === "error") status.textContent = copy.saveError;
+    if (snapshot.persistenceState === "error") {
+      status.textContent = copy.saveError;
+      status.setAttribute("role", "alert");
+      status.setAttribute("aria-live", "assertive");
+    }
     container.append(status);
 
     const exportStatus = node(documentObject, "p", "ordax-memory-review-export-status");
     exportStatus.setAttribute("role", "status");
     exportStatus.setAttribute("aria-live", "polite");
     if (exportState === "exported") exportStatus.textContent = copy.exported;
-    if (exportState === "error") exportStatus.textContent = copy.exportError;
+    if (exportState === "error") {
+      exportStatus.textContent = copy.exportError;
+      exportStatus.setAttribute("role", "alert");
+      exportStatus.setAttribute("aria-live", "assertive");
+    }
     container.append(exportStatus);
 
     const list = node(documentObject, "div", "ordax-memory-review-list");
@@ -424,6 +432,10 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
   const onInput = (event) => {
     const target = event.target;
     if (!target) return;
+    if (target.dataset?.memoryReviewNew !== undefined
+      || target.dataset?.memoryReviewContent !== undefined) {
+      target.removeAttribute?.("aria-invalid");
+    }
     const ownerKey = viewModel.getSnapshot().selectedOwner.key;
     if (target.dataset?.memoryReviewNew !== undefined) {
       createDrafts.set(ownerKey, target.value);
@@ -535,7 +547,12 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       pendingRemovalId = null;
       clearAllConfirmation = false;
       const textarea = container.querySelector("textarea[data-memory-review-new]");
-      if (!textarea || textarea.value.trim().length === 0) return;
+      if (!textarea) return;
+      if (textarea.value.trim().length === 0) {
+        textarea.setAttribute("aria-invalid", "true");
+        textarea.focus({ preventScroll: true });
+        return;
+      }
       const ownerKey = viewModel.getSnapshot().selectedOwner.key;
       void runMutation(
         () => viewModel.create(textarea.value),
@@ -561,6 +578,13 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       const id = target.dataset.memoryReviewSave;
       const textarea = findItemTextarea(container, id);
       if (!textarea) return;
+      if (textarea.value.trim().length === 0) {
+        // Empty content is a validation state, not a persistence failure;
+        // name it on the field instead of reporting a failed save.
+        textarea.setAttribute("aria-invalid", "true");
+        textarea.focus({ preventScroll: true });
+        return;
+      }
       const ownerKey = viewModel.getSnapshot().selectedOwner.key;
       void runMutation(
         () => viewModel.update(id, { content: textarea.value }),

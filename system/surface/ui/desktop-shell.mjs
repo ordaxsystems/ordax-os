@@ -8,9 +8,11 @@ import {
   REGIONAL_TIME_ZONE_PREFERENCE_ID,
 } from "../../services/preferences/regional.mjs";
 import { listSurfaceShortcutAppIds } from "../../services/surface/shortcut-catalog.mjs";
+import { SETTINGS_SECTIONS } from "../../services/surface/settings-sections.mjs";
 import { MERIDIAN_RAIL_DESTINATIONS } from "../../services/surface/meridian-navigation.mjs";
 import { getDesktopShortcutGlyphMarkup } from "../../services/surface/desktop-shortcut-glyphs.mjs";
 import { resolveHomeScene } from "../../services/surface/home-scene.mjs";
+import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
 import { homeConceptSections } from "./home-concept.mjs";
 
 function syncControlAttribute(button, name, value) {
@@ -224,11 +226,23 @@ function meridianNavigationMenu(localization, t) {
     return `<button type="button" class="meridian-menu-item" data-nav-menu-item data-meridian-menu-destination="${destination.key}" data-launch-app="${target.appId}" data-nav-menu-app="${target.appId}"${target.target ? ` data-app-target="${target.target}"` : ""}><span class="ordax-rail-icon">${ICONS[destination.glyph]}</span><span>${label}</span></button>`;
   };
   const principal = MERIDIAN_NATIVE_NAVIGATION.filter(item => item.key === "home" || item.group === "principal").map(destinationButton).join("");
-  const ecosystem = MERIDIAN_NATIVE_NAVIGATION.filter(item => item.group === "ecossistema").map(destinationButton).join("");
-  const deviceApps = NAVIGATION_MENU_APP_IDS.map(id => `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="${id}" data-nav-menu-app="${id}"><span class="ordax-rail-icon">${ICONS[id]}</span><span>${t(`app.${id}.title`)}</span></button>`).join("")
-    + `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="system" data-app-target="updates" data-nav-menu-app="system"><span class="ordax-rail-icon">${ICONS.system}</span><span>${t("system.updateShortcut.label")}</span></button>`;
+  // The structural Account app and its Memory/Sync sections are principal
+  // destinations reachable from the dock, rail and session strip; the command
+  // menu must find them by name too, like the Web menu's account items.
+  const accountLabel = t("app.account.title");
+  const accountItems = [
+    { target: "overview", label: accountLabel },
+    { target: "memory", label: `${accountLabel} · ${t("account.section.memory")}` },
+    { target: "sync", label: `${accountLabel} · ${t("account.section.sync")}` },
+  ].map(item => `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="account" data-app-target="${item.target}" data-nav-menu-app="account" data-nav-menu-account-section="${item.target}"><span class="ordax-rail-icon">${ICONS.account}</span><span>${item.label}</span></button>`).join("");
+  const ecosystem = MERIDIAN_NATIVE_NAVIGATION.filter(item => item.group === "ecossistema").map(destinationButton).join("") + accountItems;
+  const deviceApps = NAVIGATION_MENU_APP_IDS.map(id => `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="${id}" data-nav-menu-app="${id}" data-nav-search="${t(`app.${id}.description`)}"><span class="ordax-rail-icon">${ICONS[id]}</span><span>${t(`app.${id}.title`)}</span></button>`).join("")    + `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="system" data-app-target="updates" data-nav-menu-app="system"><span class="ordax-rail-icon">${ICONS.system}</span><span>${t("system.updateShortcut.label")}</span></button>`;
+  // Every canonical Settings section is a searchable destination that opens
+  // Settings on that section; the section list has one owner shared with the
+  // Settings view, so search can never miss a section that exists.
+  const settingsSections = SETTINGS_SECTIONS.map(section => `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="settings" data-nav-menu-app="settings" data-app-target="${section.id}" data-nav-menu-settings-section="${section.id}"><span class="ordax-rail-icon">${ICONS.settings}</span><span>${t("app.settings.title")} · ${t(section.messageId)}</span></button>`).join("");
   const english = localization.getLocale().toLowerCase().startsWith("en");
-  return `<section id="ordax-native-navigation" class="meridian-navigation-menu ordax-native-navigation-menu" data-native-navigation-menu role="dialog" aria-modal="false" aria-labelledby="ordax-native-navigation-title" hidden><header class="ordax-native-navigation-heading"><div><p class="ordax-section-kicker">MERIDIAN</p><h2 id="ordax-native-navigation-title">${english ? "Navigation and apps" : "Navegação e aplicativos"}</h2></div><button type="button" class="ordax-quick-close" data-navigation-menu-close aria-label="${t("shell.quick.dateTimeClose")}">×</button></header><label class="ordax-native-navigation-search"><span class="ordax-command-icon">${ICONS.search}</span><input type="search" data-native-navigation-query data-meridian-navigation-query placeholder="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}" aria-label="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}" autocomplete="off"></label><div class="ordax-native-navigation-list"><div data-nav-menu-group="principal">${principal}</div><div data-nav-menu-group="ecossistema"><p class="meridian-nav-label" data-nav-menu-group-label="ecossistema">${english ? "Ecosystem" : "Ecossistema"}</p>${ecosystem}</div><div data-nav-menu-group="dispositivo"><p class="meridian-nav-label" data-nav-menu-group-label="dispositivo">${english ? "On this device" : "Neste dispositivo"}</p>${deviceApps}<div data-native-navigation-installed-apps></div></div><p class="ordax-native-navigation-empty" data-native-navigation-empty role="status" aria-live="polite" aria-atomic="true" hidden></p></div></section>`;
+  return `<section id="ordax-native-navigation" class="meridian-navigation-menu ordax-native-navigation-menu" data-native-navigation-menu role="dialog" aria-modal="false" aria-labelledby="ordax-native-navigation-title" hidden><header class="ordax-native-navigation-heading"><div><p class="ordax-section-kicker">MERIDIAN</p><h2 id="ordax-native-navigation-title">${english ? "Navigation and apps" : "Navegação e aplicativos"}</h2></div><button type="button" class="ordax-quick-close" data-navigation-menu-close aria-label="${t("shell.quick.dateTimeClose")}">×</button></header><label class="ordax-native-navigation-search"><span class="ordax-command-icon">${ICONS.search}</span><input type="search" data-native-navigation-query data-meridian-navigation-query placeholder="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}" aria-label="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}" autocomplete="off"></label><div class="ordax-native-navigation-list"><div data-nav-menu-group="principal">${principal}</div><div data-nav-menu-group="ecossistema"><p class="meridian-nav-label" data-nav-menu-group-label="ecossistema">${english ? "Ecosystem" : "Ecossistema"}</p>${ecosystem}</div><div data-nav-menu-group="dispositivo"><p class="meridian-nav-label" data-nav-menu-group-label="dispositivo">${english ? "On this device" : "Neste dispositivo"}</p>${deviceApps}<div data-native-navigation-installed-apps></div></div><div data-nav-menu-group="ajustes"><p class="meridian-nav-label" data-nav-menu-group-label="ajustes">${t("app.settings.title")}</p>${settingsSections}</div><p class="ordax-native-navigation-empty" data-native-navigation-empty role="status" aria-live="polite" aria-atomic="true" hidden></p></div></section>`;
 }
 
 export function createDesktopShellMarkup(localization) {
@@ -529,17 +543,23 @@ export function syncDesktopShellLocalization(root, localization) {
   }
   for (const button of root.querySelectorAll("[data-nav-menu-app]")) {
     if (button.hasAttribute("data-meridian-menu-destination")) continue;
+    // Installed component-slot items and section destinations own their
+    // label/search projection; only plain first-party app items relabel here.
+    if (button.hasAttribute("data-native-navigation-installed-app")
+      || button.dataset.navMenuSettingsSection || button.dataset.navMenuAccountSection) continue;
     const appId = button.dataset.navMenuApp;
     const label = button.dataset.appTarget === "updates" ? t("system.updateShortcut.label") : t(`app.${appId}.title`);
-    const labelNode = button.querySelector("span:nth-child(2)");
+    if (button.dataset.appTarget !== "updates") setAttr(button, "data-nav-search", t(`app.${appId}.description`));    const labelNode = button.querySelector("span:nth-child(2)");
     setText(labelNode, label);
     setTitle(button, label);
     setAttr(button, "aria-label", label);
   }
   for (const label of root.querySelectorAll("[data-nav-menu-group-label]")) {
-    setText(label, locale.startsWith("en")
-      ? label.dataset.navMenuGroupLabel === "ecossistema" ? "Ecosystem" : "On this device"
-      : label.dataset.navMenuGroupLabel === "ecossistema" ? "Ecossistema" : "Neste dispositivo");
+    setText(label, label.dataset.navMenuGroupLabel === "ajustes"
+      ? t("app.settings.title")
+      : locale.startsWith("en")
+        ? label.dataset.navMenuGroupLabel === "ecossistema" ? "Ecosystem" : "On this device"
+        : label.dataset.navMenuGroupLabel === "ecossistema" ? "Ecossistema" : "Neste dispositivo");
   }
   const navigationQuery = root.querySelector("[data-meridian-navigation-query]");
   if (navigationQuery) {
@@ -638,13 +658,20 @@ export function mountDesktopClock(
 
   const unsubscribe = preferencePort?.subscribe(render) ?? null;
   const unsubscribeLocalization = localizationPort?.subscribe(render) ?? null;
-  render();
-  const timer = clock.setInterval(render, 30_000);
+  // The clock recomputes from the absolute time on return, so hiding only
+  // stops the wakeups; it never accumulates missed ticks.
+  const poll = createVisibilityPoll({
+    documentObject: root.ownerDocument,
+    intervalMs: 30_000,
+    task: render,
+    setIntervalFn: clock.setInterval.bind(clock),
+    clearIntervalFn: clock.clearInterval.bind(clock),
+  });
   return Object.freeze({
     destroy() {
       unsubscribe?.();
       unsubscribeLocalization?.();
-      clock.clearInterval(timer);
+      poll.destroy();
     },
   });
 }

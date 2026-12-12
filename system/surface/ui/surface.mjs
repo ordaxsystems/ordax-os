@@ -34,6 +34,8 @@ import {
 } from "./desktop-shell.mjs";
 import { createSurfaceLocalization } from "../../services/i18n/surface.mjs";
 import { moveDesktopShortcutFocus, moveDockFocus, scrollDockFromWheel } from "../../services/surface/dock-navigation.mjs";
+import { bestSearchMatchIndex } from "../../services/surface/search-ranking.mjs";
+import { focusMenuEdge, moveMenuFocus } from "../../services/surface/menu-navigation.mjs";
 import { syncDocumentLocaleProfile } from "./document-localization.mjs";
 import { SURFACE_RENDER_LIFECYCLE_SCHEMA } from "../../contracts/surface-render-lifecycle.mjs";
 import {
@@ -1021,6 +1023,8 @@ export function mountSurface(
       // Every shortcut goes through the same catalog availability check as
       // the launcher. Text comes from installed presentation metadata only.
       const label = appTitle(localization, app);
+      const searchText = appDescription(localization, app);
+      if (button.dataset.navSearch !== searchText) button.dataset.navSearch = searchText;
       if (button.dataset.launchApp !== app.id) button.dataset.launchApp = app.id;
       const icon = button.querySelector(".ordax-rail-icon");
       if (icon.textContent !== app.monogram) icon.textContent = app.monogram;
@@ -1318,6 +1322,13 @@ export function mountSurface(
           const available = catalog.isAvailable(app, state.capabilityIds);
           if (targetButton.disabled !== !available) targetButton.disabled = !available;
           syncAttribute(targetButton, "aria-disabled", String(!available));
+          // A disabled command names why on the control itself; the shell
+          // localization sync already ran and restores the label title when
+          // the item becomes available again.
+          if (!available) {
+            const reason = localization.translate("surface.capability.unavailable");
+            if (targetButton.title !== reason) targetButton.title = reason;
+          }
         }
         syncDataset(targetButton, "active", activeNavigationWindow?.appId === targetButton.dataset.navMenuApp);
       }
@@ -1466,7 +1477,11 @@ export function mountSurface(
     const normalized = normalizeNativeSearch(query, locale);
     const visibleGroups = new Set();
     for (const button of navigationMenu.querySelectorAll("[data-nav-menu-item]")) {
-      const hidden = normalized !== "" && !normalizeNativeSearch(button.textContent, locale).includes(normalized);
+      // Search matches the visible label, the localized description and the
+      // canonical app/target ids, the same identity the launcher indexes.
+      const searchText = [button.textContent, button.dataset.navSearch, button.dataset.launchApp, button.dataset.appTarget,
+        button.dataset.meridianMenuDestination, button.dataset.navMenuApp].filter(Boolean).join(" ");
+      const hidden = normalized !== "" && !normalizeNativeSearch(searchText, locale).includes(normalized);
       syncHidden(button, hidden);
       if (!hidden) {
         const group = button.closest("[data-nav-menu-group]");
@@ -1493,8 +1508,13 @@ export function mountSurface(
   };
 
   const handleNativeNavigationArrow = (event) => {
-    if (navigationMenu.hidden || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return false;
+    if (navigationMenu.hidden
+      || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return false;
     const current = event.target.closest?.("[data-nav-menu-item]") ?? null;
+    // Home/End move the text caret while the search field has focus.
+    if (event.target === navigationQuery && (event.key === "Home" || event.key === "End")) {
+      return false;
+    }
     if (event.target !== navigationQuery && !current) return false;
     const results = Array.from(navigationMenu.querySelectorAll(
       "[data-nav-menu-item]:not([hidden]):not(:disabled)",
@@ -1504,12 +1524,37 @@ export function mountSurface(
     if (current && index < 0) return false;
     const next = event.target === navigationQuery
       ? event.key === "ArrowDown" ? results[0] : results.at(-1)
-      : event.key === "ArrowDown"
-        ? results[index + 1] ?? navigationQuery
-        : results[index - 1] ?? navigationQuery;
+      : event.key === "Home" ? results[0]
+        : event.key === "End" ? results.at(-1)
+          : event.key === "ArrowDown"
+            ? results[index + 1] ?? navigationQuery
+            : results[index - 1] ?? navigationQuery;
     next.focus({ preventScroll: true });
     event.preventDefault();
     return true;
+  };
+
+  const onFocusIn = (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    // Sequential focus leaving a non-modal transient layer closes it: the
+    // layer must never stay open covering the control focus moved to, with
+    // aria-expanded still claiming it is the current context. Focus landing
+    // on the layer's own trigger (Shift+Tab back) keeps it open, and closing
+    // never restores focus — it already sits where the user put it.
+    if (!areaMenu.hidden && !areaMenu.contains(target) && !areaMenuToggle.contains(target)) {
+      setAreaMenuOpen(false);
+    }
+    if (!navigationMenu.hidden && !navigationMenu.contains(target)
+      && !target.closest("[data-navigation-menu-toggle]")
+      && !navigationMenuTrigger?.contains?.(target)) {
+      closeNativeNavigation();
+    }
+    if (state.launcherOpen && !launcher.contains(target)
+      && !target.closest("[data-launcher-toggle]")
+      && !launcherOpener?.contains?.(target)) {
+      dispatch({ type: "launcher.close" });
+    }
   };
 
   const focusActiveWindowOrWorkspace = () => {
@@ -1781,7 +1826,11 @@ export function mountSurface(
       .filter(button => !button.closest("[hidden]"));
     if (event.target === launcherQuery && event.key === "Enter" && options.length > 0) {
       event.preventDefault();
-      options[0].click();
+      const best = bestSearchMatchIndex(options.map((button) => ({
+        label: button.querySelector("strong")?.textContent ?? button.textContent,
+        haystack: button.dataset.launcherSearch ?? button.textContent,
+      })), launcherQuery.value, localization.getLocale());
+      options[best < 0 ? 0 : best].click();
       return true;
     }
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return false;
@@ -1805,6 +1854,18 @@ export function mountSurface(
     return true;
   };
 
+  // Keyboard focus is activation: tabbing into a background window must raise
+  // it, exactly as clicking it does. Without this the focused control stays
+  // behind the active window while typing goes to the hidden window.
+  const onWindowFocusIn = (event) => {
+    const windowNode = event.target.closest?.("[data-window-id]");
+    if (!windowNode || !windowLayer.contains(windowNode)) return;
+    const area = getActiveArea(state);
+    if (area.activeWindowId !== windowNode.dataset.windowId) {
+      dispatch({ type: "window.focus", windowId: windowNode.dataset.windowId });
+    }
+  };
+
   const onKeyDown = (event) => {
     // Escape cancels an in-flight window drag and restores the origin,
     // the keyboard equivalent of pointercancel.
@@ -1825,7 +1886,12 @@ export function mountSurface(
       return;
     }
 
-    if (event.key === "Escape" && !navigationMenu.hidden) {
+    // Escape belongs to a menu only while focus is inside it or on its
+    // toggle; an Escape pressed in an app must not close menus from afar
+    // and steal focus back to the rail.
+    if (event.key === "Escape" && !navigationMenu.hidden
+      && (navigationMenu.contains(event.target)
+        || event.target.closest?.("[data-navigation-menu-toggle]"))) {
       event.preventDefault();
       closeNativeNavigation({ restoreFocus: true });
       return;
@@ -1833,10 +1899,25 @@ export function mountSurface(
 
     if (handleNativeNavigationArrow(event)) return;
 
-    if (event.key === "Escape" && !areaMenu.hidden) {
+    if (event.key === "Escape" && !areaMenu.hidden
+      && (areaMenu.contains(event.target) || areaMenuToggle.contains(event.target))) {
+      event.preventDefault();
       setAreaMenuOpen(false, { restoreFocus: true });
       return;
     }
+
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp")
+      && !event.altKey && !event.ctrlKey && !event.metaKey
+      && areaMenuToggle.contains(event.target)) {
+      event.preventDefault();
+      if (areaMenu.hidden) setAreaMenuOpen(true);
+      focusMenuEdge(areaMenu, "button",
+        event.key === "ArrowUp" ? "last" : "first");
+      return;
+    }
+
+    if (!areaMenu.hidden && areaMenu.contains(event.target)
+      && moveMenuFocus(event, areaMenu, "button")) return;
 
     if (event.key === "Escape" && state.launcherOpen
         && (launcher.contains(event.target) || launcherOpener?.contains(event.target))) {
@@ -1853,9 +1934,14 @@ export function mountSurface(
 
     if (event.target === navigationQuery && !navigationMenu.hidden
       && event.key === "Enter") {
-      const first = Array.from(navigationMenu.querySelectorAll(
+      const visible = Array.from(navigationMenu.querySelectorAll(
         "[data-nav-menu-item]:not([hidden]):not(:disabled)",
-      )).find((button) => !button.closest("[data-nav-menu-group]")?.hidden);
+      )).filter((button) => !button.closest("[data-nav-menu-group]")?.hidden);
+      const best = bestSearchMatchIndex(visible.map((button) => ({
+        label: button.querySelector("span:last-child")?.textContent ?? button.textContent,
+        haystack: `${button.textContent} ${button.dataset.navSearch ?? ""}`,
+      })), navigationQuery.value, localization.getLocale());
+      const first = visible[best < 0 ? 0 : best];
       if (first) {
         first.click();
         event.preventDefault();
@@ -1901,6 +1987,8 @@ export function mountSurface(
   root.addEventListener("pointercancel", onPointerCancel);
   root.addEventListener("dblclick", onDoubleClick);
   root.addEventListener("keydown", onKeyDown);
+  root.addEventListener("focusin", onFocusIn);
+  root.addEventListener("focusin", onWindowFocusIn);
   nativeDock?.addEventListener("scroll", updateDockOverflow, { passive: true });
   nativeDock?.addEventListener("wheel", onNativeDockWheel, { passive: false });
   nativeDock?.addEventListener("focusin", onDockFocus);
@@ -2009,6 +2097,8 @@ export function mountSurface(
       root.removeEventListener("pointercancel", onPointerCancel);
       root.removeEventListener("dblclick", onDoubleClick);
       root.removeEventListener("keydown", onKeyDown);
+      root.removeEventListener("focusin", onFocusIn);
+      root.removeEventListener("focusin", onWindowFocusIn);
       nativeDock?.removeEventListener("scroll", updateDockOverflow);
       nativeDock?.removeEventListener("wheel", onNativeDockWheel);
       nativeDock?.removeEventListener("focusin", onDockFocus);

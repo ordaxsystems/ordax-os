@@ -11,6 +11,7 @@ import {
 import { assertIdentitySessionPort } from "../../contracts/identity-session.mjs";
 import { assertIdentityCredentialsPort, sameRegistrationLegalPolicy } from "../../contracts/identity-credentials.mjs";
 import { readRememberedLoginEmail } from "../../services/account/remembered-login-email.mjs";
+import { normalizeDisplayName } from "../../services/surface/name-normalization.mjs";
 import { HOSTED_ACCOUNT_SIGNUP_URL, isHostedSignupEnabled, requestNativeHostedSignup } from "../../services/account/hosted-signup.mjs";
 import {
   assertLocalSessionPort,
@@ -47,6 +48,7 @@ import {
   networkManagementFailureMessage,
   runNetworkManagementAction,
 } from "../../services/network/management-runtime.mjs";
+import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
 
 
 function syncFirstRunDocumentLocale(documentObject, locale) {
@@ -340,7 +342,7 @@ export function mountFirstRunExperience(
     if (destroyed) return;
     destroyed = true;
     networkOrdinal += 1;
-    if (networkConnectPoll !== null) clearInterval(networkConnectPoll);
+    networkConnectPoll?.destroy();
     networkConnectPoll = null;
     networkConnecting = null;
     keyboardLayoutOrdinal += 1;
@@ -1437,10 +1439,16 @@ export function mountFirstRunExperience(
         // like the quick panel; the step is not pending-travada.
         networkConnecting = { ssid, since: Date.now() };
         networkMessage = networkManagementActionMessage("connect", 0);
-        if (networkConnectPoll !== null) clearInterval(networkConnectPoll);
-        networkConnectPoll = setInterval(async () => {
+        networkConnectPoll?.destroy();
+        // Hidden documents pause the status reads; returning runs one check
+        // immediately, so a connect that finished (or timed out, by absolute
+        // elapsed time) while hidden resolves on return, never in a burst.
+        networkConnectPoll = createVisibilityPoll({
+          documentObject,
+          intervalMs: 5000,
+          task: async () => {
           if (destroyed || !networkConnecting) {
-            clearInterval(networkConnectPoll); networkConnectPoll = null; return;
+            networkConnectPoll?.destroy(); networkConnectPoll = null; return;
           }
           try {
             const next = await networkPort.status();
@@ -1465,7 +1473,7 @@ export function mountFirstRunExperience(
             } else {
               return;
             }
-            clearInterval(networkConnectPoll); networkConnectPoll = null;
+            networkConnectPoll?.destroy(); networkConnectPoll = null;
             render();
           } catch {
             // Timeout clears pending even when every poll itself fails.
@@ -1475,11 +1483,12 @@ export function mountFirstRunExperience(
               networkMessage = networkManagementFailureMessage("connect", {
                 status: 503, networkReason: "network-broker-timeout",
               });
-              clearInterval(networkConnectPoll); networkConnectPoll = null;
+              networkConnectPoll?.destroy(); networkConnectPoll = null;
               render();
             }
           }
-        }, 5000);
+          },
+        });
       }
     } catch (error) {
       if (destroyed || ordinal !== networkOrdinal) return;
@@ -1718,7 +1727,7 @@ export function mountFirstRunExperience(
       // When Device is not a separate step, persist its optional rename before
       // the completion receipt. A failed rename must never be presented as saved.
       if (!STEPS.includes("name") && deviceProfilePort && deviceProfileSnapshot) {
-        const nextName = deviceNameDraft.trim().replace(/\s+/g, " ");
+        const nextName = normalizeDisplayName(deviceNameDraft);
         if (nextName && nextName !== deviceProfileSnapshot.displayName) {
           try {
             deviceProfileSnapshot = await deviceProfilePort.rename(nextName);

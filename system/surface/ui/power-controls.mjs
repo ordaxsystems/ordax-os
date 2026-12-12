@@ -5,6 +5,7 @@ import {
 } from "../../contracts/power-actions.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { assertUpdateStatusPort } from "../../contracts/update-status.mjs";
+import { focusMenuEdge, moveMenuFocus } from "../../services/surface/menu-navigation.mjs";
 
 const ACTIONS = Object.freeze([
   Object.freeze({
@@ -287,20 +288,56 @@ export function mountPowerControls(root, powerActions = null, surfaceLifecycle =
   };
 
   const onRootKeyDown = (event) => {
-    if (event.key !== "Escape" || !open || pending !== null) return;
-    // Escape closes only the top layer. This menu owns the key only when
-    // focus/target is inside it (or on its toggle); when another overlay
-    // above it has focus, that layer's Escape must not close power too.
-    // Capture phase + stopPropagation keep the same Escape from also
-    // reaching the bubble-phase launcher/navigation handlers on root.
-    if (!overlay.contains(event.target) && !toggle.contains(event.target)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    closeMenu({ restoreFocus: true });
+    if (event.key === "Escape") {
+      if (!open || pending !== null) return;
+      // Escape closes only the top layer. This menu owns the key only when
+      // focus/target is inside it (or on its toggle); when another overlay
+      // above it has focus, that layer's Escape must not close power too.
+      // Capture phase + stopPropagation keep the same Escape from also
+      // reaching the bubble-phase launcher/navigation handlers on root.
+      if (!overlay.contains(event.target) && !toggle.contains(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu({ restoreFocus: true });
+      return;
+    }
+    // ArrowDown/ArrowUp on the toggle open the menu onto its first/last
+    // action; inside the menu they (and Home/End) move between actions.
+    // Consumed keys stop here so dock/launcher handlers never also act.
+    if (toggle.contains(event.target) && !event.altKey && !event.ctrlKey && !event.metaKey
+      && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      if (pending !== null || availableActions().length === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!open) {
+        open = true;
+        render();
+      }
+      focusMenuEdge(overlay, "[data-power-action]",
+        event.key === "ArrowUp" ? "last" : "first");
+      return;
+    }
+    if (open && overlay.contains(event.target)
+      && moveMenuFocus(event, overlay, "[data-power-action]")) {
+      event.stopPropagation();
+    }
+  };
+
+  const onRootFocusIn = (event) => {
+    // Sequential focus leaving the non-modal menu closes it, exactly like a
+    // click outside; it must not stay open over the focused control. Focus
+    // on the toggle itself (Shift+Tab back) keeps it open, and closing never
+    // moves focus — it already sits where the user put it. An armed
+    // destructive confirmation (or an action in flight) is a modal decision
+    // and, like an outside click, focus departure must not dismiss it.
+    if (!open || confirming !== null || pending !== null) return;
+    if (overlay.contains(event.target) || toggle.contains(event.target)) return;
+    closeMenu();
   };
 
   root.addEventListener("click", onRootClick);
   root.addEventListener("keydown", onRootKeyDown, true);
+  root.addEventListener("focusin", onRootFocusIn);
   const unsubscribe = port.subscribe((nextSnapshot) => {
     if (destroyed) return;
     const focused = documentObject.activeElement;
@@ -354,6 +391,7 @@ export function mountPowerControls(root, powerActions = null, surfaceLifecycle =
       unsubscribe?.();
       root.removeEventListener("click", onRootClick);
       root.removeEventListener("keydown", onRootKeyDown, true);
+      root.removeEventListener("focusin", onRootFocusIn);
       overlay.remove();
       toggle.remove();
     },

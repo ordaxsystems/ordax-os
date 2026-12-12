@@ -40,6 +40,7 @@ export function AccountPanel({ onOpen }: { onOpen?: (title: string) => void } = 
 function ScopedAccountPanel({ onOpen }: { onOpen?: (title: string) => void }) {
   const { session, identity, actions, catalog, displayName, offline, authorized } = useWebAccount();
   const registrationHint = useId();
+  const signInHint = useId();
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
   const mounted = useRef(true);
@@ -80,10 +81,11 @@ function ScopedAccountPanel({ onOpen }: { onOpen?: (title: string) => void }) {
           : !authorized.ready ? catalog.state === 'error' ? 'Serviço de Spaces indisponível' : 'Acesso ao Space não confirmado'
           : authorized.activeSpace ? isolateDisplayText(authorized.activeSpace.name) : 'Nenhum selecionado'}</dd></div></dl>{onOpen && <div className="account-local-shortcuts"><button onClick={()=>onOpen('Espaços')}><WalletCards size={17}/>Meus espaços<ChevronRight size={16}/></button><button onClick={()=>onOpen('Configurações')}><Settings size={17}/>Preferências do Web<ChevronRight size={16}/></button></div>}<div className="account-service-actions">
       <Button variant="outline" disabled={pending || offline} onClick={() => void perform()}><RefreshCw size={16}/>{pending ? 'Atualizando…' : 'Atualizar conexão'}</Button>
-      {identity.state === 'signed-out' && <Button disabled={pending || offline || !actions.supportedActions.includes('sign-in')} onClick={() => void perform('sign-in')}>Entrar</Button>}
+      {identity.state === 'signed-out' && <Button disabled={pending || offline || !actions.supportedActions.includes('sign-in')} aria-describedby={!actions.supportedActions.includes('sign-in') ? signInHint : undefined} onClick={() => void perform('sign-in')}>Entrar</Button>}
       {identity.state === 'signed-out' && <Button variant="outline" disabled={pending || offline || !actions.supportedActions.includes('register')} aria-describedby={!actions.supportedActions.includes('register') ? registrationHint : undefined} onClick={() => void perform('register')}>Criar conta</Button>}
       {identity.state === 'signed-in' && actions.supportedActions.includes('sign-out') && <Button variant="ghost" className="account-service-signout" disabled={pending || offline} onClick={() => void perform('sign-out')}><LogOut size={16}/>Sair da conta</Button>}
     </div></section></div>
+    {identity.state === 'signed-out' && !actions.supportedActions.includes('sign-in') && <p className="meridian-integration-status" id={signInHint}>Entrada indisponível até confirmação do serviço.</p>}
     {identity.state === 'signed-out' && !actions.supportedActions.includes('register') && <p className="meridian-integration-status" id={registrationHint}>Cadastro indisponível até confirmação do serviço.</p>}
     {error && <p role="alert" className="project-meta">{error}</p>}
     <section className="account-resources" aria-labelledby="account-resources-title"><header><h3 id="account-resources-title">Recursos da conta</h3><p>As opções em desenvolvimento continuam disponíveis para acompanhamento.</p></header><div className="account-service-pending" aria-label="Recursos de conta pendentes"><section><div className="account-resource-heading"><h4>Armazenamento</h4><span className="meridian-integration-status">Integração pendente</span></div><p>{unavailableServices.storage}</p><a href={accountManagementUrl+'#consumo'} target="_blank" rel="noopener noreferrer">Consumo e limites<ArrowUpRight size={16}/><span className="sr-only"> — abre em nova aba</span></a></section><section><div className="account-resource-heading"><h4>Plano e cobrança</h4><span className="meridian-integration-status">Integração pendente</span></div><p>Plano e cobrança aguardam o serviço de assinatura.</p><a href={accountManagementUrl+'#assinatura'} target="_blank" rel="noopener noreferrer">Plano e assinatura<ArrowUpRight size={16}/><span className="sr-only"> — abre em nova aba</span></a></section></div></section>

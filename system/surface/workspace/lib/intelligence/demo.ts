@@ -101,3 +101,39 @@ export const demoCommands: { label: string; prompt: string }[] = [
   { label: 'Projeto', prompt: 'Analise meu projeto no Studio' },
   { label: 'Missão', prompt: 'Organize meus documentos por tipo' },
 ];
+
+/**
+ * Result content fixtures — single source for what the result views render
+ * and what copy/PDF export writes, so copying a result never drops the
+ * content shown on screen.
+ */
+export const recipeContent = {
+  time: '45 minutos', difficulty: 'Fácil',
+  lead: 'Uma receita prática e saborosa, perfeita para refeições rápidas.',
+  extraIngredient: 'Sal e temperos a gosto',
+  steps: ['Preaqueça o forno a 180 °C e unte uma forma.', 'Bata no liquidificador ovos, leite e óleo.', 'Misture a farinha e, por último, o fermento.', 'Incorpore atum, tomate e cebola.', 'Asse por cerca de 35 minutos até dourar.'],
+  tip: 'Escorra bem o atum e deixe o bolo descansar 10 minutos antes de cortar.',
+  variation: 'Troque o atum por frango desfiado ou adicione milho e azeitonas.',
+};
+export const galleryCaptions = ['Elevador Lacerda ao pôr do sol', 'Pelourinho com casarões coloridos', 'Farol da Barra ao entardecer', 'Paisagem ilustrativa OrdaX'];
+export const reportContent = {
+  kpis: [{ value: 'R$ 12.480', label: 'Receita total', delta: '+12%' }, { value: '320', label: 'Pedidos', delta: '+8%' }, { value: 'R$ 39', label: 'Ticket médio', delta: '+4%' }],
+  days: [5, 8, 6, 9, 7, 11, 10, 6, 12, 9, 8, 13, 11, 10, 14, 9, 12, 15, 11, 13, 10, 16, 12, 14, 11, 17, 13, 15, 12, 18],
+  products: [{ name: 'Miniaturas', share: 38 }, { name: 'Dioramas', share: 27 }, { name: 'Impressões', share: 18 }, { name: 'Outros', share: 17 }],
+};
+export const documentContent = {
+  summary: 'Este relatório apresenta crescimento de 18% na receita em relação ao ano anterior, com destaque para o segmento de produtos digitais.',
+  details: ['Página 2: margem operacional estável em 22%.', 'Página 3: expansão internacional prevista para o 2º semestre.'],
+};
+export type ProjectFinding = { icon: 'code' | 'warn' | 'ok' | 'idea'; title: string; sub: string; tone?: string };
+export const projectContent: Record<string, ProjectFinding[]> = {
+  Resumo: [{ icon: 'code', title: '12 arquivos modificados', sub: 'nas últimas 24 horas' }, { icon: 'warn', title: '3 avisos de performance', sub: 'a serem verificados', tone: 'warn' }, { icon: 'ok', title: 'Mapas e colisões ok', sub: 'última auditoria passou (46/46)', tone: 'ok' }, { icon: 'idea', title: 'Próximos passos', sub: 'otimizar LOD e ajustar iluminação' }],
+  Alterações: [{ icon: 'code', title: 'scenes/harbor.umap', sub: '+142 −38' }, { icon: 'code', title: 'materials/water.uasset', sub: 'shader atualizado' }],
+  Problemas: [{ icon: 'warn', title: 'Draw calls elevados no porto', sub: '2.400 por quadro', tone: 'warn' }, { icon: 'warn', title: 'Textura 8K sem mipmaps', sub: 'buildings_atlas', tone: 'warn' }],
+  Sugestões: [{ icon: 'idea', title: 'Agrupar instâncias de barcos', sub: 'reduz draw calls' }, { icon: 'idea', title: 'Gerar mipmaps', sub: 'economia de memória' }],
+};
+export const missionContent = {
+  steps: [{ t: 'Analisando arquivos', s: '1.248 arquivos de exemplo' }, { t: 'Classificando por tipo', s: 'Documentos, imagens, modelos, vídeos' }, { t: 'Preparando organização', s: 'Prévia das pastas' }, { t: 'Executando organização', s: 'Movimentação simulada' }, { t: 'Concluindo e gerando relatório', s: 'Recibo de demonstração' }],
+  counts: [{ value: '432', label: 'Documentos' }, { value: '621', label: 'Imagens' }, { value: '128', label: 'Modelos 3D' }, { value: '67', label: 'Vídeos' }],
+  phaseLabel: { 'awaiting-approval': 'Aguardando autorização', running: 'Em execução', completed: 'Concluída (demonstração)', cancelled: 'Cancelada' } as Record<MissionState['phase'], string>,
+};

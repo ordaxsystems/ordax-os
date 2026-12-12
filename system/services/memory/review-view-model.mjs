@@ -195,7 +195,22 @@ export function createMemoryReviewViewModel(reviewSessionValue, {
       return review.exportSnapshot();
     },
     async create(content, options = {}) {
-      return persistMutation(() => review.create(content, options));
+      const ownerKey = review.getSnapshot().selectedOwner.key;
+      const result = await persistMutation(() => review.create(content, options));
+      if (
+        result !== null
+        && result !== false
+        && !disposed
+        && review.getSnapshot().selectedOwner.key === ownerKey
+      ) {
+        // A created item is newest-first; reveal it instead of leaving the
+        // user on a filtered or later page where "saved" shows nothing new
+        // and invites a duplicate create.
+        query = "";
+        offset = 0;
+        refresh();
+      }
+      return result;
     },
     async update(id, patch = {}) {
       return persistMutation(() => review.update(id, patch));

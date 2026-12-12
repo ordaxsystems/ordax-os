@@ -237,7 +237,7 @@ Regras:
 - Codex pode ser parceiro opcional para revisao, investigacao fisica ou segunda opiniao;
 - um build que depende de estado local nao documentado e defeito arquitetural.
 
-O ambiente do kernel 6.6.52 ja possui imagem OCI por digest, snapshot APT, 17 versoes exatas de pacotes e prova repetida de hashes identicos. Isso fecha apenas o gate de ambiente reproduzivel; `physical_artifact_authorized` continua separado e fail-closed.
+O kernel pinado atual e 6.6.158 (`bootstrap/kernel/source.json`). O ambiente de build (imagem OCI por digest, snapshot APT, versoes exatas de pacotes, hashes repetidos) foi provado na era 6.6.52 e continua sendo o gate de ambiente reproduzivel; `physical_artifact_authorized` continua separado e fail-closed.
 
 Ver `docs/BUILD-AUTONOMY.md` e `docs/contracts/build-autonomy.json`.
 

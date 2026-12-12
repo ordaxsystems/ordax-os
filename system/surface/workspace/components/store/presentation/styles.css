@@ -1444,7 +1444,20 @@ main{
   z-index:70;
   box-shadow:var(--md-shadow);
   max-width:calc(100vw - 32px);
-  font-size:0.75rem
+  font-size:0.75rem;
+  display:flex;
+  align-items:center;
+  gap:12px
+}
+#toast[hidden]{display:none}
+#toast-dismiss{
+  background:none;
+  border:0;
+  color:inherit;
+  font-size:1rem;
+  line-height:1;
+  padding:4px;
+  cursor:pointer
 }
 dialog{
   border:1px solid var(--md-border);

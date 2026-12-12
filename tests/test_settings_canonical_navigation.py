@@ -3,6 +3,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "system" / "surface" / "ui" / "settings-overview-controls.mjs"
+SETTINGS_SECTIONS_OWNER = ROOT / "system" / "services" / "surface" / "settings-sections.mjs"
 SETTINGS_CSS = ROOT / "system" / "surface" / "ui" / "settings.css"
 QUICK_NETWORK = ROOT / "system" / "surface" / "ui" / "network-quick-panel.mjs"
 NATIVE = ROOT / "system" / "composition" / "native" / "main.mjs"
@@ -16,23 +17,25 @@ NETWORK_I18N = ROOT / "system" / "services" / "i18n" / "catalog" / "network.mjs"
 class SettingsCanonicalNavigationTests(unittest.TestCase):
     def test_settings_owns_only_real_canonical_sections(self):
         controls = SETTINGS.read_text(encoding="utf-8")
+        sections_owner = SETTINGS_SECTIONS_OWNER.read_text(encoding="utf-8")
         settings_i18n = SETTINGS_I18N.read_text(encoding="utf-8")
-        self.assertIn('id: "appearance"', controls)
-        self.assertIn('id: "display"', controls)
-        self.assertIn('id: "accessibility"', controls)
-        self.assertIn('id: "regional"', controls)
-        self.assertIn('id: "network"', controls)
-        self.assertIn('id: "notifications"', controls)
-        self.assertIn('id: "audio"', controls)
+        self.assertIn('id: "appearance"', sections_owner)
+        self.assertIn('id: "display"', sections_owner)
+        self.assertIn('id: "accessibility"', sections_owner)
+        self.assertIn('id: "regional"', sections_owner)
+        self.assertIn('id: "network"', sections_owner)
+        self.assertIn('id: "notifications"', sections_owner)
+        self.assertIn('id: "audio"', sections_owner)
         self.assertIn('activeSection === "audio"', controls)
         self.assertIn("renderAudioCapability(view)", controls)
         self.assertIn("validSettingsSection", controls)
-        self.assertIn("SETTINGS_SECTIONS.some((section) => section.id === value)", controls)
+        self.assertIn("SETTINGS_SECTIONS.some((section) => section.id === value)", sections_owner)
+        self.assertIn("services/surface/settings-sections.mjs", controls)
         self.assertIn('activeSection === "network"', controls)
         self.assertIn('activeSection === "notifications"', controls)
         self.assertIn("renderNotifications(view)", controls)
         self.assertIn("definition.sectionId !== sectionId", controls)
-        self.assertIn('id: "display"', controls)
+        self.assertIn('id: "display"', sections_owner)
         self.assertNotIn("detailId", controls)
 
     def test_app_activation_deep_link_is_bounded_to_settings_sections(self):
@@ -134,18 +137,23 @@ class SettingsCanonicalNavigationTests(unittest.TestCase):
     def test_native_wires_activation_and_notification_channels(self):
         native = NATIVE.read_text(encoding="utf-8")
         web = WEB.read_text(encoding="utf-8")
+        # Settings mounts inside the deferred-screens try (lazy screens), so
+        # the positional wiring sits one indent deeper; order is unchanged:
+        # primary passes networkManagement, the fallback passes null, and
+        # both pass the same appActivation + notifications channels.
         self.assertIn(
-            "networkStatus,\n      networkManagement,\n      appActivation,\n      notifications,",
+            "networkStatus,\n        networkManagement,\n        appActivation,\n        notifications,",
             native,
         )
         self.assertIn(
-            "networkStatus,\n      null,\n      appActivation,\n      notifications,",
+            "networkStatus,\n        null,\n        appActivation,\n        notifications,",
             native,
         )
 
     def test_visible_product_name_remains_ajustes(self):
         app = APP.read_text(encoding="utf-8")
         controls = SETTINGS.read_text(encoding="utf-8")
+        sections_owner = SETTINGS_SECTIONS_OWNER.read_text(encoding="utf-8")
         settings_i18n = SETTINGS_I18N.read_text(encoding="utf-8")
         self.assertIn('title: "Ajustes"', app)
         self.assertIn('label: "Ajustes"', app)

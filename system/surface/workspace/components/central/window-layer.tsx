@@ -41,7 +41,11 @@ export function WindowLayer({ state, dispatch, ...presentation }: Props) {
       (task ?? home)?.focus({ preventScroll: true });
     }
     previousActive.current = state.active;
-  }, [state.active, activeWindow]);
+    // Minimizing/closing a non-active pane (or collapsing the compact strip)
+    // hides or removes the focused control without changing the active
+    // window; the effect must still run so focus returns to the active pane
+    // instead of being dropped on <body>.
+  }, [state.active, activeWindow, state.windows, state.compactCollapsed]);
   return <div ref={layer} className="workspace-windows" role="group" aria-label="Janelas de apps" data-compact-count={compact.length} style={{ '--compact-columns': Math.max(1, compact.length) } as CSSProperties}>
     {state.windows.map(window => {
       const selected = window.mode === 'compact' || window.title === regular?.title;

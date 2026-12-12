@@ -20,7 +20,7 @@ A regra operacional completa está em [docs/DEVELOPMENT-WORKFLOW.md](docs/DEVELO
 
 O alvo de lançamento, a divisão **Owner/Development vs Stable/MVP**, o modelo de atualização sem Git para usuário final e os gates mínimos de produto estão documentados em [MVP.md](MVP.md). Leia esse arquivo antes de trabalhar em pendrive, imagem de distribuição, releases, site, conta ou lançamento.
 
-Não existe instalador Native nem gravador físico OrdaX ativo após ADR-032. O runtime nativo do OS continua sendo parte do sistema em execução; isso não significa instalação em SSD/NVMe/HD. A distribuição física futura depende de uma imagem completa assinada, ainda não implementada.
+**Canais físicos (não confundir):** (1) **Stable/canonical** — ainda sem imagem completa assinada nem distribuição pública; ADR-032 continua valendo para esse canal. (2) **Owner Development** — imagem de 4 GB gravável via Rufus DD existe (`docs/USB-DEV-IMAGE.md`, artefato `ordax-owner-usb-dev-<commit>`, retenção 30 dias), não assinada, Secure Boot desligado; é ferramenta do dono, não release. (3) **Executor em disco descartável** — `system/surface/runtime/owner_disk_installer.py` existe (ver `docs/ARM64-AND-DISK-INSTALLER.md`); só escreve com autorização destrutiva explícita, frase exata e token do plano. Não há gravador físico OrdaX próprio nem instalador de distribuição.
 
 ## Continuidade do Intelligence entre OS, Web e aplicativos
 
@@ -38,15 +38,15 @@ Planos não definem estado nem autorizam implementação por si: prevalecem cód
 
 **Família oficial de nomes:** OrdaX Web (navegador), OrdaX Mobile (Android/iOS, com layout para tablet), OrdaX Desktop (aplicativo para PC) e **OrdaX OS** (um único sistema, distribuído futuramente como imagem oficial completa e assinada para USB). OrdaX Studio é aplicativo, não uma sexta edição. O owner executável de nomes e versões por modo é [`system/contracts/product-family.mjs`](system/contracts/product-family.mjs); a política de disponibilidade e releases continua separada em seus contratos próprios. Não atribuir a clientes ainda não publicados uma versão imaginária.
 
-A arquitetura do produto preserva os modos Web, Mobile, Desktop e OS sem forks; instalação física e imagem de distribuição continuam adiadas por ADR-032.
+A arquitetura do produto preserva os modos Web, Mobile, Desktop e OS sem forks; imagem de distribuição Stable assinada continua adiada por ADR-032. A imagem Owner Development gravável e o executor em disco descartável (acima) são ferramenta do dono, não distribuição.
 
 ```text
-Boot e desenvolvimento -> source OS e provas de boot não físicas
-Distribuição física -> imagem completa assinada futura (não implementada)
+Boot e desenvolvimento -> imagem Owner Development gravável (Rufus DD, não assinada) + checkout vivo
+Distribuição física Stable -> imagem completa assinada futura (não implementada)
 Outros modos -> conforme disponibilidade/release autorizada
 ```
 
-Instalação Native e escrita destrutiva em disco interno foram retiradas do escopo ativo por ADR-032. Não há instalador, writer ou ação de instalação disponível. Qualquer retorno exige decisão de produto independente e imagem completa assinada.
+Instalação de distribuição e escrita destrutiva como produto foram retiradas do escopo Stable por ADR-032. O executor owner em disco descartável existe como ferramenta do dono e exige autorização destrutiva explícita no momento; não é instalador de distribuição nem writer público.
 
 ## Site publico
 
@@ -66,7 +66,7 @@ A divisão canônica entre **sistema, apps, runtime e infraestrutura remota** es
 - Builds nascem de receitas versionadas + CI + provenance/hash.
 - Kernel e initramfs sao artefatos normais do pipeline canonico.
 - O seed bootstrap não é uma imagem de instalação completa. `docs/contracts/portable-usb-v2.json` descreve somente o layout alvo/prova descartável; não fornece writer nem autoriza gravação. Use `docs/CURRENT-STATE.md` para localizar owners/contratos.
-- O seed definido por `docs/contracts/physical-media.json` é somente bootstrap. A imagem completa gravável por Rufus ainda não existe; a única proposta futura está em `docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md`.
+- O seed definido por `docs/contracts/physical-media.json` é somente bootstrap canonical. Separado dele, a imagem Owner Development gravável por Rufus DD existe (`docs/USB-DEV-IMAGE.md`); a imagem oficial Stable assinada continua proposta futura em `docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md`.
 - HOME e estado de usuario sao logicos; nao reintroduzir `ORDAX-HOME` como particao separada.
 - O bootstrap mínimo reúne boot + kernel/initramfs + rede + aquisição/verificação de release + recovery.
 - SSH, Remote Core e Control Plane nao sao requisitos do bootstrap nem do desenvolvimento diario.
@@ -93,7 +93,7 @@ ordaxsystems/ordax-os
   boot/ + bootstrap/       # boot, kernel/base, acquisition, recovery
   system/
     contracts/             # contratos públicos/sistêmicos
-    surface/               # host/runtime Native; visual source é externo
+    surface/               # host/runtime Native + visual SSOT same-commit (ui/, workspace/)
     apps/                  # catálogos/projeções/integração, não app source
     services/              # serviços/lifecycle do OS
     adapters/              # capability boundaries
@@ -104,7 +104,6 @@ ordaxsystems/ordax-os
   tests/
 
 owners externos consumidos por contrato/artefato:
-  ordax-surface            # UI visual
   ordax-apps               # apps removíveis + Forge/Studio
   ordax-intelligence       # source portátil de Intelligence
   ordax-runtime            # Runtime/Device Host local
@@ -148,7 +147,7 @@ USB minimo
 
 ## Distribuição por imagem oficial + Rufus
 
-O Creator e o gravador físico próprios foram retirados do OS. A direção futura é publicar uma única imagem oficial completa e assinada, que o usuário poderá gravar por ferramenta externa como Rufus. Isso ainda não está implementado: o seed atual é apenas bootstrap e não deve ser tratado como instalação completa.
+O Creator e o gravador físico próprios foram retirados do OS. Para o dono, a imagem Owner Development já é gravável por Rufus DD (`docs/USB-DEV-IMAGE.md`). A direção Stable futura é publicar uma única imagem oficial completa e assinada gravável pela mesma ferramenta externa; essa ainda não está implementada, e o seed canonical é apenas bootstrap, não instalação completa.
 
 A única proposta estrutural futura está em [ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md](docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md). Ela não cria pacote, workflow, aplicativo ou autorização física. O OrdaX continuará proprietário da integridade, confiança, ativação, atualização e recuperação depois do boot; o Supervisor permanece o único Update Engine.
 

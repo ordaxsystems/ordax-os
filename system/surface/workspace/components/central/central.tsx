@@ -1,5 +1,5 @@
 import { defaultSidebarForPresentation, resolveSidebarMode } from '../../presentation.mjs';
-import { useReducer, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Desktop, WorkspaceNavigation } from './desktop';
 import { desktopReducer, initialDesktopState } from './desktop-state';
@@ -8,26 +8,65 @@ import { SurfaceErrorBoundary } from './error-boundary';
 import { MeridianHome } from './meridian-home';
 import { useWebPreferences } from './preferences-context';
 import { useWebAccount } from './account-context';
-import { meridianHomeContextKey } from '../../../ui/meridian-home-context.mjs';
+import { createMeridianContextStateCache, meridianHomeContextKey } from '../../../ui/meridian-home-context.mjs';
 
-// Windows and their contents are presentation state, not portable account
-// data. Remount the entire Web workspace when its authoritative identity or
-// active authorized Space changes, before an old window can appear as a new
-// person's context. Reconnection alone must not discard the workspace.
+type PresentationState = {
+  windows: typeof initialDesktopState;
+  view: 'central' | 'desktop';
+  sidebarMode: 'auto' | 'collapsed' | 'expanded';
+};
+const initialPresentation: PresentationState = {
+  windows: initialDesktopState, view: 'central', sidebarMode: 'auto',
+};
+
+// Window contents are presentation state, not portable account data. Remount
+// the Web workspace when its authoritative identity or active authorized
+// Space changes, before old content can appear as a new context, but keep
+// each Space's window layout in the context cache so switching back restores
+// it. A different subject owns no cached layout. Reconnection alone must not
+// discard the workspace.
 export function Central() {
   const {identity, authorized} = useWebAccount();
+  const cacheRef = useRef<ReturnType<typeof createMeridianContextStateCache> | null>(null);
+  if (cacheRef.current === null) cacheRef.current = createMeridianContextStateCache();
+  const cache = cacheRef.current;
+  const contextKey = meridianHomeContextKey(identity, authorized.activeSpace);
+  const previousKey = useRef<string | null>(null);
+  useEffect(() => {
+    const previous = previousKey.current;
+    previousKey.current = contextKey;
+    if (previous === null || previous === contextKey) return;
+    // The remount destroyed the control that switched Space. Only when focus
+    // was lost to <body> (a restored window pane claims it first) land on
+    // the visible Space picker instead of leaving keyboard focus nowhere.
+    if (document.activeElement !== document.body) return;
+    const picker = document.querySelector<HTMLSelectElement>('[data-home-space-picker-select]');
+    if (picker && !picker.disabled && picker.getClientRects().length > 0 && !picker.closest('[inert]')) {
+      picker.focus({ preventScroll: true });
+    }
+  }, [contextKey]);
   return <SessionScopedCentral
-    key={meridianHomeContextKey(identity, authorized.activeSpace)}
+    key={contextKey}
+    initialPresentation={cache.read(identity, authorized.activeSpace, initialPresentation)}
+    onPresentationChange={state => cache.write(identity, authorized.activeSpace, state)}
   />;
 }
 
-function SessionScopedCentral() {
+function SessionScopedCentral({ initialPresentation, onPresentationChange }: {
+  initialPresentation: PresentationState;
+  onPresentationChange: (state: PresentationState) => void;
+}) {
   const {theme} = useWebPreferences();
-  const [windows, dispatch] = useReducer(desktopReducer, initialDesktopState);
+  const [windows, dispatch] = useReducer(desktopReducer, initialPresentation.windows);
   const compact = windows.windows.some(window => !window.minimized && window.mode === 'compact');
   const regular = windows.windows.some(window => !window.minimized && window.mode !== 'compact');
-  const [view, setView] = useState<'central' | 'desktop'>('central');
-  const [sidebarMode, setSidebarMode] = useState<'auto' | 'collapsed' | 'expanded'>('auto');
+  const [view, setView] = useState<'central' | 'desktop'>(initialPresentation.view);
+  const [sidebarMode, setSidebarMode] = useState<'auto' | 'collapsed' | 'expanded'>(initialPresentation.sidebarMode);
+  const reportRef = useRef(onPresentationChange);
+  reportRef.current = onPresentationChange;
+  useEffect(() => {
+    reportRef.current({ windows, view, sidebarMode });
+  }, [windows, view, sidebarMode]);
   const [example, setExample] = useState<string | null>(null);
   function changeView(next: 'central' | 'desktop') {
     if (next !== view) { setView(next); setSidebarMode(defaultSidebarForPresentation(next)); }

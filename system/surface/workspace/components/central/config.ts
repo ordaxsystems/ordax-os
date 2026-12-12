@@ -71,8 +71,8 @@ export function getWindowTitle(title: string): string {
 }
 
 // Search uses destination labels and canonical targets, with accent-insensitive tokens.
-export function matchesNavigationQuery(item: {name:string;target?:string}, query:string): boolean {
+export function matchesNavigationQuery(item: {name:string;target?:string;caption?:string}, query:string): boolean {
   const normalize=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
-  const haystack=normalize(item.name+' '+(item.target??''));
+  const haystack=normalize(item.name+' '+(item.target??'')+' '+(item.caption??''));
   return normalize(query).trim().split(/\s+/).every(token=>haystack.includes(token));
 }

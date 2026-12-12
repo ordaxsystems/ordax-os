@@ -30,7 +30,7 @@ class FirstRunCredentialPolicyTests(unittest.TestCase):
         source = FIRST_RUN.read_text(encoding="utf-8")
         self.assertIn("secret.minLength = 6;", source)
         self.assertIn("confirm.minLength = 6;", source)
-        self.assertIn("localSessionSecretDraft.length < 6", source)
+        self.assertIn("validateLocalSessionSecret(localSessionSecretDraft)", source)
 
     def test_existing_policy_copy_remains_localized(self):
         translations = I18N.read_text(encoding="utf-8")

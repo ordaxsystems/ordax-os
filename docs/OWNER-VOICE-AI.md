@@ -16,7 +16,17 @@ Em `state/ordax/voice/`:
 
 Status honesto em `POST /__ordax/native/voice {"action":"status"}` diz o que
 falta pelo nome. `speak` e `transcribe` no mesmo endpoint; áudio só dentro
-do state. Conversa completa: transcribe → chat local-ai → speak.
+do state.
+
+**Dois caminhos de LLM, não confundir:** (1) o backend local-ai do produto —
+`llama-server` loopback **17865** atrás da bridge same-origin
+`/__ordax/native/local-ai/*` (`native_local_ai_bridge.py`, chave efêmera em
+`/run/ordax/local-ai-auth/key`); (2) a conversa por voz da Aura
+(`POST /__ordax/native/voice-conversation`, `voice_conversation.py`), que
+fala com um llama.cpp OpenAI-compatível em `ORDAX_LLAMA_URL` (padrão
+`http://127.0.0.1:8080`). São endpoints distintos por desenho: apontar
+`ORDAX_LLAMA_URL` para a bridge/17865 é configuração do dono, não padrão.
+Conversa completa: transcribe → LLM (caminho 2) → speak.
 
 ## Rotinas do dono
 

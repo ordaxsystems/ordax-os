@@ -54,7 +54,7 @@ export function HomeSpacePicker({ onManage }: { onManage: () => void }) {
     <Layers3 aria-hidden="true"/>
     <div className="meridian-home-space-picker-body">
       <label htmlFor={selectId}>SEU CONTEXTO</label>
-      <select id={selectId} value={active?.id ?? ''} disabled={offline || !authorized.ready || choices.length === 0} onChange={event => choose(event.currentTarget.value)} aria-label="Selecionar Space autorizado">
+      <select id={selectId} data-home-space-picker-select="" value={active?.id ?? ''} disabled={offline || !authorized.ready || choices.length === 0} onChange={event => choose(event.currentTarget.value)} aria-label="Selecionar Space autorizado">
         <option value="">{offline ? 'Sem conexão' : authorized.ready ? 'Escolher um Space' : 'Consultando Spaces'}</option>
         {choices.map(space => <option key={space.id} value={space.id}>{isolateDisplayText(space.name)}</option>)}
       </select>

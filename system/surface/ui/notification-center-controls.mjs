@@ -126,9 +126,20 @@ function createViewMarkup(root) {
   actions.append(markAllRead, clearRead);
   const persistence = create("p", "ordax-notification-persistence", "data-notification-persistence");
   footer.append(actions, persistence);
-  view.append(summary, filters, scroll, error, footer);
+  // Arrival announcements live outside the panel content: a new entry must
+  // reach assistive tech even while the panel is closed, without stealing
+  // focus. Two persistent regions keep urgency proportional to the level.
+  const announcePolite = create("p", "ordax-notification-announcement", "data-notification-announce-polite");
+  announcePolite.setAttribute("role", "status");
+  announcePolite.setAttribute("aria-live", "polite");
+  announcePolite.setAttribute("aria-atomic", "true");
+  const announceAssertive = create("p", "ordax-notification-announcement", "data-notification-announce-assertive");
+  announceAssertive.setAttribute("role", "alert");
+  announceAssertive.setAttribute("aria-live", "assertive");
+  announceAssertive.setAttribute("aria-atomic", "true");
+  view.append(summary, filters, scroll, error, footer, announcePolite, announceAssertive);
   root.append(view);
-  return { view, filters, all, unread, status, list, empty, error, persistence, actions,
+  return { view, filters, all, unread, status, list, empty, error, persistence, actions, announcePolite, announceAssertive,
     doNotDisturb, markAllRead, clearRead };
 }
 
@@ -292,6 +303,7 @@ export function mountNotificationCenterView(
   const { view, list, empty, persistence, doNotDisturb, markAllRead, clearRead } = markup;
   const entryNodes = new Map();
   let snapshot = null;
+  let knownEntryIds = null;
   let filter = "all";
   let destroyed = false;
   let observedTimeZone = resolveRegionalTimeZone(preferences.getSnapshot());
@@ -311,6 +323,27 @@ export function mountNotificationCenterView(
     }
     const available = center !== null && snapshot !== null;
     const entries = snapshot?.entries ?? [];
+    // Announce only arrivals after the first snapshot: re-renders, locale
+    // switches, filters and read/dismiss actions stay silent, and Do Not
+    // Disturb suppresses the announcement like it suppresses the badge.
+    // Arrivals during Do Not Disturb are recorded as known, so lifting it
+    // does not replay a backlog.
+    if (knownEntryIds !== null && snapshot && !snapshot.doNotDisturb) {
+      const fresh = entries.filter(entry => !entry.read && !knownEntryIds.has(entry.id));
+      if (fresh.length > 0) {
+        const latest = fresh[0];
+        const urgent = fresh.some(entry => entry.level === "warning" || entry.level === "error");
+        const region = urgent ? markup.announceAssertive : markup.announcePolite;
+        const title = notificationPresentationCopy(latest, localization).title;
+        const text = fresh.length === 1
+          ? t("notifications.announcement.one", { level: t(`notifications.level.${latest.level}`), title })
+          : t("notifications.announcement.many", { count: fresh.length, title });
+        // Clear first so an identical repeated title still announces.
+        region.textContent = "";
+        queueMicrotask(() => { if (!destroyed) region.textContent = text; });
+      }
+    }
+    knownEntryIds = new Set(entries.map(entry => entry.id));
     const unread = snapshot?.unreadCount ?? 0;
     const visible = entries.filter(entry => filter !== "unread" || !entry.read);
     const visibleIds = new Set(visible.map(entry => entry.id));

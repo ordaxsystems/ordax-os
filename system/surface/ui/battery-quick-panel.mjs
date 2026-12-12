@@ -11,6 +11,7 @@ import {
   POWER_STATUS_READ_TIMEOUT_MS,
   readPowerStatusWithDeadline,
 } from "./power-status-read.mjs";
+import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
 
 const POLL_INTERVAL_MS = 30000;
 
@@ -51,7 +52,7 @@ export function mountBatteryQuickPanel(
 
   let destroyed = false;
   let pending = false;
-  let pollTimer = null;
+  let poll = null;
   let lastSnapshot = null;
   let lastSuccessAt = null;
   let lastObservation = "initial";
@@ -138,17 +139,23 @@ export function mountBatteryQuickPanel(
   };
 
   const stopPolling = () => {
-    if (pollTimer !== null) clearInterval(pollTimer);
-    pollTimer = null;
+    poll?.destroy();
+    poll = null;
   };
 
   const onOpen = () => {
-    void refresh();
     // An open panel is a live readout, not a snapshot of the opening click:
     // keep the tray cadence while it is visible so percent/charging never
-    // sit frozen under a "current" observation.
-    if (pollTimer === null) {
-      pollTimer = setInterval(() => void refresh(), pollIntervalMs);
+    // sit frozen under a "current" observation. The visibility poll runs
+    // the opening refresh and pauses while the document is hidden.
+    if (poll === null) {
+      poll = createVisibilityPoll({
+        documentObject: root.ownerDocument,
+        intervalMs: pollIntervalMs,
+        task: () => void refresh(),
+      });
+    } else {
+      void refresh();
     }
   };
 

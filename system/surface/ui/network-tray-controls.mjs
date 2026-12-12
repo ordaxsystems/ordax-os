@@ -5,6 +5,7 @@ import {
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.mjs";
 import { resolveRegionalTimeZone } from "../../services/preferences/regional.mjs";
+import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -271,14 +272,17 @@ export function mountNetworkTrayControls(
     rerenderPresentation();
   });
 
-  void refresh();
-  const timer = setInterval(() => void refresh(), pollIntervalMs);
+  const poll = createVisibilityPoll({
+    documentObject: root.ownerDocument,
+    intervalMs: pollIntervalMs,
+    task: () => void refresh(),
+  });
 
   return Object.freeze({
     refresh,
     destroy() {
       destroyed = true;
-      clearInterval(timer);
+      poll.destroy();
       unsubscribeLocalization();
       unsubscribePreferences?.();
       lastSnapshot = null;

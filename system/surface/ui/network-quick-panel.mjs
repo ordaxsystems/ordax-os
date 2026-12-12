@@ -21,6 +21,7 @@ import {
   formatNetworkReceivedAt,
   summarizeNetworkStatus,
 } from "./network-tray-controls.mjs";
+import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
 
 const MAX_QUICK_NETWORKS = 8;
 
@@ -606,15 +607,22 @@ export function mountNetworkQuickPanel(
   // While the panel is open, network state is live: removing the Wi-Fi
   // adapter must flip the panel to disconnected within seconds, not
   // only on the next open. Same 5s cadence as tray/settings.
-  let pollTimer = null;
+  let poll = null;
   const onOpen = () => {
     messageId = null;
     selectedSsid = null;
     clearPasswordDraft();
     panel.scrollTop = 0;
-    void refresh();
-    if (pollTimer === null) {
-      pollTimer = setInterval(() => { void refresh(); }, 5000);
+    // The visibility poll runs the opening refresh and pauses while the
+    // document is hidden, refreshing once on return.
+    if (poll === null) {
+      poll = createVisibilityPoll({
+        documentObject,
+        intervalMs: 5000,
+        task: () => { void refresh(); },
+      });
+    } else {
+      void refresh();
     }
   };
 
@@ -622,10 +630,8 @@ export function mountNetworkQuickPanel(
     selectedSsid = null;
     clearPasswordDraft();
     messageId = null;
-    if (pollTimer !== null) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-    }
+    poll?.destroy();
+    poll = null;
   };
 
   const onClick = (event) => {
@@ -699,10 +705,8 @@ export function mountNetworkQuickPanel(
     refresh,
     destroy() {
       destroyed = true;
-      if (pollTimer !== null) {
-        clearInterval(pollTimer);
-        pollTimer = null;
-      }
+      poll?.destroy();
+      poll = null;
       statusOrdinal += 1;
       managementOrdinal += 1;
       actionOrdinal += 1;

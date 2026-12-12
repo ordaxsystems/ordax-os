@@ -44,6 +44,12 @@ export function mountDisplayOutputControls(container, {
   // if the host keeps reporting the expired preview (lag or clock skew).
   let expiryRefreshPreviewId = null;
   let expiryRefreshNotBefore = 0;
+  // The preview window is time-boxed (15 s): disabling/hiding the focused
+  // button must not drop keyboard focus to <body> while Keep/Revert are the
+  // only recovery path, nor leave it on a hidden button afterwards.
+  let focusIntent = null;
+  let previewHadFocus = false;
+  let wasPreview = false;
 
   const section = make(documentObject, "section", "ordax-settings-section ordax-settings-display-capability");
   section.append(
@@ -101,6 +107,9 @@ export function mountDisplayOutputControls(container, {
       expiryRefreshPreviewId = snapshot.preview.id;
       expiryRefreshNotBefore = 0;
     }
+    // The number derives from the absolute expiry, so a hidden document
+    // skips the per-second wakeup and recomputes once on return.
+    if (documentObject.visibilityState === "hidden") return;
     const seconds = Math.max(0, Math.ceil((snapshot.preview.expiresAt - now()) / 1000));
     previewNote.textContent = translate("settings.display.host.confirmCountdown", { seconds });
     if (seconds === 0 && !pending && now() >= expiryRefreshNotBefore) {
@@ -168,6 +177,19 @@ export function mountDisplayOutputControls(container, {
       // either action would send a stale confirmation to the host.
       keepButton.disabled = pending || previewExpired();
       revertButton.disabled = pending || previewExpired();
+      wasPreview = true;
+      if (!pending && !previewExpired() && focusIntent) {
+        focusIntent = null;
+        keepButton.focus?.({ preventScroll: true });
+      }
+      // Re-derive while the window is live: if focus moved elsewhere, the
+      // exit transition must not yank it back. Once expired, disabling
+      // Keep/Revert may already have dropped focus to <body>, so keep the
+      // last live reading for the exit transition to restore from.
+      if (!previewExpired()) {
+        previewHadFocus = documentObject.activeElement === keepButton
+          || documentObject.activeElement === revertButton;
+      }
       return;
     }
     stopPreviewCountdown();
@@ -177,10 +199,24 @@ export function mountDisplayOutputControls(container, {
     outputSelect.disabled = pending;
     modeSelect.disabled = pending;
     previewButton.disabled = pending;
-    if (!available) return;
+    if (!available) {
+      if (!pending && (focusIntent || (wasPreview && previewHadFocus))) {
+        focusIntent = null;
+        previewHadFocus = false;
+        if (!retryButton.hidden) retryButton.focus?.({ preventScroll: true });
+      }
+      wasPreview = false;
+      return;
+    }
     const output = selectedOutput();
     const currentMode = output?.currentModeId;
     previewButton.disabled = pending || !selectedMode(output) || selectedMode(output)?.id === currentMode;
+    if (!pending && (focusIntent || (wasPreview && previewHadFocus))) {
+      focusIntent = null;
+      previewHadFocus = false;
+      (previewButton.disabled ? modeSelect : previewButton).focus?.({ preventScroll: true });
+    }
+    wasPreview = false;
   };
 
   const refresh = async () => {
@@ -247,18 +283,20 @@ export function mountDisplayOutputControls(container, {
   const handlePreview = () => {
     const output = selectedOutput();
     const selected = selectedMode(output);
-    if (output && selected) void run(outputPort.preview.bind(outputPort), output.id, selected.id);
+    if (output && selected) { focusIntent = true; void run(outputPort.preview.bind(outputPort), output.id, selected.id); }
   };
   const handleKeep = () => {
     if (!snapshot?.preview) return;
     // The countdown tick can be throttled while hidden; never confirm a
     // preview whose deadline already passed, refresh the reverted state.
     if (previewExpired()) { render(); return; }
+    focusIntent = true;
     void run(outputPort.confirm.bind(outputPort), snapshot.preview.id);
   };
   const handleRevert = () => {
     if (!snapshot?.preview) return;
     if (previewExpired()) { render(); return; }
+    focusIntent = true;
     void run(outputPort.revert.bind(outputPort), snapshot.preview.id);
   };
   const handleExamples = () => onExamples?.();
@@ -270,6 +308,8 @@ export function mountDisplayOutputControls(container, {
   keepButton.addEventListener("click", handleKeep);
   revertButton.addEventListener("click", handleRevert);
   examplesButton.addEventListener("click", handleExamples);
+  const handleVisibilityChange = () => updatePreviewCountdown();
+  documentObject.addEventListener?.("visibilitychange", handleVisibilityChange, { passive: true });
   render();
   if (outputPort) void refresh();
 
@@ -285,6 +325,7 @@ export function mountDisplayOutputControls(container, {
       keepButton.removeEventListener("click", handleKeep);
       revertButton.removeEventListener("click", handleRevert);
       examplesButton.removeEventListener("click", handleExamples);
+      documentObject.removeEventListener?.("visibilitychange", handleVisibilityChange);
       if (container.contains(section)) container.replaceChildren();
     },
   });

@@ -35,7 +35,10 @@ function lexicalScore(item, query) {
     item.kind,
   ].join("\n"));
   let score = haystack.includes(needle) ? 100 : 0;
-  const tokens = needle.split(/\s+/).filter(Boolean);
+  const tokens = needle
+    .split(/\s+/)
+    .map((token) => token.replace(/^\p{P}+|\p{P}+$/gu, ""))
+    .filter(Boolean);
   for (const token of tokens) {
     if (haystack.includes(token)) score += 10;
   }

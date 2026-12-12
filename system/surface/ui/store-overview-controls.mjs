@@ -15,6 +15,7 @@ import { appendStoreLocalAiModels } from "./store-model-catalog.mjs";
 import { STORE_OPERATIONS, storeEntryOpenAvailable, storeEntryVisualState, storeEmptyPresentation } from "./store-entry-presentation.mjs";
 import { captureStoreControlFocus, restoreStoreControlFocus } from "./store-control-focus.mjs";
 import { captureSectionNavigationScroll, restoreSectionNavigationScroll } from "./section-navigation.mjs";
+import { captureScrollPosition, restoreScrollPosition, scrollRestoreDecision } from "./scroll-restore.mjs";
 import { STORE_UPDATE_BATCH_SCHEMA, createStoreUpdateRequestBatch } from "../../services/apps/store-update-request-batch.mjs";
 import { listFirstRunDefaultAppIds } from "../../services/apps/first-run-selection.mjs";
 import { getFirstPartyAppDeliveryPolicy } from "../../services/apps/delivery-policy.mjs";
@@ -422,6 +423,11 @@ export function mountStoreOverviewControls(
   // false) and failure with reason all render in plain view.
   let localStatus = null;
   let selectedAppId = null;
+  // Scroll continuity of the window body across repaints (scroll-restore
+  // owner): what place was painted last and where the list was scrolled
+  // when its detail opened, so returning refocuses the card on screen.
+  let paintedPlace = null;
+  let savedListScroll = null;
   let removalConfirmationAppId = null;
   const requestSessionId = createStoreRequestSessionId();
   const updateAll = lifecycleRequests === null || requestSessionId === null ? null
@@ -618,6 +624,13 @@ export function mountStoreOverviewControls(
           direction: searchField.selectionDirection } : null;
     const previousActiveView = slot.querySelector('[data-store-view][aria-current="page"]')?.dataset.storeView;
     const previousNavigationScroll = captureSectionNavigationScroll(slot);
+    const windowBody = slot.closest(".ordax-window-body");
+    const scrollDecision = scrollRestoreDecision(
+      paintedPlace,
+      { view: activeView, detailId: selectedAppId },
+      captureScrollPosition(windowBody),
+      savedListScroll,
+    );
     const previousControlFocus = captureStoreControlFocus(slot, slot.ownerDocument);
     mountedSlot = slot;
     slot.dataset.ordaxStoreOverviewView = "true";
@@ -658,6 +671,10 @@ export function mountStoreOverviewControls(
         ? "attention" : "information";
       message.setAttribute("role", "status");
       message.setAttribute("aria-live", "polite");
+      if (message.dataset.storeFeedbackState === "attention") {
+        message.setAttribute("role", "alert");
+        message.setAttribute("aria-live", "assertive");
+      }
       message.setAttribute("aria-atomic", "true");
       main.append(message);
     }
@@ -689,6 +706,10 @@ export function mountStoreOverviewControls(
           ? "attention" : "information";
         status.setAttribute("role", "status");
         status.setAttribute("aria-live", "polite");
+        if (status.dataset.storeFeedbackState === "attention") {
+          status.setAttribute("role", "alert");
+          status.setAttribute("aria-live", "assertive");
+        }
         status.setAttribute("aria-atomic", "true");
         main.append(status);
       }
@@ -840,6 +861,13 @@ export function mountStoreOverviewControls(
     main.append(security);
     layout.append(sidebar, main);
     slot.append(layout);
+    if (scrollDecision.action === "save-list") {
+      savedListScroll = scrollDecision.position;
+      restoreScrollPosition(windowBody, { scrollTop: 0, scrollLeft: 0 });
+    } else if (scrollDecision.action === "restore" || scrollDecision.action === "restore-list") {
+      restoreScrollPosition(windowBody, scrollDecision.position);
+    }
+    paintedPlace = { view: activeView, detailId: selectedAppId };
     restoreSectionNavigationScroll(slot, previousNavigationScroll, previousActiveView === activeView);
     refreshResults();
     if (searchField) {
@@ -961,7 +989,7 @@ export function mountStoreOverviewControls(
       selectedAppId = appId;
       removalConfirmationAppId = null;
       render();
-      mountedSlot?.querySelector("[data-store-back]")?.focus?.();
+      mountedSlot?.querySelector("[data-store-back]")?.focus?.({ preventScroll: true });
       return;
     }
     const backButton = event.target.closest?.("[data-store-back]");

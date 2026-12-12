@@ -111,8 +111,21 @@ export function mountSystemTrayQuickPanels(root) {
     }
   };
 
+  const onFocusIn = (event) => {
+    // Sequential focus leaving the non-modal panel closes it, exactly like a
+    // click outside; it must not stay open over the focused control. Focus
+    // on one of the panel's own triggers (Shift+Tab back) keeps it open, and
+    // closing never restores focus — it already sits where the user put it.
+    if (activeId === null) return;
+    const panel = panelFor(activeId);
+    if (panel?.contains(event.target)) return;
+    if (event.target.closest?.("[data-quick-panel-toggle]")?.dataset.quickPanelToggle === activeId) return;
+    close({ restore: false });
+  };
+
   root.addEventListener("click", onClick, true);
   root.addEventListener("keydown", onKeyDown);
+  root.addEventListener("focusin", onFocusIn);
 
   return Object.freeze({
     close,
@@ -120,6 +133,7 @@ export function mountSystemTrayQuickPanels(root) {
       close({ restore: false });
       root.removeEventListener("click", onClick, true);
       root.removeEventListener("keydown", onKeyDown);
+      root.removeEventListener("focusin", onFocusIn);
     },
   });
 }

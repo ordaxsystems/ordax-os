@@ -1,10 +1,10 @@
-import { recipeIngredients, scaleQty, type ResultEntry } from './demo';
+import { documentContent, galleryCaptions, missionContent, projectContent, recipeContent, recipeIngredients, reportContent, scaleQty, type ResultEntry } from './demo';
 import { pdfSafeText } from './pdf-text.mjs';
 
 export const SIMULATION_NOTICE = 'AVISO: Simulação de demonstração com dados fictícios. Nenhum provedor, arquivo ou operação real foi utilizado.';
 export const AI_NOTICE = 'AVISO: Resposta gerada por IA em prévia provisória. Pode conter erros; nenhuma ação foi executada no OrdaX.';
 
-/** Plain-text export of a result; always carries the notice that applies to it. */
+/** Plain-text export of a result; carries the same content the result view shows, plus the notice that applies to it. */
 export function entryToText(e: ResultEntry): string {
   const lines = ['OrdaX Intelligence', e.title, `Solicitação: ${e.prompt}`, ''];
   if (e.kind === 'unknown') {
@@ -17,10 +17,20 @@ export function entryToText(e: ResultEntry): string {
   }
   lines.push(SIMULATION_NOTICE, '');
   if (e.kind === 'recipe' && e.recipe) {
-    lines.push(`Rende ${e.recipe.servings} porções`, 'Ingredientes:', ...recipeIngredients.map(i => `- ${scaleQty(i.qty, e.recipe!.servings)} ${i.unit}`));
+    lines.push(recipeContent.lead, `${recipeContent.time} · ${e.recipe.servings} porções · ${recipeContent.difficulty}`, '', 'Ingredientes:', ...recipeIngredients.map(i => `- ${scaleQty(i.qty, e.recipe!.servings)} ${i.unit}`), `- ${recipeContent.extraIngredient}`, '', 'Modo de preparo:', ...recipeContent.steps.map((s, i) => `${i + 1}. ${s}`), '', `Dicas: ${recipeContent.tip}`, `Variações: ${recipeContent.variation}`);
     if (e.recipe.shopping) lines.push('', 'Lista de compras:', ...recipeIngredients.map(i => `[ ] ${i.shop}`));
   }
-  if (e.mission) lines.push(`Estado da missão: ${e.mission.phase}`);
+  if (e.kind === 'gallery') lines.push('Imagens:', ...galleryCaptions.map(c => `- ${c}`));
+  if (e.kind === 'report') {
+    lines.push(...reportContent.kpis.map(k => `${k.label}: ${k.value} (${k.delta})`), '', 'Vendas diárias:', ...reportContent.days.map((d, k) => `Dia ${k + 1}: ${d} pedidos · R$ ${d * 80}`), '', 'Principais produtos:', ...reportContent.products.map(p => `- ${p.name}: ${p.share}%`));
+  }
+  if (e.kind === 'document') lines.push('Resumo do documento:', documentContent.summary, ...documentContent.details.map(d => `- ${d}`));
+  if (e.kind === 'project') {
+    for (const [section, findings] of Object.entries(projectContent)) lines.push(`${section}:`, ...findings.map(f => `- ${f.title} — ${f.sub}`), '');
+  }
+  if (e.mission) {
+    lines.push(`Estado da missão: ${missionContent.phaseLabel[e.mission.phase]}`, ...missionContent.steps.map((s, k) => `${k + 1}. ${s.t} — ${s.s}`), '', ...missionContent.counts.map(c => `${c.label}: ${c.value}`));
+  }
   if (e.followUps.length) lines.push('', 'Próximos passos sugeridos:', ...e.followUps.map(f => `- ${f}`));
   return lines.join('\n').trim();
 }

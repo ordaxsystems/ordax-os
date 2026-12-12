@@ -287,8 +287,8 @@ test("catalog coverage reports exact translation separately from launch-complete
   for (const locale of ["es-ES", "de-DE", "fr-FR"]) {
     const coverage = surfaceCatalogCoverage(locale);
     assert.equal(coverage.complete, true, `${locale} has exact catalog coverage`);
-    assert.equal(coverage.translated, 2628, `${locale} includes every Surface and Meridian message`);
-    assert.equal(coverage.total, 2628, `${locale} matches the canonical message set`);
+    assert.equal(coverage.translated, 2633, `${locale} includes every Surface and Meridian message`);
+    assert.equal(coverage.total, 2633, `${locale} matches the canonical message set`);
   }
 });
 
@@ -299,7 +299,7 @@ test("reviewed shell, settings, network, notifications, power, Store, Meridian a
     "fr-FR": { ...SURFACE_SHELL_FRENCH_MESSAGES, ...SURFACE_SETTINGS_PREFERENCE_FRENCH_MESSAGES, ...SURFACE_SETTINGS_SECTION_FRENCH_MESSAGES, ...SURFACE_SETTINGS_HOST_FRENCH_MESSAGES, ...SURFACE_NETWORK_FRENCH_MESSAGES, ...SURFACE_NOTIFICATIONS_FRENCH_MESSAGES, ...SURFACE_POWER_FRENCH_MESSAGES, ...SURFACE_STORE_FRENCH_MESSAGES, ...SURFACE_CORE_FRENCH_MESSAGES, ...SURFACE_SYSTEM_OVERVIEW_FRENCH_MESSAGES, ...SURFACE_SYSTEM_UPDATES_FRENCH_MESSAGES, ...SURFACE_SYSTEM_COMPONENTS_RECOVERY_FRENCH_MESSAGES, ...SURFACE_SYSTEM_AUX_FRENCH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_UPDATE_FRENCH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_ACTIONS_FRENCH_MESSAGES, ...SURFACE_SYSTEM_DIAGNOSTICS_STATUS_FRENCH_MESSAGES, ...SURFACE_ACCOUNT_CORE_FRENCH_MESSAGES, ...SURFACE_ACCOUNT_MEMORY_SPACES_FRENCH_MESSAGES, ...SURFACE_ACCOUNT_PROFILES_CARD_FRENCH_MESSAGES, ...SURFACE_SETTINGS_OPERATIONAL_FRENCH_MESSAGES, ...SURFACE_HOME_FRENCH_MESSAGES, ...SURFACE_SHELL_PREVIEW_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SYSTEM_FIXTURE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_UPDATE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_RECOVERY_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_IDENTITY_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_POWER_STORAGE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_FILES_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_STORE_PROFILE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SPACE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_INTELLIGENCE_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SETTINGS_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_DEVICE_COMMUNICATION_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SPACE_EXAMPLES_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_JOURNEY_VIEW_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_SPACES_UI_FRENCH_MESSAGES, ...SURFACE_MERIDIAN_NATIVE_COMMON_FRENCH_MESSAGES },
   };
   for (const [locale, messages] of Object.entries(packs)) {
-    assert.equal(Object.keys(messages).length, 2571, `${locale} reviewed Surface pack size`);
+    assert.equal(Object.keys(messages).length, 2576, `${locale} reviewed Surface pack size`);
     for (const [messageId, translated] of Object.entries(messages)) {
       assert.ok(translated.trim(), `${locale}/${messageId} is non-empty`);
       const source = translateSurfaceMessage("pt-BR", messageId);
@@ -437,6 +437,7 @@ for (const locale of SURFACE_COMPLETE_LOCALES) {
       const deviceMenuApps = buttons.filter(([, attributes]) =>
         attributes.includes('class="meridian-menu-item"') &&
         !attributes.includes('data-app-target="updates"') &&
+        !attributes.includes('data-nav-menu-settings-section=') &&
         expectedMenuApps.some(id => attributes.includes(`data-nav-menu-app="${id}"`)),
       );
       assert.equal(deviceMenuApps.length, expectedMenuApps.length, "Device apps remain available in the destinations menu");

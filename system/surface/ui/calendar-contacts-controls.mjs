@@ -4,6 +4,8 @@
 // `port` injetado (createOwnerSystemPorts().calendarContacts); sem port a
 // UI diz indisponível em vez de fingir. Erro do host aparece nomeado.
 
+import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
+
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
   if (className) element.className = className;
@@ -140,16 +142,28 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
 
   root?.append(section);
   void refresh();
-  // Lembretes fail-soft: tenta ao abrir e a cada minuto; falha só fica
-  // pendente no host, nunca trava a UI.
-  const timer = typeof options.setInterval === "function"
-    ? options.setInterval(() => { void port.reminders?.().catch(() => {}); }, 60_000)
-    : (typeof setInterval === "function"
-      ? setInterval(() => { void port.reminders?.().catch(() => {}); }, 60_000)
-      : null);
+  // Lembretes fail-soft: tenta ao abrir e a cada minuto, só com o
+  // documento visível (oculto não lê o host; ao voltar, uma tentativa
+  // imediata sem rajada dos ticks perdidos). Falha só fica pendente no
+  // host, nunca trava a UI.
+  const poll = createVisibilityPoll({
+    documentObject,
+    intervalMs: 60_000,
+    task: () => {
+      void Promise.resolve()
+        .then(() => port.reminders?.())
+        .catch(() => {});
+    },
+    ...(typeof options.setInterval === "function"
+      ? { setIntervalFn: options.setInterval }
+      : {}),
+    ...(typeof options.clearInterval === "function"
+      ? { clearIntervalFn: options.clearInterval }
+      : {}),
+  });
   return Object.freeze({
     element: section,
     refresh,
-    dispose() { if (timer !== null) clearInterval(timer); },
+    dispose() { poll.destroy(); },
   });
 }

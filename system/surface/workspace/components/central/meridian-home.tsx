@@ -29,7 +29,7 @@ function MeridianHomeContext({onOpen}:Props) {
   const timeZone=resolveRegionalTimeZone(preferences);
   const [tab,setTab]=useState<'day'|'work'|'ecosystem'>('day');
   const [now,setNow]=useState(()=>new Date());
-  useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),60000);return()=>window.clearInterval(timer);},[]);
+  useEffect(()=>{let timer:number|null=null;const tick=()=>setNow(new Date());const start=()=>{if(timer===null&&document.visibilityState!=='hidden'){tick();timer=window.setInterval(tick,60000);}};const stop=()=>{if(timer!==null){window.clearInterval(timer);timer=null;}};const onVisibility=()=>{if(document.visibilityState==='hidden')stop();else start();};document.addEventListener('visibilitychange',onVisibility);start();return()=>{document.removeEventListener('visibilitychange',onVisibility);stop();};},[]);
   const scene=resolveHomeScene(now,timeZone);
   const greeting=homeCopy(scene.greetingId).replace(/\.$/,'');
   const date=new Intl.DateTimeFormat('pt-BR',{timeZone,weekday:'long',day:'numeric',month:'long'}).format(now);

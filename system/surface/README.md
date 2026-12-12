@@ -68,6 +68,29 @@ automatic-lock timeout preference: locking is manual ("Lock now") or the
 configured credential starting the next Surface locked, and no copy may
 promise a timeout that no owner implements.
 
+## Global search rule
+
+The Ctrl+K navigation search and the launcher index the same app identity:
+localized title plus localized description (and canonical id where the owner
+already exposes it), so an app findable in one is findable in the other.
+Filtering decides membership; Enter opens the best-ranked visible result
+(exact/prefix label before a word-prefix, an incidental substring, or a
+description-only match), never merely the first rendered row. The Web menu
+follows the same Enter/arrow behavior as the Native menu, with the IME
+composition guard on Enter.
+
+## Settings search rule
+
+Every canonical Settings section is findable by its localized name in the
+navigation search and opens Settings on that section. The section list has
+one owner (`system/services/surface/settings-sections.mjs`) shared by the
+Settings view and the navigation menu, so a section can never exist without
+being findable, or be indexed without opening a real section.
+
+## Name normalization rule
+
+A user-typed name that becomes identity (Space name, device name) is normalized by the single owner `system/services/surface/name-normalization.mjs` before it is stored or sent: NFC composition, whitespace runs (including NBSP and pasted newlines) collapsed to one space, zero-width characters removed, edges trimmed. Visually identical variants must never become distinct records. Content text (memory items, prompts) and host identifiers whose spacing is significant (for example Wi-Fi SSIDs) are not display names and keep their exact bytes.
+
 ## Capability rule
 
 Environment differences are consumed through platform-neutral contracts under `system/contracts/` and implemented by `system/adapters/`.
@@ -87,6 +110,8 @@ The machine-readable boundaries are:
 - `docs/contracts/product-capabilities.json`;
 - `docs/contracts/module-boundaries.json`;
 - `docs/contracts/runtime-configuration.json`.
+
+Unavailable-feature rule: a control gated by a missing host capability or service stays disabled with the reason on the control itself (accessible name or described-by hint), never as a clickable promise, a raw port error, or a faked success.
 
 Destination rule: every navigation destination target must resolve to a real section or app. A destination without a section or host data on this shell (for example Native Devices, which has no account section) renders disabled with the unavailable reason on the control and carries no launch target; it must never fall through to another section. The Web shell owns its honest devices page.
 
@@ -111,6 +136,29 @@ the session is read-only or suspended, the surface names who can grant access
 comes from the server projection, never inferred from a role label, and no
 request-access service is implied where none exists.
 
+## Double-submit rule
+
+A mutating or sending action holds a synchronous in-flight guard in its owner, claimed before the first await or timer and released when the action settles. Pending state or a disabled button alone is not a guard: two clicks or Enters in the same tick both read the old state and would duplicate the action. Where the host can accept a write before confirmation, retry reuses the same idempotency key and re-reads instead of repeating the mutation.
+
+## Space switch rule
+
+Switching the active Space remounts Space-scoped content, but each Space keeps
+its own presentation layout (open windows and view) for the signed-in subject:
+switching back restores it, and a different subject or sign-out drops every
+cached layout. Focus destroyed by the remount lands on a visible control (the
+restored window pane, else the Space picker), never silently on `<body>`. A
+deleted or archived Space is never presented as the active indicator.
+
+## Command menu rule
+
+The Ctrl+K command menu is an index of principal destinations, not a second
+registry: every structural app and principal section reachable from the rail,
+dock or home (including Account and its Memory/Sync sections) is findable in
+the menu by its localized name and canonical app/target ids, each item opens
+exactly what its label promises, and a disabled item names the unavailable
+reason on the control itself. Installed component-slot items keep the
+title/aria their renderer set during shell localization sync.
+
 ## Multimedia runtime
 
 The Buildroot package selection is owned by `bootstrap/surface-runtime/configs/ordax_surface_defconfig`; the runtime ABI and required/forbidden paths are owned by `bootstrap/surface-runtime/source.json`. There is no separate `runtime/packages.txt` authority. GStreamer Base/Good and libav support the formats exposed by File Space (including MP3, WAV, FLAC, MP4 and WebM). PipeWire, WirePlumber, Pulse-compatible controls, ALSA compatibility and the GStreamer PipeWire plugin are part of the same immutable runtime candidate.
@@ -122,6 +170,10 @@ The native session starts D-Bus, PipeWire and WirePlumber alongside Cage and sto
 Image, media and PDF previews share one bounded streaming reader in the Native File Space adapter. It validates MIME before consuming bytes, checks advertised length, enforces the limit while receiving unknown-length bodies, cancels failed transfers and rejects truncated responses. Supported formats describe preview input, not a guarantee that a particular host can decode every codec profile.
 
 Player and Image Viewer remain app-owned in `ordax-apps`, consuming the public File Space ports and verified app lifecycle. No second player/viewer is embedded in the OS. Physical speaker/headphone output, microphone/camera permission, GPU decoding and actual playback still need independent device validation. Camera and microphone requests remain denied until a user-facing permission flow is connected; installing capture-capable plugins does not activate capture.
+
+## Clipboard rule
+
+Workspace components never touch `navigator.clipboard` directly: the API only exists in secure contexts, so a direct `.writeText` access throws synchronously where it is absent and the user gets no feedback. Copying and pasting go through the single owner `workspace/lib/clipboard.mjs` (`copyText`/`pasteText`): copy tries the async Clipboard API, falls back to legacy selection copy when the API is missing or denied, restores focus, and reports honestly whether the copy happened so success is only announced when it is true; paste has no legacy fallback and reports `null` when unavailable or denied. Diagnostic copy keeps its own contracted port (`ordax.diagnostic-copy/1`) with the same honesty: unavailable or denied copy surfaces as a visible failure, never as success.
 
 ## Rendering/runtime technology
 
@@ -181,3 +233,93 @@ never recorded. Context excerpts are code-point safe and mark their cut.
 The visible/context turn bounds are exported by the store and disclosed in
 the presentation; a prompt beyond the contract bound is named before
 sending instead of failing as a generic retryable error.
+
+## Callback listener rule
+
+State is committed before it is published to independent callbacks. A throwing listener must neither block later listeners nor make the committed operation report failure: publishing goes through the single owner `ui/callback-listeners.mjs`, which isolates each listener, reports the failure, and isolates a throwing reporter too. A subscribe whose immediate first call throws removes the subscription before rethrowing, so no listener leaks without an unsubscribe handle.
+
+## Error boundary rule
+
+Every React region renders inside the shared `SurfaceErrorBoundary`
+(`workspace/components/central/error-boundary.tsx`), the single boundary
+owner: Central home, desktop shortcuts, navigation, the example dialog, each
+window header, each window's content, compact actions, and the Web root as
+last resort. A render failure stays inside its region, the fallback names
+the failed area in an alert, and retry remounts only that subtree. A failure
+that cannot be retried in place must offer the honest recovery instead of a
+retry button: cached lazy-resource failures offer a page reload with the
+unsaved-draft warning, and compact actions offer expanding the window. No
+region may fall through to a bare root fallback without a recovery action.
+
+## Error state rule
+
+A failure the user must act on is never a plain paragraph and never a
+polite announcement. Native error states go through the shared feedback
+owner (`markSurfaceFeedback`) with the attention tone, mixed-tone messages
+carry their tone from the outcome that set them, and a failure rendered
+into a status node escalates that node to an alert. The recovery action
+(refresh, retry, reopen) stays beside the error; loading and unavailable
+states keep their own honest copy and are not announced as failures.
+
+## Success state rule
+
+A success confirmation is shown only after the owning port confirms the
+outcome. Preference persistence has four states — `not-written`, `pending`,
+`saved`, and `session-only` — and only `saved` may claim the change was
+saved; `pending` says the write is awaiting confirmation, `not-written`
+stays neutral (no status line), and `session-only` says the change holds
+for this session only. Native Settings and Web Settings share the
+`settings.preference.persistence.*` messages for the three non-neutral
+states, and favorite shortcuts mirror the same mapping, so a repaint
+never upgrades an unconfirmed write into a success message.
+
+## Focus order rule
+
+Sequential focus order is DOM order: no positive `tabindex`, no CSS `order`
+or reverse flex direction reordering focusable content away from its visual
+place. A non-modal transient layer (launcher, Ctrl+K navigation, area menu,
+power menu, tray quick panels, store sidebar) closes when sequential focus
+leaves the layer and its trigger — it never stays open covering the control
+focus moved to while `aria-expanded` still claims it is the current context.
+Closing on focus departure never restores focus; it already sits where the
+user put it. Focus landing on the layer's own trigger keeps it open. Modal
+layers keep their trap instead; an armed destructive power confirmation is
+such a modal decision and focus departure does not dismiss it. The space
+switcher already followed this rule and is the model.
+
+## Form submit rule
+
+A mounted form never navigates and never lets the host validation bubble
+speak for the Surface. The owner `preventDefault`s its own submit before
+any pending or guard return, so a submit during pending cannot fall
+through to native navigation. Fields carrying native validation
+attributes (`required`, `minLength`) live in a `noValidate` form: the
+attributes keep their semantics, while the custom, localized feedback
+(live region, `aria-invalid`/`aria-describedby`) is the only validation
+message — the host bubble speaks the host locale, is not announced, and
+would make the localized message unreachable.
+
+## Window activation rule
+
+Keyboard focus is window activation in every shell: tabbing into a background window raises it and makes it the active window, exactly as clicking it does. Focus must never rest inside a hidden, minimized or closed window; minimizing or closing any window — active or not — returns focus to the window that becomes active, or to the dock/home when none remains. Closing or minimizing the active window activates the most recently used remaining visible window.
+
+## Scroll restore rule
+
+A repaint that rebuilds a slot inside a persistent scrollable window body
+must decide the deliberate scroll position explicitly through the
+`ui/scroll-restore.mjs` owner: repainting the same place restores it,
+opening a detail from a list saves the list position and lands at the top,
+and returning to the list restores the saved position before refocusing the
+card, so focus never lands off-screen. Arrival at a different view or
+section is owned by section navigation, not by scroll restore. Never rely
+on the browser clamping the position while content is replaced, and never
+pair `focus({ preventScroll: true })` on return with an unrestored scroll
+position.
+
+## Memory use rule
+
+Creating a memory reveals it: a successful create clears the review search
+and returns to the first page, so "saved" never leaves the new item hidden
+behind a filter or a later page. Memory search folds accents and ignores
+punctuation attached to query tokens. Empty create/edit content is a field
+validation state (`aria-invalid` plus focus), never a persistence failure.

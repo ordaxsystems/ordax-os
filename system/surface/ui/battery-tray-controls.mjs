@@ -11,6 +11,7 @@ import {
   POWER_STATUS_READ_TIMEOUT_MS,
   readPowerStatusWithDeadline,
 } from "./power-status-read.mjs";
+import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
 
 const POLL_INTERVAL_MS = 30000;
 
@@ -190,14 +191,17 @@ export function mountBatteryTrayControls(
     rerenderPresentation();
   });
 
-  void refresh();
-  const timer = setInterval(() => void refresh(), pollIntervalMs);
+  const poll = createVisibilityPoll({
+    documentObject: root.ownerDocument,
+    intervalMs: pollIntervalMs,
+    task: () => void refresh(),
+  });
 
   return Object.freeze({
     refresh,
     destroy() {
       destroyed = true;
-      clearInterval(timer);
+      poll.destroy();
       unsubscribeLocalization();
       unsubscribePreferences();
       lastSnapshot = null;
