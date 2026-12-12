@@ -70,7 +70,7 @@ explicit compact presentation state.
 
 Normal text, secondary text and state labels must maintain at least 4.5:1 contrast on their opaque canvas/panel backgrounds; focus must maintain at least 3:1. High-contrast text maintains at least 7:1. Automated palette checks complement real browser rendering, theme persistence and responsive layout checks; they do not replace assistive-technology or physical-device verification.
 
-Motion is restrained to short UI transitions, normally 150–250 ms, and must honor both the OrdaX reduced-motion preference and the host `prefers-reduced-motion` signal. Focus remains visibly distinct in both themes and in high-contrast mode.
+Motion is restrained to short UI transitions, normally 150–250 ms, and must honor both the OrdaX reduced-motion preference and the host `prefers-reduced-motion` signal. Focus remains visibly distinct in both themes and in high-contrast mode. Under forced colors (Windows High Contrast), the token owners remap semantic colors to system colors, focus and selected/pressed/current state keep a Highlight outline, and background-only switches gain a system-color border; only the brand symbol opts out of forcing, as a silhouette.
 
 ## Typography and offline operation
 
@@ -84,6 +84,7 @@ The desktop shell must remain operational rather than decorative:
 
 - Arquivos, Projetos, Notas, Internet, Ajustes, Conta and Sistema launch their real first-party applications when their capabilities are available;
 - `Ctrl+K` opens the shared application launcher;
+- one `Escape` closes only the transient layer that owns focus (navigation, area menu, launcher, tray, power, Space switcher); text `Enter` never submits while an IME composition is being confirmed;
 - Home restores the desktop by minimizing existing windows through the workspace owner; it does not delete sessions;
 - Home and dock shortcuts use the same app catalog, activation handler, capability checks and live localization as lateral navigation;
 - continuation and pending cards appear only from real ProjectCatalog/RecentFiles/Notifications/Sync snapshots; there are no illustrative people, device counts, tasks or automation toggles;

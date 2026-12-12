@@ -84,7 +84,15 @@ class VoiceConversationTest(unittest.TestCase):
                 encoding="utf-8") as handle:
             ui = handle.read()
         self.assertIn("getUserMedia", ui)
-        self.assertIn("/__ordax/native/voice-conversation", ui)
+        # Shared presentation consumes the optional voice port; only the
+        # native adapter names the native endpoint.
+        self.assertNotIn("/__ordax/native/", ui)
+        self.assertIn("voiceConversation.converse", ui)
+        with open(os.path.join(
+                ROOT, "system/adapters/native/voice-conversation.mjs"),
+                encoding="utf-8") as handle:
+            adapter = handle.read()
+        self.assertIn("/__ordax/native/voice-conversation", adapter)
         self.assertIn("speechSynthesis", ui)
         self.assertIn("Falar com a Aura", ui)
 

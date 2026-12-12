@@ -111,8 +111,8 @@ svg {
 }
 
 .ordax-rail-icon {
-  width: 31px;
-  height: 31px;
+  width: 1.9375rem;
+  height: 1.9375rem;
 }
 
 .ordax-power-slot {
@@ -121,8 +121,8 @@ svg {
 
 .ordax-rail-power-icon {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 2rem;
+  height: 2rem;
   place-items: center;
   font-size: 1.65rem;
   font-weight: 300;
@@ -147,8 +147,8 @@ svg {
 .ordax-brand-symbol {
   position: relative;
   display: block;
-  width: 58px;
-  height: 34px;
+  width: 3.625rem;
+  height: 2.125rem;
 }
 
 .ordax-brand-word {
@@ -262,8 +262,8 @@ kbd {
 }
 
 .ordax-space-icon {
-  width: 27px;
-  height: 27px;
+  width: 1.6875rem;
+  height: 1.6875rem;
 }
 
 .ordax-space-arrow {
@@ -346,6 +346,10 @@ kbd {
   border-bottom: 1px solid var(--ordax-border);
   background: var(--ordax-surface-strong);
   user-select: none;
+  /* The titlebar owns the window-drag gesture: without this the browser
+     claims touch/pen drags for scrolling or zoom, fires pointercancel,
+     and the drag silently reverts. Same contract as the Web titlebar. */
+  touch-action: none;
 }
 
 /* The titlebar is the Alt+arrows keyboard-move target (tabindex=0);
@@ -380,7 +384,7 @@ kbd {
   min-width: 0;
 }
 
-.ordax-window-title-group strong,
+.ordax-window-title-group .ordax-window-title-text,
 .ordax-window-title-group small {
   display: block;
   overflow: hidden;
@@ -388,7 +392,7 @@ kbd {
   white-space: nowrap;
 }
 
-.ordax-window-title-group strong {
+.ordax-window-title-group .ordax-window-title-text {
   font-size: 0.92rem;
   font-weight: 650;
 }
@@ -818,8 +822,8 @@ button.ordax-tray-item {
 
 .ordax-tray-icon {
   display: inline-flex;
-  width: 17px;
-  height: 17px;
+  width: 1.0625rem;
+  height: 1.0625rem;
   align-items: center;
   justify-content: center;
   color: var(--ordax-muted);
@@ -834,8 +838,8 @@ button.ordax-tray-item {
 }
 
 .ordax-tray-icon svg {
-  width: 17px;
-  height: 17px;
+  width: 1.0625rem;
+  height: 1.0625rem;
 }
 
 .ordax-network-symbol {
@@ -891,11 +895,13 @@ button.ordax-tray-item {
 }
 
 .ordax-tray-battery-icon {
-  width: 28px;
+  width: 1.75rem;
+  height: 1rem;
 }
 
 .ordax-tray-battery-icon svg {
-  width: 28px;
+  width: 1.75rem;
+  height: 1rem;
 }
 
 .ordax-battery-segment {

@@ -56,6 +56,21 @@ The development profile also has separate resilience paths: `ordax-rescue` consu
 
 Do not add a plugin/launcher framework merely to prepare for runtime replacement; the stable entrypoint already supplies the required indirection.
 
+## High contrast rule
+
+High contrast has two sources and one policy: the saved
+`accessibility.contrast` preference and the operating system asking for
+more contrast (`prefers-contrast: more`) apply the same token values in
+every token owner. Focus is a two-tone ring, selected state carries an
+inset `currentColor` ring, and disabled controls keep an opacity floor;
+none of them may rely on a translucent background or a shadow alone.
+Forced colors remain a separate system policy owned by the token
+remapping.
+
+## Help and discovery rule
+
+Help, hints and announced shortcuts must name only destinations and input paths that exist in the mounted Surface. A capability that is not connected (for example voice input in first run) is either absent or explicitly labelled unavailable at its own control; copy must never invite the user to use it. Every announced keyboard shortcut has a live handler in the same shell that announces it.
+
 ## Lock rule
 
 The local session lock is a document-wide security boundary. While locked,
@@ -561,3 +576,173 @@ instead of silent. Voice is never promised where no port backs it:
 microphone entries without a connected port stay disabled and named
 unavailable, and copy may invite speaking only where a real voice owner
 answers.
+
+## Dock rule
+
+Dock position is earned once, when a window opens, and never moves on focus
+or minimize: window arrays are z-ordered, so both dock owners render running
+windows through `orderDockWindows` in `system/services/surface/dock-navigation.mjs`
+(Native by `placementOrdinal`, Web by `dockOrdinal`). Pinned entries keep
+their catalog/preference order ahead of running windows. The running
+indicator keys off open state (`data-open` on Web, `data-open-window` on
+Native), never off pin membership, and the accessible name matches the
+window state (restore only when minimized).
+
+## Double-click rule
+
+Titlebar double-click toggles maximize only for two unmoved primary-button
+presses on the same window, through the shared
+`system/services/surface/titlebar-double-click.mjs` guard in both hosts. A
+press that dragged the window still emits `click` on release, so
+drag-then-click must not maximize; non-primary buttons never maximize.
+Titlebar text stays unselectable so a double-click selects nothing.
+
+## Drawer and sheet rule
+
+The mounted drawers are the non-modal quick panels (network, battery,
+date/time, notifications), owned by `ui/system-tray-quick-panels.mjs`; there
+is no separate drawer/sheet component. One panel can have several triggers
+(home action, status row, tray item): every trigger carries
+`aria-haspopup="dialog"` and the same `aria-expanded`, synced by the owner,
+never only the first trigger found. Opening lands focus on the panel's first
+real control, not only its close button. Closing by any path — toggle, close
+button, outside click, switching panels, destroy — never leaves focus inside
+the hidden panel; it returns to the opening trigger (or the workspace when
+that trigger is gone). Sequential focus leaving the panel closes it without
+stealing the focus the user just placed. Escape closes only while focus is
+in the panel or on any of its triggers, so another overlay holding focus is
+never robbed.
+
+## Emoji rule
+
+The Surface has no emoji picker and no emoji shortcut; emoji arrive only as
+user text (system picker, keyboard, paste) and are never filtered, stripped
+or pattern-rejected on entry. Every canonical font stack names the platform
+emoji families (`"Noto Color Emoji"`, `"Apple Color Emoji"`,
+`"Segoe UI Emoji"`) after the text families and before the generic
+`sans-serif`, so an emoji in a Space name, memory or prompt renders as emoji
+instead of falling through to a text font without the glyph. A stack that
+names Inter must name the emoji families too; the executable inventory in
+`tests/test_surface_emoji.mjs` enforces it. Shipping an emoji font inside
+the native runtime image is owned by the surface-runtime defconfig, not by
+this source tree.
+
+## Files rule
+
+Home continuation is one list ordered by real activity across projects and recent files, filling every slot; per-kind quotas must not hide recent files behind empty slots or rank an old project ahead of a file opened just now. A recent-file action shows the file in its Files folder and never invents direct file-open support, and an activity timestamp outside the representable Date range reads as unknown instead of crashing the render.
+
+## First paint rule
+
+Both composition hosts paint the Meridian canvas (`#f4f2ed`, dark `#202824`) from critical inline attributes on `html`/`body`/boot screen before any stylesheet or bundle loads, so first paint is never unstyled white or the wrong theme; the Web host also reads the persisted `appearance.theme` before first paint. Inline critical paint must not set `display` on the boot screen (it would override `[hidden]`), and its colors are pinned to `--md-canvas` by `tests/test_surface_first_paint.mjs`. Once the themed sheets are live, the boot owner clears the critical centering so the sheet grid centers the card, and the document color-scheme owner projects the resolved canvas background (restoring the original on destroy) so a later theme switch never leaves the inline light canvas behind.
+
+## First-time rule
+
+A first-time or empty screen names the next step or honestly names the
+unconnected capability; a disabled control never stands alone as the
+explanation. Example, demo, and illustrative content is labeled as such
+where it renders, never presented as the user's real data.
+
+## Scale rule
+
+Text scale (`accessibility.text-scale`) and display scale (`display.scale`)
+project through the single owner `applyScalePreferences`
+(`system/services/preferences/scale.mjs`). Compositions apply the saved
+scale as soon as the preference store is readable — before the workspace
+mounts — so the boot screen and login gate do not flash at the standard
+size. Surfaces outside the zoomed `#ordax-root` canvas (boot card,
+body-portaled dialogs and toasts) follow the same display-scale factor;
+a new portaled surface must either mount inside the canvas or join that
+rule in `tokens.css`, never render at a different scale from the shell.
+
+## Gesture rule
+
+A surface that owns a pointer drag (window titlebar, resize grip) claims the gesture with `touch-action: none` so the browser cannot steal touch or pen drags for scrolling or zoom and cancel them, and starts the drag only on the primary button: right/middle clicks and pen barrel buttons never move or resize a window. Multi-finger swipe and pinch are owned by `ui/touchpad-gestures.mjs`, wired by the Native composition (workspace switch, overview, zoom); long-press and stylus gestures have no owner and no copy promise, and adding one requires an owner under this rule.
+
+## Gradient rule
+
+A gradient that carries text must keep that text legible at its weakest stop,
+over the brightest (or darkest) image it can cover: image scrims floor at
+74% dark (70% for the dark hero overlay, 94% surface for a Spaces cover),
+space-card and ready-tile scrims reach 74% before the title zone, and tinted
+radials stay at or below 18% accent (50% for journey soft tints) so muted
+text keeps 4.5:1. Decorative gradients (grid, vignette, masks, progress,
+brand fill) carry no text. `tests/test_surface_gradient.mjs` pins the floors
+with computed contrast.
+## Grouping rule
+
+A set of related choice controls (`aria-pressed` options, network lists, segmented toggles, owner filters) is one named group: its container carries `role="group"` and an `aria-label` naming the question the set answers, reusing the visible heading or preference title where one exists. A heading next to the set does not name it for assistive technology, and a group label never covers unrelated actions beside the set. Single toggles and already-named navigation/filter groups keep their existing semantics.
+
+## Handwriting rule
+
+The Surface owns no ink surface, handwriting-recognition or signature-pad port. It must never promise handwriting, drawing or signing, never mount a canvas/contenteditable ink surface (an offscreen canvas that only rasterizes an existing photo or captured frame for export is not mounted and is not ink), and never intercept or filter the text insertion an operating-system handwriting IME performs into prose fields (no `beforeinput`/composition interception). Recognized text is adopted through the same `input`/`change` owners as typed text, and Enter never submits while an IME composition is in progress. An ink or recognition entry may only appear when a real port connects with consent, visible state and revocation; only then may copy invite writing by hand.
+
+## Help content rule
+
+Help and support copy may only point at destinations that exist. The account
+portal serves the help center (`/conta/#suporte`) with static answers; the
+support contact channel is not connected, so no Surface copy may promise
+sending a request, a response time, or priority support. Every account
+section declared in the workspace account model names its service owner and
+status, and every portal section linked from the Surface must resolve to a
+real portal section (`tests/test_surface_help_content.mjs`).
+## Home cards rule
+
+Every Home card renders from its service owner's current snapshot and opens
+the destination its label names. A projection that anchors on shell markup
+(the installed-apps tiles anchor on the Home add tile) requires that anchor
+in the canonical shell markup; a missing anchor silently kills the card, so
+the anchor and its render stay covered by the same trap.
+
+## Icon size rule
+
+Icon glyph and icon-box dimensions are `rem`, never `px`, and Lucide `size`
+props are rem strings: `accessibility.text-scale` grows the root font-size,
+so a px icon would freeze at the default size while its label grows. Width
+and height are both declared (a width-only rule leaves the height at the
+24px attribute default, letterboxing the glyph in a tall box). An icon
+`svg` never flex-shrinks (`flex-shrink: 0` in `ui/tokens.css`,
+`ui/meridian.tokens.css` and the standalone store sheet); the label beside
+it truncates instead. First-run `--fr-u` container scaling stays its own
+declared system.
+
+## Image aspect rule
+
+An image never distorts, overflows its container, or reserves a lying
+aspect box. One owner per sheet — `ui/tokens.css` for the document,
+`ui/meridian.tokens.css` inside `[data-meridian]`, and the standalone
+Store sheet — sets `img { max-width: 100%; height: auto; object-fit:
+cover; }`: width is capped by the container, height follows the
+intrinsic ratio unless a class owner sets both dimensions, and a
+doubly-constrained box crops instead of the UA `object-fit: fill`
+stretch. Class owners that must show the whole mark (brand symbol,
+orb, dock launcher) declare `object-fit: contain` and win on
+specificity. Every `img` declares `width`/`height` matching the
+shipped asset so the reserved box has the true ratio before load; the
+only exception is a user image of unknown size filling its box by
+class with `cover` (Spaces hero cover). Backgrounds and masks size by
+keyword (`cover`/`contain`), never by a stretched `100% 100%` pair.
+## Kerning and spacing rule
+
+Kerning is always on and digits are tabular: `font-kerning: normal` and
+`font-variant-numeric: tabular-nums`, declared by the token owners
+(`ui/tokens.css` for the document and form controls,
+`ui/meridian.tokens.css` for Meridian scopes, and the standalone store
+presentation sheet for its preview). The embedded Inter subset ships
+GPOS `kern` pairs and a `tnum` feature whose digits all advance the
+same width, but the kerning default was the host's `auto` policy and
+tabular digits were opt-in per spot, so live numbers danced wherever
+nobody remembered — clocks, system values, counts, prices and
+percentages changed width as they changed value. No sheet may turn
+kerning off, switch digits back to proportional, or disable the
+`kern`/`tnum` features. `letter-spacing` remains a per-role design
+choice (tight titles, tracked eyebrows); an uppercase label always
+carries tracking in its own rule, never bare uppercase.
+
+## Keyboard layout rule
+
+The keyboard indicator always names the layout applied to the current
+session, never the configured layout waiting for the next Surface start:
+password fields type with the applied layout. Settings re-reads the
+keyboard owner on each arrival at the visible regional section, like the
+display/audio owners read on mount, so a transient read failure or an
+outside change never stays stale for the session.

@@ -166,14 +166,14 @@
 
 .ordax-account-avatar {
   display: grid;
-  width: 46px;
-  height: 46px;
+  width: 2.875rem;
+  height: 2.875rem;
   flex: 0 0 auto;
   place-items: center;
   border: 1px solid color-mix(in srgb, var(--ordax-accent) 42%, var(--ordax-border));
   border-radius: 50%;
   background:
-    radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--ordax-accent) 24%, transparent), transparent 38%),
+    radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--ordax-accent) 18%, transparent), transparent 38%),
     var(--ordax-subtle-bg);
   color: var(--ordax-accent);
   font-family: var(--ordax-font-display);
@@ -794,7 +794,7 @@
 
 .ordax-account-space-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 84px), 1fr));
   gap: 8px;
   margin-top: 4px;
   padding-top: 10px;

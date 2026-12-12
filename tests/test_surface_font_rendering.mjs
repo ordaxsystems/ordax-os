@@ -69,7 +69,7 @@ test("workspace stacks keep the canonical system fallback chain", async () => {
   for (const token of ["--font-sans", "--font-display"]) {
     const match = styles.match(new RegExp(`${token}:\\s*([^;]+);`));
     assert.ok(match, `${token} is declared`);
-    assert.equal(match[1].trim(), 'Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", sans-serif',
+    assert.equal(match[1].trim(), 'Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif',
       `${token} must fall back like every other Surface stack`);
   }
   assert.doesNotMatch(styles, /--ordax-font-family/,

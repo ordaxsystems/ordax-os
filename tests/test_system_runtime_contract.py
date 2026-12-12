@@ -265,7 +265,9 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertNotIn("/usr/bin/barkery", text)
         self.assertNotIn("/usr/bin/cog", text)
         self.assertIn("/usr/bin/seatd-launch", text)
-        self.assertIn("/dev/dri/card0", text)
+        # Any DRM card satisfies the graphical host; card0-only rejected
+        # machines whose GPU enumerates as card1+.
+        self.assertIn("set -- /dev/dri/card*", text)
         self.assertIn("ORDAX_SURFACE_MODE=native-graphical", text)
         self.assertIn("127.0.0.1:8765", text)
         self.assertIn("console_fallback", text)
@@ -295,14 +297,21 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertIn("runtime_is_ready()", text)
         self.assertIn("ensure_runtime() {", text)
         for required in (
+            "$RUNTIME_ROOT/usr/bin/cage",
             "$RUNTIME_ROOT/usr/bin/python3",
-            "$RUNTIME_ROOT/usr/lib/girepository-1.0/Gtk-3.0.typelib",
-            "$RUNTIME_ROOT/usr/lib/girepository-1.0/WebKit2-4.1.typelib",
             "$RUNTIME_ROOT/usr/bin/Xwayland",
             "$RUNTIME_ROOT/sbin/udevd",
             "$RUNTIME_ROOT/bin/udevadm",
         ):
             self.assertIn(required, text)
+        # Gtk/WebKit typelibs are required payload at build time
+        # (source.json required paths), not a boot-time readiness gate:
+        # a missing optional file disables its feature instead of
+        # refusing the whole verified runtime.
+        source_json = (ROOT / "bootstrap/surface-runtime/source.json").read_text(
+            encoding="utf-8")
+        self.assertIn("Gtk-3.0.typelib", source_json)
+        self.assertIn("WebKit2-4.1.typelib", source_json)
         for forbidden in (
             "run_bounded_apk", "migrate_legacy_runtime", "install_runtime()",
             "upgrade_existing_runtime", "LEGACY_RUNTIME_", "alpine-v3.", "/sbin/apk",
@@ -808,15 +817,22 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertIn("seatd path exists but is not a UNIX socket", text)
         self.assertIn("seatd socket is owned by a running seatd process; refusing to remove it", text)
         self.assertIn("removing stale seatd socket", text)
-        self.assertIn("failed to clear stale seatd socket before native host startup", text)
+        # Fail-soft: a stale socket that cannot be cleared warns and the
+        # boot continues; seatd-launch remains the authority.
+        self.assertIn(
+            "remove_stale_seatd_socket || echo \"ordax-surface: aviso: socket seatd antigo nao removido; seguindo\"",
+            text,
+        )
 
     def test_native_surface_fallback_exposes_physical_diagnostics(self):
         text = SURFACE_RUNTIME.read_text(encoding="utf-8")
         self.assertIn("fallback_with_reason", text)
-        self.assertIn("Diagnostic:", text)
-        self.assertIn("HTTP diagnostic:", text)
-        self.assertIn("HTTP log:", text)
-        self.assertIn("DRM device /dev/dri/card0 is unavailable", text)
+        # Owner-facing fallback is pt-BR, named reason + log tail, bounded
+        # retry, never waiting for typing.
+        self.assertIn("A interface grafica nao iniciou.", text)
+        self.assertIn("Motivo: %s", text)
+        self.assertIn("Diagnostico:", text)
+        self.assertIn("nenhum /dev/dri/card*; tentando seguir", text)
         self.assertIn("verified offline graphical runtime unavailable", text)
         self.assertIn("failed to bind host resources into graphical runtime", text)
         self.assertIn("native Surface HTTP/control server failed readiness check", text)

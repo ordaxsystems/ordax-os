@@ -32,6 +32,7 @@
 }
 /* Preserve the existing independent high contrast and semantic status policy. */
 [data-meridian][data-ordax-contrast="high"] { --md-border:var(--md-ink);--md-muted:var(--md-ink); }
+@media (prefers-contrast: more) { :root [data-meridian] { --md-border:var(--md-ink);--md-muted:var(--md-ink); } }
 [data-meridian] .classic-desktop { background:var(--md-canvas); }
 [data-meridian] :is(.classic-desktop,.ordax-workspace)::before { position:absolute;z-index:0;inset:0;content:"";pointer-events:none;background:var(--md-desktop-wallpaper) center/cover no-repeat;opacity:var(--ordax-wallpaper-opacity,1); }
 [data-meridian] .meridian-taskbar { display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr);align-items:center;gap:clamp(.375rem,1.5%,var(--md-taskbar-layout-gap));padding-inline:clamp(.5rem,2%,var(--md-taskbar-inline-padding));background:var(--md-surface);border-top:1px solid var(--md-border); }
@@ -51,10 +52,10 @@
 [data-meridian] :is(.ordax-dock-shortcut,.ordax-running-app,.desktop-task):disabled { opacity:.45;cursor:not-allowed; }
 [data-meridian] :is(.ordax-dock-shortcut,.ordax-running-app,.desktop-task)[data-active="true"] { border-color:var(--md-accent);background:var(--md-accent-soft); }
 [data-meridian] :is(.ordax-dock-shortcut,.ordax-running-app,.desktop-task)::after { content:none;position:absolute;left:calc(50% - 2px);bottom:2px;width:4px;height:3px;border-radius:50%;background:var(--md-accent); }
-[data-meridian] :is(.ordax-dock-shortcut[data-open-window],.ordax-running-app[data-open-window],.desktop-task[data-pinned="false"])::after { content:""; }
+[data-meridian] :is(.ordax-dock-shortcut[data-open-window],.ordax-running-app[data-open-window],.desktop-task[data-open="true"])::after { content:""; }
 [data-meridian] :is(.ordax-dock-shortcut,.ordax-running-app,.desktop-task)[data-active="true"]::after { left:calc(50% - 7px);width:14px;border-radius:3px; }
 [data-meridian] :is(.ordax-dock-shortcut,.ordax-running-app,.desktop-task)[data-minimized="true"]::after { left:calc(50% - 2.5px);width:5px;height:4px;border:1px solid var(--md-muted);background:transparent; }
-[data-meridian] .desktop-task[data-pinned="true"] { background:transparent;border-color:transparent; }
+[data-meridian] .desktop-task[data-pinned="true"][data-open="false"] { background:transparent;border-color:transparent; }
 [data-meridian] :is(.ordax-dock-shortcut .ordax-rail-icon,.ordax-running-app .ordax-rail-icon,.desktop-task .app-icon) { display:grid;place-items:center;width:var(--md-dock-icon-size);height:var(--md-dock-icon-size);flex:0 0 auto;border-radius:var(--md-radius-small); }
 [data-meridian] :is(.ordax-dock-shortcut .ordax-rail-icon,.ordax-running-app .ordax-rail-icon,.desktop-task .app-icon) svg { width:var(--md-dock-glyph-size);height:var(--md-dock-glyph-size);stroke-width:1.65; }
 [data-meridian] :is(.workspace-sidebar,.ordax-rail) {background:var(--md-rail);color:var(--md-rail-text);border-right:1px solid var(--md-rail-border);}
@@ -74,7 +75,7 @@
 [data-meridian] :is(.desktop-window-mark,.ordax-app-mark) {display:grid;place-items:center;width:var(--ordax-window-mark-size);height:var(--ordax-window-mark-size);flex:0 0 var(--ordax-window-mark-size);border:1px solid var(--md-border);border-radius:var(--md-radius-small);background:var(--md-subtle);color:var(--md-accent);}
 [data-meridian] .desktop-window-mark svg {width:var(--md-dock-glyph-size);height:var(--md-dock-glyph-size);}
 [data-meridian] .desktop-window-title {align-items:center;gap:var(--md-space-2);color:var(--md-ink);font-size:var(--md-window-title-size);font-weight:560;}
-[data-meridian] .ordax-window-title-group strong {font-size:var(--md-window-title-size);font-weight:560;}
+[data-meridian] .ordax-window-title-group .ordax-window-title-text {font-size:var(--md-window-title-size);font-weight:560;}
 [data-meridian] .ordax-window-title-group small {font-size:var(--md-window-subtitle-size);}
 [data-meridian] :is(.ordax-window-control,.workspace-window .desktop-window-controls button) {display:grid;place-items:center;width:var(--ordax-window-control-size);min-width:var(--ordax-window-control-size);height:var(--ordax-window-control-size);border-radius:var(--md-radius-small);}
 [data-meridian] :is(.ordax-window-control,.workspace-window .desktop-window-controls button) svg {width:var(--md-window-control-glyph-size);height:var(--md-window-control-glyph-size);}
@@ -135,6 +136,7 @@
  background:color-mix(in srgb,var(--md-desktop-shortcut-label) 12%,transparent);color:var(--md-desktop-shortcut-label);
 }
 [data-ordax-contrast="high"] :is(.ordax-desktop-shortcut,.desktop-shortcut) { color:var(--md-ink);text-shadow:none; }
+@media (prefers-contrast: more) { :is(.ordax-desktop-shortcut,.desktop-shortcut) { color:var(--md-ink);text-shadow:none; } }
 [data-meridian] :is(.ordax-desktop-shortcut,.desktop-shortcut):active {transform:scale(.97);}
 [data-meridian] :is(.ordax-desktop-shortcut,.desktop-shortcut):focus-visible {outline:2px solid var(--md-focus);outline-offset:2px;}
 [data-meridian] :is(.ordax-desktop-shortcut,.desktop-shortcut):disabled {opacity:.5;cursor:not-allowed;}
@@ -152,8 +154,8 @@
 .meridian-mock-badge {display:inline-flex;align-items:center;gap:5px;width:max-content;max-width:100%;padding:3px 7px;background:var(--md-subtle);color:var(--md-muted);border:1px solid var(--md-border);border-radius:5px;font-size:0.5625rem;font-weight:450;line-height:1.4;}
 .meridian-session-strip>.meridian-mock-badge {margin-left:auto;}
 .meridian-command {display:grid;grid-template-columns:48px minmax(0,1fr);gap:0 12px;border:1px solid var(--md-border);border-radius:14px;padding:16px 20px;background:var(--md-surface);}
-.meridian-command-icon {grid-row:1/3;width:44px;height:44px;border-radius:14px;background:var(--md-sage-soft);color:var(--md-sage);display:grid;place-items:center;}
-.meridian-command-icon svg {width:26px;height:26px;}
+.meridian-command-icon {grid-row:1/3;width:2.75rem;height:2.75rem;border-radius:14px;background:var(--md-sage-soft);color:var(--md-sage);display:grid;place-items:center;}
+.meridian-command-icon svg {width:1.625rem;height:1.625rem;}
 .meridian-command form,.meridian-command-input-row {display:flex;align-items:center;gap:10px;min-width:0;}
 .meridian-command input {min-height:44px;flex:1;width:0;min-width:0;outline:none;border:0;background:transparent;font:inherit;color:var(--md-ink);}
 /* Input outline is none by design; the card itself carries focus. */
@@ -162,14 +164,14 @@
 .meridian-command form button,.meridian-command-input-row button {min-width:44px;min-height:44px;display:grid;place-items:center;background:transparent;border:0;padding:8px;border-radius:8px;}
 .meridian-command form button[type=submit],.meridian-command-input-row button[type=submit] {background:var(--md-ink);color:var(--md-canvas);}
 .meridian-command-input-row button.meridian-command-send {background:var(--md-ink);color:var(--md-canvas);}
-.meridian-command-input-row button svg {width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;}
+.meridian-command-input-row button svg {width:1.1875rem;height:1.1875rem;fill:none;stroke:currentColor;stroke-width:1.7;}
 .meridian-command-input-row :is(input,button):disabled {opacity:.55;cursor:not-allowed;}
 .meridian-command>small {display:flex;align-items:center;gap:8px;font-size:0.5625rem;color:var(--md-muted);margin-top:8px;flex-wrap:wrap;}
 .meridian-command small i {width:3px;height:3px;background:var(--md-sage);border-radius:50%;}
 .meridian-command small button {display:flex;align-items:center;gap:5px;padding:0;border:0;background:transparent;margin-left:auto;font-size:0.5625rem;}
 .meridian-workspace .meridian-integration-status {display:inline-flex;align-items:center;gap:6px;border:1px solid color-mix(in srgb,var(--md-danger) 28%,var(--md-border));border-radius:6px;padding:3px 8px;background:color-mix(in srgb,var(--md-danger) 6%,var(--md-surface));color:var(--md-danger);font-size:.6875rem;line-height:1.5;white-space:normal;max-width:100%;}
 .meridian-workspace .meridian-integration-status::before {content:'';width:5px;height:5px;flex-shrink:0;border-radius:50%;background:currentColor;}
-.meridian-session-strip .ordax-rail-icon {width:15px;height:15px;flex:0 0 auto;color:var(--md-muted);}
+.meridian-session-strip .ordax-rail-icon {width:0.9375rem;height:0.9375rem;flex:0 0 auto;color:var(--md-muted);}
 
 /* A single interaction target and scroll behavior for section bars used by
    Account, Settings and System. All paint resolves through existing tokens. */

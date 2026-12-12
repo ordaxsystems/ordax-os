@@ -1,7 +1,7 @@
 /* Shared color profiles. Standard colors are moved from the approved Web
    stylesheet; USB colors remain authoritative in tokens.css. No geometry here. */
 :root, [data-theme="light"], [data-palette-preview="standard-light"] {
-  --os-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", sans-serif;
+  --os-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
   --background: oklch(0.971 0.003 85);
   --foreground: oklch(0.23 0.012 150);
   --card: oklch(0.994 0.002 85);
@@ -20,7 +20,7 @@
   --border-strong: oklch(0.62 0.01 85);
   --sidebar-surface: oklch(0.983 0.003 85);
   --hero-foreground: oklch(0.18 0.012 150);
-  --hero-overlay: linear-gradient(90deg, oklch(0.97 0.01 85 / 78%), oklch(0.97 0.01 85 / 16%) 65%);
+  --hero-overlay: linear-gradient(90deg, oklch(0.97 0.01 85 / 88%), oklch(0.97 0.01 85 / 74%) 65%);
   --hero-search: oklch(1 0 0 / 92%);
   --chip-surface: oklch(1 0 0 / 85%);
   --chip-border: oklch(0.75 0.01 85);
@@ -59,7 +59,7 @@
   --border-strong: oklch(0.54 0.012 175);
   --sidebar-surface: oklch(0.18 0.012 175);
   --hero-foreground: oklch(0.98 0.005 100);
-  --hero-overlay: linear-gradient(90deg, oklch(0.15 0.012 175 / 65%), oklch(0.15 0.012 175 / 8%) 70%);
+  --hero-overlay: linear-gradient(90deg, oklch(0.15 0.012 175 / 84%), oklch(0.15 0.012 175 / 70%) 70%);
   --hero-search: oklch(0.19 0.015 175 / 94%);
   --chip-surface: oklch(0.2 0.012 175 / 84%);
   --chip-border: oklch(0.55 0.01 175 / 70%);
@@ -176,4 +176,56 @@
   --ordax-shadow-soft: var(--shadow-panel);
   --ordax-wallpaper-scrim: var(--hero-overlay);
   --ordax-glass: var(--hero-search);
+}
+
+/* Forced colors: generic palette tokens follow the tokens.css policy, so the
+   standard-palette aliases above resolve to system colors as well. */
+@media (forced-colors: active) {
+  :root, [data-theme], [data-palette-preview], [data-ordax-palette] {
+    --background: Canvas;
+    --foreground: CanvasText;
+    --card: Canvas;
+    --secondary: Canvas;
+    --muted: Canvas;
+    --muted-foreground: CanvasText;
+    --primary: ButtonFace;
+    --primary-foreground: ButtonText;
+    --accent: Highlight;
+    --accent-foreground: LinkText;
+    --border: CanvasText;
+    --border-strong: CanvasText;
+    --accent-ink: HighlightText;
+    --sidebar-surface: Canvas;
+    --hero-foreground: CanvasText;
+    --hero-overlay: none;
+    --hero-search: Canvas;
+    --chip-surface: Canvas;
+    --chip-border: CanvasText;
+    --active-chip: Highlight;
+    --active-chip-text: HighlightText;
+    --success: CanvasText;
+    --destructive: CanvasText;
+    --app-orange: CanvasText;
+    --app-orange-soft: Canvas;
+    --app-violet: CanvasText;
+    --app-violet-soft: Canvas;
+    --app-blue: CanvasText;
+    --app-blue-soft: Canvas;
+    --app-green: CanvasText;
+    --app-green-soft: Canvas;
+    --app-red: CanvasText;
+    --app-red-soft: Canvas;
+    --app-lime: CanvasText;
+    --app-lime-soft: Canvas;
+    --app-ink: CanvasText;
+    --app-ink-soft: Canvas;
+    --shadow-panel: none;
+    --shadow-search: none;
+    --desktop-surface: Canvas;
+    --desktop-icon-text: CanvasText;
+    --desktop-icon-shadow: none;
+    --desktop-hover: Canvas;
+    --desktop-hover-border: CanvasText;
+    --desktop-shadow: none;
+  }
 }

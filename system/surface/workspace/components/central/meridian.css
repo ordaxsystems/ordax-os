@@ -140,7 +140,7 @@
 .meridian-account-space-active{display:flex;align-items:center;flex-wrap:wrap;gap:16px;padding:22px;border:1px solid var(--md-border);border-radius:14px;background:var(--md-subtle);margin-bottom:22px}
 .meridian-account-space-active>div{flex:1;min-width:160px}.meridian-account-space-active small{font-size:.625rem;letter-spacing:.08em;color:var(--md-sage)}
 .meridian-account-space-active h3{font-size:1.5rem;line-height:1.25;overflow-wrap:anywhere;margin:6px 0}.meridian-account-space-active p{font-size:.8125rem;color:var(--md-muted)}
-.meridian-space-symbol{display:grid;place-items:center;width:44px;height:44px;flex-shrink:0;border-radius:12px;background:var(--md-sage-soft);color:var(--md-sage)}
+.meridian-space-symbol{display:grid;place-items:center;width:2.75rem;height:2.75rem;flex-shrink:0;border-radius:12px;background:var(--md-sage-soft);color:var(--md-sage)}
 .meridian-account-spaces-tools{display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:14px;margin-bottom:18px;color:var(--md-muted);font-size:.75rem}
 .meridian-account-spaces-tools label{display:grid;gap:7px;flex:1;max-width:420px;min-width:0}.meridian-account-spaces-tools input{width:100%;min-height:44px;border:1px solid var(--md-border-strong);border-radius:8px;padding:10px 12px;background:var(--md-surface);color:var(--md-ink)}
 .meridian-account-space-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px}
@@ -166,7 +166,7 @@
 .account-overview { display: grid; gap: 24px; padding: 24px; border: 1px solid var(--md-border); border-radius: 16px; background: var(--md-surface); }
 .meridian-account-panel .account-service-profile { align-items: center; gap: 18px; }
 .meridian-account-panel .account-service-profile>div { min-width: 0; }
-.meridian-account-panel .account-service-profile .avatar { width: 64px; height: 64px; flex-shrink: 0; font-size: 1.5rem; background: var(--md-sage-soft); color: var(--md-sage); border-radius: 18px; }
+.meridian-account-panel .account-service-profile .avatar { width: 4rem; height: 4rem; flex-shrink: 0; font-size: 1.5rem; background: var(--md-sage-soft); color: var(--md-sage); border-radius: 18px; }
 .account-service-profile h3 { font-size: clamp(1.25rem,3cqi,1.75rem); line-height: 1.25; letter-spacing: -.035em; font-weight: 550; margin: 6px 0; overflow-wrap: anywhere; }
 .meridian-account-panel .project-meta { font-size: .8125rem; line-height: 1.7; margin: 8px 0 0; }
 .account-service-state { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; color: var(--md-muted); }
@@ -182,7 +182,7 @@
 .account-page-section header p,.account-resources>header p { margin: 7px 0 18px; color: var(--md-muted); font-size: .8125rem; line-height: 1.6; }
 .account-management-link { display: flex; align-items: center; gap: 12px; padding: 15px 0; border-top: 1px solid var(--md-border); color: var(--md-ink); text-decoration: none; }
 .account-management-link>span:nth-child(2) { flex: 1; min-width: 0; }
-.account-feature-icon { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 10px; background: var(--md-subtle); color: var(--md-sage); }
+.account-feature-icon { display: grid; place-items: center; flex: 0 0 2.375rem; height: 2.375rem; border-radius: 10px; background: var(--md-subtle); color: var(--md-sage); }
 .account-management-link strong { display: block; font-size: .875rem; font-weight: 500; }
 .account-management-link small { display: block; color: var(--md-muted); font-size: .75rem; line-height: 1.6; margin-top: 3px; }
 .account-management-link>svg { flex-shrink: 0; color: var(--md-muted); }
@@ -205,7 +205,7 @@
 .account-service-pending a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; color: var(--md-ink); font-size: .8125rem; text-decoration: none; }
 .meridian-account-panel :is(a,button):focus-visible { outline: 2px solid var(--md-focus); outline-offset: 3px; }
 @container (min-width: 700px) { .account-overview { grid-template-columns: minmax(0,1fr) 260px; } .account-page-grid { grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); } }
-@container (max-width: 380px) { .account-overview,.account-page-section { padding: 16px; } .meridian-account-panel .account-service-profile { align-items: flex-start; gap: 12px; } .meridian-account-panel .account-service-profile .avatar { width: 44px; height: 44px; font-size: 1.125rem; border-radius: 12px; } }
+@container (max-width: 380px) { .account-overview,.account-page-section { padding: 16px; } .meridian-account-panel .account-service-profile { align-items: flex-start; gap: 12px; } .meridian-account-panel .account-service-profile .avatar { width: 2.75rem; height: 2.75rem; font-size: 1.125rem; border-radius: 12px; } }
 .meridian-account-spaces .service-state { font-size: .8125rem; line-height: 1.7; }
 .meridian-workspace .meridian-account-spaces > .panel-heading { grid-template-columns: minmax(0,1fr); }
 @container (min-width: 480px) { .meridian-workspace .meridian-account-spaces > .panel-heading { grid-template-columns: minmax(0,1fr) auto; } }
@@ -213,7 +213,7 @@
 .os-panel.meridian-service-page { width:100%;max-width:1120px;margin:0 auto;padding:24px;container-type:inline-size; }
 .meridian-service-page>.service-state,.meridian-service-intro { font-size:.875rem;line-height:1.7;color:var(--md-muted);margin:0 0 24px; }
 .meridian-service-state { display:flex;align-items:flex-start;gap:20px;padding:24px;border:1px solid var(--md-border);border-radius:14px;background:var(--md-surface);margin-bottom:28px; }
-.meridian-service-icon { display:grid;place-items:center;flex:0 0 56px;height:56px;border-radius:14px;background:var(--md-sage-soft);color:var(--md-sage); }
+.meridian-service-icon { display:grid;place-items:center;flex:0 0 3.5rem;height:3.5rem;border-radius:14px;background:var(--md-sage-soft);color:var(--md-sage); }
 .meridian-service-state>div { min-width:0; }
 .meridian-service-state h3 { font-size:1.125rem;line-height:1.4;font-weight:550;margin:12px 0 8px; }
 .meridian-service-state p { font-size:.875rem;color:var(--md-muted);line-height:1.7;margin:0; }
@@ -231,7 +231,7 @@
 .meridian-service-page .favorite-grid { gap:16px; }
 .meridian-service-page .favorite-tile { min-height:112px;border:1px solid var(--md-border);border-radius:12px;background:var(--md-surface);font-size:.8125rem; }
 .meridian-service-page .favorite-tile:hover { background:var(--md-subtle); }
-@container (max-width:400px) { .meridian-service-state { padding:18px;gap:14px;flex-direction:column; } .meridian-service-icon { flex-basis:48px;width:48px;height:48px; } }
+@container (max-width:400px) { .meridian-service-state { padding:18px;gap:14px;flex-direction:column; } .meridian-service-icon { flex-basis:3rem;width:3rem;height:3rem; } }
 @media(max-width:640px) { .os-panel.meridian-service-page { padding:18px; } }
 
 /* Central retains manual rail sizing through the shared presentation owner. */

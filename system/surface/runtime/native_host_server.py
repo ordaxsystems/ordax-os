@@ -6893,6 +6893,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                                     password=password_value,
                                     timeout_seconds=42.0,
                                 )
+                        except WifiKeyDerivationUnavailable:
+                            # Subclass of RuntimeError: name it before the
+                            # generic broker-failure branch below, or the
+                            # status poll can only report connect-failed.
+                            reason = "wifi-key-derivation-unavailable"
                         except RuntimeError as exc:
                             detail = getattr(exc, "network_detail", "") or "connect-failed"
                             reason = detail.partition("+")[0]

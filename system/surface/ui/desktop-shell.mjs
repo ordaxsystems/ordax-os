@@ -81,6 +81,7 @@ const ICONS = Object.freeze({
   aura: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>`,
   spaces: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5h18v12H3z"/><path d="M3 10.5h18M7 4h10M8 14h3m2 0h3"/></svg>`,
   apps: getDesktopShortcutGlyphMarkup("apps"),
+  add: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`,
   profiles: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="15" rx="2"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 11h18M10 11v2h4v-2"/></svg>`,
   devices: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="14" height="12" rx="1.5"/><path d="M7 20h5m-2.5-4v4"/><rect x="18" y="7" width="4" height="12" rx="1"/></svg>`,
   store: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v10h16V10M3 10l2-6h14l2 6"/><path d="M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M10 20v-6h4v6"/></svg>`,
@@ -264,7 +265,7 @@ export function createDesktopShellMarkup(localization) {
           <div class="ordax-home-panel" data-central-presentation>
             <div class="ordax-home-intro">
               <div class="ordax-home-intro-heading"><p class="ordax-home-date" data-ordax-home-date></p><p class="ordax-area-kicker" data-area-kicker>${t("surface.area.label", { ordinal: "01" })}</p><p class="ordax-home-clock"><time data-ordax-home-clock>--:--</time></p><h1 id="surface-home-title" class="ordax-home-title" data-home-greeting>${t("shell.home.greeting.morning")}</h1></div>
-              <button type="button" class="ordax-home-search" data-navigation-menu-toggle aria-controls="ordax-native-navigation" aria-expanded="false"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.search}</span><span data-home-copy="shell.home.preview.search">${t("shell.home.preview.search")}</span><kbd>Ctrl K</kbd></button>
+              <button type="button" class="ordax-home-search" data-navigation-menu-toggle aria-controls="ordax-native-navigation" aria-expanded="false" aria-keyshortcuts="Control+K"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.search}</span><span data-home-copy="shell.home.preview.search">${t("shell.home.preview.search")}</span><kbd>Ctrl K</kbd></button>
               <p class="ordax-home-tagline" data-home-tagline>${t("shell.home.tagline")}</p>
             </div>
             <section class="ordax-home-actions" aria-labelledby="ordax-home-actions-title">
@@ -273,6 +274,7 @@ export function createDesktopShellMarkup(localization) {
                 ${CENTRAL_QUICK_ACCESS_APP_IDS.map((id) => railButton(id, t(`app.${id}.title`), ICONS[id], t, "ordax-home-action")).join("")}
                 <button type="button" class="ordax-home-action" data-native-home-assistant hidden disabled><span class="ordax-rail-icon" aria-hidden="true">${ICONS.aura}</span><span data-native-home-assistant-label></span></button>
                 <button type="button" class="ordax-home-action" data-launcher-toggle><span class="ordax-rail-icon" aria-hidden="true">${ICONS.apps}</span><span data-home-copy="home.quick.apps">${t("home.quick.apps")}</span></button>
+                <button type="button" class="ordax-home-action ordax-home-add-app" data-launcher-toggle aria-label="${t("home.apps.add")}" title="${t("home.apps.add")}"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.add}</span><span data-home-copy="home.apps.add">${t("home.apps.add")}</span></button>
                 <button type="button" class="ordax-home-action" data-launch-app="account" data-app-target="spaces"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.spaces}</span><span data-home-copy="home.quick.spaces">${t("home.quick.spaces")}</span></button>
                 <button type="button" class="ordax-home-action" data-launch-app="system"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.system}</span><span data-home-copy="home.quick.system">${t("home.quick.system")}</span></button>
                 <button type="button" class="ordax-home-action" data-quick-panel-toggle="network" aria-controls="ordax-quick-network" aria-expanded="false"><span class="ordax-rail-icon" aria-hidden="true">${ICONS.networkWifi}</span><span data-home-copy="home.quick.network">${t("home.quick.network")}</span></button>
@@ -462,7 +464,11 @@ export function syncDesktopShellLocalization(root, localization) {
       continue;
     }
     const more = button.hasAttribute("data-launcher-more");
-    const label = t(more ? "shell.sidebar.more" : "shell.launcher.command");
+    // The Home add tile opens the same launcher, but its visible name is the
+    // add action; the generic launcher label would rename it away from it.
+    const label = button.classList?.contains("ordax-home-add-app")
+      ? t("home.apps.add")
+      : t(more ? "shell.sidebar.more" : "shell.launcher.command");
     setAttr(button, "aria-label", label);
     setAttr(button, "title", label);
     setAttr(button, "aria-controls", "ordax-launcher");

@@ -104,7 +104,7 @@ function mountMemory() {
   const session = createMemoryReviewSession({ memoryPort: memory });
   const view = createMemoryReviewViewModel(session, { pageSize: 5 });
   const copy = Object.fromEntries([
-    "title", "description", "searchPlaceholder", "deviceOwner", "accountOwner",
+    "title", "description", "searchPlaceholder", "ownerGroup", "deviceOwner", "accountOwner",
     "empty", "addPlaceholder", "add", "save", "remove", "removePrompt",
     "removeConfirm", "removeCancel", "previous", "next", "saving", "saved",
     "saveError", "contentLabel", "export", "exported", "exportError",

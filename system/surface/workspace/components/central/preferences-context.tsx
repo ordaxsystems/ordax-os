@@ -5,6 +5,7 @@ import { ACCESSIBILITY_CONTRAST_PREFERENCE_ID, ACCESSIBILITY_MOTION_PREFERENCE_I
 import { resolveColorAppearance, selectColorTheme } from '../../../../services/preferences/color-palette.mjs';
 import { DISPLAY_SCALE_PREFERENCE_ID } from '../../../../services/preferences/display.mjs';
 import { createDocumentColorSchemeOwner } from '../../../ui/color-scheme.mjs';
+import { applyScalePreferences } from '../../../../services/preferences/scale.mjs';
 
 type Preferences = ReturnType<typeof createPreferenceRuntime>;
 const PreferencesContext = createContext<Preferences | null>(null);
@@ -20,9 +21,8 @@ export function WebPreferencesProvider({ port, children }: { port: Preferences; 
     const root = document.documentElement;
     const documentColorScheme = createDocumentColorSchemeOwner(root);
     documentColorScheme.apply({ colorTheme, scheme: theme });
-    const attributes = { 'data-ordax-text-scale': textScale, 'data-ordax-display-scale': displayScale };
-    const previousAttributes = [...Object.keys(attributes), 'data-ordax-contrast', 'data-ordax-motion'].map(name => [name, root.getAttribute(name)] as const);
-    for (const [name, value] of Object.entries(attributes)) root.setAttribute(name, value);
+    const previousAttributes = ['data-ordax-text-scale', 'data-ordax-display-scale', 'data-ordax-contrast', 'data-ordax-motion'].map(name => [name, root.getAttribute(name)] as const);
+    applyScalePreferences(root, snapshot);
     applyAccessibilityPreferences(root, snapshot);
     return () => {
       for (const [name, value] of previousAttributes) {

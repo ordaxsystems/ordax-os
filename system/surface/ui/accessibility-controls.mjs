@@ -20,12 +20,21 @@ export function normalizeAccessibilitySettings(value) {
   });
 }
 
-export function loadAccessibilitySettings(storage) {
+// Persistence mechanics live here, not in composition: callers load/save
+// settings without knowing the storage handle or key. The storage
+// parameter stays injectable for tests and non-DOM hosts.
+export function loadAccessibilitySettings(storage = globalThis.localStorage) {
   try {
     return normalizeAccessibilitySettings(JSON.parse(storage?.getItem(ACCESSIBILITY_STORAGE_KEY) ?? "null"));
   } catch {
     return normalizeAccessibilitySettings(null);
   }
+}
+
+export function saveAccessibilitySettings(settings, storage = globalThis.localStorage) {
+  const value = normalizeAccessibilitySettings(settings);
+  try { storage?.setItem(ACCESSIBILITY_STORAGE_KEY, JSON.stringify(value)); } catch { /* fail-soft */ }
+  return value;
 }
 
 export function applyAccessibilitySettings(root, settings) {
@@ -107,7 +116,7 @@ export function mountAccessibilityControls(container, {
   function update(next) {
     settings = normalizeAccessibilitySettings(next);
     applyAccessibilitySettings(root, settings);
-    try { storage?.setItem(ACCESSIBILITY_STORAGE_KEY, JSON.stringify(settings)); } catch { /* fail-soft */ }
+    saveAccessibilitySettings(settings, storage);
     render();
     if (settings.announce) announcer?.announce(status.textContent);
   }

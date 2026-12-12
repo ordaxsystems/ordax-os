@@ -4,6 +4,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 HOME = ROOT / "system" / "surface" / "ui" / "home-continuation.mjs"
 HOME_PENDING = ROOT / "system" / "surface" / "ui" / "home-pending.mjs"
+HOME_SNAPSHOT_READ = ROOT / "system" / "surface" / "ui" / "home-snapshot-read.mjs"
 COMPOSITION = ROOT / "system" / "composition" / "native" / "main.mjs"
 WORKFLOW = ROOT / ".github" / "workflows" / "surface-web-candidate.yml"
 
@@ -20,8 +21,23 @@ class HomeContinuationContractTests(unittest.TestCase):
         self.assertIn("assertProjectCatalogReader", source)
         self.assertNotIn("assertProjectCatalogPort", source)
         self.assertIn("assertRecentFilesPort", source)
-        self.assertIn("projectPort?.getSnapshot()", source)
-        self.assertIn("recentPort?.getSnapshot()", source)
+        # Every repaint re-reads the owners through the shared fail-closed
+        # helper: fresh validated snapshots from the ports, never a local
+        # copy kept as current state.
+        self.assertIn(
+            'import { readHomeSnapshot } from "./home-snapshot-read.mjs";', source
+        )
+        self.assertIn(
+            "readHomeSnapshot(projectPort, validateProjectCatalogSnapshot)", source
+        )
+        self.assertIn(
+            "readHomeSnapshot(recentPort, validateRecentFilesSnapshot)", source
+        )
+        snapshot_read = HOME_SNAPSHOT_READ.read_text(encoding="utf-8")
+        self.assertIn("return validate(port.getSnapshot());", snapshot_read)
+        self.assertIn(
+            "if (port === null || port === undefined) return null;", snapshot_read
+        )
         self.assertIn("projectPort?.subscribe", source)
         self.assertIn("recentPort?.subscribe", source)
         self.assertNotIn("projectPort.create", source)
@@ -63,8 +79,18 @@ class HomeContinuationContractTests(unittest.TestCase):
         source = self.pending_source()
         self.assertIn("assertNotificationsPort", source)
         self.assertIn("assertSyncRuntimePort", source)
-        self.assertIn("notificationsPort?.getSnapshot()", source)
-        self.assertIn("syncPort?.getSnapshot()", source)
+        # Same shared fail-closed read as Home continuation: re-read the
+        # attention owners on every repaint instead of keeping update state.
+        self.assertIn(
+            'import { readHomeSnapshot } from "./home-snapshot-read.mjs";', source
+        )
+        self.assertIn(
+            "readHomeSnapshot(notificationsPort, validateNotificationsSnapshot)",
+            source,
+        )
+        self.assertIn(
+            "readHomeSnapshot(syncPort, validateSyncRuntimeSnapshot)", source
+        )
         self.assertIn("notificationsPort?.subscribe", source)
         self.assertIn("syncPort?.subscribe", source)
         self.assertIn("unreadCount", source)

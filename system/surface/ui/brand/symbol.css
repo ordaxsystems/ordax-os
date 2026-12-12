@@ -20,6 +20,15 @@
   filter: none;
 }
 
+@media (prefers-contrast: more) {
+  :is(.ordax-brand-symbol, .meridian-brand-symbol, .ordax-boot-mark, .ordax-symbol, .brand-mark) {
+    background: var(--ordax-text);
+    mask: url("./ordax-symbol.png") center / contain no-repeat;
+    -webkit-mask: url("./ordax-symbol.png") center / contain no-repeat;
+    filter: none;
+  }
+}
+
 @media (forced-colors: active) {
   :is(.ordax-brand-symbol, .meridian-brand-symbol, .ordax-boot-mark, .ordax-symbol, .brand-mark) {
     background: CanvasText;

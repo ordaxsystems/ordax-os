@@ -28,8 +28,8 @@
   border-radius: var(--ordax-radius-md); background: var(--ordax-subtle-bg); color: var(--ordax-text);
 }
 .ordax-product-sidebar .account-open { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
-.ordax-product-sidebar .account-open .avatar { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border: 3px solid var(--ordax-app-bg); border-radius: 50%; background: var(--ordax-selected-bg); color: var(--ordax-text); font: 600 .625rem var(--ordax-font); }
-.ordax-product-sidebar .avatar svg { width: 20px; height: 20px; }
+.ordax-product-sidebar .account-open .avatar { display: grid; place-items: center; width: 2.375rem; height: 2.375rem; flex-shrink: 0; border: 3px solid var(--ordax-app-bg); border-radius: 50%; background: var(--ordax-selected-bg); color: var(--ordax-text); font: 600 .625rem var(--ordax-font); }
+.ordax-product-sidebar .avatar svg { width: 1.25rem; height: 1.25rem; }
 .ordax-product-sidebar .account-identity { flex: 1; min-width: 0; display: grid; font-size: .75rem; line-height: 1.4; }
 .ordax-product-sidebar .account-identity > span { color: var(--ordax-muted); }
 .ordax-product-sidebar .account-identity strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -41,7 +41,7 @@
 .ordax-product-sidebar .account-storage-compact { display: none; }
 .ordax-product-sidebar .account-actions { display: flex; align-items: center; flex-shrink: 0; }
 .ordax-product-sidebar .account-actions > button { display: grid; place-items: center; width: 28px; height: 28px; min-height: 28px; padding: 0; border: 0; border-radius: var(--ordax-radius-sm); background: transparent; color: var(--ordax-muted); cursor: pointer; }
-.ordax-product-sidebar .account-actions svg { width: 16px; height: 16px; }
+.ordax-product-sidebar .account-actions svg { width: 1rem; height: 1rem; }
 .ordax-product-sidebar button:disabled { opacity: .5; cursor: not-allowed; }
 .ordax-product-sidebar button:focus-visible { outline: 2px solid var(--ordax-focus); outline-offset: 2px; }
 @container sidebar-chrome (max-width: 100px) {
@@ -73,7 +73,7 @@
 [data-meridian] .ordax-product-sidebar .meridian-rail-account:focus-visible { outline:2px solid var(--md-focus); outline-offset:3px; }
 [data-meridian] .ordax-product-sidebar .meridian-account-avatar { position:relative; display:grid; place-items:center; flex-shrink:0; }
 [data-meridian] .ordax-product-sidebar .meridian-account-avatar>i {
-  position:absolute; bottom:0; right:0; width:9px; height:9px; border:2px solid var(--md-rail);
+  position:absolute; bottom:0; right:0; width:0.5625rem; height:0.5625rem; border:2px solid var(--md-rail);
   border-radius:50%; background:var(--md-rail-muted);
 }
 [data-meridian] .ordax-product-sidebar .meridian-account-avatar>i[data-connected=true] { background:var(--md-sage-soft); }
@@ -173,14 +173,14 @@ html[data-ordax-display-scale="large"] .meridian-rail-utilities { --md-sidebar-u
 .meridian-native-workspace .ordax-product-sidebar .sidebar-collapse { border:1px solid color-mix(in oklch,var(--md-rail-text) 28%,var(--md-rail-border)); border-radius:6px; background:var(--md-rail); color:var(--md-rail-text); box-shadow:0 2px 8px oklch(0 0 0 / 14%); }
 .meridian-native-workspace .ordax-product-sidebar .sidebar-collapse:hover,
 .meridian-native-workspace .ordax-product-sidebar .sidebar-collapse:focus-visible { border-color:var(--md-rail-text); background:var(--md-accent); color:var(--md-accent-text); }
-.meridian-native-workspace .ordax-product-sidebar .sidebar-collapse svg { width:16px; height:16px; stroke-width:2.25; }
+.meridian-native-workspace .ordax-product-sidebar .sidebar-collapse svg { width:1rem; height:1rem; stroke-width:2.25; }
 
 @container sidebar-chrome (max-width:100px) {
   .meridian-workspace .ordax-product-sidebar .brand { justify-content:center; width:100%; padding:0; }
   .meridian-workspace .ordax-product-sidebar .meridian-brand-home,
   .meridian-workspace .ordax-product-sidebar .meridian-brand-home .brand { width:28px; flex:0 0 28px; }
   .meridian-workspace .ordax-product-sidebar .meridian-brand-home .brand { justify-content:center; padding:0; }
-  .meridian-workspace .ordax-product-sidebar .meridian-brand-symbol { width:28px; height:28px; }
+  .meridian-workspace .ordax-product-sidebar .meridian-brand-symbol { width:1.75rem; height:1.75rem; }
   .meridian-workspace .ordax-product-sidebar .brand-wordmark,
   .meridian-workspace .ordax-product-sidebar .meridian-nav-label,
   .meridian-workspace .ordax-product-sidebar .meridian-rail-context,

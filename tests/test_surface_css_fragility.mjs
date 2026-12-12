@@ -91,6 +91,11 @@ function isLegitimate(entry) {
   if (entry.context.includes("prefers-reduced-motion")) return true;
   if (entry.context.includes("@media print")) return true;
   if (entry.selector.includes('data-ordax-motion="reduced"')) return true;
+  // High-contrast focus ring (saved preference or system request) must beat
+  // every component focus rule; only the outline may carry !important.
+  if (entry.prop === "outline" && entry.selector.includes(":focus-visible") &&
+      (entry.selector.includes('data-ordax-contrast="high"') ||
+       entry.context.includes("prefers-contrast") || entry.context.includes("forced-colors"))) return true;
   if (entry.file === "system/surface/ui/accessibility.css" &&
       /\.ordax-(visually-hidden|high-contrast|reduce-motion)\b/.test(entry.selector)) return true;
   if (entry.prop === "display" && entry.value === "none" && entry.selector.includes("[hidden]")) return true;

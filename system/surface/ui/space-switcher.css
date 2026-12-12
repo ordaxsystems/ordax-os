@@ -40,8 +40,8 @@
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 2.125rem;
+  height: 2.125rem;
   border: 1px solid color-mix(in srgb, var(--md-accent) 44%, var(--md-border));
   border-radius: 11px;
   background: color-mix(in srgb, var(--md-accent) 14%, var(--md-surface));

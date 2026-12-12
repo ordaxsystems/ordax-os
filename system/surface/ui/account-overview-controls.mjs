@@ -1271,6 +1271,7 @@ export function mountAccountOverviewControls(
       title: t("account.memory.review.title"),
       description: t("account.memory.review.description"),
       searchPlaceholder: t("account.memory.review.searchPlaceholder"),
+      ownerGroup: t("account.memory.review.ownerGroup"),
       deviceOwner: t("account.memory.review.deviceOwner"),
       accountOwner: t("account.memory.review.accountOwner"),
       empty: t("account.memory.review.empty"),

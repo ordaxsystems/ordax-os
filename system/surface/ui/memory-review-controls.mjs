@@ -39,6 +39,7 @@ function requireCopy(copy) {
     "title",
     "description",
     "searchPlaceholder",
+    "ownerGroup",
     "deviceOwner",
     "accountOwner",
     "empty",
@@ -203,6 +204,8 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
 
     if (snapshot.owners.length > 1) {
       const owners = node(documentObject, "div", "ordax-memory-review-owners");
+      owners.setAttribute("role", "group");
+      owners.setAttribute("aria-label", copy.ownerGroup);
       for (const owner of snapshot.owners) {
         const selected = owner.key === snapshot.selectedOwner.key;
         const button = node(

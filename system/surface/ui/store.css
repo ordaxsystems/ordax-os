@@ -155,7 +155,7 @@
   border: 1px solid var(--ordax-border);
   border-radius: var(--ordax-radius-lg);
   background:
-    radial-gradient(ellipse at 90% 35%, color-mix(in srgb, var(--ordax-accent) 30%, transparent), transparent 52%),
+    radial-gradient(ellipse at 90% 35%, color-mix(in srgb, var(--ordax-accent) 18%, transparent), transparent 52%),
     linear-gradient(125deg, var(--ordax-panel), var(--ordax-app-bg));
 }
 
@@ -302,8 +302,8 @@
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 54px;
-  height: 54px;
+  width: 3.375rem;
+  height: 3.375rem;
   border: 1px solid color-mix(in srgb, var(--ordax-accent) 24%, var(--ordax-border));
   border-radius: var(--ordax-radius-md);
   background: var(--ordax-selected-bg);
@@ -315,8 +315,8 @@
 }
 
 .ordax-store-app-icon-large {
-  width: 82px;
-  height: 82px;
+  width: 5.125rem;
+  height: 5.125rem;
   font-size: 1.45rem;
 }
 
@@ -678,8 +678,8 @@
   }
 
   .ordax-store-app-icon-large {
-    width: 64px;
-    height: 64px;
+    width: 4rem;
+    height: 4rem;
   }
 
   .ordax-store-detail-technical,

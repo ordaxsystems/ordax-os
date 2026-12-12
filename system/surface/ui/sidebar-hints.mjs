@@ -50,7 +50,7 @@ export function mountSidebarHints(host, sidebar) {
     if (active && !active.contains(event.relatedTarget)) hide();
   }
   function pointerdown(event) { touchFocus = event.pointerType === "touch"; hide(); }
-  function keydown(event) { if (event.key === "Tab") touchFocus = false; if (event.key === "Escape") hide(); }
+  function keydown(event) { if (event.key === "Tab") touchFocus = false; if (event.key === "Escape" && !event.defaultPrevented) hide(); }
   sidebar.addEventListener("pointerover", show);
   sidebar.addEventListener("focusin", show);
   sidebar.addEventListener("pointerout", leave);

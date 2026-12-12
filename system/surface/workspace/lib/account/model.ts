@@ -28,4 +28,9 @@ export const sectionServices: Partial<Record<AccountPath, { owner: string; statu
   '/dispositivos': { owner: 'Sessões e dispositivos OrdaX', status: 'unavailable', capabilities: ['Sessões ativas', 'Dispositivos OrdaX OS', 'Encerramento remoto'] },
   '/privacidade': { owner: 'Privacidade OrdaX', status: 'unavailable', capabilities: ['Exportação de dados', 'Consentimentos', 'Exclusão da conta'] },
   '/atividade': { owner: 'Auditoria da conta OrdaX', status: 'unavailable', capabilities: ['Eventos de acesso', 'Alterações de conta', 'Filtros por período'] },
+  '/preferencias': { owner: 'Preferências OrdaX', status: 'unavailable', capabilities: ['Idioma do portal', 'Aparência do portal', 'Comunicações'] },
+  // The help center itself is served by the portal (static answers); only
+  // the support contact channel is still unavailable, so no Surface copy
+  // may promise sending a request or receiving an answer.
+  '/suporte': { owner: 'Suporte OrdaX', status: 'unavailable', capabilities: ['Canal de atendimento'] },
 };

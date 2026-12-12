@@ -16,7 +16,7 @@ test('web dock state is in the accessible name, not only in the dot color', asyn
 
 test('central dock state label is in the accessible name, not only in the title', async () => {
   const nav = await read('system/surface/workspace/components/central/meridian-navigation.tsx');
-  assert.match(nav, /aria-label=\{window\?\`\$\{window\.minimized\?'Restaurar':'Focar'\} janela \$\{window\.title\} · \$\{label\}`/);
+  assert.match(nav, /aria-label=\{window\?\(window\.minimized\?`Restaurar janela \$\{window\.title\} · \$\{label\}`:selected\?`Janela \$\{window\.title\} ativa · \$\{label\}`:`Focar janela \$\{window\.title\} · \$\{label\}`\)/);
 });
 
 test('legal links are underlined without hover or focus', async () => {

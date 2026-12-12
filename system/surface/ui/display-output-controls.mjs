@@ -124,14 +124,18 @@ export function mountDisplayOutputControls(container, {
       ? translate("settings.display.host.webUnavailable")
       : translate("settings.display.host.nativeUnavailable");
     const available = snapshot?.available === true;
+    // A held first read is loading, not unavailable: only a resolved
+    // snapshot (or no port at all) may claim the host cannot do this.
+    const reading = outputPort !== null && snapshot === null && statusMessageId === null;
     status.textContent = statusMessageId
       ? translate(statusMessageId)
-      : available ? translate("settings.display.host.available") : unavailableText;
-    status.dataset.capabilityState = available ? "available" : "unavailable";
+      : available ? translate("settings.display.host.available")
+        : reading ? translate("settings.display.host.reading") : unavailableText;
+    status.dataset.capabilityState = available ? "available" : reading ? "reading" : "unavailable";
     // An unavailable Host snapshot and an application failure with failed
     // readback both hide the display controls. Always leave a recovery path
     // when the Native port exists, including after display hotplug.
-    retryButton.hidden = !outputPort || available;
+    retryButton.hidden = !outputPort || available || reading;
     retryButton.disabled = pending;
     controls.hidden = !available;
     outputLabel.hidden = !available;

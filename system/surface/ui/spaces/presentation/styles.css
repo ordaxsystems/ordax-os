@@ -4,8 +4,8 @@
 [data-meridian] button{cursor:pointer}
 [data-meridian] button:focus-visible,[data-meridian] input:focus-visible{outline:2px solid var(--md-accent);outline-offset:3px}
 .md-icon-button {
-  width:34px;
-  height:34px;
+  width:2.125rem;
+  height:2.125rem;
   display:inline-flex;
   align-items:center;
   justify-content:center;
@@ -23,8 +23,8 @@
   position:absolute;
   top:6px;
   right:6px;
-  width:5px;
-  height:5px;
+  width:0.3125rem;
+  height:0.3125rem;
   background:var(--md-art-clay);
   border-radius:50%;
 }
@@ -86,8 +86,8 @@
   display:inline-flex;
   align-items:center;
   justify-content:center;
-  width:42px;
-  height:44px;
+  width:2.625rem;
+  height:2.75rem;
   border-radius:11px;
   flex:none;
 }
@@ -160,7 +160,7 @@
 [data-meridian] .md-spaces-hero-top>div{display:flex;align-items:center;gap:8px}
 [data-meridian] .md-spaces-hero-top .md-button{font-size:11px;min-height:36px;background:var(--md-canvas);color:var(--md-ink);border:1px solid var(--md-border)}
 [data-meridian] .md-spaces-hero-name{display:flex;gap:16px;align-items:center;position:relative;margin-bottom:22px}
-[data-meridian] .md-spaces-hero-name>.md-glyph{width:66px;height:66px;border-radius:20px;flex-shrink:0;border:1px solid var(--md-border)}
+[data-meridian] .md-spaces-hero-name>.md-glyph{width:4.125rem;height:4.125rem;border-radius:20px;flex-shrink:0;border:1px solid var(--md-border)}
 [data-meridian] .md-spaces-hero h2{font-family:var(--md-font);font-size:clamp(24px,2vw,32px);letter-spacing:-.035em;margin:0 0 7px;font-weight:500}
 [data-meridian] .md-spaces-hero-name p{font-size:13px;margin:0 0 8px;color:var(--md-muted)}
 [data-meridian] .md-spaces-hero-name small{font-size:11px;color:var(--md-muted)}
@@ -200,11 +200,11 @@
 [data-meridian] .md-spaces-metrics.is-compact small{font-size:9px}
 [data-meridian] .md-spaces-card footer{display:flex;gap:8px;align-items:center;margin-top:18px}
 [data-meridian] .md-spaces-card footer .md-button{flex:1;justify-content:center;min-height:36px;font-size:11px}
-[data-meridian] .md-spaces-card footer .md-icon-button{width:32px;height:32px;flex-shrink:0}
+[data-meridian] .md-spaces-card footer .md-icon-button{width:2rem;height:2rem;flex-shrink:0}
 [data-meridian] .md-spaces-others-title{font-size:18px;letter-spacing:-.025em;margin:26px 0 14px}
 [data-meridian] .md-spaces-others{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 [data-meridian] .md-spaces-card.is-small{display:flex;padding:16px;align-items:flex-start;gap:12px}
-[data-meridian] .md-spaces-card.is-small>.md-glyph{flex-shrink:0;width:42px;height:42px;border-radius:13px}
+[data-meridian] .md-spaces-card.is-small>.md-glyph{flex-shrink:0;width:2.625rem;height:2.625rem;border-radius:13px}
 [data-meridian] .md-spaces-card.is-small .md-spaces-card-body{padding:0;min-width:0;flex:1}
 [data-meridian] .md-spaces-card.is-small .md-spaces-card-title{padding-right:25px}
 [data-meridian] .md-spaces-card.is-small .md-spaces-card-body>p{min-height:0;font-size:11px;margin-bottom:8px}
@@ -222,14 +222,14 @@
 [data-meridian] .md-spaces-insight>.md-button{width:100%;justify-content:center;border:1px solid var(--md-border);margin-top:14px;font-size:11px}
 [data-meridian] .md-spaces-alerts button,[data-meridian] .md-spaces-event{display:flex;gap:10px;width:100%;padding:12px 0;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--md-border);color:var(--md-ink);font:inherit;cursor:pointer}
 [data-meridian] .md-spaces-alerts button:last-child,[data-meridian] .md-spaces-event:last-child{border:0}
-[data-meridian] .md-spaces-alerts .md-glyph,[data-meridian] .md-spaces-event .md-glyph{flex-shrink:0;width:34px;height:34px;border-radius:10px}
+[data-meridian] .md-spaces-alerts .md-glyph,[data-meridian] .md-spaces-event .md-glyph{flex-shrink:0;width:2.125rem;height:2.125rem;border-radius:10px}
 [data-meridian] .md-spaces-alerts button>span:last-child,[data-meridian] .md-spaces-event>span:last-child{display:grid;gap:6px;min-width:0}
 [data-meridian] .md-spaces-insight :is(button strong){font-size:11px;line-height:1.5;font-weight:550}
 [data-meridian] .md-spaces-insight :is(button small,button time){font-size:10px;line-height:1.5;color:var(--md-muted)}
 [data-meridian] .md-spaces-insight button time{font-size:9px}
 [data-meridian] .md-spaces-templates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 [data-meridian] .md-spaces-templates button{display:flex;flex-direction:column;align-items:center;gap:10px;border:1px solid var(--md-border);border-radius:9px;padding:12px 5px;background:var(--md-canvas);font:inherit;color:var(--md-ink);cursor:pointer;font-size:9px;line-height:1.5;text-align:center}
-[data-meridian] .md-spaces-templates .md-glyph{width:36px;height:36px;border-radius:10px}
+[data-meridian] .md-spaces-templates .md-glyph{width:2.25rem;height:2.25rem;border-radius:10px}
 [data-meridian] .md-spaces-empty{display:grid;justify-items:start;border:1px dashed var(--md-border-strong);padding:28px;border-radius:14px;color:var(--md-muted)}
 [data-meridian] .md-spaces-empty h3{color:var(--md-ink);margin:18px 0 0;font-size:18px}
 [data-meridian] .md-spaces-empty p{font-size:13px}
@@ -254,7 +254,7 @@
 [data-meridian] .md-spaces-hero::before{background-size:75% auto;opacity:.55}
 [data-meridian] .md-spaces-hero-top{margin-bottom:8px}
 [data-meridian] .md-spaces-hero-name{gap:16px;margin-bottom:14px}
-[data-meridian] .md-spaces-hero-name>.md-glyph{width:82px;height:82px;border-radius:50%;border:5px solid var(--md-surface)}
+[data-meridian] .md-spaces-hero-name>.md-glyph{width:5.125rem;height:5.125rem;border-radius:50%;border:5px solid var(--md-surface)}
 [data-meridian] .md-spaces-hero-name h2{font-size:28px;line-height:1.2}
 [data-meridian] .md-spaces-hero-name p{margin-bottom:7px}
 [data-meridian] .md-spaces-hero .md-spaces-metrics{margin-left:98px;padding-top:10px;border-top:0;gap:10px}
@@ -274,7 +274,7 @@
 [data-meridian] .md-spaces-card:is(:hover,:focus-within){border-color:var(--md-border-strong);box-shadow:0 4px 16px #00000008}
 [data-meridian] .md-spaces-cover{height:112px;flex-shrink:0;padding:14px}
 [data-meridian] .md-spaces-cover>span{width:58px;height:58px;border-radius:16px;background:color-mix(in srgb,var(--art-bg) 45%,#fff)}
-[data-meridian] .md-spaces-cover>span svg{width:38px;height:38px}
+[data-meridian] .md-spaces-cover>span svg{width:2.375rem;height:2.375rem}
 [data-meridian] .md-spaces-cover b{font-size:40px}
 [data-meridian] .md-spaces-favorite{top:8px;right:8px;width:28px;height:28px;border-radius:7px}
 [data-meridian] .md-spaces-card-body{padding:12px;display:flex;flex-direction:column;flex:1;min-width:0}
@@ -324,7 +324,7 @@
  [data-meridian] .md-spaces-hero{padding:14px}
  [data-meridian] .md-spaces-hero-top{flex-wrap:wrap}
  [data-meridian] .md-spaces-hero-name{gap:10px}
- [data-meridian] .md-spaces-hero-name>.md-glyph{width:54px;height:54px;border-width:3px}
+ [data-meridian] .md-spaces-hero-name>.md-glyph{width:3.375rem;height:3.375rem;border-width:3px}
  [data-meridian] .md-spaces-hero-name h2{font-size:24px}
  [data-meridian] .md-spaces-hero .md-spaces-metrics{margin-left:0;flex-wrap:wrap}
  [data-meridian] .md-spaces-hero .md-spaces-metrics>div{min-width:40%}
@@ -348,9 +348,9 @@
  [data-meridian] .md-spaces-metrics.is-compact small{font-size:8px}
  [data-meridian] .md-spaces-card footer{gap:4px}
  [data-meridian] .md-spaces-card footer .md-button{font-size:10px;padding:6px;gap:4px}
- [data-meridian] .md-spaces-card footer .md-icon-button{width:28px}
+ [data-meridian] .md-spaces-card footer .md-icon-button{width:1.75rem}
  [data-meridian] .md-spaces-card.is-small{padding:10px;gap:8px}
- [data-meridian] .md-spaces-card.is-small>.md-glyph{width:34px;height:34px}
+ [data-meridian] .md-spaces-card.is-small>.md-glyph{width:2.125rem;height:2.125rem}
  [data-meridian] .md-spaces-card.is-small .md-spaces-card-title{min-height:0}
  [data-meridian] .md-spaces-card.is-small .md-spaces-card-body>p{min-height:0}
 }
@@ -364,7 +364,7 @@
 [data-meridian] .md-spaces-card:not(.is-small) footer{padding-top:12px;margin-top:12px;border-top:1px solid var(--md-border)}
 [data-meridian] .md-spaces-card.is-small footer .md-button{flex:0 1 auto;margin-left:auto;padding:6px 12px;min-height:30px}
 [data-meridian] .md-spaces-insight:first-child h2{font-size:20px}
-[data-meridian] .md-spaces-insight:first-child h2>svg{width:30px;height:30px;padding:5px;box-sizing:content-box;background:var(--md-accent-soft);color:var(--md-accent);border-radius:12px}
+[data-meridian] .md-spaces-insight:first-child h2>svg{width:1.875rem;height:1.875rem;padding:0.3125rem;box-sizing:content-box;background:var(--md-accent-soft);color:var(--md-accent);border-radius:12px}
 [data-meridian] .md-spaces-insight:first-child>header{margin-bottom:12px}
 [data-meridian] .md-spaces-insight:first-child>header .md-tag{white-space:nowrap}
 [data-meridian] .md-spaces-insight .md-spaces-event:hover,[data-meridian] .md-spaces-alerts button:hover{background:var(--md-subtle);border-radius:7px}
@@ -387,7 +387,7 @@
 [data-meridian] .md-spaces-active-label{display:inline-flex;align-items:center;gap:7px;font-size:10px;font-weight:600;letter-spacing:.07em;color:var(--md-sage)}
 [data-meridian] .md-spaces-active-label i{width:6px;height:6px;border-radius:50%;background:currentColor}
 [data-meridian] .md-spaces-hero-name{margin:0;gap:16px;align-items:center}
-[data-meridian] .md-spaces-hero-name>.md-glyph{width:76px;height:76px;border-radius:22px;border:1px solid var(--md-border);box-shadow:0 4px 14px #00000006}
+[data-meridian] .md-spaces-hero-name>.md-glyph{width:4.75rem;height:4.75rem;border-radius:22px;border:1px solid var(--md-border);box-shadow:0 4px 14px #00000006}
 [data-meridian] .md-spaces-hero-copy{min-width:0;flex:1}
 [data-meridian] .md-spaces-hero-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:7px}
 [data-meridian] .md-spaces-hero-title h2{margin:0;font-size:clamp(25px,2.3vw,34px);overflow-wrap:anywhere;line-height:1.2}
@@ -414,7 +414,7 @@
 [data-meridian] .md-spaces-hero-attention strong{font-size:11px;font-weight:600}
 [data-meridian] .md-spaces-hero-attention small{font-size:11px;color:var(--md-muted);line-height:1.4}
 [data-meridian] .md-spaces-hero-attention>.md-button{font-size:11px;flex-shrink:0;padding:6px;min-height:32px}
-[data-meridian] .md-spaces-metrics.is-compact{display:grid;grid-template-columns:repeat(auto-fit,minmax(62px,1fr));gap:10px 8px;flex-wrap:initial}
+[data-meridian] .md-spaces-metrics.is-compact{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,62px),1fr));gap:10px 8px;flex-wrap:initial}
 [data-meridian] .md-spaces-metrics.is-compact>div{min-width:0;border:0;padding:0}
 [data-meridian] .md-spaces-metrics.is-compact dt{font-size:10px;line-height:1.4}
 [data-meridian] .md-spaces-metrics.is-compact dd{font-size:14px;line-height:1.35}
@@ -423,7 +423,7 @@
  [data-meridian] .md-spaces-hero-identity{padding:14px 16px 18px}
  [data-meridian] .md-spaces-hero-top{gap:10px;margin-bottom:16px}
  [data-meridian] .md-spaces-hero-name{gap:12px;align-items:flex-start}
- [data-meridian] .md-spaces-hero-name>.md-glyph{width:50px;height:50px;border-radius:16px;flex-shrink:0}
+ [data-meridian] .md-spaces-hero-name>.md-glyph{width:3.125rem;height:3.125rem;border-radius:16px;flex-shrink:0}
  [data-meridian] .md-spaces-hero-title h2{font-size:25px}
  [data-meridian] .md-spaces-hero-title{gap:6px}
  [data-meridian] .md-spaces-hero .md-spaces-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -435,18 +435,18 @@
 
 [data-meridian] .md-spaces-hero-identity{padding:12px 20px 18px}
 [data-meridian] .md-spaces-hero-top{margin-bottom:12px}
-[data-meridian] .md-spaces-hero-name>.md-glyph{width:64px;height:64px;border-radius:19px}
+[data-meridian] .md-spaces-hero-name>.md-glyph{width:4rem;height:4rem;border-radius:19px}
 [data-meridian] .md-spaces-hero .md-spaces-metric{padding:14px 20px}
 [data-meridian] .md-spaces-card:not(.is-small) .md-spaces-card-title{min-height:32px}
 [data-meridian] .md-spaces-metrics.is-compact:has(>div:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
 @container spaces-page (max-width:520px){
  [data-meridian] .md-spaces-hero-identity{padding:12px 16px 16px}
- [data-meridian] .md-spaces-hero-name>.md-glyph{width:50px;height:50px;border-radius:16px}
+ [data-meridian] .md-spaces-hero-name>.md-glyph{width:3.125rem;height:3.125rem;border-radius:16px}
  [data-meridian] .md-spaces-card:not(.is-small) .md-spaces-card-title{min-height:0}
 }
 
 [data-meridian] .md-spaces-hero-cover{position:absolute;pointer-events:none;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 48%;z-index:-2}
-[data-meridian] .md-spaces-hero.has-cover .md-spaces-hero-identity::before{background:linear-gradient(90deg,var(--md-surface) 5%,color-mix(in srgb,var(--md-surface) 93%,transparent) 34%,color-mix(in srgb,var(--md-surface) 30%,transparent) 85%);opacity:1}
+[data-meridian] .md-spaces-hero.has-cover .md-spaces-hero-identity::before{background:linear-gradient(90deg,var(--md-surface) 5%,color-mix(in srgb,var(--md-surface) 97%,transparent) 34%,color-mix(in srgb,var(--md-surface) 94%,transparent) 85%);opacity:1}
 [data-meridian] .md-spaces-hero.has-cover .md-spaces-hero-art{display:none}
 [data-meridian] .md-spaces-hero.has-cover[data-asset-state="failed"] .md-spaces-hero-art{display:block}
 [data-meridian] .md-spaces-hero.has-cover[data-asset-state="failed"] .md-spaces-hero-identity::before{opacity:0}

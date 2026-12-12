@@ -63,6 +63,8 @@ test("dark appearance projects scheme, attributes and theme-color on the documen
   assert.equal(documentElement.getAttribute("data-ordax-theme"), "dark");
   assert.equal(documentElement.getAttribute("data-ordax-palette"), "standard");
   assert.equal(documentElement.style.colorScheme, "dark");
+  // The critical inline canvas on <html> follows the resolved scheme.
+  assert.equal(documentElement.style.background, DOCUMENT_CANVAS_COLORS.dark);
   assert.equal(head.children[0].getAttribute("content"), DOCUMENT_CANVAS_COLORS.dark);
 
   owner.apply({ colorTheme: "native", scheme: "dark" });
@@ -72,12 +74,14 @@ test("dark appearance projects scheme, attributes and theme-color on the documen
 
   owner.apply({ colorTheme: "light", scheme: "light" });
   assert.equal(documentElement.style.colorScheme, "light");
+  assert.equal(documentElement.style.background, DOCUMENT_CANVAS_COLORS.light);
   assert.equal(head.children[0].getAttribute("content"), DOCUMENT_CANVAS_COLORS.light);
 
   owner.restore();
   assert.equal(documentElement.getAttribute("data-theme"), null);
   assert.equal(documentElement.getAttribute("data-ordax-theme"), null);
   assert.equal(documentElement.style.colorScheme, "");
+  assert.equal(documentElement.style.background, "");
   assert.equal(head.children[0].getAttribute("content"), "#f4f2ed");
   owner.restore();
 });

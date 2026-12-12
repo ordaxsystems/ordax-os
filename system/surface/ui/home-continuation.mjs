@@ -14,8 +14,6 @@ import { restoreHomeCollectionFocus } from "./home-collection-focus.mjs";
 import { readHomeSnapshot } from "./home-snapshot-read.mjs";
 
 const MAX_HOME_CONTINUATION_ITEMS = 4;
-const MAX_PROJECT_ITEMS = 2;
-const MAX_RECENT_ITEMS = 2;
 
 function parentPath(path) {
   const value = validateFileSpacePath(path);
@@ -25,7 +23,11 @@ function parentPath(path) {
 }
 
 function formatActivity(timestamp, locale, timeZone, unknownLabel) {
-  if (!Number.isSafeInteger(timestamp) || timestamp < 0) return unknownLabel;
+  // Contracts accept any non-negative safe integer, but Date/Intl only
+  // represent +/-8.64e15 ms; an out-of-range activity is unknown, not a crash.
+  if (!Number.isSafeInteger(timestamp) || timestamp < 0 || timestamp > 8_640_000_000_000_000) {
+    return unknownLabel;
+  }
   return new Intl.DateTimeFormat(locale, {
     timeZone,
     day: "2-digit",
@@ -49,8 +51,6 @@ export function createHomeContinuationPresentation({
 
   const projectItems = projectSnapshot
     ? [...projectSnapshot.projects]
-      .sort((left, right) => right.lastOpenedAt - left.lastOpenedAt)
-      .slice(0, MAX_PROJECT_ITEMS)
       .map((project) => Object.freeze({
         key: `project:${project.id}`,
         kind: "project",
@@ -67,8 +67,6 @@ export function createHomeContinuationPresentation({
 
   const recentItems = recentSnapshot
     ? [...recentSnapshot.entries]
-      .sort((left, right) => right.openedAt - left.openedAt)
-      .slice(0, MAX_RECENT_ITEMS)
       .map((entry) => {
         const folder = parentPath(entry.path);
         return Object.freeze({
@@ -87,7 +85,14 @@ export function createHomeContinuationPresentation({
       })
     : [];
 
-  const items = [...projectItems, ...recentItems].slice(0, MAX_HOME_CONTINUATION_ITEMS);
+  // One continuation list ordered by real activity: per-kind quotas hid
+  // recent files behind empty slots and put an old project ahead of a file
+  // opened just now. Ties break deterministically by title, then key.
+  const items = [...projectItems, ...recentItems]
+    .sort((left, right) => right.activityAt - left.activityAt
+      || (left.title < right.title ? -1 : left.title > right.title ? 1 : 0)
+      || (left.key < right.key ? -1 : left.key > right.key ? 1 : 0))
+    .slice(0, MAX_HOME_CONTINUATION_ITEMS);
   // No project or recent file means there is no continuation to present.
   // Keep first-use Home focused and free of placeholder cards.
   if (items.length === 0) {

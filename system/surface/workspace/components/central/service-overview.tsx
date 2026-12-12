@@ -17,9 +17,9 @@ export function ServiceOverview({area,onOpen}:{area:keyof typeof pages;onOpen:(t
   const page=pages[area];
   return <Panel title={page.title} className="meridian-service-page">
     <p className="meridian-service-intro">{page.subtitle}</p>
-    <section className="meridian-service-state" aria-label="Disponibilidade do serviço"><span className="meridian-service-icon"><page.icon size={28}/></span><div><span className="meridian-integration-status">Integração pendente</span><h3>Este recurso ainda não está conectado ao Web</h3><p>{page.message}</p></div></section>
-    <section aria-label="Recursos planejados"><header className="meridian-service-heading"><h3>O que você poderá fazer</h3><span className="meridian-mock-badge">Planejado</span></header><div className="meridian-capability-grid">{page.features.map(([title,description,Icon])=><article key={title}><Icon size={22} aria-hidden="true"/><h4>{title}</h4><p>{description}</p><small>Integração pendente</small></article>)}</div></section>
-    <nav className="meridian-service-links" aria-label="Continuar no OrdaX"><Button variant="outline" onClick={()=>onOpen('Espaços')}>Meus espaços<ArrowRight size={16}/></Button><Button variant="ghost" onClick={()=>onOpen('Minha conta')}>Conta e identidade<ArrowRight size={16}/></Button></nav>
+    <section className="meridian-service-state" aria-label="Disponibilidade do serviço"><span className="meridian-service-icon"><page.icon size="1.75rem" aria-hidden="true"/></span><div><span className="meridian-integration-status">Integração pendente</span><h3>Este recurso ainda não está conectado ao Web</h3><p>{page.message}</p></div></section>
+    <section aria-label="Recursos planejados"><header className="meridian-service-heading"><h3>O que você poderá fazer</h3><span className="meridian-mock-badge">Planejado</span></header><div className="meridian-capability-grid">{page.features.map(([title,description,Icon])=><article key={title}><Icon size="1.375rem" aria-hidden="true"/><h4>{title}</h4><p>{description}</p><small>Integração pendente</small></article>)}</div></section>
+    <nav className="meridian-service-links" aria-label="Continuar no OrdaX"><Button variant="outline" onClick={()=>onOpen('Espaços')}>Meus espaços<ArrowRight size="1rem" aria-hidden="true"/></Button><Button variant="ghost" onClick={()=>onOpen('Minha conta')}>Conta e identidade<ArrowRight size="1rem" aria-hidden="true"/></Button></nav>
     <IntegrationNote area={area}/>
   </Panel>;
 }

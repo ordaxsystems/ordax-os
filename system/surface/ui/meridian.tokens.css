@@ -116,7 +116,7 @@
   --md-window-control-glyph-size:1rem;
   --ordax-window-width:clamp(52.5rem,60vw,96rem);
   --ordax-window-gutter:clamp(2rem,3vw,6rem);
-  --md-font:Inter,system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", sans-serif;
+  --md-font:Inter,system-ui,"Segoe UI","Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
   --ordax-sidebar-expanded-width:var(--md-rail-width);
   --ordax-sidebar-collapsed-width:var(--md-rail-compact);
   --ordax-navigation-height:var(--md-dock);
@@ -219,4 +219,74 @@
 
 [data-meridian] [data-dragging="true"] [data-window-titlebar] {
   cursor: grabbing;
+}
+
+/* Forced colors: same policy as tokens.css for the Meridian token owner.
+   Semantic state hues collapse to CanvasText; their text/icon labels carry
+   the meaning, selected surfaces use Highlight, focus uses an outline. */
+@media (forced-colors: active) {
+  [data-meridian], [data-meridian] [data-material-preview] {
+    --md-canvas: Canvas;
+    --md-surface: Canvas;
+    --md-subtle: Canvas;
+    --md-ink: CanvasText;
+    --md-muted: CanvasText;
+    --md-border: CanvasText;
+    --md-surface-alt: Canvas;
+    --md-border-strong: CanvasText;
+    --md-switch-off-track: GrayText;
+    --md-clay-soft: Highlight;
+    --md-accent: LinkText;
+    --md-accent-hover: LinkText;
+    --md-accent-soft: Highlight;
+    --md-accent-text: HighlightText;
+    --md-rail: Canvas;
+    --md-rail-text: CanvasText;
+    --md-rail-muted: CanvasText;
+    --md-rail-border: CanvasText;
+    --md-rail-selected: Highlight;
+    --md-sage: CanvasText;
+    --md-sage-soft: Canvas;
+    --md-blue: CanvasText;
+    --md-blue-soft: Canvas;
+    --md-amber: CanvasText;
+    --md-amber-soft: Canvas;
+    --md-rose: CanvasText;
+    --md-rose-soft: Canvas;
+    --md-slate: CanvasText;
+    --md-slate-soft: Canvas;
+    --md-danger: CanvasText;
+    --md-danger-soft: Canvas;
+    --md-on-art: CanvasText;
+    --md-art-dark: Canvas;
+    --md-art-light: Canvas;
+    --md-art-clay: CanvasText;
+    --md-desktop-ink: CanvasText;
+    --md-desktop-label: Canvas;
+    --md-desktop-shortcut-ink: CanvasText;
+    --md-desktop-shortcut-label: Canvas;
+    --md-desktop-wordmark: CanvasText;
+    --md-desktop-edge: CanvasText;
+    --md-focus: Highlight;
+    --md-shadow: none;
+    --md-shadow-small: none;
+    --md-window-edge: CanvasText;
+    --md-window-shadow: none;
+    --md-chrome-active: Highlight;
+    --md-desktop-shortcut-icon-shadow: none;
+    --md-desktop-shortcut-label-shadow: none;
+  }
+}
+
+/* Icon size policy (Meridian scope): glyphs never flex-shrink. */
+[data-meridian] svg {
+  flex-shrink: 0;
+}
+
+/* Image aspect owner inside Meridian scope; see ui/tokens.css. */
+[data-meridian] img{max-width:100%;height:auto;object-fit:cover;}
+/* Kerning and spacing rule (see tokens.css): kerning on, tabular digits. */
+[data-meridian] {
+  font-kerning: normal;
+  font-variant-numeric: tabular-nums;
 }

@@ -12,6 +12,7 @@ import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lif
 import { assertSystemMetricsPort } from "../../contracts/system-metrics.mjs";
 import { assertAppActivationPort } from "../../contracts/app-activation.mjs";
 import { appendStoreLocalAiModels } from "./store-model-catalog.mjs";
+import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
 import { STORE_OPERATIONS, storeEntryOpenAvailable, storeEntryVisualState, storeEmptyPresentation } from "./store-entry-presentation.mjs";
 import { captureStoreControlFocus, restoreStoreControlFocus } from "./store-control-focus.mjs";
 import { captureSectionNavigationScroll, restoreSectionNavigationScroll } from "./section-navigation.mjs";
@@ -1156,7 +1157,7 @@ export function mountStoreOverviewControls(
     const options = Array.from(mountedSlot.querySelectorAll("[data-store-details]"))
       .filter(button => !button.disabled && !button.hidden && !button.closest("[hidden]"));
     if (options.length === 0) return false;
-    if (inSearch && event.key === "Enter") {
+    if (inSearch && shouldSubmitTextInputOnEnter(event)) {
       event.preventDefault();
       options[0].click();
       return true;

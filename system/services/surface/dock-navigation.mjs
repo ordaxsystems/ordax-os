@@ -1,4 +1,22 @@
 /**
+ * Order dock windows by their stable placement ordinal. Window arrays are
+ * z-ordered, so focusing or minimizing reshuffles them; the dock must keep
+ * the position each window earned when it opened. Windows without an
+ * ordinal yet keep their relative order after the ordered ones.
+ * @template T
+ * @param {readonly T[]} windows
+ * @param {(windowState: T) => number | undefined} ordinalOf
+ * @returns {T[]}
+ */
+export function orderDockWindows(windows, ordinalOf) {
+  const rank = (windowState) => {
+    const ordinal = ordinalOf(windowState);
+    return Number.isFinite(ordinal) ? ordinal : Number.MAX_SAFE_INTEGER;
+  };
+  return [...windows].sort((left, right) => rank(left) - rank(right));
+}
+
+/**
  * Move keyboard focus through a host-owned dock without activating an app.
  * The host supplies its dock container and optional horizontal reveal logic.
  * @param {any} event

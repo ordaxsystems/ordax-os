@@ -482,8 +482,6 @@ export function mountFirstRunExperience(
     form.append(localeField(), timeZoneField());
     settings.append(form);
     renderKeyboardStatus(settings);
-    settings.append(el(documentObject, "p", "ordax-first-run-voice-hint",
-      "Também dá para configurar falando: diga “Aura, começar”."));
     body.append(settings);
   };
 
@@ -492,16 +490,21 @@ export function mountFirstRunExperience(
       const status = el(documentObject, "details", "ordax-first-run-notice ordax-first-run-keyboard");
       status.dataset.firstRunKeyboardStatus = "";
       const summary = el(documentObject, "summary", "ordax-first-run-keyboard-summary", "Teclado");
+      // The summary names the layout this session actually types with
+      // (applied), never the configured one waiting for the next start:
+      // the password fields below follow the applied layout.
       const summaryValue = keyboardLayoutSnapshot
-        ? `${keyboardLayoutOption(keyboardLayoutSnapshot.configuredLayoutId)?.label ?? keyboardLayoutSnapshot.configuredLayoutId} · detectado`
+        ? `${translateFirstRunText(draft.locale, keyboardLayoutOption(keyboardLayoutSnapshot.appliedLayoutId)?.label ?? keyboardLayoutSnapshot.appliedLayoutId)} · ${translateFirstRunText(draft.locale, "em uso nesta sessão")}`
         : keyboardLayoutReadFailed ? "Não disponível" : "Detectando…";
       summary.append(el(documentObject, "span", "ordax-first-run-keyboard-value", summaryValue));
       status.append(summary);
       if (keyboardLayoutSnapshot) {
-        const configured = keyboardLayoutOption(keyboardLayoutSnapshot.configuredLayoutId)?.label
-          ?? keyboardLayoutSnapshot.configuredLayoutId;
-        const applied = keyboardLayoutOption(keyboardLayoutSnapshot.appliedLayoutId)?.label
-          ?? keyboardLayoutSnapshot.appliedLayoutId;
+        const configured = translateFirstRunText(draft.locale,
+          keyboardLayoutOption(keyboardLayoutSnapshot.configuredLayoutId)?.label
+          ?? keyboardLayoutSnapshot.configuredLayoutId);
+        const applied = translateFirstRunText(draft.locale,
+          keyboardLayoutOption(keyboardLayoutSnapshot.appliedLayoutId)?.label
+          ?? keyboardLayoutSnapshot.appliedLayoutId);
         const configuredLine = el(documentObject, "p");
         configuredLine.append(
           el(documentObject, "span", "", "Layout configurado:"),
@@ -590,6 +593,8 @@ export function mountFirstRunExperience(
     }
 
     const list = el(documentObject, "div", "ordax-first-run-network-list");
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", translateFirstRunText(draft.locale, "Redes Wi-Fi"));
     const networks = [...networkSnapshot.networks]
       .sort((left, right) => right.signalDbm - left.signalDbm)
       .slice(0, 10);
@@ -662,6 +667,8 @@ export function mountFirstRunExperience(
     const panel = el(documentObject, "section", "ordax-first-run-step-panel ordax-first-run-security-panel");
     panel.append(el(documentObject, "h2", "ordax-first-run-panel-title", "Como desbloquear"));
     const methods = el(documentObject, "div", "ordax-first-run-security-methods");
+    methods.setAttribute("role", "group");
+    methods.setAttribute("aria-label", translateFirstRunText(draft.locale, "Como desbloquear"));
     const securityOptions = [
       { id: "pin", icon: "lock", title: "PIN", detail: "6 dígitos, rápido no dia a dia." },
       { id: "password", icon: "shield", title: "Senha", detail: "Mais longa, mais forte." },
@@ -1017,7 +1024,7 @@ export function mountFirstRunExperience(
       card.dataset.spaceId = option.id;
       card.dataset.selected = String(selected);
       card.setAttribute("aria-pressed", String(selected));
-      card.style.backgroundImage = `linear-gradient(180deg, transparent 30%, rgb(8 14 15 / 86%) 100%), url("${new URL(`../workspace/assets/${option.image}`, import.meta.url).href}")`;
+      card.style.backgroundImage = `linear-gradient(180deg, rgb(8 14 15 / 38%) 0%, rgb(8 14 15 / 74%) 52%, rgb(8 14 15 / 92%) 100%), url("${new URL(`../workspace/assets/${option.image}`, import.meta.url).href}")`;
       const marker = el(documentObject, "span", "ordax-first-run-space-marker", selected ? "✓" : "");
       marker.setAttribute("aria-hidden", "true");
       card.append(marker, el(documentObject, "strong", "", option.title), el(documentObject, "span", "", option.description));
@@ -1139,7 +1146,7 @@ export function mountFirstRunExperience(
     ]) {
       if (!selectedSpaces.has(option.id)) continue;
       const tile = el(documentObject, "div", "ordax-first-run-ready-space", option.title);
-      tile.style.backgroundImage = `linear-gradient(0deg,rgb(7 13 17 / 72%),transparent 75%), url("${new URL(`../workspace/assets/${option.image}`, import.meta.url).href}")`;
+      tile.style.backgroundImage = `linear-gradient(0deg,rgb(7 13 17 / 88%),rgb(7 13 17 / 74%) 55%,transparent 92%), url("${new URL(`../workspace/assets/${option.image}`, import.meta.url).href}")`;
       preview.append(tile);
     }
     panel.append(el(documentObject, "strong", "ordax-first-run-ready-spaces-title", "Seus Espaços"), preview);

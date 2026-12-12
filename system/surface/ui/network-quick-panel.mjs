@@ -17,6 +17,7 @@ import {
   runNetworkManagementAction,
 } from "../../services/network/management-runtime.mjs";
 import { attachOnScreenKeyboard } from "./osk.mjs";
+import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
 import {
   formatNetworkReceivedAt,
   summarizeNetworkStatus,
@@ -376,6 +377,8 @@ export function mountNetworkQuickPanel(
     }
 
     const list = node(documentObject, "div", "ordax-quick-network-list");
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", "Wi-Fi");
     const networks = [...managementSnapshot.networks]
       .sort((left, right) => right.signalDbm - left.signalDbm)
       .slice(0, MAX_QUICK_NETWORKS);
@@ -679,7 +682,7 @@ export function mountNetworkQuickPanel(
   const onKeyDown = (event) => {
     const input = event.target.closest("[data-quick-wifi-password]");
     if (!input || !panel.contains(input)) return;
-    if (event.key === "Enter") {
+    if (shouldSubmitTextInputOnEnter(event)) {
       event.preventDefault();
       panel.querySelector('[data-quick-network-action="connect"]')?.click();
     }

@@ -272,7 +272,7 @@ export function SpaceMembersPanel() {
           const assignableRoles = actions.assignableRoles.filter((role: ActionRole) => role !== member.role);
           const editable = canManageMembers && ((actions.canChangeRole && assignableRoles.length > 0) || actions.canSuspend || actions.canReactivate || actions.canRemove);
           return <article key={member.userId} role="listitem" className="meridian-space-member-row" data-state={memberState}>
-            <span className="meridian-space-member-avatar" aria-hidden="true"><UsersRound/></span>
+            <span className="meridian-space-member-avatar" aria-hidden="true"><UsersRound aria-hidden="true"/></span>
             <div className="meridian-space-member-identity"><strong>{isolateDisplayText(member.userId)}</strong><small>Identificador da Conta OrdaX</small></div>
             <span className="meridian-space-member-role">{roleLabels[memberRole] ?? 'Função não reconhecida'}</span>
             <span className="meridian-space-member-state">{stateLabels[memberState] ?? 'Estado não reconhecido'}</span>

@@ -105,7 +105,7 @@ function syncRuntime(overrides = {}) {
   };
 }
 
-test("Home continuation presents two recent projects and two recent files without inventing file open support", () => {
+test("Home continuation presents projects and recent files by real activity without inventing file open support", () => {
   const presentation = createHomeContinuationPresentation({
     projects: projects(),
     recentFiles: recentFiles(),
@@ -116,14 +116,14 @@ test("Home continuation presents two recent projects and two recent files withou
   assert.deepEqual(
     presentation.items.map((item) => [item.kind, item.title, item.target]),
     [
-      ["project", "Modelos 3D", "/Documentos/Modelos"],
-      ["project", "OrdaX", "/Documentos/OrdaX"],
       ["recent-file", "notas.md", "/Documentos/OrdaX"],
       ["recent-file", "referencia.txt", "/Downloads"],
+      ["project", "Modelos 3D", "/Documentos/Modelos"],
+      ["project", "OrdaX", "/Documentos/OrdaX"],
     ],
   );
-  assert.equal(presentation.items[2].actionMessageId, "home.continuation.recentAction");
-  assert.deepEqual(presentation.items[2].actionParams, { name: "notas.md" });
+  assert.equal(presentation.items[0].actionMessageId, "home.continuation.recentAction");
+  assert.deepEqual(presentation.items[0].actionParams, { name: "notas.md" });
   assert.ok(Object.isFrozen(presentation));
   assert.ok(Object.isFrozen(presentation.items));
 });

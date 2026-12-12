@@ -52,7 +52,7 @@ function tokenValues(css, name) {
 
 test("essential control borders clear 3:1 in every owner theme", () => {
   // OrdaX strong = 70% border + 30% text, declared for dark and light.
-  const strongDecls = tokenValues(tokens, "--ordax-border-strong");
+  const strongDecls = tokenValues(tokens, "--ordax-border-strong").filter((v) => v.includes("color-mix"));
   assert.equal(strongDecls.length, 2);
   for (const decl of strongDecls) assert.match(decl, /var\(--ordax-border\) 70%, var\(--ordax-text\)/);
   const ordax = [
@@ -105,6 +105,11 @@ test("decorative dividers keep a visible floor instead of vanishing", () => {
     "rgba(65, 92, 139, 0.45)",
     "rgba(30, 55, 95, 0.55)",
     "rgba(180, 212, 255, 0.5)",
+    // High-contrast (saved + system) repeats the light pair; forced
+    // colors remaps the soft divider to CanvasText.
+    "rgba(30, 55, 95, 0.55)",
+    "rgba(180, 212, 255, 0.5)",
+    "CanvasText",
   ]);
   assert.ok(ratio(over([158, 187, 235, 0.35], hex("#161f33")), hex("#161f33")) >= 1.8);
   assert.ok(ratio(over([65, 92, 139, 0.45], hex("#ffffff")), hex("#ffffff")) >= 1.8);

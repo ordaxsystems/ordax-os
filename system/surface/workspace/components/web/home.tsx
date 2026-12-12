@@ -13,7 +13,7 @@ export function WorkspaceHome({ onOpen, onLauncher }: { onOpen: (id: WebAppId) =
         <p>Acesse os recursos do navegador e consulte os serviços conectados em um só lugar.</p>
       </div>
       <Button variant="outline" className="web-home-space" onClick={() => onOpen('spaces')}>
-        <Layers3/><span>Sem Space ativo</span><ChevronDown/>
+        <Layers3 aria-hidden="true"/><span>Sem Space ativo</span><ChevronDown aria-hidden="true"/>
       </Button>
     </header>
 
@@ -26,17 +26,17 @@ export function WorkspaceHome({ onOpen, onLauncher }: { onOpen: (id: WebAppId) =
         <p>Contextos, aparência e preferências.</p>
         <div className="web-environment-actions">
           <Button variant="ghost" onClick={() => onOpen('spaces')}>
-            <Layers3/><strong>Spaces</strong><small>Não conectado</small>
+            <Layers3 aria-hidden="true"/><strong>Spaces</strong><small>Não conectado</small>
           </Button>
           <Button variant="ghost" onClick={() => onOpen('settings')}>
-            <Monitor/><strong>Aparência</strong><small>Nesta sessão</small>
+            <Monitor aria-hidden="true"/><strong>Aparência</strong><small>Nesta sessão</small>
           </Button>
           <Button variant="ghost" asChild>
-            <a href="/conta/" target="_blank" rel="noopener noreferrer"><ShieldCheck/><strong>Minha conta</strong><small>Gerenciar perfil</small><span className="sr-only"> — abre em nova aba</span></a>
+            <a href="/conta/" target="_blank" rel="noopener noreferrer"><ShieldCheck aria-hidden="true"/><strong>Minha conta</strong><small>Gerenciar perfil</small><span className="sr-only"> — abre em nova aba</span></a>
           </Button>
         </div>
         <Button variant="ghost" className="web-environment-settings" onClick={() => onOpen('settings')}>
-          Ajustes do ambiente <ArrowUpRight/>
+          Ajustes do ambiente <ArrowUpRight aria-hidden="true"/>
         </Button>
       </section>
     </div>
@@ -52,14 +52,14 @@ export function WorkspaceHome({ onOpen, onLauncher }: { onOpen: (id: WebAppId) =
       <section className="web-recent" aria-label="Projetos recentes">
         <PanelHeading title="Continue de onde parou" onOpen={() => onOpen('projects')}/>
         <div className="web-recent-empty">
-          <FolderKanban/>
+          <FolderKanban aria-hidden="true"/>
           <div><h3>Seu próximo projeto começa aqui.</h3><p>{getWebApp('projects').service}</p></div>
-          <Button variant="ghost" size="icon" title="Abrir Projetos" aria-label="Abrir Projetos" onClick={() => onOpen('projects')}><ArrowUpRight/></Button>
+          <Button variant="ghost" size="icon" title="Abrir Projetos" aria-label="Abrir Projetos" onClick={() => onOpen('projects')}><ArrowUpRight aria-hidden="true"/></Button>
         </div>
       </section>
       <section className="web-home-activity" aria-label="Atividade do ambiente">
         <PanelHeading title="Atividade" onOpen={() => onOpen('activity')}/>
-        <div className="web-activity-empty"><Bell/><p>{getWebApp('activity').service}</p></div>
+        <div className="web-activity-empty"><Bell aria-hidden="true"/><p>{getWebApp('activity').service}</p></div>
       </section>
     </div>
   </div>;

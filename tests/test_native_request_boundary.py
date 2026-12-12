@@ -346,8 +346,10 @@ class NativeRequestBoundaryIntegrationTests(unittest.TestCase):
                 status, _body = self.request("/index.html", method=method, headers=bad_headers)
                 self.assertEqual(status, 403)
 
+        # Legitimate origin still cannot write static assets: unsupported
+        # methods are explicitly 405, never the stdlib default 501.
         status, _body = self.request("/index.html", method="PUT")
-        self.assertEqual(status, 501)
+        self.assertEqual(status, 405)
 
     def test_duplicate_host_headers_cannot_bypass_canonical_parser(self):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=2)

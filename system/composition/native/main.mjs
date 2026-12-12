@@ -97,6 +97,7 @@ import {
 } from "./intelligence-client-trusted-context.mjs";
 import { createPersonalActionCatalog } from "../../services/personal-ordax/action-catalog.mjs";
 import { createNotificationsRuntime } from "../../services/notifications/runtime.mjs";
+import { applyScalePreferences } from "../../services/preferences/scale.mjs";
 import { createUpdateNotificationBridge } from "../../services/notifications/update-bridge.mjs";
 import { createDiagnosticJournalRuntime } from "../../services/diagnostics/runtime.mjs";
 import { createLocalAiRuntime } from "../../services/local-ai/runtime.mjs";
@@ -185,11 +186,11 @@ import { mountSystemTrayQuickPanels } from "../../surface/ui/system-tray-quick-p
 import { mountUpdateControls } from "../../surface/ui/update-controls.mjs";
 import { mountOwnerMediaControls } from "../../surface/ui/owner-media-controls.mjs";
 import {
-  ACCESSIBILITY_STORAGE_KEY,
   applyAccessibilitySettings,
   createAnnouncer,
   loadAccessibilitySettings,
   normalizeAccessibilitySettings,
+  saveAccessibilitySettings,
 } from "../../surface/ui/accessibility-controls.mjs";
 import { attachTouchpadGestures } from "../../surface/ui/touchpad-gestures.mjs";
 import { mountOwnerNotesControls } from "../../surface/ui/owner-notes-controls.mjs";
@@ -252,7 +253,7 @@ async function start() {
   // Owner accessibility applies from first paint: persisted zoom/contrast/
   // motion, one screen-reader announcer, touchpad gestures (pinch = zoom,
   // 3-finger swipe = switch window, up = launcher). Fail-soft, no gate.
-  let accessibilitySettings = loadAccessibilitySettings(window.localStorage);
+  let accessibilitySettings = loadAccessibilitySettings();
   applyAccessibilitySettings(document.documentElement, accessibilitySettings);
   const announcer = createAnnouncer(document, root);
   const updateAccessibilityZoom = (delta) => {
@@ -260,9 +261,7 @@ async function start() {
       ...accessibilitySettings, zoom: accessibilitySettings.zoom + delta,
     });
     applyAccessibilitySettings(document.documentElement, accessibilitySettings);
-    try {
-      window.localStorage?.setItem(ACCESSIBILITY_STORAGE_KEY, JSON.stringify(accessibilitySettings));
-    } catch { /* fail-soft */ }
+    saveAccessibilitySettings(accessibilitySettings);
     if (accessibilitySettings.announce) {
       announcer.announce(`Zoom ${Math.round(accessibilitySettings.zoom * 100)}%`);
     }
@@ -515,6 +514,9 @@ async function start() {
     preferenceStore.save(regionalRecovery.snapshot);
   }
   bootLocale = regionalRecovery.snapshot["regional.locale"] ?? "pt-BR";
+  // The boot screen stays visible while the remaining stores load; project
+  // the saved scale now instead of waiting for the Surface mount.
+  applyScalePreferences(document.documentElement, regionalRecovery.snapshot);
   bootScreen.setStage(bootText("surface.boot.loadingSurface"));
   const [
     clientDiagnostics,

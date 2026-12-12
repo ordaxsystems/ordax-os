@@ -1,5 +1,5 @@
 export type WindowMode = 'normal' | 'maximized' | 'compact';
-export type DesktopWindow = { title: string; initialPrompt?: { text: string; scopeKey?: string }; mode: WindowMode; minimized: boolean; expandedMode: Exclude<WindowMode, 'compact'> };
+export type DesktopWindow = { title: string; initialPrompt?: { text: string; scopeKey?: string }; mode: WindowMode; minimized: boolean; expandedMode: Exclude<WindowMode, 'compact'>; dockOrdinal: number };
 export type DesktopState = { windows: DesktopWindow[]; active: string | null; compactActive: string | null; compactCollapsed: boolean };
 export type DesktopAction = { type: 'open'; title: string; prompt?: string; promptScope?: string } | { type: 'close' | 'minimize' | 'maximize' | 'focus' | 'compact' | 'restore'; title: string } | { type: 'show-desktop' } | { type: 'toggle-compact'; collapsed?: boolean };
 export const initialDesktopState: DesktopState = { windows: [], active: null, compactActive: null, compactCollapsed: false };
@@ -17,7 +17,9 @@ export function desktopReducer(state: DesktopState, action: DesktopAction): Desk
   if (action.type === 'focus' && existing?.mode === 'compact' && !existing.minimized) {
     return state.active === action.title && state.compactActive === action.title ? state : { ...state, active: action.title, compactActive: action.title };
   }
-  let window: DesktopWindow = existing ?? { title: action.title, mode: 'maximized', minimized: false, expandedMode: 'maximized' };
+  // The dock position is earned once at creation; focus/minimize only move
+  // the window in z-order, never in the dock.
+  let window: DesktopWindow = existing ?? { title: action.title, mode: 'maximized', minimized: false, expandedMode: 'maximized', dockOrdinal: Math.max(0, ...state.windows.map(w => w.dockOrdinal ?? 0)) + 1 };
   switch (action.type) {
     case 'open': window = { ...window, minimized: false, ...(action.prompt !== undefined ? { initialPrompt: { text: action.prompt, scopeKey: action.promptScope } } : {}) }; break;
     case 'focus': window = { ...window, minimized: false }; break;

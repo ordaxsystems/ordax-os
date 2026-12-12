@@ -54,13 +54,15 @@ export function HomeSpacePicker({ onManage }: { onManage: () => void }) {
     <Layers3 aria-hidden="true"/>
     <div className="meridian-home-space-picker-body">
       <label htmlFor={selectId}>SEU CONTEXTO</label>
-      <select id={selectId} data-home-space-picker-select="" value={active?.id ?? ''} disabled={offline || !authorized.ready || choices.length === 0} onChange={event => choose(event.currentTarget.value)} aria-label="Selecionar Space autorizado">
+      {authorized.ready && !offline && choices.length === 0
+        ? <p className="meridian-home-space-picker-empty" role="status">Nenhum Space nesta conta ainda.<small>A criação de Spaces ainda não está conectada nesta sessão. Consulte Espaços para acompanhar.</small></p>
+        : <><select id={selectId} data-home-space-picker-select="" value={active?.id ?? ''} disabled={offline || !authorized.ready || choices.length === 0} onChange={event => choose(event.currentTarget.value)} aria-label="Selecionar Space autorizado">
         <option value="">{offline ? 'Sem conexão' : authorized.ready ? 'Escolher um Space' : 'Consultando Spaces'}</option>
         {choices.map(space => <option key={space.id} value={space.id}>{isolateDisplayText(space.name)}</option>)}
       </select>
-      <small>Seleção nesta página; recarregar exige escolher novamente.</small>
+      <small>Seleção nesta página; recarregar exige escolher novamente.</small></>}
       {error && <small role="alert" className="meridian-home-space-picker-error">{error}</small>}
     </div>
-    <button type="button" onClick={onManage} title="Gerenciar meus Spaces" aria-label="Gerenciar meus Spaces"><ArrowUpRight size={17}/></button>
+    <button type="button" onClick={onManage} title="Gerenciar meus Spaces" aria-label="Gerenciar meus Spaces">{authorized.ready && !offline && choices.length === 0 ? <span>Consultar Espaços</span> : null}<ArrowUpRight size="1.0625rem" aria-hidden="true"/></button>
   </div>;
 }

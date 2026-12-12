@@ -27,6 +27,10 @@ export function createDocumentColorSchemeOwner(documentElement) {
     documentElement.getAttribute(name),
   ]);
   const originalColorScheme = documentElement.style?.colorScheme ?? "";
+  // Hosts paint the critical canvas inline on <html> before first paint;
+  // the owner must project the resolved canvas over it (and restore the
+  // original), or a dark appearance keeps the inline light background.
+  const originalBackground = documentElement.style?.background ?? "";
   let themeColorMeta = documentObject?.querySelector?.('meta[name="theme-color"]') ?? null;
   const createdThemeColorMeta = themeColorMeta === null;
   const originalThemeColor = themeColorMeta?.getAttribute("content") ?? null;
@@ -57,6 +61,9 @@ export function createDocumentColorSchemeOwner(documentElement) {
         documentObject.head.append(themeColorMeta);
       }
       const canvas = DOCUMENT_CANVAS_COLORS[scheme];
+      if (documentElement.style && documentElement.style.background !== canvas) {
+        documentElement.style.background = canvas;
+      }
       if (themeColorMeta && themeColorMeta.getAttribute("content") !== canvas) {
         themeColorMeta.setAttribute("content", canvas);
       }
@@ -71,6 +78,7 @@ export function createDocumentColorSchemeOwner(documentElement) {
       }
       if (documentElement.style) {
         documentElement.style.colorScheme = originalColorScheme;
+        documentElement.style.background = originalBackground;
       }
       if (themeColorMeta) {
         if (createdThemeColorMeta) {

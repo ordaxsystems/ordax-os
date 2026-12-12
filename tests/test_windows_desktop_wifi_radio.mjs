@@ -38,10 +38,21 @@ test("canonical network-management/1 represents no WLAN without invented SSID or
     wifiInterface:null,currentSsid:null,savedSsid:null,networks:[],
     unavailableReason:"no-wlan-interface",
   });
+  // Same normalized shape as the present-interface branch: link/IP fields
+  // are explicit nulls, never absent, so consumers need no shape branch.
   assert.deepEqual(empty,{
     wifiInterface:null,currentSsid:null,savedSsid:null,networks:[],
     unavailableReason:"no-wlan-interface",
+    linkState:null,ipAddress:null,ipv6Address:null,
   });
+  // A stale address in a no-adapter envelope is dropped, not advertised.
+  const stale=validateNetworkManagementSnapshot({
+    wifiInterface:null,currentSsid:null,savedSsid:null,networks:[],
+    unavailableReason:"no-wlan-interface",
+    ipAddress:"192.168.0.42",ipv6Address:"2804::1",
+  });
+  assert.equal(stale.ipAddress,null);
+  assert.equal(stale.ipv6Address,null);
   assert.ok(Object.isFrozen(empty));
   assert.throws(()=>validateNetworkManagementSnapshot({wifiInterface:null,networks:[],currentSsid:null,savedSsid:null}),/Absent/);
   assert.throws(()=>validateNetworkManagementSnapshot({wifiInterface:null,networks:[{ssid:"fake"}],currentSsid:null,savedSsid:null,unavailableReason:"no-wlan-interface"}),/Absent/);

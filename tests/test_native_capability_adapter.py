@@ -165,10 +165,10 @@ class NativeCapabilityAdapterTests(unittest.TestCase):
         )
         self.assertLess(
             source.index("bootScreen.ready();"),
-            source.index("const deviceProfile = await deviceProfilePromise;"),
+            source.index("const deviceProfile = firstRunPending ? await deviceProfilePromise : null;"),
         )
         self.assertLess(
-            source.index("const deviceProfile = await deviceProfilePromise;"),
+            source.index("const deviceProfile = firstRunPending ? await deviceProfilePromise : null;"),
             source.index("firstRun = mountFirstRunExperience(root, {"),
         )
         self.assertIn("      deviceProfile,", source)

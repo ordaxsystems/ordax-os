@@ -16,6 +16,12 @@ const LINK_STATES = new Set([
   // poll throw snapshot-invalid, so the UI pending/connecting state
   // could never observe the failure and clear.
   "dhcp-runtime-unavailable", "network-native-failure",
+  // Every bounded async connect/reconnect failure reason the host can
+  // publish through status; omitting one makes the poll throw
+  // snapshot-invalid exactly when the UI needs the named failure.
+  "wifi-key-derivation-unavailable", "wifi-tools-unavailable",
+  "credential-delete-failed", "disconnect-state-failed",
+  "reconnect-state-failed", "scan-failed",
 ]);
 const WPA_STATES = new Set([
   "COMPLETED", "4WAY_HANDSHAKE", "GROUP_HANDSHAKE", "AUTHENTICATING",

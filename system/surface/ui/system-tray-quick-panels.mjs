@@ -17,8 +17,19 @@ export function mountSystemTrayQuickPanels(root) {
   const panelFor = (id) =>
     panels.find((panel) => panel.dataset.quickPanel === id) ?? null;
 
-  const triggerFor = (id) =>
-    triggers.find((trigger) => trigger.dataset.quickPanelToggle === id) ?? null;
+  // One panel can have several triggers (home action, status row, tray item).
+  // Every trigger names the same dialog, so every trigger must carry the same
+  // expanded state; updating only the first made the others lie.
+  const syncTriggers = (id, expanded) => {
+    for (const trigger of triggers) {
+      if (trigger.dataset.quickPanelToggle !== id) continue;
+      trigger.setAttribute("aria-haspopup", "dialog");
+      trigger.setAttribute("aria-expanded", String(expanded));
+    }
+  };
+  for (const trigger of triggers) {
+    syncTriggers(trigger.dataset.quickPanelToggle, false);
+  }
 
   const usableTrigger = (trigger) =>
     trigger instanceof HTMLElement
@@ -32,14 +43,17 @@ export function mountSystemTrayQuickPanels(root) {
     const previousId = activeId;
     activeId = null;
     const panel = panelFor(previousId);
-    const trigger = triggerFor(previousId);
     if (panel) {
       panel.dispatchEvent(new CustomEvent("ordax:quick-panel-close", { bubbles: false }));
       panel.hidden = true;
       panel.dataset.open = "false";
     }
-    trigger?.setAttribute("aria-expanded", "false");
-    if (restore) {
+    syncTriggers(previousId, false);
+    // Hiding a panel that still holds focus drops focus to <body> in the
+    // browser, whatever closed it (outside click, switch, destroy). Rescue
+    // it to the trigger even when the close itself does not restore focus.
+    const focusInside = panel?.contains(root.ownerDocument?.activeElement);
+    if (restore || focusInside) {
       if (usableTrigger(restoreFocus)) {
         restoreFocus.focus({ preventScroll: true });
       } else {
@@ -63,10 +77,17 @@ export function mountSystemTrayQuickPanels(root) {
     restoreFocus = trigger instanceof HTMLElement ? trigger : null;
     panel.hidden = false;
     panel.dataset.open = "true";
-    triggerFor(id)?.setAttribute("aria-expanded", "true");
+    syncTriggers(id, true);
     panel.dispatchEvent(new CustomEvent("ordax:quick-panel-open", { bubbles: false }));
-    const focusTarget = panel.querySelector("[data-quick-panel-autofocus], button, input");
-    focusTarget?.focus?.();
+    // Land on the panel's first real control, not its close button: opening
+    // a drawer must announce and reach its content, not only its dismissal.
+    const focusTarget = panel.querySelector("[data-quick-panel-autofocus]")
+      ?? Array.from(panel.querySelectorAll(
+        "button, input, select, textarea, a[href], [tabindex]",
+      )).find((node) => !node.hasAttribute("data-quick-panel-close")
+        && !node.hidden && !node.disabled && node.tabIndex >= 0)
+      ?? panel.querySelector("[data-quick-panel-close]");
+    focusTarget?.focus?.({ preventScroll: true });
   };
 
   const onClick = (event) => {
@@ -102,10 +123,13 @@ export function mountSystemTrayQuickPanels(root) {
   const onKeyDown = (event) => {
     if (event.key === "Escape" && activeId !== null) {
       const panel = panelFor(activeId);
-      const trigger = triggerFor(activeId);
+      // Any of the panel's triggers counts, not only the first mounted one:
+      // focus can legitimately sit on a later trigger (Shift+Tab back).
+      const onTrigger = event.target.closest?.("[data-quick-panel-toggle]")
+        ?.dataset.quickPanelToggle === activeId;
       // Another overlay (notably Ctrl+K or the launcher) may have keyboard
       // focus while a tray panel is still open. Do not close it or steal focus.
-      if (!panel?.contains(event.target) && !trigger?.contains(event.target)) return;
+      if (!panel?.contains(event.target) && !onTrigger) return;
       event.preventDefault();
       close();
     }

@@ -36,30 +36,30 @@ function MeridianHomeContext({onOpen}:Props) {
   return <div className="meridian-home">
     <div className="meridian-page">
       <section className="meridian-welcome"><div><p className="meridian-eyebrow"><time dateTime={now.toISOString()}>{date}</time><span>·</span>{authorized.activeSpace?isolateDisplayText(authorized.activeSpace.name):'Seu espaço'}</p><h1>{greeting}{identity.state==='signed-in'?', '+isolateDisplayText(displayName):''}.</h1><p>{homeCopy('shell.home.tagline')}</p></div><HomeSpacePicker onManage={()=>onOpen('Espaços')}/></section>
-      <div className="meridian-session-strip" aria-label="Estado da sessão"><span><Monitor size={15}/>Web · sessão do navegador</span><button onClick={()=>onOpen('Minha conta')}><ShieldCheck size={15}/>Conta · {sidebarAccount.status}</button><button onClick={()=>onOpen('Loja')}><ShoppingBag size={15}/>Loja e recursos</button><button className="meridian-integration-status" onClick={()=>onOpen('Configurações')}>Recursos pendentes · consultar Ajustes</button></div>
+      <div className="meridian-session-strip" aria-label="Estado da sessão"><span><Monitor size="0.9375rem" aria-hidden="true"/>Web · sessão do navegador</span><button onClick={()=>onOpen('Minha conta')}><ShieldCheck size="0.9375rem" aria-hidden="true"/>Conta · {sidebarAccount.status}</button><button onClick={()=>onOpen('Loja')}><ShoppingBag size="0.9375rem" aria-hidden="true"/>Loja e recursos</button><button className="meridian-integration-status" onClick={()=>onOpen('Configurações')}>Recursos pendentes · consultar Ajustes</button></div>
       <nav className="meridian-tabs" aria-label="Perspectivas da Central">{[{id:'day' as const,label:'Visão do dia'},{id:'work' as const,label:'Seu trabalho'},{id:'ecosystem' as const,label:'Ecossistema'}].map(item=><button key={item.id} aria-pressed={tab===item.id} onClick={()=>setTab(item.id)}>{item.label}</button>)}</nav>
-      {tab==='ecosystem'?<section className="meridian-ecosystem"><div><p className="meridian-eyebrow">UM SISTEMA. MUITAS POSSIBILIDADES.</p><h2>O seu jeito de fazer,<br/>com as ferramentas certas.</h2><p>Cada Space reúne seu contexto e a composição profissional.<br/>Seus dispositivos completam a experiência.</p></div><div>{ecosystems.map(item=><button key={item.name} onClick={()=>onOpen(item.target)}><item.icon size={27}/><span><strong>{item.name}</strong><small>{item.note}</small></span><ArrowUpRight size={19}/></button>)}</div></section>:<div className="meridian-columns"><div>
+      {tab==='ecosystem'?<section className="meridian-ecosystem"><div><p className="meridian-eyebrow">UM SISTEMA. MUITAS POSSIBILIDADES.</p><h2>O seu jeito de fazer,<br/>com as ferramentas certas.</h2><p>Cada Space reúne seu contexto e a composição profissional.<br/>Seus dispositivos completam a experiência.</p></div><div>{ecosystems.map(item=><button key={item.name} onClick={()=>onOpen(item.target)}><item.icon size="1.6875rem" aria-hidden="true"/><span><strong>{item.name}</strong><small>{item.note}</small></span><ArrowUpRight size="1.1875rem" aria-hidden="true"/></button>)}</div></section>:<div className="meridian-columns"><div>
         <section className="meridian-section">
-          <header><h2>{tab==='work'?'Seus projetos':'Retome o fio.'}</h2><button onClick={()=>onOpen('Projetos')}>Abrir Projetos<ArrowUpRight size={15}/></button></header>
-          <div className="meridian-activity" role="status"><Folder size={18}/><p>Nenhum projeto disponível nesta sessão.<small>O registro de projetos ainda não está conectado. Nenhum projeto demonstrativo é apresentado como seu.</small></p></div>
+          <header><h2>{tab==='work'?'Seus projetos':'Retome o fio.'}</h2><button onClick={()=>onOpen('Projetos')}>Abrir Projetos<ArrowUpRight size="0.9375rem" aria-hidden="true"/></button></header>
+          <div className="meridian-activity" role="status"><Folder size="1.125rem" aria-hidden="true"/><p>Nenhum projeto disponível nesta sessão.<small>O registro de projetos ainda não está conectado. Nenhum projeto demonstrativo é apresentado como seu.</small></p></div>
         </section>
         <section className="meridian-section">
-          <header><h2>Arquivos e documentos</h2><button onClick={()=>onOpen('Arquivos')}>Abrir Arquivos<ArrowUpRight size={15}/></button></header>
-          <div className="meridian-activity" role="status"><Folder size={18}/><p>Arquivos ainda não conectados.<small>O acesso a arquivos depende de um dispositivo e de uma autorização real.</small></p></div>
+          <header><h2>Arquivos e documentos</h2><button onClick={()=>onOpen('Arquivos')}>Abrir Arquivos<ArrowUpRight size="0.9375rem" aria-hidden="true"/></button></header>
+          <div className="meridian-activity" role="status"><Folder size="1.125rem" aria-hidden="true"/><p>Arquivos ainda não conectados.<small>O acesso a arquivos depende de um dispositivo e de uma autorização real.</small></p></div>
         </section>
         <section className="meridian-section" aria-label="Aplicativos do catálogo oficial">
-          <header><h2>Aplicativos do dispositivo</h2><button onClick={()=>onOpen('Loja')}>Ver na Loja<ArrowUpRight size={15}/></button></header>
+          <header><h2>Aplicativos do dispositivo</h2><button onClick={()=>onOpen('Loja')}>Ver na Loja<ArrowUpRight size="0.9375rem" aria-hidden="true"/></button></header>
           <StoreCatalogSummary limit={4}/>
         </section>
         <section className="meridian-section">
-          <header><h2>O que se moveu</h2><button onClick={()=>onOpen('Atividades')}>Atividade<ArrowUpRight size={15}/></button></header>
-          <div className="meridian-activity"><Clock3 size={18}/><p>Sua atividade, no seu contexto.<small>O histórico de atividades ainda não está conectado nesta sessão.</small></p></div>
+          <header><h2>O que se moveu</h2><button onClick={()=>onOpen('Atividades')}>Atividade<ArrowUpRight size="0.9375rem" aria-hidden="true"/></button></header>
+          <div className="meridian-activity"><Clock3 size="1.125rem" aria-hidden="true"/><p>Sua atividade, no seu contexto.<small>O histórico de atividades ainda não está conectado nesta sessão.</small></p></div>
         </section>
       </div><aside className="meridian-day" aria-label="Seu dia e dispositivos">
-        <section><header><h2>No seu horizonte</h2></header><div className="meridian-activity" role="status"><Clock3 size={18}/><p>Nenhum compromisso disponível.<small>Não há uma agenda autorizada conectada nesta sessão.</small></p></div></section>
-        <section><header><h2>Dispositivos</h2></header><button className="meridian-phone" onClick={()=>onOpen('Dispositivos')}><Monitor size={58}/><span><strong>Seus dispositivos.</strong><small>Consulte a disponibilidade pelo serviço oficial. Nenhum dispositivo foi presumido como conectado.</small></span></button></section>
+        <section><header><h2>No seu horizonte</h2></header><div className="meridian-activity" role="status"><Clock3 size="1.125rem" aria-hidden="true"/><p>Nenhum compromisso disponível.<small>Não há uma agenda autorizada conectada nesta sessão.</small></p></div></section>
+        <section><header><h2>Dispositivos</h2></header><button className="meridian-phone" onClick={()=>onOpen('Dispositivos')}><Monitor size="3.625rem" aria-hidden="true"/><span><strong>Seus dispositivos.</strong><small>Consulte a disponibilidade pelo serviço oficial. Nenhum dispositivo foi presumido como conectado.</small></span></button></section>
       </aside></div>}
-      <footer className="meridian-page-footer">OrdaX <span>A Central apresenta apenas o que está disponível ou identificado como não conectado.</span><button onClick={()=>onOpen('Loja')}>Explorar a Loja<ArrowRight size={15}/></button></footer>
+      <footer className="meridian-page-footer">OrdaX <span>A Central apresenta apenas o que está disponível ou identificado como não conectado.</span><button onClick={()=>onOpen('Loja')}>Explorar a Loja<ArrowRight size="0.9375rem" aria-hidden="true"/></button></footer>
     </div>
   </div>;
 }

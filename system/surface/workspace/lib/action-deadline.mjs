@@ -5,6 +5,14 @@
 // can never repaint over the failure or raise an unhandled rejection.
 export const WORKSPACE_ACTION_TIMEOUT_MS = 30_000;
 
+/**
+ * Generic so lazy() component props survive the deadline wrapper in TSX
+ * consumers; without it the untyped .mjs erases them to {}.
+ * @template T
+ * @param {() => Promise<T> | T} operation
+ * @param {number} [timeoutMs]
+ * @returns {Promise<T>}
+ */
 export async function runWorkspaceActionWithDeadline(operation, timeoutMs = WORKSPACE_ACTION_TIMEOUT_MS) {
   if (typeof operation !== 'function') throw new TypeError('Workspace action deadline requires an operation');
   let timer = null;

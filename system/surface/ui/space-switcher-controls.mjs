@@ -381,6 +381,7 @@ export function mountSpaceSwitcherControls(
     enabled[targetIndex].focus();
   };
   const onKeyDown = (event) => {
+    if (event.defaultPrevented) return;
     if (open && event.key === "Escape" && control.contains(event.target)) {
       event.preventDefault();
       close(true);

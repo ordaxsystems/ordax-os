@@ -30,7 +30,7 @@
 .meridian-native-workspace .ordax-workspace:has([data-central-presentation]:not([hidden]))::before {
   opacity:1;
   background:
-    linear-gradient(90deg, rgb(14 20 17 / 94%) 0%, rgb(14 20 17 / 78%) 32%, rgb(14 20 17 / 42%) 58%, rgb(14 20 17 / 10%) 78%),
+    linear-gradient(90deg, rgb(14 20 17 / 94%) 0%, rgb(14 20 17 / 86%) 32%, rgb(14 20 17 / 78%) 58%, rgb(14 20 17 / 74%) 78%),
     linear-gradient(0deg, rgb(14 20 17 / 92%) 0%, rgb(14 20 17 / 0%) 46%),
     url("../workspace/assets/ordax-web-wallpaper.jpg") center / cover no-repeat;
 }
@@ -242,7 +242,7 @@
   padding:1.125rem 1.25rem; gap:.625rem 1rem;
 }
 .meridian-native-workspace .ordax-home-panel > .ordax-space[data-home-continuation] {
-  grid-template-columns:repeat(auto-fit, minmax(13rem, 1fr));
+  grid-template-columns:repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
 }
 .meridian-native-workspace .ordax-home-panel .ordax-section-kicker { color:var(--ct-ink); }
 .meridian-native-workspace .ordax-home-explore { grid-area:ecosystem; padding:1.125rem 1.25rem; }
@@ -275,4 +275,9 @@
    concept tokens turn near-opaque in tokens.css and the wallpaper goes solid. */
 [data-ordax-contrast="high"] .meridian-native-workspace .ordax-workspace:has([data-central-presentation]:not([hidden]))::before {
   background:linear-gradient(0deg, var(--ordax-concept-solid), var(--ordax-concept-solid));
+}
+@media (prefers-contrast: more) {
+  .meridian-native-workspace .ordax-workspace:has([data-central-presentation]:not([hidden]))::before {
+    background:linear-gradient(0deg, var(--ordax-concept-solid), var(--ordax-concept-solid));
+  }
 }

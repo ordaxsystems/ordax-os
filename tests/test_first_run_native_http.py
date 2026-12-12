@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -73,6 +74,23 @@ class NativeFirstRunHttpTests(unittest.TestCase):
             "accountMode": account_mode,
         }
 
+    def await_link_state(self, expected, timeout=5.0):
+        # Connect is async by design: POST answers "connecting" at once
+        # and the named failure is observed through lock-free status.
+        deadline = time.monotonic() + timeout
+        body = b""
+        while time.monotonic() < deadline:
+            status, body = self.request(
+                "GET", path=native.NETWORK_MANAGEMENT_PATH,
+                headers={native.NETWORK_TOKEN_HEADER: self.server.network_token},
+            )
+            self.assertEqual(status, 200)
+            state = (json.loads(body).get("linkState") or {}).get("state")
+            if state == expected:
+                return body
+            time.sleep(0.02)
+        self.fail(f"linkState never became {expected!r}; last body: {body!r}")
+
     def test_wifi_psk_derivation_falls_back_when_openssl_pbkdf2_is_missing(self):
         expected = "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"
         with mock.patch.object(native.hashlib, "pbkdf2_hmac", None):
@@ -90,9 +108,11 @@ class NativeFirstRunHttpTests(unittest.TestCase):
                 value={"action": "connect", "ssid": "IEEE", "password": "password"},
             )
         queued.assert_called_once()
-        self.assertEqual(status, 503)
-        self.assertEqual(json.loads(body), {"reason": "network-native-failure"})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["linkState"]["state"], "connecting")
         self.assertNotIn(b"secret", body)
+        failure = self.await_link_state("network-native-failure")
+        self.assertNotIn(b"secret", failure)
         self.assertEqual(self.request()[0], 200)
 
     def test_wifi_connect_reports_missing_key_derivation_before_broker_dispatch(self):
@@ -103,8 +123,9 @@ class NativeFirstRunHttpTests(unittest.TestCase):
                 headers={native.NETWORK_TOKEN_HEADER: self.server.network_token},
                 value={"action": "connect", "ssid": "IEEE", "password": "password"},
             )
-        self.assertEqual(status, 503)
-        self.assertEqual(json.loads(body), {"reason": "wifi-key-derivation-unavailable"})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["linkState"]["state"], "connecting")
+        self.await_link_state("wifi-key-derivation-unavailable")
         self.assertFalse(Path(self.server.network_paths["request"]).exists())
         self.assertEqual(self.request()[0], 200)
 

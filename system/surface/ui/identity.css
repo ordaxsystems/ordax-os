@@ -25,8 +25,8 @@ body { background: var(--md-canvas); font-weight: 400; }
 .ordax-brand-symbol {
   display: block;
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  width: 2.125rem;
+  height: 2.125rem;
   filter:none;
 }
 .ordax-rail-button {
@@ -50,7 +50,7 @@ body { background: var(--md-canvas); font-weight: 400; }
   color: var(--md-ink);
 }
 .ordax-rail .ordax-rail-icon { color:inherit; }
-.ordax-rail-icon { width: 22px; height: 22px; flex: 0 0 auto; color: var(--md-accent); }
+.ordax-rail-icon { width: 1.375rem; height: 1.375rem; flex: 0 0 auto; color: var(--md-accent); }
 .ordax-power-slot { margin-top: auto; padding: 0 14px 16px; } .ordax-home-action:focus-visible { outline: 2px solid var(--md-focus); outline-offset: 3px; } .ordax-launcher-search kbd { border-inline-start: 0; }
 .ordax-desktop { overflow-y: auto; }
 .meridian-native-workspace .ordax-desktop { container: meridian-native-home / inline-size; }
@@ -66,7 +66,7 @@ body { background: var(--md-canvas); font-weight: 400; }
 }
 .ordax-area-kicker, .ordax-section-kicker { color: var(--md-muted); font-weight: 600; letter-spacing: 0.14em; }
 .ordax-area-kicker { margin-bottom:18px; color:var(--md-rail-muted); }
-.ordax-home-symbol { width: 66px; height: 66px; margin-bottom: 18px; }
+.ordax-home-symbol { width: 4.125rem; height: 4.125rem; margin-bottom: 18px; }
 .ordax-home-title { margin:0; color:var(--md-rail-text); font-size: clamp(2.4rem, 3.4vw, 3.4rem); font-weight: 610; letter-spacing: -0.055em; }
 .ordax-home-title span { font-weight: 350; }
 .ordax-home-tagline { margin:14px 0 0; color:var(--md-rail-muted); font-size:.9rem; letter-spacing:normal; }
@@ -85,7 +85,7 @@ body { background: var(--md-canvas); font-weight: 400; }
 .ordax-section-kicker { font-size: 0.6rem; margin-bottom: 12px; }
 .ordax-space-link { min-height: 44px; gap: 10px; border-bottom-color: var(--md-border); font-size: 0.78rem; }
 .ordax-space-link:hover:not(:disabled), .ordax-space-link:focus-visible:not(:disabled) { border-radius: var(--md-radius-small); }
-.ordax-space-icon { width: 22px; height: 22px; color: var(--md-accent); }
+.ordax-space-icon { width: 1.375rem; height: 1.375rem; color: var(--md-accent); }
 .ordax-space-arrow { width: 16px; height: 16px; color: var(--md-muted); }
 .ordax-space:is([data-home-pending],[data-home-continuation]) .ordax-space-link { padding-block:12px; }
 .ordax-space:is([data-home-pending],[data-home-continuation]) .ordax-space-link > span:nth-child(2) { display:grid; gap:4px; min-width:0; flex:1; }
@@ -110,7 +110,7 @@ body { background: var(--md-canvas); font-weight: 400; }
   text-align: start;
   cursor: pointer;
 }
-.ordax-home-action .ordax-rail-icon { width: 28px; height: 28px; }
+.ordax-home-action .ordax-rail-icon { width: 1.75rem; height: 1.75rem; }
 .ordax-home-action:hover:not(:disabled), .ordax-home-action[data-active="true"] { background: var(--md-surface); border-color: var(--md-accent); box-shadow: var(--md-shadow-small); }
 .ordax-home-action:disabled { opacity: 0.45; cursor: not-allowed; }
 .ordax-home-action span:last-child { max-width: 100%; overflow-wrap: anywhere; }
@@ -168,7 +168,7 @@ body { background: var(--md-canvas); font-weight: 400; }
   font-weight: 650;
 }
 
-.ordax-window-title-group strong,
+.ordax-window-title-group .ordax-window-title-text,
 .ordax-app-panel-title {
   font-weight: 560;
 }
@@ -260,8 +260,8 @@ body { background: var(--md-canvas); font-weight: 400; }
 }
 
 .ordax-launcher-app .ordax-app-mark {
-  width: 38px;
-  height: 38px;
+  width: 2.375rem;
+  height: 2.375rem;
   flex: 0 0 auto;
   border-color: var(--md-border);
   border-radius: var(--md-radius-small);
@@ -399,7 +399,7 @@ body { background: var(--md-canvas); font-weight: 400; }
 [data-central-presentation][hidden], [data-desktop-presentation][hidden] { display: none; }
 [data-workspace-presentation="desktop"] .ordax-desktop { overflow: hidden; }
 .ordax-presentation-toggle { display: grid; place-items: center; }
-.ordax-presentation-toggle .ordax-rail-icon { width: 20px; height: 20px; }
+.ordax-presentation-toggle .ordax-rail-icon { width: 1.25rem; height: 1.25rem; }
 
 /* Native uses the same Meridian shell hierarchy as the Web workspace. */
 .ordax-shell.meridian-native-workspace {
@@ -618,7 +618,7 @@ body { background: var(--md-canvas); font-weight: 400; }
 .ordax-native-navigation-heading .ordax-section-kicker { margin-bottom: 6px; font-size: .55rem; }
 .ordax-native-navigation-heading h2 { margin: 0; font-size: 1.15rem; font-weight: 550; letter-spacing: -.03em; }
 .ordax-native-navigation-search { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px; border: 1px solid var(--md-border-strong); border-radius: 9px; background: var(--md-subtle); color: var(--md-muted); }
-.ordax-native-navigation-search .ordax-command-icon { display: block; width: 17px; height: 17px; flex: 0 0 auto; }
+.ordax-native-navigation-search .ordax-command-icon { display: block; width: 1.0625rem; height: 1.0625rem; flex: 0 0 auto; }
 .ordax-native-navigation-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--md-ink); font-size: .75rem; }
 .ordax-native-navigation-search input::placeholder { color: var(--md-muted); }
 .ordax-native-navigation-list { display: grid; align-content: start; gap: 8px; min-height: 0; overflow-y: auto; }
@@ -629,7 +629,7 @@ body { background: var(--md-canvas); font-weight: 400; }
 .ordax-native-navigation-list .meridian-nav-label { padding: 8px 10px 3px; }
 .meridian-menu-item { display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 42px; padding: 0 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--md-ink); text-align: left; font-size: .78rem; cursor: pointer; }
 .meridian-menu-item:hover:not(:disabled), .meridian-menu-item:focus-visible:not(:disabled) { border-color: var(--md-border); background: var(--md-subtle); }
-.meridian-menu-item > .ordax-rail-icon { width: 19px; height: 19px; flex: 0 0 auto; color: var(--md-muted); }
+.meridian-menu-item > .ordax-rail-icon { width: 1.1875rem; height: 1.1875rem; flex: 0 0 auto; color: var(--md-muted); }
 .meridian-menu-item > span:nth-child(2) { flex: 1; min-width: 0; }
 .meridian-menu-item small { color: var(--md-muted); font-size: .62rem; }
 .meridian-menu-item:disabled { color: var(--md-muted); cursor: not-allowed; }

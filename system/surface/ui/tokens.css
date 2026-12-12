@@ -30,7 +30,18 @@ textarea,
   cursor: text;
 }
 
+/* Kerning and spacing rule: kerning is always on and digits are tabular.
+   The embedded Inter ships GPOS kern pairs and a tnum feature (every
+   tabular digit advances 1328 units), but font-kerning defaulted to the
+   host's auto policy and tabular-nums was opt-in per spot, so live
+   numbers danced wherever nobody remembered: a tray clock reads 9.8px
+   narrower at 11:11 than at 00:00 at 11px, and system values, counts,
+   prices and percentages shifted as they changed. One policy in the
+   token owners makes pair spacing and digit advance deterministic in
+   every host; letter-spacing stays a per-role design choice. */
 html {
+  font-kerning: normal;
+  font-variant-numeric: tabular-nums;
   /* Focus-ring clip room: the widest ring extent (2px outline + 4px offset)
      a scroll rail must reserve inside its clip box, or the ring is cut at
      the rail edge. Rails pad by this and compensate with negative margin. */
@@ -39,6 +50,13 @@ html {
   --ordax-display-scale-viewport-width: 100vw;
   --ordax-display-scale-viewport-height: 100dvh;
   font-size: 100%;
+}
+
+/* Form controls do not reliably inherit the document kerning/numeric
+   policy through UA font resets; declare it on the controls themselves. */
+input, textarea, select, button {
+  font-kerning: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Accent-color owner: native checkbox/radio/range/progress paint with the
@@ -99,6 +117,19 @@ html[data-ordax-display-scale] #ordax-root > :is(.ordax-shell, .window-workspace
   min-width: 100%;
   height: 100%;
   min-height: 100%;
+}
+
+/* Surfaces outside the zoomed canvas follow the same display scale: the
+   boot card (sibling of #ordax-root), body-portaled dialogs and toasts.
+   Dialog width is compensated so the zoomed box still fits the viewport. */
+html[data-ordax-display-scale] .ordax-boot-screen-card,
+html[data-ordax-display-scale] body > [data-sonner-toaster] {
+  zoom: var(--ordax-display-scale-factor);
+}
+
+html[data-ordax-display-scale] body > [role="dialog"] {
+  zoom: var(--ordax-display-scale-factor);
+  width: calc(100vw / var(--ordax-display-scale-factor));
 }
 
 html[data-ordax-text-scale="large"] { font-size: 112.5%; }
@@ -186,7 +217,7 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-brand-violet: #8b5cf6;
   --ordax-brand-cyan: #22d3ee;
   --ordax-brand-fill: conic-gradient(from 215deg, var(--ordax-brand-cyan), var(--ordax-brand-blue), var(--ordax-brand-violet), var(--ordax-text), var(--ordax-brand-blue), var(--ordax-brand-cyan));
-  --ordax-wallpaper-scrim: linear-gradient(90deg, rgba(10, 15, 31, 0.42), rgba(10, 15, 31, 0.25) 48%, rgba(10, 15, 31, 0.65));
+  --ordax-wallpaper-scrim: linear-gradient(90deg, rgba(10, 15, 31, 0.78), rgba(10, 15, 31, 0.74) 48%, rgba(10, 15, 31, 0.82));
   --ordax-wallpaper-opacity: 1;
   --ordax-glass: rgba(14, 22, 40, 0.94);
   --ordax-sidebar-expanded-width: 192px;
@@ -213,8 +244,8 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-space-7: 3rem;
 
   /* Typography. Inter is the canonical UI/display family. */
-  --ordax-font: Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", sans-serif;
-  --ordax-font-display: Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", sans-serif;
+  --ordax-font: Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+  --ordax-font-display: Inter, system-ui, "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP", "Noto Sans CJK KR", "PingFang SC", "PingFang TC", "Hiragino Sans", "Microsoft YaHei", "Microsoft JhengHei", "Malgun Gothic", "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
   --ordax-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ordax-title-weight: 540;
   --ordax-control-weight: 550;
@@ -332,6 +363,73 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-concept-panel-line: rgb(255 255 255 / 42%);
 }
 
+/* High contrast is one policy with two sources: the saved preference above
+   and the operating system asking for more contrast. The system request
+   applies the same token values; neither source may leave focus, selected
+   state or disabled text to a translucent background or a shadow alone.
+   The focus ring is two-tone because no single token contrasts both the
+   light panel and the dark rail: the outline covers light surfaces and
+   the canvas ring covers dark ones. Selected state uses an inset
+   currentColor ring, which always contrasts the element's own text. */
+[data-ordax-contrast="high"] :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ordax-focus) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--ordax-bg);
+}
+[data-ordax-contrast="high"] :is([aria-selected="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"])) {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+[data-ordax-contrast="high"] :is(button, input, select, textarea):disabled {
+  opacity: 0.8;
+}
+
+@media (prefers-contrast: more) {
+  /* Specificity must beat the standard-palette alias sheet loaded after
+     this one, in both hosts: theme lives on the Native root element and
+     on the Web document element. Values mirror the saved-preference
+     blocks above, including the concept palette. */
+  :root [data-ordax-theme="light"], html[data-ordax-theme="light"] {
+    --ordax-muted: #27364d;
+    --ordax-faint: #2c3c55;
+    --ordax-border: #445c82;
+    --ordax-border-soft: rgba(30, 55, 95, 0.55);
+    --ordax-focus: #164baf;
+  }
+  :root [data-ordax-theme="dark"], html[data-ordax-theme="dark"] {
+    --ordax-muted: #dceaff;
+    --ordax-faint: #cedff8;
+    --ordax-border: #90b5ea;
+    --ordax-border-soft: rgba(180, 212, 255, 0.5);
+    --ordax-focus: #e0f3ff;
+  }
+  :root [data-ordax-theme], html[data-ordax-theme] {
+    --ordax-wallpaper-opacity: 0;
+    --ordax-glass: var(--ordax-panel);
+    --ordax-glow-soft: 0 0 0 transparent;
+  }
+  :root {
+    --ordax-concept-muted: #e6e1d4;
+    --ordax-concept-glass: rgb(12 17 15 / 96%);
+    --ordax-concept-glass-strong: rgb(12 17 15 / 98%);
+    --ordax-concept-welcome-glass: rgb(20 17 15 / 96%);
+    --ordax-concept-panel: rgb(12 17 15 / 96%);
+    --ordax-concept-glass-line: rgb(255 255 255 / 42%);
+    --ordax-concept-line: rgb(255 255 255 / 32%);
+    --ordax-concept-panel-line: rgb(255 255 255 / 42%);
+  }
+  html :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ordax-focus) !important;
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px var(--ordax-bg);
+  }
+  :root :is([aria-selected="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"])) {
+    box-shadow: inset 0 0 0 2px currentColor;
+  }
+  :root :is(button, input, select, textarea):disabled {
+    opacity: 0.8;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --ordax-motion-fast: 0ms;
@@ -411,4 +509,86 @@ input[type="radio"]:disabled { cursor:not-allowed; }
 
 [data-dragging="true"] [data-window-titlebar] {
   cursor: grabbing;
+}
+
+/*
+ * Forced colors (Windows High Contrast and peers): the UA replaces author
+ * colors and removes shadows/gradients, so state carried only by a tint or a
+ * shadow ring disappears. Remap the semantic tokens to system colors at the
+ * token owner instead of opting out with the forced-color opt-out, and give focus
+ * and selected/pressed/current state an outline, which survives forcing.
+ * Product high contrast above stays a separate, opt-in palette.
+ */
+@media (forced-colors: active) {
+  :root,
+  [data-ordax-theme],
+  [data-theme-preview] {
+    --ordax-bg: Canvas;
+    --ordax-app-bg: Canvas;
+    --ordax-panel: Canvas;
+    --ordax-bg-start: Canvas;
+    --ordax-bg-middle: Canvas;
+    --ordax-bg-end: Canvas;
+    --ordax-surface: Canvas;
+    --ordax-surface-strong: Canvas;
+    --ordax-window-bg: Canvas;
+    --ordax-rail-bg: Canvas;
+    --ordax-statusbar-bg: Canvas;
+    --ordax-subtle-bg: Canvas;
+    --ordax-hover-bg: Canvas;
+    --ordax-selected-bg: Highlight;
+    --ordax-border: CanvasText;
+    --ordax-border-soft: CanvasText;
+    --ordax-border-strong: CanvasText;
+    --ordax-switch-off-track: GrayText;
+    --ordax-text: CanvasText;
+    --ordax-muted: CanvasText;
+    --ordax-faint: GrayText;
+    --ordax-accent: LinkText;
+    --ordax-accent-strong: LinkText;
+    --ordax-accent-ink: HighlightText;
+    --ordax-focus: Highlight;
+    --ordax-button-bg: ButtonFace;
+    --ordax-button-text: ButtonText;
+    --ordax-success: CanvasText;
+    --ordax-success-bg: Canvas;
+    --ordax-warning: CanvasText;
+    --ordax-warning-bg: Canvas;
+    --ordax-danger: CanvasText;
+    --ordax-danger-bg: Canvas;
+    --ordax-shadow: none;
+    --ordax-shadow-soft: none;
+    --ordax-glow-soft: 0 0 0 transparent;
+    --ordax-wallpaper-scrim: none;
+    --ordax-wallpaper-opacity: 0;
+    --ordax-glass: Canvas;
+  }
+
+  /* Shadow-only and outline-less focus rings vanish under forcing. */
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+
+  /* Selected/pressed/current must not rely on background tint alone. */
+  [aria-selected="true"],
+  [aria-pressed="true"],
+  [aria-current]:not([aria-current="false"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+/* Icon size policy: glyphs never flex-shrink in a narrow row; dimensions are
+   rem in the owning sheets so icons follow accessibility.text-scale. */
+svg {
+  flex-shrink: 0;
+}
+
+/* Image aspect owner: never wider than the container, height follows the
+   intrinsic ratio, and a doubly-constrained box crops instead of the UA
+   fill stretch. Class owners that show the whole mark declare contain. */
+img {
+  max-width: 100%;
+  height: auto;
+  object-fit: cover;
 }

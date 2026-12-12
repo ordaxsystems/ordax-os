@@ -18,6 +18,7 @@ UI = ROOT / "system" / "surface" / "ui" / "first-run.mjs"
 CAPABILITIES = ROOT / "system" / "services" / "first-run" / "capabilities.mjs"
 CSS = ROOT / "system" / "surface" / "ui" / "first-run.css"
 SETTINGS = ROOT / "system" / "surface" / "ui" / "settings-overview-controls.mjs"
+SETTINGS_SECTIONS = ROOT / "system" / "services" / "surface" / "settings-sections.mjs"
 NATIVE_MAIN = ROOT / "system" / "composition" / "native" / "main.mjs"
 NATIVE_HTML = ROOT / "system" / "composition" / "native" / "index.html"
 WEB_MAIN = ROOT / "system" / "composition" / "web" / "main.tsx"
@@ -124,13 +125,19 @@ class FirstRunContractTests(unittest.TestCase):
 
     def test_regional_choices_remain_editable_after_first_run(self):
         settings = SETTINGS.read_text(encoding="utf-8")
-        self.assertIn('Object.freeze({ id: "regional", messageId: "settings.section.regional" })', settings)
+        # Sections have one canonical owner; Settings renders navigation
+        # from SETTINGS_SECTIONS, keeping regional editable after first run.
+        sections = SETTINGS_SECTIONS.read_text(encoding="utf-8")
+        self.assertIn('Object.freeze({ id: "regional", messageId: "settings.section.regional" })', sections)
+        self.assertIn("for (const section of SETTINGS_SECTIONS)", settings)
         self.assertIn('t(`settings.section.${activeSection}`)', settings)
         self.assertIn('"regional.locale": Object.freeze({', settings)
         self.assertIn('"regional.time-zone": Object.freeze({', settings)
         self.assertIn('"settings.preference.locale.title"', settings)
         self.assertIn('"settings.preference.timeZone.title"', settings)
-        self.assertIn("SETTINGS_SECTIONS.some((section) => section.id === value)", settings)
+        # Validation also lives with the canonical owner now.
+        self.assertIn("SETTINGS_SECTIONS.some((section) => section.id === value)", sections)
+        self.assertIn("isSettingsSection as validSettingsSection", settings)
 
     def test_native_host_first_run_state_is_atomic_private_and_bounded(self):
         host = load_host_server()

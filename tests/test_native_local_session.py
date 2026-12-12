@@ -19,6 +19,7 @@ COMPOSITION = ROOT / "system/composition/native/main.mjs"
 FIRST_RUN = ROOT / "system/surface/ui/first-run.mjs"
 SETTINGS = ROOT / "system/surface/ui/settings-overview-controls.mjs"
 SETTINGS_I18N = ROOT / "system/services/i18n/catalog/settings.mjs"
+SETTINGS_SECTIONS = ROOT / "system/services/surface/settings-sections.mjs"
 LOCK = ROOT / "system" / "surface" / "ui" / "local-session-lock.mjs"
 LOCAL_SESSION_I18N = ROOT / "system" / "services" / "i18n" / "catalog" / "local-session.mjs"
 
@@ -420,8 +421,19 @@ class NativeLocalSessionTests(unittest.TestCase):
 
     def test_lock_screen_documents_recovery_paths(self):
         lock = LOCK.read_text(encoding="utf-8")
-        self.assertIn("código de recuperação do dono", lock)
-        self.assertIn("restart_surface", lock)
+        catalog = LOCAL_SESSION_I18N.read_text(encoding="utf-8")
+        # The hint is localized: the lock card renders it next to the unlock
+        # form (same field accepts the owner recovery code), and the catalog
+        # documents both recovery paths in every locale.
+        self.assertIn('recovery.textContent = t("localSession.lock.recoveryHint")', lock)
+        self.assertIn("card.append(brand, title, copy, form, status, recovery)", lock)
+        self.assertIn(
+            '"localSession.lock.recoveryHint": "Esqueceu o PIN? Digite aqui o '
+            'código de recuperação do dono',
+            catalog,
+        )
+        self.assertIn("owner's recovery code", catalog)
+        self.assertEqual(catalog.count("restart_surface"), 2)
 
     def test_machine_readable_credential_safety_matches_host(self):
         policy = json.loads((ROOT / "docs/contracts/local-session.json").read_text(encoding="utf-8"))
@@ -455,6 +467,7 @@ class NativeLocalSessionTests(unittest.TestCase):
         composition = COMPOSITION.read_text(encoding="utf-8")
         first_run = FIRST_RUN.read_text(encoding="utf-8")
         settings = SETTINGS.read_text(encoding="utf-8")
+        settings_sections = SETTINGS_SECTIONS.read_text(encoding="utf-8")
         settings_i18n = SETTINGS_I18N.read_text(encoding="utf-8")
         lock = LOCK.read_text(encoding="utf-8")
         local_session_i18n = LOCAL_SESSION_I18N.read_text(encoding="utf-8")
@@ -473,7 +486,19 @@ class NativeLocalSessionTests(unittest.TestCase):
         self.assertNotIn('"PIN ou senha local incorreto."', lock)
         self.assertIn('"security"', first_run)
         self.assertIn("localSessionPort.configureCredential", first_run)
-        self.assertIn('messageId: "settings.section.security"', settings)
+        # Sections have one canonical owner: Settings renders its navigation
+        # from SETTINGS_SECTIONS, so the security section is reachable and
+        # localized through the same list the search index consumes.
+        self.assertIn(
+            'Object.freeze({ id: "security", messageId: "settings.section.security" })',
+            settings_sections,
+        )
+        self.assertIn(
+            'from "../../services/surface/settings-sections.mjs"', settings
+        )
+        self.assertIn("for (const section of SETTINGS_SECTIONS)", settings)
+        self.assertIn("t(section.messageId)", settings)
+        self.assertIn('activeSection === "security"', settings)
         self.assertIn('"settings.section.security": "Segurança"', settings_i18n)
         self.assertIn('"settings.security.title": "Lock this OrdaX"', settings_i18n)
         self.assertIn('"settings.security.message.incorrect": "Incorrect local PIN or password."', settings_i18n)

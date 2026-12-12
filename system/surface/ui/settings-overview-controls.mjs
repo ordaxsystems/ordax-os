@@ -1,6 +1,7 @@
 import { captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
 import { sameHostPresentationSnapshot } from "./host-presentation-snapshot.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
+import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
 import {mountSettingsJourneys} from './journeys/settings-mount.mjs';
 import { assertAppActivationPort } from "../../contracts/app-activation.mjs";
 import { assertLocalAiPort, validateLocalAiSnapshot } from "../../contracts/local-ai.mjs";
@@ -284,7 +285,7 @@ export function mountSettingsOverviewControls(
   let keyboardLayoutPending = false;
   let keyboardLayoutMessageId = null;
   let keyboardLayoutOrdinal = 0;
-  let keyboardLayoutPrimed = false;
+  let keyboardLayoutWasVisible = false;
   let localSessionSnapshot = localSessionPort === null
     ? null
     : validateLocalSessionSnapshot(localSessionPort.getSnapshot());
@@ -592,6 +593,10 @@ export function mountSettingsOverviewControls(
           // One exclusive color choice: a radio group, not toggle buttons.
           options.setAttribute("role", "radiogroup");
           options.setAttribute("aria-label", presentation?.title ? t(presentation.title) : t("settings.preference.appearance.title"));
+        } else {
+          // Every other choice set is one named group.
+          options.setAttribute("role", "group");
+          options.setAttribute("aria-label", presentation?.title ? t(presentation.title) : (definition.title ?? definition.id));
         }
         for (const option of choices) {
           const selectedValue = themePreference ? resolveColorAppearance(preferenceSnapshot).colorTheme : preferenceSnapshot[definition.id];
@@ -724,6 +729,8 @@ export function mountSettingsOverviewControls(
     section.append(state);
 
     const options = node(documentObject, "div", "ordax-settings-keyboard-options");
+    options.setAttribute("role", "group");
+    options.setAttribute("aria-label", t("settings.keyboard.title"));
     for (const option of KEYBOARD_LAYOUT_OPTIONS) {
       if (!keyboardLayoutSnapshot.supportedLayoutIds.includes(option.id)) continue;
       const selected = keyboardLayoutSnapshot.configuredLayoutId === option.id;
@@ -855,11 +862,29 @@ export function mountSettingsOverviewControls(
       node(documentObject, "h4", "ordax-settings-section-title", t("settings.connector.title")),
       node(documentObject, "p", "ordax-settings-section-copy", t("settings.connector.description")),
     );
-    const status = connectorReadFailed || connectorSnapshot?.available !== true
-      ? "settings.connector.unavailable"
-      : connectorSnapshot.enabled
-        ? "settings.connector.enabled" : "settings.connector.disabled";
-    section.append(node(documentObject, "p", "ordax-settings-section-copy", t(status)));
+    // Loading, read failure and a resolved unavailable snapshot are three
+    // different states; never present the first two as "unavailable here".
+    // A failed re-read keeps the last snapshot for the toggle below, so an
+    // enabled discovery is never stranded, but the status names the failure.
+    const status = connectorReadFailed ? "settings.connector.readFailed"
+      : connectorSnapshot?.available === true
+        ? connectorSnapshot.enabled
+          ? "settings.connector.enabled" : "settings.connector.disabled"
+        : connectorSnapshot === null && connectorPort ? "settings.connector.reading"
+          : "settings.connector.unavailable";
+    const statusNode = node(documentObject, "p", "ordax-settings-section-copy", t(status));
+    statusNode.dataset.settingsConnectorState = status;
+    section.append(statusNode);
+    if (connectorReadFailed) {
+      const retry = node(
+        documentObject, "button", "ordax-settings-action",
+        t("settings.connector.refresh"),
+      );
+      retry.type = "button";
+      retry.dataset.settingsConnectorRefresh = "";
+      retry.disabled = connectorPending;
+      section.append(retry);
+    }
     if (!connectorReadFailed && connectorSnapshot?.available === true && connectorSnapshot.enabled) {
       section.append(node(
         documentObject, "p", "ordax-settings-section-copy",
@@ -1277,6 +1302,8 @@ export function mountSettingsOverviewControls(
     }
 
     const networks = node(documentObject, "div", "ordax-settings-wifi-list");
+    networks.setAttribute("role", "group");
+    networks.setAttribute("aria-label", "Wi-Fi");
     if (networkManagementSnapshot.networks.length === 0) {
       networks.append(
         node(
@@ -1682,12 +1709,16 @@ export function mountSettingsOverviewControls(
   const refreshVisibleKeyboardLayout = () => {
     const windowNode = findSlot()?.closest(SETTINGS_WINDOW_SELECTOR);
     // Keyboard preferences are not a global boot requirement. The native
-    // adapter already proved its capability; fetch its live state on demand.
-    if (destroyed || !keyboardLayoutPort || keyboardLayoutPrimed
-      || activeSection !== "regional" || !windowNode || windowNode.hidden
-      || windowNode.dataset.active !== "true") return;
-    keyboardLayoutPrimed = true;
-    void refreshKeyboardLayout();
+    // adapter already proved its capability; fetch its live state on each
+    // arrival at the visible regional section, like the display/audio
+    // owners read on mount. A transient first-read failure or a layout
+    // changed outside this mount must not stay stale for the session.
+    const visible = !destroyed && keyboardLayoutPort !== null
+      && activeSection === "regional" && windowNode && !windowNode.hidden
+      && windowNode.dataset.active === "true";
+    const arrived = visible && !keyboardLayoutWasVisible;
+    keyboardLayoutWasVisible = visible;
+    if (arrived) void refreshKeyboardLayout();
   };
 
   const configureKeyboardLayout = async (layoutId) => {
@@ -2171,7 +2202,7 @@ export function mountSettingsOverviewControls(
     }
     const input = event.target.closest("[data-settings-wifi-password]");
     if (!input || !root.contains(input)) return;
-    if (event.key === "Enter") {
+    if (shouldSubmitTextInputOnEnter(event)) {
       event.preventDefault();
       const connect = root.querySelector(
         '[data-settings-network-action="connect"]',

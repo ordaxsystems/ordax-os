@@ -66,6 +66,20 @@ export function createSurfaceBootScreen(documentObject = globalThis.document) {
 
   announceLoading();
 
+  // Critical first paint centers the card inline (text-align/padding-top)
+  // before any sheet loads. Once the themed sheets are live their grid
+  // centers the card, and the inline padding would push it below center
+  // for the whole boot; hand centering to the sheet. When the sheets are
+  // what failed (no grid), the inline centering stays for the failure.
+  try {
+    const view = element.ownerDocument?.defaultView;
+    if (view && element.style
+      && view.getComputedStyle(element).display === "grid") {
+      element.style.paddingTop = "";
+      element.style.textAlign = "";
+    }
+  } catch { /* the inline critical paint still covers */ }
+
   const setStage = (message) => {
     if (finished) return false;
     const text = String(message ?? "").trim();

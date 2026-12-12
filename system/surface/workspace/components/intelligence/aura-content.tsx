@@ -26,7 +26,7 @@ type ResultState =
 
 /** Aura consumes the OS Intelligence port; all transcript data stays in Surface memory. */
 export function AuraContent({ initialPrompt }: Props) {
-  const { client, snapshot, conversation } = useIntelligenceClient();
+  const { client, snapshot, conversation, voiceConversation } = useIntelligenceClient();
   const turns = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot, conversation.getSnapshot);
   const { session, identity, authorized } = useWebAccount();
   const scopeKey = meridianHomeContextKey(identity, authorized.activeSpace);
@@ -187,12 +187,8 @@ export function AuraContent({ initialPrompt }: Props) {
             binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
           }
           const audioBase64 = btoa(binary);
-          const response = await fetch('/__ordax/native/voice-conversation', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ audioBase64, mimeType: blob.type }),
-          });
-          const payload = await response.json().catch(() => null);
-          if (!response.ok || !payload?.transcript || !payload?.answer) throw new Error(payload?.reason || 'voice-unavailable');
+          if (!voiceConversation) throw new Error('voice-unavailable');
+          const payload = await voiceConversation.converse({ audioBase64, mimeType: blob.type });
           conversation.record(payload.transcript, {
             text: payload.answer, engineId: 'voice', modelId: payload.modelId || 'llama',
           });
@@ -211,7 +207,7 @@ export function AuraContent({ initialPrompt }: Props) {
       recorder.start();
       setVoiceState('recording');
     } catch { setVoiceState('error'); }
-  }, [conversation, voiceState]);
+  }, [conversation, voiceConversation, voiceState]);
 
   function submit(event: FormEvent) {
     event.preventDefault();

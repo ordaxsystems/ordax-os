@@ -392,3 +392,33 @@ test("keep clicked after the deadline without a tick never confirms the expired 
   assert.equal(keepButton.hidden, true);
   mounted.destroy();
 });
+
+test("held first display read is loading, never unavailable", async () => {
+  const documentObject = createDocument();
+  const container = documentObject.createElement("div");
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const port = {
+    schema: DISPLAY_OUTPUTS_SCHEMA,
+    read: () => held,
+    async preview() { throw new Error("no preview while reading"); },
+    async confirm() { throw new Error("no confirm while reading"); },
+    async revert() { throw new Error("no revert while reading"); },
+  };
+  const mounted = mountDisplayOutputControls(container, { documentObject, translate, port });
+  const status = find(mounted.element, (element) => element.attributes.get("role") === "status");
+  const retry = find(mounted.element, (element) => element.dataset.settingsDisplayRetry === "true");
+  assert.equal(status.textContent, "settings.display.host.reading");
+  assert.equal(status.dataset.capabilityState, "reading");
+  assert.equal(retry.hidden, true, "no retry is offered while the first read is in flight");
+  release({
+    schema: DISPLAY_OUTPUTS_SCHEMA, available: false, reason: "host-unavailable",
+    outputs: [], preview: null,
+  });
+  await settle();
+  assert.equal(status.textContent, "settings.display.host.nativeUnavailable",
+    "only a resolved unavailable snapshot may claim unavailable");
+  assert.equal(status.dataset.capabilityState, "unavailable");
+  assert.equal(retry.hidden, false);
+  mounted.destroy();
+});

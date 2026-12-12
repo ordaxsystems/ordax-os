@@ -1079,13 +1079,35 @@ class NativeNetworkManagementTests(unittest.TestCase):
     def test_native_composition_recovers_if_optional_wifi_settings_mount_fails(self):
         composition = COMPOSITION.read_text(encoding="utf-8")
         self.assertIn("createNativeClientDiagnostics", composition)
-        self.assertIn('reportClientDiagnostic("settings-network-management", error)', composition)
-        self.assertIn("let settingsOverviewControls;", composition)
-        self.assertIn("networkStatus,\n      networkManagement,", composition)
-        self.assertIn("networkStatus,\n      null,", composition)
+        # Settings is a deferred screen: declared empty, dynamically imported
+        # and mounted only after first paint, so mounting it (or failing to)
+        # cannot block the shell health acknowledgement.
+        self.assertIn(
+            "let settingsOverviewControls = null; // lazy: mounted after first paint",
+            composition,
+        )
+        self.assertIn(
+            'import("../../surface/ui/settings-overview-controls.mjs")', composition
+        )
+        self.assertIn("void mountDeferredScreens()", composition)
         self.assertLess(
-            composition.index('reportClientDiagnostic("settings-network-management", error)'),
+            composition.index("scheduleAfterFirstPaint(window, () => {"),
             composition.index("void updateWatcher.markHealthy()"),
+        )
+        # First attempt wires the optional Wi-Fi management port; on failure
+        # the composition reports it and retries Settings without that port.
+        self.assertEqual(
+            composition.count("settingsModule.mountSettingsOverviewControls("), 2
+        )
+        self.assertRegex(
+            composition,
+            r"mountSettingsOverviewControls\([^)]*?networkStatus,\s+networkManagement,",
+        )
+        self.assertRegex(
+            composition,
+            r'reportClientDiagnostic\("settings-network-management", error\);\s+'
+            r"settingsOverviewControls = settingsModule\.mountSettingsOverviewControls"
+            r"\([^)]*?networkStatus,\s+null,",
         )
 
     def test_contract_and_adapter_do_not_expose_generic_command_execution(self):

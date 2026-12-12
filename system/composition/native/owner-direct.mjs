@@ -5,6 +5,7 @@ import {
   validateSpacesSnapshot,
 } from "../../contracts/spaces.mjs";
 import { classifyLocalInstallSource } from "../../services/apps/verified-external-app-catalog.mjs";
+import { createNativeVoiceConversation } from "../../adapters/native/voice-conversation.mjs";
 
 // Owner-direct composition wiring (sem barreiras): the owner's stick is a
 // direct tool. Local Memory/sync, Spaces and Store install must never wait
@@ -257,6 +258,7 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
       act: (action, address) => ownerJson(windowRef, "/__ordax/native/bluetooth", { action, address }),
     }),
     captivePortal: () => ownerJson(windowRef, "/__ordax/native/captive-portal"),
+    voiceConversation: createNativeVoiceConversation(windowRef),
     // Calendário/contatos locais do dono: CRUD + import/export ICS/vCard
     // no state/, sem conta/sync. Lembrete é fail-soft no host.
     calendarContacts: Object.freeze({

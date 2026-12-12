@@ -2,6 +2,7 @@ import { mountNativeSidebarFit, sidebarIsExpanded, sidebarItemIsActive } from ".
 import { notifySurfaceRenderObservers, renderWithObserverRecovery } from "./render-observers.mjs";
 import { notifyCallbackListeners, subscribeWithInitialCall } from "./callback-listeners.mjs";
 import { mountSidebarHints } from "./sidebar-hints.mjs";
+import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
 import { assertAppRuntimeCatalog, defaultAppRuntimeCatalog } from "../../apps/runtime-catalog.mjs";
 import { externalAppCopy } from "../../apps/external-app-definition.mjs";
 import { nativeHomeAssistantApp, nativeHomeInstalledApps, nativeNavigationInstalledApps } from "./application-presentations.mjs";
@@ -16,12 +17,12 @@ import {
   validateWorkspaceRecord,
 } from "../../contracts/workspace-store.mjs";
 import {
-  ACCESSIBILITY_TEXT_SCALE_PREFERENCE_ID,
   applyAccessibilityPreferences,
 } from "../../services/preferences/accessibility.mjs";
 import { resolveColorAppearance, selectColorTheme } from "../../services/preferences/color-palette.mjs";
 import { createDocumentColorSchemeOwner } from "./color-scheme.mjs";
 import { DISPLAY_SCALE_PREFERENCE_ID } from "../../services/preferences/display.mjs";
+import { applyScalePreferences } from "../../services/preferences/scale.mjs";
 import {
   createDesktopShellMarkup,
   getNativeAppGlyphMarkup,
@@ -32,9 +33,10 @@ import {
   syncDesktopThemeToggle,
 } from "./desktop-shell.mjs";
 import { createSurfaceLocalization } from "../../services/i18n/surface.mjs";
-import { moveDesktopShortcutFocus, moveDockFocus, scrollDockFromWheel } from "../../services/surface/dock-navigation.mjs";
+import { moveDesktopShortcutFocus, moveDockFocus, orderDockWindows, scrollDockFromWheel } from "../../services/surface/dock-navigation.mjs";
 import { bestSearchMatchIndex } from "../../services/surface/search-ranking.mjs";
 import { focusMenuEdge, moveMenuFocus } from "../../services/surface/menu-navigation.mjs";
+import { createTitlebarDoubleClickGuard } from "../../services/surface/titlebar-double-click.mjs";
 import { syncDocumentLocaleProfile } from "./document-localization.mjs";
 import { SURFACE_RENDER_LIFECYCLE_SCHEMA } from "../../contracts/surface-render-lifecycle.mjs";
 import {
@@ -179,8 +181,10 @@ function panelKey(panel, index) {
   return `${panel.kind}:${index}`;
 }
 
-function createPreferenceChoice(panel, state) {
+function createPreferenceChoice(panel, state, title) {
   const choices = element("div", "ordax-preference-choices");
+  choices.setAttribute("role", "group");
+  choices.setAttribute("aria-label", title);
   choices.dataset.preferenceChoices = panel.preferenceId;
   syncPreferenceChoice(choices, panel, state);
   return choices;
@@ -289,7 +293,7 @@ function renderPanel(panel, state, index, app, localization) {
   } else if (panel.kind === "capabilities") {
     renderCapabilitiesPanel(section, state, localization);
   } else if (panel.kind === "preference-choice") {
-    section.append(createPreferenceChoice(panel, state));
+    section.append(createPreferenceChoice(panel, state, title));
   }
 
   if (panel.body) section.append(element("p", "ordax-app-panel-body", bodyCopy));
@@ -336,7 +340,10 @@ function syncPanel(section, panel, state, index, app, localization) {
     renderCapabilitiesPanel(section, state, localization);
   } else if (panel.kind === "preference-choice") {
     const choices = section.querySelector(".ordax-preference-choices");
-    if (choices) syncPreferenceChoice(choices, panel, state);
+    if (choices) {
+      syncAttribute(choices, "aria-label", panelCopy(localization, app, index, "title"));
+      syncPreferenceChoice(choices, panel, state);
+    }
   }
 
   const body = section.querySelector(".ordax-app-panel-body");
@@ -418,7 +425,7 @@ function syncWindowNode(windowNode, app, windowState, state, index, area, locali
   syncAttribute(windowNode, "role", "region");
   syncAttribute(windowNode, "aria-label", localizedTitle);
   const titleGroup = windowNode.querySelector(".ordax-window-title-group");
-  const titleNode = titleGroup?.querySelector("strong");
+  const titleNode = titleGroup?.querySelector(".ordax-window-title-text");
   const descriptionNode = titleGroup?.querySelector("small");
   syncText(titleNode, localizedTitle);
   syncText(descriptionNode, localizedDescription);
@@ -467,7 +474,7 @@ function createWindow(app, windowState, state, index, area, localization) {
   const identity = element("div", "ordax-window-identity");
   identity.append(element("span", "ordax-app-mark", app.monogram));
   const titleGroup = element("div", "ordax-window-title-group");
-  titleGroup.append(element("strong", "", appTitle(localization, app)));
+  titleGroup.append(element("h2", "ordax-window-title-text", appTitle(localization, app)));
   titleGroup.append(element("small", "", appDescription(localization, app)));
   identity.append(titleGroup);
 
@@ -533,6 +540,7 @@ export function mountSurface(
   let knownWorkspaceJson = workspacePort
     ? JSON.stringify(validateWorkspaceRecord(workspaceSeed)) : null;
   let knownPreferenceJson = store ? canonicalRecordJson(preferenceSeed) : null;
+  const titlebarDoubleClick = createTitlebarDoubleClickGuard();
   const renderListeners = new Set();
   const preferenceListeners = new Set();
   const preferencePersistence = createPreferencePersistence(store);
@@ -829,7 +837,8 @@ export function mountSurface(
     const section = root.querySelector("[data-home-running-windows]");
     const list = root.querySelector("[data-home-running-list]");
     if (!section || !list) return;
-    const open = area.windows.filter((item) => catalog.get(item.appId)).slice(0, 4);
+    const open = orderDockWindows(area.windows, (windowState) => windowState.placementOrdinal)
+      .filter((item) => catalog.get(item.appId)).slice(0, 4);
     syncHidden(section, open.length === 0);
     const previous = new Map(Array.from(list.children).map((node) => [node.dataset.openWindow, node]));
     for (const [index, window] of open.entries()) {
@@ -921,7 +930,7 @@ export function mountSurface(
       }
     }
     let index = 0;
-    for (const windowState of area.windows) {
+    for (const windowState of orderDockWindows(area.windows, (windowState) => windowState.placementOrdinal)) {
       const app = catalog.get(windowState.appId);
       if (!app) continue;
       if (pinnedAppIds.has(app.id)) continue;
@@ -1003,6 +1012,8 @@ export function mountSurface(
   };
 
   const renderHomeInstalledApps = () => {
+    // Installed tiles anchor on the shell's add tile, which the desktop
+    // shell markup always renders; without it this projection is dead.
     const grid = root.querySelector(".ordax-home-action-grid");
     const addAppButton = grid?.querySelector(".ordax-home-add-app");
     if (!grid || !addAppButton) return;
@@ -1292,8 +1303,7 @@ export function mountSurface(
     const presentationToggle = root.querySelector("[data-presentation-toggle]");
     syncDesktopPresentationToggle(presentationToggle, state.presentation, localization);
     applyAccessibilityPreferences(root, state.preferences);
-    syncDataset(documentElement, "ordaxTextScale", state.preferences[ACCESSIBILITY_TEXT_SCALE_PREFERENCE_ID]);
-    syncDataset(documentElement, "ordaxDisplayScale", state.preferences[DISPLAY_SCALE_PREFERENCE_ID]);
+    applyScalePreferences(documentElement, state.preferences);
     syncDataset(root, "ordaxDisplayScale", state.preferences[DISPLAY_SCALE_PREFERENCE_ID]);
     syncLauncherVisibility();
     root.querySelectorAll("[data-navigation-menu-toggle]").forEach(button => syncAttribute(button, "aria-expanded", String(!navigationMenu.hidden)));
@@ -1739,13 +1749,19 @@ export function mountSurface(
   const onPointerDown = (event) => {
     // A second pointer must not steal or restart an in-flight drag.
     if (dragSession) return;
-    if (event.button !== 0 || !isMovableWorkspace()) return;
+    if (event.button !== 0) return;
     const titlebar = event.target.closest("[data-window-titlebar]");
     const windowNode = titlebar?.closest("[data-window-id]");
     if (!titlebar || !windowNode || event.target.closest("[data-window-action]")) return;
     const area = getActiveArea(state);
     const windowState = area.windows.find((item) => item.id === windowNode.dataset.windowId);
-    if (!windowState || windowState.maximized) return;
+    if (!windowState) return;
+    if (!isMovableWorkspace() || windowState.maximized) {
+      // The window cannot move, so this press can only be a click; record
+      // it so a stale drag cannot veto a later double-click restore.
+      titlebarDoubleClick.recordPress(windowState.id, false);
+      return;
+    }
 
     const geometry = renderedGeometry(windowNode);
     dispatch({ type: "window.focus", windowId: windowState.id });
@@ -1801,6 +1817,7 @@ export function mountSurface(
     if (!dragSession || event.pointerId !== dragSession.pointerId) return;
     const current = dragSession;
     dragSession = null;
+    titlebarDoubleClick.recordPress(current.windowId, current.moved);
     current.titlebar.releasePointerCapture?.(event.pointerId);
     if (current.moved && commit) {
       // Rounded coordinates can be unchanged; cleanup must not depend on a
@@ -1819,6 +1836,7 @@ export function mountSurface(
     const titlebar = event.target.closest("[data-window-titlebar]");
     const windowNode = titlebar?.closest("[data-window-id]");
     if (!windowNode || event.target.closest("[data-window-action]")) return;
+    if (!titlebarDoubleClick.accepts(windowNode.dataset.windowId, event.button)) return;
     dispatch({ type: "window.maximize", windowId: windowNode.dataset.windowId });
   };
 
@@ -1827,7 +1845,7 @@ export function mountSurface(
     if (event.target !== launcherQuery && !appLauncher.contains(event.target)) return false;
     const options = Array.from(appLauncher.querySelectorAll("button:not(:disabled):not([hidden])"))
       .filter(button => !button.closest("[hidden]"));
-    if (event.target === launcherQuery && event.key === "Enter" && options.length > 0) {
+    if (event.target === launcherQuery && shouldSubmitTextInputOnEnter(event) && options.length > 0) {
       event.preventDefault();
       const best = bestSearchMatchIndex(options.map((button) => ({
         label: button.querySelector("strong")?.textContent ?? button.textContent,
@@ -1936,7 +1954,7 @@ export function mountSurface(
     }
 
     if (event.target === navigationQuery && !navigationMenu.hidden
-      && event.key === "Enter") {
+      && shouldSubmitTextInputOnEnter(event)) {
       const visible = Array.from(navigationMenu.querySelectorAll(
         "[data-nav-menu-item]:not([hidden]):not(:disabled)",
       )).filter((button) => !button.closest("[data-nav-menu-group]")?.hidden);
