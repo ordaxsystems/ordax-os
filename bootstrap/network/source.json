@@ -19,7 +19,7 @@
     "bring_up": "bootstrap/network/bring-up",
     "bring_up_sha256": "34a4f18462d14f50e5f160f941e35667eac52a7c1cdb65bab6751c30c6eb2846",
     "dhcp_script": "bootstrap/network/udhcpc.script",
-    "dhcp_script_sha256": "6bd411ab90c086aacf19bdb31c63cdb4ef370b830909734c30e1406fcf3491e4",
+    "dhcp_script_sha256": "54aeb0429186984cc0adf15e7e392738b19ec842cd0c3434af31e143dbd5a7b6",
     "target_netbox": "/ordax/bootstrap/network/bin/netbox",
     "network_success_condition": "ipv4-address-present",
     "https_verified_by_release_agent": true
