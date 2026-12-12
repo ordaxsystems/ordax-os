@@ -296,7 +296,9 @@ def stage_surface_dev_preview(stage: Path, directory: Path, manifest: dict,
             or not SHA256.fullmatch(str(manifest.get("catalog_sha256", "")))):
         raise SiteError("untrusted or wrong-authority Surface dev preview")
     records = manifest.get("files")
-    if not isinstance(records, list) or not 2 <= len(records) <= 48:
+    # Inventory bound: i18n/web catalogs pushed preview assets past the
+    # old 48; the 12 MiB size bound below stays load-bearing.
+    if not isinstance(records, list) or not 2 <= len(records) <= 128:
         raise SiteError("Surface dev preview file inventory invalid")
     files = {}
     total = 0
