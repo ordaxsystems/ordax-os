@@ -10012,7 +10012,14 @@ const server=await createProofSourceServer(modules);
 const expression='('+scenario.toString()+')('+JSON.stringify(modules)+','+JSON.stringify(css)+','+JSON.stringify(server.origin)+')';
 try {
  await runBrowser(async client=>{
-  const response=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true});
+  // The whole scenario (900+ checks, hundreds of wizard mounts) runs as
+  // one awaitPromise Runtime.evaluate, so it needs a budget far above the
+  // 30s per-command CDP default: on a loaded CI runner the healthy page
+  // was being killed by the client timeout, not by a failed assertion.
+  // 240s stays well inside the Surface Web Candidate job budget (15min).
+  const startedAt=Date.now();
+  const response=await client.send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true,userGesture:true},{timeoutMs:240_000});
+  console.log('ORDAX_FIRST_RUN_EVALUATE_MS='+(Date.now()-startedAt));
   if(response.exceptionDetails)throw Error(response.exceptionDetails.exception?.description??response.exceptionDetails.text);
   const result=response.result?.value;
   if(!result?.passed)throw Error('OOBE browser assertions: '+JSON.stringify(result));

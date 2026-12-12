@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {parseDevToolsActivePort,stopOwnedBrowser,runBrowser} from '../tools/browser-proof/chromium.mjs';
+import {parseDevToolsActivePort,stopOwnedBrowser,runBrowser,CdpClient,CDP_COMMAND_TIMEOUT_MS} from '../tools/browser-proof/chromium.mjs';
 
 function spawnOwnedNode(script) {
   const child=spawn(process.execPath,['-e',script],{
@@ -101,4 +101,55 @@ test('real Windows Chromium proof cleans up its disposable profile', {
     });
     assert.equal(result.result.value, 3);
   });
+});
+
+test('CDP command timeout is per-command with a 30s default',async()=>{
+  assert.equal(CDP_COMMAND_TIMEOUT_MS,30000);
+  const realWebSocket=globalThis.WebSocket;
+  const sent=[];
+  class FakeWebSocket {
+    constructor(url){this.url=url;this.listeners=new Map();}
+    addEventListener(type,listener){
+      const list=this.listeners.get(type)??[];
+      list.push(listener);this.listeners.set(type,list);
+    }
+    emit(type,event){for(const listener of this.listeners.get(type)??[])listener(event);}
+    send(data){
+      const message=JSON.parse(data);sent.push(message);
+      if(message.method==='Runtime.evaluate' && message.params?.reply){
+        queueMicrotask(()=>this.emit('message',{
+          data:JSON.stringify({id:message.id,result:{result:{value:3}}}),
+        }));
+      }
+    }
+    close(){}
+  }
+  globalThis.WebSocket=FakeWebSocket;
+  try {
+    const client=new CdpClient('ws://127.0.0.1/devtools/page/test');
+    const opening=client.open();
+    client.socket.emit('open',{});
+    await opening;
+    // A short explicit budget times out and names method + budget.
+    await assert.rejects(
+      client.send('Runtime.evaluate',{expression:'never-replies'},{timeoutMs:20}),
+      /DevTools command timed out after 20ms: Runtime\.evaluate/,
+    );
+    // A long-scenario evaluate can raise its own budget and still resolve.
+    const reply=await client.send(
+      'Runtime.evaluate',{expression:'1+2',reply:true},{timeoutMs:240000},
+    );
+    assert.equal(reply.result.value,3);
+    // Invalid budgets are programmer errors, rejected before sending.
+    for(const bad of [0,-1,Number.NaN,Number.POSITIVE_INFINITY]){
+      assert.throws(
+        ()=>client.send('Runtime.evaluate',{},{timeoutMs:bad}),
+        /timeout must be a positive number/,
+      );
+    }
+    assert.equal(sent.length,2,'invalid timeout must not reach the socket');
+    client.close();
+  } finally {
+    globalThis.WebSocket=realWebSocket;
+  }
 });

@@ -31,17 +31,17 @@ class SplashSourceTests(unittest.TestCase):
         self.assertIn("/ordax/state/ordax/native-state/preferences.json", INIT)
         self.assertIn("regional.locale", INIT)
         for text in (
-            "Procurando o sistema no pendrive...",
-            "Preparando o sistema...",
-            "Verificando o ambiente gráfico...",
-            "Abrindo a área de trabalho...",
-            "Looking for the system on the USB drive...",
-            "Preparing the system...",
-            "Checking the graphics environment...",
-            "Opening the desktop...",
-            "Buscando el sistema en la memoria USB...",
-            "System auf dem USB-Stick wird gesucht...",
-            "Recherche du système sur la clé USB...",
+            "Procurando o sistema no pendrive…",
+            "Preparando o sistema…",
+            "Verificando o ambiente gráfico…",
+            "Abrindo a área de trabalho…",
+            "Looking for the system on the USB drive…",
+            "Preparing the system…",
+            "Checking the graphics environment…",
+            "Opening the desktop…",
+            "Buscando el sistema en la memoria USB…",
+            "System auf dem USB-Stick wird gesucht…",
+            "Recherche du système sur la clé USB…",
         ):
             self.assertIn(f'splash "{text}"', INIT)
 
@@ -126,7 +126,7 @@ class OrdaxRunSplashBehaviorTests(unittest.TestCase):
         result, splash = self._run("console=ttyS0,115200n8 console=tty0 quiet loglevel=3")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("OrdaX", splash)
-        self.assertIn("Abrindo a área de trabalho...", splash)
+        self.assertIn("Abrindo a área de trabalho…", splash)
         self.assertNotIn("starting Owner/Development runtime", result.stdout)
         self.assertNotIn("live status follows", result.stdout)
         self.assertIn("runtime-up", result.stdout)
@@ -137,8 +137,8 @@ class OrdaxRunSplashBehaviorTests(unittest.TestCase):
             preferences='{"regional.locale":"en-US"}',
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Opening the desktop...", splash)
-        self.assertNotIn("Abrindo a área de trabalho...", splash)
+        self.assertIn("Opening the desktop…", splash)
+        self.assertNotIn("Abrindo a área de trabalho…", splash)
 
     def test_quiet_boot_splash_unknown_locale_falls_back_pt_br(self):
         result, splash = self._run(
@@ -146,7 +146,7 @@ class OrdaxRunSplashBehaviorTests(unittest.TestCase):
             preferences='{"regional.locale":"xx-YY"}',
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Abrindo a área de trabalho...", splash)
+        self.assertIn("Abrindo a área de trabalho…", splash)
 
     def test_recovery_boot_stays_verbose_without_splash(self):
         result, splash = self._run("console=tty0 loglevel=7 ordax.mode=recovery")

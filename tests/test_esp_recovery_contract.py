@@ -55,12 +55,41 @@ class ESPContractTest(unittest.TestCase):
         self.assertIn("ordax.mode=recovery", INIT)
         self.assertIn('mount -t ext4 -o ro,noload "$ORDAX_DEVICE" /ordax', INIT)
         self.assertIn("/ordax/bootstrap/recovery/entrypoint", INIT)
-        self.assertIn("mounted read-only", RECOVERY)
-        # Recovery may mention maintenance/network in comments or diagnostics,
-        # but must never execute acquisition, networking or write operations.
-        self.assertIn("No network, remote access or automatic mutation", RECOVERY)
-        non_display_code = "\n".join(
-            line.strip() for line in RECOVERY.splitlines()
+        # The recovery shell announces the read-only mount in pt-BR, the
+        # same language as the rest of the recovery entrypoint.
+        self.assertIn(
+            "A particao ORDAX esta montada somente leitura em /ordax.", RECOVERY
+        )
+        # Recovery is always verbose, never the quiet splash.
+        self.assertIn("ORDAX_BOOT_VERBOSE=1", RECOVERY)
+        # Automatic recovery (network hardware, pull, run) exists only for
+        # the explicit Owner/Development USB profile with the manual tools
+        # actually installed; Stable/MVP recovery never starts networking,
+        # updates or disk mutation automatically.
+        self.assertIn(
+            '[ "${ORDAX_DISTRIBUTION_PROFILE:-}" = "owner-development" ]', RECOVERY
+        )
+        self.assertIn('[ "${ORDAX_PRODUCT_MODE:-}" = "usb" ]', RECOVERY)
+        self.assertIn("[ -x /usr/local/bin/ordax-pull ]", RECOVERY)
+        self.assertIn("[ -x /usr/local/bin/ordax-run ]", RECOVERY)
+        gate = 'if [ "$OWNER_DEV_MANUAL_TOOLS" -eq 1 ]; then'
+        self.assertIn(gate, RECOVERY)
+        before_gate, gated = RECOVERY.split(gate, 1)
+        gated_block, after_gate = gated.split("\nfi\n", 1)
+        # Inside the gate each automatic step is fail-soft: a failure is
+        # announced and recovery falls through to the maintenance shell.
+        for step in (
+            "ordax-network --init-hardware",
+            "ordax-pull ||",
+            "ordax-run ||",
+        ):
+            self.assertIn(step, gated_block)
+        self.assertIn("|| \\\n", gated_block)
+        # Outside the gate, recovery must never execute acquisition,
+        # networking or write operations.
+        outside_gate = "\n".join(
+            line.strip()
+            for line in (before_gate + after_gate).splitlines()
             if line.strip() and not line.lstrip().startswith(("#", "echo "))
         )
         for forbidden in (
@@ -68,9 +97,13 @@ class ESPContractTest(unittest.TestCase):
             "udhcpc", "git", "mount", "umount", "dd", "mkfs", "wipefs",
         ):
             self.assertNotRegex(
-                non_display_code,
+                outside_gate,
                 r"(?m)^(?:exec\s+)?(?:/usr/local/bin/)?"+forbidden+r"(?:\s|$)",
             )
+        # PID 1 respawns the maintenance shell forever instead of exiting
+        # into a kernel panic.
+        self.assertIn("while true; do", after_gate)
+        self.assertIn("setsid -c sh </dev/console", after_gate)
 
     def test_only_normal_and_recovery_loader_entries_exist(self):
         entries = ESP / "loader" / "entries"

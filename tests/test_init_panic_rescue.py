@@ -89,8 +89,19 @@ class InitPanicRescueTests(unittest.TestCase):
             INITRAMFS_SOURCE.index('echo "ORDAX_OWNER_DEV_HANDOFF=READY"'),
             INITRAMFS_SOURCE.index("exec /sbin/ordax-dev-init"),
         )
+        # stderr is redirected first (ci-fix): with >/dev/tty0 first, a
+        # console this process cannot open reports the failed redirection
+        # on the real stderr/serial log before 2>/dev/null applies.
         self.assertIn(
-            'printf \'%s\\n\' "ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/tty0 2>/dev/null || true',
+            'printf \'%s\\n\' "ORDAX_OWNER_DEV_HANDOFF=READY" 2>/dev/null >/dev/tty0 || true',
+            INITRAMFS_SOURCE,
+        )
+        self.assertIn(
+            'printf \'%s\\n\' "ORDAX_OWNER_DEV_HANDOFF=READY" 2>/dev/null >/dev/ttyS0 || true',
+            INITRAMFS_SOURCE,
+        )
+        self.assertNotIn(
+            '"ORDAX_OWNER_DEV_HANDOFF=READY" >/dev/tty0 2>/dev/null',
             INITRAMFS_SOURCE,
         )
 

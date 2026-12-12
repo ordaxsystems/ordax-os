@@ -1,9 +1,10 @@
 #!/bin/sh
 set -eu
 
-# Stable/MVP recovery retains the minimal environment. Only the explicit
-# Owner/Development USB profile exposes the preinstalled manual Git tools.
-# Neither mode starts networking, updates, or disk mutation automatically.
+# Stable/MVP recovery retains the minimal environment and never starts
+# networking, updates, or disk mutation automatically. Only the explicit
+# Owner/Development USB profile (manual tools installed) first tries the
+# fail-soft automatic recovery below: network hardware, pull, run.
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 OWNER_DEV_MANUAL_TOOLS=0
 if [ "${ORDAX_DISTRIBUTION_PROFILE:-}" = "owner-development" ] &&

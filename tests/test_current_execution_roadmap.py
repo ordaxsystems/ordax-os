@@ -61,8 +61,15 @@ class CurrentExecutionStateTests(unittest.TestCase):
 
     def test_ci_and_source_integration_cannot_claim_physical_success(self):
         index = source("docs/CURRENT-STATE.md")
-        self.assertIn("Gates verdes não comprovam instalação", index)
-        self.assertIn("Nenhum deles deve ser chamado de USB instalado", index)
+        self.assertIn(
+            "Gates verdes não comprovam instalação, boot ou disponibilidade física",
+            index,
+        )
+        # The Owner Development USB image is a separate owner channel and
+        # must never be presented as a Stable release/installation.
+        self.assertIn(
+            "não deve ser chamada de release/instalação Stable", index
+        )
         flags = assignments(source("docs/PROMOTION-GATES.md"))
         self.assertNotEqual(flags.get("MVP_SURFACE_SMOKE_PHYSICAL"), "PASS")
         self.assertNotEqual(flags.get("CANONICAL_STABLE_GRAPHICAL_MODE"), "PASS")

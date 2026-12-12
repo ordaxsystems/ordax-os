@@ -25,6 +25,11 @@ function findBrowser() {
 
 const STARTUP_TIMEOUT_MS = 60_000;
 const CDP_PROBE_TIMEOUT_MS = 3_000;
+// Default per-command CDP budget. A proof whose single Runtime.evaluate
+// legitimately runs a long scenario (first-run: 900+ checks in one
+// awaitPromise evaluate) passes an explicit larger timeoutMs instead of
+// raising this default for every command.
+export const CDP_COMMAND_TIMEOUT_MS = 30_000;
 const STDERR_LIMIT = 8_000;
 
 const sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
@@ -87,7 +92,7 @@ async function waitForDevTools(profile, getExitState, getSpawnError, getStderr, 
     + '; stderr=' + JSON.stringify(getStderr()));
 }
 
-class CdpClient {
+export class CdpClient {
   constructor(url) {
     this.socket = new WebSocket(url);
     this.nextId = 1;
@@ -132,14 +137,22 @@ class CdpClient {
     this.pending.clear();
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, options = {}) {
+    const timeoutMs = options.timeoutMs ?? CDP_COMMAND_TIMEOUT_MS;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      throw new TypeError(
+        `DevTools command timeout must be a positive number of ms: ${method}`,
+      );
+    }
     const id = this.nextId;
     this.nextId += 1;
     return new Promise((resolvePromise, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`DevTools command timed out: ${method}`));
-      }, 30_000);
+        reject(new Error(
+          `DevTools command timed out after ${timeoutMs}ms: ${method}`,
+        ));
+      }, timeoutMs);
       this.pending.set(id, { resolve: resolvePromise, reject, method, timer });
       try { this.socket.send(JSON.stringify({ id, method, params })); }
       catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }

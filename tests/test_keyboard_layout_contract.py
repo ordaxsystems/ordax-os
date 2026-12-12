@@ -111,8 +111,21 @@ class NativeKeyboardLayoutTests(unittest.TestCase):
         self.assertIn('KEYBOARD_LAYOUT_APPLY_PATH = "/__ordax/native/keyboard-layout/apply"', server)
         self.assertIn('queue_keyboard_session_restart(payload["layoutId"])', post_section)
         self.assertIn('with self.server.keyboard_layout_lock:', post_section)
-        self.assertNotIn("subprocess", server)
+        # The keyboard route and its helpers are never shell-driven. The
+        # host as a whole does spawn processes, but only from the two
+        # named owner/resume paths below -- never from keyboard handling,
+        # and never through os.system.
         self.assertNotIn("os.system", server)
+        self.assertNotIn("subprocess", get_section)
+        self.assertNotIn("subprocess", post_section)
+        helpers_start = server.index("def read_keyboard_layout_id")
+        snapshot_start = server.index("def keyboard_layout_snapshot")
+        helpers_end = server.index("\n\ndef ", snapshot_start)
+        keyboard_helpers = server[helpers_start:helpers_end]
+        self.assertNotIn("subprocess", keyboard_helpers)
+        self.assertEqual(server.count("subprocess.run("), 2)
+        self.assertIn("def run_owner_terminal(", server)
+        self.assertIn("def recover_after_resume(", server)
         # Scoped CORS is only for immutable signed JS module bytes; the
         # canonical browser-origin policy denies opaque callers to settings
         # and user data. This is also exercised via HTTP integration tests.
