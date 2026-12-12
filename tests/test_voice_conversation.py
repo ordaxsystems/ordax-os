@@ -78,7 +78,7 @@ class VoiceConversationTest(unittest.TestCase):
                   encoding="utf-8") as handle:
             host = handle.read()
         self.assertIn('VOICE_CONVERSATION_PATH = "/__ordax/native/voice-conversation"', host)
-        self.assertIn("voice_conversation(payload)", host)
+        self.assertIn("voice_conversation(payload, state_root=_owner_state_root(self.server))", host)
         with open(os.path.join(
                 ROOT, "system/surface/workspace/components/intelligence/aura-content.tsx"),
                 encoding="utf-8") as handle:
@@ -95,6 +95,64 @@ class VoiceConversationTest(unittest.TestCase):
         self.assertIn("/__ordax/native/voice-conversation", adapter)
         self.assertIn("speechSynthesis", ui)
         self.assertIn("web.aura.chat.voice.talk", ui)
+        self.assertIn("web.aura.chat.voice.aria", ui)
+        with open(os.path.join(
+                ROOT, "system/services/i18n/catalog/web-aura.mjs"),
+                encoding="utf-8") as handle:
+            self.assertIn('"web.aura.chat.voice.aria": "Falar com a Aura"',
+                          handle.read())
+
+
+class VoiceDiscoveryTest(unittest.TestCase):
+    def test_state_voice_dir_and_llama_default(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "ordax" / "voice"; d.mkdir(parents=True)
+            (d / "ggml-tiny.bin").write_bytes(b"m")
+            seen = {}
+            class Done: returncode = 0
+            def runner(argv, **kwargs):
+                seen["argv"] = argv
+                Path(argv[argv.index("-of") + 1] + ".txt").write_text("oi")
+                return Done()
+            old = {k: os.environ.pop(k, None)
+                   for k in ("ORDAX_WHISPER_BIN", "ORDAX_WHISPER_MODEL")}
+            try:
+                # Model dropped in the owner voice dir is found even with
+                # no env configured (the pre-fix pipeline never saw it).
+                import shutil as _sh
+                if _sh.which("whisper-cli") or True:
+                    (d / "whisper-cli").write_bytes(b"x")
+                    os.chmod(d / "whisper-cli", 0o755)
+                self.assertEqual(
+                    voice.transcribe(b"RIFFfake", runner=runner, state_root=tmp), "oi")
+                self.assertIn(str(d / "ggml-tiny.bin"), seen["argv"])
+            finally:
+                for k, v in old.items():
+                    if v is not None: os.environ[k] = v
+        # Llama default is the local-ai port, with bearer key when present.
+        seen = {}
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, limit):
+                return json.dumps({"choices": [{"message": {"content": "Oi."}}]}).encode()
+        def opener(request, timeout):
+            seen["url"] = request.full_url
+            seen["auth"] = request.get_header("Authorization")
+            return Response()
+        old = {k: os.environ.pop(k, None) for k in
+               ("ORDAX_LLAMA_URL", "ORDAX_LLAMA_API_KEY", "ORDAX_LOCAL_AI_AUTH_FILE")}
+        os.environ["ORDAX_LLAMA_API_KEY"] = "test-key"
+        try:
+            voice.ask_llama("oi", opener=opener)
+        finally:
+            os.environ.pop("ORDAX_LLAMA_API_KEY", None)
+            for k, v in old.items():
+                if v is not None: os.environ[k] = v
+        self.assertTrue(seen["url"].startswith("http://127.0.0.1:17865/"), seen["url"])
+        self.assertEqual(seen["auth"], "Bearer test-key")
 
 
 if __name__ == "__main__":

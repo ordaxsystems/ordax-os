@@ -51,6 +51,7 @@ class NotesPlatformAbsenceTests(unittest.TestCase):
         for forbidden in (
             "/__ordax/native/notes",
             "/var/lib/ordax/notes.json",
+            "NOTES_FILE",
             "read_notes_payload",
             "write_notes_payload",
         ):

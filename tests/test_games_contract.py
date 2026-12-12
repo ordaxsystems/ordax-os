@@ -23,14 +23,18 @@ class Games(unittest.TestCase):
                   "CONFIG_JOYSTICK_XPAD_FF=y CONFIG_HID_PLAYSTATION=m "
                   "CONFIG_HID_NINTENDO=m CONFIG_HID_STEAM=m CONFIG_HID_SONY=m "
                   "CONFIG_HID_MICROSOFT=m CONFIG_INPUT_UINPUT=m CONFIG_UHID=m "
-                  "CONFIG_FUSE_FS=y").split():
+                  "CONFIG_BT_HIDP=m CONFIG_FUSE_FS=y").split():
             self.assertIn(s + "\n", K, s)
     def test_userspace_vulkan_capture(self):
         for s in ("BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y "
                   "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_SWRAST=y "
                   "BR2_PACKAGE_VULKAN_LOADER=y "
                   "BR2_PACKAGE_SDL2=y BR2_PACKAGE_SDL2_OPENGLES=y "
-                  "BR2_PACKAGE_SDL2_WAYLAND=y "
+                  "BR2_PACKAGE_SDL2_WAYLAND=y BR2_PACKAGE_SDL2_X11=y "
+                  "BR2_PACKAGE_SDL2_KMSDRM=y BR2_PACKAGE_SDL2_OPENGL=y "
+                  "BR2_PACKAGE_SDL3=y BR2_PACKAGE_SDL3_OPENGLES=y "
+                  "BR2_PACKAGE_SDL3_WAYLAND=y BR2_PACKAGE_SDL3_X11=y "
+                  "BR2_PACKAGE_SDL3_KMSDRM=y BR2_PACKAGE_SDL3_OPENGL=y "
                   "BR2_PACKAGE_LIBEVDEV=y BR2_PACKAGE_GST1_PLUGINS_BAD=y "
                   "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WAYLAND=y "
                   "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VA=y "
@@ -61,9 +65,26 @@ class Games(unittest.TestCase):
             self.assertIn(mod, INIT)
         self.assertIn("steam-proton-gaming",
                       {i["id"] for i in M["not_claimed_for_mvp"]})
+    def test_runtime_payload_required(self):
+        # Symbols alone shipped no proof: without the ICD JSON the
+        # Vulkan loader finds no driver, and libSDL3 was absent.
+        src = json.loads((ROOT / "bootstrap/surface-runtime/source.json").read_text())
+        for p in ("usr/lib/libvulkan.so.1", "usr/lib/libvulkan_radeon.so",
+                  "usr/lib/libvulkan_lvp.so",
+                  "usr/share/vulkan/icd.d/radeon_icd.x86_64.json",
+                  "usr/share/vulkan/icd.d/lvp_icd.x86_64.json",
+                  "usr/lib/libSDL2-2.0.so.0", "usr/lib/libSDL3.so.0",
+                  "usr/lib/libevdev.so.2"):
+            self.assertIn(p, src["required_runtime_paths"], p)
+        build = (ROOT / "bootstrap/surface-runtime/build.py").read_text()
+        for s in ("BR2_PACKAGE_SDL2_X11=y", "BR2_PACKAGE_SDL2_KMSDRM=y",
+                  "BR2_PACKAGE_SDL3=y", "BR2_PACKAGE_SDL3_WAYLAND=y",
+                  "BR2_PACKAGE_SDL3_X11=y", "BR2_PACKAGE_SDL3_KMSDRM=y"):
+            self.assertIn(s, build, s)
     def test_doc_honest_path(self):
         for needle in ("glibc", "musl", "BR2_i386", "não são",
-                       "app local", "wf-recorder", "ANV", "lavapipe"):
+                       "app local", "wf-recorder", "ANV", "lavapipe",
+                       "hidp", "SDL3", "SDL_Vulkan_CreateSurface"):
             self.assertIn(needle, DOC)
 if __name__ == "__main__":
     unittest.main()

@@ -52,8 +52,8 @@ MAX_SYNC_FILES = 10000
 CONTAINER_RUNTIMES = ("podman", "docker", "nerdctl")
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _REMOTE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
-_HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,253}$")
-_USER_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
+_HOST_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,253}$|^[0-9A-Fa-f:]*:[0-9A-Fa-f:.]+$")
+_USER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
 _PORT_MAP_RE = re.compile(r"^\d{1,5}:\d{1,5}(/(tcp|udp))?$")
 _PUBKEY_RE = re.compile(
     r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|"
@@ -227,14 +227,25 @@ class OwnerDevtools:
         repo = self._resolve(payload.get("repo"), what="repo")
         if not repo.is_dir():
             _fail("git-repo-not-found", 404)
-        if not (repo / ".git").exists():
-            _fail("git-repo-not-a-repository")
-        return repo
+        # A subdirectory of a checkout is still that checkout; walk up
+        # only while staying inside an owner root.
+        roots = [root.resolve() for root in self.roots]
+        current = repo
+        while True:
+            if (current / ".git").exists():
+                return current
+            if current in roots or current.parent == current:
+                break
+            current = current.parent
+        _fail("git-repo-not-a-repository")
 
     def _git(self, payload, args, *, repo=None, timeout=None, env_extra=None):
         repo = repo or self._repo(payload)
         return self._run(
-            ["git", "-C", str(repo), *args],
+            # The checkout may be owned by another uid than the host
+            # process (root init vs owner state); trust exactly this
+            # already root-confined repo, never a global wildcard.
+            ["git", "-c", f"safe.directory={repo}", "-C", str(repo), *args],
             timeout=timeout or self._timeout(payload), env_extra=env_extra,
         )
 
@@ -253,30 +264,68 @@ class OwnerDevtools:
         return [p.strip() for p in paths]
 
     def git_status(self, payload):
-        result = self._git(payload, ["status", "--porcelain=v1", "--branch"])
+        # -z: paths are literal (spaces/unicode unquoted) and a rename
+        # is "R  new\0old" instead of the unstageable "old -> new".
+        result = self._git(payload, ["status", "--porcelain=v1", "--branch", "-z"])
         if not result["ok"]:
             return result
-        lines = result["stdout"].splitlines()
+        tokens = result["stdout"].split("\0")
         branch = None
-        if lines and lines[0].startswith("## "):
-            branch = lines[0][3:].split("...")[0].strip()
-            if branch.startswith("No commits yet on "):
-                branch = branch[len("No commits yet on "):]
-        entries = [
-            {"status": line[:2], "path": line[3:]}
-            for line in lines[1:] if len(line) > 3
-        ]
-        return {"branch": branch, "entries": entries, "clean": not entries}
+        detached = False
+        if tokens and tokens[0].startswith("## "):
+            header = tokens.pop(0)[3:].strip()
+            if header.startswith("No commits yet on "):
+                branch = header[len("No commits yet on "):]
+            elif header.startswith("HEAD"):
+                detached = True
+            else:
+                branch = header.split("...")[0].strip() or None
+        entries = []
+        index = 0
+        while index < len(tokens):
+            line = tokens[index]
+            index += 1
+            if len(line) < 4:
+                continue
+            entry = {"status": line[:2], "path": line[3:]}
+            if line[0] in "RC" or line[1] in "RC":
+                if index < len(tokens) and tokens[index]:
+                    entry["origPath"] = tokens[index]
+                    index += 1
+            entries.append(entry)
+        return {"branch": branch, "detached": detached,
+                "entries": entries, "clean": not entries}
 
     def git_diff(self, payload):
-        args = ["diff"]
-        if payload.get("staged") is True:
-            args.append("--cached")
-        path = payload.get("path")
-        if path is not None:
-            args += ["--", *self._rel_paths({"paths": [path]})]
-        result = self._git(payload, args)
-        return {"diff": result.pop("stdout"), **result} if result["ok"] else result
+        repo = self._repo(payload)
+        paths = payload.get("paths")
+        if paths is None and payload.get("path") is not None:
+            paths = [payload["path"]]
+        rel = self._rel_paths({"paths": paths}) if paths is not None else []
+        staged = payload.get("staged") is True
+        args = ["diff"] + (["--cached"] if staged else [])
+        if rel:
+            args += ["--", *rel]
+        result = self._git(payload, args, repo=repo)
+        if not result["ok"]:
+            return result
+        diff = result.pop("stdout")
+        if rel and not staged:
+            # Untracked files have no index diff; `git diff` alone
+            # shows empty and the UI would claim "no changes".
+            tracked = self._git(
+                payload, ["ls-files", "--", *rel], repo=repo)
+            known = set(tracked["stdout"].splitlines()) if tracked["ok"] else set()
+            for path in rel:
+                if path not in known and (repo / path).is_file():
+                    extra = self._run(
+                        ["git", "-c", f"safe.directory={repo}", "-C", str(repo),
+                         "diff", "--no-index", "--", "/dev/null", path],
+                        timeout=self._timeout(payload))
+                    # --no-index exits 1 exactly when it found a diff.
+                    if extra.get("exitCode") in (0, 1):
+                        diff += extra["stdout"]
+        return {"diff": diff, **result}
 
     def git_log(self, payload):
         limit = payload.get("limit", 20)
@@ -319,7 +368,7 @@ class OwnerDevtools:
 
     def _branch_name(self, payload) -> str:
         name = self._str(payload, "name", max_len=255)
-        if name.startswith("-") or ".." in name or name.endswith(("/", ".lock")):
+        if name.startswith(("-", "+")) or ".." in name or "@{" in name or name.endswith(("/", ".lock", ".")):
             _fail("git-branch-invalid")
         check = self._run(["git", "check-ref-format", "--branch", name], timeout=10)
         if check.get("available") is False:
@@ -376,6 +425,13 @@ class OwnerDevtools:
         url = self._str(payload, "url", max_len=2048)
         if url.startswith("-") or url.lower().startswith("ext::"):
             _fail("git-clone-url-invalid")
+        if "://" in url:
+            if url.split("://", 1)[0].lower() not in {"https", "http", "ssh", "git"}:
+                _fail("git-clone-url-invalid")
+        elif not re.match(r"^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:.+", url):
+            # Local clone only from inside the owner roots; a bare
+            # /etc/... path must not become a read primitive.
+            self._resolve(url, what="clone-source")
         dest = self._resolve(payload.get("dest"), what="dest")
         if dest.is_dir() and any(dest.iterdir()) or dest.is_file():
             _fail("git-clone-dest-exists", 409)
@@ -408,15 +464,20 @@ class OwnerDevtools:
             for child in children:
                 if len(entries) >= MAX_TREE_ENTRIES:
                     return
-                is_dir = child.is_dir() and not child.is_symlink()
+                is_link = child.is_symlink()
+                is_dir = child.is_dir() and not is_link
                 entry = {
                     "name": child.name, "path": str(child),
-                    "type": "directory" if is_dir else "file",
+                    # Symlink is named as one: a link to a directory is
+                    # not a directory the tree can walk, and a broken
+                    # link is not a readable file.
+                    "type": "symlink" if is_link else
+                            "directory" if is_dir else "file",
                     "depth": level,
                 }
                 if not is_dir:
                     try:
-                        entry["size"] = child.stat().st_size
+                        entry["size"] = child.lstat().st_size
                     except OSError:
                         entry["size"] = None
                 entries.append(entry)
@@ -433,31 +494,69 @@ class OwnerDevtools:
         path = self._resolve(payload.get("path"), what="path")
         if not path.is_file():
             _fail("editor-file-not-found", 404)
-        size = path.stat().st_size
-        if size > MAX_EDITOR_BYTES:
+        # Bounded read from the opened fd: stat-then-read_bytes let a
+        # file growing between the two blow past the editor limit, and
+        # binary detection only looked at the first 8 KiB, so a NUL
+        # later in the file was handed to the textarea and mangled on
+        # save. The sha256 revision lets a later write prove the file
+        # did not change under the editor.
+        with open(path, "rb") as handle:
+            size = os.fstat(handle.fileno()).st_size
+            if size > MAX_EDITOR_BYTES:
+                return {
+                    "ok": False, "reason": "editor-file-too-large",
+                    "path": str(path), "size": size,
+                    "limit": MAX_EDITOR_BYTES,
+                }
+            data = handle.read(MAX_EDITOR_BYTES + 1)
+        if len(data) > MAX_EDITOR_BYTES:
             return {
                 "ok": False, "reason": "editor-file-too-large",
-                "path": str(path), "size": size, "limit": MAX_EDITOR_BYTES,
+                "path": str(path), "size": len(data),
+                "limit": MAX_EDITOR_BYTES,
             }
-        data = path.read_bytes()
-        if b"\0" in data[:8192]:
-            return {"path": str(path), "size": size, "binary": True, "content": None}
+        revision = hashlib.sha256(data).hexdigest()
+        if b"\0" in data:
+            return {"path": str(path), "size": len(data), "binary": True,
+                    "content": None, "revision": revision}
         try:
             content = data.decode("utf-8")
         except UnicodeDecodeError:
-            return {"path": str(path), "size": size, "binary": True, "content": None}
-        return {"path": str(path), "size": size, "binary": False, "content": content}
+            return {"path": str(path), "size": len(data), "binary": True,
+                    "content": None, "revision": revision}
+        return {"path": str(path), "size": len(data), "binary": False,
+                "content": content, "revision": revision}
 
     @staticmethod
-    def _atomic_write(path: Path, data: bytes, mode=None):
+    def _atomic_write(path: Path, data: bytes, mode=None, exclusive=False):
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".ordax-editor-")
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(data)
-            if mode is not None:
-                os.chmod(tmp, mode)
-            os.replace(tmp, path)
+                handle.flush()
+                # USB stick: rename without fsync can resurrect an
+                # empty file after power loss despite "saved".
+                os.fsync(handle.fileno())
+            # mkstemp is 0600; a brand-new editor file gets the normal
+            # 0644 instead of silently private, existing files keep
+            # their mode.
+            os.chmod(tmp, mode if mode is not None else 0o644)
+            if exclusive:
+                # link+unlink fails if the destination appeared after
+                # the exists check; os.replace would overwrite it.
+                try:
+                    os.link(tmp, path)
+                except FileExistsError:
+                    _fail("editor-path-exists", 409)
+                os.unlink(tmp)
+            else:
+                os.replace(tmp, path)
+            dir_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
         except BaseException:
             try:
                 os.unlink(tmp)
@@ -479,9 +578,24 @@ class OwnerDevtools:
         if path.is_dir():
             _fail("editor-path-is-a-directory")
         data = self._editor_content(payload)
+        expected = payload.get("expectedRevision")
+        if expected is not None:
+            if not isinstance(expected, str) or not re.fullmatch(
+                    r"[0-9a-f]{64}", expected):
+                _fail("editor-revision-invalid")
+            current = None
+            if path.is_file():
+                with open(path, "rb") as handle:
+                    current = hashlib.sha256(
+                        handle.read(MAX_EDITOR_BYTES + 1)).hexdigest()
+            if current != expected:
+                # The file changed (or vanished) since it was opened:
+                # overwriting would silently destroy that change.
+                _fail("editor-file-changed", 409)
         mode = path.stat().st_mode & 0o777 if path.exists() else None
         self._atomic_write(path, data, mode)
-        return {"path": str(path), "size": len(data)}
+        return {"path": str(path), "size": len(data),
+                "revision": hashlib.sha256(data).hexdigest()}
 
     def editor_create(self, payload):
         path = self._resolve(payload.get("path"), what="path")
@@ -494,8 +608,9 @@ class OwnerDevtools:
         if kind != "file":
             _fail("editor-kind-invalid")
         data = self._editor_content(payload)
-        self._atomic_write(path, data)
-        return {"path": str(path), "type": "file", "size": len(data)}
+        self._atomic_write(path, data, exclusive=True)
+        return {"path": str(path), "type": "file", "size": len(data),
+                "revision": hashlib.sha256(data).hexdigest()}
 
     def editor_rename(self, payload):
         source = self._resolve(payload.get("from"), what="from")
@@ -505,7 +620,16 @@ class OwnerDevtools:
         if dest.exists() or dest.is_symlink():
             _fail("editor-path-exists", 409)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(source, dest)
+        if source.is_file() and not source.is_symlink():
+            # Same no-overwrite guarantee as create: a destination
+            # appearing after the exists check is never clobbered.
+            try:
+                os.link(source, dest)
+            except FileExistsError:
+                _fail("editor-path-exists", 409)
+            source.unlink()
+        else:
+            os.replace(source, dest)
         return {"from": str(source), "to": str(dest)}
 
     def editor_delete(self, payload):
@@ -550,10 +674,18 @@ class OwnerDevtools:
         if not name:
             return self._containers_unavailable()
         version = self._run([name, "--version"], timeout=10)
+        # --version succeeds with the daemon dead (docker); only an
+        # info round-trip proves the engine answers.
+        info = self._run([name, "info"], timeout=15)
         return {
+            "ok": info["ok"],
             "available": True, "runtime": name, "path": exe,
             "version": version["stdout"].strip() or None,
-            "daemonOk": version["ok"],
+            "daemonOk": info["ok"],
+            **({} if info["ok"] else {
+                "reason": "containers-daemon-unavailable",
+                "detail": (info["stderr"].strip() or info.get("reason") or "")[:300],
+            }),
         }
 
     @staticmethod
@@ -605,7 +737,10 @@ class OwnerDevtools:
             if not isinstance(name, str) or not _NAME_RE.fullmatch(name):
                 _fail("containers-name-invalid")
             args += ["--name", name]
-        for port in payload.get("ports") or []:
+        ports = payload.get("ports") or []
+        if not isinstance(ports, list) or len(ports) > 64:
+            _fail("containers-port-invalid")
+        for port in ports:
             if not isinstance(port, str) or not _PORT_MAP_RE.fullmatch(port):
                 _fail("containers-port-invalid")
             args += ["-p", port]
@@ -613,21 +748,32 @@ class OwnerDevtools:
         if not isinstance(env, dict) or len(env) > 64:
             _fail("containers-env-invalid")
         for key, value in env.items():
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(key)):
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(key)) \
+                    or not isinstance(value, str) or "\0" in value:
                 _fail("containers-env-invalid")
             args += ["-e", f"{key}={value}"]
-        for volume in payload.get("volumes") or []:
+        volumes = payload.get("volumes") or []
+        if not isinstance(volumes, list) or len(volumes) > 64:
+            _fail("containers-volume-invalid")
+        for volume in volumes:
             if not isinstance(volume, str) or ":" not in volume:
                 _fail("containers-volume-invalid")
-            source, _, target = volume.partition(":")
-            self._resolve(source, what="volume")
-            if not target.startswith("/"):
+            source, _, rest = volume.partition(":")
+            target, _, options = rest.partition(":")
+            resolved = self._resolve(source, what="volume")
+            if not target.startswith("/") or ".." in Path(target).parts:
                 _fail("containers-volume-invalid")
-            args += ["-v", volume]
+            if options and not re.fullmatch(
+                    r"(ro|rw|z|Z|shared|slave|private|rshared|rslave|rprivate)"
+                    r"(,(ro|rw|z|Z|shared|slave|private|rshared|rslave|rprivate))*",
+                    options):
+                _fail("containers-volume-invalid")
+            # Pass the resolved source, not a symlink spelling of it.
+            args += ["-v", f"{resolved}:{target}" + (f":{options}" if options else "")]
         args.append(image)
         command = payload.get("command") or []
-        if not isinstance(command, list) or not all(
-            isinstance(c, str) for c in command
+        if not isinstance(command, list) or len(command) > 256 or not all(
+            isinstance(c, str) and "\0" not in c for c in command
         ):
             _fail("containers-command-invalid")
         args += command
@@ -683,13 +829,42 @@ class OwnerDevtools:
         }
 
     @staticmethod
-    def _pid_alive(pidfile: Path):
+    def _pid_alive(pidfile: Path, markers=()):
+        """PID only if alive AND still the process the pidfile named.
+
+        PIDs are reused: a stale pidfile pointing at an unrelated
+        process must never report "running" nor be signalled by
+        vm.stop/ssh.server.stop. Identity is the /proc cmdline
+        containing every marker; no /proc (non-Linux dev) falls back
+        to liveness only.
+        """
         try:
             pid = int(pidfile.read_text().strip())
+            if pid <= 1:
+                return None
             os.kill(pid, 0)
-            return pid
         except (OSError, ValueError):
             return None
+        if markers:
+            try:
+                cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+            except OSError:
+                return pid if not Path("/proc").is_dir() else None
+            argv = [part.decode("utf-8", "replace")
+                    for part in cmdline.split(b"\0") if part]
+            joined = "\0".join(argv)
+            if not all(marker in joined for marker in markers):
+                return None
+        return pid
+
+    def _vm_pid(self, name: str):
+        return self._pid_alive(
+            self.vm_root / f"{name}.pid", markers=("qemu-system-", name))
+
+    def _ssh_pid(self):
+        return self._pid_alive(
+            self._ssh_pidfile,
+            markers=(str(self.ssh_dir),))
 
     def vm_status(self, payload):
         qemu = self._qemu_binaries()
@@ -712,9 +887,7 @@ class OwnerDevtools:
                 if entry.is_file() and entry.suffix in {
                     ".qcow2", ".img", ".vmdk", ".raw", ".iso",
                 }:
-                    pid = self._pid_alive(
-                        self.vm_root / f"{entry.stem}.pid"
-                    )
+                    pid = self._vm_pid(entry.stem)
                     images.append({
                         "name": entry.stem, "image": str(entry),
                         "size": entry.stat().st_size,
@@ -748,9 +921,15 @@ class OwnerDevtools:
         if not qemu:
             return self._vm_unavailable()
         arch = payload.get("arch", "x86_64")
+        if not isinstance(arch, str) or not re.fullmatch(r"[A-Za-z0-9_]+", arch):
+            _fail("vm-arch-invalid")
         chosen = next(
-            (q for q in qemu if q["name"] == f"qemu-system-{arch}"), qemu[0]
+            (q for q in qemu if q["name"] == f"qemu-system-{arch}"), None
         )
+        if chosen is None:
+            return {"ok": False, "available": False, "reason": "vm-arch-unavailable",
+                    "detail": f"qemu-system-{arch} não encontrado no PATH",
+                    "qemu": qemu, "kvm": self._kvm_probe()}
         image_value = payload.get("image") or str(self.vm_root / f"{name}.qcow2")
         image = self._resolve(image_value, what="image")
         if not image.is_file():
@@ -767,21 +946,22 @@ class OwnerDevtools:
             _fail("vm-display-invalid")
         self.vm_root.mkdir(parents=True, exist_ok=True)
         pidfile = self.vm_root / f"{name}.pid"
-        if self._pid_alive(pidfile):
+        if self._vm_pid(name):
             return {"ok": False, "reason": "vm-already-running", "name": name}
-        fmt = "qcow2" if image.suffix == ".qcow2" else "raw"
+        fmt = {".qcow2": "qcow2", ".vmdk": "vmdk"}.get(image.suffix, "raw")
         kvm = self._kvm_probe()
         accel = "kvm" if kvm["accessible"] else "tcg"
         args = [
             chosen["path"], "-name", name, "-m", str(memory),
             "-smp", str(cpus), "-accel", accel,
-            "-drive", f"file={image},format={fmt},if=virtio",
+            *(["-cdrom", str(image), "-boot", "d"] if image.suffix == ".iso"
+              else ["-drive", f"file={image},format={fmt},if=virtio"]),
             "-display", display, "-daemonize", "-pidfile", str(pidfile),
         ]
         result = self._run(args, timeout=60)
         return {
             **result, "name": name, "image": str(image), "accel": accel,
-            "kvm": kvm, "pid": self._pid_alive(pidfile),
+            "kvm": kvm, "pid": self._vm_pid(name),
         }
 
     def vm_stop(self, payload):
@@ -791,8 +971,7 @@ class OwnerDevtools:
                 return self._vm_unavailable()
             verb = "destroy" if payload.get("force") is True else "shutdown"
             return {"via": "virsh", **self._run(["virsh", verb, name], timeout=60)}
-        pidfile = self.vm_root / f"{name}.pid"
-        pid = self._pid_alive(pidfile)
+        pid = self._vm_pid(name)
         if pid is None:
             return {"ok": False, "reason": "vm-not-running", "name": name}
         try:
@@ -832,6 +1011,18 @@ class OwnerDevtools:
         return keys
 
     @staticmethod
+    def _pubkey_blob_valid(key_type: str, blob: str) -> bool:
+        """Blob must decode and embed the declared algorithm name."""
+        try:
+            raw = base64.b64decode(blob, validate=True)
+        except (ValueError, TypeError):
+            return False
+        if len(raw) < 4:
+            return False
+        length = int.from_bytes(raw[:4], "big")
+        return raw[4:4 + length] == key_type.encode() and len(raw) > 4 + length
+
+    @staticmethod
     def _fingerprint(blob: str) -> str:
         try:
             digest = hashlib.sha256(base64.b64decode(blob)).digest()
@@ -843,6 +1034,8 @@ class OwnerDevtools:
         keys = []
         if self.ssh_dir.is_dir():
             for entry in sorted(self.ssh_dir.glob("*.pub")):
+                if entry.stem == "hostkey":
+                    continue  # server identity, not a user key
                 match = _PUBKEY_RE.match(
                     entry.read_text("utf-8", "replace").strip()
                 )
@@ -857,7 +1050,7 @@ class OwnerDevtools:
 
     def ssh_status(self, payload):
         server_name, server_path = self._ssh_server_binary()
-        pid = self._pid_alive(self._ssh_pidfile)
+        pid = self._ssh_pid()
         return {
             "available": bool(self._which("ssh") or server_name),
             "client": {"ssh": bool(self._which("ssh")),
@@ -884,7 +1077,10 @@ class OwnerDevtools:
                 "detail": "ssh-keygen não encontrado no PATH",
             }
         name = self._str(payload, "name", max_len=128)
-        if not _NAME_RE.fullmatch(name):
+        if not _NAME_RE.fullmatch(name) or name in {
+            "hostkey", "authorized_keys", "known_hosts", "server",
+            "sshd_config", "sshd.log", "server.log", "server.pid",
+        } or name.endswith(".pub"):
             _fail("ssh-key-name-invalid")
         key_type = payload.get("type", "ed25519")
         if key_type not in {"ed25519", "rsa", "ecdsa"}:
@@ -940,8 +1136,13 @@ class OwnerDevtools:
         if identity is not None:
             if not isinstance(identity, str) or not _NAME_RE.fullmatch(identity):
                 _fail("ssh-identity-invalid")
+            if not (self.ssh_dir / identity).is_file():
+                return {"ok": False, "available": True,
+                        "reason": "ssh-identity-not-found",
+                        "detail": f"chave {identity} não existe em {self.ssh_dir}"}
             args += ["-i", str(self.ssh_dir / identity), "-o", "IdentitiesOnly=yes"]
         self.ssh_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.ssh_dir, 0o700)
         args += [target, "true"]
         return self._run(args, timeout=self._timeout(payload, 15))
 
@@ -999,8 +1200,9 @@ class OwnerDevtools:
         if server_name == "dropbear":
             # -s disables password logins; HOME points at the owner home
             # so dropbear reads our authorized_keys.
+            listen = f"[{bind}]:{port}" if ":" in bind else f"{bind}:{port}"
             args = [server_path, "-F", "-s", "-r", str(hostkey),
-                    "-p", f"{bind}:{port}", "-P", str(self._ssh_pidfile)]
+                    "-p", listen, "-P", str(self._ssh_pidfile)]
         else:
             config = self.ssh_dir / "sshd_config"
             config.write_text("\n".join([
@@ -1021,7 +1223,11 @@ class OwnerDevtools:
         log = open(self.ssh_dir / "server.log", "ab")
         try:
             proc = subprocess.Popen(
-                args, stdout=log, stderr=log, env=self._env(),
+                args, stdout=log, stderr=log,
+                # HOME must be the owner home even when the host
+                # process inherited another: dropbear finds
+                # authorized_keys under $HOME/.ssh.
+                env=self._env({"HOME": str(self.home_dir)}),
                 start_new_session=True,
             )
         except OSError as exc:
@@ -1048,7 +1254,7 @@ class OwnerDevtools:
                 "bind": bind, "port": port, "passwordAuth": "off"}
 
     def ssh_server_stop(self, payload):
-        pid = self._pid_alive(self._ssh_pidfile)
+        pid = self._ssh_pid()
         if pid is None:
             return {"ok": False, "reason": "ssh-server-not-running",
                     "passwordAuth": "off"}
@@ -1074,7 +1280,7 @@ class OwnerDevtools:
     def ssh_authorized_add(self, payload):
         line = self._str(payload, "publicKey", max_len=8192)
         match = _PUBKEY_RE.match(line)
-        if not match:
+        if not match or not self._pubkey_blob_valid(match.group(1), match.group(2)):
             _fail("ssh-public-key-invalid")
         keys = self._read_authorized_keys()
         if any(k["blob"] == match.group(2) for k in keys):

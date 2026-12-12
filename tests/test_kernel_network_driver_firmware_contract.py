@@ -23,7 +23,7 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
     def test_ethernet_first_acquisition_drivers_are_builtin(self):
         # Built in (=y), not modules: DHCP must work before module
         # selection/coldplug, and neither driver requires firmware.
-        for selector in ("CONFIG_R8169=y", "CONFIG_USB_RTL8152=y"):
+        for selector in ("CONFIG_R8169=y", "CONFIG_USB_RTL8152=y", "CONFIG_IGB=y", "CONFIG_IGC=y", "CONFIG_IXGBE=y", "CONFIG_ALX=y", "CONFIG_SKY2=y", "CONFIG_FORCEDETH=y", "CONFIG_TIGON3=y", "CONFIG_AQTION=y", "CONFIG_USB_NET_AX88179_178A=y", "CONFIG_USB_NET_SMSC95XX=y", "CONFIG_USB_LAN78XX=y", "CONFIG_USB_NET_CDC_MBIM=y"):
             self.assertIn(selector + "\n", KERNEL, selector)
         self.assertIn("need no mandatory firmware", FIRMWARE)
 
@@ -45,6 +45,16 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
             "CONFIG_RTW89_8852AE=m": "rtw89/rtw*.bin",
             "CONFIG_RTW89_8852BE=m": "rtw89/rtw*.bin",
             "CONFIG_RTW89_8852CE=m": "rtw89/rtw*.bin",
+            "CONFIG_MT76x2E=m": "MEDIATEK_MT76X2E",
+            "CONFIG_ATH9K=m": "ATH9K needs no firmware",
+            "CONFIG_ATH11K_PCI=m": "ath11k WCN6855",
+            "CONFIG_RTL8192CE=m": "rtlwifi/rtl8192c",
+            "CONFIG_RTL8188EE=m": "rtl8188e",
+            "CONFIG_RTL8723BE=m": "rtl8723b",
+            "CONFIG_RTL8821AE=m": "rtl8821ae",
+            "CONFIG_RTW88_8822BE=m": "rtw88/rtw*_fw.bin",
+            "CONFIG_RTW88_8822CU=m": "rtw88/rtw*_fw.bin",
+            "CONFIG_RTW88_8723DE=m": "rtw88/rtw*_fw.bin",
         }
         for selector, firmware_evidence in pairing.items():
             self.assertIn(selector + "\n", KERNEL, selector)
@@ -68,6 +78,7 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
             "BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_10K_QCA9377=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_10K_QCA998X=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_11K_WCN6855=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XX=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XXX=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM4366B1=y",
@@ -79,6 +90,7 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
             "BR2_PACKAGE_LINUX_FIRMWARE_RTL_88XX_BT=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_AMDGPU=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_RADEON=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_I915=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_INTEL_SST_DSP=y",
         }
         selections = {

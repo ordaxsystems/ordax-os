@@ -26,6 +26,29 @@ class OwnerMediaShareTest(unittest.TestCase):
             self.assertTrue(inv["microphoneAvailable"])
             self.assertEqual(len(inv["speakers"]), 1)
 
+    def test_inventory_dedupes_metadata_node_and_pcm(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dev = Path(tmp) / "dev"; sysv = Path(tmp) / "sys"
+            dev.mkdir(); (dev / "snd").mkdir()
+            for name in ("video0", "video1", "video2"):
+                (dev / name).touch()
+            (dev / "pcmC0D0c").touch()  # stray root copy must not duplicate
+            (dev / "snd/pcmC0D0c").touch(); (dev / "snd/pcmC0D0p").touch()
+            physical = Path(tmp) / "usb-cam"; physical.mkdir()
+            other = Path(tmp) / "usb-cam2"; other.mkdir()
+            for node, index, device in (("video0", "0", physical),
+                                        ("video1", "1", physical),
+                                        ("video2", "0", other)):
+                (sysv / node).mkdir(parents=True)
+                (sysv / node / "name").write_text("USB Camera")
+                (sysv / node / "index").write_text(index)
+                (sysv / node / "device").symlink_to(device)
+            inv = media_inventory(dev, sysv)
+            self.assertEqual([c["id"] for c in inv["cameras"]], ["video0", "video2"])
+            self.assertEqual(inv["cameras"][0]["name"], "USB Camera")
+            self.assertEqual(len(inv["microphones"]), 1)
+            self.assertTrue(inv["microphones"][0]["path"].endswith("snd/pcmC0D0c"))
+
     def test_screenshot_honest_unavailable_and_capture(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(OwnerMediaError):
@@ -71,6 +94,35 @@ class OwnerMediaShareTest(unittest.TestCase):
         self.assertTrue(out["apps"][0]["updateAvailable"])
         self.assertEqual(out["apps"][1]["state"], "no-remote-source")
         self.assertEqual(out["updatesAvailable"], 1)
+
+    def test_app_updates_head_etag_avoids_download_and_dedupes(self):
+        calls = []
+        class Head:
+            status = 200
+            headers = {"ETag": '"v1"', "Content-Length": "999"}
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def read(self, _n=-1): raise AssertionError("body downloaded")
+        def opener(req):
+            calls.append(req.get_method())
+            return Head()
+        app = {"appId": "a", "source": "https://x/a.zip",
+               "archiveSha256": "0" * 64, "archiveBytes": 10,
+               "archiveEtag": '"v1"'}
+        out = check_app_updates([app, dict(app, appId="b")], opener=opener)
+        self.assertEqual(calls, ["HEAD"])  # shared source checked once
+        self.assertEqual([a["state"] for a in out["apps"]],
+                         ["up-to-date", "up-to-date"])
+
+    def test_app_updates_signed_source_failure_is_named(self):
+        import urllib.error
+        def opener(req):
+            raise urllib.error.HTTPError(req.full_url, 403, "no", {}, None)
+        app = {"appId": "a", "source": "https://x/a.zip",
+               "archiveSha256": "0" * 64, "sourceHadQuery": True}
+        out = check_app_updates([app], opener=opener)
+        self.assertEqual(out["apps"][0]["state"],
+                         "source-signed-url-not-reusable")
 
 
 if __name__ == "__main__":

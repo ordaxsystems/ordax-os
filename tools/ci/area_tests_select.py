@@ -216,8 +216,15 @@ def matrix_entry(area, env):
     else:
         group = f"area-tests-{area['area']}-{env.get('RUN_ID', 'local')}"
         cancel = False
+    runs = "\n".join(step.get("run", "") for step in area["steps"])
     entry = {
         "area": area["area"],
+        # Dependency-download caches are derived from the verbatim steps so
+        # an area that gains/loses an install command cannot drift from the
+        # cache steps in area-tests.yml.
+        "npm_cache": bool(re.search(r"\bnpm (?:--prefix \S+ )?(?:ci|run ci)\b", runs)),
+        "bun_cache": bool(re.search(r"\bbun install\b", runs)),
+        "pip_cache": bool(re.search(r"\bpip install\b", runs)),
         "name": area["name"],
         "timeout": area.get("timeout") or 360,
         "python": area.get("python") or "",

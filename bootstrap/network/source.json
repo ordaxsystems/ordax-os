@@ -17,9 +17,9 @@
   },
   "runtime": {
     "bring_up": "bootstrap/network/bring-up",
-    "bring_up_sha256": "235adc847aa8470dfbf0a4e7458d1a64c1c67d902ac1a2d9899db1df71ae1025",
+    "bring_up_sha256": "a4567d1dac786e20f5d75a8dfd5fe5e246e9db61f36e088d04720ee14566cc90",
     "dhcp_script": "bootstrap/network/udhcpc.script",
-    "dhcp_script_sha256": "acb3a691b7237bd7687a4e861133b2fca34037440d79caf33b346229152aad29",
+    "dhcp_script_sha256": "6bd411ab90c086aacf19bdb31c63cdb4ef370b830909734c30e1406fcf3491e4",
     "target_netbox": "/ordax/bootstrap/network/bin/netbox",
     "network_success_condition": "ipv4-address-present",
     "https_verified_by_release_agent": true

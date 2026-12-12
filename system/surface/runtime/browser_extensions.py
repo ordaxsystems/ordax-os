@@ -94,6 +94,19 @@ def match_pattern_to_globs(pattern: object) -> list[str] | None:
         return None
     if host != "*" and not re.fullmatch(r"(\*\.)?[A-Za-z0-9.-]+(:[0-9]{1,5})?", host):
         return None
+    if ":" in host:
+        host_name, _, port_text = host.rpartition(":")
+        if not 1 <= int(port_text) <= 65535:
+            return None
+    else:
+        host_name = host
+    # Empty labels (``a..b``, trailing dot) can never match a real host;
+    # reporting the pattern beats registering a glob that silently
+    # matches nothing while the record claims the script is active.
+    bare = host_name[2:] if host_name.startswith("*.") else host_name
+    if bare != "*" and (not bare or ".." in bare or bare.startswith(".")
+                        or bare.endswith(".")):
+        return None
     if "*" in path and not path.endswith("/*") and path != "/*":
         # WebKit globs treat * anywhere; a mid-path * is still a glob the
         # owner/extension wrote, keep it -- it cannot widen past the host.
@@ -148,6 +161,82 @@ def _string_list(value: object, limit: int = 200) -> list[str]:
     if not isinstance(value, list):
         return []
     return [item[:500] for item in value if isinstance(item, str)][:limit]
+
+
+def _exclude_glob_to_globs(pattern: str) -> list[str] | None:
+    """Chrome ``exclude_globs`` entry -> WebKit blocklist globs, or None.
+
+    Only http/https (or ``*://``) globs can overlap the http/https
+    allowlist this registry ever emits; anything else is reported by the
+    caller instead of being dropped, because a dropped exclusion would
+    inject the script on pages the extension explicitly excluded.
+    """
+    if pattern == "*":
+        return ["http://*/*", "https://*/*"]
+    if pattern.startswith("*://"):
+        rest = pattern[4:]
+        return [f"http://{rest}", f"https://{rest}"]
+    if pattern.startswith(("http://", "https://")):
+        return [pattern]
+    return None
+
+
+def _entry_scope(entry: dict) -> tuple[list[str], list[str], list[str]]:
+    """(allowlist, blocklist, warnings) for one content_scripts entry.
+
+    Single interpretation shared by install-time accounting and by
+    injection, so the recorded load status can never claim a scope the
+    injector does not actually apply.  An empty allowlist means "do not
+    inject this entry": either no match pattern converted, or an
+    exclusion/include restriction exists that a WebKit allowlist +
+    blocklist pair cannot express without widening past the manifest.
+    """
+    warnings: list[str] = []
+    allowlist: list[str] = []
+    for pattern in _string_list(entry.get("matches")):
+        converted = match_pattern_to_globs(pattern)
+        if converted is None:
+            warnings.append("unsupported-match-pattern")
+        else:
+            allowlist.extend(converted)
+    blocklist: list[str] = []
+    for pattern in _string_list(entry.get("exclude_matches")):
+        converted = match_pattern_to_globs(pattern)
+        if converted is None:
+            # file:/ftp: exclusions cannot overlap an http/https
+            # allowlist; any other unconvertible exclusion might, and
+            # dropping it would widen injection past the manifest.
+            if not pattern.startswith(("file:", "ftp:")):
+                warnings.append("unsupported-exclude-pattern")
+                return [], [], warnings
+        else:
+            blocklist.extend(converted)
+    for pattern in _string_list(entry.get("exclude_globs")):
+        converted = _exclude_glob_to_globs(pattern)
+        if converted is None:
+            warnings.append("unsupported-exclude-pattern")
+            return [], [], warnings
+        blocklist.extend(converted)
+    include_globs = _string_list(entry.get("include_globs"))
+    if include_globs and include_globs != ["*"]:
+        # matches AND include_globs is an intersection a glob allowlist
+        # cannot express; injecting on matches alone would widen scope.
+        warnings.append("unsupported-include-globs")
+        return [], [], warnings
+    return allowlist, blocklist, warnings
+
+
+def _loadable_script(path: str) -> bool:
+    """True when injection_specs would really load this file."""
+    try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_SCRIPT_BYTES:
+            return False
+        with open(path, encoding="utf-8") as handle:
+            handle.read()
+    except (OSError, UnicodeError):
+        return False
+    return True
 
 
 class BrowserExtensionRegistry:
@@ -246,18 +335,14 @@ class BrowserExtensionRegistry:
         content_scripts = manifest.get("content_scripts")
         warnings: list[str] = []
         injectable = 0
-        unsupported_matches: list[str] = []
         if isinstance(content_scripts, list):
             for entry in content_scripts:
                 if not isinstance(entry, dict):
                     continue
-                globs: list[str] = []
-                for pattern in _string_list(entry.get("matches")):
-                    converted = match_pattern_to_globs(pattern)
-                    if converted is None:
-                        unsupported_matches.append(pattern)
-                    else:
-                        globs.extend(converted)
+                globs, _blocklist, entry_warnings = _entry_scope(entry)
+                for warning in entry_warnings:
+                    if warning not in warnings:
+                        warnings.append(warning)
                 files = _string_list(entry.get("js")) + _string_list(entry.get("css"))
                 for relative in files:
                     safe = _safe_relative(relative)
@@ -265,10 +350,16 @@ class BrowserExtensionRegistry:
                         os.path.join(staged_root, *safe.parts)
                     ):
                         raise ExtensionError("content-script-missing")
-                if globs and files:
-                    injectable += len(files)
-        if unsupported_matches:
-            warnings.append("unsupported-match-pattern")
+                    if not globs:
+                        continue
+                    # Count only what injection would really load: an
+                    # oversized or non-UTF-8 script used to be counted
+                    # here, then skipped by injection_specs, while the
+                    # record still claimed content-scripts-active.
+                    if _loadable_script(os.path.join(staged_root, *safe.parts)):
+                        injectable += 1
+                    elif "content-script-unloadable" not in warnings:
+                        warnings.append("content-script-unloadable")
         has_background = bool(
             manifest.get("background")
             or (isinstance(manifest.get("background"), dict))
@@ -486,11 +577,7 @@ class BrowserExtensionRegistry:
             for entry in entries:
                 if not isinstance(entry, dict):
                     continue
-                globs: list[str] = []
-                for pattern in _string_list(entry.get("matches")):
-                    converted = match_pattern_to_globs(pattern)
-                    if converted:
-                        globs.extend(converted)
+                globs, blocklist, _warnings = _entry_scope(entry)
                 if not globs:
                     continue
                 run_at = _RUN_AT.get(entry.get("run_at"), "end")
@@ -513,6 +600,7 @@ class BrowserExtensionRegistry:
                             "kind": kind,
                             "source": source,
                             "allowlist": globs,
+                            "blocklist": blocklist,
                             "runAt": run_at,
                         })
         return specs

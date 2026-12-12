@@ -18,7 +18,12 @@ This module is the single capability probe + executor for both:
   major:minor, or ``resume=`` on the kernel command line; ``noresume``
   wins). Hibernate is available only when *all* of ``disk`` state, a real
   disk mode (``platform``/``shutdown``/``suspend``, never the ``test_*``
-  or ``reboot`` modes), usable swap and a resume target are present.
+  or ``reboot`` modes), usable swap and a resume target are present,
+  the swap lives on the resume device (when that identity is knowable)
+  and its *free* space can hold the hibernation image
+  (``/sys/power/image_size``, else the kernel's 2/5-of-RAM target).
+  A 1 GiB swapfile on a 16 GiB machine, or swap already full of paged
+  memory, must not be advertised as hibernate-capable.
 - ``request_suspend()`` / ``request_hibernate()`` re-probe at call time
   (no cached capability) and raise a *named* error before writing
   anything when unavailable -- ``hibernate-swap-resume-absent`` when the
@@ -45,8 +50,11 @@ SCHEMA = "ordax.owner-power/1"
 POWER_STATE_PATH = "/sys/power/state"
 POWER_DISK_PATH = "/sys/power/disk"
 POWER_RESUME_PATH = "/sys/power/resume"
+POWER_MEM_SLEEP_PATH = "/sys/power/mem_sleep"
 PROC_SWAPS_PATH = "/proc/swaps"
 PROC_CMDLINE_PATH = "/proc/cmdline"
+POWER_IMAGE_SIZE_PATH = "/sys/power/image_size"
+PROC_MEMINFO_PATH = "/proc/meminfo"
 
 # Best first, matching the host's existing suspend preference.
 SUSPEND_TOKENS = ("mem", "freeze")
@@ -90,6 +98,20 @@ class HibernateSwapResumeAbsentError(HibernateUnsupportedError):
         )
 
 
+class HibernateSwapTooSmallError(HibernateUnsupportedError):
+    """Free swap cannot hold the hibernation image."""
+
+    reason = "hibernate-swap-too-small"
+
+    def __init__(self, free_bytes: int, required_bytes: int) -> None:
+        self.free_bytes = free_bytes
+        self.required_bytes = required_bytes
+        super().__init__(
+            f"hibernate-swap-too-small: {free_bytes} free swap bytes "
+            f"cannot hold a {required_bytes} byte hibernation image"
+        )
+
+
 def _read(path: str | Path, limit: int = 4096) -> str:
     try:
         with open(path, encoding="ascii", errors="ignore") as handle:
@@ -114,6 +136,25 @@ def _disk_modes(disk_path: str | Path) -> tuple[list[str], str | None]:
     return modes, selected
 
 
+def _mem_sleep(mem_sleep_path: str | Path) -> dict[str, Any]:
+    """Suspend-to-RAM flavour from /sys/power/mem_sleep.
+
+    "deep" (S3) sips power; "s2idle" (freeze) can drain a notebook
+    battery overnight. Many modern laptops default to s2idle even when
+    deep exists, so the probe names both and request_suspend prefers
+    deep when the kernel offers it.
+    """
+    modes: list[str] = []
+    selected: str | None = None
+    for token in _read(mem_sleep_path, 256).split():
+        if token.startswith("[") and token.endswith("]") and len(token) > 2:
+            token = token[1:-1]
+            selected = token
+        modes.append(token)
+    return {"modes": modes, "selected": selected,
+            "deepAvailable": "deep" in modes}
+
+
 def _swap_areas(swaps_path: str | Path) -> list[dict[str, Any]]:
     """Active swap areas from /proc/swaps (sizes are KiB there)."""
     areas: list[dict[str, Any]] = []
@@ -133,12 +174,24 @@ def _swap_areas(swaps_path: str | Path) -> list[dict[str, Any]]:
         usable = kind in ("partition", "file") and not os.path.basename(
             filename
         ).startswith("zram")
+        # Device identity, when stat can prove it: a swap *file* lives
+        # on its containing filesystem's device, a swap *partition* is
+        # the device itself. Unknown stays None and never mismatches.
+        device_majmin = None
+        try:
+            info = os.stat(filename)
+            dev = info.st_rdev if kind == "partition" else info.st_dev
+            if dev:
+                device_majmin = f"{os.major(dev)}:{os.minor(dev)}"
+        except OSError:
+            pass
         areas.append({
             "path": filename,
             "type": kind,
             "sizeBytes": size_kib * 1024,
             "usedBytes": max(0, used_kib) * 1024,
             "hibernateUsable": usable,
+            "deviceMajmin": device_majmin,
         })
     return areas
 
@@ -162,6 +215,26 @@ def _resume_target(
     return {"present": False, "device": None, "source": None}
 
 
+def _required_image_bytes(image_size_path: str | Path,
+                          meminfo_path: str | Path) -> int:
+    """Bytes of free swap the hibernation image needs.
+
+    ``/sys/power/image_size`` is the kernel's own target when readable;
+    otherwise fall back to its documented default of 2/5 of RAM.
+    Zero means "unknown" and disables the space check rather than
+    guessing a machine into or out of hibernate.
+    """
+    raw = _read(image_size_path, 64).strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    for line in _read(meminfo_path, 4096).splitlines():
+        if line.startswith("MemTotal:"):
+            fields = line.split()
+            if len(fields) >= 2 and fields[1].isdigit():
+                return int(fields[1]) * 1024 * 2 // 5
+    return 0
+
+
 def power_capabilities(
     *,
     state_path: str | Path = POWER_STATE_PATH,
@@ -169,6 +242,9 @@ def power_capabilities(
     resume_path: str | Path = POWER_RESUME_PATH,
     swaps_path: str | Path = PROC_SWAPS_PATH,
     cmdline_path: str | Path = PROC_CMDLINE_PATH,
+    image_size_path: str | Path = POWER_IMAGE_SIZE_PATH,
+    meminfo_path: str | Path = PROC_MEMINFO_PATH,
+    mem_sleep_path: str | Path = POWER_MEM_SLEEP_PATH,
 ) -> dict[str, Any]:
     """Probe suspend/hibernate capability. Never raises, never caches."""
     states = _advertised_states(state_path)
@@ -177,6 +253,7 @@ def power_capabilities(
     suspend = {
         "available": suspend_state is not None,
         "state": suspend_state,
+        "memSleep": _mem_sleep(mem_sleep_path),
         "reason": None if suspend_state is not None else "suspend-unsupported",
     }
 
@@ -192,12 +269,39 @@ def power_capabilities(
             ("resume", resume["present"]),
         ) if not present
     )
+    # The image is written to the resume device's swap, not to just
+    # any active swap. When both identities are knowable and no usable
+    # area sits on the resume device, hibernate cannot resume.
+    effective_swap = usable_swap
+    resume_swap_mismatch = False
+    if resume["present"] and resume["source"] == "sysfs":
+        known = [a for a in usable_swap if a["deviceMajmin"]]
+        if known:
+            effective_swap = [
+                a for a in known if a["deviceMajmin"] == resume["device"]
+            ]
+            resume_swap_mismatch = not effective_swap
+    required_bytes = _required_image_bytes(image_size_path, meminfo_path)
+    free_bytes = sum(
+        max(0, a["sizeBytes"] - a["usedBytes"]) for a in effective_swap
+    )
+    swap_too_small = bool(
+        effective_swap and required_bytes and free_bytes < required_bytes
+    )
+    if resume_swap_mismatch:
+        missing = missing + ("resume-swap",)
+    if swap_too_small:
+        missing = missing + ("swap-space",)
     if HIBERNATE_STATE not in states:
         hibernate_reason: str | None = "hibernate-unsupported"
     elif disk_mode is None:
         hibernate_reason = "hibernate-disk-mode-unsupported"
-    elif missing:
+    elif resume_swap_mismatch or any(
+        name != "swap-space" for name in missing
+    ):
         hibernate_reason = "hibernate-swap-resume-absent"
+    elif swap_too_small:
+        hibernate_reason = "hibernate-swap-too-small"
     else:
         hibernate_reason = None
 
@@ -210,6 +314,10 @@ def power_capabilities(
         "swap": {
             "present": bool(usable_swap),
             "totalBytes": sum(a["sizeBytes"] for a in usable_swap),
+            "freeBytes": free_bytes,
+            "requiredBytes": required_bytes,
+            "sufficient": not swap_too_small,
+            "resumeDeviceMatch": not resume_swap_mismatch,
             "areas": areas,
         },
         "resume": resume,
@@ -238,21 +346,37 @@ def _write(path: str | Path, value: str) -> None:
 def request_suspend(
     *,
     state_path: str | Path = POWER_STATE_PATH,
+    mem_sleep_path: str | Path = POWER_MEM_SLEEP_PATH,
     **probe_paths: str | Path,
 ) -> dict[str, Any]:
     """Suspend via /sys/power/state; blocks until resume.
 
     Raises SuspendUnsupportedError (named) before writing anything when
-    the kernel advertises no mem/freeze state.
+    the kernel advertises no mem/freeze state. When suspending to RAM
+    ("mem") and the kernel offers "deep" (S3) but s2idle is selected,
+    deep is selected first -- s2idle overnight drain is the classic
+    "suspended notebook, dead battery by morning" failure. A refused
+    mem_sleep write degrades to the selected flavour, named in the
+    result, never blocks the suspend itself.
     """
-    cap = power_capabilities(state_path=state_path, **probe_paths)["suspend"]
+    cap = power_capabilities(
+        state_path=state_path, mem_sleep_path=mem_sleep_path, **probe_paths
+    )["suspend"]
     if not cap["available"]:
         raise SuspendUnsupportedError(
             "suspend-unsupported: kernel advertises no mem/freeze state"
         )
+    mem_sleep = cap["memSleep"]["selected"]
+    if cap["state"] == "mem" and cap["memSleep"]["deepAvailable"] \
+            and mem_sleep != "deep":
+        try:
+            _write(mem_sleep_path, "deep")
+            mem_sleep = "deep"
+        except OSError:
+            mem_sleep = f"{mem_sleep or 'unknown'} (deep refused)"
     _write(state_path, cap["state"])
     # Execution resumes here after wake.
-    return {"action": "suspend", "state": cap["state"]}
+    return {"action": "suspend", "state": cap["state"], "memSleep": mem_sleep}
 
 
 def request_hibernate(
@@ -275,6 +399,10 @@ def request_hibernate(
     if not cap["available"]:
         if cap["reason"] == "hibernate-swap-resume-absent":
             raise HibernateSwapResumeAbsentError(tuple(cap["missing"]))
+        if cap["reason"] == "hibernate-swap-too-small":
+            raise HibernateSwapTooSmallError(
+                cap["swap"]["freeBytes"], cap["swap"]["requiredBytes"]
+            )
         raise HibernateUnsupportedError(
             f"{cap['reason']}: kernel cannot hibernate on this hardware",
             reason=cap["reason"],

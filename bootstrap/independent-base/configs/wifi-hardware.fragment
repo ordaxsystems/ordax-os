@@ -37,6 +37,9 @@ BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88=y
 # brcm/brcmfmac43*.bin, rtw89/rtw*.bin.
 BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_10K_QCA9377=y
 BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_10K_QCA998X=y
+# ath11k WCN6855 (ath11k/WCN6855/hw2.0); pinned Buildroot has no
+# QCA6390 option, so that chip fails named fail-soft, never guessed.
+BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_11K_WCN6855=y
 BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XX=y
 BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XXX=y
 BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM4366B1=y
@@ -52,6 +55,10 @@ BR2_PACKAGE_LINUX_FIRMWARE_RTL_88XX_BT=y
 # firmware_policy prunes to module-declared alternatives at build time.
 BR2_PACKAGE_LINUX_FIRMWARE_AMDGPU=y
 BR2_PACKAGE_LINUX_FIRMWARE_RADEON=y
+# Intel i915 GuC/HuC/DMC blobs (i915/*). DRM_I915 is built in, so no
+# .ko declares them: firmware_policy keeps the i915/ prefix explicitly
+# instead of pruning it as unreferenced.
+BR2_PACKAGE_LINUX_FIRMWARE_I915=y
 BR2_PACKAGE_LINUX_FIRMWARE_INTEL_SST_DSP=y
 BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_100=y
 BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_105=y
@@ -87,4 +94,9 @@ BR2_PACKAGE_LINUX_FIRMWARE_IWLWIFI_QUZ=y
 #   20261124 (bootstrap/independent-base/firmware/, SHA-256 pinned in
 #   mt7610e.provenance.json, LICENCE.mediatek alongside) and installed by
 #   post-build.sh before firmware_policy (both distinct upstream blobs).
-# - R8169/USB_RTL8152 Ethernet need no mandatory firmware selection.
+# - rtlwifi PCIe loads rtlwifi/rtl8192c|se|de, rtl8188e, rtl8723b and
+#   rtl8821ae fw blobs from the RTL_81XX/87XX/88XX families above.
+# - ATH9K needs no firmware; MT76x2E uses MEDIATEK_MT76X2E above.
+# - Ethernet first-acquisition drivers (r8169, igb, igc, ixgbe, alx,
+#   sky2, forcedeth, tg3, aqtion, USB rtl8152/ax88179/smsc95xx/
+#   lan78xx/cdc-mbim) need no mandatory firmware selection.

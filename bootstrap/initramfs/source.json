@@ -314,7 +314,8 @@
       "retained_runtime_path": "/run/ordax/bootstrap-tools/ordax-boot-status",
       "console_devices": [
         "/dev/tty0",
-        "/dev/ttyS0"
+        "/dev/ttyS0",
+        "/dev/ttyAMA0"
       ],
       "required_busybox_applets": [
         "echo"

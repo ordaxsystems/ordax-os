@@ -19,23 +19,53 @@ CONTRACT = HERE / "source.json"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
-def _arch_profile():
-    """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT)."""
+def _arch_module():
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         "ordax_arch_profiles", ROOT / "bootstrap/arch/arch_profiles.py")
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
-    # Planned arch refuses named here instead of building/proving
-    # x86_64 constants under an arm64 label.
+    return module
+
+
+def _arch_profile(name=None, allow_planned=False):
+    """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT).
+
+    A planned arch refuses named unless the dispatch proof pipeline
+    explicitly opts in with --allow-planned-arch; it never builds
+    x86_64 constants under an arm64 label.
+    """
+    module = _arch_module()
     try:
-        return module.require_implemented(what=Path(__file__).name)
+        return module.require_buildable(
+            name, what=Path(__file__).name, allow_planned=allow_planned)
     except module.ArchError as exc:
         raise SystemExit(str(exc)) from exc
 
 
-ARCH = _arch_profile()
+# Import-time default only (x86_64 unless $ORDAX_ARCH); main() sets
+# the authoritative profile from --arch before any command runs.
+ARCH = _arch_module().get_profile()
+
+
+def meson_cross_file(profile: dict) -> str:
+    """Meson cross file for a planned-arch systemd-boot build."""
+    prefix = profile["crossCompilePrefix"]
+    return (
+        "[binaries]\n"
+        f"c = '{prefix}gcc'\n"
+        f"cpp = '{prefix}g++'\n"
+        f"ar = '{prefix}ar'\n"
+        f"strip = '{prefix}strip'\n"
+        f"objcopy = '{prefix}objcopy'\n"
+        f"objdump = '{prefix}objdump'\n"
+        "[host_machine]\n"
+        "system = 'linux'\n"
+        f"cpu_family = '{profile['mesonCpuFamily']}'\n"
+        f"cpu = '{profile['mesonCpu']}'\n"
+        "endian = 'little'\n"
+    )
 
 
 class BuildError(RuntimeError):
@@ -95,7 +125,14 @@ def check_contract() -> dict:
         "ordax/vmlinuz",
         "ordax/initrd.gz",
     ]
-    if value.get("target_layout") != expected_layout:
+    # source.json is the x86_64 instance; the arm64 layout is the
+    # same tree with BOOTAA64.EFI derived from the profile.
+    x86_fallback = _arch_module().PROFILES["x86_64"]["efiFallbackName"]
+    contract_layout = [
+        entry.replace(x86_fallback, ARCH["efiFallbackName"])
+        for entry in value.get("target_layout", [])
+    ]
+    if contract_layout != expected_layout:
         raise BuildError("ESP target layout is no longer minimal/canonical")
     proof = value.get("boot_counting_proof")
     expected_proof = {
@@ -211,11 +248,19 @@ def build(work_dir: Path, out_dir: Path) -> dict:
         f"-Dsbat-distro-version={contract['bootloader']['version']}",
         "-Dsbat-distro-url=https://github.com/ordaxsystems/ordax-os",
     ]
+    if ARCH["crossCompilePrefix"]:
+        for program in (f"{ARCH['crossCompilePrefix']}gcc",
+                        f"{ARCH['crossCompilePrefix']}objcopy"):
+            resolve(program)
+        cross_file = work_dir / "meson-cross.txt"
+        cross_file.write_text(meson_cross_file(ARCH), encoding="utf-8")
+        meson_args.append(f"--cross-file={cross_file}")
     run(meson_args, env=env)
 
     # systemd v261 exposes a canonical `systemd-boot` Meson/Ninja alias.
     # Build that public target, then locate the uniquely generated x64 EFI
     # output instead of depending on an internal build-directory layout.
+    # Cross builds produce systemd-bootaa64.efi via the cross file.
     run([resolve("ninja"), "-C", str(build_dir), "systemd-boot"], env=env)
     built = locate_bootloader(build_dir)
 
@@ -338,13 +383,20 @@ def verify(out_dir: Path) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("check")
+    c = sub.add_parser("check")
     b = sub.add_parser("build")
     b.add_argument("--work-dir", type=Path, default=ROOT / "out" / "esp-work")
     b.add_argument("--out-dir", type=Path, default=ROOT / "out" / "esp")
     v = sub.add_parser("verify")
     v.add_argument("--out-dir", type=Path, default=ROOT / "out" / "esp")
+    for sub_parser in (c, b, v):
+        sub_parser.add_argument("--arch", default=None,
+                                help="arquitetura (padrão $ORDAX_ARCH ou x86_64)")
+        sub_parser.add_argument("--allow-planned-arch", action="store_true",
+                                help="build de prova dispatch de arch planned (sem claim de suporte)")
     args = parser.parse_args()
+    global ARCH
+    ARCH = _arch_profile(args.arch, args.allow_planned_arch)
     try:
         if args.command == "check":
             result = check_contract()

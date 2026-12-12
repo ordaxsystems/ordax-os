@@ -3,14 +3,19 @@
 One bounded pipeline behind ``POST /__ordax/native/voice-conversation``:
 
 1. **Transcribe** with a local whisper.cpp binary
-   (``ORDAX_WHISPER_BIN``/``whisper-cli`` + ``ORDAX_WHISPER_MODEL``).
+   (``ORDAX_WHISPER_BIN``/``whisper-cli`` + ``ORDAX_WHISPER_MODEL``,
+   defaulting to the owner voice dir ``<state>/ordax/voice`` -- the same
+   place ``owner_voice.status`` reports, so a model the owner dropped
+   there is the model this pipeline actually uses).
    Browser audio (webm/opus) is converted to 16 kHz wav with ``ffmpeg``
    when present; plain wav passes through.
 2. **Answer** with the local llama.cpp server, OpenAI-compatible
-   (``ORDAX_LLAMA_URL``, default ``http://127.0.0.1:8080``,
+   (``ORDAX_LLAMA_URL``, default ``http://127.0.0.1:17865`` -- the
+   local-ai EROFS port every other consumer uses -- with the boot-scoped
+   bearer key from ``/run/ordax/local-ai-auth/key`` when present,
    ``ORDAX_LLAMA_MODEL``).
-3. **Speak** with Piper (``ORDAX_PIPER_BIN`` + ``ORDAX_PIPER_MODEL``) or
-   ``espeak-ng``; when neither exists the answer still returns as text
+3. **Speak** with Piper (``ORDAX_PIPER_BIN`` + ``ORDAX_PIPER_MODEL``,
+   defaulting to the owner voice dir) or ``espeak``/``espeak-ng``; when neither exists the answer still returns as text
    with ``speakReason`` named and the UI falls back to speechSynthesis.
 
 Every stage fails honest and named (``whisper-unavailable``,
@@ -49,10 +54,33 @@ def _which(env_name, *names):
     return None
 
 
-def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None):
+def _voice_dir(state_root):
+    return os.path.join(str(state_root), "ordax", "voice") if state_root else None
+
+
+def _first_file(directory, patterns):
+    if not directory or not os.path.isdir(directory):
+        return None
+    import glob as _glob
+    for pattern in patterns:
+        hits = sorted(_glob.glob(os.path.join(directory, pattern)))
+        if hits:
+            return hits[0]
+    return None
+
+
+def _state_binary(state_root, name):
+    directory = _voice_dir(state_root)
+    candidate = os.path.join(directory, name) if directory else None
+    return candidate if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK) else None
+
+
+def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None, state_root=None):
     runner = runner or subprocess.run
-    whisper = _which("ORDAX_WHISPER_BIN", "whisper-cli", "whisper-cpp", "main")
-    model = os.environ.get("ORDAX_WHISPER_MODEL")
+    whisper = (_which("ORDAX_WHISPER_BIN", "whisper-cli", "whisper-cpp")
+               or _state_binary(state_root, "whisper-cli"))
+    model = (os.environ.get("ORDAX_WHISPER_MODEL")
+             or _first_file(_voice_dir(state_root), ("ggml-*.bin", "whisper*.bin")))
     if not whisper or not model or not os.path.isfile(model):
         raise VoiceError("whisper-unavailable")
     if not audio_bytes or len(audio_bytes) > MAX_AUDIO_BYTES:
@@ -75,7 +103,7 @@ def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None):
         language = os.environ.get("ORDAX_WHISPER_LANGUAGE", "pt")
         result = runner([whisper, "-m", model, "-f", wav, "-l", language,
                          "--no-timestamps", "-otxt", "-of", os.path.join(tmp, "out")],
-                        capture_output=True, text=True, timeout=180, check=False)
+                        capture_output=True, text=True, errors="replace", timeout=180, check=False)
         text_path = os.path.join(tmp, "out.txt")
         text = ""
         if os.path.isfile(text_path):
@@ -88,7 +116,7 @@ def transcribe(audio_bytes, mime_type="audio/wav", *, runner=None):
 
 def ask_llama(text, *, opener=None):
     opener = opener or urllib.request.urlopen
-    base = os.environ.get("ORDAX_LLAMA_URL", "http://127.0.0.1:8080").rstrip("/")
+    base = os.environ.get("ORDAX_LLAMA_URL", "http://127.0.0.1:17865").rstrip("/")
     model = os.environ.get("ORDAX_LLAMA_MODEL", "llama")
     body = json.dumps({
         "model": model,
@@ -99,9 +127,21 @@ def ask_llama(text, *, opener=None):
         "max_tokens": 512,
         "temperature": 0.7,
     }).encode()
+    headers = {"Content-Type": "application/json"}
+    api_key = os.environ.get("ORDAX_LLAMA_API_KEY")
+    if not api_key:
+        auth_file = os.environ.get(
+            "ORDAX_LOCAL_AI_AUTH_FILE", "/run/ordax/local-ai-auth/key")
+        try:
+            with open(auth_file, encoding="ascii") as handle:
+                api_key = handle.read().strip() or None
+        except OSError:
+            api_key = None
+    if api_key:
+        headers["Authorization"] = "Bearer " + api_key
     request = urllib.request.Request(
         f"{base}/v1/chat/completions", data=body,
-        headers={"Content-Type": "application/json"}, method="POST")
+        headers=headers, method="POST")
     try:
         with opener(request, timeout=120) as response:
             payload = json.loads(response.read(1024 * 1024).decode("utf-8", "replace"))
@@ -116,24 +156,28 @@ def ask_llama(text, *, opener=None):
     return answer[:MAX_TEXT_CHARS], model
 
 
-def speak(text, *, runner=None):
+def speak(text, *, runner=None, state_root=None):
     """Return (wav_bytes, engine) or (None, reason). Never raises."""
     runner = runner or subprocess.run
-    piper = _which("ORDAX_PIPER_BIN", "piper")
-    piper_model = os.environ.get("ORDAX_PIPER_MODEL")
-    espeak = _which("ORDAX_ESPEAK_BIN", "espeak-ng", "espeak")
+    piper = _which("ORDAX_PIPER_BIN", "piper") or _state_binary(state_root, "piper")
+    piper_model = (os.environ.get("ORDAX_PIPER_MODEL")
+                   or _first_file(_voice_dir(state_root), ("*.onnx",)))
+    if piper_model and not os.path.isfile(piper_model + ".json"):
+        piper_model = None  # piper cannot load a voice without its config
+    espeak = _which("ORDAX_ESPEAK_BIN", "espeak", "espeak-ng")
     try:
         with tempfile.TemporaryDirectory(prefix="ordax-speak-") as tmp:
             wav = os.path.join(tmp, "answer.wav")
             if piper and piper_model and os.path.isfile(piper_model):
                 result = runner([piper, "--model", piper_model, "--output_file", wav],
                                 input=text, capture_output=True, text=True,
-                                timeout=60, check=False)
+                                errors="replace", timeout=60, check=False)
                 engine = "piper"
             elif espeak:
                 result = runner([espeak, "-v", os.environ.get("ORDAX_ESPEAK_VOICE", "pt-br"),
-                                 "-w", wav, text],
-                                capture_output=True, timeout=60, check=False)
+                                 "-w", wav, "--stdin"],
+                                input=text.encode(), capture_output=True,
+                                timeout=60, check=False)
                 engine = "espeak-ng"
             else:
                 return None, "tts-unavailable"
@@ -145,7 +189,8 @@ def speak(text, *, runner=None):
         return None, "tts-failed"
 
 
-def voice_conversation(payload, *, transcriber=None, asker=None, speaker=None):
+def voice_conversation(payload, *, transcriber=None, asker=None, speaker=None,
+                       state_root=None):
     if not isinstance(payload, dict):
         raise VoiceError("payload-invalid")
     text = payload.get("text")
@@ -159,9 +204,13 @@ def voice_conversation(payload, *, transcriber=None, asker=None, speaker=None):
             audio = base64.b64decode(encoded, validate=True)
         except (ValueError, TypeError) as exc:
             raise VoiceError("audio-invalid") from exc
-        transcript = (transcriber or transcribe)(audio, payload.get("mimeType") or "audio/wav")
+        transcript = (transcriber(audio, payload.get("mimeType") or "audio/wav")
+                      if transcriber else
+                      transcribe(audio, payload.get("mimeType") or "audio/wav",
+                                 state_root=state_root))
     answer, model = (asker or ask_llama)(transcript)
-    audio_out, engine_or_reason = (speaker or speak)(answer)
+    audio_out, engine_or_reason = (speaker(answer) if speaker
+                                   else speak(answer, state_root=state_root))
     return {
         "schema": SCHEMA,
         "transcript": transcript,

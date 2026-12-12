@@ -26,7 +26,7 @@ test("every trigger of a panel carries the same expanded state", () => {
   ) ?? [];
   assert.ok(networkTriggers.length >= 2, "inventory: network is multi-trigger");
   assert.match(owner, /const syncTriggers = \(id, expanded\) => \{/);
-  assert.match(owner, /for \(const trigger of triggers\) \{/);
+  assert.match(owner, /for \(const trigger of triggers\(\)\) \{/);
   assert.doesNotMatch(owner, /triggerFor\(id\)\?\.setAttribute\("aria-expanded"/);
   assert.doesNotMatch(owner, /trigger\?\.setAttribute\("aria-expanded"/);
   assert.match(owner, /syncTriggers\(id, true\)/);

@@ -118,6 +118,14 @@ def _run(argv, timeout=120, cwd=None, env=None):
         return {"exit_code": 127, "output": str(exc)}
 
 
+def _github_token_provisioned():
+    try:
+        return len((MCP_DIR / "github-token").read_text(
+            encoding="utf-8").strip()) >= 20
+    except OSError:
+        return False
+
+
 def tool_system_info(_args):
     info = {
         "hostname": platform.node(),
@@ -127,6 +135,9 @@ def tool_system_info(_args):
         "worktree": WORKTREE,
         "uptime_seconds": None,
         "checkout_head": None,
+        # Presence only: lets a caller know commit_and_push can auth
+        # before trying, without exposing the token itself.
+        "github_token_provisioned": _github_token_provisioned(),
     }
     try:
         info["uptime_seconds"] = float(Path("/proc/uptime").read_text().split()[0])
@@ -295,9 +306,11 @@ def tool_git_status(_args):
 # git is direct there; from the host it goes through the chroot, same
 # translation as system/supervisor run_bounded_git. Push is never
 # forced: a refused push (non-fast-forward, auth) is reported honestly
-# with the local commit preserved. No credential is seeded in the image
-# today; if the owner provisions state/ordax/mcp/github-token (0600),
-# it is passed via environment config only, never argv or logs.
+# with the local commit preserved. The image seeds the token from the
+# ORDAX_STICK_GITHUB_TOKEN CI secret into state/ordax/mcp/github-token
+# (0600) when that secret is provisioned; it is passed via environment
+# config only, never argv or logs. system_info reports only whether it
+# is provisioned, never the value.
 _RUNTIME_ROOT = Path(os.environ.get(
     "ORDAX_SURFACE_RUNTIME_ROOT", "/run/ordax/runtime/native-surface/rootfs"))
 _SENSITIVE_BASENAMES = (".env", "id_rsa", "id_ed25519", "id_ecdsa",
@@ -698,6 +711,12 @@ def tool_screenshot(_args):
             "/run/ordax-surface or /run/user/*)")
     done = subprocess.run([grim, "-"], capture_output=True, timeout=15, env=env)
     if done.returncode == 0 and done.stdout:
+        # Relay body cap is 17 MiB: a PNG past ~12 MiB base64s beyond
+        # it and the result POST dies 413, losing the answer entirely.
+        if len(done.stdout) > 12 * 1_048_576:
+            raise RuntimeError(
+                f"screenshot too large: {len(done.stdout)} bytes PNG "
+                f"exceeds the 12 MiB relay-safe cap")
         return {"png_base64": base64.b64encode(done.stdout).decode(),
                 "bytes": len(done.stdout),
                 "wayland_display": env["WAYLAND_DISPLAY"],
@@ -1075,23 +1094,28 @@ def start_mdns_responder():
     def serve():
         last_ip, last_announce = None, 0.0
         while True:
-            ip = primary_ipv4()
-            now = time.time()
-            if ip and (ip != last_ip or now - last_announce > 60):
-                announce(ip)
-                last_ip, last_announce = ip, now
             try:
-                packet, addr = sock.recvfrom(4096)
-            except socket.timeout:
-                continue
-            except OSError:
-                return
-            response = mdns_response_for(packet, primary_ipv4())
-            if response:
+                ip = primary_ipv4()
+                now = time.time()
+                if ip and (ip != last_ip or now - last_announce > 60):
+                    announce(ip)
+                    last_ip, last_announce = ip, now
                 try:
-                    sock.sendto(response, (MDNS_ADDR, MDNS_PORT))
+                    packet, addr = sock.recvfrom(4096)
+                except socket.timeout:
+                    continue
                 except OSError:
-                    pass
+                    return
+                response = mdns_response_for(packet, primary_ipv4())
+                if response:
+                    try:
+                        sock.sendto(response, (MDNS_ADDR, MDNS_PORT))
+                    except OSError:
+                        pass
+            except Exception:
+                # Identity/openssl hiccups must not kill discovery
+                # silently; the next round retries.
+                time.sleep(1)
 
     thread = threading.Thread(target=serve, name="ordax-mdns", daemon=True)
     thread.start()
@@ -2070,8 +2094,11 @@ TOOL_DEFS = [
          {"action": {"type": "string"}}, []),
         ("network_status", "IP addresses, routes and Wi-Fi state (no secrets)",
          {}, []),
-        ("logs", "Tail known logs: update, mcp_launcher, network_broker, host",
-         {"name": {"type": "string"}, "lines": {"type": "number"}}, []),
+        ("logs", "Tail known logs: update, mcp_launcher, network_broker, host, http, time_sync",
+         {"name": {"type": "string",
+                   "enum": ["update", "mcp_launcher", "network_broker",
+                            "host", "http", "time_sync"]},
+          "lines": {"type": "number"}}, []),
         ("click", "Click at absolute x,y in the Wayland session (wlrctl)",
          {"x": {"type": "number"}, "y": {"type": "number"},
           "button": {"type": "string"}}, ["x", "y"]),
@@ -2128,13 +2155,71 @@ TOOL_DEFS = [
 ]
 
 
+SUPPORTED_PROTOCOLS = ("2025-03-26", "2024-11-05")
+
+_TOOL_SCHEMAS = {tool["name"]: tool["inputSchema"] for tool in TOOL_DEFS}
+
+
+def _validate_arguments(name: str, arguments: dict):
+    """The advertised schema is the contract, enforced before dispatch.
+
+    Without this the schema was decoration: write_text_file without
+    the required content truncated the file and reported ok, a typo'd
+    argument name silently fell back to defaults, and wrong types were
+    coerced by str()/truthiness inside handlers. LAN and relay both
+    land in execute(), so one validator covers both transports.
+    Returns an error string, or None when the call is well-formed.
+    """
+    schema = _TOOL_SCHEMAS[name]
+    properties = schema["properties"]
+    for required in schema["required"]:
+        if required not in arguments:
+            return (f"invalid arguments for {name}: "
+                    f"{required} is required")
+    for key, value in arguments.items():
+        spec = properties.get(key)
+        if spec is None:
+            return (f"invalid arguments for {name}: "
+                    f"unknown argument {key!r}")
+        kind = spec["type"]
+        if kind == "string":
+            valid = isinstance(value, str)
+        elif kind == "number":
+            valid = isinstance(value, (int, float)) \
+                and not isinstance(value, bool) \
+                and value == value and abs(value) != float("inf")
+        elif kind == "boolean":
+            valid = isinstance(value, bool)
+        elif kind == "array":
+            valid = isinstance(value, list) and all(
+                isinstance(item, str) for item in value)
+        else:
+            valid = True
+        if not valid:
+            return (f"invalid arguments for {name}: {key} must be "
+                    f"{kind}, got {type(value).__name__}")
+        if "enum" in spec and value not in spec["enum"]:
+            return (f"invalid arguments for {name}: {key} must be one "
+                    f"of {', '.join(spec['enum'])}")
+    return None
+
+
 def execute(task: dict) -> dict:
     name = task.get("tool", "")
     fn = TOOLS.get(name)
     if fn is None:
         return {"ok": False, "error": f"unknown tool: {name}"}
+    arguments = task.get("arguments")
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        return {"ok": False, "error":
+                f"invalid arguments for {name}: expected an object"}
+    invalid = _validate_arguments(name, arguments)
+    if invalid:
+        return {"ok": False, "error": invalid}
     try:
-        return {"ok": True, "result": fn(task.get("arguments") or {})}
+        return {"ok": True, "result": fn(arguments)}
     except Exception as exc:  # tool errors go back, agent stays alive
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
@@ -2153,21 +2238,32 @@ def handle_mcp_rpc(rpc) -> tuple:
         return 200, {"jsonrpc": "2.0", "id": rpc_id, "result": result}
 
     method = rpc.get("method")
+    params = rpc.get("params")
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        return 400, {"jsonrpc": "2.0", "id": rpc_id,
+                     "error": {"code": -32602,
+                               "message": "params must be an object"}}
     if method == "initialize":
-        params = rpc.get("params") or {}
+        # Negotiate, never echo an unsupported client version (relay
+        # parity: tools/mcp-relay/worker.mjs SUPPORTED_PROTOCOLS).
+        asked = params.get("protocolVersion")
         return reply({
-            "protocolVersion": params.get("protocolVersion") or "2025-03-26",
+            "protocolVersion": asked if asked in SUPPORTED_PROTOCOLS
+            else SUPPORTED_PROTOCOLS[0],
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "ordax-stick-mcp", "version": "1.0.0"},
         })
-    if method == "notifications/initialized":
+    # Notifications carry no id and must never be answered (JSON-RPC).
+    if isinstance(method, str) and method.startswith("notifications/") \
+            and "id" not in rpc:
         return 202, None
     if method == "ping":
         return reply({})
     if method == "tools/list":
         return reply({"tools": TOOL_DEFS})
     if method == "tools/call":
-        params = rpc.get("params") or {}
         name = params.get("name")
         if name not in TOOLS:
             return reply({"content": [{"type": "text",
@@ -2217,6 +2313,8 @@ def _pem_der(pem: bytes) -> bytes:
 
 
 _TLS_IDENTITY_CACHE = {}
+_LAN_BOUND_STATUS = None  # what the bound server actually serves
+_ENSURE_TLS_LOCK = threading.Lock()
 
 
 def _tls_identity(cert_path: Path):
@@ -2241,21 +2339,39 @@ def _tls_identity(cert_path: Path):
                 "spki_pin_sha256": None}
     openssl = _openssl_bin()
     if openssl:
-        done = subprocess.run(
-            [openssl, "x509", "-in", str(cert_path), "-pubkey", "-noout"],
-            capture_output=True, timeout=10, env=_clean_env())
-        if done.returncode == 0 and done.stdout:
-            try:
-                spki = _pem_der(done.stdout)
-                identity["spki_pin_sha256"] = base64.b64encode(
-                    hashlib.sha256(spki).digest()).decode()
-            except ValueError:
-                pass
-    _TLS_IDENTITY_CACHE["value"] = (cache_key, identity)
+        try:
+            done = subprocess.run(
+                [openssl, "x509", "-in", str(cert_path), "-pubkey",
+                 "-noout"],
+                capture_output=True, timeout=10, env=_clean_env())
+        except (OSError, subprocess.TimeoutExpired):
+            done = None
+        if done is not None:
+            if done.returncode == 0 and done.stdout:
+                try:
+                    spki = _pem_der(done.stdout)
+                    identity["spki_pin_sha256"] = base64.b64encode(
+                        hashlib.sha256(spki).digest()).decode()
+                except ValueError:
+                    pass
+    # Never cache an incomplete identity: openssl missing on the first
+    # read would pin spki=None until the cert file changes.
+    if identity["spki_pin_sha256"] is not None:
+        _TLS_IDENTITY_CACHE["value"] = (cache_key, identity)
     return identity
 
 
 def _existing_tls_identity():
+    # Once the LAN server is bound, its captured identity is the only
+    # truth: the cert on disk may since have been regenerated, and
+    # advertising that fingerprint would send clients to pin a cert
+    # the server does not serve.
+    if _LAN_BOUND_STATUS is not None:
+        if not _LAN_BOUND_STATUS["enabled"]:
+            return None
+        return {"fingerprint_sha256":
+                _LAN_BOUND_STATUS["fingerprint_sha256"],
+                "spki_pin_sha256": _LAN_BOUND_STATUS["spki_pin_sha256"]}
     if os.environ.get("ORDAX_MCP_LAN_TLS", "").strip().lower() in \
             ("off", "0", "false", "no"):
         return None
@@ -2270,13 +2386,18 @@ def _load_tls_context(cert_path: Path, key_path: Path):
 
 
 def _cert_expired(openssl, cert_path: Path) -> bool:
-    done = subprocess.run(
-        [openssl, "x509", "-in", str(cert_path), "-checkend", "0",
-         "-noout"], capture_output=True, timeout=10, env=_clean_env())
+    try:
+        done = subprocess.run(
+            [openssl, "x509", "-in", str(cert_path), "-checkend", "0",
+             "-noout"], capture_output=True, timeout=10, env=_clean_env())
+    except (OSError, subprocess.TimeoutExpired):
+        # TimeoutExpired is not OSError: uncaught it escaped the
+        # fail-soft paths and killed main() before the relay started.
+        return True
     return done.returncode != 0
 
 
-def ensure_lan_tls():
+def _ensure_lan_tls_locked():
     """(SSLContext, identity, error): persistent self-signed EC cert.
 
     Generated once into state/ordax/mcp/lan-tls/ (0700 dir, 0600 key)
@@ -2304,7 +2425,7 @@ def ensure_lan_tls():
                 return context, _tls_identity(cert_path), None
     except (OSError, ssl.SSLError):
         pass  # fall through to regeneration
-    suffix = f".tmp{os.getpid()}"
+    suffix = f".tmp{os.getpid()}-{threading.get_ident()}"
     tmp_cert = LAN_TLS_DIR / ("cert.pem" + suffix)
     tmp_key = LAN_TLS_DIR / ("key.pem" + suffix)
     try:
@@ -2334,9 +2455,20 @@ def ensure_lan_tls():
                 pass
 
 
+def ensure_lan_tls():
+    # Serialized: concurrent regeneration (network_status via relay +
+    # LAN) raced on shared tmp names and returned divergent
+    # fingerprints for the same cert.
+    with _ENSURE_TLS_LOCK:
+        return _ensure_lan_tls_locked()
+
+
 def lan_tls_status():
-    """TLS state for network_status; ensures the cert so the owner can
-    pin the fingerprint over the trusted relay before first LAN use."""
+    """TLS state for network_status. Once bound, reports what the
+    server actually serves; before that, ensures the cert so the
+    owner can pin the fingerprint over the trusted relay."""
+    if _LAN_BOUND_STATUS is not None:
+        return dict(_LAN_BOUND_STATUS)
     _context, identity, error = ensure_lan_tls()
     return {"enabled": identity is not None,
             "fingerprint_sha256": (identity or {}).get(
@@ -2351,6 +2483,35 @@ class _LanHandler(BaseHTTPRequestHandler):
     # while a long terminal_exec is unaffected (no socket op while it runs).
     timeout = LAN_SOCKET_TIMEOUT
     server_version = "ordax-stick-mcp/1"
+    sys_version = ""  # do not advertise the Python version pre-auth
+
+    def handle_one_request(self):
+        # Total deadline for request line + headers: the per-recv
+        # timeout alone lets a slowloris hold a connection slot
+        # forever at 1 byte per timeout window. The timer is
+        # cancelled once headers are parsed, so long tool execution
+        # is unaffected.
+        self._header_deadline = threading.Timer(
+            15, self._drop_connection)
+        self._header_deadline.daemon = True
+        self._header_deadline.start()
+        try:
+            super().handle_one_request()
+        finally:
+            self._header_deadline.cancel()
+
+    def parse_request(self):
+        parsed = super().parse_request()
+        deadline = getattr(self, "_header_deadline", None)
+        if deadline is not None:
+            deadline.cancel()
+        return parsed
+
+    def _drop_connection(self):
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
     def log_message(self, *_args):  # one own line per request, never headers
         pass
@@ -2364,7 +2525,7 @@ class _LanHandler(BaseHTTPRequestHandler):
             if status == 401:
                 self.send_header("WWW-Authenticate", "Bearer")
             self.end_headers()
-            if body:
+            if body and self.command != "HEAD":
                 self.wfile.write(body)
         except OSError:
             pass
@@ -2389,16 +2550,36 @@ class _LanHandler(BaseHTTPRequestHandler):
     def _auth_blocked(self) -> bool:
         now = time.monotonic()
         with self.server.auth_lock:
-            fails = [t for t in self.server.auth_failures.get(
-                self.client_address[0], [])
-                if now - t < LAN_AUTH_FAIL_WINDOW]
-            self.server.auth_failures[self.client_address[0]] = fails
+            known = self.server.auth_failures.get(self.client_address[0])
+            if not known:
+                # Never create an entry just for asking: rotating
+                # source IPs (trivial on IPv6) grew the dict forever.
+                self.server.auth_failures.pop(self.client_address[0], None)
+                return False
+            fails = [t for t in known
+                     if now - t < LAN_AUTH_FAIL_WINDOW]
+            if fails:
+                self.server.auth_failures[self.client_address[0]] = fails
+            else:
+                self.server.auth_failures.pop(self.client_address[0], None)
             return len(fails) >= LAN_AUTH_FAIL_LIMIT
 
     def _record_auth_failure(self):
+        now = time.monotonic()
         with self.server.auth_lock:
-            self.server.auth_failures.setdefault(
-                self.client_address[0], []).append(time.monotonic())
+            failures = self.server.auth_failures
+            if self.client_address[0] not in failures \
+                    and len(failures) >= 4096:
+                # Bounded memory under address rotation: sweep expired
+                # entries, then evict the oldest if still full.
+                for ip in [ip for ip, ts in failures.items()
+                           if not ts or now - ts[-1]
+                           >= LAN_AUTH_FAIL_WINDOW]:
+                    failures.pop(ip, None)
+                while len(failures) >= 4096:
+                    failures.pop(next(iter(failures)), None)
+            failures.setdefault(
+                self.client_address[0], []).append(now)
         time.sleep(LAN_AUTH_FAIL_DELAY)
 
     def _gate(self) -> bool:
@@ -2423,26 +2604,35 @@ class _LanHandler(BaseHTTPRequestHandler):
             return self._send(503, {"error": "busy"})
         try:
             # Ambiguous framing is refused, never guessed: duplicate
-            # differing Content-Length or any Transfer-Encoding.
+            # Content-Length (even identical), any Transfer-Encoding
+            # header (even empty), or a non-canonical length value
+            # (int() would accept "4_0", "+40", " 40").
             lengths = self.headers.get_all("Content-Length") or []
-            if len(set(lengths)) > 1 or \
-                    self.headers.get("Transfer-Encoding"):
+            if len(lengths) > 1 or \
+                    self.headers.get_all("Transfer-Encoding"):
                 return self._send(400, {"error": "bad request framing"})
-            try:
-                length = int(lengths[0]) if lengths else -1
-            except ValueError:
+            if not lengths:
                 return self._send(411, {"error": "content-length required"})
-            if length < 0:
-                return self._send(411, {"error": "content-length required"})
+            if not re.fullmatch(r"[0-9]+", lengths[0].strip()):
+                return self._send(400, {"error": "bad request framing"})
+            length = int(lengths[0])
             if length > LAN_MAX_REQUEST:
                 return self._send(413, {"error": "request too large"})
+            # Total body deadline, same slowloris reasoning as headers.
+            body_deadline = threading.Timer(60, self._drop_connection)
+            body_deadline.daemon = True
+            body_deadline.start()
             try:
                 raw = self.rfile.read(length)
             except OSError:
                 return  # client went away mid-body; nothing to answer
+            finally:
+                body_deadline.cancel()
+            if len(raw) < length:
+                return  # truncated body; nothing trustworthy to answer
             try:
                 rpc = json.loads(raw) if raw else None
-            except ValueError:
+            except (ValueError, RecursionError):
                 rpc = None
             status, payload = handle_mcp_rpc(rpc)
             self._send(status, payload)
@@ -2457,10 +2647,15 @@ class _LanHandler(BaseHTTPRequestHandler):
     do_GET = _method_not_allowed
     do_PUT = _method_not_allowed
     do_DELETE = _method_not_allowed
+    do_HEAD = _method_not_allowed
+    do_OPTIONS = _method_not_allowed
+    do_PATCH = _method_not_allowed
+    do_TRACE = _method_not_allowed
 
 
 class _LanServer(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 64  # backlog above the 16 connection slots
 
     def process_request(self, request, client_address):
         # Bound accepted sockets too, not just executing requests: an
@@ -2476,7 +2671,23 @@ class _LanServer(ThreadingHTTPServer):
 
     def process_request_thread(self, request, client_address):
         try:
+            context = getattr(self, "tls_context", None)
+            if context is not None:
+                # Handshake here, in the worker thread with a short
+                # timeout -- never in accept(). Wrapping the listening
+                # socket made one silent TCP client block every LAN
+                # client indefinitely, unauthenticated.
+                request.settimeout(10)
+                request = context.wrap_socket(request, server_side=True)
+                request.settimeout(LAN_SOCKET_TIMEOUT)
             super().process_request_thread(request, client_address)
+        except (OSError, ssl.SSLError):
+            print(f"ordax-mcp-agent: lan connection from "
+                  f"{client_address[0]} dropped", flush=True)
+            try:
+                request.close()
+            except OSError:
+                pass
         finally:
             self.connection_slots.release()
 
@@ -2525,9 +2736,8 @@ def _bind_lan(master_key, host, port, shared=None, use_tls=True):
     for name, value in shared.items():
         setattr(server, name, value)
     server.ipv6_server = None
-    if shared["tls_context"] is not None:
-        server.socket = shared["tls_context"].wrap_socket(
-            server.socket, server_side=True)
+    # Listening socket stays plain; process_request_thread wraps each
+    # accepted connection (handshake off the accept loop).
     return server, shared
 
 
@@ -2548,11 +2758,12 @@ def start_lan_server(key: str, host: str = "0.0.0.0",
     advertises the IPv6 address), sharing auth, slots and TLS state;
     either family alone is enough to serve.
     """
+    global _LAN_BOUND_STATUS
     server = None
     shared = None
     try:
         server, shared = _bind_lan(key, host, port, use_tls=use_tls)
-    except OSError as exc:
+    except Exception as exc:  # fail-soft: relay must survive any LAN error
         print(f"ordax-mcp-agent: lan server not started "
               f"({host}:{port}): {exc}; relay continues", flush=True)
         if host != "0.0.0.0":
@@ -2570,11 +2781,23 @@ def start_lan_server(key: str, host: str = "0.0.0.0",
                 server.ipv6_server = twin
             print(f"ordax-mcp-agent: lan mcp listening on "
                   f"[::]:{v6_port} (ipv6)", flush=True)
-        except OSError as exc:
+        except Exception as exc:
             print(f"ordax-mcp-agent: lan ipv6 not started: {exc}",
                   flush=True)
     if server is None:
+        _LAN_BOUND_STATUS = {"enabled": False,
+                             "fingerprint_sha256": None,
+                             "spki_pin_sha256": None,
+                             "error": "lan-server-not-started"}
         return None
+    identity = shared["tls_identity"] if shared else None
+    _LAN_BOUND_STATUS = {
+        "enabled": identity is not None,
+        "fingerprint_sha256": (identity or {}).get("fingerprint_sha256"),
+        "spki_pin_sha256": (identity or {}).get("spki_pin_sha256"),
+        "error": None if identity else
+        (shared["tls_error"] if shared else "lan-server-not-started"),
+    }
     threading.Thread(target=server.serve_forever,
                      name="ordax-mcp-lan", daemon=True).start()
     scheme = "https" if shared["tls_identity"] else "http"
@@ -2606,16 +2829,45 @@ def _post(path: str, key: str, payload: dict, timeout: int):
         return resp.status, json.loads(body) if body else {}
 
 
+_PENDING_RESULT = None  # executed result whose delivery is unconfirmed
+
+
 def poll_once(key: str) -> bool:
-    """One long-poll round. Returns True if a task ran."""
-    status, data = _post(
-        "/agent/poll", key, {"info": tool_system_info({})}, POLL_TIMEOUT
-    )
+    """One long-poll round. Returns True if a task ran.
+
+    Result delivery is retried and piggybacked: the result endpoint
+    is idempotent by task id, so reposting is safe, while losing the
+    only copy after executing a non-idempotent tool invites the
+    client to retry the tool itself. An unconfirmed result rides
+    the next poll body until the relay acknowledges it.
+    """
+    global _PENDING_RESULT
+    payload = {"info": tool_system_info({})}
+    if _PENDING_RESULT is not None:
+        payload["result"] = _PENDING_RESULT
+    status, data = _post("/agent/poll", key, payload, POLL_TIMEOUT)
+    if status == 200 and data.get("result_ack"):
+        _PENDING_RESULT = None
     task = data.get("task") if status == 200 else None
     if not task:
         return False
-    result = execute(task)
-    _post("/agent/result", key, {"id": task["id"], **result}, 30)
+    result = {"id": task["id"], **execute(task)}
+    _PENDING_RESULT = result
+    for attempt in range(3):
+        try:
+            status, data = _post("/agent/result", key, result, 30)
+        except Exception:
+            status, data = 0, {}
+        if status == 200 and data.get("ok"):
+            _PENDING_RESULT = None
+            break
+        if status == 410:
+            # Relay no longer waits for this id (timed out / restarted):
+            # retrying cannot resurrect the call.
+            _PENDING_RESULT = None
+            break
+        if attempt < 2:
+            time.sleep(1 + attempt)
     return True
 
 

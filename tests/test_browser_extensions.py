@@ -159,8 +159,56 @@ class ExtensionTests(unittest.TestCase):
             ext.match_pattern_to_globs("<all_urls>"),
             ["http://*/*", "https://*/*"],
         )
-        for bad in ("file:///etc/*", "ftp://example.com/*", "https://", "example.com/*", None):
+        for bad in ("file:///etc/*", "ftp://example.com/*", "https://", "example.com/*", None,
+                    "https://example.com:99999/*", "https://example.com:0/*",
+                    "https://a..b/*"):
             self.assertIsNone(ext.match_pattern_to_globs(bad), repr(bad))
+
+    def test_exclude_matches_become_blocklist_not_dropped(self):
+        source = write_extension(self.base / "excl", {
+            "manifest_version": 3, "name": "Com Exclusao", "version": "1",
+            "content_scripts": [{
+                "matches": ["https://example.com/*"],
+                "exclude_matches": ["https://example.com/private/*"],
+                "exclude_globs": ["*://example.com/admin/*"],
+                "js": ["a.js"],
+            }],
+        }, {"a.js": "1;"})
+        record = self.registry.install(str(source))
+        self.assertEqual(record["loadStatus"], "content-scripts-active")
+        specs = self.registry.injection_specs()
+        self.assertEqual(len(specs), 1)
+        self.assertEqual(specs[0]["allowlist"], ["https://example.com/*"])
+        self.assertIn("https://example.com/private/*", specs[0]["blocklist"])
+        self.assertIn("https://example.com/admin/*", specs[0]["blocklist"])
+        self.assertIn("http://example.com/admin/*", specs[0]["blocklist"])
+
+    def test_include_globs_never_widens_to_matches_alone(self):
+        source = write_extension(self.base / "incl", {
+            "manifest_version": 3, "name": "So Include", "version": "1",
+            "content_scripts": [{
+                "matches": ["https://example.com/*"],
+                "include_globs": ["*://example.com/only/*"],
+                "js": ["a.js"],
+            }],
+        }, {"a.js": "1;"})
+        record = self.registry.install(str(source))
+        self.assertEqual(record["loadStatus"], "registered-not-loaded")
+        self.assertIn("unsupported-include-globs", record["warnings"])
+        self.assertEqual(self.registry.injection_specs(), [])
+
+    def test_unloadable_script_is_not_counted_active(self):
+        source = write_extension(self.base / "big", {
+            "manifest_version": 3, "name": "Script Grande", "version": "1",
+            "content_scripts": [{
+                "matches": ["https://example.com/*"], "js": ["big.js"],
+            }],
+        }, {"big.js": "x" * (ext.MAX_SCRIPT_BYTES + 1)})
+        record = self.registry.install(str(source))
+        self.assertEqual(record["injectableFiles"], 0)
+        self.assertEqual(record["loadStatus"], "registered-not-loaded")
+        self.assertIn("content-script-unloadable", record["warnings"])
+        self.assertEqual(self.registry.injection_specs(), [])
 
     def test_remove_and_toggle_unknown_or_bad_id(self):
         for call in (

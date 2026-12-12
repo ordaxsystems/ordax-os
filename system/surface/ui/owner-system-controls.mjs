@@ -125,7 +125,9 @@ export function mountOwnerSystemControls(container, {
         const configs = r?.configs ?? [];
         wg.status.textContent = configs.length ? "" : t("ownerSystem.wgEmpty");
         items(wg, configs.map((cfg) => {
-          const row = [span(`${cfg.name}${cfg.active ? " · ●" : ""}`)];
+          // ● = handshake fresh (connected); ◌ = interface up but no
+          // fresh handshake -- never present a dead tunnel as live.
+          const row = [span(`${cfg.name}${cfg.connected ? " · ●" : cfg.active ? " · ◌" : ""}`)];
           const b = documentObject.createElement("button");
           b.type = "button";
           b.textContent = t(cfg.active ? "ownerSystem.wgDown" : "ownerSystem.wgUp");
@@ -188,10 +190,14 @@ export function mountOwnerSystemControls(container, {
     else {
       const show = (r) => {
         const printers = r?.printers?.printers ?? [];
+        const scanners = r?.scanners?.scanners ?? [];
         const disks = r?.disks?.disks ?? [];
         devices.status.textContent = t("ownerSystem.devicesSummary", { printers: printers.length, disks: disks.length });
         items(devices, [
           ...printers.map((p) => `${p.name} · ${p.state ?? ""}`),
+          ...(r?.printers?.guidance ? [r.printers.guidance] : []),
+          ...scanners.map((s) => `${s.model ?? s.id}`),
+          ...(r?.scanners?.guidance && !scanners.length ? [r.scanners.guidance] : []),
           ...disks.map((d) => `${d.device} · ${fmtBytes(d.sizeBytes)}${d.model ? ` · ${d.model}` : ""}${d.isBootDisk ? " · boot" : ""}`),
         ]);
       };

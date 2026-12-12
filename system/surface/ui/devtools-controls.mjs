@@ -251,8 +251,10 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
     }
     if (typeof result === "object" && !Array.isArray(result)
       && (result.ok === false || typeof result.error === "string")) {
-      const message = [result.detail, result.error, result.reason, result.stderr]
-        .find((part) => typeof part === "string" && part.trim());
+      const message = result.reason === "editor-file-changed"
+        ? translate("devtools.editor.fileChanged")
+        : [result.detail, result.error, result.reason, result.stderr]
+          .find((part) => typeof part === "string" && part.trim());
       const error = new Error(message ? message.trim() : translate("devtools.failed"));
       error.result = result; // corpo (plano/conflitos/detalhe) continua visível
       throw error;
@@ -365,7 +367,9 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
           && !" ?".includes(file.status[0]))
       );
       checkbox.setAttribute("aria-label", path);
-      row.append(checkbox, make(documentObject, "span", "ordax-devtools-check-path", path));
+      const label = typeof file === "object" && file !== null && file.origPath
+        ? `${file.origPath} → ${path}` : path;
+      row.append(checkbox, make(documentObject, "span", "ordax-devtools-check-path", label));
       const state = typeof file === "object" && file !== null ? file.status ?? file.state : null;
       if (typeof state === "string" && state) {
         row.append(make(documentObject, "span", "ordax-devtools-check-state", state));
@@ -418,7 +422,7 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
         const paths = gitCheckboxes().filter((box) => box.checked)
           .map((box) => box.dataset.devtoolsGitPath);
         gitAction("git.diff", gitPayload({
-          ...(paths.length > 0 ? { path: paths[0] } : {}),
+          ...(paths.length > 0 ? { paths } : {}),
           ...(stagedDiffBox.checked ? { staged: true } : {}),
         }));
       }),
@@ -450,6 +454,12 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
         if (paths.length === 0) return refuse("devtools.git.selectFiles");
         return gitAction("git.stage", gitPayload({ paths }), { then: gitRefresh() });
       }, "ordax-devtools-button ordax-devtools-button-primary"),
+      makeButton("devtools.git.unstage", "git.unstage", () => {
+        const paths = gitCheckboxes().filter((box) => box.checked)
+          .map((box) => box.dataset.devtoolsGitPath);
+        if (paths.length === 0) return refuse("devtools.git.selectFiles");
+        return gitAction("git.unstage", gitPayload({ paths }), { then: gitRefresh() });
+      }),
     ),
     commitField.wrap,
     buttonRow(
@@ -500,7 +510,30 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
   textFields.push(editorText);
 
   const editorPathValue = () => String(editorPath.input.value ?? "").trim();
-  const openEditorFile = (path) => perform("editor", "editor.read", { path }, {
+  // Estado do arquivo aberto: revisão (anti-sobrescrita), conteúdo salvo
+  // (dirty) e fim de linha original (o textarea normaliza CRLF para LF;
+  // salvar sem restaurar converteria o arquivo inteiro em silêncio).
+  let openedPath = null;
+  let openedRevision = null;
+  let savedContent = null;
+  let openedLineEnding = "\n";
+  let discardArmedFor = null;
+  const editorDirty = () => savedContent !== null
+    && String(editorText.value ?? "").replace(/\r\n/g, "\n")
+      !== savedContent.replace(/\r\n/g, "\n");
+  const confirmDiscard = (target) => {
+    if (!editorDirty() || discardArmedFor === target) return true;
+    discardArmedFor = target;
+    setStatus("error", translate("devtools.editor.unsaved"));
+    return false;
+  };
+  listen(editorText, "input", () => {
+    discardArmedFor = null;
+    editorText.dataset.dirty = String(editorDirty());
+  });
+  const openEditorFile = (path) => {
+    if (!confirmDiscard(path)) return false;
+    return perform("editor", "editor.read", { path }, {
     successId: "devtools.editor.opened",
     onResult: (result) => {
       if (typeof result === "object" && result !== null && result.binary === true) {
@@ -512,9 +545,16 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
       if (typeof content !== "string") throw new Error(translate("devtools.invalidResult"));
       editorPath.input.value = path;
       editorText.value = content;
+      openedPath = path;
+      openedRevision = typeof result.revision === "string" ? result.revision : null;
+      savedContent = content;
+      openedLineEnding = content.includes("\r\n") ? "\r\n" : "\n";
+      discardArmedFor = null;
+      editorText.dataset.dirty = "false";
       return translate("devtools.editor.openedFile", { path, count: content.length });
     },
-  });
+    });
+  };
   const listEditorTree = (path) => perform("editor", "editor.tree", { path }, {
     onResult: (result) => {
       clearChildren(editorEntries);
@@ -537,23 +577,36 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
         const label = typeof entry === "object" && entry !== null && entry.name
           ? entry.name
           : entryPath;
+        const isSymlink = kind === "symlink";
         const button = make(
           documentObject, "button", "ordax-devtools-entry",
-          `${"  ".repeat(depth)}${isDirectory ? "📁" : "📄"} ${label}`,
+          `${"  ".repeat(depth)}${isDirectory ? "📁" : isSymlink ? "🔗" : "📄"} ${label}`,
         );
         button.type = "button";
         button.dataset.devtoolsEditorEntry = entryPath;
-        button.dataset.devtoolsEditorKind = isDirectory ? "directory" : "file";
+        button.dataset.devtoolsEditorKind = isDirectory ? "directory"
+          : isSymlink ? "symlink" : "file";
         listen(button, "mousedown", keepFocus);
         listen(button, "click", () => {
-          editorPath.input.value = entryPath;
-          void (isDirectory ? listEditorTree(entryPath) : openEditorFile(entryPath));
+          // Arquivo: o caminho só muda quando a abertura confirma —
+          // senão a guarda de dirty recusa abrir, mas o Salvar seguinte
+          // escreveria o conteúdo aberto no arquivo clicado.
+          if (isDirectory) {
+            editorPath.input.value = entryPath;
+            void listEditorTree(entryPath);
+          } else {
+            void openEditorFile(entryPath);
+          }
         });
         actionButtons.push(button);
         editorEntries.append(button);
       }
       render();
-      return translate("devtools.editor.treeSummary", { path, count: entries.length });
+      const summary = translate("devtools.editor.treeSummary",
+        { path, count: entries.length });
+      return result.truncated === true
+        ? `${summary}\n${translate("devtools.editor.treeTruncated")}`
+        : summary;
     },
   });
 
@@ -571,9 +624,30 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
       makeButton("devtools.editor.write", "editor.write", () => {
         const path = editorPathValue();
         if (!path) return refuse("devtools.editor.emptyPath");
-        return void perform("editor", "editor.write",
-          { path, content: String(editorText.value ?? "") },
-          { successId: "devtools.editor.saved" });
+        let content = String(editorText.value ?? "");
+        const sameFile = path === openedPath;
+        if (sameFile && openedLineEnding === "\r\n" && !content.includes("\r")) {
+          content = content.replace(/\n/g, "\r\n");
+        }
+        return void perform("editor", "editor.write", {
+          path,
+          content,
+          // Salvar o arquivo aberto prova que ele não mudou por fora;
+          // salvar com outro caminho é "salvar como", sem revisão.
+          ...(sameFile && openedRevision
+            ? { expectedRevision: openedRevision } : {}),
+        }, {
+          successId: "devtools.editor.saved",
+          onResult: (result) => {
+            openedPath = path;
+            openedRevision = typeof result.revision === "string"
+              ? result.revision : null;
+            savedContent = content;
+            discardArmedFor = null;
+            editorText.dataset.dirty = "false";
+            return resultText(result);
+          },
+        });
       }, "ordax-devtools-button ordax-devtools-button-primary"),
     ),
     editorEntries,
@@ -627,17 +701,23 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
   };
   const renderContainerList = (result) => renderItemList(
     containerList, result, ["containers", "items"], "devtools.containers.none",
-    (item, name) => [{
-      labelId: "devtools.containers.stop",
-      action: "containers.stop",
-      payload: { container: (typeof item === "object" && item !== null && item.id) || name },
-    }],
+    (item, name) => {
+      const status = typeof item === "object" && item !== null
+        ? String(item.status ?? item.state ?? "") : "";
+      if (!/^(up|running)\b/i.test(status)) return [];
+      return [{
+        labelId: "devtools.containers.stop",
+        action: "containers.stop",
+        payload: { container: (typeof item === "object" && item !== null && item.id) || name },
+      }];
+    },
   );
   const renderVmList = (result) => renderItemList(
     vmList, result, ["vms", "items"], "devtools.vm.none",
-    (_item, name) => [
-      { labelId: "devtools.vm.start", action: "vm.start", payload: { name } },
-      { labelId: "devtools.vm.stop", action: "vm.stop", payload: { name } },
+    (item, name) => [
+      typeof item === "object" && item !== null && item.running === true
+        ? { labelId: "devtools.vm.stop", action: "vm.stop", payload: { name } }
+        : { labelId: "devtools.vm.start", action: "vm.start", payload: { name } },
     ],
   );
 

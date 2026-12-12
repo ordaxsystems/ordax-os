@@ -214,7 +214,11 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
   if (!windowRef || typeof windowRef.fetch !== "function") return null;
   return Object.freeze({
     terminal: Object.freeze({
-      run: (command) => ownerJson(windowRef, "/__ordax/native/terminal", { command }),
+      run: (command, commandId) => ownerJson(
+        windowRef, "/__ordax/native/terminal", { command, commandId }),
+      cancel: (commandId) => ownerJson(
+        windowRef, "/__ordax/native/terminal",
+        { action: "cancel", commandId }),
     }),
     backup: Object.freeze({
       export: () => ownerJson(windowRef, "/__ordax/native/owner-backup", { action: "export" }),
@@ -223,7 +227,7 @@ export function createOwnerSystemPorts(windowRef = globalThis.window) {
     }),
     clipboard: Object.freeze({
       paste: () => ownerJson(windowRef, "/__ordax/native/clipboard"),
-      copy: (text) => ownerJson(windowRef, "/__ordax/native/clipboard", { text }),
+      copy: (text, { sensitive = false } = {}) => ownerJson(windowRef, "/__ordax/native/clipboard", { text, sensitive: sensitive === true }),
       clear: () => ownerJson(windowRef, "/__ordax/native/clipboard", { action: "clear" }),
     }),
     // devtools(action, payload): action is e.g. "git.status",

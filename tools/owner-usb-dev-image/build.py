@@ -528,14 +528,19 @@ def seed_github_token(mountpoint: Path) -> bool:
     auth instead of pushing). Zero typing on the notebook.
     """
     token = os.environ.get("ORDAX_STICK_GITHUB_TOKEN", "").strip()
-    if len(token) < 20:
+    # A token with embedded whitespace/control characters is a paste
+    # accident, not a credential: it would corrupt the Authorization
+    # header the agent builds. Refuse to seed it (fail-soft, named in
+    # the receipt as not seeded) instead of shipping a broken push.
+    if len(token) < 20 or any(ch.isspace() or ord(ch) < 0x20 for ch in token):
         return False
     destination = mountpoint / "state/ordax/mcp/github-token"
     _write_secret_seed(destination, token)
     return True
 
 
-def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source_commit: str, out_dir: Path) -> dict:
+def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source_commit: str, out_dir: Path,
+                secure_boot_inputs: dict | None = None) -> dict:
     contract = load_contract()
     require_root()
     descriptor, inputs = candidate_inputs(candidate_dir, source_commit)
@@ -604,14 +609,19 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
                 inputs["surface_runtime"],
                 descriptor["surface_runtime"]["sha256"],
             )
-            seed_mcp_key(mountpoint)
-            seed_github_token(mountpoint)
+            mcp_key_seeded = seed_mcp_key(mountpoint)
+            github_token_seeded = seed_github_token(mountpoint)
             seed_first_run_complete(mountpoint)
             normalize_tree_mtime(mountpoint / "workspace/ordax", epoch)
             normalize_tree_mtime(rootfs_version, epoch)
 
+        sb_inputs = dict(secure_boot_inputs) if secure_boot_inputs else None
+        # The signed kernel replaces the plain one on the ESP; the UKI
+        # embeds its own copy. Without signed inputs this is unchanged.
+        esp_kernel = (sb_inputs.pop("signed_kernel", None) or inputs["kernel"]) if sb_inputs else inputs["kernel"]
         with mounted_image(esp_image, work / "mnt-esp") as mountpoint:
-            install_loader(mountpoint, bootloader, inputs["kernel"], inputs["initramfs"], epoch)
+            sb_plan = install_loader(mountpoint, bootloader, esp_kernel, inputs["initramfs"], epoch,
+                                     secure_boot_inputs=sb_inputs)
 
         esp_info = run(["blkid", "-p", "-o", "export", esp_image], capture=True)
         ordax_info = run(["blkid", "-p", "-o", "export", ordax_image], capture=True)
@@ -653,7 +663,19 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
             "physical_write_authorized": False,
             "public_release": False,
             "secure_boot_proven": False,
+            "secure_boot": {
+                "mode": sb_plan["mode"] if sb_plan else "unsigned-fallback",
+                "reasons": sb_plan["reasons"] if sb_plan else ["shim-mok-inputs-not-provided"],
+                "claim_ready": bool(sb_plan and sb_plan["secureBootClaimReady"]),
+            },
             "ordax_pull_present": True,
+            # Booleans only, never values: an absent CI secret must be
+            # visible in the receipt instead of discovered on the
+            # notebook when commit_and_push fails on auth.
+            "seeded_credentials": {
+                "mcp_key": mcp_key_seeded,
+                "github_token": github_token_seeded,
+            },
             "first_boot_network_required_for_checkout": False,
         }
         os.replace(disk_image, image_out)
@@ -666,6 +688,13 @@ def verify_image(image: Path, receipt_path: Path, source_commit: str) -> dict:
     image = regular_file(image, "Owner USB Dev raw image")
     receipt_path = regular_file(receipt_path, "Owner USB Dev image receipt")
     receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    seeded = receipt.get("seeded_credentials")
+    if seeded is not None and (
+        not isinstance(seeded, dict)
+        or set(seeded) != {"mcp_key", "github_token"}
+        or not all(isinstance(value, bool) for value in seeded.values())
+    ):
+        raise ImageError("Owner USB Dev receipt seeded_credentials must be booleans only")
     layout = layout_for(load_contract()["image_size_bytes"])
     workspace = receipt.get("workspace", {})
     if (
@@ -703,6 +732,7 @@ def verify_image(image: Path, receipt_path: Path, source_commit: str) -> dict:
     return {"status": "verified", "source_commit": source_commit, "image_sha256": receipt["image_sha256"],
             "image_size_bytes": receipt["image_size_bytes"], "partition_count": 2,
             "physical_write_authorized": False, "physical_boot_proven": False,
+            "seeded_credentials": seeded,
             "update_mechanism": "ordax-pull-git-first"}
 
 
@@ -716,6 +746,16 @@ def main() -> int:
     build.add_argument("--bootloader", type=Path, required=True)
     build.add_argument("--source-commit", required=True)
     build.add_argument("--out-dir", type=Path, required=True)
+    # Optional signed Secure Boot set produced by boot/esp/sign.py.
+    # Absent or incomplete inputs degrade to the unsigned layout with
+    # named reasons in the receipt; the build never fails on them.
+    build.add_argument("--shim", type=Path)
+    build.add_argument("--mok-manager", type=Path)
+    build.add_argument("--second-stage", type=Path)
+    build.add_argument("--mok-cert", type=Path)
+    build.add_argument("--uki", type=Path)
+    build.add_argument("--signed-kernel", type=Path)
+    build.add_argument("--expected-mok-sha256")
     verify = sub.add_parser("verify")
     verify.add_argument("--image", type=Path, required=True)
     verify.add_argument("--receipt", type=Path, required=True)
@@ -725,7 +765,14 @@ def main() -> int:
         if args.command == "check":
             result = load_contract()
         elif args.command == "build":
-            result = build_image(args.candidate_dir, args.source_repo, args.bootloader, args.source_commit, args.out_dir)
+            sb = None
+            if any((args.shim, args.mok_manager, args.second_stage, args.mok_cert, args.uki)):
+                sb = {"shim": args.shim, "mok_manager": args.mok_manager,
+                      "second_stage": args.second_stage, "mok_cert": args.mok_cert,
+                      "uki": args.uki, "signed_kernel": args.signed_kernel,
+                      "expected_mok_sha256": args.expected_mok_sha256}
+            result = build_image(args.candidate_dir, args.source_repo, args.bootloader, args.source_commit, args.out_dir,
+                                 secure_boot_inputs=sb)
         else:
             result = verify_image(args.image, args.receipt, args.source_commit)
         print(json.dumps(result, indent=2, sort_keys=True))

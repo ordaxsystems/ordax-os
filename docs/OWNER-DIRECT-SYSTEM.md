@@ -16,23 +16,23 @@ notificações guardadas), ligados via `createOwnerSystemPorts`.
 
 | Rota | Uso |
 |---|---|
-| `POST /__ordax/native/terminal` | `{command}` → `{stdout, stderr, exitCode}` (30s, saída limitada). UI clicável/OSK na janela Sistema. |
-| `POST /__ordax/native/owner-backup` | `{action: export\|inspect\|restore, archive?}`. Export grava `state/ordax/backups/ordax-state-*.tar.gz` 0600 com manifesto sha256 (inclui chave/Wi-Fi/dados; exclui caches/tmp). Restore valida hash/traversal antes de tocar o destino e guarda rollback. Sem senha obrigatória — guarde o arquivo como guarda a chave. UI na janela Sistema (`owner-backup-controls.mjs`): criar, verificar e restaurar (restore só após verificar o mesmo arquivo e confirmar). |
+| `POST /__ordax/native/terminal` | `{command, commandId?}` → `{stdout, stderr, exitCode, cwd, truncated}` (30s; saída em tail de 64 KiB por stream sem coletar sem teto, stdin `/dev/null`, grupo de processos próprio — timeout/interrupção matam filhos; `cd` persiste na sessão e o prompt mostra o cwd). `{action: cancel, commandId}` interrompe (SIGINT no grupo, escalando). UI clicável/OSK na janela Sistema, com botão Interromper. |
+| `POST /__ordax/native/owner-backup` | `{action: export\|inspect\|restore, archive?}`. Export grava `state/ordax/backups/ordax-owner-state-*.tar.gz` 0600 (nome com microssegundos, sem sobrescrever o anterior; retenção dos 5 mais novos) com manifesto sha256 (inclui chave/Wi-Fi/dados; exclui caches/tmp). Restore valida hash/traversal antes de tocar o destino e guarda rollback desfazível (2 mais novos). Sem senha obrigatória — guarde o arquivo como guarda a chave. UI na janela Sistema (`owner-backup-controls.mjs`): criar, verificar e restaurar (restore só após verificar o mesmo arquivo e confirmar). |
 | `GET/POST /__ordax/native/clipboard` | GET devolve status+texto; POST `{text}` copia, `{action:"clear"}` limpa. Backend Wayland `wl-copy`/`wl-paste` (vendorizado, cage expõe data-control); sem sessão/provider, `503` com `reason`. |
 | `GET /__ordax/native/owner-media` | Inventário câmera/microfone/alto-falantes (`/dev/video*`, ALSA pcm). |
 | `POST /__ordax/native/owner-media` | `{action: screenshot\|record-start\|record-stop\|share-start\|share-stop\|app-updates}`. Capturas em `state/ordax/captures/` (grim/wf-recorder vendorizados); share LAN somente leitura com token em `state/ordax/shared/` (ou diretório dentro do state); ferramenta ausente = erro nomeado. |
-| `GET/POST /__ordax/native/calendar-contacts` | GET: status + próximos eventos + contatos. POST `{action}`: CRUD de eventos/contatos, `import-ics`/`export-ics`, `import-vcard`/`export-vcard` (dedupe por UID), `reminders` (fail-soft via `notify-send`; sem notificador fica pendente, nunca finge entrega). Dados em `state/ordax/calendar-contacts.json` (0600, coberto pelo backup); recorrência básica `FREQ=DAILY\|WEEKLY\|MONTHLY\|YEARLY` + `INTERVAL/COUNT/UNTIL`. |
+| `GET/POST /__ordax/native/calendar-contacts` | GET: status + próximos eventos + contatos. POST `{action}`: CRUD de eventos/contatos, `import-ics`/`export-ics`, `import-vcard`/`export-vcard` (dedupe por UID), `reminders` (fail-soft via `notify-send`; sem notificador fica pendente, nunca finge entrega). Dados em `state/ordax/calendar-contacts.json` (0600, coberto pelo backup); recorrência `FREQ=DAILY\|WEEKLY\|MONTHLY\|YEARLY` + `INTERVAL/COUNT/UNTIL/BYDAY` (simples e ordinal)/`BYMONTHDAY/BYMONTH/BYSETPOS/WKST` e `EXDATE`; ICS honra `TZID` (IANA, nomes Windows e `VTIMEZONE` customizado; zona desconhecida falha nomeada), guarda a zona no evento para expandir em hora de parede através do DST e exporta `TZID`+`VTIMEZONE`; override `RECURRENCE-ID` vira evento próprio + `EXDATE` no mestre, nunca sobrescreve a série por UID. |
 | `GET /__ordax/native/secure-boot` | `enabled\|disabled\|unknown` via efivars, `blocksBoot:false` sempre. Imagem atual não assinada: ver `USB-DEV-IMAGE.md` § Secure Boot. |
-| `POST /__ordax/native/store-local-install` | Checkout `checkout:system/apps/<id>`, caminho local ou URL http/https `.zip`/`.tar.gz`, sempre `verified:false` + aviso. Teto 2 GiB (download/extraído/diretório) + reserva de 512 MiB livres no disco (`local-install-insufficient-space`); symlink relativo que resolve dentro do app é preservado (criado por último na extração), absoluto/que escapa é recusado. |
+| `POST /__ordax/native/store-local-install` | Checkout `checkout:system/apps/<id>`, caminho local ou URL http/https `.zip`/`.tar.gz`, sempre `verified:false` + aviso. Teto 2 GiB (download/extraído/diretório) + reserva de 512 MiB livres no disco (`local-install-insufficient-space`); symlink relativo que resolve dentro do app é preservado (criado por último na extração), absoluto/que escapa é recusado. Instalar/atualizar/remover do mesmo app é serializado por trava por app; redirect https→http é recusado; diretórios extraídos são 0700 independente do umask. |
 | `GET /__ordax/native/store-local-apps` | Lista apps locais instalados (recibo ou não), com `binDirs`. O `bin/` de cada app local (ou a raiz, se houver executável) entra no `PATH` do terminal e dos devtools: app instalado roda pelo nome. |
 | `POST /__ordax/native/store-local-uninstall` | `{appId}` remove e persiste recibo de remoção. |
-| `GET/POST /__ordax/native/owner-wireguard` | GET status+configs (sem chaves); POST `{action: import\|validate\|up\|down, name?, configText?}`. Import recusa hooks de script; `up`/`down` executam o `wg-quick` do rootfs host (via chroot `/proc/1/root`), idempotentes, erro nomeado sem saída crua. DNS do túnel via adaptador `ordax-resolvconf` (snapshot/restaura o DNS do DHCP). |
+| `GET/POST /__ordax/native/owner-wireguard` | GET status+configs (sem chaves); POST `{action: import\|validate\|up\|down, name?, configText?}`. Import recusa hooks de script; `up`/`down` executam o `wg-quick` do rootfs host (via chroot `/proc/1/root`), idempotentes, erro nomeado sem saída crua. DNS do túnel via adaptador `ordax-resolvconf`, dono único do resolver com túnel no ar: lock `flock` serializa add/delete do túnel e renovação DHCP (`--dhcp-update` do `udhcpc.script`); multi-túnel publica merge (mais novo primeiro, dedupe, teto de 3 nameservers) e delete republica os sobreviventes; snapshot pré-túnel sempre existe (vazio se não havia resolver) e renovação DHCP durante o túnel atualiza o snapshot, sem vazar DNS fora do túnel nem restaurar lease velho; IP de nameserver é validado de verdade (IPv4/IPv6, sem multicast/unspecified). `connected` exige handshake fresco (≤180s); interface no ar sem handshake é `handshakeState: never|stale`, nunca VPN viva. |
 | `GET /__ordax/native/power-capabilities` / `POST /__ordax/native/power` | Suspender/hibernar sondados ao vivo. O boot stock provisiona swapfile em `state/ordax/swapfile`, grava o alvo de resume (PARTUUID+offset) em `ordax-resume.tsv` na ESP e arma `/sys/power/resume{,_offset}`; o initramfs retoma antes de montar o ext4. Sem swap/resume, hibernar não é anunciado. |
 | `GET /__ordax/native/owner-notes?q=&kind=` | Lista/busca notas e tarefas locais (busca case/acento-insensível; `kind=notes\|tasks\|all`). Sem conta. |
 | `POST /__ordax/native/owner-notes` | `{action: create-note\|update-note\|delete-note\|create-task\|update-task\|delete-task\|export\|list, ...}`. Tarefa tem `done`/`due` (data ou datetime ISO); export grava Markdown em `state/ordax/exports/notas-tarefas-*.md` 0600 e devolve caminho+conteúdo. Dados em `state/ordax/notes-tasks.json` 0600 (escrita atômica; entra no backup do dono; arquivo corrompido → `notes-store-corrupt`, nunca apagado). UI na janela Sistema, ao lado do terminal. |
-| `POST /__ordax/native/owner-apps` | Apps do dono local-first (abas na janela Sistema): `mail.*` (rascunho/envio/import `.eml`; sem SMTP em `state/ordax/apps-data/mail-config.json` o envio fica na caixa de saída local e diz isso), `chat.*` (conversas/mensagens locais, sem protocolo de rede alegado), `media.list`/`playlist.*`, `photos.list`/`photos.saveEdited` (editor canvas girar/espelhar/P&B), `docs.*` (CRUD + export txt/md/html). Dados em `state/ordax/apps-data/` 0600; mídia/fotos varrem `state/ordax/media` e `state/media`. |
-| `GET /__ordax/native/owner-apps-file?path=` | Serve arquivo de mídia/foto só dentro das raízes de mídia (loopback), para `<audio>/<video>/<img>`. |
-| `GET /__ordax/native/bluetooth` / `POST /__ordax/native/bluetooth` | GET lista/status; POST `{action: scan\|pair\|trust\|connect\|disconnect\|remove\|untrust, address?}` via bluetoothctl bounded, MAC validado, indisponível nomeado, nunca auto-aceita desconhecido. |
+| `POST /__ordax/native/owner-apps` | Apps do dono local-first (abas na janela Sistema): `mail.*` (rascunho/envio/import `.eml`; sem SMTP em `state/ordax/apps-data/mail-config.json` o envio fica na caixa de saída local e diz isso), `chat.*` (conversas/mensagens locais, sem protocolo de rede alegado), `media.list`/`playlist.*`, `photos.list`/`photos.saveEdited` (editor canvas girar/espelhar/P&B), `docs.*` (CRUD + export txt/md/html). Dados em `state/ordax/apps-data/` 0600, com lock por state root (host threaded cria instância por requisição), escrita atômica com tmp único + fsync e quarentena `*.corrupt-*.json` em vez de apagar store corrompido; import `.eml` deduplica por `Message-ID`, preserva data/anexos (metadados) e converte HTML em texto; mídia/fotos varrem `state/ordax/media` e `state/media` sem duplicar raízes nem listar symlink que o endpoint de arquivo recusaria. |
+| `GET`/`HEAD /__ordax/native/owner-apps-file?path=` | Serve arquivo de mídia/foto só dentro das raízes de mídia (loopback), para `<audio>/<video>/<img>`. URL direta com Range (206/ETag/If-Range, stream por fd): o player busca sem baixar o arquivo inteiro nem usar blob. |
+| `GET /__ordax/native/bluetooth` / `POST /__ordax/native/bluetooth` | GET lista/status; POST `{action: scan\|pair\|trust\|connect\|disconnect\|remove\|untrust, address?}` via bluetoothctl bounded contra o bluetoothd que o launcher sobe com o system bus no chroot do runtime (fail-soft nomeado, pareamentos persistentes em state), MAC validado, indisponível nomeado, nunca auto-aceita desconhecido. |
 | `GET /__ordax/native/captive-portal` | Probe 204: `online\|captive\|offline` + URL de login quando captive. |
 | `GET /__ordax/native/display-outputs` / `GET /__ordax/native/audio-outputs` | Saídas de vídeo/áudio detectadas (layout extend/mirror e rollback na UI; guarda última tela). |
 | `GET /__ordax/native/owner-devices` | Bateria ponderada por capacidade (saúde/ciclos/voltagem/temperatura/minutos, flags low/critical, AC), fail-soft. |
@@ -42,7 +42,7 @@ notificações guardadas), ligados via `createOwnerSystemPorts`.
 | `GET/POST /__ordax/native/owner-dns` | DNS custom com backup do DHCP e restore exato; marcador para o resolver_sync não sobrescrever. |
 | `GET/POST /__ordax/native/owner-local-accounts` | Contas locais multiusuário; principal protegido, PIN scrypt em state 0600, criar exige PIN do principal, trocar exige PIN do destino. |
 | `GET/POST /__ordax/native/owner-notifications` | Notificações persistentes bounded (64), concorrência segura. |
-| `POST /__ordax/native/devtools` | Git UI/editor/containers/VM/SSH/sync do dono (seção Devtools abaixo). |
+| `POST /__ordax/native/devtools` | Git UI/editor/containers/VM/SSH/sync do dono (seção Devtools abaixo). Editor: leitura limitada com `revision` sha256; salvar o arquivo aberto manda `expectedRevision` e mudança externa vira `editor-file-changed` 409 sem sobrescrever; escrita atômica com fsync, arquivo novo 0644, create/rename sem clobber; UI guarda dirty (abrir outro arquivo pede segundo toque), restaura CRLF e nomeia lista truncada/symlink. |
 | `POST /__ordax/native/routines` | Rotinas do dono `list\|upsert\|delete\|run-due` (seção Rotinas abaixo). |
 | `POST /__ordax/native/voice` | Status/speak/transcribe local (ver `OWNER-VOICE-AI.md`). |
 | `POST /__ordax/native/voice-conversation` | Conversa por voz transcribe→LLM→speak (seção Conversa por voz abaixo). |
@@ -85,6 +85,17 @@ resolução `olddefconfig` completa não rodou neste host (sem flex/bison)
 — o gate `verify_resolved_config` do build do kernel rejeita símbolo
 não resolvido.
 
+Contrato do backend (`owner_devtools.py`, auditado 12/12/2026):
+`containers.status` só declara `daemonOk` após round-trip `info`
+(`--version` passa com daemon morto); pidfiles de VM/SSH só valem com
+identidade conferida no `/proc/<pid>/cmdline` — PID reaproveitado
+nunca é reportado como rodando nem sinalizado; Git status usa
+porcelain `-z` (espaços/unicode literais, rename com `origPath`),
+diff cobre todos os arquivos marcados e untracked, e clone local só
+de dentro das raízes do dono; chave SSH não pode usar nome reservado
+(`hostkey`, `authorized_keys`, …) e `authorized_keys` só aceita blob
+que decodifica com o algoritmo declarado.
+
 Presentes no defconfig (`ordax_surface_defconfig`), com binário
 garantido em `required_runtime_paths` de
 `bootstrap/surface-runtime/source.json`:
@@ -118,7 +129,13 @@ para 541 símbolos de pacote (−18, +4: SDL2_OPENGLES/WAYLAND que
 faltavam, nftables JSON/jansson do netavark), sem nenhum símbolo do
 defconfig descartado em silêncio. Estimativa de tamanho (proxy
 Alpine/Arch, build completo ainda não rodou): −205–265 MB crus,
-−75–105 MB no EROFS LZ4.
+−75–105 MB no EROFS LZ4. O EROFS da Surface é gerado com
+`mkfs.erofs -zlz4hc,12 -C65536`: LZ4HC escreve o mesmo formato LZ4
+que o kernel já descomprime (leitura sem custo novo, só o mkfs
+demora mais) e o cluster físico de 64 KiB substitui o padrão de
+4 KiB, que limitava a razão nos binários grandes. A provenance traz
+`rootfs_file_bytes`, `top_level_bytes` e os 25 maiores arquivos
+para a próxima decisão de corte ser medida, não estimada.
 
 Indisponível / não selecionado, com motivo verificado na fonte pinada:
 
@@ -171,6 +188,9 @@ state `/state/...` vira `/ordax/state/...`), com lock anti-duplicação, timeout
 por rotina, recibo em `state/routines/history.jsonl` e estado regravado
 atomicamente após cada execução. Sem arquivo/sem python3: pula com log,
 nunca bloqueia boot/update. Períodos perdidos são pulados, sem rajada.
+O mesmo poll também roda as rotinas diárias da UI
+(`state/ordax/routines.json`, `owner_routines.py run-due --state-root`,
+janela de recuperação de 120 min).
 
 ## Conversa por voz
 
@@ -178,7 +198,9 @@ Botão **Falar** na Aura: microfone → `POST /__ordax/native/voice-conversation
 `{audioBase64, mimeType}` (ou `{text}`) → transcrição whisper.cpp local
 (`ORDAX_WHISPER_BIN`/`ORDAX_WHISPER_MODEL`, ffmpeg converte webm→wav) →
 llama.cpp local OpenAI-compatível (`ORDAX_LLAMA_URL`, padrão
-`127.0.0.1:8080`) → fala Piper/espeak-ng (`ORDAX_PIPER_BIN`/`ORDAX_PIPER_MODEL`)
+`127.0.0.1:17865` com a chave de `/run/ordax/local-ai-auth/key`;
+modelos whisper/piper resolvem em `state/ordax/voice/` por padrão) →
+fala Piper/espeak (`ORDAX_PIPER_BIN`/`ORDAX_PIPER_MODEL` sobrescrevem)
 em wav base64; sem TTS, a UI lê a resposta com `speechSynthesis` pt-BR.
 Cada etapa falha nomeada (`whisper-unavailable`, `llama-unavailable`,
 `tts-unavailable`); áudio não sai do aparelho. Módulo:

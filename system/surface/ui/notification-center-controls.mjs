@@ -397,7 +397,7 @@ export function mountNotificationCenterView(
       const attentionVisible = unread > 0 && !snapshot?.doNotDisturb;
       const badge = tray.querySelector("[data-notification-unread-count]");
       badge.hidden = !attentionVisible;
-      badge.textContent = String(unread);
+      badge.textContent = unread > 99 ? "99+" : String(unread);
       tray.dataset.unread = String(attentionVisible);
       tray.dataset.doNotDisturb = String(snapshot?.doNotDisturb ?? false);
       tray.setAttribute("title", t("sidebar.notifications"));

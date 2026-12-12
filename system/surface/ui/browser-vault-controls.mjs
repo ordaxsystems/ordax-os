@@ -61,6 +61,15 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
   // Listener cleanup owner: every listener this mount registers carries
   // this signal; dispose() aborts it so remounts never stack handlers.
   const listenerController = new AbortController();
+  // Revealed passwords auto-hide: a reveal left on screen indefinitely
+  // (or surviving dispose in a detached node) defeats the vault.
+  const revealTimers = new Set();
+  const revealTimeoutMs = Number.isFinite(options.revealTimeoutMs)
+    && options.revealTimeoutMs > 0 ? options.revealTimeoutMs : 30000;
+  const clearRevealTimers = () => {
+    for (const timer of revealTimers) clearTimeout(timer);
+    revealTimers.clear();
+  };
   const listen = (element, type, handler) =>
     element.addEventListener(type, handler, { signal: listenerController.signal });
   const section = make(documentObject, "section", "ordax-browser-vault");
@@ -93,6 +102,7 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
   const vaultList = make(documentObject, "ul", "ordax-browser-vault-list");
 
   const renderVault = async () => {
+    clearRevealTimers();
     try {
       const { entries } = await bridge.vaultList();
       clear(vaultList);
@@ -113,20 +123,28 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
         const revealed = make(documentObject, "span", "ordax-browser-vault-revealed");
         revealed.hidden = true;
         let showing = false;
-        const revealButton = button(documentObject, listenerController.signal, translate("browserVault.reveal"), async () => {
-          if (showing) {
-            showing = false;
-            revealed.textContent = "";
-            revealed.hidden = true;
-            revealButton.textContent = translate("browserVault.reveal");
-            return;
+        let revealTimer = null;
+        const hideRevealed = () => {
+          showing = false;
+          if (revealTimer !== null) {
+            clearTimeout(revealTimer);
+            revealTimers.delete(revealTimer);
+            revealTimer = null;
           }
+          revealed.textContent = "";
+          revealed.hidden = true;
+          revealButton.textContent = translate("browserVault.reveal");
+        };
+        const revealButton = button(documentObject, listenerController.signal, translate("browserVault.reveal"), async () => {
+          if (showing) { hideRevealed(); return; }
           try {
             const result = await bridge.vaultReveal(entry.id);
             revealed.textContent = result.entry?.password ?? "";
             revealed.hidden = false;
             showing = true;
             revealButton.textContent = translate("browserVault.hide");
+            revealTimer = setTimeout(hideRevealed, revealTimeoutMs);
+            revealTimers.add(revealTimer);
           } catch (error) { fail(error); }
         });
         item.append(
@@ -157,13 +175,14 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
     originInput, usernameInput, passwordInput, labelInput,
     button(documentObject, listenerController.signal, translate("browserVault.save"), async () => {
       try {
+        const submittedPassword = String(passwordInput.value ?? "");
         await bridge.vaultSave({
           origin: String(originInput.value ?? "").trim(),
           username: String(usernameInput.value ?? ""),
-          password: String(passwordInput.value ?? ""),
+          password: submittedPassword,
           label: String(labelInput.value ?? "").trim(),
         });
-        passwordInput.value = "";
+        if (passwordInput.value === submittedPassword) passwordInput.value = "";
         status.textContent = translate("browserVault.saved");
         await renderVault();
       } catch (error) { fail(error); }
@@ -236,6 +255,19 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
   return Object.freeze({
     element: section,
     refresh: async () => { await renderVault(); await renderExtensions(); },
-    dispose() { listenerController.abort(); },
+    dispose() {
+      clearRevealTimers();
+      // A revealed password or a typed one must not outlive the panel.
+      for (const node of section.querySelectorAll?.(
+        ".ordax-browser-vault-revealed") ?? []) {
+        node.textContent = "";
+        node.hidden = true;
+      }
+      passwordInput.value = "";
+      clear(vaultList);
+      clear(extensionsList);
+      status.textContent = "";
+      listenerController.abort();
+    },
   });
 }

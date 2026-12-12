@@ -1,4 +1,4 @@
-"""Owner-direct devices: battery detail, printers, disks/installer plan.
+"""Owner-direct devices: battery detail, printers, scanners, disks/installer plan.
 
 Audit finding (frente 2): battery was percent+state only (multi-battery
 averaged unweighted, no health/time/low warning), printers did not exist
@@ -8,8 +8,19 @@ saying it stays out. This module removes those barriers fail-soft:
 
 - ``power_detail``: per-battery health %, cycles, voltage, temperature,
   weighted percent, time-to-empty/full estimate, low/critical flags.
-- ``printer_status`` / ``print_text``: CUPS via ``lpstat``/``lp`` when
-  present; honest ``available: False`` reason when not. Never raises.
+  Unit-consistent (energy xor charge), signed-rate tolerant, peripheral
+  (scope=Device) batteries never drive the system aggregate.
+- ``thermal_status``: thermal zones, trip points and cooling devices
+  with a named level (normal/warm/hot/critical/unknown).
+- ``printer_status`` / ``print_text`` / ``printer_discover`` /
+  ``printer_add`` / ``printer_jobs`` / ``printer_cancel``: CUPS via
+  ``lpstat``/``lp``/``lpinfo``/``lpadmin``/``cancel`` when present;
+  honest ``available: False`` reason when not (missing package vs
+  cupsd not answering are distinct). Never raises. cupsd itself is
+  started fail-soft by ordax-surface with its config/spool on the
+  persistent state bind, because the runtime EROFS is read-only.
+- ``scanner_status`` / ``scan_document``: SANE via ``scanimage`` when
+  present; scans land in the owner home ``scans/`` directory.
 - ``disk_inventory`` / ``installer_plan``: read-only sysfs inventory and
   a named install plan. The plan NEVER writes: it refuses the boot disk,
   removable media and undersized targets, and names the exact confirm
@@ -21,6 +32,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import shutil
 import subprocess
 from pathlib import Path
@@ -31,6 +43,13 @@ MIN_INSTALL_BYTES = 8 * 1024**3
 MAX_PRINT_CHARS = 200_000
 _DEVICE_RE = re.compile(r"^[a-z][a-z0-9]{0,15}$")
 _PRINTER_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_JOB_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}-\d{1,9}$")
+# Device URIs lpadmin may configure: local USB/parallel and network IPP
+# family only. No file:/pipe backends (arbitrary command execution).
+_PRINTER_URI_RE = re.compile(
+    r"^(?:usb|parallel|ipp|ipps|socket|lpd|dnssd|http|https)://[^\s'\"<>]{1,255}$")
+_SCANNER_RE = re.compile(r"^[A-Za-z0-9_.:/@-]{1,160}$")
+MAX_SCAN_BYTES = 64 * 1024 * 1024
 
 
 def _int(path: Path) -> int | None:
@@ -69,61 +88,161 @@ def power_detail(root: str | Path = "/sys/class/power_supply") -> dict[str, Any]
             continue
         if _int(path / "present") == 0:
             continue
-        energy_now, energy_full = _int(path / "energy_now"), _int(path / "energy_full")
-        charge_now, charge_full = _int(path / "charge_now"), _int(path / "charge_full")
-        full_design = _int(path / "energy_full_design") or _int(path / "charge_full_design")
-        full = energy_full or charge_full
-        now = energy_now if energy_now is not None else charge_now
+        # One unit family per battery: energy (uWh/uW) or charge (uAh/uA).
+        # Mixing energy_now with charge_full (or a charge design value)
+        # silently produced wrong percent/health on drivers that expose
+        # only part of each family.
+        unit = None
+        now = full = design = rate = None
+        for family, now_f, full_f, design_f, rate_f in (
+            ("energy", "energy_now", "energy_full", "energy_full_design", "power_now"),
+            ("charge", "charge_now", "charge_full", "charge_full_design", "current_now"),
+        ):
+            cand_now, cand_full = _int(path / now_f), _int(path / full_f)
+            if cand_now is not None or cand_full is not None:
+                unit, now, full = family, cand_now, cand_full
+                design, rate = _int(path / design_f), _int(path / rate_f)
+                break
         percent = _int(path / "capacity")
         if percent is None or not 0 <= percent <= 100:
-            percent = (round(now * 100 / full) if now is not None and full else None)
+            percent = (round(now * 100 / full)
+                       if now is not None and full else None)
         if percent is None:
             continue
         state = {"charging": "charging", "discharging": "discharging",
                  "full": "full", "not charging": "not-charging"}.get(
                      _text(path / "status").lower(), "unknown")
-        power_uw = _int(path / "power_now")
-        current_ua = _int(path / "current_now")
+        # Some drivers report discharge current/power as negative.
+        rate = abs(rate) if rate else None
         minutes = None
-        # energy(uWh)/power(uW) or charge(uAh)/current(uA) -> hours.
-        rate, amount = (power_uw, energy_now) if power_uw else (current_ua, charge_now)
-        full_amount = energy_full if power_uw else charge_full
-        if rate and amount is not None:
+        if rate and now is not None:
             if state == "discharging":
-                minutes = round(amount / rate * 60)
-            elif state == "charging" and full_amount and full_amount > amount:
-                minutes = round((full_amount - amount) / rate * 60)
+                minutes = round(now / rate * 60)
+            elif state == "charging" and full and full > now:
+                minutes = round((full - now) / rate * 60)
         voltage_uv = _int(path / "voltage_now")
         temp = _int(path / "temp")
+        temp_c = round(temp / 10, 1) if temp is not None else None
+        if temp_c is not None and not -20 <= temp_c <= 80:
+            temp_c = None  # sentinel/garbage, not a real cell temperature
+        level = _text(path / "capacity_level").lower() or None
+        scope = _text(path / "scope").lower() or "unknown"
         batteries.append({
             "name": name, "percent": max(0, min(100, percent)), "state": state,
-            "healthPercent": (max(0, min(100, round(full * 100 / full_design)))
-                              if full and full_design else None),
+            "scope": scope, "capacityLevel": level,
+            "healthPercent": (max(0, min(100, round(full * 100 / design)))
+                              if full and design else None),
             "cycleCount": _int(path / "cycle_count"),
             "voltageVolts": round(voltage_uv / 1e6, 2) if voltage_uv else None,
-            "temperatureCelsius": round(temp / 10, 1) if temp is not None else None,
+            "temperatureCelsius": temp_c,
             "minutesRemaining": minutes,
-            "_weight": full or 1,
+            "low": state == "discharging" and (percent <= 20 or level in ("low", "critical")),
+            "critical": state == "discharging" and (percent <= 10 or level == "critical"),
+            "_weight": full or 1, "_now": now, "_full": full, "_rate": rate,
         })
+    # Peripheral (scope=Device) batteries -- mouse, headset -- must not
+    # drive the system percent or its low/critical warnings.
+    system = [b for b in batteries if b["scope"] != "device"]
     battery = None
-    if batteries:
-        total_weight = sum(b["_weight"] for b in batteries)
-        percent = round(sum(b["percent"] * b["_weight"] for b in batteries) / total_weight)
-        states = {b["state"] for b in batteries}
+    if system:
+        total_weight = sum(b["_weight"] for b in system)
+        percent = round(sum(b["percent"] * b["_weight"] for b in system) / total_weight)
+        states = {b["state"] for b in system}
         state = ("charging" if "charging" in states else
                  "full" if states == {"full"} else
                  "discharging" if "discharging" in states else
                  "not-charging" if "not-charging" in states else "unknown")
-        known = [b["minutesRemaining"] for b in batteries if b["minutesRemaining"] is not None]
+        # Aggregate time from totals, not max(): parallel batteries share
+        # the load, so sum(amount)/sum(rate) is the honest estimate.
+        minutes = None
+        active = [b for b in system if b["state"] == state and b["_rate"]
+                  and b["_now"] is not None]
+        if active and state in ("discharging", "charging"):
+            total_rate = sum(b["_rate"] for b in active)
+            if state == "discharging":
+                minutes = round(sum(b["_now"] for b in active) / total_rate * 60)
+            elif all(b["_full"] for b in active):
+                minutes = round(sum(b["_full"] - b["_now"] for b in active)
+                                / total_rate * 60)
         battery = {"percent": percent, "state": state,
-                   "minutesRemaining": max(known) if known else None,
-                   "low": percent <= 20 and state == "discharging",
-                   "critical": percent <= 10 and state == "discharging"}
+                   "minutesRemaining": minutes,
+                   # Aggregate flags follow the aggregate charge; a
+                   # single-battery machine also honours capacity_level.
+                   "low": state == "discharging" and (percent <= 20 or
+                          (len(system) == 1 and system[0]["low"])),
+                   "critical": state == "discharging" and (percent <= 10 or
+                               (len(system) == 1 and system[0]["critical"]))}
     for b in batteries:
-        b.pop("_weight", None)
+        for key in ("_weight", "_now", "_full", "_rate"):
+            b.pop(key, None)
     return {"schema": SCHEMA, "battery": battery, "batteries": batteries,
             "externalPower": True if any(external) else (False if external else None),
             "reason": None}
+
+
+# ---------------------------------------------------------------- thermal
+def thermal_status(root: str | Path = "/sys/class/thermal") -> dict[str, Any]:
+    """Thermal zones + cooling devices, fail-soft, never raises.
+
+    Before this, temperature was invisible to the owner: no zone was read
+    anywhere and the kernel fragment did not even pin THERMAL/ACPI_THERMAL,
+    so a throttling/overheating notebook looked identical to a cool one.
+    Level is judged against the zone's own critical trip when present,
+    else absolute thresholds; both are reported, nothing is invented.
+    """
+    root = Path(root)
+    zones: list[dict[str, Any]] = []
+    cooling: list[dict[str, Any]] = []
+    try:
+        names = sorted(os.listdir(root))[:128]
+    except OSError:
+        return {"schema": SCHEMA, "zones": [], "coolingDevices": [],
+                "hottestCelsius": None, "level": "unknown",
+                "reason": "thermal-unavailable"}
+    for name in names:
+        path = root / name
+        if not path.is_dir():
+            continue
+        if name.startswith("thermal_zone"):
+            milli = _int(path / "temp")
+            if milli is None:
+                continue
+            temp_c = round(milli / 1000, 1)
+            if not -20 <= temp_c <= 150:
+                continue
+            trips = []
+            for index in range(16):
+                trip_milli = _int(path / f"trip_point_{index}_temp")
+                if trip_milli is None:
+                    break
+                trips.append({
+                    "type": _text(path / f"trip_point_{index}_type").lower() or None,
+                    "temperatureCelsius": round(trip_milli / 1000, 1),
+                })
+            zones.append({"name": name,
+                          "type": _text(path / "type") or None,
+                          "temperatureCelsius": temp_c, "trips": trips})
+        elif name.startswith("cooling_device"):
+            cur, maximum = _int(path / "cur_state"), _int(path / "max_state")
+            if cur is None:
+                continue
+            cooling.append({"name": name,
+                            "type": _text(path / "type") or None,
+                            "state": cur, "maxState": maximum,
+                            "active": cur > 0})
+    hottest = max((z["temperatureCelsius"] for z in zones), default=None)
+    if hottest is None:
+        level = "unknown"
+    else:
+        critical_trips = [t["temperatureCelsius"] for z in zones for t in z["trips"]
+                          if t["type"] == "critical"]
+        critical_at = min(critical_trips) if critical_trips else 100.0
+        level = ("critical" if hottest >= critical_at - 5 else
+                 "hot" if hottest >= 85 else
+                 "warm" if hottest >= 70 else "normal")
+    return {"schema": SCHEMA, "zones": zones, "coolingDevices": cooling,
+            "hottestCelsius": hottest, "level": level,
+            "reason": None if zones else "no-thermal-zones"}
 
 
 # ---------------------------------------------------------------- printer
@@ -145,6 +264,12 @@ def printer_status(runner: Runner | None = None, which=shutil.which) -> dict[str
     except (OSError, subprocess.TimeoutExpired):
         return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable",
                 "printers": [], "defaultPrinter": None, "guidance": "cupsd não respondeu."}
+    if proc.returncode != 0:
+        # lpstat exits nonzero and explains on stderr when cupsd is down;
+        # ignoring that reported a dead daemon as "available, no printers".
+        return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable",
+                "printers": [], "defaultPrinter": None,
+                "guidance": "cupsd não respondeu: " + (proc.stderr or "").strip()[:160]}
     printers, default = [], None
     for line in (proc.stdout or "").splitlines():
         m = re.match(r"printer (\S+) (?:is )?(.*)", line)
@@ -176,6 +301,141 @@ def print_text(text: Any, printer: Any = None, runner: Runner | None = None,
         return {"ok": False, "reason": "print-failed",
                 "detail": (proc.stderr or "").strip()[:200]}
     return {"ok": True, "reason": None, "detail": (proc.stdout or "").strip()[:200]}
+
+
+def printer_discover(runner: Runner | None = None, which=shutil.which) -> dict[str, Any]:
+    """Devices CUPS can see right now (USB + network backends), via lpinfo."""
+    if which("lpinfo") is None:
+        return {"schema": SCHEMA, "available": False, "reason": "cups-missing", "devices": []}
+    try:
+        proc = _run(["lpinfo", "-v"], runner)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable", "devices": []}
+    if proc.returncode != 0:
+        return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable",
+                "devices": [], "detail": (proc.stderr or "").strip()[:200]}
+    devices = []
+    for line in (proc.stdout or "").splitlines():
+        parts = line.split(None, 1)
+        if len(parts) == 2 and parts[0] in ("direct", "network") and _PRINTER_URI_RE.match(parts[1].strip()):
+            devices.append({"kind": parts[0], "uri": parts[1].strip()[:255]})
+    return {"schema": SCHEMA, "available": True, "reason": None, "devices": devices[:64]}
+
+
+def printer_add(name: Any, uri: Any, make_default: Any = False,
+                runner: Runner | None = None, which=shutil.which) -> dict[str, Any]:
+    """Configure a queue owner-direct: IPP Everywhere for network/IPP-USB,
+    raw queue otherwise (gutenprint PPD choice needs the exact model)."""
+    if not (isinstance(name, str) and _PRINTER_RE.fullmatch(name)):
+        return {"ok": False, "reason": "printer-name-invalid"}
+    if not (isinstance(uri, str) and _PRINTER_URI_RE.match(uri)):
+        return {"ok": False, "reason": "printer-uri-invalid"}
+    if which("lpadmin") is None:
+        return {"ok": False, "reason": "cups-missing"}
+    model = "everywhere" if uri.split(":", 1)[0] in ("ipp", "ipps", "dnssd", "http", "https", "usb") else "raw"
+    argv = ["lpadmin", "-p", name, "-v", uri, "-E", "-m", model]
+    try:
+        proc = _run(argv, runner)
+        if proc.returncode != 0 and model == "everywhere":
+            # Older USB printers do not speak IPP; a raw queue still prints
+            # text/PostScript and is named as such, never silently dropped.
+            model = "raw"
+            proc = _run(["lpadmin", "-p", name, "-v", uri, "-E", "-m", model], runner)
+        if proc.returncode == 0 and make_default is True:
+            _run(["lpadmin", "-d", name], runner)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"ok": False, "reason": "cups-unreachable"}
+    if proc.returncode != 0:
+        return {"ok": False, "reason": "printer-add-failed",
+                "detail": (proc.stderr or "").strip()[:200]}
+    return {"ok": True, "reason": None, "printer": name, "model": model,
+            "default": make_default is True}
+
+
+def printer_jobs(runner: Runner | None = None, which=shutil.which) -> dict[str, Any]:
+    if which("lpstat") is None:
+        return {"schema": SCHEMA, "available": False, "reason": "cups-missing", "jobs": []}
+    try:
+        proc = _run(["lpstat", "-o"], runner)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable", "jobs": []}
+    if proc.returncode != 0:
+        return {"schema": SCHEMA, "available": False, "reason": "cups-unreachable", "jobs": []}
+    jobs = []
+    for line in (proc.stdout or "").splitlines():
+        parts = line.split()
+        if parts and _JOB_RE.fullmatch(parts[0]):
+            jobs.append({"id": parts[0], "detail": " ".join(parts[1:])[:120]})
+    return {"schema": SCHEMA, "available": True, "reason": None, "jobs": jobs[:128]}
+
+
+def printer_cancel(job: Any, runner: Runner | None = None, which=shutil.which) -> dict[str, Any]:
+    if not (isinstance(job, str) and _JOB_RE.fullmatch(job)):
+        return {"ok": False, "reason": "print-job-invalid"}
+    if which("cancel") is None:
+        return {"ok": False, "reason": "cups-missing"}
+    try:
+        proc = _run(["cancel", job], runner)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"ok": False, "reason": "cups-unreachable"}
+    if proc.returncode != 0:
+        return {"ok": False, "reason": "print-cancel-failed",
+                "detail": (proc.stderr or "").strip()[:200]}
+    return {"ok": True, "reason": None, "job": job}
+
+
+# ---------------------------------------------------------------- scanner
+def scanner_status(runner: Runner | None = None, which=shutil.which) -> dict[str, Any]:
+    if which("scanimage") is None:
+        return {"schema": SCHEMA, "available": False, "reason": "sane-missing",
+                "scanners": [],
+                "guidance": "SANE não está na imagem/runtime; scanner indisponível sem ele."}
+    try:
+        proc = _run(["scanimage", "-L"], runner)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"schema": SCHEMA, "available": False, "reason": "scanner-unreachable",
+                "scanners": [], "guidance": "scanimage não respondeu."}
+    scanners = []
+    for line in (proc.stdout or "").splitlines():
+        m = re.match(r"device `([^']+)' is a (.+)", line.strip())
+        if m:
+            scanners.append({"id": m.group(1)[:160], "model": m.group(2).strip()[:120]})
+    return {"schema": SCHEMA, "available": True,
+            "reason": None if scanners else "no-scanners",
+            "scanners": scanners,
+            "guidance": None if scanners else "Nenhum scanner detectado pelo SANE."}
+
+
+def scan_document(device: Any = None, output_dir: str | Path = "/var/lib/ordax-user/scans",
+                  runner: Runner | None = None, which=shutil.which) -> dict[str, Any]:
+    """One page to PNG in the owner home; bounded size, named failures."""
+    if device is not None and not (isinstance(device, str) and _SCANNER_RE.fullmatch(device)):
+        return {"ok": False, "reason": "scanner-id-invalid"}
+    if which("scanimage") is None:
+        return {"ok": False, "reason": "sane-missing"}
+    argv = ["scanimage", "--format=png", "--resolution=300"]
+    if device:
+        argv += ["-d", device]
+    try:
+        proc = (runner or subprocess.run)(argv, capture_output=True, timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"ok": False, "reason": "scanner-unreachable"}
+    data = proc.stdout or b""
+    if isinstance(data, str):
+        data = data.encode("latin-1", "ignore")
+    if proc.returncode != 0 or not data.startswith(b"\x89PNG"):
+        detail = proc.stderr.decode("utf-8", "ignore") if isinstance(proc.stderr, bytes) else (proc.stderr or "")
+        return {"ok": False, "reason": "scan-failed", "detail": detail.strip()[:200]}
+    if len(data) > MAX_SCAN_BYTES:
+        return {"ok": False, "reason": "scan-too-large"}
+    out_dir = Path(output_dir)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        target = out_dir / f"scan-{time.strftime('%Y%m%d-%H%M%S')}.png"
+        target.write_bytes(data)
+    except OSError as exc:
+        return {"ok": False, "reason": "scan-save-failed", "detail": str(exc)[:160]}
+    return {"ok": True, "reason": None, "path": str(target), "bytes": len(data)}
 
 
 # ------------------------------------------------------------------- disk
@@ -260,4 +520,6 @@ def installer_plan(device: Any, block_root: str | Path = "/sys/block",
 
 def owner_devices() -> dict[str, Any]:
     return {"schema": SCHEMA, "power": power_detail(),
-            "printers": printer_status(), "disks": disk_inventory()}
+            "thermal": thermal_status(),
+            "printers": printer_status(), "scanners": scanner_status(),
+            "disks": disk_inventory()}

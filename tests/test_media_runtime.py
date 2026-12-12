@@ -46,6 +46,12 @@ class MediaRuntimeTests(unittest.TestCase):
         self.assertIn('XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/ordax-surface}', session)
         self.assertIn('export PIPEWIRE_RUNTIME_DIR=$audio_session_dir', session)
         self.assertNotIn('XDG_RUNTIME_DIR=$audio_session_dir', session)
+        # Readiness must poll the socket PipeWire actually creates:
+        # PIPEWIRE_RUNTIME_DIR/pipewire-0. Polling the Wayland runtime dir
+        # timed out every boot and silently disabled session audio.
+        self.assertIn('[ -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0" ]', session)
+        self.assertNotIn('[ -S "$XDG_RUNTIME_DIR/pipewire-0" ]', session)
+        self.assertIn('rm -f "$PIPEWIRE_RUNTIME_DIR/pipewire-0"', session)
 
     def test_probe_tests_container_decoding_and_never_opens_capture_or_speakers(self):
         with mock.patch.object(PROBE.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:

@@ -36,8 +36,10 @@ const TOOLS = [
   ["update_now", "Ask the supervisor to check for updates now",
     { action: { type: "string" } }],
   ["network_status", "IP addresses, routes and Wi-Fi state (no secrets)", {}],
-  ["logs", "Tail known logs: update, mcp_launcher, network_broker, host",
-    { name: { type: "string" }, lines: { type: "number" } }],
+  ["logs", "Tail known logs: update, mcp_launcher, network_broker, host, http, time_sync",
+    { name: { type: "string", enum: ["update", "mcp_launcher",
+      "network_broker", "host", "http", "time_sync"] },
+      lines: { type: "number" } }],
   ["click", "Click at absolute x,y in the Wayland session (wlrctl)",
     { x: { type: "number" }, y: { type: "number" },
       button: { type: "string" } }, ["x", "y"]],
@@ -99,13 +101,61 @@ async function keyHash(request) {
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
 
+const SUPPORTED_PROTOCOLS = ["2025-03-26", "2024-11-05"];
+
 export class Stick {
   constructor() {
     this.queue = [];        // tasks waiting for the agent
-    this.waiters = new Map(); // task id -> resolve(result)
-    this.pollWaiter = null; // resolve(task) for a held long-poll
+    this.waiters = new Map(); // task id -> {resolve, timer, timeoutMs, name}
+    this.pollWaiters = [];  // {resolve, timer} held long-polls, newest last
+    this.inFlight = new Map(); // task id -> task handed to the agent
     this.lastSeen = 0;
     this.info = null;
+  }
+
+  // Two budgets per task: queue wait (behind a long task the agent is
+  // serial) and execution (from dispatch). One timer from enqueue
+  // used to burn the execution grace in the queue and drop tasks
+  // that never ran.
+  armTimer(task, phase) {
+    const waiter = this.waiters.get(task.id);
+    if (!waiter) return;
+    clearTimeout(waiter.timer);
+    const budget = phase === "queue" ? 660_000 : waiter.timeoutMs;
+    waiter.timer = setTimeout(() => {
+      if (!this.waiters.delete(task.id)) return;
+      this.inFlight.delete(task.id);
+      const queuedAt = this.queue.findIndex((t) => t.id === task.id);
+      if (queuedAt >= 0) this.queue.splice(queuedAt, 1);
+      waiter.resolve({ ok: false, error:
+        `relay_timeout: ${waiter.name} did not answer in ` +
+        `${budget / 1000}s` +
+        (phase === "queue"
+          ? " (task dropped before the agent picked it up)"
+          : " (task may still be running on the stick; use process_start for long work)") });
+    }, budget);
+  }
+
+  dispatch(task) {
+    this.inFlight.set(task.id, task);
+    this.armTimer(task, "exec");
+    return task;
+  }
+
+  // Returns "delivered" | "unknown" | "malformed".
+  deliverResult(body) {
+    if (!body || typeof body.id !== "string" ||
+        typeof body.ok !== "boolean" ||
+        (body.ok && !("result" in body)) ||
+        (!body.ok && typeof body.error !== "string"))
+      return "malformed";
+    this.inFlight.delete(body.id);
+    const waiter = this.waiters.get(body.id);
+    if (!waiter) return "unknown";
+    this.waiters.delete(body.id);
+    clearTimeout(waiter.timer);
+    waiter.resolve(body);
+    return "delivered";
   }
 
   async fetch(request) {
@@ -114,19 +164,47 @@ export class Stick {
       const body = await request.json().catch(() => ({}));
       this.lastSeen = Date.now();
       this.info = body.info || this.info;
-      if (this.queue.length) return json({ task: this.queue.shift() });
+      // Piggybacked result from a previous round whose result POST
+      // was lost; ack so the agent can drop its pending copy.
+      let resultAck = false;
+      if (body.result) {
+        resultAck = this.deliverResult(body.result) !== "malformed";
+      }
+      // The agent is serial: a fresh poll proves it is not executing,
+      // so anything still in flight was dispatched into a lost poll
+      // response. Requeue it instead of orphaning the caller until
+      // the execution timeout with a false "may still be running".
+      if (this.inFlight.size) {
+        const orphaned = [...this.inFlight.values()];
+        this.inFlight.clear();
+        for (const task of orphaned) this.armTimer(task, "queue");
+        this.queue = [...orphaned, ...this.queue];
+      }
+      if (this.queue.length) {
+        const task = this.dispatch(this.queue.shift());
+        return json({ task, result_ack: resultAck });
+      }
       const task = await new Promise((resolve) => {
-        this.pollWaiter = resolve;
-        setTimeout(() => { if (this.pollWaiter === resolve) this.pollWaiter = null; resolve(null); }, 25000);
+        const waiter = { resolve, timer: null };
+        waiter.timer = setTimeout(() => {
+          const at = this.pollWaiters.indexOf(waiter);
+          if (at >= 0) this.pollWaiters.splice(at, 1);
+          resolve(null);
+        }, 25000);
+        this.pollWaiters.push(waiter);
       });
       this.lastSeen = Date.now();
-      return json({ task });
+      return json({ task, result_ack: resultAck });
     }
     if (url.pathname === "/agent/result") {
       const body = await request.json().catch(() => ({}));
       this.lastSeen = Date.now();
-      const resolve = this.waiters.get(body.id);
-      if (resolve) { this.waiters.delete(body.id); resolve(body); }
+      const outcome = this.deliverResult(body);
+      if (outcome === "malformed")
+        return json({ ok: false, error: "malformed result" }, 400);
+      if (outcome === "unknown")
+        // Never mask a lost waiter (redeploy/eviction/timeout) as ok.
+        return json({ ok: false, error: "unknown task id" }, 410);
       return json({ ok: true });
     }
     if (url.pathname === "/mcp") return this.mcp(request);
@@ -140,37 +218,59 @@ export class Stick {
   // relay waits for the command's own timeout plus grace.
   timeoutMs(name, args) {
     const asked = Number(args?.timeout_seconds ?? args?.wait_seconds);
-    if (Number.isFinite(asked) && asked > 0)
-      return Math.min(Math.max(asked + 30, 120), 660) * 1000;
+    if (Number.isFinite(asked) && asked > 0) {
+      // Cap at the agent's own caps: waiting 660s for a file_watch
+      // the agent caps at 55s only hangs the client on a dead agent.
+      const cap = name === "file_watch" ? 90
+        : name === "restart_surface" ? 150 : 660;
+      return Math.min(Math.max(asked + 30, 120), cap) * 1000;
+    }
+    // Agent defaults the relay must outlive, or a default call gets a
+    // relay_timeout while the work still runs on the stick:
+    // commit_and_push pushes with a 300s default (agent.py), and
+    // terminal_exec/host_exec default to 120s, needing the same +30s
+    // grace the explicit path gets.
+    if (name === "commit_and_push") return 360_000;
+    if (name === "terminal_exec" || name === "host_exec") return 150_000;
     return 120000;
   }
 
   async callTool(name, args) {
-    if (Date.now() - this.lastSeen > 90000)
+    // The agent polls sequentially: while it executes a long task it
+    // cannot poll, so lastSeen ages past 90s with the stick very much
+    // alive. A task in flight (or already queued behind one) is proof
+    // of life; only a silent agent with nothing outstanding is offline.
+    const busy = this.inFlight.size > 0 || this.queue.length > 0;
+    if (!busy && Date.now() - this.lastSeen > 90000)
       return { ok: false, error: "stick_offline: agent not polling" };
     if (this.queue.length >= 32)
       return { ok: false, error: "relay_busy: 32 tasks already queued for the stick" };
     const task = { id: crypto.randomUUID(), tool: name, arguments: args || {} };
-    const timeoutMs = this.timeoutMs(name, args);
+    // Byte budget too: 32 queued write chunks at the 17 MiB body cap
+    // would pin ~544 MiB in the Durable Object.
+    task.bytes = JSON.stringify(task).length;
+    const outstanding = [...this.queue, ...this.inFlight.values()]
+      .reduce((sum, t) => sum + (t.bytes || 0), 0);
+    if (outstanding + task.bytes > 32 * 1024 * 1024)
+      return { ok: false,
+        error: "relay_busy: queued task bytes exceed 32 MiB" };
     const result = new Promise((resolve) => {
-      this.waiters.set(task.id, resolve);
-      setTimeout(() => {
-        if (!this.waiters.delete(task.id)) return;
-        // Drop the task if the agent never picked it up: executing a
-        // stale command minutes later, with nobody listening, is worse
-        // than not executing it. If it is already running on the stick
-        // it finishes there; only the answer is lost, and we say so.
-        const queuedAt = this.queue.findIndex((t) => t.id === task.id);
-        const dropped = queuedAt >= 0;
-        if (dropped) this.queue.splice(queuedAt, 1);
-        resolve({ ok: false, error:
-          `relay_timeout: ${name} did not answer in ${timeoutMs / 1000}s` +
-          (dropped ? " (task dropped before the agent picked it up)"
-                   : " (task may still be running on the stick; use process_start for long work)") });
-      }, timeoutMs);
+      this.waiters.set(task.id, {
+        resolve, timer: null, name,
+        timeoutMs: this.timeoutMs(name, args),
+      });
     });
-    if (this.pollWaiter) { const wake = this.pollWaiter; this.pollWaiter = null; wake(task); }
-    else this.queue.push(task);
+    // Newest held poll wins: after an agent restart the fresh poll is
+    // the live one, and older held polls stay parked for the next task
+    // instead of being overwritten and starved until their timeout.
+    const waiter = this.pollWaiters.pop();
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      waiter.resolve(this.dispatch(task));
+    } else {
+      this.queue.push(task);
+      this.armTimer(task, "queue");
+    }
     return result;
   }
 
@@ -178,19 +278,33 @@ export class Stick {
     const rpc = await request.json().catch(() => null);
     if (!rpc || rpc.jsonrpc !== "2.0") return json({ error: "bad jsonrpc" }, 400);
     const reply = (result) => json({ jsonrpc: "2.0", id: rpc.id ?? null, result });
-    if (rpc.method === "initialize")
+    if (rpc.method === "initialize") {
+      // Negotiate, never echo: an unsupported client version gets the
+      // newest version this server actually speaks.
+      const asked = rpc.params?.protocolVersion;
       return reply({
-        protocolVersion: rpc.params?.protocolVersion || "2025-03-26",
+        protocolVersion: SUPPORTED_PROTOCOLS.includes(asked)
+          ? asked : SUPPORTED_PROTOCOLS[0],
         capabilities: { tools: {} },
         serverInfo: { name: "ordax-stick-mcp", version: "1.0.0" },
       });
-    if (rpc.method === "notifications/initialized") return new Response(null, { status: 202 });
+    }
+    // Notifications carry no id and must never be answered (JSON-RPC):
+    // initialized, cancelled, progress, ... all just get the 202.
+    if (typeof rpc.method === "string" &&
+        rpc.method.startsWith("notifications/") && rpc.id === undefined)
+      return new Response(null, { status: 202 });
     if (rpc.method === "ping") return reply({});
     if (rpc.method === "tools/list") return reply({ tools: TOOLS });
     if (rpc.method === "tools/call") {
       const { name, arguments: args } = rpc.params || {};
       if (!TOOLS.some((t) => t.name === name))
         return reply({ content: [{ type: "text", text: `unknown tool: ${name}` }], isError: true });
+      if (args !== undefined &&
+          (typeof args !== "object" || args === null || Array.isArray(args)))
+        return reply({ content: [{ type: "text",
+          text: `invalid arguments for ${name}: expected an object` }],
+          isError: true });
       const outcome = await this.callTool(name, args);
       const text = outcome.ok
         ? (typeof outcome.result === "string" ? outcome.result : JSON.stringify(outcome.result, null, 2))
@@ -203,6 +317,35 @@ export class Stick {
 }
 
 const MAX_BODY_BYTES = 17 * 1024 * 1024; // LAN cap (16 MiB) + JSON envelope
+
+// Content-Length is only a claim: a chunked body declares nothing and
+// request.json() in the Durable Object would buffer it unbounded. Read
+// the body here with a hard cap and hand the object a fresh request.
+async function readBounded(request) {
+  if (!request.body) return { request, tooLarge: false };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      return { request: null, tooLarge: true };
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) { body.set(chunk, at); at += chunk.byteLength; }
+  return {
+    request: new Request(request.url, {
+      method: request.method, headers: request.headers, body,
+    }),
+    tooLarge: false,
+  };
+}
 
 export default {
   async fetch(request, env) {
@@ -225,7 +368,10 @@ export default {
     const expected = await keyHash(new Request(request.url, {
       headers: { Authorization: `Bearer ${env.ORDAX_STICK_MCP_KEY}` } }));
     if (hash !== expected) return json({ error: "unauthorized" }, 401);
+    const bounded = await readBounded(request);
+    if (bounded.tooLarge)
+      return json({ error: "request too large" }, 413);
     const stub = env.STICK.get(env.STICK.idFromName(hash));
-    return stub.fetch(request);
+    return stub.fetch(bounded.request);
   },
 };

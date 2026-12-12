@@ -333,8 +333,8 @@ test("catalog coverage reports exact translation separately from launch-complete
   for (const locale of ["es-ES", "de-DE", "fr-FR"]) {
     const coverage = surfaceCatalogCoverage(locale);
     assert.equal(coverage.complete, true, `${locale} has exact catalog coverage`);
-    assert.equal(coverage.translated, 4050, `${locale} includes every Surface and Meridian message`);
-    assert.equal(coverage.total, 4050, `${locale} matches the canonical message set`);
+    assert.equal(coverage.translated, 4051, `${locale} includes every Surface and Meridian message`);
+    assert.equal(coverage.total, 4051, `${locale} matches the canonical message set`);
   }
 });
 
@@ -694,4 +694,46 @@ test("thin Web boot catalog remains identical to the full localization owner", a
   assert.ok(!main.includes("SURFACE_BOOT_SOURCE_MESSAGES"), "Boot text must follow the saved locale, not the source table");
   const bootSource = await readFile(new URL("../system/services/i18n/catalog/boot.mjs", import.meta.url), "utf8");
   assert.doesNotMatch(bootSource, /^import\s/m, "Boot catalog is data only");
+});
+
+// One message id, one owner: catalog modules are merged by spread, so the
+// same id defined with different text in two modules silently resolves to
+// whichever module spreads last (this hid the display-layout action labels
+// behind status sentences, and left the Spanish label in Portuguese).
+test("no catalog message id is defined with conflicting text", async () => {
+  const { readdir } = await import("node:fs/promises");
+  const { pathToFileURL } = await import("node:url");
+  const catalogDir = new URL("../system/services/i18n/catalog/", import.meta.url);
+  const seen = new Map();
+  const conflicts = [];
+  for (const file of (await readdir(catalogDir)).filter((name) => name.endsWith(".mjs")).sort()) {
+    const module = await import(pathToFileURL(new URL(file, catalogDir).pathname));
+    for (const [exportName, table] of Object.entries(module)) {
+      const match = exportName.match(/_(SOURCE|ENGLISH|SPANISH|GERMAN|FRENCH)_MESSAGES$/);
+      if (!match || typeof table !== "object" || table === null) continue;
+      for (const [messageId, text] of Object.entries(table)) {
+        const key = `${match[1]}:${messageId}`;
+        const previous = seen.get(key);
+        if (previous && previous.text !== text) {
+          conflicts.push(`${key} in ${previous.file} and ${file}`);
+        } else if (!previous) {
+          seen.set(key, { text, file });
+        }
+      }
+    }
+  }
+  assert.deepEqual(conflicts, []);
+  // The display-layout buttons keep their action labels in every locale;
+  // the status sentences live under .extended/.mirrored.
+  const labels = {
+    "pt-BR": ["Monitores lado a lado", "Espelhar monitores"],
+    "en-US": ["Monitors side by side", "Mirror monitors"],
+    "es-ES": ["Monitores lado a lado", "Duplicar monitores"],
+    "de-DE": ["Monitore nebeneinander", "Monitore spiegeln"],
+    "fr-FR": ["Moniteurs côte à côte", "Dupliquer les moniteurs"],
+  };
+  for (const [locale, [extend, mirror]] of Object.entries(labels)) {
+    assert.equal(translateSurfaceMessage(locale, "settings.display.layout.extend"), extend, locale);
+    assert.equal(translateSurfaceMessage(locale, "settings.display.layout.mirror"), mirror, locale);
+  }
 });

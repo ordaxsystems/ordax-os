@@ -119,8 +119,33 @@ class IndependentSurfaceComponentCacheTests(unittest.TestCase):
             "GITHUB_ACTIONS": "true",
             "ORDAX_COMPONENT_CACHE_ENVIRONMENT": "Linux/X64/ubuntu24/20261023.334.3",
         }):
+            # ImageVersion is not part of the canonical Surface identity.
+            self.assertEqual(self.mod.environment(), "Linux/X64/ubuntu24")
+
+    def test_portable_four_part_mint_resolves_producer_fingerprint(self):
+        # Portable QEMU mints OS/arch/ImageOS/ImageVersion for its own
+        # kernel/base component caches; the Surface producer mints the
+        # 3-part identity. Both must resolve the same canonical EROFS
+        # fingerprint, or the consumer fails "EROFS unavailable" forever.
+        fingerprints = []
+        for value in ("Linux/X64/ubuntu24", "Linux/X64/ubuntu24/20261201.1"):
+            with mock.patch.dict(os.environ, {
+                "GITHUB_ACTIONS": "true",
+                "ORDAX_COMPONENT_CACHE_ENVIRONMENT": value,
+                "ORDAX_SURFACE_PRODUCER_ENVIRONMENT": "",
+            }):
+                fingerprints.append(self.mod.fingerprint())
+        self.assertEqual(fingerprints[0], fingerprints[1])
+        # A pinned producer suffix is a real producer distinction and is
+        # never normalized away.
+        with mock.patch.dict(os.environ, {
+            "RUNNER_OS": "Linux",
+            "RUNNER_ARCH": "X64",
+            "GITHUB_ACTIONS": "true",
+            "ORDAX_SURFACE_PRODUCER_ENVIRONMENT": "Linux/X64/ordax-builder/v2",
+        }):
             self.assertEqual(
-                self.mod.environment(), "Linux/X64/ubuntu24/20261023.334.3"
+                self.mod.environment(), "Linux/X64/ordax-builder/v2"
             )
 
     def test_pinned_persistent_surface_producer_identity_is_shared_across_runners(self):
@@ -336,7 +361,9 @@ class IndependentSurfaceComponentCacheTests(unittest.TestCase):
             root = self.make_root(temp / "repo")
             out = self.make_output(temp / "out", "1" * 40)
             self.mod.record(out, "1" * 40, root)
-            os.environ["ORDAX_COMPONENT_CACHE_ENVIRONMENT"] = "Linux/X64/ubuntu24/image-v2"
+            # A different ImageOS is a different environment; a different
+            # ImageVersion alone is not (it is excluded from the identity).
+            os.environ["ORDAX_COMPONENT_CACHE_ENVIRONMENT"] = "Linux/X64/ubuntu22/image-v2"
             with self.assertRaisesRegex(self.mod.CacheError, "execution environment changed"):
                 self.mod.verify(
                     out,
@@ -354,8 +381,8 @@ class IndependentSurfaceComponentCacheTests(unittest.TestCase):
                 root=root,
             )
             self.assertTrue(receipt["consumer_verification"])
-            self.assertEqual(receipt["execution_environment"], "Linux/X64/ubuntu24/image-v1")
-            self.assertEqual(receipt["verification_environment"], "Linux/X64/ubuntu24/image-v2")
+            self.assertEqual(receipt["execution_environment"], "Linux/X64/ubuntu24")
+            self.assertEqual(receipt["verification_environment"], "Linux/X64/ubuntu22")
 
     def test_candidate_compatibility_rejects_stale_inputs_without_authorizing_bytes(self):
         with tempfile.TemporaryDirectory() as td:
@@ -372,23 +399,44 @@ class IndependentSurfaceComponentCacheTests(unittest.TestCase):
             (root / self.mod.INPUTS[0]).write_text("different", encoding="utf-8")
             self.assertFalse(self.mod.compatible_input_identity(out, root))
 
-    def test_older_manifest_version_is_incompatible_not_corrupt(self):
-        # Run 48984195946: an older producer manifest raised schema/version
-        # mismatch (exit 1) and failed publish instead of skipping to the
-        # next candidate (exit 3 via compatible_input_identity False).
+    def test_older_generation_candidate_is_skipped_not_fatal(self):
+        # Run 48984195946: a producer artifact from an older fingerprint
+        # generation (schema/version mismatch) aborted the image build /
+        # publish instead of being skipped (exit 3 via
+        # compatible_input_identity False) so the next candidate (or a
+        # fresh build) could proceed. Selection must report incompatible;
+        # byte verification stays fail-closed.
         with tempfile.TemporaryDirectory() as td:
             temp = Path(td)
             root = self.make_root(temp / "repo")
             out = self.make_output(temp / "out", "1" * 40)
             self.mod.record(out, "1" * 40, root)
             manifest_path = out / self.mod.MANIFEST
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["fingerprint_version"] = "independent-surface-inputs-v2"
-            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            self.assertFalse(self.mod.compatible_input_identity(out, root))
-            with self.assertRaisesRegex(self.mod.CacheError, "schema/version mismatch"):
-                self.mod.verify(out, "2" * 40, temp / "receipt.json",
-                                cache_hit=True, consumer=True, root=root)
+            original = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for field, value in (
+                ("fingerprint_version", "independent-surface-inputs-v2"),
+                ("$schema", "prototype-ordax.independent-surface-component-cache/0"),
+                ("execution_environment", "Linux/X64//"),
+                ("input_fingerprint", "not-a-digest"),
+            ):
+                with self.subTest(field=field):
+                    manifest = dict(original, **{field: value})
+                    manifest_path.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+                    self.assertFalse(self.mod.compatible_input_identity(out, root))
+                    # Schema/version fields keep the exact named cause.
+                    raises = (
+                        self.assertRaisesRegex(
+                            self.mod.CacheError, "schema/version mismatch")
+                        if field in ("fingerprint_version", "$schema")
+                        else self.assertRaises(self.mod.CacheError)
+                    )
+                    with raises:
+                        self.mod.verify(
+                            out, "2" * 40, temp / "receipt.json",
+                            cache_hit=True, consumer=True, root=root,
+                        )
+            manifest_path.write_text(json.dumps(original) + "\n", encoding="utf-8")
+            self.assertTrue(self.mod.compatible_input_identity(out, root))
 
     def test_pinned_producer_identity_remains_required_for_consumer(self):
         with tempfile.TemporaryDirectory() as td:

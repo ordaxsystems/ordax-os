@@ -122,6 +122,30 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ matrix.bun }}
+      - name: Cache npm downloads
+        if: matrix.npm_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ordax-npm-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ordax-npm-v1-${{ runner.os }}-
+      - name: Cache Bun downloads
+        if: matrix.bun_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ordax-bun-v1-${{ runner.os }}-${{ matrix.bun }}
+          restore-keys: |
+            ordax-bun-v1-${{ runner.os }}-
+      - name: Cache pip downloads
+        if: matrix.pip_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ordax-pip-v1-${{ runner.os }}-${{ matrix.python }}
+          restore-keys: |
+            ordax-pip-v1-${{ runner.os }}-
       - name: Prepare verified Surface
         if: matrix.prepare_surface
         uses: ./.github/actions/prepare-verified-surface
@@ -334,6 +358,30 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ matrix.bun }}
+      - name: Cache npm downloads
+        if: matrix.npm_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ordax-npm-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ordax-npm-v1-${{ runner.os }}-
+      - name: Cache Bun downloads
+        if: matrix.bun_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ordax-bun-v1-${{ runner.os }}-${{ matrix.bun }}
+          restore-keys: |
+            ordax-bun-v1-${{ runner.os }}-
+      - name: Cache pip downloads
+        if: matrix.pip_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ordax-pip-v1-${{ runner.os }}-${{ matrix.python }}
+          restore-keys: |
+            ordax-pip-v1-${{ runner.os }}-
       - name: Prepare verified Surface
         if: matrix.prepare_surface
         uses: ./.github/actions/prepare-verified-surface
@@ -547,6 +595,30 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ matrix.bun }}
+      - name: Cache npm downloads
+        if: matrix.npm_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ordax-npm-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ordax-npm-v1-${{ runner.os }}-
+      - name: Cache Bun downloads
+        if: matrix.bun_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ordax-bun-v1-${{ runner.os }}-${{ matrix.bun }}
+          restore-keys: |
+            ordax-bun-v1-${{ runner.os }}-
+      - name: Cache pip downloads
+        if: matrix.pip_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ordax-pip-v1-${{ runner.os }}-${{ matrix.python }}
+          restore-keys: |
+            ordax-pip-v1-${{ runner.os }}-
       - name: Prepare verified Surface
         if: matrix.prepare_surface
         uses: ./.github/actions/prepare-verified-surface

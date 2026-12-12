@@ -38,7 +38,13 @@ export function mountLocalSessionLock(
   let shieldObserver = null;
 
   const shieldElement = (element) => {
-    if (!(element instanceof Element) || element === overlay || shielded.has(element)) return;
+    // The on-screen keyboard is part of the lock itself: shielding it
+    // (inert + aria-hidden) left owners with a bad physical keyboard
+    // unable to type the PIN. It only types into the focused field,
+    // and focus is trapped in the overlay while locked.
+    if (!(element instanceof Element) || element === overlay
+        || element.classList?.contains("ordax-osk")
+        || shielded.has(element)) return;
     shielded.set(element, {
       inert: element.inert,
       ariaHidden: element.getAttribute("aria-hidden"),

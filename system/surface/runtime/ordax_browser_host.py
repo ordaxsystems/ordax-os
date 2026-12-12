@@ -1371,6 +1371,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         manager.remove_all_style_sheets()
         for spec in specs:
             allowlist = spec["allowlist"]
+            blocklist = spec.get("blocklist") or None
             if spec["kind"] == "js":
                 manager.add_script(WebKit2.UserScript.new_for_world(
                     spec["source"],
@@ -1380,7 +1381,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                     else WebKit2.UserScriptInjectionTime.END,
                     f"ordax-ext-{spec['extensionId']}",
                     allowlist,
-                    None,
+                    blocklist,
                 ))
             else:
                 manager.add_style_sheet(WebKit2.UserStyleSheet.new(
@@ -1388,7 +1389,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                     WebKit2.UserContentInjectedFrames.TOP_FRAME,
                     WebKit2.UserStyleLevel.USER,
                     allowlist,
-                    None,
+                    blocklist,
                 ))
 
     @property

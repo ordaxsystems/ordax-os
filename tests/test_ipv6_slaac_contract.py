@@ -14,6 +14,14 @@ class Ipv6SlaacContractTest(unittest.TestCase):
         # IPv4 DHCP still gates success, after SLAAC enable.
         self.assertLess(t.index('enable_ipv6_slaac "$iface"'), t.index("udhcpc -n -q"))
         self.assertNotIn("udhcpc6 -", t)  # no DHCPv6 client is started
+        # disable_ipv6 first (re-enable reinitializes addrconf) and
+        # accept_ra=2 so forwarding cannot silence router advertisements.
+        self.assertLess(t.index('>"$_v6_conf/disable_ipv6"'),
+                        t.index('>"$_v6_conf/accept_ra"'))
+        self.assertIn("printf '2\\n' >\"$_v6_conf/accept_ra\"", t)
+        # SLAAC is enabled before link-up so the router solicitation fires.
+        self.assertLess(t.index('enable_ipv6_slaac "$iface"'),
+                        t.index('"$NETBOX" ifconfig "$iface" up'))
 
     def test_broker_ipv6_helpers_and_enable(self):
         t = (ROOT/"system/surface/runtime/network_broker.sh").read_text()

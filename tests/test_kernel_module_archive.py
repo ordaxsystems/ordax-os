@@ -48,6 +48,18 @@ class KernelModuleArchiveTests(unittest.TestCase):
             "kernel/rtw89_8852ae.ko": [],
             "kernel/rtw89_8852be.ko": [],
             "kernel/rtw89_8852ce.ko": [],
+            "kernel/mt76x2e.ko": [],
+            "kernel/ath9k.ko": [],
+            "kernel/ath11k_pci.ko": [],
+            "kernel/rtl8192ce.ko": [],
+            "kernel/rtl8192se.ko": [],
+            "kernel/rtl8192de.ko": [],
+            "kernel/rtl8188ee.ko": [],
+            "kernel/rtl8723be.ko": [],
+            "kernel/rtl8821ae.ko": [],
+            "kernel/rtw88_8822be.ko": [],
+            "kernel/rtw88_8822cu.ko": [],
+            "kernel/rtw88_8723de.ko": [],
             "kernel/snd_hda_intel.ko": [],
             "kernel/snd_usb_audio.ko": [],
             "kernel/btusb.ko": [],
@@ -62,6 +74,12 @@ class KernelModuleArchiveTests(unittest.TestCase):
             "kernel/hid_steam.ko": [],
             "kernel/uinput.ko": [],
             "kernel/uhid.ko": [],
+            "kernel/hid_sony.ko": [],
+            "kernel/hid_microsoft.ko": [],
+            "kernel/hidp.ko": [],
+            "kernel/usblp.ko": [],
+            "kernel/coretemp.ko": [],
+            "kernel/x86_pkg_temp_thermal.ko": [],
             "kernel/cfg80211.ko": [],
             "kernel/mac80211.ko": ["kernel/cfg80211.ko"],
             "kernel/mt76x2_common.ko": ["kernel/mt76.ko"],
@@ -130,11 +148,11 @@ class KernelModuleArchiveTests(unittest.TestCase):
         policy = MODULE.load_wifi_policy()
         self.assertEqual(
             set(policy["module_basenames"]),
-            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "snd_hda_intel", "snd_usb_audio", "btusb", "uvcvideo", "amdgpu", "radeon", "nouveau", "joydev", "xpad", "hid_playstation", "hid_nintendo", "hid_steam", "uinput", "uhid"},
+            {"iwlwifi", "iwlmvm", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "mt76x2e", "ath9k", "ath11k_pci", "rtl8192ce", "rtl8192se", "rtl8192de", "rtl8188ee", "rtl8723be", "rtl8821ae", "rtw88_8822be", "rtw88_8822cu", "rtw88_8723de", "snd_hda_intel", "snd_usb_audio", "btusb", "uvcvideo", "amdgpu", "radeon", "nouveau", "joydev", "xpad", "hid_playstation", "hid_nintendo", "hid_steam", "uinput", "uhid", "hid_sony", "hid_microsoft", "hidp", "usblp", "coretemp", "x86_pkg_temp_thermal"},
         )
         self.assertEqual(
             set(policy["coldplug_entrypoints"]),
-            {"iwlwifi", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce"},
+            {"iwlwifi", "rtl8xxxu", "mt76x2u", "ath9k_htc", "mt76x0u", "mt76x0e", "mt7921e", "mt7921u", "rtw88_8822bu", "rtw88_8821cu", "rtw88_8723du", "rtw88_8822ce", "rtw88_8821ce", "ath10k_pci", "brcmfmac", "rtw89_8851be", "rtw89_8852ae", "rtw89_8852be", "rtw89_8852ce", "mt76x2e", "ath9k", "ath11k_pci", "rtl8192ce", "rtl8192se", "rtl8192de", "rtl8188ee", "rtl8723be", "rtl8821ae", "rtw88_8822be", "rtw88_8822cu", "rtw88_8723de"},
         )
 
     def test_selects_required_wifi_modules_dependency_closure_and_metadata(self):

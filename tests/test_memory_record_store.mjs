@@ -124,3 +124,20 @@ test("session record store refuses durable scopes", () => {
     /cannot accept durable memory scopes/,
   );
 });
+
+test("session memory shadows a durable item with the same identity in mixed search", () => {
+  const store = recordStore();
+  const memory = createMemoryRuntime({ store });
+  memory.remember(item({ id: "shared", content: "versão durável" }));
+  memory.remember(item({
+    id: "shared",
+    scope: "session",
+    content: "versão da sessão",
+  }));
+  const results = memory.search({
+    ownerId: "owner-a",
+    scopes: ["account", "session"],
+  });
+  assert.equal(results.length, 1);
+  assert.equal(results[0].content, "versão da sessão");
+});

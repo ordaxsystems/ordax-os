@@ -16,15 +16,19 @@ class Result:
 
 class BluetoothTests(unittest.TestCase):
     def provider(self, calls):
+        paired = {"AA:BB:CC:DD:EE:FF"}
         def runner(argv, **kw):
             calls.append(argv[1:])
             cmd = argv[1:]
+            if cmd[:1] == ["pair"]:
+                paired.add(cmd[1])
+                return Result("Pairing successful")
             if cmd == ["show"]:
                 return Result("Controller AA (public)\n\tPowered: yes\n")
             if cmd == ["devices"]:
                 return Result("Device AA:BB:CC:DD:EE:FF Fone\nDevice 11:22:33:44:55:66 Teclado\n")
-            if cmd == ["paired-devices"]:
-                return Result("Device AA:BB:CC:DD:EE:FF Fone\n")
+            if cmd == ["devices", "Paired"]:
+                return Result("".join(f"Device {a} X\n" for a in sorted(paired)))
             if cmd == ["devices", "Connected"]:
                 return Result("Device AA:BB:CC:DD:EE:FF Fone\n")
             return Result("ok")
@@ -45,6 +49,35 @@ class BluetoothTests(unittest.TestCase):
             self.provider([]).act("pair", "not-a-mac")
         with self.assertRaises(BluetoothError):
             self.provider([]).act("explode", "11:22:33:44:55:66")
+
+    def test_failure_text_with_zero_exit_is_not_success(self):
+        # bluetoothctl prints BlueZ failures but still exits 0.
+        def runner(argv, **kw):
+            cmd = argv[1:]
+            if cmd == ["show"]:
+                return Result("Controller AA (public)\n\tPowered: yes\n")
+            if cmd == ["devices"]:
+                return Result("Device 11:22:33:44:55:66 Teclado\n")
+            if cmd == ["pair", "11:22:33:44:55:66"]:
+                return Result("Failed to pair: org.bluez.Error.AuthenticationFailed\n")
+            return Result("")
+        provider = BluetoothProvider(binary="/usr/bin/bluetoothctl", runner=runner, environ={})
+        snap = provider.act("pair", "11:22:33:44:55:66")
+        self.assertFalse(snap["lastAction"]["ok"])
+        self.assertFalse(snap["devices"][0]["paired"])
+
+    def test_scan_power_failure_is_named_not_empty_success(self):
+        def runner(argv, **kw):
+            cmd = argv[1:]
+            if cmd == ["power", "on"]:
+                return Result("Failed to set power on: org.bluez.Error.Blocked\n")
+            if cmd == ["show"]:
+                return Result("Controller AA (public)\n\tPowered: no\n")
+            return Result("")
+        provider = BluetoothProvider(binary="/usr/bin/bluetoothctl", runner=runner, environ={})
+        snap = provider.scan(2)
+        self.assertFalse(snap["lastAction"]["ok"])
+        self.assertFalse(snap["powered"])
 
     def test_missing_provider_is_honest(self):
         snap = BluetoothProvider(binary="", runner=lambda *a, **k: Result(), environ={"PATH": ""}).read()
@@ -69,6 +102,19 @@ class CaptiveTests(unittest.TestCase):
         def boom(url, timeout): raise OSError("dns")
         self.assertEqual(probe_captive_portal(opener=boom)["state"], "offline")
 
+    def test_relative_redirect_511_and_hostile_scheme(self):
+        relative = probe_captive_portal(opener=self.fake(302, {"Location": "/login?next=1"}))
+        self.assertEqual(relative["state"], "captive")
+        self.assertEqual(relative["portalUrl"],
+                         "http://connectivitycheck.gstatic.com/login?next=1")
+        auth = probe_captive_portal(opener=self.fake(511, {"Location": "http://portal.local/"}))
+        self.assertEqual((auth["state"], auth["reason"]), ("captive", "http-511"))
+        hostile = probe_captive_portal(opener=self.fake(302, {"Location": "javascript:alert(1)"}))
+        self.assertEqual(hostile["state"], "captive")
+        self.assertIsNone(hostile["portalUrl"])
+        empty = probe_captive_portal(opener=self.fake(200, body=b""))
+        self.assertEqual((empty["state"], empty["reason"]), ("captive", "unexpected-200"))
+
 
 def output(name, x, width=1920):
     return {"name": name, "description": name, "enabled": True,
@@ -92,6 +138,35 @@ class DisplayLayoutTests(unittest.TestCase):
         self.assertIn(["--output", "DP-1", "--pos", "0,0"], calls)
         self.assertIn(["--output", "HDMI-1", "--pos", "1920,0"], calls)
         self.assertEqual(snap["outputs"][0]["position"], {"x": 0, "y": 0})
+
+    def test_extend_rotated_output_uses_logical_width(self):
+        calls = []
+        outputs = [output("DP-1", 0), output("HDMI-1", 0, 1280)]
+        outputs[0]["transform"] = "90"  # portrait: occupies 1080 along x
+        self.provider(calls, outputs).layout("extend")
+        self.assertIn(["--output", "HDMI-1", "--pos", "1080,0"], calls)
+
+    def test_many_edid_modes_truncate_instead_of_unavailable(self):
+        entry = output("DP-1", 0)
+        entry["modes"] = [{"width": 1920, "height": 1080, "refresh": 60000,
+                           "current": True, "preferred": True}] + [
+            {"width": 640 + i, "height": 480, "refresh": 60000,
+             "current": False, "preferred": False} for i in range(150)]
+        snap = self.provider([], [entry]).read()
+        self.assertTrue(snap["available"])
+        self.assertLessEqual(len(snap["outputs"][0]["modes"]), 96)
+        self.assertEqual(snap["outputs"][0]["currentModeId"], "1920x1080@60")
+
+    def test_compositor_rejection_is_named_error(self):
+        def runner(argv, **kw):
+            if "--json" in argv:
+                return Result(json.dumps([output("DP-1", 0), output("HDMI-1", 0)]))
+            return Result("", returncode=1, stderr="failed to apply")
+        provider = WaylandDisplayOutputProvider(
+            binary="/usr/bin/wlr-randr", runner=runner,
+            environ={"WAYLAND_DISPLAY": "wayland-1", "PATH": "/usr/bin"})
+        with self.assertRaises(DisplayOutputError):
+            provider.layout("extend")
 
     def test_mirror_and_last_display_guard(self):
         calls = []

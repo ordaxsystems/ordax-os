@@ -56,11 +56,16 @@ test("legacy or corrupt cursor payload resumes at welcome and keeps saving", asy
   assert.deepEqual(state, { schema: FIRST_RUN_CURSOR_SCHEMA, step: "network" });
 });
 
-test("optional Native First Run cursor bootstrap GET can be cancelled without changing durable writes", async () => {
+test("cancelled cursor bootstrap GET resumes at welcome and keeps the write port", async () => {
   const controller = new AbortController();
   let initialRead = null;
+  let state = null;
   const pending = createNativeFirstRunCursor({
     fetch(path, options) {
+      if (options.method === "POST") {
+        state = JSON.parse(options.body);
+        return Promise.resolve({ ok: true, async json() { return state; } });
+      }
       initialRead = { path, options };
       return new Promise((resolve, reject) => {
         options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
@@ -71,7 +76,28 @@ test("optional Native First Run cursor bootstrap GET can be cancelled without ch
   assert.equal(initialRead.options.method, "GET");
   assert.equal(initialRead.options.signal, controller.signal);
   controller.abort(new Error("Optional Native cursor read deadline"));
-  await assert.rejects(pending, /Optional Native cursor read deadline/);
+  // The deadline costs the checkpoint, not the session: the port still
+  // exists and checkpoints progress from welcome onward.
+  const cursor = await pending;
+  assert.equal(cursor.load().step, "welcome");
+  assert.equal((await cursor.save("network")).step, "network");
+  assert.deepEqual(state, { schema: FIRST_RUN_CURSOR_SCHEMA, step: "network" });
+});
+
+test("cursor bootstrap host error resumes at welcome and keeps saving", async () => {
+  let state = null;
+  const cursor = await createNativeFirstRunCursor({
+    async fetch(url, options) {
+      if (options.method === "POST") {
+        state = JSON.parse(options.body);
+        return { ok: true, async json() { return state; } };
+      }
+      return { ok: false, status: 503, async json() { return {}; } };
+    },
+  });
+  assert.equal(cursor.load().step, "welcome");
+  assert.equal((await cursor.save("account")).step, "account");
+  assert.deepEqual(state, { schema: FIRST_RUN_CURSOR_SCHEMA, step: "account" });
 });
 
 test("native First Run retains independent cursor and durable completion contract", async () => {

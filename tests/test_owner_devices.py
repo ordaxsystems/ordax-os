@@ -4,7 +4,9 @@ import json, subprocess, sys, tempfile, unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "system/surface/runtime"))
-from owner_devices import disk_inventory, installer_plan, power_detail, print_text, printer_status
+from owner_devices import (disk_inventory, installer_plan, power_detail, print_text,
+                           printer_add, printer_cancel, printer_discover, printer_jobs,
+                           printer_status, scan_document, scanner_status, thermal_status)
 
 def put(root, rel, value):
     p = root / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(str(value))
@@ -27,9 +29,59 @@ class Battery(unittest.TestCase):
             self.assertEqual(d["batteries"][0]["minutesRemaining"], 60)
             self.assertEqual(d["batteries"][0]["temperatureCelsius"], 31.5)
             self.assertFalse(d["externalPower"]); self.assertFalse(d["battery"]["low"])
+    def test_signed_rate_units_scope_and_level(self):
+        with tempfile.TemporaryDirectory() as t:
+            r = Path(t)
+            # Charge-only battery, negative discharge current, level Low:
+            # minutes must be positive, health from charge design only.
+            put(r, "BAT0/type", "Battery"); put(r, "BAT0/present", 1)
+            put(r, "BAT0/status", "Discharging"); put(r, "BAT0/scope", "System")
+            put(r, "BAT0/capacity_level", "Low")
+            put(r, "BAT0/charge_now", 2000000); put(r, "BAT0/charge_full", 4000000)
+            put(r, "BAT0/charge_full_design", 5000000)
+            put(r, "BAT0/energy_full_design", 999999999)  # wrong family: ignored
+            put(r, "BAT0/current_now", -1000000); put(r, "BAT0/temp", 9999)
+            # Peripheral battery at 5% must not drag the system aggregate.
+            put(r, "hid-1/type", "Battery"); put(r, "hid-1/present", 1)
+            put(r, "hid-1/status", "Discharging"); put(r, "hid-1/scope", "Device")
+            put(r, "hid-1/capacity", 5)
+            d = power_detail(r)
+            self.assertEqual(d["battery"]["percent"], 50)
+            self.assertEqual(d["battery"]["minutesRemaining"], 120)
+            self.assertTrue(d["battery"]["low"])       # capacity_level Low
+            self.assertFalse(d["battery"]["critical"])  # peripheral ignored
+            bat = d["batteries"][0]
+            self.assertEqual(bat["healthPercent"], 80)
+            self.assertIsNone(bat["temperatureCelsius"])  # 999.9C sentinel
+
     def test_missing_fail_soft(self):
         d = power_detail("/nonexistent-ordax")
         self.assertIsNone(d["battery"]); self.assertEqual(d["reason"], "power-supply-unavailable")
+
+class Thermal(unittest.TestCase):
+    def test_zones_trips_cooling_level(self):
+        with tempfile.TemporaryDirectory() as t:
+            r = Path(t)
+            put(r, "thermal_zone0/type", "x86_pkg_temp")
+            put(r, "thermal_zone0/temp", 92000)
+            put(r, "thermal_zone0/trip_point_0_type", "passive")
+            put(r, "thermal_zone0/trip_point_0_temp", 85000)
+            put(r, "thermal_zone0/trip_point_1_type", "critical")
+            put(r, "thermal_zone0/trip_point_1_temp", 100000)
+            put(r, "cooling_device0/type", "Processor")
+            put(r, "cooling_device0/cur_state", 2)
+            put(r, "cooling_device0/max_state", 10)
+            d = thermal_status(r)
+            self.assertEqual(d["hottestCelsius"], 92.0)
+            self.assertEqual(d["level"], "hot")
+            self.assertTrue(d["coolingDevices"][0]["active"])
+            self.assertEqual(d["zones"][0]["trips"][1]["type"], "critical")
+
+    def test_missing_fail_soft(self):
+        d = thermal_status("/nonexistent-ordax")
+        self.assertEqual(d["level"], "unknown")
+        self.assertEqual(d["reason"], "thermal-unavailable")
+
 
 class Printer(unittest.TestCase):
     def test_cups_missing_honest(self):
@@ -48,6 +100,67 @@ class Printer(unittest.TestCase):
         self.assertTrue(print_text("ola", "HP_Laser", runner=runner, which=lambda _: "/usr/bin/lp")["ok"])
         self.assertEqual(print_text("x", "bad;rm", which=lambda _: "/usr/bin/lp")["reason"],
                          "printer-name-invalid")
+
+class PrinterDaemonAndQueue(unittest.TestCase):
+    def test_cupsd_down_is_not_available(self):
+        # Regression: lpstat nonzero + stderr was reported available/no-printers.
+        def runner(argv, **kw):
+            return subprocess.CompletedProcess(argv, 1, "", "lpstat: No destinations added.")
+        d = printer_status(runner=runner, which=lambda _: "/usr/bin/lpstat")
+        self.assertFalse(d["available"]); self.assertEqual(d["reason"], "cups-unreachable")
+    def test_discover_add_jobs_cancel(self):
+        calls = []
+        def runner(argv, **kw):
+            calls.append(argv)
+            if argv[0] == "lpinfo":
+                return subprocess.CompletedProcess(argv, 0,
+                    "direct usb://HP/Laser?serial=1\nnetwork ipp://192.168.1.9/ipp/print\n"
+                    "network dnssd://HP._ipp._tcp.local/\nfile cups-brf:/\n", "")
+            if argv[0] == "lpstat":
+                return subprocess.CompletedProcess(argv, 0, "HP_Laser-7 dono 1024 hoje\n", "")
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        which = lambda _: "/usr/bin/x"
+        devs = printer_discover(runner=runner, which=which)["devices"]
+        self.assertEqual([d["kind"] for d in devs], ["direct", "network", "network"])
+        r = printer_add("HP_Laser", "ipp://192.168.1.9/ipp/print", True, runner=runner, which=which)
+        self.assertTrue(r["ok"]); self.assertEqual(r["model"], "everywhere")
+        self.assertIn(["lpadmin", "-d", "HP_Laser"], calls)
+        self.assertEqual(printer_add("X", "pipe:///bin/sh", runner=runner, which=which)["reason"],
+                         "printer-uri-invalid")
+        self.assertEqual(printer_jobs(runner=runner, which=which)["jobs"][0]["id"], "HP_Laser-7")
+        self.assertTrue(printer_cancel("HP_Laser-7", runner=runner, which=which)["ok"])
+        self.assertEqual(printer_cancel("HP_Laser;rm", runner=runner, which=which)["reason"],
+                         "print-job-invalid")
+    def test_usb_everywhere_falls_back_raw_named(self):
+        attempts = []
+        def runner(argv, **kw):
+            attempts.append(argv[-1])
+            return subprocess.CompletedProcess(argv, 0 if argv[-1] == "raw" else 1, "", "no ipp")
+        r = printer_add("Velha", "usb://Epson/Stylus", runner=runner, which=lambda _: "/usr/bin/x")
+        self.assertTrue(r["ok"]); self.assertEqual(r["model"], "raw")
+        self.assertEqual(attempts, ["everywhere", "raw"])
+
+class Scanner(unittest.TestCase):
+    def test_missing_and_status(self):
+        self.assertEqual(scanner_status(which=lambda _: None)["reason"], "sane-missing")
+        def runner(argv, **kw):
+            return subprocess.CompletedProcess(argv, 0,
+                "device `escl:https://192.168.1.9:443' is a HP LaserJet MFP\n", "")
+        d = scanner_status(runner=runner, which=lambda _: "/usr/bin/scanimage")
+        self.assertTrue(d["available"]); self.assertEqual(d["scanners"][0]["model"], "HP LaserJet MFP")
+    def test_scan_saves_png_and_rejects_bad_id(self):
+        with tempfile.TemporaryDirectory() as t:
+            def runner(argv, **kw):
+                self.assertIn("--format=png", argv)
+                return subprocess.CompletedProcess(argv, 0, b"\x89PNG\r\n\x1a\nrest", b"")
+            r = scan_document("escl:https://192.168.1.9:443", t, runner=runner,
+                              which=lambda _: "/usr/bin/scanimage")
+            self.assertTrue(r["ok"]); self.assertTrue(Path(r["path"]).exists())
+            self.assertEqual(scan_document("x;rm -rf", t, which=lambda _: "/usr/bin/scanimage")["reason"],
+                             "scanner-id-invalid")
+            bad = scan_document(None, t, runner=lambda a, **k: subprocess.CompletedProcess(a, 1, b"", b"no device"),
+                                which=lambda _: "/usr/bin/scanimage")
+            self.assertEqual(bad["reason"], "scan-failed")
 
 class Disk(unittest.TestCase):
     def fixture(self, t):
@@ -73,16 +186,25 @@ class Disk(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
     def test_kernel_runtime_host(self):
-        self.assertIn("CONFIG_USB_PRINTER=m\n",
-                      (ROOT / "bootstrap/kernel/config/ordax.fragment").read_text())
+        fragment = (ROOT / "bootstrap/kernel/config/ordax.fragment").read_text()
+        self.assertIn("CONFIG_USB_PRINTER=m\n", fragment)
+        for symbol in ("CONFIG_THERMAL=y", "CONFIG_ACPI_THERMAL=y",
+                       "CONFIG_CPU_FREQ=y", "CONFIG_CPU_IDLE=y",
+                       "CONFIG_SENSORS_CORETEMP=m"):
+            self.assertIn(symbol + "\n", fragment)
         defconfig = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
         self.assertIn("BR2_PACKAGE_CUPS=y\n", defconfig)
         self.assertIn("BR2_PACKAGE_GUTENPRINT=y\n", defconfig)
+        self.assertIn("BR2_PACKAGE_SANE_BACKENDS=y\n", defconfig)
         source = json.loads((ROOT / "bootstrap/surface-runtime/source.json").read_text())
-        for p in ("usr/bin/lp", "usr/bin/lpstat", "usr/sbin/cupsd"):
+        for p in ("usr/bin/lp", "usr/bin/lpstat", "usr/sbin/cupsd", "usr/sbin/lpadmin",
+                  "usr/sbin/lpinfo", "usr/bin/cancel", "usr/bin/scanimage"):
             self.assertIn(p, source["required_runtime_paths"])
+        surface = (ROOT / "system/surface/bin/ordax-surface").read_text()
+        self.assertIn("start_cups_service", surface)
+        self.assertIn("ServerRoot /var/lib/ordax/cups/etc", surface)
         host = (ROOT / "system/surface/runtime/native_host_server.py").read_text()
-        for path in ("owner-devices", "owner-printer", "owner-installer-plan"):
+        for path in ("owner-devices", "owner-printer", "owner-scanner", "owner-installer-plan"):
             self.assertIn(path, host)
 
 if __name__ == "__main__":

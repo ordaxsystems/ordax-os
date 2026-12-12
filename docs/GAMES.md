@@ -4,12 +4,26 @@
 
 - **Gamepad**: kernel `xpad` (Xbox, com rumble), `hid_playstation`,
   `hid_nintendo`, `hid_steam`, `hid_sony`, `hid_microsoft`, interface
-  `joydev`, `uinput`/`uhid` (controle virtual/remap, estilo Steam Input)
-  e `fuse` (AppImage/pressure-vessel). Módulos fail-soft no coldplug.
+  `joydev`, `uinput`/`uhid` (controle virtual/remap, estilo Steam Input),
+  `hidp` (gamepad Bluetooth: sem ele o `btusb` sobe mas nenhum HID
+  aparece) e `fuse` (AppImage/pressure-vessel). Módulos fail-soft no
+  coldplug — inclusive `hid_sony`/`hid_microsoft`/`hidp`, que estavam
+  no fragmento do kernel mas fora do arquivo de módulos/coldplug, ou
+  seja, DualShock 4 e Xbox Bluetooth nunca carregavam.
 - **Vulkan/Mesa**: RADV (AMD) e lavapipe (software), `vulkan-loader`,
-  SDL2 Wayland (com `SDL2_OPENGLES`, sem o qual o driver Wayland caía
-  silenciosamente do `.config` resolvido — medido em 12/12/2026) e
-  `libevdev` para jogo nativo. **ANV (Vulkan Intel) não entra**: no
+  SDL2 **e SDL3** com drivers Wayland, X11 (via Xwayland), KMSDRM e
+  OpenGL/GLES (antes só SDL2 Wayland: jogo que força X11 e jogo moderno
+  linkado em `libSDL3` não tinham driver/biblioteca) e `libevdev` para
+  jogo nativo. Os payloads (`libSDL2`/`libSDL3`, `libvulkan`, drivers
+  `libvulkan_radeon`/`libvulkan_lvp` e os ICD JSON em
+  `usr/share/vulkan/icd.d/`) agora são `required_runtime_paths`: sem
+  ICD o loader não acha driver nenhum, e nada provava a presença deles.
+  Limites do Buildroot pinado, medidos no `.mk`: SDL2/SDL3 compilam com
+  Vulkan de vídeo **desligado** (`--disable-video-vulkan`/`SDL_VULKAN=OFF`),
+  então `SDL_Vulkan_CreateSurface` não existe — Vulkan direto pelo
+  loader/ICD funciona, superfície via SDL não; PulseAudio também é
+  desligado no SDL (áudio SDL é ALSA) e HIDAPI joystick é desligado
+  (gamepad SDL vai por evdev/libudev). **ANV (Vulkan Intel) não entra**: no
   Buildroot 2026.08 pinado ele depende de toolchain glibc e o runtime
   é musl, então o símbolo era descartado em silêncio e a promessa
   anterior era falsa — em Intel, Vulkan é só lavapipe (software) e o

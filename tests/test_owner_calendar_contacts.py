@@ -172,6 +172,252 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(ctx.exception.reason, "calendar-contacts-action-invalid")
 
 
+    def test_old_recurrence_reaches_current_window_and_anchor_holds(self):
+        # Daily since 2020: the old produced-count cap stopped before
+        # the 2026 window and the event silently disappeared.
+        self.store.create_event({
+            "title": "Diário", "start": "2020-01-01T09:00:00Z",
+            "recurrence": "FREQ=DAILY"})
+        listed = self.store.list_events(start="2026-01-01", end="2026-01-04")
+        self.assertEqual(len(listed), 3)
+        # Monthly anchored on the 31st: RFC 5545 skips months without
+        # a 31st (never clamps to Feb 28), anchor day returns after.
+        self.store.create_event({
+            "title": "Mensal", "start": "2026-01-31T09:00:00Z",
+            "recurrence": "FREQ=MONTHLY;COUNT=4"})
+        monthly = [e["occurrenceStart"][:10] for e in self.store.list_events(
+            start="2026-01-01", end="2026-08-01", query="mensal")]
+        self.assertEqual(monthly, ["2026-01-31", "2026-03-31",
+                                   "2026-05-31", "2026-07-31"])
+        for recurrence in ("FREQ=DAILY;INTERVAL=abc", "FREQ=DAILY;COUNT=0",
+                           "FREQ=DAILY;UNTIL=lixo", "FREQ=DAILY;INTERVAL=0"):
+            with self.assertRaises(occ.OwnerCalendarContactsError):
+                self.store.create_event({
+                    "title": "x", "start": "2026-01-01T09:00:00Z",
+                    "recurrence": recurrence})
+
+    def test_search_accent_insensitive_and_interchange_edges(self):
+        self.store.create_contact({"name": "Reunião Silva",
+                                   "address": "Rua A; apto 2, Centro"})
+        self.assertEqual(len(self.store.list_contacts(query="reuniao")), 1)
+        self.assertEqual(len(self.store.list_contacts(query="apto")), 1)
+        roundtrip = occ.parse_vcard(self.store.export_vcard())
+        self.assertEqual(roundtrip[0]["address"], "Rua A; apto 2, Centro")
+        # Positive TRIGGER fires after the start; not a reminder before.
+        parsed = occ.parse_ics(
+            "BEGIN:VEVENT\r\nUID:1\r\nDTSTART:20260101T120000Z\r\n"
+            "SUMMARY:x\r\nBEGIN:VALARM\r\nTRIGGER:PT15M\r\n"
+            "END:VALARM\r\nEND:VEVENT\r\n")
+        self.assertNotIn("reminderMinutes", parsed[0])
+
+    def test_concurrent_instances_do_not_lose_writes(self):
+        errors = []
+        def create(index):
+            try:
+                occ.OwnerCalendarContacts(self.state).create_contact(
+                    {"name": f"Contato {index}"})
+            except Exception as exc:  # noqa: BLE001 - collected below
+                errors.append(exc)
+        threads = [threading.Thread(target=create, args=(i,)) for i in range(20)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(self.store.status()["contacts"], 20)
+
+
+class IcsTimezoneRecurrenceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.store = occ.OwnerCalendarContacts(Path(self.temp.name) / "state")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def occurrences(self, ics, start="2030-01-01", end="2031-01-01"):
+        self.assertEqual(self.store.import_ics(ics)["skipped"], 0)
+        return [(e.get("occurrenceStart") or e["start"], e["title"])
+                for e in self.store.list_events(start=start, end=end)]
+
+    def test_tzid_byday_and_exdate(self):
+        # 2030-01-07 is a Monday; EXDATE removes Wednesday, COUNT still
+        # counts it, and 09:00 is New York time, not floating local.
+        listed = self.occurrences(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a@x\r\n"
+            "DTSTART;TZID=America/New_York:20300107T090000\r\n"
+            "DTEND;TZID=America/New_York:20300107T100000\r\n"
+            "SUMMARY:Standup\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=6\r\n"
+            "EXDATE;TZID=America/New_York:20300109T090000\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n", end="2030-02-01")
+        self.assertEqual([when for when, _ in listed], [
+            "2030-01-07T09:00:00-05:00", "2030-01-11T09:00:00-05:00",
+            "2030-01-14T09:00:00-05:00", "2030-01-16T09:00:00-05:00",
+            "2030-01-18T09:00:00-05:00"])
+        event = self.store.list_events(start="2030-01-01", end="2030-02-01")[0]
+        self.assertEqual(event["timeZone"], "America/New_York")
+        self.assertEqual(event["exdates"], ["2030-01-09T09:00:00-05:00"])
+
+    def test_wall_clock_recurrence_across_dst_and_until_utc(self):
+        listed = self.occurrences(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:b@x\r\n"
+            "DTSTART;TZID=America/New_York:20300304T090000\r\n"
+            "DTEND;TZID=America/New_York:20300304T100000\r\n"
+            "SUMMARY:Weekly\r\n"
+            "RRULE:FREQ=WEEKLY;UNTIL=20300318T130000Z\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n",
+            start="2030-03-01", end="2030-04-01")
+        self.assertEqual([when for when, _ in listed], [
+            "2030-03-04T09:00:00-05:00", "2030-03-11T09:00:00-04:00",
+            "2030-03-18T09:00:00-04:00"])
+
+    def test_byday_ordinal_bysetpos_daily_and_yearly(self):
+        listed = self.occurrences(
+            "BEGIN:VCALENDAR\r\n"
+            "BEGIN:VEVENT\r\nUID:c@x\r\nDTSTART:20300108T120000Z\r\n"
+            "SUMMARY:2TU\r\nRRULE:FREQ=MONTHLY;BYDAY=2TU;COUNT=3\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:d@x\r\nDTSTART:20300125T120000Z\r\n"
+            "SUMMARY:lastFR\r\nRRULE:FREQ=MONTHLY;BYDAY=-1FR;COUNT=2\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:e@x\r\nDTSTART:20300131T120000Z\r\n"
+            "SUMMARY:lastWeekday\r\n"
+            "RRULE:FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=3\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:f@x\r\nDTSTART:20300111T120000Z\r\n"
+            "SUMMARY:weekdays\r\n"
+            "RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR;COUNT=4\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:g@x\r\nDTSTART:20301128T120000Z\r\n"
+            "SUMMARY:thanks\r\n"
+            "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=4TH;COUNT=2\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:h@x\r\nDTSTART:20300131T090000Z\r\n"
+            "SUMMARY:jan31\r\nRRULE:FREQ=MONTHLY;COUNT=3\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n", end="2032-01-01")
+        by_title = {}
+        for when, title in listed:
+            by_title.setdefault(title, []).append(when[:10])
+        self.assertEqual(by_title["2TU"],
+                         ["2030-01-08", "2030-02-12", "2030-03-12"])
+        self.assertEqual(by_title["lastFR"], ["2030-01-25", "2030-02-22"])
+        self.assertEqual(by_title["lastWeekday"],
+                         ["2030-01-31", "2030-02-28", "2030-03-29"])
+        self.assertEqual(by_title["weekdays"],
+                         ["2030-01-11", "2030-01-14", "2030-01-15",
+                          "2030-01-16"])
+        self.assertEqual(by_title["thanks"], ["2030-11-28", "2031-11-27"])
+        # RFC 5545: months without a 31st are skipped, never clamped.
+        self.assertEqual(by_title["jan31"],
+                         ["2030-01-31", "2030-03-31", "2030-05-31"])
+
+    def test_windows_tzid_and_export_roundtrip_with_vtimezone(self):
+        self.store.import_ics(
+            'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:sp@x\r\n'
+            'DTSTART;TZID="E. South America Standard Time":20300110T140000\r\n'
+            'DTEND;TZID="E. South America Standard Time":20300110T150000\r\n'
+            "SUMMARY:SP\r\nRRULE:FREQ=WEEKLY;COUNT=2\r\n"
+            'EXDATE;TZID="E. South America Standard Time":20300117T140000\r\n'
+            "END:VEVENT\r\nBEGIN:VEVENT\r\nUID:ny@x\r\n"
+            "DTSTART;TZID=America/New_York:20300304T090000\r\n"
+            "DTEND;TZID=America/New_York:20300304T100000\r\n"
+            "SUMMARY:NY\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n")
+        exported = self.store.export_ics()
+        self.assertIn("BEGIN:VTIMEZONE\r\nTZID:America/Sao_Paulo", exported)
+        self.assertIn("BEGIN:VTIMEZONE\r\nTZID:America/New_York", exported)
+        self.assertIn("RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU", exported)
+        self.assertIn("DTSTART;TZID=America/Sao_Paulo:20300110T140000",
+                      exported)
+        self.assertIn("EXDATE;TZID=America/Sao_Paulo:20300117T140000",
+                      exported)
+        other = occ.OwnerCalendarContacts(Path(self.temp.name) / "other")
+        self.assertEqual(other.import_ics(exported)["imported"], 2)
+        listed = [(e.get("occurrenceStart"), e["title"])
+                  for e in other.list_events(start="2030-01-01",
+                                             end="2030-04-01")]
+        self.assertEqual(listed, [
+            ("2030-01-10T14:00:00-03:00", "SP"),
+            ("2030-03-04T09:00:00-05:00", "NY"),
+            ("2030-03-11T09:00:00-04:00", "NY"),
+            ("2030-03-18T09:00:00-04:00", "NY")])
+
+    def test_custom_vtimezone_and_unknown_tzid_named(self):
+        parsed = occ.parse_ics(
+            "BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\n"
+            "TZID:Customized Time Zone\r\n"
+            "BEGIN:DAYLIGHT\r\nDTSTART:16011104T000000\r\n"
+            "RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=11\r\n"
+            "TZOFFSETFROM:-0300\r\nTZOFFSETTO:-0200\r\nEND:DAYLIGHT\r\n"
+            "BEGIN:STANDARD\r\nDTSTART:16010218T000000\r\n"
+            "RRULE:FREQ=YEARLY;BYDAY=3SU;BYMONTH=2\r\n"
+            "TZOFFSETFROM:-0200\r\nTZOFFSETTO:-0300\r\nEND:STANDARD\r\n"
+            "END:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:custom@x\r\n"
+            'DTSTART;TZID="Customized Time Zone":20300110T140000\r\n'
+            "SUMMARY:Jan\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:custom2@x\r\n"
+            'DTSTART;TZID="Customized Time Zone":20300610T140000\r\n'
+            "SUMMARY:Jun\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        self.assertEqual([e["start"] for e in parsed], [
+            "2030-01-10T14:00:00-02:00", "2030-06-10T14:00:00-03:00"])
+        with self.assertRaises(occ.OwnerCalendarContactsError) as ctx:
+            occ.parse_ics(
+                "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u@x\r\n"
+                "DTSTART;TZID=Mars/Olympus:20300110T140000\r\n"
+                "SUMMARY:X\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        self.assertEqual(ctx.exception.reason,
+                         "calendar-contacts-import-timezone-unknown")
+
+    def test_recurrence_id_override_and_cancelled(self):
+        listed = self.occurrences(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:series@x\r\n"
+            "DTSTART:20300107T090000Z\r\nDTEND:20300107T100000Z\r\n"
+            "SUMMARY:Series\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\nEND:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:series@x\r\n"
+            "RECURRENCE-ID:20300114T090000Z\r\n"
+            "DTSTART:20300114T110000Z\r\nDTEND:20300114T120000Z\r\n"
+            "SUMMARY:Series moved\r\nEND:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:series@x\r\n"
+            "RECURRENCE-ID:20300121T090000Z\r\n"
+            "DTSTART:20300121T090000Z\r\nSUMMARY:Series\r\n"
+            "STATUS:CANCELLED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+            end="2030-02-01")
+        self.assertEqual(listed, [
+            ("2030-01-07T09:00:00+00:00", "Series"),
+            ("2030-01-14T11:00:00+00:00", "Series moved")])
+
+    def test_all_day_exdate_and_validation_named(self):
+        listed = self.occurrences(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:allday@x\r\n"
+            "DTSTART;VALUE=DATE:20300101\r\nSUMMARY:Feriado\r\n"
+            "RRULE:FREQ=YEARLY;COUNT=3\r\n"
+            "EXDATE;VALUE=DATE:20310101,20320101\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n", end="2033-01-01")
+        self.assertEqual([when[:10] for when, _ in listed], ["2030-01-01"])
+        for payload, reason in [
+            ({"title": "x", "start": "2030-01-01T10:00:00Z",
+              "recurrence": "FREQ=WEEKLY;BYDAY=2TU"},
+             "calendar-contacts-recurrence-invalid"),
+            ({"title": "x", "start": "2030-01-01T10:00:00Z",
+              "recurrence": "FREQ=MONTHLY;BYDAY=XX"},
+             "calendar-contacts-recurrence-invalid"),
+            ({"title": "x", "start": "2030-01-01T10:00:00Z",
+              "timeZone": "Mars/Olympus"},
+             "calendar-contacts-timezone-invalid"),
+        ]:
+            with self.assertRaises(occ.OwnerCalendarContactsError) as ctx:
+                self.store.create_event(payload)
+            self.assertEqual(ctx.exception.reason, reason)
+
+    def test_update_preserves_zone_and_exdates(self):
+        self.store.import_ics(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:keep@x\r\n"
+            "DTSTART;TZID=America/New_York:20300107T090000\r\n"
+            "SUMMARY:Keep\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\n"
+            "EXDATE;TZID=America/New_York:20300114T090000\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n")
+        updated = self.store.update_event("keep@x", {"title": "Keep (editado)"})
+        self.assertEqual(updated["timeZone"], "America/New_York")
+        self.assertEqual(updated["exdates"], ["2030-01-14T09:00:00-05:00"])
+
+
 class HostEndpointTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

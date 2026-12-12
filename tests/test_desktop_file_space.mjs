@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtemp, rm, readdir, readFile, writeFile, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, readdir, readFile, writeFile, symlink } from "node:fs/promises";
 import { createDesktopFileSpaceMiddleware } from "../system/adapters/desktop/file-space-host.mjs";
 import { createNativeFileSpace } from "../system/adapters/native/file-space.mjs";
 import { createNativeDiagnosticExport } from "../system/adapters/native/diagnostic-export.mjs";
@@ -163,4 +163,31 @@ test("Windows diagnostic export creates trusted Downloads and persists exact JSO
   assert.deepEqual((await readdir(join(h.userFolder,"Downloads"))).sort(),[
     document.fileName,second.fileName,
   ].sort());
+});
+test("Windows media preview streams byte ranges for seek",async t=>{
+  const h=await harness(t);
+  await mkdir(h.userFolder,{recursive:true});
+  await writeFile(join(h.userFolder,"clip.mp4"),"0123456789");
+  let response=await h.request(
+    "/__ordax/native/media-preview?path="+encodeURIComponent("/clip.mp4"),
+    {headers:{Range:"bytes=4-6"}});
+  assert.equal(response.status,206);
+  assert.equal(response.headers.get("content-range"),"bytes 4-6/10");
+  assert.equal(response.headers.get("accept-ranges"),"bytes");
+  assert.equal(await response.text(),"456");
+  response=await h.request(
+    "/__ordax/native/media-preview?path="+encodeURIComponent("/clip.mp4"),
+    {headers:{Range:"bytes=-2"}});
+  assert.equal(await response.text(),"89");
+  response=await h.request(
+    "/__ordax/native/media-preview?path="+encodeURIComponent("/clip.mp4"),
+    {headers:{Range:"bytes=10-"}});
+  assert.equal(response.status,416);
+  assert.equal(response.headers.get("content-range"),"bytes */10");
+  response=await h.request(
+    "/__ordax/native/media-preview?path="+encodeURIComponent("/clip.mp4"),
+    {method:"HEAD"});
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("content-length"),"10");
+  assert.equal(await response.text(),"");
 });

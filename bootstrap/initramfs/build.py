@@ -50,6 +50,32 @@ def _load_repo_module(name: str, path: Path):
 
 
 KERNEL_BUILD = _load_repo_module("ordax_kernel_build_for_initramfs", KERNEL_BUILDER_PATH)
+
+
+def _arch_profile(name=None, allow_planned=False):
+    """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT)."""
+    module = _load_repo_module(
+        "ordax_arch_profiles", ROOT / "bootstrap/arch/arch_profiles.py")
+    try:
+        return module.require_buildable(
+            name, what=Path(__file__).name, allow_planned=allow_planned)
+    except module.ArchError as exc:
+        raise BuildError(str(exc)) from exc
+
+
+def elf_machine(path: Path) -> int:
+    data = path.read_bytes()[:20]
+    if len(data) < 20 or data[:4] != b"\x7fELF":
+        raise BuildError(f"not an ELF file: {path}")
+    return int.from_bytes(data[18:20], "little")
+
+
+def verify_elf_machine(path: Path, profile: dict) -> None:
+    machine = elf_machine(path)
+    if machine != profile["elfMachine"]:
+        raise BuildError(
+            f"{path.name} ELF machine {machine} != "
+            f"{profile['arch']} ({profile['elfMachine']})")
 PINNED_BUSYBOX = _load_repo_module("ordax_pinned_busybox", ROOT / "bootstrap/pinned_busybox.py")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
@@ -263,7 +289,7 @@ def check_contract() -> dict:
         or status_contract.get("source") != "bootstrap/initramfs/boot_status.sh"
         or status_contract.get("runtime_path") != "/sbin/ordax-boot-status"
         or status_contract.get("retained_runtime_path") != "/run/ordax/bootstrap-tools/ordax-boot-status"
-        or status_contract.get("console_devices") != ["/dev/tty0", "/dev/ttyS0"]
+        or status_contract.get("console_devices") != ["/dev/tty0", "/dev/ttyS0", "/dev/ttyAMA0"]
         or status_contract.get("required_busybox_applets") != ["echo"]
         or "echo" not in REQUIRED_APPLETS
         or REQUESTED_CONFIG.get("CONFIG_ECHO") != "y"
@@ -285,7 +311,7 @@ def check_contract() -> dict:
     # the last console (tty0), and printk markers are suppressed by the
     # normal entry's quiet loglevel=3. Either shortcut loses serial proof.
     if (
-        "for device in /dev/tty0 /dev/ttyS0; do" not in boot_status_text
+        "for device in /dev/tty0 /dev/ttyS0 /dev/ttyAMA0; do" not in boot_status_text
         or 'echo "$message" >"$device"' not in boot_status_text
         or "/dev/kmsg" in boot_status_text
         or "printf" in boot_status_text
@@ -453,7 +479,9 @@ def sha256_tree(root: Path) -> str:
     return digest.hexdigest()
 
 
-def prepare_kernel_uapi(work_dir: Path, env: dict[str, str]) -> dict:
+def prepare_kernel_uapi(work_dir: Path, env: dict[str, str],
+                        profile: dict | None = None) -> dict:
+    profile = profile or _arch_profile()
     contract = KERNEL_BUILD.load_contract()
     cache_dir = work_dir / "kernel-uapi-cache"
     archive = KERNEL_BUILD.download_archive(contract, cache_dir)
@@ -476,7 +504,7 @@ def prepare_kernel_uapi(work_dir: Path, env: dict[str, str]) -> dict:
             "make",
             "-C",
             str(source),
-            "ARCH=x86",
+            f"ARCH={profile['uapiArch']}",
             f"INSTALL_HDR_PATH={install_root}",
             "headers_install",
         ],
@@ -831,7 +859,9 @@ def build(
     jobs: int,
     portable_bootstrap_capsule: Path | None = None,
     portable_stable_base: Path | None = None,
+    profile: dict | None = None,
 ) -> dict:
+    profile = profile or _arch_profile()
     contract = load_contract()
     init = init_path(contract)
     owner_dev_init_source = owner_dev_init_source_path()
@@ -845,7 +875,7 @@ def build(
     portable_init_source = portable_init_source_path()
     boot_status_source = boot_status_helper_source_path()
     check_contract()
-    for name in ("make", "musl-gcc", "readelf"):
+    for name in ("make", profile["initramfsCompiler"], "readelf"):
         resolve_program(name)
     work_dir = work_dir.resolve()
     out_dir = out_dir.resolve()
@@ -857,14 +887,31 @@ def build(
     source = extract(archive, work_dir / "source", contract["busybox"]["version"])
     env = dict(os.environ)
     env.update(FIXED_ENV)
-    musl_cc = resolve_program("musl-gcc")
+    musl_cc = resolve_program(profile["initramfsCompiler"])
     readelf = resolve_program("readelf")
-    toolchain = musl_identity(musl_cc)
-    kernel_uapi = prepare_kernel_uapi(work_dir, env)
+    if profile["arch"] == "x86_64":
+        toolchain = musl_identity(musl_cc)
+    else:
+        # Cross static userspace: the musl wrapper is native-only.
+        # Identity is the cross compiler target; every produced ELF
+        # is machine-checked against the profile below.
+        toolchain = {
+            "compiler": Path(musl_cc).name,
+            "target": capture([musl_cc, "-dumpmachine"]),
+            "musl_specs_verified": False,
+            "cross_static": True,
+        }
+        if not toolchain["target"].startswith(
+                profile["kernelCompilerTargetPrefix"]):
+            raise BuildError(
+                f"initramfs compiler target {toolchain['target']!r} "
+                f"is not {profile['arch']}")
+    kernel_uapi = prepare_kernel_uapi(work_dir, env, profile)
     uapi_include = kernel_uapi["include"]
     make = [
         "make",
         f"CC={musl_cc}",
+        f"CROSS_COMPILE={profile['crossCompilePrefix']}",
         f"EXTRA_CFLAGS=-I{uapi_include}",
     ]
     run(make + ["allnoconfig"], cwd=source, env=env)
@@ -878,9 +925,21 @@ def build(
     elf = capture([readelf, "-l", str(busybox)])
     if "Requesting program interpreter" in elf:
         raise BuildError("BusyBox is dynamically linked; fixed initramfs requires static userspace")
+    verify_elf_machine(busybox, profile)
+    # Cross BusyBox cannot exec on the build host: enumerate applets
+    # under qemu user emulation (named failure if absent, never a
+    # skipped applet proof).
+    applet_argv = [str(busybox), "--list"]
+    if profile["arch"] != "x86_64":
+        qemu_user = shutil.which("qemu-aarch64-static") or shutil.which(
+            "qemu-aarch64")
+        if not qemu_user:
+            raise BuildError(
+                "qemu-aarch64-static required to prove cross BusyBox applets")
+        applet_argv = [qemu_user, *applet_argv]
     try:
         applet_result = subprocess.run(
-            [str(busybox), "--list"],
+            applet_argv,
             check=True,
             capture_output=True,
             text=True,
@@ -906,6 +965,7 @@ def build(
     install_portable_stable_base_pin(rootfs, stable_base_pin)
     grow_binary = work_dir / "ordax-grow-ext4"
     build_growth_helper(musl_cc, readelf, grow_source, grow_binary, env)
+    verify_elf_machine(grow_binary, profile)
     grow_install = rootfs / "sbin" / "ordax-grow-ext4"
     grow_install.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(grow_binary, grow_install)
@@ -919,6 +979,7 @@ def build(
         portable_state_binary,
         env,
     )
+    verify_elf_machine(portable_state_binary, profile)
     portable_state_install = rootfs / "sbin" / "ordax-portable-state"
     shutil.copy2(portable_state_binary, portable_state_install)
     os.chmod(portable_state_install, 0o755)
@@ -932,6 +993,7 @@ def build(
         uapi_include,
         env,
     )
+    verify_elf_machine(portable_mount_binary, profile)
     portable_mount_install = rootfs / "sbin" / "ordax-portable-mount"
     shutil.copy2(portable_mount_binary, portable_mount_install)
     os.chmod(portable_mount_install, 0o755)
@@ -959,8 +1021,11 @@ def build(
     provenance = {
         "$schema": "prototype-ordax.initramfs-provenance/1",
         "status": "candidate",
-        "promotable_to_physical": bool(contract["build"]["physical_artifact_authorized"]),
+        "promotable_to_physical": bool(contract["build"]["physical_artifact_authorized"]) and profile["arch"] == "x86_64",
         "source_commit": git_head(),
+        "arch": profile["arch"],
+        "arch_status": profile["status"],
+        "elf_machine": profile["elfMachine"],
         "busybox_version": contract["busybox"]["version"],
         "busybox_archive_sha256": sha256_file(archive),
         "busybox_applet_count": len(applets),
@@ -1030,7 +1095,7 @@ def build(
             "helper_path": "/sbin/ordax-boot-status",
             "source_sha256": sha256_file(boot_status_source),
             "retained_runtime_path": "/run/ordax/bootstrap-tools/ordax-boot-status",
-            "console_devices": ["/dev/tty0", "/dev/ttyS0"],
+            "console_devices": ["/dev/tty0", "/dev/ttyS0", "/dev/ttyAMA0"],
             "required_busybox_applets": ["echo"],
             "userspace_console_fanout": True,
             "independent_of_kernel_loglevel": True,
@@ -1248,7 +1313,7 @@ def verify(out_dir: Path) -> dict:
         boot_status.get("installed") is not True
         or boot_status.get("helper_path") != "/sbin/ordax-boot-status"
         or boot_status.get("retained_runtime_path") != "/run/ordax/bootstrap-tools/ordax-boot-status"
-        or boot_status.get("console_devices") != ["/dev/tty0", "/dev/ttyS0"]
+        or boot_status.get("console_devices") != ["/dev/tty0", "/dev/ttyS0", "/dev/ttyAMA0"]
         or boot_status.get("required_busybox_applets") != ["echo"]
         or boot_status.get("userspace_console_fanout") is not True
         or boot_status.get("independent_of_kernel_loglevel") is not True
@@ -1370,6 +1435,9 @@ def main() -> int:
         default=None,
         help="optional verified stable-base.erofs candidate whose SHA-256 is embedded as a non-enforced pin",
     )
+    build_parser.add_argument("--arch", default=None, help="arquitetura (padrão $ORDAX_ARCH ou x86_64)")
+    build_parser.add_argument("--allow-planned-arch", action="store_true",
+                              help="build de prova dispatch de arch planned (sem claim de suporte)")
     verify_parser = sub.add_parser("verify")
     verify_parser.add_argument("--out-dir", type=Path, default=ROOT / "out" / "initramfs")
     args = parser.parse_args()
@@ -1383,6 +1451,7 @@ def main() -> int:
                 args.jobs,
                 args.portable_bootstrap_capsule,
                 args.portable_stable_base,
+                _arch_profile(args.arch, args.allow_planned_arch),
             )
         else:
             result = verify(args.out_dir)

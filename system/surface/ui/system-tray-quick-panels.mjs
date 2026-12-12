@@ -5,9 +5,14 @@ export function mountSystemTrayQuickPanels(root) {
     throw new TypeError("System tray quick panels require a Surface root Element");
   }
 
-  const panels = Array.from(root.querySelectorAll(PANEL_SELECTOR));
-  const triggers = Array.from(root.querySelectorAll("[data-quick-panel-toggle]"));
-  if (panels.length === 0 || triggers.length === 0) {
+  // Panels and triggers are resolved live, never snapshotted at mount:
+  // the notification center is lazy (mounted after first paint, after this
+  // controller) and home actions create triggers dynamically. A mount-time
+  // snapshot made the notification bell a dead button in Native — its
+  // panel was unknown here, so open() returned without opening anything.
+  const panels = () => Array.from(root.querySelectorAll(PANEL_SELECTOR));
+  const triggers = () => Array.from(root.querySelectorAll("[data-quick-panel-toggle]"));
+  if (panels().length === 0 || triggers().length === 0) {
     throw new Error("System tray quick panels require triggers and panels");
   }
 
@@ -15,19 +20,19 @@ export function mountSystemTrayQuickPanels(root) {
   let restoreFocus = null;
 
   const panelFor = (id) =>
-    panels.find((panel) => panel.dataset.quickPanel === id) ?? null;
+    panels().find((panel) => panel.dataset.quickPanel === id) ?? null;
 
   // One panel can have several triggers (home action, status row, tray item).
   // Every trigger names the same dialog, so every trigger must carry the same
   // expanded state; updating only the first made the others lie.
   const syncTriggers = (id, expanded) => {
-    for (const trigger of triggers) {
+    for (const trigger of triggers()) {
       if (trigger.dataset.quickPanelToggle !== id) continue;
       trigger.setAttribute("aria-haspopup", "dialog");
       trigger.setAttribute("aria-expanded", String(expanded));
     }
   };
-  for (const trigger of triggers) {
+  for (const trigger of triggers()) {
     syncTriggers(trigger.dataset.quickPanelToggle, false);
   }
 

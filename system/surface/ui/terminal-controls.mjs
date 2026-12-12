@@ -9,7 +9,9 @@ import { copyText as copyTextToClipboard } from "../workspace/lib/clipboard.mjs"
 //
 // Fronteira honesta: este módulo NÃO executa nada sozinho. Quem executa é
 // o `port` injetado pelo coordenador:
-//   port.run(command) -> Promise<{ stdout, stderr, exitCode }>
+//   port.run(command, commandId) -> Promise<{ stdout, stderr, exitCode,
+//                                             cwd?, truncated?, interrupted? }>
+//   port.cancel(commandId) -> Promise<...>  (opcional; botão Interromper)
 // Sem port, a UI diz que o terminal está indisponível em vez de fingir.
 // Erro do port, resultado malformado e exitCode != 0 aparecem como erro,
 // nunca como sucesso. Copiar só anuncia sucesso quando a lib de clipboard
@@ -32,6 +34,9 @@ export const TERMINAL_COMMON_COMMANDS = Object.freeze([
 ]);
 
 const DEFAULT_HISTORY_LIMIT = 100;
+// A saída na tela também é limitada: sem teto, comandos repetidos
+// crescem o DOM (e o copiar) sem fim numa sessão longa.
+const OUTPUT_LIMIT = 262144;
 
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -139,10 +144,13 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
   const copyButton = make(documentObject, "button", "ordax-terminal-action", translate("terminal.copy"));
   copyButton.type = "button";
   copyButton.dataset.terminalCopy = "true";
+  const interruptButton = make(documentObject, "button", "ordax-terminal-action", translate("terminal.interrupt"));
+  interruptButton.type = "button";
+  interruptButton.dataset.terminalInterrupt = "true";
   const clearButton = make(documentObject, "button", "ordax-terminal-action", translate("terminal.clear"));
   clearButton.type = "button";
   clearButton.dataset.terminalClear = "true";
-  actionRow.append(copyButton, clearButton);
+  actionRow.append(interruptButton, copyButton, clearButton);
 
   section.append(status, output, quickRow, formRow, actionRow);
   if (root) root.append(section);
@@ -153,6 +161,8 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
   const history = [];
   let historyIndex = null; // null = rascunho atual, fora do histórico
   let draft = "";
+  let activeCommandId = null;
+  let commandSequence = 0;
 
   const setStatus = (state, messageId, params) => {
     status.dataset.state = state;
@@ -162,6 +172,11 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
   const appendOutput = (text) => {
     if (!text) return;
     output.textContent += text.endsWith("\n") ? text : `${text}\n`;
+    if (output.textContent.length > OUTPUT_LIMIT) {
+      const marker = `${translate("terminal.truncated")}\n`;
+      output.textContent = marker
+        + output.textContent.slice(-(OUTPUT_LIMIT - marker.length));
+    }
     if (typeof output.scrollHeight === "number") output.scrollTop = output.scrollHeight;
   };
 
@@ -173,6 +188,11 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
       button.setAttribute("aria-disabled", String(blocked));
       button.dataset.blocked = String(blocked);
     }
+    // Interromper só faz sentido com comando rodando e port que cancela.
+    const interruptBlocked = unavailable || !pending
+      || typeof port?.cancel !== "function";
+    interruptButton.setAttribute("aria-disabled", String(interruptBlocked));
+    interruptButton.dataset.blocked = String(interruptBlocked);
     // O campo nunca é desabilitado: desabilitar o elemento focado joga o
     // foco para o <body> e fecha o OSK no meio da digitação.
     input.readOnly = unavailable;
@@ -199,12 +219,13 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
     }
     const currentOperation = ++operation;
     pending = true;
+    activeCommandId = `cmd-${++commandSequence}`;
     remember(command);
     appendOutput(`$ ${command}`);
     setStatus("running", "terminal.running", { command });
     render();
     try {
-      const result = await port.run(command);
+      const result = await port.run(command, activeCommandId);
       if (destroyed || currentOperation !== operation) return false;
       if (!result || typeof result !== "object" || !Number.isInteger(result.exitCode)) {
         appendOutput(translate("terminal.invalidResult"));
@@ -213,7 +234,16 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
       }
       if (typeof result.stdout === "string") appendOutput(result.stdout);
       if (typeof result.stderr === "string") appendOutput(result.stderr);
-      if (result.exitCode === 0) {
+      if (result.truncated === true) appendOutput(translate("terminal.truncated"));
+      if (typeof result.cwd === "string" && result.cwd) {
+        // Prompt mostra onde a sessão está; cd persiste no host.
+        prompt.textContent = `${result.cwd} $`;
+        section.dataset.cwd = result.cwd;
+      }
+      if (result.interrupted === true) {
+        appendOutput(`[exit ${result.exitCode}]`);
+        setStatus("error", "terminal.interrupted", { command });
+      } else if (result.exitCode === 0) {
         setStatus("ready", "terminal.done", { command });
       } else {
         appendOutput(`[exit ${result.exitCode}]`);
@@ -231,6 +261,7 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
     } finally {
       if (!destroyed && currentOperation === operation) {
         pending = false;
+        activeCommandId = null;
         render();
       }
     }
@@ -259,6 +290,17 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
       if (historyIndex < 0) historyIndex = 0;
     }
     input.value = history[historyIndex];
+  };
+
+  const interrupt = async () => {
+    if (destroyed || !pending || !activeCommandId
+      || typeof port?.cancel !== "function") return false;
+    try {
+      await port.cancel(activeCommandId);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const clear = () => {
@@ -295,6 +337,13 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
     } else if (event.key === "ArrowDown") {
       event.preventDefault?.();
       stepHistory(1);
+    } else if ((event.ctrlKey || event.metaKey)
+      && String(event.key).toLowerCase() === "c" && pending
+      && !input.selectionStart && !input.selectionEnd) {
+      // Ctrl+C sem seleção, com comando rodando, interrompe (como
+      // num terminal de verdade); com seleção continua copiando.
+      event.preventDefault?.();
+      void interrupt();
     }
   };
   // Clique de mouse não rouba o foco do campo (padrão do OSK); teclado sim.
@@ -312,6 +361,8 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
   listen(previousButton, "click", () => stepHistory(-1));
   listen(nextButton, "mousedown", keepFocus);
   listen(nextButton, "click", () => stepHistory(1));
+  listen(interruptButton, "mousedown", keepFocus);
+  listen(interruptButton, "click", () => { void interrupt(); });
   listen(copyButton, "mousedown", keepFocus);
   listen(copyButton, "click", () => { void copyOutput(); });
   listen(clearButton, "mousedown", keepFocus);
@@ -328,6 +379,7 @@ export function mountTerminalControls(rootOrOptions, maybeOptions) {
   return Object.freeze({
     element: section,
     run,
+    interrupt,
     clear,
     copyOutput,
     history: () => [...history],

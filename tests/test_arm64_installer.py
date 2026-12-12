@@ -1,6 +1,8 @@
 """ARM64 profiles/audit + disk-installer executor safety contract."""
 
 import importlib.util
+import os
+import stat
 import sys
 import tempfile
 import unittest
@@ -23,7 +25,7 @@ arch = load("arch_profiles", "bootstrap/arch/arch_profiles.py")
 
 
 def disk(**kw):
-    base = dict(path="/dev/sdz", serial="SERIAL-1",
+    base = dict(path="/dev/sdz", serial="SERIAL-1", rdev="8:240",
                 size_bytes=64 * 1024 * 1024)
     base.update(kw)
     return installer.DiskInfo(**base)
@@ -46,7 +48,8 @@ class InstallerTest(unittest.TestCase):
             phrase=phrase if phrase is not None else self.plan["confirmPhrase"],
             probe=lambda _p: probe_disk or disk(),
             image=self.image,
-            opener=lambda _p: open(self.target, "r+b", buffering=0),
+            opener=kw.pop("opener", None) or (
+                lambda _d: open(self.target, "r+b", buffering=0)),
             **kw)
 
     def test_plan_is_read_only_and_names_phrase(self):
@@ -105,6 +108,161 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(rc, 2)
 
 
+    def test_rdev_drift_refuses_even_with_same_serial(self):
+        with self.assertRaises(installer.InstallRefused) as ctx:
+            self.run_execute(probe_disk=disk(rdev="8:16"))
+        self.assertEqual(ctx.exception.code, "plan-drift")
+        self.assertEqual(self.target.read_bytes()[:4], b"\x00" * 4)
+
+    def test_in_use_and_identity_refusals(self):
+        for info, code in [(disk(in_use=["swap:/dev/sdz2"]), "disk-in-use"),
+                           (disk(rdev=""), "device-identity-unknown")]:
+            with self.subTest(code=code):
+                with self.assertRaises(installer.InstallRefused) as ctx:
+                    installer.make_plan(info, self.image)
+                self.assertEqual(ctx.exception.code, code)
+
+    def test_short_writes_are_looped_to_completion(self):
+        class ShortWriter:
+            def __init__(self, raw): self.raw = raw
+            def __enter__(self): return self
+            def __exit__(self, *a): self.raw.close()
+            def write(self, data): return self.raw.write(data[:3])
+            def read(self, n=-1): return self.raw.read(n)
+            def seek(self, pos): return self.raw.seek(pos)
+            def flush(self): self.raw.flush()
+            def fileno(self): return self.raw.fileno()
+        receipt = self.run_execute(
+            opener=lambda _d: ShortWriter(
+                open(self.target, "r+b", buffering=0)))
+        self.assertEqual(receipt["bytesWritten"],
+                         self.image.stat().st_size)
+        self.assertEqual(
+            self.target.read_bytes()[: self.image.stat().st_size],
+            self.image.read_bytes())
+
+    def test_write_error_is_named_with_byte_count(self):
+        class FailingWriter:
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def write(self, data): raise OSError(28, "No space left")
+        with self.assertRaises(installer.InstallRefused) as ctx:
+            self.run_execute(opener=lambda _d: FailingWriter())
+        self.assertEqual(ctx.exception.code, "write-failed")
+        self.assertIn("0 B", ctx.exception.message)
+
+    def test_image_growing_during_write_is_named(self):
+        image = self.image
+        class GrowingWriter:
+            def __init__(self, raw): self.raw = raw; self.done = False
+            def __enter__(self): return self
+            def __exit__(self, *a): self.raw.close()
+            def write(self, data):
+                if not self.done:
+                    self.done = True
+                    with open(image, "ab") as fh: fh.write(b"EXTRA")
+                return self.raw.write(data)
+            def read(self, n=-1): return self.raw.read(n)
+            def seek(self, pos): return self.raw.seek(pos)
+            def flush(self): self.raw.flush()
+            def fileno(self): return self.raw.fileno()
+        with self.assertRaises(installer.InstallRefused) as ctx:
+            self.run_execute(opener=lambda _d: GrowingWriter(
+                open(self.target, "r+b", buffering=0)))
+        self.assertEqual(ctx.exception.code, "image-grew")
+
+    def test_receipt_is_0600(self):
+        receipt = self.run_execute(receipt_dir=self.dir / "receipts")
+        mode = stat.S_IMODE(os.stat(receipt["receiptPath"]).st_mode)
+        self.assertEqual(mode, 0o600)
+        self.assertEqual(receipt["deviceRdev"], "8:240")
+
+    def test_open_device_refuses_regular_file(self):
+        info = disk(path=str(self.target))
+        with self.assertRaises(installer.InstallRefused) as ctx:
+            installer._open_device(info)
+        self.assertEqual(ctx.exception.code, "not-block-device")
+        self.assertEqual(self.target.read_bytes()[:4], b"\x00" * 4)
+
+    def test_cli_execute_without_token_refuses(self):
+        rc = installer.main(["--device", "/dev/sdz", "--image",
+                             str(self.image), "--execute",
+                             "--phrase", "INSTALAR /dev/sdz"])
+        self.assertEqual(rc, 2)
+
+
+class ProbeDiskTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.sysfs = self.dir / "block"
+        base = self.sysfs / "sdz"
+        (base / "device").mkdir(parents=True)
+        (base / "size").write_text(str(64 * 1024 * 1024 // 512))
+        (base / "dev").write_text("8:240")
+        (base / "removable").write_text("1")
+        (base / "device" / "serial").write_text("SERIAL-1\n")
+        part = base / "sdz1"
+        part.mkdir()
+        (part / "partition").write_text("1")
+        self.mounts = self.dir / "mounts"
+        self.mounts.write_text("proc /proc proc rw 0 0\n")
+        self.swaps = self.dir / "swaps"
+        self.swaps.write_text("Filename Type Size Used Priority\n")
+
+    def probe(self, path="/dev/sdz"):
+        return installer.probe_disk(path, sysfs=self.sysfs,
+                                    mounts_file=self.mounts,
+                                    swaps_file=self.swaps)
+
+    def test_probe_identity_and_removable(self):
+        info = self.probe()
+        self.assertEqual((info.rdev, info.serial, info.removable),
+                         ("8:240", "SERIAL-1", True))
+        self.assertEqual(info.mounted, [])
+
+    def test_relative_and_traversal_paths_refuse(self):
+        for path in ("sdz", "/dev/../dev/sdz", "/dev/disk/by-id/x"):
+            with self.subTest(path=path):
+                with self.assertRaises(installer.InstallRefused) as ctx:
+                    self.probe(path)
+                self.assertEqual(ctx.exception.code, "device-path-invalid")
+
+    def test_mapper_mount_through_slaves_is_seen(self):
+        slaves = self.sysfs / "dm-0" / "slaves"
+        slaves.mkdir(parents=True)
+        (slaves / "sdz1").mkdir()
+        self.mounts.write_text("/dev/mapper/vg-root /data ext4 rw 0 0\n")
+        # realpath of a nonexistent mapper path keeps its name; use dm-0
+        # source form as /proc/mounts shows after resolution variants.
+        self.mounts.write_text("/dev/dm-0 /data ext4 rw 0 0\n")
+        self.assertEqual(self.probe().mounted, ["/data"])
+
+    def test_swap_and_holders_are_in_use(self):
+        self.swaps.write_text(
+            "Filename Type Size Used Priority\n"
+            "/dev/sdz1 partition 1024 0 -2\n")
+        holders = self.sysfs / "sdz" / "sdz1" / "holders"
+        holders.mkdir()
+        (holders / "dm-0").mkdir()
+        info = self.probe()
+        self.assertTrue(any(u.startswith("swap:") for u in info.in_use))
+        self.assertTrue(any(u.startswith("holder:") for u in info.in_use))
+
+    def test_unreadable_mounts_fails_closed(self):
+        self.mounts.unlink()
+        with self.assertRaises(installer.InstallRefused) as ctx:
+            self.probe()
+        self.assertEqual(ctx.exception.code, "disk-probe-incomplete")
+
+    def test_missing_removable_fails_closed(self):
+        (self.sysfs / "sdz" / "removable").unlink()
+        with self.assertRaises(installer.InstallRefused) as ctx:
+            self.probe()
+        self.assertEqual(ctx.exception.code, "disk-probe-incomplete")
+
+
 class ArchProfilesTest(unittest.TestCase):
     def test_arm64_is_planned_not_claimed(self):
         self.assertEqual(arch.PROFILES["arm64"]["status"], "planned")
@@ -125,21 +283,28 @@ class ArchProfilesTest(unittest.TestCase):
         self.assertEqual(
             arch.require_implemented("x86_64", what="x")["arch"], "x86_64")
 
-    def test_defconfig_render_only_arch_identity_moves(self):
-        for rel in ("bootstrap/surface-runtime/configs/ordax_surface_defconfig",
-                    "bootstrap/independent-base/configs/ordax_minimal_defconfig"):
-            source = (ROOT / rel).read_text(encoding="utf-8")
-            self.assertEqual(
-                arch.render_buildroot_defconfig(source, "x86_64"), source)
-            variant = arch.render_buildroot_defconfig(source, "arm64")
-            self.assertIn("BR2_aarch64=y", variant)
-            self.assertNotIn("BR2_x86_64", variant)
-            changed = [(a, b) for a, b in zip(source.splitlines(),
-                                              variant.splitlines()) if a != b]
-            self.assertTrue(changed)
-            for before, _after in changed:
-                self.assertRegex(
-                    before, r"^BR2_(x86_64|PACKAGE_QEMU_TARGET_X86_64)=y$")
+    def test_defconfig_render_identity_and_named_mesa_swap(self):
+        # Minimal: only arch identity moves, no GPU lines invented.
+        source = (ROOT / "bootstrap/independent-base/configs"
+                  "/ordax_minimal_defconfig").read_text(encoding="utf-8")
+        self.assertEqual(
+            arch.render_buildroot_defconfig(source, "x86_64"), source)
+        variant = arch.render_buildroot_defconfig(source, "arm64")
+        self.assertIn("BR2_aarch64=y", variant)
+        self.assertNotIn("BR2_x86_64", variant)
+        self.assertNotIn("MESA3D", variant)
+        # Surface: x86-only Mesa drivers (silently dropped by pinned
+        # Buildroot on arm64) leave; the named arm64 GPU set enters.
+        source = (ROOT / "bootstrap/surface-runtime/configs"
+                  "/ordax_surface_defconfig").read_text(encoding="utf-8")
+        self.assertEqual(
+            arch.render_buildroot_defconfig(source, "x86_64"), source)
+        variant = arch.render_buildroot_defconfig(source, "arm64")
+        self.assertIn("BR2_PACKAGE_QEMU_TARGET_AARCH64=y", variant)
+        for dropped in arch.PROFILES["arm64"]["defconfigDrop"]:
+            self.assertNotIn(dropped, variant)
+        for added in arch.PROFILES["arm64"]["defconfigAdd"]:
+            self.assertIn(added, variant)
 
     def test_repo_hardcode_audit_is_zero(self):
         self.assertEqual(arch.audit_hardcodes(ROOT), [])

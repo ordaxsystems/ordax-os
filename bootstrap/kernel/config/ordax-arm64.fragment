@@ -1,0 +1,434 @@
+# OrdaX arm64 kernel fragment for the pinned Linux 6.6.158 source.
+# Applied over `make ARCH=arm64 defconfig`. Derived from ordax.fragment
+# minus symbols that do not exist or cannot resolve on arm64 (measured
+# 2026-12-12: 24 of 292 dropped), plus the arm64/QEMU-virt set at the
+# end. Gate: bootstrap/arch/arm64_resolved.py fails on any dropped line.
+# Status stays planned: resolved config is not a boot/hardware proof.
+
+CONFIG_64BIT=y
+CONFIG_SMP=y
+CONFIG_PRINTK=y
+CONFIG_PRINTK_TIME=y
+
+# Host restart fallback used when firmware reboot returns without resetting.
+CONFIG_MAGIC_SYSRQ=y
+
+# No CONFIG_KERNEL_XZ/GZIP choice on arm64 (EFI stub Image); the
+# x86 compression lines do not exist here and are not guessed.
+
+# UEFI boot.
+CONFIG_EFI=y
+CONFIG_EFI_STUB=y
+CONFIG_EFI_PARTITION=y
+CONFIG_EFIVAR_FS=y
+CONFIG_EFI_VARS_PSTORE=y
+
+# ACPI (UEFI arm64 laptops and QEMU virt both expose it).
+CONFIG_ACPI=y
+# An ACPI button event must reach the existing Guardian power authority.
+CONFIG_ACPI_BUTTON=y
+CONFIG_POWER_SUPPLY=y
+CONFIG_ACPI_AC=y
+CONFIG_ACPI_BATTERY=y
+# Hibernate (suspend-to-disk) on the stock Owner boot: dev-init
+# provisions a swapfile in state and the initramfs resumes from it
+# before mounting the ext4 root. Explicit, never a defconfig accident:
+# HIBERNATION depends on SWAP (Linux 6.6 kernel/power/Kconfig).
+CONFIG_SWAP=y
+CONFIG_HIBERNATION=y
+
+# Display and console.
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+CONFIG_VT=y
+CONFIG_VT_CONSOLE=y
+CONFIG_FB=y
+CONFIG_FB_EFI=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_SYSFB=y
+CONFIG_SYSFB_SIMPLEFB=y
+CONFIG_DRM=y
+CONFIG_DRM_SIMPLEDRM=y
+CONFIG_DRM_FBDEV_EMULATION=y
+CONFIG_DRM_FBDEV_OVERALLOC=100
+
+# QEMU graphical proof substrate. This keeps the production Cage/Wayland path
+# real in disposable CI instead of synthesizing Surface health.
+CONFIG_VIRTIO=y
+CONFIG_VIRTIO_PCI=y
+CONFIG_DRM_VIRTIO_GPU=y
+
+# OrdaX owns the visible boot identity. Never render the upstream Linux/Tux
+# framebuffer logo in the production kernel.
+# CONFIG_LOGO is not set
+
+# Keyboard, mouse and USB HID.
+CONFIG_INPUT=y
+CONFIG_INPUT_KEYBOARD=y
+CONFIG_KEYBOARD_ATKBD=y
+CONFIG_SERIO=y
+CONFIG_HID=y
+CONFIG_HID_GENERIC=y
+CONFIG_USB=y
+CONFIG_USB_XHCI_HCD=y
+CONFIG_USB_XHCI_PCI=y
+CONFIG_USB_EHCI_HCD=y
+CONFIG_USB_OHCI_HCD=y
+CONFIG_USB_HID=y
+CONFIG_INPUT_EVDEV=y
+CONFIG_INPUT_MOUSE=y
+CONFIG_MOUSE_PS2=y
+
+# I2C HID touchpad path.
+CONFIG_I2C=y
+CONFIG_I2C_CHARDEV=y
+CONFIG_I2C_I801=y
+CONFIG_I2C_HID=y
+CONFIG_I2C_HID_ACPI=y
+CONFIG_HID_MULTITOUCH=y
+CONFIG_COMMON_CLK=y
+CONFIG_GPIOLIB=y
+CONFIG_PINCTRL=y
+CONFIG_I2C_DESIGNWARE_CORE=y
+CONFIG_I2C_DESIGNWARE_PLATFORM=y
+CONFIG_I2C_DESIGNWARE_PCI=y
+
+# Storage required for USB, SATA/AHCI and NVMe boot paths.
+CONFIG_BLOCK=y
+CONFIG_ATA=y
+CONFIG_ATA_ACPI=y
+CONFIG_ATA_BMDMA=y
+CONFIG_ATA_PIIX=y
+CONFIG_SATA_AHCI=y
+CONFIG_SATA_AHCI_PLATFORM=y
+CONFIG_BLK_DEV_NVME=y
+CONFIG_USB_STORAGE=y
+CONFIG_USB_UAS=y
+CONFIG_SCSI=y
+CONFIG_BLK_DEV_SD=y
+CONFIG_ATA_GENERIC=m
+CONFIG_PATA_LEGACY=m
+CONFIG_PATA_OLDPIIX=m
+CONFIG_PATA_SCH=m
+CONFIG_PATA_ACPI=m
+
+# Filesystems required by the two-partition OrdaX layout.
+CONFIG_TMPFS=y
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=y
+CONFIG_PROC_FS=y
+CONFIG_SYSFS=y
+CONFIG_VFAT_FS=y
+CONFIG_EXT4_FS=y
+CONFIG_EXT4_FS_POSIX_ACL=y
+CONFIG_EXT4_FS_SECURITY=y
+
+# Durable portable USB v2 runtime prerequisites. These are built in because
+# ORDAX-DATA and the immutable/state images must be mounted before the full
+# system release can provide modules.
+CONFIG_BLK_DEV_LOOP=y
+CONFIG_EXFAT_FS=y
+CONFIG_EROFS_FS=y
+CONFIG_EROFS_FS_ZIP=y
+CONFIG_OVERLAY_FS=y
+
+CONFIG_NLS_CODEPAGE_437=y
+CONFIG_NLS_ISO8859_1=y
+CONFIG_NLS_ASCII=y
+
+# Durable Native Disk boot prerequisites. These must be built in because the
+# encrypted Btrfs pool is opened before the normal system release is available.
+CONFIG_BLK_DEV_DM=y
+CONFIG_DM_CRYPT=y
+CONFIG_CRYPTO_AES=y
+CONFIG_CRYPTO_XTS=y
+CONFIG_BTRFS_FS=y
+CONFIG_BTRFS_FS_POSIX_ACL=y
+
+# External initramfs support.
+CONFIG_BLK_DEV_INITRD=y
+CONFIG_RD_GZIP=y
+CONFIG_RD_XZ=y
+
+# Persistent crash/log support.
+CONFIG_PSTORE=y
+CONFIG_PSTORE_RAM=y
+CONFIG_PSTORE_CONSOLE=y
+CONFIG_PSTORE_PMSG=y
+
+# Modules and userspace firmware loading.
+CONFIG_MODULES=y
+CONFIG_MODULE_UNLOAD=y
+CONFIG_FW_LOADER=y
+
+# First-acquisition network path. Keep common wired Ethernet and USB tether
+# drivers built in so DHCP can work before a module loader or full release.
+CONFIG_NET=y
+CONFIG_PACKET=y
+CONFIG_INET=y
+# IPv6 core for SLAAC on modern networks (dual-stack first acquisition).
+CONFIG_IPV6=y
+CONFIG_NETDEVICES=y
+CONFIG_ETHERNET=y
+CONFIG_E1000=y
+CONFIG_E1000E=y
+# Realtek PCIe gigabit (RTL8111/8168/8411 family) is the most common wired
+# NIC in commodity notebooks/desktops; built in for first-acquisition DHCP.
+# Its rtl_nic/* firmware is optional (WoL/offload tuning): the driver works
+# without it, so early boot never blocks on firmware that is not in initramfs.
+CONFIG_R8169=y
+CONFIG_USB_NET_DRIVERS=y
+CONFIG_USB_USBNET=y
+CONFIG_USB_NET_CDCETHER=y
+CONFIG_USB_NET_CDC_NCM=y
+CONFIG_USB_NET_RNDIS_HOST=y
+# Realtek USB gigabit adapters (RTL8152/8153/8156) are the common USB-C dock
+# Ethernet; built in for the same first-acquisition reason.
+CONFIG_USB_RTL8152=y
+
+# WireGuard VPN (owner import/status/activation in owner_network_extras):
+# built in so a tunnel never waits on module loading; selects its crypto
+# primitives. wg-quick's default-route mode also needs the iptables raw
+# table + comment/connmark/mark xtables (Linux 6.6 net/netfilter and
+# net/ipv{4,6}/netfilter Kconfig; the xtables options depend on
+# NETFILTER_ADVANCED), built in so activation never waits on modules.
+CONFIG_WIREGUARD=y
+CONFIG_NETFILTER=y
+CONFIG_NETFILTER_ADVANCED=y
+CONFIG_NF_CONNTRACK=y
+CONFIG_NF_CONNTRACK_MARK=y
+CONFIG_IP_NF_IPTABLES=y
+CONFIG_IP_NF_FILTER=y
+CONFIG_IP_NF_MANGLE=y
+CONFIG_IP_NF_RAW=y
+CONFIG_IP6_NF_IPTABLES=y
+CONFIG_IP6_NF_FILTER=y
+CONFIG_IP6_NF_MANGLE=y
+CONFIG_IP6_NF_RAW=y
+CONFIG_NETFILTER_XT_MATCH_COMMENT=y
+CONFIG_NETFILTER_XT_MATCH_CONNMARK=y
+CONFIG_NETFILTER_XT_TARGET_CONNMARK=y
+CONFIG_NETFILTER_XT_MATCH_MARK=y
+CONFIG_NETFILTER_XT_TARGET_MARK=y
+
+# Wireless stack and known baseline adapters. Stable Base coldplugs the exact
+# kernel modules after switch_root, once its pinned firmware tree is available.
+CONFIG_MAC80211=y
+CONFIG_CFG80211=y
+CONFIG_CFG80211_WEXT=y
+CONFIG_IWLWIFI=m
+CONFIG_IWLMVM=m
+CONFIG_RTL8XXXU=m
+CONFIG_WLAN_VENDOR_MEDIATEK=y
+CONFIG_MT76x2U=m
+CONFIG_ATH9K_HTC=m
+# Wider common Wi-Fi families (Linux 6.6 symbols). Modules only: coldplug
+# entrypoints and rootfs module selection live in the hardware matrix /
+# ordax-network list, which must be extended for these to load on device.
+# MT76x0U: MT7610U/MT7630U USB. MT7921E/U: Wi-Fi 6 PCIe/USB (MT7961/MT7922).
+CONFIG_MT76x0U=m
+CONFIG_MT76x0E=m
+CONFIG_MT7921E=m
+CONFIG_MT7921U=m
+# Realtek rtw88 (802.11ac): USB 8822BU/8821CU/8723DU and PCIe 8822CE/8821CE
+# cover the bulk of Realtek adapters shipped in notebooks and USB dongles.
+CONFIG_RTW88=m
+CONFIG_RTW88_8822BU=m
+CONFIG_RTW88_8821CU=m
+CONFIG_RTW88_8723DU=m
+CONFIG_RTW88_8822CE=m
+CONFIG_RTW88_8821CE=m
+
+# Wider Wi-Fi (P1): ath10k PCIe, brcmfmac FullMAC, rtw89 Wi-Fi 6/6E PCIe.
+# Symbols verified in pinned Linux 6.6.158 Kconfig; firmware selections
+# verified in pinned Buildroot 2026.08 package/linux-firmware/Config.in.
+CONFIG_WLAN_VENDOR_ATH=y
+CONFIG_ATH10K=m
+CONFIG_ATH10K_PCI=m
+CONFIG_WLAN_VENDOR_BROADCOM=y
+CONFIG_BRCMFMAC=m
+# Bus interfaces are bool in 6.6 (not tristate): =y is the only selection.
+CONFIG_BRCMFMAC_PCIE=y
+CONFIG_BRCMFMAC_USB=y
+CONFIG_WLAN_VENDOR_REALTEK=y
+CONFIG_RTW89=m
+CONFIG_RTW89_8851BE=m
+CONFIG_RTW89_8852AE=m
+CONFIG_RTW89_8852BE=m
+CONFIG_RTW89_8852CE=m
+
+# Audio (P1): HDA (Intel/AMD/NVIDIA HDMI codecs) + USB audio. Modules only,
+# fail-soft coldplug; PipeWire in the Surface runtime is the userspace.
+CONFIG_SND=m
+CONFIG_SND_PCI=y
+CONFIG_SND_HDA_INTEL=m
+CONFIG_SND_HDA_CODEC_REALTEK=m
+CONFIG_SND_HDA_CODEC_HDMI=m
+CONFIG_SND_HDA_GENERIC=m
+CONFIG_SND_USB_AUDIO=m
+
+# Bluetooth (P1): USB HCI covers Intel/Realtek/MediaTek/Broadcom combos.
+# BT_RTL/BT_MTK/BT_BCM are promptless tristates: a fragment line for them
+# is dropped by olddefconfig unless a selector picks them. The bool
+# BT_HCIBTUSB_* selectors are the requestable symbols (MTK defaults n,
+# which is why CONFIG_BT_MTK=m was rejected in run 48948815158).
+CONFIG_BT=m
+CONFIG_BT_HCIBTUSB=m
+CONFIG_BT_HCIBTUSB_RTL=y
+CONFIG_BT_HCIBTUSB_MTK=y
+CONFIG_BT_HCIBTUSB_BCM=y
+
+# Webcam (P1): UVC is the commodity notebook/USB camera class.
+# drivers/media/usb/uvc/Kconfig is sourced only inside
+# `if MEDIA_USB_SUPPORT`, a menuconfig bool with no default: without it
+# CONFIG_USB_VIDEO_CLASS=m is invisible and olddefconfig drops it
+# (run 48948815158).
+CONFIG_MEDIA_SUPPORT=m
+CONFIG_MEDIA_CAMERA_SUPPORT=y
+CONFIG_MEDIA_USB_SUPPORT=y
+CONFIG_VIDEO_DEV=m
+CONFIG_USB_VIDEO_CLASS=m
+
+# GPU basic (P1): AMD amdgpu/radeon + NVIDIA nouveau modeset modules.
+# Nouveau GSP firmware is not selected (no pinned Buildroot linux-firmware
+# NVIDIA family exists); newer NVIDIA falls back to simpledrm. The firmware
+# coverage policy names nouveau as its one optional-firmware module and
+# records it uncovered in the receipt (run 48956996686).
+CONFIG_DRM_AMDGPU=m
+CONFIG_DRM_RADEON=m
+CONFIG_DRM_NOUVEAU=m
+
+# Printer (frente 2): USB printer class; CUPS+gutenprint in Surface runtime.
+CONFIG_USB_PRINTER=m
+# Owner devtools: containers + KVM. Every symbol verified in the pinned
+# Linux 6.6.158 Kconfig (sha256 in bootstrap/kernel/source.json); the
+# kernel build's verify_resolved_config fails if Kconfig rejects any of
+# them. Built in (=y), not modules: container/VM start must not depend on
+# a module loader or coldplug list, and rootless users cannot load
+# modules. Overlayfs is already CONFIG_OVERLAY_FS=y above.
+# Namespaces (USER_NS is default n upstream; rootless podman needs it).
+CONFIG_MULTIUSER=y
+CONFIG_NAMESPACES=y
+CONFIG_UTS_NS=y
+CONFIG_IPC_NS=y
+CONFIG_USER_NS=y
+CONFIG_PID_NS=y
+CONFIG_NET_NS=y
+CONFIG_TIME_NS=y
+CONFIG_SYSVIPC=y
+CONFIG_POSIX_MQUEUE=y
+# Cgroups v2 controllers used by podman/docker/containerd/runc/crun.
+CONFIG_CGROUPS=y
+CONFIG_MEMCG=y
+CONFIG_BLK_CGROUP=y
+CONFIG_CGROUP_SCHED=y
+CONFIG_FAIR_GROUP_SCHED=y
+CONFIG_CFS_BANDWIDTH=y
+CONFIG_CGROUP_PIDS=y
+CONFIG_CGROUP_FREEZER=y
+CONFIG_CGROUP_DEVICE=y
+CONFIG_CGROUP_CPUACCT=y
+CONFIG_CPUSETS=y
+CONFIG_CGROUP_BPF=y
+CONFIG_CGROUP_NET_PRIO=y
+CONFIG_CGROUP_NET_CLASSID=y
+CONFIG_BPF=y
+CONFIG_BPF_SYSCALL=y
+CONFIG_BPF_JIT=y
+# Seccomp profiles (runc/crun/podman default profiles, sshd sandbox).
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+# Container networking: veth/bridge/macvlan/ipvlan/vxlan + netfilter
+# (iptables legacy tables for docker, nftables for netavark; the
+# userspace side is iptables nft-compat, one backend).
+CONFIG_NF_NAT=y
+CONFIG_NETFILTER_XTABLES=y
+CONFIG_IP_NF_NAT=y
+CONFIG_IP6_NF_NAT=y
+CONFIG_IP6_NF_TARGET_MASQUERADE=y
+CONFIG_NF_TABLES=y
+CONFIG_NF_TABLES_INET=y
+CONFIG_NFT_COMPAT=y
+CONFIG_NFT_CT=y
+CONFIG_NFT_NAT=y
+CONFIG_NFT_MASQ=y
+CONFIG_NFT_REDIR=y
+CONFIG_NFT_FIB=y
+CONFIG_NFT_FIB_IPV4=y
+CONFIG_NFT_FIB_IPV6=y
+CONFIG_NFT_FIB_INET=y
+CONFIG_NFT_REJECT=y
+CONFIG_NFT_REJECT_INET=y
+CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
+CONFIG_NETFILTER_XT_MATCH_CONNTRACK=y
+CONFIG_BRIDGE=y
+CONFIG_BRIDGE_NETFILTER=y
+CONFIG_VETH=y
+CONFIG_MACVLAN=y
+CONFIG_IPVLAN=y
+CONFIG_VXLAN=y
+CONFIG_TUN=y
+CONFIG_IP_ADVANCED_ROUTER=y
+CONFIG_IP_MULTIPLE_TABLES=y
+CONFIG_IPV6_MULTIPLE_TABLES=y
+# Rootless overlay (fuse-overlayfs), keyring and checkpoint/restore
+# prerequisites of the container runtimes; tmpfs ACL/xattr for overlay
+# upper dirs on state/tmpfs.
+CONFIG_FUSE_FS=y
+CONFIG_KEYS=y
+CONFIG_CHECKPOINT_RESTORE=y
+CONFIG_FHANDLE=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_TMPFS_XATTR=y
+# KVM built in so /dev/kvm exists without module loading; TCG remains
+# the fallback when KVM is absent. VHOST is promptless (selected by
+# VHOST_NET); MACVTAP=y below un-caps VHOST_NET via TAP.
+CONFIG_VIRTUALIZATION=y
+CONFIG_KVM=y
+CONFIG_VHOST_NET=y
+
+# Gamepad (games): Xbox (xpad+FF bool), PlayStation/Nintendo/Steam HID,
+# joydev interface, uinput/uhid for remapping/Steam Input style virtual
+# devices. FUSE for AppImage/pressure-vessel style game runtimes is
+# already CONFIG_FUSE_FS=y above (devtools rootless overlay), built-in:
+# it is not a module basename/coldplug entrypoint (run 48970007535).
+# Symbols verified in pinned Linux 6.6.158 Kconfig; LED class deps are
+# required by HID_PLAYSTATION/HID_NINTENDO or they silently drop.
+# LEDS_CLASS resolves =y (selected built-in; run 48964973474 rejected =m).
+CONFIG_LEDS_CLASS=y
+CONFIG_LEDS_CLASS_MULTICOLOR=m
+CONFIG_INPUT_JOYDEV=m
+CONFIG_JOYSTICK_XPAD=m
+CONFIG_JOYSTICK_XPAD_FF=y
+CONFIG_HID_PLAYSTATION=m
+CONFIG_HID_NINTENDO=m
+CONFIG_HID_STEAM=m
+CONFIG_HID_SONY=m
+CONFIG_HID_MICROSOFT=m
+CONFIG_INPUT_UINPUT=m
+CONFIG_UHID=m
+
+# --- arm64/QEMU-virt additions (each verified resolved, 2026-12-12) ---
+# PL011 is the virt machine UART (console=ttyAMA0); virtio-mmio/net/blk
+# are the virt transport/devices; PCI_HOST_GENERIC is the virt ECAM host.
+# RFKILL=y un-caps CFG80211/MAC80211 (arm64 defconfig has RFKILL=m).
+# USB_XHCI_PCI_RENESAS=y un-caps the promptless USB_XHCI_PCI.
+# INPUT_JOYSTICK is a bool menuconfig on arm64 defconfig (absent there),
+# without it JOYSTICK_XPAD is invisible. GPU modules mirror the Mesa
+# arm64 driver set in arch_profiles.py.
+CONFIG_SERIAL_AMBA_PL011=y
+CONFIG_SERIAL_AMBA_PL011_CONSOLE=y
+CONFIG_VIRTIO_MMIO=y
+CONFIG_VIRTIO_NET=y
+CONFIG_VIRTIO_BLK=y
+CONFIG_PCI_HOST_GENERIC=y
+CONFIG_RFKILL=y
+CONFIG_USB_XHCI_PCI_RENESAS=y
+CONFIG_MACVTAP=y
+CONFIG_INPUT_JOYSTICK=y
+CONFIG_DRM_PANFROST=m
+CONFIG_DRM_MSM=m
+CONFIG_DRM_ETNAVIV=m
+CONFIG_DRM_LIMA=m
+CONFIG_DRM_VC4=m
+CONFIG_DRM_V3D=m

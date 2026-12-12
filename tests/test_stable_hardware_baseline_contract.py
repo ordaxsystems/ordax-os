@@ -85,6 +85,18 @@ class StableHardwareBaselineContractTests(unittest.TestCase):
             "rtw89_8852ae": "CONFIG_RTW89_8852AE=m",
             "rtw89_8852be": "CONFIG_RTW89_8852BE=m",
             "rtw89_8852ce": "CONFIG_RTW89_8852CE=m",
+            "mt76x2e": "CONFIG_MT76x2E=m",
+            "ath9k": "CONFIG_ATH9K=m",
+            "ath11k_pci": "CONFIG_ATH11K_PCI=m",
+            "rtl8192ce": "CONFIG_RTL8192CE=m",
+            "rtl8192se": "CONFIG_RTL8192SE=m",
+            "rtl8192de": "CONFIG_RTL8192DE=m",
+            "rtl8188ee": "CONFIG_RTL8188EE=m",
+            "rtl8723be": "CONFIG_RTL8723BE=m",
+            "rtl8821ae": "CONFIG_RTL8821AE=m",
+            "rtw88_8822be": "CONFIG_RTW88_8822BE=m",
+            "rtw88_8822cu": "CONFIG_RTW88_8822CU=m",
+            "rtw88_8723de": "CONFIG_RTW88_8723DE=m",
         }
         self.assertEqual(set(config_by_module), set(wifi["module_basenames"]))
         for module in wifi["module_basenames"]:

@@ -82,7 +82,7 @@ jobs:
         run: python bootstrap/kernel/build.py build --jobs 4 --seed-dir "$RUNNER_TEMP/ordax-kernel-seed"
 
       - name: Save kernel seed cache
-        if: always() && steps.kernel-seed-cache.outputs.cache-hit != 'true'
+        if: always() && steps.kernel-seed-cache.outputs.cache-hit != 'true' && !startsWith(steps.kernel-seed-cache.outputs.cache-matched-key, format('ordax-kernel-seed-v1-{0}-{1}-{2}-', runner.os, runner.arch, hashFiles('bootstrap/kernel/source.json', 'bootstrap/kernel/config/**')))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ordax-kernel-seed

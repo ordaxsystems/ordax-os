@@ -191,5 +191,24 @@ class BoundedRunnerTests(unittest.TestCase):
             self.assertEqual(clipboard.paste_text(), "ida e volta ✓")
 
 
+    def test_sensitive_copy_auto_clears_only_if_unchanged(self):
+        import time as _time
+        runner = FakeRunner(paste_stdout="segredo".encode())
+        clipboard = provider(runner)
+        self.assertTrue(clipboard.copy_text("segredo", clear_after_seconds=0.05))
+        _time.sleep(0.3)
+        argv_list = [call[0] for call in runner.calls]
+        self.assertIn(["/usr/bin/wl-copy", "--clear"], argv_list)
+        # Newer owner copy is never erased by the old secret's timer.
+        runner2 = FakeRunner(paste_stdout="outra coisa".encode())
+        clipboard2 = provider(runner2)
+        clipboard2.copy_text("segredo", clear_after_seconds=0.05)
+        _time.sleep(0.3)
+        self.assertNotIn(["/usr/bin/wl-copy", "--clear"],
+                         [call[0] for call in runner2.calls])
+        with self.assertRaises(SystemClipboardError):
+            clipboard.copy_text("x", clear_after_seconds=0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,10 @@ BR2_PACKAGE_CA_CERTIFICATES=y
 BR2_PACKAGE_PYTHON3=y
 # Native Wi-Fi derives WPA keys with hashlib.pbkdf2_hmac.
 BR2_PACKAGE_PYTHON3_SSL=y
+# IANA zoneinfo database: calendar TZID import, automation zones and
+# first-run time zones resolve through Python zoneinfo in this runtime;
+# without tzdata every ZoneInfo() lookup fails in the image.
+BR2_TARGET_TZ_INFO=y
 # Git https transport lives here: the owner base is BR2_STATIC_LIBS and
 # libcurl does not build static, so supervisor/ordax-pull run remote git
 # (ls-remote/fetch/clone) inside this shared-libs runtime via chroot.
@@ -39,6 +43,9 @@ BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_RADEONSI=y
 # Buildroot, so on musl the symbol was silently dropped from the
 # resolved .config (measured 2026-12-12). Old Radeon uses radeonsi.
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU=y
+# virgl: kernel DRM_VIRTIO_GPU=y already ships for the QEMU proof, but
+# without the Gallium virgl driver Mesa fell back to softpipe there.
+BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y
 BR2_PACKAGE_MESA3D_OPENGL_EGL=y
 BR2_PACKAGE_MESA3D_OPENGL_ES=y
 BR2_PACKAGE_MESA3D_OPENGL_GLX=y
@@ -66,6 +73,8 @@ BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y
 # Printer: CUPS + gutenprint drivers (verified in pinned Buildroot 2026.08).
 BR2_PACKAGE_CUPS=y
 BR2_PACKAGE_GUTENPRINT=y
+# Scanner: SANE backends + scanimage (multifunction USB/network scanners).
+BR2_PACKAGE_SANE_BACKENDS=y
 BR2_PACKAGE_PULSEAUDIO=y
 BR2_PACKAGE_LUA=y
 BR2_PACKAGE_LUA_5_4=y
@@ -77,6 +86,10 @@ BR2_PACKAGE_XWAYLAND=y
 BR2_PACKAGE_SEATD=y
 BR2_PACKAGE_SEATD_DAEMON=y
 BR2_PACKAGE_CAGE=y
+# Multi-monitor layout/mode control talks to the compositor through
+# wlr-randr (wlr-output-management client, in the pinned Buildroot
+# package tree); without it the provider is always provider-missing.
+BR2_PACKAGE_WLR_RANDR=y
 # grim/wlrctl/wtype/wl-clipboard/wf-recorder are absent from pinned
 # Buildroot 2026.08, vendored as a Buildroot external tree
 # (bootstrap/surface-runtime/external, pinned upstream + sha256 +
@@ -111,6 +124,20 @@ BR2_PACKAGE_VULKAN_LOADER=y
 BR2_PACKAGE_SDL2=y
 BR2_PACKAGE_SDL2_OPENGLES=y
 BR2_PACKAGE_SDL2_WAYLAND=y
+# X11 (via Xwayland) + KMSDRM + GLX: native games that force the X11
+# video driver or run outside the compositor had no SDL driver at
+# all -- only Wayland was selected. All resolve in pinned Buildroot
+# 2026.08 (measured defconfig 2026-12-12). SDL3 same drivers: modern
+# native games link libSDL3, which was absent entirely.
+BR2_PACKAGE_SDL2_X11=y
+BR2_PACKAGE_SDL2_KMSDRM=y
+BR2_PACKAGE_SDL2_OPENGL=y
+BR2_PACKAGE_SDL3=y
+BR2_PACKAGE_SDL3_OPENGLES=y
+BR2_PACKAGE_SDL3_WAYLAND=y
+BR2_PACKAGE_SDL3_X11=y
+BR2_PACKAGE_SDL3_KMSDRM=y
+BR2_PACKAGE_SDL3_OPENGL=y
 BR2_PACKAGE_LIBEVDEV=y
 BR2_PACKAGE_GST1_PLUGINS_BAD=y
 BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WAYLAND=y

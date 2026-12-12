@@ -434,7 +434,7 @@ jobs:
           python bootstrap/kernel/build.py build --jobs 4 --seed-dir "$RUNNER_TEMP/ordax-kernel-seed"
 
       - name: Save kernel seed cache
-        if: always() && steps.changes.outputs.publish == 'true' && steps.kernel-cache.outputs.cache-hit != 'true' && steps.kernel-seed-cache.outputs.cache-hit != 'true'
+        if: always() && steps.changes.outputs.publish == 'true' && steps.kernel-cache.outputs.cache-hit != 'true' && steps.kernel-seed-cache.outputs.cache-hit != 'true' && !startsWith(steps.kernel-seed-cache.outputs.cache-matched-key, format('ordax-kernel-seed-v1-{0}-{1}-{2}-', runner.os, runner.arch, hashFiles('bootstrap/kernel/source.json', 'bootstrap/kernel/config/**')))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ordax-kernel-seed
@@ -685,6 +685,14 @@ jobs:
           export BR2_CCACHE_DIR="$RUNNER_TEMP/ordax-independent-surface-ccache"
           export BR2_DL_DIR="$RUNNER_TEMP/ordax-independent-surface-dl"
           mkdir -p "$BR2_CCACHE_DIR" "$BR2_DL_DIR"
+          # Same cache key and same 3 GiB budget as
+          # independent-surface-runtime.yml: without a cap ccache defaults
+          # to 5 GiB, and each per-run save evicts sibling caches from the
+          # 10 GiB repository actions/cache quota. Cleanup shrinks a
+          # restored oversized cache before it is saved again.
+          export CCACHE_MAXSIZE="3072M"
+          CCACHE_DIR="$BR2_CCACHE_DIR" ccache --max-size "$CCACHE_MAXSIZE"
+          CCACHE_DIR="$BR2_CCACHE_DIR" ccache --cleanup
           python3 bootstrap/surface-runtime/prepare_config.py materialize \
             --out bootstrap/surface-runtime/configs/ordax_surface_defconfig
           python3 bootstrap/surface-runtime/prepare_config.py preflight \
@@ -749,7 +757,7 @@ jobs:
           key: ${{ steps.surface-download-cache.outputs.cache-primary-key }}
 
       - name: Save Surface compiler cache
-        if: always() && steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true' && steps.surface-ccache.outputs.cache-hit != 'true'
+        if: always() && steps.changes.outputs.publish == 'true' && steps.surface-cache.outputs.cache-hit != 'true' && steps.surface-r2.outputs.hit != 'true' && steps.surface-github-artifact.outputs.hit != 'true' && steps.surface-ccache.outputs.cache-hit != 'true' && !startsWith(steps.surface-ccache.outputs.cache-matched-key, format('ordax-independent-surface-ccache-v2-{0}-{1}-{2}-', runner.os, runner.arch, hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json')))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ordax-independent-surface-ccache
@@ -935,6 +943,25 @@ jobs:
             tests.test_init_panic_rescue \
             tests.test_initramfs_source_contract \
             tests.test_portable_component_cache
+
+      # Absent provisioning must be loud, not discovered on the
+      # notebook: presence only, values/lengths are never printed.
+      - name: Report seeded-credential provisioning
+        env:
+          ORDAX_STICK_MCP_KEY: ${{ secrets.ORDAX_STICK_MCP_KEY }}
+          ORDAX_STICK_GITHUB_TOKEN: ${{ secrets.ORDAX_STICK_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ORDAX_STICK_MCP_KEY:-}" ]; then
+            echo 'ORDAX_STICK_MCP_KEY: provisioned (stick MCP agent will start)'
+          else
+            echo '::warning title=Stick MCP key not provisioned::ORDAX_STICK_MCP_KEY secret is absent; the image ships with the MCP agent off. See docs/USB-DEV-IMAGE.md.'
+          fi
+          if [ -n "${ORDAX_STICK_GITHUB_TOKEN:-}" ]; then
+            echo 'ORDAX_STICK_GITHUB_TOKEN: provisioned (commit_and_push can push)'
+          else
+            echo '::warning title=Stick GitHub token not provisioned::ORDAX_STICK_GITHUB_TOKEN secret is absent; commit_and_push will fail on auth. Provision a fine-grained PAT (ordax-os only, Contents read/write) per docs/USB-DEV-IMAGE.md.'
+          fi
 
       - name: Assemble Owner USB Dev raw image as a regular file
         env:

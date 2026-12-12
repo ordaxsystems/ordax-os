@@ -35,7 +35,28 @@ const TEXT_EXTENSIONS = new Set([
   "yaml", "toml", "rst", "tex", "sql", "svg",
 ]);
 const TEXT_NAMES = new Set(["readme", "license", "licence", "changelog", "makefile", "dockerfile"]);
-const CREDENTIAL_LINE = /(password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization)\s*[:=]/i;
+// Credential-looking assignment in any common spelling: bare env
+// (TOKEN=), quoted JSON keys ("password": "...", "aws_secret_access_key":
+// "..."), YAML, XML tags, and the owner's language (senha/segredo). The
+// old pattern required the keyword directly before [:=], so every JSON
+// config leaked its secret into the index and the search snippet.
+const CREDENTIAL_LINE = new RegExp(
+  "(?:^|[\\s\"'{[,;])" +
+  "[A-Za-z0-9_-]*?(?:password|passwd|senha|secret|segredo|token|credential" +
+  "|api[_-]?key|access[_-]?key|private[_-]?key|authorization)[A-Za-z0-9_-]*" +
+  "\\s*[\"']?\\s*[:=]" +
+  "|<\\s*(?:password|senha|secret|token)\\s*>",
+  "i",
+);
+const CREDENTIAL_KEY =
+  "[A-Za-z0-9_-]*?(?:password|passwd|senha|secret|segredo|token|credential" +
+  "|api[_-]?key|access[_-]?key|private[_-]?key|authorization)[A-Za-z0-9_-]*";
+// Quoted assignment ("password": "segredo",) can be cut out precisely,
+// keeping the rest of a one-line JSON config searchable.
+const CREDENTIAL_QUOTED = new RegExp(
+  "[\"']?" + CREDENTIAL_KEY + "[\"']?\\s*[:=]\\s*(?:\"[^\"]*\"|'[^']*')\\s*,?",
+  "gi",
+);
 const READ_CONCURRENCY = 4;
 
 function fold(value) {
@@ -53,7 +74,33 @@ function isTextEntry(name) {
 // lines and key material never enter the index or a snippet.
 function sanitizeContent(text, maxChars) {
   if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)) return "";
-  const kept = text.split(/\r?\n/).filter((line) => !CREDENTIAL_LINE.test(line));
+  const kept = [];
+  let dropNextValue = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (dropNextValue && line.trim() !== "") {
+      // Pretty-printed JSON/YAML puts the secret on the next line:
+      //   "password":
+      //     "segredo"
+      dropNextValue = false;
+      continue;
+    }
+    if (CREDENTIAL_LINE.test(line)) {
+      // Key with nothing after the separator: value follows next line.
+      dropNextValue = /[:=]\s*["']?\s*$/.test(line);
+      const redacted = line.replace(CREDENTIAL_QUOTED, "");
+      if (!CREDENTIAL_LINE.test(redacted)) {
+        if (redacted.trim()) kept.push(redacted);
+        continue;
+      }
+      // Unquoted value may contain spaces: keep only what precedes the
+      // credential key, drop the rest of the line.
+      const at = redacted.search(CREDENTIAL_LINE);
+      const prefix = redacted.slice(0, Math.max(0, at)).trimEnd();
+      if (prefix && !/^[\s"'{[,;]+$/.test(prefix)) kept.push(prefix);
+      continue;
+    }
+    kept.push(line);
+  }
   return kept.join("\n").slice(0, maxChars);
 }
 
@@ -107,6 +154,7 @@ export function createFileSearchRuntime({
   let truncated = false;
   let updatedAt = null;
   let inFlight = null;
+  let generation = 0;
   const listeners = new Set();
 
   if (durableStore) {
@@ -144,11 +192,13 @@ export function createFileSearchRuntime({
   };
 
   async function runRefresh() {
+    const mine = generation;
     state = "indexing";
     emit();
     const previous = index;
     const next = new Map();
     const listedDirs = new Set();
+    const incompleteDirs = new Set();
     const pendingReads = [];
     let scanned = 0;
     let skipped = 0;
@@ -156,8 +206,12 @@ export function createFileSearchRuntime({
     let contentBudget = totalChars;
     const queue = [{ path: "/", depth: 0 }];
 
-    const accept = (entry) => {
-      if (next.size >= entryCap) { cut = true; return false; }
+    const accept = (entry, parent = null) => {
+      if (next.size >= entryCap) {
+        cut = true;
+        if (parent) incompleteDirs.add(parent);
+        return false;
+      }
       let text = entry.text ?? "";
       if (text.length > contentBudget) text = "";
       contentBudget -= text.length;
@@ -178,26 +232,26 @@ export function createFileSearchRuntime({
       listedDirs.add(path);
       for (const child of listing.entries) {
         scanned += 1;
-        if (scanned > scannedCap) { cut = true; break; }
+        if (scanned > scannedCap) { cut = true; incompleteDirs.add(path); break; }
         const childPath = path === "/" ? `/${child.name}` : `${path}/${child.name}`;
         if (isIgnoredFileSearchPath(childPath)) { skipped += 1; continue; }
         const prior = previous.get(childPath)?.entry;
         const unchanged = prior && prior.kind === child.kind
           && prior.size === child.size && prior.modifiedAt === child.modifiedAt;
         if (child.kind === "directory") {
-          if (!accept({ path: childPath, ...child, text: "" })) continue;
+          if (!accept({ path: childPath, ...child, text: "" }, path)) continue;
           if (depth < depthCap) queue.push({ path: childPath, depth: depth + 1 });
           else cut = true;
         } else if (unchanged) {
-          accept(prior);
+          accept(prior, path);
         } else if (child.size > 0 && child.size <= MAX_TEXT_FILE_BYTES && isTextEntry(child.name)) {
           // Reserve the index slot now (name-searchable even if the read
           // fails); content fills in after the bounded reads below.
-          if (accept({ path: childPath, ...child, text: "" })) {
+          if (accept({ path: childPath, ...child, text: "" }, path)) {
             pendingReads.push({ path: childPath, ...child });
           }
         } else {
-          accept({ path: childPath, ...child, text: "" });
+          accept({ path: childPath, ...child, text: "" }, path);
         }
       }
       if (cut && next.size >= entryCap) break;
@@ -226,6 +280,7 @@ export function createFileSearchRuntime({
       });
     }
 
+    if (mine !== generation) return getSnapshot(); // cleared mid-refresh
     if (listedDirs.size === 0) {
       // Root unreachable: keep serving the previous index, never wipe it.
       state = previous.size > 0 ? "partial" : "idle";
@@ -235,13 +290,17 @@ export function createFileSearchRuntime({
       return getSnapshot();
     }
     // Prune deletions only under directories that were fully listed;
-    // unseen entries elsewhere (error/depth/truncation) survive as stale.
+    // unseen entries elsewhere (error/depth/truncation) survive as
+    // stale. A directory whose listing was cut by the scan/entry cap
+    // is listed but incomplete: its unseen entries are not deletions.
     for (const wrapped of previous.values()) {
       const { path } = wrapped.entry;
       if (next.has(path) || isIgnoredFileSearchPath(path)) continue;
       const parent = path.slice(0, path.lastIndexOf("/")) || "/";
-      if (!listedDirs.has(parent) && next.size < entryCap) accept(wrapped.entry);
+      const fullyListed = listedDirs.has(parent) && !incompleteDirs.has(parent);
+      if (!fullyListed && next.size < entryCap) accept(wrapped.entry);
     }
+    if (mine !== generation) return getSnapshot();
 
     index = next;
     skippedEntries = skipped;
@@ -256,7 +315,10 @@ export function createFileSearchRuntime({
   const refresh = () => {
     if (!inFlight) {
       inFlight = runRefresh()
-        .catch(() => getSnapshot())
+        .catch(() => {
+          if (state === "indexing") state = index.size > 0 ? "partial" : "idle";
+          return getSnapshot();
+        })
         .finally(() => { inFlight = null; });
     }
     return inFlight;
@@ -287,6 +349,7 @@ export function createFileSearchRuntime({
     },
     refresh,
     clearIndex() {
+      generation += 1; // an in-flight refresh must not resurrect it
       index = new Map();
       state = "idle";
       skippedEntries = 0;

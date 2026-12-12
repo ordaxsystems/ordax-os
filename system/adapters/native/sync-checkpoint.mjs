@@ -13,19 +13,30 @@ export async function createNativeSyncCheckpointStore(windowRef = globalThis.win
 
   let memory = null;
   let durable = false;
-  try {
+  // An unreadable durable record is not an empty one: until a read has
+  // succeeded this session must never POST over state it has not seen.
+  let readConfirmed = false;
+  const readDurable = async () => {
     const response = await windowRef.fetch(ENDPOINT, {
       method: "GET",
       cache: "no-store",
       credentials: "same-origin",
     });
-    if (response.ok) {
-      const body = await response.json();
-      memory = validateSyncCheckpoint(body?.checkpoint ?? null);
-      durable = true;
+    if (!response.ok) {
+      throw new Error(
+        `Native sync checkpoint persistence unavailable: ${response.status}`,
+      );
     }
+    const body = await response.json();
+    return validateSyncCheckpoint(body?.checkpoint ?? null);
+  };
+  try {
+    memory = await readDurable();
+    readConfirmed = true;
+    durable = true;
   } catch {
-    // Account continuity is optional for boot; use session memory.
+    // Continuity is optional for boot. Session memory remains usable,
+    // but the unseen durable record stays untouched until a read lands.
   }
 
   let desiredRevision = 0;
@@ -34,6 +45,20 @@ export async function createNativeSyncCheckpointStore(windowRef = globalThis.win
   let lastPersistError = null;
 
   const persist = async (checkpoint) => {
+    if (!readConfirmed) {
+      const unseen = await readDurable();
+      if (unseen !== null
+        && JSON.stringify(unseen) !== JSON.stringify(checkpoint)) {
+        throw new Error(
+          "Native sync checkpoint was unreadable at boot; refusing to overwrite unseen durable state",
+        );
+      }
+      readConfirmed = true;
+      if (unseen !== null) {
+        durable = true;
+        return true;
+      }
+    }
     const response = await windowRef.fetch(ENDPOINT, {
       method: "POST",
       cache: "no-store",
@@ -42,6 +67,7 @@ export async function createNativeSyncCheckpointStore(windowRef = globalThis.win
       body: JSON.stringify({ checkpoint }),
     });
     if (!response.ok) {
+      durable = false;
       throw new Error(`Native sync checkpoint persistence failed: ${response.status}`);
     }
     durable = true;

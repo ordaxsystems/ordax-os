@@ -109,6 +109,27 @@ class OwnerNotesModuleTests(unittest.TestCase):
         self.assertEqual(store.read_text(encoding="utf-8"), "{quebrado")
 
 
+    def test_due_order_by_instant_title_newline_and_bad_payload(self):
+        notes.create_task(self.state, {"title": "utc",
+                                       "due": "2026-01-01T08:00:00+00:00"})
+        notes.create_task(self.state, {"title": "offset",
+                                       "due": "2026-01-01T10:00:00+03:00"})
+        titles = [t["title"] for t in
+                  notes.list_notes_tasks(self.state, kind="tasks")["tasks"]]
+        self.assertEqual(titles, ["offset", "utc"])  # 07:00Z before 08:00Z
+        created = notes.create_note(self.state, {"title": "linha um\nlinha dois"})
+        self.assertEqual(created["note"]["title"], "linha um linha dois")
+        with self.assertRaises(notes.OwnerNotesError):
+            notes.create_note(self.state, None)
+        store = notes.store_path(self.state)
+        data = json.loads(store.read_text(encoding="utf-8"))
+        data["notes"][0]["updatedAt"] = 123
+        store.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(notes.OwnerNotesError) as ctx:
+            notes.list_notes_tasks(self.state)
+        self.assertEqual(ctx.exception.reason, "notes-store-corrupt")
+
+
 class OwnerNotesHostTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

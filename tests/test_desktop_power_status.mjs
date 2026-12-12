@@ -6,17 +6,17 @@ import { projectWindowsPowerStatus,readDesktopPowerStatus,createDesktopPowerStat
 
 test("Win32 desktop without battery reports real AC but no fictional battery",()=>{
   assert.deepEqual(projectWindowsPowerStatus({acLineStatus:1,batteryFlag:128,batteryPercent:255}),
-    {battery:null,externalPower:true});
+    {battery:null,externalPower:true,thermal:null});
 });
 test("Win32 laptop charging and discharging states are derived only from telemetry",()=>{
   assert.deepEqual(projectWindowsPowerStatus({acLineStatus:1,batteryFlag:8,batteryPercent:57}),
-    {battery:{percent:57,state:"charging"},externalPower:true});
+    {battery:{percent:57,state:"charging",minutesRemaining:null},externalPower:true,thermal:null});
   assert.deepEqual(projectWindowsPowerStatus({acLineStatus:0,batteryFlag:2,batteryPercent:23}),
-    {battery:{percent:23,state:"discharging"},externalPower:false});
+    {battery:{percent:23,state:"discharging",minutesRemaining:null},externalPower:false,thermal:null});
 });
 test("Unknown AC/battery remain unknown, not invented",()=>{
   assert.deepEqual(projectWindowsPowerStatus({acLineStatus:255,batteryFlag:255,batteryPercent:255}),
-    {battery:null,externalPower:null});
+    {battery:null,externalPower:null,thermal:null});
 });
 test("Power status cannot silently become Linux mock or accept corrupt data",async()=>{
   assert.throws(()=>projectWindowsPowerStatus({acLineStatus:5,batteryFlag:-1,batteryPercent:257}),TypeError);
@@ -39,7 +39,7 @@ test("Native service only uses real Win32 result and is bounded",async()=>{
   assert.equal(observed.options.timeout,8000);
   assert.equal(observed.options.shell,false);
   assert.equal(observed.options.maxBuffer,128);
-  assert.deepEqual(reading,{battery:null,externalPower:true});
+  assert.deepEqual(reading,{battery:null,externalPower:true,thermal:null});
 });
 
 test("Windows power bootstrap starts one real sample for simultaneous consumers",async()=>{
@@ -54,18 +54,18 @@ test("Windows power bootstrap starts one real sample for simultaneous consumers"
   await Promise.resolve();
   assert.equal(calls,1,"boot warmup and concurrent Surface GETs share one subprocess");
   assert.deepEqual(timeouts,[20000],"only the first physical Windows cold start gets measured grace");
-  complete({battery:null,externalPower:true});
-  assert.deepEqual(await first,{battery:null,externalPower:true});
-  assert.deepEqual(await second,{battery:null,externalPower:true});
-  assert.deepEqual(await observer.read(),{battery:null,externalPower:true});
+  complete({battery:null,externalPower:true,thermal:null});
+  assert.deepEqual(await first,{battery:null,externalPower:true,thermal:null});
+  assert.deepEqual(await second,{battery:null,externalPower:true,thermal:null});
+  assert.deepEqual(await observer.read(),{battery:null,externalPower:true,thermal:null});
   assert.equal(calls,1,"validated sample stays fresh for at most two seconds");
   now+=2001;
   const changed=observer.read();
   await Promise.resolve();
   assert.equal(calls,2,"expired telemetry always fetches a real new observation");
   assert.deepEqual(timeouts,[20000,8000],"subsequent Windows telemetry retains strict timeout");
-  complete({battery:{percent:66,state:"charging"},externalPower:true});
-  assert.deepEqual(await changed,{battery:{percent:66,state:"charging"},externalPower:true});
+  complete({battery:{percent:66,state:"charging",minutesRemaining:null},externalPower:true,thermal:null});
+  assert.deepEqual(await changed,{battery:{percent:66,state:"charging",minutesRemaining:null},externalPower:true,thermal:null});
 });
 
 test("Windows power failures and invalid samples are never cached",async()=>{
@@ -74,17 +74,17 @@ test("Windows power failures and invalid samples are never cached",async()=>{
     readSnapshot:async()=>{
       calls++;
       if(calls===1)throw new Error("Win32 helper unavailable");
-      if(calls===2)return {battery:{percent:250,state:"charging"},externalPower:true};
-      return {battery:null,externalPower:null};
+      if(calls===2)return {battery:{percent:250,state:"charging",minutesRemaining:null},externalPower:true,thermal:null};
+      return {battery:null,externalPower:null,thermal:null};
     },now:()=>now,maxAgeMs:2000,
   });
   await assert.rejects(observer.read(),/Win32 helper unavailable/);
   await assert.rejects(observer.read(),/percent|power|battery|Invalid/i);
   assert.equal(calls,2);
-  assert.deepEqual(await observer.read(),{battery:null,externalPower:null});
+  assert.deepEqual(await observer.read(),{battery:null,externalPower:null,thermal:null});
   assert.equal(calls,3,"unknown telemetry is valid but never invented");
   now=2001;
-  assert.deepEqual(await observer.read(),{battery:null,externalPower:null});
+  assert.deepEqual(await observer.read(),{battery:null,externalPower:null,thermal:null});
   assert.equal(calls,4);
   assert.throws(()=>createDesktopPowerStatusObservation({maxAgeMs:10001}),TypeError);
 });

@@ -8,6 +8,7 @@ real download from a loopback HTTP server through the default opener.
 from __future__ import annotations
 
 import hashlib
+import os
 import io
 import json
 from pathlib import Path
@@ -573,6 +574,66 @@ class OwnerLocalAppsTests(unittest.TestCase):
             self.install("https://example.test/evil.zip", archive)
         local = self.install_root / "local"
         self.assertEqual(list(local.iterdir()), [])
+
+    def test_shipped_receipt_directory_and_file_destination(self):
+        # A directory named like our receipt is source content, not a crash.
+        archive = make_zip({
+            ".ordax-local-install.json/inner.txt": b"fake",
+            "main.txt": b"real",
+        })
+        result = self.install(
+            "https://example.test/app.zip", archive,
+            payload_extra={"appId": "app"})
+        self.assertEqual(result["state"], "installed")
+        # Reinstall over a plain file leaves no .previous leftover.
+        app = self.install_root / "local" / "app"
+        import shutil
+        shutil.rmtree(app)
+        app.write_text("old file")
+        self.install("https://example.test/app.zip",
+                     make_zip({"main.txt": b"new"}),
+                     payload_extra={"appId": "app"})
+        names = [entry.name for entry in (self.install_root / "local").iterdir()]
+        self.assertEqual(names, ["app"])
+
+    def test_https_redirect_downgrade_rejected(self):
+        archive = make_zip({"main.txt": b"x"})
+        opener = FakeOpener({
+            "https://example.test/app.zip": FakeResponse(
+                archive, url="http://example.test/app.zip"),
+        })
+        self.assert_reason(
+            "local-install-download-failed", 502,
+            self.install, "https://example.test/app.zip", archive,
+            opener=opener)
+
+    def test_extracted_directories_are_owner_only_under_permissive_umask(self):
+        previous_umask = os.umask(0o022)
+        try:
+            self.install(
+                "https://example.test/app.zip",
+                make_zip({"app/sub/tool.txt": b"x", "app/main.txt": b"y"}),
+                payload_extra={"appId": "app"})
+        finally:
+            os.umask(previous_umask)
+        sub = self.install_root / "local" / "app" / "sub"
+        self.assertEqual(stat.S_IMODE(sub.stat().st_mode), 0o700)
+
+    def test_install_uninstall_serialized_per_app(self):
+        self.install("https://example.test/app.zip",
+                     make_zip({"main.txt": b"x"}),
+                     payload_extra={"appId": "app"})
+        lock = ola.local_app_mutation_lock(self.install_root, "app")
+        done = threading.Event()
+        def remove():
+            ola.uninstall_local_app("app", install_root=self.install_root)
+            done.set()
+        with lock:
+            thread = threading.Thread(target=remove)
+            thread.start()
+            self.assertFalse(done.wait(0.3))
+        thread.join(timeout=5)
+        self.assertTrue(done.is_set())
 
 
 if __name__ == "__main__":

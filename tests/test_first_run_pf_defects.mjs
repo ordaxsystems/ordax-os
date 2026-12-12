@@ -57,3 +57,19 @@ test("secret pre-validation uses the contract validator (whitespace/>128)", () =
   assert.match(src, /validateLocalSessionSecret\(localSessionSecretDraft\)/);
   assert.doesNotMatch(src, /localSessionSecretDraft\.length > 128/);
 });
+
+test("locale/time-zone choices persist on change, not only when leaving welcome", () => {
+  // Interruption on the welcome step must resume in the picked language:
+  // onChange writes the regional preferences immediately (validated),
+  // instead of waiting for go() to leave the step.
+  const onChange = src.slice(src.indexOf("const onChange"), src.indexOf("const onKeyDown"));
+  assert.match(onChange, /preferencePort\.set\(REGIONAL_LOCALE_PREFERENCE_ID, draft\.locale\)/);
+  assert.match(onChange, /preferencePort\.set\(REGIONAL_TIME_ZONE_PREFERENCE_ID, draft\.timeZone\)/);
+  assert.match(onChange, /REGIONAL_LOCALE_OPTIONS\.some/);
+  assert.match(onChange, /isSupportedRegionalTimeZone\(event\.target\.value\)/);
+});
+
+test("use-now completes with the chosen locale instead of forcing pt-BR", () => {
+  const useNow = src.slice(src.indexOf('kind === "use-now"'), src.indexOf('kind === "enter-anyway"'));
+  assert.doesNotMatch(useNow, /draft\.locale = "pt-BR"/);
+});

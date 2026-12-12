@@ -91,11 +91,20 @@ class LockedGateTests(unittest.TestCase):
             ("/__ordax/native/clipboard", {"text": "x"}),
             ("/__ordax/native/store-local-install", {"source": "x"}),
             ("/__ordax/native/owner-wireguard", {"action": "list"}),
+            ("/__ordax/native/sync-state", {"payload": {}}),
+            ("/__ordax/native/sync-checkpoint", {"checkpoint": {}}),
+            ("/__ordax/native/project-state", {"payload": {}}),
+            ("/__ordax/native/intelligence-memory", {"payload": {}}),
+            ("/__ordax/native/diagnostic-journal", {"payload": {}}),
+            ("/__ordax/native/network-management", {"action": "connect"}),
         ):
             status, _ = self.post(path, payload)
             self.assertEqual(status, 423, path)
         for path in ("/__ordax/native/clipboard",
                      "/__ordax/native/intelligence-memory",
+                     "/__ordax/native/sync-state",
+                     "/__ordax/native/sync-checkpoint",
+                     "/__ordax/native/project-state",
                      "/__ordax/native/owner-notifications"):
             status, _ = self.get(path)
             self.assertEqual(status, 423, path)
@@ -104,6 +113,32 @@ class LockedGateTests(unittest.TestCase):
         self.assertEqual(session["networkToken"], "")
         self.assertEqual(session["diagnosticToken"], "")
         self.assertTrue(session["token"])  # lock-screen power menu
+
+    def test_lock_clears_clipboard_and_osk_stays_usable(self):
+        cleared = []
+
+        class FakeClipboard:
+            def clear(self):
+                cleared.append(True)
+                return True
+
+        self.server.system_clipboard = FakeClipboard()
+        original = host.LOCAL_SESSION_CREDENTIAL_FILE
+        host.LOCAL_SESSION_CREDENTIAL_FILE = str(self.root / "credential.json")
+        try:
+            host.write_local_session_credential("segredo1")
+            status, _ = self.post("/__ordax/native/local-session",
+                                  {"action": "lock"})
+        finally:
+            host.LOCAL_SESSION_CREDENTIAL_FILE = original
+        self.assertEqual(status, 200)
+        self.assertTrue(self.server.local_session_locked)
+        self.assertEqual(cleared, [True])
+        lock_ui = (ROOT / "system/surface/ui/local-session-lock.mjs").read_text()
+        self.assertIn('classList?.contains("ordax-osk")', lock_ui)
+        vault_ui = (ROOT / "system/surface/ui/browser-vault-controls.mjs").read_text()
+        self.assertIn("revealTimeoutMs", vault_ui)
+        self.assertIn("clearRevealTimers()", vault_ui)
 
     def test_static_listing_and_methods_closed(self):
         (self.root / "asset.txt").write_text("ok")

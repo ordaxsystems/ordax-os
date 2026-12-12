@@ -6,6 +6,7 @@ import os
 import stat
 import sys
 import tempfile
+import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,6 +91,31 @@ class VaultTests(unittest.TestCase):
                 vault.canonical_origin(bad)
         self.assertEqual(vault.canonical_origin("http://127.0.0.1:8080"), "http://127.0.0.1:8080")
         self.assertEqual(vault.canonical_origin("https://EXAMPLE.com:8443/"), "https://example.com:8443")
+        # Browser-normalized IPv4 spellings must land on the same origin
+        # the tab URI will carry, or autofill can never match.
+        for spelling in ("http://0x7f.1", "http://0177.0.0.1",
+                         "http://2130706433", "http://127.1"):
+            self.assertEqual(vault.canonical_origin(spelling), "http://127.0.0.1", spelling)
+        for bad in ("https://example.com:0", "http://999.1", "http://1.2.3.4.5"):
+            with self.assertRaises(vault.VaultError, msg=bad):
+                vault.canonical_origin(bad)
+
+    def test_save_never_writes_a_vault_too_big_to_read_back(self):
+        self.store.save("https://example.com", "dono", FAKE)
+        original = Path(self.store.vault_path).read_bytes()
+        # Plaintext under the cap whose base64 file would exceed it:
+        # the old check let this replace the readable vault with one
+        # _load_entries then refused forever.
+        entries = [{
+            "id": "cred-" + "0" * 16, "origin": "https://example.com",
+            "username": "dono", "password": "x" * (vault.MAX_VAULT_BYTES * 3 // 4),
+            "label": "", "createdAt": "t", "updatedAt": "t",
+        }]
+        with self.assertRaises(vault.VaultError) as ctx:
+            self.store._store_entries(entries)
+        self.assertEqual(ctx.exception.code, "vault-full")
+        self.assertEqual(Path(self.store.vault_path).read_bytes(), original)
+        self.assertEqual(len(self.store.list_entries()), 1)
 
     def test_autofill_requires_exact_origin_and_script_never_submits(self):
         meta = self.store.save("https://example.com", 'do"no', FAKE + '"\\')
@@ -114,6 +140,23 @@ class VaultTests(unittest.TestCase):
                 self.store.save(*args)
             self.assertNotIn(FAKE, str(ctx.exception))
         self.assertEqual(self.store.list_entries(), [])
+
+
+    def test_concurrent_saves_do_not_lose_entries(self):
+        errors = []
+        def save(index):
+            try:
+                vault.BrowserPasswordVault(self.root).save(
+                    f"https://e{index}.example", "dono", FAKE)
+            except Exception as exc:  # noqa: BLE001 - collected below
+                errors.append(exc)
+        threads = [threading.Thread(target=save, args=(i,)) for i in range(20)]
+        for thread in threads: thread.start()
+        for thread in threads: thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(self.store.list_entries()), 20)
+        with self.assertRaises(vault.VaultError):
+            vault.canonical_origin("https://example.com:0")
 
 
 if __name__ == "__main__":

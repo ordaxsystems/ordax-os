@@ -36,12 +36,17 @@ class NativePowerStatusTests(unittest.TestCase):
             self._supply(root, "BAT0", "Battery", capacity="80", status="Charging", serial_number="secret")
             self._supply(root, "BAT1", "Battery", capacity="60", status="Discharging", model_name="private")
             self._supply(root, "AC0", "Mains", online="1")
-            snapshot = native_host.read_power_status(str(root))
+            snapshot = native_host.read_power_status(str(root), str(root / "no-thermal"))
             self.assertEqual(
                 snapshot,
                 {
-                    "battery": {"percent": 70, "state": "charging"},
+                    "battery": {
+                        "percent": 70,
+                        "state": "charging",
+                        "minutesRemaining": None,
+                    },
                     "externalPower": True,
+                    "thermal": None,
                 },
             )
             flattened = json.dumps(snapshot).lower()
@@ -60,10 +65,15 @@ class NativePowerStatusTests(unittest.TestCase):
                 status="Discharging",
             )
             self.assertEqual(
-                native_host.read_power_status(str(root)),
+                native_host.read_power_status(str(root), str(root / "no-thermal")),
                 {
-                    "battery": {"percent": 75, "state": "discharging"},
+                    "battery": {
+                        "percent": 75,
+                        "state": "discharging",
+                        "minutesRemaining": None,
+                    },
                     "externalPower": None,
+                    "thermal": None,
                 },
             )
         with tempfile.TemporaryDirectory() as temporary:
@@ -77,10 +87,15 @@ class NativePowerStatusTests(unittest.TestCase):
                 status="Not charging",
             )
             self.assertEqual(
-                native_host.read_power_status(str(root)),
+                native_host.read_power_status(str(root), str(root / "no-thermal")),
                 {
-                    "battery": {"percent": 50, "state": "not-charging"},
+                    "battery": {
+                        "percent": 50,
+                        "state": "not-charging",
+                        "minutesRemaining": None,
+                    },
                     "externalPower": None,
+                    "thermal": None,
                 },
             )
 
@@ -91,14 +106,68 @@ class NativePowerStatusTests(unittest.TestCase):
             self._supply(root, "BAT1", "Battery", present="0", capacity="0", status="Unknown")
             self._supply(root, "AC0", "Mains", online="0")
             self.assertEqual(
-                native_host.read_power_status(str(root)),
-                {"battery": None, "externalPower": False},
+                native_host.read_power_status(str(root), str(root / "no-thermal")),
+                {"battery": None, "externalPower": False, "thermal": None},
             )
         with tempfile.TemporaryDirectory() as temporary:
             self.assertEqual(
-                native_host.read_power_status(temporary),
-                {"battery": None, "externalPower": None},
+                native_host.read_power_status(temporary, temporary + "/no-thermal"),
+                {"battery": None, "externalPower": None, "thermal": None},
             )
+
+    def test_reader_weights_percent_and_estimates_minutes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            # Big battery 90% + small battery 10%: plain average would
+            # report 50%; stored energy is 37/50 = 74%.
+            self._supply(
+                root, "BAT0", "Battery", status="Discharging",
+                energy_now="36000000", energy_full="40000000",
+                power_now="10000000",
+            )
+            self._supply(
+                root, "BAT1", "Battery", status="Discharging",
+                energy_now="1000000", energy_full="10000000",
+                power_now="2000000",
+            )
+            snapshot = native_host.read_power_status(
+                str(root), str(root / "no-thermal")
+            )
+            self.assertEqual(snapshot["battery"]["percent"], 74)
+            # 37 Wh at 12 W = 185 minutes.
+            self.assertEqual(snapshot["battery"]["minutesRemaining"], 185)
+
+    def test_reader_thermal_hottest_zone_and_battery_temp(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._supply(
+                root, "BAT0", "Battery", capacity="80",
+                status="Discharging", temp="315",
+            )
+            thermal = root / "thermal"
+            for zone, zone_type, temp in (
+                ("thermal_zone0", "acpitz", "45000"),
+                ("thermal_zone1", "x86_pkg_temp", "72500"),
+                ("thermal_zone2", "broken", "999000"),
+                ("cooling_device0", "Fan", "90000"),
+            ):
+                path = thermal / zone
+                path.mkdir(parents=True)
+                (path / "type").write_text(zone_type + "\n", encoding="utf-8")
+                (path / "temp").write_text(temp + "\n", encoding="utf-8")
+            snapshot = native_host.read_power_status(str(root), str(thermal))
+            self.assertEqual(
+                snapshot["thermal"],
+                {"celsius": 72.5, "source": "x86_pkg_temp"},
+            )
+            # Battery sensor alone (tenths of a degree) still reports.
+            snapshot = native_host.read_power_status(
+                str(root), str(root / "no-thermal")
+            )
+            self.assertEqual(
+                snapshot["thermal"], {"celsius": 31.5, "source": "battery"}
+            )
+
 
     def test_battery_tray_stays_visible_when_detection_is_unavailable(self):
         tray = TRAY.read_text(encoding="utf-8")

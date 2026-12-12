@@ -64,6 +64,11 @@ export PULSE_SERVER=unix:$PULSE_RUNTIME_PATH/native
 mkdir -p "$PULSE_RUNTIME_PATH" || run_graphical_without_audio "$@"
 chmod 700 "$PULSE_RUNTIME_PATH" || run_graphical_without_audio "$@"
 audio_log=$PIPEWIRE_RUNTIME_DIR/audio-session.log
+# PipeWire creates pipewire-0 under PIPEWIRE_RUNTIME_DIR (not the Wayland
+# XDG_RUNTIME_DIR). Remove stale sockets from a crashed previous session in
+# this owned 0700 directory so readiness cannot pass on a dead daemon.
+rm -f "$PIPEWIRE_RUNTIME_DIR/pipewire-0" "$PIPEWIRE_RUNTIME_DIR/pipewire-0.lock" \
+      "$PULSE_RUNTIME_PATH/native"
 
 pipewire_pid=
 wireplumber_pid=
@@ -103,7 +108,7 @@ pipewire_pid=$!
 pipewire_ready=0
 attempt=0
 while [ "$attempt" -lt 5 ]; do
-    [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && { pipewire_ready=1; break; }
+    [ -S "$PIPEWIRE_RUNTIME_DIR/pipewire-0" ] && { pipewire_ready=1; break; }
     kill -0 "$pipewire_pid" >/dev/null 2>&1 || break
     /bin/busybox sleep 1
     attempt=$((attempt + 1))

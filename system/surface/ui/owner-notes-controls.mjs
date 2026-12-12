@@ -121,9 +121,14 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
   let editingNoteId = null;
   let destroyed = false;
   const handlers = [];
+  const rowHandlers = [];
   const listen = (element, name, handler) => {
     element.addEventListener(name, handler);
     handlers.push([element, name, handler]);
+  };
+  const listenRow = (element, name, handler) => {
+    element.addEventListener(name, handler);
+    rowHandlers.push([element, name, handler]);
   };
   const setStatus = (state, text) => {
     status.dataset.state = state;
@@ -132,6 +137,12 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
   const fail = (error) => setStatus("error", String(error?.message ?? error));
 
   function render(view) {
+    // Row listeners belong to the previous render's elements; dropping
+    // them here keeps handlers from accumulating on every refresh.
+    for (const [element, name, handler] of rowHandlers) {
+      element.removeEventListener(name, handler);
+    }
+    rowHandlers.length = 0;
     clear(tasksList);
     clear(notesList);
     const tasks = Array.isArray(view?.tasks) ? view.tasks : [];
@@ -155,8 +166,8 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
       remove.type = "button";
       remove.dataset.notesDeleteTask = task.id;
       remove.setAttribute("aria-label", translate("notes.deleteNamed", { title: task.title }));
-      listen(checkbox, "change", () => { void act(() => port.updateTask(task.id, { done: checkbox.checked })); });
-      listen(remove, "click", () => { void act(() => port.deleteTask(task.id)); });
+      listenRow(checkbox, "change", () => { void act(() => port.updateTask(task.id, { done: checkbox.checked })); });
+      listenRow(remove, "click", () => { void act(() => port.deleteTask(task.id)); });
       item.append(checkbox, label, remove);
       tasksList.append(item);
     }
@@ -172,12 +183,12 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
       remove.type = "button";
       remove.dataset.notesDeleteNote = note.id;
       remove.setAttribute("aria-label", translate("notes.deleteNamed", { title: note.title }));
-      listen(edit, "click", () => {
+      listenRow(edit, "click", () => {
         editingNoteId = note.id;
         noteTitle.value = note.title ?? "";
         noteBody.value = note.body ?? "";
       });
-      listen(remove, "click", () => {
+      listenRow(remove, "click", () => {
         if (editingNoteId === note.id) editingNoteId = null;
         void act(() => port.deleteNote(note.id));
       });
@@ -214,17 +225,18 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
       if (editingNoteId) await port.updateNote(editingNoteId, { title, body });
       else await port.createNote(title, body);
       editingNoteId = null;
-      noteTitle.value = "";
-      noteBody.value = "";
+      if (noteTitle.value.trim() === title) noteTitle.value = "";
+      if (noteBody.value === body) noteBody.value = "";
     });
   };
   const addTask = () => {
     const title = (taskTitle.value ?? "").trim();
     if (!title) { setStatus("error", translate("notes.taskTitleRequired")); return; }
     void act(async () => {
-      await port.createTask(title, taskDue.value || null, "");
-      taskTitle.value = "";
-      taskDue.value = "";
+      const due = taskDue.value || null;
+      await port.createTask(title, due, "");
+      if (taskTitle.value.trim() === title) taskTitle.value = "";
+      if ((taskDue.value || null) === due) taskDue.value = "";
     });
   };
   const onEnter = (handler) => (event) => {
@@ -266,10 +278,12 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
     refresh,
     destroy() {
       destroyed = true;
-      for (const [element, name, handler] of handlers) {
+      for (const [element, name, handler] of [...handlers, ...rowHandlers]) {
         element.removeEventListener(name, handler);
       }
       handlers.length = 0;
+      rowHandlers.length = 0;
+      exportOutput.value = "";
       if (section.parentNode) section.parentNode.removeChild(section);
     },
   });

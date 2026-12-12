@@ -14,8 +14,9 @@ test("power status validates bounded battery state", () => {
     model: "must-not-cross",
   });
   assert.deepEqual(snapshot, {
-    battery: { percent: 83, state: "discharging" },
+    battery: { percent: 83, state: "discharging", minutesRemaining: null },
     externalPower: false,
+    thermal: null,
   });
   assert.ok(Object.isFrozen(snapshot));
   assert.ok(Object.isFrozen(snapshot.battery));
@@ -24,7 +25,7 @@ test("power status validates bounded battery state", () => {
 test("power status supports hosts without a battery", () => {
   assert.deepEqual(
     validatePowerStatusSnapshot({ battery: null, externalPower: null }),
-    { battery: null, externalPower: null },
+    { battery: null, externalPower: null, thermal: null },
   );
 });
 
@@ -53,4 +54,27 @@ test("power status port remains read-only", () => {
   assert.equal(assertPowerStatusPort(port), port);
   assert.equal("set" in port, false);
   assert.equal("charge" in port, false);
+});
+
+test("power status carries thermal and minutes remaining, bounded", () => {
+  const snapshot = validatePowerStatusSnapshot({
+    battery: { percent: 74, state: "discharging", minutesRemaining: 185 },
+    externalPower: false,
+    thermal: { celsius: 72.5, source: "x86_pkg_temp", serial: "no" },
+  });
+  assert.deepEqual(snapshot.thermal, { celsius: 72.5, source: "x86_pkg_temp" });
+  assert.equal(snapshot.battery.minutesRemaining, 185);
+  assert.throws(() =>
+    validatePowerStatusSnapshot({
+      battery: null,
+      externalPower: null,
+      thermal: { celsius: 999, source: "acpitz" },
+    }),
+  );
+  assert.throws(() =>
+    validatePowerStatusSnapshot({
+      battery: { percent: 50, state: "charging", minutesRemaining: -1 },
+      externalPower: true,
+    }),
+  );
 });

@@ -2,7 +2,8 @@
 # Publish one machine-readable boot marker to every console that matters:
 # the physical virtual terminal (/dev/tty0, which owns /dev/console as the
 # last console= on the kernel command line) and the serial console
-# (/dev/ttyS0, which CI/QEMU proof harnesses capture).
+# (/dev/ttyS0 x86, /dev/ttyAMA0 arm64 PL011; CI/QEMU proof harnesses
+# capture whichever serial exists — absent devices are skipped).
 #
 # This must stay a direct userspace write. An echo to /dev/console reaches
 # only tty0, so serial proof never sees the marker; a printk write through
@@ -19,7 +20,7 @@ fi
 
 message=$*
 emitted=0
-for device in /dev/tty0 /dev/ttyS0; do
+for device in /dev/tty0 /dev/ttyS0 /dev/ttyAMA0; do
     if [ -c "$device" ] && echo "$message" >"$device" 2>/dev/null; then
         emitted=1
     fi

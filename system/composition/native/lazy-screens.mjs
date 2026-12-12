@@ -20,12 +20,18 @@ export const FIRST_RUN_STYLESHEET_ID = "ordax-first-run-stylesheet";
 
 const stylesheetLoads = new WeakMap();
 
+export const STYLESHEET_LOAD_TIMEOUT_MS = 5_000;
+
 /**
  * Load a stylesheet once per document. Resolves with the link element;
  * rejects with a named error so callers can degrade honestly instead of
- * silently rendering an unstyled screen or blocking boot forever.
+ * silently rendering an unstyled screen or blocking boot forever. A
+ * request that neither loads nor errors (hung host, dead connection)
+ * rejects after the timeout instead of pending forever: the link stays
+ * in the document so a late arrival still applies, but the caller
+ * proceeds (First Run mounts unstyled rather than never mounting).
  */
-export function loadStylesheetOnce(documentObject, href, id) {
+export function loadStylesheetOnce(documentObject, href, id, { timeoutMs = STYLESHEET_LOAD_TIMEOUT_MS } = {}) {
   if (!documentObject?.head || typeof documentObject.createElement !== "function") {
     return Promise.reject(new Error(`stylesheet-unavailable:${id}`));
   }
@@ -48,13 +54,29 @@ export function loadStylesheetOnce(documentObject, href, id) {
     link.id = id;
     link.rel = "stylesheet";
     link.href = href;
-    link.addEventListener("load", () => resolve(link), { once: true });
+    let timer = null;
+    const settle = (finish, value) => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      finish(value);
+    };
+    link.addEventListener("load", () => settle(resolve, link), { once: true });
     link.addEventListener("error", () => {
       // A failed load must not poison later attempts (e.g. after update).
       loads.delete(id);
       link.remove?.();
-      reject(new Error(`stylesheet-load-failed:${id}`));
+      settle(reject, new Error(`stylesheet-load-failed:${id}`));
     }, { once: true });
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timer = null;
+        // Keep the link: if the sheet eventually arrives it still
+        // applies. Only the wait is bounded, never the styling.
+        loads.delete(id);
+        reject(new Error(`stylesheet-load-timeout:${id}`));
+      }, timeoutMs);
+      timer?.unref?.();
+    }
     documentObject.head.append(link);
   });
   loads.set(id, load);
@@ -114,7 +136,7 @@ const deferredActivations = new WeakMap();
  * low-priority preloads. Flipping rel in place preserves the exact
  * cascade position each sheet had as a blocking stylesheet, so no
  * screen restyles differently; the win is that first paint and the
- * mount gate (ensureStylesheetsLoaded) no longer wait for ~97 KB of
+ * mount gate (ensureStylesheetsLoaded) no longer wait for ~105 KB of
  * CSS belonging to windows that are not open yet. Idempotent per
  * document; resolves with per-sheet outcomes instead of rejecting, so
  * a failed deferred sheet degrades that screen with a named report

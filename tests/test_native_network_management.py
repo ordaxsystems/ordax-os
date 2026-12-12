@@ -486,7 +486,7 @@ class NativeNetworkManagementTests(unittest.TestCase):
         broker = BROKER.read_text(encoding="utf-8")
         self.assertIn("restore_wired_network_if_needed() {", broker)
         self.assertIn('have_any_ipv4 && return 0', broker)
-        self.assertIn('for netpath in /sys/class/net/*; do', broker)
+        self.assertIn('for netpath in "${SYSFS_NET:-/sys/class/net}"/*; do', broker)
         self.assertIn('[ -d "$netpath/wireless" ] && continue', broker)
         self.assertIn('[ "$net_type" = 1 ] || continue', broker)
         self.assertIn('[ "$carrier" = 1 ] || continue', broker)

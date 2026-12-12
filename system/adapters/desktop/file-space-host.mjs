@@ -1,7 +1,7 @@
 // The canonical OrdaX file-space/11 protocol backed by a private, persistent
 // Windows user-data directory. Never maps "/" to a Windows drive or host HOME.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, createReadStream } from "node:fs";
 import {
   mkdir, lstat, readdir, readFile, rename, unlink, rm, copyFile, writeFile, realpath,
 } from "node:fs/promises";
@@ -17,7 +17,8 @@ const INVALID_NAME = /[\\:\x00-\x1f<>|"?*]/;
 const RESERVED_NAME = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?$/i;
 const SYSTEM_TRASH = ".ordax-trash";
 const IMAGES=Object.freeze({".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".gif":"image/gif",".bmp":"image/bmp",".avif":"image/avif"});
-const MEDIA=Object.freeze({".mp3":"audio/mpeg",".wav":"audio/wav",".flac":"audio/flac",".aac":"audio/aac",".ogg":"audio/ogg",".m4a":"audio/mp4",".mp4":"video/mp4",".webm":"video/webm"});
+const MEDIA=Object.freeze({".mp3":"audio/mpeg",".wav":"audio/wav",".flac":"audio/flac",".aac":"audio/aac",".ogg":"audio/ogg",".m4a":"audio/mp4",".oga":"audio/ogg",".m4v":"video/mp4",
+  ".mp4":"video/mp4",".ogv":"video/ogg",".webm":"video/webm"});
 const DOCS=Object.freeze({".pdf":"application/pdf"});
 class RequestFailure extends Error { constructor(status,reason){super(reason);this.status=status;} }
 const reject=(status,reason)=>{throw new RequestFailure(status,reason)};
@@ -131,6 +132,52 @@ function binary(response,bytes,mime,downloadName=null) {
   });
   response.end(bytes);
 }
+// Single byte-range (RFC 9110): players seek with Range and need 206;
+// malformed/multi-range headers are ignored (full 200), a valid range
+// past EOF is 416.  Mirrors system/surface/runtime/http_byte_range.py.
+function parseByteRange(header,size){
+  if(typeof header!=="string")return null;
+  const match=/^bytes=([0-9]*)-([0-9]*)$/.exec(header.trim());
+  if(!match||(!match[1]&&!match[2]))return null;
+  if(match[1].length>19||match[2].length>19)return null;
+  if(!match[1]){
+    const suffix=Number(match[2]);
+    if(suffix===0||size===0)return "unsatisfiable";
+    return {start:Math.max(0,size-suffix),end:size-1};
+  }
+  const start=Number(match[1]);
+  if(start>=size)return "unsatisfiable";
+  if(!match[2])return {start,end:size-1};
+  const end=Number(match[2]);
+  if(end<start)return null;
+  return {start,end:Math.min(end,size-1)};
+}
+function streamMedia(req,res,file,stat,mime){
+  const size=stat.size;
+  const etag='"'+[stat.dev,stat.ino,size,Math.floor(stat.mtimeMs)]
+    .map(value=>Number(value).toString(16)).join("-")+'"';
+  let range=null;
+  const ifRange=req.headers["if-range"];
+  if(ifRange===undefined||ifRange.trim()===etag)
+    range=parseByteRange(req.headers.range,size);
+  const headers={"Content-Type":mime,"Accept-Ranges":"bytes",ETag:etag,
+    "Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+  if(range==="unsatisfiable"){
+    res.writeHead(416,{...headers,"Content-Range":"bytes */"+size,
+      "Content-Length":0});
+    res.end();return;
+  }
+  const start=range?range.start:0;
+  const end=range?range.end:size-1;
+  const length=size?end-start+1:0;
+  res.writeHead(range?206:200,{...headers,"Content-Length":length,
+    ...(range?{"Content-Range":`bytes ${start}-${end}/${size}`}:{})});
+  if(req.method==="HEAD"||length===0){res.end();return;}
+  const stream=createReadStream(file,{start,end});
+  stream.on("error",()=>res.destroy());
+  req.on("close",()=>stream.destroy());
+  stream.pipe(res);
+}
 function metadataPath(root,id){return join(root,SYSTEM_TRASH,id+".json");}
 function payloadPath(root,id){return join(root,SYSTEM_TRASH,id+".data");}
 // The private trash is a privileged internal path, deliberately unavailable
@@ -227,8 +274,20 @@ export function createDesktopFileSpaceMiddleware(filesDirectory,{token,sessionLo
         if(text.includes("\0"))reject(415,"Not a text file");
         return reply(200,validateTextFile({path:logical,size:stat.size,text}));
       }
+      if(path==="/__ordax/native/media-preview" &&
+          (method==="GET"||method==="HEAD")){
+        // Streamed with Range support and no size cap: loading the whole
+        // file into memory (and answering 200 to a seek) is what broke
+        // playback of anything large.  Not awaited to completion, so a
+        // playing video does not hold the serial file queue hostage.
+        const {path:file,stat}=await regularFile(root,logical,Infinity);
+        const mime=MEDIA[extname(file).toLowerCase()];
+        if(!mime)reject(415,"Unsupported preview format");
+        streamMedia(req,res,file,stat,mime);
+        return;
+      }
       if(["/__ordax/native/file-export","/__ordax/native/image-preview",
-        "/__ordax/native/media-preview","/__ordax/native/document-preview"].includes(path) && method==="GET"){
+        "/__ordax/native/document-preview"].includes(path) && method==="GET"){
         const preview=path!=="/__ordax/native/file-export";
         const max=path.includes("image-preview")?MAX_IMAGE_PREVIEW_BYTES:
           path.includes("media-preview")?MAX_MEDIA_PREVIEW_BYTES:

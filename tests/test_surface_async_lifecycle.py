@@ -143,7 +143,7 @@ class SurfaceAsyncLifecycleTests(unittest.TestCase):
         self.assertIn("renderView(sectionChanged);", settings)
         self.assertIn("paint(slot, interaction);", system)
         self.assertIn("paint(slot);", settings)
-        smoke = (ROOT / "tools/surface-native/browser-smoke.mjs").read_text(encoding="utf-8")
+        smoke = (ROOT / "tools/surface-native/browser-smoke-proof.mjs").read_text(encoding="utf-8")
         self.assertIn("settingsHiddenHostUpdateSkipsRepaint", smoke)
         self.assertIn("systemHiddenHostUpdateSkipsRepaint", smoke)
         self.assertIn("settingsFocusFlushesPendingRepaint", smoke)

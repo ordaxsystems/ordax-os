@@ -11,18 +11,21 @@ export async function createNativeFirstRunCursor(windowRef = globalThis.window, 
   if (!windowRef || typeof windowRef.fetch !== "function") {
     throw new TypeError("Native first-run cursor requires window.fetch");
   }
-  const response = await windowRef.fetch(ENDPOINT, {
-    method: "GET", credentials: "same-origin", cache: "no-store",
-    ...(signal ? { signal } : {}),
-  });
-  if (!response.ok) throw new Error("First-run cursor unavailable");
   let snapshot;
   try {
+    const response = await windowRef.fetch(ENDPOINT, {
+      method: "GET", credentials: "same-origin", cache: "no-store",
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.ok) throw new Error("First-run cursor unavailable");
     snapshot = validateFirstRunCursor(await response.json());
   } catch {
-    // A legacy or corrupt checkpoint must not cost the whole boot its
-    // cursor: resume honestly at welcome and keep saving progress,
-    // instead of throwing into the optional probe and losing the port.
+    // An unreadable checkpoint (legacy/corrupt payload, host error, or
+    // the bounded bootstrap deadline) must not cost the whole session
+    // its cursor: resume honestly at welcome and keep saving progress.
+    // Throwing here made the optional probe drop the port entirely, so
+    // every step of that session went uncheckpointed and the next boot
+    // restarted at welcome again.
     snapshot = Object.freeze({ schema: FIRST_RUN_CURSOR_SCHEMA, step: "welcome" });
   }
 

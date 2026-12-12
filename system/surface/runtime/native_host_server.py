@@ -12,10 +12,13 @@ import ipaddress
 import hmac
 import json
 import math
+import mimetypes
 import os
 import platform
 import re
 import secrets
+import selectors
+import signal
 import socket
 import struct
 import stat
@@ -110,6 +113,7 @@ from owner_local_apps import (
     ensure_install_space,
     install_local_app_from_url,
     list_local_apps,
+    local_app_mutation_lock,
     owner_path_with_local_apps,
     uninstall_local_app,
     validate_internal_symlink_target,
@@ -117,6 +121,7 @@ from owner_local_apps import (
 from owner_state_backup import (
     export_owner_state,
     inspect_owner_state_backup,
+    prune_owner_backups,
     restore_owner_state,
     suggested_backup_name,
 )
@@ -128,7 +133,15 @@ from owner_calendar_contacts import (
 from owner_apps import OwnerApps, OwnerAppsError
 from owner_devtools import OwnerDevtoolsError, dispatch_owner_devtools
 from secure_boot_status import secure_boot_status
-from owner_devices import installer_plan, owner_devices, print_text
+from owner_devices import (installer_plan, owner_devices, print_text, printer_add,
+                           printer_cancel, printer_discover, printer_jobs,
+                           scan_document, scanner_status)
+from http_byte_range import (
+    RangeNotSatisfiableError,
+    if_range_matches,
+    parse_byte_range,
+    strong_etag,
+)
 from owner_media_share import (
     LanShare,
     OwnerMediaError,
@@ -143,6 +156,7 @@ from captive_portal import probe_captive_portal
 from owner_power import (
     power_capabilities,
     request_hibernate as owner_request_hibernate,
+    request_suspend as owner_request_suspend,
 )
 from owner_disk import clean_caches as owner_clean_caches
 from owner_disk import disk_usage as owner_disk_usage
@@ -225,8 +239,11 @@ DOCUMENT_PREVIEW_PATH = "/__ordax/native/document-preview"
 FILE_IMPORT_PATH = "/__ordax/native/file-import"
 
 # All native user-file HTTP operations use the same host-owned local-session
-# admission lock. This closes the locked-Surface direct-fetch bypass without
-# creating a second filesystem service or pretending same-origin app isolation.
+# admission. Mutations hold the lock through completion; reads/streams are
+# admitted under it, then write in chunks that abort the moment the session
+# locks, so a slow media client can neither delay locking nor keep receiving
+# private bytes after it. This closes the locked-Surface direct-fetch bypass
+# without a second filesystem service or pretending same-origin isolation.
 USER_FILE_PATHS = frozenset({
     FILES_PATH, TRASH_PATH, FILE_CONTENT_PATH, FILE_EXPORT_PATH,
     IMAGE_PREVIEW_PATH, MEDIA_PREVIEW_PATH, DOCUMENT_PREVIEW_PATH,
@@ -258,6 +275,7 @@ OWNER_ROUTINES_PATH = "/__ordax/native/routines"
 SECURE_BOOT_PATH = "/__ordax/native/secure-boot"
 OWNER_DEVICES_PATH = "/__ordax/native/owner-devices"
 OWNER_PRINTER_PATH = "/__ordax/native/owner-printer"
+OWNER_SCANNER_PATH = "/__ordax/native/owner-scanner"
 OWNER_INSTALLER_PLAN_PATH = "/__ordax/native/owner-installer-plan"
 OWNER_MEDIA_PATH = "/__ordax/native/owner-media"
 BLUETOOTH_PATH = "/__ordax/native/bluetooth"
@@ -287,6 +305,7 @@ LOCKED_SENSITIVE_GET_PATHS = frozenset({
     OWNER_LOCAL_ACCOUNTS_PATH, OWNER_NOTIFICATIONS_PATH,
     NETWORK_MANAGEMENT_PATH, DISPLAY_OUTPUTS_PATH, AUDIO_OUTPUTS_PATH,
     CALENDAR_CONTACTS_PATH, OWNER_NOTES_PATH, OWNER_APPS_FILE_PATH,
+    SYNC_STATE_PATH, SYNC_CHECKPOINT_PATH, PROJECT_STATE_PATH,
 })
 LOCKED_SENSITIVE_POST_PATHS = frozenset({
     UPDATE_CHECK_PATH, PRODUCT_CONNECTOR_SETTINGS_PATH,
@@ -299,6 +318,8 @@ LOCKED_SENSITIVE_POST_PATHS = frozenset({
     AUDIO_OUTPUTS_PATH, DEVTOOLS_PATH, OWNER_NOTES_PATH,
     CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH,
     OWNER_VOICE_PATH, OWNER_ROUTINES_PATH,
+    SYNC_STATE_PATH, SYNC_CHECKPOINT_PATH, PROJECT_STATE_PATH,
+    MEMORY_PATH, DIAGNOSTIC_JOURNAL_PATH, NETWORK_MANAGEMENT_PATH,
 })
 # Owner subject derives from the seeded stick key hash, never the raw key.
 # Host-side path first, then the same file seen from the runtime chroot.
@@ -402,6 +423,7 @@ MAX_FILE_COPY_BYTES = 64 * 1024 * 1024
 MAX_FILE_EXPORT_BYTES = 64 * 1024 * 1024
 MAX_IMAGE_PREVIEW_BYTES = 8 * 1024 * 1024
 MAX_MEDIA_PREVIEW_BYTES = 64 * 1024 * 1024
+SESSION_STREAM_CHUNK_BYTES = 64 * 1024
 MAX_DOCUMENT_PREVIEW_BYTES = 32 * 1024 * 1024
 MAX_FILE_IMPORT_BYTES = 64 * 1024 * 1024
 IMAGE_PREVIEW_TYPES = {
@@ -542,6 +564,47 @@ def _within_roots(path: Path, roots) -> bool:
     return False
 
 
+def open_owner_apps_file(raw_path, roots):
+    """Open an owner-apps media file for Range streaming, or None.
+
+    The Surface player points straight at this endpoint (no blob download):
+    the host must stream from an fd in bounded chunks and answer 206, or
+    seek re-downloads the whole file and a large film blows host RAM via
+    read_bytes().  Confinement is re-checked on the opened fd itself so a
+    path swapped between resolve and open cannot escape the media roots.
+    Caller owns and closes the fd.
+    """
+    if not raw_path:
+        return None
+    target = Path(raw_path).resolve()
+    if not _within_roots(target, tuple(roots)):
+        return None
+    try:
+        descriptor = os.open(
+            target,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0),
+        )
+    except OSError:
+        return None
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            os.close(descriptor)
+            return None
+        try:
+            opened = Path(os.readlink(f"/proc/self/fd/{descriptor}"))
+        except OSError:
+            opened = target
+        if not _within_roots(opened, tuple(roots)):
+            os.close(descriptor)
+            return None
+    except BaseException:
+        os.close(descriptor)
+        raise
+    mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    return mime, descriptor, metadata.st_size, strong_etag(metadata)
+
 def resolve_local_install_source(source, *, checkout_roots, state_roots):
     """Return (app_id_hint, source_dir) or raise LocalInstallError."""
     if not isinstance(source, str) or not source.strip() or len(source) > 2048:
@@ -580,37 +643,184 @@ def _owner_state_root(server=None):
     return Path(roots[0])
 
 
+_TERMINAL_OUTPUT_LIMIT = 65536
+_TERMINAL_PROCESSES = {}
+_TERMINAL_PROCESSES_LOCK = threading.Lock()
+_TERMINAL_INTERRUPTED = set()
+
+
+def _terminal_signal_group(proc, sig):
+    try:
+        os.killpg(proc.pid, sig)
+    except (ProcessLookupError, PermissionError, OSError):
+        try:
+            proc.send_signal(sig)
+        except (ProcessLookupError, OSError):
+            pass
+
+
+def cancel_owner_terminal(command_id):
+    """Interrupt a running owner-terminal command (Ctrl+C semantics).
+
+    SIGINT goes to the whole process group, so pipeline children stop
+    too; a command that ignores it is escalated to SIGTERM/SIGKILL so
+    the UI never stays locked until the 30s timeout.
+    """
+    if not isinstance(command_id, str) or not re.fullmatch(r"[\w-]{1,64}", command_id):
+        raise ValueError("terminal-command-id-invalid")
+    with _TERMINAL_PROCESSES_LOCK:
+        proc = _TERMINAL_PROCESSES.get(command_id)
+    if proc is None or proc.poll() is not None:
+        return {"schema": "ordax.owner-terminal-result/1",
+                "interrupted": False, "reason": "terminal-command-not-running"}
+    with _TERMINAL_PROCESSES_LOCK:
+        _TERMINAL_INTERRUPTED.add(command_id)
+    _terminal_signal_group(proc, signal.SIGINT)
+
+    def escalate(sig, delay):
+        timer = threading.Timer(delay, lambda: (
+            proc.poll() is None and _terminal_signal_group(proc, sig)))
+        timer.daemon = True
+        timer.start()
+
+    escalate(signal.SIGTERM, 3)
+    escalate(signal.SIGKILL, 6)
+    return {"schema": "ordax.owner-terminal-result/1", "interrupted": True}
+
+
 def run_owner_terminal(command, *, cwd=None, timeout_seconds=30,
-                       install_root=None):
+                       install_root=None, command_id=None):
     """Owner-direct terminal: one bounded shell command, honest result.
 
     Locally installed apps are on PATH (their ``bin/`` first), so an app
     installed from the store runs by name here and in devtools alike.
+
+    Bounded for real: output is streamed into a 64 KiB tail per stream
+    (a ``yes`` cannot fill RAM before the old post-hoc slice), stdin is
+    /dev/null (never the host's), the command runs in its own process
+    group so timeout/interrupt kill pipeline children instead of
+    orphaning them, and a background child holding the pipe cannot
+    hold the request open after the shell exits. The final ``$PWD``
+    rides back on fd 3 so ``cd`` persists across commands like a real
+    terminal session.
     """
     if not isinstance(command, str) or not command.strip() or len(command) > 8192:
         raise ValueError("terminal-command-invalid")
+    if command_id is not None and (
+            not isinstance(command_id, str)
+            or not re.fullmatch(r"[\w-]{1,64}", command_id)):
+        raise ValueError("terminal-command-id-invalid")
     workdir = str(cwd) if cwd and Path(cwd).is_dir() else None
     env = dict(os.environ)
     if install_root:
         env["PATH"] = owner_path_with_local_apps(env.get("PATH"), install_root)
+    cwd_read, cwd_write = os.pipe()
+    # pass_fds preserves the descriptor number in the child.
+    script = f"trap 'printf %s \"$PWD\" >&{cwd_write}' EXIT\n" + command
     try:
-        proc = subprocess.run(
-            ["/bin/sh", "-c", command], cwd=workdir, timeout=timeout_seconds,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+        proc = subprocess.Popen(
+            ["/bin/sh", "-c", script], cwd=workdir, env=env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, pass_fds=(cwd_write,),
+            start_new_session=True,
         )
-        return {
-            "schema": "ordax.owner-terminal-result/1",
-            "stdout": proc.stdout.decode("utf-8", "replace")[-65536:],
-            "stderr": proc.stderr.decode("utf-8", "replace")[-65536:],
-            "exitCode": proc.returncode,
-        }
-    except subprocess.TimeoutExpired as exc:
-        return {
-            "schema": "ordax.owner-terminal-result/1",
-            "stdout": (exc.stdout or b"").decode("utf-8", "replace")[-65536:],
-            "stderr": "tempo esgotado (30s)",
-            "exitCode": 124,
-        }
+    finally:
+        os.close(cwd_write)
+    if command_id is not None:
+        with _TERMINAL_PROCESSES_LOCK:
+            if command_id in _TERMINAL_PROCESSES:
+                _terminal_signal_group(proc, signal.SIGKILL)
+                proc.wait()
+                os.close(cwd_read)
+                raise ValueError("terminal-command-id-in-use")
+            _TERMINAL_PROCESSES[command_id] = proc
+    tails = {proc.stdout: bytearray(), proc.stderr: bytearray()}
+    totals = {proc.stdout: 0, proc.stderr: 0}
+    cwd_bytes = bytearray()
+    selector = selectors.DefaultSelector()
+    for stream in (proc.stdout, proc.stderr):
+        os.set_blocking(stream.fileno(), False)
+        selector.register(stream, selectors.EVENT_READ, stream)
+    os.set_blocking(cwd_read, False)
+    selector.register(cwd_read, selectors.EVENT_READ, "cwd")
+    deadline = time.monotonic() + timeout_seconds
+    timed_out = False
+    kill_at = None
+    drain_until = None
+    try:
+        while selector.get_map():
+            now = time.monotonic()
+            if not timed_out and now >= deadline:
+                timed_out = True
+                _terminal_signal_group(proc, signal.SIGTERM)
+                kill_at = now + 2
+            if kill_at is not None and now >= kill_at and proc.poll() is None:
+                _terminal_signal_group(proc, signal.SIGKILL)
+                kill_at = None
+            if proc.poll() is not None and drain_until is None:
+                # Shell done: drain what is already written, but a
+                # background grandchild holding the pipe must not hold
+                # the request (or the UI) open until the timeout.
+                drain_until = now + 0.25
+            if drain_until is not None and now >= drain_until:
+                break
+            wait = 0.1
+            for boundary in (deadline, kill_at, drain_until):
+                if boundary is not None:
+                    wait = min(wait, max(0.0, boundary - now))
+            for key, _ in selector.select(wait):
+                try:
+                    chunk = os.read(key.fd, 65536)
+                except (BlockingIOError, OSError):
+                    chunk = b""
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    continue
+                if key.data == "cwd":
+                    if len(cwd_bytes) < 4096:
+                        cwd_bytes += chunk[:4096 - len(cwd_bytes)]
+                    continue
+                totals[key.data] += len(chunk)
+                tail = tails[key.data]
+                tail += chunk
+                if len(tail) > _TERMINAL_OUTPUT_LIMIT:
+                    del tail[:len(tail) - _TERMINAL_OUTPUT_LIMIT]
+        returncode = proc.wait(timeout=5)
+    finally:
+        selector.close()
+        os.close(cwd_read)
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
+        if proc.poll() is None:
+            _terminal_signal_group(proc, signal.SIGKILL)
+            proc.wait()
+        interrupted = False
+        if command_id is not None:
+            with _TERMINAL_PROCESSES_LOCK:
+                if _TERMINAL_PROCESSES.get(command_id) is proc:
+                    del _TERMINAL_PROCESSES[command_id]
+                interrupted = command_id in _TERMINAL_INTERRUPTED
+                _TERMINAL_INTERRUPTED.discard(command_id)
+    final_cwd = cwd_bytes.decode("utf-8", "replace").strip()
+    result = {
+        "schema": "ordax.owner-terminal-result/1",
+        "stdout": bytes(tails[proc.stdout]).decode("utf-8", "replace"),
+        "stderr": bytes(tails[proc.stderr]).decode("utf-8", "replace"),
+        "exitCode": 124 if timed_out else 130 if interrupted else returncode,
+        "cwd": final_cwd if final_cwd and Path(final_cwd).is_dir() else workdir,
+        "truncated": any(
+            total > _TERMINAL_OUTPUT_LIMIT for total in totals.values()),
+    }
+    if interrupted:
+        result["interrupted"] = True
+    if timed_out:
+        result["timedOut"] = True
+        if not result["stderr"]:
+            result["stderr"] = f"tempo esgotado ({timeout_seconds}s)"
+    return result
 
 
 def _owner_media_action(server, payload) -> dict:
@@ -744,8 +954,16 @@ def _owner_dns_action(server, payload) -> tuple[int, dict]:
 def _owner_wireguard_status(server) -> dict:
     dest = _owner_wireguard_dir(server)
     status = wireguard_status(dest)
-    # Full key-free config summaries, not just name/valid.
-    status["configs"] = list_wireguard_configs(dest)["configs"]
+    # Full key-free config summaries, not just name/valid, keeping the
+    # live active/connected/handshakeState the status computed.
+    live = {item["name"]: item for item in status["configs"]}
+    configs = list_wireguard_configs(dest)["configs"]
+    for config in configs:
+        entry = live.get(config["name"], {})
+        config["active"] = bool(entry.get("active"))
+        config["connected"] = bool(entry.get("connected"))
+        config["handshakeState"] = entry.get("handshakeState", "unknown")
+    status["configs"] = configs
     return status
 
 
@@ -912,23 +1130,36 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
         }
         # Our receipt always wins, never through a shipped symlink.
         receipt_path = staging / ".ordax-local-install.json"
-        receipt_path.unlink(missing_ok=True)
+        # A shipped receipt may be a directory/symlink; it is source
+        # content, never authority, and must not crash the install.
+        if receipt_path.is_symlink() or receipt_path.is_file():
+            receipt_path.unlink(missing_ok=True)
+        elif receipt_path.is_dir():
+            shutil.rmtree(receipt_path)
         receipt_path.write_text(
             json.dumps(receipt, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         os.chmod(receipt_path, 0o600)
         previous = destination_root / f".{app_id}.previous.{secrets.token_hex(8)}"
-        if destination.exists():
-            os.replace(destination, previous)
-        try:
-            os.replace(staging, destination)
-        except OSError:
-            if previous.exists() and not destination.exists():
-                os.replace(previous, destination)
-            raise
-        if previous.exists():
-            shutil.rmtree(previous, ignore_errors=True)
+        # Same per-app lock as URL install/uninstall: the swap must not
+        # interleave with a removal or reinstall of this app.
+        with local_app_mutation_lock(install_root, app_id):
+            if destination.is_symlink():
+                raise LocalInstallError(
+                    "local-install-destination-is-symlink", 403)
+            if destination.exists():
+                os.replace(destination, previous)
+            try:
+                os.replace(staging, destination)
+            except OSError:
+                if previous.exists() and not destination.exists():
+                    os.replace(previous, destination)
+                raise
+            if previous.is_symlink() or previous.is_file():
+                previous.unlink(missing_ok=True)
+            elif previous.is_dir():
+                shutil.rmtree(previous, ignore_errors=True)
     finally:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
@@ -1228,24 +1459,27 @@ def recover_after_resume(network_paths: dict[str, str] | None = None) -> dict:
 def request_suspend(
     state_path: str = SUSPEND_STATE_PATH,
     network_paths: dict[str, str] | None = None,
+    mem_sleep_path: str | None = None,
 ) -> dict:
-    """Suspend via /sys/power/state; blocks until resume, then recovers.
+    """Suspend via the single owner_power probe/executor, then recover.
 
-    Raises SuspendUnsupportedError (named) when the kernel advertises no
-    suspend token, OSError when the write is refused. Never hangs the
-    caller beyond the suspend itself: the HTTP handler runs this in a
-    thread and answers 202 first.
+    Delegates instead of duplicating the token logic: owner_power is the
+    SSOT for capability, deep-vs-s2idle selection and named errors.
+    Blocks until resume; the HTTP handler runs this in a thread and
+    answers 202 first.
     """
-    token = suspend_token(state_path)
-    if token is None:
-        raise SuspendUnsupportedError(
-            "suspend-unsupported: kernel advertises no mem/freeze state"
-        )
-    with open(state_path, "w", encoding="ascii") as handle:
-        handle.write(token + "\n")
+    if mem_sleep_path is None:
+        mem_sleep_path = str(Path(state_path).with_name("mem_sleep"))
+    try:
+        result = owner_request_suspend(
+            state_path=state_path, mem_sleep_path=mem_sleep_path)
+    except OSError as exc:
+        if getattr(exc, "reason", None) == "suspend-unsupported":
+            raise SuspendUnsupportedError(str(exc)) from exc
+        raise
     # Execution resumes here after wake.
     recovery = recover_after_resume(network_paths)
-    return {"action": "suspend", "state": token, "recovery": recovery}
+    return {**result, "recovery": recovery}
 
 
 def start_suspend_thread(network_paths: dict[str, str] | None = None) -> None:
@@ -2581,6 +2815,41 @@ def read_recovery_status(
     }
 
 
+def _power_supply_int(path: str, name: str) -> int | None:
+    raw = read_small_text(os.path.join(path, name), 32)
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
+def _power_supply_counters(path: str) -> dict | None:
+    """Energy (uWh/uW) or charge (uAh/uA) counters of one battery.
+
+    Returns one unit family only: mixing uWh and uAh weights across
+    batteries would silently skew the aggregate percent and runtime.
+    """
+    for family, now_name, full_names, rate_name in (
+        ("energy", "energy_now", ("energy_full", "energy_full_design"), "power_now"),
+        ("charge", "charge_now", ("charge_full", "charge_full_design"), "current_now"),
+    ):
+        now = _power_supply_int(path, now_name)
+        if now is None or now < 0:
+            continue
+        for full_name in full_names:
+            full = _power_supply_int(path, full_name)
+            if full is None or full <= 0:
+                continue
+            rate = _power_supply_int(path, rate_name)
+            return {
+                "family": family,
+                "now": now,
+                "full": full,
+                "rate": abs(rate) if rate else None,
+            }
+    return None
+
+
 def read_power_supply_percent(path: str) -> int | None:
     raw_capacity = read_small_text(os.path.join(path, "capacity"), 16)
     try:
@@ -2589,40 +2858,71 @@ def read_power_supply_percent(path: str) -> int | None:
         capacity = -1
     if 0 <= capacity <= 100:
         return capacity
+    counters = _power_supply_counters(path)
+    if counters is None:
+        return None
+    return max(0, min(100, int(round((counters["now"] * 100) / counters["full"]))))
 
-    for current_name, full_names in (
-        ("energy_now", ("energy_full", "energy_full_design")),
-        ("charge_now", ("charge_full", "charge_full_design")),
-    ):
-        raw_current = read_small_text(os.path.join(path, current_name), 32)
-        try:
-            current = int(raw_current)
-        except ValueError:
+
+def _thermal_celsius(raw_milli: int | None) -> float | None:
+    if raw_milli is None:
+        return None
+    celsius = raw_milli / 1000.0
+    # A zone outside this band is a broken/absent sensor, not weather:
+    # never present it as a real temperature.
+    if not -40.0 <= celsius <= 150.0:
+        return None
+    return round(celsius, 1)
+
+
+def read_thermal_status(
+    sys_class_thermal: str = "/sys/class/thermal",
+    battery_temps_celsius: list[float] | None = None,
+) -> dict | None:
+    """Hottest valid thermal zone (or battery sensor), honestly named."""
+    candidates: list[tuple[float, str]] = []
+    try:
+        names = sorted(os.listdir(sys_class_thermal))
+    except OSError:
+        names = []
+    for name in names[:64]:
+        if not name.startswith("thermal_zone"):
             continue
-        if current < 0:
+        path = os.path.join(sys_class_thermal, name)
+        if not os.path.isdir(path):
             continue
-        for full_name in full_names:
-            raw_full = read_small_text(os.path.join(path, full_name), 32)
-            try:
-                full = int(raw_full)
-            except ValueError:
-                continue
-            if full <= 0:
-                continue
-            return max(0, min(100, int(round((current * 100) / full))))
-    return None
+        celsius = _thermal_celsius(_power_supply_int(path, "temp"))
+        if celsius is None:
+            continue
+        zone_type = read_small_text(os.path.join(path, "type"), 64).strip().lower()
+        source = zone_type if re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,31}", zone_type) else "thermal-zone"
+        candidates.append((celsius, source))
+    for celsius in battery_temps_celsius or []:
+        candidates.append((celsius, "battery"))
+    if not candidates:
+        return None
+    celsius, source = max(candidates)
+    return {"celsius": celsius, "source": source}
 
 
-def read_power_status(sys_class_power_supply: str = "/sys/class/power_supply") -> dict:
+def read_power_status(
+    sys_class_power_supply: str = "/sys/class/power_supply",
+    sys_class_thermal: str = "/sys/class/thermal",
+) -> dict:
     try:
         names = sorted(os.listdir(sys_class_power_supply))
     except FileNotFoundError:
-        return {"battery": None, "externalPower": None}
+        return {
+            "battery": None,
+            "externalPower": None,
+            "thermal": read_thermal_status(sys_class_thermal),
+        }
     except OSError as exc:
         raise ValueError("power supply inventory is unavailable") from exc
 
     batteries = []
     external_online = []
+    battery_temps: list[float] = []
     for name in names[:64]:
         path = os.path.join(sys_class_power_supply, name)
         if not os.path.isdir(path):
@@ -2642,7 +2942,19 @@ def read_power_status(sys_class_power_supply: str = "/sys/class/power_supply") -
                 "full": "full",
                 "not charging": "not-charging",
             }.get(raw_status, "unknown")
-            batteries.append({"percent": capacity, "state": state})
+            # power_supply temp is tenths of a degree Celsius.
+            raw_temp = _power_supply_int(path, "temp")
+            if raw_temp is not None:
+                celsius = _thermal_celsius(raw_temp * 100)
+                if celsius is not None:
+                    battery_temps.append(celsius)
+            batteries.append(
+                {
+                    "percent": capacity,
+                    "state": state,
+                    "counters": _power_supply_counters(path),
+                }
+            )
             continue
 
         raw_online = read_small_text(os.path.join(path, "online"), 8)
@@ -2652,7 +2964,35 @@ def read_power_status(sys_class_power_supply: str = "/sys/class/power_supply") -
             external_online.append(False)
 
     if batteries:
-        percent = int(round(sum(item["percent"] for item in batteries) / len(batteries)))
+        # Weighted by real capacity when every battery reports counters
+        # of one unit family; a plain average lets a small secondary
+        # battery drag the headline percent away from the stored energy.
+        percent = None
+        minutes_remaining = None
+        families = {
+            item["counters"]["family"]
+            for item in batteries
+            if item["counters"] is not None
+        }
+        if len(families) == 1 and all(item["counters"] for item in batteries):
+            total_now = sum(item["counters"]["now"] for item in batteries)
+            total_full = sum(item["counters"]["full"] for item in batteries)
+            percent = max(0, min(100, int(round((total_now * 100) / total_full))))
+            rates = [item["counters"]["rate"] for item in batteries]
+            states_now = {item["state"] for item in batteries}
+            if all(rate for rate in rates):
+                total_rate = sum(rates)
+                remaining = None
+                if states_now == {"discharging"}:
+                    remaining = total_now / total_rate
+                elif states_now == {"charging"}:
+                    remaining = max(0, total_full - total_now) / total_rate
+                if remaining is not None:
+                    minutes = int(round(remaining * 60))
+                    if 0 <= minutes <= 7 * 24 * 60:
+                        minutes_remaining = minutes
+        if percent is None:
+            percent = int(round(sum(item["percent"] for item in batteries) / len(batteries)))
         states = {item["state"] for item in batteries}
         if "charging" in states:
             state = "charging"
@@ -2664,7 +3004,11 @@ def read_power_status(sys_class_power_supply: str = "/sys/class/power_supply") -
             state = "not-charging"
         else:
             state = "unknown"
-        battery = {"percent": percent, "state": state}
+        battery = {
+            "percent": percent,
+            "state": state,
+            "minutesRemaining": minutes_remaining,
+        }
     else:
         battery = None
 
@@ -2676,6 +3020,7 @@ def read_power_status(sys_class_power_supply: str = "/sys/class/power_supply") -
     return {
         "battery": battery,
         "externalPower": external_power,
+        "thermal": read_thermal_status(sys_class_thermal, battery_temps),
     }
 
 
@@ -4000,6 +4345,47 @@ def read_user_media_preview(
     return name, mime, payload
 
 
+def open_user_media_preview(user_root: str, logical_path: str):
+    """Open media for range streaming: (name, mime, fd, size, etag).
+
+    Unlike read_user_media_preview this never loads the file into memory
+    and has no size cap: a player seeks with Range requests and the host
+    streams only the requested bytes, so a film larger than the preview
+    blob limit still plays.  Same confinement as export: dir_fd walk,
+    O_NOFOLLOW, regular file only.  Caller owns and closes the fd.
+    """
+    if not valid_logical_file_path(logical_path) or logical_path == "/":
+        raise ValueError("invalid media preview path")
+    requested_name = logical_path.rsplit("/", 1)[-1]
+    extension = os.path.splitext(requested_name)[1].lower()
+    mime = MEDIA_PREVIEW_TYPES.get(extension)
+    if mime is None:
+        raise FileSpaceMediaPreviewTypeError("unsupported media preview type")
+    parent_path, name = logical_path.rsplit("/", 1)
+    parent_path = parent_path or "/"
+    if not valid_file_name(name):
+        raise ValueError("invalid media preview name")
+    parent_descriptor = open_user_directory(user_root, parent_path)
+    try:
+        descriptor = os.open(
+            name,
+            os.O_RDONLY
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0),
+            dir_fd=parent_descriptor,
+        )
+    finally:
+        os.close(parent_descriptor)
+    try:
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode):
+            raise ValueError("media preview requires a regular file")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return name, mime, descriptor, metadata.st_size, strong_etag(metadata)
+
+
 def read_user_document_preview(
     user_root: str,
     logical_path: str,
@@ -4648,6 +5034,9 @@ class NativeHostServer(ThreadingHTTPServer):
         self.file_trash_lock = threading.Lock()
         self.local_session_lock = threading.Lock()
         self.local_session_locked = local_session_credential_present()
+        # Bumped on every lock transition: a stream admitted before locking
+        # stays aborted even if the owner unlocks again a moment later.
+        self.local_session_generation = 0
         self.local_session_failures = 0
         self.local_session_retry_after = 0.0
         self.user_root = user_root
@@ -4984,7 +5373,60 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         self._write_local_ai_result(status, response_body)
 
+    def _admit_session_stream(self) -> bool:
+        """Capture the session generation for a read/stream response."""
+        with self.server.local_session_lock:
+            if getattr(self.server, "local_session_locked", False):
+                return False
+            self._admitted_session_generation = getattr(
+                self.server, "local_session_generation", 0)
+            return True
+
+    def _session_stream_admitted(self) -> bool:
+        generation = getattr(self, "_admitted_session_generation", None)
+        if generation is None:
+            return True
+        return (
+            not getattr(self.server, "local_session_locked", False)
+            and generation == getattr(self.server, "local_session_generation", 0)
+        )
+
+    def _abort_session_stream(self) -> None:
+        self.close_connection = True
+        try:
+            self.connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def _write_stream_body(self, payload: bytes) -> bool:
+        """Write in chunks, aborting as soon as the session locks."""
+        view = memoryview(payload)
+        for offset in range(0, len(view), SESSION_STREAM_CHUNK_BYTES):
+            if not self._session_stream_admitted():
+                self._abort_session_stream()
+                return False
+            self.wfile.write(view[offset:offset + SESSION_STREAM_CHUNK_BYTES])
+        return True
+
+    def _write_stream_file(self, stream, size: int) -> bool:
+        """Stream a file object in chunks with the same lock abort."""
+        remaining = size
+        while remaining > 0:
+            if not self._session_stream_admitted():
+                self._abort_session_stream()
+                return False
+            chunk = stream.read(min(SESSION_STREAM_CHUNK_BYTES, remaining))
+            if not chunk:
+                self._abort_session_stream()
+                return False
+            self.wfile.write(chunk)
+            remaining -= len(chunk)
+        return True
+
     def _write_json(self, status: int, payload: dict) -> None:
+        if not self._session_stream_admitted():
+            self._empty(423)
+            return
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -4995,6 +5437,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def _write_download(self, name: str, payload: bytes) -> None:
+        if not self._session_stream_admitted():
+            self._empty(423)
+            return
         encoded_name = quote(name, safe="")
         self.send_response(200)
         self.send_header("Content-Type", "application/octet-stream")
@@ -5003,34 +5448,91 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(payload)
+        self._write_stream_body(payload)
 
     def _write_image_preview(self, mime: str, payload: bytes) -> None:
+        if not self._session_stream_admitted():
+            self._empty(423)
+            return
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(payload)
+        self._write_stream_body(payload)
 
-    def _write_media_preview(self, mime: str, payload: bytes) -> None:
-        self.send_response(200)
+    def _write_media_preview(self, mime, descriptor, size, etag,
+                             head_only=False) -> None:
+        if not self._session_stream_admitted():
+            self._empty(423)
+            return
+        # Range streaming is what makes seek work: without 206 the player
+        # must download the whole file before it can jump, and some
+        # engines refuse to play at all.  Stream from the fd in bounded
+        # chunks; never hold the media in memory.
+        byte_range = None
+        if if_range_matches(self.headers.get("If-Range"), etag):
+            try:
+                byte_range = parse_byte_range(self.headers.get("Range"), size)
+            except RangeNotSatisfiableError:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("ETag", etag)
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                return
+        start, end = byte_range if byte_range is not None else (0, size - 1)
+        length = max(0, end - start + 1) if size else 0
+        self.send_response(206 if byte_range is not None else 200)
         self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Content-Length", str(length))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("ETag", etag)
+        if byte_range is not None:
+            self.send_header(
+                "Content-Range", f"bytes {start}-{end}/{size}")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(payload)
+        if head_only or length == 0:
+            return
+        remaining = length
+        offset = start
+        try:
+            while remaining > 0:
+                if not self._session_stream_admitted():
+                    # Locking aborts delivery instead of the rest of the
+                    # private file streaming out after the lock engaged.
+                    self._abort_session_stream()
+                    return
+                chunk = os.pread(descriptor, min(262144, remaining), offset)
+                if not chunk:
+                    # File shrank mid-stream; the declared length can no
+                    # longer be honoured, so stop instead of padding.
+                    break
+                self.wfile.write(chunk)
+                offset += len(chunk)
+                remaining -= len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            # Player closed the range request (normal on seek); the next
+            # request carries the new offset.
+            pass
 
     def _write_document_preview(self, mime: str, payload: bytes) -> None:
+        if not self._session_stream_admitted():
+            self._empty(423)
+            return
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(payload)
+        self._write_stream_body(payload)
 
     def _empty(self, status: int, reason: str = "") -> None:
         # Auth/unavailable failures always name their cause in JSON so
@@ -5137,23 +5639,42 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         # native control/state APIs through browser preflight.
         self._empty(405)
 
-    def _serve_unlocked_user_file_request(self, handler) -> None:
-        """Hold the session lock through completion, not just an entry check.
+    def _serve_unlocked_user_file_request(self, handler, *, hold: bool = False) -> None:
+        """Admit under the session lock; mutations also drain under it.
 
-        A lock transition waits for admitted I/O to finish; a request that
-        arrives while locked cannot read, import or mutate user files.
+        Reads/streams run outside the lock with a captured generation and
+        abort their writes when the session locks, so locking is never
+        delayed by a slow media client. Mutations (POST) hold the lock
+        through completion: a lock transition waits for admitted writes.
         This does NOT make same-origin app JavaScript a separate principal.
         """
         if self.client_address[0] != "127.0.0.1":
             self._empty(403)
             return
-        with self.server.local_session_lock:
-            if getattr(self.server, "local_session_locked", False):
-                self._empty(423)
-                return
-            handler()
+        if hold:
+            with self.server.local_session_lock:
+                if getattr(self.server, "local_session_locked", False):
+                    self._empty(423)
+                    return
+                self._admitted_session_generation = getattr(
+                    self.server, "local_session_generation", 0)
+                handler()
+            return
+        if not self._admit_session_stream():
+            self._empty(423)
+            return
+        handler()
 
     def do_HEAD(self) -> None:  # noqa: N802
+        if urlsplit(self.path).path == MEDIA_PREVIEW_PATH:
+            # Players probe media with HEAD before ranging into it.
+            self._serve_unlocked_user_file_request(
+                lambda: self._do_GET(head_only=True))
+            return
+        if urlsplit(self.path).path == OWNER_APPS_FILE_PATH:
+            # Owner-apps player probes its direct URL the same way.
+            self._do_GET(head_only=True)
+            return
         if urlsplit(self.path).path in USER_FILE_PATHS:
             self._serve_unlocked_user_file_request(lambda: self._empty(405))
             return
@@ -5165,7 +5686,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         self._do_GET()
 
-    def _do_GET(self) -> None:
+    def _do_GET(self, head_only: bool = False) -> None:
         parsed_path = urlsplit(self.path).path
         if getattr(self.server, "local_session_locked", False) and (
             parsed_path in LOCKED_SENSITIVE_GET_PATHS
@@ -5303,21 +5824,23 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         if parsed_path == OWNER_APPS_FILE_PATH:
             if self.client_address[0] != "127.0.0.1":
                 self._empty(403); return
-            from urllib.parse import parse_qs as _pq
-            _qs = _pq(urlsplit(self.path).query)
-            _raw = (_qs.get("path") or [""])[0]
+            _raw = (parse_qs(urlsplit(self.path).query).get("path") or [""])[0]
             _apps = getattr(self.server, "owner_apps", None) or OwnerApps(_owner_state_root(self.server))
-            _target = Path(_raw)
-            if not _raw or not _within_roots(_target, tuple(_apps.media_roots)) or not _target.is_file():
+            _opened = open_owner_apps_file(_raw, _apps.media_roots)
+            if _opened is None:
                 self._empty(404); return
-            import mimetypes as _mt
-            _data = _target.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", _mt.guess_type(_target.name)[0] or "application/octet-stream")
-            self.send_header("Content-Length", str(len(_data)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(_data)
+            if not self._admit_session_stream():
+                os.close(_opened[1])
+                self._empty(423); return
+            _mime, _descriptor, _size, _etag = _opened
+            try:
+                # Same Range writer as media-preview: direct URL + 206 seek,
+                # never a whole-file blob in host or player memory. The
+                # writer aborts chunk-wise if the session locks mid-stream.
+                self._write_media_preview(
+                    _mime, _descriptor, _size, _etag, head_only=head_only)
+            finally:
+                os.close(_descriptor)
             return
         if parsed_path == STORE_LOCAL_APPS_PATH:
             self._write_json(200, list_local_apps(self.server.component_slot_root))
@@ -5398,7 +5921,10 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._write_json(exc.status, {"ok": False, "reason": exc.reason})
             return
         if parsed_path == SYSTEM_CLIPBOARD_PATH:
-            clipboard = getattr(self.server, "system_clipboard", None) or WaylandSystemClipboard()
+            clipboard = getattr(self.server, "system_clipboard", None)
+            if clipboard is None:
+                clipboard = WaylandSystemClipboard()
+                self.server.system_clipboard = clipboard
             try:
                 self._write_json(200, {"schema": "ordax.system-clipboard/1", **clipboard.status(), "text": clipboard.paste_text()})
             except BluetoothError as exc:
@@ -5729,18 +6255,13 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
 
         if parsed_path == MEDIA_PREVIEW_PATH:
+            descriptor = None
             try:
                 logical_path = requested_file_path(self.path, MEDIA_PREVIEW_PATH)
-                _name, mime, payload = read_user_media_preview(
+                _name, mime, descriptor, size, etag = open_user_media_preview(
                     self.server.user_root,
                     logical_path,
                 )
-            except FileSpaceExportTooLargeError:
-                self._empty(413)
-                return
-            except FileSpaceExportChangedError:
-                self._empty(412)
-                return
             except FileSpaceMediaPreviewTypeError:
                 self._empty(415)
                 return
@@ -5757,7 +6278,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 print(f"ordax-native-host: could not preview user media: {exc}", file=sys.stderr, flush=True)
                 self._empty(500)
                 return
-            self._write_media_preview(mime, payload)
+            try:
+                self._write_media_preview(
+                    mime, descriptor, size, etag, head_only=head_only)
+            finally:
+                os.close(descriptor)
             return
 
         if parsed_path == DOCUMENT_PREVIEW_PATH:
@@ -6071,7 +6596,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         if urlsplit(self.path).path in USER_FILE_PATHS:
-            self._serve_unlocked_user_file_request(self._do_POST)
+            self._serve_unlocked_user_file_request(self._do_POST, hold=True)
             return
         self._do_POST()
 
@@ -6246,15 +6771,40 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     with self.server.store_lifecycle_lock:
                         self._write_json(200, uninstall_local_app(payload.get("appId"), install_root=self.server.component_slot_root))
                 elif parsed_path == SYSTEM_CLIPBOARD_PATH:
-                    clipboard = getattr(self.server, "system_clipboard", None) or WaylandSystemClipboard()
+                    clipboard = getattr(self.server, "system_clipboard", None)
+                    if clipboard is None:
+                        clipboard = WaylandSystemClipboard()
+                        self.server.system_clipboard = clipboard
                     if payload.get("action") == "clear":
                         clipboard.clear()
                     else:
-                        clipboard.copy_text(payload.get("text"))
+                        clipboard.copy_text(payload.get("text"), clear_after_seconds=30 if payload.get("sensitive") is True else None)
                     self._write_json(200, {"schema": "ordax.system-clipboard/1", "available": True, "reason": None})
                 elif parsed_path == OWNER_PRINTER_PATH:
-                    result = print_text(payload.get("text"), payload.get("printer"))
-                    self._write_json(200 if result.get("ok") else 422, result)
+                    action = payload.get("action")
+                    if action == "discover":
+                        result = printer_discover()
+                    elif action == "add":
+                        result = printer_add(payload.get("name"), payload.get("uri"),
+                                             payload.get("makeDefault"))
+                    elif action == "jobs":
+                        result = printer_jobs()
+                    elif action == "cancel":
+                        result = printer_cancel(payload.get("job"))
+                    elif action in (None, "print"):
+                        result = print_text(payload.get("text"), payload.get("printer"))
+                    else:
+                        result = {"ok": False, "reason": "printer-action-invalid"}
+                    self._write_json(200 if result.get("ok", result.get("available")) else 422, result)
+                elif parsed_path == OWNER_SCANNER_PATH:
+                    action = payload.get("action")
+                    if action == "scan":
+                        result = scan_document(payload.get("device"))
+                    elif action in (None, "status"):
+                        result = scanner_status()
+                    else:
+                        result = {"ok": False, "reason": "scanner-action-invalid"}
+                    self._write_json(200 if result.get("ok", result.get("available")) else 422, result)
                 elif parsed_path == OWNER_INSTALLER_PLAN_PATH:
                     result = installer_plan(payload.get("device"))
                     self._write_json(200 if result.get("ok") else 422, result)
@@ -6295,13 +6845,27 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     self._write_json(200, apply_calendar_contacts_action(
                         _owner_state_root(self.server), payload))
                 elif parsed_path == TERMINAL_PATH:
-                    self._write_json(200, run_owner_terminal(payload.get("command"), cwd=_owner_state_root(self.server), install_root=self.server.component_slot_root))
+                    if payload.get("action") == "cancel":
+                        self._write_json(200, cancel_owner_terminal(payload.get("commandId")))
+                    else:
+                        # Session cwd persists across commands (cd sticks),
+                        # starting at the owner state root.
+                        cwd = getattr(self.server, "owner_terminal_cwd", None)
+                        if not cwd or not Path(cwd).is_dir():
+                            cwd = _owner_state_root(self.server)
+                        result = run_owner_terminal(
+                            payload.get("command"), cwd=cwd,
+                            install_root=self.server.component_slot_root,
+                            command_id=payload.get("commandId"))
+                        if result.get("cwd"):
+                            self.server.owner_terminal_cwd = result["cwd"]
+                        self._write_json(200, result)
                 elif parsed_path == OWNER_APPS_PATH:
                     apps = getattr(self.server, "owner_apps", None) or OwnerApps(_owner_state_root(self.server))
                     self._write_json(200, apps.dispatch(payload))
                 elif parsed_path == VOICE_CONVERSATION_PATH:
                     try:
-                        self._write_json(200, voice_conversation(payload))
+                        self._write_json(200, voice_conversation(payload, state_root=_owner_state_root(self.server)))
                     except VoiceError as exc:
                         self._write_json(503, {"schema": "ordax.voice-conversation/1", "available": False, "reason": exc.reason})
                 elif parsed_path == OWNER_VOICE_PATH:
@@ -6341,12 +6905,22 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                             os.chmod(destination.parent, 0o700)
                         except OSError:
                             pass
-                        self._write_json(200, export_owner_state(state_root, destination, overwrite=True))
+                        result = export_owner_state(state_root, destination, overwrite=False)
+                        if result.get("ok"):
+                            result["prunedBackups"] = prune_owner_backups(destination.parent, keep=5)
+                        self._write_json(200, result)
                     elif action in {"inspect", "restore"}:
                         archive = payload.get("archive")
                         if not isinstance(archive, str) or not _within_roots(Path(archive), tuple(getattr(self.server, "owner_state_roots", OWNER_STATE_ROOTS))):
                             self._write_json(403, {"ok": False, "reason": "backup-archive-outside-state"}); return
-                        result = inspect_owner_state_backup(archive) if action == "inspect" else restore_owner_state(archive, state_root, keep_rollback=False)
+                        # Keep the rollback dir: restoring the wrong/old
+                        # backup must be undoable; restore prunes older
+                        # rollback dirs itself.
+                        result = (
+                            inspect_owner_state_backup(archive)
+                            if action == "inspect"
+                            else restore_owner_state(archive, state_root, keep_rollback=True)
+                        )
                         self._write_json(200 if result.get("ok") else 422, result)
                     else:
                         self._write_json(400, {"ok": False, "reason": "backup-action-invalid"})
@@ -6656,8 +7230,22 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                             self._empty(409)
                             return
                         self.server.local_session_locked = True
+                        self.server.local_session_generation = getattr(
+                            self.server, "local_session_generation", 0) + 1
                         if self.server.account_gateway is not None:
                             self.server.account_gateway.lock_local_session()
+                        # A secret copied before locking must not stay
+                        # served by the Wayland selection owner while the
+                        # session is locked. Best-effort: a missing
+                        # clipboard provider never blocks locking.
+                        try:
+                            clipboard = getattr(
+                                self.server, "system_clipboard", None
+                            ) or WaylandSystemClipboard()
+                            self.server.system_clipboard = clipboard
+                            clipboard.clear()
+                        except Exception:
+                            pass
                     elif action == "unlock":
                         if now < self.server.local_session_retry_after:
                             self._empty(429)
@@ -7519,9 +8107,10 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args) -> None:
         # Never log the query string: it can carry user terms or tokens.
-        # Keep only the marker that a query was present and redacted.
+        # Keep an explicit marker so a redacted query is distinguishable
+        # from a request that never had one.
         parsed = urlsplit(self.path)
-        suffix = " ?[query redacted]" if parsed.query else ""
+        suffix = "?[query redacted]" if parsed.query else ""
         print(
             f"ordax-native-host: {self.address_string()} - "
             f"{self.command} {parsed.path}{suffix}",

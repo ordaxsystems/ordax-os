@@ -47,9 +47,9 @@ export function validateAudioOutputsSnapshot(value) {
       && (typeof value.defaultOutputId !== "string" || !seen.has(value.defaultOutputId))) {
     throw new TypeError("Default audio output must identify an available output");
   }
-  if (value.available && value.defaultOutputId === null) {
-    throw new TypeError("Available audio outputs require a default output");
-  }
+  // Available with a null default is honest: physical outputs exist but
+  // the server default route is a software sink (e.g. auto_null) that is
+  // not a listed output. The user can still select a physical output.
   return Object.freeze({
     schema: AUDIO_OUTPUTS_SCHEMA,
     available: value.available,

@@ -2,6 +2,7 @@ import base64
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "system/surface/runtime"))
@@ -75,6 +76,93 @@ class OwnerAppsTest(unittest.TestCase):
         self.assertEqual(self.apps.doc_get(doc["id"])["document"]["title"], "Nota 2")
         self.apps.doc_delete(doc["id"])
         self.assertEqual(self.apps.docs_list()["documents"], [])
+
+    def test_concurrent_saves_from_fresh_instances_lose_nothing(self):
+        # Host builds a fresh OwnerApps per request on a threading server.
+        with ThreadPoolExecutor(16) as pool:
+            list(pool.map(lambda i: OwnerApps(self.state).doc_save(f"d{i}", "x"),
+                          range(32)))
+        self.assertEqual(len(self.apps.docs_list()["documents"]), 32)
+
+    def test_corrupt_store_quarantined_not_overwritten(self):
+        self.apps.doc_save("antes", "x")
+        store = self.state / "ordax/apps-data/documents.json"
+        store.write_text("{corrupt-bytes", encoding="utf-8")
+        self.assertEqual(self.apps.docs_list()["documents"], [])
+        self.apps.doc_save("depois", "y")
+        quarantined = list(store.parent.glob("documents.corrupt-*.json"))
+        self.assertEqual(len(quarantined), 1)
+        self.assertEqual(quarantined[0].read_text(encoding="utf-8"),
+                         "{corrupt-bytes")
+        self.assertEqual(len(self.apps.docs_list()["documents"]), 1)
+
+    def test_wrong_shape_store_quarantined(self):
+        store_dir = self.state / "ordax/apps-data"
+        store_dir.mkdir(parents=True)
+        (store_dir / "chat.json").write_text('["not-a-dict"]', encoding="utf-8")
+        self.assertEqual(self.apps.chat_list()["conversations"], [])
+        self.assertEqual(len(list(store_dir.glob("chat.corrupt-*.json"))), 1)
+
+    def test_photo_magic_must_match_extension(self):
+        png = base64.b64encode(b"\x89PNG\r\n\x1a\nrest").decode()
+        wav = base64.b64encode(b"RIFFxxxxWAVEfmt ").decode()
+        with self.assertRaises(OwnerAppsError):
+            self.apps.photo_save_edited("x.jpg", png)
+        with self.assertRaises(OwnerAppsError):
+            self.apps.photo_save_edited("x.webp", wav)
+        webp = base64.b64encode(b"RIFFxxxxWEBPVP8 ").decode()
+        self.assertTrue(Path(self.apps.photo_save_edited("x.webp", webp)["path"]).is_file())
+
+    def test_mail_import_dedupe_date_attachments_html(self):
+        eml = (b"From: x@y.z\r\nTo: dono@ordax\r\nSubject: HTML\r\n"
+               b"Message-ID: <abc@x>\r\nDate: Mon, 01 Jan 2024 10:00:00 -0300\r\n"
+               b"MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=B\r\n\r\n"
+               b"--B\r\nContent-Type: text/html; charset=utf-8\r\n\r\n"
+               b"<p>Ola <b>mundo</b></p>\r\n"
+               b"--B\r\nContent-Type: text/plain; name=nota.txt\r\n"
+               b"Content-Disposition: attachment; filename=nota.txt\r\n\r\n"
+               b"anexo\r\n--B--\r\n")
+        raw = base64.b64encode(eml).decode()
+        first = self.apps.mail_import_eml(raw)
+        second = self.apps.mail_import_eml(raw)
+        self.assertFalse(first["duplicate"])
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(len(self.apps.mail_list("inbox")["messages"]), 1)
+        msg = first["message"]
+        self.assertEqual(msg["createdAt"], 1704114000)
+        self.assertIn("Ola", msg["body"])
+        self.assertNotIn("<p>", msg["body"])
+        self.assertEqual(msg["attachments"][0]["name"], "nota.txt")
+
+    def test_mail_header_injection_rejected_not_queued(self):
+        with self.assertRaises(OwnerAppsError):
+            self.apps.mail_send(to="a@b.c\r\nBcc: x@y.z", subject="oi")
+        with self.assertRaises(OwnerAppsError):
+            self.apps.mail_send(to="a@b.c", subject="oi\nX: y")
+        self.assertEqual(self.apps.mail_list("outbox")["messages"], [])
+
+    def test_scan_dedupes_roots_and_skips_symlinks(self):
+        media = self.state / "ordax" / "media"
+        media.mkdir(parents=True)
+        (media / "musica.mp3").write_bytes(b"ID3")
+        outside = self.state / "outside.mp3"
+        outside.write_bytes(b"ID3")
+        (media / "link.mp3").symlink_to(outside)
+        apps = OwnerApps(self.state, media_roots=[media, media])
+        items = apps.media_list()["items"]
+        self.assertEqual([i["name"] for i in items], ["musica.mp3"])
+
+    def test_playlist_dedupes_and_validates_ids(self):
+        item = "a" * 32
+        playlist = self.apps.playlist_save("P", [item, item])["playlist"]
+        self.assertEqual(playlist["itemIds"], [item])
+        with self.assertRaises(OwnerAppsError):
+            self.apps.playlist_save("P", ["../evil"])
+
+    def test_doc_export_filename_has_extension(self):
+        doc = self.apps.doc_save("Minha Nota", "corpo")["document"]
+        self.assertEqual(self.apps.doc_export(doc["id"], "md")["filename"],
+                         "Minha-Nota.md")
 
     def test_unknown_action_rejected(self):
         with self.assertRaises(OwnerAppsError):

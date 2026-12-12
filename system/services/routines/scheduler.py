@@ -23,6 +23,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 
 SCHEMA = "ordax.routines/1"
@@ -55,7 +56,13 @@ def _validate(routine):
     timeout = routine.get("timeoutSeconds", 300)
     if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1 or timeout > 3600:
         raise RoutineError(f"routine-timeout-invalid:{rid}")
+    # Preserve owner fields this schema does not know (name, notes):
+    # validating must not silently strip them on the next save.
+    preserved = {k: v for k, v in routine.items() if k not in {
+        "id", "enabled", "intervalSeconds", "nextRunAt", "command",
+        "timeoutSeconds", "lastRunAt", "lastExitCode"}}
     return {
+        **preserved,
         "id": rid.strip(),
         "enabled": routine.get("enabled", True) is True,
         "intervalSeconds": interval,
@@ -91,6 +98,8 @@ def save_routines(path, routines):
         json.dump({"schema": SCHEMA, "routines": routines}, handle,
                   ensure_ascii=False, indent=1)
         handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())  # power-cut claim needs the flush
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
 
@@ -105,6 +114,8 @@ def _append_history(path, receipt):
     tmp = f"{path}.tmp.{os.getpid()}"
     with open(tmp, "w", encoding="utf-8") as handle:
         handle.write("\n".join(lines[-MAX_HISTORY_LINES:]) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
 
@@ -122,18 +133,47 @@ def run_due(state_dir, *, now=None, runner=None):
     try:
         lock_fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
-        # A stale lock (crashed runner) must not silence routines forever.
+        # A stale lock (crashed runner) must not silence routines forever,
+        # but a live runner must never have its lock stolen: several
+        # 3600s routines legitimately hold it past the stale window.
+        # The heartbeat below keeps mtime fresh; pid liveness is the
+        # second proof before stealing.
         try:
             stale = now - int(os.path.getmtime(lock_path)) > 3900
         except OSError:
             stale = False
+        if stale:
+            try:
+                with open(lock_path, encoding="ascii") as handle:
+                    owner_pid = int(handle.read().strip() or 0)
+            except (OSError, ValueError):
+                owner_pid = 0
+            if owner_pid > 0:
+                try:
+                    os.kill(owner_pid, 0)
+                    stale = False  # owner alive: not ours to steal
+                except ProcessLookupError:
+                    pass
+                except PermissionError:
+                    stale = False
         if not stale:
             return [{"id": None, "skipped": "already-running"}]
         os.unlink(lock_path)
         lock_fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     receipts = []
+    heartbeat_stop = threading.Event()
+
+    def _heartbeat():
+        while not heartbeat_stop.wait(60):
+            try:
+                os.utime(lock_path, None)
+            except OSError:
+                return
+
+    heartbeat = threading.Thread(target=_heartbeat, daemon=True)
     try:
         os.write(lock_fd, f"{os.getpid()}\n".encode())
+        heartbeat.start()
         routines = load_routines(path)
         for routine in routines:
             if not routine["enabled"] or routine["nextRunAt"] > now:
@@ -142,31 +182,43 @@ def run_due(state_dir, *, now=None, runner=None):
             try:
                 completed = runner(
                     routine["command"], capture_output=True, text=True,
+                    errors="replace",
                     timeout=routine["timeoutSeconds"], check=False)
                 receipt["exitCode"] = completed.returncode
                 receipt["stdoutTail"] = (completed.stdout or "")[-OUTPUT_TAIL:]
                 receipt["stderrTail"] = (completed.stderr or "")[-OUTPUT_TAIL:]
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as exc:
                 receipt["exitCode"] = None
                 receipt["error"] = "timeout"
-            except OSError as exc:
+                for key, value in (("stdoutTail", exc.stdout),
+                                   ("stderrTail", exc.stderr)):
+                    if value:
+                        receipt[key] = (value.decode("utf-8", "replace")
+                                        if isinstance(value, bytes) else value)[-OUTPUT_TAIL:]
+            except (OSError, UnicodeDecodeError) as exc:
+                # A command printing non-UTF8 must not poison the loop:
+                # before errors="replace" this raised out of run_due,
+                # nextRunAt never moved, and every later routine starved
+                # behind it every minute.
                 receipt["exitCode"] = None
-                receipt["error"] = f"spawn-failed:{exc.errno or exc.__class__.__name__}"
+                receipt["error"] = f"spawn-failed:{getattr(exc, "errno", None) or exc.__class__.__name__}"
             routine["lastRunAt"] = now
             routine["lastExitCode"] = receipt["exitCode"]
             if routine["intervalSeconds"] is None:
                 routine["enabled"] = False
             else:
                 # Skip missed periods instead of bursting catch-up runs.
-                nxt = routine["nextRunAt"] + routine["intervalSeconds"]
-                while nxt <= now:
-                    nxt += routine["intervalSeconds"]
-                routine["nextRunAt"] = nxt
+                # Arithmetic, not a loop: nextRunAt=0 with a 60s interval
+                # is ~29M iterations of pure hang.
+                interval = routine["intervalSeconds"]
+                missed = (now - routine["nextRunAt"]) // interval + 1
+                routine["nextRunAt"] += missed * interval
             save_routines(path, routines)
             _append_history(os.path.join(routines_dir, "history.jsonl"), receipt)
             receipts.append(receipt)
         return receipts
     finally:
+        heartbeat_stop.set()
         os.close(lock_fd)
         try:
             os.unlink(lock_path)

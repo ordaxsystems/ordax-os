@@ -2049,12 +2049,24 @@ rollback_update() {
         fail_closed "automatic rollback blocked: local checkout must be reconciled without discarding edits"
     fi
     write_state_value "$CURRENT_FILE" "$previous_sha"
-    append_application_history "$failed_sha" "$failed_mode" rolled-back "$(utc_now)"
     restore_dev_helpers_after_rollback "$previous_sha" ||
         fail_closed "rollback restored Git but could not restore Base helpers"
+    # Publish the restored SHA before starting the Surface: the host only
+    # accepts a health acknowledgement for the snapshot sourceSha, so
+    # leaving the failed SHA published would make rollback health
+    # unprovable and force claiming success from process liveness alone.
+    set_update_context health-wait "$failed_sha" "$UPDATE_ATTEMPT_ID" "$reason"
+    write_update_state "$previous_sha" applied "$failed_mode"
     start_surface || fail_closed "rolled-back Surface could not be started"
-    surface_stays_running 4 || fail_closed "rolled-back Surface did not stay running"
+    if ! surface_stays_running 4 ||
+       ! wait_for_surface_health "$previous_sha" "$SURFACE_HEALTH_TIMEOUT"; then
+        set_update_context error "$failed_sha" "$UPDATE_ATTEMPT_ID" "rollback-health-timeout"
+        write_update_state "$previous_sha" rollback-error "$failed_mode"
+        fail_closed "rolled-back Surface did not acknowledge healthy state"
+    fi
+    append_application_history "$failed_sha" "$failed_mode" rolled-back "$(utc_now)"
     record_runtime_surface_sha "$previous_sha"
+    set_update_context rollback "$failed_sha" "$UPDATE_ATTEMPT_ID" "$reason"
     write_update_state "$previous_sha" rolled-back "$failed_mode"
 }
 
@@ -2128,13 +2140,20 @@ classify_changes() {
         case "$path" in
             system/*.md|boot/*.md|bootstrap/*.md|boot/*/prove_*|bootstrap/*/prove_*)
                 ;;
-            system/entrypoint|system/supervisor|system/services/device-agent/native-product-lifecycle.sh|system/services/device-agent/owner-dev-native-product.sh|system/services/device-agent/owner-dev-native-product.txt)
-                # The Supervisor sources these libraries/pin at startup. A live
-                # reload would retain old function bodies and lose lifecycle
-                # changes until reboot; use the canonical restart/rollback.
+            system/entrypoint|system/supervisor|system/services/device-agent/native-product-lifecycle.sh|system/services/device-agent/owner-dev-native-product.sh|system/services/device-agent/owner-dev-native-product.txt|system/services/power/acpi-button-action.sh)
+                # The Supervisor sources these libraries/pin at startup, and
+                # the Guardian copies the ACPI action into its listener dir
+                # at startup. A live reload would retain old function bodies
+                # and lose lifecycle changes until reboot; use the canonical
+                # restart/rollback (guardian refresh re-execs entrypoint).
                 supervisor_changed=1
                 ;;
-            system/surface/bin/*|system/surface/runtime/*|system/surface/entrypoint|system/services/telemetry/base-agent.sh|system/services/telemetry/relay.json|system/services/base-update/agent.sh)
+            system/surface/bin/*|system/surface/runtime/*|system/surface/entrypoint|system/services/telemetry/base-agent.sh|system/services/telemetry/relay.json|system/services/base-update/agent.sh|system/services/mcp-agent/agent.py|system/services/local-ai/*.sh)
+                # Long-running processes the Surface launcher owns: the MCP
+                # agent is only (re)installed/restarted by ensure_mcp_agent
+                # during Surface startup, and local-AI lifecycle scripts are
+                # not page code. A page reload cannot apply them, so health
+                # acknowledgement would claim an update that never ran.
                 surface_host_changed=1
                 ;;
             system/apps/*|system/adapters/*|system/contracts/*|system/services/*|system/composition/*|system/surface/ui/*)
@@ -3602,7 +3621,11 @@ fi
 # /state is /ordax/state (same bind run_bounded_git relies on).
 ROUTINES_LAST_CHECK=0
 run_due_routines() {
-    [ -f "$STATE_DIR/routines/routines.json" ] || return 0
+    # Two routine files, one poll: interval command routines
+    # (state/routines/) and daily UI routines (state/ordax/routines.json,
+    # speak/command/backup). The UI file previously had no unattended
+    # runner at all -- only a manual button inside the exact minute.
+    [ -f "$STATE_DIR/routines/routines.json" ] || [ -f "$STATE_DIR/ordax/routines.json" ] || return 0
     routines_now=$(monotonic_seconds)
     [ $((routines_now - ROUTINES_LAST_CHECK)) -ge 55 ] || return 0
     ROUTINES_LAST_CHECK=$routines_now
@@ -3616,13 +3639,21 @@ run_due_routines() {
     # Prove the binds are really mounted, not empty mountpoints: the
     # scheduler and the very schedule file that triggered this check
     # must both be visible through the chroot root before launching.
-    if [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/python3" ] &&
-       [ -f "$SURFACE_RUNTIME_ROOT/srv/ordax-system/services/routines/scheduler.py" ] &&
-       [ -f "$SURFACE_RUNTIME_ROOT$routines_state_dir/routines/routines.json" ]; then
-        "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/python3 \
-            "/srv/ordax-system/services/routines/scheduler.py" \
-            run-due --state-dir "$routines_state_dir" \
-            >>"$UPDATE_RUN_DIR/routines.log" 2>&1 &
+    if [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/python3" ]; then
+        if [ -f "$SURFACE_RUNTIME_ROOT/srv/ordax-system/services/routines/scheduler.py" ] &&
+           [ -f "$SURFACE_RUNTIME_ROOT$routines_state_dir/routines/routines.json" ]; then
+            "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/python3 \
+                "/srv/ordax-system/services/routines/scheduler.py" \
+                run-due --state-dir "$routines_state_dir" \
+                >>"$UPDATE_RUN_DIR/routines.log" 2>&1 &
+        fi
+        if [ -f "$SURFACE_RUNTIME_ROOT/srv/ordax-system/surface/runtime/owner_routines.py" ] &&
+           [ -f "$SURFACE_RUNTIME_ROOT$routines_state_dir/ordax/routines.json" ]; then
+            "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/python3 \
+                "/srv/ordax-system/surface/runtime/owner_routines.py" \
+                run-due --state-root "$routines_state_dir" \
+                >>"$UPDATE_RUN_DIR/routines.log" 2>&1 &
+        fi
     else
         log "routines: python3 unavailable, run-due skipped"
     fi

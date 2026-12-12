@@ -221,5 +221,37 @@ class LanTlsTests(unittest.TestCase):
         self.assertIn('"BR2_PACKAGE_LIBOPENSSL_BIN=y"', build)
 
 
+    def test_stalled_tls_handshake_does_not_block_lan(self):
+        # One silent TCP client used to freeze the accept loop (wrap
+        # on the listening socket): every legitimate LAN client timed
+        # out until the stalled socket closed.
+        server = self.start()
+        port = server.server_address[1]
+        derived = self.agent.derive_lan_key(MASTER)
+        stall = socket.create_connection(("127.0.0.1", port), timeout=5)
+        try:
+            status, payload = self.post(port, key=derived)
+            self.assertEqual(status, 200)
+            self.assertEqual(len(payload["result"]["tools"]), 29)
+        finally:
+            stall.close()
+
+    def test_bound_status_is_what_server_serves(self):
+        server = self.start()
+        status = self.agent.lan_tls_status()
+        self.assertTrue(status["enabled"])
+        self.assertEqual(status["fingerprint_sha256"],
+                         server.tls_identity["fingerprint_sha256"])
+        # Corrupting the cert on disk afterwards must not change what
+        # network_status/mDNS advertise: the bound server still serves
+        # the captured identity.
+        key = Path(self.tmp.name) / "mcp/lan-tls/key.pem"
+        key.write_text("corrupt")
+        self.assertEqual(self.agent.lan_tls_status(), status)
+        self.assertEqual(
+            self.agent._existing_tls_identity()["fingerprint_sha256"],
+            status["fingerprint_sha256"])
+
+
 if __name__ == "__main__":
     unittest.main()

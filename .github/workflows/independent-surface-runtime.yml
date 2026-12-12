@@ -413,19 +413,19 @@ jobs:
           export MAKEFLAGS="BR2_JLEVEL=$jobs"
           mkdir -p "${BR2_CCACHE_DIR:?}"
           if [ -z "${ORDAX_SURFACE_PERSISTENT_WORK_ROOT:-}" ]; then
-            # Preserve 20 GiB of disk headroom for Buildroot while allowing
-            # compiler cache growth beyond the saturated 5 GiB baseline.
-            # The 8 GiB ceiling remains bounded on GitHub-hosted runners.
-            free_mib="$(df -Pm "$BR2_CCACHE_DIR" | awk 'NR == 2 {print $4}')"
-            used_mib="$(du -sm "$BR2_CCACHE_DIR" | awk '{print $1}')"
-            extra_mib=$(( free_mib - 20480 ))
-            if [ "$extra_mib" -lt 0 ]; then extra_mib=0; fi
-            cache_mib=$(( used_mib + extra_mib ))
-            if [ "$cache_mib" -lt 5120 ]; then cache_mib=5120; fi
-            if [ "$cache_mib" -gt 8192 ]; then cache_mib=8192; fi
-            export CCACHE_MAXSIZE="${cache_mib}M"
+            # This ccache is saved to actions/cache under a per-run key, so
+            # its budget is the repository cache quota (10 GiB total, LRU
+            # eviction), not the runner disk: the old disk-derived budget
+            # grew to 8 GiB and every save evicted the kernel seed, the
+            # download caches and the exact component entries the other
+            # workflows restore. 3 GiB keeps the hottest objects (ccache
+            # evicts LRU) and leaves quota for the sibling caches. The
+            # dev-base-channel surface build shares this cache key and
+            # must use the same budget.
+            export CCACHE_MAXSIZE="3072M"
             CCACHE_DIR="$BR2_CCACHE_DIR" ccache --max-size "$CCACHE_MAXSIZE"
-            echo "Surface ccache budget: ${CCACHE_MAXSIZE}; free disk: ${free_mib} MiB"
+            CCACHE_DIR="$BR2_CCACHE_DIR" ccache --cleanup
+            echo "Surface ccache budget: ${CCACHE_MAXSIZE} (actions/cache quota share)"
           fi
           echo "Surface parallelism: $jobs jobs, $cpus CPUs, ${mem_kib} KiB available RAM"
           echo 'Surface compiler cache before Buildroot:'
@@ -537,7 +537,7 @@ jobs:
           key: ${{ steps.surface-download-cache.outputs.cache-primary-key }}
 
       - name: Save exact Surface compiler cache
-        if: always() && steps.surface-reuse-state.outputs.reused != 'true' && steps.surface-ccache.outputs.cache-hit != 'true' && env.ORDAX_SURFACE_PERSISTENT_WORK_ROOT == ''
+        if: always() && steps.surface-reuse-state.outputs.reused != 'true' && steps.surface-ccache.outputs.cache-hit != 'true' && env.ORDAX_SURFACE_PERSISTENT_WORK_ROOT == '' && !startsWith(steps.surface-ccache.outputs.cache-matched-key, format('ordax-independent-surface-ccache-v2-{0}-{1}-{2}-', runner.os, runner.arch, hashFiles('bootstrap/surface-runtime/configs/ordax_surface_defconfig', 'bootstrap/independent-base/source.json', 'bootstrap/kernel/source.json')))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ordax-independent-surface-ccache

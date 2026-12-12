@@ -455,6 +455,43 @@ class OwnerStateBackupTests(unittest.TestCase):
         self.assertTrue(backup.restore_owner_state(archive, dest)["ok"])
         self.assertEqual((dest / "big.bin").read_bytes(), payload)
 
+    def test_suggested_name_unique_within_same_second_and_prune_keeps_newest(self):
+        from datetime import datetime, timezone
+        moment = datetime(2026, 12, 12, 12, 0, 0, 123456, tzinfo=timezone.utc)
+        self.assertEqual(
+            backup.suggested_backup_name(moment),
+            "ordax-owner-state-20261212-120000-123456.tar.gz",
+        )
+        folder = self.base / "backups"; folder.mkdir()
+        for index in range(7):
+            child = write(folder / f"ordax-owner-state-20261212-12000{index}-000000.tar.gz", b"x")
+            os.utime(child, (1000 + index, 1000 + index))
+        write(folder / "keep-me.txt", b"x")
+        pruned = backup.prune_owner_backups(folder, keep=5)
+        self.assertEqual(len(pruned), 2)
+        self.assertEqual(len(list(folder.glob("ordax-owner-state-*.tar.gz"))), 5)
+        self.assertTrue((folder / "keep-me.txt").exists())
+
+    def test_in_root_symlink_dir_marks_backup_incomplete(self):
+        os.symlink(self.state / "ordax", self.state / "dir-link")
+        _archive, result = self.export()
+        self.assertFalse(result["complete"])
+        self.assertTrue(any(w["path"] == "dir-link" for w in result["warnings"]))
+
+    def test_restore_prunes_older_rollback_dirs_keeping_newest_two(self):
+        archive, _result = self.export()
+        dest = self.base / "dest"
+        write(dest / "preferences.json", b"previous")
+        for index in range(3):
+            stale = dest / f".ordax-backup-rollback-2026010{index}-000000-aaaa"
+            stale.mkdir(parents=True); write(stale / "old.txt", b"old")
+            os.utime(stale, (1000 + index, 1000 + index))
+        result = backup.restore_owner_state(archive, dest)
+        self.assertTrue(result["ok"], result)
+        remaining = sorted(p.name for p in dest.iterdir() if "rollback" in p.name)
+        self.assertEqual(len(remaining), 2)
+        self.assertIn(Path(result["rollbackDir"]).name, remaining)
+
     def test_cli_export_inspect_restore(self):
         archive = self.base / "cli.tar.gz"
         dest = self.base / "cli-restored"

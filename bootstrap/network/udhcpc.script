@@ -1,7 +1,65 @@
 #!/bin/sh
 set -eu
 
-NETBOX=/ordax/bootstrap/network/bin/netbox
+# One DHCP daemon per interface (wired + Wi-Fi can both hold leases), but
+# resolv.conf is global. Each lease therefore owns a resolver fragment
+# under /run/ordax-dhcp-resolvers/<iface>.conf and every hook republishes
+# the merged resolver: wired fragments first (matching the route metric
+# preference), then Wi-Fi, nameservers deduplicated. A deconfig on one
+# interface must never wipe the DNS of another interface that is still
+# carrying the connection, and a bound on the standby interface must not
+# silently replace the preferred interface's DNS.
+#
+# ORDAX_DHCP_ROOT / ORDAX_DHCP_NETBOX (legacy ORDAX_NETBOX) exist only
+# so tests can prove the merge against a scratch root with a fake
+# netbox; production uses the canonical paths. ORDAX_RESOLVCONF_ROOT
+# (the resolvconf adapter's test root) is the fallback root so a
+# delegation test's fragments stay inside its scratch root too.
+ROOT=${ORDAX_DHCP_ROOT:-${ORDAX_RESOLVCONF_ROOT:-}}
+NETBOX=${ORDAX_DHCP_NETBOX:-${ORDAX_NETBOX:-/ordax/bootstrap/network/bin/netbox}}
+RESOLVCONF=${ORDAX_RESOLVCONF_BIN:-/usr/sbin/resolvconf}
+FRAGMENT_DIR=$ROOT/run/ordax-dhcp-resolvers
+SYSFS_NET=${ORDAX_DHCP_SYSFS_NET:-/sys/class/net}
+
+interface=${interface:-}
+case "$interface" in
+    ''|*[!A-Za-z0-9_=+.-]*|.*|*..*) exit 1 ;;
+esac
+[ "${#interface}" -le 15 ] || exit 1
+
+mkdir -p "$FRAGMENT_DIR" "$ROOT/run" "$ROOT/etc"
+fragment=$FRAGMENT_DIR/$interface.conf
+
+# Serialize fragment updates + publish across concurrent daemons. The
+# lock is a mkdir with the owner pid inside; a lock whose owner died is
+# stolen, and after a bounded wait the hook proceeds unlocked rather
+# than losing the lease's DNS entirely.
+lock_dir=$FRAGMENT_DIR/.lock
+lock_held=0
+acquire_lock() {
+    attempts=0
+    while [ "$attempts" -lt 50 ]; do
+        if mkdir "$lock_dir" 2>/dev/null; then
+            printf '%s\n' "$$" >"$lock_dir/pid" 2>/dev/null || true
+            lock_held=1
+            return 0
+        fi
+        owner=""
+        IFS= read -r owner <"$lock_dir/pid" 2>/dev/null || owner=""
+        case "$owner" in
+            ''|*[!0-9]*) ;;
+            *) [ -d "/proc/$owner" ] || rm -rf "$lock_dir" ;;
+        esac
+        attempts=$((attempts + 1))
+        sleep 0.1 2>/dev/null || sleep 1
+    done
+    return 0
+}
+release_lock() {
+    [ "$lock_held" -eq 1 ] && rm -rf "$lock_dir"
+    lock_held=0
+}
+trap release_lock EXIT INT TERM
 
 # Publish the resolver atomically: readers must never observe a truncated
 # or half-written resolv.conf while DHCP rewrites it. The canonical rootfs
@@ -9,10 +67,23 @@ NETBOX=/ordax/bootstrap/network/bin/netbox
 # the real target and rename over it; a regular etc/resolv.conf (other
 # roots) is replaced in place the same way. Content comes from stdin.
 write_resolver() {
-    if [ -L /etc/resolv.conf ]; then
-        resolver_target=/run/resolv.conf
+    # Content on stdin is the merged resolver (all live fragments).
+    # When the OrdaX resolvconf adapter is installed (Owner profile,
+    # where WireGuard tunnels exist) it owns resolver state: the lease
+    # is validated, serialized against tunnel add/delete under one
+    # lock, published directly when no tunnel is up, and stored as the
+    # restore snapshot while a tunnel is up -- a renewal must neither
+    # leak DNS outside the tunnel nor leave a stale pre-tunnel lease
+    # to be restored later. Profiles without the adapter have no
+    # tunnels, so the direct atomic publish below is the whole story.
+    if [ -x "$RESOLVCONF" ]; then
+        "$RESOLVCONF" --dhcp-update
+        return
+    fi
+    if [ -L "$ROOT/etc/resolv.conf" ]; then
+        resolver_target=$ROOT/run/resolv.conf
     else
-        resolver_target=/etc/resolv.conf
+        resolver_target=$ROOT/etc/resolv.conf
     fi
     resolver_tmp=${resolver_target%/*}/.resolv.conf.tmp.$$
     # A stale temp from a killed earlier run must not leak into the result.
@@ -22,24 +93,132 @@ write_resolver() {
     mv -f "$resolver_tmp" "$resolver_target"
 }
 
+valid_domain_token() {
+    case "$1" in
+        ''|*[!A-Za-z0-9._-]*) return 1 ;;
+    esac
+    return 0
+}
+
+valid_ipv4() {
+    case "$1" in
+        ''|*[!0-9.]*) return 1 ;;
+    esac
+    old_ifs=$IFS
+    IFS=.
+    # shellcheck disable=SC2086
+    set -- $1
+    IFS=$old_ifs
+    [ $# -eq 4 ] || return 1
+    for octet in "$@"; do
+        case "$octet" in
+            ''|*[!0-9]*) return 1 ;;
+        esac
+        [ "$octet" -le 255 ] 2>/dev/null || return 1
+    done
+    return 0
+}
+
+valid_nameserver() {
+    # Real IPv4, or IPv6/IPv6%scope text. A hostile DHCP server must
+    # not inject extra resolv.conf directives through a crafted option,
+    # and a dotted value that is not an IPv4 address is not a server.
+    case "$1" in
+        ''|*[!0-9A-Fa-f:.%]*) return 1 ;;
+        *:*)
+            case "$1" in
+                *:::*|*..*) return 1 ;;
+            esac
+            return 0
+            ;;
+        *) valid_ipv4 "$1" ;;
+    esac
+}
+
+interface_kind() {
+    if [ -d "$SYSFS_NET/$interface/wireless" ]; then
+        printf 'wifi'
+    else
+        printf 'wired'
+    fi
+}
+
+# Merge every live fragment into resolv.conf. Wired wins over Wi-Fi (the
+# same preference as the default-route metric); nameservers are
+# deduplicated in preference order and capped, and search/domain come
+# from the most preferred fragment that carries them.
+publish_merged_resolver() {
+    merged_tmp=$FRAGMENT_DIR/.merged.tmp.$$
+    rm -f "$merged_tmp"
+    : >"$merged_tmp"
+    seen_servers=" "
+    server_count=0
+    search_line=""
+    domain_line=""
+    for kind in wired wifi; do
+        for candidate in "$FRAGMENT_DIR"/*.conf; do
+            [ -f "$candidate" ] || continue
+            candidate_kind=""
+            IFS= read -r candidate_kind <"$candidate" || candidate_kind=""
+            [ "$candidate_kind" = "# ordax-dhcp kind=$kind" ] || continue
+            while IFS= read -r line || [ -n "$line" ]; do
+                case "$line" in
+                    'nameserver '*)
+                        server=${line#nameserver }
+                        valid_nameserver "$server" || continue
+                        case "$seen_servers" in
+                            *" $server "*) continue ;;
+                        esac
+                        [ "$server_count" -lt 6 ] || continue
+                        seen_servers="$seen_servers$server "
+                        server_count=$((server_count + 1))
+                        printf 'nameserver %s\n' "$server" >>"$merged_tmp"
+                        ;;
+                    'search '*)
+                        [ -n "$search_line" ] || search_line=$line
+                        ;;
+                    'domain '*)
+                        [ -n "$domain_line" ] || domain_line=$line
+                        ;;
+                esac
+            done <"$candidate"
+        done
+    done
+    [ -z "$domain_line" ] || printf '%s\n' "$domain_line" >>"$merged_tmp"
+    [ -z "$search_line" ] || printf '%s\n' "$search_line" >>"$merged_tmp"
+    write_resolver <"$merged_tmp"
+    rm -f "$merged_tmp"
+}
+
 case "${1:-}" in
     deconfig)
-        # Release every lease-owned state: address, default routes via this
-        # interface and the resolver file written by bound/renew. A stale
-        # default route or nameserver after lease loss would keep traffic
-        # and DNS pointed at a dead gateway. Each step is best-effort: a
-        # missing address or route must not abort the remaining cleanup.
+        # Release this lease's own state: address, default routes via
+        # this interface and this interface's resolver fragment. Other
+        # interfaces' fragments are republished untouched. Each step is
+        # best-effort: a missing address or route must not abort the
+        # remaining cleanup.
         "$NETBOX" ifconfig "$interface" 0.0.0.0 2>/dev/null || true
         while "$NETBOX" route del default dev "$interface" >/dev/null 2>&1; do :; done
-        write_resolver </dev/null 2>/dev/null || true
+        acquire_lock
+        rm -f "$fragment"
+        publish_merged_resolver 2>/dev/null || true
+        release_lock
         ;;
     bound|renew)
+        valid_ipv4 "${ip:-}" || exit 1
         # Drop the previous lease address first: ifconfig replaces only the
         # primary address, so a renew with a different IP could otherwise
         # leave the old address behind on the interface. No address may be
         # present yet (first bound), so a failed clear is benign.
         "$NETBOX" ifconfig "$interface" 0.0.0.0 2>/dev/null || true
-        "$NETBOX" ifconfig "$interface" "$ip" ${subnet:+netmask "$subnet"} ${broadcast:+broadcast "$broadcast"}
+        if [ -n "${subnet:-}" ] && valid_ipv4 "$subnet" &&
+           [ -n "${broadcast:-}" ] && valid_ipv4 "$broadcast"; then
+            "$NETBOX" ifconfig "$interface" "$ip" netmask "$subnet" broadcast "$broadcast"
+        elif [ -n "${subnet:-}" ] && valid_ipv4 "$subnet"; then
+            "$NETBOX" ifconfig "$interface" "$ip" netmask "$subnet"
+        else
+            "$NETBOX" ifconfig "$interface" "$ip"
+        fi
 
         while "$NETBOX" route del default dev "$interface" >/dev/null 2>&1; do :; done
         # $router is preference-ordered: the first gateway is the preferred
@@ -50,21 +229,36 @@ case "${1:-}" in
         # dead-gateway detection here.
         metric=0
         for gateway in ${router:-}; do
+            valid_ipv4 "$gateway" || continue
             "$NETBOX" route add default gw "$gateway" dev "$interface" metric "$metric"
             metric=$((metric + 10))
         done
 
+        acquire_lock
+        fragment_tmp=$fragment.tmp.$$
+        rm -f "$fragment_tmp"
         {
+            printf '# ordax-dhcp kind=%s\n' "$(interface_kind)"
             for server in ${dns:-}; do
+                valid_nameserver "$server" || continue
                 printf 'nameserver %s\n' "$server"
             done
-            if [ -n "${domain:-}" ]; then
+            if [ -n "${domain:-}" ] && valid_domain_token "$domain"; then
                 printf 'domain %s\n' "$domain"
             fi
             if [ -n "${search:-}" ]; then
-                printf 'search %s\n' "$search"
+                search_tokens=""
+                for token in $search; do
+                    valid_domain_token "$token" || continue
+                    search_tokens="$search_tokens $token"
+                done
+                [ -z "$search_tokens" ] || printf 'search%s\n' "$search_tokens"
             fi
-        } | write_resolver
+        } >"$fragment_tmp"
+        chmod 0644 "$fragment_tmp"
+        mv -f "$fragment_tmp" "$fragment"
+        publish_merged_resolver
+        release_lock
         ;;
     *)
         exit 1

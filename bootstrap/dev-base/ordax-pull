@@ -1529,6 +1529,10 @@ if [ "$ROLLBACK_MODE" -eq 1 ]; then
         exit 1
     fi
     write_state "$CURRENT_FILE" "$previous"
+    # Swap, do not erase: the version rolled back FROM becomes the new
+    # previous, so a mistaken rollback can be undone offline by running
+    # ordax-rollback again (toggle) instead of needing network/pull.
+    write_state "$PREVIOUS_FILE" "$registered"
     rm -f "$BOOT_REJECTED_FILE"
     PULL_PHASE=helper-refresh
     refresh_dev_helpers "$previous" || exit 1

@@ -290,3 +290,33 @@ test("destroy detaches listeners and a late completion writes nothing", async ()
   await settle();
   assert.doesNotMatch(output.textContent, /\$ pwd/);
 });
+
+test("interrupt button + cwd prompt + truncated marker; output capped", async () => {
+  const documentObject = createDocument();
+  let release;
+  const cancelled = [];
+  const port = {
+    run: (command, commandId) => new Promise((resolve) => {
+      release = () => resolve({
+        stdout: "x".repeat(300000), stderr: "", exitCode: 130,
+        cwd: "/state/ordax", truncated: true, interrupted: true,
+      });
+      port.commandId = commandId;
+    }),
+    async cancel(commandId) { cancelled.push(commandId); release(); return { interrupted: true }; },
+  };
+  const mounted = mountTerminalControls({ document: documentObject, port });
+  const { status, output } = parts(mounted);
+  const interrupt = find(mounted.element, (el) => el.dataset.terminalInterrupt === "true");
+  assert.equal(interrupt.getAttribute("aria-disabled"), "true", "sem comando, não interrompe");
+  const pending = mounted.run("sleep 10");
+  assert.equal(interrupt.getAttribute("aria-disabled"), "false");
+  interrupt.dispatch("click");
+  assert.equal(await pending, false);
+  assert.deepEqual(cancelled, [port.commandId]);
+  assert.equal(status.textContent, "terminal.interrupted");
+  assert.match(output.textContent, /terminal\.truncated/);
+  assert.ok(output.textContent.length <= 262144 + 64, "saída na tela limitada");
+  assert.equal(mounted.element.dataset.cwd, "/state/ordax");
+  mounted.destroy();
+});

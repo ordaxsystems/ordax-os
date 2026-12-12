@@ -248,7 +248,7 @@ show_boot_timing() {
     else
         /bin/busybox awk -F '\t' '
             BEGIN {
-                split("initramfs_start usb_discovered root_mounted surface_runtime_ready initramfs_handoff dev_init_start rootfs_selected checkout_verified network_hardware_init surface_handoff", order, " ")
+                split("initramfs_start usb_discovered root_mounted surface_runtime_ready initramfs_handoff dev_init_start rootfs_selected swap_provisioned checkout_verified network_hardware_init surface_handoff", order, " ")
                 for (i in order) allowed[order[i]] = 1
                 split("fast-graphical pinned-graphical recovered-graphical recovery-no-checkout recovery-dirty-checkout", modes, " ")
                 for (i in modes) mode_ok[modes[i]] = 1
@@ -288,7 +288,7 @@ show_boot_timing() {
                     print "boot.timing.ended_epoch=" cepoch
                 } else if (seen) print "boot.timing.state=incomplete"
                 else { print "boot.timing.state=invalid"; exit }
-                for (i = 1; i <= 10; i++)
+                for (i = 1; i <= 11; i++)
                     if (order[i] in stage_ms)
                         printf "boot.timing.%s_ms=%d\n", order[i], stage_ms[order[i]]
                 if (seen) printf "boot.timing.elapsed_to_last_stage_ms=%d\n", last_ms

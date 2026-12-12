@@ -5,10 +5,14 @@
 // shell and every eager control, then tears everything down on pagehide.
 //
 // Fixture truth (read from the source, not assumed):
-// - about:blank has no host bridge (hasNativeHostBridge needs http://
-//   127.0.0.1 + the bridge attribute), so windowsDesktopHost is false:
-//   the composition takes the USB path, no 15s desktop deadline, no
-//   "Windows local session unavailable" throw.
+// - The composition requires the canonical loopback Surface origin
+//   (component-slot-origin.mjs: http://127.0.0.1:<port>); about:blank
+//   fails composition before the shell mounts. The proof therefore
+//   navigates to a disposable loopback server first (document.write
+//   preserves that origin). No host-bridge attribute is set, so
+//   windowsDesktopHost is false: the composition takes the USB path,
+//   no 15s desktop deadline, no "Windows local session unavailable"
+//   throw.
 // - Fetch-based Native ports fall back to in-memory state or null when
 //   the loopback endpoints are unreachable; mountPowerControls is a
 //   no-op when powerActions is null, so the power TOGGLE is not asserted
@@ -22,6 +26,11 @@
 //   task (audit lacuna 17).
 // - The first-run store starts uncompleted, so the first-run wizard
 //   mounts on top of the shell; that leg is asserted, not skipped.
+// - The First Run overlay is appended to document.body, outside
+//   #ordax-root, and the space switcher / notification tray mount in
+//   the deferred screens pass after first paint, so the proof polls
+//   for the mounted selectors instead of asserting them the instant
+//   the boot screen leaves "loading".
 // - The composition exposes no handle: the proof polls the boot screen
 //   (data-state leaves "loading" only when start() settles) and triggers
 //   teardown by dispatching the pagehide event the composition listens
@@ -35,38 +44,13 @@
 import {readFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {dirname,isAbsolute,join,normalize,relative,resolve,sep} from 'node:path';
+import {createServer} from 'node:http';
 import {runBrowser, sleep} from '../browser-proof/chromium.mjs';
+import {nativeStylesheetPaths} from '../browser-proof/native-stylesheets.mjs';
 const ROOT_MODULES = ['system/composition/native/main.mjs'];
 const STATIC_IMPORT_RE = /\b(?:import|export)\s+(?:[^;]*?\s+from\s*)?["']([^"']+)["']/g;
 const DYNAMIC_IMPORT_RE = /\bimport\(\s*["']([^"']+)["']\s*\)/g;
 const ASSET_HREF_RE = /\bnew\s+URL\(\s*["']([^"']+)["']\s*,\s*import\.meta\.url\s*\)\.href/g;
-// Same 23 stylesheets, in the same order as
-// system/composition/native/index.html (the shared shell smoke loads 17).
-const CSS_FILES = [
-  'system/surface/ui/tokens.css',
-  'system/surface/ui/color-palettes.css',
-  'system/surface/ui/surface.css',
-  'system/surface/ui/notification-center.css',
-  'system/surface/ui/boot-screen.css',
-  'system/surface/ui/first-run.css',
-  'system/surface/ui/local-session-lock.css',
-  'system/surface/ui/workspace-areas.css',
-  'system/surface/ui/system.css',
-  'system/surface/ui/account.css',
-  'system/surface/ui/space-switcher.css',
-  'system/surface/ui/settings.css',
-  'system/surface/ui/store.css',
-  'system/surface/ui/store-experience.css',
-  'system/surface/ui/identity.css',
-  'system/surface/ui/sidebar-hints.css',
-  'system/surface/ui/sidebar-layout.css',
-  'system/surface/ui/brand/symbol.css',
-  'system/surface/ui/meridian.tokens.css',
-  'system/surface/ui/meridian.css',
-  'system/surface/ui/journeys/styles.css',
-  'system/surface/ui/journeys/settings.css',
-  'system/surface/ui/central.css',
-];
 const COMPONENT_ASSET_FILES = Object.freeze({
   'system/surface/ui/brand/ordax-symbol.png': 'image/png',
 });
@@ -149,7 +133,14 @@ async function loadComponentAssetUrls(bundleDir) {
 // The proof injects CSS into about:blank. Resolve bundled assets locally so
 // masks and fonts exercise the same offline resources as the compositions.
 async function loadStyles(bundleDir) {
-  return (await Promise.all(CSS_FILES.map(async (path) => {
+  // Derived from system/composition/native/index.html (eager + deferred
+  // preload sheets, in order) plus first-run.css, which the composition
+  // loads conditionally and this proof mounts. A hardcoded copy had
+  // drifted from the shipped cascade.
+  const cssFiles = await nativeStylesheetPaths(bundleDir, {
+    extra: [{after: 'system/surface/ui/boot-screen.css', path: 'system/surface/ui/first-run.css'}],
+  });
+  return (await Promise.all(cssFiles.map(async (path) => {
     let css = await readFile(join(bundleDir, path), 'utf8');
     const urls = [...css.matchAll(/url\(\s*["']?([^"'\s)]+)["']?\s*\)/g)];
     for (const match of urls) {
@@ -230,8 +221,13 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
     await import(urls[${JSON.stringify('system/composition/native/main.mjs')}]);
     const bootEl = document.getElementById('ordax-boot-screen');
     const root = document.querySelector('#ordax-root');
+    const mounted = () => bootEl.dataset.state !== 'loading'
+      && root.querySelector('[data-space-switcher-toggle]')
+      && root.querySelector('[data-notification-tray]')
+      && root.querySelector('[data-quick-panel="notifications"]')
+      && document.querySelector('.ordax-first-run');
     const deadline = Date.now() + 30000;
-    while (Date.now() < deadline && bootEl.dataset.state === 'loading') {
+    while (Date.now() < deadline && !mounted()) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     const result = {};
@@ -249,7 +245,7 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
     result.homeStatusMounted = Boolean(root.querySelector('.ordax-home-status'));
     result.homePanelMounted = Boolean(root.querySelector('.ordax-home-panel'));
     result.homeSpaceCardMounted = Boolean(root.querySelector('.ordax-home-current-space'));
-    result.firstRunMounted = Boolean(root.querySelector('.ordax-first-run'));
+    result.firstRunMounted = Boolean(document.querySelector('.ordax-first-run'));
     result.noUncaughtErrors = window.__ordaxCompositionErrors.length === 0;
 
     const required = [
@@ -330,10 +326,21 @@ bundleDirGlobal = resolve('.');
 const modules = await collectModules(bundleDirGlobal);
 const assetUrls = await loadComponentAssetUrls(bundleDirGlobal);
 const styles = await loadStyles(bundleDirGlobal);
+// Disposable loopback origin: the composition refuses any other origin,
+// and every Native endpoint on it 404s, so ports take their documented
+// in-memory/null fallbacks exactly as on an unreachable host.
+const originServer = createServer((_request, response) => {
+  response.writeHead(404, {'content-type': 'text/plain'});
+  response.end('not found');
+});
+await new Promise((resolvePromise) => originServer.listen(0, '127.0.0.1', resolvePromise));
+const loopbackOrigin = `http://127.0.0.1:${originServer.address().port}`;
 try {
   for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
     await runBrowser(async client => {
       await client.send('Emulation.setDeviceMetricsOverride', {...viewport,deviceScaleFactor:1,mobile:false});
+      await client.send('Page.navigate', {url: loopbackOrigin + '/'});
+      await waitForPageReady(client);
       const result = await evaluateProof(client, buildProofExpression(modules, styles, assetUrls), 'Native composition');
       console.log('NATIVE_COMPOSITION_ASSERTIONS=' + result.assertionCount);
     });
@@ -341,3 +348,4 @@ try {
   }
   console.log('NATIVE_COMPOSITION_PROOF=PASS');
 } catch (error) { console.error(error); process.exitCode = 1; }
+finally { originServer.close(); }

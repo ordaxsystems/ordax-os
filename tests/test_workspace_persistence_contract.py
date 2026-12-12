@@ -59,9 +59,9 @@ class WorkspacePersistenceContractTests(unittest.TestCase):
         self.assertIn("validateIdentitySessionSnapshot(sessionSnapshot)", native)
         self.assertNotIn("migrateLegacyWorkspaceRecord", native)
         self.assertNotIn('storage.setItem("ordax.native.workspace.v2"', native)
-        self.assertIn("MAX_WINDOWS = 32", contract)
+        self.assertIn("MAX_WORKSPACE_WINDOWS = 32", contract)
         self.assertIn("MAX_WORKSPACE_AREAS = 8", contract)
-        self.assertIn("MAX_COORDINATE = 1_000_000", contract)
+        self.assertIn("MAX_WORKSPACE_COORDINATE = 1_000_000", contract)
         self.assertIn("MAX_TARGET_LENGTH = 4096", contract)
         self.assertNotIn("fetch(", native)
 

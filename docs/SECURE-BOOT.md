@@ -8,6 +8,21 @@ sem nunca piorar o boot atual. Implementação: `boot/esp/secure_boot.py`
 (planner/installer do layout da ESP), ligado opcionalmente em
 `tools/owner-usb-dev-image/build.py` (`install_loader(secure_boot_inputs=...)`);
 status somente-leitura em `system/surface/runtime/secure_boot_status.py`.
+Produtor dos artefatos assinados: `boot/esp/sign.py` (sbsign do segundo
+estágio e do kernel, UKI via ukify assinado com a MOK, `sbverify` de cada
+PE contra o certificado MOK, certificado DER para enrolamento), com o
+mesmo contrato fail-soft: ferramenta/input ausente ou verificação falha
+degrada para `unsigned-fallback` com motivos nomeados, saídas parciais
+removidas, chave privada nunca impressa/copiada/recibada e recusada se
+legível por grupo/outros. O build da imagem do dono aceita o conjunto via
+`--shim/--mok-manager/--second-stage/--mok-cert/--uki/--signed-kernel/
+--expected-mok-sha256` e registra modo/motivos/`claim_ready` no recibo
+(`secure_boot_proven` continua `false`). Prova de CI dispatch:
+`.github/workflows/secure-boot-signing-proof.yml` — usa os segredos
+`ORDAX_MOK_KEY_B64`/`ORDAX_MOK_CERT_B64` se provisionados, senão gera MOK
+efêmera no runner (destruída ao fim, nunca enviada como artefato) e o
+shim assinado do pacote da distro só para provar a mecânica; isso não é
+a MOK de produção nem substitui o shim-review próprio.
 
 ## Por que shim+MOK (e não as alternativas)
 
@@ -95,11 +110,15 @@ física), e só acontece uma vez por máquina.
 
 ## O que falta (fora deste patch, em ordem)
 
-1. Shim assinado via shim-review/Microsoft UEFI CA (processo externo,
-   com revisão do código de boot) e par de chaves MOK do OrdaX guardado
-   como segredo de CI; `sbsign` de segundo estágio, kernel e UKI no
-   build reproduzível (ukify hoje está desligado no build do
-   systemd-boot: `-Dukify=disabled`).
+1. Shim próprio via shim-review/Microsoft UEFI CA (processo externo,
+   com revisão do código de boot; o shim de distro da prova de CI aceita
+   MOK enrolada, mas revogação/SBAT de produção pedem shim próprio) e par
+   de chaves MOK do OrdaX provisionado como segredo de CI
+   (`ORDAX_MOK_KEY_B64`/`ORDAX_MOK_CERT_B64`). O produtor
+   sbsign/ukify/sbverify já existe (`boot/esp/sign.py`); falta ligar o
+   conjunto assinado no dispatch da imagem do dono quando os segredos e
+   o shim existirem (ukify do build do systemd-boot segue
+   `-Dukify=disabled`: quem gera a UKI é o ukify do runner de CI).
 2. Kernel: só depois de assinar módulos, avaliar
    `CONFIG_MODULE_SIG` + `CONFIG_INTEGRITY_MACHINE_KEYRING` (módulos
    assinados com a MOK verificam contra a machine keyring) e lockdown.

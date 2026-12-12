@@ -1,0 +1,96 @@
+name: Secure Boot Signing Proof
+
+# Dispatch-only proof of the sbsign + ukify producer (boot/esp/sign.py).
+# Default mode generates an ephemeral MOK on the runner and uses the
+# distro shim-signed package (Microsoft-UEFI-CA-signed shim + MokManager)
+# purely to prove the mechanics end to end: sign second stage, kernel
+# and UKI, sbverify each against the MOK, planner closes the chain.
+# The ephemeral key is destroyed with the runner and never uploaded;
+# this proves the pipeline, not a production OrdaX MOK or shim-review
+# submission, and secureBootProven stays false until physical boot.
+# If the ORDAX_MOK_KEY_B64 / ORDAX_MOK_CERT_B64 secrets are provisioned
+# they are used instead (materialized 0600, never printed or uploaded).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secure-boot-signing-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install signing tools and signed shim
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            sbsigntool systemd-ukify systemd-boot-efi shim-signed openssl
+          command -v sbsign sbverify ukify
+          ls /usr/lib/shim/shimx64.efi.signed* /usr/lib/shim/mmx64.efi
+          ls /usr/lib/systemd/boot/efi/systemd-bootx64.efi \
+             /usr/lib/systemd/boot/efi/linuxx64.efi.stub
+      - name: Unit tests
+        run: python3 -m unittest tests.test_secure_boot_signing tests.test_secure_boot_layout -v
+      - name: Provision MOK (secret if present, else ephemeral proof key)
+        env:
+          ORDAX_MOK_KEY_B64: ${{ secrets.ORDAX_MOK_KEY_B64 }}
+          ORDAX_MOK_CERT_B64: ${{ secrets.ORDAX_MOK_CERT_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/sb"
+          if [ -n "${ORDAX_MOK_KEY_B64:-}" ] && [ -n "${ORDAX_MOK_CERT_B64:-}" ]; then
+            printf '%s' "$ORDAX_MOK_KEY_B64" | base64 -d > "$RUNNER_TEMP/sb/mok.key"
+            printf '%s' "$ORDAX_MOK_CERT_B64" | base64 -d > "$RUNNER_TEMP/sb/mok.crt"
+            echo "MOK source: provisioned CI secret"
+          else
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+              -keyout "$RUNNER_TEMP/sb/mok.key" -out "$RUNNER_TEMP/sb/mok.crt" \
+              -subj "/CN=OrdaX MOK ephemeral proof/"
+            echo "MOK source: ephemeral proof key (destroyed with runner)"
+          fi
+          chmod 600 "$RUNNER_TEMP/sb/mok.key"
+      - name: Sign second stage, kernel and UKI; verify chain
+        run: |
+          set -euo pipefail
+          shim=$(ls /usr/lib/shim/shimx64.efi.signed* | head -1)
+          printf 'proof-initrd' > "$RUNNER_TEMP/sb/initrd.gz"
+          sudo cp "/boot/vmlinuz-$(uname -r)" "$RUNNER_TEMP/sb/vmlinuz"
+          sudo chmod 644 "$RUNNER_TEMP/sb/vmlinuz"
+          python3 boot/esp/sign.py \
+            --bootloader /usr/lib/systemd/boot/efi/systemd-bootx64.efi \
+            --kernel "$RUNNER_TEMP/sb/vmlinuz" \
+            --initramfs "$RUNNER_TEMP/sb/initrd.gz" \
+            --shim "$shim" \
+            --mok-manager /usr/lib/shim/mmx64.efi \
+            --mok-key "$RUNNER_TEMP/sb/mok.key" \
+            --mok-cert "$RUNNER_TEMP/sb/mok.crt" \
+            --uki-stub /usr/lib/systemd/boot/efi/linuxx64.efi.stub \
+            --out-dir out/secure-boot | tee "$RUNNER_TEMP/sb/receipt.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          r = json.loads(pathlib.Path(os.environ["RUNNER_TEMP"], "sb/receipt.json").read_text())
+          assert r["mode"] == "shim-mok-uki", r
+          assert r["secureBootClaimReady"] is True
+          assert r["secureBootProven"] is False
+          print("secure boot signing proof: chain closed, physical proof still required")
+          PY
+      - name: Destroy key material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/sb/mok.key"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ordax-secure-boot-signing-${{ github.sha }}
+          path: out/secure-boot/
+          if-no-files-found: error
+          retention-days: 7

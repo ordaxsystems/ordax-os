@@ -13,19 +13,28 @@ export async function createNativeSyncStateStore(windowRef = globalThis.window) 
 
   let memory = null;
   let durable = false;
-  try {
+  // An unreadable durable record is not an empty one: until a read has
+  // succeeded this session must never POST over state it has not seen.
+  let readConfirmed = false;
+  const readDurable = async () => {
     const response = await windowRef.fetch(SYNC_STATE_ENDPOINT, {
       method: "GET",
       cache: "no-store",
       credentials: "same-origin",
     });
-    if (response.ok) {
-      const payload = await response.json();
-      memory = validateSyncStatePayload(payload?.payload ?? null);
-      durable = true;
+    if (!response.ok) {
+      throw new Error(`Native sync state persistence unavailable: ${response.status}`);
     }
+    const body = await response.json();
+    return validateSyncStatePayload(body?.payload ?? null);
+  };
+  try {
+    memory = await readDurable();
+    readConfirmed = true;
+    durable = true;
   } catch {
-    // Sync continuity is optional for boot. Session memory remains usable.
+    // Continuity is optional for boot. Session memory remains usable,
+    // but the unseen durable record stays untouched until a read lands.
   }
 
   let desiredRevision = 0;
@@ -34,6 +43,19 @@ export async function createNativeSyncStateStore(windowRef = globalThis.window) 
   let lastPersistError = null;
 
   const persist = async (payload) => {
+    if (!readConfirmed) {
+      const unseen = await readDurable();
+      if (unseen !== null && unseen !== payload) {
+        throw new Error(
+          "Native sync state was unreadable at boot; refusing to overwrite unseen durable state",
+        );
+      }
+      readConfirmed = true;
+      if (unseen === payload) {
+        durable = true;
+        return true;
+      }
+    }
     const response = await windowRef.fetch(SYNC_STATE_ENDPOINT, {
       method: "POST",
       cache: "no-store",
@@ -42,6 +64,7 @@ export async function createNativeSyncStateStore(windowRef = globalThis.window) 
       body: JSON.stringify({ payload }),
     });
     if (!response.ok) {
+      durable = false;
       throw new Error(`Native sync state persistence failed: ${response.status}`);
     }
     durable = true;

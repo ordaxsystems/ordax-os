@@ -29,7 +29,8 @@ class NativePreferencePersistenceViewTests(unittest.TestCase):
         self.assertIn('import { markSurfaceFeedback } from "./surface-feedback.mjs";', controls)
         self.assertIn("view.append(markSurfaceFeedback(status));", controls)
         # Default tone ("information", used by the settings call above) is
-        # the polite status live region; only "attention" escalates.
+        # the polite status live region; only "attention" escalates to an
+        # assertive alert.
         self.assertIn('export function markSurfaceFeedback(element, tone = "information")', feedback)
         self.assertIn('element.setAttribute("role", tone === "attention" ? "alert" : "status");', feedback)
         self.assertIn('element.setAttribute("aria-live", tone === "attention" ? "assertive" : "polite");', feedback)

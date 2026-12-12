@@ -90,7 +90,7 @@ test("a successful write can promote a boot-time session fallback back to device
         first = false;
         throw new Error("loopback unavailable during boot");
       }
-      return response(503);
+      return response(200, { payload: null });
     }
     return response(204);
   }));
@@ -99,4 +99,37 @@ test("a successful write can promote a boot-time session fallback back to device
   store.save("recovered-state");
   await store.flush();
   assert.equal(store.scope, "device");
+});
+
+test("Native sync state never overwrites durable state it could not read at boot", async () => {
+  let gets = 0;
+  let posts = 0;
+  const store = await createNativeSyncStateStore(windowWithFetch(async (_url, options) => {
+    if (options.method === "GET") {
+      gets += 1;
+      if (gets === 1) throw new Error("loopback unavailable during boot");
+      return response(200, { payload: "durable-state" });
+    }
+    posts += 1;
+    return response(204);
+  }));
+
+  assert.equal(store.scope, "session");
+  store.save("session-state");
+  await assert.rejects(store.flush(), /refusing to overwrite unseen durable state/);
+  assert.equal(posts, 0);
+  assert.equal(store.scope, "session");
+  assert.equal(store.load(), "session-state");
+});
+
+test("Native sync state scope degrades when persistence starts failing", async () => {
+  const store = await createNativeSyncStateStore(windowWithFetch(async (_url, options) => {
+    if (options.method === "GET") return response(200, { payload: null });
+    return response(503);
+  }));
+
+  assert.equal(store.scope, "device");
+  store.save("state-a");
+  await assert.rejects(store.flush(), /persistence failed: 503/);
+  assert.equal(store.scope, "session");
 });

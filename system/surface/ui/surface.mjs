@@ -33,7 +33,7 @@ import {
   syncDesktopThemeToggle,
 } from "./desktop-shell.mjs";
 import { createSurfaceLocalization } from "../../services/i18n/surface.mjs";
-import { moveDesktopShortcutFocus, moveDockFocus, orderDockWindows, scrollDockFromWheel } from "../../services/surface/dock-navigation.mjs";
+import { moveDesktopShortcutFocus, moveDockFocus, orderDockWindows, scrollDockFromWheel, selectDockWindowForApp } from "../../services/surface/dock-navigation.mjs";
 import { bestSearchMatchIndex } from "../../services/surface/search-ranking.mjs";
 import { foldSearchText, matchesSearchQuery } from "../../services/surface/search-match.mjs";
 import { focusMenuEdge, moveMenuFocus } from "../../services/surface/menu-navigation.mjs";
@@ -937,14 +937,11 @@ export function mountSurface(
     const retained = new Set();
     const pinnedButtons = Array.from(root.querySelectorAll("[data-dock-pinned-app]"));
     const pinnedAppIds = new Set(pinnedButtons.map((button) => button.dataset.dockPinnedApp));
-    // A pinned app selects its first active-area window. Index once rather
-    // than scanning every window for every pinned control on focus events.
-    const firstWindowByAppId = new Map();
-    for (const windowState of area.windows) {
-      if (!firstWindowByAppId.has(windowState.appId)) {
-        firstWindowByAppId.set(windowState.appId, windowState);
-      }
-    }
+    // A pinned app selects its active window, else its earliest placed
+    // one — never whichever window z-order happens to list first.
+    const focusedDockButton = nativeDock?.contains(root.ownerDocument.activeElement)
+      ? root.ownerDocument.activeElement.closest("button")
+      : null;
     const existingRunningButtons = new Map();
     for (const child of runningApps.children) {
       if (child.dataset?.openWindow && !existingRunningButtons.has(child.dataset.openWindow)) {
@@ -954,7 +951,7 @@ export function mountSurface(
     for (const button of pinnedButtons) {
       const appId = button.dataset.dockPinnedApp;
       const app = catalog.get(appId);
-      const windowState = firstWindowByAppId.get(appId) ?? null;
+      const windowState = selectDockWindowForApp(area.windows, appId, area.activeWindowId);
       if (!app) {
         syncHidden(button, true);
         continue;
@@ -1038,6 +1035,14 @@ export function mountSurface(
     }
     renderHomeWindows(area);
     updateDockOverflow();
+    // Closing/minimizing from the dock can remove or hide the focused dock
+    // button; rescue focus to the launcher instead of dropping it to body.
+    if (focusedDockButton
+      && (!focusedDockButton.isConnected || focusedDockButton.hidden)
+      && (!root.ownerDocument.activeElement
+        || root.ownerDocument.activeElement === root.ownerDocument.body)) {
+      root.querySelector("[data-launcher-toggle]")?.focus({ preventScroll: true });
+    }
   };
 
   const renderHomeAssistant = () => {

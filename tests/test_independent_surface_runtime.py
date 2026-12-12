@@ -775,6 +775,13 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
         self.assertTrue(result["apk_runtime_absent"])
         self.assertEqual(result["required_runtime_paths"], sorted(required))
         self.assertEqual(result["compatibility_links"], self.builder.SURFACE_COMPAT_LINKS)
+        # Size inventory must account for every regular-file byte once.
+        self.assertGreater(result["rootfs_file_bytes"], 0)
+        self.assertEqual(sum(result["top_level_bytes"].values()),
+                         result["rootfs_file_bytes"])
+        sizes = [entry["bytes"] for entry in result["largest_files"]]
+        self.assertEqual(sizes, sorted(sizes, reverse=True))
+        self.assertLessEqual(len(sizes), 25)
 
         bad = self.make_tar(self.buildroot_like_paths(extra={"sbin/apk", "lib/apk/db/installed"}))
         self.builder.ensure_surface_runtime_path_compatibility(bad)
@@ -829,6 +836,15 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
             "usr/lib/dri/i915_dri.so",
             "usr/lib/dri/crocus_dri.so",
             "usr/lib/dri/iris_dri.so",
+            # AMD/NVIDIA/virtio Gallium + EGL/GLES/GBM were selected but
+            # not required paths: they could vanish from the EROFS while
+            # the Intel/software proof stayed green.
+            "usr/lib/dri/radeonsi_dri.so",
+            "usr/lib/dri/nouveau_dri.so",
+            "usr/lib/dri/virgl_dri.so",
+            "usr/lib/libEGL.so.1",
+            "usr/lib/libGLESv2.so.2",
+            "usr/lib/libgbm.so.1",
         )
         required = set(self.source["required_runtime_paths"])
         for driver in drivers:
@@ -1002,6 +1018,7 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
                     "name": artifact["name"],
                     "filesystem": "erofs",
                     "compression": artifact["compression"],
+                    "max_pcluster_bytes": artifact["max_pcluster_bytes"],
                     "label": artifact["label"],
                     "uuid": expected_uuid,
                     "sha256": builder.sha256_file(image),

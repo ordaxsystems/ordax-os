@@ -111,6 +111,61 @@ class HardwareSupportMatrixTests(unittest.TestCase):
         self.assertFalse(internal["mvp_resize_or_partition_internal_disk"])
         self.assertTrue(internal["kernel_storage_drivers_may_exist_without_product_install_support"])
 
+    def test_every_module_driver_is_packaged_or_named_exception(self):
+        # A =m driver whose module is never selected into the base archive
+        # is dead hardware support (usblp/hid_sony shipped that way): every
+        # module symbol in the fragment must be claimed by a matrix
+        # capability, or named here as dependency-core/legacy policy.
+        import re
+
+        claimed = set()
+        for capability in (
+            self.matrix["required_mvp_capabilities"]
+            + self.matrix["optional_observed_capabilities"]
+        ):
+            claimed.update(capability.get("kernel_requirements", []))
+        wifi_modules = {
+            "CONFIG_IWLWIFI=m", "CONFIG_IWLMVM=m", "CONFIG_RTL8XXXU=m",
+            "CONFIG_MT76x2U=m", "CONFIG_ATH9K_HTC=m", "CONFIG_MT76x0U=m",
+            "CONFIG_MT76x0E=m", "CONFIG_MT7921E=m", "CONFIG_MT7921U=m",
+            "CONFIG_RTW88_8822BU=m", "CONFIG_RTW88_8821CU=m",
+            "CONFIG_RTW88_8723DU=m", "CONFIG_RTW88_8822CE=m",
+            "CONFIG_RTW88_8821CE=m", "CONFIG_ATH10K_PCI=m",
+            "CONFIG_BRCMFMAC=m", "CONFIG_RTW89_8851BE=m",
+            "CONFIG_RTW89_8852AE=m", "CONFIG_RTW89_8852BE=m",
+            "CONFIG_RTW89_8852CE=m",
+        }
+        exceptions = {
+            # Dependency cores/codecs pulled in by the module closure of a
+            # packaged entrypoint, never coldplugged directly.
+            "CONFIG_RTW88=m", "CONFIG_RTW89=m", "CONFIG_ATH10K=m",
+            "CONFIG_SND_HDA_CODEC_REALTEK=m", "CONFIG_SND_HDA_CODEC_HDMI=m",
+            "CONFIG_SND_HDA_GENERIC=m", "CONFIG_VIDEO_DEV=m",
+            "CONFIG_LEDS_CLASS_MULTICOLOR=m",
+            # Legacy internal-disk ATA/PATA: internal install is not
+            # claimed (internal_storage_policy); AHCI/PIIX stay built-in.
+            "CONFIG_ATA_GENERIC=m", "CONFIG_PATA_LEGACY=m",
+            "CONFIG_PATA_OLDPIIX=m", "CONFIG_PATA_SCH=m",
+            "CONFIG_PATA_ACPI=m",
+        }
+        fragment_modules = {
+            f"CONFIG_{symbol}=m"
+            for symbol in re.findall(r"^CONFIG_([A-Za-z0-9_x]+)=m", self.kernel, re.M)
+        }
+        unaccounted = fragment_modules - claimed - wifi_modules - exceptions
+        self.assertEqual(
+            unaccounted, set(),
+            "module drivers neither packaged via the matrix nor named "
+            f"exceptions: {sorted(unaccounted)}",
+        )
+        packaged = set(self.base["kernel_modules"]["required_basenames"])
+        for capability in self.matrix["optional_observed_capabilities"]:
+            for module in capability.get("module_basenames", []):
+                self.assertIn(
+                    module, packaged,
+                    f"{capability['id']} module {module} not in stable base",
+                )
+
     def test_source_matrix_pass_does_not_close_stable_physical_proof(self):
         gates = self.matrix["gate_semantics"]
         self.assertEqual(gates["SUPPORTED_HARDWARE_MATRIX"], "PASS_SOURCE")

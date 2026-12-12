@@ -212,6 +212,33 @@ def _check_pin(path, account, pin) -> bool:
     return False
 
 
+def _check_pin_any(path, accounts, pin) -> bool:
+    """Match ``pin`` against any of ``accounts`` counting failures once.
+
+    Checking accounts sequentially with :func:`_check_pin` records a
+    failure against every account checked before the matching one, so
+    removing a member with the principal's PIN (the documented path)
+    rate-limited the member.  Here a match clears only its own key and
+    a miss counts against each distinct account exactly once.
+    """
+    keys = []
+    for account in accounts:
+        if account is None:
+            continue
+        key = (str(path), account.get("id"))
+        if key not in keys:
+            keys.append(key)
+    for key in keys:
+        _pin_gate(key)
+    for account in accounts:
+        if account is not None and _pin_matches(account, pin):
+            _pin_ok((str(path), account.get("id")))
+            return True
+    for key in keys:
+        _pin_failed(key)
+    return False
+
+
 # --------------------------------------------------------------------------
 # State load / store (0600, atomic, locked)
 # --------------------------------------------------------------------------
@@ -506,9 +533,7 @@ def remove_account(state_path, account_id, pin) -> dict:
         if account["role"] == _ROLE_PRINCIPAL:
             raise OwnerLocalAccountError("principal_protected", 403)
         principal = _principal(state)
-        if not _check_pin(path, account, pin) and not (
-            principal is not None and _check_pin(path, principal, pin)
-        ):
+        if not _check_pin_any(path, [account, principal], pin):
             raise OwnerLocalAccountError("invalid_pin", 401)
         removed = _public(account, state["activeAccountId"])
         state["accounts"] = [

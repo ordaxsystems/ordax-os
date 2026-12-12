@@ -8,6 +8,16 @@ const BATTERY_STATES = new Set([
   "unknown",
 ]);
 
+function validateMinutesRemaining(value) {
+  if (value === null || value === undefined) return null;
+  if (!Number.isInteger(value) || value < 0 || value > 7 * 24 * 60) {
+    throw new TypeError(
+      "Power status battery minutesRemaining must be null or an integer up to one week",
+    );
+  }
+  return value;
+}
+
 function validateBattery(value) {
   if (value === null) return null;
   if (!value || typeof value !== "object") {
@@ -22,6 +32,32 @@ function validateBattery(value) {
   return Object.freeze({
     percent: value.percent,
     state: value.state,
+    minutesRemaining: validateMinutesRemaining(value.minutesRemaining),
+  });
+}
+
+function validateThermal(value) {
+  if (value === null || value === undefined) return null;
+  if (!value || typeof value !== "object") {
+    throw new TypeError("Power status thermal must be null or an object");
+  }
+  if (
+    typeof value.celsius !== "number" ||
+    !Number.isFinite(value.celsius) ||
+    value.celsius < -40 ||
+    value.celsius > 150
+  ) {
+    throw new TypeError("Power status thermal celsius is out of range");
+  }
+  if (
+    typeof value.source !== "string" ||
+    !/^[a-z0-9][a-z0-9_.-]{0,31}$/.test(value.source)
+  ) {
+    throw new TypeError("Power status thermal source is invalid");
+  }
+  return Object.freeze({
+    celsius: value.celsius,
+    source: value.source,
   });
 }
 
@@ -36,6 +72,7 @@ export function validatePowerStatusSnapshot(value) {
   return Object.freeze({
     battery: validateBattery(value.battery ?? null),
     externalPower,
+    thermal: validateThermal(value.thermal),
   });
 }
 

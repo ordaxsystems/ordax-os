@@ -106,6 +106,36 @@ class OwnerDevtoolsTest(unittest.TestCase):
                 content="x" * (devtools.MAX_EDITOR_BYTES + 1),
             )
 
+    def test_editor_revision_guard_binary_late_and_create_mode(self):
+        target = self.checkout / "a.txt"
+        created = self.call("editor.create", path=str(target), content="v1\n")
+        self.assertEqual(target.stat().st_mode & 0o777, 0o644)
+        read = self.call("editor.read", path=str(target))
+        self.assertEqual(read["revision"], created["revision"])
+        # Mudança externa depois de abrir: salvar com a revisão antiga
+        # recusa e não destrói a mudança.
+        target.write_text("externo\n")
+        with self.assertRaises(devtools.OwnerDevtoolsError) as ctx:
+            self.call("editor.write", path=str(target), content="meu\n",
+                      expectedRevision=read["revision"])
+        self.assertEqual(ctx.exception.reason, "editor-file-changed")
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(target.read_text(), "externo\n")
+        # Revisão atual salva e devolve a nova.
+        fresh = self.call("editor.read", path=str(target))
+        saved = self.call("editor.write", path=str(target), content="meu\n",
+                          expectedRevision=fresh["revision"])
+        self.assertNotEqual(saved["revision"], fresh["revision"])
+        # NUL depois dos primeiros 8 KiB continua binário.
+        late = self.checkout / "late.dat"
+        late.write_bytes(b"a" * 9000 + b"\0bin")
+        self.assertTrue(self.call("editor.read", path=str(late))["binary"])
+        # Tree nomeia symlink como symlink.
+        (self.checkout / "link.txt").symlink_to(target)
+        tree = self.call("editor.tree", path=str(self.checkout))
+        kinds = {e["name"]: e["type"] for e in tree["entries"]}
+        self.assertEqual(kinds["link.txt"], "symlink")
+
     # -- git (real repo) ------------------------------------------------
 
     @unittest.skipUnless(HAS_GIT, "git não disponível")
@@ -317,6 +347,103 @@ class OwnerDevtoolsTest(unittest.TestCase):
         status = self.call("ssh.status")
         self.assertEqual(status["server"]["passwordAuth"], "off")
         self.assertEqual(status["keys"][0]["name"], "id_owner")
+
+    @unittest.skipUnless(HAS_GIT, "git não disponível")
+    def test_git_status_spaces_rename_untracked_diff_and_subdir(self):
+        repo = self.checkout / "repo"
+        repo.mkdir()
+        env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1"}
+        for args in (["init", "-q", "-b", "main", str(repo)],
+                     ["-C", str(repo), "config", "user.email", "dono@ordax"],
+                     ["-C", str(repo), "config", "user.name", "Dono"]):
+            subprocess.run(["git", *args], check=True, env=env)
+        (repo / "old name.txt").write_text("um\n")
+        subprocess.run(["git", "-C", str(repo), "add", "."], check=True, env=env)
+        subprocess.run(["git", "-C", str(repo), "commit", "-qm", "x"],
+                       check=True, env=env)
+        subprocess.run(["git", "-C", str(repo), "mv", "old name.txt", "new name.txt"],
+                       check=True, env=env)
+        (repo / "sp ace.txt").write_text("novo\n")
+        sub = repo / "sub"
+        sub.mkdir()
+        status = self.call("git.status", repo=str(sub))
+        by_path = {e["path"]: e for e in status["entries"]}
+        self.assertEqual(by_path["new name.txt"]["origPath"], "old name.txt")
+        self.assertIn("sp ace.txt", by_path)
+        diff = self.call("git.diff", repo=str(repo), paths=["sp ace.txt"])
+        self.assertIn("+novo", diff["diff"])
+        self.assertTrue(self.call(
+            "git.stage", repo=str(repo), paths=["sp ace.txt"])["ok"])
+        with self.assertRaises(devtools.OwnerDevtoolsError):
+            self.call("git.push", repo=str(repo), branch="+main")
+        with self.assertRaises(devtools.OwnerDevtoolsError):
+            self.call("git.clone", url="/etc", dest=str(self.state / "c1"))
+        with self.assertRaises(devtools.OwnerDevtoolsError):
+            self.call("git.clone", url="file:///etc", dest=str(self.state / "c2"))
+
+    def test_stale_pidfiles_never_report_or_kill_unrelated_process(self):
+        bindir = self.checkout / "bin"
+        bindir.mkdir()
+        qemu = bindir / "qemu-system-x86_64"
+        qemu.write_text("#!/bin/sh\nexit 0\n")
+        qemu.chmod(0o755)
+        tools = devtools.OwnerDevtools(
+            checkout_roots=(self.checkout,), state_roots=(self.state,),
+            environ={"PATH": str(bindir)},
+            local_install_root=str(self.state / "no-slots"))
+        vm_root = self.state / "ordax" / "vms"
+        vm_root.mkdir(parents=True)
+        (vm_root / "vm1.qcow2").write_bytes(b"x")
+        (vm_root / "vm1.pid").write_text(str(os.getpid()))
+        listed = tools.dispatch("vm.list", {})
+        self.assertFalse(listed["vms"][0]["running"])
+        stopped = tools.dispatch("vm.stop", {"name": "vm1"})
+        self.assertEqual(stopped["reason"], "vm-not-running")
+        ssh_dir = self.state / "ordax" / "home" / ".ssh"
+        ssh_dir.mkdir(parents=True)
+        (ssh_dir / "server.pid").write_text(str(os.getpid()))
+        (ssh_dir / "hostkey.pub").write_text("ssh-ed25519 AAAA host\n")
+        status = tools.dispatch("ssh.status", {})
+        self.assertFalse(status["server"]["running"])
+        self.assertEqual(status["keys"], [])
+        stopped = tools.dispatch("ssh.server.stop", {})
+        self.assertEqual(stopped["reason"], "ssh-server-not-running")
+        os.kill(os.getpid(), 0)  # still alive: never signalled
+        arch = tools.dispatch("vm.start", {"name": "vm1", "arch": "aarch64"})
+        self.assertEqual(arch["reason"], "vm-arch-unavailable")
+
+    def test_containers_daemon_probe_and_run_validation(self):
+        bindir = self.checkout / "bin"
+        bindir.mkdir()
+        podman = bindir / "podman"
+        podman.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = \"--version\" ]; then echo 'podman 5.0'; exit 0; fi\n"
+            "echo 'cannot connect' >&2; exit 1\n")
+        podman.chmod(0o755)
+        tools = devtools.OwnerDevtools(
+            checkout_roots=(self.checkout,), state_roots=(self.state,),
+            environ={"PATH": str(bindir)},
+            local_install_root=str(self.state / "no-slots"))
+        status = tools.dispatch("containers.status", {})
+        self.assertTrue(status["available"])
+        self.assertFalse(status["daemonOk"])
+        self.assertFalse(status["ok"])
+        self.assertEqual(status["reason"], "containers-daemon-unavailable")
+        for payload in ({"image": "alpine", "ports": "8080:80"},
+                        {"image": "alpine", "env": {"A": 1}},
+                        {"image": "alpine", "volumes": ["/etc:/x"]},
+                        {"image": "alpine", "volumes": [f"{self.checkout}:/x:exec"]}):
+            with self.assertRaises(devtools.OwnerDevtoolsError):
+                tools.dispatch("containers.run", payload)
+
+    def test_ssh_reserved_names_and_invalid_authorized_blob(self):
+        for name in ("hostkey", "authorized_keys", "id.pub"):
+            with self.assertRaises(devtools.OwnerDevtoolsError):
+                self.call("ssh.keygen", name=name)
+        with self.assertRaises(devtools.OwnerDevtoolsError):
+            self.call("ssh.authorized-keys.add",
+                      publicKey="ssh-ed25519 AAAABogusBlob dono")
 
     def test_unknown_action_and_bad_payload(self):
         with self.assertRaises(devtools.OwnerDevtoolsError):

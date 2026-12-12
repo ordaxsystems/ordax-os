@@ -18,15 +18,17 @@ Status honesto em `POST /__ordax/native/voice {"action":"status"}` diz o que
 falta pelo nome. `speak` e `transcribe` no mesmo endpoint; áudio só dentro
 do state.
 
-**Dois caminhos de LLM, não confundir:** (1) o backend local-ai do produto —
-`llama-server` loopback **17865** atrás da bridge same-origin
-`/__ordax/native/local-ai/*` (`native_local_ai_bridge.py`, chave efêmera em
-`/run/ordax/local-ai-auth/key`); (2) a conversa por voz da Aura
-(`POST /__ordax/native/voice-conversation`, `voice_conversation.py`), que
-fala com um llama.cpp OpenAI-compatível em `ORDAX_LLAMA_URL` (padrão
-`http://127.0.0.1:8080`). São endpoints distintos por desenho: apontar
-`ORDAX_LLAMA_URL` para a bridge/17865 é configuração do dono, não padrão.
-Conversa completa: transcribe → LLM (caminho 2) → speak.
+**Um caminho de LLM:** a conversa por voz da Aura
+(`POST /__ordax/native/voice-conversation`, `voice_conversation.py`) fala
+com o mesmo `llama-server` local-ai em loopback **17865**
+(`ORDAX_LLAMA_URL` sobrescreve), enviando a chave efêmera de
+`/run/ordax/local-ai-auth/key` como Bearer quando presente. Whisper e
+Piper também resolvem por padrão em `state/ordax/voice/` — o mesmo lugar
+que o status reporta; `ORDAX_WHISPER_*`/`ORDAX_PIPER_*` sobrescrevem.
+(Antes o padrão era `127.0.0.1:8080` sem chave e modelos só por env que
+nada semeava: a conversa nunca funcionava no stick.) Piper exige a voz
+`*.onnx` **e** o `*.onnx.json` ao lado para reportar pronto.
+Conversa completa: transcribe → LLM → speak.
 
 ## Rotinas do dono
 
@@ -34,4 +36,8 @@ Conversa completa: transcribe → LLM (caminho 2) → speak.
 JSON simples em `state/ordax/routines.json` (0600):
 `{id, time:"HH:MM", days:[0-6], action:{type:"speak|command|backup|update-check", text?, command?}}`.
 Roda no máximo 1×/dia por rotina, resultado gravado, falha de uma não
-derruba as outras. Sem grant, sem conta, sem aprovação.
+derruba as outras. Sem grant, sem conta, sem aprovação. O supervisor
+chama `owner_routines.py run-due` pelo chroot ~1×/min (mesmo poll das
+rotinas de intervalo), com janela de recuperação de 120 min após o
+horário — suspensão ou poll esticado não perde mais a rotina do dia.
+Arquivo corrompido nunca é sobrescrito por upsert/delete.

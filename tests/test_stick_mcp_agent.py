@@ -48,6 +48,16 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertEqual(out["result"]["output"].strip(), "oi")
         self.assertFalse(self.agent.execute({"tool": "nope"})["ok"])
 
+    def test_system_info_reports_github_token_presence_only(self):
+        info = self.agent.execute({"tool": "system_info"})["result"]
+        self.assertIs(info["github_token_provisioned"], False)
+        token_dir = Path(self.tmp.name) / "mcp"
+        token_dir.mkdir(parents=True, exist_ok=True)
+        (token_dir / "github-token").write_text("t" * 40 + "\n")
+        info = self.agent.execute({"tool": "system_info"})["result"]
+        self.assertIs(info["github_token_provisioned"], True)
+        self.assertNotIn("t" * 40, json.dumps(info))
+
     def test_builder_seeds_key_0600_or_nothing(self):
         builder = load("owner_usb_builder", ROOT / "tools/owner-usb-dev-image/build.py")
         mount = Path(self.tmp.name) / "mnt"
@@ -72,6 +82,8 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertIn('MCP_AGENT_SOURCE=$SYSTEM_ROOT/services/mcp-agent/agent.py', text)
         workflow = (ROOT / ".github/workflows/dev-base-channel.yml").read_text()
         self.assertIn("ORDAX_STICK_MCP_KEY: ${{ secrets.ORDAX_STICK_MCP_KEY }}", workflow)
+        self.assertIn("ORDAX_STICK_GITHUB_TOKEN: ${{ secrets.ORDAX_STICK_GITHUB_TOKEN }}", workflow)
+        self.assertIn("Report seeded-credential provisioning", workflow)
 
     def test_background_process_lifecycle(self):
         started = self.agent.execute({"tool": "process_start", "arguments": {
@@ -328,7 +340,11 @@ class StickMcpAgentTests(unittest.TestCase):
             out = self.agent.execute(
                 {"tool": "type_text", "arguments": args})
             self.assertFalse(out["ok"], out)
-            self.assertIn("text is required", out["error"], out)
+            # Schema validator names type/required; the handler names
+            # the empty string. Either way: named, never typed.
+            self.assertIn("text", out["error"], out)
+            self.assertTrue("must be string" in out["error"]
+                            or "is required" in out["error"], out)
         # Nothing reached wtype/wlrctl: no empty call, no coerced
         # "None"/"123" typed into the focused client.
         self.assertEqual(calls, [])
@@ -741,6 +757,120 @@ class StickMcpAgentTests(unittest.TestCase):
         finally:
             first.shutdown()
             first.server_close()
+
+
+    def test_schema_is_enforced_before_dispatch(self):
+        # The advertised schema is the contract: a missing required
+        # content used to truncate the file and report ok.
+        target = Path(self.tmp.name) / "keep.txt"
+        target.write_text("keep me", encoding="utf-8")
+        out = self.agent.execute({"tool": "write_text_file", "arguments": {
+            "path": str(target)}})
+        self.assertFalse(out["ok"])
+        self.assertIn("content is required", out["error"])
+        self.assertEqual(target.read_text(encoding="utf-8"), "keep me")
+        cases = [
+            ({"tool": "write_text_file", "arguments": {
+                "path": str(target), "content": "x", "append": "false"}},
+             "append must be boolean"),
+            ({"tool": "terminal_exec", "arguments": {"command": 123}},
+             "command must be string"),
+            ({"tool": "terminal_exec", "arguments": {
+                "command": "true", "timeout_second": 5}},
+             "unknown argument"),
+            ({"tool": "terminal_exec", "arguments": {
+                "command": "true", "timeout_seconds": True}},
+             "timeout_seconds must be number"),
+            ({"tool": "logs", "arguments": {"name": "bogus"}},
+             "name must be one of"),
+            ({"tool": "system_info", "arguments": "bogus"},
+             "expected an object"),
+        ]
+        for task, fragment in cases:
+            out = self.agent.execute(task)
+            self.assertFalse(out["ok"], task)
+            self.assertIn(fragment, out["error"], task)
+        # Well-formed calls still run, including the newly advertised
+        # log names.
+        out = self.agent.execute({"tool": "logs",
+                                  "arguments": {"name": "http"}})
+        self.assertTrue(out["ok"], out)
+
+    def test_rpc_wire_parity_with_relay(self):
+        status, payload = self.agent.handle_mcp_rpc({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "1999-01-01"}})
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["result"]["protocolVersion"],
+                         "2025-03-26")
+        for method in ("notifications/initialized",
+                       "notifications/cancelled"):
+            status, payload = self.agent.handle_mcp_rpc({
+                "jsonrpc": "2.0", "method": method, "params": {}})
+            self.assertEqual((status, payload), (202, None), method)
+        status, payload = self.agent.handle_mcp_rpc({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        self.assertEqual(len(payload["result"]["tools"]), 29)
+
+
+    def test_poll_once_retries_result_and_piggybacks_pending(self):
+        agent = self.agent
+        posts = []
+        state = {"result_attempts": 0}
+
+        def fake_post(path, key, payload, timeout):
+            posts.append((path, payload))
+            if path == "/agent/poll":
+                if payload.get("result"):
+                    return 200, {"task": None, "result_ack": True}
+                return 200, {"task": {"id": "t1", "tool": "system_info",
+                                      "arguments": {}}}
+            state["result_attempts"] += 1
+            if state["result_attempts"] < 3:
+                raise OSError("relay unreachable")
+            return 200, {"ok": True}
+
+        with unittest.mock.patch.object(agent, "_post", fake_post), \
+                unittest.mock.patch.object(agent.time, "sleep",
+                                           lambda _s: None):
+            self.assertTrue(agent.poll_once("k" * 40))
+        self.assertEqual(state["result_attempts"], 3,
+                         "result POST retried, tool executed once")
+        self.assertIsNone(agent._PENDING_RESULT)
+
+        # All result attempts fail: the executed result stays pending
+        # and rides the next poll until acked, never re-executing.
+        posts.clear()
+        state["result_attempts"] = 0
+
+        def failing_post(path, key, payload, timeout):
+            posts.append((path, payload))
+            if path == "/agent/poll":
+                if payload.get("result"):
+                    return 200, {"task": None, "result_ack": True}
+                return 200, {"task": {"id": "t2", "tool": "system_info",
+                                      "arguments": {}}}
+            raise OSError("relay unreachable")
+
+        with unittest.mock.patch.object(agent, "_post", failing_post), \
+                unittest.mock.patch.object(agent.time, "sleep",
+                                           lambda _s: None):
+            self.assertTrue(agent.poll_once("k" * 40))
+            self.assertIsNotNone(agent._PENDING_RESULT)
+            self.assertFalse(agent.poll_once("k" * 40))
+        self.assertIsNone(agent._PENDING_RESULT,
+                          "piggybacked result acked and cleared")
+        poll_payloads = [payload for path, payload in posts
+                         if path == "/agent/poll"]
+        self.assertEqual(poll_payloads[-1]["result"]["id"], "t2")
+
+    def test_rpc_params_must_be_object(self):
+        for params in ([1], "x", 42):
+            status, payload = self.agent.handle_mcp_rpc({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": params})
+            self.assertEqual(status, 400, params)
+            self.assertEqual(payload["error"]["code"], -32602)
 
 
 if __name__ == "__main__":

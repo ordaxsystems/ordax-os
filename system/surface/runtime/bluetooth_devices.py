@@ -1,5 +1,7 @@
-"""Owner Bluetooth pairing via bluetoothctl (BlueZ client already in the
-runtime defconfig). Bounded, fail-soft, honest unavailable reasons; no
+"""Owner Bluetooth pairing via bluetoothctl. The client alone is not
+Bluetooth: the Surface launcher starts the system bus and bluetoothd
+inside the runtime chroot before the host server, and this provider
+talks to that daemon. Bounded, fail-soft, honest unavailable reasons; no
 account or grant in the owner's path. Pairing confirms on the device
 itself; this provider never auto-accepts unknown pairing requests.
 """
@@ -16,6 +18,18 @@ MAC = re.compile(r"^[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}$")
 DEVICE_LINE = re.compile(r"^Device\s+([0-9A-Fa-f:]{17})\s+(.+)$")
 MAX_DEVICES = 64
 ACTIONS = frozenset({"pair", "trust", "connect", "disconnect", "remove", "untrust"})
+# bluetoothctl exits 0 for many BlueZ failures ("Failed to pair:
+# org.bluez.Error..."), so the exit code alone is not success evidence.
+FAILURE_MARKERS = re.compile(
+    r"failed to|org\.bluez\.error|no default controller|not available|"
+    r"does not exist|invalid argument|authentication (?:failed|canceled)",
+    re.IGNORECASE)
+ALREADY_PAIRED = re.compile(r"already (?:exists|paired|bonded)", re.IGNORECASE)
+
+
+def _command_ok(result: Any) -> bool:
+    text = f"{getattr(result, 'stdout', '') or ''}\n{getattr(result, 'stderr', '') or ''}"
+    return getattr(result, "returncode", 1) == 0 and not FAILURE_MARKERS.search(text)
 
 
 class BluetoothError(ValueError):
@@ -50,7 +64,8 @@ class BluetoothProvider:
         if not self.binary:
             raise FileNotFoundError("bluetoothctl is not installed")
         env = {k: v for k, v in self.environ.items()
-               if k in {"PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}}
+               if k in {"PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+                         "DBUS_SYSTEM_BUS_ADDRESS"}}
         env["LC_ALL"] = "C"
         return self.runner([self.binary, *args], check=False, capture_output=True,
                            text=True, timeout=timeout, env=env)
@@ -62,11 +77,27 @@ class BluetoothProvider:
     def read(self) -> dict[str, Any]:
         try:
             show = self._run(["show"])
-            if show.returncode != 0 or "No default controller" in (show.stdout + show.stderr):
+            output = show.stdout + show.stderr
+            # A dead/absent bluetoothd or system bus is not "no
+            # adapter": name it host-unavailable so the owner is not
+            # sent hunting for hardware that is present.
+            if any(marker in output for marker in (
+                    "Failed to connect to bluetoothd",
+                    "Waiting to connect to bluetoothd",
+                    "org.bluez.Error",
+                    "Failed to connect to bus",
+                    "Could not connect")):
+                return self._unavailable("host-unavailable")
+            if show.returncode != 0 or "No default controller" in output:
                 return self._unavailable("no-controller")
             powered = "Powered: yes" in show.stdout
-            known = _parse_devices(self._run(["devices"]).stdout)
-            paired = {d["address"] for d in _parse_devices(self._run(["paired-devices"]).stdout)}
+            devices_result = self._run(["devices"])
+            if not _command_ok(devices_result):
+                return self._unavailable("host-unavailable")
+            known = _parse_devices(devices_result.stdout)
+            # Filter form (same as Connected below); the legacy
+            # "paired-devices" alias is deprecated in current BlueZ.
+            paired = {d["address"] for d in _parse_devices(self._run(["devices", "Paired"]).stdout)}
             connected = {d["address"] for d in _parse_devices(self._run(["devices", "Connected"]).stdout)}
         except FileNotFoundError:
             return self._unavailable("provider-missing")
@@ -81,13 +112,18 @@ class BluetoothProvider:
     def scan(self, seconds: int = 8) -> dict[str, Any]:
         seconds = max(2, min(30, int(seconds)))
         try:
-            self._run(["power", "on"])
-            self._run(["--timeout", str(seconds), "scan", "on"], timeout=seconds + 5)
+            powered = _command_ok(self._run(["power", "on"]))
+            scanned = powered and _command_ok(
+                self._run(["--timeout", str(seconds), "scan", "on"], timeout=seconds + 5))
         except FileNotFoundError:
             return self._unavailable("provider-missing")
         except (OSError, subprocess.SubprocessError):
             return self._unavailable("host-unavailable")
-        return self.read()
+        snapshot = self.read()
+        # A failed power-on (rfkill, no controller) must not look like a
+        # successful scan that simply found nothing.
+        snapshot["lastAction"] = {"action": "scan", "ok": bool(scanned and snapshot["available"])}
+        return snapshot
 
     def act(self, action: str, address: str) -> dict[str, Any]:
         if action not in ACTIONS:
@@ -99,7 +135,8 @@ class BluetoothProvider:
             if action == "pair":
                 self._run(["power", "on"])
                 result = self._run(["pair", address], timeout=60)
-                if result.returncode == 0:
+                pair_text = f"{result.stdout or ''}\n{result.stderr or ''}"
+                if _command_ok(result) or ALREADY_PAIRED.search(pair_text):
                     self._run(["trust", address])
                     self._run(["connect", address], timeout=30)
             else:
@@ -109,6 +146,18 @@ class BluetoothProvider:
         except (OSError, subprocess.SubprocessError):
             return self._unavailable("host-unavailable")
         snapshot = self.read()
-        snapshot["lastAction"] = {"action": action, "address": address,
-                                  "ok": result.returncode == 0}
+        device = next((d for d in snapshot["devices"] if d["address"] == address), None)
+        # The post-action snapshot is the evidence; bluetoothctl's exit
+        # code reports success for failures it prints as text.
+        if snapshot["available"] and action == "pair":
+            ok = bool(device and device["paired"])
+        elif snapshot["available"] and action == "connect":
+            ok = bool(device and device["connected"])
+        elif snapshot["available"] and action == "disconnect":
+            ok = not (device and device["connected"])
+        elif snapshot["available"] and action == "remove":
+            ok = not (device and device["paired"])
+        else:
+            ok = _command_ok(result)
+        snapshot["lastAction"] = {"action": action, "address": address, "ok": ok}
         return snapshot

@@ -58,8 +58,11 @@ class NetworkBootstrapContractTest(unittest.TestCase):
         self.assertIn('while "$NETBOX" route del default dev "$interface"', deconfig)
         # Resolver publication is atomic (temp beside the real target +
         # rename), never an in-place truncation readers can observe.
-        self.assertIn("write_resolver </dev/null", deconfig)
-        self.assertIn("write_resolver", bound)
+        # Each lease owns a fragment; deconfig removes only its own and
+        # republishes the merge, never wiping another interface's DNS.
+        self.assertIn('rm -f "$fragment"', deconfig)
+        self.assertIn("publish_merged_resolver", deconfig)
+        self.assertIn("publish_merged_resolver", bound)
         self.assertIn('mv -f "$resolver_tmp" "$resolver_target"', dhcp)
         self.assertIn("chmod 0644", dhcp)
         self.assertNotIn(": > /etc/resolv.conf", dhcp)
@@ -76,8 +79,10 @@ class NetworkBootstrapContractTest(unittest.TestCase):
         ):
             text = (ROOT / relative).read_text(encoding="utf-8")
             tmpfs = text.index("mount -t tmpfs")
-            create = text.index("run/resolv.conf", text.index("printf", tmpfs))
-            self.assertIn("run/resolv.conf", text[create:create + 60], relative)
+            # printf, never `: > file`: `:` is a POSIX special builtin and a
+            # redirection error on it kills a non-interactive shell (PID 1).
+            create = text.index("printf ''", tmpfs)
+            self.assertIn("run/resolv.conf", text[create:create + 80], relative)
             self.assertIn("chmod 0644", text[create:create + 300], relative)
         dev_init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text(
             encoding="utf-8"

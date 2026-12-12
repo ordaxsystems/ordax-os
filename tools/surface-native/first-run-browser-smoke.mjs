@@ -88,6 +88,9 @@ async function scenario(modules,css,origin) {
  const root=document.querySelector('#proof-root');
  const delay=()=>new Promise(done=>setTimeout(done,0));
  const get=kind=>document.querySelector('[data-first-run-action="'+kind+'"]');
+ // Done rail items append an sr-only completed suffix for assistive tech;
+ // the visible step label is the first text node.
+ const railStepLabel=(item)=>item.childNodes[0]?.textContent.trim()??'';
  const click=async kind=>{
   if(kind==='finish'){
    const consent=document.querySelector('[data-first-run-system-terms-acceptance]');
@@ -101,7 +104,7 @@ async function scenario(modules,css,origin) {
   b.click();await delay();
  };
  const defaultState=()=>({schema:'ordax.first-run-state/1',completed:false,locale:'pt-BR',timeZone:'America/Bahia',accountMode:null});
- async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,network=false,signOutKeepsSession=false,workingCredentials=false,registerAction=false,networkStatusFails=false,networkScanFails=false,holdNetworkScan=false,holdNetworkConnect=false,unconfirmedSignIn=false,signOutUnsupported=false,networkList=null}={}) {
+ async function fixture({identity=false,signedOut=false,publicSignupEnabled=false,failSave=false,holdIdentityProbe=false,localSession=false,localSessionStartsConfigured=false,localSessionConfigureStaleSnapshot=false,network=false,signOutKeepsSession=false,workingCredentials=false,registerAction=false,networkStatusFails=false,networkScanFails=false,holdNetworkScan=false,holdNetworkConnect=false,unconfirmedSignIn=false,signOutUnsupported=false,networkList=null}={}) {
   let state=defaultState(),session=identity?{state:'signed-in',subjectId:'owner-A',displayName:'Proof User'}:signedOut?{state:'signed-out'}:{state:'unavailable'};
   let fail=failSave;let refreshSession=null;let releaseIdentityProbe=null;const writes=[],listeners=new Set(),actionListeners=new Set();let prefs={};
   let reads=0,posts=0;
@@ -181,7 +184,7 @@ async function scenario(modules,css,origin) {
   let localSessionConfigured=localSessionStartsConfigured,localSessionConfigureCalls=0;
   const localSessionListeners=new Set();
   const localSessionSnapshot=()=>({schema:'ordax.local-session/1',state:'unlocked',credentialConfigured:localSessionConfigured,canLock:localSessionConfigured,protectionScope:'surface-session-not-storage-encryption'});
-  let localSessionConfigureFails=false;
+  let localSessionConfigureFails=false,localSessionLastReceipt=null;
   const localSessionPort=localSession?{
    schema:'ordax.local-session/1',
    getSnapshot:localSessionSnapshot,
@@ -190,8 +193,15 @@ async function scenario(modules,css,origin) {
     localSessionConfigureCalls+=1;
     if(localSessionConfigureFails)throw Error('Local session authority rejected the credential');
     if(typeof secret!=='string'||secret.length<6||secret.length>128||!secret.trim())throw Error('Local session secret must contain 6-128 characters and not only whitespace');
+    if(localSessionConfigureStaleSnapshot){
+     // Receipt claims configured, but the published snapshot never moves:
+     // the wizard must refuse to advance on an unconfirmed receipt.
+     localSessionLastReceipt={...localSessionSnapshot(),credentialConfigured:true,canLock:true};
+     return localSessionLastReceipt;
+    }
     localSessionConfigured=true;
     const snapshot=localSessionSnapshot();
+    localSessionLastReceipt=snapshot;
     for(const listener of localSessionListeners)listener(snapshot);
     return snapshot;
    },
@@ -238,6 +248,7 @@ async function scenario(modules,css,origin) {
    get reads(){return reads;},get posts(){return posts;},
    get localSessionConfigured(){return localSessionConfigured;},
    get localSessionConfigureCalls(){return localSessionConfigureCalls;},
+   get localSessionLastReceipt(){return localSessionLastReceipt;},
    get networkScanCalls(){return networkScanCalls;},
    get networkConnectCalls(){return networkConnectCalls;},
    get networkCurrentSsid(){return networkCurrentSsid;},
@@ -409,7 +420,7 @@ async function scenario(modules,css,origin) {
  };
  const desktopDetectedKeyboardWizard=mountFirstRunExperience(root,{...desktopDetectedKeyboardOwner.ports,productMode:'desktop'});
  await delay();
- checks.desktopKeyboardDetectedSummaryReadsLabel=document.querySelector('.ordax-first-run-keyboard-value')?.textContent.trim()==='Português (Brasil) · ABNT2 · detectado';
+ checks.desktopKeyboardDetectedSummaryReadsLabel=document.querySelector('.ordax-first-run-keyboard-value')?.textContent.trim()==='Português (Brasil) · ABNT2 · em uso nesta sessão';
  desktopDetectedKeyboardWizard.destroy();
 
  // Same summary value with the 'us' layout (mirror of the native relaunch
@@ -422,7 +433,7 @@ async function scenario(modules,css,origin) {
  };
  const desktopDetectedUsKeyboardWizard=mountFirstRunExperience(root,{...desktopDetectedUsKeyboardOwner.ports,productMode:'desktop'});
  await delay();
- checks.desktopKeyboardDetectedSummaryReadsUsLabel=document.querySelector('.ordax-first-run-keyboard-value')?.textContent.trim()==='English (US) · detectado';
+ checks.desktopKeyboardDetectedSummaryReadsUsLabel=document.querySelector('.ordax-first-run-keyboard-value')?.textContent.trim()==='English (US) · em uso nesta sessão';
  desktopDetectedUsKeyboardWizard.destroy();
 
  // The Desktop welcome renders the same keyboard notice (no mode branch
@@ -621,10 +632,9 @@ async function scenario(modules,css,origin) {
   && navigateCursorCheckpoint.step==='account' && navigateCursorSaved.join(',')==='network,account';
  navigateCursorWizard.destroy();
 
- // A saved locale outside the public MVP (only pt-BR/en-US are offered
- // at welcome) is ignored on resume: the draft falls back to the initial
- // locale, so a relaunch with es-ES saved still mounts in Portuguese and
- // the receipt still reads Portuguese.
+ // A saved es-ES locale is one of the five supported MVP locales, so a
+ // relaunch honors it: the wizard mounts in Spanish and the receipt
+ // reads Spanish.
  const savedSpanishLocale=await fixture();
  savedSpanishLocale.ports.preferences.set('regional.locale','es-ES');
  const savedSpanishCursor={schema:'ordax.first-run-cursor/1',
@@ -634,13 +644,13 @@ async function scenario(modules,css,origin) {
   ...savedSpanishLocale.ports,resumeCursor:savedSpanishCursor,
  });
  await delay();
- checks.resumeSavedSpanishLocaleIgnored=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
-  && document.documentElement.lang==='pt-BR'
-  && [...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()).join(',').startsWith('Idioma,');
+ checks.resumeSavedSpanishLocaleHonored=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && document.documentElement.lang==='es-ES'
+  && [...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)).join(',').startsWith('Idioma,Red,Cuenta,');
  await click('account-local');await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
  const savedSpanishReceiptValue=(term)=>[...document.querySelectorAll('.ordax-first-run-summary dt')].find((item)=>item.textContent.trim()===term)?.nextElementSibling?.textContent.trim()??'';
- checks.resumeSavedSpanishLocaleReceiptStaysPortuguese=savedSpanishReceiptValue('Idioma')==='Português (Brasil)';
+ checks.resumeSavedSpanishLocaleReceiptReadsSpanish=savedSpanishReceiptValue('Idioma')==='Español';
  savedSpanishLocaleWizard.destroy();
 
  // A resumed First Run with a network cursor mounts directly on the
@@ -1163,8 +1173,8 @@ async function scenario(modules,css,origin) {
    document.querySelectorAll('.ordax-first-run-steps li').length===6
    && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
    && !document.querySelector('[data-first-run-action="account-network"]')
-   && ![...document.querySelectorAll('.ordax-first-run-steps li')].some((item) => item.textContent.trim()==='Rede')
-   && [...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item) => item.textContent.trim()).join(',')==='Idioma';
+   && ![...document.querySelectorAll('.ordax-first-run-steps li')].some((item) => railStepLabel(item)==='Rede')
+   && [...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item) => railStepLabel(item)).join(',')==='Idioma';
  await click('account-local');
  checks.desktopSecurityHasNoUSB=!document.querySelector('.ordax-first-run-body')?.textContent.includes('pendrive')
    && document.querySelector('.ordax-first-run-body')?.textContent.includes('OrdaX Desktop');
@@ -1188,7 +1198,7 @@ async function scenario(modules,css,origin) {
   await click('next');
   await delay();
   if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing desktop spaces step');
-  checks.desktopEnglishSpacesHeroReadsTranslated=document.querySelector('.ordax-first-run-eyebrow')?.textContent.trim()==='Step 5 · Spaces'
+  checks.desktopEnglishSpacesHeroReadsTranslated=document.querySelector('.ordax-first-run-eyebrow')?.textContent.trim()==='Step 4 · Spaces'
     && document.querySelector('#ordax-first-run-title')?.textContent.trim()==='How will you use OrdaX?'
     && document.querySelector('.ordax-first-run-header p')?.textContent.trim()==='Each choice becomes a Space, with its own apps, files and separate Aura memory.';
   checks.desktopEnglishSpacesGalleryLabelReadsTranslated=document.querySelector('.ordax-first-run-spaces')?.getAttribute('aria-label')==='Choose your Spaces';
@@ -1259,7 +1269,7 @@ async function scenario(modules,css,origin) {
   await click('next');
   await delay();
   if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='aura')throw Error('Missing desktop aura step');
-  checks.desktopEnglishAuraHeroReadsTranslated=document.querySelector('.ordax-first-run-eyebrow')?.textContent.trim()==='Step 6 · Aura and privacy'
+  checks.desktopEnglishAuraHeroReadsTranslated=document.querySelector('.ordax-first-run-eyebrow')?.textContent.trim()==='Step 5 · Aura and privacy'
     && document.querySelector('#ordax-first-run-title')?.textContent.trim()==='This is Aura.'
     && document.querySelector('.ordax-first-run-header p')?.textContent.trim()==='She summarizes, searches, organizes and acts for you inside OrdaX. You decide how far she goes.';
   checks.desktopEnglishAuraExampleLabelReadsTranslated=document.querySelector('.ordax-first-run-aura-example')?.textContent.includes('Try:');
@@ -1636,7 +1646,7 @@ async function scenario(modules,css,origin) {
   && document.querySelector('.ordax-first-run-terms-document summary')?.textContent.trim()==='Read the system terms'
   && document.querySelector('.ordax-first-run-terms-version')?.textContent.trim()==='Draft version · document in preparation'
   && document.querySelector('.ordax-first-run-system-terms small')?.textContent.trim()==='draft-2026-10-20';
- checks.desktopEnglishTermsAcceptanceReadsTranslated=document.querySelector('.ordax-first-run-system-terms-choice span')?.textContent.trim()==='I have read and accept this draft version of the OrdaX OS Terms of Use.';
+ checks.desktopEnglishTermsAcceptanceReadsTranslated=document.querySelector('.ordax-first-run-system-terms-choice span')?.textContent.trim()==='I have read and accept the OrdaX OS Terms of Use in this provisional version (optional; it does not block entry).';
  await click('finish');
  checks.desktopEnglishTermsFlowCompletes=desktopAD4.state.completed && desktopAD4.writes.length===1;
  desktopAD4Wizard.destroy();
@@ -1696,7 +1706,7 @@ async function scenario(modules,css,origin) {
  const desktopAF1Password=document.querySelector('[data-first-run-identity-password]');
  const desktopAF1Reveal=document.querySelector('[data-first-run-action="account-password"]');
  checks.desktopEnglishAccountFormReadsTranslated=!!desktopAF1Email && !!desktopAF1Password
-  && document.querySelector('.ordax-first-run-eyebrow')?.textContent.trim()==='Step 3 · Account'
+  && document.querySelector('.ordax-first-run-eyebrow')?.textContent.trim()==='Step 2 · Account'
   && document.querySelector('#ordax-first-run-title')?.textContent.trim()==='Your OrdaX, everywhere.'
   && document.querySelector('.ordax-first-run-sign-in-heading')?.textContent.trim()==='Sign in with OrdaX Account'
   && desktopAF1Email.closest('label')?.querySelector('span')?.textContent.trim()==='Email'
@@ -1796,7 +1806,7 @@ async function scenario(modules,css,origin) {
  await click('next');
  await click('account-local');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Desktop must reach security');
- checks.desktopEnglishSecurityHeroReadsTranslated=document.querySelector('.ordax-first-run-eyebrow')?.textContent.trim()==='Step 4 · Protection'
+ checks.desktopEnglishSecurityHeroReadsTranslated=document.querySelector('.ordax-first-run-eyebrow')?.textContent.trim()==='Step 3 · Protection'
   && document.querySelector('#ordax-first-run-title')?.textContent.trim()==='Only you can get in.'
   && document.querySelector('.ordax-first-run-header p')?.textContent.trim()==="Use a local PIN or password to protect access to OrdaX Desktop. This does not encrypt the computer's files.";
  checks.desktopEnglishSecurityPinFormReadsTranslated=desktopAF4SecretField()?.getAttribute('placeholder')==='6 digits'
@@ -1893,7 +1903,7 @@ async function scenario(modules,css,origin) {
  await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Desktop must reach ready');
  checks.desktopEnglishReadyReceiptReadsTranslated=desktopAF6Receipt('Language')==='English (United States)'
-  && desktopAF6Receipt('Time zone')==='America/Bahia'
+  && desktopAF6Receipt('Time zone')===Intl.DateTimeFormat().resolvedOptions().timeZone
   && desktopAF6Receipt('Lock')==='Not configured'
   && desktopAF6Receipt('Account')==='Local only'
   && desktopAF6Receipt('Spaces')==='3 suggestions selected; not created yet'
@@ -1912,7 +1922,7 @@ async function scenario(modules,css,origin) {
  // account step only marks the current item (main). Native mirror: lane4-144 (Q1).
  const desktopAG1a=await fixture();
  const desktopAG1aWizard=mountFirstRunExperience(root,{...desktopAG1a.ports,productMode:'desktop'});
- const desktopAG1aRailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()+':'+item.dataset.state).join(',');
+ const desktopAG1aRailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  const desktopAG1aRailCurrent=()=>document.querySelector('.ordax-first-run-steps li[aria-current="step"]')?.textContent.trim() ?? '';
  checks.desktopRailStatesAtWelcome=desktopAG1aRailStates()==='Idioma:current,Conta:pending,Proteção:pending,Espaços:pending,Aura:pending,Pronto:pending'
   && desktopAG1aRailCurrent()==='Idioma'
@@ -1926,9 +1936,10 @@ async function scenario(modules,css,origin) {
  const desktopAG1bWizard=mountFirstRunExperience(root,{...desktopAG1b.ports,productMode:'desktop'});
  await click('next');await click('account-local');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing desktop spaces step');
- const desktopAG1bRailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()+':'+item.dataset.state).join(',');
+ const desktopAG1bRailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  const desktopAG1bRailCurrent=()=>document.querySelector('.ordax-first-run-steps li[aria-current="step"]')?.textContent.trim() ?? '';
  checks.desktopRailStatesAtSpaces=desktopAG1bRailStates()==='Idioma:done,Conta:done,Proteção:done,Espaços:current,Aura:pending,Pronto:pending'
+  && document.querySelector('.ordax-first-run-steps li[data-state="done"] .ordax-first-run-sr-only')?.textContent===' — Concluído'
   && desktopAG1bRailCurrent()==='Espaços'
   && document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]').length===3;
  desktopAG1bWizard.destroy();
@@ -1940,7 +1951,7 @@ async function scenario(modules,css,origin) {
  const desktopAG1cWizard=mountFirstRunExperience(root,{...desktopAG1c.ports,productMode:'desktop'});
  await click('next');await click('account-local');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='aura')throw Error('Missing desktop aura step');
- const desktopAG1cRailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()+':'+item.dataset.state).join(',');
+ const desktopAG1cRailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  const desktopAG1cRailCurrent=()=>document.querySelector('.ordax-first-run-steps li[aria-current="step"]')?.textContent.trim() ?? '';
  checks.desktopRailStatesAtAura=desktopAG1cRailStates()==='Idioma:done,Conta:done,Proteção:done,Espaços:done,Aura:current,Pronto:pending'
   && desktopAG1cRailCurrent()==='Aura'
@@ -2356,9 +2367,10 @@ async function scenario(modules,css,origin) {
  await click('next'); // ready
  await delay();
  const desktopAK4TermsBox=()=>document.querySelector('[data-first-run-system-terms-acceptance]');
- checks.desktopTermsAcceptanceBlocksFinishAtFirst=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='ready'
+ checks.desktopTermsAcceptanceOptionalDoesNotBlockFinish=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='ready'
   && desktopAK4TermsBox()?.checked===false
-  && get('finish')?.disabled===true;
+  && desktopAK4TermsBox()?.required===false
+  && get('finish')?.disabled===false;
  desktopAK4TermsBox()?.click();
  await delay();
  await click('back'); // aura
@@ -2535,10 +2547,9 @@ async function scenario(modules,css,origin) {
   && document.querySelector('#ordax-first-run-title')?.tabIndex===-1;
  o241Wizard.destroy();
 
- // Leaving welcome writes the regional preferences immediately: go()
- // persists locale and time zone on the preference port before any save.
- // Changing the selects alone writes nothing — only leaving the step does.
- // (AM2 of lane3-240-reaudit; first-run.mjs:1267-1272; mirror of lane4-176.)
+ // Changing the regional selects persists immediately, so an
+ // interruption on welcome resumes in the picked language/zone;
+ // leaving welcome re-persists the same values before any save.
  // On Desktop the next step is account, not network.
  const w242=await fixture();
  const w242Wizard=mountFirstRunExperience(root,{...w242.ports,productMode:'desktop'});
@@ -2550,7 +2561,8 @@ async function scenario(modules,css,origin) {
  w242ZoneSelect.value='America/Manaus';
  w242ZoneSelect.dispatchEvent(new Event('change',{bubbles:true}));
  await delay();
- checks.desktopLeavingWelcomeWritesNothingYet=Object.keys(w242.prefs).length===0;
+ checks.desktopLeavingWelcomeWritesNothingYet=w242.prefs['regional.locale']==='en-US'
+  && w242.prefs['regional.time-zone']==='America/Manaus' && w242.writes.length===0;
  await click('next');
  checks.desktopLeavingWelcomeWritesLocale=w242.prefs['regional.locale']==='en-US';
  checks.desktopLeavingWelcomeWritesZone=w242.prefs['regional.time-zone']==='America/Manaus';
@@ -2672,11 +2684,9 @@ async function scenario(modules,css,origin) {
   && n246Calls===1 && n246Name==='Meu OrdaX';
  n246Wizard.destroy();
 
- // A saved locale outside the public MVP (only pt-BR/en-US are offered
- // at welcome) is ignored on resume: the draft falls back to the initial
- // locale, so a relaunch with es-ES saved still mounts in Portuguese and
- // the receipt still reads Portuguese. (AM7 of lane3-240-reaudit;
- // mirror of lane4-169.)
+ // A saved es-ES locale is supported, so a Desktop relaunch honors it
+ // and the receipt reads Spanish. (AM7 of lane3-240-reaudit; mirror of
+ // the native resume proof.)
  const l247=await fixture();
  l247.ports.preferences.set('regional.locale','es-ES');
  const l247Cursor={schema:'ordax.first-run-cursor/1',
@@ -2686,23 +2696,23 @@ async function scenario(modules,css,origin) {
   ...l247.ports,resumeCursor:l247Cursor,productMode:'desktop',
  });
  await delay();
- const l247RailLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim());
- checks.desktopResumeSavedSpanishLocaleIgnored=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
-  && document.documentElement.lang==='pt-BR'
-  && l247RailLabels().join(',').startsWith('Idioma,');
+ const l247RailLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item));
+ checks.desktopResumeSavedSpanishLocaleHonored=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
+  && document.documentElement.lang==='es-ES'
+  && l247RailLabels().join(',').startsWith('Idioma,Cuenta,');
  await click('account-local');await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
  const l247ReceiptValue=(term)=>[...document.querySelectorAll('.ordax-first-run-summary dt')].find((item)=>item.textContent.trim()===term)?.nextElementSibling?.textContent.trim()??'';
- checks.desktopResumeSavedSpanishLocaleReceiptStaysPortuguese=l247ReceiptValue('Idioma')==='Português (Brasil)';
+ checks.desktopResumeSavedSpanishLocaleReceiptReadsSpanish=l247ReceiptValue('Idioma')==='Español';
  l247Wizard.destroy();
 
- // A saved time zone outside the five supported Brazilian zones is
- // ignored: on resume the draft falls back to the detected zone, and on
- // a UTC runner that means the initial America/Bahia; a fresh mount
- // preselects the same fallback in the welcome selector. (AM8 of
+ // A saved time zone that is not a real IANA zone is ignored: on resume
+ // the draft falls back to the detected zone, and a fresh mount
+ // preselects the same fallback in the welcome selector. Real zones
+ // outside Brazil (America/New_York) are supported now. (AM8 of
  // lane3-240-reaudit; mirror of lane4-170.)
  const z248=await fixture();
- z248.ports.preferences.set('regional.time-zone','America/New_York');
+ z248.ports.preferences.set('regional.time-zone','Mars/Olympus');
  const z248Cursor={schema:'ordax.first-run-cursor/1',
   load(){return {schema:'ordax.first-run-cursor/1',step:'account'};},
   async save(next){return {schema:'ordax.first-run-cursor/1',step:next};}};
@@ -2713,13 +2723,13 @@ async function scenario(modules,css,origin) {
  await click('account-local');await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
  const z248ReceiptValue=(term)=>[...document.querySelectorAll('.ordax-first-run-summary dt')].find((item)=>item.textContent.trim()===term)?.nextElementSibling?.textContent.trim()??'';
- checks.desktopResumeUnsupportedSavedTimeZoneFallsBackToBahia=z248ReceiptValue('Fuso')==='America/Bahia';
+ checks.desktopResumeUnsupportedSavedTimeZoneFallsBackToDetected=z248ReceiptValue('Fuso')===Intl.DateTimeFormat().resolvedOptions().timeZone;
  z248Wizard.destroy();
  const z248Fresh=await fixture();
- z248Fresh.ports.preferences.set('regional.time-zone','America/New_York');
+ z248Fresh.ports.preferences.set('regional.time-zone','Mars/Olympus');
  const z248FreshWizard=mountFirstRunExperience(root,{...z248Fresh.ports,productMode:'desktop'});
  await delay();
- checks.desktopFreshMountUnsupportedSavedTimeZoneSelectsBahia=document.querySelector('[data-first-run-time-zone]')?.value==='America/Bahia';
+ checks.desktopFreshMountUnsupportedSavedTimeZoneSelectsDetected=document.querySelector('[data-first-run-time-zone]')?.value===Intl.DateTimeFormat().resolvedOptions().timeZone;
  z248FreshWizard.destroy();
 
  // Legacy "privacy"/"name" cursors are rejected at mount: validateFirstRunCursor
@@ -2839,13 +2849,12 @@ async function scenario(modules,css,origin) {
  checks.desktopBackAbsentOnWelcome=d254NoBackAtStart && d254Step()==='welcome' && get('back')===null;
  o254Wizard.destroy();
 
- // The welcome language select offers only the MVP pair — pt-BR and
- // en-US — never es-ES/de-DE/fr-FR. No desktopWelcomeLocaleOptions*
- // check existed. (The en-US label is "English (United States)", read
- // from LOCALE_LABELS, not assumed.)
+ // The welcome language select offers the five MVP locales. No
+ // desktopWelcomeLocaleOptions* check existed. (Labels are read from
+ // LOCALE_LABELS, not assumed.)
  const o255=await fixture();
  const o255Wizard=mountFirstRunExperience(root,{...o255.ports,productMode:'desktop'});
- checks.desktopWelcomeLocaleOptionsAreMvpPair=[...document.querySelector('[data-first-run-locale]').options].map((option)=>option.value+'='+option.textContent.trim()).join('|')==='pt-BR=Português (Brasil)|en-US=English (United States)';
+ checks.desktopWelcomeLocaleOptionsAreMvpFive=[...document.querySelector('[data-first-run-locale]').options].map((option)=>option.value+'='+option.textContent.trim()).join('|')==='pt-BR=Português (Brasil)|en-US=English (United States)|es-ES=Español|de-DE=Deutsch|fr-FR=Français';
  checks.desktopWelcomeLocaleStartsPtBR=document.querySelector('[data-first-run-locale]').value==='pt-BR';
  o255Wizard.destroy();
 
@@ -2882,7 +2891,7 @@ async function scenario(modules,css,origin) {
  ao258Locale.value='en-US';
  ao258Locale.dispatchEvent(new Event('change',{bubbles:true}));
  await delay();
- const ao258Zone=(()=>{const z=Intl.DateTimeFormat().resolvedOptions().timeZone;return ['America/Bahia','America/Sao_Paulo','America/Manaus','America/Rio_Branco','America/Noronha'].includes(z)?z:'America/Bahia';})();
+ const ao258Zone=(()=>{const z=Intl.DateTimeFormat().resolvedOptions().timeZone;return z;})();
  await click('next');await click('account-local');await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing desktop ready step');
  await click('finish');
@@ -2925,7 +2934,7 @@ async function scenario(modules,css,origin) {
  ao261Locale.value='en-US';
  ao261Locale.dispatchEvent(new Event('change',{bubbles:true}));
  await delay();
- const ao261Zone=(()=>{const z=Intl.DateTimeFormat().resolvedOptions().timeZone;return ['America/Bahia','America/Sao_Paulo','America/Manaus','America/Rio_Branco','America/Noronha'].includes(z)?z:'America/Bahia';})();
+ const ao261Zone=(()=>{const z=Intl.DateTimeFormat().resolvedOptions().timeZone;return z;})();
  await click('next');await click('account-local');await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing desktop ready step');
  await click('finish');
@@ -2938,7 +2947,7 @@ async function scenario(modules,css,origin) {
  mountFirstRunExperience(root,{...ao262Identity.ports,productMode:'desktop'});
  await click('next');await click('account-identity');await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing desktop ready step with account');
- const ao262Zone=(()=>{const z=Intl.DateTimeFormat().resolvedOptions().timeZone;return ['America/Bahia','America/Sao_Paulo','America/Manaus','America/Rio_Branco','America/Noronha'].includes(z)?z:'America/Bahia';})();
+ const ao262Zone=(()=>{const z=Intl.DateTimeFormat().resolvedOptions().timeZone;return z;})();
  await click('finish');
  checks.desktopFinishReceiptPersistsIdentityMode=ao262Identity.state.completed===true && ao262Identity.state.accountMode==='identity' && ao262Identity.writes.length===1;
  checks.desktopFinishReceiptPersistsIdentityLocaleZoneTerms=ao262Identity.state.locale==='pt-BR' && ao262Identity.state.timeZone===ao262Zone && ao262Identity.state.systemTerms?.documentId==='ordax-os-terms' && ao262Identity.state.systemTerms?.version==='draft-2026-10-20';
@@ -3372,7 +3381,7 @@ async function scenario(modules,css,origin) {
  // audit only proves the strings exist; this proves the rail shows them.
  const localeRail=await fixture();
  const localeRailWizard=mountFirstRunExperience(root,localeRail.ports);
- const railLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim());
+ const railLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item));
  checks.railStartsInPortuguese=railLabels().join(',')==='Idioma,Rede,Conta,Proteção,Espaços,Aura,Pronto'
   && document.documentElement.lang==='pt-BR';
  const localeSelect=document.querySelector('[data-first-run-locale]');
@@ -3430,7 +3439,7 @@ async function scenario(modules,css,origin) {
   && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome';
  await click('next');
  checks.desktopRailDoneStepTranslates=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account'
-  && [...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>item.textContent.trim()).join(',')==='Language';
+  && [...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>railStepLabel(item)).join(',')==='Language';
  desktopLocaleWizard.destroy();
 
  // The native rail marks the current step with aria-current (lane2-16);
@@ -3440,7 +3449,7 @@ async function scenario(modules,css,origin) {
  const desktopRailCurrentWizard=mountFirstRunExperience(root,{...desktopRailCurrent.ports,productMode:'desktop'});
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='account')throw Error('Missing desktop account step');
- const desktopRailItem=(label)=>[...document.querySelectorAll('.ordax-first-run-steps li')].find((item)=>item.textContent.trim()===label);
+ const desktopRailItem=(label)=>[...document.querySelectorAll('.ordax-first-run-steps li')].find((item)=>railStepLabel(item)===label);
  checks.desktopRailMarksCurrentAccountStep=desktopRailItem('Conta')?.dataset.state==='current'
   && desktopRailItem('Conta')?.getAttribute('aria-current')==='step'
   && desktopRailItem('Idioma')?.dataset.state==='done'
@@ -3462,16 +3471,16 @@ async function scenario(modules,css,origin) {
  checks.desktopHeroWelcome=desktopHeroHead()==='Boas-vindas|Olá.';
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='account')throw Error('Missing desktop account step');
- checks.desktopHeroAccount=desktopHeroHead()==='Etapa 3 · Conta|Seu OrdaX, em todo lugar.';
+ checks.desktopHeroAccount=desktopHeroHead()==='Etapa 2 · Conta|Seu OrdaX, em todo lugar.';
  await click('account-local');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing desktop security step');
- checks.desktopHeroSecurity=desktopHeroHead()==='Etapa 4 · Proteção|Só você entra aqui.';
+ checks.desktopHeroSecurity=desktopHeroHead()==='Etapa 3 · Proteção|Só você entra aqui.';
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing spaces step');
- checks.desktopHeroSpaces=desktopHeroHead()==='Etapa 5 · Espaços|Como você vai usar o OrdaX?';
+ checks.desktopHeroSpaces=desktopHeroHead()==='Etapa 4 · Espaços|Como você vai usar o OrdaX?';
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='aura')throw Error('Missing aura step');
- checks.desktopHeroAura=desktopHeroHead()==='Etapa 6 · Aura e privacidade|Esta é a Aura.';
+ checks.desktopHeroAura=desktopHeroHead()==='Etapa 5 · Aura e privacidade|Esta é a Aura.';
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
  checks.desktopHeroReady=desktopHeroHead()==='Tudo pronto|Tudo pronto.';
@@ -3486,7 +3495,7 @@ async function scenario(modules,css,origin) {
  const desktopWelcomeCopyWizard=mountFirstRunExperience(root,{...desktopWelcomeCopy.ports,productMode:'desktop'});
  await delay();
  checks.desktopWelcomeStaticCopy=document.querySelector('.ordax-first-run-guidance')?.textContent.trim()==='Você pode mudar tudo isso depois em Ajustes.'
-  && document.querySelector('.ordax-first-run-voice-hint')?.textContent.trim()==='Também dá para configurar falando: diga “Aura, começar”.'
+  && document.querySelector('.ordax-first-run-voice-hint')===null
   && document.querySelector('.ordax-first-run-settings-title')?.textContent.trim()==='Idioma e região';
  checks.desktopWelcomeMetaSpans=[...document.querySelectorAll('.ordax-first-run-welcome-meta span')].map((item)=>item.textContent.trim()).join('|')==='Acessibilidade|Wi-Fi';
  desktopWelcomeCopyWizard.destroy();
@@ -3558,7 +3567,7 @@ async function scenario(modules,css,origin) {
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing desktop aura hero spaces step');
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='aura')throw Error('Missing desktop aura hero step');
- checks.desktopAuraHeroDetail=desktopAuraHeroDetailHead()==='Etapa 6 · Aura e privacidade|Esta é a Aura.|Ela resume, procura, organiza e faz por você dentro do OrdaX. Você decide até onde ela vai.';
+ checks.desktopAuraHeroDetail=desktopAuraHeroDetailHead()==='Etapa 5 · Aura e privacidade|Esta é a Aura.|Ela resume, procura, organiza e faz por você dentro do OrdaX. Você decide até onde ela vai.';
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing desktop aura hero ready step');
  await click('finish');
@@ -3704,7 +3713,7 @@ async function scenario(modules,css,origin) {
  await click('account-local');
  await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Desktop rail-at-ready proof must reach final review');
- const desktopAA2RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>`${item.textContent.trim()}:${item.dataset.state}`);
+ const desktopAA2RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>`${railStepLabel(item)}:${item.dataset.state}`);
  checks.desktopRailAtReadyReadsFiveDoneAndReadyCurrent=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='ready'
   && railLabels().join(',')==='Idioma,Conta,Proteção,Espaços,Aura,Pronto'
   && desktopAA2RailStates().join(',')==='Idioma:done,Conta:done,Proteção:done,Espaços:done,Aura:done,Pronto:current';
@@ -3801,7 +3810,7 @@ async function scenario(modules,css,origin) {
  await click('next');
  await click('account-local');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Desktop rail-at-security proof must reach security');
- const desktopAB4RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()+':'+item.dataset.state).join(',');
+ const desktopAB4RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  checks.desktopRailStatesAtSecurity=desktopAB4RailStates()==='Idioma:done,Conta:done,Proteção:current,Espaços:pending,Aura:pending,Pronto:pending';
  await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Desktop rail-at-security proof must reach final review');
@@ -3973,7 +3982,7 @@ async function scenario(modules,css,origin) {
  const desktopLocaleOptions=await fixture();
  const desktopLocaleOptionsWizard=mountFirstRunExperience(root,{...desktopLocaleOptions.ports,productMode:'desktop'});
  await delay();
- checks.desktopLocaleOptionLabels=[...document.querySelector('[data-first-run-locale]').options].map((option)=>option.textContent).join(',')==='Português (Brasil),English (United States)';
+ checks.desktopLocaleOptionLabels=[...document.querySelector('[data-first-run-locale]').options].map((option)=>option.textContent).join(',')==='Português (Brasil),English (United States),Español,Deutsch,Français';
  desktopLocaleOptionsWizard.destroy();
 
  // W6 (Fase 19): the native welcome proves the time-zone option values and
@@ -3992,14 +4001,16 @@ async function scenario(modules,css,origin) {
  const desktopTimeZoneOptions=await fixture();
  const desktopTimeZoneOptionsWizard=mountFirstRunExperience(root,{...desktopTimeZoneOptions.ports,productMode:'desktop'});
  await delay();
- checks.desktopTimeZoneOptions=[...document.querySelectorAll('[data-first-run-time-zone] option')].map((item)=>item.value).join(',')==='America/Bahia,America/Sao_Paulo,America/Manaus,America/Rio_Branco,America/Noronha'
-  && [...document.querySelectorAll('[data-first-run-time-zone] option')].map((item)=>item.textContent.trim()).join('|')===[
+ checks.desktopTimeZoneOptions=(()=>{const options=[...document.querySelectorAll('[data-first-run-time-zone] option')];const values=options.map((item)=>item.value);return values.slice(0,6).join(',')==='America/Bahia,America/Sao_Paulo,America/Manaus,America/Rio_Branco,America/Noronha,UTC'
+  && values.includes('America/New_York') && values.includes('Europe/London')
+  && new Set(values).size===values.length && values.length>300
+  && options.slice(0,5).map((item)=>item.textContent.trim()).join('|')===[
     desktopW6ZoneLabel('America/Bahia','Salvador, Bahia'),
     desktopW6ZoneLabel('America/Sao_Paulo','Bras\u00edlia / S\u00e3o Paulo'),
     desktopW6ZoneLabel('America/Manaus','Manaus'),
     desktopW6ZoneLabel('America/Rio_Branco','Rio Branco'),
     desktopW6ZoneLabel('America/Noronha','Fernando de Noronha'),
-  ].join('|');
+  ].join('|');})();
  desktopTimeZoneOptionsWizard.destroy();
 
  // W7 (Fase 19): the native welcome proves the footer parent is the
@@ -4044,7 +4055,8 @@ async function scenario(modules,css,origin) {
  desktopEnglishWelcomeSelect.value='en-US';
  desktopEnglishWelcomeSelect.dispatchEvent(new Event('change',{bubbles:true}));
  await delay();
- checks.desktopEnglishWelcomeVoiceHintTranslates=document.querySelector('.ordax-first-run-voice-hint')?.textContent.trim()==='You can also set it up by voice: say \u201cAura, start\u201d.';
+ checks.desktopEnglishWelcomeVoiceHintAbsent=document.querySelector('.ordax-first-run-voice-hint')===null
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome';
  checks.desktopEnglishWelcomeSettingsTranslate=document.querySelector('.ordax-first-run-settings-title')?.textContent.trim()==='Language and region'
   && document.querySelector('.ordax-first-run-welcome-settings')?.getAttribute('aria-label')==='Language and region';
  checks.desktopEnglishWelcomeHeroDetailTranslates=document.querySelector('.ordax-first-run-header p')?.textContent.trim()==='This is your OrdaX. In a few minutes it will have your look, your language and your worlds.';
@@ -4074,7 +4086,7 @@ async function scenario(modules,css,origin) {
  // completed steps) and the rest pending, with aria-current on Idioma.
  // The main only proves the rail labels here (railStartsInPortuguese);
  // no patch asserts the states (grep for 'Idioma:current': 0).
- const q1RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()+':'+item.dataset.state).join(',');
+ const q1RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  const q1RailCurrent=()=>document.querySelector('.ordax-first-run-steps li[aria-current="step"]')?.textContent.trim() ?? '';
  const q1RailFixture=await fixture();
  const q1RailWizard=mountFirstRunExperience(root,q1RailFixture.ports);
@@ -4086,7 +4098,7 @@ async function scenario(modules,css,origin) {
  // Q2: on network the rail marks Idioma done, Rede current, the rest
  // pending, with aria-current on Rede. No patch contains 'Rede:current'
  // (grep: 0 in the whole corpus).
- const q2RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()+':'+item.dataset.state).join(',');
+ const q2RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  const q2RailCurrent=()=>document.querySelector('.ordax-first-run-steps li[aria-current="step"]')?.textContent.trim() ?? '';
  const q2RailFixture=await fixture();
  const q2RailWizard=mountFirstRunExperience(root,q2RailFixture.ports);
@@ -4101,7 +4113,7 @@ async function scenario(modules,css,origin) {
  // only proves the done labels via back-navigation
  // (backFromSpacesReturnsToSecurity); the only 'Proteção:current' in the
  // corpus is lane3-180, Desktop (no Network step).
- const q3RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()+':'+item.dataset.state).join(',');
+ const q3RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  const q3RailCurrent=()=>document.querySelector('.ordax-first-run-steps li[aria-current="step"]')?.textContent.trim() ?? '';
  const q3RailFixture=await fixture();
  const q3RailWizard=mountFirstRunExperience(root,q3RailFixture.ports);
@@ -4117,7 +4129,7 @@ async function scenario(modules,css,origin) {
  // Espaços. No patch contains 'Espaços:current' (grep: 0 in the whole
  // corpus); the main proves selection/count/receipt, never the rail
  // states on this step.
- const q4RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()+':'+item.dataset.state).join(',');
+ const q4RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  const q4RailCurrent=()=>document.querySelector('.ordax-first-run-steps li[aria-current="step"]')?.textContent.trim() ?? '';
  const q4RailFixture=await fixture();
  const q4RailWizard=mountFirstRunExperience(root,q4RailFixture.ports);
@@ -4134,7 +4146,7 @@ async function scenario(modules,css,origin) {
  // patch contains 'Aura:current' (grep: 0 in the whole corpus); the main
  // proves the back button and the selection surviving the return, never
  // the rail states on this step.
- const q5RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()+':'+item.dataset.state).join(',');
+ const q5RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  const q5RailCurrent=()=>document.querySelector('.ordax-first-run-steps li[aria-current="step"]')?.textContent.trim() ?? '';
  const q5RailFixture=await fixture();
  const q5RailWizard=mountFirstRunExperience(root,q5RailFixture.ports);
@@ -4152,7 +4164,7 @@ async function scenario(modules,css,origin) {
  // the corpus is lane3-174, Desktop (five done, no Network step); the
  // main proves receipt values and completion, never the rail states on
  // the native review.
- const q6RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>item.textContent.trim()+':'+item.dataset.state).join(',');
+ const q6RailStates=()=>[...document.querySelectorAll('.ordax-first-run-steps li')].map((item)=>railStepLabel(item)+':'+item.dataset.state).join(',');
  const q6RailCurrent=()=>document.querySelector('.ordax-first-run-steps li[aria-current="step"]')?.textContent.trim() ?? '';
  const q6RailFixture=await fixture();
  const q6RailWizard=mountFirstRunExperience(root,q6RailFixture.ports);
@@ -4367,11 +4379,11 @@ async function scenario(modules,css,origin) {
  if(!edgeSpaceCard('work')||!edgeSpaceCard('personal'))throw Error('Missing default space cards');
  edgeSpaceCard('work').click();await delay();
  edgeSpaceCard('personal').click();await delay();
- checks.oneSpaceSingularButton=edgeSpaceCount()==='1 escolhidos'
+ checks.oneSpaceSingularButton=edgeSpaceCount()==='1 escolhido'
   && edgeNextLabel()==='Criar 1 Espaço';
  await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Spaces must lead to final review through aura');
- checks.oneSpaceReceiptPlural=edgeSpacesTerm()==='1 sugestões escolhidas; ainda não criadas';
+ checks.oneSpaceReceiptSingular=edgeSpacesTerm()==='1 sugestão escolhida; ainda não criada';
  await click('finish');
  checks.oneSpaceCompletes=edgeSpaces.state.completed && edgeSpaces.writes.length===1;
  const zeroSpaces=await fixture();
@@ -4428,7 +4440,7 @@ async function scenario(modules,css,origin) {
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing spaces step');
  const backSpaceCount=()=>document.querySelector('.ordax-first-run-spaces-count')?.textContent.trim()??'';
  const backStudyCard=()=>document.querySelector('[data-space-id="study"]');
- const backDoneLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>item.textContent.trim()).join(',');
+ const backDoneLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>railStepLabel(item)).join(',');
  if(!backStudyCard())throw Error('Missing study space card');
  backStudyCard().click();await delay();
  await click('next');
@@ -4502,7 +4514,7 @@ async function scenario(modules,css,origin) {
  await click('account-local');
  await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
- const readyBackDoneLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>item.textContent.trim()).join(',');
+ const readyBackDoneLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>railStepLabel(item)).join(',');
  const readyConsent=document.querySelector('[data-first-run-system-terms-acceptance]');
  if(!readyConsent)throw Error('Missing terms acceptance');
  readyConsent.checked=true;
@@ -4555,7 +4567,7 @@ async function scenario(modules,css,origin) {
  await click('account-local');
  await click('next');await click('next');await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Missing ready step');
- const desktopReadyBackDoneLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>item.textContent.trim()).join(',');
+ const desktopReadyBackDoneLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>railStepLabel(item)).join(',');
  const desktopReadyConsent=document.querySelector('[data-first-run-system-terms-acceptance]');
  if(!desktopReadyConsent)throw Error('Missing terms acceptance');
  desktopReadyConsent.checked=true;
@@ -4609,7 +4621,7 @@ async function scenario(modules,css,origin) {
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='spaces')throw Error('Missing desktop spaces step');
  const desktopBackSpaceCount=()=>document.querySelector('.ordax-first-run-spaces-count')?.textContent.trim()??'';
  const desktopBackStudyCard=()=>document.querySelector('[data-space-id="study"]');
- const desktopBackDoneLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>item.textContent.trim()).join(',');
+ const desktopBackDoneLabels=()=>[...document.querySelectorAll('.ordax-first-run-steps li[data-state="done"]')].map((item)=>railStepLabel(item)).join(',');
  if(!desktopBackStudyCard())throw Error('Missing desktop study space card');
  desktopBackStudyCard().click();await delay();
  await click('next');
@@ -4963,14 +4975,16 @@ async function scenario(modules,css,origin) {
   const offset=part.replace(/^GMT$/,'UTC').replace(/^GMT([+-])/,'UTC$1').replace('-','−');
   return `${region}${offset?` · ${offset}`:''}`;
  };
- checks.staticCopyTimeZoneOptions=[...document.querySelectorAll('[data-first-run-time-zone] option')].map((item)=>item.value).join(',')==='America/Bahia,America/Sao_Paulo,America/Manaus,America/Rio_Branco,America/Noronha'
-  && [...document.querySelectorAll('[data-first-run-time-zone] option')].map((item)=>item.textContent.trim()).join('|')===[
+ checks.staticCopyTimeZoneOptions=(()=>{const options=[...document.querySelectorAll('[data-first-run-time-zone] option')];const values=options.map((item)=>item.value);return values.slice(0,6).join(',')==='America/Bahia,America/Sao_Paulo,America/Manaus,America/Rio_Branco,America/Noronha,UTC'
+  && values.includes('America/New_York') && values.includes('Europe/London')
+  && new Set(values).size===values.length && values.length>300
+  && options.slice(0,5).map((item)=>item.textContent.trim()).join('|')===[
    staticZoneLabel('America/Bahia','Salvador, Bahia'),
    staticZoneLabel('America/Sao_Paulo','Brasília / São Paulo'),
    staticZoneLabel('America/Manaus','Manaus'),
    staticZoneLabel('America/Rio_Branco','Rio Branco'),
    staticZoneLabel('America/Noronha','Fernando de Noronha'),
-  ].join('|');
+  ].join('|');})();
  staticWelcomeWizard.destroy();
 
  const staticKeyboard=await fixture();
@@ -4978,7 +4992,7 @@ async function scenario(modules,css,origin) {
  staticKeyboard.ports.keyboardLayout={schema:'ordax.keyboard-layout/1',async read(){return {...staticKeyboardState};},async configure(){throw Error('OOBE must stay read-only');}};
  const staticKeyboardWizard=mountFirstRunExperience(root,staticKeyboard.ports);
  await delay();
- checks.staticCopyKeyboardDetectedSuffix=document.querySelector('.ordax-first-run-keyboard-value')?.textContent.trim()==='Português (Brasil) · ABNT2 · detectado';
+ checks.staticCopyKeyboardDetectedSuffix=document.querySelector('.ordax-first-run-keyboard-value')?.textContent.trim()==='Português (Brasil) · ABNT2 · em uso nesta sessão';
  staticKeyboardWizard.destroy();
 
  const staticSecurity=await fixture({localSession:true});
@@ -5302,7 +5316,8 @@ async function scenario(modules,css,origin) {
  // a fresh guidance/meta to the shell on every render without clearing
  // the previous ones (PF1, first-run.mjs:360), so querySelector still
  // returns the stale pt-BR node after the switch.
- checks.englishWelcomeVoiceHintTranslates=document.querySelector('.ordax-first-run-voice-hint')?.textContent.trim()==='You can also set it up by voice: say “Aura, start”.';
+ checks.englishWelcomeVoiceHintAbsent=document.querySelector('.ordax-first-run-voice-hint')===null
+  && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='welcome';
  checks.englishWelcomeSettingsTranslate=document.querySelector('.ordax-first-run-settings-title')?.textContent.trim()==='Language and region'
   && document.querySelector('.ordax-first-run-welcome-settings')?.getAttribute('aria-label')==='Language and region';
  checks.englishWelcomeHeroDetailTranslates=document.querySelector('.ordax-first-run-header p')?.textContent.trim()==='This is your OrdaX. In a few minutes it will have your look, your language and your worlds.';
@@ -7473,8 +7488,8 @@ async function scenario(modules,css,origin) {
  typeSecret(confirmField(),'654321');
  await click('next');
  const nativeFeedbackNode=document.querySelector('#ordax-first-run-local-feedback');
- checks.nativeLocalFeedbackAnnouncesAttention=nativeFeedbackNode?.getAttribute('role')==='status'
-  && nativeFeedbackNode?.getAttribute('aria-live')==='polite'
+ checks.nativeLocalFeedbackAnnouncesAttention=nativeFeedbackNode?.getAttribute('role')==='alert'
+  && nativeFeedbackNode?.getAttribute('aria-live')==='assertive'
   && nativeFeedbackNode?.getAttribute('aria-atomic')==='true'
   && nativeFeedbackNode?.dataset.surfaceFeedbackTone==='attention'
   && nativeFeedbackNode?.textContent.includes('Use exatamente 6 dígitos e repita o mesmo PIN.')
@@ -7974,7 +7989,8 @@ async function scenario(modules,css,origin) {
  await click('next');
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='ready')throw Error('Desktop terms must lead to final review');
- checks.desktopTermsAcceptanceCheckboxIsRequired=document.querySelector('[data-first-run-system-terms-acceptance]')?.required===true;
+ checks.desktopTermsAcceptanceCheckboxIsOptional=document.querySelector('[data-first-run-system-terms-acceptance]')?.required===false
+  && get('finish')?.disabled===false;
  desktopTermsRequiredWizard.destroy();
 
  // W2: the terms lock was only proved in one direction on Desktop
@@ -7998,7 +8014,7 @@ async function scenario(modules,css,origin) {
  desktopW2TermsConsentRechecked.checked=false;
  desktopW2TermsConsentRechecked.dispatchEvent(new Event('change',{bubbles:true}));
  await delay();
- checks.desktopTermsAcceptanceUncheckDisablesFinish=get('finish')!==null && get('finish').disabled===true
+ checks.desktopTermsAcceptanceUncheckKeepsFinishEnabled=get('finish')!==null && get('finish').disabled===false
   && document.querySelector('[data-first-run-system-terms-acceptance]')?.checked===false;
  desktopW2TermsWizard.destroy();
 
@@ -8951,7 +8967,7 @@ async function scenario(modules,css,origin) {
  // option is added: the credentials port is wrapped with a per-call
  // held registrationPolicy, and the actions port is wrapped so the
  // register mode is reachable on main.
- const stalePolicyFixture=await fixture({signedOut:true});
+ const stalePolicyFixture=await fixture({signedOut:true,registerAction:true});
  const stalePolicyReleases=[];
  const stalePolicyA={registrationEnabled:true,publicRegistrationEnabled:false,terms:{url:"https://ordax.com.br/termos/"},privacy:{url:"https://ordax.com.br/privacidade/"}};
  const stalePolicyB={registrationEnabled:false,publicRegistrationEnabled:true};
@@ -8993,7 +9009,7 @@ async function scenario(modules,css,origin) {
  // is current; a stale rejection must be ignored. Same setup as S1:
  // the first (held) policy read rejects, the second (held) read
  // resolves with registration disabled.
- const staleRejectFixture=await fixture({signedOut:true});
+ const staleRejectFixture=await fixture({signedOut:true,registerAction:true});
  const staleRejectReleases=[];
  const staleRejectB={registrationEnabled:false,publicRegistrationEnabled:true};
  const staleRejectCredentials={
@@ -9257,8 +9273,8 @@ async function scenario(modules,css,origin) {
  q2TypeIdentity(q2EmailField(),'prova@ordax.com.br');
  q2TypeIdentity(q2PasswordField(),'senha-certa-1');
  await click('account-sign-in');await delay();
- checks.identityFeedbackAnnouncesPolitely=q2Feedback()?.getAttribute('role')==='status'
-  && q2Feedback()?.getAttribute('aria-live')==='polite'
+ checks.identityFeedbackAnnouncesAssertively=q2Feedback()?.getAttribute('role')==='alert'
+  && q2Feedback()?.getAttribute('aria-live')==='assertive'
   && q2Feedback()?.getAttribute('aria-atomic')==='true'
   && q2Feedback()?.textContent?.includes('A ação de conta não pôde ser concluída.')
   && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='account';
@@ -9444,9 +9460,7 @@ async function scenario(modules,css,origin) {
  await click('next');
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='network')throw Error('Missing network step for long list');
  await delay();
- checks.networkListShowsOnlyTenStrongest=[...document.querySelectorAll('.ordax-first-run-network-list [data-first-run-action="network-select"]')].map((button)=>button.dataset.firstRunSsid).join(',')==='Rede-01,Rede-02,Rede-03,Rede-04,Rede-05,Rede-06,Rede-07,Rede-08,Rede-09,Rede-10'
-  && document.querySelector('[data-first-run-ssid="Rede-11"]')===null
-  && document.querySelector('[data-first-run-ssid="Rede-12"]')===null;
+ checks.networkListShowsAllTwelveStrongestFirst=[...document.querySelectorAll('.ordax-first-run-network-list [data-first-run-action="network-select"]')].map((button)=>button.dataset.firstRunSsid).join(',')==='Rede-01,Rede-02,Rede-03,Rede-04,Rede-05,Rede-06,Rede-07,Rede-08,Rede-09,Rede-10,Rede-11,Rede-12';
  manyNetworksWizard.destroy();
 
  // The network step was only walked through: with a port, nothing proved
@@ -9542,6 +9556,7 @@ async function scenario(modules,css,origin) {
  checks.networkConnectWrongPasswordToneIsAttention=document.querySelector('#ordax-first-run-network-feedback')?.dataset.surfaceFeedbackTone==='attention'
   && networkFeedback().includes('não concluiu a autenticação WPA')
   && networkFixture.networkConnectCalls===1;
+ const networkFeedbackAttrs={role:networkFeedbackNode()?.getAttribute('role'),live:networkFeedbackNode()?.getAttribute('aria-live'),atomic:networkFeedbackNode()?.getAttribute('aria-atomic'),text:networkFeedback()};
  get('network-password').click();await delay();
  typeWifiPassword('senha-parcial');
  document.querySelector('[data-first-run-ssid="Casa-5G"]').click();await delay();
@@ -9556,10 +9571,10 @@ async function scenario(modules,css,origin) {
  // aria-atomic were never read. Mirror of the Q2 identity check
  // (lane4-83); read right after the WPA failure, before the good
  // password replaces the message.
- checks.networkFeedbackAnnouncesPolitely=networkFeedbackNode()?.getAttribute('role')==='status'
-  && networkFeedbackNode()?.getAttribute('aria-live')==='polite'
-  && networkFeedbackNode()?.getAttribute('aria-atomic')==='true'
-  && networkFeedback()==='O Wi-Fi não concluiu a autenticação WPA. Confira a senha e o modo de segurança do roteador.'
+ checks.networkFeedbackAnnouncesAssertively=networkFeedbackAttrs.role==='alert'
+  && networkFeedbackAttrs.live==='assertive'
+  && networkFeedbackAttrs.atomic==='true'
+  && networkFeedbackAttrs.text==='O Wi-Fi não concluiu a autenticação WPA. Confira a senha e o modo de segurança do roteador.'
   && document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network';
  typeWifiPassword('senha-correta-8');
  await click('network-connect');

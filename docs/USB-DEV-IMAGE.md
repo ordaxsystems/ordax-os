@@ -4,7 +4,7 @@ This document covers two **internal development** artifacts. Neither is a Stable
 
 ## Owner Development image
 
-The Owner Development artifact is named `ordax-owner-usb-dev.img` and is attached to an owner-authorized `dev-base-channel` workflow run as `ordax-owner-usb-dev-<commit>`. It is retained for 30 days. The image and its QEMU proof are uploaded even when the disposable QEMU/OVMF USB-UEFI boot proof fails (so the failure stays diagnosable), but the workflow run then fails at the boot-proof gate: only a green run, whose proof reached the Owner Dev handoff, selected Base slot A, verified the preseeded local `main` checkout and launched the Surface without it dying in the proof window, is a flashable candidate. The run summary publishes the structured markers and measured boot timing; a dispatch that assembled no image (superseded or an earlier build failure) skips the gate by name instead of inventing a verdict.
+The Owner Development artifact is named `ordax-owner-usb-dev.img` and is attached to an owner-authorized `dev-base-channel` workflow run as `ordax-owner-usb-dev-<commit>`. It is retained for **1 day only**: the image carries the seeded owner MCP key (and GitHub token when provisioned), so download it promptly, verify `SHA256SUMS`, and delete the artifact after flashing. Do not treat the artifact as storage; dispatch a fresh run when it has expired. The image and its QEMU proof are uploaded even when the disposable QEMU/OVMF USB-UEFI boot proof fails (so the failure stays diagnosable), but the workflow run then fails at the boot-proof gate: only a green run, whose proof reached the Owner Dev handoff, selected Base slot A, verified the preseeded local `main` checkout and launched the Surface without it dying in the proof window, is a flashable candidate. The run summary publishes the structured markers and measured boot timing; a dispatch that assembled no image (superseded or an earlier build failure) skips the gate by name instead of inventing a verdict.
 
 The image is bound to one exact source commit and has this layout:
 
@@ -22,11 +22,43 @@ secret into `state/ordax/mcp/key` (0600) and, the same way, a GitHub
 token from the `ORDAX_STICK_GITHUB_TOKEN` CI secret into
 `state/ordax/mcp/github-token` (0600), so the MCP `commit_and_push`
 tool can push edits made on the stick without anyone typing a
-credential on the notebook. Neither value is printed or written to
-the receipt. If a secret is absent, the image simply ships without
-it: no MCP key means the agent stays off, and no GitHub token means
-`commit_and_push` fails honestly on auth. Creating/rotating the
-secrets is done in the repository settings, never on the device.
+credential on the notebook. Neither value is printed; the receipt records only booleans
+(`seeded_credentials.mcp_key` / `.github_token`), and the workflow
+warns by name when a secret is absent, so missing provisioning is
+visible before flashing instead of on the notebook. If a secret is
+absent, the image simply ships without it: no MCP key means the
+agent stays off, and no GitHub token means `commit_and_push` fails
+honestly on auth (`system_info.github_token_provisioned` reports
+presence only). Creating/rotating the secrets is done in the
+repository settings, never on the device.
+
+#### Provisioning `ORDAX_STICK_GITHUB_TOKEN` (one time, from the PC)
+
+The token rides inside the image artifact, so it must be the
+narrowest credential that can push `main`:
+
+1. Create a **fine-grained personal access token** (GitHub → Settings
+   → Developer settings → Fine-grained tokens) owned by the repo
+   owner account, repository access **only `ordaxsystems/ordax-os`**,
+   permissions **Contents: read and write** (Metadata read is added
+   automatically), expiry **90 days or less**. Never reuse a classic
+   PAT or the `gh` CLI OAuth token: those carry broad scopes
+   (`repo`, `workflow`, `admin:org`, …) and anyone holding the image
+   artifact would hold them too.
+2. Store it as the repository secret without typing it on the
+   notebook, e.g. from the PC: `gh secret set
+   ORDAX_STICK_GITHUB_TOKEN --repo ordaxsystems/ordax-os` (paste at
+   the prompt / pipe via stdin; the value is never printed back).
+3. Confirm the name exists: `gh secret list --repo
+   ordaxsystems/ordax-os` (names and dates only).
+4. Dispatch the image workflow; the provisioning step must report
+   the token as provisioned and the receipt must show
+   `seeded_credentials.github_token: true` before flashing.
+5. Download the artifact promptly and delete it (1-day retention):
+   the image contains the token. On expiry or any suspicion of
+   exposure, revoke the PAT first, then repeat steps 1–4; a stick
+   already flashed keeps working for pull/read, only push stops
+   until it is reflashed or the token file is replaced.
 
 ### Clean, fast boot
 
@@ -85,15 +117,20 @@ Do not flash an image from a failed workflow or without its receipt and QEMU pro
 ## Swap, hibernação e WireGuard (boot stock)
 
 Sem digitar nada: no boot normal o `ordax-dev-init` provisiona um
-swapfile em `state/ordax/swapfile` (metade da RAM, entre 1–4 GiB,
-limitado ao espaço livre menos 512 MiB de reserva), grava
-`ordax-resume.tsv` (PARTUUID + offset) na ESP, ativa o swap e arma
+swapfile em `state/ordax/swapfile` (metade da RAM, entre 1–16 GiB,
+limitado ao espaço livre menos 512 MiB de reserva; um swapfile
+existente menor que isso cresce, buracos são preenchidos), ativa o
+swap, grava `ordax-resume.tsv` (PARTUUID + offset) na ESP **do mesmo
+disco** (partição irmã, nunca a primeira `ORDAX-ESP` que aparecer) e arma
 `/sys/power/resume{,_offset}`. No boot seguinte o initramfs lê esse
 registro e tenta retomar a imagem de hibernação **antes** de montar o
 ext4 — um filesystem hibernado nunca é montado read-write pelo kernel
-novo. Tudo fail-soft e nomeado: sem espaço, sem ESP ou sem suporte do
+novo; registro e partição de resume precisam ser irmãos no mesmo
+disco. Tudo fail-soft e nomeado: sem espaço, sem ESP ou sem suporte do
 kernel/hardware, o boot segue normal e hibernar simplesmente não é
-anunciado na Surface. O modo Recovery nunca retoma.
+anunciado na Surface — inclusive quando o swap livre não comporta a
+imagem (`hibernate-swap-too-small`) ou o swap ativo não está no
+dispositivo de resume. O modo Recovery nunca retoma.
 
 O rootfs host carrega `wg` + `wg-quick` (com bash e iptables, que o
 wg-quick exige) e o adaptador `ordax-resolvconf` para o DNS do túnel.

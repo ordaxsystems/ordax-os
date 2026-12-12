@@ -258,10 +258,26 @@ class WaylandSystemClipboard:
             raise SystemClipboardError("operation-failed", message)
         return result.stdout or b""
 
-    def copy_text(self, text: str) -> bool:
-        """Copy ``text`` to the system clipboard; True only on success."""
+    def copy_text(
+        self, text: str, *, clear_after_seconds: float | None = None
+    ) -> bool:
+        """Copy ``text`` to the system clipboard; True only on success.
+
+        With ``clear_after_seconds`` (sensitive copy, e.g. a vault
+        password) a daemon timer clears the selection after the delay,
+        but only if it still holds exactly this text -- a newer copy by
+        the owner is never erased by an old secret's timer.
+        """
         if not isinstance(text, str):
             raise SystemClipboardError("invalid-text", "clipboard text must be a string")
+        if clear_after_seconds is not None and not (
+            isinstance(clear_after_seconds, (int, float))
+            and not isinstance(clear_after_seconds, bool)
+            and 0 < clear_after_seconds <= 300
+        ):
+            raise SystemClipboardError(
+                "invalid-text", "clear_after_seconds must be within (0, 300]"
+            )
         encoded = text.encode("utf-8")
         if len(encoded) > MAX_CLIPBOARD_TEXT_BYTES:
             raise SystemClipboardError(
@@ -269,7 +285,27 @@ class WaylandSystemClipboard:
             )
         with self._lock:
             self._run(self.copy_binary, ["--type", COPY_MIME_TYPE], encoded)
+        if clear_after_seconds is not None:
+            timer = threading.Timer(
+                float(clear_after_seconds), self._clear_if_matches, args=(text,)
+            )
+            timer.daemon = True
+            timer.start()
         return True
+
+    def _clear_if_matches(self, expected: str) -> None:
+        try:
+            with self._lock:
+                raw = self._run(
+                    self.paste_binary,
+                    ["--type", PASTE_TYPE_SELECTOR, "--no-newline"],
+                    b"",
+                    empty_ok=True,
+                )
+                if raw.decode("utf-8", "replace") == expected:
+                    self._run(self.copy_binary, ["--clear"], b"")
+        except Exception:
+            pass  # best-effort expiry; never crash the host from a timer
 
     def paste_text(self) -> str:
         """Return the clipboard text, or ``""`` when nothing is copied."""

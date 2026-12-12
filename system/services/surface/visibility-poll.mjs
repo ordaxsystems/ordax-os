@@ -44,8 +44,10 @@ export function createVisibilityPoll({
       timer = setTimeoutFn(() => {
         timer = null;
         if (destroyed || !isVisible()) return;
-        task();
-        startTimer();
+        // A throwing task (e.g. a tray render hitting bad host data) must
+        // not kill the poll forever: reschedule first-class, then let the
+        // error surface instead of swallowing it.
+        try { task(); } finally { startTimer(); }
       }, nextDelayMs());
       return;
     }
@@ -59,8 +61,7 @@ export function createVisibilityPoll({
   const onVisibilityChange = () => {
     if (destroyed) return;
     if (isVisible()) {
-      task();
-      startTimer();
+      try { task(); } finally { startTimer(); }
     } else {
       stopTimer();
     }
@@ -70,8 +71,7 @@ export function createVisibilityPoll({
     passive: true,
   });
   if (isVisible()) {
-    task();
-    startTimer();
+    try { task(); } finally { startTimer(); }
   }
 
   return Object.freeze({

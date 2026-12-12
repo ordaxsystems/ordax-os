@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 
 DISPLAY_OUTPUTS_SCHEMA = "ordax.display-outputs/1"
-MAX_OUTPUTS = 8
+MAX_OUTPUTS = 16
 MAX_MODES = 96
 MAX_OUTPUT_JSON_BYTES = 512 * 1024
 PREVIEW_SECONDS = 15
@@ -88,14 +88,20 @@ class WaylandDisplayOutputProvider:
             if key in {"PATH", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"}
         }
         env["LC_ALL"] = "C"
-        return self.runner(
+        result = self.runner(
             [self.binary, *args],
-            check=True,
+            check=False,
             capture_output=True,
             text=True,
             timeout=3.0,
             env=env,
         )
+        if result.returncode != 0:
+            # One named error type for every compositor rejection, so
+            # callers never see a raw CalledProcessError leak through.
+            detail = (result.stderr or result.stdout or "").strip()[:200]
+            raise DisplayOutputError(f"compositor rejected the display request: {detail}")
+        return result
 
     def _read_outputs(self) -> list[dict[str, Any]]:
         if not self.environ.get("WAYLAND_DISPLAY"):
@@ -125,8 +131,18 @@ class WaylandDisplayOutputProvider:
             name = name[:160]
             enabled = entry.get("enabled") is True
             raw_modes = entry.get("modes")
-            if not isinstance(raw_modes, list) or len(raw_modes) > MAX_MODES:
+            if not isinstance(raw_modes, list):
                 raise DisplayOutputError("display output modes are malformed")
+            if len(raw_modes) > MAX_MODES:
+                # TVs/projectors advertise >96 EDID modes; truncating
+                # (current/preferred first) beats declaring the whole
+                # multi-monitor capability unavailable.
+                raw_modes = sorted(
+                    raw_modes,
+                    key=lambda m: not (isinstance(m, dict)
+                                       and (m.get("current") is True
+                                            or m.get("preferred") is True)),
+                )[:MAX_MODES]
             current_mode = entry.get("current_mode")
             modes: list[dict[str, Any]] = []
             seen_modes: set[str] = set()
@@ -163,6 +179,10 @@ class WaylandDisplayOutputProvider:
                 raise DisplayOutputError("enabled output has no identifiable current mode")
             current = next((mode["id"] for mode in modes if mode["current"]), None)
             position = entry.get("position") if isinstance(entry.get("position"), dict) else {}
+            transform = entry.get("transform")
+            if transform not in {"normal", "90", "180", "270",
+                                 "flipped", "flipped-90", "flipped-180", "flipped-270"}:
+                transform = "normal"
             scale = entry.get("scale")
             outputs.append({
                 "id": output_id,
@@ -171,9 +191,12 @@ class WaylandDisplayOutputProvider:
                 "currentModeId": current,
                 "modes": modes,
                 "position": {
-                    "x": position.get("x") if isinstance(position.get("x"), int) else 0,
-                    "y": position.get("y") if isinstance(position.get("y"), int) else 0,
+                    "x": position.get("x") if isinstance(position.get("x"), int)
+                    and not isinstance(position.get("x"), bool) else 0,
+                    "y": position.get("y") if isinstance(position.get("y"), int)
+                    and not isinstance(position.get("y"), bool) else 0,
                 },
+                "transform": transform,
                 "scale": float(scale) if isinstance(scale, (int, float)) and not isinstance(scale, bool) and 0.25 <= float(scale) <= 4 else 1.0,
             })
         return outputs
@@ -220,9 +243,7 @@ class WaylandDisplayOutputProvider:
         if not OUTPUT_ID.fullmatch(output_id):
             raise DisplayOutputError("display output identity is invalid")
         spec = _mode_spec(mode_id)
-        result = self._run(["--output", output_id, "--mode", spec])
-        if result.returncode != 0:
-            raise DisplayOutputError("compositor rejected the display mode")
+        self._run(["--output", output_id, "--mode", spec])
 
     def preview(self, output_id: str, mode_id: str) -> dict[str, Any]:
         with self._lock:
@@ -321,6 +342,9 @@ class WaylandDisplayOutputProvider:
         if mode not in {"extend", "mirror"}:
             raise DisplayOutputError("display layout is invalid")
         with self._lock:
+            self._expire_if_due_locked()
+            if self._pending:
+                raise DisplayOutputError("a display preview is already active")
             snapshot = self._snapshot_locked()
             if not snapshot["available"]:
                 raise DisplayOutputError("display output capability is unavailable")
@@ -333,10 +357,13 @@ class WaylandDisplayOutputProvider:
                 for output in enabled:
                     current = next(m for m in output["modes"] if m["current"])
                     target_x = x if mode == "extend" else 0
-                    result = self._run(["--output", output["id"], "--pos", f"{target_x},0"])
-                    if result.returncode != 0:
-                        raise DisplayOutputError("compositor rejected the display layout")
-                    x += round(current["width"] / output.get("scale", 1.0))
+                    self._run(["--output", output["id"], "--pos", f"{target_x},0"])
+                    # A rotated (portrait) output occupies its height
+                    # along x; using width overlaps the next monitor.
+                    logical_width = (current["height"]
+                                     if output.get("transform") in {"90", "270", "flipped-90", "flipped-270"}
+                                     else current["width"])
+                    x += round(logical_width / output.get("scale", 1.0))
             except Exception:
                 for output_id, px, py in previous:
                     try:
@@ -348,6 +375,9 @@ class WaylandDisplayOutputProvider:
 
     def set_enabled(self, output_id: str, enabled: bool) -> dict[str, Any]:
         with self._lock:
+            self._expire_if_due_locked()
+            if self._pending:
+                raise DisplayOutputError("a display preview is already active")
             snapshot = self._snapshot_locked()
             if not snapshot["available"]:
                 raise DisplayOutputError("display output capability is unavailable")
@@ -356,9 +386,7 @@ class WaylandDisplayOutputProvider:
                 raise DisplayOutputError("display output is not available")
             if not enabled and sum(1 for o in snapshot["outputs"] if o["enabled"]) <= 1:
                 raise DisplayOutputError("the last enabled display cannot be turned off")
-            result = self._run(["--output", output_id, "--on" if enabled else "--off"])
-            if result.returncode != 0:
-                raise DisplayOutputError("compositor rejected the display power change")
+            self._run(["--output", output_id, "--on" if enabled else "--off"])
             return self._snapshot_locked()
 
     def close(self) -> None:

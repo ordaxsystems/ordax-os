@@ -105,7 +105,8 @@ BOOT_TIMING_SCHEMA = "ordax.boot-timing/1"
 BOOT_TIMING_STAGES = (
     "initramfs_start", "usb_discovered", "root_mounted",
     "surface_runtime_ready", "initramfs_handoff",
-    "dev_init_start", "rootfs_selected", "checkout_verified",
+    "dev_init_start", "rootfs_selected", "swap_provisioned",
+    "checkout_verified",
     "network_hardware_init", "surface_handoff",
 )
 BOOT_MODES = frozenset({

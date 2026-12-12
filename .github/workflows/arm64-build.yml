@@ -3,9 +3,14 @@ name: ARM64 build smoke (no hardware)
 # Dispatch-only on purpose: arm64 is `planned`, not a supported target.
 # This builds a static aarch64 ELF on the x86_64 runner and runs it
 # under qemu-aarch64 user emulation, renders the arm64 defconfig
-# variants, and gates the x86_64-hardcode audit at zero. It does not
-# build an OrdaX arm64 image/kernel/bootloader and must never be read
-# as boot or hardware proof. See docs/ARM64-AND-DISK-INSTALLER.md.
+# variants, gates the x86_64-hardcode audit at zero, and resolves the
+# minimal/owner/Surface defconfigs plus the arm64 kernel fragment
+# against the pinned Buildroot/kernel sources (any silently dropped
+# symbol fails). It probes qemu-system-aarch64 + AAVMF presence for
+# the phase-3 virt boot. The arm64-image job additionally builds
+# the phase-2 proof image (kernel cross + initramfs cross + ESP
+# BOOTAA64.EFI, GPT, empty ORDAX partition). Neither job is boot or
+# hardware proof. See docs/ARM64-AND-DISK-INSTALLER.md.
 
 on:
   workflow_dispatch:
@@ -20,24 +25,25 @@ concurrency:
 jobs:
   arm64-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Install aarch64 cross compiler and qemu-user
+      - name: Install aarch64 cross compiler, qemu and kconfig tools
         run: |
           set -euo pipefail
           # Ubuntu-archive packages only: a third-party runner repo
           # (Microsoft 403) must not gate apt-get update.
           sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
           for attempt in 1 2 3; do
-            if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu qemu-user-static; then break; fi
+            if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu qemu-user-static qemu-system-arm qemu-efi-aarch64 flex bison bc; then break; fi
             [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
           done
           aarch64-linux-gnu-gcc --version | head -1
           qemu-aarch64-static --version | head -1
+          qemu-system-aarch64 --version | head -1
 
       - name: Hardcode audit must be zero
         run: python3 bootstrap/arch/arch_profiles.py --audit
@@ -45,12 +51,41 @@ jobs:
       - name: ARM64 profile, defconfig render and cross smoke
         run: |
           set -euo pipefail
-          python3 -m unittest tests.test_arm64_installer -v
+          python3 -m unittest tests.test_arm64_installer tests.test_arm64_resolved tests.test_arm64_image -v
           python3 bootstrap/arch/arm64_ci_smoke.py \
             --out-dir "$RUNNER_TEMP/arm64-smoke" --require-cross \
             | tee "$RUNNER_TEMP/arm64-smoke-receipt.json"
 
-      - name: Upload smoke receipt and rendered defconfigs
+      - name: Resolve arm64 defconfigs and kernel fragment (pinned sources)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, pathlib, tarfile, urllib.request
+          root = pathlib.Path.cwd()
+          scratch = pathlib.Path(__import__("os").environ["RUNNER_TEMP"]) / "arm64-pinned"
+          scratch.mkdir(parents=True, exist_ok=True)
+          base = json.loads((root / "bootstrap/independent-base/source.json").read_text())
+          kernel = json.loads((root / "bootstrap/kernel/source.json").read_text())
+          jobs = [
+              (base["buildroot"]["url"], base["buildroot"]["sha256"]),
+              (kernel["archive_url"], kernel["archive_sha256"]),
+          ]
+          for url, sha in jobs:
+              archive = scratch / url.rsplit("/", 1)[-1]
+              urllib.request.urlretrieve(url, archive)
+              digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+              assert digest == sha, f"sha256 mismatch for {url}: {digest} != {sha}"
+              with tarfile.open(archive) as tar:
+                  tar.extractall(scratch, filter="data")
+              print("pinned source ok:", archive.name)
+          PY
+          python3 bootstrap/arch/arm64_resolved.py \
+            --buildroot-dir "$RUNNER_TEMP/arm64-pinned/buildroot-2026.08" \
+            --kernel-dir "$RUNNER_TEMP/arm64-pinned/linux-6.6.158" \
+            --out-dir "$RUNNER_TEMP/arm64-resolved" \
+            | tee "$RUNNER_TEMP/arm64-resolved-receipt.json"
+
+      - name: Upload smoke and resolved receipts
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -58,5 +93,87 @@ jobs:
           path: |
             ${{ runner.temp }}/arm64-smoke-receipt.json
             ${{ runner.temp }}/arm64-smoke/*.arm64
+            ${{ runner.temp }}/arm64-resolved-receipt.json
+            ${{ runner.temp }}/arm64-resolved/*.config
+            ${{ runner.temp }}/arm64-resolved/*.defconfig
           if-no-files-found: warn
+          retention-days: 7
+
+  arm64-image:
+    # Phase 2 image: kernel cross + initramfs cross + ESP
+    # BOOTAA64.EFI assembled into a GPT proof image. Dispatch-only,
+    # planned arch, no rootfs/Surface, no boot claim (phase 3 boots
+    # it under QEMU virt + AAVMF).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install cross toolchain and image tools
+        run: |
+          set -euo pipefail
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
+          for attempt in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gcc-13 gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static flex bison bc kmod xz-utils pkg-config openssl perl meson ninja-build dosfstools mtools gdisk e2fsprogs; then break; fi
+            [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
+          done
+          aarch64-linux-gnu-gcc --version | head -1
+
+      - name: Build arm64 kernel (cross, pinned source)
+        env:
+          ORDAX_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          python3 bootstrap/kernel/build.py check --arch arm64 --allow-planned-arch
+          python3 bootstrap/kernel/build.py build --arch arm64 --allow-planned-arch \
+            --jobs 4 \
+            --work-dir "$RUNNER_TEMP/arm64-kernel-work" \
+            --out-dir "$RUNNER_TEMP/arm64-kernel"
+
+      - name: Build arm64 initramfs (cross static BusyBox)
+        env:
+          ORDAX_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          python3 bootstrap/initramfs/build.py build --arch arm64 --allow-planned-arch \
+            --jobs 4 \
+            --work-dir "$RUNNER_TEMP/arm64-initramfs-work" \
+            --out-dir "$RUNNER_TEMP/arm64-initramfs"
+          python3 bootstrap/initramfs/build.py verify \
+            --out-dir "$RUNNER_TEMP/arm64-initramfs"
+
+      - name: Build arm64 systemd-boot (Meson cross file)
+        run: |
+          set -euo pipefail
+          python3 boot/esp/build.py check --arch arm64 --allow-planned-arch
+          python3 boot/esp/build.py build --arch arm64 --allow-planned-arch \
+            --work-dir "$RUNNER_TEMP/arm64-esp-work" \
+            --out-dir "$RUNNER_TEMP/arm64-esp"
+          python3 boot/esp/build.py verify --arch arm64 --allow-planned-arch \
+            --out-dir "$RUNNER_TEMP/arm64-esp"
+
+      - name: Assemble and verify arm64 proof image (BOOTAA64.EFI)
+        run: |
+          set -euo pipefail
+          python3 bootstrap/arch/arm64_image.py build --allow-planned-arch \
+            --kernel "$RUNNER_TEMP/arm64-kernel/vmlinuz-6.6.158" \
+            --initramfs "$RUNNER_TEMP/arm64-initramfs/initramfs.cpio.gz" \
+            --bootloader "$RUNNER_TEMP/arm64-esp/systemd-bootaa64.efi" \
+            --out-dir "$RUNNER_TEMP/arm64-image" \
+            --source-commit "${{ github.event.pull_request.head.sha || github.sha }}"
+          python3 bootstrap/arch/arm64_image.py verify \
+            --image "$RUNNER_TEMP/arm64-image/ordax-arm64-proof.img" \
+            --receipt "$RUNNER_TEMP/arm64-image/ordax-arm64-proof.receipt.json"
+
+      - name: Upload arm64 proof image
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-arm64-proof-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/arm64-image/ordax-arm64-proof.img
+            ${{ runner.temp }}/arm64-image/ordax-arm64-proof.receipt.json
+          if-no-files-found: error
           retention-days: 7

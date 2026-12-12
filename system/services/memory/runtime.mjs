@@ -173,7 +173,16 @@ export function createMemoryRuntime({ store = null } = {}) {
         const volatileCandidates = request.scopes.includes("session") ? volatileItems : [];
         const maxDurableCandidates = MAX_MEMORY_RECORD_CANDIDATES - volatileCandidates.length;
         const durableCandidates = recordCandidates(recordStore, request, maxDurableCandidates);
-        return rankCandidates([...durableCandidates, ...volatileCandidates], request);
+        // A session item remembered under a durable item's identity shadows
+        // it for this session; without this the pair reads as a duplicate
+        // identity and every mixed-scope search fails.
+        const volatileIdentities = new Set(
+          volatileCandidates.map((item) => memoryIdentityKey(item)),
+        );
+        const unshadowed = durableCandidates.filter(
+          (item) => !volatileIdentities.has(memoryIdentityKey(item)),
+        );
+        return rankCandidates([...unshadowed, ...volatileCandidates], request);
       }
       return rankCandidates(items, request);
     },

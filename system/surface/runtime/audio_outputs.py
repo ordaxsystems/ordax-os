@@ -41,6 +41,7 @@ class PipeWirePulseOutputProvider:
         self.runner = runner
         self._lock = threading.RLock()
         self._sink_names_by_index: dict[str, str] = {}
+        self._raw_default_id: str | None = None
 
     def _unavailable(self, reason: str) -> dict[str, Any]:
         return {
@@ -148,11 +149,19 @@ class PipeWirePulseOutputProvider:
                 # A server can briefly report a stale route while devices are
                 # hot-plugging. Do not expose controls until one is coherent.
                 return self._unavailable("output-route-changing")
+            self._raw_default_id = default_id
+            physical_ids = {output["id"] for output in result}
             return {
                 "schema": AUDIO_OUTPUTS_SCHEMA,
                 "available": True,
                 "reason": None,
-                "defaultOutputId": default_id,
+                # The default route can be a software sink (auto_null)
+                # while physical outputs exist. Exposing it as the
+                # default broke the snapshot contract (default must be a
+                # listed output) and hid usable controls; null means
+                # "no physical output is the current default", and the
+                # user can still pick one to fix the route.
+                "defaultOutputId": default_id if default_id in physical_ids else None,
                 "outputs": result,
             }
         except FileNotFoundError:
@@ -224,7 +233,7 @@ class PipeWirePulseOutputProvider:
                 raise AudioOutputError("audio output capability is unavailable")
             if not any(output["id"] == output_id for output in current["outputs"]):
                 raise AudioOutputError("audio output is not currently available")
-            previous_default = current.get("defaultOutputId")
+            previous_default = current.get("defaultOutputId") or self._raw_default_id
             if not isinstance(previous_default, str):
                 raise AudioOutputError("current audio output route is unavailable")
             streams = self._active_streams_locked()

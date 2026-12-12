@@ -54,6 +54,18 @@ test("stylesheet failure is named, removes the link and allows retry", async () 
   await assert.rejects(loadStylesheetOnce(null, "x.css", "x-id"), /stylesheet-unavailable:x-id/);
 });
 
+test("stylesheet load that neither loads nor errors times out named, link kept", async () => {
+  const documentObject = fakeDocument();
+  const hanging = loadStylesheetOnce(documentObject, "x.css", "x-id", { timeoutMs: 20 });
+  await assert.rejects(hanging, /stylesheet-load-timeout:x-id/);
+  // The link stays so a late arrival still applies; only the wait ends.
+  assert.equal(documentObject.appended.length, 1);
+  assert.equal(documentObject.appended[0].removed, undefined);
+  // A retry resolves from the existing element instead of hanging again.
+  assert.equal(await loadStylesheetOnce(documentObject, "x.css", "x-id", { timeoutMs: 20 }),
+    documentObject.appended[0]);
+});
+
 test("scheduleAfterFirstPaint waits for paint, caps idle wait and cancels", async () => {
   const rafQueue = [];
   let idleCallback = null;
@@ -101,6 +113,15 @@ test("native composition lazy-loads screens outside the first paint", async () =
     "notification-center-controls.mjs",
     "terminal-controls.mjs",
     "first-run.mjs",
+    // Owner slot controls mount only inside an opened window slot.
+    "owner-media-controls.mjs",
+    "owner-notes-controls.mjs",
+    "owner-backup-controls.mjs",
+    "calendar-contacts-controls.mjs",
+    "devtools-controls.mjs",
+    "owner-apps-controls.mjs",
+    "file-search-controls.mjs",
+    "browser-vault-controls.mjs",
   ];
   for (const moduleName of lazyModules) {
     assert.doesNotMatch(
@@ -140,7 +161,7 @@ test("deferred screen CSS preloads without blocking and activates in place", asy
   const deferred = [
     "system.css", "terminal.css", "owner-notes.css", "owner-backup.css", "calendar-contacts.css",
     "file-search.css", "browser-vault.css", "owner-apps.css", "devtools.css",
-    "account.css", "settings.css", "store.css",
+    "account.css", "settings.css", "store.css", "journeys/settings.css",
   ];
   for (const sheet of deferred) {
     assert.match(

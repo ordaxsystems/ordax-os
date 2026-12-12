@@ -120,3 +120,205 @@ test("attach instala uma vez por documento", () => {
   assert.equal(typeof listeners.focusin, "function");
   assert.equal(typeof listeners.focusout, "function");
 });
+
+test("osk backspace apaga o grafema inteiro, não metade dele", () => {
+  // a + acento combinante, emoji ZWJ, bandeira e tom de pele: cada um é
+  // um grafema só; apagar por code unit deixava resíduo no campo.
+  for (const cluster of ["a\u0301", "👩‍💻", "🇧🇷", "👍🏽", "e\u0302\u0323"]) {
+    const field = fakeField(`x${cluster}`);
+    assert.equal(applyOskKey(field, "Backspace"), true, cluster);
+    assert.equal(field.value, "x", cluster);
+    assert.equal(field.selectionStart, 1, cluster);
+  }
+  // Cursor no meio do cluster apaga o cluster inteiro, sem órfão.
+  const field = fakeField("a👩‍💻b");
+  field.selectionStart = field.selectionEnd = 3;
+  applyOskKey(field, "Backspace");
+  assert.equal(field.value, "ab");
+  // Fileira de acentos decomposta vira teclas de grafema, não de marca.
+  const rows = oskRows({
+    accents: true,
+    translate: (id) => (id === "osk.accentRows" ? "a\u0301e\u0301|ç" : id),
+  });
+  assert.deepEqual(rows, [["a\u0301", "e\u0301"], ["ç"]]);
+});
+
+test("osk respeita maxlength como o teclado físico", () => {
+  const pin = fakeField("12345");
+  pin.maxLength = 6;
+  assert.equal(applyOskKey(pin, "6"), true);
+  assert.equal(pin.value, "123456");
+  const eventsBefore = pin.events.length;
+  assert.equal(applyOskKey(pin, "7"), false);
+  assert.equal(pin.value, "123456");
+  assert.equal(pin.events.length, eventsBefore);
+  // Substituir seleção libera espaço; grafema que não cabe inteiro não
+  // entra partido (maxlength conta unidades UTF-16).
+  pin.selectionStart = 0;
+  pin.selectionEnd = 2;
+  assert.equal(applyOskKey(pin, "9"), true);
+  assert.equal(pin.value, "93456");
+  const tight = fakeField("ab");
+  tight.maxLength = 3;
+  assert.equal(applyOskKey(tight, "👍🏽"), false);
+  assert.equal(tight.value, "ab");
+  // Sem maxlength (-1 do DOM) nada muda.
+  const free = fakeField("abc");
+  free.maxLength = -1;
+  assert.equal(applyOskKey(free, "d"), true);
+});
+
+test("osk dispara beforeinput cancelável antes de mudar o valor", () => {
+  const field = fakeField("ab");
+  const seen = [];
+  field.dispatchEvent = (event) => {
+    seen.push([event.type, field.value]);
+    if (event.type === "beforeinput") event.defaultPrevented = true;
+    return true;
+  };
+  assert.equal(applyOskKey(field, "c"), false);
+  assert.equal(field.value, "ab");
+  assert.deepEqual(seen, [["beforeinput", "ab"]]);
+  assert.equal(applyOskKey(field, "Backspace"), false);
+  assert.equal(field.value, "ab");
+});
+
+class FakeElement {
+  constructor(doc, tagName) {
+    this.ownerDocument = doc;
+    this.tagName = tagName.toUpperCase();
+    this.children = [];
+    this.dataset = {};
+    this.attributes = new Map();
+    this.listeners = new Map();
+    this.parentNode = null;
+    this.textContent = "";
+    this.className = "";
+    this.tabIndex = -1;
+  }
+  append(...elements) {
+    for (const el of elements) { el.parentNode = this; this.children.push(el); }
+  }
+  replaceChildren(...elements) {
+    for (const el of this.children) el.parentNode = null;
+    this.children = [];
+    this.append(...elements);
+  }
+  remove() {
+    const parent = this.parentNode;
+    if (parent) parent.children = parent.children.filter((el) => el !== this);
+    this.parentNode = null;
+  }
+  setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  getAttribute(name) { return this.attributes.get(name) ?? null; }
+  addEventListener(name, fn) {
+    if (!this.listeners.has(name)) this.listeners.set(name, []);
+    this.listeners.get(name).push(fn);
+  }
+  dispatch(name, event = {}) {
+    event.target ??= this;
+    for (const fn of this.listeners.get(name) ?? []) fn(event);
+  }
+  focus() {
+    this.ownerDocument.activeElement = this;
+    this.dispatch("focusin", { target: this });
+  }
+}
+
+function fakeDocument() {
+  const listeners = new Map();
+  const doc = {
+    activeElement: null,
+    createElement: (tag) => new FakeElement(doc, tag),
+    addEventListener(name, fn) {
+      if (!listeners.has(name)) listeners.set(name, []);
+      listeners.get(name).push(fn);
+    },
+    dispatch(name, event) {
+      for (const fn of listeners.get(name) ?? []) fn(event);
+    },
+    querySelector(selector) {
+      return doc.body.children.find((el) => `.${el.className}` === selector) ?? null;
+    },
+  };
+  doc.head = new FakeElement(doc, "head");
+  doc.body = new FakeElement(doc, "body");
+  return doc;
+}
+
+function panelButtons(panel) {
+  const found = [];
+  const walk = (node) => {
+    for (const child of node.children) {
+      if (child.tagName === "BUTTON") found.push(child);
+      walk(child);
+    }
+  };
+  walk(panel);
+  return found;
+}
+
+test("osk toggles têm aria-pressed, announcer anuncia camada e limite", async () => {
+  const doc = fakeDocument();
+  assert.equal(attachOnScreenKeyboard(doc), true);
+  const field = {
+    tagName: "INPUT", type: "password", value: "123456", maxLength: 6,
+    selectionStart: 6, selectionEnd: 6,
+    setSelectionRange() {}, dispatchEvent: () => true,
+    focus() { doc.activeElement = this; },
+  };
+  doc.activeElement = field;
+  doc.dispatch("focusin", { target: field });
+  const panel = doc.querySelector(".ordax-osk");
+  const announcer = doc.querySelector(".ordax-osk-announcer");
+  assert.ok(panel && announcer);
+  assert.equal(announcer.getAttribute("aria-live"), "polite");
+  const byKey = (key) => panelButtons(panel).find((b) => b.dataset.oskKey === key);
+  for (const key of ["__shift", "__accents", "__symbols"]) {
+    assert.equal(byKey(key).getAttribute("aria-pressed"), "false", key);
+  }
+  assert.equal(byKey("a").getAttribute("aria-pressed"), null);
+  // Roving tabindex: uma tecla tabulável, o resto fora da ordem de Tab.
+  assert.equal(panelButtons(panel).filter((b) => b.tabIndex === 0).length, 1);
+  // Limite atingido é anunciado, não silencioso.
+  byKey("7").dispatch("click");
+  assert.equal(field.value, "123456");
+  assert.match(announcer.textContent, /Limite de 6 caracteres/);
+  // Troca de camada anuncia e reflete no aria-pressed.
+  byKey("__shift").dispatch("click");
+  assert.equal(byKey("__shift").getAttribute("aria-pressed"), "true");
+  assert.match(announcer.textContent, /Maiúsculas ativado/);
+  byKey("__shift").dispatch("click");
+  assert.equal(byKey("__shift").getAttribute("aria-pressed"), "false");
+  assert.match(announcer.textContent, /Maiúsculas desativado/);
+});
+
+test("osk preserva foco na tecla no render e Escape devolve ao campo", async () => {
+  const doc = fakeDocument();
+  attachOnScreenKeyboard(doc);
+  const field = {
+    tagName: "INPUT", type: "text", value: "", maxLength: -1,
+    selectionStart: 0, selectionEnd: 0,
+    setSelectionRange() {}, dispatchEvent: () => true,
+    focus() { doc.activeElement = this; },
+  };
+  doc.activeElement = field;
+  doc.dispatch("focusin", { target: field });
+  const panel = doc.querySelector(".ordax-osk");
+  const byKey = (key) => panelButtons(panel).find((b) => b.dataset.oskKey === key);
+  // Foco numa tecla (Tab/switch) não fecha o painel no focusout do campo.
+  byKey("__shift").focus();
+  doc.dispatch("focusout", { target: field, relatedTarget: byKey("__shift") });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(panel.dataset.open, "true");
+  // Ativar shift re-renderiza: o foco continua na tecla equivalente.
+  byKey("__shift").dispatch("click");
+  assert.equal(doc.activeElement?.dataset?.oskKey, "__shift");
+  assert.equal(byKey("__shift").tabIndex, 0);
+  // Setas movem entre teclas; Escape fecha e devolve o foco ao campo.
+  panel.dispatch("keydown", { key: "ArrowRight", target: doc.activeElement, preventDefault() {} });
+  assert.equal(doc.activeElement?.dataset?.oskKey, "__accents");
+  panel.dispatch("keydown", { key: "Escape", target: doc.activeElement, preventDefault() {} });
+  assert.equal(panel.dataset.open, "false");
+  assert.equal(doc.activeElement, field);
+});

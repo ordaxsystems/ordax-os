@@ -85,6 +85,46 @@ class OwnerP1HostTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("ola", body["stdout"]); self.assertEqual(body["exitCode"], 3)
 
+    def test_terminal_cwd_persists_and_cancel(self):
+        status, body = self.post(
+            "/__ordax/native/terminal", {"command": "mkdir -p sub; cd sub; pwd"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["stdout"].strip().endswith("/sub"), body)
+        status, body = self.post(
+            "/__ordax/native/terminal", {"command": "pwd"})
+        self.assertTrue(body["stdout"].strip().endswith("/sub"), body)
+        # Cancelar comando rodando (outra thread, como a UI faz).
+        result = {}
+        runner = threading.Thread(target=lambda: result.update(
+            self.post("/__ordax/native/terminal",
+                      {"command": "sleep 10; echo nao", "commandId": "t-cancel"})[1]))
+        runner.start()
+        import time as _time
+        _time.sleep(0.5)
+        status, body = self.post(
+            "/__ordax/native/terminal",
+            {"action": "cancel", "commandId": "t-cancel"})
+        self.assertTrue(body["interrupted"], body)
+        runner.join(timeout=5)
+        self.assertFalse(runner.is_alive())
+        self.assertTrue(result["interrupted"], result)
+        self.assertEqual(result["exitCode"], 130)
+
+    def test_terminal_bounded_output_and_timeout_kills_children(self):
+        result = host.run_owner_terminal(
+            "yes abcdefghij | head -c 5000000")
+        self.assertEqual(len(result["stdout"]), 65536)
+        self.assertTrue(result["truncated"])
+        self.assertEqual(result["exitCode"], 0)
+        # Background segurando o pipe não prende a requisição.
+        import time as _time
+        started = _time.monotonic()
+        result = host.run_owner_terminal("sleep 5 & echo hi")
+        self.assertLess(_time.monotonic() - started, 3)
+        self.assertIn("hi", result["stdout"])
+        result = host.run_owner_terminal("cat; echo fim")
+        self.assertIn("fim", result["stdout"])
+
     def test_backup_export_inspect_restore(self):
         status, body = self.post("/__ordax/native/owner-backup", {"action": "export"})
         self.assertEqual(status, 200); self.assertTrue(body["ok"], body)

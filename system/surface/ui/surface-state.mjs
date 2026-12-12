@@ -2,6 +2,8 @@ import { defaultSidebarForPresentation, resolveSidebarMode } from "../workspace/
 import { validateSurfaceSnapshot } from "../../contracts/surface-host.mjs";
 import {
   MAX_WORKSPACE_AREAS,
+  MAX_WORKSPACE_COORDINATE,
+  MAX_WORKSPACE_WINDOWS,
   validateWorkspaceRecord,
   validateWorkspaceTarget,
 } from "../../contracts/workspace-store.mjs";
@@ -132,7 +134,9 @@ function validateWindowCoordinate(value, name) {
   if (!Number.isFinite(value) || value < 0) {
     throw new TypeError(`Window ${name} must be a finite non-negative number`);
   }
-  return Math.round(value);
+  // The persisted workspace contract bounds coordinates; clamp instead of
+  // letting a move create state that snapshot/persist then rejects.
+  return Math.min(Math.round(value), MAX_WORKSPACE_COORDINATE);
 }
 
 function recoverWorkspaceWindows(workspace, capabilityIds, appCatalog) {
@@ -299,6 +303,15 @@ export function reduceSurfaceState(state, action, appCatalog = defaultAppRuntime
           }));
         }
         return focusWindow(nextState, existing.id);
+      }
+
+      if (area.windows.length >= MAX_WORKSPACE_WINDOWS) {
+        // The persisted workspace contract caps windows per area. Creating
+        // one more would make every later snapshot/persist throw, so focus
+        // the newest window of this app instead of opening another.
+        const latest = [...area.windows].reverse().find((item) => item.appId === app.id);
+        if (latest) return focusWindow(state, latest.id);
+        return state.launcherOpen ? freezeState({ ...state, launcherOpen: false }) : state;
       }
 
       const ordinal = area.nextWindowOrdinal;

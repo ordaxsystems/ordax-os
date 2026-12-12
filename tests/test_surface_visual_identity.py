@@ -250,10 +250,15 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
         self.assertIn('No text, logo, interface', provenance)
 
     def test_browser_smoke_exercises_shared_identity_layers(self):
+        # The smoke derives its cascade from the composition index, so
+        # the shared identity layer is exercised iff the index ships it
+        # and the smoke keeps deriving instead of copying the list.
         smoke = BROWSER_SMOKE.read_text(encoding="utf-8")
-        self.assertIn("'system/surface/ui/identity.css'", smoke)
-        self.assertNotIn("'system/surface/ui/app-identity.css'", smoke)
-        self.assertNotIn("'system/apps/internet/internet.css'", smoke)
+        self.assertIn("nativeStylesheetPaths(bundleDir)", smoke)
+        native_html = (ROOT / "system" / "composition" / "native" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('href="../../surface/ui/identity.css"', native_html)
+        self.assertNotIn("app-identity.css", native_html)
+        self.assertNotIn("internet.css", native_html)
 
     def test_inter_font_is_local_offline_and_source_bound(self):
         tokens = (SURFACE / "tokens.css").read_text(encoding="utf-8")

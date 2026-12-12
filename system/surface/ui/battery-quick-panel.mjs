@@ -46,6 +46,10 @@ export function mountBatteryQuickPanel(
   const percent = root.querySelector("[data-quick-battery-percent]");
   const state = root.querySelector("[data-quick-battery-state]");
   const power = root.querySelector("[data-quick-battery-power]");
+  const remainingRow = root.querySelector("[data-quick-battery-remaining-row]");
+  const remaining = root.querySelector("[data-quick-battery-remaining]");
+  const temperatureRow = root.querySelector("[data-quick-battery-temperature-row]");
+  const temperature = root.querySelector("[data-quick-battery-temperature]");
   if (!panel || !percent || !state || !power) {
     throw new Error("Battery quick panel requires shared shell slots");
   }
@@ -71,10 +75,41 @@ export function mountBatteryQuickPanel(
       })
     : t("power.time.unknown");
 
+  const renderExtras = (value) => {
+    // Optional rows: a host/shell without thermal or runtime data hides
+    // the row instead of inventing a number.
+    const minutes = value.battery?.minutesRemaining ?? null;
+    if (remainingRow && remaining) {
+      remainingRow.hidden = minutes === null;
+      if (minutes !== null) {
+        remaining.textContent = minutes >= 60
+          ? t("power.quick.remainingHours", {
+              hours: Math.floor(minutes / 60),
+              minutes: minutes % 60,
+            })
+          : t("power.quick.remainingMinutes", { minutes });
+      }
+    }
+    if (temperatureRow && temperature) {
+      temperatureRow.hidden = value.thermal === null;
+      if (value.thermal !== null) {
+        temperature.textContent = t("power.quick.temperatureValue", {
+          celsius: formatting.formatNumber(value.thermal.celsius, {
+            maximumFractionDigits: 1,
+          }),
+        });
+        temperatureRow.dataset.thermalSource = value.thermal.source;
+      } else {
+        delete temperatureRow.dataset.thermalSource;
+      }
+    }
+  };
+
   const render = (snapshot, { stale = false } = {}) => {
     const value = validatePowerStatusSnapshot(snapshot);
     lastObservation = stale ? "stale" : "current";
     panel.dataset.powerObservation = lastObservation;
+    renderExtras(value);
 
     if (value.battery === null) {
       percent.textContent = "--%";
@@ -99,6 +134,7 @@ export function mountBatteryQuickPanel(
     percent.textContent = "--%";
     state.textContent = t("power.quick.unavailable.state");
     power.textContent = t("power.quick.unavailable.external");
+    renderExtras({ battery: null, thermal: null });
   };
 
   const renderInitial = () => {

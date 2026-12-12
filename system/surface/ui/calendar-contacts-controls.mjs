@@ -130,24 +130,31 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
 
   listen(addEvent, "click", async () => {
     try {
-      await port.createEvent({ title: eventTitle.input.value,
+      const title = eventTitle.input.value;
+      await port.createEvent({ title,
         start: eventWhen.input.value, reminderMinutes: 15 });
-      eventTitle.input.value = "";
+      if (eventTitle.input.value === title) eventTitle.input.value = "";
       await refresh();
     } catch (error) { showError(error); }
   });
   listen(addContact, "click", async () => {
     try {
+      const name = contactName.input.value;
       const detail = contactPhone.input.value.trim();
-      await port.createContact({ name: contactName.input.value,
+      await port.createContact({ name,
         ...(detail.includes("@") ? { emails: [detail] } : { phones: detail ? [detail] : [] }) });
-      contactName.input.value = "";
-      contactPhone.input.value = "";
+      // Only clear what was submitted; text typed while the host was
+      // saving belongs to the next contact, not the bin.
+      if (contactName.input.value === name) contactName.input.value = "";
+      if (contactPhone.input.value.trim() === detail) contactPhone.input.value = "";
       await refresh();
     } catch (error) { showError(error); }
   });
   const transferAction = (run, done) => async () => {
-    try { done(await run()); await refresh(); } catch (error) { showError(error); }
+    // Refresh first, report after: refresh() rewrites the status line,
+    // so reporting before it made the import result vanish instantly.
+    try { const result = await run(); await refresh(); done(result); }
+    catch (error) { showError(error); }
   };
   listen(importIcs, "click", transferAction(
     () => port.importIcs(transfer.value),
@@ -184,6 +191,12 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   return Object.freeze({
     element: section,
     refresh,
-    dispose() { listenerController.abort(); poll.destroy(); },
+    dispose() {
+      listenerController.abort();
+      poll.destroy();
+      eventsList.textContent = "";
+      contactsList.textContent = "";
+      transfer.value = "";
+    },
   });
 }

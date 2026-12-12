@@ -389,6 +389,14 @@ export function createDesktopShellMarkup(localization) {
             <span data-ordax-power-source-label>${t("shell.quick.powerSource")}</span>
             <strong data-quick-battery-power>${t("shell.quick.checking")}</strong>
           </div>
+          <div class="ordax-quick-battery-power" data-quick-battery-remaining-row hidden>
+            <span>${t("power.quick.timeRemaining")}</span>
+            <strong data-quick-battery-remaining></strong>
+          </div>
+          <div class="ordax-quick-battery-power" data-quick-battery-temperature-row hidden>
+            <span>${t("power.quick.temperature")}</span>
+            <strong data-quick-battery-temperature></strong>
+          </div>
         </section>
 
         <section id="ordax-quick-datetime" class="ordax-quick-panel ordax-quick-panel-datetime" data-quick-panel="datetime" role="dialog" aria-modal="false" aria-labelledby="ordax-quick-datetime-title" hidden>
@@ -621,23 +629,43 @@ export function mountDesktopClock(
   // Cache ICU formatters per active regional preference rather than allocating
   // two new formatters on every clock tick.
   let formattingKey = null;
+  let formattingLocale = SURFACE_LOCALE;
+  let formattingTimeZone = SURFACE_TIME_ZONE;
   let timeFormatter = null;
   let dateFormatter = null;
   let homeDateFormatter = null;
   const render = () => {
-    const { locale, timeZone } = regionalSettings(preferencePort?.getSnapshot() ?? {});
+    let { locale, timeZone } = regionalSettings(preferencePort?.getSnapshot() ?? {});
     const nextKey = JSON.stringify([locale, timeZone]);
     if (nextKey !== formattingKey) {
-      timeFormatter = new Intl.DateTimeFormat(locale, {
-        timeZone, hour: "2-digit", minute: "2-digit", hour12: false,
-      });
-      dateFormatter = new Intl.DateTimeFormat(locale, {
-        timeZone, weekday: "long", day: "2-digit", month: "long", year: "numeric",
-      });
-      homeDateFormatter = new Intl.DateTimeFormat(locale, {
-        timeZone, weekday: "long", day: "numeric", month: "long",
-      });
+      // A legacy/corrupt regional preference (unknown locale or time zone)
+      // must degrade the tray clock to the defaults, never throw out of
+      // render: the throw killed the minute poll and, on first mount, the
+      // whole Surface mount that follows the clock.
+      const buildFormatters = (candidateLocale, candidateTimeZone) => [
+        new Intl.DateTimeFormat(candidateLocale, {
+          timeZone: candidateTimeZone, hour: "2-digit", minute: "2-digit", hour12: false,
+        }),
+        new Intl.DateTimeFormat(candidateLocale, {
+          timeZone: candidateTimeZone, weekday: "long", day: "2-digit", month: "long", year: "numeric",
+        }),
+        new Intl.DateTimeFormat(candidateLocale, {
+          timeZone: candidateTimeZone, weekday: "long", day: "numeric", month: "long",
+        }),
+      ];
+      try {
+        [timeFormatter, dateFormatter, homeDateFormatter] = buildFormatters(locale, timeZone);
+      } catch {
+        locale = SURFACE_LOCALE;
+        timeZone = SURFACE_TIME_ZONE;
+        [timeFormatter, dateFormatter, homeDateFormatter] = buildFormatters(locale, timeZone);
+      }
       formattingKey = nextKey;
+      formattingLocale = locale;
+      formattingTimeZone = timeZone;
+    } else {
+      locale = formattingLocale;
+      timeZone = formattingTimeZone;
     }
     const now = new Date();
     const { greetingId } = resolveHomeScene(now, timeZone);

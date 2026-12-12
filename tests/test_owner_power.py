@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "system/surface/runtime"))
 from owner_power import (  # noqa: E402
     HibernateSwapResumeAbsentError,
+    HibernateSwapTooSmallError,
     HibernateUnsupportedError,
     OwnerPowerError,
     SuspendUnsupportedError,
@@ -30,11 +31,13 @@ SWAP_ZRAM = SWAPS_HEADER + "/dev/zram0\t\t\t\tpartition\t4194300\t0\t100\n"
 
 
 def fixture(t, *, state="freeze mem disk", disk="[platform] shutdown reboot suspend test_resume",
-            resume="8:2", swaps=SWAP_PARTITION, cmdline="quiet resume=UUID=abc"):
+            resume="8:2", swaps=SWAP_PARTITION, cmdline="quiet resume=UUID=abc",
+            image_size="1073741824", meminfo="MemTotal:       16777216 kB"):
     r = Path(t)
     paths = {}
     for name, value in (("state", state), ("disk", disk), ("resume", resume),
-                        ("swaps", swaps), ("cmdline", cmdline)):
+                        ("swaps", swaps), ("cmdline", cmdline),
+                        ("image_size", image_size), ("meminfo", meminfo)):
         p = r / name
         if value is not None:
             p.write_text(value + "\n")
@@ -47,7 +50,9 @@ class Capability(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             cap = power_capabilities(**fixture(t))
             self.assertEqual(cap["schema"], "ordax.owner-power/1")
-            self.assertEqual(cap["suspend"], {"available": True, "state": "mem", "reason": None})
+            self.assertEqual(cap["suspend"], {"available": True, "state": "mem", "reason": None,
+                                          "memSleep": {"modes": [], "selected": None,
+                                                       "deepAvailable": False}})
             hib = cap["hibernate"]
             self.assertTrue(hib["available"]); self.assertIsNone(hib["reason"])
             self.assertEqual(hib["diskMode"], "platform")
@@ -128,6 +133,64 @@ class Capability(unittest.TestCase):
             self.assertEqual(cap["hibernate"]["reason"], "hibernate-unsupported")
 
 
+    def test_swap_too_small_or_too_used_is_not_advertised(self):
+        # 1 GiB swap, image target 2 GiB: present but useless.
+        small = SWAPS_HEADER + "/state/ordax/swapfile file 1048576 0 -2\n"
+        with tempfile.TemporaryDirectory() as t:
+            cap = power_capabilities(**fixture(
+                t, swaps=small, image_size="2147483648"))
+            hib = cap["hibernate"]
+            self.assertFalse(hib["available"])
+            self.assertEqual(hib["reason"], "hibernate-swap-too-small")
+            self.assertEqual(hib["missing"], ["swap-space"])
+            self.assertEqual(hib["swap"]["freeBytes"], 1048576 * 1024)
+            self.assertEqual(hib["swap"]["requiredBytes"], 2147483648)
+            self.assertFalse(hib["swap"]["sufficient"])
+            self.assertEqual(cap["supportedActions"], ["suspend"])
+        # Big enough on paper, but paging already ate the free space.
+        used = SWAPS_HEADER + "/dev/sda2 partition 8388604 8000000 -2\n"
+        with tempfile.TemporaryDirectory() as t:
+            paths = fixture(t, swaps=used, image_size="2147483648")
+            cap = power_capabilities(**paths)
+            self.assertEqual(cap["hibernate"]["reason"],
+                             "hibernate-swap-too-small")
+            with self.assertRaises(HibernateSwapTooSmallError) as ctx:
+                request_hibernate(**paths)
+            self.assertEqual(ctx.exception.reason, "hibernate-swap-too-small")
+            self.assertEqual(paths["state_path"].read_text(),
+                             "freeze mem disk\n")
+
+    def test_required_bytes_fall_back_to_two_fifths_of_ram(self):
+        with tempfile.TemporaryDirectory() as t:
+            cap = power_capabilities(**fixture(t, image_size=None))
+            # 16 GiB RAM -> 2/5 target; the 8 GiB fixture swap fits.
+            self.assertEqual(cap["hibernate"]["swap"]["requiredBytes"],
+                             16777216 * 1024 * 2 // 5)
+            self.assertTrue(cap["hibernate"]["available"])
+
+    def test_swap_on_another_device_than_resume_is_not_advertised(self):
+        with tempfile.TemporaryDirectory() as t:
+            swap_file = Path(t) / "swapfile"
+            swap_file.write_bytes(b"\0" * 4096)
+            info = swap_file.stat()
+            import os
+            majmin = f"{os.major(info.st_dev)}:{os.minor(info.st_dev)}"
+            swaps = SWAPS_HEADER + f"{swap_file} file 8388604 0 -2\n"
+            # Resume points at a different device than the swap file's.
+            other = "8:99" if majmin != "8:99" else "8:98"
+            cap = power_capabilities(**fixture(t, swaps=swaps, resume=other))
+            hib = cap["hibernate"]
+            self.assertFalse(hib["available"])
+            self.assertEqual(hib["reason"], "hibernate-swap-resume-absent")
+            self.assertIn("resume-swap", hib["missing"])
+            self.assertFalse(hib["swap"]["resumeDeviceMatch"])
+            # Same device: advertised, identity reported.
+            cap = power_capabilities(**fixture(t, swaps=swaps, resume=majmin))
+            self.assertTrue(cap["hibernate"]["available"])
+            self.assertEqual(
+                cap["hibernate"]["swap"]["areas"][0]["deviceMajmin"], majmin)
+
+
 class Request(unittest.TestCase):
     def test_hibernate_writes_disk_mode_then_disk_state(self):
         with tempfile.TemporaryDirectory() as t:
@@ -140,11 +203,26 @@ class Request(unittest.TestCase):
     def test_suspend_writes_best_token(self):
         with tempfile.TemporaryDirectory() as t:
             paths = fixture(t)
-            self.assertEqual(request_suspend(**paths), {"action": "suspend", "state": "mem"})
+            self.assertEqual(request_suspend(**paths),
+                             {"action": "suspend", "state": "mem", "memSleep": None})
             self.assertEqual(paths["state_path"].read_text(), "mem\n")
             with self.assertRaises(SuspendUnsupportedError) as ctx:
                 request_suspend(**fixture(t, state="disk"))
             self.assertEqual(ctx.exception.reason, "suspend-unsupported")
+
+    def test_suspend_prefers_deep_over_s2idle(self):
+        with tempfile.TemporaryDirectory() as t:
+            paths = fixture(t)
+            mem_sleep = Path(t) / "mem_sleep"
+            mem_sleep.write_text("[s2idle] deep\n")
+            cap = power_capabilities(mem_sleep_path=mem_sleep, **paths)
+            self.assertEqual(cap["suspend"]["memSleep"],
+                             {"modes": ["s2idle", "deep"], "selected": "s2idle",
+                              "deepAvailable": True})
+            result = request_suspend(mem_sleep_path=mem_sleep, **paths)
+            self.assertEqual(result["memSleep"], "deep")
+            self.assertEqual(mem_sleep.read_text(), "deep\n")
+            self.assertEqual(paths["state_path"].read_text(), "mem\n")
 
     def test_dispatch_and_unknown_action_named(self):
         with tempfile.TemporaryDirectory() as t:

@@ -45,6 +45,7 @@ import shutil
 import stat
 import tarfile
 import tempfile
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -62,6 +63,7 @@ __all__ = [
     "app_bin_dirs",
     "ensure_install_space",
     "install_local_app_from_url",
+    "local_app_mutation_lock",
     "list_local_apps",
     "local_app_bin_dirs",
     "owner_path_with_local_apps",
@@ -107,6 +109,40 @@ class OwnerLocalAppError(ValueError):
 # --------------------------------------------------------------------------
 # Shared helpers
 # --------------------------------------------------------------------------
+
+_MUTATION_LOCKS: dict[tuple[str, str], threading.Lock] = {}
+_MUTATION_LOCKS_GUARD = threading.Lock()
+
+
+def local_app_mutation_lock(install_root, app_id):
+    """Per-app lock serializing install/update/uninstall in this process.
+
+    The host is threaded and creates no shared store object: without this,
+    a reinstall and an uninstall of the same app interleave their
+    move-aside/swap steps and can restore a half-removed tree or delete
+    the fresh install. Different apps still proceed in parallel.
+    """
+    key = (str(Path(install_root).resolve()), _validate_app_id(app_id))
+    with _MUTATION_LOCKS_GUARD:
+        return _MUTATION_LOCKS.setdefault(key, threading.Lock())
+
+
+def _remove_path(path: Path) -> None:
+    """Remove a file, symlink, or tree; missing is fine, errors propagate."""
+    if path.is_symlink() or path.is_file():
+        path.unlink(missing_ok=True)
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
+def _clear_shipped_receipt(staging: Path) -> None:
+    """Drop any receipt shipped in the source, whatever its type.
+
+    A directory (or symlink) named like our receipt used to crash the
+    install with a raw IsADirectoryError; it is source content, never
+    authority, so it is removed inside staging before ours is written.
+    """
+    _remove_path(staging / RECEIPT_FILENAME)
 
 def _validate_app_id(app_id: object) -> str:
     if not isinstance(app_id, str) or not APP_ID_RE.fullmatch(app_id):
@@ -293,6 +329,9 @@ def _receipt_view(app_dir: Path, receipt: dict | None) -> dict:
         "installedAt": None,
         "format": None,
         "archiveSha256": None,
+        "archiveBytes": None,
+        "archiveEtag": None,
+        "sourceHadQuery": False,
     }
     if receipt is not None:
         if isinstance(receipt.get("source"), str):
@@ -304,6 +343,14 @@ def _receipt_view(app_dir: Path, receipt: dict | None) -> dict:
         digest = receipt.get("archiveSha256")
         if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
             view["archiveSha256"] = digest
+        size = receipt.get("archiveBytes")
+        if isinstance(size, int) and not isinstance(size, bool) and size > 0:
+            view["archiveBytes"] = size
+        etag = receipt.get("archiveEtag")
+        if isinstance(etag, str) and 2 < len(etag) <= 256 \
+                and not any(ord(c) <= 0x20 or ord(c) == 0x7F for c in etag):
+            view["archiveEtag"] = etag
+        view["sourceHadQuery"] = receipt.get("sourceHadQuery") is True
     return view
 
 
@@ -322,7 +369,11 @@ def list_local_apps(install_root) -> dict:
     root = _local_root(install_root)
     apps: list[dict] = []
     if root.is_dir():
-        for entry in sorted(root.iterdir(), key=lambda item: item.name):
+        try:
+            entries = sorted(root.iterdir(), key=lambda item: item.name)
+        except OSError:
+            raise OwnerLocalAppError("local-install-root-unreadable", 503) from None
+        for entry in entries:
             if entry.name.startswith(".") or not APP_ID_RE.fullmatch(entry.name):
                 continue
             if entry.is_symlink() or not entry.is_dir():
@@ -338,6 +389,11 @@ def list_local_apps(install_root) -> dict:
 
 
 def uninstall_local_app(app_id, *, install_root, now=None) -> dict:
+    with local_app_mutation_lock(install_root, app_id):
+        return _uninstall_local_app(app_id, install_root=install_root, now=now)
+
+
+def _uninstall_local_app(app_id, *, install_root, now=None) -> dict:
     """Remove ``<install_root>/local/<app_id>`` and return/persist a receipt.
 
     The receipt is written to
@@ -393,7 +449,12 @@ def uninstall_local_app(app_id, *, install_root, now=None) -> dict:
         if not destination.exists():
             os.replace(trash, destination)
         raise
-    shutil.rmtree(trash)
+    try:
+        _remove_path(trash)
+    except OSError:
+        # Receipt is persisted and the app is already moved aside; name
+        # the leftover instead of pretending a clean removal.
+        raise OwnerLocalAppError("local-uninstall-cleanup-failed", 503) from None
     return receipt
 
 
@@ -449,8 +510,8 @@ def _validate_bound(value: object, ceiling: int, reason: str) -> int:
 
 
 def _download(url: str, target: Path, *, opener, timeout_seconds: int,
-              max_download_bytes: int) -> tuple[int, str, str]:
-    """Stream ``url`` to ``target`` bounded; return (bytes, sha256, final_url)."""
+              max_download_bytes: int) -> tuple[int, str, str, str | None]:
+    """Stream ``url`` bounded; return (bytes, sha256, final_url, etag)."""
     req = request.Request(
         url,
         method="GET",
@@ -479,7 +540,16 @@ def _download(url: str, target: Path, *, opener, timeout_seconds: int,
         # Redirects are allowed (release hosts need them) but must stay on
         # http/https without embedded credentials.
         final_url = _validate_url(final_url)
+        if parse.urlsplit(url).scheme == "https" \
+                and parse.urlsplit(final_url).scheme != "https":
+            # A redirect must not silently downgrade the archive source
+            # to plaintext (update checks would inherit the downgrade).
+            raise OwnerLocalAppError("local-install-download-failed", 502)
         headers = getattr(response, "headers", None)
+        etag = headers.get("ETag") if headers is not None else None
+        if not (isinstance(etag, str) and 2 < len(etag) <= 256
+                and not any(ord(c) <= 0x20 or ord(c) == 0x7F for c in etag)):
+            etag = None
         declared = headers.get("Content-Length") if headers is not None else None
         if declared is not None:
             try:
@@ -508,7 +578,7 @@ def _download(url: str, target: Path, *, opener, timeout_seconds: int,
             close()
     if total == 0:
         raise OwnerLocalAppError("local-install-download-empty", 502)
-    return total, digest.hexdigest(), final_url
+    return total, digest.hexdigest(), final_url, etag
 
 
 def _validate_member_path(name: object) -> tuple[str, ...] | None:
@@ -549,7 +619,7 @@ def _strip_wrapper_root(members: list[tuple[tuple[str, ...], bool]]):
 def _write_member(staging: Path, parts: tuple[str, ...], source,
                   *, executable: bool, budget: list[int]) -> int:
     destination = staging.joinpath(*parts)
-    destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _mkdir_private(destination.parent, staging)
     written = 0
     with open(destination, "wb") as handle:
         while True:
@@ -567,6 +637,23 @@ def _write_member(staging: Path, parts: tuple[str, ...], source,
     return written
 
 
+def _mkdir_private(directory: Path, staging: Path) -> None:
+    """Create ``directory`` under staging with owner-only modes.
+
+    mkdir(mode=...) is filtered by umask and only applies to the leaf;
+    archive directory names are owner data too, so every created level
+    is chmodded explicitly instead of inheriting a permissive umask.
+    """
+    missing = []
+    cursor = directory
+    while cursor != staging and not cursor.exists():
+        missing.append(cursor)
+        cursor = cursor.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    for level in reversed(missing):
+        os.chmod(level, 0o700)
+
+
 def _materialize_symlinks(staging: Path, links) -> int:
     """Create validated internal symlinks after every file exists.
 
@@ -579,7 +666,7 @@ def _materialize_symlinks(staging: Path, links) -> int:
         validate_internal_symlink_target(parts, target)
         destination = staging.joinpath(*parts)
         try:
-            destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            _mkdir_private(destination.parent, staging)
             ancestor = staging
             for component in parts[:-1]:
                 ancestor = ancestor / component
@@ -644,7 +731,7 @@ def _extract_zip(archive: Path, staging: Path, max_extracted_bytes: int):
                 if not parts:
                     continue
             if is_dir:
-                staging.joinpath(*parts).mkdir(parents=True, exist_ok=True)
+                _mkdir_private(staging.joinpath(*parts), staging)
                 continue
             mode = (info.external_attr >> 16) & 0xFFFF
             if stat.S_IFMT(mode) == stat.S_IFLNK:
@@ -730,7 +817,7 @@ def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
                 if not parts:
                     continue
             if member.isdir():
-                staging.joinpath(*parts).mkdir(parents=True, exist_ok=True)
+                _mkdir_private(staging.joinpath(*parts), staging)
                 continue
             if member.issym():
                 links.append((parts, member.linkname))
@@ -766,6 +853,21 @@ def _extract_archive(archive: Path, staging: Path, max_extracted_bytes: int):
 
 
 def install_local_app_from_url(payload, *, install_root, opener=None,
+                               **kwargs) -> dict:
+    # Resolve the app id first so the lock key is the real destination;
+    # validation errors keep their named reasons inside the impl too.
+    if isinstance(payload, dict):
+        url = _validate_url(payload.get("source", payload.get("url")))
+        app_id = payload.get("appId")
+        app_id = _validate_app_id(app_id) if app_id else _derive_app_id(url)
+        with local_app_mutation_lock(install_root, app_id):
+            return _install_local_app_from_url(
+                payload, install_root=install_root, opener=opener, **kwargs)
+    return _install_local_app_from_url(
+        payload, install_root=install_root, opener=opener, **kwargs)
+
+
+def _install_local_app_from_url(payload, *, install_root, opener=None,
                                timeout_seconds=DEFAULT_TIMEOUT_SECONDS,
                                max_download_bytes=MAX_DOWNLOAD_BYTES,
                                max_extracted_bytes=MAX_EXTRACTED_BYTES,
@@ -820,7 +922,7 @@ def install_local_app_from_url(payload, *, install_root, opener=None,
     previous = root / f".{app_id}.previous.{token}"
     try:
         ensure_install_space(root, 0)
-        archive_bytes, archive_sha256, final_url = _download(
+        archive_bytes, archive_sha256, final_url, archive_etag = _download(
             url, archive_path, opener=opener,
             timeout_seconds=timeout_seconds,
             max_download_bytes=max_download_bytes,
@@ -841,6 +943,7 @@ def install_local_app_from_url(payload, *, install_root, opener=None,
             "format": archive_format,
             "archiveBytes": archive_bytes,
             "archiveSha256": archive_sha256,
+            "archiveEtag": archive_etag,
             "extractedBytes": extracted_bytes,
             "fileCount": file_count,
             "symlinkCount": symlink_count,
@@ -852,7 +955,7 @@ def install_local_app_from_url(payload, *, install_root, opener=None,
         # Our receipt always wins over one shipped inside the archive,
         # and never inherits an executable/world-readable archive mode.
         _receipt = staging / RECEIPT_FILENAME
-        _receipt.unlink(missing_ok=True)
+        _clear_shipped_receipt(staging)
         _fd = os.open(_receipt, os.O_WRONLY | os.O_CREAT | os.O_EXCL
                       | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(_fd, "w", encoding="utf-8") as _handle:
@@ -866,14 +969,17 @@ def install_local_app_from_url(payload, *, install_root, opener=None,
             if previous.exists() and not destination.exists():
                 os.replace(previous, destination)
             raise
-        if previous.exists():
-            shutil.rmtree(previous, ignore_errors=True)
+        if previous.exists() or previous.is_symlink():
+            _remove_path(previous)
     finally:
         archive_path.unlink(missing_ok=True)
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
-        if previous.exists() and destination.exists():
-            shutil.rmtree(previous, ignore_errors=True)
+        if (previous.exists() or previous.is_symlink()) and destination.exists():
+            try:
+                _remove_path(previous)
+            except OSError:
+                pass
     return {
         "schema": "ordax.store-local-install-result/1",
         "state": "installed",

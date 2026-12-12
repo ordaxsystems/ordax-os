@@ -39,6 +39,8 @@ import re
 import secrets
 import stat
 import tempfile
+import threading
+import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
@@ -67,6 +69,40 @@ class VaultError(ValueError):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+def _normalize_ipv4(host: str) -> str | None:
+    """WHATWG IPv4 forms (``0x7f.1``, ``0177.0.0.1``, ``2130706433``).
+
+    Browsers normalize these to dotted decimal in the tab URI, so an
+    entry saved under the un-normalized spelling could never match the
+    tab origin at autofill time.  Returns the dotted form, ``None`` when
+    the host is not an IPv4 attempt, and raises for numeric hosts that
+    overflow (the browser rejects those URLs outright).
+    """
+    parts = host.split(".")
+    if not all(re.fullmatch(r"0[xX][0-9a-fA-F]*|[0-9]+", part) for part in parts):
+        return None
+    if len(parts) > 4:
+        raise VaultError("invalid-origin")
+    numbers = []
+    for part in parts:
+        if part[:2].lower() == "0x":
+            numbers.append(int(part[2:] or "0", 16))
+        elif len(part) > 1 and part.startswith("0"):
+            if any(char not in "01234567" for char in part):
+                raise VaultError("invalid-origin")
+            numbers.append(int(part, 8))
+        else:
+            numbers.append(int(part, 10))
+    if any(number > 255 for number in numbers[:-1]):
+        raise VaultError("invalid-origin")
+    if numbers[-1] >= 256 ** (5 - len(numbers)):
+        raise VaultError("invalid-origin")
+    value = numbers[-1]
+    for index, number in enumerate(numbers[:-1]):
+        value += number << (8 * (3 - index))
+    return ".".join(str((value >> shift) & 0xFF) for shift in (24, 16, 8, 0))
 
 
 def canonical_origin(value: object) -> str:
@@ -100,12 +136,28 @@ def canonical_origin(value: object) -> str:
         raise VaultError("invalid-origin") from None
     if not host:
         raise VaultError("invalid-origin")
+    if port == 0:
+        raise VaultError("invalid-origin")
     if ":" in host:  # IPv6 literal
         host = f"[{host}]"
+    else:
+        host = _normalize_ipv4(host) or host
     default_port = 443 if scheme == "https" else 80
     if port is None or port == default_port:
         return f"{scheme}://{host}"
     return f"{scheme}://{host}:{port}"
+
+
+# The host builds a fresh vault object per request; without a lock shared
+# per root, concurrent save/delete load-modify-store cycles silently lose
+# each other's entries (proven: 20 concurrent saves kept only 10).
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _lock_for(root: str) -> threading.RLock:
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(root, threading.RLock())
 
 
 def _now() -> str:
@@ -259,6 +311,7 @@ class BrowserPasswordVault:
         self.root = os.path.abspath(root)
         self.vault_path = os.path.join(self.root, "vault.json")
         self.key_path = os.path.join(self.root, "owner.key")
+        self._lock = _lock_for(self.root)
 
     def __repr__(self) -> str:  # never carry entries/secrets
         return f"BrowserPasswordVault(root={self.root!r})"
@@ -283,10 +336,27 @@ class BrowserPasswordVault:
                 0o600,
             )
         except FileExistsError:
-            return self._owner_key(create=False)
+            # Another first-write won the O_EXCL race and may not have
+            # written the key bytes yet; an empty/short read here is
+            # "not ready", not "invalid key". Wait briefly, then let
+            # create=False give the final verdict.
+            for _ in range(100):
+                try:
+                    existing = self._owner_key(create=False)
+                except VaultError:
+                    existing = None
+                if existing is not None:
+                    return existing
+                time.sleep(0.01)
+            existing = self._owner_key(create=False)
+            if existing is None:
+                raise VaultError("vault-key-invalid") from None
+            return existing
         try:
             os.fchmod(descriptor, 0o600)
-            os.write(descriptor, key)
+            view = memoryview(key)
+            while view:
+                view = view[os.write(descriptor, view):]
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
@@ -312,9 +382,15 @@ class BrowserPasswordVault:
         entries = document.get("entries") if isinstance(document, dict) else None
         if not isinstance(entries, list) or len(entries) > MAX_ENTRIES:
             raise VaultError("vault-corrupt")
+        seen_ids, seen_logins = set(), set()
         for entry in entries:
             if not self._valid_stored_entry(entry):
                 raise VaultError("vault-corrupt")
+            login = (entry["origin"], entry["username"])
+            if entry["id"] in seen_ids or login in seen_logins:
+                raise VaultError("vault-corrupt")
+            seen_ids.add(entry["id"])
+            seen_logins.add(login)
         return entries
 
     @staticmethod
@@ -330,7 +406,11 @@ class BrowserPasswordVault:
             return False
         return (
             isinstance(entry.get("username"), str)
+            and 0 < len(entry["username"]) <= MAX_USERNAME_CHARS
             and isinstance(entry.get("password"), str)
+            and 0 < len(entry["password"]) <= MAX_PASSWORD_CHARS
+            and isinstance(entry.get("label", ""), str)
+            and len(entry.get("label", "")) <= MAX_LABEL_CHARS
             and isinstance(entry.get("createdAt"), str)
             and isinstance(entry.get("updatedAt"), str)
         )
@@ -342,13 +422,17 @@ class BrowserPasswordVault:
         plaintext = json.dumps(
             {"entries": entries}, ensure_ascii=False, separators=(",", ":")
         ).encode("utf-8")
-        if len(plaintext) > MAX_VAULT_BYTES:
-            raise VaultError("vault-full")
         payload = _encrypt(key, plaintext)
-        _atomic_write_private(
-            self.vault_path,
-            (json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n").encode(),
-        )
+        data = (
+            json.dumps(payload, separators=(",", ":"), sort_keys=True) + "\n"
+        ).encode()
+        # The cap is on the file _load_entries will read back.  Checking
+        # the plaintext instead let a save succeed with a base64 file
+        # ~4/3 larger than the read cap -- a vault that could never be
+        # opened again.  Refuse before replacing the readable old file.
+        if len(data) > MAX_VAULT_BYTES:
+            raise VaultError("vault-full")
+        _atomic_write_private(self.vault_path, data)
 
     # -- CRUD ------------------------------------------------------------
     def status(self) -> dict:
@@ -360,6 +444,10 @@ class BrowserPasswordVault:
         }
 
     def list_entries(self, origin: object = None) -> list[dict]:
+        with self._lock:
+            return self._list_entries(origin)
+
+    def _list_entries(self, origin: object = None) -> list[dict]:
         wanted = canonical_origin(origin) if origin is not None else None
         return [
             _metadata(entry)
@@ -367,7 +455,11 @@ class BrowserPasswordVault:
             if wanted is None or entry["origin"] == wanted
         ]
 
-    def save(
+    def save(self, *args, **kwargs) -> dict:
+        with self._lock:
+            return self._save(*args, **kwargs)
+
+    def _save(
         self,
         origin: object,
         username: object,
@@ -376,7 +468,7 @@ class BrowserPasswordVault:
     ) -> dict:
         """Upsert by (origin, username); returns metadata only."""
         canonical = canonical_origin(origin)
-        if not isinstance(username, str) or not username or len(username) > MAX_USERNAME_CHARS:
+        if not isinstance(username, str) or not username.strip() or len(username) > MAX_USERNAME_CHARS:
             raise VaultError("invalid-username")
         if not isinstance(password, str) or not password or len(password) > MAX_PASSWORD_CHARS:
             raise VaultError("invalid-password")
@@ -418,12 +510,20 @@ class BrowserPasswordVault:
 
     def reveal(self, entry_id: object) -> dict:
         """Explicit owner action: metadata + password for display/copy."""
+        with self._lock:
+            return self._reveal(entry_id)
+
+    def _reveal(self, entry_id: object) -> dict:
         entry = self._find(entry_id)
         result = _metadata(entry)
         result["password"] = entry["password"]
         return result
 
     def delete(self, entry_id: object) -> dict:
+        with self._lock:
+            return self._delete(entry_id)
+
+    def _delete(self, entry_id: object) -> dict:
         if not isinstance(entry_id, str) or not _ENTRY_ID_RE.fullmatch(entry_id):
             raise VaultError("invalid-entry-id")
         entries = self._load_entries()
@@ -435,6 +535,10 @@ class BrowserPasswordVault:
 
     def credential_for_autofill(self, entry_id: object, tab_origin: object) -> tuple[str, str]:
         """(username, password) only when the tab origin matches exactly."""
+        with self._lock:
+            return self._credential_for_autofill(entry_id, tab_origin)
+
+    def _credential_for_autofill(self, entry_id: object, tab_origin: object) -> tuple[str, str]:
         entry = self._find(entry_id)
         if canonical_origin(tab_origin) != entry["origin"]:
             raise VaultError("autofill-origin-mismatch")
@@ -451,15 +555,25 @@ def build_autofill_script(username: str, password: str) -> str:
     """
     encoded_user = json.dumps(username, ensure_ascii=False)
     encoded_pass = json.dumps(password, ensure_ascii=False)
+    # el.type is normalized by the DOM (attribute case cannot hide the
+    # field), autocomplete=current-password wins over a signup
+    # new-password field, and the username field is matched by
+    # autocomplete first so a search box in the same form is not filled.
     return (
         "(()=>{"
         f"const u={encoded_user},p={encoded_pass};"
         "const vis=el=>!!el&&el.getClientRects().length>0&&!el.disabled&&!el.readOnly;"
-        "const pw=[...document.querySelectorAll('input[type=\"password\"]')].filter(vis)[0];"
+        "const ac=el=>(el.autocomplete||'').toLowerCase().split(/\\s+/);"
+        "const inputs=[...document.querySelectorAll('input')].filter(vis);"
+        "const pws=inputs.filter(el=>el.type==='password');"
+        "const pw=pws.find(el=>ac(el).includes('current-password'))"
+        "||pws.find(el=>!ac(el).includes('new-password'))||pws[0];"
         "if(!pw)return 'no-form';"
         "const scope=pw.form||document;"
-        "const user=[...scope.querySelectorAll('input')].filter(el=>vis(el)&&"
-        "(el.autocomplete==='username'||el.type==='email'||el.type==='text'))[0];"
+        "const fields=[...scope.querySelectorAll('input')].filter(vis);"
+        "const user=fields.find(el=>ac(el).includes('username'))"
+        "||fields.find(el=>['email','text','tel'].includes(el.type)"
+        "&&!ac(el).includes('one-time-code'));"
         "const set=(el,val)=>{const d=Object.getOwnPropertyDescriptor("
         "Object.getPrototypeOf(el),'value');"
         "if(d&&d.set)d.set.call(el,val);else el.value=val;"

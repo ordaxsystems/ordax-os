@@ -24,6 +24,9 @@ say() {
     if test -c /dev/ttyS0 && test -w /dev/ttyS0; then
         printf '%s\n' "$*" 2>/dev/null >/dev/ttyS0 || true
     fi
+    if test -c /dev/ttyAMA0 && test -w /dev/ttyAMA0; then
+        printf '%s\n' "$*" 2>/dev/null >/dev/ttyAMA0 || true
+    fi
 }
 
 # Clean boot splash: normal quiet boot shows only "OrdaX" + the current
@@ -239,12 +242,17 @@ attempt_hibernate_resume() {
     test -w /sys/power/resume_offset || return 0
 
     esp_device=""
-    for resume_attempt in 1 2 3 4 5 6 7 8 9 10; do
+    # Same 10s enumeration budget, finer poll: a 1s sleep added up to
+    # a full dead second after the ESP had already appeared.
+    # Countdown string: PID 1 must not require ash arithmetic.
+    resume_attempts=".................................................."
+    while test -n "$resume_attempts"; do
+        resume_attempts=${resume_attempts#?}
         esp_device=$(findfs LABEL=ORDAX-ESP 2>/dev/null || true)
         case "$esp_device" in
             ?*) break ;;
         esac
-        sleep 1
+        sleep 0.2
     done
     case "$esp_device" in
         "") return 0 ;;
@@ -258,20 +266,41 @@ attempt_hibernate_resume() {
     resume_schema=""
     resume_partuuid=""
     resume_offset=""
+    resume_size=""
+    resume_seen=""
     if test -f "$esp_probe/ordax-resume.tsv"; then
         while IFS= read -r resume_line || test -n "$resume_line"; do
+            # Tolerate CRLF from a hand-edited record; a duplicated key
+            # is ambiguity, not last-wins -- refuse the whole record.
+            resume_line=${resume_line%"$(printf '\r')"}
+            case "$resume_line" in
+                schema=*|partuuid=*|offset=*|size_bytes=*)
+                    resume_key=${resume_line%%=*}
+                    case " $resume_seen " in
+                        *" $resume_key "*) resume_seen="$resume_seen duplicate" ;;
+                    esac
+                    resume_seen="$resume_seen $resume_key"
+                    ;;
+            esac
             case "$resume_line" in
                 schema=*) resume_schema=${resume_line#schema=} ;;
                 partuuid=*) resume_partuuid=${resume_line#partuuid=} ;;
                 offset=*) resume_offset=${resume_line#offset=} ;;
+                size_bytes=*) resume_size=${resume_line#size_bytes=} ;;
             esac
         done <"$esp_probe/ordax-resume.tsv"
     fi
     umount "$esp_probe" >/dev/null 2>&1 || true
 
+    case " $resume_seen " in
+        *" duplicate "*) return 0 ;;
+    esac
     case "$resume_schema" in
         ordax.hibernate-resume/1) ;;
         *) return 0 ;;
+    esac
+    case "$resume_size" in
+        ''|*[!0-9]*|0) return 0 ;;
     esac
     case "$resume_partuuid" in
         ''|*[!0-9A-Fa-f-]*) return 0 ;;
@@ -279,6 +308,13 @@ attempt_hibernate_resume() {
     case "$resume_offset" in
         ''|*[!0-9]*) return 0 ;;
     esac
+    # Offset is in page units; pages are at least 4096 bytes, so an
+    # offset at or beyond size/4096 points outside the swapfile the
+    # record describes, whatever the page size.
+    if ! awk -v offset="$resume_offset" -v size="$resume_size" \
+        'BEGIN { exit !(offset * 4096 < size) }'; then
+        return 0
+    fi
 
     resume_device=$(findfs "PARTUUID=$resume_partuuid" 2>/dev/null || true)
     case "$resume_device" in
@@ -290,6 +326,23 @@ attempt_hibernate_resume() {
     case "$resume_majmin" in
         [0-9]*:[0-9]*) ;;
         *) return 0 ;;
+    esac
+
+    # The ESP that carried the record and the resume partition must
+    # be siblings on one disk. With two sticks plugged in, findfs by
+    # label can pair one stick's ESP record with the other's state
+    # partition; resuming that image over this boot is never right.
+    esp_name=${esp_device##*/}
+    esp_parent=$(readlink "/sys/class/block/$esp_name" 2>/dev/null || true)
+    esp_parent=${esp_parent%/*}
+    esp_parent=${esp_parent##*/}
+    resume_parent=$(readlink "/sys/class/block/$resume_name" 2>/dev/null || true)
+    resume_parent=${resume_parent%/*}
+    resume_parent=${resume_parent##*/}
+    case "$esp_parent:$resume_parent" in
+        :*|*:) return 0 ;;
+        "$resume_parent:$resume_parent") ;;
+        *) say "ordax-initramfs: resume record is not on the resume disk; normal boot"; return 0 ;;
     esac
 
     say "ordax-initramfs: checking hibernation image on $resume_majmin offset $resume_offset"
@@ -381,14 +434,18 @@ discover_owner_development_device() {
 
 case "$OWNER_DEVELOPMENT" in
     1)
-        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        # Same 10s enumeration budget, finer poll: a 1s sleep added up
+        # to a full dead second after the stick had already appeared.
+        attempts_left=".................................................."
+        while test -n "$attempts_left"; do
+            attempts_left=${attempts_left#?}
             discover_owner_development_device
             case "$ORDAX_DEVICE_MATCHES" in
                 1) break ;;
                 0)
-                    case "$attempt" in
-                        10) rescue "owner-development USB root not found on exactly one removable ORDAX/ORDAX-ESP device" ;;
-                        *) sleep 1 ;;
+                    case "$attempts_left" in
+                        "") rescue "owner-development USB root not found on exactly one removable ORDAX/ORDAX-ESP device" ;;
+                        *) sleep 0.2 ;;
                     esac
                     ;;
                 *) rescue "multiple owner-development USB roots detected; refusing ambiguous writable mount" ;;

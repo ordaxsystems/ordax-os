@@ -270,7 +270,7 @@ class NativeLocalSessionTests(unittest.TestCase):
             connection.close()
 
     @unittest.skipUnless(os.name == "posix", "Native HTTP file gate needs POSIX")
-    def test_session_lock_waits_for_admitted_file_operation_to_drain(self):
+    def test_session_lock_applies_during_read_and_aborts_its_response(self):
         server = host.NativeHostServer(
             ("127.0.0.1", 0), host.NativeHostHandler,
             user_root=self.tempdir.name,
@@ -313,10 +313,15 @@ class NativeLocalSessionTests(unittest.TestCase):
                         server.local_session_locked = True
                         lock_applied.set()
                 applying = pool.submit(lock_session)
-                self.assertFalse(lock_applied.wait(timeout=0.1))
+                # Reads no longer hold the lock: locking applies at once
+                # instead of waiting for a slow media/file client to drain.
+                self.assertTrue(lock_applied.wait(timeout=2))
                 release.set()
-                status, _ = pending.result(timeout=4)
-                self.assertEqual(status, 200)
+                status, body = pending.result(timeout=4)
+                # The admitted read must not deliver private bytes after
+                # the lock engaged.
+                self.assertEqual(status, 423)
+                self.assertNotIn(b"private", body)
                 applying.result(timeout=4)
                 self.assertTrue(lock_applied.is_set())
         connection = http.client.HTTPConnection(*server.server_address, timeout=2)
@@ -325,6 +330,74 @@ class NativeLocalSessionTests(unittest.TestCase):
             response = connection.getresponse()
             response.read()
             self.assertEqual(response.status, 423)
+        finally:
+            connection.close()
+
+    def test_stream_writes_abort_when_session_locks_mid_delivery(self):
+        server = SimpleNamespace(
+            local_session_lock=threading.Lock(),
+            local_session_locked=False,
+            local_session_generation=0,
+        )
+        handler = object.__new__(host.NativeHostHandler)
+        handler.server = server
+        handler.close_connection = False
+        written = []
+
+        class LockingWriter:
+            def write(self, chunk):
+                written.append(bytes(chunk))
+                if len(written) == 1:
+                    with server.local_session_lock:
+                        server.local_session_locked = True
+                        server.local_session_generation += 1
+
+        handler.wfile = LockingWriter()
+        handler.connection = SimpleNamespace(shutdown=lambda how: None)
+        self.assertTrue(handler._admit_session_stream())
+        payload = b"x" * (host.SESSION_STREAM_CHUNK_BYTES * 4)
+        self.assertFalse(handler._write_stream_body(payload))
+        self.assertEqual(len(written), 1)
+        self.assertTrue(handler.close_connection)
+        # Unlocking again does not resurrect the aborted generation.
+        with server.local_session_lock:
+            server.local_session_locked = False
+        self.assertFalse(handler._session_stream_admitted())
+
+    def test_owner_apps_file_streams_and_rejects_locked_session(self):
+        media = Path(self.tempdir.name, "clip.mp4")
+        media.write_bytes(b"m" * (host.SESSION_STREAM_CHUNK_BYTES * 3))
+        server = host.NativeHostServer(
+            ("127.0.0.1", 0), host.NativeHostHandler,
+            user_root=self.tempdir.name,
+            power_request_path=str(Path(self.tempdir.name) / "power-request"),
+            network_session_dir=self.tempdir.name,
+        )
+        server.owner_apps = SimpleNamespace(media_roots=(self.tempdir.name,))
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), worker.join(timeout=2)))
+        from urllib.parse import quote
+        url = host.OWNER_APPS_FILE_PATH + "?path=" + quote(str(media))
+        with server.local_session_lock:
+            server.local_session_locked = False
+        connection = http.client.HTTPConnection(*server.server_address, timeout=5)
+        try:
+            connection.request("GET", url)
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(len(response.read()), media.stat().st_size)
+        finally:
+            connection.close()
+        with server.local_session_lock:
+            server.local_session_locked = True
+            server.local_session_generation += 1
+        connection = http.client.HTTPConnection(*server.server_address, timeout=5)
+        try:
+            connection.request("GET", url)
+            response = connection.getresponse()
+            self.assertEqual(response.status, 423)
+            self.assertNotIn(b"mmm", response.read())
         finally:
             connection.close()
 

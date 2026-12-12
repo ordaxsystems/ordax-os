@@ -52,6 +52,12 @@ wifi_auth_failures=0
 # a runtime pause covers a disconnect whose durable receipt failed.
 LAST_AUTO_REASON=""
 LAST_WIRED_REASON=""
+# Wired hotplug retry pacing: a carrier-up cable with no DHCP server
+# (direct link, dead switch port) must not be retried every broker
+# cycle forever, but a replug/server appearing must still recover
+# unattended within about a minute.
+WIRED_DHCP_BACKOFF_IFACE=""
+WIRED_DHCP_BACKOFF_CYCLES=0
 LAST_LINK_REASON=""
 AUTO_AUTH_FAILURES=0
 AUTO_PREV_WPA_STATE=""
@@ -764,11 +770,19 @@ have_any_ipv6() {
 }
 
 enable_ipv6_slaac() {
-    _v6_conf=/proc/sys/net/ipv6/conf/$1
+    _v6_conf=${IPV6_CONF_ROOT:-/proc/sys/net/ipv6/conf}/$1
     [ -d "$_v6_conf" ] || return 0
-    printf '1\n' >"$_v6_conf/accept_ra" 2>/dev/null || true
-    printf '1\n' >"$_v6_conf/autoconf" 2>/dev/null || true
+    # Order matters: re-enabling IPv6 reinitializes addrconf, so
+    # disable_ipv6 goes first or the accept_ra/autoconf writes before
+    # it are lost. accept_ra=2 (not 1) keeps SLAAC working when
+    # container networking turned forwarding on, which otherwise makes
+    # the kernel ignore router advertisements on a host interface.
+    # Callers enable SLAAC before link-up so the link-up router
+    # solicitation is not missed and SLAAC does not wait for the next
+    # periodic RA.
     printf '0\n' >"$_v6_conf/disable_ipv6" 2>/dev/null || true
+    printf '2\n' >"$_v6_conf/accept_ra" 2>/dev/null || true
+    printf '1\n' >"$_v6_conf/autoconf" 2>/dev/null || true
     return 0
 }
 
@@ -779,11 +793,11 @@ try_dhcp() {
     # deconfig hook over the current lease.
     _dhcp_iface=$1
     _dhcp_pidfile=$(dhcp_pidfile "$_dhcp_iface")
+    enable_ipv6_slaac "$_dhcp_iface"
     /bin/busybox timeout -k 1 3 "$IP_BIN" link set "$_dhcp_iface" up >/dev/null 2>&1 || {
         log_broker "link-up-failed iface=$_dhcp_iface"
         return 1
     }
-    enable_ipv6_slaac "$_dhcp_iface"
     [ -x "$DHCP_SCRIPT" ] || {
         log_broker "dhcp-runtime-unavailable iface=$_dhcp_iface"
         return 1
@@ -851,7 +865,7 @@ restore_wired_network_if_needed() {
     # instead of returning early forever. A Wi-Fi address is owned by the
     # Wi-Fi path and never triggers wired DHCP.
     _wired_orphan=""
-    for netpath in /sys/class/net/*; do
+    for netpath in "${SYSFS_NET:-/sys/class/net}"/*; do
         [ -e "$netpath" ] || continue
         iface=${netpath##*/}
         [ "$iface" = lo ] && continue
@@ -861,6 +875,8 @@ restore_wired_network_if_needed() {
         have_ipv4 "$iface" || continue
         if [ -n "$(live_udhcpc_pid "$iface" 2>/dev/null || true)" ]; then
             LAST_WIRED_REASON=""
+            WIRED_DHCP_BACKOFF_IFACE=""
+            WIRED_DHCP_BACKOFF_CYCLES=0
             return 0
         fi
         _wired_orphan=$iface
@@ -870,7 +886,7 @@ restore_wired_network_if_needed() {
         # resolver; never do that for a cable that is no longer plugged in
         # while another interface is carrying the working connection.
         /bin/busybox timeout -k 1 3 "$IP_BIN" link set "$_wired_orphan" up >/dev/null 2>&1 || true
-        _wired_carrier=$(bounded 2 /bin/busybox cat "/sys/class/net/$_wired_orphan/carrier" 2>/dev/null || true)
+        _wired_carrier=$(bounded 2 /bin/busybox cat "${SYSFS_NET:-/sys/class/net}/$_wired_orphan/carrier" 2>/dev/null || true)
         if [ "$_wired_carrier" != 1 ]; then
             if [ "${LAST_WIRED_REASON:-}" != wired-orphan-no-carrier ]; then
                 log_broker "wired-orphan-no-carrier iface=$_wired_orphan"
@@ -891,14 +907,22 @@ restore_wired_network_if_needed() {
         fi
         return 1
     fi
-    have_any_ipv4 && return 0
-    for netpath in /sys/class/net/*; do
+    # Hotplug: a cable plugged in while Wi-Fi already carries an IPv4
+    # lease must still acquire its own lease so the wired route metric
+    # can win. Returning early on any IPv4 (the old behaviour) stranded
+    # Ethernet/USB-tether until Wi-Fi dropped. Only physical interfaces
+    # (a device symlink: PCI/USB/virtio) are candidates here, so a
+    # container bridge/veth appearing with carrier never triggers DHCP
+    # or steals the default route from the working connection.
+    for netpath in "${SYSFS_NET:-/sys/class/net}"/*; do
         [ -e "$netpath" ] || continue
         iface=${netpath##*/}
         [ "$iface" = lo ] && continue
         [ -d "$netpath/wireless" ] && continue
+        [ -e "$netpath/device" ] || continue
         net_type=$(bounded 2 /bin/busybox cat "$netpath/type" 2>/dev/null || true)
         [ "$net_type" = 1 ] || continue
+        have_ipv4 "$iface" && continue
         # A DOWN Ethernet device may report no readable carrier until it is
         # administratively UP. Probe the actual link before deciding to skip
         # DHCP, without touching Wi-Fi or non-Ethernet interfaces.
@@ -907,18 +931,31 @@ restore_wired_network_if_needed() {
             carrier=$(bounded 2 /bin/busybox cat "$netpath/carrier" 2>/dev/null || true)
             [ "$carrier" = 1 ] || continue
         fi
+        if [ "$iface" = "${WIRED_DHCP_BACKOFF_IFACE:-}" ] &&
+           [ "${WIRED_DHCP_BACKOFF_CYCLES:-0}" -gt 0 ]; then
+            WIRED_DHCP_BACKOFF_CYCLES=$((WIRED_DHCP_BACKOFF_CYCLES - 1))
+            continue
+        fi
         if try_dhcp "$iface"; then
             # The Native chroot keeps its own resolver snapshot. A wired
             # reconnection must refresh it just like a Wi-Fi reconnection.
             LAST_WIRED_REASON=""
+            WIRED_DHCP_BACKOFF_IFACE=""
+            WIRED_DHCP_BACKOFF_CYCLES=0
+            prefer_wired_routes
             sync_runtime_resolver
             return 0
         fi
+        WIRED_DHCP_BACKOFF_IFACE=$iface
+        WIRED_DHCP_BACKOFF_CYCLES=4
         if [ "${LAST_WIRED_REASON:-}" != wired-dhcp-failed ]; then
             log_broker "wired-dhcp-failed iface=$iface"
             LAST_WIRED_REASON=wired-dhcp-failed
         fi
     done
+    # No wired lease acquired: success only when some interface (Wi-Fi)
+    # is already carrying IPv4; otherwise the caller keeps recovering.
+    have_any_ipv4 && return 0
     return 1
 }
 

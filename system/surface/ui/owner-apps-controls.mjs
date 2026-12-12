@@ -118,6 +118,18 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     return list;
   }
 
+  // Destructive actions need two clicks: first arms, second confirms.
+  // No native confirm() — it can be unavailable/blocked in the shell.
+  function deleteButton(datasetKey, id, onDelete) {
+    const b = button(doc, translate("ownerApps.common.delete"), datasetKey, id);
+    let armed = false;
+    listen(b, "click", async () => {
+      if (!armed) { armed = true; b.textContent = translate("ownerApps.common.confirmDelete"); return; }
+      await onDelete();
+    });
+    return b;
+  }
+
   // ---- E-mail ----
   const mail = panels.mail;
   const mailTo = field(doc, translate("ownerApps.mail.to"), "mailTo");
@@ -126,19 +138,80 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   const mailSend = button(doc, translate("ownerApps.mail.send"), "mailSend");
   const mailDraft = button(doc, translate("ownerApps.mail.draft"), "mailDraft");
   const mailRefresh = button(doc, translate("ownerApps.mail.refresh"), "mailRefresh");
+  const mailSearch = field(doc, translate("ownerApps.common.search"), "mailSearch");
+  const mailImport = make(doc, "input", "ordax-apps-input");
+  mailImport.type = "file";
+  mailImport.accept = ".eml,message/rfc822";
+  mailImport.dataset.mailImport = "true";
+  mailImport.setAttribute("aria-label", translate("ownerApps.mail.import"));
+  const mailFolderRow = make(doc, "div", "ordax-apps-tabs");
+  let mailFolder = "inbox";
+  const mailFolderLabels = {
+    inbox: "ownerApps.mail.folder.inbox", drafts: "ownerApps.mail.folder.drafts",
+    sent: "ownerApps.mail.folder.sent", outbox: "ownerApps.mail.folder.outbox",
+    trash: "ownerApps.mail.folder.trash",
+  };
+  for (const folder of Object.keys(mailFolderLabels)) {
+    const fb = button(doc, translate(mailFolderLabels[folder]), "mailFolder", folder);
+    listen(fb, "click", () => { mailFolder = folder; refreshMail(); });
+    mailFolderRow.append(fb);
+  }
   const mailListBox = make(doc, "div", "ordax-apps-listbox");
-  mail.append(mailTo.wrap, mailSubject.wrap, mailBody.wrap, mailSend, mailDraft, mailRefresh, mailListBox);
+  mail.append(mailFolderRow, mailSearch.wrap, mailTo.wrap, mailSubject.wrap, mailBody.wrap,
+    mailSend, mailDraft, mailRefresh, mailImport, mailListBox);
   async function refreshMail() {
-    const result = await call("mail.list", { folder: "inbox" });
+    const result = await call("mail.list", { folder: mailFolder, query: mailSearch.input.value });
     if (!result) return;
     mailListBox.children.length = 0;
     listInto(mailListBox, result.messages ?? [], (li, m) => {
-      li.append(make(doc, "strong", "", m.subject || translate("ownerApps.mail.noSubject")),
+      const subject = m.subject || translate("ownerApps.mail.noSubject");
+      const open = button(doc, translate("ownerApps.mail.open", { subject }), "mailOpen", m.id);
+      listen(open, "click", async () => {
+        const full = await call("mail.get", { id: m.id });
+        if (!full) return;
+        mailTo.input.value = full.message.to ?? "";
+        mailSubject.input.value = full.message.subject ?? "";
+        mailBody.input.value = full.message.body ?? "";
+        if (!full.message.read) await call("mail.update", { id: m.id, read: true });
+        setStatus(translate("ownerApps.mail.opened", { subject }));
+      });
+      const star = button(doc, translate(m.starred ? "ownerApps.mail.unstar" : "ownerApps.mail.star"), "mailStar", m.id);
+      listen(star, "click", async () => {
+        if (await call("mail.update", { id: m.id, starred: !m.starred })) {
+          setStatus(translate("ownerApps.mail.updated")); refreshMail();
+        }
+      });
+      const move = button(doc, translate(mailFolder === "trash"
+        ? "ownerApps.mail.restore" : "ownerApps.mail.moveTrash"), "mailMove", m.id);
+      listen(move, "click", async () => {
+        if (await call("mail.update", { id: m.id, folder: mailFolder === "trash" ? "inbox" : "trash" })) {
+          setStatus(translate("ownerApps.mail.updated")); refreshMail();
+        }
+      });
+      const del = deleteButton("mailDelete", m.id, async () => {
+        if (await call("mail.delete", { id: m.id })) {
+          setStatus(translate("ownerApps.common.deleted")); refreshMail();
+        }
+      });
+      li.append(open, star, move, del,
         make(doc, "span", "", translate("ownerApps.mail.meta", { sender: m.from || m.to || "", preview: m.preview ?? "" })));
     });
     setStatus(translate("ownerApps.mail.count", { count: (result.messages ?? []).length }));
   }
   listen(mailRefresh, "click", refreshMail);
+  listen(mailImport, "change", async () => {
+    const file = mailImport.files?.[0];
+    if (!file || typeof file.arrayBuffer !== "function") return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    if (await call("mail.import", { dataBase64: btoa(binary) })) {
+      mailFolder = "inbox";
+      setStatus(translate("ownerApps.mail.imported")); refreshMail();
+    }
+  });
   listen(mailDraft, "click", async () => {
     const r = await call("mail.draft", { to: mailTo.input.value, subject: mailSubject.input.value, body: mailBody.input.value });
     if (r) setStatus(translate("ownerApps.mail.draftSaved"));
@@ -169,7 +242,13 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
         const full = await call("chat.get", { id: c.id });
         if (full) setStatus((full.conversation.messages ?? []).map((m) => translate("ownerApps.chat.messageLine", { author: m.author, text: m.text })).join("\n") || translate("ownerApps.chat.emptyConversation"));
       });
-      li.append(open, make(doc, "span", "", translate("ownerApps.chat.lastMessage", { lastMessage: c.lastMessage ?? "" })));
+      const del = deleteButton("chatDelete", c.id, async () => {
+        if (await call("chat.delete", { id: c.id })) {
+          if (currentConversation === c.id) currentConversation = null;
+          setStatus(translate("ownerApps.chat.deleted")); refreshChat();
+        }
+      });
+      li.append(open, del, make(doc, "span", "", translate("ownerApps.chat.lastMessage", { lastMessage: c.lastMessage ?? "" })));
     });
   }
   listen(chatCreate, "click", async () => {
@@ -185,41 +264,132 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   // ---- Mídia ----
   const media = panels.media;
   const mediaRefresh = button(doc, translate("ownerApps.media.refresh"), "mediaRefresh");
+  const mediaSearch = field(doc, translate("ownerApps.common.search"), "mediaSearch");
+  const playlistName = field(doc, translate("ownerApps.media.playlistName"), "playlistName");
+  const playlistSave = button(doc, translate("ownerApps.media.playlistSave"), "playlistSave");
   const mediaPlayerBox = make(doc, "div", "ordax-apps-player");
   const mediaListBox = make(doc, "div", "ordax-apps-listbox");
-  media.append(mediaRefresh, mediaPlayerBox, mediaListBox);
+  const playlistBox = make(doc, "div", "ordax-apps-listbox");
+  media.append(mediaSearch.wrap, mediaRefresh, playlistName.wrap, playlistSave,
+    mediaPlayerBox, mediaListBox, playlistBox);
+  let mediaItems = [];
+  let playlistSelection = [];
+  let currentPlaylist = null;
+  function playItem(item, queue = []) {
+    // Retire the previous player first: pause + drop src aborts its
+    // in-flight Range requests instead of buffering two files at once.
+    for (const old of [...mediaPlayerBox.children]) {
+      if (typeof old.pause === "function") old.pause();
+      if (typeof old.removeAttribute === "function") old.removeAttribute("src");
+      else old.src = "";
+      if (typeof old.load === "function") old.load();
+    }
+    mediaPlayerBox.children.length = 0;
+    const player = make(doc, item.kind === "video" ? "video" : "audio", "ordax-apps-media-element");
+    player.controls = true;
+    // Direct host URL, never a blob: the browser streams and seeks with
+    // Range (206) and only fetches metadata up front, so a large film
+    // neither downloads whole nor sits in player memory.
+    player.preload = "metadata";
+    if (item.kind === "video") player.playsInline = true;
+    player.src = fileUrl(item.path);
+    player.dataset.mediaPlayer = item.kind;
+    const reportError = () =>
+      setStatus(translate("ownerApps.media.playError", { name: item.name }));
+    if (typeof player.addEventListener === "function") {
+      player.addEventListener("error", reportError,
+        { signal: listenerController.signal });
+      if (queue.length) {
+        player.addEventListener("ended", () => playItem(queue[0], queue.slice(1)),
+          { signal: listenerController.signal });
+      }
+    }
+    mediaPlayerBox.append(player);
+    setStatus(translate("ownerApps.media.playing", { name: item.name }));
+    if (typeof player.play === "function") {
+      const started = player.play();
+      if (started && typeof started.catch === "function") {
+        started.catch(reportError);
+      }
+    }
+  }
   async function refreshMedia() {
-    const result = await call("media.list", { kind: "all" });
+    const result = await call("media.list", { kind: "all", query: mediaSearch.input.value });
     if (!result) return;
+    mediaItems = result.items ?? [];
     mediaListBox.children.length = 0;
-    listInto(mediaListBox, result.items ?? [], (li, item) => {
+    listInto(mediaListBox, mediaItems, (li, item) => {
       const play = button(doc, translate("ownerApps.media.play", { name: item.name }), "mediaPlay", item.id);
-      listen(play, "click", () => {
-        mediaPlayerBox.children.length = 0;
-        const player = make(doc, item.kind === "video" ? "video" : "audio", "ordax-apps-media-element");
-        player.controls = true;
-        player.src = fileUrl(item.path);
-        player.dataset.mediaPlayer = item.kind;
-        mediaPlayerBox.append(player);
-        if (typeof player.play === "function") player.play();
-        setStatus(translate("ownerApps.media.playing", { name: item.name }));
+      listen(play, "click", () => playItem(item));
+      const selected = playlistSelection.includes(item.id);
+      const select = button(doc, translate(selected
+        ? "ownerApps.media.playlistDeselect" : "ownerApps.media.playlistSelect",
+        { name: item.name }), "playlistSelect", item.id);
+      select.setAttribute("aria-pressed", selected ? "true" : "false");
+      listen(select, "click", () => {
+        playlistSelection = playlistSelection.includes(item.id)
+          ? playlistSelection.filter((id) => id !== item.id)
+          : [...playlistSelection, item.id];
+        refreshMedia();
       });
-      li.append(play);
+      li.append(play, select);
     });
-    setStatus(translate("ownerApps.media.count", { count: (result.items ?? []).length }));
+    playlistBox.children.length = 0;
+    listInto(playlistBox, result.playlists ?? [], (li, playlist) => {
+      const label = translate("ownerApps.media.playlistLabel",
+        { name: playlist.name, count: (playlist.itemIds ?? []).length });
+      const play = button(doc, translate("ownerApps.media.playlistPlay", { name: playlist.name }),
+        "playlistPlay", playlist.id);
+      listen(play, "click", () => {
+        const queue = (playlist.itemIds ?? [])
+          .map((id) => mediaItems.find((item) => item.id === id)).filter(Boolean);
+        if (!queue.length) { setStatus(translate("ownerApps.media.playlistNeedItems")); return; }
+        playItem(queue[0], queue.slice(1));
+        setStatus(translate("ownerApps.media.playlistPlaying", { name: playlist.name }));
+      });
+      const edit = button(doc, translate("ownerApps.media.playlistEdit", { name: playlist.name }),
+        "playlistEdit", playlist.id);
+      listen(edit, "click", () => {
+        currentPlaylist = playlist.id;
+        playlistName.input.value = playlist.name;
+        playlistSelection = [...(playlist.itemIds ?? [])];
+        refreshMedia();
+      });
+      const del = deleteButton("playlistDelete", playlist.id, async () => {
+        if (await call("playlist.delete", { id: playlist.id })) {
+          if (currentPlaylist === playlist.id) currentPlaylist = null;
+          setStatus(translate("ownerApps.media.playlistDeleted")); refreshMedia();
+        }
+      });
+      li.append(make(doc, "strong", "", label), play, edit, del);
+    });
+    setStatus(translate("ownerApps.media.count", { count: mediaItems.length }));
   }
   listen(mediaRefresh, "click", refreshMedia);
+  listen(playlistSave, "click", async () => {
+    if (!playlistSelection.length) {
+      setStatus(translate("ownerApps.media.playlistNeedItems")); return;
+    }
+    const r = await call("playlist.save", {
+      id: currentPlaylist, name: playlistName.input.value, itemIds: playlistSelection,
+    });
+    if (r) {
+      currentPlaylist = r.playlist.id;
+      setStatus(translate("ownerApps.media.playlistSaved")); refreshMedia();
+    }
+  });
 
   // ---- Fotos + editor (canvas) ----
   const photos = panels.photos;
   const photosRefresh = button(doc, translate("ownerApps.photos.refresh"), "photosRefresh");
+  const photosSearch = field(doc, translate("ownerApps.common.search"), "photosSearch");
   const photosBox = make(doc, "div", "ordax-apps-gallery");
   const editorBox = make(doc, "div", "ordax-apps-editor");
   const rotate = button(doc, translate("ownerApps.photos.rotate"), "photoRotate");
   const flip = button(doc, translate("ownerApps.photos.flip"), "photoFlip");
   const gray = button(doc, translate("ownerApps.photos.grayscale"), "photoGray");
   const saveEdited = button(doc, translate("ownerApps.photos.saveEdit"), "photoSave");
-  photos.append(photosRefresh, photosBox, editorBox, rotate, flip, gray, saveEdited);
+  photos.append(photosSearch.wrap, photosRefresh, photosBox, editorBox, rotate, flip, gray, saveEdited);
   let editor = { path: null, name: null, rotation: 0, flipped: false, grayscale: false };
   function drawEditor() {
     editorBox.children.length = 0;
@@ -263,7 +433,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     if (r) setStatus(translate("ownerApps.photos.editedSaved", { path: r.path }));
   });
   async function refreshPhotos() {
-    const result = await call("photos.list");
+    const result = await call("photos.list", { query: photosSearch.input.value });
     if (!result) return;
     photosBox.children.length = 0;
     listInto(photosBox, result.items ?? [], (li, item) => {
@@ -286,11 +456,33 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   const docSave = button(doc, translate("ownerApps.docs.save"), "docSave");
   const docNew = button(doc, translate("ownerApps.docs.new"), "docNew");
   const docsRefresh = button(doc, translate("ownerApps.docs.refresh"), "docsRefresh");
+  const docsSearch = field(doc, translate("ownerApps.common.search"), "docsSearch");
   const docsListBox = make(doc, "div", "ordax-apps-listbox");
-  docs.append(docTitle.wrap, docBody.wrap, docSave, docNew, docsRefresh, docsListBox);
+  const docExportButtons = ["md", "txt", "html"].map((format) => {
+    const b = button(doc, translate("ownerApps.docs.export", { format }), "docExport", format);
+    listen(b, "click", async () => {
+      if (!currentDoc) { setStatus(translate("ownerApps.docs.needOpen")); return; }
+      const r = await call("docs.export", { id: currentDoc, format });
+      if (!r) return;
+      // Real download when the shell supports it; the status line always
+      // names the exported file so the result is never silent.
+      if (typeof Blob === "function" && typeof URL?.createObjectURL === "function") {
+        const url = URL.createObjectURL(new Blob([r.content], { type: "text/plain;charset=utf-8" }));
+        const a = make(doc, "a");
+        a.href = url;
+        a.download = `${r.filename}.${r.format}`;
+        if (typeof a.click === "function") a.click();
+        URL.revokeObjectURL(url);
+      }
+      setStatus(translate("ownerApps.docs.exported", { filename: `${r.filename}.${r.format}` }));
+    });
+    return b;
+  });
+  docs.append(docsSearch.wrap, docTitle.wrap, docBody.wrap, docSave, docNew,
+    docsRefresh, ...docExportButtons, docsListBox);
   let currentDoc = null;
   async function refreshDocs() {
-    const result = await call("docs.list");
+    const result = await call("docs.list", { query: docsSearch.input.value });
     if (!result) return;
     docsListBox.children.length = 0;
     listInto(docsListBox, result.documents ?? [], (li, d) => {
@@ -305,7 +497,13 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
           setStatus(translate("ownerApps.docs.opened", { title: d.title }));
         }
       });
-      li.append(open);
+      const del = deleteButton("docDelete", d.id, async () => {
+        if (await call("docs.delete", { id: d.id })) {
+          if (currentDoc === d.id) currentDoc = null;
+          setStatus(translate("ownerApps.docs.deleted")); refreshDocs();
+        }
+      });
+      li.append(open, del);
     });
   }
   listen(docsRefresh, "click", refreshDocs);

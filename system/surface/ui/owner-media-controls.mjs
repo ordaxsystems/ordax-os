@@ -84,6 +84,7 @@ export function mountOwnerMediaControls(slot, {
   applyAppearance(rootElement, appearance, storage);
   let stream = null;
   let recorder = null;
+  let recordingStream = null;
   let chunks = [];
 
   const button = (label, action) => {
@@ -108,11 +109,23 @@ export function mountOwnerMediaControls(slot, {
       return;
     }
     try {
-      stream = await media.getUserMedia({ video: true, audio: true });
+      try {
+        stream = await media.getUserMedia({ video: true, audio: true });
+      } catch (error) {
+        // Camera and microphone are independent hardware: a missing or
+        // busy microphone must not take the camera down with it.
+        if (error?.name === "NotAllowedError") throw error;
+        stream = await media.getUserMedia({ video: true, audio: false });
+        video.srcObject = stream;
+        video.hidden = false;
+        say(translate("media.cameraOnNoMic"));
+        return;
+      }
       video.srcObject = stream;
       video.hidden = false;
       say(translate("media.cameraOn"));
     } catch (error) {
+      stream = null;
       say(translate("media.cameraFailed", { error: error?.name ?? "erro" }));
     }
   }
@@ -157,11 +170,13 @@ export function mountOwnerMediaControls(slot, {
     }
     try {
       const display = await media.getDisplayMedia({ video: true, audio: true });
+      recordingStream = display;
       chunks = [];
       recorder = new Recorder(display);
       recorder.addEventListener?.("dataavailable", (e) => { if (e.data?.size) chunks.push(e.data); });
       recorder.addEventListener?.("stop", () => {
         stopStream(display);
+        recordingStream = null;
         const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
         recorder = null;
         say(translate("media.recordingReady", { bytes: blob.size }));
@@ -234,6 +249,8 @@ export function mountOwnerMediaControls(slot, {
     getAppearance: () => appearance,
     destroy() {
       stopStream(stream); stream = null;
+      if (recorder) { try { recorder.stop(); } catch { /* already stopped */ } }
+      stopStream(recordingStream); recordingStream = null;
       doc.removeEventListener?.("keydown", onKeydown);
       section.remove?.();
     },

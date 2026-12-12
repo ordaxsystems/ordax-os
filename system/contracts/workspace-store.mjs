@@ -1,12 +1,12 @@
 export const WORKSPACE_STORE_SCHEMA = "ordax.workspace-store/2";
 export const LEGACY_WORKSPACE_STORE_SCHEMA = "ordax.workspace-store/1";
 export const MAX_WORKSPACE_AREAS = 8;
+export const MAX_WORKSPACE_WINDOWS = 32;
+export const MAX_WORKSPACE_COORDINATE = 1_000_000;
 
 const WINDOW_ID_RE = /^[a-z][a-z0-9-]*(?::[1-9][0-9]*)?$/;
 const APP_ID_RE = /^[a-z][a-z0-9-]*$/;
 const AREA_ID_RE = /^area-[1-9][0-9]*$/;
-const MAX_WINDOWS = 32;
-const MAX_COORDINATE = 1_000_000;
 const MAX_TARGET_LENGTH = 4096;
 
 export function validateWorkspaceTarget(value) {
@@ -24,7 +24,7 @@ export function validateWorkspaceTarget(value) {
 
 function optionalCoordinate(value, field) {
   if (value === null || value === undefined) return null;
-  if (!Number.isFinite(value) || value < 0 || value > MAX_COORDINATE) {
+  if (!Number.isFinite(value) || value < 0 || value > MAX_WORKSPACE_COORDINATE) {
     throw new TypeError(`Workspace ${field} must be null or a bounded non-negative number`);
   }
   return Math.round(value);
@@ -63,7 +63,7 @@ function validateWindowRecord(value) {
 }
 
 function validateWindowSet(value) {
-  if (!Array.isArray(value.windows) || value.windows.length > MAX_WINDOWS) {
+  if (!Array.isArray(value.windows) || value.windows.length > MAX_WORKSPACE_WINDOWS) {
     throw new TypeError("Workspace windows must be a bounded array");
   }
   const ids = new Set();

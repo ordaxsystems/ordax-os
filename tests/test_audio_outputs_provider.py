@@ -87,6 +87,17 @@ class AudioOutputsProviderTests(unittest.TestCase):
         self.assertEqual(len(snapshot["outputs"]), 2)
         self.assertNotIn("auto_null", {output["id"] for output in snapshot["outputs"]})
 
+    def test_software_default_sink_does_not_hide_physical_outputs(self) -> None:
+        self.runner.default = "auto_null"
+        snapshot = self.provider.read()
+        self.assertTrue(snapshot["available"])
+        self.assertIsNone(snapshot["defaultOutputId"])
+        self.assertEqual(len(snapshot["outputs"]), 2)
+        # And the user can fix the route from this state.
+        headset = "alsa_output.usb-Headset.analog-stereo"
+        routed = self.provider.set_default_output(headset)
+        self.assertEqual(routed["defaultOutputId"], headset)
+
     def test_switch_volume_and_mute_are_verified_by_readback(self) -> None:
         headset = "alsa_output.usb-Headset.analog-stereo"
         routed = self.provider.set_default_output(headset)

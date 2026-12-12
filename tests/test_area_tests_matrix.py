@@ -275,6 +275,59 @@ class AreaTestsMatrixTests(unittest.TestCase):
             )
         self.assertEqual(len(pins), 1, pins)
 
+    def test_dependency_download_caches_derived_from_steps(self):
+        # Install commands in the verbatim steps are the SSOT: the matrix
+        # entry must flag exactly the areas that download dependencies, and
+        # every matrix job must carry the matching cache step.
+        flagged = {"npm_cache": set(), "bun_cache": set(), "pip_cache": set()}
+        for area in AREAS:
+            entry = select.matrix_entry(area, {})
+            for flag in flagged:
+                if entry[flag]:
+                    flagged[flag].add(area["area"])
+        self.assertEqual(
+            flagged["npm_cache"],
+            {
+                "intelligence-source",
+                "intelligence-foundation",
+                "public-site-candidate-public-gateway",
+                "public-site-candidate-independent-site-consumer",
+                "surface-source-consumer",
+                "vercel-web-surface",
+            },
+        )
+        self.assertEqual(flagged["bun_cache"], {"account-lovable-source-candidate"})
+        self.assertEqual(flagged["pip_cache"], {"esp-bootloader-candidate"})
+        # pip caching is pointless while the step forbids the pip cache.
+        self.assertNotIn("--no-cache-dir", json.dumps(BY_AREA["esp-bootloader-candidate"]))
+        text = WORKFLOW.read_text(encoding="utf-8")
+        for flag in flagged:
+            self.assertEqual(text.count(f"if: matrix.{flag}"), 3, flag)
+        self.assertIn("key: ordax-npm-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}", text)
+        for workflow in ("foundation.yml", "surface-web-candidate.yml"):
+            body = (ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+            self.assertIn("ordax-npm-v1-", body, workflow)
+            self.assertLess(body.index("ordax-npm-v1-"), body.index("npm ci"), workflow)
+
+    def test_rolling_caches_do_not_resave_same_fingerprint(self):
+        # Rolling keys embed run_id, so cache-hit is never true and an
+        # unguarded save uploads a fresh multi-GB entry every run, evicting
+        # the other component caches from the repo cache quota. Saving is
+        # only useful when the restored entry predates the current
+        # fingerprint (or nothing was restored).
+        for workflow, step in (
+            ("dev-base-channel.yml", "kernel-seed-cache"),
+            ("dev-base-channel.yml", "surface-ccache"),
+            ("kernel-candidate.yml", "kernel-seed-cache"),
+            ("independent-surface-runtime.yml", "surface-ccache"),
+        ):
+            body = (ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+            self.assertIn(
+                f"!startsWith(steps.{step}.outputs.cache-matched-key, format(",
+                body,
+                f"{workflow}:{step}",
+            )
+
     def test_runner_expression_substitution(self):
         env = {"AREA_PR_BASE_SHA": "", "AREA_BEFORE": "abc123"}
         self.assertEqual(

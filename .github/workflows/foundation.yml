@@ -69,6 +69,14 @@ jobs:
         if: steps.impact.outputs.mode != 'docs'
         uses: ./.github/actions/prepare-verified-surface
 
+      - name: Cache npm downloads
+        if: steps.impact.outputs.mode != 'docs'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ordax-npm-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ordax-npm-v1-${{ runner.os }}-
       - name: Install locked Web build dependencies
         if: steps.impact.outputs.mode != 'docs'
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -153,6 +161,10 @@ jobs:
       - name: Validate product family version identities
         if: steps.impact.outputs.mode == 'full'
         run: node --test tests/test_product_family.mjs
+
+      - name: Validate stick MCP relay contract behavior
+        if: steps.impact.outputs.mode == 'full'
+        run: node --test tests/test_mcp_relay_timeout.mjs
 
       - name: Validate dual update transport selection policy
         if: steps.impact.outputs.mode == 'full'

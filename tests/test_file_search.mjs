@@ -276,3 +276,57 @@ test("workspace host ports expose fileSearch only when provided, validated", asy
     /compatible file-search/,
   );
 });
+
+test("JSON/YAML credential values never enter the index or snippet", async () => {
+  const tree = {
+    "/": { kind: "directory" },
+    "/config.json": {
+      kind: "file", modifiedAt: 1000,
+      text: '{"password": "segredo-json", "aws_secret_access_key": "segredo-aws", "tema": "reuniao"}',
+    },
+    "/app.yaml": {
+      kind: "file", modifiedAt: 1000,
+      text: "senha:\n  segredo-yaml\ntema: reuniao\n",
+    },
+  };
+  const fake = createFakeFileSpace(tree);
+  const search = createFileSearchRuntime({ fileSpace: fake.port, now: () => 5000 });
+  await search.refresh();
+  for (const secret of ["segredo-json", "segredo-aws", "segredo-yaml", "password"]) {
+    assert.deepEqual(await search.search(secret), [], secret);
+  }
+  assert.equal((await search.search("reuniao")).length, 2);
+});
+
+test("clear during refresh does not resurrect the index; truncated listing keeps stale", async () => {
+  const fake = createFakeFileSpace(baseTree());
+  const search = createFileSearchRuntime({ fileSpace: fake.port, now: () => 5000 });
+  const pending = search.refresh();
+  search.clearIndex();
+  await pending;
+  assert.equal(search.getSnapshot().indexedEntries, 0);
+  assert.equal(search.getSnapshot().state, "idle");
+
+  // A scan-capped refresh lists the root incompletely: entries it never
+  // reached are stale, not deletions, and must survive.
+  const full = createFileSearchRuntime({ fileSpace: fake.port, now: () => 5000 });
+  await full.refresh();
+  const before = full.getSnapshot().indexedEntries;
+  assert.ok(before > 3);
+  const cappedFake = createFakeFileSpace(baseTree());
+  // Seed the capped runtime from the full index via a shared store.
+  let saved = null;
+  const store = {
+    schema: FILE_SEARCH_STORE_SCHEMA, scope: "device",
+    load: () => saved ?? [], save: (entries) => { saved = entries; return true; },
+  };
+  const seeded = createFileSearchRuntime({ fileSpace: fake.port, store, now: () => 5000 });
+  await seeded.refresh();
+  const rescanned = createFileSearchRuntime({
+    fileSpace: cappedFake.port, store, now: () => 6000, maxScanned: 1,
+  });
+  await rescanned.refresh();
+  assert.equal(rescanned.getSnapshot().truncated, true);
+  assert.ok(rescanned.getSnapshot().indexedEntries >= before - 1,
+    "unreached entries survive a truncated rescan");
+});

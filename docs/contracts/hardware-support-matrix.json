@@ -114,7 +114,19 @@
         "usb-cdc-ncm",
         "usb-rndis-host",
         "r8169",
-        "usb-rtl8152"
+        "usb-rtl8152",
+        "igb",
+        "igc",
+        "ixgbe",
+        "alx",
+        "sky2",
+        "forcedeth",
+        "tg3",
+        "aqtion",
+        "usb-ax88179",
+        "usb-smsc95xx",
+        "usb-lan78xx",
+        "usb-cdc-mbim"
       ],
       "kernel_requirements": [
         "CONFIG_E1000=y",
@@ -124,7 +136,19 @@
         "CONFIG_USB_NET_CDC_NCM=y",
         "CONFIG_USB_NET_RNDIS_HOST=y",
         "CONFIG_R8169=y",
-        "CONFIG_USB_RTL8152=y"
+        "CONFIG_USB_RTL8152=y",
+        "CONFIG_IGB=y",
+        "CONFIG_IGC=y",
+        "CONFIG_IXGBE=y",
+        "CONFIG_ALX=y",
+        "CONFIG_SKY2=y",
+        "CONFIG_FORCEDETH=y",
+        "CONFIG_TIGON3=y",
+        "CONFIG_AQTION=y",
+        "CONFIG_USB_NET_AX88179_178A=y",
+        "CONFIG_USB_NET_SMSC95XX=y",
+        "CONFIG_USB_LAN78XX=y",
+        "CONFIG_USB_NET_CDC_MBIM=y"
       ]
     },
     {
@@ -153,7 +177,19 @@
         "rtw89_8851be",
         "rtw89_8852ae",
         "rtw89_8852be",
-        "rtw89_8852ce"
+        "rtw89_8852ce",
+        "mt76x2e",
+        "ath9k",
+        "ath11k_pci",
+        "rtl8192ce",
+        "rtl8192se",
+        "rtl8192de",
+        "rtl8188ee",
+        "rtl8723be",
+        "rtl8821ae",
+        "rtw88_8822be",
+        "rtw88_8822cu",
+        "rtw88_8723de"
       ],
       "claim_limit": "Presence of these modules/firmware does not claim every adapter in the corresponding vendor families is supported.",
       "coldplug_entrypoints": [
@@ -175,7 +211,36 @@
         "rtw89_8851be",
         "rtw89_8852ae",
         "rtw89_8852be",
-        "rtw89_8852ce"
+        "rtw89_8852ce",
+        "mt76x2e",
+        "ath9k",
+        "ath11k_pci",
+        "rtl8192ce",
+        "rtl8192se",
+        "rtl8192de",
+        "rtl8188ee",
+        "rtl8723be",
+        "rtl8821ae",
+        "rtw88_8822be",
+        "rtw88_8822cu",
+        "rtw88_8723de"
+      ],
+      "kernel_requirements": [
+        "CONFIG_MT76x2E=m",
+        "CONFIG_ATH9K=m",
+        "CONFIG_CRYPTO_MICHAEL_MIC=m",
+        "CONFIG_ATH11K=m",
+        "CONFIG_ATH11K_PCI=m",
+        "CONFIG_RTL8192CE=m",
+        "CONFIG_RTL8192SE=m",
+        "CONFIG_RTL8192DE=m",
+        "CONFIG_RTL8188EE=m",
+        "CONFIG_RTL8723BE=m",
+        "CONFIG_RTL8821AE=m",
+        "CONFIG_RTW88_8822BE=m",
+        "CONFIG_RTW88_8822CU=m",
+        "CONFIG_RTW88_8723DE=m",
+        "CONFIG_MMC=m"
       ],
       "module_dependency_note": "iwlmvm is packaged as an iwlwifi dependency and is not a direct coldplug entrypoint. mt76/rtw88 core modules arrive via dependency closure; a module whose firmware is absent fails named and fail-soft, never blocking boot."
     }
@@ -188,7 +253,9 @@
       "kernel_requirements": [
         "CONFIG_POWER_SUPPLY=y",
         "CONFIG_ACPI_AC=y",
-        "CONFIG_ACPI_BATTERY=y"
+        "CONFIG_ACPI_BATTERY=y",
+        "CONFIG_THERMAL=y",
+        "CONFIG_ACPI_THERMAL=y"
       ]
     },
     {
@@ -279,7 +346,10 @@
         "hid_nintendo",
         "hid_steam",
         "uinput",
-        "uhid"
+        "uhid",
+        "hid_sony",
+        "hid_microsoft",
+        "hidp"
       ],
       "coldplug_entrypoints": [
         "joydev",
@@ -288,7 +358,10 @@
         "hid_nintendo",
         "hid_steam",
         "uinput",
-        "uhid"
+        "uhid",
+        "hid_sony",
+        "hid_microsoft",
+        "hidp"
       ],
       "kernel_requirements": [
         "CONFIG_INPUT_JOYDEV=m",
@@ -298,7 +371,10 @@
         "CONFIG_HID_STEAM=m",
         "CONFIG_INPUT_UINPUT=m",
         "CONFIG_UHID=m",
-        "CONFIG_FUSE_FS=y"
+        "CONFIG_FUSE_FS=y",
+        "CONFIG_HID_SONY=m",
+        "CONFIG_HID_MICROSOFT=m",
+        "CONFIG_BT_HIDP=m"
       ],
       "claim_limit": "Module presence is not a supported-hardware claim; physical proof pending."
     },
@@ -311,6 +387,45 @@
         "CONFIG_DRM_AMDGPU=m"
       ],
       "claim_limit": "Mesa RADV/lavapipe selected; ANV (Intel Vulkan) needs glibc in pinned Buildroot and is not in the musl runtime, so Intel Vulkan is lavapipe software only. Physical proof pending. NVIDIA Vulkan (NVK) has no pinned Buildroot symbol."
+    },
+    {
+      "id": "usb-printer",
+      "source_status": "implemented-modules-physical-pending",
+      "physical_status": "pending",
+      "module_basenames": [
+        "usblp"
+      ],
+      "coldplug_entrypoints": [
+        "usblp"
+      ],
+      "kernel_requirements": [
+        "CONFIG_USB_PRINTER=m"
+      ],
+      "claim_limit": "Module presence is not a supported-hardware claim; CUPS userspace ships in the Surface runtime, physical printer proof pending."
+    },
+    {
+      "id": "thermal-sensors",
+      "source_status": "implemented-modules-physical-pending",
+      "physical_status": "pending",
+      "module_basenames": [
+        "coretemp",
+        "x86_pkg_temp_thermal"
+      ],
+      "coldplug_entrypoints": [
+        "coretemp",
+        "x86_pkg_temp_thermal"
+      ],
+      "kernel_requirements": [
+        "CONFIG_THERMAL=y",
+        "CONFIG_ACPI_THERMAL=y",
+        "CONFIG_THERMAL_HWMON=y",
+        "CONFIG_HWMON=y",
+        "CONFIG_SENSORS_CORETEMP=m",
+        "CONFIG_X86_PKG_TEMP_THERMAL=m",
+        "CONFIG_INTEL_POWERCLAMP=m",
+        "CONFIG_POWER_SUPPLY_HWMON=y"
+      ],
+      "claim_limit": "Module presence is not a supported-hardware claim; physical proof pending."
     }
   ],
   "not_claimed_for_mvp": [

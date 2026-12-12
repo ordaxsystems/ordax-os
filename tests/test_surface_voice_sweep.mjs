@@ -214,7 +214,7 @@ test("no voice preference or settings section, catalog copy stays honest", async
     /voice|voz|vocal|spracheingabe|sprachinteraktion|microphone|microfone|micrófono|mikrofon/i;
   const allowed =
     /não está disponível|indisponível|unavailable|not available|isn't available|no está disponible|no disponible|nicht verfügbar|pas encore disponible|n['’]est pas disponible|n’a été utilisé|foi acessado|was accessed|accedió|zugegriffen|Rede \/ câmera \/ microfone|Network \/ camera \/ microphone|Réseau \/ caméra \/ microphone|Red \/ cámara \/ micrófono|Netzwerk \/ Kamera \/ Mikrofon/i;
-  const mediaCameraLabel = /"media\.camera(Button|On|Off|Failed|Unavailable)":/;
+  const mediaCameraLabel = /"media\.camera(Button|On|OnNoMic|Off|Failed|Unavailable)":/;
   // Aura chat voice labels are backed by the Aura voice port
   // (microphone -> transcription -> local engine, failure named in
   // web.aura.chat.feedback.voice); the demo surface voice labels name

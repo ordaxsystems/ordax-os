@@ -159,6 +159,34 @@ class OwnerUsbDevImageContractTests(unittest.TestCase):
                 (mountpoint / "state/ordax/mcp/github-token").exists()
             )
 
+    def test_github_token_with_embedded_whitespace_is_not_seeded(self):
+        # Paste accident (newline/space inside) would corrupt the
+        # Authorization header; refuse instead of shipping broken push.
+        for bad in ("github_pat_abc def1234567890", "github_pat_abc\ndef1234567890"):
+            with tempfile.TemporaryDirectory() as temporary:
+                mountpoint = Path(temporary)
+                with mock.patch.dict(os.environ, {"ORDAX_STICK_GITHUB_TOKEN": bad}):
+                    self.assertFalse(IMAGE.seed_github_token(mountpoint))
+                self.assertFalse(
+                    (mountpoint / "state/ordax/mcp/github-token").exists())
+
+    def test_receipt_seeded_credentials_are_booleans_only(self):
+        # Absent provisioning must be visible in the receipt; a value
+        # smuggled into seeded_credentials must fail verification.
+        build = (ROOT / "tools/owner-usb-dev-image/build.py").read_text()
+        self.assertIn('"seeded_credentials"', build)
+        self.assertIn('"github_token": github_token_seeded', build)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            image = root / "img"
+            image.write_bytes(b"x")
+            receipt = root / "receipt.json"
+            receipt.write_text(json.dumps(
+                {"seeded_credentials": {"mcp_key": True,
+                                        "github_token": "leaked"}}))
+            with self.assertRaises(IMAGE.ImageError):
+                IMAGE.verify_image(image, receipt, "0" * 40)
+
     def test_loader_is_fast_and_normal_boot_is_quiet_recovery_verbose(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -610,7 +610,7 @@ class InitramfsSourceContractTests(unittest.TestCase):
             boot_status["retained_runtime_path"],
             "/run/ordax/bootstrap-tools/ordax-boot-status",
         )
-        self.assertEqual(boot_status["console_devices"], ["/dev/tty0", "/dev/ttyS0"])
+        self.assertEqual(boot_status["console_devices"], ["/dev/tty0", "/dev/ttyS0", "/dev/ttyAMA0"])
         self.assertEqual(boot_status["required_busybox_applets"], ["echo"])
         self.assertTrue(boot_status["userspace_console_fanout"])
         self.assertTrue(boot_status["independent_of_kernel_loglevel"])
@@ -688,7 +688,7 @@ class InitramfsSourceContractTests(unittest.TestCase):
         ])
         # Userspace fan-out to both consoles: /dev/console alone reaches
         # only tty0, and printk markers are suppressed by quiet loglevel=3.
-        self.assertIn("for device in /dev/tty0 /dev/ttyS0; do", BOOT_STATUS_HELPER)
+        self.assertIn("for device in /dev/tty0 /dev/ttyS0 /dev/ttyAMA0; do", BOOT_STATUS_HELPER)
         self.assertIn('echo "$message" >"$device"', BOOT_STATUS_HELPER)
         self.assertNotIn("/dev/kmsg", BOOT_STATUS_HELPER)
         self.assertNotIn("printf", BOOT_STATUS_HELPER)

@@ -445,3 +445,14 @@ test("update notification bridge ignores startup state and publishes only new ac
   updates.push(updateSnapshot({ status: "rejected", attemptId: "attempt-6" }));
   assert.equal(notifications.getSnapshot().entries.length, 3, "destroyed bridge must unsubscribe");
 });
+
+test("a throwing notification subscriber breaks neither publish nor other subscribers", () => {
+  const runtime = createNotificationsRuntime({ now: () => 1000 });
+  const seen = [];
+  runtime.subscribe(() => { throw new Error("broken subscriber"); });
+  runtime.subscribe((snapshot) => seen.push(snapshot.entries.length));
+  const entry = runtime.publish(draft());
+  assert.ok(entry.id);
+  assert.deepEqual(seen, [1]);
+  assert.equal(runtime.getSnapshot().entries.length, 1);
+});

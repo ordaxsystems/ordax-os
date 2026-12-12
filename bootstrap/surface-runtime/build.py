@@ -29,6 +29,16 @@ SOURCE = HERE / "source.json"
 BASE_SOURCE = ROOT / "bootstrap/independent-base/source.json"
 CONFIG = HERE / "configs/ordax_surface_defconfig"
 UUID_NAMESPACE = uuid.UUID("9dc9e517-2e1e-54df-b408-49215ac9ab12")
+# Slim EROFS: LZ4HC level 12 writes the same on-disk LZ4 format the
+# kernel already decompresses (CONFIG_EROFS_FS_ZIP), so runtime read
+# speed is unchanged; only mkfs time grows. The default physical
+# cluster equals the 4 KiB block size, which caps the ratio on the
+# large binaries that dominate this image (WebKitGTK, Mesa/LLVM,
+# QEMU, podman); 64 KiB big-pcluster (kernel >= 5.13, pinned 6.6)
+# is the documented size/sequential-read sweet spot for USB media.
+EROFS_COMPRESSION = "lz4hc"
+EROFS_COMPRESSION_LEVEL = 12
+EROFS_MAX_PCLUSTER_BYTES = 65536
 
 def _arch_profile():
     """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT)."""
@@ -106,8 +116,10 @@ def contracts() -> tuple[dict, dict]:
     artifact = source.get("artifact")
     if not isinstance(artifact, dict):
         raise SurfaceBuildError("artifact contract missing")
-    if artifact.get("filesystem") != "erofs" or artifact.get("compression") != "lz4":
-        raise SurfaceBuildError("Surface runtime artifact must remain EROFS/LZ4")
+    if artifact.get("filesystem") != "erofs" or artifact.get("compression") != EROFS_COMPRESSION:
+        raise SurfaceBuildError("Surface runtime artifact must remain EROFS/LZ4HC")
+    if artifact.get("max_pcluster_bytes") != EROFS_MAX_PCLUSTER_BYTES:
+        raise SurfaceBuildError("Surface runtime EROFS cluster size drift")
     if artifact.get("label") != "ORDAX-SURFACE":
         raise SurfaceBuildError("Surface runtime label drift")
     if artifact.get("physical_artifact_authorized") is not False:
@@ -376,6 +388,7 @@ def inspect_rootfs_tar(rootfs_tar: Path, source: dict) -> dict:
         if path in {
             "usr/bin/cage", "usr/bin/python3", "usr/bin/Xwayland",
             "usr/bin/grim", "usr/bin/wlrctl", "usr/bin/wtype",
+            "usr/bin/wlr-randr", "usr/bin/bluetoothctl",
             "usr/bin/wf-recorder",
             "usr/bin/seatd-launch", "sbin/udevd", "bin/busybox",
             "bin/sh", "bin/mount", "bin/umount",
@@ -414,8 +427,23 @@ def inspect_rootfs_tar(rootfs_tar: Path, source: dict) -> dict:
     if forbidden_hits:
         raise SurfaceBuildError(f"Alpine/APK payload leaked into Buildroot runtime: {sorted(set(forbidden_hits))[:20]}")
 
+    # Size inventory: without per-area bytes every slimming decision
+    # was a guess and image growth had no regression signal. Regular
+    # files only; hardlinks counted once per name is avoided by
+    # counting link members at zero (tar stores their size as 0).
+    file_sizes = {
+        name: member.size for name, member in by_name.items() if member.isfile()
+    }
+    top_level: dict[str, int] = {}
+    for name, size in file_sizes.items():
+        top = name.split("/", 1)[0] if "/" in name else name
+        top_level[top] = top_level.get(top, 0) + size
+    largest = sorted(file_sizes.items(), key=lambda item: (-item[1], item[0]))[:25]
     return {
         "member_count": len(by_name),
+        "rootfs_file_bytes": sum(file_sizes.values()),
+        "top_level_bytes": dict(sorted(top_level.items(), key=lambda item: -item[1])),
+        "largest_files": [{"path": name, "bytes": size} for name, size in largest],
         "required_runtime_paths": sorted(required),
         "compatibility_links": dict(SURFACE_COMPAT_LINKS),
         "forbidden_runtime_paths_absent": True,
@@ -429,6 +457,9 @@ GRAPHICAL_KCONFIG_REQUIRED = (
         "BR2_SHARED_LIBS=y",
         "BR2_PACKAGE_EUDEV=y",
         "BR2_PACKAGE_CAGE=y",
+        "BR2_PACKAGE_WLR_RANDR=y",
+        "BR2_PACKAGE_BLUEZ5_UTILS=y",
+        "BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y",
         "BR2_PACKAGE_ORDAX_GRIM=y",
         "BR2_PACKAGE_ORDAX_WLRCTL=y",
         "BR2_PACKAGE_ORDAX_WTYPE=y",
@@ -442,6 +473,8 @@ GRAPHICAL_KCONFIG_REQUIRED = (
         "BR2_PACKAGE_LIBGTK3_WAYLAND=y",
         "BR2_PACKAGE_PYTHON3=y",
         "BR2_PACKAGE_PYTHON3_SSL=y",
+        "BR2_TARGET_TZ_INFO=y",
+        "BR2_PACKAGE_TZDATA=y",
         "BR2_PACKAGE_GIT=y",
         "BR2_PACKAGE_LIBCURL=y",
         "BR2_PACKAGE_OPENSSL=y",
@@ -456,6 +489,16 @@ GRAPHICAL_KCONFIG_REQUIRED = (
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_CROCUS=y",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y",
+        # AMD/NVIDIA/virtio Gallium + EGL/GLES/GBM were selected in the
+        # defconfig but ungated: a silent Kconfig drop shipped a runtime
+        # whose only working EGL was Intel/software (same class as the
+        # measured SDL2_WAYLAND/ANV drops on musl).
+        "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_RADEONSI=y",
+        "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU=y",
+        "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y",
+        "BR2_PACKAGE_MESA3D_OPENGL_EGL=y",
+        "BR2_PACKAGE_MESA3D_OPENGL_ES=y",
+        "BR2_PACKAGE_MESA3D_GBM=y",
         "BR2_PACKAGE_MESA3D_OPENGL_GLX=y",
         "BR2_PACKAGE_SEATD=y",
     "BR2_PACKAGE_WEBKITGTK_HTTPS=y",
@@ -475,6 +518,10 @@ GRAPHICAL_KCONFIG_REQUIRED = (
     "BR2_PACKAGE_LUA_5_4=y",
     "BR2_PACKAGE_WIREPLUMBER=y",
     "BR2_PACKAGE_DBUS=y",
+    # Bluetooth: daemon + client. Gated so a silently dropped symbol
+    # fails the build instead of shipping a client with no daemon.
+    "BR2_PACKAGE_BLUEZ5_UTILS=y",
+    "BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y",
     # Owner devtools: resolved-config proof that no devtool symbol was
     # silently dropped by unmet depends in pinned Buildroot 2026.08.
     "BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y",
@@ -502,6 +549,15 @@ GRAPHICAL_KCONFIG_REQUIRED = (
     "BR2_PACKAGE_SDL2=y",
     "BR2_PACKAGE_SDL2_OPENGLES=y",
     "BR2_PACKAGE_SDL2_WAYLAND=y",
+    "BR2_PACKAGE_SDL2_X11=y",
+    "BR2_PACKAGE_SDL2_KMSDRM=y",
+    "BR2_PACKAGE_SDL2_OPENGL=y",
+    "BR2_PACKAGE_SDL3=y",
+    "BR2_PACKAGE_SDL3_OPENGLES=y",
+    "BR2_PACKAGE_SDL3_WAYLAND=y",
+    "BR2_PACKAGE_SDL3_X11=y",
+    "BR2_PACKAGE_SDL3_KMSDRM=y",
+    "BR2_PACKAGE_SDL3_OPENGL=y",
     "BR2_PACKAGE_LIBEVDEV=y",
     "BR2_PACKAGE_GST1_PLUGINS_BAD=y",
     "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WAYLAND=y",
@@ -849,7 +905,9 @@ def build(out_dir: Path, cache_dir: Path, jobs: int, *, persistent_work_dir: Pat
         image_uuid = str(uuid.uuid5(UUID_NAMESPACE, rootfs_sha))
         image = out_dir / source["artifact"]["name"]
         run([
-            "mkfs.erofs", "--tar=f", "-zlz4", "-T", "0",
+            "mkfs.erofs", "--tar=f",
+            f"-z{EROFS_COMPRESSION},{EROFS_COMPRESSION_LEVEL}",
+            "-C", str(EROFS_MAX_PCLUSTER_BYTES), "-T", "0",
             "-U", image_uuid, "-L", source["artifact"]["label"],
             "--all-root", str(image), str(rootfs_tar),
         ])
@@ -878,7 +936,9 @@ def build(out_dir: Path, cache_dir: Path, jobs: int, *, persistent_work_dir: Pat
             "image": {
                 "name": image.name,
                 "filesystem": "erofs",
-                "compression": "lz4",
+                "compression": EROFS_COMPRESSION,
+                "compression_level": EROFS_COMPRESSION_LEVEL,
+                "max_pcluster_bytes": EROFS_MAX_PCLUSTER_BYTES,
                 "label": source["artifact"]["label"],
                 "uuid": image_uuid,
                 "sha256": sha256_file(image),
@@ -932,6 +992,7 @@ def verify(out_dir: Path) -> dict:
     if (image_meta.get("name") != artifact["name"]
             or image_meta.get("filesystem") != "erofs"
             or image_meta.get("compression") != artifact["compression"]
+            or image_meta.get("max_pcluster_bytes") != artifact["max_pcluster_bytes"]
             or image_meta.get("label") != artifact["label"]
             or image_meta.get("uuid") != expected_uuid):
         raise SurfaceBuildError("Surface runtime deterministic image metadata mismatch")

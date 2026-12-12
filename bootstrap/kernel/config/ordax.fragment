@@ -30,6 +30,27 @@ CONFIG_ACPI_BUTTON=y
 CONFIG_POWER_SUPPLY=y
 CONFIG_ACPI_AC=y
 CONFIG_ACPI_BATTERY=y
+# Thermal + CPU power management, pinned instead of defconfig luck:
+# without THERMAL/ACPI_THERMAL there are no /sys/class/thermal zones for
+# the owner thermal status, and without CPU_FREQ/CPU_IDLE the notebook
+# runs at full clock/voltage on battery. Symbols verified in the pinned
+# Linux 6.6.158 Kconfig. ACPI_THERMAL selects THERMAL; ACPI_PROCESSOR is
+# its dependency. Coretemp/pkg-temp/powerclamp are modules (coldplug).
+CONFIG_THERMAL=y
+CONFIG_THERMAL_HWMON=y
+CONFIG_ACPI_PROCESSOR=y
+CONFIG_ACPI_THERMAL=y
+CONFIG_CPU_FREQ=y
+CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y
+CONFIG_ACPI_CPU_FREQ_PSS=y
+CONFIG_CPU_IDLE=y
+CONFIG_CPU_IDLE_GOV_MENU=y
+CONFIG_HWMON=y
+CONFIG_SENSORS_CORETEMP=m
+CONFIG_X86_PKG_TEMP_THERMAL=m
+CONFIG_INTEL_POWERCLAMP=m
+CONFIG_POWER_SUPPLY_HWMON=y
+# (Also feeds the battery quick-panel thermal readout.)
 # Hibernate (suspend-to-disk) on the stock Owner boot: dev-init
 # provisions a swapfile in state and the initramfs resumes from it
 # before mounting the ext4 root. Explicit, never a defconfig accident:
@@ -195,6 +216,28 @@ CONFIG_USB_NET_RNDIS_HOST=y
 # Realtek USB gigabit adapters (RTL8152/8153/8156) are the common USB-C dock
 # Ethernet; built in for the same first-acquisition reason.
 CONFIG_USB_RTL8152=y
+# Wider wired first-acquisition set, built in for the same reason: a
+# notebook/desktop whose only NIC needs a module + coldplug list before
+# DHCP is a dead boot on a cable. None of these require firmware to
+# link (igb/igc/ixgbe NVM is on-card; tg3/aqtion firmware is optional
+# offload tuning, like r8169 above). Symbols verified in pinned
+# Linux 6.6.158 Kconfig; resolution proven by olddefconfig in tests.
+# Intel server/2.5G (I210/I350, I225/I226, 82599/X520), Atheros AR81xx,
+# Marvell sky2, NVIDIA forcedeth, Broadcom Tigon3, Aquantia AQtion.
+CONFIG_IGB=y
+CONFIG_IGC=y
+CONFIG_IXGBE=y
+CONFIG_ALX=y
+CONFIG_SKY2=y
+CONFIG_FORCEDETH=y
+CONFIG_TIGON3=y
+CONFIG_AQTION=y
+# USB wired: ASIX AX88179 gigabit (the other common dock chip),
+# SMSC95xx/LAN78xx (Raspberry Pi / docks), CDC-MBIM modems/tether.
+CONFIG_USB_NET_AX88179_178A=y
+CONFIG_USB_NET_SMSC95XX=y
+CONFIG_USB_LAN78XX=y
+CONFIG_USB_NET_CDC_MBIM=y
 
 # WireGuard VPN (owner import/status/activation in owner_network_extras):
 # built in so a tunnel never waits on module loading; selects its crypto
@@ -266,6 +309,38 @@ CONFIG_RTW89_8851BE=m
 CONFIG_RTW89_8852AE=m
 CONFIG_RTW89_8852BE=m
 CONFIG_RTW89_8852CE=m
+
+# Wider Wi-Fi (network front): families whose firmware was already
+# selected but whose driver was missing, plus common PCIe cards.
+# - MT76x2E: PCIe MT7662; firmware fragment already selected
+#   MEDIATEK_MT76X2E, but only the USB driver was built.
+# - ATH9K: AR9xxx PCIe, firmware-free.
+# - ATH11K_PCI: QCA6390/WCN6855 Wi-Fi 6/6E; needs CRYPTO_MICHAEL_MIC
+#   (depends in pinned Kconfig) or olddefconfig drops it silently.
+#   Buildroot firmware covers WCN6855 only; QCA6390 fails named
+#   fail-soft until a pinned option exists (see wifi fragment).
+# - rtlwifi PCIe (8192CE/SE/DE, 8188EE, 8723BE, 8821AE): the
+#   RTL_81XX/87XX/88XX firmware families were already selected for
+#   these blobs, but no rtlwifi driver was built to request them.
+# - rtw88 8822BE/8822CU/8723DE complete the common Realtek set.
+# - BRCMFMAC_SDIO: SDIO Broadcom (tablets/2-in-1); bool bus selector,
+#   needs MMC=m (= BRCMFMAC) in pinned Kconfig.
+CONFIG_MT76x2E=m
+CONFIG_ATH9K=m
+CONFIG_CRYPTO_MICHAEL_MIC=m
+CONFIG_ATH11K=m
+CONFIG_ATH11K_PCI=m
+CONFIG_RTL8192CE=m
+CONFIG_RTL8192SE=m
+CONFIG_RTL8192DE=m
+CONFIG_RTL8188EE=m
+CONFIG_RTL8723BE=m
+CONFIG_RTL8821AE=m
+CONFIG_RTW88_8822BE=m
+CONFIG_RTW88_8822CU=m
+CONFIG_RTW88_8723DE=m
+CONFIG_MMC=m
+CONFIG_BRCMFMAC_SDIO=y
 
 # Audio (P1): HDA (Intel/AMD/NVIDIA HDMI codecs) + USB audio. Modules only,
 # fail-soft coldplug; PipeWire in the Surface runtime is the userspace.
@@ -419,3 +494,7 @@ CONFIG_HID_SONY=m
 CONFIG_HID_MICROSOFT=m
 CONFIG_INPUT_UINPUT=m
 CONFIG_UHID=m
+# Bluetooth gamepads speak HIDP; without it btusb loads but no HID
+# device ever appears for a paired controller (depends BT_BREDR,
+# default y with CONFIG_BT=m; module basename hidp).
+CONFIG_BT_HIDP=m

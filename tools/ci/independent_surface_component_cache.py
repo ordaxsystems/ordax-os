@@ -35,6 +35,17 @@ class CacheError(RuntimeError):
     pass
 
 
+class IncompatibleManifestError(CacheError):
+    """A well-formed candidate from another cache identity generation.
+
+    Candidate selection skips it (exit 3) so the caller can try the next
+    producer or build fresh; byte verification still fails closed on it.
+    Run 48984195946 died here: an older producer artifact whose manifest
+    predates the current fingerprint version aborted the whole image
+    instead of being skipped like any other incompatible identity.
+    """
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -76,6 +87,26 @@ def validated_environment(value: str, label: str = "cache environment") -> str:
     return value
 
 
+def canonical_runner_environment(value: str) -> str:
+    """Canonical Surface identity for a GitHub-hosted runner mint.
+
+    ImageVersion is deliberately excluded (see validated_environment), so a
+    consumer that mints the 4-part OS/arch/ImageOS/ImageVersion identity for
+    its own component caches (Portable QEMU does, for kernel/base reuse)
+    must still resolve the producer's 3-part Surface fingerprint. Without
+    this normalization the Portable consumer looked up a fingerprint no
+    producer ever publishes and failed with "Verified canonical Surface
+    EROFS unavailable" on every run. Only the runner-derived identity is
+    normalized: an explicitly pinned producer identity keeps its exact
+    suffix, which distinguishes real producers (ordax-builder/v1 vs /v2).
+    """
+    value = validated_environment(value)
+    parts = value.split("/")
+    if len(parts) == 4:
+        return "/".join(parts[:3])
+    return value
+
+
 def environment() -> str:
     # EROFS provenance describes the *producer* environment. The OS release pipeline
     # and QEMU consumers may run on independent hosted runner images, but
@@ -93,7 +124,7 @@ def environment() -> str:
         if os.environ.get("GITHUB_ACTIONS", "").lower() == "true":
             raise CacheError("CI cache environment is required")
         return "local-unpinned"
-    return validated_environment(value)
+    return canonical_runner_environment(value)
 
 
 def input_files(root: Path = ROOT) -> list[Path]:
@@ -269,36 +300,34 @@ def manifest_identity(out_dir: Path) -> tuple[dict, str, str]:
     except (OSError, json.JSONDecodeError) as exc:
         raise CacheError(f"cannot read Surface cache manifest: {exc}") from exc
     if not isinstance(manifest, dict) or manifest.get("$schema") != SCHEMA or manifest.get("fingerprint_version") != FINGERPRINT_VERSION:
-        raise CacheError("Surface cache manifest schema/version mismatch")
-    build_environment = validated_environment(
-        str(manifest.get("execution_environment", "")),
-        "manifest build environment",
-    )
+        raise IncompatibleManifestError("Surface cache manifest schema/version mismatch")
+    try:
+        build_environment = validated_environment(
+            str(manifest.get("execution_environment", "")),
+            "manifest build environment",
+        )
+    except CacheError as exc:
+        # A producer recorded before the identity contract (e.g. the old
+        # Linux/X64// mint) is another generation, not corruption of the
+        # requested artifact: skip it during candidate selection.
+        raise IncompatibleManifestError(str(exc)) from exc
     manifest_fingerprint = str(manifest.get("input_fingerprint", ""))
     if SHA256.fullmatch(manifest_fingerprint) is None:
-        raise CacheError("invalid Surface input fingerprint")
+        raise IncompatibleManifestError("invalid Surface input fingerprint")
     return manifest, build_environment, manifest_fingerprint
 
 
 def compatible_input_identity(out_dir: Path, root: Path = ROOT) -> bool:
     """Cheap candidate selection only; does not authorize artifact bytes."""
-    # An older producer manifest (previous schema/fingerprint version) is a
-    # well-formed but incompatible candidate, not corruption: selection
-    # returns False (exit 3) so the caller tries the next producer instead
-    # of failing the publish (run 48984195946). Malformed manifests still
-    # raise through manifest_identity below.
-    manifest_path = verified_output_dir(out_dir) / MANIFEST
-    if manifest_path.is_file() and not manifest_path.is_symlink():
-        try:
-            declared = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            declared = None
-        if isinstance(declared, dict) and (
-            declared.get("$schema") != SCHEMA
-            or declared.get("fingerprint_version") != FINGERPRINT_VERSION
-        ):
-            return False
-    _, build_environment, manifest_fingerprint = manifest_identity(out_dir)
+    # An older producer manifest (previous schema/fingerprint version or
+    # identity generation) is a well-formed but incompatible candidate,
+    # not corruption: selection returns False (exit 3) so the caller tries
+    # the next producer instead of failing the publish (run 48984195946).
+    # Malformed manifests still raise through manifest_identity.
+    try:
+        _, build_environment, manifest_fingerprint = manifest_identity(out_dir)
+    except IncompatibleManifestError:
+        return False
     configured_producer = os.environ.get("ORDAX_SURFACE_PRODUCER_ENVIRONMENT", "").strip()
     if configured_producer and build_environment != environment():
         return False

@@ -494,6 +494,13 @@ jobs:
       - name: Prepare external Surface in disposable CI checkout
         uses: ./.github/actions/prepare-verified-surface
 
+      - name: Cache npm downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ordax-npm-v1-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ordax-npm-v1-${{ runner.os }}-
       - name: Install locked Web build dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
 
@@ -692,8 +699,10 @@ jobs:
           node --test --experimental-strip-types tests/test_web_account_session.mjs tests/test_web_identity_capability_refresh.mjs tests/test_web_json_read.mjs tests/test_space_selection.mjs tests/test_web_store_catalog.mjs tests/test_web_space_profile_apps.mjs tests/test_meridian_navigation.mjs tests/test_meridian_localization.mjs tests/test_web_central_windows.mjs tests/test_web_profile_catalog.mjs tests/test_web_meridian_spaces.mjs tests/test_store_preview.mjs tests/test_identity_actions.mjs tests/test_identity_credentials.mjs
           npm run verify --workspace tools/surface-web
           node --test tests/test_web_dependency_styles.mjs
+          node tools/surface-native/browser-smoke-jsdom.mjs
           node tools/surface-native/browser-smoke.mjs
           node tools/surface-native/first-run-browser-smoke.mjs
+          node tools/surface-native/native-composition-jsdom.mjs
           node tools/surface-native/native-composition-browser-smoke.mjs
           node tools/surface-web/browser-smoke.mjs --bundle-dir out/web-client --public-policy vercel.json
 

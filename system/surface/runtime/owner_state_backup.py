@@ -75,6 +75,7 @@ __all__ = [
     "restore_owner_state",
     "inspect_owner_state_backup",
     "suggested_backup_name",
+    "prune_owner_backups",
 ]
 
 SCHEMA = "ordax.owner-state-backup/1"
@@ -220,7 +221,9 @@ def _as_path(value: object) -> Path | None:
 
 
 def suggested_backup_name(now: datetime | None = None) -> str:
-    stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%d-%H%M%S")
+    # Microseconds: two exports in the same second must not collide and
+    # overwrite the previous backup (the host exports with overwrite=False).
+    stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%d-%H%M%S-%f")
     return f"ordax-owner-state-{stamp}.tar.gz"
 
 
@@ -289,6 +292,15 @@ def _scan_state_root(
             rel = (rel_dir / name) if str(rel_dir) != "." else PurePosixPath(name)
             if child.is_symlink():
                 excluded.append({"path": rel.as_posix(), "reason": "symlink_dir"})
+                try:
+                    child.resolve(strict=True).relative_to(root_resolved)
+                except (OSError, ValueError):
+                    pass  # points outside: never followed, by policy
+                else:
+                    # Owner data/structure behind an in-root dir link is
+                    # not in the archive; say so instead of complete=True.
+                    _err(warnings, "source_unreadable", lang, rel.as_posix())
+                    complete = False
                 continue
             if rel.as_posix() == "ordax/backups":
                 # Never nest prior backups (each carries the owner's keys).
@@ -356,6 +368,8 @@ def _scan_state_root(
                 source = target
             elif not stat.S_ISREG(info.st_mode):
                 excluded.append({"path": rel_posix, "reason": "special_file"})
+                _err(warnings, "source_unreadable", lang, rel_posix)
+                complete = False
                 continue
             if dest_resolved is not None and source.resolve() == dest_resolved:
                 excluded.append({"path": rel_posix, "reason": "destination_itself"})
@@ -394,6 +408,42 @@ def _scan_state_root(
     dirs.sort()
     excluded.sort(key=lambda item: item["path"])
     return files, dirs, excluded, complete
+
+
+def prune_owner_backups(directory, *, keep: int = 5) -> list[str]:
+    """Delete all but the newest ``keep`` owner backups in ``directory``.
+
+    Only regular, non-symlink ``ordax-owner-state-*.tar.gz`` files are
+    candidates; anything else in the directory is left alone.  Returns the
+    pruned file names.  Without this, every export adds a full copy of the
+    state (keys included) forever on a small stick.
+    """
+    folder = _as_path(directory)
+    if folder is None or keep < 1 or not folder.is_dir():
+        return []
+    candidates = []
+    for child in folder.iterdir():
+        if (
+            child.name.startswith("ordax-owner-state-")
+            and child.name.endswith(".tar.gz")
+            and child.is_file()
+            and not child.is_symlink()
+        ):
+            try:
+                candidates.append((child.stat().st_mtime, child.name, child))
+            except OSError:
+                continue
+    candidates.sort(reverse=True)
+    pruned = []
+    for _mtime, name, child in candidates[keep:]:
+        try:
+            os.unlink(child)
+            pruned.append(name)
+        except OSError:
+            pass
+    if pruned:
+        _fsync_dir(folder)
+    return pruned
 
 
 def export_owner_state(
@@ -957,6 +1007,21 @@ def restore_owner_state(
     if not keep_rollback:
         _remove_tree(rollback)
         result["rollbackDir"] = None
+    elif rollback.parent == root:
+        # Keep the undo copy, but not every undo copy forever: newest two
+        # rollback dirs (this restore + the one before) survive.
+        try:
+            siblings = [
+                child for child in root.iterdir()
+                if child.name.startswith(_ROLLBACK_PREFIX)
+                and child.is_dir() and not child.is_symlink()
+            ]
+            siblings.sort(key=lambda c: (c.stat().st_mtime, c.name), reverse=True)
+            for stale in siblings[2:]:
+                if stale != rollback:
+                    _remove_tree(stale)
+        except OSError:
+            pass
     result.update(
         ok=True,
         restoredFiles=len(manifest["files"]),

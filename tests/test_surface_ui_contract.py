@@ -99,9 +99,13 @@ class SurfaceUiContractTests(unittest.TestCase):
         native_html = NATIVE_INDEX.read_text(encoding="utf-8")
         self.assertLess(native_html.index("identity.css"), native_html.index("central.css"))
         smoke = BROWSER_SMOKE.read_text(encoding="utf-8")
-        css_files = smoke.split("const CSS_FILES = [", 1)[1].split("];", 1)[0]
-        self.assertIn("'system/surface/ui/central.css'", css_files)
-        self.assertLess(css_files.index("identity.css"), css_files.index("central.css"))
+        # The proof derives its cascade from the composition index
+        # (eager + deferred sheets, in order); a hardcoded CSS_FILES
+        # copy drifted to 16 of the 30 shipped sheets.
+        self.assertIn("nativeStylesheetPaths(bundleDir)", smoke)
+        self.assertNotIn("const CSS_FILES = [", smoke)
+        hrefs = [line for line in native_html.splitlines() if '.css"' in line]
+        self.assertIn("central.css", hrefs[-1])
         # central.css references the wallpaper JPEG, and the proof inlines
         # CSS url() assets as data URIs, so JPEG must be a supported type.
         self.assertIn("image/jpeg", smoke)

@@ -90,6 +90,9 @@ DNS_MARKER = "# Managed by OrdaX owner DNS (custom). Restore DHCP to undo."
 _BACKUP_SUFFIX = ".ordax-dhcp-backup"
 #: glibc reads at most MAXNS (3) nameserver lines; more would be ignored.
 MAX_NAMESERVERS = 3
+#: WireGuard rekeys every ~120 s and rejects a session after ~180 s
+#: without a handshake; older than that the tunnel carries nothing.
+HANDSHAKE_FRESH_SECONDS = 180
 _MAX_RESOLV_CONF_BYTES = 64 * 1024
 _MAX_WG_CONFIG_BYTES = 64 * 1024
 _PRESERVED_RESOLV_KEYS = ("search", "domain", "options", "sortlist")
@@ -946,7 +949,9 @@ def wireguard_status(dest_dir=None, *, wg_binary=None, runner=None,
     if dest_dir is not None:
         listed = list_wireguard_configs(dest_dir, lang=lang)
         result["configs"] = [
-            {"name": item["name"], "valid": item["valid"]}
+            {"name": item["name"], "valid": item["valid"],
+             "active": False, "connected": False,
+             "handshakeState": "unknown"}
             for item in listed["configs"]
         ]
     module_path = _as_path(sysfs_module) if sysfs_module is not None else None
@@ -982,7 +987,9 @@ def wireguard_status(dest_dir=None, *, wg_binary=None, runner=None,
     for iface in stdout.split():
         if not _IFACE_NAME_RE.match(iface):
             continue
-        entry = {"name": iface, "latestHandshakeAgeSeconds": None,
+        entry = {"name": iface, "connected": False,
+                 "handshakeState": "unknown",
+                 "latestHandshakeAgeSeconds": None,
                  "receivedBytes": None, "sentBytes": None}
         try:
             code, handshakes = run(wg_argv("show", iface, "latest-handshakes"))
@@ -994,7 +1001,16 @@ def wireguard_status(dest_dir=None, *, wg_binary=None, runner=None,
                     if len(fields) == 2 and fields[1].isdigit() and int(fields[1]) > 0:
                         stamps.append(int(fields[1]))
                 if stamps:
-                    entry["latestHandshakeAgeSeconds"] = max(0, now - max(stamps))
+                    age = max(0, now - max(stamps))
+                    entry["latestHandshakeAgeSeconds"] = age
+                    entry["connected"] = age <= HANDSHAKE_FRESH_SECONDS
+                    entry["handshakeState"] = (
+                        "fresh" if entry["connected"] else "stale"
+                    )
+                else:
+                    # wg answered and no peer ever handshook: the
+                    # interface is up, the tunnel is not connected.
+                    entry["handshakeState"] = "never"
             code, transfer = run(wg_argv("show", iface, "transfer"))
             if code == 0:
                 received = sent = 0
@@ -1012,7 +1028,14 @@ def wireguard_status(dest_dir=None, *, wg_binary=None, runner=None,
             _err(warnings, "wg_status_failed", lang, iface)
         interfaces.append(entry)
     result["interfaces"] = interfaces
-    result["connected"] = bool(interfaces)
+    result["connected"] = any(entry["connected"] for entry in interfaces)
+    by_name = {entry["name"]: entry for entry in interfaces}
+    for config in result["configs"]:
+        entry = by_name.get(config["name"])
+        if entry is not None:
+            config["active"] = True
+            config["connected"] = entry["connected"]
+            config["handshakeState"] = entry["handshakeState"]
     return result
 
 

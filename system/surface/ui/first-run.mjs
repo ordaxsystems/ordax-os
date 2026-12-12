@@ -1301,7 +1301,7 @@ export function mountFirstRunExperience(
       footer.append(next);
     }
     // Direct tool, zero typing: "Usar agora" is visible from the first
-    // step and completes with pt-BR / local-only / no PIN defaults.
+    // step and completes with the chosen locale/zone, local-only, no PIN.
     // After a save failure, "Entrar mesmo assim" is always available.
     if (!finishing && step !== "ready") {
       const useNow = action(documentObject, "Usar agora", "use-now");
@@ -1867,7 +1867,10 @@ export function mountFirstRunExperience(
     else if (kind === "next") go(stepIndex + 1);
     else if (kind === "finish") void finish();
     else if (kind === "use-now") {
-      draft.locale = "pt-BR";
+      // Zero-typing shortcut, not a locale reset: the draft already
+      // carries the saved/chosen locale and time zone (pt-BR/detected
+      // zone on a fresh device). Forcing pt-BR here discarded a
+      // language the user had explicitly picked or resumed with.
       if (!isSupportedRegionalTimeZone(draft.timeZone)) draft.timeZone = "America/Sao_Paulo";
       const currentSession = sessionPort.getSnapshot();
       if (currentSession.state === "signed-in") {
@@ -2034,12 +2037,20 @@ export function mountFirstRunExperience(
 
   const onChange = (event) => {
     if (event.target.matches("[data-first-run-locale]")) {
+      // Persist the choice when it is made, not only when leaving
+      // welcome: an interruption on this step (power loss, kill,
+      // "Usar agora" from a later visit) must resume in the language
+      // the user already picked, never silently back at the default.
+      if (!REGIONAL_LOCALE_OPTIONS.some((entry) => entry.value === event.target.value)) return;
       draft.locale = event.target.value;
+      preferencePort.set(REGIONAL_LOCALE_PREFERENCE_ID, draft.locale);
       attachOnScreenKeyboard(root.ownerDocument, { translate: oskTranslate });
       syncFirstRunDocumentLocale(documentObject, draft.locale);
       render();
     } else if (event.target.matches("[data-first-run-time-zone]")) {
+      if (!isSupportedRegionalTimeZone(event.target.value)) return;
       draft.timeZone = event.target.value;
+      preferencePort.set(REGIONAL_TIME_ZONE_PREFERENCE_ID, draft.timeZone);
     } else if (event.target.matches("[data-first-run-system-terms-acceptance]")) {
       systemTermsAccepted = event.target.checked === true;
       render();

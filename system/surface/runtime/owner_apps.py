@@ -15,11 +15,14 @@ import json
 import os
 import re
 import smtplib
+import threading
 import time
 import uuid
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 SCHEMA = "ordax.owner-apps/1"
@@ -29,6 +32,37 @@ AUDIO_EXTS = {".mp3", ".ogg", ".opus", ".wav", ".flac", ".m4a", ".aac"}
 VIDEO_EXTS = {".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg"}
 _ID_RE = re.compile(r"^[a-f0-9]{32}$")
+# The host constructs a fresh OwnerApps per request on a threading server,
+# so the store lock must be shared per state root, not per instance:
+# otherwise concurrent saves share one tmp name and lose each other's
+# load-modify-save updates (proven: FileNotFoundError + dropped docs).
+_LOCKS = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _store_lock(root):
+    key = str(root)
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(key, threading.RLock())
+
+
+class _HtmlText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+
+    def handle_data(self, data):
+        if data.strip():
+            self.parts.append(data.strip())
+
+
+def _html_to_text(raw):
+    parser = _HtmlText()
+    try:
+        parser.feed(raw)
+    except Exception:
+        return raw
+    return "\n".join(parser.parts)
 
 
 class OwnerAppsError(ValueError):
@@ -57,6 +91,15 @@ def _clean_text(value, *, limit=MAX_TEXT, required=False, field="text"):
     return value
 
 
+def _mutating(fn):
+    """Serialize one load-modify-save cycle per state root."""
+    def wrapper(self, *args, **kwargs):
+        with self._locked():
+            return fn(self, *args, **kwargs)
+    wrapper.__name__ = fn.__name__
+    return wrapper
+
+
 class OwnerApps:
     """Local-first store + operations for the five owner apps."""
 
@@ -72,19 +115,58 @@ class OwnerApps:
         return self.root / f"{name}.json"
 
     def _load(self, name, default):
+        path = self._path(name)
         try:
-            data = json.loads(self._path(name).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            raw = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
             return default
-        return data if isinstance(data, type(default)) else default
+        except OSError:
+            return default
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = None
+        valid = isinstance(data, type(default)) and (
+            not isinstance(data, list)
+            or all(isinstance(entry, dict) for entry in data))
+        if not valid:
+            # Never silently reset + overwrite a corrupt store: quarantine
+            # the original bytes for recovery, then start from empty.
+            try:
+                os.replace(path, path.with_name(
+                    f"{name}.corrupt-{_now()}-{uuid.uuid4().hex[:8]}.json"))
+            except OSError:
+                pass
+            return default
+        return data
 
     def _save(self, name, data):
         self.root.mkdir(parents=True, exist_ok=True)
         target = self._path(name)
-        tmp = target.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, target)
+        tmp = target.with_name(f".{name}.{uuid.uuid4().hex}.tmp")
+        try:
+            with open(tmp, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps(data, ensure_ascii=False))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, target)
+        finally:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        try:
+            dir_fd = os.open(self.root, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
+
+    def _locked(self):
+        return _store_lock(self.root)
 
     # -- mail ------------------------------------------------------------
     def mail_list(self, folder="inbox", query=""):
@@ -104,6 +186,7 @@ class OwnerApps:
                 return {"schema": SCHEMA, "message": m}
         raise OwnerAppsError("mail-not-found", 404)
 
+    @_mutating
     def mail_save_draft(self, *, to="", subject="", body="", draft_id=None):
         messages = self._load("mail", [])
         draft = next((m for m in messages if m.get("id") == draft_id and m.get("folder") == "drafts"), None)
@@ -120,6 +203,10 @@ class OwnerApps:
     def mail_send(self, *, to, subject="", body="", draft_id=None):
         to = _clean_text(to, limit=1024, required=True, field="to")
         subject = _clean_text(subject, limit=1024, field="subject")
+        if "\r" in to or "\n" in to:
+            raise OwnerAppsError("to-invalid")
+        if "\r" in subject or "\n" in subject:
+            raise OwnerAppsError("subject-invalid")
         body = _clean_text(body, field="body")
         config = self._load("mail-config", {})
         delivered, reason = False, "smtp-not-configured-queued-locally"
@@ -136,14 +223,16 @@ class OwnerApps:
                 delivered, reason = True, None
             except (OSError, smtplib.SMTPException, ValueError) as exc:
                 reason = f"smtp-failed-queued-locally:{type(exc).__name__}"
-        messages = [m for m in self._load("mail", []) if m.get("id") != draft_id]
         message = {"id": _new_id(), "folder": "sent" if delivered else "outbox",
                    "to": to, "subject": subject, "body": body, "createdAt": _now(),
                    "read": True, "starred": False, "delivered": delivered, "reason": reason}
-        messages.append(message)
-        self._save("mail", messages)
+        with self._locked():
+            messages = [m for m in self._load("mail", []) if m.get("id") != draft_id]
+            messages.append(message)
+            self._save("mail", messages)
         return {"schema": SCHEMA, "message": message, "delivered": delivered, "reason": reason}
 
+    @_mutating
     def mail_import_eml(self, raw_base64):
         try:
             raw = base64.b64decode(raw_base64 or "", validate=True)
@@ -154,15 +243,40 @@ class OwnerApps:
         parsed = BytesParser(policy=policy.default).parsebytes(raw)
         body_part = parsed.get_body(preferencelist=("plain", "html"))
         body = body_part.get_content() if body_part else ""
+        if body_part is not None and body_part.get_content_type() == "text/html":
+            body = _html_to_text(str(body))
+        created = _now()
+        try:
+            parsed_date = parsedate_to_datetime(str(parsed.get("Date", "")))
+            if parsed_date is not None:
+                created = int(parsed_date.timestamp())
+        except (TypeError, ValueError, OverflowError):
+            pass
+        message_id = str(parsed.get("Message-ID", "")).strip()[:512]
+        attachments = []
+        for part in parsed.iter_attachments():
+            try:
+                size = len(part.get_payload(decode=True) or b"")
+            except Exception:
+                size = 0
+            attachments.append({"name": str(part.get_filename() or "")[:256],
+                                "contentType": part.get_content_type(), "size": size})
+        messages = self._load("mail", [])
+        if message_id:
+            existing = next((m for m in messages
+                             if m.get("messageId") == message_id), None)
+            if existing is not None:
+                return {"schema": SCHEMA, "message": existing, "duplicate": True}
         message = {"id": _new_id(), "folder": "inbox",
                    "from": str(parsed.get("From", "")), "to": str(parsed.get("To", "")),
                    "subject": str(parsed.get("Subject", "")), "body": str(body)[:MAX_TEXT],
-                   "createdAt": _now(), "read": False, "starred": False}
-        messages = self._load("mail", [])
+                   "messageId": message_id, "attachments": attachments,
+                   "createdAt": created, "read": False, "starred": False}
         messages.append(message)
         self._save("mail", messages)
-        return {"schema": SCHEMA, "message": message}
+        return {"schema": SCHEMA, "message": message, "duplicate": False}
 
+    @_mutating
     def mail_update(self, message_id, *, read=None, starred=None, folder=None):
         messages = self._load("mail", [])
         for m in messages:
@@ -179,6 +293,7 @@ class OwnerApps:
                 return {"schema": SCHEMA, "message": m}
         raise OwnerAppsError("mail-not-found", 404)
 
+    @_mutating
     def mail_delete(self, message_id):
         messages = self._load("mail", [])
         kept = [m for m in messages if m.get("id") != message_id]
@@ -196,6 +311,7 @@ class OwnerApps:
                 "lastMessage": (c.get("messages") or [{}])[-1].get("text", "")[:160]}
             for c in sorted(convs, key=lambda c: c.get("updatedAt", 0), reverse=True)]}
 
+    @_mutating
     def chat_create(self, title):
         conv = {"id": _new_id(), "title": _clean_text(title, limit=512, required=True, field="title"),
                 "createdAt": _now(), "updatedAt": _now(), "messages": []}
@@ -210,6 +326,7 @@ class OwnerApps:
                 return {"schema": SCHEMA, "conversation": c}
         raise OwnerAppsError("chat-not-found", 404)
 
+    @_mutating
     def chat_send(self, conversation_id, text, *, author="owner"):
         text = _clean_text(text, required=True, field="text")
         convs = self._load("chat", [])
@@ -224,6 +341,7 @@ class OwnerApps:
                         "note": "stored-locally-no-network-protocol"}
         raise OwnerAppsError("chat-not-found", 404)
 
+    @_mutating
     def chat_delete(self, conversation_id):
         convs = self._load("chat", [])
         kept = [c for c in convs if c.get("id") != conversation_id]
@@ -234,23 +352,44 @@ class OwnerApps:
 
     # -- media / photos scanning ----------------------------------------
     def _scan(self, exts, *, limit=2000):
-        found = []
+        found, seen_paths, seen_roots = [], set(), set()
         for root in self.media_roots:
-            if not root.is_dir():
+            if len(found) >= limit:
+                break
+            try:
+                resolved_root = root.resolve()
+            except OSError:
                 continue
-            for path in sorted(root.rglob("*")):
+            if resolved_root in seen_roots or not resolved_root.is_dir():
+                continue
+            seen_roots.add(resolved_root)
+            for dirpath, dirnames, filenames in os.walk(resolved_root, followlinks=False):
+                dirnames[:] = sorted(d for d in dirnames
+                                     if not Path(dirpath, d).is_symlink())
+                for filename in sorted(filenames):
+                    if len(found) >= limit:
+                        break
+                    path = Path(dirpath, filename)
+                    # Symlinked files resolve outside the media roots and
+                    # the file endpoint would 404 them: never list what
+                    # cannot be played/shown.
+                    if path.is_symlink() or path.suffix.lower() not in exts:
+                        continue
+                    try:
+                        resolved = path.resolve()
+                        if resolved in seen_paths:
+                            continue
+                        seen_paths.add(resolved)
+                        stat = path.stat()
+                    except OSError:
+                        continue
+                    found.append({"id": hashlib.sha256(str(resolved).encode()).hexdigest()[:32],
+                                  "name": path.name, "path": str(resolved),
+                                  "size": stat.st_size, "modifiedAt": int(stat.st_mtime),
+                                  "kind": ("audio" if path.suffix.lower() in AUDIO_EXTS else
+                                           "video" if path.suffix.lower() in VIDEO_EXTS else "image")})
                 if len(found) >= limit:
                     break
-                try:
-                    if path.is_file() and path.suffix.lower() in exts:
-                        stat = path.stat()
-                        found.append({"id": hashlib.sha256(str(path).encode()).hexdigest()[:32],
-                                      "name": path.name, "path": str(path),
-                                      "size": stat.st_size, "modifiedAt": int(stat.st_mtime),
-                                      "kind": ("audio" if path.suffix.lower() in AUDIO_EXTS else
-                                               "video" if path.suffix.lower() in VIDEO_EXTS else "image")})
-                except OSError:
-                    continue
         return found
 
     def media_list(self, kind="all", query=""):
@@ -265,9 +404,12 @@ class OwnerApps:
         return {"schema": SCHEMA, "items": items, "playlists": playlists,
                 "roots": [str(r) for r in self.media_roots]}
 
+    @_mutating
     def playlist_save(self, name, item_ids, *, playlist_id=None):
-        if not isinstance(item_ids, list) or len(item_ids) > 5000 or not all(isinstance(i, str) for i in item_ids):
+        if (not isinstance(item_ids, list) or len(item_ids) > 5000
+                or not all(isinstance(i, str) and _ID_RE.match(i) for i in item_ids)):
             raise OwnerAppsError("playlist-items-invalid")
+        item_ids = list(dict.fromkeys(item_ids))
         playlists = self._load("playlists", [])
         playlist = next((p for p in playlists if p.get("id") == playlist_id), None)
         if playlist is None:
@@ -278,6 +420,7 @@ class OwnerApps:
         self._save("playlists", playlists)
         return {"schema": SCHEMA, "playlist": playlist}
 
+    @_mutating
     def playlist_delete(self, playlist_id):
         playlists = self._load("playlists", [])
         kept = [p for p in playlists if p.get("id") != playlist_id]
@@ -293,6 +436,7 @@ class OwnerApps:
             items = [i for i in items if query in i["name"].lower()]
         return {"schema": SCHEMA, "items": items, "roots": [str(r) for r in self.media_roots]}
 
+    @_mutating
     def photo_save_edited(self, name, data_base64):
         """Save a canvas-edited photo (PNG/JPEG/WebP) into the media root."""
         name = Path(_clean_text(name, limit=256, required=True, field="name")).name
@@ -304,17 +448,30 @@ class OwnerApps:
             raise OwnerAppsError("photo-data-invalid")
         if not raw or len(raw) > MAX_IMAGE_BYTES:
             raise OwnerAppsError("photo-data-invalid")
-        magic_ok = raw.startswith(b"\x89PNG") or raw.startswith(b"\xff\xd8") or raw[:4] == b"RIFF"
+        suffix = Path(name).suffix.lower()
+        magic_ok = (
+            (suffix == ".png" and raw.startswith(b"\x89PNG\r\n\x1a\n"))
+            or (suffix in {".jpg", ".jpeg"} and raw.startswith(b"\xff\xd8\xff"))
+            or (suffix == ".webp" and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"))
         if not magic_ok:
             raise OwnerAppsError("photo-data-invalid")
         dest_dir = self.media_roots[0] / "editadas"
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / name
         if dest.exists():
-            dest = dest_dir / f"{dest.stem}-{_now()}{dest.suffix}"
-        tmp = dest.with_suffix(dest.suffix + ".tmp")
-        tmp.write_bytes(raw)
-        os.replace(tmp, dest)
+            dest = dest_dir / f"{dest.stem}-{_now()}-{uuid.uuid4().hex[:8]}{dest.suffix}"
+        tmp = dest_dir / f".{uuid.uuid4().hex}.tmp"
+        try:
+            with open(tmp, "wb") as handle:
+                handle.write(raw)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, dest)
+        finally:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
         return {"schema": SCHEMA, "path": str(dest), "size": len(raw)}
 
     # -- documents -------------------------------------------------------
@@ -335,6 +492,7 @@ class OwnerApps:
                 return {"schema": SCHEMA, "document": d}
         raise OwnerAppsError("document-not-found", 404)
 
+    @_mutating
     def doc_save(self, title, body, *, doc_id=None):
         docs = self._load("documents", [])
         doc = next((d for d in docs if d.get("id") == doc_id), None)
@@ -346,6 +504,7 @@ class OwnerApps:
         self._save("documents", docs)
         return {"schema": SCHEMA, "document": doc}
 
+    @_mutating
     def doc_delete(self, doc_id):
         docs = self._load("documents", [])
         kept = [d for d in docs if d.get("id") != doc_id]
@@ -370,7 +529,8 @@ class OwnerApps:
         else:
             content = f"{doc['title']}\n\n{doc['body']}\n"
         return {"schema": SCHEMA, "format": fmt,
-                "filename": re.sub(r"[^\w.-]+", "-", doc["title"]).strip("-") or "documento",
+                "filename": (re.sub(r"[^\w.-]+", "-", doc["title"]).strip("-")
+                             or "documento") + f".{fmt}",
                 "content": content}
 
     # -- dispatch --------------------------------------------------------

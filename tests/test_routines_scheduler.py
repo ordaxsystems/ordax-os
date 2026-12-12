@@ -94,8 +94,40 @@ class RoutinesSchedulerTest(unittest.TestCase):
         # The chroot state dir is derived from STATE_DIR (/state ->
         # /ordax/state), never hardcoded to one owner's layout.
         self.assertIn("routines_state_dir=/ordax$STATE_DIR", supervisor)
+        # Daily UI routines get an unattended runner too, same chroot.
+        self.assertIn("/srv/ordax-system/surface/runtime/owner_routines.py", supervisor)
+        self.assertIn("run-due --state-root", supervisor)
+        self.assertIn('"$STATE_DIR/ordax/routines.json"', supervisor)
         self.assertNotIn("--state-dir /ordax/state/ordax", supervisor)
 
+
+    def test_epoch_next_run_arithmetic_and_non_utf8_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_state(tmp, [{
+                "id": "desde-zero", "enabled": True, "intervalSeconds": 60,
+                "nextRunAt": 0, "name": "preservado",
+                "command": [sys.executable, "-c",
+                            "import sys; sys.stdout.buffer.write(b'\\xff\\xfe oi')"],
+            }])
+            receipts = scheduler.run_due(tmp, now=1_800_000_000)
+            self.assertEqual(receipts[0]["exitCode"], 0)
+            self.assertIn("oi", receipts[0]["stdoutTail"])
+            saved = scheduler.load_routines(path)[0]
+            self.assertGreater(saved["nextRunAt"], 1_800_000_000)
+            self.assertLessEqual(saved["nextRunAt"], 1_800_000_000 + 60)
+            self.assertEqual(saved["name"], "preservado")
+    def test_live_lock_owner_never_stolen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_state(tmp, [{"id": "x", "enabled": True,
+                               "intervalSeconds": 60, "nextRunAt": 1,
+                               "command": ["/bin/true"]}])
+            lock = os.path.join(tmp, "routines", "run-due.lock")
+            with open(lock, "w") as handle:
+                handle.write(f"{os.getpid()}\n")
+            old = 1_700_000_000
+            os.utime(lock, (old, old))  # stale mtime, live owner
+            self.assertEqual(scheduler.run_due(tmp, now=old + 10000),
+                             [{"id": None, "skipped": "already-running"}])
 
 if __name__ == "__main__":
     unittest.main()

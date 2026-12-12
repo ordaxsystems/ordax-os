@@ -78,7 +78,17 @@ export function createNotificationsRuntime({ store = null, now = Date.now } = {}
 
   const emit = () => {
     const snapshot = getSnapshot();
-    for (const listener of [...listeners]) listener(snapshot);
+    // A broken subscriber must not break the publisher or starve the
+    // remaining subscribers: the entry is already persisted by the time
+    // emit runs, so propagating would report failure for a stored
+    // notification and invite a duplicate retry.
+    for (const listener of [...listeners]) {
+      try {
+        listener(snapshot);
+      } catch {
+        // Subscriber faults stay with the subscriber.
+      }
+    }
   };
 
   const persistEntries = () => {

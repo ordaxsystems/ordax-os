@@ -7,6 +7,8 @@ import { createNativeWorkspaceStore } from "../system/adapters/native/workspace.
 import { createWebWorkspaceStore } from "../system/adapters/web/workspace.mjs";
 import {
   MAX_WORKSPACE_AREAS,
+  MAX_WORKSPACE_COORDINATE,
+  MAX_WORKSPACE_WINDOWS,
   migrateLegacyWorkspaceRecord,
   validateWorkspaceRecord,
 } from "../system/contracts/workspace-store.mjs";
@@ -20,6 +22,7 @@ import {
   getActiveArea,
   reduceSurfaceState,
 } from "../system/surface/ui/surface-state.mjs";
+import { createAppRuntimeCatalog } from "../system/apps/runtime-catalog.mjs";
 
 function baseline(workspaceSeed = null) {
   return createSurfaceState(
@@ -624,4 +627,46 @@ test("Native toggle changes destination and locale without replacing its control
   assert.equal(button.dataset.presentationDestination, "central");
   assert.match(iconMarkup, /width="7"/);
   assert.equal(iconUpdates, 2);
+});
+
+
+test("window creation is bounded by the persisted workspace contract", () => {
+  const catalog = createAppRuntimeCatalog({
+    builtIns: [{
+      id: "notes",
+      singleton: false,
+      requiredCapabilities: [],
+      panels: [],
+      component: { id: "notes", kind: "app" },
+    }],
+  });
+  let state = createSurfaceState(
+    { capabilityIds: [], connectivity: "online" }, {}, null, catalog,
+  );
+  for (let index = 0; index < MAX_WORKSPACE_WINDOWS + 8; index += 1) {
+    state = reduceSurfaceState(state, { type: "app.launch", appId: "notes" }, catalog);
+  }
+  assert.equal(active(state).windows.length, MAX_WORKSPACE_WINDOWS);
+  // Launching past the cap focuses the newest existing window instead of
+  // creating state that snapshot/persist would reject.
+  assert.equal(active(state).activeWindowId, `notes:${MAX_WORKSPACE_WINDOWS}`);
+  assert.equal(createWorkspaceSnapshot(state).areas[0].windows.length, MAX_WORKSPACE_WINDOWS);
+});
+
+test("window move clamps coordinates to the persisted workspace bound", () => {
+  let state = baseline();
+  state = reduceSurfaceState(state, { type: "app.launch", appId: "account" });
+  state = reduceSurfaceState(state, { type: "window.maximize", windowId: "account" });
+  state = reduceSurfaceState(state, {
+    type: "window.move",
+    windowId: "account",
+    x: MAX_WORKSPACE_COORDINATE + 500_000,
+    y: MAX_WORKSPACE_COORDINATE + 1,
+  });
+  assert.equal(active(state).windows[0].positionX, MAX_WORKSPACE_COORDINATE);
+  assert.equal(active(state).windows[0].positionY, MAX_WORKSPACE_COORDINATE);
+  assert.equal(
+    createWorkspaceSnapshot(state).areas[0].windows[0].positionX,
+    MAX_WORKSPACE_COORDINATE,
+  );
 });

@@ -12,7 +12,7 @@
   },
   "configuration": {
     "loader_conf": "boot/esp/loader/loader.conf",
-    "loader_conf_sha256": "9506f438aa972adb3d08da98f1dd45088f7682e60caa335d8ba053fba9a30832",
+    "loader_conf_sha256": "d2e1843bffbcfe5f70e0b5a9a6e2d78789cb17b0a7e9633b1a913034d1693257",
     "normal_entry": "boot/esp/loader/entries/ordax.conf",
     "normal_entry_sha256": "a0cbed8e3f9886f6a44f7288b4501cbffa908903d060abad992c6d34503ef928",
     "recovery_entry": "boot/esp/loader/entries/ordax-recovery.conf",

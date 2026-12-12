@@ -17,6 +17,25 @@ export function orderDockWindows(windows, ordinalOf) {
 }
 
 /**
+ * Pick the window a pinned dock button represents for one app: the active
+ * window when it belongs to the app, otherwise the earliest by placement
+ * ordinal. Taking the first window in z-order made a pinned app with two
+ * windows show the minimized one's state and toggle it instead of the
+ * active window the user is looking at.
+ * @template T
+ * @param {readonly T[]} windows
+ * @param {string} appId
+ * @param {string | null | undefined} activeWindowId
+ * @returns {T | null}
+ */
+export function selectDockWindowForApp(windows, appId, activeWindowId) {
+  const own = windows.filter((windowState) => windowState.appId === appId);
+  if (own.length === 0) return null;
+  return own.find((windowState) => windowState.id === activeWindowId && !windowState.minimized)
+    ?? orderDockWindows(own, (windowState) => windowState.placementOrdinal)[0];
+}
+
+/**
  * Move keyboard focus through a host-owned dock without activating an app.
  * The host supplies its dock container and optional horizontal reveal logic.
  * @param {any} event

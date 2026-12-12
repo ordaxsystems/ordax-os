@@ -168,14 +168,21 @@ test("git: status lista arquivos com checkbox, stage/commit/diff enviam payload 
   assert.deepEqual(calls.at(-1), ["git.status", { repo: "/home/dono/projeto" }],
     "refresh depois do stage");
 
+  findAll(mounted.element, (el) => el.dataset.devtoolsGitPath)
+    .forEach((box) => { box.checked = true; });
+  action("git.unstage")[0].dispatch("click");
+  await settle();
+  assert.deepEqual(calls.at(-2),
+    ["git.unstage", { repo: "/home/dono/projeto", paths: ["a.txt", "b.txt"] }]);
+
   // o refresh pós-stage recriou os checkboxes (b voltou desmarcado)
   findAll(mounted.element, (el) => el.dataset.devtoolsGitPath)
     .forEach((box) => { box.checked = true; });
   action("git.diff")[0].dispatch("click");
   await settle();
   assert.deepEqual(calls.at(-1),
-    ["git.diff", { repo: "/home/dono/projeto", path: "a.txt" }],
-    "diff é de um arquivo (primeiro marcado), como o backend aceita");
+    ["git.diff", { repo: "/home/dono/projeto", paths: ["a.txt", "b.txt"] }],
+    "diff cobre todos os marcados, não só o primeiro");
   assert.equal(outputs.git.textContent, "-velho\n+novo");
 
   action("git.commit")[0].dispatch("click");
@@ -456,4 +463,51 @@ test("destroy desliga listeners e conclusão tardia não escreve nada", async ()
   action("git.status")[0].dispatch("click");
   await settle();
   assert.deepEqual(calls, ["git.log"]);
+});
+
+test("editor: dirty guard, revision on save, CRLF restored, truncated tree named", async () => {
+  const documentObject = createDocument();
+  const revision = "a".repeat(64);
+  const { port, calls } = recordingPort({
+    "editor.tree": () => ({
+      entries: [{ path: "a.txt", type: "file" }, { path: "b.txt", type: "file" },
+        { path: "link", type: "symlink" }],
+      truncated: true,
+    }),
+    "editor.read": ({ path }) => ({
+      content: path === "a.txt" ? "um\r\ndois\r\n" : "bee\n", revision,
+    }),
+    "editor.write": () => ({ path: "a.txt", size: 9, revision: "b".repeat(64) }),
+  });
+  const mounted = mountDevtoolsControls({ document: documentObject, port, initialTab: "editor" });
+  const { action, field } = parts(mounted);
+  const textarea = field("devtoolsEditorContent");
+  action("editor.tree")[0].dispatch("click");
+  await settle();
+  let entries = findAll(mounted.element, (el) => el.dataset.devtoolsEditorEntry);
+  assert.deepEqual(entries.map((entry) => entry.dataset.devtoolsEditorKind),
+    ["file", "file", "symlink"]);
+  const output = find(mounted.element, (el) => el.dataset.devtoolsOutput === "editor");
+  assert.match(output.textContent, /truncada|truncated/i);
+
+  entries[0].dispatch("click");
+  await settle();
+  assert.equal(textarea.value, "um\r\ndois\r\n");
+  // Textarea do navegador normaliza para LF; editar e salvar restaura CRLF
+  // e manda a revisão aberta.
+  textarea.value = "um\ndois\ntres\n";
+  textarea.dispatch("input");
+  assert.equal(textarea.dataset.dirty, "true");
+  // Abrir outro arquivo com dirty: primeiro clique só avisa.
+  entries = findAll(mounted.element, (el) => el.dataset.devtoolsEditorEntry);
+  entries[1].dispatch("click");
+  await settle();
+  assert.notDeepEqual(calls.at(-1), ["editor.read", { path: "b.txt" }]);
+  action("editor.write")[0].dispatch("click");
+  await settle();
+  assert.deepEqual(calls.at(-1), ["editor.write", {
+    path: "a.txt", content: "um\r\ndois\r\ntres\r\n", expectedRevision: revision,
+  }]);
+  assert.equal(textarea.dataset.dirty, "false");
+  mounted.destroy();
 });

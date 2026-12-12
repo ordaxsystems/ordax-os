@@ -26,6 +26,14 @@ FIRMWARE_FIELD_RE = re.compile(rb"(?:^|\x00)firmware=([^\x00]+)")
 # newer NVIDIA falls back to simpledrm. Coverage for every other module
 # stays fail-closed; an uncovered optional module is named in the log and
 # in the coverage receipt instead of failing the build or passing silently.
+# Firmware for built-in (=y) drivers has no .ko firmware= declaration
+# for the coverage scan to find. i915 is built in for the MVP display
+# path; its GuC/HuC/DMC blobs live under i915/ and must survive the
+# Owner prune instead of being deleted as unreferenced.
+BUILTIN_FIRMWARE_PREFIXES = {
+    "i915/": "CONFIG_DRM_I915=y built-in driver firmware (GuC/HuC/DMC)",
+}
+
 OPTIONAL_FIRMWARE_MODULES = {
     "nouveau.ko": (
         "NVIDIA per-generation firmware not shipped (no pinned Buildroot "
@@ -265,6 +273,15 @@ def prune_unreferenced_firmware(rootfs: Path) -> dict[str, int]:
     # Keep only aliases in selected firmware chains (including symlinked
     # parent directories). A different alias may resolve before pruning and
     # become dangling when its unselected target is removed below.
+    builtin_kept = 0
+    for path in files:
+        relative = path.relative_to(firmware_root).as_posix()
+        if any(relative.startswith(prefix) for prefix in BUILTIN_FIRMWARE_PREFIXES):
+            keep.add(path)
+            builtin_kept += 1
+    if builtin_kept:
+        print(f"ORDAX_PRUNE_FIRMWARE_BUILTIN_KEPT={builtin_kept}", flush=True)
+
     removable = []
     for path in files:
         if path in keep:

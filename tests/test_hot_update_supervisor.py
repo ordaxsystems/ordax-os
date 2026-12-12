@@ -655,7 +655,15 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
                 # even with canonical slot status (helper prints canonical).
                 (["system/surface/ui/system-overview-controls.mjs"], "reload:0"),
                 (["system/surface/ui/system.css", "system/surface/ui/i18n/system.mjs"], "reload:0"),
-                (["system/services/mcp-agent/agent.py"], "reload:0"),
+                # Long-running launcher-owned processes are not page code:
+                # a reload cannot apply them, so they restart the Surface.
+                (["system/services/mcp-agent/agent.py"], "surface-restart:0"),
+                (["system/services/local-ai/owner-dev-runtime.sh"], "surface-restart:0"),
+                # Guardian-copied ACPI action needs guardian refresh.
+                (["system/services/power/acpi-button-action.sh"], "supervisor-restart:0"),
+                # Freshly invoked per run: next invocation reads new bytes.
+                (["system/services/routines/scheduler.py"], "reload:0"),
+                (["system/services/base-update/orchestrator.py"], "reload:0"),
                 # UI + host change still restarts; unknown system path too.
                 (["system/surface/ui/system.css", "system/surface/runtime/native_host_server.py"], "surface-restart:0"),
                 (["system/unknown-thing.bin"], "surface-restart:0"),
@@ -797,6 +805,20 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn('reset_owner_rollback_checkout "$failed_sha" "$previous_sha"', text)
         self.assertNotIn('reset --hard "$previous_sha"', text)
         self.assertIn('write_update_state "$previous_sha" rolled-back "$failed_mode"', text)
+        # Rollback success is health-proven, not process-liveness only:
+        # publish restored SHA (host only acks snapshot sourceSha), start,
+        # wait for health, and only then record rolled-back history/state.
+        rollback = text.split("rollback_update() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertLess(
+            rollback.index('write_update_state "$previous_sha" applied "$failed_mode"'),
+            rollback.index("start_surface"),
+        )
+        self.assertLess(
+            rollback.index('wait_for_surface_health "$previous_sha" "$SURFACE_HEALTH_TIMEOUT"'),
+            rollback.index('append_application_history "$failed_sha" "$failed_mode" rolled-back'),
+        )
+        self.assertIn('"rollback-health-timeout"', rollback)
+        self.assertIn('write_update_state "$previous_sha" rollback-error "$failed_mode"', rollback)
         self.assertIn('if [ -n "$rejected_sha" ] && [ "$remote_sha" = "$rejected_sha" ]', text)
         self.assertIn('write_update_state "$current" rejected none', text)
         self.assertIn("validate_updated_tree", text)
@@ -1155,7 +1177,7 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         # The Native Product lifecycle library is sourced by the Supervisor,
         # so updating it must use the same guardian-mediated restart path.
         self.assertIn(
-            "system/entrypoint|system/supervisor|system/services/device-agent/native-product-lifecycle.sh|system/services/device-agent/owner-dev-native-product.sh|system/services/device-agent/owner-dev-native-product.txt)",
+            "system/entrypoint|system/supervisor|system/services/device-agent/native-product-lifecycle.sh|system/services/device-agent/owner-dev-native-product.sh|system/services/device-agent/owner-dev-native-product.txt|system/services/power/acpi-button-action.sh)",
             text,
         )
         self.assertIn("SUPERVISOR_SCRIPT=$SYSTEM_ROOT/supervisor", text)

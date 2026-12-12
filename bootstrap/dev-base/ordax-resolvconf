@@ -1,18 +1,34 @@
 #!/bin/sh
 # ordax-resolvconf: the resolvconf interface wg-quick calls, owned by
-# OrdaX instead of openresolv. The host resolver is /run/resolv.conf
-# (etc/resolv.conf symlinks to it) and DHCP writes it directly, so a
-# second DNS manager must not replace the symlink or fight the lease:
-# this adapter snapshots the current resolver once, publishes the
-# tunnel DNS atomically, and restores the snapshot on delete.
+# OrdaX instead of openresolv, and the single owner of resolver state
+# whenever a tunnel is up. The host resolver is /run/resolv.conf
+# (etc/resolv.conf symlinks to it) and DHCP writes it through this
+# adapter too (--dhcp-update), so lease renewals, tunnel add/delete and
+# the pre-tunnel snapshot are serialized by one lock and can never
+# interleave into a half-tunnel, half-DHCP resolver:
 #
-# Supported (exactly what wg-quick linux.bash invokes):
-#   resolvconf -a <iface> -m 0 -x   < nameserver/search lines on stdin
-#   resolvconf -d <iface> -f
-#   resolvconf -l <iface>
-# Anything else is a named refusal. State lives in
-# /run/ordax-resolvconf (tmpfs: a reboot drops tunnel DNS with the
-# tunnel). ORDAX_RESOLVCONF_ROOT overrides the root for tests.
+#   -a <iface>   record the tunnel DNS entry and publish the merged
+#                resolver (newest tunnel first, nameservers deduped,
+#                capped at the glibc MAXNS of 3). The pre-tunnel
+#                resolver is snapshotted exactly once; when no
+#                resolver exists yet the snapshot is an empty file,
+#                so "no backup" can never strand tunnel DNS after
+#                the last tunnel goes down.
+#   -d <iface>   drop the entry; republish the remaining tunnels, or
+#                restore the snapshot (freshest DHCP state, see
+#                below) when none remain.
+#   -l <iface>   print the recorded entry.
+#   --dhcp-update  DHCP lease content on stdin: validated like tunnel
+#                DNS, then published directly when no tunnel is up,
+#                or stored as the snapshot while tunnels are up (a
+#                renewal must not leak DNS outside the tunnel, and
+#                the restore after the last tunnel must be the
+#                current lease, not the one from before the tunnel).
+#
+# State lives in /run/ordax-resolvconf (tmpfs: a reboot drops tunnel
+# DNS with the tunnel). Entries are iface.<name> files; temp files
+# are dotfiles and never counted as tunnels. ORDAX_RESOLVCONF_ROOT
+# overrides the root for tests.
 set -eu
 umask 077
 
@@ -20,6 +36,9 @@ ROOT=${ORDAX_RESOLVCONF_ROOT:-}
 STATE_DIR=$ROOT/run/ordax-resolvconf
 RESOLVER=$ROOT/run/resolv.conf
 BACKUP=$STATE_DIR/dhcp-backup
+ORDER=$STATE_DIR/order
+LOCK_DIR=$STATE_DIR/.lock
+MAX_NAMESERVERS=3
 
 fail() {
     echo "ordax-resolvconf: $*" >&2
@@ -33,8 +52,169 @@ valid_iface() {
     [ "${#1}" -le 15 ]
 }
 
-publish() {
-    # $1 = file whose bytes become the resolver, atomically.
+# --- IP validation ---------------------------------------------------
+# Charset checks alone accepted 999.999.999.999 and friends, which
+# glibc then silently ignores, leaving the machine without DNS while
+# every layer reported success. Validate the address itself.
+
+valid_ipv4() {
+    # $1 = dotted quad. Rejects leading zeros (octal ambiguity in
+    # other parsers), the unspecified address, multicast and the
+    # limited broadcast: none of them can answer DNS.
+    rest=$1
+    octets=0
+    first=
+    while [ -n "$rest" ]; do
+        case "$rest" in
+            *.*) octet=${rest%%.*}; rest=${rest#*.} ;;
+            *) octet=$rest; rest= ;;
+        esac
+        case "$octet" in
+            ''|*[!0-9]*|0?*) return 1 ;;
+        esac
+        [ "${#octet}" -le 3 ] && [ "$octet" -le 255 ] || return 1
+        octets=$((octets + 1))
+        [ "$octets" -eq 1 ] && first=$octet
+        [ "$octets" -le 4 ] || return 1
+    done
+    [ "$octets" -eq 4 ] || return 1
+    [ "$1" != "0.0.0.0" ] && [ "$1" != "255.255.255.255" ] || return 1
+    [ "$first" -lt 224 ] || [ "$first" -gt 239 ]
+}
+
+valid_ipv6() {
+    # $1 = IPv6 literal, optional %zone. Group syntax, at most one
+    # "::" compression, exact group accounting (embedded IPv4 tail
+    # counts as two groups), no unspecified/multicast.
+    addr=$1
+    case "$addr" in
+        *%*)
+            zone=${addr#*%}
+            addr=${addr%%\%*}
+            valid_iface "$zone" || return 1
+            ;;
+    esac
+    case "$addr" in
+        ''|*[!0-9A-Fa-f:.]*|*:::*|::) return 1 ;;
+        [Ff][Ff]*:*) return 1 ;;
+    esac
+    tail_groups=0
+    case "$addr" in
+        *.*)
+            v4=${addr##*:}
+            valid_ipv4 "$v4" || return 1
+            addr=${addr%:*}:0
+            tail_groups=1
+            ;;
+    esac
+    case "$addr" in
+        *::*::*) return 1 ;;
+    esac
+    compressed=0
+    case "$addr" in
+        *::*) compressed=1 ;;
+        :*|*:) return 1 ;;
+    esac
+    groups=0
+    rest=$addr
+    while [ -n "$rest" ]; do
+        case "$rest" in
+            *:*)
+                group=${rest%%:*}
+                rest=${rest#*:}
+                ;;
+            *)
+                group=$rest
+                rest=
+                ;;
+        esac
+        if [ -n "$group" ]; then
+            case "$group" in
+                *[!0-9A-Fa-f]*) return 1 ;;
+            esac
+            [ "${#group}" -le 4 ] || return 1
+            groups=$((groups + 1))
+        fi
+    done
+    groups=$((groups + tail_groups))
+    if [ "$compressed" -eq 1 ]; then
+        [ "$groups" -le 7 ]
+    else
+        [ "$groups" -eq 8 ]
+    fi
+}
+
+valid_nameserver() {
+    case "$1" in
+        *:* ) valid_ipv6 "$1" ;;
+        *.*) valid_ipv4 "$1" ;;
+        *) return 1 ;;
+    esac
+}
+
+# --- locking ---------------------------------------------------------
+# mkdir is the atomic test-and-set. The owner pid lets a later caller
+# steal a lock orphaned by a killed wg-quick/DHCP script instead of
+# wedging resolver updates until reboot.
+
+lock_held=0
+acquire_lock() {
+    mkdir -p "$STATE_DIR"
+    # flock is the primary lock (pinned in the Owner BusyBox closure):
+    # the kernel releases it when the holder dies, so no orphan can
+    # wedge resolver updates and no steal race exists.
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"$STATE_DIR/.lockfile"
+        flock -w 15 9 || fail "resolver lock timeout"
+        lock_held=2
+        trap release_lock EXIT INT TERM
+        return
+    fi
+    # Fallback without flock: mkdir test-and-set. An orphaned lock is
+    # stolen only when its owner is dead AND the lock is over a
+    # minute old AND the pid is unchanged on re-read -- stealing a
+    # fresh lock races the owner between mkdir and pid write and can
+    # delete a successor's lock, admitting two holders at once.
+    attempts=0
+    while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+        owner=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+        case "$owner" in
+            ''|*[!0-9]*) ;;
+            *)
+                if ! kill -0 "$owner" 2>/dev/null &&
+                    [ -n "$(find "$LOCK_DIR/pid" -mmin +1 2>/dev/null)" ] &&
+                    [ "$(cat "$LOCK_DIR/pid" 2>/dev/null || true)" = "$owner" ]; then
+                    rm -rf "$LOCK_DIR"
+                    continue
+                fi
+                ;;
+        esac
+        attempts=$((attempts + 1))
+        [ "$attempts" -le 100 ] || fail "resolver lock timeout"
+        sleep 0.15
+    done
+    printf '%s\n' "$$" >"$LOCK_DIR/pid"
+    lock_held=1
+    trap release_lock EXIT INT TERM
+}
+
+release_lock() {
+    if [ "$lock_held" -eq 2 ]; then
+        lock_held=0
+        flock -u 9 2>/dev/null || true
+        exec 9>&-
+    elif [ "$lock_held" -eq 1 ]; then
+        lock_held=0
+        rm -rf "$LOCK_DIR"
+    fi
+}
+
+# --- publishing ------------------------------------------------------
+
+publish_file() {
+    # $1 = file whose bytes become the resolver, atomically. The temp
+    # is a dotfile beside the target: never a tunnel entry, never a
+    # resolver a reader can observe half-written.
     temporary=$RESOLVER.tmp.$$
     rm -f "$temporary"
     cat "$1" >"$temporary" || { rm -f "$temporary"; return 1; }
@@ -42,74 +222,210 @@ publish() {
     mv -f "$temporary" "$RESOLVER"
 }
 
-action=${1:-}
-iface=${2:-}
-valid_iface "$iface" || fail "invalid interface name"
-mkdir -p "$STATE_DIR"
-chmod 700 "$STATE_DIR" 2>/dev/null || true
-entry=$STATE_DIR/$iface
+entry_path() {
+    printf '%s/iface.%s' "$STATE_DIR" "$1"
+}
 
-case "$action" in
-    -a)
-        # Read and validate stdin: only nameserver/search/domain lines
-        # with bounded tokens ever reach the resolver file.
-        temporary=$entry.tmp.$$
-        rm -f "$temporary"
-        : >"$temporary"
-        lines=0
+tunnel_count() {
+    count=0
+    for entry in "$STATE_DIR"/iface.*; do
+        [ -f "$entry" ] && count=$((count + 1))
+    done
+    printf '%s' "$count"
+}
+
+publish_merged() {
+    # Merge every recorded tunnel, newest first (order file is
+    # oldest-first; prepend while reading). Nameservers deduped and
+    # capped at MAXNS; search domains merged and deduped. Deleting
+    # one of several tunnels therefore republishes the survivors
+    # instead of leaving the dead tunnel's DNS in place.
+    merged=$STATE_DIR/.merged.tmp.$$
+    rm -f "$merged"
+    : >"$merged"
+    seen_servers=' '
+    server_count=0
+    search_domains=''
+    newest_first=''
+    if [ -f "$ORDER" ]; then
+        while IFS= read -r name || [ -n "$name" ]; do
+            valid_iface "$name" || continue
+            [ -f "$(entry_path "$name")" ] || continue
+            newest_first="$name $newest_first"
+        done <"$ORDER"
+    fi
+    for entry in "$STATE_DIR"/iface.*; do
+        [ -f "$entry" ] || continue
+        name=${entry##*/iface.}
+        case " $newest_first " in
+            *" $name "*) ;;
+            *) newest_first="$newest_first$name " ;;
+        esac
+    done
+    for name in $newest_first; do
         while IFS= read -r line || [ -n "$line" ]; do
             set -- $line
             case "${1:-}" in
                 nameserver)
-                    [ $# -eq 2 ] || { rm -f "$temporary"; fail "invalid nameserver line"; }
-                    case "$2" in
-                        *[!0-9A-Fa-f:.%]*) rm -f "$temporary"; fail "invalid nameserver address" ;;
+                    [ "$server_count" -lt "$MAX_NAMESERVERS" ] || continue
+                    case "$seen_servers" in
+                        *" $2 "*) continue ;;
                     esac
+                    seen_servers="$seen_servers$2 "
+                    server_count=$((server_count + 1))
+                    printf 'nameserver %s\n' "$2" >>"$merged"
                     ;;
                 search|domain)
-                    [ $# -ge 2 ] || { rm -f "$temporary"; fail "invalid $1 line"; }
-                    for token in "$@"; do
-                        case "$token" in
-                            *[!A-Za-z0-9._-]*) rm -f "$temporary"; fail "invalid $1 token" ;;
+                    shift
+                    for domain in "$@"; do
+                        case " $search_domains " in
+                            *" $domain "*) ;;
+                            *) search_domains="$search_domains $domain" ;;
                         esac
                     done
                     ;;
-                '') continue ;;
-                *) rm -f "$temporary"; fail "unsupported resolver line: $1" ;;
             esac
-            printf '%s\n' "$line" >>"$temporary"
-            lines=$((lines + 1))
-            [ "$lines" -le 16 ] || { rm -f "$temporary"; fail "too many resolver lines"; }
-        done
-        [ "$lines" -ge 1 ] || { rm -f "$temporary"; fail "empty resolver update"; }
-        # Snapshot the pre-tunnel resolver exactly once: a second
-        # tunnel (or a re-add) never overwrites the DHCP original.
-        if [ ! -f "$BACKUP" ] && [ -f "$RESOLVER" ]; then
-            cp "$RESOLVER" "$BACKUP.tmp.$$" && mv -f "$BACKUP.tmp.$$" "$BACKUP" ||
-                { rm -f "$temporary" "$BACKUP.tmp.$$"; fail "cannot snapshot current resolver"; }
-        fi
-        mv -f "$temporary" "$entry"
-        publish "$entry" || fail "cannot publish tunnel DNS"
+        done <"$(entry_path "$name")"
+    done
+    if [ -n "$search_domains" ]; then
+        printf 'search%s\n' "$search_domains" >>"$merged"
+    fi
+    publish_file "$merged"
+    status=$?
+    rm -f "$merged"
+    return $status
+}
+
+order_remove() {
+    [ -f "$ORDER" ] || return 0
+    kept=$ORDER.tmp.$$
+    rm -f "$kept"
+    : >"$kept"
+    while IFS= read -r name || [ -n "$name" ]; do
+        [ "$name" = "$1" ] || printf '%s\n' "$name" >>"$kept"
+    done <"$ORDER"
+    mv -f "$kept" "$ORDER"
+}
+
+# Read resolver lines from stdin into $1, validating every token.
+# $2 = minimum nameserver lines (tunnel DNS needs at least one;
+# a DHCP deconfig legitimately publishes none).
+read_resolver_lines() {
+    target=$1
+    minimum=$2
+    # $3 = drop-invalid: a DHCP server handing out one garbage
+    # nameserver must not veto the valid ones or the lease; tunnel
+    # DNS (-a, owner-imported config) stays strict.
+    drop_invalid=${3:-}
+    rm -f "$target"
+    : >"$target"
+    lines=0
+    servers=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        set -- $line
+        case "${1:-}" in
+            nameserver)
+                if [ $# -ne 2 ] || ! valid_nameserver "$2"; then
+                    [ -n "$drop_invalid" ] && continue
+                    rm -f "$target"; fail "invalid nameserver address: ${2:-}"
+                fi
+                servers=$((servers + 1))
+                ;;
+            search|domain)
+                [ $# -ge 2 ] || { rm -f "$target"; fail "invalid $1 line"; }
+                for token in "$@"; do
+                    case "$token" in
+                        *[!A-Za-z0-9._-]*) rm -f "$target"; fail "invalid $1 token" ;;
+                    esac
+                done
+                ;;
+            '') continue ;;
+            *) rm -f "$target"; fail "unsupported resolver line: $1" ;;
+        esac
+        printf '%s\n' "$line" >>"$target"
+        lines=$((lines + 1))
+        [ "$lines" -le 16 ] || { rm -f "$target"; fail "too many resolver lines"; }
+    done
+    [ "$servers" -ge "$minimum" ] ||
+        { rm -f "$target"; fail "empty resolver update"; }
+}
+
+action=${1:-}
+case "$action" in
+    -a|-d|-l)
+        iface=${2:-}
+        valid_iface "$iface" || fail "invalid interface name"
         ;;
-    -d)
-        rm -f "$entry"
-        # Restore the snapshot only when no tunnel entry remains.
-        remaining=0
-        for other in "$STATE_DIR"/*; do
-            [ -f "$other" ] || continue
-            [ "$other" = "$BACKUP" ] && continue
-            remaining=1
-        done
-        if [ "$remaining" -eq 0 ] && [ -f "$BACKUP" ]; then
-            publish "$BACKUP" || fail "cannot restore DHCP DNS"
-            rm -f "$BACKUP"
-        fi
-        ;;
-    -l)
-        [ -f "$entry" ] && cat "$entry"
+    --dhcp-update)
+        iface=
         ;;
     *)
         fail "unsupported action: ${action:-none} (only -a/-d/-l for wg-quick)"
         ;;
 esac
+
+mkdir -p "$STATE_DIR"
+chmod 700 "$STATE_DIR" 2>/dev/null || true
+acquire_lock
+
+case "$action" in
+    -a)
+        temporary=$STATE_DIR/.entry.tmp.$$
+        read_resolver_lines "$temporary" 1
+        # Snapshot the pre-tunnel resolver exactly once, and always:
+        # an absent resolver snapshots as an empty backup so the
+        # last delete restores "no DNS yet" instead of stranding
+        # tunnel DNS. A second tunnel never overwrites the original.
+        if [ ! -f "$BACKUP" ]; then
+            if [ -f "$RESOLVER" ]; then
+                cp "$RESOLVER" "$BACKUP.tmp.$$" ||
+                    { rm -f "$temporary" "$BACKUP.tmp.$$"; fail "cannot snapshot current resolver"; }
+            else
+                : >"$BACKUP.tmp.$$"
+            fi
+            mv -f "$BACKUP.tmp.$$" "$BACKUP"
+        fi
+        mv -f "$temporary" "$(entry_path "$iface")"
+        order_remove "$iface"
+        printf '%s\n' "$iface" >>"$ORDER"
+        publish_merged || fail "cannot publish tunnel DNS"
+        ;;
+    -d)
+        rm -f "$(entry_path "$iface")"
+        order_remove "$iface"
+        if [ "$(tunnel_count)" -gt 0 ]; then
+            publish_merged || fail "cannot publish remaining tunnel DNS"
+        elif [ -f "$BACKUP" ]; then
+            publish_file "$BACKUP" || fail "cannot restore DHCP DNS"
+            rm -f "$BACKUP" "$ORDER"
+        else
+            # No snapshot (state predates this adapter or was wiped):
+            # never leave a dead tunnel's DNS behind. An empty
+            # resolver is the honest "no DNS" state; the next DHCP
+            # bound/renew republishes real servers.
+            empty=$STATE_DIR/.empty.tmp.$$
+            : >"$empty"
+            publish_file "$empty" || { rm -f "$empty"; fail "cannot clear tunnel DNS"; }
+            rm -f "$empty" "$ORDER"
+        fi
+        ;;
+    -l)
+        entry=$(entry_path "$iface")
+        [ -f "$entry" ] && cat "$entry"
+        ;;
+    --dhcp-update)
+        temporary=$STATE_DIR/.dhcp.tmp.$$
+        read_resolver_lines "$temporary" 0 drop-invalid
+        if [ "$(tunnel_count)" -gt 0 ]; then
+            # Tunnel up: the lease becomes the restore snapshot, the
+            # published resolver stays tunnel DNS (no DNS leak, and
+            # the restore is the current lease, not a stale one).
+            mv -f "$temporary" "$BACKUP"
+        else
+            publish_file "$temporary" || { rm -f "$temporary"; fail "cannot publish DHCP DNS"; }
+            rm -f "$temporary"
+        fi
+        ;;
+esac
+release_lock
 exit 0

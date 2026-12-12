@@ -8,7 +8,9 @@ long-poll HTTP na ponte `tools/mcp-relay/` (Cloudflare Worker
 `ordax-stick-mcp`) e expõe a mão completa do agente no stick:
 system_info, terminal_exec, process_start/process_log/process_kill/
 process_list (comando longo em background, sem travar a fila),
-list/read (offset/limit)/write (append) arquivos, git_status,
+list_directory, read_text_file (offset/limit), write_text_file
+(append), git_status, commit_and_push (commit + push main, nunca
+forçado; token GitHub opcional semeado, sem ele falha honesto),
 screenshot (grim via **wlr-screencopy**, click via wlrctl/
 **virtual-pointer**, key/type_text via wtype/**virtual-keyboard** —
 o cage/wlroots cria esses três managers incondicionalmente, sem flag
@@ -19,7 +21,7 @@ ausentes), restart_surface (mata a Surface, o
 supervisor relança, verificação de morte/relançamento), update_now
 (escreve `manual-check-request` do supervisor), network_status
 (IP/rota/SSID, sem senha) e logs (update, launcher do MCP, broker de
-rede, host) e crash_bundle (1 clique: JSON limitado a 256 KiB com
+rede, host, http, time_sync) e crash_bundle (1 clique: JSON limitado a 256 KiB com
 logs conhecidos + guardian, estado allowlist — healthy-sha, saúde/
 heartbeat da Surface sem bootId, load/memória/disco — e boot timing
 de `/proc/uptime`+`btime` com idade/`seconds_after_boot` de cada log;

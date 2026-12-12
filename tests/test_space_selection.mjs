@@ -302,3 +302,29 @@ test("Native Space selection fails closed on missing or corrupt host receipts", 
     async fetch() { return { ok: true, json: async () => ({ record: { schema: "wrong" } }) }; },
   })).load(), null);
 });
+
+
+test("stale catalog from a previous account is never selectable after a failed reset", () => {
+  const identity = identityPort({
+    state: "signed-in",
+    subjectId: "user-1",
+    displayName: "User One",
+  });
+  const spaces = spacesPort(readySpaces([developer]));
+  const store = memoryStore();
+  const runtime = createSpaceSelectionRuntime({ identitySession: identity, spaces, store });
+  runtime.select("space-developer");
+  spaces.reset = () => { throw new Error("catalog reset failed"); };
+
+  assert.throws(() => identity.set({
+    state: "signed-in",
+    subjectId: "user-2",
+    displayName: "User Two",
+  }), /catalog reset failed/);
+  assert.equal(store.peek(), null);
+  assert.throws(
+    () => runtime.select("space-developer"),
+    /selection is unavailable/,
+  );
+  assert.equal(store.peek(), null);
+});

@@ -2387,7 +2387,12 @@
    "paths": [
     "boot/esp/**",
     "tests/test_esp_bootloader_candidate.py",
-    ".github/workflows/area-tests.yml"
+    ".github/workflows/area-tests.yml",
+    "tests/test_secure_boot_layout.py",
+    "tests/test_secure_boot_signing.py",
+    "tests/test_secure_boot_status.py",
+    "tools/owner-usb-dev-image/build.py",
+    ".github/workflows/secure-boot-signing-proof.yml"
    ],
    "concurrency": null,
    "timeout": 30,
@@ -2398,11 +2403,15 @@
    "steps": [
     {
      "name": "Install systemd-boot build dependencies",
-     "run": "sudo apt-get update\nsudo apt-get install -y --no-install-recommends \\\n  meson ninja-build gcc binutils pkg-config gperf \\\n  libcap-dev libmount-dev libblkid-dev libssl-dev \\\n  liblz4-dev libzstd-dev liblzma-dev libpcre2-dev\npython -m pip install --disable-pip-version-check --no-cache-dir \\\n  jinja2 pyelftools\n"
+     "run": "sudo apt-get update\nsudo apt-get install -y --no-install-recommends \\\n  meson ninja-build gcc binutils pkg-config gperf \\\n  libcap-dev libmount-dev libblkid-dev libssl-dev \\\n  liblz4-dev libzstd-dev liblzma-dev libpcre2-dev\npython -m pip install --disable-pip-version-check \\\n  jinja2 pyelftools\n"
     },
     {
      "name": "Validate ESP source contract",
      "run": "python boot/esp/build.py check"
+    },
+    {
+     "name": "Secure Boot planner, signing producer and status",
+     "run": "python -m unittest tests.test_secure_boot_layout tests.test_secure_boot_signing tests.test_secure_boot_status -v"
     },
     {
      "name": "Regress pinned candidate provenance verification",
@@ -3464,8 +3473,12 @@
    "name": "Network Bootstrap Candidate",
    "paths": [
     "bootstrap/network/**",
+    "bootstrap/dev-base/ordax-network",
+    "system/surface/runtime/network_broker.sh",
     "bootstrap/kernel/config/ordax.fragment",
     "tests/test_network_bootstrap_contract.py",
+    "tests/test_network_dhcp_hotplug.py",
+    "tests/test_ipv6_slaac_contract.py",
     ".github/workflows/area-tests.yml"
    ],
    "concurrency": null,
@@ -3485,7 +3498,7 @@
     },
     {
      "name": "Run network regressions",
-     "run": "python -m unittest discover -s tests -p 'test_network_bootstrap_contract.py' -v"
+     "run": "python -m unittest tests.test_network_bootstrap_contract tests.test_network_dhcp_hotplug tests.test_ipv6_slaac_contract -v"
     },
     {
      "name": "Build static network bootstrap candidate",

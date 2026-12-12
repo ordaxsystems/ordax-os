@@ -46,6 +46,10 @@ class HostContractTests(unittest.TestCase):
         self.assertNotIn("extension", surface_section.lower())
         self.assertIn("remove_all_scripts()", HOST)
         self.assertIn("new_for_world", HOST)
+        # Manifest exclusions reach WebKit as the blocklist, never dropped.
+        section = HOST[HOST.index("def apply_extension_injections"):HOST.index("@property\n    def active_tab_id")]
+        self.assertIn('spec.get("blocklist")', section)
+        self.assertEqual(section.count("blocklist,"), 2)
 
     def test_honest_unverified_and_no_master_password(self):
         self.assertIn('"verified": False', EXTENSIONS)

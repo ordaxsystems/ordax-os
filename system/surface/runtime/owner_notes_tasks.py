@@ -65,7 +65,9 @@ def _fold(text: str) -> str:
 def _clean_title(value: Any) -> str:
     if not isinstance(value, str) or not value.strip():
         raise OwnerNotesError("notes-title-required")
-    title = value.strip()
+    # A newline in a title breaks the Markdown export heading and the
+    # one-line list rows; collapse control whitespace to single spaces.
+    title = " ".join(value.split())
     if len(title) > MAX_TITLE_CHARS or "\0" in title:
         raise OwnerNotesError("notes-title-invalid")
     return title
@@ -108,6 +110,10 @@ def _empty() -> dict:
 
 
 def _load(path: Path) -> dict:
+    if path.is_symlink():
+        # Following it on read but replacing the link on save would make
+        # the real notes vanish from view; fail named, bytes untouched.
+        raise OwnerNotesError("notes-store-corrupt", 500)
     if not path.exists():
         return _empty()
     try:
@@ -120,9 +126,23 @@ def _load(path: Path) -> dict:
         or not isinstance(data.get("notes"), list)
         or not isinstance(data.get("tasks"), list)
         or not all(isinstance(item, dict) for item in data["notes"] + data["tasks"])
+        or not all(_valid_stored_item(item) for item in data["notes"] + data["tasks"])
     ):
         raise OwnerNotesError("notes-store-corrupt", 500)
     return data
+
+
+def _valid_stored_item(item: dict) -> bool:
+    """Field types the sort/render paths rely on; a hand-edited or
+    half-written store fails named instead of crashing mid-render."""
+    if not isinstance(item.get("id"), str) or not isinstance(item.get("title"), str):
+        return False
+    for key in ("body", "createdAt", "updatedAt", "completedAt"):
+        if item.get(key) is not None and not isinstance(item.get(key), str):
+            return False
+    if item.get("due") is not None and not isinstance(item.get("due"), str):
+        return False
+    return item.get("done") is None or isinstance(item.get("done"), bool)
 
 
 def _save(path: Path, data: dict) -> None:
@@ -146,6 +166,26 @@ def _save(path: Path, data: dict) -> None:
         raise OwnerNotesError("notes-store-write-failed", 503) from None
 
 
+def _due_instant(due: Any) -> datetime:
+    """Sort key by real instant: lexical order puts 08:00Z before
+    10:00+03:00 even though the latter is 07:00Z, an hour earlier."""
+    fallback = datetime.max.replace(tzinfo=timezone.utc)
+    if not isinstance(due, str) or not due:
+        return fallback
+    try:
+        return datetime.combine(date.fromisoformat(due), datetime.min.time(),
+                                tzinfo=timezone.utc)
+    except ValueError:
+        pass
+    try:
+        parsed = datetime.fromisoformat(due.replace("Z", "+00:00"))
+    except ValueError:
+        return fallback
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def _sorted_notes(notes: list[dict]) -> list[dict]:
     return sorted(notes, key=lambda n: n.get("updatedAt") or "", reverse=True)
 
@@ -155,7 +195,8 @@ def _sorted_tasks(tasks: list[dict]) -> list[dict]:
     # feitas no fim. Empate: criação mais antiga primeiro.
     def key(task: dict):
         due = task.get("due")
-        return (bool(task.get("done")), due is None, due or "", task.get("createdAt") or "")
+        return (bool(task.get("done")), due is None, _due_instant(due),
+                task.get("createdAt") or "")
 
     return sorted(tasks, key=key)
 
@@ -209,6 +250,8 @@ def _check_capacity(data: dict) -> None:
 
 
 def create_note(state_root: str | Path, payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise OwnerNotesError("notes-request-invalid")
     title, body = _clean_title(payload.get("title")), _clean_body(payload.get("body"))
     with _LOCK:
         path = store_path(state_root)
@@ -223,6 +266,8 @@ def create_note(state_root: str | Path, payload: dict) -> dict:
 
 
 def update_note(state_root: str | Path, payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise OwnerNotesError("notes-request-invalid")
     item_id = _clean_id(payload.get("id"))
     title = _clean_title(payload["title"]) if "title" in payload else None
     body = _clean_body(payload["body"]) if "body" in payload else None
@@ -263,6 +308,8 @@ def create_task(state_root: str | Path, payload: dict) -> dict:
 
 
 def update_task(state_root: str | Path, payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise OwnerNotesError("notes-request-invalid")
     item_id = _clean_id(payload.get("id"))
     fields: dict[str, Any] = {}
     if "title" in payload:
@@ -294,6 +341,8 @@ def delete_task(state_root: str | Path, payload: dict) -> dict:
 
 
 def _delete(state_root: str | Path, payload: dict, bucket: str, reason: str) -> dict:
+    if not isinstance(payload, dict):
+        raise OwnerNotesError("notes-request-invalid")
     item_id = _clean_id(payload.get("id"))
     with _LOCK:
         path = store_path(state_root)

@@ -209,7 +209,7 @@ provision_swap_resume() {
         say_err 'OrdaX: resume de hibernacao indisponivel; seguindo sem swap.'
         return 0
     fi
-    for tool in fallocate mkswap swapon findfs blkid; do
+    for tool in fallocate mkswap swapon blkid; do
         command -v "$tool" >/dev/null 2>&1 || {
             say_err "OrdaX: $tool ausente; hibernacao indisponivel, seguindo."
             return 0
@@ -232,40 +232,52 @@ provision_swap_resume() {
             existing_bytes=$(stat -c %s "$swap_file" 2>/dev/null || printf '0')
             case "$existing_bytes" in ''|*[!0-9]*) existing_bytes=0 ;; esac
         fi
-        # Reuse a sane existing swapfile; otherwise size a new one at
-        # half of RAM (the compressed image target is 2/5 of RAM),
-        # clamped to [1 GiB, 4 GiB] and to free space minus a 512 MiB
-        # reserve so provisioning can never fill the owner's state.
-        if [ "$existing_bytes" -lt 1073741824 ]; then
-            mem_kib=$(awk '$1 == "MemTotal:" { print $2; exit }' "$meminfo_file" 2>/dev/null || true)
-            case "$mem_kib" in ''|*[!0-9]*) mem_kib=2097152 ;; esac
-            desired_bytes=$((mem_kib * 512))
-            [ "$desired_bytes" -lt 1073741824 ] && desired_bytes=1073741824
-            [ "$desired_bytes" -gt 4294967296 ] && desired_bytes=4294967296
+        # Size for the image this machine actually produces: half of
+        # RAM (the kernel image target is 2/5 of RAM), clamped to
+        # [1 GiB, 16 GiB]. The old 4 GiB cap and "any existing file
+        # >= 1 GiB is sane" reuse left >10 GiB-RAM machines -- and any
+        # machine whose swapfile was created small -- with swap that
+        # could never hold the image, while hibernate was advertised.
+        mem_kib=$(awk '$1 == "MemTotal:" { print $2; exit }' "$meminfo_file" 2>/dev/null || true)
+        case "$mem_kib" in ''|*[!0-9]*) mem_kib=2097152 ;; esac
+        desired_bytes=$((mem_kib * 512))
+        [ "$desired_bytes" -lt 1073741824 ] && desired_bytes=1073741824
+        [ "$desired_bytes" -gt 17179869184 ] && desired_bytes=17179869184
+        if [ "$existing_bytes" -lt "$desired_bytes" ]; then
             free_kib=$(df -Pk "$STATE_DIR" 2>/dev/null | awk 'NR == 2 { print $4 }')
             case "$free_kib" in ''|*[!0-9]*) free_kib=0 ;; esac
-            cap_bytes=$((free_kib * 1024 - 536870912))
-            if [ "$cap_bytes" -lt 1073741824 ]; then
+            # Replacing frees the existing file, so it counts toward
+            # the budget; a 512 MiB reserve stays untouchable.
+            cap_bytes=$((free_kib * 1024 + existing_bytes - 536870912))
+            if [ "$cap_bytes" -gt "$existing_bytes" ]; then
+                [ "$desired_bytes" -gt "$cap_bytes" ] && desired_bytes=$cap_bytes
+                swap_tmp=$swap_file.tmp.$$
+                rm -f "$swap_tmp" 2>/dev/null || true
+                if ! fallocate -l "$desired_bytes" "$swap_tmp" 2>/dev/null; then
+                    rm -f "$swap_tmp" 2>/dev/null || true
+                    say_err 'OrdaX: nao foi possivel criar o swapfile; seguindo sem hibernacao.'
+                    return 0
+                fi
+                chmod 600 "$swap_tmp" 2>/dev/null || true
+                sync 2>/dev/null || true
+                if ! mv -f "$swap_tmp" "$swap_file" 2>/dev/null; then
+                    rm -f "$swap_tmp" 2>/dev/null || true
+                    say_err 'OrdaX: nao foi possivel instalar o swapfile; seguindo sem hibernacao.'
+                    return 0
+                fi
+                sync 2>/dev/null || true
+                existing_bytes=$desired_bytes
+            elif [ "$existing_bytes" -lt 1073741824 ]; then
                 say_err 'OrdaX: espaco livre insuficiente para swap de hibernacao; seguindo sem.'
                 return 0
+            else
+                say_err 'OrdaX: swap existente menor que o ideal e sem espaco para crescer; seguindo com ele.'
             fi
-            [ "$desired_bytes" -gt "$cap_bytes" ] && desired_bytes=$cap_bytes
-            swap_tmp=$swap_file.tmp.$$
-            rm -f "$swap_tmp" 2>/dev/null || true
-            if ! fallocate -l "$desired_bytes" "$swap_tmp" 2>/dev/null; then
-                rm -f "$swap_tmp" 2>/dev/null || true
-                say_err 'OrdaX: nao foi possivel criar o swapfile; seguindo sem hibernacao.'
-                return 0
-            fi
-            chmod 600 "$swap_tmp" 2>/dev/null || true
-            sync 2>/dev/null || true
-            if ! mv -f "$swap_tmp" "$swap_file" 2>/dev/null; then
-                rm -f "$swap_tmp" 2>/dev/null || true
-                say_err 'OrdaX: nao foi possivel instalar o swapfile; seguindo sem hibernacao.'
-                return 0
-            fi
-            sync 2>/dev/null || true
         fi
+        # Fill any holes in a reused file: swapon rejects sparse swap
+        # files, and without this a once-truncated file failed every
+        # boot forever with no self-heal.
+        fallocate -l "$existing_bytes" "$swap_file" 2>/dev/null || true
         chmod 600 "$swap_file" 2>/dev/null || true
         # Fresh header every boot: clears any stale hibernation
         # signature before the resume target is armed below, so arming
@@ -297,11 +309,15 @@ provision_swap_resume() {
         [0-9]*:[0-9]*) ;;
         *) say_err 'OrdaX: dispositivo do state nao identificado; seguindo sem hibernacao.'; return 0 ;;
     esac
-    device_name=$(readlink "/sys/dev/block/$device_majmin" 2>/dev/null || true)
-    device_name=${device_name##*/}
+    device_name=${ORDAX_SWAP_DEVICE_NAME:-}
+    if [ -z "$device_name" ]; then
+        device_name=$(readlink "/sys/dev/block/$device_majmin" 2>/dev/null || true)
+        device_name=${device_name##*/}
+    fi
+    dev_dir=${ORDAX_SWAP_DEV_DIR:-/dev}
     partuuid=""
     if [ -n "$device_name" ]; then
-        partuuid=$(blkid "/dev/$device_name" 2>/dev/null |
+        partuuid=$(blkid "$dev_dir/$device_name" 2>/dev/null |
             sed -n 's/.*PARTUUID="\([^"]*\)".*/\1/p' | head -n 1)
     fi
     case "$partuuid" in
@@ -311,11 +327,37 @@ provision_swap_resume() {
             ;;
     esac
 
-    # Persist the resume target on the ESP. Without this record the
-    # next boot cannot resume, so failure here means swap may still
-    # activate but the resume target is NOT armed and hibernate stays
-    # honestly unavailable.
-    esp_device=$(findfs LABEL=ORDAX-ESP 2>/dev/null || true)
+    # Activate first: metadata on the ESP must only ever describe a
+    # swap area the kernel accepted. (The old order persisted the
+    # record before swapon, so a rejected swapfile still left a
+    # resume record pointing at it.)
+    if [ "$swap_active" -eq 0 ]; then
+        if ! swapon "$swap_file" 2>/dev/null; then
+            say_err 'OrdaX: swapon falhou; seguindo sem hibernacao.'
+            return 0
+        fi
+    fi
+
+    # Persist the resume target on the ESP *of this same disk*:
+    # partition 1, sibling of the state partition 2. findfs by label
+    # picks the first ORDAX-ESP it sees, which with two sticks
+    # plugged in writes this machine's resume record onto the wrong
+    # stick. Without this record the next boot cannot resume, so
+    # failure here means swap stays active but the resume target is
+    # NOT armed and hibernate stays honestly unavailable.
+    esp_device=${ORDAX_SWAP_ESP_DEVICE:-}
+    if [ -z "$esp_device" ]; then
+        case "$device_name" in
+            *p2) esp_name=${device_name%p2}p1 ;;
+            *[a-z]2) esp_name=${device_name%2}1 ;;
+            *) esp_name="" ;;
+        esac
+        if [ -n "$esp_name" ] && [ -e "$dev_dir/$esp_name" ]; then
+            case "$(blkid "$dev_dir/$esp_name" 2>/dev/null || true)" in
+                *'LABEL="ORDAX-ESP"'*) esp_device=$dev_dir/$esp_name ;;
+            esac
+        fi
+    fi
     esp_mount=${ORDAX_SWAP_ESP_MOUNT:-/run/ordax-esp-resume}
     metadata_ok=0
     if [ -n "$esp_device" ]; then
@@ -335,12 +377,6 @@ provision_swap_resume() {
         say_err 'OrdaX: metadados de resume nao gravados na ESP; hibernacao indisponivel.'
     fi
 
-    if [ "$swap_active" -eq 0 ]; then
-        if ! swapon "$swap_file" 2>/dev/null; then
-            say_err 'OrdaX: swapon falhou; seguindo sem hibernacao.'
-            return 0
-        fi
-    fi
     if [ "$metadata_ok" -eq 1 ]; then
         # Offset first, then the device: writing resume triggers the
         # kernel's image check, which must find the fresh header.

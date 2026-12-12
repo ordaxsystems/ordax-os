@@ -76,6 +76,9 @@ POWER_BROKER_PID=""
 KEYBOARD_SESSION_RESTART_BROKER_PID=""
 NETWORK_BROKER_PID=""
 TIME_SYNC_PID=""
+DBUS_SYSTEM_PID=""
+BLUETOOTH_DAEMON_PID=""
+BLUETOOTH_STATE_DIR=$STATE_ROOT/bluetooth
 DEV_BOUND=0
 PROC_BOUND=0
 SYS_BOUND=0
@@ -88,6 +91,7 @@ STATE_BOUND=0
 USER_HOME_BOUND=0
 POWER_RECEIPTS_BOUND=0
 UDEV_ACTIVE=0
+BLUETOOTH_BOUND=0
 
 mkdir -p "$SESSION_DIR" "$PERSISTENT_NATIVE_STATE" "$PERSISTENT_USER_HOME" "$RESCUE_DIR" "$BASE_TELEMETRY_DIR" "$BASE_UPDATE_DIR" "$POWER_STATE_DIR"
 chmod 700 "$SESSION_DIR" "$PERSISTENT_NATIVE_STATE" "$PERSISTENT_USER_HOME" "$RESCUE_DIR" "$BASE_TELEMETRY_DIR" "$BASE_UPDATE_DIR" "$POWER_STATE_DIR"
@@ -488,7 +492,8 @@ terminate_child() {
 # Only PIDs started by this launcher are eligible; never kill by process name.
 quiesce_surface_children() {
     owned_pids=""
-    for child_pid in "$NETWORK_BROKER_PID" "$TIME_SYNC_PID" \
+    for child_pid in "$BLUETOOTH_DAEMON_PID" "$DBUS_SYSTEM_PID" \
+                     "$NETWORK_BROKER_PID" "$TIME_SYNC_PID" \
                      "$POWER_BROKER_PID" "$KEYBOARD_SESSION_RESTART_BROKER_PID" \
                      "$GRAPHICS_PID" "$HTTP_PID"; do
         case "$child_pid" in
@@ -615,6 +620,7 @@ clear_runtime_mounts_at() {
     [ -d "$runtime_root" ] || return 0
     for target in \
         "$runtime_root/srv/ordax-power-receipts" \
+        "$runtime_root/var/lib/bluetooth" \
         "$runtime_root/var/lib/ordax-user" \
         "$runtime_root/var/lib/ordax" \
         "$runtime_root/ordax" \
@@ -668,6 +674,8 @@ cleanup() {
     KEYBOARD_SESSION_RESTART_BROKER_PID=""
     GRAPHICS_PID=""
     HTTP_PID=""
+    BLUETOOTH_DAEMON_PID=""
+    DBUS_SYSTEM_PID=""
     rm -f "$NETWORK_CONTROL" "$NETWORK_REQUEST" "$NETWORK_RESPONSE" "$NETWORK_SCAN_RAW" "$NETWORK_LINK_RAW" "$NETWORK_SAVED_SSID" >/dev/null 2>&1 || true
     rm -f "$POWER_REQUEST" "$KEYBOARD_SESSION_RESTART_REQUEST" >/dev/null 2>&1 || true
     if ! reap_stale_runtime_processes; then
@@ -682,6 +690,10 @@ cleanup() {
     fi
     if [ -S "$SEATD_SOCKET" ] && ! seatd_process_running; then
         rm -f "$SEATD_SOCKET" >/dev/null 2>&1 || true
+    fi
+    if [ "$BLUETOOTH_BOUND" -eq 1 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/var/lib/bluetooth" >/dev/null 2>&1 || true
+        BLUETOOTH_BOUND=0
     fi
     if [ "$POWER_RECEIPTS_BOUND" -eq 1 ]; then
         /bin/busybox umount "$RUNTIME_ROOT$POWER_RECEIPTS_MOUNT_RELATIVE" >/dev/null 2>&1 || true
@@ -1536,6 +1548,184 @@ wait_for_native_server() {
     return 1
 }
 
+start_cups_service() {
+    # CUPS ships in the runtime but nothing ever started cupsd, and its
+    # compiled-in config/spool dirs live on the read-only EROFS, so the
+    # daemon could not have run anyway. Seed config+spool on the
+    # persistent state bind (/var/lib/ordax inside the chroot) once and
+    # run cupsd fail-soft: printing must never block the Surface.
+    [ -x "$RUNTIME_ROOT/usr/sbin/cupsd" ] || return 0
+    cups_state=$PERSISTENT_NATIVE_STATE/cups
+    mkdir -p "$cups_state/etc" "$cups_state/spool" "$cups_state/cache" \
+        "$cups_state/log" "$cups_state/tmp" /run/cups || return 1
+    if [ ! -f "$cups_state/etc/cupsd.conf" ]; then
+        # mime.types/mime.convs and friends come from the runtime payload;
+        # printers.conf written later persists beside them.
+        cp -a "$RUNTIME_ROOT/etc/cups/." "$cups_state/etc/" 2>/dev/null || true
+        cat >"$cups_state/etc/cupsd.conf" <<'CUPS_CONF'
+ServerRoot /var/lib/ordax/cups/etc
+RequestRoot /var/lib/ordax/cups/spool
+CacheDir /var/lib/ordax/cups/cache
+LogDir /var/lib/ordax/cups/log
+TempDir /var/lib/ordax/cups/tmp
+Listen /run/cups/cups.sock
+Listen localhost:631
+Browsing Yes
+DefaultAuthType None
+WebInterface No
+<Location />
+  Order allow,deny
+  Allow localhost
+</Location>
+<Location /admin>
+  Order allow,deny
+  Allow localhost
+</Location>
+<Policy default>
+  <Limit All>
+    Order deny,allow
+  </Limit>
+</Policy>
+CUPS_CONF
+    fi
+    if [ -S /run/cups/cups.sock ]; then
+        return 0
+    fi
+    /bin/busybox chroot "$RUNTIME_ROOT" /usr/sbin/cupsd \
+        -c /var/lib/ordax/cups/etc/cupsd.conf >>"$HOST_LOG" 2>&1 || return 1
+    echo "ordax-surface: cupsd started (config/spool on persistent state)" >>"$HOST_LOG"
+}
+
+# bluetoothctl is only a client: without a system bus and bluetoothd it
+# can never see a controller, however complete the runtime payload is.
+# The custom boot runs no init scripts, so the launcher owns both
+# daemons inside the verified runtime chroot, fail-soft like the other
+# optional hardware: a missing binary or a dead daemon names itself in
+# the host log and the Surface still starts. /run is bind-mounted into
+# the chroot, so the system bus socket is the same file on both sides;
+# pairing state binds from persistent state so bonds survive reboot
+# instead of dying with the EROFS overlay.
+runtime_process_running() {
+    wanted_comm=$1
+    for comm in /proc/[0-9]*/comm; do
+        [ -r "$comm" ] || continue
+        process_name=""
+        IFS= read -r process_name <"$comm" || true
+        [ "$process_name" = "$wanted_comm" ] || continue
+        pid=${comm#/proc/}
+        pid=${pid%/comm}
+        root_target=$(/bin/busybox readlink "/proc/$pid/root" 2>/dev/null || true)
+        [ "$root_target" = "$RUNTIME_ROOT" ] && return 0
+    done
+    return 1
+}
+
+ensure_machine_id() {
+    # dbus-daemon --system refuses to start without a machine id, and
+    # the immutable runtime ships none. Keep one persistent id in
+    # state (32 hex chars, the dbus format) and publish it into the
+    # overlay /etc on every start.
+    machine_id_file=$PERSISTENT_NATIVE_STATE/machine-id
+    machine_id=""
+    [ -s "$machine_id_file" ] && IFS= read -r machine_id <"$machine_id_file" || true
+    case "$machine_id" in
+        *[!0-9a-f]*|'') machine_id="" ;;
+    esac
+    if [ "${#machine_id}" -ne 32 ]; then
+        machine_id=$(/bin/busybox tr -d '-' </proc/sys/kernel/random/uuid 2>/dev/null || true)
+        case "$machine_id" in
+            *[!0-9a-f]*|'') return 1 ;;
+        esac
+        [ "${#machine_id}" -eq 32 ] || return 1
+        printf '%s\n' "$machine_id" >"$machine_id_file" || return 1
+        chmod 644 "$machine_id_file" >/dev/null 2>&1 || true
+    fi
+    mkdir -p "$RUNTIME_ROOT/etc" "$RUNTIME_ROOT/var/lib/dbus" || return 1
+    printf '%s\n' "$machine_id" >"$RUNTIME_ROOT/etc/machine-id" || return 1
+    printf '%s\n' "$machine_id" >"$RUNTIME_ROOT/var/lib/dbus/machine-id" || return 1
+    return 0
+}
+
+start_system_bus_and_bluetooth() {
+    [ -x "$RUNTIME_ROOT/usr/bin/dbus-daemon" ] || {
+        echo "ordax-surface: dbus-daemon missing from runtime; Bluetooth unavailable" >>"$HOST_LOG"
+        return 1
+    }
+    bluetoothd_path=""
+    for candidate in /usr/libexec/bluetooth/bluetoothd /usr/sbin/bluetoothd /usr/bin/bluetoothd; do
+        if [ -x "$RUNTIME_ROOT$candidate" ]; then
+            bluetoothd_path=$candidate
+            break
+        fi
+    done
+    [ -n "$bluetoothd_path" ] || {
+        echo "ordax-surface: bluetoothd missing from runtime; Bluetooth unavailable" >>"$HOST_LOG"
+        return 1
+    }
+    mkdir -p /run/dbus "$BLUETOOTH_STATE_DIR" "$RUNTIME_ROOT/var/lib/bluetooth" || return 1
+    chmod 700 "$BLUETOOTH_STATE_DIR" >/dev/null 2>&1 || true
+    if [ "$BLUETOOTH_BOUND" -eq 0 ]; then
+        if /bin/busybox mount -o bind "$BLUETOOTH_STATE_DIR" "$RUNTIME_ROOT/var/lib/bluetooth" >>"$HOST_LOG" 2>&1; then
+            BLUETOOTH_BOUND=1
+        else
+            echo "ordax-surface: Bluetooth pairing state bind failed; bonds will not persist this boot" >>"$HOST_LOG"
+        fi
+    fi
+    ensure_machine_id || {
+        echo "ordax-surface: machine-id unavailable; system bus not started" >>"$HOST_LOG"
+        return 1
+    }
+    # A socket left by a reaped previous session would make the new
+    # daemon fail with address-in-use; only remove it when no runtime
+    # dbus-daemon actually owns it.
+    if [ -S /run/dbus/system_bus_socket ] && ! runtime_process_running dbus-daemon; then
+        rm -f /run/dbus/system_bus_socket /run/dbus/pid >/dev/null 2>&1 || true
+    fi
+    if runtime_process_running dbus-daemon; then
+        echo "ordax-surface: system bus already running in runtime" >>"$HOST_LOG"
+    else
+        /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/dbus-daemon --system --nofork \
+            >>"$HOST_LOG" 2>&1 &
+        DBUS_SYSTEM_PID=$!
+        remaining=20
+        while [ "$remaining" -gt 0 ]; do
+            [ -S /run/dbus/system_bus_socket ] && break
+            kill -0 "$DBUS_SYSTEM_PID" >/dev/null 2>&1 || break
+            /bin/busybox sleep 0.1
+            remaining=$((remaining - 1))
+        done
+        if [ ! -S /run/dbus/system_bus_socket ] || ! kill -0 "$DBUS_SYSTEM_PID" >/dev/null 2>&1; then
+            echo "ordax-surface: system bus failed to start; Bluetooth unavailable" >>"$HOST_LOG"
+            kill "$DBUS_SYSTEM_PID" >/dev/null 2>&1 || true
+            wait "$DBUS_SYSTEM_PID" 2>/dev/null || true
+            DBUS_SYSTEM_PID=""
+            return 1
+        fi
+        echo "ordax-surface: system bus started (pid $DBUS_SYSTEM_PID)" >>"$HOST_LOG"
+    fi
+    if runtime_process_running bluetoothd; then
+        echo "ordax-surface: bluetoothd already running in runtime" >>"$HOST_LOG"
+        return 0
+    fi
+    /bin/busybox chroot "$RUNTIME_ROOT" "$bluetoothd_path" -n \
+        >>"$HOST_LOG" 2>&1 &
+    BLUETOOTH_DAEMON_PID=$!
+    remaining=10
+    while [ "$remaining" -gt 0 ]; do
+        kill -0 "$BLUETOOTH_DAEMON_PID" >/dev/null 2>&1 || break
+        /bin/busybox sleep 0.1
+        remaining=$((remaining - 1))
+    done
+    if ! kill -0 "$BLUETOOTH_DAEMON_PID" >/dev/null 2>&1; then
+        echo "ordax-surface: bluetoothd exited during startup; Bluetooth unavailable" >>"$HOST_LOG"
+        wait "$BLUETOOTH_DAEMON_PID" 2>/dev/null || true
+        BLUETOOTH_DAEMON_PID=""
+        return 1
+    fi
+    echo "ordax-surface: bluetoothd started (pid $BLUETOOTH_DAEMON_PID)" >>"$HOST_LOG"
+    return 0
+}
+
 prepare_input_stack() {
     set -- /dev/input/event*
     if [ ! -e "$1" ]; then
@@ -1584,6 +1774,9 @@ bind_runtime_mounts || fallback_with_reason "failed to bind host resources into 
 ensure_mcp_agent || echo "ordax-surface: stick MCP agent bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
 bootstrap_verified_app_install_identities || echo "ordax-surface: aviso: identidades de apps indisponiveis; recurso desligado" >>"$HOST_LOG"
 prepare_input_stack || fallback_with_reason "failed to prepare physical keyboard/touchpad input devices"
+start_system_bus_and_bluetooth || echo "ordax-surface: Bluetooth stack unavailable; continuing Surface startup" >>"$HOST_LOG"
+start_cups_service || echo "ordax-surface: cupsd unavailable; printing disabled this session" >>"$HOST_LOG"
+export CUPS_SERVER=/run/cups/cups.sock
 configure_keyboard_layout
 prepare_keyboard_session_restart_broker || echo "ordax-surface: keyboard session restart unavailable; next startup still applies configured layout" >>"$HOST_LOG"
 publish_runtime_proof_context || echo "ordax-surface: aviso: contexto de prova indisponivel; seguindo" >>"$HOST_LOG"

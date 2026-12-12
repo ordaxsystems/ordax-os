@@ -41,5 +41,44 @@ class VoiceRoutines(unittest.TestCase):
         self.assertTrue(out["ran"][0]["result"]["ok"])
         self.assertIn("oi", out["ran"][0]["result"]["stdout"])
 
+    def test_catch_up_window_and_validation(self):
+        r = {"id":"tarde","time":"07:00","days":None,
+             "action":{"type":"speak","text":"bom dia"}}
+        self.assertTrue(owner_routines.upsert(self.root, r)["ok"])
+        # 90 minutes late (suspend / stretched poll) still runs, once.
+        out = owner_routines.run_due(self.root, now=datetime(2026,12,14,8,30),
+            speak_fn=lambda root, text: {"ok": True})
+        self.assertEqual(len(out["ran"]), 1)
+        # Beyond the window it does not fire stale.
+        r2 = {"id":"velha","time":"07:00","action":{"type":"speak","text":"x"}}
+        owner_routines.upsert(self.root, r2)
+        out = owner_routines.run_due(self.root, now=datetime(2026,12,15,12,0),
+            speak_fn=lambda root, text: {"ok": True})
+        self.assertEqual(out["ran"], [])
+        for bad, reason in [
+            ({"id":"a","time":"25:99","action":{"type":"speak","text":"x"}}, "routine-time-invalid"),
+            ({"id":"a","time":"07:00","days":[7],"action":{"type":"speak","text":"x"}}, "routine-days-invalid"),
+            ({"id":"a","time":"07:00","action":{"type":"speak","text":" "}}, "routine-text-required"),
+            ({"id":"a","time":"07:00","action":{"type":"command","command":""}}, "routine-command-required"),
+        ]:
+            self.assertEqual(owner_routines.upsert(self.root, bad)["reason"], reason)
+    def test_corrupt_file_never_overwritten(self):
+        f = self.root/"ordax"/"routines.json"; f.parent.mkdir(parents=True)
+        f.write_text("{corrupt", encoding="utf-8")
+        out = owner_routines.upsert(self.root,
+            {"id":"a","time":"07:00","action":{"type":"speak","text":"x"}})
+        self.assertEqual(out["reason"], "routines-file-invalid")
+        self.assertEqual(f.read_text(encoding="utf-8"), "{corrupt")
+    def test_piper_voice_without_config_not_ready(self):
+        d = owner_voice.voice_dir(self.root); d.mkdir(parents=True)
+        (d/"piper").write_bytes(b"x"); (d/"piper").chmod(0o755)
+        (d/"voz.onnx").write_bytes(b"x")
+        st = owner_voice.status(self.root)
+        if not st["tts"]["espeak_fallback"]:
+            self.assertFalse(st["tts"]["ready"])
+            self.assertEqual(st["tts"]["reason"], "piper-voice-config-missing")
+        (d/"voz.onnx.json").write_text("{}")
+        self.assertEqual(owner_voice.status(self.root)["tts"]["engine"], "piper")
+
 if __name__ == "__main__":
     unittest.main()

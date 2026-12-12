@@ -109,3 +109,26 @@ test("Native checkpoint bursts persist only the newest staged checkpoint", async
   assert.equal(payloads.at(-1).cursor, 43);
   assert.equal(payloads.some((item) => item.cursor === 42), false);
 });
+
+test("Native checkpoint never overwrites durable state it could not read at boot", async () => {
+  let gets = 0;
+  let posts = 0;
+  const windowRef = {
+    async fetch(_url, options) {
+      if (options.method === "GET") {
+        gets += 1;
+        if (gets === 1) throw new Error("loopback unavailable during boot");
+        return okJson({ checkpoint: CHECKPOINT });
+      }
+      posts += 1;
+      return Object.freeze({ ok: true, status: 200 });
+    },
+  };
+
+  const store = await createNativeSyncCheckpointStore(windowRef);
+  assert.equal(store.scope, "session");
+  store.save({ ...CHECKPOINT, cursor: 99 });
+  await assert.rejects(store.flush(), /refusing to overwrite unseen durable state/);
+  assert.equal(posts, 0);
+  assert.equal(store.scope, "session");
+});

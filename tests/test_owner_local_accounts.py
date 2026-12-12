@@ -219,6 +219,18 @@ class OwnerLocalAccountsTests(unittest.TestCase):
             stat.S_IMODE(os.stat(self.state.parent / names[1]).st_mode), 0o600
         )
 
+    def test_removing_member_with_principal_pin_does_not_rate_limit_member(self):
+        self.create_owner()
+        for _ in range(6):
+            member = self.create_member("Membro Repetido")
+            accounts.remove_account(self.state, member["id"], OWNER_PIN)
+        # The member PIN was never guessed; the recreated account (same
+        # id) must not inherit rate-limit failures from principal removals.
+        member = self.create_member("Membro Repetido")
+        self.assertTrue(
+            accounts.verify_account_pin(self.state, member["id"], MEMBER_PIN)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

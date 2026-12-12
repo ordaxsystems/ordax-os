@@ -101,12 +101,17 @@ class NeutralFirmwarePolicyTests(unittest.TestCase):
             (firmware / "regulatory.db").write_bytes(b"signed-regdb")
             (firmware / "regulatory.db.p7s").write_bytes(b"signature")
             (firmware / "LICENCE.vendor").write_text("license", encoding="ascii")
+            # Built-in i915 has no .ko declaration; its GuC blob must
+            # survive the prune as builtin firmware, not unreferenced.
+            (firmware / "i915").mkdir()
+            (firmware / "i915" / "skl_guc_70.1.1.bin").write_bytes(b"g" * 100)
 
             result = POLICY.prune_unreferenced_firmware(root)
 
             self.assertEqual(result["removed_files"], 1)
             self.assertEqual(result["removed_bytes"], 4096)
-            self.assertEqual(result["firmware_bytes_after"], 44)
+            self.assertEqual(result["firmware_bytes_after"], 144)
+            self.assertTrue((firmware / "i915/skl_guc_70.1.1.bin").is_file())
             self.assertFalse((firmware / "unused/large.bin").exists())
             receipt = POLICY.coverage_receipt(root, log_prefix="ORDAX_TEST")
             self.assertEqual(receipt["selected_firmware_count"], 1)

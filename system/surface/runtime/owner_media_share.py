@@ -18,11 +18,33 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-MAX_UPDATE_BYTES = 256 * 1024 * 1024
+from http_byte_range import (
+    RangeNotSatisfiableError,
+    if_range_matches,
+    parse_byte_range,
+    strong_etag,
+)
+
+# Media served inline with its real type so a phone/browser player can
+# stream and seek it; everything else stays an attachment download.
+_LAN_MEDIA_TYPES = {
+    ".aac": "audio/aac", ".flac": "audio/flac", ".m4a": "audio/mp4",
+    ".mp3": "audio/mpeg", ".oga": "audio/ogg", ".ogg": "audio/ogg",
+    ".wav": "audio/wav", ".m4v": "video/mp4", ".mp4": "video/mp4",
+    ".ogv": "video/ogg", ".webm": "video/webm",
+}
+
+# Same ceiling as owner_local_apps.MAX_DOWNLOAD_BYTES: an app the owner
+# could install must be checkable. HEAD/ETag below means the full body is
+# only downloaded when the server cannot prove (un)changed cheaply.
+MAX_UPDATE_BYTES = 2 * 1024 * 1024 * 1024
+MAX_UPDATE_WORKERS = 4
+UPDATE_TIMEOUT_SECONDS = 10
 
 
 class OwnerMediaError(ValueError):
@@ -32,23 +54,51 @@ class OwnerMediaError(ValueError):
         self.status = status
 
 
-def media_inventory(dev_root="/dev") -> dict:
+def media_inventory(dev_root="/dev", sys_video_root="/sys/class/video4linux") -> dict:
+    """Inventory capture/playback nodes without double-counting hardware.
+
+    ALSA PCM nodes live only under ``/dev/snd`` (scanning ``/dev`` too
+    invented duplicate microphones/speakers with wrong paths). A UVC
+    camera commonly exposes a second V4L2 metadata node (video1) for the
+    same physical device; sysfs ``index``/``device`` identify it, so only
+    the lowest-index node per physical device is listed as a camera.
+    """
     root = Path(dev_root)
+    sys_video = Path(sys_video_root)
     cameras, microphones, speakers = [], [], []
     if root.is_dir():
+        by_device: dict[str, dict] = {}
         for entry in sorted(root.iterdir(), key=lambda p: p.name):
-            if re.fullmatch(r"video\d+", entry.name):
-                cameras.append({"id": entry.name, "path": str(entry)})
-            elif re.fullmatch(r"pcmC\d+D\d+c", entry.name):
-                microphones.append({"id": entry.name, "path": str(root / "snd" / entry.name)})
-            elif re.fullmatch(r"pcmC\d+D\d+p", entry.name):
-                speakers.append({"id": entry.name, "path": str(root / "snd" / entry.name)})
+            if not re.fullmatch(r"video\d+", entry.name):
+                continue
+            node = {"id": entry.name, "path": str(entry)}
+            device_key = entry.name
+            index = 0
+            sys_node = sys_video / entry.name
+            try:
+                name = (sys_node / "name").read_text(encoding="utf-8").strip()
+                if name:
+                    node["name"] = name[:160]
+                index = int((sys_node / "index").read_text(encoding="utf-8").strip())
+                device_key = str((sys_node / "device").resolve())
+            except (OSError, ValueError):
+                pass
+            current = by_device.get(device_key)
+            if current is None or index < current[0]:
+                by_device[device_key] = (index, node)
+        cameras = [node for _index, node in sorted(
+            by_device.values(), key=lambda item: int(item[1]["id"][5:]))]
         snd = root / "snd"
         if snd.is_dir():
+            seen: set[str] = set()
             for entry in sorted(snd.iterdir(), key=lambda p: p.name):
+                if entry.name in seen:
+                    continue
                 if re.fullmatch(r"pcmC\d+D\d+c", entry.name):
+                    seen.add(entry.name)
                     microphones.append({"id": entry.name, "path": str(entry)})
                 elif re.fullmatch(r"pcmC\d+D\d+p", entry.name):
+                    seen.add(entry.name)
                     speakers.append({"id": entry.name, "path": str(entry)})
     return {
         "schema": "ordax.owner-media/1",
@@ -152,7 +202,13 @@ class LanShare:
             def log_message(self, *_args):
                 pass
 
+            def do_HEAD(self):
+                return self._handle(head_only=True)
+
             def do_GET(self):
+                return self._handle(head_only=False)
+
+            def _handle(self, head_only):
                 if share.expires_at is not None and time.time() > share.expires_at:
                     return self._send(410, b"share expired")
                 parsed = urllib.parse.urlparse(self.path)
@@ -175,19 +231,58 @@ class LanShare:
                     return self._send(200, body, "text/html; charset=utf-8")
                 if not target.is_file() or target.is_symlink():
                     return self._send(404, b"not found")
-                # Stream: a large file must not OOM the host.
-                size = target.stat().st_size
-                self.send_response(200)
-                self.send_header("Content-Type", "application/octet-stream")
-                self.send_header("Content-Length", str(size))
-                self.send_header("X-Content-Type-Options", "nosniff")
+                # Stream only the requested range: a large file must not
+                # OOM the host, and a player seeking in it must get 206
+                # instead of re-downloading from byte zero every jump.
+                metadata = target.stat()
+                size = metadata.st_size
+                etag = strong_etag(metadata)
+                byte_range = None
+                if if_range_matches(self.headers.get("If-Range"), etag):
+                    try:
+                        byte_range = parse_byte_range(
+                            self.headers.get("Range"), size)
+                    except RangeNotSatisfiableError:
+                        self.send_response(416)
+                        self.send_header("Content-Range", f"bytes */{size}")
+                        self.send_header("Accept-Ranges", "bytes")
+                        self.send_header("ETag", etag)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return None
+                start, end = byte_range if byte_range else (0, size - 1)
+                length = max(0, end - start + 1) if size else 0
+                mime = _LAN_MEDIA_TYPES.get(target.suffix.lower())
+                self.send_response(206 if byte_range else 200)
                 self.send_header(
-                    "Content-Disposition",
-                    "attachment; filename*=UTF-8''"
-                    + urllib.parse.quote(target.name, safe=""))
+                    "Content-Type", mime or "application/octet-stream")
+                self.send_header("Content-Length", str(length))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("ETag", etag)
+                if byte_range:
+                    self.send_header(
+                        "Content-Range", f"bytes {start}-{end}/{size}")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if not mime:
+                    self.send_header(
+                        "Content-Disposition",
+                        "attachment; filename*=UTF-8''"
+                        + urllib.parse.quote(target.name, safe=""))
                 self.end_headers()
-                with target.open("rb") as handle:
-                    shutil.copyfileobj(handle, self.wfile, length=262144)
+                if head_only or length == 0:
+                    return None
+                remaining = length
+                try:
+                    with target.open("rb") as handle:
+                        handle.seek(start)
+                        while remaining > 0:
+                            chunk = handle.read(min(262144, remaining))
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                            remaining -= len(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
                 return None
 
             def _send(self, status, body, ctype="text/plain", extra=None):
@@ -197,7 +292,8 @@ class LanShare:
                 for key, value in (extra or {}).items():
                     self.send_header(key, value)
                 self.end_headers()
-                self.wfile.write(body)
+                if self.command != "HEAD":
+                    self.wfile.write(body)
 
         self.server = http.server.ThreadingHTTPServer((host, port), Handler)
         self.thread = None
@@ -225,36 +321,147 @@ class LanShare:
         return {"schema": "ordax.owner-lan-share/1", "state": "stopped"}
 
 
-def check_app_updates(apps, *, opener=None, max_bytes=MAX_UPDATE_BYTES) -> dict:
-    """Compare each local app's source archive hash with the installed one."""
-    open_url = opener or (lambda url: urllib.request.urlopen(url, timeout=30))
-    results = []
+def _header(response, name):
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+    try:
+        return headers.get(name)
+    except Exception:
+        return None
+
+
+def _strong_etag(value):
+    return isinstance(value, str) and value.startswith('"') and value.endswith('"') \
+        and len(value) > 2
+
+
+def _check_one_source(source, installed, archive_bytes, archive_etag,
+                      open_request, max_bytes):
+    """Return (state, remote_sha256_or_None, reason_or_None).
+
+    Cheap proof first: a HEAD whose strong ETag matches the install
+    receipt, a 304 to If-None-Match, or a Content-Length different from
+    the installed archive size settles the answer without downloading
+    the archive. Only an inconclusive HEAD falls back to hashing the
+    body. Offline, each source fails once within the timeout instead of
+    downloading (or timing out on) every app sequentially.
+    """
+    headers = {"Accept-Encoding": "identity",
+               "User-Agent": "OrdaX-Owner-App-Updates/1"}
+    if _strong_etag(archive_etag):
+        headers["If-None-Match"] = archive_etag
+    try:
+        with open_request(urllib.request.Request(
+                source, method="HEAD", headers=headers)) as response:
+            status = getattr(response, "status", 200)
+            if status == 304:
+                return "up-to-date", installed, None
+            if status == 200:
+                etag = _header(response, "ETag")
+                if _strong_etag(archive_etag) and _strong_etag(etag):
+                    return ("up-to-date" if etag == archive_etag
+                            else "update-available"), None, None
+                length = _header(response, "Content-Length")
+                try:
+                    length = int(length) if length is not None else None
+                except (TypeError, ValueError):
+                    length = None
+                if length is not None and isinstance(archive_bytes, int) \
+                        and length != archive_bytes:
+                    return "update-available", None, None
+            elif status not in (405, 501):
+                raise OwnerMediaError(
+                    f"app-update-http-{status}", 502)
+    except urllib.error.HTTPError as error:
+        if error.code == 304:
+            return "up-to-date", installed, None
+        if error.code not in (405, 501):
+            raise OwnerMediaError(f"app-update-http-{error.code}", 502) from error
+    digest, total = hashlib.sha256(), 0
+    with open_request(urllib.request.Request(
+            source, method="GET", headers=headers)) as response:
+        status = getattr(response, "status", 200)
+        if status == 304:
+            return "up-to-date", installed, None
+        if status != 200:
+            raise OwnerMediaError(f"app-update-http-{status}", 502)
+        while True:
+            chunk = response.read(1024 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise OwnerMediaError("app-update-archive-too-large", 413)
+            digest.update(chunk)
+    remote = digest.hexdigest()
+    return ("up-to-date" if remote == installed else "update-available"), remote, None
+
+
+def check_app_updates(apps, *, opener=None, max_bytes=MAX_UPDATE_BYTES,
+                      timeout_seconds=UPDATE_TIMEOUT_SECONDS) -> dict:
+    """Compare each local app's source archive with the installed one.
+
+    Sources shared by several apps are checked once; distinct sources
+    run in parallel (bounded), so an offline stick answers in about one
+    timeout, not one timeout per app. A source that was a signed URL at
+    install time (query stripped from the receipt for safety) failing
+    with 401/403 is named as such instead of a generic check failure.
+    """
+    if opener is None:
+        def open_request(req):
+            return urllib.request.urlopen(req, timeout=timeout_seconds)
+    else:
+        # Injectable opener: callable(request_or_url) -> response. Legacy
+        # test openers ignore the argument and return a body stream.
+        open_request = opener
+    entries = []
+    pending = {}
     for app in apps or []:
+        if not isinstance(app, dict):
+            continue
         entry = {"appId": app.get("appId"), "source": app.get("source"),
                  "updateAvailable": None, "state": "unknown"}
         source, installed = app.get("source"), app.get("archiveSha256")
-        if not isinstance(source, str) or not source.startswith(("http://", "https://")):
+        if not isinstance(source, str) or not source.startswith(
+                ("http://", "https://")):
             entry["state"] = "no-remote-source"
         elif not installed:
             entry["state"] = "installed-hash-unknown"
         else:
+            key = (source, installed, app.get("archiveBytes"),
+                   app.get("archiveEtag"))
+            pending.setdefault(key, []).append((entry, app))
+        entries.append(entry)
+    if pending:
+        from concurrent.futures import ThreadPoolExecutor
+        def run(key):
+            source, installed, archive_bytes, archive_etag = key
             try:
-                digest, total = hashlib.sha256(), 0
-                with open_url(source) as response:
-                    while True:
-                        chunk = response.read(1024 * 1024)
-                        if not chunk:
-                            break
-                        total += len(chunk)
-                        if total > max_bytes:
-                            raise OwnerMediaError("app-update-archive-too-large", 413)
-                        digest.update(chunk)
-                entry["remoteSha256"] = digest.hexdigest()
-                entry["updateAvailable"] = digest.hexdigest() != installed
-                entry["state"] = "update-available" if entry["updateAvailable"] else "up-to-date"
-            except Exception as error:  # honest per-app failure, never fatal
-                entry["state"] = "check-failed"
-                entry["reason"] = getattr(error, "reason", type(error).__name__)
-        results.append(entry)
-    return {"schema": "ordax.owner-app-updates/1", "apps": results,
-            "updatesAvailable": sum(1 for r in results if r["updateAvailable"])}
+                return key, _check_one_source(
+                    source, installed, archive_bytes, archive_etag,
+                    open_request, max_bytes), None
+            except Exception as error:  # honest per-source failure
+                return key, None, error
+        with ThreadPoolExecutor(
+                max_workers=min(MAX_UPDATE_WORKERS, len(pending))) as pool:
+            for key, result, error in pool.map(run, list(pending)):
+                for entry, app in pending[key]:
+                    if error is None:
+                        state, remote, _reason = result
+                        entry["state"] = state
+                        entry["updateAvailable"] = state == "update-available"
+                        if remote:
+                            entry["remoteSha256"] = remote
+                    else:
+                        reason = getattr(error, "reason",
+                                         type(error).__name__)
+                        entry["reason"] = reason
+                        if app.get("sourceHadQuery") and reason in (
+                                "app-update-http-401", "app-update-http-403"):
+                            entry["state"] = "source-signed-url-not-reusable"
+                        else:
+                            entry["state"] = "check-failed"
+    return {"schema": "ordax.owner-app-updates/1", "apps": entries,
+            "updatesAvailable": sum(
+                1 for r in entries if r["updateAvailable"])}

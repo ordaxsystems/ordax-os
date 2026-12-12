@@ -150,7 +150,13 @@ export function createSpaceSelectionRuntime({
     },
     select(spaceId) {
       if (disposed) throw new Error("Space selection runtime is disposed");
-      if (identitySnapshot.state !== "signed-in" || spacesSnapshot.state !== "ready") {
+      if (
+        identitySnapshot.state !== "signed-in"
+        || spacesSnapshot.state !== "ready"
+        || catalogSubjectId !== identitySnapshot.subjectId
+      ) {
+        // A catalog read for a previous subject must never be selectable by
+        // the next one, even if reset() failed or has not emitted yet.
         throw new Error("Space selection is unavailable");
       }
       if (typeof spaceId !== "string" || !spaceId.trim() || spaceId.length > 160 || spaceId.includes("\0")) {

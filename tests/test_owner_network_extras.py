@@ -298,7 +298,9 @@ class WireGuardTests(unittest.TestCase):
         self.assertEqual(result["interfaces"], [])
         self.assertFalse(result["kernelModulePresent"])
         self.assertEqual(result["warnings"][0]["code"], "wg_not_installed")
-        self.assertEqual(result["configs"], [{"name": "casa", "valid": True}])
+        self.assertEqual(result["configs"], [{
+            "name": "casa", "valid": True, "active": False,
+            "connected": False, "handshakeState": "unknown"}])
         self.assert_no_keys(result)
 
     def test_status_with_wg_parses_handshake_transfer_without_keys(self):
@@ -330,6 +332,35 @@ class WireGuardTests(unittest.TestCase):
         self.assertEqual(iface["receivedBytes"], 1234)
         self.assertEqual(iface["sentBytes"], 5678)
         self.assert_no_keys(result)
+
+    def test_status_interface_without_fresh_handshake_is_not_connected(self):
+        import time as time_module
+        now = int(time_module.time())
+        for stamp, state in ((0, "never"), (now - 3600, "stale")):
+            def runner(argv, stamp=stamp):
+                if argv[1:] == ["show", "interfaces"]:
+                    return 0, "casa\n"
+                if argv[1:] == ["show", "casa", "latest-handshakes"]:
+                    return 0, f"{PUBLIC_KEY}\t{stamp}\n"
+                if argv[1:] == ["show", "casa", "transfer"]:
+                    return 0, f"{PUBLIC_KEY}\t0\t0\n"
+                return 1, ""
+
+            net.import_wireguard_config(
+                self.dest, config_text=WG_CONFIG, name="casa", overwrite=True)
+            result = net.wireguard_status(
+                self.dest, wg_binary="/usr/bin/wg", runner=runner,
+                sysfs_module=self.base / "absent")
+            self.assertTrue(result["ok"], result)
+            self.assertFalse(result["connected"], state)
+            iface = result["interfaces"][0]
+            self.assertFalse(iface["connected"], state)
+            self.assertEqual(iface["handshakeState"], state)
+            config = result["configs"][0]
+            self.assertTrue(config["active"], state)
+            self.assertFalse(config["connected"], state)
+            self.assertEqual(config["handshakeState"], state)
+            self.assert_no_keys(result)
 
     def test_status_wg_failure_is_named_not_connected(self):
         result = net.wireguard_status(

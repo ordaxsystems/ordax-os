@@ -162,6 +162,7 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
     showSnapshot();
   });
   listen(clearButton, "click", () => {
+    generation += 1; // a search already in flight must not repopulate
     try { port.clearIndex(); } catch { /* keep UI honest below */ }
     clear(results);
     showSnapshot();
@@ -175,6 +176,13 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
   return Object.freeze({
     element: section,
     search: runSearch,
-    dispose() { listenerController.abort(); unsubscribe?.(); },
+    dispose() {
+      generation += 1;
+      listenerController.abort();
+      unsubscribe?.();
+      clear(results);
+      input.value = "";
+      status.textContent = "";
+    },
   });
 }

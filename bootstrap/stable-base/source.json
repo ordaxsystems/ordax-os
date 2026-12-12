@@ -34,6 +34,18 @@
       "rtw89_8852ae",
       "rtw89_8852be",
       "rtw89_8852ce",
+      "mt76x2e",
+      "ath9k",
+      "ath11k_pci",
+      "rtl8192ce",
+      "rtl8192se",
+      "rtl8192de",
+      "rtl8188ee",
+      "rtl8723be",
+      "rtl8821ae",
+      "rtw88_8822be",
+      "rtw88_8822cu",
+      "rtw88_8723de",
       "snd_hda_intel",
       "snd_usb_audio",
       "btusb",
@@ -47,7 +59,13 @@
       "hid_nintendo",
       "hid_steam",
       "uinput",
-      "uhid"
+      "uhid",
+      "hid_sony",
+      "hid_microsoft",
+      "hidp",
+      "usblp",
+      "coretemp",
+      "x86_pkg_temp_thermal"
     ],
     "selected_with_dependencies": true,
     "coldplug_entrypoints": [
@@ -69,7 +87,19 @@
       "rtw89_8851be",
       "rtw89_8852ae",
       "rtw89_8852be",
-      "rtw89_8852ce"
+      "rtw89_8852ce",
+      "mt76x2e",
+      "ath9k",
+      "ath11k_pci",
+      "rtl8192ce",
+      "rtl8192se",
+      "rtl8192de",
+      "rtl8188ee",
+      "rtl8723be",
+      "rtl8821ae",
+      "rtw88_8822be",
+      "rtw88_8822cu",
+      "rtw88_8723de"
     ],
     "hardware_coldplug_entrypoints": [
       "snd_hda_intel",
@@ -85,7 +115,13 @@
       "hid_nintendo",
       "hid_steam",
       "uinput",
-      "uhid"
+      "uhid",
+      "hid_sony",
+      "hid_microsoft",
+      "hidp",
+      "usblp",
+      "coretemp",
+      "x86_pkg_temp_thermal"
     ]
   },
   "rootfs": {

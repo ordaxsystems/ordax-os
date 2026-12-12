@@ -47,6 +47,20 @@ def _load_upstream_signature_verifier():
 UPSTREAM_SIGNATURE = _load_upstream_signature_verifier()
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _arch_profile(name=None, allow_planned=False):
+    """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT)."""
+    spec = importlib.util.spec_from_file_location(
+        "ordax_arch_profiles", ROOT / "bootstrap/arch/arch_profiles.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    try:
+        return module.require_buildable(
+            name, what=Path(__file__).name, allow_planned=allow_planned)
+    except module.ArchError as exc:
+        raise BuildError(str(exc)) from exc
 KERNEL_DIR = ROOT / "bootstrap" / "kernel"
 SOURCE_CONTRACT = KERNEL_DIR / "source.json"
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -272,8 +286,12 @@ def load_contract() -> dict:
     return value
 
 
-def fragment_path(contract: dict) -> Path:
-    relative = contract.get("configuration", {}).get("fragment")
+def fragment_path(contract: dict, profile: dict | None = None) -> Path:
+    # The contract names the x86_64 instance; other arches render
+    # their fragment from the profile (arm64 fragment resolved
+    # against the pinned kernel by arm64_resolved.py).
+    relative = (profile or {}).get("kernelFragment") or contract.get(
+        "configuration", {}).get("fragment")
     if not isinstance(relative, str):
         raise BuildError("kernel fragment path is missing")
     path = (ROOT / relative).resolve()
@@ -316,9 +334,10 @@ def resolve_config_overlay(path: Path | None, baseline: Path) -> Path | None:
         raise BuildError(f"candidate overlay attempts to override canonical selectors: {overlap}")
     return resolved
 
-def check_contract(config_overlay: Path | None = None) -> dict:
+def check_contract(config_overlay: Path | None = None,
+                   profile: dict | None = None) -> dict:
     contract = load_contract()
-    fragment = fragment_path(contract)
+    fragment = fragment_path(contract, profile)
     overlay = resolve_config_overlay(config_overlay, fragment)
     text = fragment.read_text(encoding="utf-8")
     forbidden = (
@@ -358,6 +377,7 @@ def check_contract(config_overlay: Path | None = None) -> dict:
         if required not in assignments:
             raise BuildError(f"required kernel selector missing from fragment: {required}")
     result = {
+        "arch": (profile or {}).get("arch", "x86_64"),
         "version": contract["version"],
         "archive_sha256": contract["archive_sha256"],
         "fragment": str(fragment.relative_to(ROOT)),
@@ -366,8 +386,10 @@ def check_contract(config_overlay: Path | None = None) -> dict:
         "overlay_fragment_sha256": sha256_file(overlay) if overlay else None,
         "candidate_config_only": overlay is not None,
         "assignment_count": len(assignments),
-        "pinned_environment_resolved": bool(contract["build"]["pinned_environment_resolved"]) and overlay is None,
-        "physical_artifact_authorized": bool(contract["build"]["physical_artifact_authorized"]) and overlay is None,
+        # The pinned-environment proof is x86_64-only; a planned-arch
+        # candidate never inherits it.
+        "pinned_environment_resolved": bool(contract["build"]["pinned_environment_resolved"]) and overlay is None and (profile or {}).get("arch", "x86_64") == "x86_64",
+        "physical_artifact_authorized": bool(contract["build"]["physical_artifact_authorized"]) and overlay is None and (profile or {}).get("arch", "x86_64") == "x86_64",
     }
     return result
 
@@ -379,8 +401,9 @@ def resolve_program(name: str) -> str:
     return path
 
 
-def compiler_identity() -> tuple[str, str]:
-    compiler = resolve_program("gcc-13")
+def compiler_identity(profile: dict | None = None) -> tuple[str, str]:
+    profile = profile or _arch_profile()
+    compiler = resolve_program(profile["kernelCompiler"])
     version = subprocess.run(
         [compiler, "-dumpfullversion"], check=True, capture_output=True, text=True
     ).stdout.strip()
@@ -393,14 +416,18 @@ def compiler_identity() -> tuple[str, str]:
     target = subprocess.run(
         [compiler, "-dumpmachine"], check=True, capture_output=True, text=True
     ).stdout.strip()
-    if not target.startswith("x86_64-"):
-        raise BuildError(f"kernel compiler target must be x86_64, got {target!r}")
+    if not target.startswith(profile["kernelCompilerTargetPrefix"]):
+        raise BuildError(
+            f"kernel compiler target must be "
+            f"{profile['kernelCompilerTargetPrefix']}*, got {target!r}")
     return compiler, version
 
 
 def build_environment(
-    compiler: str, temp_root: Path, seed_ccache_dir: Path | None = None
+    compiler: str, temp_root: Path, seed_ccache_dir: Path | None = None,
+    profile: dict | None = None,
 ) -> dict[str, str]:
+    profile = profile or _arch_profile()
     env = dict(os.environ)
     env.update(FIXED_ENV)
     # ccache only with an explicit seed: without one the compiler invocation
@@ -409,9 +436,11 @@ def build_environment(
     cc = f"{ccache} {compiler}" if ccache else compiler
     env.update(
         {
-            "ARCH": "x86_64",
+            "ARCH": profile["kernelArch"],
+            "CROSS_COMPILE": profile["crossCompilePrefix"],
             "CC": cc,
-            "HOSTCC": cc,
+            # Host tools always native, even when cross-compiling.
+            "HOSTCC": resolve_program(profile["hostCompiler"]),
             "HOME": str(temp_root / "home"),
             "TMPDIR": str(temp_root / "tmp"),
         }
@@ -420,6 +449,12 @@ def build_environment(
         seed_ccache_dir.mkdir(parents=True, exist_ok=True)
         env["CCACHE_DIR"] = str(seed_ccache_dir)
         env["CCACHE_BASEDIR"] = str(ROOT)
+        # The seed is saved to actions/cache under a per-run key; ccache's
+        # 5 GiB default would let one kernel seed evict every sibling
+        # cache from the 10 GiB repository quota. Cap during the build:
+        # trimming afterwards would invalidate the seed manifest digest
+        # written over the ccache tree. An explicit caller budget wins.
+        env["CCACHE_MAXSIZE"] = env.get("CCACHE_MAXSIZE") or "1024M"
     Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
     Path(env["TMPDIR"]).mkdir(parents=True, exist_ok=True)
     return env
@@ -743,16 +778,18 @@ def build(
     jobs: int,
     config_overlay: Path | None = None,
     seed_dir: Path | None = None,
+    profile: dict | None = None,
 ) -> dict:
+    profile = profile or _arch_profile()
     contract = load_contract()
-    fragment = fragment_path(contract)
-    preflight = check_contract(config_overlay)
+    fragment = fragment_path(contract, profile)
+    preflight = check_contract(config_overlay, profile)
     overlay = ROOT / preflight["overlay_fragment"] if preflight["overlay_fragment"] else None
     if platform.system() != "Linux" or platform.machine() not in {"x86_64", "amd64"}:
-        raise BuildError("kernel candidate build currently requires an x86_64 Linux CI execution environment")
+        raise BuildError("kernel candidate build currently requires an x86_64 Linux CI execution environment (cross-compiles other arches)")
     for program in REQUIRED_PROGRAMS:
         resolve_program(program)
-    compiler, gcc_version = compiler_identity()
+    compiler, gcc_version = compiler_identity(profile)
 
     work_dir = work_dir.resolve()
     out_dir = out_dir.resolve()
@@ -775,17 +812,27 @@ def build(
     module_stage = work_dir / "module-stage"
     temp_root = work_dir / "tmp-env"
     env = build_environment(
-        compiler, temp_root, seed / "ccache" if seed is not None else None
+        compiler, temp_root, seed / "ccache" if seed is not None else None,
+        profile,
     )
+    # Command-line make vars: Makefile assignments (CC=, HOSTCC=)
+    # override the environment, so env alone would silently build
+    # with the default compiler instead of the pinned/cross one.
+    make_vars = [
+        f"ARCH={profile['kernelArch']}",
+        f"CROSS_COMPILE={profile['crossCompilePrefix']}",
+        f"CC={env['CC']}",
+        f"HOSTCC={env['HOSTCC']}",
+    ]
 
-    run(["make", "-C", str(source), f"O={build_dir}", "defconfig"], cwd=ROOT, env=env)
+    run(["make", "-C", str(source), f"O={build_dir}", *make_vars, "defconfig"], cwd=ROOT, env=env)
     requested = merge_fragment(build_dir / ".config", fragment)
     if overlay is not None:
         requested.update(merge_fragment(build_dir / ".config", overlay))
-    run(["make", "-C", str(source), f"O={build_dir}", "olddefconfig"], cwd=ROOT, env=env)
+    run(["make", "-C", str(source), f"O={build_dir}", *make_vars, "olddefconfig"], cwd=ROOT, env=env)
     verify_resolved_config(build_dir / ".config", requested)
     observed_kernelrelease = subprocess.run(
-        ["make", "-s", "-C", str(source), f"O={build_dir}", "kernelrelease"],
+        ["make", "-s", "-C", str(source), f"O={build_dir}", *make_vars, "kernelrelease"],
         cwd=ROOT,
         env=env,
         check=True,
@@ -799,7 +846,7 @@ def build(
         )
 
     run(
-        ["make", "-C", str(source), f"O={build_dir}", f"-j{max(1, jobs)}", "bzImage", "modules"],
+        ["make", "-C", str(source), f"O={build_dir}", *make_vars, f"-j{max(1, jobs)}", profile["kernelImage"], "modules"],
         cwd=ROOT,
         env=env,
     )
@@ -809,6 +856,7 @@ def build(
             "-C",
             str(source),
             f"O={build_dir}",
+            *make_vars,
             f"INSTALL_MOD_PATH={module_stage}",
             "modules_install",
         ],
@@ -816,9 +864,9 @@ def build(
         env=env,
     )
 
-    bzimage = build_dir / "arch" / "x86" / "boot" / "bzImage"
+    bzimage = build_dir / profile["kernelImagePath"]
     if not bzimage.is_file() or bzimage.stat().st_size < 512 * 1024:
-        raise BuildError("kernel bzImage is missing or implausibly small")
+        raise BuildError(f"kernel {profile['kernelImage']} is missing or implausibly small")
     vmlinuz = out_dir / f"vmlinuz-{contract['version']}"
     shutil.copy2(bzimage, vmlinuz)
     modules_tar = out_dir / f"kernel-modules-{contract['version']}.tar"
@@ -828,8 +876,8 @@ def build(
 
     # An opt-in Kconfig overlay has not passed the pinned-environment repeat proof.
     # Do not inherit production reproducibility evidence for different bytes.
-    environment_pinned = bool(contract["build"]["pinned_environment_resolved"]) and overlay is None
-    physical_authorized = bool(contract["build"]["physical_artifact_authorized"]) and overlay is None
+    environment_pinned = bool(contract["build"]["pinned_environment_resolved"]) and overlay is None and profile["arch"] == "x86_64"
+    physical_authorized = bool(contract["build"]["physical_artifact_authorized"]) and overlay is None and profile["arch"] == "x86_64"
     provenance = {
         "$schema": "prototype-ordax.kernel-provenance/1",
         "status": "candidate-config-overlay-unpromotable" if overlay is not None else (
@@ -839,6 +887,8 @@ def build(
         "promotable_to_physical": environment_pinned and physical_authorized,
         "physical_artifact_authorized": physical_authorized,
         "source_commit": repository_source_commit(),
+        "arch": profile["arch"],
+        "arch_status": profile["status"],
         "kernel_version": contract["version"],
         "upstream_archive_url": contract["archive_url"],
         "upstream_archive_sha256": sha256_file(archive),
@@ -897,6 +947,10 @@ def main() -> int:
         help="canonical pin or explicitly reviewed staged kernel source contract",
     )
     check_parser.add_argument("--config-overlay", type=Path, help="candidate-only Kconfig delta")
+    for sub_parser in (check_parser,):
+        sub_parser.add_argument("--arch", default=None, help="arquitetura (padrão $ORDAX_ARCH ou x86_64)")
+        sub_parser.add_argument("--allow-planned-arch", action="store_true",
+                                help="build de prova dispatch de arch planned (sem claim de suporte)")
     build_parser = sub.add_parser("build", help="build kernel candidate and provenance")
     build_parser.add_argument("--config-overlay", type=Path, help="candidate-only Kconfig delta")
     build_parser.add_argument("--work-dir", type=Path, default=ROOT / "out" / "kernel-work")
@@ -906,6 +960,9 @@ def main() -> int:
         "--seed-dir", type=Path,
         help="digest-verified download/ccache seed outside the deleted work/out trees",
     )
+    build_parser.add_argument("--arch", default=None, help="arquitetura (padrão $ORDAX_ARCH ou x86_64)")
+    build_parser.add_argument("--allow-planned-arch", action="store_true",
+                              help="build de prova dispatch de arch planned (sem claim de suporte)")
     build_parser.add_argument(
         "--source-contract", type=Path, default=SOURCE_CONTRACT,
         help="canonical pin or explicitly reviewed staged kernel source contract",
@@ -921,10 +978,11 @@ def main() -> int:
         if selected != canonical and candidates not in selected.parents:
             raise BuildError("kernel source contract must be canonical or a reviewed staging candidate")
         SOURCE_CONTRACT = selected
+        profile = _arch_profile(args.arch, args.allow_planned_arch)
         if args.command == "check":
-            print(json.dumps(check_contract(args.config_overlay), indent=2, sort_keys=True))
+            print(json.dumps(check_contract(args.config_overlay, profile), indent=2, sort_keys=True))
         else:
-            print(json.dumps(build(args.work_dir, args.out_dir, args.jobs, args.config_overlay, args.seed_dir), indent=2, sort_keys=True))
+            print(json.dumps(build(args.work_dir, args.out_dir, args.jobs, args.config_overlay, args.seed_dir, profile), indent=2, sort_keys=True))
         return 0
     except (BuildError, subprocess.CalledProcessError, OSError) as exc:
         print(f"kernel-build: ERROR: {exc}", file=sys.stderr)

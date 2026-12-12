@@ -29,6 +29,15 @@ PROFILES: dict[str, dict] = {
         "buildrootQemuTargetSymbol": "BR2_PACKAGE_QEMU_TARGET_X86_64",
         "kernelArch": "x86_64",
         "kernelImage": "bzImage",
+        "kernelImagePath": "arch/x86/boot/bzImage",
+        "crossCompilePrefix": "",
+        "kernelCompiler": "gcc-13",
+        "kernelCompilerTargetPrefix": "x86_64-",
+        "hostCompiler": "gcc-13",
+        "initramfsCompiler": "musl-gcc",
+        "uapiArch": "x86",
+        "mesonCpuFamily": "x86_64",
+        "mesonCpu": "x86_64",
         "kernelFragment": "bootstrap/kernel/config/ordax.fragment",
         "efiFallbackName": "BOOTX64.EFI",
         "systemdBootName": "systemd-bootx64.efi",
@@ -40,6 +49,8 @@ PROFILES: dict[str, dict] = {
         "qemuMachine": "pc",
         "qemuFirmware": "OVMF",
         "serialConsole": "ttyS0",
+        "defconfigDrop": (),
+        "defconfigAdd": (),
         "notes": "Único alvo com prova física (notebook do dono).",
     },
     "arm64": {
@@ -48,10 +59,47 @@ PROFILES: dict[str, dict] = {
         "buildrootQemuTargetSymbol": "BR2_PACKAGE_QEMU_TARGET_AARCH64",
         "kernelArch": "arm64",
         "kernelImage": "Image",
-        # No arm64 fragment exists yet: symbols must be verified in the
-        # pinned Kconfig before any fragment is written. Naming the
-        # absence beats guessing CONFIG_* symbols into an image.
-        "kernelFragment": None,
+        "kernelImagePath": "arch/arm64/boot/Image",
+        "crossCompilePrefix": "aarch64-linux-gnu-",
+        "kernelCompiler": "aarch64-linux-gnu-gcc",
+        "kernelCompilerTargetPrefix": "aarch64-",
+        "hostCompiler": "gcc-13",
+        # Static BusyBox/helpers cross with the GNU toolchain; the
+        # musl wrapper is native-only. ELF machine is verified.
+        "initramfsCompiler": "aarch64-linux-gnu-gcc",
+        "uapiArch": "arm64",
+        "mesonCpuFamily": "aarch64",
+        "mesonCpu": "aarch64",
+        # Verified resolved 2026-12-12 against pinned kernel 6.6.158
+        # (arm64_resolved.py gate: 0 dropped lines). Resolved config
+        # is not a boot proof; status stays planned.
+        "kernelFragment": "bootstrap/kernel/config/ordax-arm64.fragment",
+        # Mesa drivers that exist only on x86 (depends BR2_i386 ||
+        # BR2_x86_64 in pinned Buildroot 2026.08) or name x86 GPUs:
+        # rendering them into arm64 dropped them silently (measured
+        # 2026-12-12: i915/crocus/radeonsi ABSENT after defconfig).
+        "defconfigDrop": (
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_I915",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_CROCUS",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_RADEONSI",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS",
+            "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD",
+        ),
+        # arm64 GPU set replacing them (panfrost/freedreno/etnaviv/
+        # lima/v3d/vc4 + virgl for QEMU virt; matching Vulkan).
+        # Every symbol verified resolved in pinned Buildroot.
+        "defconfigAdd": (
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_PANFROST=y",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_FREEDRENO=y",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_ETNAVIV=y",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_LIMA=y",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_V3D=y",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VC4=y",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y",
+            "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_PANFROST=y",
+            "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_FREEDRENO=y",
+            "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_VIRTIO=y",
+        ),
         "efiFallbackName": "BOOTAA64.EFI",
         "systemdBootName": "systemd-bootaa64.efi",
         "peMachine": "pei-aarch64-little",
@@ -62,11 +110,11 @@ PROFILES: dict[str, dict] = {
         "qemuMachine": "virt",
         "qemuFirmware": "AAVMF",
         "serialConsole": "ttyAMA0",
-        "notes": ("Sem imagem, sem prova QEMU de boot, sem hardware. "
-                  "Constantes são o alvo do port; verificar cada símbolo "
-                  "na fonte pinada (Buildroot/kernel) antes de ligar "
-                  "qualquer defconfig — nenhum símbolo chutado entra "
-                  "na imagem."),
+        "notes": ("Defconfigs (minimal/owner/Surface) e fragmento de "
+                  "kernel resolvidos sem quedas nas fontes pinadas "
+                  "(2026-12-12). Sem imagem, sem prova QEMU de boot, "
+                  "sem hardware — planned continua, nada é anunciado "
+                  "como suporte."),
     },
 }
 
@@ -106,19 +154,55 @@ def require_implemented(name: str | None = None, *, what: str) -> dict:
     return profile
 
 
+ALLOW_PLANNED_ENV = "ORDAX_ALLOW_PLANNED_ARCH"
+
+
+def require_buildable(name: str | None = None, *, what: str,
+                      allow_planned: bool = False) -> dict:
+    """Profile for a *builder*.
+
+    Implemented arches build freely. A planned arch builds only when
+    the caller explicitly opts in (``allow_planned`` or
+    ``$ORDAX_ALLOW_PLANNED_ARCH=1``) — that opt-in exists so the
+    dispatch-only proof pipeline can produce the very image whose
+    boot proof promotes the arch. It never promotes status, and
+    image/proof *consumers* keep using :func:`require_implemented`.
+    """
+    profile = get_profile(name)
+    if profile["status"] == "implemented":
+        return profile
+    if allow_planned or os.environ.get(ALLOW_PLANNED_ENV) == "1":
+        return profile
+    raise ArchError(
+        f"{what}: architecture {profile['arch']} is "
+        f"{profile['status']}; building it requires explicit "
+        f"--allow-planned-arch (dispatch proof only, no support claim)")
+
+
 def render_buildroot_defconfig(text: str, name: str | None = None) -> str:
     """Render a defconfig variant for ``name`` from an x86_64 instance.
 
-    Only arch-identity symbols move (BR2_<arch>, QEMU target); every
-    other line is byte-identical, so the x86_64 render is a no-op and
-    the arm64 render is reviewable as a two-line diff. Symbol presence
-    in the pinned Buildroot is a CI gate, not assumed here.
+    Arch-identity symbols move (BR2_<arch>, QEMU target) and the
+    profile's named drop/add set applies (x86-only Mesa drivers out,
+    arm64 GPU set in — only when the source actually selects Mesa,
+    so the minimal defconfig gains no GPU lines). The x86_64 render
+    is a byte-identical no-op. That every rendered line survives
+    resolution is proven by arm64_resolved.py against the pinned
+    Buildroot, not assumed here.
     """
     profile = get_profile(name)
+    drop = set(profile.get("defconfigDrop", ()))
     out = []
     seen_arch = False
+    seen_mesa = False
     for line in text.splitlines():
         stripped = line.strip()
+        symbol = stripped.split("=", 1)[0]
+        if symbol in drop:
+            seen_mesa = True
+            continue
+        if symbol.startswith("BR2_PACKAGE_MESA3D"):
+            seen_mesa = True
         replaced = None
         for other in PROFILES.values():
             if stripped == f"{other['buildrootSymbol']}=y":
@@ -129,6 +213,11 @@ def render_buildroot_defconfig(text: str, name: str | None = None) -> str:
         out.append(replaced if replaced is not None else line)
     if not seen_arch:
         raise ArchError("defconfig has no BR2_<arch>=y identity line")
+    if seen_mesa:
+        present = {line.strip().split("=", 1)[0] for line in out}
+        for addition in profile.get("defconfigAdd", ()):
+            if addition.split("=", 1)[0] not in present:
+                out.append(addition)
     return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
@@ -150,7 +239,9 @@ ARCH_OWNED_DATA = {
     "bootstrap/surface-runtime/source.json":
         "runtime contract, architecture: x86_64 instance",
     "bootstrap/kernel/config/ordax.fragment":
-        "x86_64 kernel fragment; arm64 fragment does not exist yet",
+        "x86_64 kernel fragment instance",
+    "bootstrap/kernel/config/ordax-arm64.fragment":
+        "arm64 kernel fragment instance",
     "bootstrap/surface-runtime/configs/ordax_surface_defconfig":
         "x86_64 defconfig instance, arm64 rendered from it",
     "bootstrap/independent-base/configs/ordax_minimal_defconfig":
