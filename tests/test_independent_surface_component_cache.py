@@ -86,7 +86,6 @@ class IndependentSurfaceComponentCacheTests(unittest.TestCase):
         invalid = (
             "Linux/X64//",
             "Linux/X64/ubuntu24/",
-            "Linux/X64/ubuntu24",
             "Linux//ubuntu24/20261023.334.3",
             "Linux/X64//20261023.334.3",
         )
@@ -98,6 +97,12 @@ class IndependentSurfaceComponentCacheTests(unittest.TestCase):
         self.assertEqual(
             self.mod.validated_environment("Linux/X64/ubuntu24/20261023.334.3"),
             "Linux/X64/ubuntu24/20261023.334.3",
+        )
+        # The workflow deliberately mints OS/arch/ImageOS without
+        # ImageVersion; that 3-part identity is complete (run 48979489717).
+        self.assertEqual(
+            self.mod.validated_environment("Linux/X64/ubuntu24"),
+            "Linux/X64/ubuntu24",
         )
 
     def test_ci_rejects_non_runner_cache_environment_even_when_nonempty(self):

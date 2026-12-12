@@ -54,16 +54,21 @@ def validated_environment(value: str, label: str = "cache environment") -> str:
     value = value.strip()
     if not value or "\n" in value or "\r" in value or len(value) > 256:
         raise CacheError(f"invalid {label}")
-    # Runner OS/arch alone are insufficient: the GitHub-hosted image version
-    # is part of the exact cache identity. A workflow-level env.ImageOS lookup
+    # Runner OS/arch alone are insufficient: the GitHub-hosted image OS is
+    # part of the exact cache identity. A workflow-level env.ImageOS lookup
     # used to interpolate to empty strings, silently minting Linux/X64//.
     # Reject that identity on both build and restore instead of trusting a
     # cached EROFS whose effective build environment was not recorded.
+    # ImageVersion is deliberately not part of the fingerprint (it changes
+    # without any build input changing), so the workflow mints the 3-part
+    # OS/arch/ImageOS identity; a pinned 4-part producer identity with a
+    # version suffix stays valid. Run 48979489717 failed here because the
+    # validator still required 4 parts after the workflow dropped it.
     parts = value.split("/")
     runner_os = {"Linux", "Windows", "macOS"}
     is_ci = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
     if (is_ci or parts[0] in runner_os) and (
-        len(parts) != 4
+        len(parts) not in (3, 4)
         or not all(parts)
         or parts[0] not in runner_os
     ):
