@@ -695,6 +695,11 @@ class SurfaceUiContractTests(unittest.TestCase):
                 # (owner-devtools-apps-vault.mjs), not in this file.
                 placeholder = '"browserVault.origin": "Site (https://exemplo.com)"'
                 text = text.replace(placeholder, "")
+            if path == SURFACE / "network-quick-panel.mjs":
+                # Displayed LAN access address for the stick MCP (mDNS
+                # ordax.local), shown as text for the owner to type on
+                # another device; never fetched or loaded as an asset.
+                text = text.replace('"https://ordax.local:17641"', '""')
             self.assertNotIn("http://", text, path)
             self.assertNotIn("https://", text, path)
             self.assertNotIn("cdn.", text.lower(), path)

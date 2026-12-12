@@ -99,4 +99,3 @@ export function useWebI18n() {
   const t = (id: string, values?: Record<string, string | number>) => translateSurfaceMessage(locale, id, values);
   return { locale, t };
 }
-

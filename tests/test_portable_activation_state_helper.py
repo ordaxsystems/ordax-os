@@ -89,6 +89,7 @@ class PortableActivationStateHelperTests(unittest.TestCase):
         source = SUPERVISOR.read_text(encoding="utf-8")
         functions = []
         for name in (
+            "bb",
             "check_stable_portable_update",
             "is_sha",
             "portable_prepare_candidate",

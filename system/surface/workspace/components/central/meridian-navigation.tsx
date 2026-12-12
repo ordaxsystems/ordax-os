@@ -84,7 +84,7 @@ export function WorkspaceNavigation({state,dispatch,view,onToggleView,onCentral,
     const items=list?Array.from(list.querySelectorAll<HTMLElement>('.desktop-menu-item')):[];
     const input=event.currentTarget.closest('.desktop-start-menu')?.querySelector<HTMLInputElement>('.desktop-menu-search input');
     if (event.target===input && shouldSubmitTextInputOnEnter(event)) {
-      const candidates=[...(homeMatch?[{name:'Central',label:'Central',caption:t('shell.destination.home')}]:[]),...menuItems.map(item=>({...item,label:destinationLabel(item)}))];
+      const candidates=[...(homeMatch?[{name:'Central',label:'Central',caption:t('shell.destination.home')}]:[]),...menuItems.map(item=>({...item,label:displayCentralName(t,item.name)}))];
       if (!candidates.length) return;
       event.preventDefault();
       const best=bestSearchMatchIndex(candidates.map(item=>({label:displayCentralName(t,item.name),haystack:item.name+' '+((item as {target?:string}).target??'')+' '+((item as {caption?:string}).caption??'')+' '+menuDisplay(item)})),search,locale);

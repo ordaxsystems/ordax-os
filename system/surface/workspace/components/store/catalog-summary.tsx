@@ -3,7 +3,6 @@ import { useWebI18n, useWebPreferences } from '../central/preferences-context';
 import { REGIONAL_LOCALE_PREFERENCE_ID } from '../../../../services/preferences/regional.mjs';
 import { useWebAccount } from '../central/account-context';
 import { storeAppStatusLabel } from './app-status-labels';
-import { translateSurfaceMessage } from '../../../../services/i18n/surface.mjs';
 import { projectStoreCatalogPreview, storeEntryVisualState } from '../../../ui/store-entry-presentation.mjs';
 
 // Read-only rows from the exact StoreCatalogProvider snapshot. This does not
@@ -12,7 +11,6 @@ export function StoreCatalogSummary({ limit = 6 }: { limit?: number }) {
   const snapshot = useStoreCatalog();
   const { snapshot: preferences } = useWebPreferences();
   const locale = String(preferences[REGIONAL_LOCALE_PREFERENCE_ID] ?? 'pt-BR');
-  const t = (messageId: string, values?: Record<string, string>) => translateSurfaceMessage(locale, messageId, values);
   const { identity, offline } = useWebAccount();
   const { t } = useWebI18n();
   // The catalog is an OS-owned read-only port, not an authentication grant.
