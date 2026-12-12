@@ -10,6 +10,10 @@ function fallbackTranslate(id, params = {}) {
   const text = OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES[id] ?? id;
   return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
 }
+function defaultStorage() {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
 export const ACCESSIBILITY_STORAGE_KEY = "ordax.accessibility/1";
 export const ZOOM_MIN = 0.8;
 export const ZOOM_MAX = 2;
@@ -31,7 +35,7 @@ export function normalizeAccessibilitySettings(value) {
 // Persistence mechanics live here, not in composition: callers load/save
 // settings without knowing the storage handle or key. The storage
 // parameter stays injectable for tests and non-DOM hosts.
-export function loadAccessibilitySettings(storage = globalThis.localStorage) {
+export function loadAccessibilitySettings(storage = defaultStorage()) {
   try {
     return normalizeAccessibilitySettings(JSON.parse(storage?.getItem(ACCESSIBILITY_STORAGE_KEY) ?? "null"));
   } catch {
@@ -39,7 +43,7 @@ export function loadAccessibilitySettings(storage = globalThis.localStorage) {
   }
 }
 
-export function saveAccessibilitySettings(settings, storage = globalThis.localStorage) {
+export function saveAccessibilitySettings(settings, storage = defaultStorage()) {
   const value = normalizeAccessibilitySettings(settings);
   try { storage?.setItem(ACCESSIBILITY_STORAGE_KEY, JSON.stringify(value)); } catch { /* fail-soft */ }
   return value;
@@ -84,7 +88,7 @@ export function createAnnouncer(documentObject, parent) {
 
 export function mountAccessibilityControls(container, {
   documentObject = container?.ownerDocument,
-  storage = globalThis.localStorage,
+  storage = defaultStorage(),
   root = documentObject?.documentElement ?? null,
   announcer = null,
   translate = fallbackTranslate,

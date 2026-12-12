@@ -12,6 +12,10 @@ function fallbackTranslate(id, params = {}) {
   return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
 }
 
+function defaultStorage() {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
 export const OWNER_MEDIA_SCHEMA = "ordax.owner-media-controls/1";
 const PREF_KEY = "ordax.owner-appearance.v1";
 export const DEFAULT_SHORTCUTS = Object.freeze({
@@ -58,7 +62,7 @@ function stopStream(stream) {
 export function mountOwnerMediaControls(slot, {
   documentObject = slot?.ownerDocument,
   navigatorObject = globalThis.navigator,
-  storage = globalThis.localStorage,
+  storage = defaultStorage(),
   rootElement = documentObject?.documentElement,
   onCapture = null,
   translate = fallbackTranslate,

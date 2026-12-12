@@ -4,6 +4,10 @@
 // This owner keeps a small most-recently-used list, persisted locally
 // (no account, no gate, like accessibility settings), and orders the
 // launcher recent-first with the catalog order as the stable tiebreak.
+function defaultStorage() {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
 export const RECENT_APPS_STORAGE_KEY = "ordax.recent-apps/1";
 export const RECENT_APPS_LIMIT = 8;
 
@@ -23,7 +27,7 @@ export function normalizeRecentAppIds(value) {
   return Object.freeze(ids);
 }
 
-export function loadRecentAppIds(storage = globalThis.localStorage) {
+export function loadRecentAppIds(storage = defaultStorage()) {
   try {
     return normalizeRecentAppIds(JSON.parse(storage?.getItem(RECENT_APPS_STORAGE_KEY) ?? "null"));
   } catch {
@@ -31,7 +35,7 @@ export function loadRecentAppIds(storage = globalThis.localStorage) {
   }
 }
 
-export function recordRecentAppId(appId, storage = globalThis.localStorage) {
+export function recordRecentAppId(appId, storage = defaultStorage()) {
   if (typeof appId !== "string" || !APP_ID_PATTERN.test(appId)) {
     return loadRecentAppIds(storage);
   }
