@@ -18,7 +18,7 @@ DOC = (ROOT / "docs/GAMES.md").read_text()
 
 class Games(unittest.TestCase):
     def test_kernel_gamepad(self):
-        for s in ("CONFIG_LEDS_CLASS=m CONFIG_LEDS_CLASS_MULTICOLOR=m "
+        for s in ("CONFIG_LEDS_CLASS=y CONFIG_LEDS_CLASS_MULTICOLOR=m "
                   "CONFIG_INPUT_JOYDEV=m CONFIG_JOYSTICK_XPAD=m "
                   "CONFIG_JOYSTICK_XPAD_FF=y CONFIG_HID_PLAYSTATION=m "
                   "CONFIG_HID_NINTENDO=m CONFIG_HID_STEAM=m CONFIG_HID_SONY=m "

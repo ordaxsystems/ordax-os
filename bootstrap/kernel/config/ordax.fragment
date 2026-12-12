@@ -405,7 +405,8 @@ CONFIG_VHOST_NET=y
 # already CONFIG_FUSE_FS=y above (devtools rootless overlay).
 # Symbols verified in pinned Linux 6.6.158 Kconfig; LED class deps are
 # required by HID_PLAYSTATION/HID_NINTENDO or they silently drop.
-CONFIG_LEDS_CLASS=m
+# LEDS_CLASS resolves =y (selected built-in; run 48964973474 rejected =m).
+CONFIG_LEDS_CLASS=y
 CONFIG_LEDS_CLASS_MULTICOLOR=m
 CONFIG_INPUT_JOYDEV=m
 CONFIG_JOYSTICK_XPAD=m
