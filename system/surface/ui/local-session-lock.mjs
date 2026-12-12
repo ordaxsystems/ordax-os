@@ -15,11 +15,11 @@ export function mountLocalSessionLock(
   if (!(root instanceof Element)) {
     throw new TypeError("Local session lock requires the Surface root Element");
   }
-  attachOnScreenKeyboard(documentObject);
   const port = assertLocalSessionPort(localSession);
   const lifecycle = assertSurfaceRenderLifecycle(surfaceLifecycle);
   const localization = lifecycle.localization;
   const t = localization.translate;
+  attachOnScreenKeyboard(documentObject, { translate: t });
   let snapshot = validateLocalSessionSnapshot(port.getSnapshot());
   let overlay = null;
   let pending = false;

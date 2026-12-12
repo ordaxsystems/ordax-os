@@ -36,7 +36,7 @@ system/bin/ordax-runtime-component-channel
 
 The runtime-component signature verifier and activation-state owner supports the `component-slot` path; it has no component publishing authority and receives no private signing key. The Native installation target helper was retired under ADR-032.
 
-CI cross-compiles both as static `linux/amd64` binaries, records SHA-256/size/mode/source package/source commit in `system/.ordax/native-release-tools.json`, proves repeat-byte identity across two independent assemblies, and then the ordinary deterministic bundler includes those bytes in the same signed `system.tar`.
+CI cross-compiles both as static `linux/amd64` binaries, records SHA-256/size/mode/source package/source commit in `system/.ordax/native-release-tools.json` (generated inside the signed bundle, not a source-tree file), proves repeat-byte identity across two independent assemblies, and then the ordinary deterministic bundler includes those bytes in the same signed `system.tar`.
 
 There is no separate helper download channel and no compilation on the user's device. Because both helpers are inside `system.tar`, their executable bytes are covered by the same whole-system release manifest hash and Ed25519 envelope. Runtime-component package authenticity remains a separate component-trust domain; the whole-OS signature does not authorize a component package. No Native disk installer or physical APPLY path exists. Component publication remains separately unauthorized.
 

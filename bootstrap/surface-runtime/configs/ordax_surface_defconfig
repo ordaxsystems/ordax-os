@@ -33,7 +33,9 @@ BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_CROCUS=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_RADEONSI=y
-BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_R600=y
+# No R600: with LLVM it needs uClibc/glibc (elfutils) in pinned
+# Buildroot, so on musl the symbol was silently dropped from the
+# resolved .config (measured 2026-12-12). Old Radeon uses radeonsi.
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU=y
 BR2_PACKAGE_MESA3D_OPENGL_EGL=y
 BR2_PACKAGE_MESA3D_OPENGL_ES=y
@@ -88,18 +90,24 @@ BR2_PACKAGE_ORDAX_WLRCTL=y
 BR2_PACKAGE_ORDAX_WTYPE=y
 BR2_PACKAGE_ORDAX_WL_CLIPBOARD=y
 BR2_PACKAGE_ORDAX_WF_RECORDER=y
-# Games: Vulkan (Mesa ANV/RADV + lavapipe fallback) + loader/tools,
-# SDL2 Wayland + libevdev for native games/gamepads, GStreamer
-# wayland/VA/VPX/Matroska for gameplay capture encode. Symbols verified
-# in pinned Buildroot 2026.08 Config.in. No steam/gamescope/mangohud
-# package exists there (wf-recorder is the vendored external above);
-# see docs/GAMES.md.
-BR2_PACKAGE_MESA3D_VULKAN_DRIVER_INTEL=y
+# Games: Vulkan RADV (AMD) + lavapipe (software; the only Vulkan on
+# Intel here) + loader, SDL2 Wayland + libevdev for native
+# games/gamepads, GStreamer wayland/VA/VPX/Matroska for gameplay
+# capture encode. ANV (Intel Vulkan) depends on a glibc toolchain in
+# pinned Buildroot 2026.08, so on musl its symbol was silently
+# dropped from the resolved .config (measured 2026-12-12) -- it is
+# not selected and not claimed. vulkan-tools (vulkaninfo/cube demos)
+# is diagnostic-only weight and stays out; the loader remains.
+# SDL2_WAYLAND depends on SDL2_OPENGLES; without it the Wayland
+# driver was silently dropped too. build.py GRAPHICAL_KCONFIG_REQUIRED
+# now gates every symbol below so a silent drop fails the build.
+# No steam/gamescope/mangohud package exists in the pinned source
+# (wf-recorder is the vendored external above); see docs/GAMES.md.
 BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y
 BR2_PACKAGE_MESA3D_VULKAN_DRIVER_SWRAST=y
 BR2_PACKAGE_VULKAN_LOADER=y
-BR2_PACKAGE_VULKAN_TOOLS=y
 BR2_PACKAGE_SDL2=y
+BR2_PACKAGE_SDL2_OPENGLES=y
 BR2_PACKAGE_SDL2_WAYLAND=y
 BR2_PACKAGE_LIBEVDEV=y
 BR2_PACKAGE_GST1_PLUGINS_BAD=y
@@ -121,8 +129,7 @@ BR2_PACKAGE_SHARED_MIME_INFO=y
 # build.py GRAPHICAL_KCONFIG_REQUIRED re-checks the resolved .config, so a
 # symbol silently dropped by unmet depends fails the build instead of
 # shipping a missing tool. Versions: openssh 10.5p1, rsync 3.5.0,
-# podman v5.7.0, docker-engine/docker-cli 28.5.2, nerdctl 1.7.3,
-# containerd 2.0.11, runc 1.3.6, crun 1.24, qemu 11.0.0, nano 9.0,
+# podman v5.7.0, crun 1.24, qemu 11.0.0, nano 9.0,
 # vim 9.2.0943, tmux 3.6b, libcurl 8.22.0, wget 1.25.0, make 4.4.1.
 # Not selected, verified absent or conflicting in the pinned source (see
 # docs/OWNER-DIRECT-SYSTEM.md "Devtools"): dropbear (installs usr/bin/ssh
@@ -137,13 +144,20 @@ BR2_PACKAGE_OPENSSH_CLIENT=y
 BR2_PACKAGE_OPENSSH_SERVER=y
 BR2_PACKAGE_OPENSSH_KEY_UTILS=y
 BR2_PACKAGE_RSYNC=y
+# One container stack, not three: podman (daemonless, the backend's
+# primary runtime) + crun. docker-engine/docker-cli, nerdctl,
+# containerd and runc were a second/third Go stack doing the same
+# job; measured on the pinned Buildroot defconfig resolution
+# (2026-12-12) dropping them removes 14 package symbols from the
+# closure (incl. util-linux mount/pivot-root helpers only containerd
+# pulled) and an estimated 205-265 MB raw / 75-105 MB EROFS LZ4
+# (proxy estimate, build not yet run). usr/bin/docker remains as a
+# compat symlink to podman (build.py SURFACE_COMPAT_LINKS), so
+# docker CLI habits keep working without dockerd. An owner who
+# wants real dockerd/containerd installs it as a local app in
+# state/; the backend still detects docker/nerdctl on PATH.
 BR2_PACKAGE_PODMAN=y
 BR2_PACKAGE_PODMAN_NET_PASST=y
-BR2_PACKAGE_DOCKER_ENGINE=y
-BR2_PACKAGE_DOCKER_CLI=y
-BR2_PACKAGE_NERDCTL=y
-BR2_PACKAGE_CONTAINERD=y
-BR2_PACKAGE_RUNC=y
 BR2_PACKAGE_CRUN=y
 BR2_PACKAGE_QEMU=y
 BR2_PACKAGE_QEMU_SYSTEM=y
@@ -162,13 +176,12 @@ BR2_PACKAGE_TMUX=y
 BR2_PACKAGE_LIBCURL_CURL=y
 BR2_PACKAGE_WGET=y
 BR2_PACKAGE_MAKE=y
-# Container/VM networking support: ip, nftables (netavark backend when
-# present) and iptables nft-compat (docker-engine selects iptables;
-# compat keeps one netfilter backend), rootless overlay via FUSE.
+# Container/VM networking support: ip and nftables (netavark's
+# backend; without iptables it selects nftables JSON support),
+# rootless overlay via FUSE. iptables/iptables-nft-compat left with
+# docker-engine, their only consumer.
 BR2_PACKAGE_IPROUTE2=y
 BR2_PACKAGE_NFTABLES=y
-BR2_PACKAGE_IPTABLES=y
-BR2_PACKAGE_IPTABLES_NFTABLES=y
 BR2_PACKAGE_FUSE_OVERLAYFS=y
 BR2_TARGET_ROOTFS_TAR=y
 # This artifact is a runtime payload mounted by the canonical portable boot flow.

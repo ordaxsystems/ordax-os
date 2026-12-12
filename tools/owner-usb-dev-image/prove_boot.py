@@ -42,6 +42,24 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 
+def _arch_profile():
+    """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "ordax_arch_profiles", ROOT / "bootstrap/arch/arch_profiles.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    # Planned arch refuses named here instead of building/proving
+    # x86_64 constants under an arm64 label.
+    try:
+        return module.require_implemented(what=Path(__file__).name)
+    except module.ArchError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+ARCH = _arch_profile()
+
 # Stable remote-check categories emitted by system/supervisor
 # classify_fetch_error. Anything else in a receipt is untrusted text
 # and collapses to "unknown" instead of being echoed into the proof.
@@ -541,8 +559,8 @@ def prove(image: Path, receipt: Path, source_commit: str, output: Path,
         vars_copy = work / "OVMF_VARS.fd"
         shutil.copyfile(vars_template, vars_copy)
         command = [
-            "qemu-system-x86_64",
-            "-machine", "pc",
+            ARCH["qemuBinary"],
+            "-machine", ARCH["qemuMachine"],
             "-accel", "tcg,thread=multi",
             "-m", "1536",
             "-smp", "2",

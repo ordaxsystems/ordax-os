@@ -53,7 +53,9 @@ mount -t tmpfs -o mode=0755 tmpfs "$DEV_ROOT/run" ||
     fail "cannot mount ephemeral Owner runtime state"
 # The tmpfs hides the archive's run/resolv.conf backing file, leaving
 # etc/resolv.conf -> ../run/resolv.conf dangling until DHCP writes it.
-: > "$DEV_ROOT/run/resolv.conf" || fail "cannot create resolver backing file"
+# printf, never `: > file`: a redirection error on the special builtin
+# `:` exits the shell before fail can run.
+printf '' >"$DEV_ROOT/run/resolv.conf" || fail "cannot create resolver backing file"
 chmod 0644 "$DEV_ROOT/run/resolv.conf" ||
     fail "cannot set resolver backing file mode"
 mkdir -p "$RUNTIME_RUN/lower" "$RUNTIME_RUN/upper" "$RUNTIME_RUN/work" "$RUNTIME_RUN/rootfs"

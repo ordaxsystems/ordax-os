@@ -5,9 +5,18 @@
 // (ex.: e-mail sem SMTP fica na caixa de saída local, nunca "enviado").
 // Montar não rouba foco; botões usam aria-disabled durante operação.
 
+import { OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-devtools-apps-vault.mjs";
+
+function fallbackTranslate(id, params = {}) {
+  const text = OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES[id] ?? id;
+  return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
+
+// Tab ids in display order; labels are ownerApps.tab.<id> in the catalog.
 export const OWNER_APPS_TABS = Object.freeze([
-  ["mail", "E-mail"], ["chat", "Chat"], ["media", "Mídia"],
-  ["photos", "Fotos"], ["docs", "Documentos"],
+  ["mail", "ownerApps.tab.mail"], ["chat", "ownerApps.tab.chat"],
+  ["media", "ownerApps.tab.media"], ["photos", "ownerApps.tab.photos"],
+  ["docs", "ownerApps.tab.docs"],
 ]);
 
 function make(doc, tag, cls, text) {
@@ -40,6 +49,11 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   if (!doc || typeof doc.createElement !== "function") throw new TypeError("Owner apps require a document");
   const port = options.port ?? null;
   if (port !== null && typeof port.call !== "function") throw new TypeError("Owner apps port must implement call(action, fields)");
+  const translate = (id, params) => {
+    const translated = typeof options.translate === "function"
+      ? options.translate(id, params) : null;
+    return translated && translated !== id ? translated : fallbackTranslate(id, params);
+  };
   const fileUrl = typeof options.fileUrl === "function"
     ? options.fileUrl
     : (path) => `/__ordax/native/owner-apps-file?path=${encodeURIComponent(path)}`;
@@ -51,7 +65,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     element.addEventListener(type, handler, { signal: listenerController.signal });
   const section = make(doc, "section", "ordax-apps");
   section.dataset.ownerApps = "";
-  section.append(make(doc, "h4", "ordax-apps-title", "Apps do dono"));
+  section.append(make(doc, "h4", "ordax-apps-title", translate("ownerApps.title")));
   const status = make(doc, "p", "ordax-apps-status");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
@@ -62,8 +76,8 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   tabRow.setAttribute("role", "tablist");
   const panels = {};
   const tabButtons = {};
-  for (const [id, label] of OWNER_APPS_TABS) {
-    const b = button(doc, label, "appsTab", id);
+  for (const [id, labelId] of OWNER_APPS_TABS) {
+    const b = button(doc, translate(labelId), "appsTab", id);
     b.setAttribute("role", "tab");
     tabButtons[id] = b;
     tabRow.append(b);
@@ -78,14 +92,15 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   let busy = false;
   function setStatus(text) { status.textContent = text; }
   async function call(action, fields = {}) {
-    if (!port) { setStatus("Apps indisponíveis neste host."); return null; }
+    if (!port) { setStatus(translate("ownerApps.unavailable")); return null; }
     if (busy) return null;
     busy = true;
     try {
       const result = await port.call(action, fields);
       return result;
     } catch (error) {
-      setStatus(`Erro: ${error?.message ?? "falha"}`);
+      setStatus(translate("ownerApps.error",
+        { message: error?.message ?? translate("ownerApps.errorFallback") }));
       return null;
     } finally { busy = false; }
   }
@@ -96,19 +111,19 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
       render(li, item);
       list.append(li);
     }
-    if (!items.length) list.append(make(doc, "li", "ordax-apps-empty", "Nada aqui ainda."));
+    if (!items.length) list.append(make(doc, "li", "ordax-apps-empty", translate("ownerApps.empty")));
     panel.append(list);
     return list;
   }
 
   // ---- E-mail ----
   const mail = panels.mail;
-  const mailTo = field(doc, "Para", "mailTo");
-  const mailSubject = field(doc, "Assunto", "mailSubject");
-  const mailBody = field(doc, "Mensagem", "mailBody", true);
-  const mailSend = button(doc, "Enviar", "mailSend");
-  const mailDraft = button(doc, "Salvar rascunho", "mailDraft");
-  const mailRefresh = button(doc, "Atualizar caixa de entrada", "mailRefresh");
+  const mailTo = field(doc, translate("ownerApps.mail.to"), "mailTo");
+  const mailSubject = field(doc, translate("ownerApps.mail.subject"), "mailSubject");
+  const mailBody = field(doc, translate("ownerApps.mail.body"), "mailBody", true);
+  const mailSend = button(doc, translate("ownerApps.mail.send"), "mailSend");
+  const mailDraft = button(doc, translate("ownerApps.mail.draft"), "mailDraft");
+  const mailRefresh = button(doc, translate("ownerApps.mail.refresh"), "mailRefresh");
   const mailListBox = make(doc, "div", "ordax-apps-listbox");
   mail.append(mailTo.wrap, mailSubject.wrap, mailBody.wrap, mailSend, mailDraft, mailRefresh, mailListBox);
   async function refreshMail() {
@@ -116,27 +131,27 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     if (!result) return;
     mailListBox.children.length = 0;
     listInto(mailListBox, result.messages ?? [], (li, m) => {
-      li.append(make(doc, "strong", "", m.subject || "(sem assunto)"),
+      li.append(make(doc, "strong", "", m.subject || translate("ownerApps.mail.noSubject")),
         make(doc, "span", "", ` — ${m.from || m.to || ""} ${m.preview ?? ""}`));
     });
-    setStatus(`${(result.messages ?? []).length} e-mail(s) na caixa de entrada.`);
+    setStatus(translate("ownerApps.mail.count", { count: (result.messages ?? []).length }));
   }
   listen(mailRefresh, "click", refreshMail);
   listen(mailDraft, "click", async () => {
     const r = await call("mail.draft", { to: mailTo.input.value, subject: mailSubject.input.value, body: mailBody.input.value });
-    if (r) setStatus("Rascunho salvo neste aparelho.");
+    if (r) setStatus(translate("ownerApps.mail.draftSaved"));
   });
   listen(mailSend, "click", async () => {
     const r = await call("mail.send", { to: mailTo.input.value, subject: mailSubject.input.value, body: mailBody.input.value });
-    if (r) setStatus(r.delivered ? "E-mail enviado." : "Sem SMTP configurado: ficou na caixa de saída local, não foi entregue.");
+    if (r) setStatus(translate(r.delivered ? "ownerApps.mail.sent" : "ownerApps.mail.noSmtp"));
   });
 
   // ---- Chat ----
   const chat = panels.chat;
-  const chatTitle = field(doc, "Nova conversa", "chatTitle");
-  const chatCreate = button(doc, "Criar conversa", "chatCreate");
-  const chatText = field(doc, "Mensagem", "chatText", true);
-  const chatSend = button(doc, "Enviar mensagem", "chatSend");
+  const chatTitle = field(doc, translate("ownerApps.chat.newTitle"), "chatTitle");
+  const chatCreate = button(doc, translate("ownerApps.chat.create"), "chatCreate");
+  const chatText = field(doc, translate("ownerApps.chat.message"), "chatText", true);
+  const chatSend = button(doc, translate("ownerApps.chat.send"), "chatSend");
   const chatListBox = make(doc, "div", "ordax-apps-listbox");
   chat.append(chatTitle.wrap, chatCreate, chatText.wrap, chatSend, chatListBox);
   let currentConversation = null;
@@ -145,28 +160,29 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     if (!result) return;
     chatListBox.children.length = 0;
     listInto(chatListBox, result.conversations ?? [], (li, c) => {
-      const open = button(doc, `${c.title} (${c.messageCount})`, "chatOpen", c.id);
+      const open = button(doc, translate("ownerApps.chat.openLabel",
+        { title: c.title, count: c.messageCount }), "chatOpen", c.id);
       listen(open, "click", async () => {
         currentConversation = c.id;
         const full = await call("chat.get", { id: c.id });
-        if (full) setStatus((full.conversation.messages ?? []).map((m) => `${m.author}: ${m.text}`).join("\n") || "Conversa vazia.");
+        if (full) setStatus((full.conversation.messages ?? []).map((m) => `${m.author}: ${m.text}`).join("\n") || translate("ownerApps.chat.emptyConversation"));
       });
       li.append(open, make(doc, "span", "", ` ${c.lastMessage ?? ""}`));
     });
   }
   listen(chatCreate, "click", async () => {
     const r = await call("chat.create", { title: chatTitle.input.value });
-    if (r) { currentConversation = r.conversation.id; setStatus("Conversa criada neste aparelho."); refreshChat(); }
+    if (r) { currentConversation = r.conversation.id; setStatus(translate("ownerApps.chat.created")); refreshChat(); }
   });
   listen(chatSend, "click", async () => {
-    if (!currentConversation) { setStatus("Crie ou abra uma conversa primeiro."); return; }
+    if (!currentConversation) { setStatus(translate("ownerApps.chat.needConversation")); return; }
     const r = await call("chat.send", { id: currentConversation, text: chatText.input.value });
-    if (r) { chatText.input.value = ""; setStatus("Mensagem guardada neste aparelho (sem protocolo de rede)."); }
+    if (r) { chatText.input.value = ""; setStatus(translate("ownerApps.chat.saved")); }
   });
 
   // ---- Mídia ----
   const media = panels.media;
-  const mediaRefresh = button(doc, "Atualizar biblioteca", "mediaRefresh");
+  const mediaRefresh = button(doc, translate("ownerApps.media.refresh"), "mediaRefresh");
   const mediaPlayerBox = make(doc, "div", "ordax-apps-player");
   const mediaListBox = make(doc, "div", "ordax-apps-listbox");
   media.append(mediaRefresh, mediaPlayerBox, mediaListBox);
@@ -175,7 +191,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     if (!result) return;
     mediaListBox.children.length = 0;
     listInto(mediaListBox, result.items ?? [], (li, item) => {
-      const play = button(doc, `▶ ${item.name}`, "mediaPlay", item.id);
+      const play = button(doc, translate("ownerApps.media.play", { name: item.name }), "mediaPlay", item.id);
       listen(play, "click", () => {
         mediaPlayerBox.children.length = 0;
         const player = make(doc, item.kind === "video" ? "video" : "audio", "ordax-apps-media-element");
@@ -184,23 +200,23 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
         player.dataset.mediaPlayer = item.kind;
         mediaPlayerBox.append(player);
         if (typeof player.play === "function") player.play();
-        setStatus(`Tocando ${item.name}`);
+        setStatus(translate("ownerApps.media.playing", { name: item.name }));
       });
       li.append(play);
     });
-    setStatus(`${(result.items ?? []).length} arquivo(s) de mídia.`);
+    setStatus(translate("ownerApps.media.count", { count: (result.items ?? []).length }));
   }
   listen(mediaRefresh, "click", refreshMedia);
 
   // ---- Fotos + editor (canvas) ----
   const photos = panels.photos;
-  const photosRefresh = button(doc, "Atualizar galeria", "photosRefresh");
+  const photosRefresh = button(doc, translate("ownerApps.photos.refresh"), "photosRefresh");
   const photosBox = make(doc, "div", "ordax-apps-gallery");
   const editorBox = make(doc, "div", "ordax-apps-editor");
-  const rotate = button(doc, "Girar 90°", "photoRotate");
-  const flip = button(doc, "Espelhar", "photoFlip");
-  const gray = button(doc, "Preto e branco", "photoGray");
-  const saveEdited = button(doc, "Salvar edição", "photoSave");
+  const rotate = button(doc, translate("ownerApps.photos.rotate"), "photoRotate");
+  const flip = button(doc, translate("ownerApps.photos.flip"), "photoFlip");
+  const gray = button(doc, translate("ownerApps.photos.grayscale"), "photoGray");
+  const saveEdited = button(doc, translate("ownerApps.photos.saveEdit"), "photoSave");
   photos.append(photosRefresh, photosBox, editorBox, rotate, flip, gray, saveEdited);
   let editor = { path: null, name: null, rotation: 0, flipped: false, grayscale: false };
   function drawEditor() {
@@ -219,13 +235,13 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   listen(flip, "click", () => { editor.flipped = !editor.flipped; drawEditor(); });
   listen(gray, "click", () => { editor.grayscale = !editor.grayscale; drawEditor(); });
   listen(saveEdited, "click", async () => {
-    if (!editor.path) { setStatus("Abra uma foto primeiro."); return; }
+    if (!editor.path) { setStatus(translate("ownerApps.photos.openFirst")); return; }
     // Canvas export needs a real browser image; in test/headless DOMs the
     // honest result is "editor unavailable", never a fake save.
     const canvas = doc.createElement("canvas");
     const img = editorBox.children[0];
     if (!canvas.getContext || !img || !img.naturalWidth) {
-      setStatus("Editor indisponível aqui: abra a foto na Surface para salvar a edição.");
+      setStatus(translate("ownerApps.photos.editorUnavailable"));
       return;
     }
     const swap = editor.rotation % 180 !== 0;
@@ -242,7 +258,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
       name: `${(editor.name ?? "foto").replace(/\.[^.]+$/, "")}-editada.png`,
       dataBase64: dataUrl.split(",")[1] ?? "",
     });
-    if (r) setStatus(`Edição salva em ${r.path}`);
+    if (r) setStatus(translate("ownerApps.photos.editedSaved", { path: r.path }));
   });
   async function refreshPhotos() {
     const result = await call("photos.list");
@@ -253,21 +269,21 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
       listen(open, "click", () => {
         editor = { path: item.path, name: item.name, rotation: 0, flipped: false, grayscale: false };
         drawEditor();
-        setStatus(`Foto ${item.name} aberta no editor.`);
+        setStatus(translate("ownerApps.photos.opened", { name: item.name }));
       });
       li.append(open);
     });
-    setStatus(`${(result.items ?? []).length} foto(s) na galeria.`);
+    setStatus(translate("ownerApps.photos.count", { count: (result.items ?? []).length }));
   }
   listen(photosRefresh, "click", refreshPhotos);
 
   // ---- Documentos ----
   const docs = panels.docs;
-  const docTitle = field(doc, "Título", "docTitle");
-  const docBody = field(doc, "Texto", "docBody", true);
-  const docSave = button(doc, "Salvar documento", "docSave");
-  const docNew = button(doc, "Novo documento", "docNew");
-  const docsRefresh = button(doc, "Atualizar lista", "docsRefresh");
+  const docTitle = field(doc, translate("ownerApps.docs.title"), "docTitle");
+  const docBody = field(doc, translate("ownerApps.docs.body"), "docBody", true);
+  const docSave = button(doc, translate("ownerApps.docs.save"), "docSave");
+  const docNew = button(doc, translate("ownerApps.docs.new"), "docNew");
+  const docsRefresh = button(doc, translate("ownerApps.docs.refresh"), "docsRefresh");
   const docsListBox = make(doc, "div", "ordax-apps-listbox");
   docs.append(docTitle.wrap, docBody.wrap, docSave, docNew, docsRefresh, docsListBox);
   let currentDoc = null;
@@ -276,14 +292,15 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
     if (!result) return;
     docsListBox.children.length = 0;
     listInto(docsListBox, result.documents ?? [], (li, d) => {
-      const open = button(doc, `${d.title} (${d.words} palavras)`, "docOpen", d.id);
+      const open = button(doc, translate("ownerApps.docs.openLabel",
+        { title: d.title, words: d.words }), "docOpen", d.id);
       listen(open, "click", async () => {
         const full = await call("docs.get", { id: d.id });
         if (full) {
           currentDoc = d.id;
           docTitle.input.value = full.document.title;
           docBody.input.value = full.document.body;
-          setStatus(`Documento ${d.title} aberto.`);
+          setStatus(translate("ownerApps.docs.opened", { title: d.title }));
         }
       });
       li.append(open);
@@ -293,7 +310,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   listen(docNew, "click", () => { currentDoc = null; docTitle.input.value = ""; docBody.input.value = ""; });
   listen(docSave, "click", async () => {
     const r = await call("docs.save", { id: currentDoc, title: docTitle.input.value, body: docBody.input.value });
-    if (r) { currentDoc = r.document.id; setStatus("Documento salvo neste aparelho."); refreshDocs(); }
+    if (r) { currentDoc = r.document.id; setStatus(translate("ownerApps.docs.saved")); refreshDocs(); }
   });
 
   const refreshers = { mail: refreshMail, chat: refreshChat, media: refreshMedia, photos: refreshPhotos, docs: refreshDocs };
@@ -307,7 +324,7 @@ export function mountOwnerAppsControls(rootOrOptions, maybeOptions) {
   }
   for (const [id] of OWNER_APPS_TABS) listen(tabButtons[id], "click", () => selectTab(id));
   selectTab("mail");
-  if (!port) setStatus("Apps indisponíveis neste host.");
+  if (!port) setStatus(translate("ownerApps.unavailable"));
   if (root) root.append(section);
   return Object.freeze({ element: section, selectTab, refreshers, dispose() { listenerController.abort(); } });
 }

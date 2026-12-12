@@ -16,7 +16,7 @@ import sys
 import tempfile
 import time
 
-from build import contracts, digest, BaseError, ROOT
+from build import contracts, digest, BaseError, ROOT, ARCH
 
 # This is a proof-lab budget, not a product RAM requirement. The direct smoke
 # intentionally unpacks a complete Buildroot rootfs into initramfs RAM while
@@ -98,10 +98,10 @@ def qemu(
     memory_mib: int,
 ) -> dict:
     argv = [
-        "qemu-system-x86_64", "-machine", "pc", "-m", f"{memory_mib}M", "-smp", "1",
+        ARCH["qemuBinary"], "-machine", ARCH["qemuMachine"], "-m", f"{memory_mib}M", "-smp", "1",
         "-nographic", "-monitor", "none", "-no-reboot", "-serial", "stdio",
         "-kernel", str(kernel), "-initrd", str(initrd),
-        "-append", "console=ttyS0 loglevel=4 rdinit=/sbin/ordax-independent-probe-init",
+        "-append", f"console={ARCH['serialConsole']} loglevel=4 rdinit=/sbin/ordax-independent-probe-init",
         # Explicit IDE indices document the intended host attachment order;
         # guest PID1 still discovers EROFS/ext4 by magic, not /dev/sdX order.
         # IDE emulation requires a writable block backend. QEMU snapshot=on
@@ -183,7 +183,7 @@ def prove(out: Path, kernel_dir: Path, result_path: Path) -> dict:
         raise BaseError("proof result output must be new")
     if ROOT == result_path or ROOT in result_path.parents:
         raise BaseError("proof output must be outside repository")
-    for name in ("qemu-system-x86_64", "mkfs.ext4", "debugfs"):
+    for name in (ARCH["qemuBinary"], "mkfs.ext4", "debugfs"):
         if not shutil.which(name):
             raise BaseError(f"QEMU proof prerequisite missing: {name}")
     base = regular(out / "independent-base.erofs", "EROFS root")

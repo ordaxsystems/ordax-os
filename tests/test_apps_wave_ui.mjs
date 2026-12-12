@@ -3,6 +3,18 @@ import test from "node:test";
 import { mountFileSearchControls } from "../system/surface/ui/file-search-controls.mjs";
 import { mountBrowserVaultControls } from "../system/surface/ui/browser-vault-controls.mjs";
 import { createBrowserOwnerBridge } from "../system/adapters/native/browser-owner-bridge.mjs";
+import { mountDevtoolsControls } from "../system/surface/ui/devtools-controls.mjs";
+import { mountOwnerAppsControls } from "../system/surface/ui/owner-apps-controls.mjs";
+import { translateSurfaceMessage } from "../system/services/i18n/surface.mjs";
+import {
+  OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES,
+  OWNER_DEVTOOLS_APPS_VAULT_ENGLISH_MESSAGES,
+} from "../system/services/i18n/catalog/owner-devtools-apps-vault.mjs";
+import {
+  SURFACE_OWNER_DEVTOOLS_APPS_VAULT_SPANISH_MESSAGES,
+  SURFACE_OWNER_DEVTOOLS_APPS_VAULT_GERMAN_MESSAGES,
+  SURFACE_OWNER_DEVTOOLS_APPS_VAULT_FRENCH_MESSAGES,
+} from "../system/services/i18n/catalog/owner-devtools-apps-vault-locales.mjs";
 
 class FakeElement {
   constructor(documentObject, tagName) {
@@ -189,4 +201,48 @@ test("owner bridge: request/response by requestId, error token, timeout", async 
   await assert.rejects(bridge.extensionsList(), (error) => error.code === "owner-bridge-timeout");
   bridge.dispose();
   assert.equal(createBrowserOwnerBridge({ addEventListener() {}, removeEventListener() {} }), null);
+});
+
+test("devtools/apps/vault labels localize through the catalog in all 5 locales", () => {
+  const catalogs = {
+    "pt-BR": OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES,
+    "en-US": OWNER_DEVTOOLS_APPS_VAULT_ENGLISH_MESSAGES,
+    "es-ES": SURFACE_OWNER_DEVTOOLS_APPS_VAULT_SPANISH_MESSAGES,
+    "de-DE": SURFACE_OWNER_DEVTOOLS_APPS_VAULT_GERMAN_MESSAGES,
+    "fr-FR": SURFACE_OWNER_DEVTOOLS_APPS_VAULT_FRENCH_MESSAGES,
+  };
+  const keys = Object.keys(catalogs["pt-BR"]).sort();
+  assert.equal(keys.length, 178);
+  const params = { message: "m", count: 2, branch: "main", summary: "s", path: "/p", label: "l", origin: "o", title: "t", name: "n", words: 3 };
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    assert.deepEqual(Object.keys(catalog).sort(), keys, `${locale} key parity`);
+    for (const key of keys) {
+      assert.equal(
+        translateSurfaceMessage(locale, key, params),
+        catalog[key].replace(/\{(\w+)\}/g, (_m, k) => String(params[k])),
+        `${locale} ${key} is wired into the Surface catalog`,
+      );
+    }
+  }
+  const en = (id, values) => translateSurfaceMessage("en-US", id, values);
+  const doc = createDocument();
+  const devtoolsRoot = rootOf(doc);
+  const devtools = mountDevtoolsControls(devtoolsRoot, { documentObject: doc, translate: en });
+  assert.ok(byText(devtoolsRoot, "Repository"));
+  assert.ok(byText(devtoolsRoot, "Devtools unavailable on this host (no backend connected)."));
+  devtools.destroy();
+  const appsRoot = rootOf(doc);
+  mountOwnerAppsControls(appsRoot, { documentObject: doc, translate: en });
+  assert.ok(byText(appsRoot, "Owner apps"));
+  assert.ok(byText(appsRoot, "Media"));
+  assert.ok(byText(appsRoot, "Apps unavailable on this host."));
+  const vaultRoot = rootOf(doc);
+  mountBrowserVaultControls(vaultRoot, { documentObject: doc, translate: en });
+  assert.ok(byText(vaultRoot, "Browser passwords"));
+  assert.ok(byText(vaultRoot, "Passwords/extensions unavailable on this host (no browser bridge)."));
+  // Without an injected translate the pt-BR source catalog is the fallback.
+  const fallbackRoot = rootOf(doc);
+  mountOwnerAppsControls(fallbackRoot, { documentObject: doc });
+  assert.ok(byText(fallbackRoot, "Apps do dono"));
+  assert.ok(byText(fallbackRoot, "Mídia"));
 });

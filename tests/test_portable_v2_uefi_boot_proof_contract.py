@@ -117,7 +117,7 @@ class PortableV2UEFIBootProofTests(unittest.TestCase):
     def test_harness_reuses_direct_final_disk_and_never_touches_physical_media(self):
         for marker in (
             "direct.stage_disk(args, inputs, work)",
-            "EFI/BOOT/BOOTX64.EFI",
+            "efiFallbackName",  # arch profile, not a hardcoded BOOTX64
             "ordax/vmlinuz",
             "ordax/initrd.gz",
             "find_ovmf()",

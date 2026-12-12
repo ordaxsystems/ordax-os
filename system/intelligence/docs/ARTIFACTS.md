@@ -12,7 +12,7 @@ As dimensões físicas, tempo de resposta, RAM/CPU, integridade da Base, QEMU e 
 
 ## Árvore portátil e isolamento do empacotamento (2026-11-01)
 
-`npm run check` e `npm run package` agora utilizam o mesmo walker `scripts/source-tree.mjs` para enumerar os módulos portáveis. O walker exige que `src/` seja um diretório físico, recusa links simbólicos em qualquer nível e não aceita árvore vazia. O empacotador também exige `package.json` regular e saída `dist/` não simbólica; uma pasta de saída redirecionada não recebe arquivos de handoff. Os caminhos individuais do tar e do recibo também são verificados com `lstat`, inclusive contra links quebrados, antes de qualquer gravação. Esses gates impedem que a entrega source-only incorpore código de um diretório externo ou grave recibos fora do workspace.
+`npm run check` e `npm run package` agora utilizam o mesmo walker `system/intelligence/scripts/source-tree.mjs` para enumerar os módulos portáveis. O walker exige que `src/` seja um diretório físico, recusa links simbólicos em qualquer nível e não aceita árvore vazia. O empacotador também exige `package.json` regular e saída `dist/` não simbólica; uma pasta de saída redirecionada não recebe arquivos de handoff. Os caminhos individuais do tar e do recibo também são verificados com `lstat`, inclusive contra links quebrados, antes de qualquer gravação. Esses gates impedem que a entrega source-only incorpore código de um diretório externo ou grave recibos fora do workspace.
 
 A lista de módulos permanece derivada dos arquivos locais, sem copiar o source lock canônico do OS, sem atualizar o modelo/engine e sem transformar a prova em release assinada. Testes negativos dos caminhos e a verificação byte a byte do tar/recibo são executados pela CI portátil.
 

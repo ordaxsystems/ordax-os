@@ -3,26 +3,12 @@
 // nenhum <form>, Enter busca. Sem port a UI diz indisponível em vez de
 // fingir; erro do port aparece nomeado, nunca como sucesso.
 
-const LABELS = Object.freeze({
-  "fileSearch.title": "Buscar arquivos",
-  "fileSearch.description": "Nome e conteúdo, só neste aparelho.",
-  "fileSearch.unavailable": "Busca de arquivos indisponível neste host.",
-  "fileSearch.placeholder": "buscar nos meus arquivos…",
-  "fileSearch.search": "Buscar",
-  "fileSearch.refresh": "Atualizar índice",
-  "fileSearch.clear": "Limpar índice",
-  "fileSearch.empty": "Nada encontrado.",
-  "fileSearch.idle": "Índice ainda não criado — buscar cria.",
-  "fileSearch.indexing": "Indexando…",
-  "fileSearch.ready": "Índice pronto",
-  "fileSearch.partial": "Índice parcial",
-  "fileSearch.entries": "itens",
-  "fileSearch.matchName": "nome",
-  "fileSearch.matchContent": "conteúdo",
-  "fileSearch.matchBoth": "nome e conteúdo",
-  "fileSearch.failed": "Busca falhou",
-  "fileSearch.selected": "Selecionado",
-});
+import { OWNER_SYSTEM_PANELS_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-system-panels.mjs";
+
+function fallbackTranslate(id, params = {}) {
+  const text = OWNER_SYSTEM_PANELS_SOURCE_MESSAGES[id] ?? id;
+  return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
 
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -45,9 +31,9 @@ export function mountFileSearchControls(rootOrOptions, maybeOptions) {
   if (!documentObject || typeof documentObject.createElement !== "function") {
     throw new TypeError("File search controls require a document");
   }
-  const translate = (id) => {
-    const translated = typeof options.translate === "function" ? options.translate(id) : null;
-    return translated && translated !== id ? translated : (LABELS[id] ?? id);
+  const translate = (id, params) => {
+    const translated = typeof options.translate === "function" ? options.translate(id, params) : null;
+    return translated && translated !== id ? translated : fallbackTranslate(id, params);
   };
   const port = options.port ?? null;
   if (port !== null && typeof port.search !== "function") {

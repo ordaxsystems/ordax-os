@@ -806,9 +806,9 @@ export function mountSettingsOverviewControls(
               () => displayOutputsPort.layout(mode),
               settingsActionTimeoutMs,
             );
-            layoutStatus.textContent = mode === "extend" ? "Monitores lado a lado." : "Monitores espelhados.";
+            layoutStatus.textContent = t(mode === "extend" ? "settings.display.layout.extend" : "settings.display.layout.mirror");
           } catch {
-            layoutStatus.textContent = "Não foi possível mudar o layout dos monitores.";
+            layoutStatus.textContent = t("settings.display.layout.failed");
           } finally { button.disabled = false; }
         });
         layoutRow.append(button);
@@ -821,7 +821,7 @@ export function mountSettingsOverviewControls(
   const renderAccessibilityCapability = (view) => {
     const mountPoint = node(documentObject, "div", "ordax-settings-accessibility-host-mount");
     view.append(mountPoint);
-    accessibilityControls = mountAccessibilityControls(mountPoint, { documentObject });
+    accessibilityControls = mountAccessibilityControls(mountPoint, { documentObject, translate: t });
   };
 
   const renderBluetoothAndCaptive = (view) => {
@@ -832,6 +832,7 @@ export function mountSettingsOverviewControls(
       ownerPorts.captivePortal().then((probe) => {
         if (destroyed || ordinal !== captiveOrdinal) return;
         const banner = captivePortalBanner(documentObject, probe, {
+          translate: t,
           onOpenPortal: (url) => { try { documentObject.defaultView?.open?.(url, "_blank", "noopener"); } catch { /* fail-soft */ } },
         });
         if (banner) captiveMount.replaceChildren(banner);
@@ -841,6 +842,7 @@ export function mountSettingsOverviewControls(
     view.append(mountPoint);
     bluetoothControls = mountBluetoothControls(mountPoint, {
       documentObject,
+      translate: t,
       port: ownerPorts?.bluetooth ?? null,
     });
   };

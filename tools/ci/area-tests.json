@@ -657,6 +657,27 @@
    ]
   },
   {
+   "area": "docs-backtick-paths",
+   "name": "Docs Backtick Paths",
+   "paths": [
+    "**/*.md",
+    "tests/test_docs_backtick_paths.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": "3.12",
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Verify active docs cite existing repo paths",
+     "run": "set -euo pipefail\npython -m unittest tests.test_docs_backtick_paths -v\n"
+    }
+   ]
+  },
+  {
    "area": "intelligence-source",
    "name": "Same-commit OrdaX Intelligence",
    "paths": [

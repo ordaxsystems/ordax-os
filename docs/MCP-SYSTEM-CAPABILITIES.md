@@ -50,7 +50,7 @@ Essa integração é específica do Forge e **não** ativa um broker genérico p
 
 Além do Product MCP da Platform acima, o pendrive Owner Development roda um
 agente MCP próprio do dono: `system/services/mcp-agent/agent.py` (README do
-serviço é a referência operacional completa). São **23 ferramentas**,
+serviço é a referência operacional completa). São **29 ferramentas**,
 incluindo `terminal_exec`, `host_exec`, `commit_and_push` e `crash_bundle`,
 expostas por dois transportes com a mesma chave semeada na imagem (zero
 digitação): relay HTTPS `tools/mcp-relay/worker.mjs` (Cloudflare Worker,

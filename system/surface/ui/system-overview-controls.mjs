@@ -143,8 +143,8 @@ const UPDATE_DIAGNOSTIC_MESSAGE_IDS = Object.freeze({
   "helper-refresh-failed": "system.updates.diagnostic.helpers",
   "remote-check-failed": "system.updates.diagnostic.remoteCheck",
   // Supervisor classification tokens (remote-check-<reason>): every one
-  // maps to the human remote-check explanation; pt-BR gets the specific
-  // cause below. Raw token stays in technical detail only.
+  // maps to the human remote-check explanation; the specific cause
+  // below wins when present. Raw token stays in technical detail only.
   "remote-check-dns": "system.updates.diagnostic.remoteCheck",
   "remote-check-tls": "system.updates.diagnostic.remoteCheck",
   "remote-check-repository-not-found": "system.updates.diagnostic.remoteCheck",
@@ -169,22 +169,22 @@ function updateDiagnosticMessageId(lastError) {
     ?? "system.updates.diagnostic.generic";
 }
 
-// Specific pt-BR cause for each Supervisor remote-check classification.
-// Other locales keep the catalog explanation above until translated.
-const REMOTE_CHECK_REASON_TEXT_PT_BR = Object.freeze({
-  dns: "Não foi possível resolver o endereço da fonte de atualização (DNS). Verifique a rede e tente de novo; a entrega atual segue funcionando.",
-  tls: "A conexão segura com a fonte de atualização falhou (certificado/TLS) — geralmente relógio errado. O relógio se acerta sozinho com rede; tente de novo em instantes.",
-  "repository-not-found": "A fonte de atualização não foi encontrada (repositório/URL). A entrega atual segue funcionando.",
-  "rate-limited": "A fonte de atualização limitou as consultas por enquanto. Tente de novo mais tarde; a entrega atual segue funcionando.",
-  auth: "A fonte de atualização recusou o acesso (autenticação). A entrega atual segue funcionando.",
-  "http-error": "A fonte de atualização respondeu com erro do servidor. Tente de novo mais tarde; a entrega atual segue funcionando.",
-  timeout: "A consulta à fonte de atualização demorou demais e foi interrompida. Verifique a rede e tente de novo.",
-  connectivity: "Sem caminho de rede até a fonte de atualização. Verifique a conexão Wi-Fi e tente de novo.",
-  transport: "O transporte seguro de atualização não está disponível neste momento. A entrega atual segue funcionando.",
-  "runtime-unavailable": "O componente que consulta atualizações não está montado agora. A entrega atual segue funcionando; reiniciar pode resolver.",
-  "disk-full": "Sem espaço livre para baixar a atualização. Libere espaço e tente de novo.",
-  unknown: "Não foi possível consultar a fonte de atualização. Verifique a rede e tente de novo; a entrega atual segue funcionando.",
-  failed: "Não foi possível consultar a fonte de atualização. Verifique a rede e tente de novo; a entrega atual segue funcionando.",
+// Specific cause for each Supervisor remote-check classification,
+// localized in the owner-system-panels catalog (5 locales).
+const REMOTE_CHECK_REASON_MESSAGE_IDS = Object.freeze({
+  dns: "systemOverview.remoteCheckReason.dns",
+  tls: "systemOverview.remoteCheckReason.tls",
+  "repository-not-found": "systemOverview.remoteCheckReason.repositoryNotFound",
+  "rate-limited": "systemOverview.remoteCheckReason.rateLimited",
+  auth: "systemOverview.remoteCheckReason.auth",
+  "http-error": "systemOverview.remoteCheckReason.httpError",
+  timeout: "systemOverview.remoteCheckReason.timeout",
+  connectivity: "systemOverview.remoteCheckReason.connectivity",
+  transport: "systemOverview.remoteCheckReason.transport",
+  "runtime-unavailable": "systemOverview.remoteCheckReason.runtimeUnavailable",
+  "disk-full": "systemOverview.remoteCheckReason.diskFull",
+  unknown: "systemOverview.remoteCheckReason.unknown",
+  failed: "systemOverview.remoteCheckReason.unknown",
 });
 
 function remoteCheckReasonOf(snapshot) {
@@ -252,9 +252,9 @@ function baseResolutionText(resolution, t) {
 
 function updateDiagnosticText(snapshot, locale, t) {
   const reason = remoteCheckReasonOf(snapshot);
-  if (reason && String(locale ?? "").toLowerCase().startsWith("pt")) {
-    return REMOTE_CHECK_REASON_TEXT_PT_BR[reason]
-      ?? REMOTE_CHECK_REASON_TEXT_PT_BR.unknown;
+  if (reason) {
+    return t(REMOTE_CHECK_REASON_MESSAGE_IDS[reason]
+      ?? REMOTE_CHECK_REASON_MESSAGE_IDS.unknown);
   }
   const messageId = updateDiagnosticMessageId(snapshot?.lastError);
   return messageId ? t(messageId) : null;

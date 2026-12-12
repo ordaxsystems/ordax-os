@@ -188,7 +188,7 @@ def stage_uefi(disk: Path, *, bootloader: Path, kernel: Path, initramfs: Path, l
         run(["mount", "-t", "vfat", "-o", "rw,umask=0022", str(esp), str(mountpoint)])
         mounted = True
         targets = {
-            "EFI/BOOT/BOOTX64.EFI": bootloader,
+            f"EFI/BOOT/{direct.ARCH['efiFallbackName']}": bootloader,
             "loader/loader.conf": loader_conf,
             "loader/entries/ordax-portable.conf": normal_entry,
             "loader/entries/ordax-portable-recovery.conf": recovery_entry,
@@ -231,8 +231,8 @@ def boot_ovmf(
     serial = work / "uefi-serial.log"
     stderr = work / "uefi-qemu.stderr"
     command = [
-        "qemu-system-x86_64",
-        "-machine", "pc",
+        direct.ARCH["qemuBinary"],
+        "-machine", direct.ARCH["qemuMachine"],
         "-accel", "tcg,thread=multi",
         "-m", "1536",
         "-smp", "2",

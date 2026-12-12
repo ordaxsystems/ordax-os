@@ -93,7 +93,12 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
         self.assertIn("No fake local Space is created.", catalog)
         for composition in (native,):
             self.assertIn("createWebSpacesCatalog", composition)
-            self.assertIn("const spaces = createWebSpacesCatalog(window);", composition)
+            # Owner-direct wraps the read-only catalog with the owner subject.
+            self.assertIn(
+                "const spaces = createOwnerSpacesCatalog(\n"
+                "    createWebSpacesCatalog(window),",
+                composition,
+            )
             self.assertIn("spaces,", composition)
             self.assertIn("spaces.dispose()", composition)
 
@@ -207,17 +212,17 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
         self.assertIn('"account.memory.autoCapture.label": "Automatic memory"', catalog)
         self.assertIn("não envia memória automaticamente para a IA", catalog)
         self.assertIn("does not automatically send memory to AI", catalog)
-        self.assertIn('"account.memory.review.removePrompt": "Apagar esta memória?"', catalog)
+        self.assertIn('"account.memory.review.removePrompt": "Apagar esta memória? Não há como desfazer."', catalog)
         self.assertIn('"account.memory.review.removeConfirm": "Confirmar exclusão"', catalog)
         self.assertIn('"account.memory.review.removeCancel": "Cancelar"', catalog)
         self.assertIn('"account.memory.review.clearAll": "Apagar todas"', catalog)
-        self.assertIn('"account.memory.review.clearAllPrompt": "Apagar todas as memórias da origem selecionada?"', catalog)
+        self.assertIn('"account.memory.review.clearAllPrompt": "Apagar todas as memórias da origem selecionada? Não há como desfazer."', catalog)
         self.assertIn('"account.memory.review.clearAllConfirm": "Confirmar limpeza"', catalog)
-        self.assertIn('"account.memory.review.removePrompt": "Delete this memory?"', catalog)
+        self.assertIn('"account.memory.review.removePrompt": "Delete this memory? This cannot be undone."', catalog)
         self.assertIn('"account.memory.review.removeConfirm": "Confirm delete"', catalog)
         self.assertIn('"account.memory.review.removeCancel": "Cancel"', catalog)
         self.assertIn('"account.memory.review.clearAll": "Delete all"', catalog)
-        self.assertIn('"account.memory.review.clearAllPrompt": "Delete all memory for the selected owner?"', catalog)
+        self.assertIn('"account.memory.review.clearAllPrompt": "Delete all memory for the selected owner? This cannot be undone."', catalog)
         self.assertIn('"account.memory.review.clearAllConfirm": "Confirm clear"', catalog)
         memory_controls = (ROOT / "system" / "surface" / "ui" / "memory-review-controls.mjs").read_text(encoding="utf-8")
         self.assertIn("pendingRemovalId", memory_controls)
@@ -244,7 +249,7 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
         self.assertIn("createMemoryReviewViewModel", native)
         self.assertIn("identitySessionPort: identitySession", native)
         self.assertIn("memoryReview,", native)
-        self.assertIn("spaceSelection,\n    surface.preferences,", native)
+        self.assertIn("spaceSelection,\n      surface.preferences,", native)
         self.assertIn("memoryReview?.dispose()", native)
         self.assertIn("memoryReviewSession?.dispose()", native)
         self.assertNotIn("createMemoryReviewSession", web)
@@ -309,13 +314,13 @@ class AccountCanonicalNavigationTests(unittest.TestCase):
         native = NATIVE.read_text(encoding="utf-8")
         web = WEB.read_text(encoding="utf-8")
         expected = (
-            "root,\n"
-            "    identitySession,\n"
-            "    identityActions,\n"
-            "    surface,\n"
-            "    accountSync,\n"
-            "    workspaceMetadata.source,\n"
-            "    appActivation,"
+            "      root,\n"
+            "      identitySession,\n"
+            "      identityActions,\n"
+            "      surface,\n"
+            "      accountSync,\n"
+            "      workspaceMetadata.source,\n"
+            "      appActivation,"
         )
         self.assertIn(expected, native)
         self.assertIn("const accountSync = createNativeAccountSyncRuntime({", native)

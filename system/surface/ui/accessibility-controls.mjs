@@ -1,7 +1,15 @@
 // Owner accessibility: zoom, high contrast, reduced motion and a screen
 // reader announcer. No account, no gate: settings apply immediately and
-// persist locally. Labels are pt-BR inline like terminal-controls; full
-// catalog i18n is a separate wave.
+// persist locally. Labels come from the i18n catalog
+// (accessibilityControls.* in owner-accessibility-bluetooth catalogs,
+// 5 locales) via the injected translate; without one, the pt-BR source
+// catalog is the fallback, never a raw message id.
+import { OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-accessibility-bluetooth.mjs";
+
+function fallbackTranslate(id, params = {}) {
+  const text = OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES[id] ?? id;
+  return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
 export const ACCESSIBILITY_STORAGE_KEY = "ordax.accessibility/1";
 export const ZOOM_MIN = 0.8;
 export const ZOOM_MAX = 2;
@@ -79,13 +87,14 @@ export function mountAccessibilityControls(container, {
   storage = globalThis.localStorage,
   root = documentObject?.documentElement ?? null,
   announcer = null,
+  translate = fallbackTranslate,
 } = {}) {
   if (!container || !documentObject) throw new TypeError("Accessibility controls require a container and document");
   let settings = loadAccessibilitySettings(storage);
   const section = documentObject.createElement("section");
   section.className = "ordax-accessibility";
   const title = documentObject.createElement("h4");
-  title.textContent = "Acessibilidade";
+  title.textContent = translate("accessibilityControls.title");
   const status = documentObject.createElement("p");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
@@ -98,15 +107,20 @@ export function mountAccessibilityControls(container, {
     button.addEventListener("click", () => update(action(settings)));
     return button;
   };
-  const zoomOut = makeButton("Diminuir zoom (Ctrl −)", (s) => ({ ...s, zoom: s.zoom - ZOOM_STEP }));
-  const zoomIn = makeButton("Aumentar zoom (Ctrl +)", (s) => ({ ...s, zoom: s.zoom + ZOOM_STEP }));
-  const zoomReset = makeButton("Zoom 100% (Ctrl 0)", (s) => ({ ...s, zoom: 1 }));
-  const contrast = makeButton("Alto contraste", (s) => ({ ...s, highContrast: !s.highContrast }));
-  const motion = makeButton("Reduzir movimento", (s) => ({ ...s, reduceMotion: !s.reduceMotion }));
-  const announceToggle = makeButton("Anúncios para leitor de tela", (s) => ({ ...s, announce: !s.announce }));
+  const zoomOut = makeButton(translate("accessibilityControls.zoomOut"), (s) => ({ ...s, zoom: s.zoom - ZOOM_STEP }));
+  const zoomIn = makeButton(translate("accessibilityControls.zoomIn"), (s) => ({ ...s, zoom: s.zoom + ZOOM_STEP }));
+  const zoomReset = makeButton(translate("accessibilityControls.zoomReset"), (s) => ({ ...s, zoom: 1 }));
+  const contrast = makeButton(translate("accessibilityControls.highContrast"), (s) => ({ ...s, highContrast: !s.highContrast }));
+  const motion = makeButton(translate("accessibilityControls.reduceMotion"), (s) => ({ ...s, reduceMotion: !s.reduceMotion }));
+  const announceToggle = makeButton(translate("accessibilityControls.announce"), (s) => ({ ...s, announce: !s.announce }));
 
   function render() {
-    status.textContent = `Zoom ${Math.round(settings.zoom * 100)}% · alto contraste ${settings.highContrast ? "ligado" : "desligado"} · movimento reduzido ${settings.reduceMotion ? "ligado" : "desligado"}`;
+    const stateLabel = (on) => translate(on ? "accessibilityControls.stateOn" : "accessibilityControls.stateOff");
+    status.textContent = translate("accessibilityControls.status", {
+      zoom: Math.round(settings.zoom * 100),
+      contrast: stateLabel(settings.highContrast),
+      motion: stateLabel(settings.reduceMotion),
+    });
     contrast.setAttribute("aria-pressed", String(settings.highContrast));
     motion.setAttribute("aria-pressed", String(settings.reduceMotion));
     announceToggle.setAttribute("aria-pressed", String(settings.announce));

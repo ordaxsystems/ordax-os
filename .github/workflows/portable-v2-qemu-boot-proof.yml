@@ -523,7 +523,7 @@ jobs:
             exfatprogs exfat-fuse qemu-system-x86 ovmf \
             meson gperf libcap-dev libmount-dev libblkid-dev \
             liblz4-dev libzstd-dev liblzma-dev libpcre2-dev
-          command -v qemu-system-x86_64
+          command -v "$(python3 bootstrap/arch/arch_profiles.py --field qemuBinary)"
           command -v mkfs.exfat
           command -v mount.exfat-fuse
           test -e /usr/share/OVMF/OVMF_CODE.fd || test -e /usr/share/OVMF/OVMF_CODE_4M.fd
@@ -1288,7 +1288,7 @@ jobs:
             --work-dir "$work/esp-work" \
             --out-dir "$work/esp"
           python boot/esp/build.py verify --out-dir "$work/esp"
-          test -s "$work/esp/systemd-bootx64.efi"
+          test -s "$work/esp/$(python3 bootstrap/arch/arch_profiles.py --field systemdBootName)"
 
       - name: Validate portable UEFI proof contract
         run: |
@@ -1317,7 +1317,7 @@ jobs:
             --portable-root "$work/portable/.ordax" \
             --trust "$work/release-trust.json" \
             --source-commit "${{ github.event.pull_request.head.sha || github.sha }}" \
-            --bootloader "$work/esp/systemd-bootx64.efi" \
+            --bootloader "$work/esp/$(python3 bootstrap/arch/arch_profiles.py --field systemdBootName)" \
             --loader-conf boot/portable-v2/loader/loader.conf \
             --normal-entry boot/portable-v2/loader/entries/ordax-portable.conf \
             --recovery-entry boot/portable-v2/loader/entries/ordax-portable-recovery.conf \

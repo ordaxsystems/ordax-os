@@ -38,8 +38,10 @@ class DevRootfsMountHandoffTests(unittest.TestCase):
     def test_dev_console_fds_are_rebound_before_graphical_runtime(self) -> None:
         source = INIT.read_text(encoding="utf-8")
         self.assertIn("rebind_independent_console() {", source)
+        # The bare call (not the definition) selects the rootfs; a boot
+        # timing mark may sit between it and the PID 1 console handoff.
         self.assertLess(
-            source.index("select_development_rootfs\n# Only the real boot PID 1"),
+            source.index("\nselect_development_rootfs\n"),
             source.index("rebind_independent_console; then"),
         )
         self.assertLess(
@@ -63,7 +65,13 @@ class DevRootfsMountHandoffTests(unittest.TestCase):
             "read -r boot_pid _boot_kernel_stat </proc/self/stat || boot_pid=0",
             source,
         )
-        self.assertEqual(source.count('if [ "$boot_pid" -eq 1 ]; then'), 1)
+        # Other PID 1-only provisioning (swap/resume) may reuse the guard;
+        # what matters is the rebind itself sits directly inside it.
+        self.assertIn(
+            'if [ "$boot_pid" -eq 1 ]; then\n'
+            "    if ! rebind_independent_console; then",
+            source,
+        )
         self.assertLess(
             source.index('if [ "$boot_pid" -eq 1 ]; then'),
             source.index("rebind_independent_console; then"),

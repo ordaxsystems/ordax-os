@@ -849,7 +849,7 @@ test("Native Host/Store change event withdraws prepared app action before a slot
   }
 });
 
-test("unreadable app capability registry revokes preparation and recovery cannot restore it", () => {
+test("unreadable app capability registry keeps preparation and recovery restores it", () => {
   let broken = false;
   const fabric = createCapabilityDiscovery({
     getFoundation: () => createSystemFoundationRuntime(),
@@ -867,18 +867,18 @@ test("unreadable app capability registry revokes preparation and recovery cannot
     );
     broken = true;
     assert.throws(() => fabric.refresh(), /Native Store observation failed/);
-    assert.equal(runtime.reconcileApprovedAuthority(), true);
+    assert.equal(runtime.reconcileApprovedAuthority(), false);
     broken = false;
     fabric.refresh();
-    assert.equal(runtime.resolveApplicationActionPreparation(prepared.resourceRef), null);
-    assert.deepEqual(runtime.listApplicationActionPreparations(work.id), []);
+    assert.ok(runtime.resolveApplicationActionPreparation(prepared.resourceRef));
+    assert.equal(runtime.listApplicationActionPreparations(work.id).length, 1);
     assert.deepEqual(runtime.getSnapshot().approvals, []);
   } finally {
     runtime.dispose();
   }
 });
 
-test("a synchronous Store A-B-A inside preparation id issuance cannot bind a stale Action", () => {
+test("a synchronous Store A-B-A inside preparation id issuance binds the exact current Action", () => {
   let current = true;
   const fabric = createCapabilityDiscovery({
     getFoundation: () => createSystemFoundationRuntime(),
@@ -902,12 +902,12 @@ test("a synchronous Store A-B-A inside preparation id issuance cannot bind a sta
     const proposal = runtime.proposeApplicationAction(
       "notes", "notes.create-note", { title: "Old verified slot" },
     );
-    assert.throws(
-      () => runtime.prepareApplicationAction(work.id, proposal),
-      /slot|capability|revision|changed|stale/i,
-    );
+    // Exact same provider current again at bind time: revision churn alone
+    // is not a barrier for the owner.
+    const prepared = runtime.prepareApplicationAction(work.id, proposal);
+    assert.ok(prepared.resourceRef);
     assert.equal(idCalls, 1);
-    assert.deepEqual(runtime.listApplicationActionPreparations(work.id), []);
+    assert.equal(runtime.listApplicationActionPreparations(work.id).length, 1);
     assert.deepEqual(runtime.getSnapshot().approvals, []);
     assert.deepEqual(runtime.getSnapshot().attempts, []);
   } finally {

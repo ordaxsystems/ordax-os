@@ -112,6 +112,38 @@ class ArchProfilesTest(unittest.TestCase):
                          "BOOTAA64.EFI")
         self.assertEqual(arch.PROFILES["x86_64"]["status"], "implemented")
 
+    def test_aliases_and_unknown_arch(self):
+        self.assertEqual(arch.get_profile("amd64")["arch"], "x86_64")
+        self.assertEqual(arch.get_profile("aarch64")["arch"], "arm64")
+        with self.assertRaises(arch.ArchError):
+            arch.get_profile("riscv64")
+
+    def test_planned_arch_refuses_named(self):
+        with self.assertRaises(arch.ArchError) as ctx:
+            arch.require_implemented("arm64", what="prove_boot.py")
+        self.assertIn("planned", str(ctx.exception))
+        self.assertEqual(
+            arch.require_implemented("x86_64", what="x")["arch"], "x86_64")
+
+    def test_defconfig_render_only_arch_identity_moves(self):
+        for rel in ("bootstrap/surface-runtime/configs/ordax_surface_defconfig",
+                    "bootstrap/independent-base/configs/ordax_minimal_defconfig"):
+            source = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertEqual(
+                arch.render_buildroot_defconfig(source, "x86_64"), source)
+            variant = arch.render_buildroot_defconfig(source, "arm64")
+            self.assertIn("BR2_aarch64=y", variant)
+            self.assertNotIn("BR2_x86_64", variant)
+            changed = [(a, b) for a, b in zip(source.splitlines(),
+                                              variant.splitlines()) if a != b]
+            self.assertTrue(changed)
+            for before, _after in changed:
+                self.assertRegex(
+                    before, r"^BR2_(x86_64|PACKAGE_QEMU_TARGET_X86_64)=y$")
+
+    def test_repo_hardcode_audit_is_zero(self):
+        self.assertEqual(arch.audit_hardcodes(ROOT), [])
+
     def test_audit_finds_known_hardcodes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

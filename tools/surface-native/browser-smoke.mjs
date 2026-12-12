@@ -184,7 +184,10 @@ function buildProofExpression(moduleSources, styles, assetUrls) {
     const savedWorkspaces = [];
     const workspaceStore = {
       schema: 'ordax.workspace-store/2',
-      load() { return null; },
+      // Faithful store: a saved record is the record load() returns, like
+      // the real native/web adapters. Returning null forever would model a
+      // store that silently drops every save.
+      load() { return savedWorkspaces.at(-1) ?? null; },
       save(value) { savedWorkspaces.push(value); },
     };
     const root = document.querySelector('#ordax-proof-root');

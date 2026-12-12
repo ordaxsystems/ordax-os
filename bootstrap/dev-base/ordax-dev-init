@@ -28,18 +28,22 @@ CMDLINE_FILE=${ORDAX_CMDLINE_FILE:-/proc/cmdline}
 # say_err() keeps stderr.
 say() {
     printf '%s\n' "$*"
-    if [ -c /dev/tty0 ]; then
-        printf '%s\n' "$*" >/dev/tty0 2>/dev/null || true
+    # stderr is redirected first: with >/dev/tty0 first, a tty the caller
+    # cannot open (CI runner, unprivileged shell) reports the failed
+    # redirection on the real stderr before 2>/dev/null applies. The -w
+    # guard skips consoles this process cannot write at all.
+    if [ -c /dev/tty0 ] && [ -w /dev/tty0 ]; then
+        printf '%s\n' "$*" 2>/dev/null >/dev/tty0 || true
     fi
-    if [ -c /dev/ttyS0 ]; then
-        printf '%s\n' "$*" >/dev/ttyS0 2>/dev/null || true
+    if [ -c /dev/ttyS0 ] && [ -w /dev/ttyS0 ]; then
+        printf '%s\n' "$*" 2>/dev/null >/dev/ttyS0 || true
     fi
 }
 
 say_err() {
     printf '%s\n' "$*" >&2
-    if [ -c /dev/tty0 ]; then
-        printf '%s\n' "$*" >/dev/tty0 2>/dev/null || true
+    if [ -c /dev/tty0 ] && [ -w /dev/tty0 ]; then
+        printf '%s\n' "$*" 2>/dev/null >/dev/tty0 || true
     fi
 }
 
@@ -657,7 +661,14 @@ chmod 1777 /tmp 2>/dev/null || true
 # pivot path that mounted a fresh /run, without truncating a lease DHCP
 # already wrote (this init re-execs into the versioned rootfs).
 if [ ! -f /run/resolv.conf ]; then
-    : > /run/resolv.conf 2>/dev/null || true
+    # Never `: > file` here: `:` is a POSIX special builtin, and a
+    # redirection error on a special builtin exits a non-interactive
+    # shell outright -- `|| true` cannot save it. On any host where /run
+    # is not writable by this process (CI runner, unprivileged shell)
+    # that killed stage-1 into the maintenance shell before the Surface
+    # could start. printf is a regular builtin: failure stays fail-soft.
+    # stderr is redirected first so the error itself stays silent.
+    printf '' 2>/dev/null >/run/resolv.conf || true
 fi
 chmod 0644 /run/resolv.conf 2>/dev/null || true
 ensure_uefi_efivarfs

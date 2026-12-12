@@ -208,7 +208,7 @@ function appendAction(documentObject, target, entry, operation, lifecycleRequest
   if (!ownerDirect && (lifecycleRequests === null || !requestIdentityReady)) button.title = t("store.action.unavailable");
   if (ownerDirect) {
     button.dataset.storeOwnerLocal = "true";
-    button.title = "Instalação local sem verificação de assinatura do catálogo. (verified: false)";
+    button.title = t("storeOverview.local.unverifiedNote");
   }
   target.append(button);
 }
@@ -546,8 +546,8 @@ export function mountStoreOverviewControls(
     localPending = true;
     localStatus = Object.freeze({
       state: "pending",
-      text: (operation === "remove" ? "Desinstalando " : "Instalando ")
-        + subject + " localmente… (verified: false)",
+      text: t(operation === "remove"
+        ? "storeOverview.local.uninstalling" : "storeOverview.local.installing", { subject }),
     });
     render();
     void Promise.resolve()
@@ -555,19 +555,19 @@ export function mountStoreOverviewControls(
       .then(() => {
         localStatus = Object.freeze({
           state: "done",
-          text: subject + (operation === "remove"
-            ? " desinstalado localmente. "
-            : " instalado localmente. ")
-            + "Instalação local sem verificação de assinatura do catálogo. (verified: false)",
+          text: t(operation === "remove"
+            ? "storeOverview.local.uninstalled" : "storeOverview.local.installed", { subject })
+            + " " + t("storeOverview.local.unverifiedNote"),
         });
       })
       .catch((error) => {
         const reason = typeof error?.message === "string" && error.message
-          ? error.message.slice(0, 200) : "erro desconhecido";
+          ? error.message.slice(0, 200) : t("storeOverview.local.unknownError");
         localStatus = Object.freeze({
           state: "failed",
-          text: "Falha ao " + (operation === "remove" ? "desinstalar " : "instalar ")
-            + subject + " localmente: " + reason + " (verified: false)",
+          text: t(operation === "remove"
+            ? "storeOverview.local.uninstallFailed" : "storeOverview.local.installFailed",
+            { subject, reason }),
         });
       })
       .finally(() => {
@@ -839,21 +839,19 @@ export function mountStoreOverviewControls(
     if (ownerLocal !== null && ["discover", "installed"].includes(activeView)) {
       const local = node(documentObject, "section", "ordax-store-local-install");
       local.append(
-        node(documentObject, "h3", "ordax-store-list-title", "Instalar do seu computador"),
+        node(documentObject, "h3", "ordax-store-list-title", t("storeOverview.local.title")),
         node(documentObject, "p", "ordax-store-detail-note",
-          "Caminho local ou URL, offline e sem conta. O catálogo verificado "
-          + "é só sugestão; instalação local não passa pela verificação de "
-          + "assinatura. (verified: false)"),
+          t("storeOverview.local.hint")),
       );
       const input = node(documentObject, "input", "ordax-store-search-input");
       input.type = "text";
       input.maxLength = 2048;
       input.value = localSource;
-      input.placeholder = "/caminho/do/app ou URL https…";
-      input.setAttribute("aria-label", "Caminho ou URL do app");
+      input.placeholder = t("storeOverview.local.placeholder");
+      input.setAttribute("aria-label", t("storeOverview.local.sourceAria"));
       input.dataset.storeLocalSource = "true";
       const install = makeButton(documentObject, "ordax-store-action",
-        localPending ? "Instalando…" : "Instalar local (verified: false)",
+        localPending ? t("storeOverview.local.installingLabel") : t("storeOverview.local.install"),
         "storeLocalInstall", "true");
       install.disabled = localPending;
       local.append(input, install);

@@ -41,6 +41,13 @@
 //   sync.plan { source, destination }  sync.apply { source, destination }
 //   (apply pede confirmação em dois cliques)
 
+import { OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-devtools-apps-vault.mjs";
+
+function fallbackTranslate(id, params = {}) {
+  const text = OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES[id] ?? id;
+  return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
+
 export const DEVTOOLS_TABS = Object.freeze([
   "git",
   "editor",
@@ -49,95 +56,6 @@ export const DEVTOOLS_TABS = Object.freeze([
   "sync",
 ]);
 
-const DEFAULT_LABELS = Object.freeze({
-  "devtools.title": "Devtools",
-  "devtools.description": "Git, editor, containers/VM, SSH e sincronização — tudo clicável, sem teclado.",
-  "devtools.unavailable": "Devtools indisponível neste host (sem backend conectado).",
-  "devtools.ready": "Pronto.",
-  "devtools.busy": "Aguarde a ação atual terminar.",
-  "devtools.running": "Executando…",
-  "devtools.done": "Feito.",
-  "devtools.failed": "Falhou",
-  "devtools.invalidResult": "Resultado inválido do backend.",
-  "devtools.tab.git": "Git",
-  "devtools.tab.editor": "Editor",
-  "devtools.tab.containers-vm": "Containers/VM",
-  "devtools.tab.ssh": "SSH",
-  "devtools.tab.sync": "Sync",
-  "devtools.git.status": "Status",
-  "devtools.git.diff": "Diff",
-  "devtools.git.log": "Log",
-  "devtools.git.stage": "Stage selecionados",
-  "devtools.git.commit": "Commit",
-  "devtools.git.branch": "Branch",
-  "devtools.git.pull": "Pull",
-  "devtools.git.push": "Push",
-  "devtools.git.commitMessage": "Mensagem do commit",
-  "devtools.git.commitMessagePlaceholder": "mensagem do commit…",
-  "devtools.git.branchName": "Nome da branch (vazio lista)",
-  "devtools.git.branchPlaceholder": "nome da branch…",
-  "devtools.git.repo": "Repositório",
-  "devtools.git.repoPlaceholder": "caminho do repositório…",
-  "devtools.git.emptyRepo": "Informe o caminho do repositório antes.",
-  "devtools.git.stagedDiff": "Diff do que já está no stage",
-  "devtools.git.filesLabel": "Arquivos alterados (marque para stage/diff)",
-  "devtools.git.noFiles": "Nenhum arquivo alterado.",
-  "devtools.git.selectFiles": "Marque pelo menos um arquivo para stage.",
-  "devtools.git.emptyMessage": "Escreva a mensagem do commit antes.",
-  "devtools.editor.path": "Caminho",
-  "devtools.editor.pathPlaceholder": "caminho do arquivo ou pasta…",
-  "devtools.editor.tree": "Listar pasta",
-  "devtools.editor.read": "Abrir arquivo",
-  "devtools.editor.write": "Salvar",
-  "devtools.editor.contentLabel": "Conteúdo do arquivo",
-  "devtools.editor.entriesLabel": "Arquivos e pastas (clique para abrir)",
-  "devtools.editor.noEntries": "Pasta vazia.",
-  "devtools.editor.emptyPath": "Informe o caminho antes.",
-  "devtools.editor.saved": "Arquivo salvo.",
-  "devtools.editor.binary": "Arquivo binário — não dá para editar aqui.",
-  "devtools.editor.opened": "Arquivo aberto.",
-  "devtools.containers.title": "Containers",
-  "devtools.containers.status": "Status",
-  "devtools.containers.list": "Listar",
-  "devtools.containers.run": "Rodar",
-  "devtools.containers.stop": "Parar",
-  "devtools.containers.image": "Imagem",
-  "devtools.containers.imagePlaceholder": "imagem (ex.: alpine)…",
-  "devtools.containers.name": "Nome/id do container",
-  "devtools.containers.namePlaceholder": "nome ou id…",
-  "devtools.containers.emptyImage": "Informe a imagem antes.",
-  "devtools.containers.emptyName": "Informe o nome/id do container antes.",
-  "devtools.containers.none": "Nenhum container.",
-  "devtools.vm.title": "Máquinas virtuais",
-  "devtools.vm.status": "Status",
-  "devtools.vm.list": "Listar",
-  "devtools.vm.start": "Iniciar",
-  "devtools.vm.stop": "Parar",
-  "devtools.vm.name": "Nome da VM",
-  "devtools.vm.namePlaceholder": "nome da VM…",
-  "devtools.vm.emptyName": "Informe o nome da VM antes.",
-  "devtools.vm.none": "Nenhuma VM.",
-  "devtools.ssh.status": "Status",
-  "devtools.ssh.keygen": "Gerar chave",
-  "devtools.ssh.test": "Testar conexão",
-  "devtools.ssh.serverStart": "Iniciar servidor",
-  "devtools.ssh.serverStop": "Parar servidor",
-  "devtools.ssh.keyName": "Nome da chave",
-  "devtools.ssh.keyNamePlaceholder": "nome da chave…",
-  "devtools.ssh.emptyKeyName": "Informe o nome da chave antes.",
-  "devtools.ssh.host": "Host para testar",
-  "devtools.ssh.emptyHost": "Informe o host antes.",
-  "devtools.ssh.hostPlaceholder": "host…",
-  "devtools.sync.source": "Origem",
-  "devtools.sync.sourcePlaceholder": "pasta de origem…",
-  "devtools.sync.destination": "Destino",
-  "devtools.sync.destinationPlaceholder": "pasta de destino…",
-  "devtools.sync.emptyPaths": "Informe origem e destino antes.",
-  "devtools.sync.plan": "Planejar (dry-run)",
-  "devtools.sync.apply": "Aplicar sincronização",
-  "devtools.sync.confirmApply": "Clique de novo para confirmar a sincronização.",
-  "devtools.outputLabel": "Saída",
-});
 
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -209,16 +127,16 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
     throw new TypeError("Devtools controls require a document");
   }
   const translateOption = typeof options.translate === "function" ? options.translate : null;
-  const translate = (id) => {
+  const translate = (id, params) => {
     if (translateOption) {
       try {
-        const value = translateOption(id);
+        const value = translateOption(id, params);
         if (typeof value === "string" && value && value !== id) return value;
       } catch {
         // Localização quebrada não pode derrubar o painel: cai no padrão.
       }
     }
-    return DEFAULT_LABELS[id] ?? id;
+    return fallbackTranslate(id, params);
   };
   const devtools = resolveDevtoolsFn(options);
 
@@ -379,7 +297,7 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
         } catch (error) {
           if (!destroyed && currentOperation === operation) {
             const message = error instanceof Error ? error.message : String(error ?? "");
-            outputs.get(tabId).textContent += `\n${translate("devtools.failed")}: ${message}`;
+            outputs.get(tabId).textContent += `\n${translate("devtools.failedDetail", { message })}`;
           }
         }
       }
@@ -391,10 +309,10 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
         ? `\n${resultText(error.result)}`
         : "";
       outputs.get(tabId).textContent = (message
-        ? `${translate("devtools.failed")}: ${message}`
+        ? translate("devtools.failedDetail", { message })
         : translate("devtools.failed")) + body;
       setStatus("error", message
-        ? `${translate("devtools.failed")}: ${message}`
+        ? translate("devtools.failedDetail", { message })
         : translate("devtools.failed"));
       return false;
     } finally {
@@ -459,8 +377,8 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
       : null;
     const summary = files.length === 0
       ? translate("devtools.git.noFiles")
-      : `${files.length} arquivo(s) alterado(s).`;
-    return branch ? `Branch: ${branch}\n${summary}` : summary;
+      : translate("devtools.git.changedFiles", { count: files.length });
+    return branch ? translate("devtools.git.branchSummary", { branch, summary }) : summary;
   };
   const repoField = makeField(
     "devtools.git.repo", "devtools.git.repoPlaceholder", "devtoolsGitRepo",
@@ -594,7 +512,7 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
       if (typeof content !== "string") throw new Error(translate("devtools.invalidResult"));
       editorPath.input.value = path;
       editorText.value = content;
-      return `${path} (${content.length} caracteres)`;
+      return translate("devtools.editor.openedFile", { path, count: content.length });
     },
   });
   const listEditorTree = (path) => perform("editor", "editor.tree", { path }, {
@@ -635,7 +553,7 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
         editorEntries.append(button);
       }
       render();
-      return `${path}: ${entries.length} item(ns)`;
+      return translate("devtools.editor.treeSummary", { path, count: entries.length });
     },
   });
 
@@ -683,7 +601,8 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
       const detail = typeof item === "object" && item !== null
         ? [
           item.status ?? item.state,
-          typeof item.running === "boolean" ? (item.running ? "rodando" : "parada") : null,
+          typeof item.running === "boolean"
+            ? translate(item.running ? "devtools.item.running" : "devtools.item.stopped") : null,
           item.status || item.state ? item.image : null,
         ].filter((part) => typeof part === "string" && part)
         : [];
@@ -703,7 +622,8 @@ export function mountDevtoolsControls(rootOrOptions, maybeOptions) {
       container.append(row);
     }
     render();
-    return items.length === 0 ? translate(emptyId) : `${items.length} item(ns)`;
+    return items.length === 0 ? translate(emptyId)
+      : translate("devtools.items.count", { count: items.length });
   };
   const renderContainerList = (result) => renderItemList(
     containerList, result, ["containers", "items"], "devtools.containers.none",

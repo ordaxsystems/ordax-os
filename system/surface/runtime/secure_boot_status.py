@@ -1,8 +1,10 @@
 """Fail-soft, read-only Secure Boot status from UEFI efivars.
 
-The current OrdaX USB images are not signed for Secure Boot (no shim and
-no MOK enrolment is shipped), so firmware with Secure Boot enforcing may
-refuse to boot them before any OrdaX code runs. This module only *reports*
+The current OrdaX USB images are not signed for Secure Boot (no signed
+shim/MOK chain is shipped yet; the fail-soft layout planner is
+boot/esp/secure_boot.py, design in docs/SECURE-BOOT.md), so firmware with
+Secure Boot enforcing may refuse to boot them before any OrdaX code runs.
+This module only *reports*
 that state, with pt-BR guidance, once the system is up. It never writes a
 firmware variable, never enrols a key and never blocks boot: every
 unreadable, missing or malformed input degrades to ``unknown``.
@@ -23,6 +25,13 @@ EFI_GLOBAL_VARIABLE_GUID = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 DEFAULT_EFIVARS_ROOT = Path("/sys/firmware/efi/efivars")
 SECURE_BOOT_VARIABLE = f"SecureBoot-{EFI_GLOBAL_VARIABLE_GUID}"
 SETUP_MODE_VARIABLE = f"SetupMode-{EFI_GLOBAL_VARIABLE_GUID}"
+# Shim publishes its variables under its own GUID. ShimVersion present
+# means this boot actually came through shim; MokListRT present means a
+# MOK list exists. Both are read for presence only, never parsed into
+# trust decisions and never written.
+SHIM_VARIABLE_GUID = "605dab50-e046-4300-abb6-3dd810dd8b23"
+SHIM_VERSION_VARIABLE = f"ShimVersion-{SHIM_VARIABLE_GUID}"
+MOK_LIST_RT_VARIABLE = f"MokListRT-{SHIM_VARIABLE_GUID}"
 
 # An efivarfs file is a 4-byte little-endian attribute word followed by the
 # payload. Both variables carry a single payload byte (0 or 1), so a valid
@@ -135,11 +144,19 @@ def secure_boot_status(
         reason = "secure-boot-off"
         guidance_key = "disabled"
 
+    def _present(name: str) -> bool:
+        try:
+            return (root / name).is_file()
+        except OSError:
+            return False
+
     return {
         "schema": SECURE_BOOT_STATUS_SCHEMA,
         "status": status,
         "secureBoot": secure_boot,
         "setupMode": setup_mode,
+        "shimPresent": _present(SHIM_VERSION_VARIABLE),
+        "mokListPresent": _present(MOK_LIST_RT_VARIABLE),
         "reason": reason,
         "guidancePtBr": _GUIDANCE[guidance_key],
         # Fail-soft contract: reporting only, whatever the firmware says.

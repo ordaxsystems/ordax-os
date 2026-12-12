@@ -368,3 +368,18 @@ test("owner-direct gateway keeps confirmation only for destructive actions", () 
   assert.equal(
     direct.decide(destructive, { grantRef: "owner-direct" }).decision, "allow");
 });
+
+test("owner-direct echoes a legacy grant reference as a label, never authority", () => {
+  const direct = createPersonalOrdaxActionGateway({
+    ownerDirect: true,
+    now: () => Date.parse("2026-09-30T20:01:00.000Z"),
+  });
+  // Persisted approved approval from before owner-direct, registry gone.
+  const legacy = direct.decide(request(), { grantRef: "grant-legacy-1" });
+  assert.equal(legacy.decision, "allow");
+  assert.equal(legacy.grantRef, "grant-legacy-1");
+  const destructive = request({ actionId: "files.document.delete" });
+  const reDecided = direct.decide(destructive, { grantRef: "grant-legacy-1" });
+  assert.equal(reDecided.decision, "allow");
+  assert.equal(reDecided.grantRef, "grant-legacy-1");
+});

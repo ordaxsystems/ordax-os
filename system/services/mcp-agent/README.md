@@ -26,11 +26,26 @@ de `/proc/uptime`+`btime` com idade/`seconds_after_boot` de cada log;
 todo texto passa por redação de segredo: PSK/senha/token/secret/
 Authorization/Bearer, userinfo de URL e o valor exato da chave
 semeada e do token GitHub opcional, que são lidos só para serem
-removidos; `logs` usa a mesma redação). São **23 ferramentas** no
-total, idênticas na ponte e no LAN (`tools/list` igual nos dois).
+removidos; `logs` usa a mesma redação). Além dessas: `file_watch` (start/poll com espera opcional/stop/list,
+diff de metadados até 500 arquivos, caminho sensível recusado/pulado),
+`clipboard` (status/get/set/clear via wl-copy/wl-paste, texto por
+stdin/stdout nunca argv, teto 1 MiB), `notify` (post/list/dismiss/clear
+na mesma store persistente 0600 do centro de notificações da Surface,
+schema `ordax.owner-notifications/1`), `power` (status com capacidade
+suspend/hibernate — swap utilizável + resume, igual ao `owner_power` —
+e bateria; suspend/hibernate com recusa nomeada antes de escrever —
+a chamada só retorna depois do resume, então pelo relay a resposta pode
+estourar o timeout enquanto a máquina dorme; a ação aconteceu),
+`wifi_connect` (connect/reconnect/disconnect/forget pelo mesmo broker
+de rede da UI: SSID/PSK em hex no request 0600, senha nunca em argv,
+log ou resultado) e `update_status` (estado detalhado do supervisor:
+state.json allowlist, SHAs atual/anterior/pinado/rejeitado, saúde,
+heartbeat, motivo do remote-check e histórico, com redação). São
+**29 ferramentas** no total, idênticas na ponte e no LAN
+(`tools/list` igual nos dois).
 Ferramenta nova na ponte exige redeploy do Worker
 (`wrangler deploy` em `tools/mcp-relay/`); sem redeploy, o relay
-responde `unknown tool: crash_bundle` e só o LAN direto a expõe.
+responde `unknown tool: <nova>` e só o LAN direto a expõe.
 
 Roda **dentro do chroot do runtime gráfico** (python3 só existe lá; o
 rootfs owner é estático e não tem python), lançado depois dos bind

@@ -4,26 +4,12 @@
 // (createOwnerSystemPorts().notesTasks); sem port a UI diz indisponível
 // em vez de fingir, e erro do port aparece nomeado, nunca como sucesso.
 
-const LABELS = Object.freeze({
-  "notes.title": "Notas e tarefas",
-  "notes.description": "Locais, sem conta. Ficam no state/ e entram no backup do dono.",
-  "notes.unavailable": "Notas indisponíveis neste host.",
-  "notes.searchPlaceholder": "buscar…",
-  "notes.search": "Buscar",
-  "notes.noteTitlePlaceholder": "título da nota",
-  "notes.noteBodyPlaceholder": "texto da nota…",
-  "notes.saveNote": "Salvar nota",
-  "notes.newNote": "Nova nota",
-  "notes.taskTitlePlaceholder": "nova tarefa",
-  "notes.addTask": "Adicionar tarefa",
-  "notes.export": "Exportar Markdown",
-  "notes.empty": "Nada por aqui ainda.",
-  "notes.delete": "Excluir",
-  "notes.edit": "Editar",
-  "notes.due": "prazo",
-  "notes.saved": "Salvo.",
-  "notes.exported": "Exportado para",
-});
+import { OWNER_SYSTEM_PANELS_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-system-panels.mjs";
+
+function fallbackTranslate(id, params = {}) {
+  const text = OWNER_SYSTEM_PANELS_SOURCE_MESSAGES[id] ?? id;
+  return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
 
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -46,9 +32,9 @@ export function mountOwnerNotesControls(rootOrOptions, maybeOptions) {
   if (!documentObject || typeof documentObject.createElement !== "function") {
     throw new TypeError("Owner notes controls require a document");
   }
-  const translate = (id) => {
-    const translated = typeof options.translate === "function" ? options.translate(id) : null;
-    return translated && translated !== id ? translated : (LABELS[id] ?? id);
+  const translate = (id, params) => {
+    const translated = typeof options.translate === "function" ? options.translate(id, params) : null;
+    return translated && translated !== id ? translated : fallbackTranslate(id, params);
   };
   const port = options.port ?? null;
   if (port !== null && typeof port.list !== "function") {

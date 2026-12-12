@@ -155,6 +155,43 @@ class OwnerDirectHostTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual(payload["reason"], "local-install-source-not-found")
 
+    def test_internal_symlink_installs_and_terminal_runs_it_by_name(self) -> None:
+        app = self.state / "mytool"
+        (app / "lib").mkdir(parents=True)
+        (app / "bin").mkdir()
+        tool = app / "lib" / "tool"
+        tool.write_text("#!/bin/sh\necho from-mytool\n", encoding="utf-8")
+        tool.chmod(0o755)
+        (app / "bin" / "mytool").symlink_to("../lib/tool")
+        status, payload = self.post({
+            "source": str(app),
+            "verified": False,
+            "warningAcknowledged": True,
+        })
+        self.assertEqual(status, 200)
+        installed = self.slots / "local" / "mytool"
+        self.assertTrue((installed / "bin" / "mytool").is_symlink())
+        self.assertEqual(payload["symlinkCount"], 1)
+        self.assertEqual(payload["binDirs"], [str(installed / "bin")])
+        result = host.run_owner_terminal(
+            "mytool", install_root=str(self.slots))
+        self.assertEqual(result["exitCode"], 0)
+        self.assertIn("from-mytool", result["stdout"])
+
+    def test_escaping_symlink_source_rejected(self) -> None:
+        app = self.state / "escape-app"
+        app.mkdir()
+        (app / "index.html").write_text("x", encoding="utf-8")
+        (app / "link").symlink_to("../../etc/passwd")
+        status, payload = self.post({
+            "source": str(app),
+            "verified": False,
+            "warningAcknowledged": True,
+        })
+        self.assertEqual(status, 400)
+        self.assertEqual(
+            payload["reason"], "local-install-source-contains-symlink")
+
     def test_warning_acknowledgement_required(self) -> None:
         status, payload = self.post({
             "source": "checkout:system/apps/notes",

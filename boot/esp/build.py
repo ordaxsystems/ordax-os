@@ -19,6 +19,24 @@ CONTRACT = HERE / "source.json"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
+def _arch_profile():
+    """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "ordax_arch_profiles", ROOT / "bootstrap/arch/arch_profiles.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    # Planned arch refuses named here instead of building/proving
+    # x86_64 constants under an arm64 label.
+    try:
+        return module.require_implemented(what=Path(__file__).name)
+    except module.ArchError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+ARCH = _arch_profile()
+
 
 class BuildError(RuntimeError):
     pass
@@ -70,7 +88,7 @@ def check_contract() -> dict:
             raise BuildError(f"ESP config digest mismatch: {relative}")
         checked[path_key] = {"path": relative, "sha256": actual}
     expected_layout = [
-        "EFI/BOOT/BOOTX64.EFI",
+        f"EFI/BOOT/{ARCH['efiFallbackName']}",
         "loader/loader.conf",
         "loader/entries/ordax.conf",
         "loader/entries/ordax-recovery.conf",
@@ -141,12 +159,12 @@ def acquire_source(contract: dict, source: Path) -> None:
 def locate_bootloader(build_dir: Path) -> Path:
     candidates = [
         path
-        for path in build_dir.rglob("systemd-bootx64.efi")
+        for path in build_dir.rglob(ARCH["systemdBootName"])
         if path.is_file() and not path.is_symlink()
     ]
     if len(candidates) != 1:
         rendered = [str(path.relative_to(build_dir)) for path in candidates]
-        raise BuildError(f"expected exactly one x64 systemd-boot EFI output, found: {rendered}")
+        raise BuildError(f"expected exactly one {ARCH['arch']} systemd-boot EFI output, found: {rendered}")
     return candidates[0]
 
 
@@ -202,10 +220,10 @@ def build(work_dir: Path, out_dir: Path) -> dict:
     built = locate_bootloader(build_dir)
 
     objdump = capture([resolve("objdump"), "-f", str(built)])
-    if "pei-x86-64" not in objdump and "pei-x86-64" not in capture([resolve("objdump"), "-p", str(built)]):
-        raise BuildError("systemd-boot output is not an x86_64 PE/EFI image")
+    if ARCH["peMachine"] not in objdump and ARCH["peMachine"] not in capture([resolve("objdump"), "-p", str(built)]):
+        raise BuildError(f"systemd-boot output is not an {ARCH['arch']} PE/EFI image")
 
-    output = out_dir / "systemd-bootx64.efi"
+    output = out_dir / ARCH["systemdBootName"]
     shutil.copy2(built, output)
     provenance = {
         "$schema": "prototype-ordax.esp-bootloader-provenance/1",
@@ -282,7 +300,7 @@ def verify(out_dir: Path) -> dict:
     artifact = provenance["artifact"]
     if not isinstance(artifact, dict) or set(artifact) != {"name", "sha256", "size"}:
         raise BuildError("ESP bootloader artifact provenance is malformed")
-    if artifact["name"] != "systemd-bootx64.efi":
+    if artifact["name"] != ARCH["systemdBootName"]:
         raise BuildError("ESP bootloader artifact name is not canonical")
     if not isinstance(artifact["sha256"], str) or not SHA256_RE.fullmatch(artifact["sha256"]):
         raise BuildError("ESP bootloader artifact digest is invalid")
@@ -295,7 +313,7 @@ def verify(out_dir: Path) -> dict:
         if not match or match.group(2) in entries:
             raise BuildError("malformed ESP checksum manifest")
         entries[match.group(2)] = match.group(1)
-    expected = {"systemd-bootx64.efi", "bootloader-provenance.json"}
+    expected = {ARCH["systemdBootName"], "bootloader-provenance.json"}
     if set(entries) != expected:
         raise BuildError("ESP checksum manifest has unexpected files")
     for name, digest in entries.items():
@@ -303,7 +321,7 @@ def verify(out_dir: Path) -> dict:
         if path.is_symlink() or not path.is_file() or sha256_file(path) != digest:
             raise BuildError(f"ESP artifact verification failed: {name}")
     artifact_path = out_dir / artifact["name"]
-    if artifact["sha256"] != entries["systemd-bootx64.efi"]:
+    if artifact["sha256"] != entries[ARCH["systemdBootName"]]:
         raise BuildError("ESP provenance disagrees with bootloader digest")
     if artifact_path.stat().st_size != artifact["size"]:
         raise BuildError("ESP provenance disagrees with bootloader size")

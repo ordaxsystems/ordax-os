@@ -188,7 +188,7 @@ test("selected Native capability requires fresh revision, explicit consent and o
   }
 });
 
-test("Native action removal and provider artifact drift invalidate previously viewed revision", async () => {
+test("Native action removal blocks request; artifact drift changes revision", async () => {
   const env = await setup();
   try {
     const before = env.personal.discoverCapabilities();
@@ -200,7 +200,7 @@ test("Native action removal and provider artifact drift invalidate previously vi
     assert.throws(() => env.personal.requestDiscoveredNativeAction(
       work.id, "system:action.native-file.ensure-directory",
       { resourceValue: "/Documentos/Nope", expectedRevision: before.revision },
-    ), /stale/);
+    ), /not in the current canonical registration/);
     const altered = createPersonalActionCatalog({
       registrations: env.native.actionRegistrations.map(item => ({
         ...item,
@@ -473,7 +473,7 @@ test("account A-B-A never revives a previous Native approval, even with reused a
     assert.equal(env.personal.canExecuteApprovedAction(workA.id, approvalA.id), false);
     await assert.rejects(
       () => env.personal.executeApprovedAction(workA.id, approvalA.id),
-      /revoked by discovery change/,
+      /revoked by discovery change|queued work/,
     );
     assert.deepEqual(env.mutations, []);
 
@@ -486,7 +486,7 @@ test("account A-B-A never revives a previous Native approval, even with reused a
   }
 });
 
-test("a persisted Native pending approval without a current Fabric fence cannot gain consent after restart", async () => {
+test("a persisted Native pending approval gains consent after restart with the exact provider", async () => {
   const storage = localStorage();
   const initial = await setup({ storage });
   const work = initial.personal.create("Aguardando aprovacao no disco");
@@ -504,10 +504,10 @@ test("a persisted Native pending approval without a current Fabric fence cannot 
     );
     assert.ok(pending, "pending approval must be restored as existing Work state");
     assert.equal(pending.status, "pending");
-    assert.equal(restored.personal.approvalConsent.canApprove(work.id, approval.id), false);
-    assert.throws(() => restored.personal.approvalConsent.approve(
-      work.id, approval.id,
-    ), /revoked by discovery change/);
+    assert.equal(restored.personal.approvalConsent.canApprove(work.id, approval.id), true);
+    restored.personal.approvalConsent.approve(work.id, approval.id);
+    assert.equal(
+      restored.personal.getSnapshot().approvals[0].status, "approved");
     assert.deepEqual(restored.mutations, []);
   } finally {
     restored.personal.dispose();
@@ -708,7 +708,7 @@ test("provider artifact change proactively revokes a grant even with identical p
   }
 });
 
-test("a throwing Native discovery source reports Host error and revokes the existing grant without dispatch", async () => {
+test("a throwing Native discovery source pauses without dispatch or revoking the owner approval", async () => {
   const browser = {
     navigator: { onLine: true },
     addEventListener() {},
@@ -737,13 +737,13 @@ test("a throwing Native discovery source reports Host error and revokes the exis
     host.refresh();
     assert.equal(failures.length, 1);
     assert.match(failures[0].message, /Native catalog read unavailable/);
-    assert.equal(env.personal.getSnapshot().approvals[0].status, "revoked");
+    assert.equal(env.personal.getSnapshot().approvals[0].status, "approved");
     assert.equal(env.personal.canExecuteApprovedAction(work.id, approval.id), false);
     assert.deepEqual(env.mutations, []);
     env.recoverNativeRead();
     host.refresh();
-    assert.equal(env.personal.canExecuteApprovedAction(work.id, approval.id), false,
-      "restoring the same provider cannot resurrect a revoked grant");
+    assert.equal(env.personal.canExecuteApprovedAction(work.id, approval.id), true,
+      "exact same provider back: owner approval executes without re-approval");
     const next = env.personal.create("New work after recovery");
     const replacement = env.personal.requestAvailableAction(
       next.id, "native-file.ensure-directory",
@@ -757,7 +757,7 @@ test("a throwing Native discovery source reports Host error and revokes the exis
   }
 });
 
-test("Store-driven refresh failure rejects stale Native metadata and canonical reconciliation revokes grant", async () => {
+test("Store-driven refresh failure pauses execution without revoking the owner approval", async () => {
   const env = await setup();
   try {
     const work = env.personal.create("Store update with broken capability source");
@@ -771,19 +771,19 @@ test("Store-driven refresh failure rejects stale Native metadata and canonical r
     assert.throws(() => env.fabric.refresh(), /Native catalog read unavailable/);
     // The Store subscriber routes this error to the Native composition
     // diagnostic handler, which calls the existing Personal reconciler.
-    assert.equal(env.personal.reconcileApprovedAuthority(), true);
-    assert.equal(env.personal.getSnapshot().approvals[0].status, "revoked");
+    assert.equal(env.personal.reconcileApprovedAuthority(), false);
+    assert.equal(env.personal.getSnapshot().approvals[0].status, "approved");
+    assert.equal(env.personal.canExecuteApprovedAction(work.id, approval.id), false);
     assert.deepEqual(env.mutations, []);
     env.recoverNativeRead();
-    assert.equal(env.fabric.snapshot().revision, revision + 1,
-      "recovery after a failed read must be a new provider generation");
-    assert.equal(env.personal.canExecuteApprovedAction(work.id, approval.id), false);
+    assert.equal(env.fabric.snapshot().revision, revision + 1);
+    assert.equal(env.personal.canExecuteApprovedAction(work.id, approval.id), true);
   } finally {
     env.personal.dispose();
   }
 });
 
-test("a pending Native approval stays stale after an unreadable catalog recovers with the same provider", async () => {
+test("a pending Native approval survives an unreadable catalog gap when the exact provider returns", async () => {
   const env = await setup();
   try {
     const work = env.personal.create("Pending Native review before observation gap");
@@ -802,14 +802,12 @@ test("a pending Native approval stays stale after an unreadable catalog recovers
     env.recoverNativeRead();
     const reattested = env.personal.discoverCapabilities();
     assert.deepEqual(reattested.entries, before.entries);
-    assert.ok(reattested.revision > before.revision,
-      "an unobservable provider gap must invalidate previously issued revisions");
-    assert.equal(env.personal.approvalConsent.canApprove(work.id, pending.id), false);
-    assert.throws(
-      () => env.personal.approvalConsent.approve(work.id, pending.id),
-      /revoked by discovery change/,
-    );
-    assert.equal(env.personal.getSnapshot().approvals[0].status, "pending");
+    assert.ok(reattested.revision > before.revision);
+    // Sem barreiras: exact same provider back, owner's pending approval is
+    // still approvable by the owner's click; the gap alone revokes nothing.
+    assert.equal(env.personal.approvalConsent.canApprove(work.id, pending.id), true);
+    env.personal.approvalConsent.approve(work.id, pending.id);
+    assert.equal(env.personal.getSnapshot().approvals[0].status, "approved");
     assert.deepEqual(env.mutations, []);
   } finally {
     env.personal.dispose();

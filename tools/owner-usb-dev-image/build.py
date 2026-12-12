@@ -31,6 +31,25 @@ LINUX_GUID = "0fc63daf-8483-4772-8e79-3d69d8477de4"
 WORKSPACE_REMOTE = "https://github.com/ordaxsystems/ordax-os.git"
 SCHEMA = "prototype-ordax.owner-usb-dev-image/1"
 
+def _arch_profile():
+    """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "ordax_arch_profiles", ROOT / "bootstrap/arch/arch_profiles.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    # Planned arch refuses named here instead of building/proving
+    # x86_64 constants under an arm64 label.
+    try:
+        return module.require_implemented(what=Path(__file__).name)
+    except module.ArchError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+ARCH = _arch_profile()
+
+
 
 class ImageError(RuntimeError):
     pass
@@ -327,17 +346,48 @@ def normalize_tree_mtime(root: Path, epoch: int) -> None:
         os.utime(base, (epoch, epoch), follow_symlinks=False)
 
 
-def install_loader(esp: Path, bootloader: Path, kernel: Path, initramfs: Path, epoch: int) -> None:
-    files = (
-        (bootloader, esp / "EFI/BOOT/BOOTX64.EFI"),
-        (bootloader, esp / "EFI/systemd/systemd-bootx64.efi"),
-        (kernel, esp / "ordax/vmlinuz"),
-        (initramfs, esp / "ordax/initrd.gz"),
-    )
-    for source, target in files:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-        os.utime(target, (epoch, epoch))
+def load_secure_boot_layout():
+    path = ROOT / "boot/esp/secure_boot.py"
+    spec = importlib.util.spec_from_file_location("ordax_esp_secure_boot", path)
+    if spec is None or spec.loader is None:
+        raise ImageError("Secure Boot layout planner cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def install_loader(esp: Path, bootloader: Path, kernel: Path, initramfs: Path, epoch: int,
+                   secure_boot_inputs: dict | None = None) -> dict | None:
+    """Install the ESP boot files; return the Secure Boot plan, if any.
+
+    Without ``secure_boot_inputs`` this is byte-for-byte the historical
+    unsigned layout. With them, boot/esp/secure_boot.py decides: a
+    complete signed shim+MOK chain installs the shim layout, anything
+    missing/unsigned degrades to the same unsigned layout with named
+    reasons (fail-soft: the image build never fails on Secure Boot and
+    never claims it). Firmware variables are never written.
+    """
+    plan = None
+    if secure_boot_inputs is None:
+        files = (
+            (bootloader, esp / f"EFI/BOOT/{ARCH['efiFallbackName']}"),
+            (bootloader, esp / f"EFI/systemd/{ARCH['systemdBootName']}"),
+            (kernel, esp / "ordax/vmlinuz"),
+            (initramfs, esp / "ordax/initrd.gz"),
+        )
+        for source, target in files:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+            os.utime(target, (epoch, epoch))
+    else:
+        module = load_secure_boot_layout()
+        plan = module.plan_layout(
+            bootloader=bootloader, kernel=kernel, initramfs=initramfs,
+            **secure_boot_inputs,
+        )
+        esp.mkdir(parents=True, exist_ok=True)
+        module.install_layout(esp, plan, epoch)
     entries = esp / "loader/entries"
     entries.mkdir(parents=True, exist_ok=True)
     # Clean, fast boot: 1s loader menu, quiet kernel on the physical
@@ -356,7 +406,17 @@ def install_loader(esp: Path, bootloader: Path, kernel: Path, initramfs: Path, e
         "options console=ttyS0,115200n8 console=tty0 loglevel=7 ordax.mode=recovery ordax.distribution_profile=owner-development\n",
         encoding="utf-8",
     )
+    if plan is not None and plan["mode"] == "shim-mok-uki":
+        # The signed UKI (kernel+initrd+cmdline in one PE image) is the
+        # only entry whose whole chain shim verifies; the plain entries
+        # above stay as the Secure-Boot-off fallback.
+        (entries / "ordax-dev-uki.conf").write_text(
+            "title OrdaX Owner Development (Secure Boot)\n"
+            "efi /EFI/Linux/ordax.efi\n",
+            encoding="utf-8",
+        )
     normalize_tree_mtime(esp, epoch)
+    return plan
 
 
 def verify_partition_table(image: Path, layout: dict) -> dict:
@@ -480,7 +540,7 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
     require_root()
     descriptor, inputs = candidate_inputs(candidate_dir, source_commit)
     bootloader = regular_file(bootloader, "pinned systemd-boot EFI candidate")
-    if bootloader.name != "systemd-bootx64.efi":
+    if bootloader.name != ARCH["systemdBootName"]:
         raise ImageError("bootloader filename is not canonical")
     run([sys.executable, "boot/esp/build.py", "verify", "--out-dir", bootloader.parent], cwd=ROOT)
     if source_repo.is_symlink() or not source_repo.is_dir():
@@ -582,7 +642,7 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
                 for name, path in (("dev-base.json", inputs["descriptor"]), ("vmlinuz", inputs["kernel"]),
                                     ("initrd.gz", inputs["initramfs"]), ("rootfs.tar.gz", inputs["rootfs_transport"]),
                                     ("native-surface-runtime.erofs", inputs["surface_runtime"]),
-                                    ("systemd-bootx64.efi", bootloader))
+                                    (ARCH["systemdBootName"], bootloader))
             },
             "partition_table": partition_receipt,
             "image_size_bytes": layout["image_size_bytes"],

@@ -13,22 +13,26 @@
     <link rel="stylesheet" href="../../surface/ui/notification-center.css" />
     <link rel="stylesheet" href="../../surface/ui/boot-screen.css" />
     <!-- first-run.css (143 KB) loads conditionally via lazy-screens.mjs
-         only when the first-run receipt is still pending. -->
+         only when the first-run receipt is still pending. Sheets marked
+         data-ordax-deferred-stylesheet belong to screens outside the
+         first paint: they preload at low priority without blocking mount
+         or style application, and lazy-screens activates them in place
+         (same cascade position) after first paint. -->
     <link rel="stylesheet" href="../../surface/ui/local-session-lock.css" />
     <link rel="stylesheet" href="../../surface/ui/workspace-areas.css" />
-    <link rel="stylesheet" href="../../surface/ui/system.css" />
-    <link rel="stylesheet" href="../../surface/ui/terminal.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/system.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/terminal.css" />
     <link rel="stylesheet" href="../../surface/ui/accessibility.css" />
-    <link rel="stylesheet" href="../../surface/ui/owner-notes.css" />
-    <link rel="stylesheet" href="../../surface/ui/calendar-contacts.css" />
-    <link rel="stylesheet" href="../../surface/ui/file-search.css" />
-    <link rel="stylesheet" href="../../surface/ui/browser-vault.css" />
-    <link rel="stylesheet" href="../../surface/ui/owner-apps.css" />
-    <link rel="stylesheet" href="../../surface/ui/devtools.css" />
-    <link rel="stylesheet" href="../../surface/ui/account.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/owner-notes.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/calendar-contacts.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/file-search.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/browser-vault.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/owner-apps.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/devtools.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/account.css" />
     <link rel="stylesheet" href="../../surface/ui/space-switcher.css" />
-    <link rel="stylesheet" href="../../surface/ui/settings.css" />
-    <link rel="stylesheet" href="../../surface/ui/store.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/settings.css" />
+    <link rel="preload" as="style" fetchpriority="low" data-ordax-deferred-stylesheet href="../../surface/ui/store.css" />
     <link rel="stylesheet" href="../../surface/ui/store-experience.css" />
     <link rel="stylesheet" href="../../surface/ui/identity.css" />
     <link rel="stylesheet" href="../../surface/ui/sidebar-hints.css" />

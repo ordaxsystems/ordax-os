@@ -1,0 +1,60 @@
+name: ARM64 build smoke (no hardware)
+
+# Dispatch-only on purpose: arm64 is `planned`, not a supported target.
+# This builds a static aarch64 ELF on the x86_64 runner and runs it
+# under qemu-aarch64 user emulation, renders the arm64 defconfig
+# variants, and gates the x86_64-hardcode audit at zero. It does not
+# build an OrdaX arm64 image/kernel/bootloader and must never be read
+# as boot or hardware proof. See docs/ARM64-AND-DISK-INSTALLER.md.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm64-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arm64-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install aarch64 cross compiler and qemu-user
+        run: |
+          set -euo pipefail
+          # Ubuntu-archive packages only: a third-party runner repo
+          # (Microsoft 403) must not gate apt-get update.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.sources' -delete
+          for attempt in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu qemu-user-static; then break; fi
+            [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
+          done
+          aarch64-linux-gnu-gcc --version | head -1
+          qemu-aarch64-static --version | head -1
+
+      - name: Hardcode audit must be zero
+        run: python3 bootstrap/arch/arch_profiles.py --audit
+
+      - name: ARM64 profile, defconfig render and cross smoke
+        run: |
+          set -euo pipefail
+          python3 -m unittest tests.test_arm64_installer -v
+          python3 bootstrap/arch/arm64_ci_smoke.py \
+            --out-dir "$RUNNER_TEMP/arm64-smoke" --require-cross \
+            | tee "$RUNNER_TEMP/arm64-smoke-receipt.json"
+
+      - name: Upload smoke receipt and rendered defconfigs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: arm64-smoke-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/arm64-smoke-receipt.json
+            ${{ runner.temp }}/arm64-smoke/*.arm64
+          if-no-files-found: warn
+          retention-days: 7

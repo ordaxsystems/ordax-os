@@ -26,11 +26,11 @@ class Games(unittest.TestCase):
                   "CONFIG_FUSE_FS=y").split():
             self.assertIn(s + "\n", K, s)
     def test_userspace_vulkan_capture(self):
-        for s in ("BR2_PACKAGE_MESA3D_VULKAN_DRIVER_INTEL=y "
-                  "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y "
+        for s in ("BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y "
                   "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_SWRAST=y "
-                  "BR2_PACKAGE_VULKAN_LOADER=y BR2_PACKAGE_VULKAN_TOOLS=y "
-                  "BR2_PACKAGE_SDL2=y BR2_PACKAGE_SDL2_WAYLAND=y "
+                  "BR2_PACKAGE_VULKAN_LOADER=y "
+                  "BR2_PACKAGE_SDL2=y BR2_PACKAGE_SDL2_OPENGLES=y "
+                  "BR2_PACKAGE_SDL2_WAYLAND=y "
                   "BR2_PACKAGE_LIBEVDEV=y BR2_PACKAGE_GST1_PLUGINS_BAD=y "
                   "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WAYLAND=y "
                   "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VA=y "
@@ -40,7 +40,13 @@ class Games(unittest.TestCase):
         # No guessed/absent packages may enter.
         for bad in ("BR2_PACKAGE_STEAM", "BR2_PACKAGE_GAMESCOPE",
                     "BR2_PACKAGE_MANGOHUD", "BR2_PACKAGE_WF_RECORDER",
-                    "BR2_PACKAGE_WINE=y"):
+                    "BR2_PACKAGE_WINE=y",
+                    # ANV needs glibc in pinned Buildroot: on musl it
+                    # was silently dropped, so it must not be claimed.
+                    "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_INTEL=y",
+                    "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_R600=y",
+                    # Diagnostic-only weight, loader stays.
+                    "BR2_PACKAGE_VULKAN_TOOLS=y"):
             self.assertNotIn(bad, S, bad)
     def test_matrix_and_coldplug(self):
         opt = {i["id"]: i for i in M["optional_observed_capabilities"]}
@@ -57,7 +63,7 @@ class Games(unittest.TestCase):
                       {i["id"] for i in M["not_claimed_for_mvp"]})
     def test_doc_honest_path(self):
         for needle in ("glibc", "musl", "BR2_i386", "não são",
-                       "app local", "wf-recorder"):
+                       "app local", "wf-recorder", "ANV", "lavapipe"):
             self.assertIn(needle, DOC)
 if __name__ == "__main__":
     unittest.main()

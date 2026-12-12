@@ -310,7 +310,7 @@
         "CONFIG_DRM_I915=y",
         "CONFIG_DRM_AMDGPU=m"
       ],
-      "claim_limit": "Mesa ANV/RADV/lavapipe selected; physical proof pending. NVIDIA Vulkan (NVK) has no pinned Buildroot symbol."
+      "claim_limit": "Mesa RADV/lavapipe selected; ANV (Intel Vulkan) needs glibc in pinned Buildroot and is not in the musl runtime, so Intel Vulkan is lavapipe software only. Physical proof pending. NVIDIA Vulkan (NVK) has no pinned Buildroot symbol."
     }
   ],
   "not_claimed_for_mvp": [

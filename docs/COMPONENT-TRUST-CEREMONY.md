@@ -231,7 +231,7 @@ a private-key hash, seed, recovery password or encrypted backup contents.
 Only after generation, independent derivation, custody and recovery proof pass
 may the reviewed public JSON be committed at:
 
-`system/trust/runtime-components-ed25519.json`
+`system/trust/runtime-components-ed25519.json` (âncora futura da cerimônia — ainda não existe na árvore; só nasce do pin revisado)
 
 Pinning the public anchor means only:
 

@@ -73,7 +73,7 @@ export function mountNetworkQuickPanel(
   }
 
   const documentObject = root.ownerDocument;
-  attachOnScreenKeyboard(documentObject);
+  attachOnScreenKeyboard(documentObject, { translate: t });
   let statusSnapshot = null;
   let statusReadFailed = false;
   let statusLastSuccessAt = null;

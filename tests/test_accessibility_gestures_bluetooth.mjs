@@ -6,6 +6,16 @@ import {
 } from "../system/surface/ui/accessibility-controls.mjs";
 import { createGestureRecognizer } from "../system/surface/ui/touchpad-gestures.mjs";
 import { mountBluetoothControls, captivePortalBanner } from "../system/surface/ui/bluetooth-controls.mjs";
+import { translateSurfaceMessage } from "../system/services/i18n/surface.mjs";
+import {
+  OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES,
+  OWNER_ACCESSIBILITY_BLUETOOTH_ENGLISH_MESSAGES,
+} from "../system/services/i18n/catalog/owner-accessibility-bluetooth.mjs";
+import {
+  SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_SPANISH_MESSAGES,
+  SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_GERMAN_MESSAGES,
+  SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_FRENCH_MESSAGES,
+} from "../system/services/i18n/catalog/owner-accessibility-bluetooth-locales.mjs";
 
 class El {
   constructor(doc, tag) { this.ownerDocument = doc; this.tagName = tag; this.children = []; this.dataset = {}; this.listeners = new Map(); this.attrs = new Map(); this.style = { setProperty(k, v) { this[k] = v; } }; this.classList = { toggle() {} }; this.textContent = ""; this.disabled = false; }
@@ -81,4 +91,40 @@ test("bluetooth controls pair flow and captive banner", async () => {
   assert.equal(captivePortalBanner(doc, { state: "online" }), null);
   const banner = captivePortalBanner(doc, { state: "captive", portalUrl: "http://login.local/" }, { onOpenPortal() {} });
   assert.equal(banner.attrs.get("role"), "alert");
+});
+
+test("accessibility/bluetooth labels localize through the catalog in all 5 locales", async () => {
+  const catalogs = {
+    "pt-BR": OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES,
+    "en-US": OWNER_ACCESSIBILITY_BLUETOOTH_ENGLISH_MESSAGES,
+    "es-ES": SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_SPANISH_MESSAGES,
+    "de-DE": SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_GERMAN_MESSAGES,
+    "fr-FR": SURFACE_OWNER_ACCESSIBILITY_BLUETOOTH_FRENCH_MESSAGES,
+  };
+  const keys = Object.keys(catalogs["pt-BR"]).sort();
+  assert.ok(keys.length >= 30);
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    assert.deepEqual(Object.keys(catalog).sort(), keys, `${locale} key parity`);
+    for (const key of keys) {
+      assert.equal(
+        translateSurfaceMessage(locale, key, { zoom: 100, contrast: "x", motion: "y", count: 1, name: "n", state: "s", action: "a" }),
+        catalog[key].replace(/\{(\w+)\}/g, (_m, k) => ({ zoom: 100, contrast: "x", motion: "y", count: 1, name: "n", state: "s", action: "a" })[k]),
+        `${locale} ${key} is wired into the Surface catalog`,
+      );
+    }
+  }
+  const en = (id, params) => translateSurfaceMessage("en-US", id, params);
+  const doc = makeDoc(); const container = new El(doc, "div");
+  const storage = { getItem: () => null, setItem() {} };
+  const mounted = mountAccessibilityControls(container, { documentObject: doc, storage, translate: en });
+  assert.ok(find(mounted.element, (e) => e.textContent === "Screen reader announcements"));
+  assert.ok(find(mounted.element, (e) => e.textContent === "Accessibility"));
+  mounted.destroy();
+  const btContainer = new El(doc, "div");
+  const bt = mountBluetoothControls(btContainer, { documentObject: doc, port: null, translate: en });
+  assert.ok(find(bt.element, (e) => e.textContent === "Search for devices"));
+  assert.ok(find(bt.element, (e) => e.textContent === "Bluetooth is available in OrdaX installed on the USB drive."));
+  bt.destroy();
+  const banner = captivePortalBanner(doc, { state: "captive", portalUrl: "http://login.local/" }, { onOpenPortal() {}, translate: en });
+  assert.ok(find(banner, (e) => e.textContent === "Open the network sign-in page"));
 });

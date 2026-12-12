@@ -979,8 +979,15 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertIn('self.send_header("Access-Control-Allow-Origin", "null")', text)
         self.assertNotIn('self.send_header("Access-Control-Allow-Origin", "*")', text)
 
-    def test_native_server_disables_static_surface_cache(self):
+    def test_native_server_revalidates_static_surface_cache(self):
+        # Static files: no-cache + strong ETag, so an unchanged checkout
+        # revalidates to a bodyless 304 while any edit (hot reload)
+        # serves fresh bytes. Non-static responses stay no-store.
         text = NATIVE_HOST_SERVER.read_text(encoding="utf-8")
+        self.assertIn('self.send_header("Cache-Control", "no-cache")', text)
+        self.assertIn('self.send_header("ETag", static_etag)', text)
+        self.assertIn('self.headers.get("If-None-Match", "")', text)
+        self.assertIn("info.st_mtime_ns", text)
         self.assertIn('self.send_header("Cache-Control", "no-store, max-age=0")', text)
         self.assertIn('self.send_header("Pragma", "no-cache")', text)
         self.assertIn('if not parsed_path.startswith("/__ordax/native/"):', text)

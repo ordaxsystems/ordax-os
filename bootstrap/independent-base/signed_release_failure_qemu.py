@@ -72,10 +72,10 @@ def observe_rescue(inputs: dict, disk: Path, work: Path, *,
     reason = ("portable-v2 recovery mode requested" if recovery
               else "no candidate/current/known-good release is safely selectable and exactly verified")
     command = [
-        "qemu-system-x86_64", "-machine", "pc", "-accel", "tcg,thread=multi",
+        qemu.ARCH["qemuBinary"], "-machine", qemu.ARCH["qemuMachine"], "-accel", "tcg,thread=multi",
         "-m", "1536", "-smp", "2",
         "-kernel", str(inputs["kernel"]), "-initrd", str(inputs["initramfs"]),
-        "-append", "console=ttyS0 rdinit=/sbin/ordax-portable-init loglevel=6"
+        "-append", f"console={qemu.ARCH['serialConsole']} rdinit=/sbin/ordax-portable-init loglevel=6"
                    + (" ordax.mode=recovery" if recovery else ""),
         "-drive", f"file={disk},format=raw,if=ide,index=0,media=disk,cache=directsync",
         "-display", "none", "-serial", f"file:{serial}",

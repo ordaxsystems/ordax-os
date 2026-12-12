@@ -1,9 +1,20 @@
 // Bluetooth pairing UI (owner-direct): scan, pair, connect, disconnect,
 // forget. Port is injected by the host composition; unavailable hardware
-// is named honestly instead of hiding the section.
+// is named honestly instead of hiding the section. Labels come from the
+// i18n catalog (bluetoothControls.*/captivePortal.* in
+// owner-accessibility-bluetooth catalogs, 5 locales) via the injected
+// translate; without one, the pt-BR source catalog is the fallback,
+// never a raw message id.
+import { OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-accessibility-bluetooth.mjs";
+
+function fallbackTranslate(id, params = {}) {
+  const text = OWNER_ACCESSIBILITY_BLUETOOTH_SOURCE_MESSAGES[id] ?? id;
+  return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
 export function mountBluetoothControls(container, {
   documentObject = container?.ownerDocument,
   port = null,
+  translate = fallbackTranslate,
 } = {}) {
   if (!container || !documentObject) throw new TypeError("Bluetooth controls require a container and document");
   let snapshot = null;
@@ -12,13 +23,13 @@ export function mountBluetoothControls(container, {
   const section = documentObject.createElement("section");
   section.className = "ordax-bluetooth";
   const title = documentObject.createElement("h4");
-  title.textContent = "Bluetooth";
+  title.textContent = translate("bluetoothControls.title");
   const status = documentObject.createElement("p");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
   const scanButton = documentObject.createElement("button");
   scanButton.type = "button";
-  scanButton.textContent = "Procurar dispositivos";
+  scanButton.textContent = translate("bluetoothControls.scan");
   scanButton.dataset.bluetoothScan = "true";
   const list = documentObject.createElement("ul");
   list.className = "ordax-bluetooth-list";
@@ -26,40 +37,46 @@ export function mountBluetoothControls(container, {
   container.replaceChildren(section);
 
   const reasons = {
-    "provider-missing": "Bluetooth não está disponível nesta imagem.",
-    "no-controller": "Nenhum adaptador Bluetooth encontrado.",
-    "host-unavailable": "Bluetooth indisponível agora; tente de novo.",
+    "provider-missing": "bluetoothControls.providerMissing",
+    "no-controller": "bluetoothControls.noController",
+    "host-unavailable": "bluetoothControls.hostUnavailable",
   };
   function render() {
     if (destroyed) return;
     scanButton.disabled = pending || !port;
-    if (!port) { status.textContent = "Bluetooth disponível no OrdaX instalado no pendrive."; list.replaceChildren(); return; }
+    if (!port) { status.textContent = translate("bluetoothControls.installedOnly"); list.replaceChildren(); return; }
     if (!snapshot?.available) {
-      status.textContent = reasons[snapshot?.reason] ?? "Bluetooth indisponível.";
+      status.textContent = translate(reasons[snapshot?.reason] ?? "bluetoothControls.unavailable");
       list.replaceChildren();
       return;
     }
     status.textContent = snapshot.powered
-      ? `${snapshot.devices.length} dispositivo(s) conhecido(s).`
-      : "Bluetooth desligado; procurar liga o adaptador.";
+      ? translate("bluetoothControls.knownDevices", { count: snapshot.devices.length })
+      : translate("bluetoothControls.poweredOff");
     list.replaceChildren(...snapshot.devices.map((device) => {
       const item = documentObject.createElement("li");
       const label = documentObject.createElement("span");
-      label.textContent = `${device.name} · ${device.connected ? "conectado" : device.paired ? "pareado" : "não pareado"}`;
+      label.textContent = translate("bluetoothControls.deviceLabel", {
+        name: device.name,
+        state: translate(device.connected
+          ? "bluetoothControls.deviceConnected"
+          : device.paired ? "bluetoothControls.devicePaired" : "bluetoothControls.deviceUnpaired"),
+      });
       item.append(label);
       const actions = device.connected
-        ? [["disconnect", "Desconectar"]]
+        ? [["disconnect", "bluetoothControls.actionDisconnect"]]
         : device.paired
-          ? [["connect", "Conectar"], ["remove", "Esquecer"]]
-          : [["pair", "Parear"]];
-      for (const [action, text] of actions) {
+          ? [["connect", "bluetoothControls.actionConnect"], ["remove", "bluetoothControls.actionRemove"]]
+          : [["pair", "bluetoothControls.actionPair"]];
+      for (const [action, messageId] of actions) {
+        const text = translate(messageId);
         const button = documentObject.createElement("button");
         button.type = "button";
         button.textContent = text;
         button.disabled = pending;
         button.dataset.bluetoothAction = action;
         button.dataset.bluetoothAddress = device.address;
-        button.setAttribute("aria-label", `${text} ${device.name}`);
+        button.setAttribute("aria-label", translate("bluetoothControls.actionAria", { action: text, name: device.name }));
         button.addEventListener("click", () => void run(() => port.act(action, device.address)));
         item.append(button);
       }
@@ -89,18 +106,18 @@ export function mountBluetoothControls(container, {
 
 // Captive-portal banner: Wi-Fi connected but a login page intercepts.
 // Returns null when online/offline so the panel stays clean.
-export function captivePortalBanner(documentObject, probe, { onOpenPortal = null } = {}) {
+export function captivePortalBanner(documentObject, probe, { onOpenPortal = null, translate = fallbackTranslate } = {}) {
   if (!probe || probe.state !== "captive") return null;
   const banner = documentObject.createElement("div");
   banner.className = "ordax-captive-portal";
   banner.setAttribute("role", "alert");
   const text = documentObject.createElement("p");
-  text.textContent = "Esta rede pede login no navegador antes de liberar a internet.";
+  text.textContent = translate("captivePortal.text");
   banner.append(text);
   if (probe.portalUrl && onOpenPortal) {
     const button = documentObject.createElement("button");
     button.type = "button";
-    button.textContent = "Abrir página de login da rede";
+    button.textContent = translate("captivePortal.open");
     button.dataset.captivePortalOpen = probe.portalUrl;
     button.addEventListener("click", () => onOpenPortal(probe.portalUrl));
     banner.append(button);

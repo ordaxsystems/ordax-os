@@ -128,7 +128,7 @@ export function createNativePersonalOrdaxComposition({
 
   const ownsGrantAuthority = grantAuthority === null;
   const authority = grantAuthority ?? createIntelligenceToolGrantAuthority();
-  const registry = assertIntelligenceToolGrantRegistry(authority.registry);
+  assertIntelligenceToolGrantRegistry(authority.registry);
   assertIntelligenceToolGrantIssuer(authority.issuer);
 
   // Owner's own machine: direct executor with log. No policy/review ports,
@@ -332,9 +332,10 @@ export function createNativePersonalOrdaxComposition({
       return catalog.request(runtime, workItemId, entryId, { resourceValue });
     }
     const discovery = discoverCurrentCapabilities();
-    if (expectedRevision !== null && discovery.revision !== expectedRevision) {
-      throw new Error("Native action discovery revision is stale");
-    }
+    // expectedRevision is advisory (what the owner was looking at); the
+    // exact provider/action presence check below is the real gate, so an
+    // unrelated revision bump never blocks the owner's request.
+    void expectedRevision;
     const registration = catalog.list().find(entry => entry.id === entryId);
     const capabilityId = "system:action." + entryId;
     const descriptor = discovery.entries.find(entry =>
@@ -365,13 +366,12 @@ export function createNativePersonalOrdaxComposition({
         throw new Error("Native action owner or Work context changed before approval request");
       }
       const current = discoverCurrentCapabilities();
-      if (current.revision !== discovery.revision ||
-          !current.entries.some(item =>
+      if (!current.entries.some(item =>
             item.id === capabilityId && item.kind === "native-action" &&
             item.ownerId === registration.toolId &&
             item.actionId === registration.actionId) ||
           getCapabilityDiscovery()?.isNativeActionRegistered?.(registration) !== true) {
-        throw new Error("Native action discovery revision or provider changed before approval request");
+        throw new Error("Native action provider changed before approval request");
       }
     };
     // Resource conversion is part of the existing catalog's request(). It
@@ -401,8 +401,11 @@ export function createNativePersonalOrdaxComposition({
       throw new Error("Native action owner or context changed during approval request");
     }
     const latest = discoverCurrentCapabilities();
-    if (latest.revision !== discovery.revision) {
-      throw new Error("Native action discovery revision changed during approval request");
+    if (!latest.entries.some(item =>
+          item.id === capabilityId && item.kind === "native-action" &&
+          item.ownerId === registration.toolId &&
+          item.actionId === registration.actionId)) {
+      throw new Error("Native action provider changed during approval request");
     }
     nativeDiscoveryApprovalBindings.set(
       JSON.stringify([ownerKey, approval.id]),
@@ -420,6 +423,25 @@ export function createNativePersonalOrdaxComposition({
     return approval;
   };
 
+  // Exact provider check: same tool, action and artifact still registered
+  // and discoverable. This is the safety gate that replaces revision
+  // equality and ephemeral binding/grant existence.
+  const nativeApprovalProviderCurrent = (approval) => {
+    if (getCapabilityDiscovery === null) return true;
+    const registration = catalog?.list().find(entry =>
+      entry.toolId === approval.toolId &&
+      entry.actionId === approval.actionId &&
+      entry.toolArtifactSha256 === approval.toolArtifactSha256);
+    if (!registration) return false;
+    const snapshot = discoverCurrentCapabilities();
+    return snapshot.entries.some(entry =>
+      entry.id === "system:action." + registration.id &&
+      entry.kind === "native-action" &&
+      entry.ownerId === approval.toolId &&
+      entry.actionId === approval.actionId) &&
+      getCapabilityDiscovery()?.isNativeActionRegistered?.(registration) === true;
+  };
+
   const isCurrentNativeDiscoveryApproval = (workItemId, approvalId) => {
     const runtimeSnapshot = runtime.getSnapshot();
     const ownerKey = ownerKeyFromSnapshot(runtimeSnapshot);
@@ -428,12 +450,16 @@ export function createNativePersonalOrdaxComposition({
     const bindingKey = JSON.stringify([ownerKey, approvalId]);
     const bound = nativeDiscoveryApprovalBindings.get(bindingKey);
     if (!bound) {
-      // An old persisted Native approval has no live revision attestation.
-      // Deny rather than treating a missing ephemeral fence as a free pass.
+      // Persisted approval from before a reboot: the ephemeral binding is
+      // gone, but the owner's confirmation is durable. Re-attest against
+      // the exact current provider instead of denying by default.
       const approval = runtimeSnapshot.approvals.find(item =>
         item.id === approvalId && item.workItemId === workItemId);
-      return !(getCapabilityDiscovery !== null && approval &&
-        isManagedNativeToolId(approval.toolId));
+      if (!approval || !["pending", "approved"].includes(approval.status)) return false;
+      if (getCapabilityDiscovery === null) return true;
+      if (!isManagedNativeToolId(approval.toolId)) return true;
+      try { return nativeApprovalProviderCurrent(approval); }
+      catch { return false; }
     }
     if (disposed || bound.workItemId !== workItemId ||
         bound.contextGeneration !== contextGeneration) return false;
@@ -444,11 +470,10 @@ export function createNativePersonalOrdaxComposition({
       if (!approval || approval.toolId !== bound.toolId ||
           approval.actionId !== bound.actionId ||
           approval.toolArtifactSha256 !== bound.toolArtifactSha256) return false;
-      const snapshot = discoverCurrentCapabilities();
-      return snapshot.revision === bound.revision &&
-        snapshot.entries.some(entry =>
-          entry.id === bound.capabilityId && entry.kind === "native-action" &&
-          entry.ownerId === bound.toolId && entry.actionId === bound.actionId);
+      // Presence of the exact same provider/action/artifact is the safety
+      // check; an unrelated capability change bumping the discovery
+      // revision must not revoke the owner's already-confirmed approval.
+      return nativeApprovalProviderCurrent(approval);
     } catch {
       return false; // Missing or invalid live observations cannot restore approval.
     }
@@ -470,7 +495,7 @@ export function createNativePersonalOrdaxComposition({
           .filter(entry => entry.kind === "application-action")
           .map(entry => entry.id));
       } catch {
-        currentActionIds = new Set();
+        currentActionIds = null; // unreadable catalog: keep, never revoke
       }
     }
     let changed = false;
@@ -497,8 +522,6 @@ export function createNativePersonalOrdaxComposition({
         binding.ownerKey !== ownerKey
         || binding.contextGeneration !== contextGeneration
         || !applicationActionWorkContextIsCurrent(work)
-        || (binding.capabilityRevision !== null &&
-            binding.capabilityRevision !== currentCapabilityRevision)
         || (currentActionIds !== null &&
             !currentActionIds.has("app:" + preparation.proposal.appId +
               ":" + preparation.proposal.actionId))
@@ -613,11 +636,10 @@ export function createNativePersonalOrdaxComposition({
       }
       if (binding.capabilityRevision !== null) {
         const snapshot = discoverCurrentCapabilities();
-        if (snapshot.revision !== binding.capabilityRevision ||
-            !snapshot.entries.some(item =>
+        if (!snapshot.entries.some(item =>
               item.kind === "application-action" &&
               item.id === "app:" + proposalValue.appId + ":" + proposalValue.actionId)) {
-          throw new Error("Personal OrdaX Application Action slot revision changed during preparation");
+          throw new Error("Personal OrdaX Application Action provider changed during preparation");
         }
       }
       applicationActionPreparationBindings.set(preparation.resourceRef, binding);
@@ -635,6 +657,10 @@ export function createNativePersonalOrdaxComposition({
     // Host/Store events must withdraw stale app preparations as well as
     // Native grants; both use the existing Work and preparation lifecycles.
     let changed = reconcileApplicationActionPreparations();
+    if (getCapabilityDiscovery !== null) {
+      try { discoverCurrentCapabilities(); }
+      catch { return changed; } // unreadable catalog: pause, never revoke
+    }
     for (const approval of runtime.getSnapshot().approvals) {
       if (approval.status !== "approved") continue;
       // The existing grant reconciler also withdraws Native approvals that
@@ -643,10 +669,10 @@ export function createNativePersonalOrdaxComposition({
       const revokedByFabric = !isCurrentNativeDiscoveryApproval(
         approval.workItemId, approval.id,
       );
-      const revokedByGrant = approval.grantRef !== null
-        && approval.grantRef !== OWNER_DIRECT_GRANT_REF
-        && registry.resolve(approval.grantRef) === null;
-      if (revokedByFabric || revokedByGrant) {
+      // Owner-direct: an approved approval is the owner's confirmation.
+      // The ephemeral grant registry is never consulted, so a legacy
+      // scoped-grant reference surviving a reboot cannot revoke it.
+      if (revokedByFabric) {
         runtime.revokeApprovedAction(approval.workItemId, approval.id);
         changed = true;
       }
@@ -1110,13 +1136,6 @@ export function createNativePersonalOrdaxComposition({
         candidate.id === approvalId && candidate.workItemId === workItemId
       );
       if (!work || work.state !== "queued" || !approval || approval.status !== "approved") {
-        return false;
-      }
-      if (
-        approval.grantRef !== null
-        && approval.grantRef !== OWNER_DIRECT_GRANT_REF
-        && registry.resolve(approval.grantRef) === null
-      ) {
         return false;
       }
       try {

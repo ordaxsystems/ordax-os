@@ -226,10 +226,26 @@ class OwnerDevtoolsTest(unittest.TestCase):
 
     # -- honest unavailability (empty PATH) ------------------------------
 
+    def test_local_app_bin_on_devtools_path(self):
+        slots = Path(self.tmp.name) / "slots"
+        bin_dir = slots / "local" / "mytool" / "bin"
+        bin_dir.mkdir(parents=True)
+        exe = bin_dir / "mytool"
+        exe.write_text("#!/bin/sh\necho ok\n")
+        exe.chmod(0o755)
+        tools = devtools.OwnerDevtools(
+            checkout_roots=(self.checkout,), state_roots=(self.state,),
+            environ={"PATH": "/usr/bin"}, local_install_root=str(slots),
+        )
+        self.assertEqual(tools._which("mytool"), str(exe))
+        self.assertTrue(
+            tools._env()["PATH"].startswith(str(bin_dir) + os.pathsep))
+
     def test_unavailable_named_with_empty_path(self):
         bare = devtools.OwnerDevtools(
             checkout_roots=(self.checkout,), state_roots=(self.state,),
             environ={"PATH": ""}, kvm_path=str(self.state / "no-kvm"),
+            local_install_root=str(self.state / "no-slots"),
         )
         for action, payload, reason in (
             ("containers.status", {}, "containers-unavailable"),

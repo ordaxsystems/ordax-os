@@ -51,6 +51,19 @@ function activeFallback(windows) {
   return null;
 }
 
+// External-record adoption predicate for the shared workspace/preference
+// stores. A record read from the store is an external write only when it
+// differs from the last record this instance actually observed in the
+// store AND from this instance's current record. A store may not retain
+// this instance's save (no owner partition selected yet, a blocked
+// partition, volatile-only storage); the next load then returns the
+// previously observed record, which is absence of retention, not another
+// instance wiping the workspace, and must never be adopted over live
+// windows. Likewise a retained save reads back as the current record.
+export function externalRecordChanged(observedJson, loadedJson, currentJson) {
+  return loadedJson !== observedJson && loadedJson !== currentJson;
+}
+
 export function getActiveArea(state) {
   const area = state.areas.find((item) => item.id === state.activeAreaId);
   if (!area) throw new TypeError("Surface state active area is missing");

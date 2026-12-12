@@ -70,7 +70,15 @@ Personal OrdaX:
   owner's visible consent is the authority (`user-grant`, grantRef
   `owner-direct`), the Action Gateway executes with a log and only
   destructive irreversible actions keep a confirmation step — no scoped
-  `ordax.intelligence-tool-grant/1` TTL grant gates the owner;
+  `ordax.intelligence-tool-grant/1` TTL grant gates the owner. A legacy
+  grant reference on a persisted approval is a receipt label, never
+  consulted as authority, and discovery revision churn or an unreadable
+  catalog gap pauses execution without revoking the owner's approval;
+  only removal or artifact drift of the exact provider revokes it.
+  Owner-direct identity in the Native composition is unconditional
+  (USB, native disk or desktop; host session failure falls back to a
+  stable device-local subject), and device-owned work in the owner-local
+  Space needs no account sign-in;
 - outside the owner-direct path, does not bypass
   `ordax.intelligence-tool-grant/1`, Device Agent grants or the Action
   Gateway, and fails closed when an expected grant or scope is missing.

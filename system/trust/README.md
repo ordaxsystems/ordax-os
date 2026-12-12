@@ -6,7 +6,7 @@ the operator ceremony and encrypted-recovery proof have completed.
 The future canonical public anchor path is:
 
 ```text
-system/trust/runtime-components-ed25519.json
+system/trust/runtime-components-ed25519.json  (future ceremony anchor — does not exist in the tree yet)
 ```
 
 Only public material may exist here. The matching Ed25519 private key is owned

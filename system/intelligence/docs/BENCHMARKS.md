@@ -33,7 +33,7 @@ A resposta requer o mesmo `model_id` exato, término `finish_reason=stop`, texto
 
 Rodar a **mesma** revisão assinada/atestada do motor e GGUF em perfis reais de RAM/CPU, com 10+ amostras após warmup; arquivar versão exata do OS, digest EROFS, modelo, configuração e resultados. Comparar cold-start em prova separada, medir memória total do sistema e estabilidade pelo host canônico e repetir em QEMU/USB/notebook conforme gates. Não inventar limites de desempenho antes de medir.
 
-A CI executa `tests/test_local_http_benchmark.py` com servidor HTTP local **fixture** para validar apenas comportamento, isolamento e formato; seus números de tempo/RSS não são benchmarks de produto.
+A CI executa `system/intelligence/tests/test_local_http_benchmark.py` com servidor HTTP local **fixture** para validar apenas comportamento, isolamento e formato; seus números de tempo/RSS não são benchmarks de produto.
 
 ## INTELLIGENCE-001 — baseline de contexto
 
@@ -41,6 +41,6 @@ Os [testes F0](evidence/INTELLIGENCE-001-F0-BASELINE.md) usam contratos e servi�
 
 ## INTELLIGENCE-001 — canários de respostas da Aura
 
-O scorer offline `tools/evaluation/score-contextual-f0.mjs` reutiliza os **seis casos** de `tests/fixtures/contextual-f0.json`. Gere template com `--template`, preencha somente com respostas obtidas do fluxo autorizado OS/Aura e pontue com `--score respostas.json`. A ferramenta não faz rede, não aceita arquivos gigantes ou aliases simbólicos e não revela os textos no relatório. Saída `0` = todos os **canários lexicais** passaram; `1` = houve falhas; `2` = dados inválidos. Ela **sempre** marca `physicalModelAttested=false` e `semanticQualityQualified=false`; não substitui medição física, validação de contexto, aferição de precisão humana nem o benchmark HTTP já existente. Veja [evidência F0](evidence/INTELLIGENCE-001-F0-BASELINE.md).
+O scorer offline `system/intelligence/tools/evaluation/score-contextual-f0.mjs` reutiliza os **seis casos** de `system/intelligence/tests/fixtures/contextual-f0.json`. Gere template com `--template`, preencha somente com respostas obtidas do fluxo autorizado OS/Aura e pontue com `--score respostas.json`. A ferramenta não faz rede, não aceita arquivos gigantes ou aliases simbólicos e não revela os textos no relatório. Saída `0` = todos os **canários lexicais** passaram; `1` = houve falhas; `2` = dados inválidos. Ela **sempre** marca `physicalModelAttested=false` e `semanticQualityQualified=false`; não substitui medição física, validação de contexto, aferição de precisão humana nem o benchmark HTTP já existente. Veja [evidência F0](evidence/INTELLIGENCE-001-F0-BASELINE.md).
 
 O gate F0 também verifica que um radical esperado só pontua no **início de palavra**: `desautorizado` não deve corresponder a `autoriza`. As rubricas rejeitam afirmações de ação executada sem confirmação e catalogação contraditória de app. Como os canários continuam lexicais, não substituem interpretação semântica, revisão de respostas nem prova física; veja a [evidência F0](evidence/INTELLIGENCE-001-F0-BASELINE.md).

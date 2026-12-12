@@ -216,9 +216,11 @@ class StableRuntimeProfileTests(unittest.TestCase):
             text.index("\nconfigure_keyboard_layout\n"),
             text.index("\nprepare_keyboard_session_restart_broker ||"),
         )
+        # Proof-context publication is best-effort (no-barriers): a failure
+        # warns and boot continues, but it still runs after keyboard setup.
         self.assertLess(
             text.index("\nprepare_keyboard_session_restart_broker ||"),
-            text.index("\npublish_runtime_proof_context || fallback_with_reason"),
+            text.index("\npublish_runtime_proof_context ||"),
         )
 
         resolver = PROOF_RUNTIME.read_text(encoding="utf-8")

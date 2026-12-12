@@ -1258,7 +1258,7 @@ rejects reads as unavailable, never as a healthy state.
 There is no snap/tiling promise in the Surface: no edge-snap, split-screen or
 arrange-all port exists in the Native or Central shells, and copy must not
 promise one. The real tiling owners are maximize/restore and compact panes
-(Central `desktop-state.ts`, Web `lib/web/windows.ts`, Native
+(Central `desktop-state.ts`, Web `system/surface/workspace/lib/web/windows.ts`, Native
 `surface-state.mjs`). Restore returns to the mode the window came from:
 entering compact, minimized or immersive records that return mode, transient
 transitions never erase it, and restore never invents maximized. Compact-all

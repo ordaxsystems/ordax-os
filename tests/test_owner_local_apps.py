@@ -401,9 +401,20 @@ class OwnerLocalAppsTests(unittest.TestCase):
             max_extracted_bytes=4096,
         )
 
-    def test_default_bounds_are_256_mib(self):
-        self.assertEqual(ola.MAX_DOWNLOAD_BYTES, 256 * 1024 * 1024)
-        self.assertEqual(ola.MAX_EXTRACTED_BYTES, 256 * 1024 * 1024)
+    def test_default_bounds_are_2_gib_with_space_reserve(self):
+        self.assertEqual(ola.MAX_DOWNLOAD_BYTES, 2 * 1024 * 1024 * 1024)
+        self.assertEqual(ola.MAX_EXTRACTED_BYTES, 2 * 1024 * 1024 * 1024)
+        self.assertEqual(ola.MAX_ARCHIVE_ENTRIES, 100_000)
+        self.assertEqual(
+            ola.INSTALL_SPACE_RESERVE_BYTES, 512 * 1024 * 1024)
+
+    def test_insufficient_space_refused_by_name(self):
+        self.assert_reason(
+            "local-install-insufficient-space", 507,
+            ola.ensure_install_space, self.root, 10**18,
+        )
+        self.assertIsInstance(
+            ola.ensure_install_space(self.root, 0), int)
 
     # -- archive safety ----------------------------------------------------
 
@@ -469,6 +480,78 @@ class OwnerLocalAppsTests(unittest.TestCase):
             "local-install-archive-unsafe-entry", 400,
             self.install, "https://example.test/hard.tar.gz", archive,
         )
+
+    def test_internal_symlinks_preserved_zip_and_tar(self):
+        archive = make_zip(
+            {
+                "app/lib/tool": b"#!/bin/sh\necho hi\n",
+                "app/bin/tool": b"../lib/tool",
+                "app/node_modules/.bin/cli": b"../cli/index.js",
+                "app/node_modules/cli/index.js": b"#!/usr/bin/env node\n",
+            },
+            modes={
+                "app/lib/tool": stat.S_IFREG | 0o755,
+                "app/bin/tool": stat.S_IFLNK | 0o777,
+                "app/node_modules/.bin/cli": stat.S_IFLNK | 0o777,
+            },
+        )
+        result = self.install("https://example.test/app.zip", archive)
+        app = self.install_root / "local" / "app"
+        self.assertTrue((app / "bin" / "tool").is_symlink())
+        self.assertEqual(
+            (app / "bin" / "tool").readlink(), Path("../lib/tool"))
+        self.assertEqual(result["symlinkCount"], 2)
+        self.assertEqual(result["binDirs"], [str(app / "bin")])
+        listed = ola.list_local_apps(self.install_root)["apps"]
+        self.assertEqual(listed[0]["binDirs"], [str(app / "bin")])
+
+        def add_links(bundle):
+            for name, target in (("bin/tool", "../lib/tool"),):
+                info = tarfile.TarInfo(name)
+                info.type = tarfile.SYMTYPE
+                info.linkname = target
+                bundle.addfile(info)
+
+        archive = make_tar_gz(
+            {"lib/tool": b"#!/bin/sh\n"}, extra=add_links)
+        result = self.install(
+            "https://example.test/tool.tar.gz", archive,
+            payload_extra={"appId": "tool"},
+        )
+        tool = self.install_root / "local" / "tool"
+        self.assertTrue((tool / "bin" / "tool").is_symlink())
+        self.assertEqual(result["symlinkCount"], 1)
+
+    def test_escaping_symlinks_rejected(self):
+        for target in (b"../../etc/passwd", b"/etc/passwd",
+                       b"..\\..\\evil", b""):
+            with self.subTest(target=target):
+                archive = make_zip(
+                    {"index.html": b"x", "bin/link": target},
+                    modes={"bin/link": stat.S_IFLNK | 0o777},
+                )
+                self.assert_reason(
+                    "local-install-archive-unsafe-entry", 400,
+                    self.install, "https://example.test/esc.zip", archive,
+                )
+
+    def test_local_apps_on_owner_path(self):
+        app = self.install_root / "local" / "mytool"
+        (app / "bin").mkdir(parents=True)
+        exe = app / "bin" / "mytool"
+        exe.write_text("#!/bin/sh\necho ok\n")
+        exe.chmod(0o755)
+        # App without executables and a symlinked app stay off PATH.
+        (self.install_root / "local" / "data-only").mkdir(parents=True)
+        path = ola.owner_path_with_local_apps("/usr/bin:/bin", self.install_root)
+        self.assertEqual(path.split(":")[0], str(app / "bin"))
+        self.assertIn("/usr/bin", path)
+        # No local apps: PATH untouched, even when empty.
+        self.assertEqual(
+            ola.owner_path_with_local_apps("", self.root / "none"), "")
+        self.assertEqual(
+            ola.owner_path_with_local_apps("/usr/bin", self.root / "none"),
+            "/usr/bin")
 
     def test_unsupported_and_empty_archives_rejected(self):
         self.assert_reason(

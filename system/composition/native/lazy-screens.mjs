@@ -104,3 +104,54 @@ export function scheduleAfterFirstPaint(windowObject, task, { idleTimeoutMs = 25
     }
   };
 }
+
+export const DEFERRED_STYLESHEET_SELECTOR = "link[data-ordax-deferred-stylesheet]";
+
+const deferredActivations = new WeakMap();
+
+/**
+ * Activate the deferred screen stylesheets declared in index.html as
+ * low-priority preloads. Flipping rel in place preserves the exact
+ * cascade position each sheet had as a blocking stylesheet, so no
+ * screen restyles differently; the win is that first paint and the
+ * mount gate (ensureStylesheetsLoaded) no longer wait for ~97 KB of
+ * CSS belonging to windows that are not open yet. Idempotent per
+ * document; resolves with per-sheet outcomes instead of rejecting, so
+ * a failed deferred sheet degrades that screen with a named report
+ * instead of failing boot.
+ */
+export function activateDeferredStylesheets(documentObject) {
+  if (!documentObject || typeof documentObject.querySelectorAll !== "function") {
+    return Promise.resolve(Object.freeze({
+      loaded: Object.freeze([]),
+      failed: Object.freeze(["deferred-stylesheets-unavailable"]),
+    }));
+  }
+  const existing = deferredActivations.get(documentObject);
+  if (existing) return existing;
+  const links = [...documentObject.querySelectorAll(DEFERRED_STYLESHEET_SELECTOR)];
+  const activation = Promise.all(links.map((link) => new Promise((resolve) => {
+    const href = link.href ?? link.getAttribute?.("href") ?? "";
+    if (link.sheet && String(link.rel).includes("stylesheet")) {
+      resolve({ href, loaded: true });
+      return;
+    }
+    let settled = false;
+    const finish = (loaded) => {
+      if (settled) return;
+      settled = true;
+      resolve({ href, loaded });
+    };
+    link.addEventListener("load", () => finish(true), { once: true });
+    link.addEventListener("error", () => finish(false), { once: true });
+    link.rel = "stylesheet";
+    // A preload that already finished may apply synchronously on the
+    // rel flip without firing another load event in some engines.
+    if (link.sheet) finish(true);
+  }))).then((results) => Object.freeze({
+    loaded: Object.freeze(results.filter((r) => r.loaded).map((r) => r.href)),
+    failed: Object.freeze(results.filter((r) => !r.loaded).map((r) => r.href)),
+  }));
+  deferredActivations.set(documentObject, activation);
+  return activation;
+}

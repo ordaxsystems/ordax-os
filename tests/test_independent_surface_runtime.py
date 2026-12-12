@@ -56,6 +56,9 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
         required = set(self.source["required_runtime_paths"])
         required.discard("bin/udevadm")
         required.discard("usr/lib/udev/rules.d/60-input-id.rules")
+        # usr/bin/docker is a compat alias to podman appended by the
+        # builder, not a Buildroot-provided binary.
+        required.discard("usr/bin/docker")
         required.add("usr/bin/udevadm")
         required.add("lib/udev/rules.d/60-input-id.rules")
         required.add(PYTHON_HASHLIB_EXTENSION)
@@ -697,6 +700,8 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
             by_name["usr/lib/udev/rules.d/60-input-id.rules"].linkname,
             "../../../../lib/udev/rules.d/60-input-id.rules",
         )
+        self.assertTrue(by_name["usr/bin/docker"].issym())
+        self.assertEqual(by_name["usr/bin/docker"].linkname, "podman")
 
     def test_eudev_compatibility_is_idempotent_on_persistent_build_resume(self):
         # A resumable Buildroot O= tree can preserve rootfs.tar after the

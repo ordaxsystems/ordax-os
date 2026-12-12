@@ -77,7 +77,10 @@ test("real windows share one state and Home never invents recent activities", as
   assert.match(shell, /data-home-running-windows[^>]*hidden/);
   assert.match(shell, /data-home-running-list/);
   assert.match(surface, /const renderHomeWindows = \(area\) => \{/);
-  assert.match(surface, /const open = area\.windows\.filter/);
+  // Open windows derive from the real area state, dock-ordered and
+  // filtered to catalog apps; Home never invents recent activities.
+  assert.match(surface, /const open = orderDockWindows\(area\.windows,/);
+  assert.match(surface, /\.filter\(\(item\) => catalog\.get\(item\.appId\)\)/);
   assert.match(surface, /renderHomeWindows\(area\);/);
   assert.match(surface, /!runningButton\.hasAttribute\("data-home-open-window"\)/,
     "Home window buttons restore or focus without using the dock minimize behavior");

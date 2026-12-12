@@ -221,5 +221,72 @@ class HostKeepAliveTest(unittest.TestCase):
                 server.server_close()
 
 
+class StaticRevalidationTest(unittest.TestCase):
+    """Static Surface files revalidate by ETag instead of no-store.
+
+    Measured on the VM (docs/BOOT-PERFORMANCE.md): the eager graph is
+    483 modules / ~3.46 MB plus ~261 KB of blocking CSS; no-store
+    re-sent every byte on every boot/reload. no-cache + a strong
+    size/mtime_ns ETag answers 304 with no body for an unchanged
+    checkout and fresh bytes after any edit, so hot reload is safe.
+    """
+
+    def test_etag_304_and_edit_invalidates(self):
+        class TrustedHandler(host.NativeHostHandler):
+            def _request_is_trusted(self):  # noqa: D102 - test double
+                return True
+
+            def log_message(self, *args):  # noqa: D102 - test double
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            module = Path(tmp, "a.mjs")
+            module.write_text("export const a = 1;\n")
+            server = ThreadingHTTPServer(
+                ("127.0.0.1", 0),
+                partial(TrustedHandler, directory=tmp),
+            )
+            server.daemon_threads = True
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                conn = http.client.HTTPConnection(
+                    "127.0.0.1", server.server_address[1], timeout=5
+                )
+                conn.request("GET", "/a.mjs")
+                first = conn.getresponse()
+                self.assertEqual(first.status, 200)
+                self.assertEqual(first.getheader("Cache-Control"), "no-cache")
+                etag = first.getheader("ETag")
+                self.assertTrue(etag and etag.startswith('"'), etag)
+                self.assertEqual(first.read(), b"export const a = 1;\n")
+
+                # Unchanged: bodyless 304 on the same connection.
+                conn.request("GET", "/a.mjs", headers={"If-None-Match": etag})
+                second = conn.getresponse()
+                self.assertEqual(second.status, 304)
+                self.assertEqual(second.getheader("ETag"), etag)
+                self.assertEqual(second.read(), b"")
+
+                # Same-size edit: mtime_ns moves the ETag, fresh bytes win.
+                module.write_text("export const a = 2;\n")
+                conn.request("GET", "/a.mjs", headers={"If-None-Match": etag})
+                third = conn.getresponse()
+                self.assertEqual(third.status, 200)
+                self.assertNotEqual(third.getheader("ETag"), etag)
+                self.assertEqual(third.read(), b"export const a = 2;\n")
+
+                # Missing file stays a plain 404 without a validator.
+                conn.request("GET", "/missing.mjs")
+                missing = conn.getresponse()
+                self.assertEqual(missing.status, 404)
+                self.assertIsNone(missing.getheader("ETag"))
+                missing.read()
+                conn.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

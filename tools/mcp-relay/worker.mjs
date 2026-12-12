@@ -2,7 +2,7 @@
 // The same ORDAX_STICK_MCP_KEY secret is seeded into the stick image,
 // configured here as a Worker secret, and held by Muse's connector.
 // The owner types nothing anywhere.
-// Mirror of TOOL_DEFS in system/services/mcp-agent/agent.py (23 tools).
+// Mirror of TOOL_DEFS in system/services/mcp-agent/agent.py (29 tools).
 // Keep names/descriptions/schemas identical; tests/test_mcp_relay_contract.py
 // fails if the two lists drift apart.
 const TOOLS = [
@@ -58,6 +58,31 @@ const TOOLS = [
   ["crash_bundle",
     "One-click crash bundle: redacted logs, state and boot timing (bounded JSON)",
     { lines: { type: "number" } }],
+  ["file_watch",
+    "Watch files/dirs for changes: start, poll (optional wait), stop, list",
+    { action: { type: "string" },
+      paths: { type: "array", items: { type: "string" } },
+      id: { type: "string" }, recursive: { type: "boolean" },
+      wait_seconds: { type: "number" } }],
+  ["clipboard",
+    "System clipboard text via wl-copy/wl-paste: status, get, set, clear",
+    { action: { type: "string" }, text: { type: "string" } }],
+  ["notify",
+    "Post/list/dismiss/clear Surface notifications (persistent store)",
+    { action: { type: "string" }, title: { type: "string" },
+      message: { type: "string" }, level: { type: "string" },
+      source_id: { type: "string" }, id: { type: "string" },
+      limit: { type: "number" }, unread_only: { type: "boolean" } }],
+  ["power",
+    "Power status (suspend/hibernate capability, battery) or suspend/hibernate",
+    { action: { type: "string" } }],
+  ["wifi_connect",
+    "Connect/reconnect/disconnect/forget Wi-Fi via the network broker (password never logged)",
+    { action: { type: "string" }, ssid: { type: "string" },
+      password: { type: "string" }, timeout_seconds: { type: "number" } }],
+  ["update_status",
+    "Detailed update status: state, SHAs, health, remote-check reason, history",
+    { history_limit: { type: "number" } }],
 ].map(([name, description, props, required]) => ({
   name, description,
   inputSchema: { type: "object", properties: props, required: required || [] },

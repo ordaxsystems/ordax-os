@@ -946,7 +946,7 @@ jobs:
           sudo -E python3 tools/owner-usb-dev-image/build.py build \
             --candidate-dir "$work/candidate" \
             --source-repo "$GITHUB_WORKSPACE" \
-            --bootloader "$work/esp-out/systemd-bootx64.efi" \
+            --bootloader "$work/esp-out/$(python3 bootstrap/arch/arch_profiles.py --field systemdBootName)" \
             --source-commit "$GITHUB_SHA" \
             --out-dir "$work/image"
           sudo chown -R "$(id -u):$(id -g)" "$work/image"

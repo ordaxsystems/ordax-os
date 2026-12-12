@@ -6,10 +6,18 @@
   `hid_nintendo`, `hid_steam`, `hid_sony`, `hid_microsoft`, interface
   `joydev`, `uinput`/`uhid` (controle virtual/remap, estilo Steam Input)
   e `fuse` (AppImage/pressure-vessel). Módulos fail-soft no coldplug.
-- **Vulkan/Mesa**: Mesa ANV (Intel), RADV (AMD) e lavapipe (software),
-  `vulkan-loader` + `vulkan-tools` (`vulkaninfo` para provar no device),
-  SDL2 Wayland e `libevdev` para jogo nativo. NVIDIA Vulkan (NVK) não tem
-  símbolo no Buildroot 2026.08 pinado — NVIDIA segue OpenGL/nouveau.
+- **Vulkan/Mesa**: RADV (AMD) e lavapipe (software), `vulkan-loader`,
+  SDL2 Wayland (com `SDL2_OPENGLES`, sem o qual o driver Wayland caía
+  silenciosamente do `.config` resolvido — medido em 12/12/2026) e
+  `libevdev` para jogo nativo. **ANV (Vulkan Intel) não entra**: no
+  Buildroot 2026.08 pinado ele depende de toolchain glibc e o runtime
+  é musl, então o símbolo era descartado em silêncio e a promessa
+  anterior era falsa — em Intel, Vulkan é só lavapipe (software) e o
+  caminho acelerado é OpenGL/iris. NVIDIA Vulkan (NVK) também não tem
+  símbolo no pinado — NVIDIA segue OpenGL/nouveau. `vulkan-tools`
+  (`vulkaninfo`/demos) saiu por ser só diagnóstico; o loader fica e
+  `build.py` agora falha se qualquer símbolo de games cair do
+  `.config` resolvido.
 - **Captura gameplay**: screenshot pelo `grim` (MCP/UI) e gravação de tela
   contínua pelo `wf-recorder` **vendorizado** 0.6.0
   (`bootstrap/surface-runtime/external/package/ordax-wf-recorder/`,

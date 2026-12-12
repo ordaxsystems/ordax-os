@@ -81,7 +81,7 @@ test("Web and Native share the Meridian rail destination order and grouping", as
   assert.match(webConfig, /MERIDIAN_RAIL_DESTINATIONS/);
   assert.match(nativeShell, /MERIDIAN_RAIL_DESTINATIONS/);
   assert.equal((nativeShell.match(/ICONS\[destination\.glyph\]/g) ?? []).length, 6, "Native home, navigation, and overflow menu use canonical Meridian glyph metadata, including their unavailable-destination branches");
-  assert.ok(nativeShell.includes('<p class="meridian-nav-label" data-nav-group-label="ecossistema">Ecossistema</p>'));
+  assert.ok(nativeShell.includes('<p class="meridian-nav-label" data-nav-group-label="ecossistema">${t("desktopShell.groupEcosystem")}</p>'));
   assert.match(sharedSidebarStyles, /\.meridian-workspace \.ordax-product-sidebar \.meridian-native-nav-group \{ display:flex; flex-direction:column; gap:var\(--md-sidebar-nav-gap\);/);
   assert.match(tokens, /--md-sidebar-nav-gap:\.3125rem;/);
 });

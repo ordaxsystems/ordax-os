@@ -9,10 +9,16 @@ coordinator only has to wire endpoints:
 
 * :func:`install_local_app_from_url` -- bounded download of a ``.zip`` or
   ``.tar.gz`` archive from an owner-supplied http/https URL, safe extraction
-  (no path traversal, no symlinks/hardlinks/devices, no setuid), atomic swap
-  into ``<install_root>/local/<appId>``.
+  (no path traversal, no hardlinks/devices, no setuid; relative symlinks
+  that resolve inside the app are preserved, created last so no member is
+  ever written through one), atomic swap into
+  ``<install_root>/local/<appId>``.
 * :func:`list_local_apps` -- inventory of ``<install_root>/local``.
 * :func:`uninstall_local_app` -- removal with a persisted receipt.
+* :func:`local_app_bin_dirs` / :func:`owner_path_with_local_apps` -- the
+  installed apps' executable directories, for the owner terminal/devtools
+  ``PATH`` (an installed app the owner cannot run by name is not installed
+  in any useful sense).
 
 Nothing here verifies a signature and nothing may claim otherwise: every
 receipt and result carries ``verified: False`` plus the same warning string
@@ -46,24 +52,38 @@ from urllib import error, parse, request
 
 __all__ = [
     "APP_ID_RE",
+    "INSTALL_SPACE_RESERVE_BYTES",
     "MAX_ARCHIVE_ENTRIES",
     "MAX_DOWNLOAD_BYTES",
     "MAX_EXTRACTED_BYTES",
     "OWNER_LOCAL_INSTALL_WARNING",
     "RECEIPT_FILENAME",
     "OwnerLocalAppError",
+    "app_bin_dirs",
+    "ensure_install_space",
     "install_local_app_from_url",
     "list_local_apps",
+    "local_app_bin_dirs",
+    "owner_path_with_local_apps",
     "uninstall_local_app",
+    "validate_internal_symlink_target",
 ]
 
 # Same warning / bound / id rule as native_host_server.install_local_app.
 OWNER_LOCAL_INSTALL_WARNING = (
     "Instalação local sem verificação de assinatura do catálogo."
 )
-MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024
-MAX_EXTRACTED_BYTES = 256 * 1024 * 1024
-MAX_ARCHIVE_ENTRIES = 10_000
+# The cap exists to stop a runaway archive filling the state partition,
+# not to decide which apps the owner may install: real desktop apps
+# (Electron, Steam payloads, toolchains) routinely exceed the old
+# 256 MiB. 2 GiB plus the free-space reserve below is the bound; the
+# reserve is what actually protects updates/recovery from a full disk.
+MAX_DOWNLOAD_BYTES = 2 * 1024 * 1024 * 1024
+MAX_EXTRACTED_BYTES = 2 * 1024 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 100_000
+INSTALL_SPACE_RESERVE_BYTES = 512 * 1024 * 1024
+MAX_LOCAL_BIN_DIRS = 64
+_MAX_SYMLINK_TARGET_CHARS = 1024
 MAX_MEMBER_PATH_CHARS = 1024
 MAX_MEMBER_DEPTH = 32
 MAX_RECEIPT_BYTES = 64 * 1024
@@ -108,6 +128,133 @@ def _local_root(install_root: object, *, create: bool = False) -> Path:
     return root
 
 
+def ensure_install_space(path, needed_bytes, *,
+                         reserve_bytes=INSTALL_SPACE_RESERVE_BYTES):
+    """Refuse an install that would leave the partition without reserve.
+
+    The byte cap alone cannot protect the disk (many apps, small stick);
+    free space is the real bound. Returns free bytes, or None when the
+    filesystem cannot be measured -- then the cap still applies and the
+    install is not blocked by a measurement failure.
+    """
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError:
+        return None
+    # Reserve scales with the partition: a fixed 512 MiB would refuse
+    # every install on a small state partition (or tmpfs) even with
+    # room to spare, which is a barrier, not protection.
+    reserve = min(reserve_bytes, usage.total // 20)
+    if usage.free < max(0, int(needed_bytes)) + reserve:
+        raise OwnerLocalAppError("local-install-insufficient-space", 507)
+    return usage.free
+
+
+def validate_internal_symlink_target(parts, target) -> str:
+    """Return a safe relative symlink target or raise unsafe-entry.
+
+    ``parts`` is the link's own path inside the app root. The target must
+    be relative and, resolved lexically from the link's directory, stay
+    inside the app root -- so ``bin/tool -> ../lib/tool`` and
+    ``node_modules/.bin/x -> ../x/cli.js`` work, while absolute targets
+    and ``../../etc`` escapes never materialize. Each link is checked
+    from its own directory, and links are created only after every file
+    (extraction) / copied as links (directory install), so no write ever
+    travels through a link.
+    """
+    if (
+        not isinstance(target, str)
+        or not target
+        or len(target) > _MAX_SYMLINK_TARGET_CHARS
+        or "\x00" in target
+        or "\\" in target
+        or target.startswith("/")
+        or re.match(r"^[a-zA-Z]:", target)
+    ):
+        raise OwnerLocalAppError("local-install-archive-unsafe-entry")
+    resolved = list(parts[:-1])
+    for component in target.split("/"):
+        if component in {"", "."}:
+            continue
+        if component == "..":
+            if not resolved:
+                raise OwnerLocalAppError(
+                    "local-install-archive-unsafe-entry")
+            resolved.pop()
+        else:
+            resolved.append(component)
+    return target
+
+
+def _dir_has_executable(directory: Path, app_root: Path) -> bool:
+    try:
+        entries = list(directory.iterdir())[:256]
+    except OSError:
+        return False
+    for entry in entries:
+        try:
+            if not entry.is_file():
+                continue
+            if not entry.stat().st_mode & 0o100:
+                continue
+            # A PATH entry must not smuggle execution outside the app:
+            # symlinked executables resolve inside the app root only.
+            entry.resolve().relative_to(app_root.resolve())
+        except (OSError, ValueError):
+            continue
+        return True
+    return False
+
+
+def app_bin_dirs(app_dir) -> list[str]:
+    """Executable dirs of one installed app: ``<app>/bin``, else ``<app>``."""
+    app_dir = Path(app_dir)
+    if app_dir.is_symlink() or not app_dir.is_dir():
+        return []
+    bin_dir = app_dir / "bin"
+    if bin_dir.is_dir() and not bin_dir.is_symlink() \
+            and _dir_has_executable(bin_dir, app_dir):
+        return [str(bin_dir)]
+    if _dir_has_executable(app_dir, app_dir):
+        return [str(app_dir)]
+    return []
+
+
+def local_app_bin_dirs(install_root) -> list[str]:
+    """Bounded PATH dirs for every locally installed app, sorted by app."""
+    try:
+        root = _local_root(install_root)
+    except OwnerLocalAppError:
+        return []
+    dirs: list[str] = []
+    if not root.is_dir():
+        return dirs
+    try:
+        entries = sorted(root.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return dirs
+    for entry in entries:
+        if len(dirs) >= MAX_LOCAL_BIN_DIRS:
+            break
+        if entry.name.startswith(".") or not APP_ID_RE.fullmatch(entry.name):
+            continue
+        dirs.extend(app_bin_dirs(entry))
+    return dirs[:MAX_LOCAL_BIN_DIRS]
+
+
+def owner_path_with_local_apps(base_path, install_root) -> str:
+    """``base_path`` with local-app bin dirs first (owner's apps win)."""
+    dirs = local_app_bin_dirs(install_root)
+    if not dirs:
+        # No local apps: PATH is exactly what it was (an injected empty
+        # PATH must keep proving honest unavailability).
+        return base_path if isinstance(base_path, str) else ""
+    base = base_path if isinstance(base_path, str) and base_path else os.defpath
+    existing = [part for part in base.split(os.pathsep) if part]
+    merged = dirs + [part for part in existing if part not in dirs]
+    return os.pathsep.join(merged)
+
+
 def _redact_url(url: str) -> str:
     """URL safe to persist/display: signed query strings are credentials."""
     parsed = parse.urlsplit(url)
@@ -140,6 +287,7 @@ def _receipt_view(app_dir: Path, receipt: dict | None) -> dict:
         "verified": False,
         "warning": OWNER_LOCAL_INSTALL_WARNING,
         "installPath": str(app_dir),
+        "binDirs": app_bin_dirs(app_dir),
         "receiptPresent": receipt is not None,
         "source": None,
         "installedAt": None,
@@ -419,6 +567,35 @@ def _write_member(staging: Path, parts: tuple[str, ...], source,
     return written
 
 
+def _materialize_symlinks(staging: Path, links) -> int:
+    """Create validated internal symlinks after every file exists.
+
+    Creating links last is the safety property: no archive member is
+    ever written through a link, and a member path colliding with a
+    link (file under a symlinked dir) fails by name instead of escaping.
+    """
+    count = 0
+    for parts, target in links:
+        validate_internal_symlink_target(parts, target)
+        destination = staging.joinpath(*parts)
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            ancestor = staging
+            for component in parts[:-1]:
+                ancestor = ancestor / component
+                if ancestor.is_symlink():
+                    raise OwnerLocalAppError(
+                        "local-install-archive-unsafe-entry")
+            os.symlink(target, destination)
+        except OwnerLocalAppError:
+            raise
+        except OSError:
+            raise OwnerLocalAppError(
+                "local-install-archive-unsafe-entry") from None
+        count += 1
+    return count
+
+
 def _extract_zip(archive: Path, staging: Path, max_extracted_bytes: int):
     try:
         bundle = zipfile.ZipFile(archive)
@@ -436,15 +613,19 @@ def _extract_zip(archive: Path, staging: Path, max_extracted_bytes: int):
             is_dir = info.is_dir()
             mode = (info.external_attr >> 16) & 0xFFFF
             file_type = stat.S_IFMT(mode) if mode else 0
-            if file_type and file_type not in {stat.S_IFREG, stat.S_IFDIR}:
-                # Symlink/fifo/device/socket entries are never materialized.
+            is_link = file_type == stat.S_IFLNK
+            if file_type and file_type not in {
+                    stat.S_IFREG, stat.S_IFDIR, stat.S_IFLNK}:
+                # Fifo/device/socket entries are never materialized.
                 raise OwnerLocalAppError("local-install-archive-unsafe-entry")
             if info.flag_bits & 0x1:
                 raise OwnerLocalAppError("local-install-archive-encrypted")
             if parts in seen:
                 raise OwnerLocalAppError("local-install-archive-duplicate-entry")
             seen.add(parts)
-            if not is_dir:
+            if is_link and info.file_size > _MAX_SYMLINK_TARGET_CHARS:
+                raise OwnerLocalAppError("local-install-archive-unsafe-entry")
+            if not is_dir and not is_link:
                 declared_total += info.file_size
                 if declared_total > max_extracted_bytes:
                     raise OwnerLocalAppError(
@@ -452,9 +633,11 @@ def _extract_zip(archive: Path, staging: Path, max_extracted_bytes: int):
                     )
             members.append((parts, is_dir))
         prefix = _strip_wrapper_root(members)
+        ensure_install_space(staging, declared_total)
         budget = [max_extracted_bytes]
         extracted = 0
         file_count = 0
+        links = []
         for info, (parts, is_dir) in zip(infos, members):
             if prefix is not None:
                 parts = parts[1:]
@@ -462,6 +645,16 @@ def _extract_zip(archive: Path, staging: Path, max_extracted_bytes: int):
                     continue
             if is_dir:
                 staging.joinpath(*parts).mkdir(parents=True, exist_ok=True)
+                continue
+            mode = (info.external_attr >> 16) & 0xFFFF
+            if stat.S_IFMT(mode) == stat.S_IFLNK:
+                try:
+                    target = bundle.read(info).decode("utf-8")
+                except (zipfile.BadZipFile, RuntimeError, OSError,
+                        EOFError, UnicodeDecodeError):
+                    raise OwnerLocalAppError(
+                        "local-install-archive-invalid") from None
+                links.append((parts, target))
                 continue
             mode = (info.external_attr >> 16) & 0xFFFF
             try:
@@ -477,7 +670,8 @@ def _extract_zip(archive: Path, staging: Path, max_extracted_bytes: int):
                     "local-install-archive-invalid"
                 ) from None
             file_count += 1
-    return file_count, extracted, prefix
+        symlink_count = _materialize_symlinks(staging, links)
+    return file_count, extracted, prefix, symlink_count
 
 
 def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
@@ -496,9 +690,11 @@ def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
                         "local-install-archive-too-many-entries", 413
                     )
                 parts = _validate_member_path(member.name)
-                if member.issym() or member.islnk() or member.linkname:
+                if member.islnk() or (member.linkname and not member.issym()):
+                    # Hardlinks stay rejected: they alias inodes, unlike a
+                    # validated internal symlink created after extraction.
                     raise OwnerLocalAppError("local-install-archive-unsafe-entry")
-                if not (member.isfile() or member.isdir()):
+                if not (member.isfile() or member.isdir() or member.issym()):
                     # Devices, fifos, sparse/pax extensions, etc.
                     raise OwnerLocalAppError("local-install-archive-unsafe-entry")
                 if parts in seen:
@@ -523,9 +719,11 @@ def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
         prefix = _strip_wrapper_root(
             [(parts, member.isdir()) for member, parts in entries]
         )
+        ensure_install_space(staging, declared_total)
         budget = [max_extracted_bytes]
         extracted = 0
         file_count = 0
+        links = []
         for member, parts in entries:
             if prefix is not None:
                 parts = parts[1:]
@@ -534,16 +732,26 @@ def _extract_tar_gz(archive: Path, staging: Path, max_extracted_bytes: int):
             if member.isdir():
                 staging.joinpath(*parts).mkdir(parents=True, exist_ok=True)
                 continue
+            if member.issym():
+                links.append((parts, member.linkname))
+                continue
             source = bundle.extractfile(member)
             if source is None:
                 raise OwnerLocalAppError("local-install-archive-invalid")
-            with source:
-                extracted += _write_member(
-                    staging, parts, source,
-                    executable=bool(member.mode & 0o111), budget=budget,
-                )
+            try:
+                with source:
+                    extracted += _write_member(
+                        staging, parts, source,
+                        executable=bool(member.mode & 0o111), budget=budget,
+                    )
+            except OwnerLocalAppError:
+                raise
+            except OSError:
+                raise OwnerLocalAppError(
+                    "local-install-archive-invalid") from None
             file_count += 1
-    return file_count, extracted, prefix
+        symlink_count = _materialize_symlinks(staging, links)
+    return file_count, extracted, prefix, symlink_count
 
 
 def _extract_archive(archive: Path, staging: Path, max_extracted_bytes: int):
@@ -611,15 +819,17 @@ def install_local_app_from_url(payload, *, install_root, opener=None,
     staging = Path(tempfile.mkdtemp(prefix=f".{app_id}.tmp.", dir=root))
     previous = root / f".{app_id}.previous.{token}"
     try:
+        ensure_install_space(root, 0)
         archive_bytes, archive_sha256, final_url = _download(
             url, archive_path, opener=opener,
             timeout_seconds=timeout_seconds,
             max_download_bytes=max_download_bytes,
         )
-        archive_format, file_count, extracted_bytes, wrapper = _extract_archive(
+        (archive_format, file_count, extracted_bytes, wrapper,
+         symlink_count) = _extract_archive(
             archive_path, staging, max_extracted_bytes
         )
-        if file_count == 0:
+        if file_count == 0 and symlink_count == 0:
             raise OwnerLocalAppError("local-install-archive-empty")
         receipt = {
             "schema": "ordax.store-local-install/1",
@@ -633,6 +843,7 @@ def install_local_app_from_url(payload, *, install_root, opener=None,
             "archiveSha256": archive_sha256,
             "extractedBytes": extracted_bytes,
             "fileCount": file_count,
+            "symlinkCount": symlink_count,
             "archiveRootStripped": wrapper,
             "verified": False,
             "warning": OWNER_LOCAL_INSTALL_WARNING,
@@ -675,5 +886,7 @@ def install_local_app_from_url(payload, *, install_root, opener=None,
         "archiveSha256": archive_sha256,
         "extractedBytes": extracted_bytes,
         "fileCount": file_count,
+        "symlinkCount": symlink_count,
         "installPath": str(destination),
+        "binDirs": app_bin_dirs(destination),
     }

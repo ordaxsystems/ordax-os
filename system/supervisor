@@ -1063,6 +1063,23 @@ apply_remote_checkout() {
         return 1
     fi
 
+    # A fetch into the blob:none partial clone acquires only commits and
+    # trees; staging above materializes system/ but not the rest of the
+    # sparse payload (bootstrap/, docs/). Materialize the complete
+    # payload now, while the network that just fetched is still up, via
+    # the Pull owner's allowlist: only then is the candidate truly in
+    # the local cache and the EXPECTED_SHA handoff below can apply it
+    # even if connectivity drops before Pull runs.
+    if ! run_bounded_update_job yes "$FETCH_TIMEOUT" \
+        env -u ORDAX_EXPECTED_SHA -u ORDAX_RECONCILE_PREVIOUS_SHA \
+        ORDAX_REPO_URL="$REPO_URL" ORDAX_REPO_BRANCH="$BRANCH" \
+        ORDAX_WORKTREE="$WORKTREE" ORDAX_STATE_DIR="$STATE_DIR" \
+        "$PULL_BIN" --acquire-candidate "$checkout_target_sha" >>"$UPDATE_LOG" 2>&1; then
+        CHECKOUT_ERROR=candidate-objects-failed
+        log "candidate sparse payload could not be materialized for $checkout_target_sha"
+        return 1
+    fi
+
     # Preserve the exact verified fetch identity across diagnostics/staging.
     # POSIX shell function variables are global; do not reuse generic SHA
     # parameter names as transaction ownership, or a nested state writer can
@@ -3548,7 +3565,10 @@ fi
 
 # Owner routines: run-due about once a minute, background, fail-soft.
 # The schedule file is the owner's law (state/routines/routines.json);
-# a missing file or missing python3 never blocks boot or updates.
+# a missing file or missing runtime never blocks boot or updates. The
+# static host base has no python3 (it does not build static), so the
+# scheduler runs in the shared Surface runtime chroot, like remote git
+# and the MCP agent; there is no host-python3 path to keep in closure.
 ROUTINES_LAST_CHECK=0
 run_due_routines() {
     [ -f "$STATE_DIR/routines/routines.json" ] || return 0
@@ -3557,10 +3577,7 @@ run_due_routines() {
     ROUTINES_LAST_CHECK=$routines_now
     routines_scheduler=$SYSTEM_ROOT/services/routines/scheduler.py
     [ -f "$routines_scheduler" ] || return 0
-    if command -v python3 >/dev/null 2>&1; then
-        python3 "$routines_scheduler" run-due --state-dir "$STATE_DIR" \
-            >>"$UPDATE_RUN_DIR/routines.log" 2>&1 &
-    elif [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/python3" ] && [ -d "$SURFACE_RUNTIME_ROOT/ordax/state" ]; then
+    if [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/python3" ] && [ -d "$SURFACE_RUNTIME_ROOT/ordax/state" ]; then
         # Host /workspace and /state are /ordax/workspace and /ordax/state
         # inside the runtime chroot (same bind as run_bounded_git).
         "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/python3 \

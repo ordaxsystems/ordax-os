@@ -104,10 +104,15 @@ from native_app_lifecycle_executor import (
 from display_outputs import DisplayOutputError, WaylandDisplayOutputProvider
 from audio_outputs import AudioOutputError, PipeWirePulseOutputProvider
 from owner_local_apps import (
+    MAX_EXTRACTED_BYTES as _MAX_LOCAL_INSTALL_BYTES,
     OwnerLocalAppError,
+    app_bin_dirs,
+    ensure_install_space,
     install_local_app_from_url,
     list_local_apps,
+    owner_path_with_local_apps,
     uninstall_local_app,
+    validate_internal_symlink_target,
 )
 from owner_state_backup import (
     export_owner_state,
@@ -304,7 +309,9 @@ OWNER_LOCAL_INSTALL_WARNING = (
     "Instalação local sem verificação de assinatura do catálogo."
 )
 MAX_STORE_LOCAL_INSTALL_BODY = 8192
-MAX_LOCAL_INSTALL_BYTES = 256 * 1024 * 1024
+# Single source for the local-install bound (owner_local_apps): 2 GiB cap
+# plus a free-space reserve, shared by directory and URL installs.
+MAX_LOCAL_INSTALL_BYTES = _MAX_LOCAL_INSTALL_BYTES
 _LOCAL_APP_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 DEFAULT_COMPONENT_CHANNEL_BIN = "/srv/ordax-system/bin/ordax-runtime-component-channel"
 DEFAULT_COMPONENT_TRUST_PATH = "/srv/ordax-system/trust/runtime-components-ed25519.json"
@@ -573,15 +580,23 @@ def _owner_state_root(server=None):
     return Path(roots[0])
 
 
-def run_owner_terminal(command, *, cwd=None, timeout_seconds=30):
-    """Owner-direct terminal: one bounded shell command, honest result."""
+def run_owner_terminal(command, *, cwd=None, timeout_seconds=30,
+                       install_root=None):
+    """Owner-direct terminal: one bounded shell command, honest result.
+
+    Locally installed apps are on PATH (their ``bin/`` first), so an app
+    installed from the store runs by name here and in devtools alike.
+    """
     if not isinstance(command, str) or not command.strip() or len(command) > 8192:
         raise ValueError("terminal-command-invalid")
     workdir = str(cwd) if cwd and Path(cwd).is_dir() else None
+    env = dict(os.environ)
+    if install_root:
+        env["PATH"] = owner_path_with_local_apps(env.get("PATH"), install_root)
     try:
         proc = subprocess.run(
             ["/bin/sh", "-c", command], cwd=workdir, timeout=timeout_seconds,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
         )
         return {
             "schema": "ordax.owner-terminal-result/1",
@@ -833,9 +848,22 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
     if not isinstance(app_id, str) or not _LOCAL_APP_ID_RE.fullmatch(app_id):
         raise LocalInstallError("local-install-app-id-invalid")
     total = 0
+    symlink_count = 0
     for entry in source_dir.rglob("*"):
         if entry.is_symlink():
-            raise LocalInstallError("local-install-source-contains-symlink")
+            # Internal relative links (bin/tool -> ../lib/tool,
+            # node_modules/.bin) are part of real apps; only links that
+            # escape the source tree are refused.
+            try:
+                validate_internal_symlink_target(
+                    entry.relative_to(source_dir).parts,
+                    os.readlink(entry),
+                )
+            except OwnerLocalAppError:
+                raise LocalInstallError(
+                    "local-install-source-contains-symlink") from None
+            symlink_count += 1
+            continue
         if entry.is_dir():
             continue
         if not entry.is_file():
@@ -848,15 +876,25 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
     if destination_root.is_symlink():
         raise LocalInstallError("local-install-root-symlink", 403)
     destination_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        ensure_install_space(destination_root, total)
+    except OwnerLocalAppError as exc:
+        raise LocalInstallError(exc.reason, exc.status) from None
     destination = destination_root / app_id
     staging = destination_root / f".{app_id}.tmp.{secrets.token_hex(8)}"
     import shutil
 
     try:
-        shutil.copytree(source_dir, staging)
+        # symlinks=True preserves the validated internal links as links;
+        # dereferencing would duplicate targets and break relative
+        # layouts (venv, node_modules/.bin).
+        shutil.copytree(source_dir, staging, symlinks=True)
         # Never preserve setuid/setgid/sticky or group/other access from
-        # an owner-supplied tree into the component slot.
+        # an owner-supplied tree into the component slot. Links are
+        # skipped: chmod would follow them onto their target.
         for entry in [staging, *staging.rglob("*")]:
+            if entry.is_symlink():
+                continue
             if entry.is_dir():
                 os.chmod(entry, 0o700)
             elif entry.is_file():
@@ -869,11 +907,17 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
             "verified": False,
             "warning": OWNER_LOCAL_INSTALL_WARNING,
             "installedAt": int(time.time()),
+            "extractedBytes": total,
+            "symlinkCount": symlink_count,
         }
-        (staging / ".ordax-local-install.json").write_text(
+        # Our receipt always wins, never through a shipped symlink.
+        receipt_path = staging / ".ordax-local-install.json"
+        receipt_path.unlink(missing_ok=True)
+        receipt_path.write_text(
             json.dumps(receipt, ensure_ascii=False, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        os.chmod(receipt_path, 0o600)
         previous = destination_root / f".{app_id}.previous.{secrets.token_hex(8)}"
         if destination.exists():
             os.replace(destination, previous)
@@ -896,6 +940,8 @@ def install_local_app(payload, *, install_root, checkout_roots, state_roots) -> 
         "warning": OWNER_LOCAL_INSTALL_WARNING,
         "source": receipt["source"],
         "installPath": str(destination),
+        "binDirs": app_bin_dirs(destination),
+        "symlinkCount": symlink_count,
     }
 
 
@@ -4726,7 +4772,12 @@ class NativeHostServer(ThreadingHTTPServer):
 class NativeHostHandler(SimpleHTTPRequestHandler):
     server_version = "OrdaXNativeHost/1"
     # The Surface module graph is ~500 files / ~4 MiB fetched from this
-    # loopback server on every boot (no-store, tmpfs cache). HTTP/1.0
+    # loopback server on every boot. Static files revalidate by ETag
+    # (Cache-Control: no-cache, see send_head): an unchanged checkout
+    # answers 304 with no body and the engine may reuse its bytecode
+    # cache, while any edit changes size/mtime_ns and serves fresh
+    # bytes, so hot reload never runs stale code. API/state responses
+    # stay no-store. HTTP/1.0
     # paid a fresh TCP connection + handler thread per module. Keep-alive
     # alone is a trap here: Nagle + delayed ACK on many small loopback
     # writes made it ~3x SLOWER in measurement; HTTP/1.1 + TCP_NODELAY
@@ -4767,6 +4818,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         return super().guess_type(path)
 
     def parse_request(self) -> bool:
+        # Handler instances are reused across keep-alive requests; the
+        # static-file validator must never leak into the next response.
+        self._static_etag = None
         if not super().parse_request():
             return False
         try:
@@ -4789,11 +4843,45 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
         self._empty(403)
         return False
 
+    def send_head(self):  # noqa: N802 - stdlib override name
+        # Only the static fallthrough reaches send_head (every API path
+        # is answered before super().do_GET()). Give regular files a
+        # strong validator from size + mtime_ns: no-cache forces
+        # revalidation on every boot/reload, If-None-Match turns an
+        # unchanged file into a bodyless 304, and any edit -- including
+        # a same-size hot-reload edit within the same wall-clock second,
+        # which Last-Modified alone would miss -- changes the ETag and
+        # serves fresh bytes. Directories/index keep the no-store path
+        # so the entry document is always current.
+        path = self.translate_path(self.path)
+        try:
+            info = os.stat(path)
+        except OSError:
+            info = None
+        if info is not None and stat.S_ISREG(info.st_mode):
+            etag = f'"{info.st_size:x}-{info.st_mtime_ns:x}"'
+            self._static_etag = etag
+            offered = self.headers.get("If-None-Match", "")
+            candidates = {
+                candidate.strip().removeprefix("W/")
+                for candidate in offered.split(",")
+                if candidate.strip()
+            }
+            if "*" in candidates or etag in candidates:
+                self.send_response(304)
+                self.end_headers()
+                return None
+        return super().send_head()
+
     def end_headers(self) -> None:
         if self.close_connection:
             self.send_header("Connection", "close")
         parsed_path = urlsplit(self.path).path
-        if not parsed_path.startswith("/__ordax/native/"):
+        static_etag = getattr(self, "_static_etag", None)
+        if static_etag:
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("ETag", static_etag)
+        elif not parsed_path.startswith("/__ordax/native/"):
             self.send_header("Cache-Control", "no-store, max-age=0")
             self.send_header("Pragma", "no-cache")
         if parsed_path in USER_FILE_PATHS:
@@ -6133,6 +6221,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         state_roots=getattr(
                             self.server, "owner_state_roots", OWNER_STATE_ROOTS
                         ),
+                        local_install_root=self.server.component_slot_root,
                     )
                 self._write_json(200, result)
             except OwnerDevtoolsError as exc:
@@ -6206,7 +6295,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                     self._write_json(200, apply_calendar_contacts_action(
                         _owner_state_root(self.server), payload))
                 elif parsed_path == TERMINAL_PATH:
-                    self._write_json(200, run_owner_terminal(payload.get("command"), cwd=_owner_state_root(self.server)))
+                    self._write_json(200, run_owner_terminal(payload.get("command"), cwd=_owner_state_root(self.server), install_root=self.server.component_slot_root))
                 elif parsed_path == OWNER_APPS_PATH:
                     apps = getattr(self.server, "owner_apps", None) or OwnerApps(_owner_state_root(self.server))
                     self._write_json(200, apps.dispatch(payload))

@@ -19,8 +19,8 @@ nomeada, nunca sucesso fingido.
 | `POST /__ordax/native/owner-media` | `{action: screenshot\|record-start\|record-stop\|share-start\|share-stop\|app-updates}`. Capturas em `state/ordax/captures/` (grim/wf-recorder vendorizados); share LAN somente leitura com token em `state/ordax/shared/` (ou diretório dentro do state); ferramenta ausente = erro nomeado. |
 | `GET/POST /__ordax/native/calendar-contacts` | GET: status + próximos eventos + contatos. POST `{action}`: CRUD de eventos/contatos, `import-ics`/`export-ics`, `import-vcard`/`export-vcard` (dedupe por UID), `reminders` (fail-soft via `notify-send`; sem notificador fica pendente, nunca finge entrega). Dados em `state/ordax/calendar-contacts.json` (0600, coberto pelo backup); recorrência básica `FREQ=DAILY\|WEEKLY\|MONTHLY\|YEARLY` + `INTERVAL/COUNT/UNTIL`. |
 | `GET /__ordax/native/secure-boot` | `enabled\|disabled\|unknown` via efivars, `blocksBoot:false` sempre. Imagem atual não assinada: ver `USB-DEV-IMAGE.md` § Secure Boot. |
-| `POST /__ordax/native/store-local-install` | Checkout `checkout:system/apps/<id>`, caminho local ou URL http/https `.zip`/`.tar.gz`, sempre `verified:false` + aviso. |
-| `GET /__ordax/native/store-local-apps` | Lista apps locais instalados (recibo ou não). |
+| `POST /__ordax/native/store-local-install` | Checkout `checkout:system/apps/<id>`, caminho local ou URL http/https `.zip`/`.tar.gz`, sempre `verified:false` + aviso. Teto 2 GiB (download/extraído/diretório) + reserva de 512 MiB livres no disco (`local-install-insufficient-space`); symlink relativo que resolve dentro do app é preservado (criado por último na extração), absoluto/que escapa é recusado. |
+| `GET /__ordax/native/store-local-apps` | Lista apps locais instalados (recibo ou não), com `binDirs`. O `bin/` de cada app local (ou a raiz, se houver executável) entra no `PATH` do terminal e dos devtools: app instalado roda pelo nome. |
 | `POST /__ordax/native/store-local-uninstall` | `{appId}` remove e persiste recibo de remoção. |
 | `GET/POST /__ordax/native/owner-wireguard` | GET status+configs (sem chaves); POST `{action: import\|validate\|up\|down, name?, configText?}`. Import recusa hooks de script; `up`/`down` executam o `wg-quick` do rootfs host (via chroot `/proc/1/root`), idempotentes, erro nomeado sem saída crua. DNS do túnel via adaptador `ordax-resolvconf` (snapshot/restaura o DNS do DHCP). |
 | `GET /__ordax/native/power-capabilities` / `POST /__ordax/native/power` | Suspender/hibernar sondados ao vivo. O boot stock provisiona swapfile em `state/ordax/swapfile`, grava o alvo de resume (PARTUUID+offset) em `ordax-resume.tsv` na ESP e arma `/sys/power/resume{,_offset}`; o initramfs retoma antes de montar o ext4. Sem swap/resume, hibernar não é anunciado. |
@@ -89,10 +89,7 @@ garantido em `required_runtime_paths` de
 |---|---|---|
 | OpenSSH cliente+servidor+key-utils 10.5p1 | `BR2_PACKAGE_OPENSSH{,_CLIENT,_SERVER,_KEY_UTILS}` | `usr/bin/ssh`, `usr/sbin/sshd`, `usr/bin/ssh-keygen` |
 | rsync 3.5.0 | `BR2_PACKAGE_RSYNC` | `usr/bin/rsync` |
-| Podman v5.7.0 (rede rootless via passt) | `BR2_PACKAGE_PODMAN`, `BR2_PACKAGE_PODMAN_NET_PASST` | `usr/bin/podman` |
-| Docker engine+CLI 28.5.2 | `BR2_PACKAGE_DOCKER_ENGINE`, `BR2_PACKAGE_DOCKER_CLI` | `usr/bin/dockerd`, `usr/bin/docker` |
-| nerdctl 1.7.3 + containerd 2.0.11 | `BR2_PACKAGE_NERDCTL`, `BR2_PACKAGE_CONTAINERD` | `usr/bin/nerdctl`, `usr/bin/containerd` |
-| runc 1.3.6 + crun 1.24 | `BR2_PACKAGE_RUNC`, `BR2_PACKAGE_CRUN` | `usr/bin/runc`, `usr/bin/crun` |
+| Podman v5.7.0 (rede rootless via passt) + crun 1.24 | `BR2_PACKAGE_PODMAN`, `BR2_PACKAGE_PODMAN_NET_PASST`, `BR2_PACKAGE_CRUN` | `usr/bin/podman`, `usr/bin/docker` (alias → podman), `usr/bin/crun` |
 | QEMU system x86_64 11.0.0 (KVM+TCG, tools, SLIRP, SDL) | `BR2_PACKAGE_QEMU{,_SYSTEM,_SYSTEM_KVM,_SYSTEM_TCG,_CHOOSE_TARGETS,_TARGET_X86_64,_TOOLS,_SLIRP,_SDL}` | `usr/bin/qemu-system-x86_64`, `usr/bin/qemu-img` |
 | nano 9.0 (completo, não tiny) + vim 9.2.0943 | `BR2_PACKAGE_NANO`, `BR2_PACKAGE_VIM` | `usr/bin/nano`, `usr/bin/vim` |
 | tmux 3.6b | `BR2_PACKAGE_TMUX` | `usr/bin/tmux` |
@@ -100,10 +97,24 @@ garantido em `required_runtime_paths` de
 | make 4.4.1 | `BR2_PACKAGE_MAKE` | `usr/bin/make` |
 
 Suporte de rede de containers/VM também selecionado: `iproute2`,
-`nftables`, `iptables` com compat nft (`BR2_PACKAGE_IPTABLES_NFTABLES`,
-um backend só: docker usa iptables-compat, netavark usa nftables) e
+`nftables` (backend do netavark, com suporte JSON) e
 `fuse-overlayfs` (overlay rootless). `vim`/`wget` exigem
 `BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y` (visibilidade no Kconfig).
+
+**Um stack de container só (enxugamento 12/12/2026):** docker-engine/
+docker-cli, nerdctl, containerd, runc e iptables saíram da imagem
+base — eram um segundo/terceiro stack Go fazendo o mesmo trabalho do
+podman (daemonless, runtime primário do backend). `usr/bin/docker`
+continua como symlink de compatibilidade para o podman, então o
+hábito/CLI docker segue funcionando sem `dockerd`. Quem quiser
+dockerd/containerd de verdade instala como app local em `state/`; o
+backend continua detectando `docker`/`nerdctl` no PATH. Medido na
+resolução do defconfig no Buildroot pinado: o fechamento cai de 555
+para 541 símbolos de pacote (−18, +4: SDL2_OPENGLES/WAYLAND que
+faltavam, nftables JSON/jansson do netavark), sem nenhum símbolo do
+defconfig descartado em silêncio. Estimativa de tamanho (proxy
+Alpine/Arch, build completo ainda não rodou): −205–265 MB crus,
+−75–105 MB no EROFS LZ4.
 
 Indisponível / não selecionado, com motivo verificado na fonte pinada:
 
@@ -113,10 +124,9 @@ Indisponível / não selecionado, com motivo verificado na fonte pinada:
   OpenSSH completo (cliente, `sshd`, `ssh-keygen`); o backend já trata
   `sshd` como fallback do dropbear.
 - **libvirt/virsh** (7.10.0, símbolo existe): com `BR2_INIT_NONE`,
-  `BR2_PACKAGE_LIBVIRT` faz `select BR2_PACKAGE_CGROUPFS_MOUNT`, que o
-  `docker-engine` proíbe (`depends on !BR2_PACKAGE_CGROUPFS_MOUNT`) e
-  que bloqueia o `cgroupfs-v2-mount` do podman. VM é via QEMU direto;
-  virsh só volta se o init virar systemd ou o docker-engine sair.
+  `BR2_PACKAGE_LIBVIRT` faz `select BR2_PACKAGE_CGROUPFS_MOUNT`, que
+  bloqueia o `cgroupfs-v2-mount` do podman. VM é via QEMU direto;
+  virsh só volta se o init virar systemd.
 - **micro** (editor): sem pacote no Buildroot 2026.08 pinado; não
   vendorizado (build Go com módulos não é o padrão external simples
   existente). nano+vim cobrem edição.
@@ -129,19 +139,20 @@ Indisponível / não selecionado, com motivo verificado na fonte pinada:
 
 Ressalvas honestas:
 
-- Daemons (`dockerd`, `containerd`, `sshd`) são binários presentes; o
-  runtime Surface é payload EROFS sem PID1 (`BR2_INIT_NONE`), então
-  quem sobe daemon é o terminal/backend do dono, não um init. Podman é
-  daemonless e é o runtime primário do backend.
+- Daemon (`sshd`) é binário presente; o runtime Surface é payload
+  EROFS sem PID1 (`BR2_INIT_NONE`), então quem sobe daemon é o
+  terminal/backend do dono, não um init. Podman é daemonless e é o
+  runtime primário do backend.
 - tmux pede locale UTF-8; `BR2_GENERATE_LOCALE` não existe para musl
   no pinado (só uClibc/glibc) — musl traz `C.UTF-8` nativo, a provar
   no boot real.
-- Tamanho: +77 símbolos de pacote no `.config` resolvido (462 → 539,
-  incl. host-go/host-rustc de build). Estimativa, não medição (build
-  completo não rodou): binários Go (podman/docker/containerd/nerdctl/
-  runc), QEMU+blobs e runtime do vim (~11 MB) somam ordem de
-  150–300 MB crus, talvez 80–180 MB no EROFS LZ4. Medir no próximo
-  build do runtime e registrar aqui.
+- Tamanho: fechamento medido na resolução do defconfig (Buildroot
+  pinado, 12/12/2026): 541 símbolos de pacote após o enxugamento
+  (555 antes). Estimativa restante, não medição (build completo não
+  rodou): podman+crun, QEMU+blobs e runtime do vim (~11 MB) somam
+  ordem de 120–170 MB crus. No primeiro build, registrar aqui o
+  `size-stats.csv` (`make graph-size`) e o tamanho do EROFS do
+  provenance, trocando estimativa por medição.
 
 ## Rotinas do dono (agendador)
 
@@ -168,7 +179,7 @@ Cada etapa falha nomeada (`whisper-unavailable`, `llama-unavailable`,
 
 ## Inventário completo de rotas do host (loopback)
 
-Gerado dos constantes `*_PATH` de `native_host_server.py` (74 rotas + prefixo local-ai); método e payload de cada rota estão no handler correspondente. Rotas owner-direct estão detalhadas na tabela acima; as demais são superfície interna da Surface (sessão, arquivos, rede, update, loja, diagnóstico).
+Gerado dos constantes `*_PATH` de `native_host_server.py` (74 rotas `__ordax/native` + prefixo local-ai, conferido em `93a254e5e`, 2026-12-12); método e payload de cada rota estão no handler correspondente. Rotas owner-direct estão detalhadas na tabela acima; as demais são superfície interna da Surface (sessão, arquivos, rede, update, loja, diagnóstico).
 
 - `/__ordax/native/audio-outputs`
 - `/__ordax/native/bluetooth`

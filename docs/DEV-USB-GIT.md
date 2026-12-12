@@ -32,6 +32,7 @@ Comandos disponíveis no sistema em execução:
 - ordax-rollback: executa o rollback canônico pela entrada existente ordax-pull --rollback, sem criar outro mecanismo.
 - ordax-run: inicia a composição do OS depois de a revisão estar pronta.
 - ordax-pull --status: estado legível por máquina do Pull e do checkout (HEAD, main em cache, dirty, última fase, lock, transação); só leitura, sem rede nem escrita.
+- ordax-pull --acquire-candidate SHA: materializa os blobs do payload sparse do candidato já buscado no banco de objetos local, sem tocar checkout, estado nem lock. O fetch num clone parcial `blob:none` traz só commits e árvores; o Supervisor roda este modo logo após o fetch, e só então o candidato está de fato em cache para o handoff aplicar mesmo se a rede cair.
 - ordax-commit: confirma (`commit -m MENSAGEM [--all]`) ou guarda (`stash [-m MENSAGEM] [--all]`) as edições locais que travam boot e Pull; nunca descarta, reseta ou limpa nada.
 
 O resultado deve ser confirmado no dispositivo: SHA ativo, recibo do Supervisor, estado de saúde e ausência de transação pendente. Download, commit no GitHub ou CI verde não comprovam ativação física.

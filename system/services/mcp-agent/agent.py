@@ -13,12 +13,18 @@ nothing.
 from __future__ import annotations
 
 import base64
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX
+    fcntl = None
 import hashlib
 import hmac
 import json
 import os
 import platform
 import re
+import secrets
+import stat
 import shlex
 import shutil
 import socket
@@ -50,6 +56,12 @@ MDNS_NAME = "ordax.local"
 MDNS_SERVICE = "_ordax-mcp._tcp.local"
 MDNS_ADDR = "224.0.0.251"
 MDNS_PORT = 5353
+SESSION_DIR = Path(os.environ.get("ORDAX_SESSION_DIR", "/run/ordax-surface"))
+SYS_POWER_DIR = Path(os.environ.get("ORDAX_SYS_POWER_DIR", "/sys/power"))
+POWER_SUPPLY_DIR = Path(os.environ.get(
+    "ORDAX_POWER_SUPPLY_DIR", "/sys/class/power_supply"))
+PROC_SWAPS_FILE = Path(os.environ.get("ORDAX_PROC_SWAPS", "/proc/swaps"))
+PROC_CMDLINE_FILE = Path(os.environ.get("ORDAX_PROC_CMDLINE", "/proc/cmdline"))
 
 
 def load_key():
@@ -1257,6 +1269,692 @@ def tool_crash_bundle(args):
     return bundle
 
 
+# --- file_watch: snapshot diff, no daemon, no inotify dependency ---
+# start records metadata (exists/dir/size/mtime_ns) for up to 500 files;
+# poll re-snapshots and reports created/deleted/modified since the last
+# poll (or start), optionally waiting for the first change. Metadata
+# only: content is never read, sensitive paths are refused as roots and
+# skipped inside watched trees.
+_WATCHES = {}
+_WATCH_LOCK = threading.Lock()
+_WATCH_SEQ = [0]
+_WATCH_MAX_FILES = 500
+
+
+def _watch_snapshot(roots, recursive):
+    snap, skipped, truncated = {}, 0, False
+    for root in roots:
+        candidates = [root]
+        if recursive and root.is_dir() and not root.is_symlink():
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = sorted(
+                    d for d in dirnames
+                    if d.lower() not in _SENSITIVE_DIRS
+                    and not (Path(dirpath) / d).is_symlink())
+                candidates.append(Path(dirpath))
+                candidates.extend(Path(dirpath) / name
+                                  for name in sorted(filenames))
+        for path in candidates:
+            if len(snap) >= _WATCH_MAX_FILES:
+                truncated = True
+                break
+            if path != root and _is_sensitive_path(str(path), broad=False):
+                skipped += 1
+                continue
+            try:
+                st = path.lstat()
+                snap[str(path)] = {"exists": True,
+                                   "dir": stat.S_ISDIR(st.st_mode),
+                                   "size": st.st_size,
+                                   "mtime_ns": st.st_mtime_ns}
+            except OSError:
+                snap[str(path)] = {"exists": False, "dir": False,
+                                   "size": None, "mtime_ns": None}
+        if truncated:
+            break
+    return snap, skipped, truncated
+
+
+def _watch_diff(old, new):
+    created = sorted(p for p in new
+                     if new[p]["exists"]
+                     and not old.get(p, {}).get("exists"))
+    deleted = sorted(p for p in old
+                     if old[p]["exists"]
+                     and not new.get(p, {}).get("exists"))
+    modified = sorted(
+        p for p in new
+        if p in old and new[p]["exists"] and old[p]["exists"]
+        and (new[p]["size"], new[p]["mtime_ns"], new[p]["dir"])
+        != (old[p]["size"], old[p]["mtime_ns"], old[p]["dir"]))
+    return created, deleted, modified
+
+
+def tool_file_watch(args):
+    action = str(args.get("action", "start")).lower()
+    if action == "list":
+        with _WATCH_LOCK:
+            return {"watches": [
+                {"id": w["id"], "paths": [str(p) for p in w["roots"]],
+                 "recursive": w["recursive"], "files": len(w["snap"]),
+                 "started_at": w["started_at"]}
+                for w in _WATCHES.values()]}
+    if action == "start":
+        raw = args.get("paths")
+        if not isinstance(raw, list) or not raw:
+            raise ValueError("paths must be a non-empty list")
+        roots = []
+        for item in raw[:20]:
+            path = Path(str(item))
+            _refuse_sensitive(path, broad=False)
+            roots.append(path)
+        recursive = bool(args.get("recursive", True))
+        snap, skipped, truncated = _watch_snapshot(roots, recursive)
+        with _WATCH_LOCK:
+            _WATCH_SEQ[0] += 1
+            watch_id = f"w{_WATCH_SEQ[0]}-{int(time.time())}"
+            _WATCHES[watch_id] = {"id": watch_id, "roots": roots,
+                                  "recursive": recursive, "snap": snap,
+                                  "started_at": time.time()}
+        return {"id": watch_id, "paths": [str(p) for p in roots],
+                "recursive": recursive, "files": len(snap),
+                "skipped_sensitive": skipped, "truncated": truncated}
+    watch_id = str(args.get("id", ""))
+    with _WATCH_LOCK:
+        watch = _WATCHES.get(watch_id)
+    if watch is None:
+        raise ValueError(f"unknown watch id: {watch_id}")
+    if action == "stop":
+        with _WATCH_LOCK:
+            _WATCHES.pop(watch_id, None)
+        return {"id": watch_id, "stopped": True}
+    if action != "poll":
+        raise ValueError("action must be start, poll, stop or list")
+    wait = min(max(float(args.get("wait_seconds", 0)), 0), 55)
+    deadline = time.monotonic() + wait
+    while True:
+        snap, skipped, truncated = _watch_snapshot(
+            watch["roots"], watch["recursive"])
+        created, deleted, modified = _watch_diff(watch["snap"], snap)
+        if created or deleted or modified or time.monotonic() >= deadline:
+            break
+        time.sleep(0.25)
+    with _WATCH_LOCK:
+        if watch_id in _WATCHES:
+            watch["snap"] = snap
+    return {"id": watch_id, "changed": bool(created or deleted or modified),
+            "created": created[:200], "deleted": deleted[:200],
+            "modified": modified[:200],
+            "counts": {"created": len(created), "deleted": len(deleted),
+                       "modified": len(modified)},
+            "files": len(snap), "skipped_sensitive": skipped,
+            "truncated": truncated}
+
+
+# --- clipboard: wl-copy/wl-paste, text over stdin/stdout, never argv ---
+_CLIPBOARD_MAX = 1_048_576
+
+
+def _clipboard_bin(action):
+    name = "wl-copy" if action in ("set", "clear") else "wl-paste"
+    binary = _input_tool(name)
+    if not binary:
+        raise RuntimeError(
+            f"clipboard unavailable: {name} not installed in the "
+            "graphical runtime (vendored wl-clipboard)")
+    return binary
+
+
+def tool_clipboard(args):
+    action = str(args.get("action", "status")).lower()
+    if action not in ("status", "get", "set", "clear"):
+        raise ValueError("action must be status, get, set or clear")
+    if action == "status":
+        env = _session_env()
+        return {"available": bool(_input_tool("wl-copy")
+                                  and _input_tool("wl-paste")
+                                  and env.get("WAYLAND_DISPLAY")),
+                "wl_copy": _input_tool("wl-copy"),
+                "wl_paste": _input_tool("wl-paste"),
+                "wayland_display": env.get("WAYLAND_DISPLAY")}
+    binary = _clipboard_bin(action)
+    env = {**os.environ, **_input_env("clipboard")}
+    if action == "get":
+        proc = subprocess.Popen(
+            [binary, "--type", "text", "--no-newline"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        timer = threading.Timer(5, proc.kill)
+        timer.start()
+        try:
+            data = proc.stdout.read(_CLIPBOARD_MAX + 1)
+            if len(data) > _CLIPBOARD_MAX:
+                proc.kill()
+                raise RuntimeError(
+                    f"clipboard too large: over {_CLIPBOARD_MAX} bytes")
+            proc.wait(timeout=5)
+            stderr = proc.stderr.read(4096).decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            raise RuntimeError("clipboard get timed out after 5s") from None
+        finally:
+            timer.cancel()
+            for stream in (proc.stdout, proc.stderr):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        if proc.returncode != 0:
+            if "Nothing is copied" in stderr:
+                return {"text": "", "bytes": 0, "empty": True}
+            raise RuntimeError(
+                f"clipboard get failed: {binary} exit "
+                f"{proc.returncode}: {stderr.strip()[:300]}")
+        text = data.decode("utf-8", "replace")
+        return {"text": text, "bytes": len(data), "chars": len(text),
+                "empty": not data}
+    if action == "clear":
+        argv, payload = [binary, "--clear"], b""
+    else:
+        text = args.get("text")
+        if not isinstance(text, str):
+            raise ValueError("text is required: a string to copy")
+        payload = text.encode("utf-8")
+        if len(payload) > _CLIPBOARD_MAX:
+            raise ValueError(
+                f"text too large: {len(payload)} bytes "
+                f"(max {_CLIPBOARD_MAX})")
+        argv = [binary, "--type", "text/plain;charset=utf-8"]
+    # wl-copy forks a child that keeps serving the selection; stdout/
+    # stderr go to DEVNULL so waiting for the parent never blocks on
+    # the forked child's inherited pipes.
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, env=env)
+    try:
+        proc.communicate(payload, timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        raise RuntimeError(f"clipboard {action} timed out after 5s") from None
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"clipboard {action} failed: {binary} exit {proc.returncode}")
+    return {"action": action, "bytes": len(payload),
+            "wayland_display": env["WAYLAND_DISPLAY"]}
+
+
+# --- notify: same store the Surface notification center reads ---
+# Mirrors system/surface/runtime/owner_notifications.py (schema, bounds,
+# entry shape) because this agent is copied alone into state; a corrupt
+# store is a named error, never silently wiped.
+_NOTIFY_SCHEMA = "ordax.owner-notifications/1"
+_NOTIFY_MAX = 64
+_NOTIFY_LEVELS = ("info", "success", "warning", "error")
+
+
+def _notify_path():
+    return STATE_DIR / "notifications.json"
+
+
+def _notify_load():
+    path = _notify_path()
+    if path.is_symlink():
+        raise RuntimeError("notifications-store-path-invalid: symlinked store")
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise RuntimeError(f"notifications-store-unavailable: {exc}") from exc
+    if len(raw) > 256 * 1024:
+        raise RuntimeError("notifications-store-corrupt: oversized store")
+    try:
+        record = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise RuntimeError("notifications-store-corrupt: invalid JSON") from None
+    if (not isinstance(record, dict)
+            or record.get("schema") != _NOTIFY_SCHEMA
+            or not isinstance(record.get("entries"), list)
+            or len(record["entries"]) > _NOTIFY_MAX
+            or not all(isinstance(e, dict) and "id" in e
+                       for e in record["entries"])):
+        raise RuntimeError("notifications-store-corrupt: bad shape")
+    return record["entries"]
+
+
+def _notify_save(entries):
+    path = _notify_path()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    payload = json.dumps({"schema": _NOTIFY_SCHEMA, "entries": entries},
+                         ensure_ascii=False,
+                         separators=(",", ":")).encode("utf-8")
+    tmp = path.parent / f".notifications.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, payload)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+class _NotifyLock:
+    """Same sidecar flock the host store uses, so an MCP post cannot
+    race a Surface/host post and lose an entry."""
+
+    def __enter__(self):
+        self.fd = None
+        if fcntl is None:
+            return self
+        path = _notify_path()
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        lock = path.parent / f".{path.name}.lock"
+        if lock.is_symlink():
+            raise RuntimeError(
+                "notifications-store-path-invalid: symlinked lock")
+        self.fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+        os.fchmod(self.fd, 0o600)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *_exc):
+        if self.fd is not None:
+            os.close(self.fd)
+        return False
+
+
+def tool_notify(args):
+    action = str(args.get("action", "post")).lower()
+    if action == "list":
+        entries = _notify_load()
+        if args.get("unread_only"):
+            entries = [e for e in entries if not e.get("read")]
+        limit = min(max(int(args.get("limit", _NOTIFY_MAX)), 0), _NOTIFY_MAX)
+        return {"entries": entries[:limit],
+                "unread": sum(1 for e in entries if not e.get("read"))}
+    if action == "clear":
+        with _NotifyLock():
+            count = len(_notify_load())
+            _notify_save([])
+        return {"cleared": count}
+    if action == "dismiss":
+        target = str(args.get("id", ""))
+        with _NotifyLock():
+            entries = _notify_load()
+            kept = [e for e in entries if e.get("id") != target]
+            if len(kept) != len(entries):
+                _notify_save(kept)
+        return {"id": target, "dismissed": len(kept) != len(entries)}
+    if action != "post":
+        raise ValueError("action must be post, list, dismiss or clear")
+    title = args.get("title")
+    message = args.get("message", "")
+    level = str(args.get("level", "info")).lower()
+    source = str(args.get("source_id", "mcp"))
+    for value, maximum, name in ((title, 96, "title"),
+                                 (message, 360, "message")):
+        if (not isinstance(value, str) or not value
+                or len(value) > maximum
+                or any(ord(c) < 32 or ord(c) == 127 for c in value)):
+            raise ValueError(
+                f"{name} must be 1-{maximum} chars, no control chars")
+    if level not in _NOTIFY_LEVELS:
+        raise ValueError(f"level must be one of {_NOTIFY_LEVELS}")
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", source):
+        raise ValueError("source_id must match [a-z][a-z0-9-]{0,63}")
+    return _notify_post(title, message, level, source)
+
+
+def _notify_post(title, message, level, source):
+    with _NotifyLock():
+        return _notify_post_locked(title, message, level, source)
+
+
+def _notify_post_locked(title, message, level, source):
+    entries = _notify_load()
+    now_ms = int(time.time() * 1000)
+    created = max([now_ms] + [int(e.get("createdAt", 0)) + 1
+                              for e in entries])
+    entry = {"id": f"notification-{created:x}-{secrets.token_hex(6)}",
+             "sourceId": source, "level": level, "title": title,
+             "message": message, "destination": None,
+             "createdAt": created, "read": False}
+    _notify_save([entry, *entries][:_NOTIFY_MAX])
+    return {"posted": entry, "store": str(_notify_path())}
+
+
+# --- power: capability probe + suspend/hibernate, battery included ---
+# Mirrors owner_power.py: hibernate only with disk state, a real disk
+# mode, usable (non-zram) swap and a resume target; named refusal
+# before any write otherwise. Writes block until resume.
+def _power_read(path, limit=4096):
+    try:
+        return Path(path).read_text(encoding="ascii", errors="ignore")[:limit]
+    except OSError:
+        return ""
+
+
+def _power_capabilities():
+    states = _power_read(SYS_POWER_DIR / "state", 256).split()
+    suspend_state = next((t for t in ("mem", "freeze") if t in states), None)
+    modes, selected = [], None
+    for token in _power_read(SYS_POWER_DIR / "disk", 256).split():
+        if token.startswith("[") and token.endswith("]") and len(token) > 2:
+            token = token[1:-1]
+            selected = token
+        modes.append(token)
+    disk_mode = next((m for m in ("platform", "shutdown", "suspend")
+                      if m in modes), None)
+    swaps = []
+    for line in _power_read(PROC_SWAPS_FILE, 16384).splitlines()[1:]:
+        fields = line.split()
+        if len(fields) < 5:
+            continue
+        try:
+            size_kib, used_kib = int(fields[2]), int(fields[3])
+        except ValueError:
+            continue
+        usable = fields[1] in ("partition", "file") and not Path(
+            fields[0]).name.startswith("zram")
+        swaps.append({"path": fields[0], "type": fields[1],
+                      "size_bytes": size_kib * 1024,
+                      "used_bytes": max(0, used_kib) * 1024,
+                      "hibernate_usable": usable})
+    cmdline = _power_read(PROC_CMDLINE_FILE, 8192).split()
+    resume = {"present": False, "device": None, "source": None}
+    if "noresume" not in cmdline:
+        sysfs = _power_read(SYS_POWER_DIR / "resume", 64).strip()
+        if sysfs and sysfs != "0:0":
+            resume = {"present": True, "device": sysfs, "source": "sysfs"}
+        else:
+            for token in cmdline:
+                if token.startswith("resume=") and len(token) > 7:
+                    resume = {"present": True, "device": token[7:],
+                              "source": "cmdline"}
+                    break
+    usable_swap = [s for s in swaps if s["hibernate_usable"]]
+    missing = [name for name, present in
+               (("swap", bool(usable_swap)), ("resume", resume["present"]))
+               if not present]
+    if "disk" not in states:
+        hib_reason = "hibernate-unsupported"
+    elif disk_mode is None:
+        hib_reason = "hibernate-disk-mode-unsupported"
+    elif missing:
+        hib_reason = "hibernate-swap-resume-absent"
+    else:
+        hib_reason = None
+    batteries = []
+    try:
+        supplies = sorted(POWER_SUPPLY_DIR.iterdir())
+    except OSError:
+        supplies = []
+    for supply in supplies:
+        kind = _power_read(supply / "type", 64).strip()
+        if kind not in ("Battery", "Mains"):
+            continue
+        entry = {"name": supply.name, "type": kind,
+                 "status": _power_read(supply / "status", 64).strip() or None,
+                 "capacity_percent": None, "online": None}
+        capacity = _power_read(supply / "capacity", 16).strip()
+        if capacity.isdigit():
+            entry["capacity_percent"] = int(capacity)
+        online = _power_read(supply / "online", 16).strip()
+        if online in ("0", "1"):
+            entry["online"] = online == "1"
+        batteries.append(entry)
+    return {
+        "states": states,
+        "suspend": {"available": suspend_state is not None,
+                    "state": suspend_state,
+                    "reason": None if suspend_state else
+                    "suspend-unsupported"},
+        "hibernate": {"available": hib_reason is None,
+                      "disk_mode": disk_mode, "disk_modes": modes,
+                      "selected_disk_mode": selected, "swap": swaps,
+                      "resume": resume, "missing": missing,
+                      "reason": hib_reason},
+        "supported_actions": [
+            name for name, cap in (("suspend", suspend_state is not None),
+                                   ("hibernate", hib_reason is None))
+            if cap],
+        "power_supplies": batteries,
+    }
+
+
+def tool_power(args):
+    action = str(args.get("action", "status")).lower()
+    if action == "status":
+        return _power_capabilities()
+    if action not in ("suspend", "hibernate"):
+        raise ValueError("action must be status, suspend or hibernate")
+    cap = _power_capabilities()
+    if action == "suspend":
+        if not cap["suspend"]["available"]:
+            raise RuntimeError(
+                "suspend-unsupported: kernel advertises no mem/freeze state")
+        (SYS_POWER_DIR / "state").write_text(
+            cap["suspend"]["state"] + "\n", encoding="ascii")
+        return {"action": "suspend", "state": cap["suspend"]["state"],
+                "resumed": True}
+    hib = cap["hibernate"]
+    if not hib["available"]:
+        raise RuntimeError(
+            f"{hib['reason']}: hibernate unavailable"
+            + (f" (missing: {', '.join(hib['missing'])})"
+               if hib["missing"] else ""))
+    (SYS_POWER_DIR / "disk").write_text(hib["disk_mode"] + "\n",
+                                        encoding="ascii")
+    (SYS_POWER_DIR / "state").write_text("disk\n", encoding="ascii")
+    return {"action": "hibernate", "state": "disk",
+            "disk_mode": hib["disk_mode"], "resumed": True}
+
+
+# --- wifi_connect: same broker request the Surface UI makes ---
+# SSID/PSK travel hex-encoded in the 0600 request file, never argv or
+# logs; the result never carries the password or derived PSK.
+def _wifi_validate(ssid, password):
+    if not isinstance(ssid, str) or not ssid \
+            or not 1 <= len(ssid.encode("utf-8")) <= 32 \
+            or any(ord(c) < 32 for c in ssid):
+        raise ValueError("ssid must be 1-32 bytes, no control chars")
+    if password == "":
+        return
+    if not isinstance(password, str) \
+            or not 8 <= len(password.encode("utf-8")) <= 63 \
+            or any(ord(c) < 32 for c in password):
+        raise ValueError(
+            "password must be empty (open network) or 8-63 chars")
+
+
+def tool_wifi_connect(args):
+    action = str(args.get("action", "connect")).lower()
+    if action not in ("connect", "reconnect", "disconnect", "forget"):
+        raise ValueError(
+            "action must be connect, reconnect, disconnect or forget")
+    timeout = min(max(float(args.get("timeout_seconds", 60)), 5), 110)
+    lines = [secrets.token_hex(12), action]
+    ssid = args.get("ssid")
+    if action == "connect":
+        password = args.get("password", "")
+        _wifi_validate(ssid, password)
+        psk = hashlib.pbkdf2_hmac(
+            "sha1", password.encode("utf-8"), ssid.encode("utf-8"),
+            4096, dklen=32).hex() if password else ""
+        lines.extend([ssid.encode("utf-8").hex(), psk, "scan_ssid=1",
+                      password.encode("utf-8").hex() if password else ""])
+    control = SESSION_DIR / "network-control"
+    request = SESSION_DIR / "network-request"
+    response = SESSION_DIR / "network-response"
+    payload = ("\n".join(lines) + "\n").encode("ascii")
+    tmp = SESSION_DIR / f"network-request.tmp.{secrets.token_hex(8)}"
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except OSError as exc:
+        raise RuntimeError(
+            f"wifi {action} unavailable: network broker session dir "
+            f"{SESSION_DIR} not writable: {exc}") from exc
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, payload)
+        os.fsync(fd)
+        os.close(fd)
+        os.replace(tmp, request)
+        try:
+            response.unlink()
+        except OSError:
+            pass
+        try:
+            descriptor = os.open(
+                control,
+                os.O_WRONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+        except OSError as exc:
+            raise RuntimeError(
+                "wifi unavailable: network broker not running "
+                f"({control}: {exc})") from exc
+        try:
+            meta = os.fstat(descriptor)
+            if not stat.S_ISFIFO(meta.st_mode) \
+                    or meta.st_uid != os.geteuid() \
+                    or stat.S_IMODE(meta.st_mode) != 0o600:
+                raise RuntimeError(
+                    "wifi unavailable: network broker boundary "
+                    "is not private")
+            if os.write(descriptor, b"request\n") != 8:
+                raise RuntimeError("wifi: short write to network broker")
+        finally:
+            os.close(descriptor)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                text = response.read_text(
+                    encoding="utf-8", errors="replace")[:512]
+            except OSError:
+                text = ""
+            fields = text.strip().split("\t")
+            if len(fields) == 4 and fields[0] == lines[0]:
+                _, outcome, iface, detail = fields
+                if outcome != "ok":
+                    raise RuntimeError(
+                        f"wifi {action} failed: {detail or 'connect-failed'}"
+                        + (f" (iface {iface})" if iface else ""))
+                return {"action": action, "ssid": ssid if action == "connect"
+                        else None, "interface": iface or None,
+                        "detail": detail, "primary_ip": primary_ipv4(),
+                        "mdns_name": MDNS_NAME}
+            time.sleep(0.1)
+        raise RuntimeError(
+            f"wifi {action} timed out after {timeout:g}s waiting for "
+            "the network broker (it may still finish; check "
+            "network_status)")
+    finally:
+        for path in (tmp, request):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
+# --- update_status: detailed, allowlisted, redacted ---
+_UPDATE_STATE_FIELDS = (
+    "sourceSha", "deliveryNumber", "runtimeSurfaceSha", "targetSha",
+    "status", "phase", "applyMode", "updateTransport", "attemptId",
+    "bootRefreshRequired", "baseUpdatePhase", "baseUpdateSha",
+    "checkedAt", "lastAppliedSha", "lastAppliedAt", "stagedReleaseSha",
+    "lastApplyDurationSeconds", "lastStageDurationSeconds",
+    "rejectedSha", "lastError", "baseResolution")
+_REMOTE_CHECK_REASONS = frozenset((
+    "dns", "tls", "repository-not-found", "rate-limited", "auth",
+    "http-error", "timeout", "connectivity", "transport",
+    "runtime-unavailable", "disk-full", "unknown"))
+
+
+def _read_small(path, limit=512):
+    try:
+        return Path(path).read_text(
+            encoding="utf-8", errors="replace")[:limit].strip() or None
+    except OSError:
+        return None
+
+
+def _file_age(path, now):
+    try:
+        return round(now - Path(path).stat().st_mtime, 1)
+    except OSError:
+        return None
+
+
+def tool_update_status(args):
+    now = time.time()
+    state = None
+    try:
+        raw = json.loads((UPDATE_RUN_DIR / "state.json").read_text(
+            encoding="utf-8")[:65536])
+        if isinstance(raw, dict):
+            state = {k: raw[k] for k in _UPDATE_STATE_FIELDS if k in raw}
+            if isinstance(state.get("lastError"), str):
+                state["lastError"] = redact_secrets(state["lastError"])[:300]
+    except (OSError, ValueError):
+        state = None
+    remote_reason = None
+    last_error = (state or {}).get("lastError") or ""
+    if isinstance(last_error, str) and last_error.startswith("remote-check-"):
+        candidate = last_error[len("remote-check-"):]
+        if candidate in _REMOTE_CHECK_REASONS:
+            remote_reason = candidate
+    if remote_reason is None:
+        receipt = _read_small(
+            STATE_DIR / "native-state" / "remote-check-last.tsv")
+        fields = (receipt or "").split("\t")
+        if len(fields) >= 2 and fields[0] == "ordax.remote-check-failure/1" \
+                and fields[1] in _REMOTE_CHECK_REASONS:
+            remote_reason = fields[1]
+    history = []
+    limit = min(max(int(args.get("history_limit", 5)), 0), 50)
+    try:
+        lines = (STATE_DIR / "native-state" / "update-history.tsv") \
+            .read_text(encoding="utf-8", errors="replace") \
+            .splitlines()[-limit:] if limit else []
+    except OSError:
+        lines = []
+    for line in lines:
+        fields = line.split("\t")
+        if len(fields) == 7:
+            history.append({
+                "delivery": fields[0], "applied_at": fields[1],
+                "sha": fields[2], "apply_mode": fields[3],
+                "result": fields[4],
+                "apply_seconds": fields[5], "stage_seconds": fields[6]})
+    manual = _read_small(UPDATE_RUN_DIR / "manual-check-request", 64)
+    checkout_head = None
+    head = _run(["git", "-C", WORKTREE, "rev-parse", "HEAD"], timeout=15)
+    if head["exit_code"] == 0:
+        checkout_head = head["output"].strip()
+    return {
+        "state": state,
+        "state_age_seconds": _file_age(UPDATE_RUN_DIR / "state.json", now),
+        "checkout_head": checkout_head,
+        "current_commit": _read_small(STATE_DIR / "current-commit", 64),
+        "previous_commit": _read_small(STATE_DIR / "previous-commit", 64),
+        "pinned_commit": _read_small(STATE_DIR / "pinned-commit", 64),
+        "rejected_commit": _read_small(STATE_DIR / "rejected-commit", 64),
+        "healthy_sha": _read_small(UPDATE_RUN_DIR / "healthy-sha", 64),
+        "surface_health": _read_small(
+            UPDATE_RUN_DIR / "surface-health-state", 200),
+        "manual_check_pending": manual is not None,
+        "manual_check_action": manual,
+        "supervisor_heartbeat_age_seconds": _file_age(
+            UPDATE_RUN_DIR / "supervisor-heartbeat", now),
+        "attempt_started_epoch": _read_small(
+            UPDATE_RUN_DIR / "attempt-started-epoch", 64),
+        "pull_result": _read_small(UPDATE_RUN_DIR / "pull-result", 200),
+        "remote_check_reason": remote_reason,
+        "history": history,
+        "update_log_age_seconds": _file_age(
+            UPDATE_RUN_DIR / "update.log", now),
+    }
+
+
 TOOLS = {
     "system_info": tool_system_info,
     "terminal_exec": tool_terminal_exec,
@@ -1281,6 +1979,12 @@ TOOLS = {
     "read_binary_chunk": tool_read_binary_chunk,
     "write_binary_chunk": tool_write_binary_chunk,
     "crash_bundle": tool_crash_bundle,
+    "file_watch": tool_file_watch,
+    "clipboard": tool_clipboard,
+    "notify": tool_notify,
+    "power": tool_power,
+    "wifi_connect": tool_wifi_connect,
+    "update_status": tool_update_status,
 }
 
 
@@ -1356,6 +2060,33 @@ TOOL_DEFS = [
         ("crash_bundle",
          "One-click crash bundle: redacted logs, state and boot timing (bounded JSON)",
          {"lines": {"type": "number"}}, []),
+        ("file_watch",
+         "Watch files/dirs for changes: start, poll (optional wait), stop, list",
+         {"action": {"type": "string"},
+          "paths": {"type": "array", "items": {"type": "string"}},
+          "id": {"type": "string"}, "recursive": {"type": "boolean"},
+          "wait_seconds": {"type": "number"}}, []),
+        ("clipboard",
+         "System clipboard text via wl-copy/wl-paste: status, get, set, clear",
+         {"action": {"type": "string"}, "text": {"type": "string"}}, []),
+        ("notify",
+         "Post/list/dismiss/clear Surface notifications (persistent store)",
+         {"action": {"type": "string"}, "title": {"type": "string"},
+          "message": {"type": "string"}, "level": {"type": "string"},
+          "source_id": {"type": "string"}, "id": {"type": "string"},
+          "limit": {"type": "number"},
+          "unread_only": {"type": "boolean"}}, []),
+        ("power",
+         "Power status (suspend/hibernate capability, battery) or suspend/hibernate",
+         {"action": {"type": "string"}}, []),
+        ("wifi_connect",
+         "Connect/reconnect/disconnect/forget Wi-Fi via the network broker (password never logged)",
+         {"action": {"type": "string"}, "ssid": {"type": "string"},
+          "password": {"type": "string"},
+          "timeout_seconds": {"type": "number"}}, []),
+        ("update_status",
+         "Detailed update status: state, SHAs, health, remote-check reason, history",
+         {"history_limit": {"type": "number"}}, []),
     ]
 ]
 

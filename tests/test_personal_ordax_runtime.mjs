@@ -635,3 +635,20 @@ test("owner partition enforces a serialized byte ceiling after semantic validati
   }), /serialized byte limit/);
 });
 
+
+test("owner-local Space work needs no account sign-in", () => {
+  const runtime = createPersonalOrdaxRuntime({
+    identitySessionPort: identitySignedOut(),
+    spaceSelectionPort: spaces("owner-local-1", "owner-local-personal"),
+    intelligencePort: intelligence(),
+  });
+  const item = runtime.create("Organizar o dia", {
+    spaceId: "owner-local-personal",
+  });
+  assert.equal(item.ownerKind, "device");
+  assert.equal(item.spaceId, "owner-local-personal");
+  assert.throws(
+    () => runtime.create("Outro espaço", { spaceId: "space-1" }),
+    /invalid context/,
+  );
+});

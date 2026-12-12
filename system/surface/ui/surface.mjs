@@ -44,6 +44,7 @@ import { SURFACE_RENDER_LIFECYCLE_SCHEMA } from "../../contracts/surface-render-
 import {
   createSurfaceState,
   createWorkspaceSnapshot,
+  externalRecordChanged,
   getActiveArea,
   getActiveSurfaceAppId,
   reduceSurfaceState,
@@ -537,9 +538,13 @@ export function mountSurface(
   const workspaceSeed = workspacePort ? validateWorkspaceRecord(workspacePort.load()) : null;
   let dragSession = null;
   let destroyed = false;
-  // Records this instance last loaded or saved. A different record in the
-  // store means another live instance (second root, second tab) wrote it;
-  // adopt that record before writing instead of overwriting it stale.
+  // Records this instance last observed in the store (loaded at mount or
+  // read back during sync). Only a record that differs from the observed
+  // one and from the current state is another live instance's write
+  // (second root, second tab); adopt it before writing instead of
+  // overwriting it stale. A save the store did not retain (no owner
+  // partition, blocked partition) reads back as the observed record and
+  // must never be adopted over live windows: see externalRecordChanged.
   let knownWorkspaceJson = workspacePort
     ? JSON.stringify(validateWorkspaceRecord(workspaceSeed)) : null;
   let knownPreferenceJson = store ? canonicalRecordJson(preferenceSeed) : null;
@@ -1449,22 +1454,22 @@ export function mountSurface(
       try {
         const record = validateWorkspaceRecord(workspacePort.load());
         const json = JSON.stringify(record);
-        if (json !== knownWorkspaceJson
-          && json !== JSON.stringify(createWorkspaceSnapshot(state))) {
-          knownWorkspaceJson = json;
-          dispatch({ type: "workspace.restore", record });
-        }
+        const changed = externalRecordChanged(
+          knownWorkspaceJson, json, JSON.stringify(createWorkspaceSnapshot(state)),
+        );
+        knownWorkspaceJson = json;
+        if (changed) dispatch({ type: "workspace.restore", record });
       } catch { /* invalid external record: this instance's save repairs it */ }
     }
     if (store && (action?.type === "preference.set" || action?.type === "preference.set-many" || action?.type === "workspace.presentation")) {
       try {
         const record = validatePreferenceRecord(store.load());
         const json = canonicalRecordJson(record);
-        if (json !== knownPreferenceJson
-          && json !== canonicalRecordJson(state.preferences)) {
-          knownPreferenceJson = json;
-          dispatch({ type: "preferences.restore", record });
-        }
+        const changed = externalRecordChanged(
+          knownPreferenceJson, json, canonicalRecordJson(state.preferences),
+        );
+        knownPreferenceJson = json;
+        if (changed) dispatch({ type: "preferences.restore", record });
       } catch { /* invalid external record: this instance's save repairs it */ }
     }
   };
@@ -1485,16 +1490,11 @@ export function mountSurface(
     if (preferencesChanged) {
       preferenceDispatching = true;
       try {
-        const status = preferencePersistence.save(state.preferences);
-        if (store && status === "saved") {
-          knownPreferenceJson = canonicalRecordJson(state.preferences);
-        }
+        preferencePersistence.save(state.preferences);
       } finally { preferenceDispatching = false; }
     }
     if (workspacePort && WORKSPACE_PERSIST_ACTIONS.has(action?.type)) {
-      const snapshot = createWorkspaceSnapshot(state);
-      workspacePort.save(snapshot);
-      knownWorkspaceJson = JSON.stringify(snapshot);
+      workspacePort.save(createWorkspaceSnapshot(state));
     }
     if (action?.type === "launcher.toggle" || action?.type === "launcher.close") {
       renderLauncherVisibilityOnly();
@@ -2168,8 +2168,9 @@ export function mountSurface(
         let externalIsNewer = false;
         try {
           const json = JSON.stringify(validateWorkspaceRecord(workspacePort.load()));
-          externalIsNewer = json !== knownWorkspaceJson
-            && json !== JSON.stringify(createWorkspaceSnapshot(state));
+          externalIsNewer = externalRecordChanged(
+            knownWorkspaceJson, json, JSON.stringify(createWorkspaceSnapshot(state)),
+          );
         } catch { externalIsNewer = false; }
         if (!externalIsNewer) workspacePort.save(createWorkspaceSnapshot(state));
       }

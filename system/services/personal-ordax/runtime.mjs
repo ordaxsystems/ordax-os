@@ -119,12 +119,17 @@ function explicitSpaceMatches(item, identity, selection) {
   if (selection === null) return false;
   const identitySnapshot = validateIdentitySessionSnapshot(identity.getSnapshot());
   const selectionSnapshot = validateSpaceSelectionSnapshot(selection.getSnapshot());
-  return identitySnapshot.state === "signed-in"
-    && selectionSnapshot.state === "selected"
+  if (selectionSnapshot.state !== "selected"
+    || selectionSnapshot.selectedSpace.id !== item.spaceId) return false;
+  // Account Space: exact signed-in owner match, as before.
+  if (identitySnapshot.state === "signed-in"
     && selectionSnapshot.subjectId === identitySnapshot.subjectId
     && item.ownerKind === "account"
-    && item.ownerId === identitySnapshot.subjectId
-    && selectionSnapshot.selectedSpace.id === item.spaceId;
+    && item.ownerId === identitySnapshot.subjectId) return true;
+  // Owner-local Space on the owner's own machine: device-owned work in
+  // the locally selected Space never requires an account sign-in. The
+  // selection catalog only offers the local personal Space signed-out.
+  return item.ownerKind === "device" && item.ownerId === null;
 }
 
 function explicitProjectExists(item, projects) {

@@ -1,25 +1,14 @@
-import test, { before, after } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+// The preview graph is plain ESM (.js/.mjs, no TS/JSX), so import it
+// directly: routing it through Vite's SSR loader made this unit test
+// fail on any checkout without node_modules installed.
+import * as session from '../system/composition/web/store-preview/session.js';
+import * as data from '../system/composition/web/store-preview/preview-data.js';
+import * as domain from '../system/surface/workspace/lib/store/state.mjs';
+import * as catalog from '../system/surface/workspace/lib/store/catalog.mjs';
 import { isLocalStorePreviewOrigin } from '../system/composition/web/store-preview/preview-origin.js';
 
-let server, session, data, domain, catalog;
-before(async () => {
-  server = await createServer({
-    configFile: fileURLToPath(new URL('../tools/surface-web/vite.store-preview.config.ts', import.meta.url)),
-    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
-    appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] },
-  });
-  const load = path => server.ssrLoadModule('/@fs/' + fileURLToPath(new URL('../' + path, import.meta.url)));
-  [session, data, domain, catalog] = await Promise.all([
-    load('system/composition/web/store-preview/session.js'),
-    load('system/composition/web/store-preview/preview-data.js'),
-    load('system/surface/workspace/lib/store/state.mjs'),
-    load('system/surface/workspace/lib/store/catalog.mjs'),
-  ]);
-});
-after(async () => { await server?.close(); });
 const find = id => data.items.find(item => item.id === id);
 const fresh = () => structuredClone(domain.initialStore);
 const request = (state, id, itemId, op) => domain.storeReducer(state, { type: 'request', id, itemId, op });

@@ -354,7 +354,7 @@ test("Windows physical host: removed Native registration cannot revive persisted
     "no filesystem mutation may happen through a removed native registration");
 });
 
-test("Windows physical host: an approved but unexecuted Native action cannot survive Surface restart", async t => {
+test("Windows physical host: an approved Native action survives Surface restart, never auto-replays", async t => {
   const env = await physicalWindowsFixture(t);
   const { work, pending } = requestReview(env, "RestartBeforeDispatch");
   assert.deepEqual(await readdir(env.folder), []);
@@ -364,16 +364,14 @@ test("Windows physical host: an approved but unexecuted Native action cannot sur
   // journal. The provider is still installed; only the session-local
   // discovery attestation and grant issuer are new.
   const restored = env.restartPersonal();
-  assert.equal(restored.canExecuteApprovedAction(work.id, pending.id), false,
-    "previously approved action is not authorized by a new Surface session");
-  const historical = restored.getSnapshot().approvals.find(item => item.id === pending.id);
-  assert.equal(historical?.status, "revoked");
-  await assert.rejects(
-    () => restored.executeApprovedAction(work.id, pending.id),
-    /revoked|not approved|no longer current|unavailable/i,
-  );
   assert.deepEqual(await readdir(env.folder), [],
     "boot must not automatically replay a previously approved pending mutation");
+  assert.equal(restored.canExecuteApprovedAction(work.id, pending.id), true,
+    "owner confirmation is durable; exact provider re-attests after restart");
+  const historical = restored.getSnapshot().approvals.find(item => item.id === pending.id);
+  assert.equal(historical?.status, "approved");
+  await restored.executeApprovedAction(work.id, pending.id);
+  assert.deepEqual(await readdir(env.folder), ["RestartBeforeDispatch"]);
 });
 
 test("Windows physical host: old Surface instance cannot mutate after remount, new consent works", async t => {

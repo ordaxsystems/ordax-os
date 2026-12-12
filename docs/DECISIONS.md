@@ -487,7 +487,7 @@ require their legitimate impact proofs.
 
 The authoritative dependency relationship is
 `docs/contracts/build-autonomy.json#client_build_independence`.
-`tools/ci/creator_owner_impact.py` and its tests classify only proven
+`tools/ci/creator_owner_impact.py` (retired with the Creator owner; see `docs/BUILD-AUTONOMY.md`) and its tests classified only proven
 exclusive client owners as lightweight; unknown and mixed deltas fail
 closed. Neither the client classifications nor the absence of a Creator
 build proves a released Desktop, Web login, Space creation UI, or Profile Pack.

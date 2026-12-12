@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
+  activateDeferredStylesheets,
   FIRST_RUN_STYLESHEET_HREF,
   FIRST_RUN_STYLESHEET_ID,
   loadStylesheetOnce,
@@ -128,4 +129,73 @@ test("native composition lazy-loads screens outside the first paint", async () =
   assert.ok(main.includes("loadStylesheetOnce(document, FIRST_RUN_STYLESHEET_HREF"));
   assert.ok(main.includes("if (firstRun || firstRunMounting || !firstRunPending) return;"),
     "completed receipt never loads first-run code or CSS");
+});
+
+test("deferred screen CSS preloads without blocking and activates in place", async () => {
+  const [main, html] = await Promise.all([
+    read("system/composition/native/main.mjs"),
+    read("system/composition/native/index.html"),
+  ]);
+  // Screens outside the first paint: preload, never a blocking sheet.
+  const deferred = [
+    "system.css", "terminal.css", "owner-notes.css", "calendar-contacts.css",
+    "file-search.css", "browser-vault.css", "owner-apps.css", "devtools.css",
+    "account.css", "settings.css", "store.css",
+  ];
+  for (const sheet of deferred) {
+    assert.match(
+      html,
+      new RegExp(`<link rel="preload" as="style"[^>]*data-ordax-deferred-stylesheet href="\\.\\./\\.\\./surface/ui/${sheet.replace(".", "\\.")}"`),
+      `${sheet} is a deferred preload`,
+    );
+    assert.doesNotMatch(
+      html,
+      new RegExp(`<link rel="stylesheet" href="\\.\\./\\.\\./surface/ui/${sheet.replace(".", "\\.")}"`),
+      `${sheet} must not block first paint`,
+    );
+  }
+  // Tray badge, sidebar/brandbar and window controls paint first: eager.
+  for (const sheet of ["notification-center.css", "space-switcher.css", "store-experience.css", "tokens.css", "surface.css", "boot-screen.css", "local-session-lock.css"]) {
+    assert.match(
+      html,
+      new RegExp(`<link rel="stylesheet" href="[^"]*${sheet.replace(".", "\\.")}"`),
+      `${sheet} stays a blocking first-paint sheet`,
+    );
+  }
+  assert.ok(main.includes("activateDeferredStylesheets(document)"));
+  assert.ok(main.includes("await deferredStylesheets;"),
+    "deferred screens mount only after their CSS settles");
+
+  // Activation flips rel in place (cascade position preserved), is
+  // idempotent per document and reports failures by href.
+  const listeners = new Map();
+  const link = {
+    href: "account.css",
+    rel: "preload",
+    sheet: null,
+    addEventListener: (type, fn) => listeners.set(type, fn),
+  };
+  const failingListeners = new Map();
+  const failing = {
+    href: "store.css",
+    rel: "preload",
+    sheet: null,
+    addEventListener: (type, fn) => failingListeners.set(type, fn),
+  };
+  const documentObject = {
+    querySelectorAll: (selector) => {
+      assert.equal(selector, "link[data-ordax-deferred-stylesheet]");
+      return [link, failing];
+    },
+  };
+  const first = activateDeferredStylesheets(documentObject);
+  assert.equal(activateDeferredStylesheets(documentObject), first);
+  assert.equal(link.rel, "stylesheet");
+  listeners.get("load")();
+  failingListeners.get("error")();
+  const outcome = await first;
+  assert.deepEqual(outcome.loaded, ["account.css"]);
+  assert.deepEqual(outcome.failed, ["store.css"]);
+  const unavailable = await activateDeferredStylesheets(null);
+  assert.deepEqual(unavailable.failed, ["deferred-stylesheets-unavailable"]);
 });

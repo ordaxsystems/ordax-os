@@ -169,6 +169,7 @@ import { mountLocalSessionLock } from "../../surface/ui/local-session-lock.mjs";
 // account/settings/system/space-switcher/notifications/store/terminal
 // after boot is ready, first-run only when its receipt is pending.
 import {
+  activateDeferredStylesheets,
   FIRST_RUN_STYLESHEET_HREF,
   FIRST_RUN_STYLESHEET_ID,
   loadStylesheetOnce,
@@ -1336,6 +1337,7 @@ async function start() {
         fileSearchControls = mountFileSearchControls(filesSlot, {
           documentObject: root.ownerDocument,
           port: fileSearch,
+          translate: (id, params) => surface.localization.translate(id, params),
         });
       }
     }
@@ -1347,6 +1349,7 @@ async function start() {
       if (internetSlot) {
         browserVaultControls = mountBrowserVaultControls(internetSlot, {
           documentObject: root.ownerDocument,
+          translate: (id, params) => surface.localization.translate(id, params),
           bridge: browserOwnerBridge,
           getActiveTabId: () => browserSession.getSnapshot().activeTabId,
         });
@@ -1363,11 +1366,13 @@ async function start() {
       ownerNotesControls = mountOwnerNotesControls(slot, {
         documentObject: root.ownerDocument,
         port: ownerSystemPorts?.notesTasks ?? null,
+        translate,
       });
       // Calendário/contatos locais do dono, sem conta/sync, mesmo slot.
       mountCalendarContactsControls(slot, {
         documentObject: root.ownerDocument,
         port: ownerSystemPorts?.calendarContacts ?? null,
+        translate,
       });
       // Devtools do dono (git/editor/containers/vm/ssh/sync), mesmo slot;
       // sem ownerSystemPorts.devtools monta honesto como indisponível.
@@ -1402,6 +1407,7 @@ async function start() {
     if (!slot || ownerAppsControls) return;
     ownerAppsControls = mountOwnerAppsControls(slot, {
       documentObject: root.ownerDocument,
+      translate: (id, params) => surface.localization.translate(id, params),
       port: ownerSystemPorts?.apps ?? null,
     });
   };
@@ -1444,6 +1450,17 @@ async function start() {
   const mountDeferredScreens = async () => {
     if (deferredScreensStarted) return;
     deferredScreensStarted = true;
+    // Deferred screen CSS was preloaded without blocking first paint;
+    // activate it (same cascade position) alongside the module imports
+    // and settle it before mounting, so a screen never paints unstyled.
+    // A failed sheet is reported and degrades that screen, never boot.
+    const deferredStylesheets = activateDeferredStylesheets(document)
+      .then(({ failed }) => {
+        for (const href of failed) {
+          reportClientDiagnostic("deferred-stylesheet", new Error(href));
+        }
+      })
+      .catch((error) => reportClientDiagnostic("deferred-stylesheet", error));
     const [accountModule, settingsModule, systemModule, spaceModule, notificationModule] =
       await Promise.all([
         import("../../surface/ui/account-overview-controls.mjs"),
@@ -1452,6 +1469,7 @@ async function start() {
         import("../../surface/ui/space-switcher-controls.mjs"),
         import("../../surface/ui/notification-center-controls.mjs"),
       ]);
+    await deferredStylesheets;
     try {
       notificationCenter = notificationModule.mountNotificationCenterControls(
         root, notifications, appActivation, surface,

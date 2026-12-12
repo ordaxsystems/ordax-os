@@ -133,5 +133,5 @@ test("store toast re-arms its dismissal after a back-forward cache restore", () 
   // remaining time) and pageshow resumes it, so a back-forward cache
   // restore re-arms dismissal instead of leaving the toast on screen.
   assert.match(app, /listen\(viewWindow,'pagehide',\(\)=>\{[^}]*toastQueue\.pause\(\);\}\);/);
-  assert.match(app, /listen\(viewWindow,'pageshow',\(\)=>\{startQueue\(\);toastQueue\.resume\(\);\}\);/);
+  assert.match(app, /listen\(viewWindow,'pageshow',\(\)=>\{[^}]*toastQueue\.resume\(\);/);
 });

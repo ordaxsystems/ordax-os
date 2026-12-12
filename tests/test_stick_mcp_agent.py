@@ -518,8 +518,8 @@ class StickMcpAgentTests(unittest.TestCase):
             check=True).stdout.splitlines()
         self.assertNotIn("notes.txt", tree)
 
-    def test_tool_count_is_23_and_defs_match_tools(self):
-        self.assertEqual(len(self.agent.TOOLS), 23)
+    def test_tool_count_is_29_and_defs_match_tools(self):
+        self.assertEqual(len(self.agent.TOOLS), 29)
         self.assertEqual([d["name"] for d in self.agent.TOOL_DEFS],
                          list(self.agent.TOOLS))
         for name in ("host_exec", "read_binary_chunk",

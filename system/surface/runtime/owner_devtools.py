@@ -26,11 +26,29 @@ import tempfile
 import time
 from pathlib import Path
 
+try:
+    from owner_local_apps import owner_path_with_local_apps
+except ModuleNotFoundError:  # loaded by path (tests), sibling not on sys.path
+    import importlib.util as _importlib_util
+    import sys as _sys
+
+    _spec = _importlib_util.spec_from_file_location(
+        "owner_local_apps", Path(__file__).with_name("owner_local_apps.py"))
+    _module = _importlib_util.module_from_spec(_spec)
+    _sys.modules.setdefault("owner_local_apps", _module)
+    _spec.loader.exec_module(_module)
+    owner_path_with_local_apps = _module.owner_path_with_local_apps
+
 SCHEMA = "ordax.owner-devtools/1"
+# Same slot the host installs local apps into (DEFAULT_COMPONENT_SLOT_ROOT).
+DEFAULT_LOCAL_INSTALL_ROOT = "/var/lib/ordax/components"
 MAX_OUTPUT_BYTES = 65536
 MAX_EDITOR_BYTES = 1024 * 1024
 MAX_TREE_ENTRIES = 1000
 MAX_SYNC_FILES = 10000
+# podman is the one baked stack (usr/bin/docker is its compat
+# alias); docker/nerdctl stay detectable if the owner installs a
+# real dockerd/containerd as a local app in state/.
 CONTAINER_RUNTIMES = ("podman", "docker", "nerdctl")
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _REMOTE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -65,9 +83,11 @@ class OwnerDevtools:
         state_roots=("/state", "/ordax/state"),
         environ=None,
         kvm_path="/dev/kvm",
+        local_install_root=DEFAULT_LOCAL_INSTALL_ROOT,
     ):
         self.checkout_roots = tuple(Path(r) for r in checkout_roots)
         self.state_roots = tuple(Path(r) for r in state_roots)
+        self.local_install_root = local_install_root
         self.roots = self.checkout_roots + self.state_roots
         # Injected environment replaces os.environ wholesale so tests can
         # prove honest unavailability with an empty PATH.
@@ -99,12 +119,20 @@ class OwnerDevtools:
         env = dict(self.environ) if self.environ is not None else dict(os.environ)
         env["GIT_TERMINAL_PROMPT"] = "0"
         env.setdefault("HOME", str(self.home_dir))
+        # Locally installed apps run by name, same PATH as the terminal.
+        # With an injected environ and no local apps this is a no-op, so
+        # honest-unavailability tests keep their empty PATH.
+        if self.local_install_root:
+            env["PATH"] = owner_path_with_local_apps(
+                env.get("PATH"), self.local_install_root)
         if extra:
             env.update(extra)
         return env
 
     def _which(self, name: str):
-        path = (self.environ or {}).get("PATH") if self.environ is not None else None
+        path = self._env().get("PATH")
+        if not path and self.environ is None:
+            path = os.defpath
         return shutil.which(name, path=path)
 
     def _run(self, argv, *, cwd=None, timeout=30, env_extra=None) -> dict:
@@ -506,7 +534,7 @@ class OwnerDevtools:
     def _containers_unavailable(self):
         return {
             "ok": False, "available": False, "reason": "containers-unavailable",
-            "detail": "podman/docker/nerdctl não encontrado no PATH",
+            "detail": "podman (alias docker) não encontrado no PATH",
             "candidates": list(CONTAINER_RUNTIMES),
         }
 
@@ -624,8 +652,7 @@ class OwnerDevtools:
     # -- VMs ----------------------------------------------------------
 
     def _qemu_binaries(self) -> list:
-        path = (self.environ or {}).get("PATH", "") if self.environ is not None \
-            else os.environ.get("PATH", "")
+        path = self._env().get("PATH", "")
         found = {}
         for directory in path.split(os.pathsep):
             if not directory:
@@ -1265,9 +1292,11 @@ class OwnerDevtools:
     }
 
 
-def dispatch_owner_devtools(action, payload, *, checkout_roots, state_roots):
+def dispatch_owner_devtools(action, payload, *, checkout_roots, state_roots,
+                            local_install_root=DEFAULT_LOCAL_INSTALL_ROOT):
     """Endpoint helper: one action against the host's owner roots."""
     tools = OwnerDevtools(
-        checkout_roots=checkout_roots, state_roots=state_roots
+        checkout_roots=checkout_roots, state_roots=state_roots,
+        local_install_root=local_install_root,
     )
     return tools.dispatch(action, payload)

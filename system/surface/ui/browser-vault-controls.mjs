@@ -4,35 +4,13 @@
 // sem a senha passar pela UI. Sem bridge a UI diz indisponível; erro do
 // host (token fixo) aparece nomeado, nunca como sucesso.
 
-const LABELS = Object.freeze({
-  "browserVault.title": "Senhas do navegador",
-  "browserVault.description": "Guardadas só neste aparelho, cifradas com a chave do dono.",
-  "browserVault.unavailable": "Senhas/extensões indisponíveis neste host (sem bridge do navegador).",
-  "browserVault.origin": "Site (https://exemplo.com)",
-  "browserVault.username": "Usuário",
-  "browserVault.password": "Senha",
-  "browserVault.label": "Rótulo (opcional)",
-  "browserVault.save": "Salvar senha",
-  "browserVault.empty": "Nenhuma senha salva ainda.",
-  "browserVault.reveal": "Mostrar",
-  "browserVault.hide": "Ocultar",
-  "browserVault.delete": "Excluir",
-  "browserVault.autofill": "Preencher na aba",
-  "browserVault.saved": "Senha salva.",
-  "browserVault.deleted": "Senha excluída.",
-  "browserVault.filled": "Preenchido na aba (sem enviar).",
-  "browserVault.failed": "Falhou",
-  "extensions.title": "Extensões",
-  "extensions.description": "Content scripts locais; sem conta/loja. Instalar por pasta com manifest.json.",
-  "extensions.path": "Caminho da pasta da extensão",
-  "extensions.install": "Instalar extensão",
-  "extensions.empty": "Nenhuma extensão instalada.",
-  "extensions.enable": "Ativar",
-  "extensions.disable": "Desativar",
-  "extensions.remove": "Remover",
-  "extensions.installed": "Extensão instalada.",
-  "extensions.removed": "Extensão removida.",
-});
+
+import { OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-devtools-apps-vault.mjs";
+
+function fallbackTranslate(id, params = {}) {
+  const text = OWNER_DEVTOOLS_APPS_VAULT_SOURCE_MESSAGES[id] ?? id;
+  return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
 
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -71,9 +49,10 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
   if (!documentObject || typeof documentObject.createElement !== "function") {
     throw new TypeError("Browser vault controls require a document");
   }
-  const translate = (id) => {
-    const translated = typeof options.translate === "function" ? options.translate(id) : null;
-    return translated && translated !== id ? translated : (LABELS[id] ?? id);
+  const translate = (id, params) => {
+    const translated = typeof options.translate === "function"
+      ? options.translate(id, params) : null;
+    return translated && translated !== id ? translated : fallbackTranslate(id, params);
   };
   const bridge = options.bridge ?? null;
   const getActiveTabId = typeof options.getActiveTabId === "function"
@@ -101,7 +80,8 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
   }
 
   const fail = (error) => {
-    status.textContent = `${translate("browserVault.failed")}: ${error?.code ?? error?.message ?? error}`;
+    status.textContent = translate("browserVault.failedDetail",
+      { message: error?.code ?? error?.message ?? error });
   };
 
   // -- senhas ------------------------------------------------------------
@@ -123,7 +103,9 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
       for (const entry of entries) {
         const item = make(documentObject, "li", "ordax-browser-vault-entry");
         item.dataset.entryId = entry.id;
-        const title = entry.label ? `${entry.label} · ${entry.origin}` : entry.origin;
+        const title = entry.label
+          ? translate("browserVault.entryTitle", { label: entry.label, origin: entry.origin })
+          : entry.origin;
         item.append(
           make(documentObject, "strong", "", title),
           make(documentObject, "span", "ordax-browser-vault-user", entry.username),
@@ -210,7 +192,7 @@ export function mountBrowserVaultControls(rootOrOptions, maybeOptions) {
         item.append(
           make(documentObject, "strong", "", extension.name),
           make(documentObject, "span", "ordax-browser-vault-user",
-            extension.enabled ? "ativa" : "desativada"),
+            translate(extension.enabled ? "extensions.active" : "extensions.inactive")),
           button(documentObject, listenerController.signal,
             translate(extension.enabled ? "extensions.disable" : "extensions.enable"),
             async () => {

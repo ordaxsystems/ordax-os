@@ -41,6 +41,18 @@ class SecureBootStatusTests(unittest.TestCase):
         self.assertIn("nunca bloqueia", result["guidancePtBr"])
         self.assertIn("não é assinada", result["guidancePtBr"])
 
+    def test_shim_and_mok_presence_reported_read_only(self):
+        self.write_both(1, 0)
+        result = sb.secure_boot_status(self.efivars)
+        self.assertIs(result["shimPresent"], False)
+        self.assertIs(result["mokListPresent"], False)
+        self.write_var(sb.SHIM_VERSION_VARIABLE, b"16.1\x00")
+        self.write_var(sb.MOK_LIST_RT_VARIABLE, b"\x00" * 32)
+        result = sb.secure_boot_status(self.efivars)
+        self.assertIs(result["shimPresent"], True)
+        self.assertIs(result["mokListPresent"], True)
+        self.assert_fail_soft(result)
+
     def test_enabled_when_secure_boot_on_and_not_setup_mode(self):
         self.write_both(1, 0)
         result = sb.secure_boot_status(self.efivars)

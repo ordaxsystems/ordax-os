@@ -140,13 +140,31 @@ class RuntimeGitTransport(unittest.TestCase):
             error = Path(tmp) / "err"
             error.write_text(
                 "fatal: Unable to find remote helper for 'https'\n", encoding="utf-8")
-            script = "\n".join([
-                "set -eu",
-                extract(ROOT / "system/supervisor", ("classify_fetch_error",)).replace("/bin/busybox grep", "grep"),
-                f"kind=$(classify_fetch_error {shlex.quote(str(error))} 128)",
-                '[ "$kind" = transport ]',
-            ])
-            subprocess.run(["/bin/sh", "-c", script], check=True, timeout=10)
+            # classify_fetch_error names the real cause: with the shared
+            # runtime git mounted it is a transport failure; without it,
+            # the missing runtime is the cause (runtime-unavailable).
+            runtime = Path(tmp) / "runtime"
+            (runtime / "usr/bin").mkdir(parents=True)
+            (runtime / "usr/bin/git").write_text("#!/bin/sh\n", encoding="utf-8")
+            (runtime / "usr/bin/git").chmod(0o755)
+            (runtime / "ordax/workspace").mkdir(parents=True)
+            functions = extract(
+                ROOT / "system/supervisor",
+                ("runtime_git_available", "classify_fetch_error"),
+            ).replace("/bin/busybox grep", "grep")
+            for root, expected in (
+                (runtime, "transport"),
+                (Path(tmp) / "absent", "runtime-unavailable"),
+            ):
+                script = "\n".join([
+                    "set -eu",
+                    "unset ORDAX_GIT_BIN",
+                    f"SURFACE_RUNTIME_ROOT={shlex.quote(str(root))}",
+                    functions,
+                    f"kind=$(classify_fetch_error {shlex.quote(str(error))} 128)",
+                    f'[ "$kind" = {expected} ]',
+                ])
+                subprocess.run(["/bin/sh", "-c", script], check=True, timeout=10)
 
 
 if __name__ == "__main__":

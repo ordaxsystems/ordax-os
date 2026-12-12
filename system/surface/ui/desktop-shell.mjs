@@ -14,6 +14,13 @@ import { getDesktopShortcutGlyphMarkup } from "../../services/surface/desktop-sh
 import { resolveHomeScene } from "../../services/surface/home-scene.mjs";
 import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
 import { homeConceptSections } from "./home-concept.mjs";
+import { OWNER_SYSTEM_PANELS_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-system-panels.mjs";
+
+// pt-BR source fallback for the clock when no localization port is wired;
+// never a raw message id.
+function fallbackTranslate(id) {
+  return OWNER_SYSTEM_PANELS_SOURCE_MESSAGES[id] ?? id;
+}
 
 function syncControlAttribute(button, name, value) {
   if (typeof button.getAttribute !== "function" || button.getAttribute(name) !== value) {
@@ -39,10 +46,8 @@ export function syncDesktopPresentationToggle(button, presentation, localization
 
 export function syncDesktopThemeToggle(button, appearance, localization) {
   const nextScheme = appearance.scheme === "dark" ? "light" : "dark";
-  const english = localization.getLocale().toLowerCase().startsWith("en");
-  const label = nextScheme === "light"
-    ? (english ? "Use light theme" : "Usar tema claro")
-    : (english ? "Use dark theme" : "Usar tema escuro");
+  const label = localization.translate(
+    nextScheme === "light" ? "desktopShell.themeLight" : "desktopShell.themeDark");
   syncControlAttribute(button, "aria-label", label);
   syncControlTitle(button, label);
   // Initial markup has no glyph; afterwards only real theme changes touch SVG.
@@ -205,10 +210,10 @@ function meridianNavigation(localization, t) {
     item,
     localization,
     t,
-    index === 0 ? `<p class="meridian-nav-label" data-nav-group-label="ecossistema">Ecossistema</p>` : "",
+    index === 0 ? `<p class="meridian-nav-label" data-nav-group-label="ecossistema">${t("desktopShell.groupEcosystem")}</p>` : "",
   )).join("");
   const systemLabel = t("app.system.title");
-  const deviceManagement = `<div class="meridian-nav-destination" data-meridian-destination-group="dispositivo"><p class="meridian-nav-label" data-nav-group-label="dispositivo">${localization.getLocale().toLowerCase().startsWith("en") ? "On this device" : "Neste dispositivo"}</p><button type="button" class="ordax-rail-button os-nav-item" data-sidebar-app="system" data-launch-app="system" title="${systemLabel}" aria-label="${t("surface.launcher.open", { app: systemLabel })}"><span class="ordax-rail-icon">${ICONS.system}</span><span>${systemLabel}</span></button></div>`;
+  const deviceManagement = `<div class="meridian-nav-destination" data-meridian-destination-group="dispositivo"><p class="meridian-nav-label" data-nav-group-label="dispositivo">${t("desktopShell.groupDevice")}</p><button type="button" class="ordax-rail-button os-nav-item" data-sidebar-app="system" data-launch-app="system" title="${systemLabel}" aria-label="${t("surface.launcher.open", { app: systemLabel })}"><span class="ordax-rail-icon">${ICONS.system}</span><span>${systemLabel}</span></button></div>`;
   return `<div class="meridian-native-nav-group" data-nav-group="principal">${primary}</div><div class="meridian-native-nav-group" data-nav-group="ecossistema">${ecosystem}</div><div class="meridian-native-nav-group" data-nav-group="dispositivo">${deviceManagement}</div><button type="button" class="ordax-rail-button os-nav-item meridian-nav-more" data-navigation-menu-toggle data-nav-menu-more aria-controls="ordax-native-navigation" aria-expanded="false" aria-haspopup="dialog" hidden><span class="ordax-rail-icon">${ICONS.more}</span><span>${t("shell.sidebar.more")}</span></button>`;
 }
 
@@ -242,8 +247,7 @@ function meridianNavigationMenu(localization, t) {
   // Settings on that section; the section list has one owner shared with the
   // Settings view, so search can never miss a section that exists.
   const settingsSections = SETTINGS_SECTIONS.map(section => `<button type="button" class="meridian-menu-item" data-nav-menu-item data-launch-app="settings" data-nav-menu-app="settings" data-app-target="${section.id}" data-nav-menu-settings-section="${section.id}"><span class="ordax-rail-icon">${ICONS.settings}</span><span>${t("app.settings.title")} · ${t(section.messageId)}</span></button>`).join("");
-  const english = localization.getLocale().toLowerCase().startsWith("en");
-  return `<section id="ordax-native-navigation" class="meridian-navigation-menu ordax-native-navigation-menu" data-native-navigation-menu role="dialog" aria-modal="false" aria-labelledby="ordax-native-navigation-title" hidden><header class="ordax-native-navigation-heading"><div><p class="ordax-section-kicker">MERIDIAN</p><h2 id="ordax-native-navigation-title">${english ? "Navigation and apps" : "Navegação e aplicativos"}</h2></div><button type="button" class="ordax-quick-close" data-navigation-menu-close aria-label="${t("shell.quick.dateTimeClose")}">×</button></header><label class="ordax-native-navigation-search" role="search" aria-label="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}"><span class="ordax-command-icon">${ICONS.search}</span><input type="search" data-native-navigation-query data-meridian-navigation-query placeholder="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}" aria-label="${english ? "Search destinations and apps" : "Buscar destinos e aplicativos"}" autocomplete="off"></label><div class="ordax-native-navigation-list"><div data-nav-menu-group="principal">${principal}</div><div data-nav-menu-group="ecossistema"><p class="meridian-nav-label" data-nav-menu-group-label="ecossistema">${english ? "Ecosystem" : "Ecossistema"}</p>${ecosystem}</div><div data-nav-menu-group="dispositivo"><p class="meridian-nav-label" data-nav-menu-group-label="dispositivo">${english ? "On this device" : "Neste dispositivo"}</p>${deviceApps}<div data-native-navigation-installed-apps></div></div><div data-nav-menu-group="ajustes"><p class="meridian-nav-label" data-nav-menu-group-label="ajustes">${t("app.settings.title")}</p>${settingsSections}</div><p class="ordax-native-navigation-empty" data-native-navigation-empty role="status" aria-live="polite" aria-atomic="true" hidden></p></div></section>`;
+  return `<section id="ordax-native-navigation" class="meridian-navigation-menu ordax-native-navigation-menu" data-native-navigation-menu role="dialog" aria-modal="false" aria-labelledby="ordax-native-navigation-title" hidden><header class="ordax-native-navigation-heading"><div><p class="ordax-section-kicker">MERIDIAN</p><h2 id="ordax-native-navigation-title">${t("desktopShell.navTitle")}</h2></div><button type="button" class="ordax-quick-close" data-navigation-menu-close aria-label="${t("shell.quick.dateTimeClose")}">×</button></header><label class="ordax-native-navigation-search" role="search" aria-label="${t("desktopShell.navSearch")}"><span class="ordax-command-icon">${ICONS.search}</span><input type="search" data-native-navigation-query data-meridian-navigation-query placeholder="${t("desktopShell.navSearch")}" aria-label="${t("desktopShell.navSearch")}" autocomplete="off"></label><div class="ordax-native-navigation-list"><div data-nav-menu-group="principal">${principal}</div><div data-nav-menu-group="ecossistema"><p class="meridian-nav-label" data-nav-menu-group-label="ecossistema">${t("desktopShell.groupEcosystem")}</p>${ecosystem}</div><div data-nav-menu-group="dispositivo"><p class="meridian-nav-label" data-nav-menu-group-label="dispositivo">${t("desktopShell.groupDevice")}</p>${deviceApps}<div data-native-navigation-installed-apps></div></div><div data-nav-menu-group="ajustes"><p class="meridian-nav-label" data-nav-menu-group-label="ajustes">${t("app.settings.title")}</p>${settingsSections}</div><p class="ordax-native-navigation-empty" data-native-navigation-empty role="status" aria-live="polite" aria-atomic="true" hidden></p></div></section>`;
 }
 
 export function createDesktopShellMarkup(localization) {
@@ -256,7 +260,7 @@ export function createDesktopShellMarkup(localization) {
         brand: `<button type="button" class="meridian-brand-home" data-show-desktop aria-label="OrdaX OS" title="OrdaX OS">${sidebarBrandMarkup()}</button>`,
         home: `<div class="meridian-native-home-nav"><div class="ordax-space-switcher-slot" data-space-switcher-slot></div><div class="meridian-native-area-control"><button type="button" class="ordax-rail-button os-nav-item meridian-native-area-trigger" data-area-menu-toggle aria-controls="ordax-native-area-menu" aria-expanded="false" aria-haspopup="dialog" aria-label="${t("shell.areas.aria")}" title="${t("shell.areas.aria")}"><span class="ordax-rail-icon">${ICONS.presentation}</span><span data-current-area>${t("surface.area.label", { ordinal: "01" })}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div id="ordax-native-area-menu" class="meridian-native-area-menu" data-native-area-menu role="dialog" aria-modal="false" aria-label="${t("shell.areas.aria")}" hidden><div class="ordax-area-switcher" data-area-switcher role="group" aria-label="${t("shell.areas.aria")}"></div></div></div><button type="button" class="ordax-rail-button os-nav-item meridian-home-destination" data-show-desktop title="${t("shell.home.title")}"><span class="ordax-rail-icon">${ICONS.home}</span><span data-home-nav-label>${t("shell.home.title")}</span></button></div>`,
         navigation: meridianNavigation(localization, t),
-        account: `<div class="meridian-rail-context"><i aria-hidden="true"></i><span><span data-native-context-title>${localization.getLocale().toLowerCase().startsWith("en") ? "This device" : "Este dispositivo"}</span><small data-native-context-subtitle>${t("meridian.native.workspace")}</small></span></div><div class="meridian-rail-utilities"><button type="button" data-native-rail-continuity data-launch-app="account" data-app-target="sync" aria-label="${localization.getLocale().toLowerCase().startsWith("en") ? "Continuity" : "Continuidade"}" title="${localization.getLocale().toLowerCase().startsWith("en") ? "Continuity" : "Continuidade"}">${ICONS.clock}</button><span class="meridian-rail-notification-slot" data-sidebar-notification-slot></span><span class="meridian-rail-update-slot" data-update-slot></span><button type="button" data-launch-app="settings" aria-label="${t("app.settings.title")}" title="${t("app.settings.title")}">${ICONS.settings}</button></div>${sidebarProfileMarkup(projectSidebarAccount({ state: "unavailable" }, false, t), true)}`,
+        account: `<div class="meridian-rail-context"><i aria-hidden="true"></i><span><span data-native-context-title>${t("desktopShell.thisDevice")}</span><small data-native-context-subtitle>${t("meridian.native.workspace")}</small></span></div><div class="meridian-rail-utilities"><button type="button" data-native-rail-continuity data-launch-app="account" data-app-target="sync" aria-label="${t("desktopShell.continuity")}" title="${t("desktopShell.continuity")}">${ICONS.clock}</button><span class="meridian-rail-notification-slot" data-sidebar-notification-slot></span><span class="meridian-rail-update-slot" data-update-slot></span><button type="button" data-launch-app="settings" aria-label="${t("app.settings.title")}" title="${t("app.settings.title")}">${ICONS.settings}</button></div>${sidebarProfileMarkup(projectSidebarAccount({ state: "unavailable" }, false, t), true)}`,
         auxiliary: `<div class="ordax-power-slot" data-power-slot></div><button type="button" class="sidebar-collapse ordax-sidebar-toggle" data-sidebar-toggle aria-controls="ordax-native-sidebar" aria-expanded="true" aria-label="${t("shell.sidebar.collapse")}" title="${t("shell.sidebar.collapse")}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.sidebarClose}</svg></button>`,
       } })}
 
@@ -532,9 +536,8 @@ export function syncDesktopShellLocalization(root, localization) {
     if (unavailable) setText(button.querySelector("[data-home-destination-unavailable]"), t("surface.capability.unavailable"));
   }
   for (const label of root.querySelectorAll("[data-nav-group-label]")) {
-    setText(label, locale.startsWith("en")
-      ? label.dataset.navGroupLabel === "ecossistema" ? "Ecosystem" : "On this device"
-      : label.dataset.navGroupLabel === "ecossistema" ? "Ecossistema" : "Neste dispositivo");
+    setText(label, t(label.dataset.navGroupLabel === "ecossistema"
+      ? "desktopShell.groupEcosystem" : "desktopShell.groupDevice"));
   }
   for (const button of root.querySelectorAll("[data-meridian-menu-destination]")) {
     const destination = MERIDIAN_RAIL_DESTINATIONS.find(item => item.key === button.dataset.meridianMenuDestination);
@@ -562,15 +565,14 @@ export function syncDesktopShellLocalization(root, localization) {
     setAttr(button, "aria-label", label);
   }
   for (const label of root.querySelectorAll("[data-nav-menu-group-label]")) {
-    setText(label, label.dataset.navMenuGroupLabel === "ajustes"
+    setText(label, label.dataset.navMenuGroupLabel === "settings"
       ? t("app.settings.title")
-      : locale.startsWith("en")
-        ? label.dataset.navMenuGroupLabel === "ecossistema" ? "Ecosystem" : "On this device"
-        : label.dataset.navMenuGroupLabel === "ecossistema" ? "Ecossistema" : "Neste dispositivo");
+      : t(label.dataset.navMenuGroupLabel === "ecossistema"
+        ? "desktopShell.groupEcosystem" : "desktopShell.groupDevice"));
   }
   const navigationQuery = root.querySelector("[data-meridian-navigation-query]");
   if (navigationQuery) {
-    const placeholder = locale.startsWith("en") ? "Search destinations and apps" : "Buscar destinos e aplicativos";
+    const placeholder = t("desktopShell.navSearch");
     if (navigationQuery.placeholder !== placeholder) navigationQuery.placeholder = placeholder;
     if (navigationQuery.getAttribute("aria-label") !== placeholder) {
       navigationQuery.setAttribute("aria-label", placeholder);
@@ -634,7 +636,11 @@ export function mountDesktopClock(
     if (greetingNode) {
       greetingNode.dataset.homeGreeting = greetingId;
       greetingNode.textContent = localizationPort?.translate(greetingId)
-        ?? ({ "shell.home.greeting.morning": "Bom dia.", "shell.home.greeting.afternoon": "Boa tarde.", "shell.home.greeting.evening": "Boa noite." }[greetingId]);
+        ?? fallbackTranslate({
+          "shell.home.greeting.morning": "desktopShell.greetingMorning",
+          "shell.home.greeting.afternoon": "desktopShell.greetingAfternoon",
+          "shell.home.greeting.evening": "desktopShell.greetingEvening",
+        }[greetingId]);
     }
     const formattedTime = timeFormatter.format(now);
     trayTimeNode.textContent = formattedTime;
@@ -658,7 +664,7 @@ export function mountDesktopClock(
       // same live time and hover time zone in the accessible name.
       const quickOpen = localizationPort
         ? localizationPort.translate("shell.datetime.quickOpen")
-        : "Abrir data e hora";
+        : fallbackTranslate("desktopShell.dateTimeQuickOpen");
       trayClockButton.ariaLabel = `${formattedTime}. ${timeZoneTitle}. ${quickOpen}`;
     }
   };

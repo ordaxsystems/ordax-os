@@ -25,9 +25,9 @@ BY_AREA = {a["area"]: a for a in AREAS}
 
 class AreaTestsMatrixTests(unittest.TestCase):
     def test_matrix_shape(self):
-        self.assertEqual(len(AREAS), 115)
-        self.assertEqual(len(BY_AREA), 115)
-        self.assertEqual(sum(len(a["steps"]) for a in AREAS), 407)
+        self.assertEqual(len(AREAS), 116)
+        self.assertEqual(len(BY_AREA), 116)
+        self.assertEqual(sum(len(a["steps"]) for a in AREAS), 408)
         for area in AREAS:
             with self.subTest(area=area["area"]):
                 self.assertTrue(area["steps"])
@@ -95,7 +95,7 @@ class AreaTestsMatrixTests(unittest.TestCase):
         )
         # Infra changes re-run every push-eligible area; dispatch-only and
         # PR-only areas keep their original trigger scope.
-        self.assertEqual(len(chosen), 108)
+        self.assertEqual(len(chosen), 109)
 
     def test_dispatch_respects_no_dispatch(self):
         chosen = select.select(AREAS, "workflow_dispatch", None)
@@ -164,10 +164,10 @@ class AreaTestsMatrixTests(unittest.TestCase):
         )
 
     def test_phase2_3_consolidation_shape(self):
-        # 98 workflows -> 36: image/foundation/heavy/schedule/secret and
+        # 98 workflows -> 37 (36 + arm64-build.yml): image/foundation/heavy/schedule/secret and
         # ceremony workflows stay; converted wrappers are gone.
         workflows = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
-        self.assertEqual(len(workflows), 36)
+        self.assertEqual(len(workflows), 37)
         for kept in (
             "dev-base-channel.yml", "foundation.yml", "area-tests.yml",
             "branch-hygiene.yml", "kernel-lts-update-proposal.yml",

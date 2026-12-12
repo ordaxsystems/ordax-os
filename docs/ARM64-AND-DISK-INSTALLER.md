@@ -24,10 +24,21 @@ Bloqueadores conhecidos (base desta frente):
 
 ### Fases do port (ordem, sem pular prova)
 
-1. **Parametrizar**: builders leem `arch_profiles.py`; auditoria zera
-   hardcodes fora de perfis/testes. x86_64 continua idêntico (regressão).
-2. **Build arm64 no CI**: defconfigs/kernel fragmento arm64, imagem
-   dispatch-only, `verify_resolved_config` como gate de símbolos.
+1. **Parametrizar** ✅: builders/provas/workflows leem
+   `arch_profiles.py` (`ORDAX_ARCH`, padrão x86_64); auditoria
+   `--audit` zerada fora de perfis/testes e dos dados arch-owned
+   nomeados (defconfigs/fragmento/contratos da instância x86_64).
+   x86_64 continua idêntico (render é no-op, regressão em teste).
+   `ORDAX_ARCH=arm64` recusa nomeado nos builders/provas — nunca
+   constrói/prova constantes x86_64 com rótulo arm64.
+2. **Build arm64 no CI** (smoke, sem hardware): workflow dispatch-only
+   `arm64-build.yml` + `bootstrap/arch/arm64_ci_smoke.py` renderizam as
+   variantes arm64 dos defconfigs (só símbolos de identidade mudam),
+   cross-compilam ELF aarch64 estático e rodam sob qemu-aarch64 user.
+   Isso **não** é imagem/kernel/bootloader arm64. Falta: fragmento de
+   kernel arm64 com símbolos verificados no Kconfig pinado, defconfig
+   arm64 resolvido pelo Buildroot pinado (`verify_resolved_config`
+   como gate), imagem dispatch-only.
 3. **Prova QEMU virt**: boot até Surface headless com marcadores
    estruturados; falha nomeada, nunca `continue-on-error` verde.
 4. **Hardware-alvo**: escolher 1 alvo UEFI arm64 real (notebook ARM ou

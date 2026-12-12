@@ -48,12 +48,33 @@ test("owner USB without host subject gets stable device-local subject", async ()
   assert.match(first.ownerSubjectId, /^owner-local-/);
 });
 
-test("non-owner mode stays on the signed-in path", async () => {
+test("native-disk mode is still the owner's machine: owner-direct on", async () => {
   const identity = await resolveOwnerDirectIdentity(
     windowWith({ session: { productMode: "native-disk" } }),
   );
-  assert.equal(identity.ownerDirect, false);
-  assert.equal(identity.ownerSubjectId, null);
+  assert.equal(identity.ownerDirect, true);
+  assert.match(identity.ownerSubjectId, /^owner-local-/);
+  assert.equal(identity.source, "device-local");
+});
+
+test("host session failure never resurrects the account wall", async () => {
+  const noSession = await resolveOwnerDirectIdentity(windowWith({}));
+  assert.equal(noSession.ownerDirect, true);
+  assert.match(noSession.ownerSubjectId, /^owner-local-/);
+  const noFetch = await resolveOwnerDirectIdentity({
+    crypto: { randomUUID: () => "22222222-2222-4222-8222-222222222222" },
+    localStorage: { getItem: () => null, setItem: () => {} },
+  });
+  assert.equal(noFetch.ownerDirect, true);
+  const noStorage = await resolveOwnerDirectIdentity({
+    fetch: async () => { throw new Error("host down"); },
+    localStorage: {
+      getItem: () => { throw new Error("denied"); },
+      setItem: () => { throw new Error("denied"); },
+    },
+  });
+  assert.equal(noStorage.ownerDirect, true);
+  assert.equal(noStorage.ownerSubjectId, "owner-local-device");
 });
 
 test("owner identity view: signed-out presents owner, account wins", () => {

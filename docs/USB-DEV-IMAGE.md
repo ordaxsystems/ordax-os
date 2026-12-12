@@ -107,10 +107,11 @@ The current Owner Development and Portable v2 images are **not signed for Secure
 
 Once the system is up, `system/surface/runtime/secure_boot_status.py` reports the firmware state read-only from the efivars `SecureBoot`/`SetupMode` variables as `enabled`, `disabled` (including Setup Mode, where signatures are not enforced) or `unknown` (legacy BIOS, missing efivars, unreadable or malformed variable), with pt-BR guidance: disable Secure Boot for the current unsigned image, or enrol the OrdaX key/MOK when one exists. It is fail-soft by contract: it never writes a firmware variable, never enrols a key and never blocks boot (`blocksBoot` is always `false`, and the CLI exits 0 even for `unknown`). Because a Secure Boot refusal happens in firmware before OrdaX starts, this check can only explain the state after a successful boot; it cannot fix a refused one.
 
-Future path, in order, before Secure Boot can be claimed:
+Future path, in order, before Secure Boot can be claimed (full design:
+[SECURE-BOOT.md](SECURE-BOOT.md)):
 
-1. Ship a shim signed through the Microsoft UEFI CA (shim-review) chain, or an OrdaX key the user enrols as a MOK (MokManager/`mokutil`) or into `db` from Setup Mode.
-2. Sign the bootloader and kernel with that key (`sbsign` or equivalent) in the reproducible image build, and handle `dbx` revocation updates.
+1. Ship a shim signed through the Microsoft UEFI CA (shim-review) chain and an OrdaX MOK the user enrols with physical presence in MokManager. Writing PK/KEK/`db` directly is explicitly out of the design (brick risk).
+2. Sign the second stage and a UKI (kernel+initrd+cmdline) with the MOK (`sbsign` or equivalent) in the reproducible image build, and handle `dbx`/SBAT revocation updates. The fail-soft ESP layout planner/installer for this (`boot/esp/secure_boot.py`, wired optionally into `install_loader`) is implemented and tested: any missing/unsigned piece degrades to today's unsigned layout with named reasons and never claims Secure Boot.
 3. Prove boot on physical hardware with Secure Boot enforcing, and only then move `secure-boot` out of the hardware matrix's not-claimed list. No such physical proof exists today.
 
 ## Portable v2 image

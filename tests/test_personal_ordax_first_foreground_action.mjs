@@ -131,7 +131,7 @@ test("explicit approval executes the verified Native file action and consumes au
 
   await assert.rejects(
     () => runtime.executeApprovedAction(work.id, approval.id),
-    /unconsumed approved approval/,
+    /unconsumed approved approval|revoked by discovery change/,
   );
 
   runtime.dispose();

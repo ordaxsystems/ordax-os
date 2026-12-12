@@ -53,6 +53,25 @@ OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y", "CONFIG_BLKID=y", "CONFIG_FEATURE_
                         "CONFIG_FALLOCATE=y", "CONFIG_MKSWAP=y", "CONFIG_SWAPON=y", "CONFIG_SWAPOFF=y",
                         "CONFIG_FINDFS=y", "CONFIG_BB_SYSCTL=y")
 SUPPORTED_PROFILES = ("minimal", "owner-development", "stable-mvp")
+
+def _arch_profile():
+    """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "ordax_arch_profiles", ROOT / "bootstrap/arch/arch_profiles.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    # Planned arch refuses named here instead of building/proving
+    # x86_64 constants under an arm64 label.
+    try:
+        return module.require_implemented(what=Path(__file__).name)
+    except module.ArchError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+ARCH = _arch_profile()
+
 # Component-private Python must not change any canonical OS boot profile.
 NATIVE_COMPONENT_PROFILE = "native-product-runtime"
 NATIVE_BUILD_INPUT_TAR = "native-python-build-input.rootfs.tar"
@@ -449,7 +468,7 @@ def generate_native_component_defconfig(source: dict, kernel: dict, destination:
     if any(word in NATIVE_COMPONENT_FRAGMENT.read_text(encoding="utf-8").lower()
            for word in ("alpine", "apk")):
         raise BaseError("private native Runtime component reintroduced distribution tooling")
-    inherited = ("BR2_x86_64=y", "BR2_TOOLCHAIN_BUILDROOT_MUSL=y",
+    inherited = (f"{ARCH['buildrootSymbol']}=y", "BR2_TOOLCHAIN_BUILDROOT_MUSL=y",
                  "BR2_STATIC_LIBS=y", "BR2_INIT_NONE=y")
     if not set(inherited).issubset(config_lines(BASE_DEFCONFIG)):
         raise BaseError("canonical Independent Base arch/libc identity drift")
@@ -475,7 +494,7 @@ def generate_native_component_defconfig(source: dict, kernel: dict, destination:
 def verify_native_component_config(config: str, kernel: dict) -> None:
     settings = set(config.splitlines())
     required = set(NATIVE_COMPONENT_REQUIRED) | {
-        "BR2_x86_64=y", "BR2_TOOLCHAIN_BUILDROOT_MUSL=y",
+        f"{ARCH['buildrootSymbol']}=y", "BR2_TOOLCHAIN_BUILDROOT_MUSL=y",
         "BR2_INIT_NONE=y", "BR2_KERNEL_HEADERS_VERSION=y",
         f'BR2_DEFAULT_KERNEL_VERSION="{kernel["version"]}"',
         "BR2_PACKAGE_HOST_LINUX_HEADERS_CUSTOM_6_6=y",

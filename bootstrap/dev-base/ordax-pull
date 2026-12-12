@@ -38,6 +38,8 @@ COMMIT_HELPER=${ORDAX_COMMIT_HELPER:-/usr/local/bin/ordax-commit}
 SEED_MODE=0
 ROLLBACK_MODE=0
 STATUS_MODE=0
+ACQUIRE_MODE=0
+ACQUIRE_SHA=
 SEED_SOURCE_REPO=
 SEED_SOURCE_SHA=
 case "${1:-}" in
@@ -54,6 +56,11 @@ case "${1:-}" in
     --status)
         [ "$#" -eq 1 ] || { echo "usage: ordax-pull --status" >&2; exit 2; }
         STATUS_MODE=1
+        ;;
+    --acquire-candidate)
+        [ "$#" -eq 2 ] || { echo "usage: ordax-pull --acquire-candidate SHA" >&2; exit 2; }
+        ACQUIRE_MODE=1
+        ACQUIRE_SHA=$2
         ;;
     "") ;;
     *) echo "ordax-git: unsupported argument: $1" >&2; exit 2 ;;
@@ -1391,7 +1398,7 @@ cleanup_transaction_artifacts() {
 # Recovery/seed and the exact Supervisor handoff remain synchronous. This is
 # intentionally before the Pull lock: the queued Supervisor owns that lock.
 if [ "$SEED_MODE" -eq 0 ] && [ "$ROLLBACK_MODE" -eq 0 ] && [ -z "$EXPECTED_SHA" ] &&
-   [ "$STATUS_MODE" -eq 0 ] &&
+   [ "$STATUS_MODE" -eq 0 ] && [ "$ACQUIRE_MODE" -eq 0 ] &&
    [ "$AUTOMATIC_ROLLBACK_RECOVERY" -eq 0 ] &&
    [ ! -s "$PINNED_FILE" ] && [ ! -e "$TRANSACTION_FILE" ]; then
     first_run_receipt=$STATE_DIR/native-state/first-run.json
@@ -1432,6 +1439,28 @@ fi
 # request, takes the Pull lock, touches the network or writes state.
 if [ "$STATUS_MODE" -eq 1 ]; then
     print_pull_status
+    exit 0
+fi
+
+# --acquire-candidate materializes the exact candidate's sparse payload
+# blobs into the local object database without touching the live
+# checkout, state or the Pull lock/result. A plain `git fetch` into the
+# blob:none partial clone brings only commits and trees, so the
+# Supervisor runs this right after fetching: only then is the candidate
+# truly acquired, and the later EXPECTED_SHA handoff (which repeats the
+# same acquisition as a no-op gate) can apply it with the network gone.
+# The sparse allowlist stays owned by runtime_sparse_paths above.
+if [ "$ACQUIRE_MODE" -eq 1 ]; then
+    is_sha "$ACQUIRE_SHA" || {
+        echo "ordax-git: candidate SHA is invalid" >&2
+        exit 2
+    }
+    if ! run_bounded_git -C "$WORKTREE" cat-file -e "$ACQUIRE_SHA^{commit}" >/dev/null 2>&1; then
+        echo "ordax-git: candidate commit nao foi adquirido; nada materializado" >&2
+        exit 1
+    fi
+    acquire_runtime_candidate_blobs "$ACQUIRE_SHA" || exit 1
+    printf 'ORDAX_CANDIDATE_ACQUIRED=%s\n' "$ACQUIRE_SHA"
     exit 0
 fi
 

@@ -5,6 +5,13 @@
 // `input` real, para os handlers existentes (validação, rascunho, submit)
 // enxergarem a digitação como se viesse do teclado físico.
 
+import { OWNER_SYSTEM_PANELS_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-system-panels.mjs";
+
+function fallbackTranslate(id, params = {}) {
+  const text = OWNER_SYSTEM_PANELS_SOURCE_MESSAGES[id] ?? id;
+  return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
+
 const TEXT_TYPES = new Set([
   "", "text", "password", "email", "search", "tel", "url", "number",
 ]);
@@ -22,12 +29,13 @@ const SYMBOL_ROWS = [
   "`~",
 ];
 const SHIFTED_DIGITS = ")!@#$%^&*(";
-// Camada de acentos pt-BR: vogais acentuadas + ç/ü diretos, sem dead-key
-// (o dono digita com mouse; compor acento+letra seria dois cliques e um
-// estado invisível). Shift maiusculiza via toUpperCase (ç→Ç, á→Á, ü→Ü).
+// Camada de acentos por locale (osk.accentRow1/2 no catálogo; pt-BR é o
+// fallback): caracteres diretos, sem dead-key (o dono digita com mouse;
+// compor acento+letra seria dois cliques e um estado invisível). Shift
+// maiusculiza via toUpperCase (ç→Ç, á→Á, ü→Ü).
 const ACCENT_ROWS = [
-  "áéíóúâêô",
-  "ãõàüç",
+  OWNER_SYSTEM_PANELS_SOURCE_MESSAGES["osk.accentRow1"],
+  OWNER_SYSTEM_PANELS_SOURCE_MESSAGES["osk.accentRow2"],
 ];
 
 export function isOskField(element) {
@@ -38,11 +46,11 @@ export function isOskField(element) {
   return TEXT_TYPES.has(String(element.type || "text").toLowerCase());
 }
 
-export function oskRows({ shift = false, symbols = false, accents = false } = {}) {
-  const base = accents ? ACCENT_ROWS : symbols ? SYMBOL_ROWS : LETTER_ROWS;
+export function oskRows({ shift = false, symbols = false, accents = false, accentRows = ACCENT_ROWS } = {}) {
+  const base = accents ? accentRows : symbols ? SYMBOL_ROWS : LETTER_ROWS;
   return base.map((row) => [...row].map((key) => {
     if (!shift) return key;
-    if (/^[a-zçáéíóúâêôãõàü]$/.test(key)) return key.toUpperCase();
+    if (/^\p{L}$/u.test(key)) return key.toUpperCase();
     const digit = "0123456789".indexOf(key);
     if (digit >= 0) return SHIFTED_DIGITS[digit];
     return key;
@@ -141,7 +149,7 @@ const installed = new WeakMap();
 
 // Instala uma vez por documento: qualquer campo de texto/senha que ganhar
 // foco abre o teclado; fechar é pelo botão ✕ ou tirando o foco do campo.
-export function attachOnScreenKeyboard(documentObject) {
+export function attachOnScreenKeyboard(documentObject, { translate = fallbackTranslate } = {}) {
   if (!documentObject?.addEventListener || installed.has(documentObject)) {
     return false;
   }
@@ -168,13 +176,13 @@ export function attachOnScreenKeyboard(documentObject) {
       panel = documentObject.createElement("div");
       panel.className = "ordax-osk";
       panel.setAttribute("role", "group");
-      panel.setAttribute("aria-label", "Teclado virtual");
+      panel.setAttribute("aria-label", translate("osk.ariaLabel"));
       // Nunca roubar o foco do campo: mousedown prevenido mantém o cursor.
       panel.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
       documentObject.body?.append(panel);
     }
     panel.replaceChildren();
-    for (const row of oskRows({ shift, symbols, accents })) {
+    for (const row of oskRows({ shift, symbols, accents, accentRows: [translate("osk.accentRow1"), translate("osk.accentRow2")] })) {
       const rowNode = documentObject.createElement("div");
       rowNode.className = "ordax-osk-row";
       for (const key of row) rowNode.append(keyButton(key, key));
@@ -184,9 +192,9 @@ export function attachOnScreenKeyboard(documentObject) {
     bottom.className = "ordax-osk-row";
     bottom.append(
       keyButton("⇧", "__shift", shift),
-      keyButton("áéç", "__accents", accents),
+      keyButton(translate("osk.accentsToggle"), "__accents", accents),
       keyButton(symbols ? "ABC" : "#@!", "__symbols", symbols),
-      keyButton("Espaço", " ", false, "ordax-osk-space"),
+      keyButton(translate("osk.space"), " ", false, "ordax-osk-space"),
       keyButton("⌫", "Backspace", false, "ordax-osk-wide"),
       keyButton("Enter", "Enter", false, "ordax-osk-wide"),
       keyButton("✕", "__close"),

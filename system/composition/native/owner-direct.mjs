@@ -14,10 +14,13 @@ import { createNativeVoiceConversation } from "../../adapters/native/voice-conve
 // Subject source, in order:
 // 1. `ownerSubjectId` published by the native host session endpoint
 //    (derived host-side from the seeded stick key hash; never the raw key).
-// 2. A stable locally persisted subject for this device profile, used only
-//    when the host reports the owner USB product mode. This keeps local
-//    coordination partitioned and durable without inventing an account.
-// Without either, owner-direct stays off and the signed-in path is unchanged.
+// 2. A stable locally persisted subject for this device profile.
+// The native composition only runs on the owner's own machine (USB stick,
+// native disk or desktop host), so owner-direct is never gated on product
+// mode, a seeded key, or the session endpoint answering: a host hiccup
+// must not resurrect the account/entitlement wall for local Memory,
+// Spaces and Store install. A real signed-in account still wins wherever
+// account data is involved (see createOwnerIdentitySession).
 
 export const OWNER_DIRECT_SCHEMA = "ordax.native-owner-direct/1";
 const SESSION_ENDPOINT = "/__ordax/native/session";
@@ -46,28 +49,23 @@ function persistedLocalSubject(windowRef) {
     storage.setItem(SUBJECT_STORAGE_KEY, subject);
     return subject;
   } catch {
-    return null;
+    // Storage unavailable (private profile, quota): a stable device-local
+    // subject still partitions local data durably across boots instead of
+    // disabling owner-direct entirely.
+    return "owner-local-device";
   }
 }
 
 export async function resolveOwnerDirectIdentity(windowRef = globalThis.window) {
-  const off = Object.freeze({
-    schema: OWNER_DIRECT_SCHEMA,
-    ownerDirect: false,
-    ownerSubjectId: null,
-    source: null,
-  });
-  if (!windowRef || typeof windowRef.fetch !== "function") return off;
-  let session;
-  try {
-    const response = await windowRef.fetch(SESSION_ENDPOINT, {
-      cache: "no-store",
-      credentials: "same-origin",
-    });
-    if (!response?.ok) return off;
-    session = await response.json();
-  } catch {
-    return off;
+  let session = null;
+  if (windowRef && typeof windowRef.fetch === "function") {
+    try {
+      const response = await windowRef.fetch(SESSION_ENDPOINT, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (response?.ok) session = await response.json();
+    } catch { /* host hiccup: fall through to the device-local subject */ }
   }
   const hostSubject = boundedSubject(session?.ownerSubjectId);
   if (hostSubject) {
@@ -78,18 +76,12 @@ export async function resolveOwnerDirectIdentity(windowRef = globalThis.window) 
       source: "host-key-hash",
     });
   }
-  if (session?.productMode === "usb") {
-    const localSubject = persistedLocalSubject(windowRef);
-    if (localSubject) {
-      return Object.freeze({
-        schema: OWNER_DIRECT_SCHEMA,
-        ownerDirect: true,
-        ownerSubjectId: localSubject,
-        source: "device-local",
-      });
-    }
-  }
-  return off;
+  return Object.freeze({
+    schema: OWNER_DIRECT_SCHEMA,
+    ownerDirect: true,
+    ownerSubjectId: persistedLocalSubject(windowRef),
+    source: "device-local",
+  });
 }
 
 // Identity view for local-only consumers (Space selection/experience):

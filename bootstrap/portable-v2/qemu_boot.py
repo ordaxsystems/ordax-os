@@ -33,6 +33,25 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 DISK_BYTES = 3 * 1024 * 1024 * 1024
 ROOT = Path(__file__).resolve().parents[2]
 PORTABLE_MEDIA_CONTRACT = ROOT / "docs/contracts/portable-usb-v2.json"
+
+def _arch_profile():
+    """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "ordax_arch_profiles", ROOT / "bootstrap/arch/arch_profiles.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    # Planned arch refuses named here instead of building/proving
+    # x86_64 constants under an arm64 label.
+    try:
+        return module.require_implemented(what=Path(__file__).name)
+    except module.ArchError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+ARCH = _arch_profile()
+
 ESP_BYTES = 512 * 1024 * 1024
 SUCCESS = "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED"
 STABLE = "ORDAX_STABLE_INIT_HANDOFF=VERIFIED"
@@ -120,7 +139,7 @@ def load_json(path: Path, label: str) -> dict[str, Any]:
 def require_programs() -> None:
     names = (
         "sgdisk", "losetup", "mkfs.vfat", "mkfs.exfat", "mkfs.ext4", "mount.exfat-fuse",
-        "mount", "umount", "qemu-system-x86_64", "e2fsck",
+        "mount", "umount", ARCH["qemuBinary"], "e2fsck",
     )
     missing = [name for name in names if shutil.which(name) is None]
     if missing:
@@ -544,14 +563,14 @@ def boot_qemu_expected(
     serial = work / serial_name
     stderr = work / (serial_name + ".stderr")
     command = [
-        "qemu-system-x86_64",
-        "-machine", "pc",
+        ARCH["qemuBinary"],
+        "-machine", ARCH["qemuMachine"],
         "-accel", "tcg,thread=multi",
         "-m", "3072" if graphical_hardware else "1536",
         "-smp", "2",
         "-kernel", str(inputs["kernel"]),
         "-initrd", str(inputs["initramfs"]),
-        "-append", "console=ttyS0 rdinit=/sbin/ordax-portable-init loglevel=6",
+        "-append", f"console={ARCH['serialConsole']} rdinit=/sbin/ordax-portable-init loglevel=6",
         "-drive", f"file={disk},format=raw,if=ide,index=0,media=disk,cache=directsync",
         "-display", "none",
         "-serial", f"file:{serial}",

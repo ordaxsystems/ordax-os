@@ -565,14 +565,14 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             self.commit_v2,
         )
 
-        # The Supervisor's candidate preflight also materializes the required
-        # blobs before GitHub disappears. Explicitly prefetch the fixture's
-        # complete sparse payload; a partial Git fetch may contain only trees.
-        subprocess.run(
-            ["git", "-C", str(self.worktree), "archive", "--format=tar",
-             self.commit_v2, "system", "bootstrap", "docs"],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        # The Supervisor's candidate acquisition also materializes the
+        # required blobs before GitHub disappears, through the real Pull
+        # owner mode; a partial Git fetch may contain only trees.
+        acquired = self._run(
+            ["/bin/sh", str(PULL), "--acquire-candidate", self.commit_v2],
+            env=self._env(),
         )
+        self.assertIn(f"ORDAX_CANDIDATE_ACQUIRED={self.commit_v2}", acquired.stdout)
         # No alternate delivery system or network proxy: just remove the
         # disposable fixture remote after its exact target has been fetched.
         self.remote.rename(self.root / "temporarily-unreachable-origin.git")
@@ -806,15 +806,24 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             process.wait(timeout=5)
 
     def test_fetched_candidate_applies_offline_from_local_cache(self) -> None:
-        # The Supervisor fetch already acquired the candidate into the
-        # local object cache; losing the remote afterwards must not block
-        # applying that exact verified commit (no second clone/fetch).
+        # The Supervisor fetch plus its candidate acquisition already
+        # materialized the candidate into the local object cache; losing
+        # the remote afterwards must not block applying that exact
+        # verified commit (no second clone/fetch). A plain fetch into
+        # the blob:none partial clone brings only commits and trees, so
+        # acquisition goes through the real Pull owner mode the
+        # Supervisor invokes right after fetching.
         self._script(PULL)
         new_sha = self._commit_runtime("runtime-v2")
         self._run([
             "git", "-C", str(self.worktree), "fetch", "--no-tags", "origin",
             "refs/heads/main:refs/remotes/origin/main",
         ])
+        acquired = self._run(
+            ["/bin/sh", str(PULL), "--acquire-candidate", new_sha],
+            env=self._env(),
+        )
+        self.assertIn(f"ORDAX_CANDIDATE_ACQUIRED={new_sha}", acquired.stdout)
         self.remote.rename(self.root / "temporarily-unreachable-origin.git")
         env = self._env()
         env["ORDAX_EXPECTED_SHA"] = new_sha

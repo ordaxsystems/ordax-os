@@ -29,14 +29,38 @@ SOURCE = HERE / "source.json"
 BASE_SOURCE = ROOT / "bootstrap/independent-base/source.json"
 CONFIG = HERE / "configs/ordax_surface_defconfig"
 UUID_NAMESPACE = uuid.UUID("9dc9e517-2e1e-54df-b408-49215ac9ab12")
+
+def _arch_profile():
+    """Per-arch constants from bootstrap/arch/arch_profiles.py (SSOT)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "ordax_arch_profiles", ROOT / "bootstrap/arch/arch_profiles.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    # Planned arch refuses named here instead of building/proving
+    # x86_64 constants under an arm64 label.
+    try:
+        return module.require_implemented(what=Path(__file__).name)
+    except module.ArchError as exc:
+        raise SystemExit(str(exc)) from exc
+
+
+ARCH = _arch_profile()
+
 HASH = re.compile(r"[0-9a-f]{64}\Z")
 SURFACE_NATIVE_PATHS = {
     "bin/udevadm": "usr/bin/udevadm",
     "usr/lib/udev/rules.d/60-input-id.rules": "lib/udev/rules.d/60-input-id.rules",
+    # One container stack (podman+crun); docker CLI habits keep
+    # working through the alias instead of a second Go stack
+    # (docker-engine/containerd/nerdctl/runc) in the base image.
+    "usr/bin/docker": "usr/bin/podman",
 }
 SURFACE_COMPAT_LINKS = {
     "bin/udevadm": "../usr/bin/udevadm",
     "usr/lib/udev/rules.d/60-input-id.rules": "../../../../lib/udev/rules.d/60-input-id.rules",
+    "usr/bin/docker": "podman",
 }
 
 
@@ -358,9 +382,8 @@ def inspect_rootfs_tar(rootfs_tar: Path, source: dict) -> dict:
             # Owner devtools: guaranteed binaries from pinned Buildroot
             # 2026.08 packages (see ordax_surface_defconfig comments).
             "usr/bin/ssh", "usr/sbin/sshd", "usr/bin/ssh-keygen",
-            "usr/bin/rsync", "usr/bin/podman", "usr/bin/docker",
-            "usr/bin/dockerd", "usr/bin/nerdctl", "usr/bin/containerd",
-            "usr/bin/runc", "usr/bin/crun", "usr/bin/qemu-system-x86_64",
+            "usr/bin/rsync", "usr/bin/podman",
+            "usr/bin/crun", f"usr/bin/{ARCH['qemuBinary']}",
             "usr/bin/qemu-img", "usr/bin/nano", "usr/bin/vim",
             "usr/bin/tmux", "usr/bin/curl", "usr/bin/wget", "usr/bin/make",
         } and target.mode & 0o111 == 0:
@@ -401,7 +424,7 @@ def inspect_rootfs_tar(rootfs_tar: Path, source: dict) -> dict:
 
 
 GRAPHICAL_KCONFIG_REQUIRED = (
-        "BR2_x86_64=y",
+        f"{ARCH['buildrootSymbol']}=y",
         "BR2_TOOLCHAIN_BUILDROOT_MUSL=y",
         "BR2_SHARED_LIBS=y",
         "BR2_PACKAGE_EUDEV=y",
@@ -461,12 +484,29 @@ GRAPHICAL_KCONFIG_REQUIRED = (
     "BR2_PACKAGE_RSYNC=y",
     "BR2_PACKAGE_PODMAN=y",
     "BR2_PACKAGE_PODMAN_NET_PASST=y",
-    "BR2_PACKAGE_DOCKER_ENGINE=y",
-    "BR2_PACKAGE_DOCKER_CLI=y",
-    "BR2_PACKAGE_NERDCTL=y",
-    "BR2_PACKAGE_CONTAINERD=y",
-    "BR2_PACKAGE_RUNC=y",
     "BR2_PACKAGE_CRUN=y",
+    # ffmpeg/x264: voice conversion + wf-recorder codec, gated for
+    # the same reason as games below (was ungated while heavier
+    # owner-only tools were gated).
+    "BR2_PACKAGE_FFMPEG=y",
+    "BR2_PACKAGE_FFMPEG_GPL=y",
+    "BR2_PACKAGE_X264=y",
+    # Games: gated so a symbol silently dropped by unmet depends
+    # (ANV/glibc, SDL2_WAYLAND without OPENGLES -- both measured
+    # dropped on musl) fails the build instead of shipping a
+    # false claim. See docs/GAMES.md.
+    "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y",
+    "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_SWRAST=y",
+    "BR2_PACKAGE_VULKAN_LOADER=y",
+    "BR2_PACKAGE_SDL2=y",
+    "BR2_PACKAGE_SDL2_OPENGLES=y",
+    "BR2_PACKAGE_SDL2_WAYLAND=y",
+    "BR2_PACKAGE_LIBEVDEV=y",
+    "BR2_PACKAGE_GST1_PLUGINS_BAD=y",
+    "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WAYLAND=y",
+    "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VA=y",
+    "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VPX=y",
+    "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MATROSKA=y",
     "BR2_PACKAGE_QEMU=y",
     "BR2_PACKAGE_QEMU_SYSTEM=y",
     "BR2_PACKAGE_QEMU_SYSTEM_KVM=y",
@@ -484,8 +524,6 @@ GRAPHICAL_KCONFIG_REQUIRED = (
     "BR2_PACKAGE_MAKE=y",
     "BR2_PACKAGE_IPROUTE2=y",
     "BR2_PACKAGE_NFTABLES=y",
-    "BR2_PACKAGE_IPTABLES=y",
-    "BR2_PACKAGE_IPTABLES_NFTABLES=y",
     "BR2_PACKAGE_FUSE_OVERLAYFS=y",
 )
 

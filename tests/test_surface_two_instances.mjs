@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import {
   createSurfaceState,
   createWorkspaceSnapshot,
+  externalRecordChanged,
   getActiveArea,
   reduceSurfaceState,
 } from "../system/surface/ui/surface-state.mjs";
@@ -92,4 +93,32 @@ test("inventory: Surface mount owns instance replacement and external adoption",
     walk(new URL(root, import.meta.url));
   }
   assert.ok(scanned >= 130, `scanned ${scanned} files`);
+});
+
+test("a save the store did not retain is not an external wipe", () => {
+  const observed = "{\"windows\":[]}";
+  const current = "{\"windows\":[\"settings\"]}";
+  // Store dropped the save (no owner partition / blocked partition): the
+  // next load returns the previously observed record. Adopting it would
+  // erase live windows on the next persist action (e.g. minimize), which
+  // is exactly the dock-restore smoke failure this guards.
+  assert.equal(externalRecordChanged(observed, observed, current), false);
+  // Retained save reads back as the current record: no adoption.
+  assert.equal(externalRecordChanged(observed, current, current), false);
+  // Genuine external write differs from both: adopt.
+  const external = "{\"windows\":[\"account\"]}";
+  assert.equal(externalRecordChanged(observed, external, current), true);
+  // External revert after this instance observed its retained save in the
+  // store is also a genuine change, not absence of retention.
+  assert.equal(externalRecordChanged(current, observed, current), true);
+});
+
+test("inventory: known records are observed from the store, never assumed from save", () => {
+  const surface = readFileSync(
+    new URL("../system/surface/ui/surface.mjs", import.meta.url), "utf8",
+  );
+  assert.match(surface, /externalRecordChanged\(\s*knownWorkspaceJson/);
+  assert.match(surface, /externalRecordChanged\(\s*knownPreferenceJson/);
+  assert.doesNotMatch(surface, /knownWorkspaceJson = JSON\.stringify\(snapshot\)/);
+  assert.doesNotMatch(surface, /knownPreferenceJson = canonicalRecordJson\(state\.preferences\)/);
 });

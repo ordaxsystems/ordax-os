@@ -5,6 +5,13 @@
 // UI diz indisponível em vez de fingir. Erro do host aparece nomeado.
 
 import { createVisibilityPoll } from "../../services/surface/visibility-poll.mjs";
+import { OWNER_SYSTEM_PANELS_SOURCE_MESSAGES } from "../../services/i18n/catalog/owner-system-panels.mjs";
+
+function fallbackTranslate(id, params = {}) {
+  const text = OWNER_SYSTEM_PANELS_SOURCE_MESSAGES[id] ?? id;
+  return text.replace(/\{(\w+)\}/g, (_m, k) => String(params[k] ?? `{${k}}`));
+}
+
 
 function make(documentObject, tag, className, text) {
   const element = documentObject.createElement(tag);
@@ -27,12 +34,16 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   const listenerController = new AbortController();
   const listen = (element, type, handler) =>
     element.addEventListener(type, handler, { signal: listenerController.signal });
+  const translate = (id, params) => {
+    const translated = typeof options.translate === "function" ? options.translate(id, params) : null;
+    return translated && translated !== id ? translated : fallbackTranslate(id, params);
+  };
   const port = options.port ?? null;
   const section = make(documentObject, "section", "calendar-contacts");
-  section.setAttribute("aria-label", "Calendário e contatos locais");
-  section.append(make(documentObject, "h3", null, "Calendário e contatos"));
+  section.setAttribute("aria-label", translate("calendarContacts.ariaLabel"));
+  section.append(make(documentObject, "h3", null, translate("calendarContacts.title")));
   section.append(make(documentObject, "p", "calendar-contacts-hint",
-    "Locais neste aparelho, sem conta. Importe/exporte .ics e .vcf quando quiser."));
+    translate("calendarContacts.hint")));
   const status = make(documentObject, "p", "calendar-contacts-status", "");
   status.setAttribute("role", "status");
   const eventsList = make(documentObject, "ul", "calendar-contacts-events");
@@ -40,7 +51,7 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   section.append(status, eventsList, contactsList);
 
   if (!port) {
-    status.textContent = "Calendário/contatos indisponíveis neste host.";
+    status.textContent = translate("calendarContacts.unavailable");
     root?.append(section);
     return Object.freeze({ element: section, refresh: async () => {}, dispose() { listenerController.abort(); } });
   }
@@ -53,30 +64,32 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
     wrap.append(input);
     return { wrap, input };
   };
-  const eventTitle = field("Evento");
-  const eventWhen = field("Quando", "datetime-local");
-  const addEvent = make(documentObject, "button", null, "Adicionar evento");
-  const contactName = field("Contato");
-  const contactPhone = field("Telefone/e-mail");
-  const addContact = make(documentObject, "button", null, "Adicionar contato");
+  const eventTitle = field(translate("calendarContacts.event"));
+  const eventWhen = field(translate("calendarContacts.when"), "datetime-local");
+  const addEvent = make(documentObject, "button", null, translate("calendarContacts.addEvent"));
+  const contactName = field(translate("calendarContacts.contact"));
+  const contactPhone = field(translate("calendarContacts.contactDetail"));
+  const addContact = make(documentObject, "button", null, translate("calendarContacts.addContact"));
   const transfer = make(documentObject, "textarea", "calendar-contacts-transfer");
-  transfer.setAttribute("aria-label", "Texto ICS ou vCard para importar/exportar");
-  const importIcs = make(documentObject, "button", null, "Importar .ics");
-  const exportIcs = make(documentObject, "button", null, "Exportar .ics");
-  const importVcard = make(documentObject, "button", null, "Importar .vcf");
-  const exportVcard = make(documentObject, "button", null, "Exportar .vcf");
+  transfer.setAttribute("aria-label", translate("calendarContacts.transferAria"));
+  const importIcs = make(documentObject, "button", null, translate("calendarContacts.importIcs"));
+  const exportIcs = make(documentObject, "button", null, translate("calendarContacts.exportIcs"));
+  const importVcard = make(documentObject, "button", null, translate("calendarContacts.importVcard"));
+  const exportVcard = make(documentObject, "button", null, translate("calendarContacts.exportVcard"));
   const actions = make(documentObject, "div", "calendar-contacts-actions");
   actions.append(addEvent, addContact, importIcs, exportIcs, importVcard, exportVcard);
   section.append(eventTitle.wrap, eventWhen.wrap, contactName.wrap,
     contactPhone.wrap, transfer, actions);
 
   const showError = (error) => {
-    status.textContent = `Erro: ${error?.message ?? "indisponível"}`;
+    status.textContent = translate("calendarContacts.error", {
+      message: error?.message ?? translate("calendarContacts.errorUnavailable"),
+    });
   };
   const row = (text, onDelete) => {
     const item = make(documentObject, "li");
     item.append(make(documentObject, "span", null, text));
-    const remove = make(documentObject, "button", null, "Excluir");
+    const remove = make(documentObject, "button", null, translate("calendarContacts.delete"));
     listen(remove, "click", async () => {
       try { await onDelete(); await refresh(); } catch (error) { showError(error); }
     });
@@ -94,7 +107,7 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
           () => port.deleteEvent(event.id)));
       }
       if (!(data.events ?? []).length) {
-        eventsList.append(make(documentObject, "li", null, "Nenhum evento próximo."));
+        eventsList.append(make(documentObject, "li", null, translate("calendarContacts.noEvents")));
       }
       contactsList.textContent = "";
       for (const contact of data.contacts ?? []) {
@@ -103,10 +116,10 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
           () => port.deleteContact(contact.id)));
       }
       if (!(data.contacts ?? []).length) {
-        contactsList.append(make(documentObject, "li", null, "Nenhum contato."));
+        contactsList.append(make(documentObject, "li", null, translate("calendarContacts.noContacts")));
       }
       status.textContent = data.recoveredFromCorrupt
-        ? `Arquivo anterior preservado como ${data.recoveredFromCorrupt}.`
+        ? translate("calendarContacts.recovered", { file: data.recoveredFromCorrupt })
         : "";
     } catch (error) {
       showError(error);
@@ -136,10 +149,10 @@ export function mountCalendarContactsControls(rootOrOptions, maybeOptions) {
   };
   listen(importIcs, "click", transferAction(
     () => port.importIcs(transfer.value),
-    (r) => { status.textContent = `ICS: ${r.imported} novos, ${r.updated} atualizados, ${r.skipped} ignorados.`; }));
+    (r) => { status.textContent = translate("calendarContacts.importIcsResult", r); }));
   listen(importVcard, "click", transferAction(
     () => port.importVcard(transfer.value),
-    (r) => { status.textContent = `vCard: ${r.imported} novos, ${r.updated} atualizados, ${r.skipped} ignorados.`; }));
+    (r) => { status.textContent = translate("calendarContacts.importVcardResult", r); }));
   listen(exportIcs, "click", transferAction(
     () => port.exportIcs(), (r) => { transfer.value = r.text ?? ""; }));
   listen(exportVcard, "click", transferAction(

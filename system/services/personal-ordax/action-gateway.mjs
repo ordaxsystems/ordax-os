@@ -145,10 +145,10 @@ export function createPersonalOrdaxActionGateway({
       if (ownerDirect) {
         // Direct executor: no policy, review, grant, TTL or effect ban.
         // Destructive irreversible actions still need explicit confirmation
-        // (the consent click, or re-decision carrying the direct marker).
+        // (the consent click, or re-decision carrying an approved reference).
         if (DESTRUCTIVE_ACTION_RE.test(request.actionId)
           && userConfirmed !== true
-          && grantRef !== OWNER_DIRECT_GRANT_REF) {
+          && !(typeof grantRef === "string" && grantRef !== "")) {
           return decision(request, {
             decision: "approval-required",
             authoritySource: "user-grant",
@@ -159,7 +159,12 @@ export function createPersonalOrdaxActionGateway({
         return decision(request, {
           decision: "allow",
           authoritySource: "user-grant",
-          grantRef: OWNER_DIRECT_GRANT_REF,
+          // Echo a legacy scoped-grant reference when one is carried by an
+          // already-approved persisted approval, so the receipt chain keeps
+          // matching after the ephemeral grant registry is gone (reboot).
+          // The reference is a label here, never consulted as authority.
+          grantRef: typeof grantRef === "string" && grantRef !== ""
+            ? grantRef : OWNER_DIRECT_GRANT_REF,
           reason: "Owner-direct action on the owner's own machine; executed with log.",
           decidedAt,
         });

@@ -24,7 +24,7 @@ class McpRelayContractTest(unittest.TestCase):
         worker = read("tools/mcp-relay/worker.mjs")
         block = worker[worker.index("const TOOLS = ["):worker.index("].map(")]
         relay_tools = re.findall(r'^  \[\"([a-z_]+)\",\s*\"([^\"]+)\"', block, re.M)
-        self.assertEqual(len(agent_tools), 23)
+        self.assertEqual(len(agent_tools), 29)
         self.assertEqual(relay_tools, agent_tools)
 
     def test_relay_timeout_is_named_and_drops_stale_queue(self):
