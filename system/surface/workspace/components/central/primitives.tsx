@@ -4,6 +4,7 @@ import { ArrowUpRight, Settings, ShieldCheck, WalletCards, RefreshCw, Monitor, L
 import { Button } from '@/components/ui/button';
 import { getWindowIcon, unavailableServices, type IconTone } from './config';
 import { useWebAccount } from './account-context';
+import { runWorkspaceActionWithDeadline } from '../../lib/action-deadline.mjs';
 import { PRODUCT_FAMILY_PUBLIC_ENDPOINTS } from '../../../../contracts/product-family.mjs';
 import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
 
@@ -64,7 +65,7 @@ function ScopedAccountPanel({ onOpen }: { onOpen?: (title: string) => void }) {
     }
     inFlight.current = true;
     setPending(true); setError(null);
-    try { if (action) await session.actions.execute(action); else await session.refresh(); }
+    try { if (action) await runWorkspaceActionWithDeadline(() => session.actions.execute(action)); else await runWorkspaceActionWithDeadline(() => session.refresh()); }
     catch { if (mounted.current) setError('Não foi possível concluir a operação. Tente novamente.'); }
     finally { inFlight.current = false; if (mounted.current) setPending(false); }
   }

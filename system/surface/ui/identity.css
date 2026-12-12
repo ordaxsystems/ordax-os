@@ -137,7 +137,6 @@ body { background: var(--md-canvas); font-weight: 400; }
   transition:
     border-color var(--md-duration) var(--ordax-ease-standard),
     opacity var(--md-duration) var(--ordax-ease-standard),
-    box-shadow var(--md-duration) var(--ordax-ease-standard),
     transform var(--md-duration) var(--ordax-ease-standard);
 }
 

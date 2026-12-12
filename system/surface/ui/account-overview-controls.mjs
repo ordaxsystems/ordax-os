@@ -57,6 +57,7 @@ import {
   memoryAutoCaptureEnabled,
 } from "../../services/preferences/memory.mjs";
 import { mountMemoryReviewControls } from "./memory-review-controls.mjs";
+import { createUnsavedExitGuard } from "../../services/surface/unsaved-exit-guard.mjs";
 import { MEMORY_CONFLICT_REVIEW_SCHEMA } from "../../services/sync/memory-conflict-review.mjs";
 
 const ACCOUNT_WINDOW_SELECTOR = '[data-window-id="account"]';
@@ -275,6 +276,12 @@ export function mountAccountOverviewControls(
   let destroyed = false;
   let mountedSlot = null;
   let memoryReviewControls = null;
+  // The typed Space name survives section switches in this owner; closing
+  // or reloading with it unsaved asks first. Secrets never register here.
+  const unsavedExitGuard = createUnsavedExitGuard(
+    documentObject.defaultView,
+    () => createNameDraft.trim().length > 0 && !createReceipt,
+  );
 
   const findSlot = () =>
     root.querySelector(`${ACCOUNT_WINDOW_SELECTOR} ${ACCOUNT_EXTENSION_SELECTOR}`);
@@ -453,7 +460,7 @@ export function mountAccountOverviewControls(
         documentObject,
         "span",
         "ordax-account-avatar",
-        sessionSnapshot.displayName.trim().slice(0, 1).toLocaleUpperCase(),
+        sessionSnapshot.displayName.trim().slice(0, 1).toLocaleUpperCase() || "O",
       );
       const identityCopy = node(documentObject, "div", "ordax-account-identity-copy");
       identityCopy.append(
@@ -2072,6 +2079,10 @@ export function mountAccountOverviewControls(
       pendingProfileSpaceId = null;
       spaceMessage = "";
       profileMessage = "";
+      // Memory conflict feedback and its pending lock belong to the old
+      // account; the next account must not inherit either.
+      memoryConflictMessage = "";
+      pendingMemoryConflict = null;
     }
     if (sessionSnapshot.state !== "signed-in") {
       closePasswordDraft = "";
@@ -2172,6 +2183,7 @@ export function mountAccountOverviewControls(
   return Object.freeze({
     destroy() {
       destroyed = true;
+      unsavedExitGuard.dispose();
       actionOrdinal += 1;
       profileOrdinal += 1;
       projectBindingOrdinal += 1;

@@ -4,7 +4,9 @@ import {
   MAX_IMAGE_PREVIEW_BYTES,
   MAX_MEDIA_PREVIEW_BYTES,
   MAX_DOCUMENT_PREVIEW_BYTES,
+  MAX_FILE_IMPORT_BYTES,
   assertFileSpacePort,
+  validateFileEntryName,
   validateFileListing,
   validateFileSpacePath,
   validateImagePreview,
@@ -306,8 +308,15 @@ export async function createNativeFileSpace(windowRef = globalThis.window) {
       }
     },
     async importFile(path, name, bytes) {
+      // Validate before sending: an invalid name/path or an oversize payload
+      // must fail here, not after the bytes crossed to the host.
+      validateFileSpacePath(path);
+      validateFileEntryName(name);
       if (!(bytes instanceof Uint8Array)) {
         throw new TypeError("Native file import requires Uint8Array payload");
+      }
+      if (bytes.byteLength > MAX_FILE_IMPORT_BYTES) {
+        throw new TypeError("Native file import payload exceeds the size limit");
       }
       const response = await windowRef.fetch(importEndpointFor(path, name), {
         method: "POST",

@@ -664,8 +664,10 @@
   display: flex;
   align-items: flex-start;
   gap: 9px;
+  min-height: 24px;
   font-size: 0.72rem;
   line-height: 1.5;
+  cursor: pointer;
 }
 
 .ordax-first-run-legal-acceptance input {
@@ -713,7 +715,7 @@
 .ordax-first-run-terms-document small { display:block; margin-top:12px; color:var(--md-muted); }
 .ordax-first-run-terms-document h2 { font-size:.9rem; margin:16px 0 6px; }
 .ordax-first-run-terms-document p { margin:0; font-size:.82rem; line-height:1.6; color:var(--md-muted); }
-.ordax-first-run-system-terms-choice { display:flex; gap:10px; align-items:flex-start; cursor:pointer; font-size:.85rem; line-height:1.5; }
+.ordax-first-run-system-terms-choice { display:flex; gap:10px; align-items:flex-start; min-height:24px; cursor:pointer; font-size:.85rem; line-height:1.5; }
 .ordax-first-run-system-terms-choice input { flex:none; width:18px; height:18px; margin:2px 0 0; accent-color:var(--md-accent); }
 .ordax-first-run-system-terms-choice input:focus-visible,
 .ordax-first-run-terms-document summary:focus-visible { outline:2px solid var(--md-focus); outline-offset:4px; }
@@ -733,9 +735,10 @@
 
 /* Welcome screen concept: full-bleed Salvador, editorial greeting and a compact setup card. */
 .ordax-first-run[data-first-run-step="welcome"] {
-  --ordax-welcome-ink: #f6f3e9;
-  --ordax-welcome-muted: #d3cfc4;
-  --ordax-welcome-glass: rgb(35 31 29 / 78%);
+  /* Concept palette aliases; values are canonical in tokens.css. */
+  --ordax-welcome-ink: var(--ordax-concept-ink);
+  --ordax-welcome-muted: var(--ordax-concept-muted);
+  --ordax-welcome-glass: var(--ordax-concept-welcome-glass);
   padding: 0;
   display: block;
   overflow: hidden;
@@ -1082,11 +1085,7 @@
 
 /* Remaining First Run concepts: full-screen landscape, persistent seven-step rail and glass panels. */
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) {
-  --ordax-concept-ink:#f5f2e8;
-  --ordax-concept-muted:#d0ccc1;
-  --ordax-concept-peach:#eda27f;
-  --ordax-concept-panel:rgb(15 24 25 / 82%);
-  --ordax-concept-line:rgb(226 231 225 / 18%);
+  /* Concept palette values are canonical in tokens.css (--ordax-concept-*). */
   display:block; padding:0; overflow:hidden; color:var(--ordax-concept-ink);
   font-family:var(--md-font);
   background-color:#10181b;
@@ -1098,6 +1097,13 @@
 .ordax-first-run[data-first-run-step="spaces"] { background-image:url("../workspace/assets/demo-salvador-3.jpg"); }
 .ordax-first-run[data-first-run-step="aura"] { background-image:url("../workspace/assets/ordax-landscape.jpg"); }
 .ordax-first-run[data-first-run-step="ready"] { background-image:url("../workspace/assets/ordax-web-wallpaper.jpg"); }
+/* High contrast keeps the same layout and drops the artwork and translucency,
+   mirroring the Central presentation: concept tokens turn near-opaque in
+   tokens.css and the landscape goes solid. */
+[data-ordax-contrast="high"] .ordax-first-run[data-first-run-step] {
+  background-image:none; background-color:var(--ordax-concept-solid);
+}
+[data-ordax-contrast="high"] .ordax-first-run[data-first-run-step]::before { background:none; }
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"])::before {
   content:""; position:absolute; inset:0; display:block; pointer-events:none;
   background:linear-gradient(90deg,rgb(7 13 17 / 76%),rgb(8 13 17 / 36%) 56%,rgb(8 14 18 / 24%)),
@@ -1178,11 +1184,11 @@
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel {
   grid-column:2; grid-row:1 / span 2; align-self:center; max-height:100%; overflow:auto;
   display:flex; flex-direction:column; gap:18px; padding:clamp(24px,2.4vw,52px);
-  border:1px solid var(--ordax-concept-line); border-radius:clamp(22px,2.2vw,42px);
+  border:1px solid var(--ordax-concept-panel-line); border-radius:clamp(22px,2.2vw,42px);
   background:linear-gradient(135deg,rgb(17 27 28 / 88%),rgb(20 31 41 / 84%));
   box-shadow:0 22px 68px rgb(0 0 0 / 18%); backdrop-filter:blur(20px);
 }
-.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-panel-title { margin:0 0 4px; padding-bottom:12px; border-bottom:1px solid var(--ordax-concept-line); font-size:clamp(1.25rem,1.6vw,2rem); }
+.ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-panel-title { margin:0 0 4px; padding-bottom:12px; border-bottom:1px solid var(--ordax-concept-panel-line); font-size:clamp(1.25rem,1.6vw,2rem); }
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel > .ordax-first-run-footer,
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel > .ordax-first-run-footer {
   position:static; min-height:0; margin:14px 0 0; padding:0; justify-content:space-between;
@@ -1190,7 +1196,7 @@
 }
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-action,
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel .ordax-first-run-action {
-  min-height:56px; padding:12px 22px; border-radius:18px; border-color:var(--ordax-concept-line);
+  min-height:56px; padding:12px 22px; border-radius:18px; border-color:var(--ordax-concept-panel-line);
   background:rgb(17 25 25 / 70%); color:var(--ordax-concept-ink); font-size:clamp(.94rem,1.1vw,1.25rem);
 }
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-step-panel .ordax-first-run-action-primary,
@@ -1205,15 +1211,15 @@
 }
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-field input,
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-field select {
-  min-height:58px; border:1px solid var(--ordax-concept-line); border-radius:16px; background:rgb(255 255 255 / 9%);
+  min-height:58px; border:1px solid var(--ordax-concept-panel-line); border-radius:16px; background:rgb(255 255 255 / 9%);
   color:var(--ordax-concept-ink); font:inherit; padding:12px 16px;
 }
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-network-toolbar {
-  margin:0; padding:0 0 18px; border:0; border-bottom:1px solid var(--ordax-concept-line); background:transparent;
+  margin:0; padding:0 0 18px; border:0; border-bottom:1px solid var(--ordax-concept-panel-line); background:transparent;
 }
 .ordax-first-run[data-first-run-step="network"] .ordax-first-run-network-current strong { font-size:clamp(1.2rem,1.5vw,1.8rem); }
 .ordax-first-run[data-first-run-step="network"] .ordax-first-run-network-panel > .ordax-first-run-availability {
-  border:1px solid var(--ordax-concept-line); border-inline-start:3px solid var(--ordax-concept-peach);
+  border:1px solid var(--ordax-concept-panel-line); border-inline-start:3px solid var(--ordax-concept-peach);
   border-radius:20px; background:rgb(244 239 222 / 8%); color:var(--ordax-concept-ink);
 }
 .ordax-first-run[data-first-run-step="network"] .ordax-first-run-network-panel > .ordax-first-run-availability p { color:var(--ordax-concept-muted); }
@@ -1226,7 +1232,7 @@
   background:#f5f2e8; color:#272e2c;
 }
 .ordax-first-run[data-first-run-step="network"] .ordax-first-run-network-list small { color:inherit; opacity:.72; }
-.ordax-first-run[data-first-run-step="network"] .ordax-first-run-connect { border-color:var(--ordax-concept-line); }
+.ordax-first-run[data-first-run-step="network"] .ordax-first-run-connect { border-color:var(--ordax-concept-panel-line); }
 .ordax-first-run[data-first-run-step="network"] .ordax-first-run-connect .ordax-first-run-action-primary {
   background:var(--ordax-concept-peach); border-color:var(--ordax-concept-peach); color:#291d17;
 }
@@ -1234,20 +1240,20 @@
 .ordax-first-run[data-first-run-step="security"] .ordax-first-run-security-panel .ordax-first-run-form { display:grid; gap:16px; }
 .ordax-first-run[data-first-run-step="security"] .ordax-first-run-security-panel input { letter-spacing:.4em; font-size:1.5rem; }
 .ordax-first-run[data-first-run-step="account"] .ordax-first-run-local-choice,
-.ordax-first-run[data-first-run-step="account"] .ordax-first-run-sign-in { border-color:var(--ordax-concept-line); background:rgb(255 255 255 / 8%); }
-.ordax-first-run[data-first-run-step="account"] .ordax-first-run-account-documents { border-top:1px solid var(--ordax-concept-line); padding-top:16px; }
+.ordax-first-run[data-first-run-step="account"] .ordax-first-run-sign-in { border-color:var(--ordax-concept-panel-line); background:rgb(255 255 255 / 8%); }
+.ordax-first-run[data-first-run-step="account"] .ordax-first-run-account-documents { border-top:1px solid var(--ordax-concept-panel-line); padding-top:16px; }
 .ordax-first-run[data-first-run-step="account"] .ordax-first-run-account-documents summary { cursor:pointer; }
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-example {
   grid-column:1; grid-row:2; align-self:start; margin-top:14px; padding:20px 24px;
-  border:1px solid var(--ordax-concept-line); border-radius:24px; background:var(--ordax-concept-panel);
+  border:1px solid var(--ordax-concept-panel-line); border-radius:24px; background:var(--ordax-concept-panel);
   color:var(--ordax-concept-ink); font-size:clamp(1rem,1.25vw,1.5rem); line-height:1.5;
 }
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-example strong { color:#ffd4c1; }
-.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel h2 { margin:0; padding-bottom:12px; border-bottom:1px solid var(--ordax-concept-line); font-size:clamp(1.3rem,1.7vw,2.15rem); }
+.ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-panel h2 { margin:0; padding-bottom:12px; border-bottom:1px solid var(--ordax-concept-panel-line); font-size:clamp(1.3rem,1.7vw,2.15rem); }
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-list { display:grid; }
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row {
   display:grid; grid-template-columns:54px minmax(0,1fr) auto; align-items:center; gap:16px;
-  padding:15px 0; border-bottom:1px solid var(--ordax-concept-line);
+  padding:15px 0; border-bottom:1px solid var(--ordax-concept-panel-line);
 }
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-icon { display:grid; place-items:center; width:54px; height:54px; border-radius:18px; background:rgb(230 239 239 / 9%); }
 .ordax-first-run[data-first-run-step="aura"] .ordax-first-run-aura-row-copy strong { font-size:clamp(.95rem,1.15vw,1.4rem); }
@@ -1268,14 +1274,14 @@
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-space-card {
   position:relative; min-width:0; min-height:clamp(260px,30vw,570px); padding:24px; display:flex; flex-direction:column;
   align-items:flex-start; justify-content:flex-end; gap:8px; text-align:left; color:var(--ordax-concept-ink);
-  border:1px solid var(--ordax-concept-line); border-radius:clamp(20px,2vw,40px); background-position:center; background-size:cover;
+  border:1px solid var(--ordax-concept-panel-line); border-radius:clamp(20px,2vw,40px); background-position:center; background-size:cover;
 }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-space-card[data-selected="true"] { border:4px solid var(--ordax-concept-peach); padding:21px; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-space-card strong { font-size:clamp(1.2rem,1.55vw,2rem); }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-space-card > span:last-child { color:#e1ded4; font-size:clamp(.84rem,1vw,1.2rem); line-height:1.35; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-space-marker { position:absolute; top:20px; right:20px; display:grid; place-items:center; width:44px; height:44px; border:3px solid rgb(255 255 255 / 55%); border-radius:50%; background:rgb(20 28 29 / 45%); font-size:1.5rem; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-space-card[data-selected="true"] .ordax-first-run-space-marker { border:0; background:var(--ordax-concept-peach); color:#251b17; }
-.ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-prompt { display:flex; align-items:center; gap:16px; margin-top:18px; padding:16px 20px; border:1px solid var(--ordax-concept-line); border-radius:24px; background:var(--ordax-concept-panel); }
+.ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-prompt { display:flex; align-items:center; gap:16px; margin-top:18px; padding:16px 20px; border:1px solid var(--ordax-concept-panel-line); border-radius:24px; background:var(--ordax-concept-panel); }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-aura-icon { display:grid; place-items:center; flex:none; width:52px; height:52px; border-radius:18px; background:#a84828; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-prompt p { margin:0; font-size:clamp(.9rem,1.2vw,1.4rem); }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-footer { position:absolute; inset:auto clamp(24px,6.5vw,190px) clamp(90px,11vh,190px); justify-content:space-between; padding:0; border:0; background:transparent; }
@@ -1285,7 +1291,7 @@
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-header h1 { font-size:clamp(4rem,7vw,9rem); }
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-summary { grid-template-columns:minmax(100px,.55fr) minmax(0,1fr); border:0; border-radius:0; background:transparent; }
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-summary dt,
-.ordax-first-run[data-first-run-step="ready"] .ordax-first-run-summary dd { padding:13px 4px; border-bottom:1px solid var(--ordax-concept-line); }
+.ordax-first-run[data-first-run-step="ready"] .ordax-first-run-summary dd { padding:13px 4px; border-bottom:1px solid var(--ordax-concept-panel-line); }
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-summary dd { text-align:right; }
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-ready-panel { gap:20px; }
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-ready-spaces-title { margin-top:4px; color:var(--ordax-concept-muted); font-size:.85rem; letter-spacing:.06em; text-transform:uppercase; }
@@ -1302,14 +1308,14 @@
 
 /* Desktop-first refinements for every remaining concept screen. */
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-availability {
-  border:1px solid var(--ordax-concept-line); border-inline-start:3px solid var(--ordax-concept-peach);
+  border:1px solid var(--ordax-concept-panel-line); border-inline-start:3px solid var(--ordax-concept-peach);
   border-radius:20px; background:rgb(244 239 222 / 8%); color:var(--ordax-concept-ink);
 }
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-availability > strong { color:var(--ordax-concept-ink); }
 .ordax-first-run[data-first-run-step]:not([data-first-run-step="welcome"]) .ordax-first-run-availability p { color:var(--ordax-concept-muted); }
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-system-terms,
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-essentials {
-  margin:0; padding:12px 14px; border-color:var(--ordax-concept-line); border-radius:16px;
+  margin:0; padding:12px 14px; border-color:var(--ordax-concept-panel-line); border-radius:16px;
   background:rgb(244 239 222 / 7%); color:var(--ordax-concept-ink);
 }
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-terms-version { color:#f1ad8d; }
@@ -1398,14 +1404,14 @@
 }
 .ordax-first-run[data-first-run-step="account"] .ordax-first-run-account-device {
   display:inline-flex; align-items:center; gap:9px; min-height:38px; padding:7px 13px;
-  border:1px solid var(--ordax-concept-line); border-radius:999px; background:rgb(15 24 25 / 76%);
+  border:1px solid var(--ordax-concept-panel-line); border-radius:999px; background:rgb(15 24 25 / 76%);
   color:var(--ordax-concept-ink); font-size:clamp(.78rem,.95vw,1rem); white-space:nowrap;
 }
 .ordax-first-run[data-first-run-step="account"] .ordax-first-run-account-device svg { flex:none; width:18px; height:18px; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-prompt { gap:14px; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-prompt p { flex:1; }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-describe {
-  flex:none; min-height:48px; padding:10px 16px; border:1px solid var(--ordax-concept-line);
+  flex:none; min-height:48px; padding:10px 16px; border:1px solid var(--ordax-concept-panel-line);
   border-radius:16px; background:rgb(15 24 25 / 76%); color:var(--ordax-concept-ink); white-space:nowrap;
 }
 .ordax-first-run[data-first-run-step="spaces"] .ordax-first-run-spaces-describe:disabled {
@@ -1524,7 +1530,7 @@
 }
 .ordax-first-run[data-first-run-step="ready"] .ordax-first-run-footer .ordax-first-run-action:not(.ordax-first-run-action-primary)[data-first-run-action="back"] {
   display:inline-flex; align-items:center; min-height:clamp(56px,6vh,72px); padding:12px 18px;
-  border-color:var(--ordax-concept-line); border-radius:18px; background:rgb(17 25 25 / 78%);
+  border-color:var(--ordax-concept-panel-line); border-radius:18px; background:rgb(17 25 25 / 78%);
   color:var(--ordax-concept-ink); white-space:nowrap;
 }
 @container (min-width:621px) and (max-width:1050px) {
@@ -1608,17 +1614,18 @@
   --fr-panel-pad:calc(24 * var(--fr-u)) calc(26 * var(--fr-u));
 
   /* Surfaces. */
-  --fr-ink:#f6f3e7;
-  --fr-lead-ink:#dfe4f2;
-  --fr-muted:#cfc6b8;
-  --fr-peach:#e7a17f;
-  --fr-peach-ink:#ffd9c4;
-  --fr-safe:#b9d9b5;
-  --fr-glass:#141b17a6;
-  --fr-glass-line:#ffffff24;
-  --fr-line:#ffffff1a;
-  --fr-fill:#ffffff14;
-  --fr-fill-strong:#ffffff1f;
+  /* Concept palette aliases; values are canonical in tokens.css. */
+  --fr-ink:var(--ordax-concept-ink);
+  --fr-lead-ink:var(--ordax-concept-lead);
+  --fr-muted:var(--ordax-concept-muted);
+  --fr-peach:var(--ordax-concept-peach);
+  --fr-peach-ink:var(--ordax-concept-peach-ink);
+  --fr-safe:var(--ordax-concept-safe);
+  --fr-glass:var(--ordax-concept-glass);
+  --fr-glass-line:var(--ordax-concept-glass-line);
+  --fr-line:var(--ordax-concept-line);
+  --fr-fill:var(--ordax-concept-fill);
+  --fr-fill-strong:var(--ordax-concept-fill-strong);
 }
 
 /* ── Top bar and page footer (all screens) ─────────────────────────────────────────────── */

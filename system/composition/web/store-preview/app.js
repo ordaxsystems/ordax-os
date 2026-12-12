@@ -8,7 +8,21 @@ if (!isLocalStorePreviewOrigin(window.location)) {
   notice.textContent = 'Prévia de demonstração da Loja indisponível fora do ambiente local.';
   document.body.replaceChildren(notice);
 } else {
-  const { mountStorePresentation } = await import('../../../surface/workspace/components/store/presentation/app.js');
-  const presentation = mountStorePresentation(document);
-  import.meta.hot?.dispose(() => presentation.destroy());
+  try {
+    const { mountStorePresentation } = await import('../../../surface/workspace/components/store/presentation/app.js');
+    const presentation = mountStorePresentation(document);
+    import.meta.hot?.dispose(() => presentation.destroy());
+  } catch {
+    const view = document.getElementById('view');
+    if (view) {
+      const notice = document.createElement('p');
+      notice.setAttribute('role', 'alert');
+      notice.textContent = 'Não foi possível carregar a prévia da Loja.';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Tentar novamente';
+      retry.addEventListener('click', () => window.location.reload());
+      view.replaceChildren(notice, retry);
+    }
+  }
 }

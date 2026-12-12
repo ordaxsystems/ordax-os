@@ -371,7 +371,7 @@ const COMPONENT_CHANNEL_MESSAGE_IDS = Object.freeze({
   "independent-component": "system.components.channel.independent",
 });
 
-const COMPONENT_TITLE_MESSAGE_IDS = Object.freeze({
+export const COMPONENT_TITLE_MESSAGE_IDS = Object.freeze({
   "ordax-base": "system.components.title.ordaxBase",
   "surface-shell": "system.components.title.surfaceShell",
   "update-service": "system.components.title.updateService",
@@ -384,6 +384,7 @@ const COMPONENT_TITLE_MESSAGE_IDS = Object.freeze({
   settings: "app.settings.title",
   account: "app.account.title",
   system: "app.system.title",
+  store: "app.store.title",
 });
 
 const COMPONENT_FAILURE_DOMAIN_MESSAGE_IDS = Object.freeze({
@@ -581,12 +582,15 @@ export function mountSystemOverviewControls(
     if (element.dataset.systemIntelligenceExplain !== undefined) {
       return Object.freeze({ kind: "intelligence-explain", value: "" });
     }
+    if (element.tagName === "SUMMARY" && element.closest?.(".ordax-system-technical")) {
+      return Object.freeze({ kind: "technical-summary", value: "" });
+    }
     return null;
   };
 
   const findFocusTarget = (slot, identity) => {
     if (!identity) return null;
-    for (const element of slot.querySelectorAll("button")) {
+    for (const element of slot.querySelectorAll("button, summary")) {
       const candidate = focusIdentity(element);
       if (
         candidate
@@ -609,6 +613,7 @@ export function mountSystemOverviewControls(
       windowScrollTop: windowBody?.scrollTop ?? 0,
       windowScrollLeft: windowBody?.scrollLeft ?? 0,
       focus: activeInside ? focusIdentity(activeElement) : null,
+      technicalOpen: slot.querySelector(".ordax-system-technical")?.open === true,
     });
   };
 
@@ -616,6 +621,9 @@ export function mountSystemOverviewControls(
     const sameSection = Boolean(snapshot) && snapshot.section === activeSection;
     restoreSectionNavigationScroll(slot, snapshot?.navigationScrollLeft ?? null, sameSection);
     if (!sameSection) return;
+
+    const technical = slot.querySelector(".ordax-system-technical");
+    if (technical) technical.open = snapshot.technicalOpen === true;
 
     const windowBody = slot.closest(".ordax-window-body");
     if (windowBody) {

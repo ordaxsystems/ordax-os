@@ -11,6 +11,7 @@ import { useWebAccount } from './account-context';
 import { deriveAuthorizedSpaces } from '../../../../services/spaces/authorized-view.mjs';
 import { meridianHomeContextKey } from '../../../ui/meridian-home-context.mjs';
 import { WindowResourceLoadError } from './window-resource-error.mjs';
+import { runWorkspaceActionWithDeadline } from '../../lib/action-deadline.mjs';
 import type { DesktopAction, DesktopState } from './desktop-state';
 import { getDesktopShortcutGlyphMarkup } from '../../../../services/surface/desktop-shortcut-glyphs.mjs';
 import { moveDesktopShortcutFocus } from '../../../../services/surface/dock-navigation.mjs';
@@ -18,9 +19,9 @@ import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs'
 
 // One stable resource type; no fetch until the Store is actually mounted.
 // Cached module-load failures are recovered by explicit page reload.
-const Store = lazy(() => import('../store/meridian-store').then(module => ({ default: module.StoreExperience })).catch(error => { throw new WindowResourceLoadError(error); }));
-const SettingsExperience = lazy(() => import('./settings').then(module => ({ default: module.WebSettings })).catch(error => { throw new WindowResourceLoadError(error); }));
-const AuraContent = lazy(() => import('../intelligence/aura-content').then(module => ({ default: module.AuraContent })).catch(error => { throw new WindowResourceLoadError(error); }));
+const Store = lazy(() => runWorkspaceActionWithDeadline(() => import('../store/meridian-store')).then(module => ({ default: module.StoreExperience })).catch(error => { throw new WindowResourceLoadError(error); }));
+const SettingsExperience = lazy(() => runWorkspaceActionWithDeadline(() => import('./settings')).then(module => ({ default: module.WebSettings })).catch(error => { throw new WindowResourceLoadError(error); }));
+const AuraContent = lazy(() => runWorkspaceActionWithDeadline(() => import('../intelligence/aura-content')).then(module => ({ default: module.AuraContent })).catch(error => { throw new WindowResourceLoadError(error); }));
 
 export type PresentationProps = { onCentral: () => void };
 type Props = PresentationProps & { dispatch: Dispatch<DesktopAction> };
@@ -77,6 +78,7 @@ export function SpacesPanel() {
 function ScopedSpacesPanel() {
   const { session, identity, catalog, selection, authorized, offline } = useWebAccount();
   const [error, setError] = useState<string | null>(null);
+  const [refreshPending, setRefreshPending] = useState(false);
   const [query, setQuery] = useState('');
   const loading = catalog.state === 'loading';
   const kinds = { personal: 'Pessoal', work: 'Trabalho', professional: 'Profissional' };
@@ -120,7 +122,7 @@ function ScopedSpacesPanel() {
       setError('Este Space não está disponível. Atualize a conexão e escolha novamente.');
     }
   }
-  return <Panel title="Seus Spaces" className="meridian-account-spaces" actionControl={<Button variant="outline" disabled={offline || loading} onClick={() => { setError(null); void session.refresh().catch(() => setError('Não foi possível atualizar a conexão. Tente novamente.')); }}>{loading ? 'Consultando…' : 'Atualizar conexão'}</Button>}>
+  return <Panel title="Seus Spaces" className="meridian-account-spaces" actionControl={<Button variant="outline" disabled={offline || loading || refreshPending} onClick={() => { setError(null); setRefreshPending(true); void runWorkspaceActionWithDeadline(() => session.refresh()).catch(() => setError('Não foi possível atualizar a conexão. Tente novamente.')).finally(() => setRefreshPending(false)); }}>{loading || refreshPending ? 'Consultando…' : 'Atualizar conexão'}</Button>}>
     <p className="meridian-account-spaces-scope">Spaces autorizados pela sua conta. A seleção atual vale apenas enquanto esta página estiver aberta; após recarregar, escolha o Space novamente.</p>
     {authorized.activeSpace && <section className="meridian-account-space-active" aria-label="Espaço em uso"><span className="meridian-space-symbol"><WalletCards aria-hidden="true"/></span><div><small>ESPAÇO EM USO</small><h3>{isolateDisplayText(authorized.activeSpace.name)}</h3><p>{kinds[authorized.activeSpace.kind as keyof typeof kinds]} · Contexto selecionado nesta sessão</p></div><Button variant="outline" onClick={() => selectSpace('')}>Limpar seleção</Button></section>}
     {authorized.ready && authorized.visibleSpaces.length > 0 ? <>

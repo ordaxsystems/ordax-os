@@ -1,3 +1,4 @@
+import { runSettingsActionWithDeadline } from "./settings-action-deadline.mjs";
 import {
   AUDIO_OUTPUTS_SCHEMA,
   assertAudioOutputsPort,
@@ -25,6 +26,7 @@ export function mountAudioOutputControls(root, {
   port = null,
   mode = "native",
   onExamples = /** @type {null | (() => void)} */ (null),
+  actionTimeoutMs = undefined,
 } = {}) {
   if (!root || typeof root.append !== "function") {
     throw new TypeError("Audio output controls require a mount element");
@@ -95,6 +97,9 @@ export function mountAudioOutputControls(root, {
   let selectedOutputId = null;
   let destroyed = false;
   let pending = false;
+  let volumeWritePending = false;
+  let desiredVolume = null;
+  let queuedVolume = null;
   let operation = 0;
   let statusMessageId = null;
 
@@ -148,10 +153,14 @@ export function mountAudioOutputControls(root, {
     }
     outputSelect.value = selectedOutputId;
     const current = selectedOutput();
-    volumeInput.value = String(current.volumePercent);
-    volumeReadout.value = `${current.volumePercent}%`;
-    volumeReadout.textContent = `${current.volumePercent}%`;
-    volumeInput.disabled = pending;
+    // While a volume write is in flight the slider shows the user's latest
+    // target, not the stale readback, and stays enabled so rapid keyboard
+    // or drag changes queue instead of being dropped (and focus is kept).
+    const shownVolume = desiredVolume ?? current.volumePercent;
+    volumeInput.value = String(shownVolume);
+    volumeReadout.value = `${shownVolume}%`;
+    volumeReadout.textContent = `${shownVolume}%`;
+    volumeInput.disabled = pending && !volumeWritePending;
     outputSelect.disabled = pending || snapshot.outputs.length < 2;
     muteButton.disabled = pending;
     muteButton.textContent = translate(current.muted ? "settings.audio.host.unmute" : "settings.audio.host.mute");
@@ -165,7 +174,9 @@ export function mountAudioOutputControls(root, {
     if (destroyed || audioPort === null || pending) return;
     const currentOperation = ++operation;
     try {
-      const next = validateAudioOutputsSnapshot(await audioPort.read());
+      const next = validateAudioOutputsSnapshot(
+        await runSettingsActionWithDeadline(() => audioPort.read(), actionTimeoutMs),
+      );
       if (destroyed || currentOperation !== operation) return;
       snapshot = next;
       selectedOutputId = next.defaultOutputId;
@@ -179,13 +190,17 @@ export function mountAudioOutputControls(root, {
     }
   };
 
-  const apply = async (action) => {
+  const apply = async (action, { volume = false } = {}) => {
     if (destroyed || pending || audioPort === null || !selectedOutputId) return;
     const currentOperation = ++operation;
     pending = true;
+    volumeWritePending = volume;
     render();
     try {
-      const result = await action(audioPort, selectedOutputId);
+      const result = await runSettingsActionWithDeadline(
+        () => action(audioPort, selectedOutputId),
+        actionTimeoutMs,
+      );
       if (destroyed || currentOperation !== operation) return;
       // A stale/destroyed control must not accept even a transient readback.
       snapshot = validateAudioOutputsSnapshot(result);
@@ -196,12 +211,31 @@ export function mountAudioOutputControls(root, {
       snapshot = null;
       statusMessageId = "settings.audio.host.applyFailed";
       pending = false;
+      volumeWritePending = false;
+      if (queuedVolume === null) desiredVolume = null;
       render();
       await refresh({ preserveActionFailure: true });
+      drainQueuedVolume();
       return;
     }
     pending = false;
+    volumeWritePending = false;
+    if (queuedVolume === null) desiredVolume = null;
     render();
+    drainQueuedVolume();
+  };
+
+  const drainQueuedVolume = () => {
+    if (destroyed || queuedVolume === null || !selectedOutputId) return;
+    const value = queuedVolume;
+    queuedVolume = null;
+    if (selectedOutput()?.volumePercent === value) {
+      desiredVolume = null;
+      render();
+      return;
+    }
+    desiredVolume = value;
+    void apply((activePort, outputId) => activePort.setVolume(outputId, value), { volume: true });
   };
 
   const handleOutputChange = () => {
@@ -217,9 +251,14 @@ export function mountAudioOutputControls(root, {
   };
   const handleVolumeChange = () => {
     const value = Number(volumeInput.value);
-    if (Number.isInteger(value) && value >= 0 && value <= 100) {
-      void apply((activePort, outputId) => activePort.setVolume(outputId, value));
+    if (!Number.isInteger(value) || value < 0 || value > 100) return;
+    desiredVolume = value;
+    if (pending && volumeWritePending) {
+      // Latest target wins; it is written once the in-flight write settles.
+      queuedVolume = value;
+      return;
     }
+    void apply((activePort, outputId) => activePort.setVolume(outputId, value), { volume: true });
   };
   const handleMute = () => {
     const current = selectedOutput();
@@ -241,6 +280,8 @@ export function mountAudioOutputControls(root, {
     refresh,
     destroy() {
       destroyed = true;
+      queuedVolume = null;
+      desiredVolume = null;
       operation += 1;
       outputSelect.removeEventListener("change", handleOutputChange);
       refreshButton.removeEventListener("click", handleRefresh);

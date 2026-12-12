@@ -16,9 +16,8 @@ import {
   validateWorkspaceRecord,
 } from "../../contracts/workspace-store.mjs";
 import {
-  ACCESSIBILITY_CONTRAST_PREFERENCE_ID,
-  ACCESSIBILITY_MOTION_PREFERENCE_ID,
   ACCESSIBILITY_TEXT_SCALE_PREFERENCE_ID,
+  applyAccessibilityPreferences,
 } from "../../services/preferences/accessibility.mjs";
 import { resolveColorAppearance } from "../../services/preferences/color-palette.mjs";
 import { APPEARANCE_PREFERENCE_ID } from "../../services/preferences/appearance.mjs";
@@ -47,6 +46,18 @@ import {
 
 const MOVABLE_WORKSPACE_MIN_WIDTH = 761;
 const KEYBOARD_MOVE_STEP = 24;
+// One live Surface instance per root, and a per-document registry so a
+// destroyed instance never restores document state another instance owns.
+const liveSurfaceByRoot = new WeakMap();
+const liveSurfacesByDocument = new WeakMap();
+
+function canonicalRecordJson(record) {
+  if (!record || typeof record !== "object") return JSON.stringify(record ?? null);
+  return JSON.stringify(Object.fromEntries(
+    Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  ));
+}
+
 const WORKSPACE_PERSIST_ACTIONS = new Set([
   "area.create",
   "area.switch",
@@ -381,14 +392,23 @@ function syncWindowNode(windowNode, app, windowState, state, index, area, locali
     Number.isFinite(windowState.positionX) &&
     Number.isFinite(windowState.positionY)
   ) {
-    if (windowNode.style.left !== `${windowState.positionX}px`) windowNode.style.left = `${windowState.positionX}px`;
-    if (windowNode.style.top !== `${windowState.positionY}px`) windowNode.style.top = `${windowState.positionY}px`;
-    if (windowNode.style.transform !== "none") windowNode.style.transform = "none";
+    // Stored coordinates are custom properties, never raw left/top: the
+    // stylesheet clamps them inside the layer, so a position saved on a
+    // larger display cannot render offscreen after the viewport shrinks.
+    // The stored geometry itself is untouched and returns on a larger layer.
+    if (windowNode.style.getPropertyValue("--ordax-window-x") !== `${windowState.positionX}px`) {
+      windowNode.style.setProperty("--ordax-window-x", `${windowState.positionX}px`);
+    }
+    if (windowNode.style.getPropertyValue("--ordax-window-y") !== `${windowState.positionY}px`) {
+      windowNode.style.setProperty("--ordax-window-y", `${windowState.positionY}px`);
+    }
+    windowNode.style.removeProperty("left");
+    windowNode.style.removeProperty("top");
+    windowNode.style.removeProperty("transform");
     windowNode.dataset.positioned = "true";
   } else {
-    if (windowNode.style.left) windowNode.style.removeProperty("left");
-    if (windowNode.style.top) windowNode.style.removeProperty("top");
-    if (windowNode.style.transform) windowNode.style.removeProperty("transform");
+    windowNode.style.removeProperty("--ordax-window-x");
+    windowNode.style.removeProperty("--ordax-window-y");
     delete windowNode.dataset.positioned;
   }
 
@@ -485,12 +505,32 @@ export function mountSurface(
   const store = preferenceStore === null ? null : assertPreferenceStore(preferenceStore);
   const workspacePort = workspaceStore === null ? null : assertWorkspaceStore(workspaceStore);
   const activationPort = appActivation === null ? null : assertAppActivationPort(appActivation);
+  // A second mount on the same root replaces the first: the old instance is
+  // destroyed (saving its record first) and becomes inert, instead of both
+  // instances listening on one root and the stale destroy wiping the new UI.
+  liveSurfaceByRoot.get(root)?.destroy();
+  const instanceToken = { destroy: null, syncDocument: null };
+  liveSurfaceByRoot.set(root, instanceToken);
+  const ownerDocument = root.ownerDocument;
+  let documentInstances = liveSurfacesByDocument.get(ownerDocument);
+  if (!documentInstances) {
+    documentInstances = new Set();
+    liveSurfacesByDocument.set(ownerDocument, documentInstances);
+  }
+  documentInstances.add(instanceToken);
   const documentElement = root.ownerDocument.documentElement;
   const originalDocumentLanguage = documentElement.getAttribute("lang");
   const originalDocumentDirection = documentElement.getAttribute("dir");
   const preferenceSeed = store ? validatePreferenceRecord(store.load()) : {};
   const workspaceSeed = workspacePort ? validateWorkspaceRecord(workspacePort.load()) : null;
   let dragSession = null;
+  let destroyed = false;
+  // Records this instance last loaded or saved. A different record in the
+  // store means another live instance (second root, second tab) wrote it;
+  // adopt that record before writing instead of overwriting it stale.
+  let knownWorkspaceJson = workspacePort
+    ? JSON.stringify(validateWorkspaceRecord(workspaceSeed)) : null;
+  let knownPreferenceJson = store ? canonicalRecordJson(preferenceSeed) : null;
   const renderListeners = new Set();
   const preferenceListeners = new Set();
   const preferencePersistence = createPreferencePersistence(store);
@@ -601,8 +641,11 @@ export function mountSurface(
   const isMovableWorkspace = () =>
     windowLayer.getBoundingClientRect().width >= MOVABLE_WORKSPACE_MIN_WIDTH;
 
-  const clampPosition = (x, y, width, height) => {
-    const layerRect = windowLayer.getBoundingClientRect();
+  // A drag passes the layer size captured at pointerdown: reading it on
+  // every pointermove forced a synchronous layout after the previous
+  // move's left/top write. Discrete moves read the live layer.
+  const clampPosition = (x, y, width, height, layerSize = null) => {
+    const layerRect = layerSize ?? windowLayer.getBoundingClientRect();
     return {
       x: Math.round(Math.min(Math.max(0, x), Math.max(0, layerRect.width - width))),
       y: Math.round(Math.min(Math.max(0, y), Math.max(0, layerRect.height - height))),
@@ -1239,8 +1282,7 @@ export function mountSurface(
     syncHidden(root.querySelector("[data-desktop-presentation]"), state.presentation !== "desktop");
     const presentationToggle = root.querySelector("[data-presentation-toggle]");
     syncDesktopPresentationToggle(presentationToggle, state.presentation, localization);
-    syncDataset(root, "ordaxContrast", state.preferences[ACCESSIBILITY_CONTRAST_PREFERENCE_ID]);
-    syncDataset(root, "ordaxMotion", state.preferences[ACCESSIBILITY_MOTION_PREFERENCE_ID]);
+    applyAccessibilityPreferences(root, state.preferences);
     syncDataset(documentElement, "ordaxTextScale", state.preferences[ACCESSIBILITY_TEXT_SCALE_PREFERENCE_ID]);
     syncDataset(documentElement, "ordaxDisplayScale", state.preferences[DISPLAY_SCALE_PREFERENCE_ID]);
     syncDataset(root, "ordaxDisplayScale", state.preferences[DISPLAY_SCALE_PREFERENCE_ID]);
@@ -1306,7 +1348,36 @@ export function mountSurface(
     notifyRenderListeners();
   };
 
+  const syncExternalRecords = (action) => {
+    if (workspacePort && WORKSPACE_PERSIST_ACTIONS.has(action?.type)) {
+      try {
+        const record = validateWorkspaceRecord(workspacePort.load());
+        const json = JSON.stringify(record);
+        if (json !== knownWorkspaceJson
+          && json !== JSON.stringify(createWorkspaceSnapshot(state))) {
+          knownWorkspaceJson = json;
+          dispatch({ type: "workspace.restore", record });
+        }
+      } catch { /* invalid external record: this instance's save repairs it */ }
+    }
+    if (store && (action?.type === "preference.set" || action?.type === "workspace.presentation")) {
+      try {
+        const record = validatePreferenceRecord(store.load());
+        const json = canonicalRecordJson(record);
+        if (json !== knownPreferenceJson
+          && json !== canonicalRecordJson(state.preferences)) {
+          knownPreferenceJson = json;
+          dispatch({ type: "preferences.restore", record });
+        }
+      } catch { /* invalid external record: this instance's save repairs it */ }
+    }
+  };
+
   const dispatch = (action) => {
+    if (destroyed) return;
+    if (action?.type !== "workspace.restore" && action?.type !== "preferences.restore") {
+      syncExternalRecords(action);
+    }
     const previousState = state;
     const previousPreferences = state.preferences;
     const previousLocale = action?.type === "preference.set" ? localization.getLocale() : null;
@@ -1317,11 +1388,17 @@ export function mountSurface(
     const preferencesChanged = state.preferences !== previousPreferences;
     if (preferencesChanged) {
       preferenceDispatching = true;
-      try { preferencePersistence.save(state.preferences); }
-      finally { preferenceDispatching = false; }
+      try {
+        const status = preferencePersistence.save(state.preferences);
+        if (store && status === "saved") {
+          knownPreferenceJson = canonicalRecordJson(state.preferences);
+        }
+      } finally { preferenceDispatching = false; }
     }
     if (workspacePort && WORKSPACE_PERSIST_ACTIONS.has(action?.type)) {
-      workspacePort.save(createWorkspaceSnapshot(state));
+      const snapshot = createWorkspaceSnapshot(state);
+      workspacePort.save(snapshot);
+      knownWorkspaceJson = JSON.stringify(snapshot);
     }
     if (action?.type === "launcher.toggle" || action?.type === "launcher.close") {
       renderLauncherVisibilityOnly();
@@ -1612,6 +1689,8 @@ export function mountSurface(
   };
 
   const onPointerDown = (event) => {
+    // A second pointer must not steal or restart an in-flight drag.
+    if (dragSession) return;
     if (event.button !== 0 || !isMovableWorkspace()) return;
     const titlebar = event.target.closest("[data-window-titlebar]");
     const windowNode = titlebar?.closest("[data-window-id]");
@@ -1627,11 +1706,13 @@ export function mountSurface(
     if (!focusedNode || !focusedTitlebar) return;
 
     focusedTitlebar.setPointerCapture?.(event.pointerId);
+    const layerRect = windowLayer.getBoundingClientRect();
     dragSession = {
       pointerId: event.pointerId,
       windowId: windowState.id,
       node: focusedNode,
       titlebar: focusedTitlebar,
+      layerSize: { width: layerRect.width, height: layerRect.height },
       startClientX: event.clientX,
       startClientY: event.clientY,
       startX: geometry.x,
@@ -1656,14 +1737,15 @@ export function mountSurface(
       dragSession.startY + deltaY,
       dragSession.width,
       dragSession.height,
+      dragSession.layerSize,
     );
     dragSession.moved = true;
     dragSession.x = position.x;
     dragSession.y = position.y;
     dragSession.node.dataset.dragging = "true";
-    dragSession.node.style.left = `${position.x}px`;
-    dragSession.node.style.top = `${position.y}px`;
-    dragSession.node.style.transform = "none";
+    dragSession.node.dataset.positioned = "true";
+    dragSession.node.style.setProperty("--ordax-window-x", `${position.x}px`);
+    dragSession.node.style.setProperty("--ordax-window-y", `${position.y}px`);
     event.preventDefault();
   };
 
@@ -1724,6 +1806,16 @@ export function mountSurface(
   };
 
   const onKeyDown = (event) => {
+    // Escape cancels an in-flight window drag and restores the origin,
+    // the keyboard equivalent of pointercancel.
+    if (dragSession && event.key === "Escape") {
+      const current = dragSession;
+      dragSession = null;
+      current.titlebar.releasePointerCapture?.(current.pointerId);
+      if (current.moved) render();
+      event.preventDefault();
+      return;
+    }
     if (moveDockFocus(event, nativeDock, "button", revealDockButton)) return;
     if (moveDesktopShortcutFocus(event, root, "[data-desktop-app]")) return;
 
@@ -1833,8 +1925,9 @@ export function mountSurface(
   });
   const unsubscribeHost = host.subscribe((snapshot) => dispatch({ type: "host.snapshot", snapshot }));
   render();
+  instanceToken.syncDocument = () => { if (!destroyed) render(); };
 
-  return Object.freeze({
+  const instance = Object.freeze({
     schema: SURFACE_RENDER_LIFECYCLE_SCHEMA,
     preferences,
     localization,
@@ -1846,6 +1939,18 @@ export function mountSurface(
       catalog = next;
       dispatch({ type: "app.catalog.sync" });
       return catalog.list();
+    },
+    /** Trusted composition only: the verified workspace owner changed, so
+     * adopt that owner's persisted record instead of keeping (and later
+     * saving) the previous owner's windows. Never saves before adopting. */
+    reloadWorkspace() {
+      if (!workspacePort) return false;
+      if (dragSession) {
+        dragSession.titlebar.releasePointerCapture?.(dragSession.pointerId);
+        dragSession = null;
+      }
+      dispatch({ type: "workspace.restore", record: workspacePort.load() });
+      return true;
     },
     /** Read-only OS presentation projection shared by Native Intelligence and MCP.
      * No DOM traversal, host credentials, or window instance IDs escape here. */
@@ -1870,7 +1975,21 @@ export function mountSurface(
       return subscribeWithInitialCall(renderListeners, listener);
     },
     destroy() {
-      if (workspacePort) workspacePort.save(createWorkspaceSnapshot(state));
+      if (destroyed) return;
+      destroyed = true;
+      if (liveSurfaceByRoot.get(root) === instanceToken) liveSurfaceByRoot.delete(root);
+      documentInstances.delete(instanceToken);
+      if (workspacePort) {
+        // Never let a stale instance overwrite a newer record another
+        // instance saved after this one last loaded or saved.
+        let externalIsNewer = false;
+        try {
+          const json = JSON.stringify(validateWorkspaceRecord(workspacePort.load()));
+          externalIsNewer = json !== knownWorkspaceJson
+            && json !== JSON.stringify(createWorkspaceSnapshot(state));
+        } catch { externalIsNewer = false; }
+        if (!externalIsNewer) workspacePort.save(createWorkspaceSnapshot(state));
+      }
       sidebarFit.destroy();
       sidebarHints.destroy();
       desktopClock.destroy();
@@ -1903,19 +2022,27 @@ export function mountSurface(
       delete root.dataset.ordaxContrast;
       delete root.dataset.ordaxMotion;
       delete root.dataset.ordaxDisplayScale;
-      delete documentElement.dataset.ordaxTextScale;
-      delete documentElement.dataset.ordaxDisplayScale;
-      if (originalDocumentLanguage === null) {
-        documentElement.removeAttribute("lang");
+      if (documentInstances.size === 0) {
+        delete documentElement.dataset.ordaxTextScale;
+        delete documentElement.dataset.ordaxDisplayScale;
+        if (originalDocumentLanguage === null) {
+          documentElement.removeAttribute("lang");
+        } else {
+          documentElement.setAttribute("lang", originalDocumentLanguage);
+        }
+        if (originalDocumentDirection === null) {
+          documentElement.removeAttribute("dir");
+        } else {
+          documentElement.setAttribute("dir", originalDocumentDirection);
+        }
       } else {
-        documentElement.setAttribute("lang", originalDocumentLanguage);
-      }
-      if (originalDocumentDirection === null) {
-        documentElement.removeAttribute("dir");
-      } else {
-        documentElement.setAttribute("dir", originalDocumentDirection);
+        // Another live instance owns the document now: let it re-sync its
+        // own locale/scale instead of restoring this instance's originals.
+        for (const other of documentInstances) other.syncDocument?.();
       }
       root.replaceChildren();
     },
   });
+  instanceToken.destroy = () => instance.destroy();
+  return instance;
 }

@@ -144,6 +144,12 @@ export function mountSpaceSwitcherControls(
       ? focusedElement.selectionStart : null;
     const hadManageFocus = hadMenuFocus
       && focusedElement?.hasAttribute?.("data-space-switcher-manage");
+    // The list node is rebuilt on every render; an already-open menu keeps
+    // its scroll position across catalog/session refreshes. A fresh open
+    // (menu still hidden) starts at the top.
+    const previousListScroll = open && !menu.hidden
+      ? menu.querySelector(".ordax-space-switcher-list")?.scrollTop ?? 0
+      : 0;
     const identity = identityPort.getSnapshot();
     const catalog = spacesPort.getSnapshot();
     const selected = selectionPort?.getSnapshot() ?? null;
@@ -273,6 +279,7 @@ export function mountSpaceSwitcherControls(
     manage.dataset.spaceSwitcherManage = "";
     menu.append(manage);
     filterSearchResults();
+    if (previousListScroll > 0) list.scrollTop = previousListScroll;
     if (hadSearchFocus && searchInput) {
       searchInput.focus({ preventScroll: true });
       if (searchCaret !== null) searchInput.setSelectionRange(searchCaret, searchCaret);

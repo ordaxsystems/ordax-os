@@ -1,15 +1,34 @@
 export const IDENTITY_CREDENTIALS_SCHEMA = "ordax.identity-credentials/1";
 export const REGISTRATION_POLICY_SCHEMA = "prototype-ordax.registration-legal-policy/1";
 
-function validEmail(value) {
-  return (
-    typeof value === "string"
-    && value.length >= 3
-    && value.length <= 320
-    && value.includes("@")
-    && !value.includes("\n")
-    && !value.includes("\r")
-  );
+// Single owner of email identity shape. Surrounding whitespace is trimmed,
+// the domain (case-insensitive) is lowercased and the whole address is NFC;
+// the local part keeps its case because only the gateway may fold it.
+// Anything the HTML email field would refuse (inner whitespace, a second
+// "@", empty local/domain labels, dot/hyphen label edges) is refused here
+// too, so every surface and the remembered-email store agree.
+const EMAIL_LOCAL = /^[\p{L}\p{N}!#$%&'*+\-/=?^_`{|}~.]+$/u;
+const EMAIL_LABEL = /^[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?$/u;
+
+export function normalizeIdentityEmail(value) {
+  if (typeof value !== "string") return null;
+  const email = value.trim().normalize("NFC");
+  if (email.length < 3 || email.length > 320) return null;
+  const at = email.indexOf("@");
+  if (at < 1 || at !== email.lastIndexOf("@")) return null;
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1).toLowerCase();
+  if (local.length > 64 || !EMAIL_LOCAL.test(local)
+      || local.startsWith(".") || local.endsWith(".") || local.includes("..")) {
+    return null;
+  }
+  if (domain.length < 1 || domain.length > 253) return null;
+  const labels = domain.split(".");
+  if (labels.some((label) => label.length < 1 || label.length > 63
+      || !EMAIL_LABEL.test(label))) {
+    return null;
+  }
+  return `${local}@${domain}`;
 }
 
 function validHttpsDocumentUrl(value) {
@@ -87,9 +106,9 @@ export function validateIdentityCredentialInput(value) {
   if (!value || typeof value !== "object") {
     throw new TypeError("Identity credentials are required");
   }
-  const email = typeof value.email === "string" ? value.email.trim() : "";
+  const email = normalizeIdentityEmail(value.email);
   const password = value.password;
-  if (!validEmail(email)) {
+  if (email === null) {
     throw new TypeError("Identity email is invalid");
   }
   if (typeof password !== "string" || password.length < 1 || password.length > 1024 || password.includes("\0")) {

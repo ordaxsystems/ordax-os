@@ -52,7 +52,6 @@ export function projectWindowsNetworkStatus(records) {
       !Number.isInteger(record.Status) || record.Status<0 || record.Status>7)
       throw new TypeError("Windows network interface telemetry is invalid");
     if(record.Type===LOOPBACK_TYPE)continue;
-    if(entries.length>=MAX_INTERFACES)break;
     const kind=record.Type===WIFI_TYPE?"wifi":
       ETHERNET_TYPES.has(record.Type)?"ethernet":"other";
     const state=record.Status===LINK_UP?"connected":
@@ -62,7 +61,22 @@ export function projectWindowsNetworkStatus(records) {
       kind,state,signalDbm:null,
     });
   }
-  return validateNetworkStatusSnapshot({interfaces:entries});
+  // The 64-interface contract bound selects by state/kind, never by
+  // enumeration order: a connected cable must not hide behind virtual
+  // adapters that merely enumerate earlier.
+  const rank=(entry)=>[
+    entry.state==="connected"?0:entry.state==="unknown"?1:2,
+    entry.kind==="other"?1:0,
+  ];
+  const selected=entries.length>MAX_INTERFACES
+    ? new Set([...entries].sort((a,b)=>{
+        const [as,ak]=rank(a),[bs,bk]=rank(b);
+        return as-bs||ak-bk;
+      }).slice(0,MAX_INTERFACES))
+    : null;
+  return validateNetworkStatusSnapshot({
+    interfaces:selected?entries.filter((entry)=>selected.has(entry)):entries,
+  });
 }
 
 export async function readDesktopNetworkStatus({

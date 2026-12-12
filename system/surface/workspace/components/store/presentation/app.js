@@ -4,6 +4,8 @@ import { icon as meridianIcon } from './icons.mjs';
 import { initialStore, storeReducer, statusOf, activeOps } from '../../../lib/store/state.mjs';
 import { searchCatalog, evaluateModel, platformLabel } from '../../../lib/store/catalog.mjs';
 import { listFirstRunDefaultAppIds } from '../../../../../services/apps/first-run-selection.mjs';
+import { parseStoreRouteHash } from './route.mjs';
+import { createRouteHistory } from './history.mjs';
 const logo = new URL('../../../../ui/brand/ordax-symbol.png', import.meta.url).href;
 
 /** Session-only presentation shared by the standalone page and the system Store. */
@@ -14,10 +16,18 @@ const materialRoot = embedded ? root.querySelector('[data-meridian]') : document
 const listeners = new AbortController();
 const listen = (target, type, handler) => target.addEventListener(type, handler, { signal: listeners.signal });
 let localHash = '#discover';
+const routeHistory = createRouteHistory();
 const getHash = () => embedded ? localHash : viewWindow.location.hash;
 const scrollPosition = () => embedded ? root.querySelector('.presentation-scroll').scrollTop : viewWindow.scrollY;
 const scrollTo = top => embedded ? root.querySelector('.presentation-scroll').scrollTo({top,behavior:'instant'}) : viewWindow.scrollTo({top,behavior:'instant'});
-const setHash = hash => { if (embedded) { localHash = hash; readHash(); } else if (viewWindow.location.hash === hash) readHash(); else viewWindow.location.hash = hash; };
+// Leaving an entry saves its presentation state; arriving by back/forward
+// restores it. A pushed navigation starts fresh, exactly like a new page.
+const setHash = (hash, focusItem = null) => {
+ if (hash === getHash()) { readHash(); return; }
+ routeHistory.save(snapshotUi(focusItem));
+ routeHistory.push(hash);
+ if (embedded) { localHash = hash; readHash(); } else viewWindow.location.hash = hash;
+};
 // Isolated presentation; never calls a platform, catalog or installation endpoint.
 const $=id=>root.querySelector(`[id="${id}"]`);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -26,14 +36,18 @@ const icon=(n,s=20)=>extra[n]?`<svg width="${s}" height="${s}" viewBox="0 0 24 2
 const find=id=>items.find(i=>i.id===id);
 const essential=new Set(listFirstRunDefaultAppIds());
 let state=structuredClone(initialStore);
-const ui={route:'discover',query:'',type:'all',sort:'catalog',category:'all',platform:'all',tab:'models',libraryTab:'resources',detailTab:'overview',returnTo:'discover',collection:null,modelTask:'all',updatesTab:'available',returnContext:null,pendingReturn:null,scene:'ready',removed:new Set(),steps:new Map()};
+const ui={route:'discover',query:'',type:'all',sort:'catalog',category:'all',platform:'all',tab:'models',libraryTab:'resources',detailTab:'overview',returnTo:'discover',collection:null,modelTask:'all',updatesTab:'available',returnContext:null,scene:'ready',removed:new Set(),steps:new Map()};
 let dialogAction=null,dialogCancel=null,toastTimer=null;
+function snapshotUi(focusItem=null){
+ const focus=root.activeElement ?? documentObject.activeElement;
+ return {route:ui.route,itemId:ui.itemId??null,query:ui.query,type:ui.type,category:ui.category,platform:ui.platform,sort:ui.sort,tab:ui.tab,modelTask:ui.modelTask,libraryTab:ui.libraryTab,updatesTab:ui.updatesTab,collection:ui.collection,returnTo:ui.returnTo,detailTab:ui.detailTab,returnContext:ui.route==='detail'?ui.returnContext:null,scroll:scrollPosition(),focusItem,focus:focus&&focus!==documentObject.body?{action:focus.dataset?.action??null,id:focus.dataset?.id??null,domId:focus.id||null,href:focus.getAttribute?.('href')??null}:null};
+}
 const status=i=>statusOf(state,i);
 const labels={available:'Disponível',installed:'Instalado','update-available':'Atualização disponível',informational:'Informativo',disconnected:'Não conectado','authorization-required':'Autorização pendente',connected:'Conectado',disabled:'Não habilitado',enabled:'Habilitado',unavailable:'Indisponível'};
 const tone=s=>['installed','connected','enabled'].includes(s)?'sage':s==='update-available'?'clay':s==='authorization-required'?'amber':'';
 const glyph=(i,big=false)=>`<span class="glyph ${esc(i.preview.tone)} ${big?'large':''}">${icon(i.preview.icon,big?36:25)}</span>`;
-const tag=(text,t='')=>`<span class="tag ${t}">${esc(text)}</span>`;
-const btn=(label,act,id='',style='',g='',disabled=false)=>`<button type="button" class="button ${style}" data-action="${act}" data-id="${esc(id)}" ${disabled?'disabled':''}>${g?icon(g,15):''}${esc(label)}</button>`;
+const tag=(text,t='')=>`<span class="tag ${esc(t)}">${esc(text)}</span>`;
+const btn=(label,act,id='',style='',g='',disabled=false)=>`<button type="button" class="button ${esc(style)}" data-action="${esc(act)}" data-id="${esc(id)}" ${disabled?'disabled':''}>${g?icon(g,15):''}${esc(label)}</button>`;
 const head=(eyebrow,title,description,action='')=>`<header class="page-heading"><div><p class="eyebrow">${esc(eyebrow)}</p><h1>${esc(title)}</h1><p class="lead">${esc(description)}</p></div>${action}</header>`;
 const subhead=(title,note='',act='')=>`<div class="section-heading"><div><h2>${esc(title)}</h2>${note?`<p>${esc(note)}</p>`:''}</div>${act}</div>`;
 const list=v=>v?.length?`<ul class="bullet-list">${v.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:'<p class="body-copy">Não informado neste exemplo.</p>';
@@ -170,9 +184,11 @@ function updatesPage(){
  return `${head(...copy.updates,ui.updatesTab==='available'&&values.length?btn('Atualizar tudo','update-all','','','refresh',unavailable()||values.every(busy)):'')}<div class="filters">${views}</div>${info(ui.updatesTab==='available'?'Revise versões, mudanças e permissões antes de atualizar. Aceitar uma solicitação não significa concluir.':ui.updatesTab==='queue'?'A fila é sequencial. Solicitações podem ser canceladas antes da execução. Cada tipo de recurso tem suas próprias etapas.':'Resultados demonstrativos. Falhas de verificação preservam a versão anterior; não representam rollback físico.')}${content}`;
 }
 
-function renderDock(){const ops=activeOps(state);$('queue-dock').innerHTML=ops.length?`<div class="queue-bar">${icon('clock',20)}<div><strong>${ops.length} operações na demonstração</strong><small>${ui.scene==='offline'?'Fila pausada no modo offline':find(ops.at(-1).itemId)?.name??'Solicitação em andamento'}</small></div><button class="text-link" data-action="updates-tab" data-id="queue">Ver fila ${icon('arrow',14)}</button></div>`:'';}
+function renderDock(){const ops=activeOps(state);$('queue-dock').innerHTML=ops.length?`<div class="queue-bar">${icon('clock',20)}<div><strong>${ops.length} operações na demonstração</strong><small>${ui.scene==='offline'?'Fila pausada no modo offline':esc(find(ops.at(-1).itemId)?.name??'Solicitação em andamento')}</small></div><button class="text-link" data-action="updates-tab" data-id="queue">Ver fila ${icon('arrow',14)}</button></div>`:'';}
 function render(){
  const focus=(root.activeElement ?? documentObject.activeElement);const focusAction=focus?.dataset?.action;const focusId=focus?.dataset?.id;const focusDomId=focus?.id;const focusHref=focus?.getAttribute?.('href');
+ const disclosureKey=(d,seen)=>{const label=d.querySelector('summary')?.textContent.trim()??'';const n=seen.get(label)??0;seen.set(label,n+1);return label+'#'+n;};
+ const openSeen=new Map();const openDetails=new Set([...$('view').querySelectorAll('details')].map(d=>[disclosureKey(d,openSeen),d.open]).filter(([,open])=>open).map(([key])=>key));
  renderNav();renderDock();const i=ui.route==='detail'?find(ui.itemId):null;
  const known=['library','installed','updates'].includes(ui.route)||(i&&['installed','update-available','connected','enabled'].includes(status(i)));const missing=ui.scene==='error'||ui.scene==='loading';
  $('breadcrumb').textContent=ui.query||ui.type!=='all'?'Busca':i?.name??sections.find(s=>s.id===ui.route)?.label??'Coleção';if(!embedded)documentObject.title=`${$('breadcrumb').textContent} · Loja OrdaX`;
@@ -181,6 +197,7 @@ function render(){
  const body=ui.query||ui.type!=='all'?searchPage():ui.route==='detail'&&i?details(i):ui.route==='discover'?discover():ui.route==='library'?library():ui.route==='installed'?installedPage():ui.route==='updates'?updatesPage():ui.route==='collection'?collectionPage():catalogPage(ui.route);
  const offline=missing&&known?`<div class="offline-banner">${icon('wifi',19)}<div><strong>Catálogo ${ui.scene==='loading'?'em consulta':'indisponível'}.</strong>Esta visão conserva apenas os recursos conhecidos na sessão demonstrativa. Novas ações ficam pausadas.</div>${btn('Tentar novamente','recover','','quiet')}</div>`:ui.scene==='offline'?`<div class="offline-banner">${icon('wifi',19)}<div><strong>Você está explorando no modo offline.</strong>Este cenário conserva o estado conhecido da sessão. Novas instalações e conexões ficam pausadas.</div>${btn('Reconectar','recover','','quiet')}</div>`:'';
  $('view').innerHTML=offline+body;
+ const restoreSeen=new Map();$('view').querySelectorAll('details').forEach(d=>{if(openDetails.has(disclosureKey(d,restoreSeen)))d.open=true;});
  if(focus&&!focus.isConnected){
   const match=focusDomId?$(focusDomId):focusAction?$('view').querySelector(`[data-action="${CSS.escape(focusAction)}"][data-id="${CSS.escape(focusId??'')}"]`):focusHref?$('navigation').querySelector(`a[href="${CSS.escape(focusHref)}"]`):null;
   if(match&&!match.disabled)match.focus({preventScroll:true});
@@ -192,8 +209,8 @@ function navigate(route,id=null){
  if(route==='detail'){
   if(ui.route!=='detail'||ui.query||ui.type!=='all')ui.returnContext={route:ui.route,hash:getHash(),query:ui.query,type:ui.type,category:ui.category,platform:ui.platform,sort:ui.sort,tab:ui.tab,modelTask:ui.modelTask,libraryTab:ui.libraryTab,updatesTab:ui.updatesTab,collection:ui.collection,scroll:scrollPosition(),focusItem:id};
   ui.returnTo=ui.route==='detail'?ui.returnTo:ui.route;ui.detailTab='overview';state=storeReducer(state,{type:'visit',itemId:id});
-  ui.query='';ui.type='all';$('search').value='';const target=`#item=${encodeURIComponent(id)}`;setHash(target);
- }else{ui.query='';ui.type='all';ui.category='all';ui.platform='all';$('search').value='';const target=`#${route}`;setHash(target);}
+  const target=`#item=${encodeURIComponent(id)}`;setHash(target,id);ui.query='';ui.type='all';$('search').value='';
+ }else{const target=`#${route}`;setHash(target);ui.query='';ui.type='all';ui.category='all';ui.platform='all';$('search').value='';}
 }
 
 function showDialog(title,text,confirmLabel,onConfirm,content='',danger=false){
@@ -216,11 +233,16 @@ function handleAction(act,id){
  const i=find(id);
  if(act==='open'){navigate('detail',id);return;}
  if(act==='back'){
-  if(ui.returnContext){ui.pendingReturn=ui.returnContext;ui.returnContext=null;const target=ui.pendingReturn.hash||'#discover';setHash(target);}
-  else navigate(ui.returnTo==='detail'?'discover':ui.returnTo);
+  const target=ui.returnContext?.hash||`#${ui.returnTo==='detail'?'discover':ui.returnTo}`;
+  const distance=routeHistory.backDistance(target);
+  if(distance){
+   routeHistory.save(snapshotUi());
+   if(embedded){const entry=routeHistory.back(distance);localHash=entry.hash;readHash(entry.snapshot);}
+   else viewWindow.history.go(-distance);
+  }else navigate(ui.returnTo==='detail'?'discover':ui.returnTo);
   return;
  }
- if(act==='clear'){ui.query='';ui.type='all';ui.category='all';ui.platform='all';$('search').value='';render();return;}
+ if(act==='clear'){ui.query='';ui.type='all';ui.category='all';ui.platform='all';ui.modelTask='all';$('search').value='';render();return;}
  if(act==='recover'){$('scene').value='ready';ui.scene='ready';render();return;}
  if(act==='platform'){ui.platform=id;render();return;}
  if(act==='package-type'){ui.category=id;render();return;}
@@ -242,19 +264,36 @@ function handleAction(act,id){
  if(act==='close-dialog'){const cb=dialogCancel;$('confirmation').close();dialogAction=null;dialogCancel=null;cb?.();return;}
  if(act==='confirm-dialog'){const cb=dialogAction;dialogAction=null;dialogCancel=null;$('confirmation').close();cb?.();return;}
 }
-function readHash(){
- let hash;try{hash=decodeURIComponent(getHash().slice(1));}catch{hash='discover';}
- if(hash.startsWith('item=')&&find(hash.slice(5))){ui.route='detail';ui.itemId=hash.slice(5);ui.detailTab='overview';}
- else if(hash.startsWith('collection=')&&['daily','create'].includes(hash.slice(11))){ui.route='collection';ui.collection=hash.slice(11);ui.returnTo='discover';}
- else ui.route=sections.some(s=>s.id===hash)?hash:'discover';
- ui.query='';ui.type='all';ui.category='all';ui.platform='all';ui.modelTask='all';
- const saved=ui.pendingReturn;ui.pendingReturn=null;
- if(saved){for(const key of ['route','query','type','category','platform','sort','tab','modelTask','libraryTab','updatesTab','collection'])ui[key]=saved[key];}
+function readHash(restored){
+ const rawHash=getHash();
+ let saved=restored??null;
+ if(!routeHistory.current())routeHistory.seed(rawHash);
+ else if(restored===undefined&&!routeHistory.consume(rawHash)&&rawHash!==routeHistory.current().hash){
+  routeHistory.save(snapshotUi());
+  const stateId=embedded?null:viewWindow.history.state?.ordaxStoreHistory??null;
+  saved=routeHistory.visit(rawHash,stateId).entry.snapshot;
+ }
+ const parsed=parseStoreRouteHash(rawHash,{hasItem:id=>Boolean(find(id)),sectionIds:sections.map(s=>s.id),collectionIds:['daily','create']});
+ // The URL must name the route on screen: a forged or stale deep link is
+ // replaced in place (no extra history entry, no hashchange loop) instead of
+ // leaving the address bar claiming a destination that never opened.
+ if(getHash()!==parsed.canonical){if(embedded)localHash=parsed.canonical;else viewWindow.history.replaceState({ordaxStoreHistory:routeHistory.current().id},'',parsed.canonical);}
+ if(!embedded){try{viewWindow.history.replaceState({ordaxStoreHistory:routeHistory.current().id},'');}catch{/* tagging is best-effort; hash matching still applies */}}
+ if(parsed.route==='detail'){ui.route='detail';ui.itemId=parsed.itemId;ui.detailTab='overview';}
+ else if(parsed.route==='collection'){ui.route='collection';ui.collection=parsed.collection;ui.returnTo='discover';}
+ else ui.route=parsed.route;
+ ui.query='';ui.type='all';ui.category='all';ui.platform='all';ui.modelTask='all';ui.returnContext=null;
+ if(saved){for(const key of ['query','type','category','platform','sort','tab','modelTask','libraryTab','updatesTab','collection','returnTo','detailTab','returnContext'])ui[key]=saved[key];}
  $('search').value=ui.query;
  $('sidebar').classList.remove('is-open');$('menu-toggle').setAttribute('aria-expanded','false');
  render();scrollTo(saved?.scroll??0);
- const returnTarget=saved?.focusItem?$('view').querySelector(`[data-action="open"][data-id="${CSS.escape(saved.focusItem)}"]`):null;
- (returnTarget??$('content')).focus({preventScroll:true});
+ const focus=saved?.focus;
+ const returnTarget=(saved?.focusItem?$('view').querySelector(`[data-action="open"][data-id="${CSS.escape(saved.focusItem)}"]`):null)
+  ??(focus?.domId?$(focus.domId):null)
+  ??(focus?.action?$('view').querySelector(`[data-action="${CSS.escape(focus.action)}"][data-id="${CSS.escape(focus.id??'')}"]`):null)
+  ??(focus?.href?$('navigation').querySelector(`a[href="${CSS.escape(focus.href)}"]`):null);
+ (returnTarget&&!returnTarget.disabled?returnTarget:$('content')).focus({preventScroll:true});
+ routeHistory.save(snapshotUi(saved?.focusItem??null));
 }
 $('brand-symbol').className='brand-symbol';$('brand-symbol').style.setProperty('--logo',`url("${logo}")`);
 $('search-icon').innerHTML=icon('search',17);$('menu-toggle').innerHTML=icon('menu',20);$('material-toggle').innerHTML=icon('moon',20);
@@ -266,9 +305,9 @@ listen($('reset'),'click',()=>showDialog('Reiniciar esta prévia?','Favoritos, h
 listen(root.querySelector('.skip'),'click',e=>{e.preventDefault();$('content').focus();});
 listen(root,'click',e=>{const t=e.target.closest('[data-action]');if(t&&!t.disabled)handleAction(t.dataset.action,t.dataset.id);});
 listen(root,'change',e=>{if(e.target.id==='sort'){ui.sort=e.target.value;render();}if(e.target.id==='category'){ui.category=e.target.value;render();}if(e.target.id==='type'){ui.type=e.target.value;render();}if(e.target.id==='model-task'){ui.modelTask=e.target.value;render();}});
-listen(root,'keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes((root.activeElement ?? documentObject.activeElement)?.tagName)&&!$('confirmation').open){e.preventDefault();$('search').focus();}if(e.key==='Escape'){$('sidebar').classList.remove('is-open');$('menu-toggle').setAttribute('aria-expanded','false');}});
+listen(root,'keydown',e=>{if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!['INPUT','TEXTAREA','SELECT'].includes((root.activeElement ?? documentObject.activeElement)?.tagName)&&!$('confirmation').open){e.preventDefault();$('search').focus();}if(e.key==='Escape'){$('sidebar').classList.remove('is-open');$('menu-toggle').setAttribute('aria-expanded','false');}});
 listen($('confirmation'),'cancel',()=>{const cb=dialogCancel;dialogAction=null;dialogCancel=null;cb?.();});
-if(!embedded)listen(viewWindow,'hashchange',readHash);
+if(!embedded)listen(viewWindow,'hashchange',()=>readHash());
 // Serial demonstration queue. All transitions use the existing session-only reducer.
 function advancePreviewQueue(){
  if(ui.scene!=='ready')return;
@@ -287,8 +326,8 @@ function advancePreviewQueue(){
 let timer=null;
 function startQueue(){if(timer===null)timer=window.setInterval(advancePreviewQueue,1100);}
 listen(viewWindow,'pagehide',()=>{clearInterval(timer);timer=null;clearTimeout(toastTimer);});
-listen(viewWindow,'pageshow',startQueue);
-listen(root,'click',event=>{const link=event.target.closest('a[href^="#"]');if(embedded&&link&&!event.defaultPrevented){event.preventDefault();setHash(link.getAttribute('href'));}});
+listen(viewWindow,'pageshow',()=>{startQueue();if(!$('toast').hidden){clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4200);}});
+listen(root,'click',event=>{const link=event.target.closest('a[href^="#"]');if(link&&!event.defaultPrevented){event.preventDefault();setHash(link.getAttribute('href'));}});
 materialRoot.dataset.material=material;
 if(embedded){
  $('material-toggle').hidden=true;

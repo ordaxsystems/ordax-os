@@ -33,7 +33,15 @@ function recoverPersistedState(store, fallbackRevision) {
   if (!store) {
     return { serverRevision: fallbackRevision, mutations: [] };
   }
-  const payload = store.load();
+  let payload;
+  try {
+    payload = store.load();
+  } catch {
+    // Incompatible persisted container (e.g. future schema) fails closed
+    // in the registry; degrade to session state instead of breaking boot.
+    // Persist attempts keep failing closed, so bytes are never overwritten.
+    return { serverRevision: fallbackRevision, mutations: [], loadFailed: true };
+  }
   if (payload === null) {
     return { serverRevision: fallbackRevision, mutations: [] };
   }
@@ -76,7 +84,22 @@ export function createPreferenceSyncRuntime(
 ) {
   const preferences = assertPreferenceRuntimePort(preferenceRuntime);
   const nextIdempotencyKey = requireIdempotencyFactory(createIdempotencyKey);
-  const store = syncStateStore === null ? null : assertSyncStateStore(syncStateStore);
+  // assertSyncStateStore probes load(); an incompatible persisted
+  // container must degrade to session state, never break boot or be
+  // overwritten. A malformed port object still fails closed below via
+  // recoverPersistedState only when it is loadable; shape errors rethrow.
+  let store = null;
+  let storeLoadFailed = false;
+  if (syncStateStore !== null) {
+    try {
+      store = assertSyncStateStore(syncStateStore);
+    } catch (error) {
+      if (!syncStateStore || typeof syncStateStore.load !== "function"
+          || typeof syncStateStore.save !== "function") throw error;
+      store = syncStateStore;
+      storeLoadFailed = true;
+    }
+  }
   const recovered = recoverPersistedState(
     store,
     requireServerRevision(initialServerRevision),
@@ -84,7 +107,8 @@ export function createPreferenceSyncRuntime(
   let serverRevision = recovered.serverRevision;
   let queue = createSyncMutationQueue(recovered.mutations);
   let destroyed = false;
-  let queuePersistence = store?.scope ?? "session";
+  let queuePersistence = (recovered.loadFailed || storeLoadFailed)
+    ? "session" : (store?.scope ?? "session");
   let lastTheme = preferences.getSnapshot()[APPEARANCE_PREFERENCE_ID];
   let suppressThemeQueue = false;
   const listeners = new Set();

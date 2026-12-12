@@ -1,6 +1,7 @@
 import {
   PREFERENCE_STORE_SCHEMA,
   assertPreferenceStore,
+  recoverPreferenceRecord,
   validatePreferenceRecord,
 } from "../../contracts/preference-store.mjs";
 
@@ -20,7 +21,7 @@ export async function createNativePreferenceStore(windowRef = globalThis.window,
       ...(signal ? { signal } : {}),
     });
     if (response.ok) {
-      memory = validatePreferenceRecord(await response.json());
+      memory = recoverPreferenceRecord(await response.json());
     }
   } catch {
     // Persistent preference state is optional for boot. The Surface keeps a
@@ -47,7 +48,9 @@ export async function createNativePreferenceStore(windowRef = globalThis.window,
       return memory;
     },
     save(snapshot) {
-      const validated = validatePreferenceRecord(snapshot);
+      // Entries absent from the snapshot (e.g. written by a newer version)
+      // are preserved, never silently overwritten by a downgrade save.
+      const validated = validatePreferenceRecord({ ...memory, ...snapshot });
       memory = validated;
       // A queued write is not durable until the loopback host acknowledges POST.
       // Keep the last valid session snapshot even if the host rejects the write.

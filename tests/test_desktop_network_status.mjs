@@ -67,6 +67,18 @@ test("Windows network names are bounded and unique; absence is an empty snapshot
   assert.deepEqual(projectWindowsNetworkStatus([]).interfaces,[]);
 });
 
+test("interface bound never hides a connected cable behind virtual adapters",()=>{
+  const records=[];
+  for(let i=0;i<70;i++)records.push({Name:`vEthernet ${i}`,Type:6,Status:2});
+  records.push({Name:"Ethernet",Type:6,Status:1});
+  const snapshot=projectWindowsNetworkStatus(records);
+  assert.equal(snapshot.interfaces.length,64);
+  assert.deepEqual(
+    snapshot.interfaces.find((entry)=>entry.name==="Ethernet"),
+    {name:"Ethernet",kind:"ethernet",state:"connected",signalDbm:null},
+  );
+});
+
 test("Malformed native network telemetry fails closed, without fabricated connectivity",async()=>{
   for(const value of [null,{},[{Name:"Wi-Fi",Type:"71",Status:1}],
     [{Name:"Ethernet",Type:6,Status:99}],

@@ -71,8 +71,11 @@ export function mountNativeSidebarFit(nav, onResize) {
       completeGroupCounts.set(group, completeGroupCounts.get(group) + 1);
     }
   }
+  const groupOrder = new Map(groups.map((group, index) => [group, index]));
   const groupedByDestination = new Set(destinations).size === destinations.length
     && destinationGroups.every(group => group && completeGroupCounts.has(group))
+    && destinationGroups.every((group, index) => index === 0
+      || groupOrder.get(group) >= groupOrder.get(destinationGroups[index - 1]))
     && groups.every(group => typeof group.querySelectorAll === "function"
       && completeGroupCounts.get(group) > 0
       && group.querySelectorAll(".meridian-nav-destination").length === completeGroupCounts.get(group));
@@ -102,24 +105,48 @@ export function mountNativeSidebarFit(nav, onResize) {
     const lastDestination = destinations.at(-1);
     if (lastDestination && lastDestination.getBoundingClientRect().bottom > bottom) {
       setHidden(more, false);
-      // A group becomes hidden only when its last destination disappears.
-      // This prevents scanning every group after each removed row and still
-      // releases heading space before the next geometry measurement.
-      const remaining = groupedByDestination ? new Map(completeGroupCounts) : null;
-      for (let index = buttons.length - 1; index >= 0; index -= 1) {
-        setHidden(buttons[index], true);
-        setHidden(destinations[index], true);
-        if (remaining) {
+      if (groupedByDestination) {
+        // Read every box once, decide arithmetically, then write once.
+        // Hiding a suffix of destinations moves More up to just below the
+        // last remaining destination (or the first group's top when none
+        // remain); the gap above More and any space below the last
+        // destination inside its group are measured, not assumed.
+        // Alternating one hidden write with one geometry read per removed
+        // row forced a synchronous layout per row on every resize frame.
+        const moreRect = more.getBoundingClientRect();
+        const destinationRects = destinations.map(destination => destination.getBoundingClientRect());
+        const firstGroupTop = groups[0].getBoundingClientRect().top;
+        const lastGroupBottom = groups.at(-1).getBoundingClientRect().bottom;
+        const gapAboveMore = moreRect.top - lastGroupBottom;
+        const belowLastDestination = lastGroupBottom - destinationRects.at(-1).bottom;
+        let firstHidden = 0;
+        for (let index = buttons.length - 1; index >= 0; index -= 1) {
+          const moreTop = index === 0 ? firstGroupTop
+            : destinationRects[index - 1].bottom + belowLastDestination + gapAboveMore;
+          if (moreTop + moreRect.height <= bottom) { firstHidden = index; break; }
+        }
+        // A group becomes hidden only when its last destination disappears,
+        // which also releases its heading space.
+        const remaining = new Map(completeGroupCounts);
+        for (let index = buttons.length - 1; index >= firstHidden; index -= 1) {
+          setHidden(buttons[index], true);
+          setHidden(destinations[index], true);
           const group = destinationGroups[index];
           const count = remaining.get(group) - 1;
           remaining.set(group, count);
           if (count === 0) setHidden(group, true);
-        } else {
+        }
+      } else {
+        // Alternate hosts without the proven grouped structure keep the
+        // measuring loop; their geometry cannot be derived from suffixes.
+        for (let index = buttons.length - 1; index >= 0; index -= 1) {
+          setHidden(buttons[index], true);
+          setHidden(destinations[index], true);
           groups.forEach(group => {
             setHidden(group, !group.querySelector(".meridian-nav-destination:not([hidden])"));
           });
+          if (more.getBoundingClientRect().bottom <= bottom) break;
         }
-        if (more.getBoundingClientRect().bottom <= bottom) break;
       }
     }
     // A resize may move the focused destination into the overflow menu.

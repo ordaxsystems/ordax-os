@@ -1,8 +1,15 @@
 import { notifyCallbackListeners } from "../../../ui/callback-listeners.mjs";
 
 // Bounded Surface-only transcript: no persistence, authorization or inference provider.
-const MAX_VISIBLE_TURNS = 8;
-const MAX_CONTEXT_TURNS = 4;
+export const AURA_MAX_VISIBLE_TURNS = 8;
+export const AURA_MAX_CONTEXT_TURNS = 4;
+const MAX_VISIBLE_TURNS = AURA_MAX_VISIBLE_TURNS;
+const MAX_CONTEXT_TURNS = AURA_MAX_CONTEXT_TURNS;
+// Context excerpts must never split a code point or pretend a cut is whole.
+function contextExcerpt(text, max) {
+  const points = Array.from(text);
+  return points.length <= max ? text : points.slice(0, max - 1).join("") + "…";
+}
 function requireText(value, name) {
   if (typeof value !== "string" || !value.trim() || value.includes("\0"))
     throw new TypeError(name + " must be nonempty text");
@@ -31,7 +38,10 @@ export function createAuraConversationStore() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    record(prompt, response) {
+    record(prompt, response, forScope) {
+      // The store owns scope isolation: a late answer from a previous
+      // account/Space (or an unbound store) never lands in the current one.
+      if (scopeKey === null || forScope !== scopeKey) return null;
       const text = requireText(prompt, "Aura prompt");
       const answer = requireText(response?.text, "Aura response");
       const engineId = requireText(response?.engineId, "Aura engine identity");
@@ -47,12 +57,12 @@ export function createAuraConversationStore() {
         Object.freeze({
           scope: "user", id: "aura-turn-" + turn.id + "-user",
           provenance: "surface.aura.session.user",
-          text: "Mensagem anterior do usuário: " + turn.prompt.slice(0, 1600),
+          text: "Mensagem anterior do usuário: " + contextExcerpt(turn.prompt, 1600),
         }),
         Object.freeze({
           scope: "document", id: "aura-turn-" + turn.id + "-reply",
           provenance: "surface.aura.session.inference",
-          text: "Resposta anterior da Aura: " + turn.answer.slice(0, 2400),
+          text: "Resposta anterior da Aura: " + contextExcerpt(turn.answer, 2400),
         }),
       ]));
     },

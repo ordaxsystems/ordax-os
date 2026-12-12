@@ -232,6 +232,29 @@ export function reduceSurfaceState(state, action, appCatalog = defaultAppRuntime
         areas: [...state.areas, area],
       });
     }
+    case "workspace.restore": {
+      // The verified workspace owner changed (sign-in, sign-out, account
+      // switch), or another live instance persisted a newer workspace
+      // record: adopt that record wholesale before this instance writes,
+      // so the previous owner's (or a stale snapshot's) windows neither
+      // stay visible nor overwrite the newer record on persist/destroy.
+      const workspace = validateWorkspaceRecord(action.record);
+      return freezeState({
+        ...state,
+        launcherOpen: false,
+        activeAreaId: workspace.activeAreaId,
+        nextAreaOrdinal: workspace.nextAreaOrdinal,
+        areas: workspace.areas.map((area) => recoverArea(area, state.capabilityIds, appCatalog)),
+      });
+    }
+    case "preferences.restore": {
+      // Same rule for preferences: adopt the record another instance saved
+      // before applying this instance's change on top of it.
+      const preferences = recoverPreferenceSnapshot(action.record ?? {});
+      const unchanged = Object.keys(preferences).length === Object.keys(state.preferences).length
+        && Object.entries(preferences).every(([id, value]) => state.preferences[id] === value);
+      return unchanged ? state : freezeState({ ...state, preferences });
+    }
     case "app.catalog.sync": {
       // Catalog removal is authoritative for persisted windows: a missing or
       // failed external app cannot leave a launchable/restorable window behind.

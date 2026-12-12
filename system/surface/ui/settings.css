@@ -987,3 +987,7 @@
     justify-content: center;
   }
 }
+
+/* Attention feedback (failed save/action) is painted as attention,
+   matching the assertive alert the shared owner announces. */
+.ordax-app-extension[data-app-extension="settings-overview"] [data-surface-feedback-tone="attention"]{border-left:3px solid var(--ordax-danger);background:var(--ordax-danger-bg);color:var(--ordax-text)}

@@ -1,3 +1,4 @@
+import { runSettingsActionWithDeadline } from "./settings-action-deadline.mjs";
 import {
   assertDisplayOutputsPort,
   validateDisplayOutputsSnapshot,
@@ -27,6 +28,7 @@ export function mountDisplayOutputControls(container, {
   now = () => Date.now(),
   setIntervalFn = globalThis.setInterval,
   clearIntervalFn = globalThis.clearInterval,
+  actionTimeoutMs = undefined,
 } = {}) {
   if (!container || !documentObject || typeof translate !== "function") {
     throw new TypeError("Display output controls require a container, document, and translator");
@@ -37,6 +39,11 @@ export function mountDisplayOutputControls(container, {
   let destroyed = false;
   let statusMessageId = null;
   let previewCountdown = null;
+  // Expiry is a host deadline, not a render loop: when it passes we ask the
+  // host for the reverted state at most once per second per preview, even
+  // if the host keeps reporting the expired preview (lag or clock skew).
+  let expiryRefreshPreviewId = null;
+  let expiryRefreshNotBefore = 0;
 
   const section = make(documentObject, "section", "ordax-settings-section ordax-settings-display-capability");
   section.append(
@@ -86,13 +93,19 @@ export function mountDisplayOutputControls(container, {
     }
   };
 
+  const previewExpired = () => !!snapshot?.preview && snapshot.preview.expiresAt <= now();
+
   const updatePreviewCountdown = () => {
     if (!snapshot?.preview || destroyed) return;
+    if (expiryRefreshPreviewId !== snapshot.preview.id) {
+      expiryRefreshPreviewId = snapshot.preview.id;
+      expiryRefreshNotBefore = 0;
+    }
     const seconds = Math.max(0, Math.ceil((snapshot.preview.expiresAt - now()) / 1000));
     previewNote.textContent = translate("settings.display.host.confirmCountdown", { seconds });
-    if (seconds === 0) {
-      stopPreviewCountdown();
-      if (!pending) void refresh();
+    if (seconds === 0 && !pending && now() >= expiryRefreshNotBefore) {
+      expiryRefreshNotBefore = now() + 1000;
+      void refresh();
     }
   };
 
@@ -143,16 +156,23 @@ export function mountDisplayOutputControls(container, {
     if (snapshot?.preview) {
       status.textContent = translate("settings.display.host.previewActive");
       updatePreviewCountdown();
-      if (previewCountdown === null && snapshot.preview.expiresAt > now()) {
+      // Keep ticking past expiry: a throttled/hidden tab or a host that
+      // still reports the expired preview must converge on the reverted
+      // state (bounded by the once-per-second expiry refresh above).
+      if (previewCountdown === null) {
         previewCountdown = setIntervalFn(updatePreviewCountdown, 1000);
       }
       outputSelect.disabled = true;
       modeSelect.disabled = true;
-      keepButton.disabled = pending;
-      revertButton.disabled = pending;
+      // An expired preview can no longer be kept or reverted; offering
+      // either action would send a stale confirmation to the host.
+      keepButton.disabled = pending || previewExpired();
+      revertButton.disabled = pending || previewExpired();
       return;
     }
     stopPreviewCountdown();
+    expiryRefreshPreviewId = null;
+    expiryRefreshNotBefore = 0;
     previewNote.textContent = translate("settings.display.host.confirmNote");
     outputSelect.disabled = pending;
     modeSelect.disabled = pending;
@@ -168,7 +188,10 @@ export function mountDisplayOutputControls(container, {
     pending = true;
     render();
     try {
-      const result = await outputPort.read();
+      const result = await runSettingsActionWithDeadline(
+        () => outputPort.read(),
+        actionTimeoutMs,
+      );
       if (destroyed) return;
       snapshot = validateDisplayOutputsSnapshot(result);
       statusMessageId = null;
@@ -189,7 +212,10 @@ export function mountDisplayOutputControls(container, {
     pending = true;
     render();
     try {
-      const result = await operation(...args);
+      const result = await runSettingsActionWithDeadline(
+        () => operation(...args),
+        actionTimeoutMs,
+      );
       if (destroyed) return;
       snapshot = validateDisplayOutputsSnapshot(result);
       statusMessageId = null;
@@ -197,7 +223,10 @@ export function mountDisplayOutputControls(container, {
       if (destroyed) return;
       statusMessageId = "settings.display.host.applyFailed";
       try {
-        const result = await outputPort.read();
+        const result = await runSettingsActionWithDeadline(
+          () => outputPort.read(),
+          actionTimeoutMs,
+        );
         if (destroyed) return;
         snapshot = validateDisplayOutputsSnapshot(result);
       } catch {
@@ -221,10 +250,16 @@ export function mountDisplayOutputControls(container, {
     if (output && selected) void run(outputPort.preview.bind(outputPort), output.id, selected.id);
   };
   const handleKeep = () => {
-    if (snapshot?.preview) void run(outputPort.confirm.bind(outputPort), snapshot.preview.id);
+    if (!snapshot?.preview) return;
+    // The countdown tick can be throttled while hidden; never confirm a
+    // preview whose deadline already passed, refresh the reverted state.
+    if (previewExpired()) { render(); return; }
+    void run(outputPort.confirm.bind(outputPort), snapshot.preview.id);
   };
   const handleRevert = () => {
-    if (snapshot?.preview) void run(outputPort.revert.bind(outputPort), snapshot.preview.id);
+    if (!snapshot?.preview) return;
+    if (previewExpired()) { render(); return; }
+    void run(outputPort.revert.bind(outputPort), snapshot.preview.id);
   };
   const handleExamples = () => onExamples?.();
 

@@ -297,3 +297,98 @@ test("read-only Windows display shows truthful observational copy in Portuguese 
     mounted.destroy();
   }
 });
+
+test("expired preview still reported by the host refreshes at most once per second, never in a loop", async () => {
+  const documentObject = createDocument();
+  const container = documentObject.createElement("div");
+  let now = 1000;
+  let reads = 0;
+  let tick = null;
+  const expired = outputSnapshot({
+    currentModeId: "1280x720@60",
+    preview: { id: "preview-token-lagging1", outputId: "DP-1", modeId: "1280x720@60", expiresAt: 6000 },
+  });
+  const port = {
+    schema: DISPLAY_OUTPUTS_SCHEMA,
+    async read() {
+      reads += 1;
+      // Cap the host lag so a regression terminates instead of hanging:
+      // a looping implementation burns through these reads immediately.
+      return reads > 25 ? outputSnapshot() : expired;
+    },
+    async preview() { return expired; },
+    async confirm() { throw new Error("expired preview must not be confirmed"); },
+    async revert() { throw new Error("expired preview must not be reverted"); },
+  };
+  const mounted = mountDisplayOutputControls(container, {
+    documentObject,
+    translate,
+    port,
+    now: () => now,
+    setIntervalFn(callback) { tick = callback; return 1; },
+    clearIntervalFn() { tick = null; },
+  });
+  await settle();
+  const keepButton = find(mounted.element, (element) => element.textContent === "settings.display.host.keep");
+  const previewNote = find(mounted.element, (element) => element.className === "ordax-settings-display-preview-note");
+  assert.equal(reads, 1);
+  assert.equal(keepButton.disabled, false);
+
+  now = 6500;
+  tick();
+  await settle();
+  assert.equal(previewNote.textContent, "settings.display.host.confirmCountdown:0");
+  assert.equal(keepButton.disabled, true, "expired actions are not offered while the host lags");
+  assert.ok(reads <= 3, `expiry refresh is bounded, got ${reads} reads`);
+
+  tick();
+  await settle();
+  assert.ok(reads <= 3, `same-second ticks do not re-read, got ${reads} reads`);
+
+  now += 1000;
+  tick();
+  await settle();
+  assert.ok(reads <= 4, `one retry per second while the host lags, got ${reads} reads`);
+  mounted.destroy();
+});
+
+test("keep clicked after the deadline without a tick never confirms the expired preview", async () => {
+  const documentObject = createDocument();
+  const container = documentObject.createElement("div");
+  let now = 1000;
+  let confirms = 0;
+  let reads = 0;
+  let current = outputSnapshot({
+    currentModeId: "1280x720@60",
+    preview: { id: "preview-token-hidden01", outputId: "DP-1", modeId: "1280x720@60", expiresAt: 6000 },
+  });
+  const port = {
+    schema: DISPLAY_OUTPUTS_SCHEMA,
+    async read() {
+      reads += 1;
+      if (now >= 6000) current = outputSnapshot();
+      return current;
+    },
+    async preview() { return current; },
+    async confirm() { confirms += 1; return current; },
+    async revert() { throw new Error("expired preview must not be reverted"); },
+  };
+  const mounted = mountDisplayOutputControls(container, {
+    documentObject,
+    translate,
+    port,
+    now: () => now,
+    setIntervalFn() { return 1; },
+    clearIntervalFn() {},
+  });
+  await settle();
+  const keepButton = find(mounted.element, (element) => element.textContent === "settings.display.host.keep");
+  // Hidden tab: the interval is throttled, no tick fires before the click.
+  now = 20000;
+  keepButton.dispatch("click");
+  await settle();
+  assert.equal(confirms, 0, "stale confirmation is never sent to the host");
+  assert.ok(reads >= 2, "the click refreshes the reverted host state instead");
+  assert.equal(keepButton.hidden, true);
+  mounted.destroy();
+});

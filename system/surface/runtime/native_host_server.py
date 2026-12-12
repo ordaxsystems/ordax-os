@@ -2673,7 +2673,10 @@ def read_network_status(
     except OSError as exc:
         raise ValueError("network interface inventory is unavailable") from exc
 
-    for name in names[:64]:
+    # The 64-interface contract bound selects by state/kind below, never by
+    # enumeration order: a connected cable must not hide behind virtual
+    # interfaces that merely sort earlier. Scan stays bounded.
+    for name in names[:1024]:
         if name == "lo" or not NETWORK_INTERFACE_RE.fullmatch(name):
             continue
         interface_path = os.path.join(sys_class_net, name)
@@ -2705,6 +2708,17 @@ def read_network_status(
                 "signalDbm": wireless_signals.get(name) if is_wifi else None,
             }
         )
+
+    def selection_rank(entry: dict) -> tuple[int, int]:
+        state_rank = {"connected": 0, "unknown": 1}.get(entry["state"], 2)
+        kind_rank = 0 if entry["kind"] in {"ethernet", "wifi"} else 1
+        return (state_rank, kind_rank)
+
+    if len(interfaces) > 64:
+        selected = {
+            id(entry) for entry in sorted(interfaces, key=selection_rank)[:64]
+        }
+        interfaces = [entry for entry in interfaces if id(entry) in selected]
 
     return {"interfaces": interfaces}
 

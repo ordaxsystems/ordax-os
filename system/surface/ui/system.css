@@ -380,7 +380,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--ordax-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--ordax-font-mono);
   font-size: 0.66rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -396,7 +396,7 @@
 }
 
 .ordax-system-component-slots {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--ordax-font-mono);
 }
 
 .ordax-system-history {
@@ -446,7 +446,7 @@
 .ordax-system-history-item small {
   grid-column: 1 / -1;
   color: var(--ordax-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--ordax-font-mono);
   font-size: 0.63rem;
   line-height: 1.45;
 }
@@ -491,7 +491,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--ordax-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--ordax-font-mono);
   font-size: 0.63rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -567,6 +567,6 @@
 
 .ordax-system-technical-line {
   margin: 5px 0 0;
-  font-family: ui-monospace, monospace;
+  font-family: var(--ordax-font-mono);
   overflow-wrap: anywhere;
 }

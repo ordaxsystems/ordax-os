@@ -30,14 +30,22 @@ function retireLegacyRecord(storage) {
 export function createWebWorkspaceStore(windowRef = globalThis.window) {
   const storage = resolveWebLocalStorage(windowRef);
   let memory = validateWorkspaceRecord(null);
+  // An unreadable record is not an empty record: never overwrite bytes
+  // this session could not read. Corrupt bytes read successfully may heal.
+  let unreadable = false;
+  let readAttempted = false;
 
   const load = () => {
     if (!storage) return memory;
+    readAttempted = true;
     let currentRaw;
     try {
       currentRaw = storage.getItem(STORAGE_KEY);
     } catch {
-      return memory; // Storage may be revoked after adapter creation.
+      // Storage may be revoked after adapter creation; the record on disk
+      // may still be good, so this session must not overwrite it.
+      unreadable = true;
+      return memory;
     }
     if (currentRaw !== null) {
       try {
@@ -53,7 +61,14 @@ export function createWebWorkspaceStore(windowRef = globalThis.window) {
     let legacy;
     try {
       legacy = readStored(storage, LEGACY_STORAGE_KEY, migrateLegacyWorkspaceRecord);
-    } catch {
+    } catch (error) {
+      // A denied legacy read may hide a good layout; a corrupt legacy
+      // record read successfully simply does not migrate.
+      try {
+        storage.getItem(LEGACY_STORAGE_KEY);
+      } catch {
+        unreadable = true;
+      }
       return memory;
     }
     if (legacy) {
@@ -74,7 +89,15 @@ export function createWebWorkspaceStore(windowRef = globalThis.window) {
     save(snapshot) {
       const validated = validateWorkspaceRecord(snapshot);
       memory = validated;
-      if (!storage) return false;
+      if (!storage || unreadable) return false;
+      if (!readAttempted) {
+        try {
+          storage.getItem(STORAGE_KEY);
+        } catch {
+          unreadable = true;
+          return false;
+        }
+      }
       try {
         storage.setItem(STORAGE_KEY, JSON.stringify(validated));
         retireLegacyRecord(storage);

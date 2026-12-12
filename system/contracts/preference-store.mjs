@@ -38,6 +38,22 @@ export function validatePreferenceRecord(value) {
   return Object.freeze(record);
 }
 
+// Recovery for persisted bytes: one corrupt or future entry must not
+// discard every valid preference. Invalid entries are dropped individually;
+// strict validation still governs every write.
+export function recoverPreferenceRecord(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return Object.freeze({});
+  }
+  const record = {};
+  for (const [preferenceId, preferenceValue] of Object.entries(value)) {
+    if (Object.keys(record).length >= MAX_PREFERENCE_ENTRIES) break;
+    if (!PREFERENCE_ID.test(preferenceId) || !isScalar(preferenceValue)) continue;
+    record[preferenceId] = preferenceValue;
+  }
+  return Object.freeze(record);
+}
+
 export function assertPreferenceStore(store) {
   if (!store || typeof store !== "object") {
     throw new TypeError("Preference store is required");

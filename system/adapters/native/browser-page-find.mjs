@@ -25,11 +25,18 @@ export function createNativeBrowserPageFind(windowRef = globalThis.window) {
   };
   const onEvent = (event) => {
     if (disposed || event?.detail?.type !== "page-find.result") return;
+    let result;
     try {
-      const result = validatePageFindResult(event.detail);
-      for (const listener of [...listeners]) listener(result);
+      result = validatePageFindResult(event.detail);
     } catch {
       // Reject forged or stale/malformed page feedback.
+      return;
+    }
+    // A throwing listener must not silently swallow the result for the
+    // remaining subscribers; validation failure above is the only
+    // rejection path.
+    for (const listener of [...listeners]) {
+      try { listener(result); } catch { /* isolated listener */ }
     }
   };
   windowRef.addEventListener(EVENT_NAME, onEvent);

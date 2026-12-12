@@ -34,6 +34,10 @@ function sessionPort(initialState = "signed-in") {
         : { state, subjectId: null, displayName: null };
       for (const listener of listeners) listener(snapshot);
     },
+    setSubject(subjectId) {
+      snapshot = { state: "signed-in", subjectId, displayName: "Person" };
+      for (const listener of listeners) listener(snapshot);
+    },
     refreshCount: () => refreshes,
   };
 }
@@ -206,6 +210,65 @@ test("session loss immediately removes destructive account lifecycle authority",
   await port.refresh();
   assert.deepEqual(port.getSnapshot().supportedActions, ["close-account"]);
   session.setState("signed-out");
+  assert.deepEqual(port.getSnapshot().supportedActions, []);
+  port.dispose();
+});
+
+test("account switch removes close authority before the new account read lands", async () => {
+  const session = sessionPort();
+  let calls = 0;
+  let release;
+  const port = createSameOriginAccountLifecycle({
+    fetch: async () => {
+      calls += 1;
+      if (calls > 1) await new Promise((resolve) => { release = resolve; });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          authenticated: true,
+          accountCloseEnabled: calls === 1,
+        }),
+      };
+    },
+  }, session);
+  await port.refresh();
+  assert.deepEqual(port.getSnapshot().supportedActions, ["close-account"]);
+  session.setSubject("user-2");
+  assert.deepEqual(port.getSnapshot().supportedActions, []);
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(port.getSnapshot().supportedActions, []);
+  port.dispose();
+});
+
+test("in-flight lifecycle read from the previous account never enables the next", async () => {
+  const session = sessionPort();
+  let calls = 0;
+  const releases = [];
+  const port = createSameOriginAccountLifecycle({
+    fetch: async () => {
+      calls += 1;
+      const call = calls;
+      await new Promise((resolve) => { releases[call] = resolve; });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          authenticated: true,
+          accountCloseEnabled: call === 1,
+        }),
+      };
+    },
+  }, session);
+  const stale = port.refresh();
+  session.setSubject("user-2");
+  assert.equal(calls, 2);
+  releases[1]();
+  await stale;
+  assert.deepEqual(port.getSnapshot().supportedActions, []);
+  releases[2]();
+  await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(port.getSnapshot().supportedActions, []);
   port.dispose();
 });

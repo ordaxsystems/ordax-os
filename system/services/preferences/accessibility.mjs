@@ -67,3 +67,32 @@ export const accessibilityTextScalePreference = choicePreference({
     { value: "extra-large", label: "Muito grande" },
   ],
 });
+
+// Single writer of the contrast/motion presentation attributes. Every shell
+// and composition projects through here so boot, lock, first-run and portaled
+// UI inherit the saved choice before the workspace mounts; an invalid stored
+// value falls back to the definition default instead of leaking to the DOM.
+const ACCESSIBILITY_PRESENTATION_ATTRIBUTES = Object.freeze([
+  Object.freeze({
+    preference: accessibilityContrastPreference,
+    attribute: "data-ordax-contrast",
+  }),
+  Object.freeze({
+    preference: accessibilityMotionPreference,
+    attribute: "data-ordax-motion",
+  }),
+]);
+
+export function applyAccessibilityPreferences(element, snapshot) {
+  for (const { preference, attribute } of ACCESSIBILITY_PRESENTATION_ATTRIBUTES) {
+    let value;
+    try {
+      value = preference.validate(snapshot?.[preference.id]);
+    } catch {
+      value = preference.defaultValue;
+    }
+    if (element.getAttribute(attribute) !== value) {
+      element.setAttribute(attribute, value);
+    }
+  }
+}

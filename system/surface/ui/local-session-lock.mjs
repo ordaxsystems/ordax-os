@@ -28,19 +28,57 @@ export function mountLocalSessionLock(
   let attemptRevision = 0;
   let messageId = null;
   let destroyed = false;
-  let previousInert = root.inert;
-  let previousAriaHidden = root.getAttribute("aria-hidden");
+  // The lock is a security boundary for the whole document, not only the
+  // Surface root: First Run, boot and portal content are body siblings of
+  // the root, so shielding the root alone leaves them visible, interactive
+  // and exposed to assistive technology while locked. Shield every body
+  // child except the lock overlay itself, including siblings mounted after
+  // locking, and restore each element's prior state on unlock.
+  const shielded = new Map();
+  let shieldObserver = null;
 
-  const restoreRoot = () => {
-    root.inert = previousInert;
-    if (previousAriaHidden === null) root.removeAttribute("aria-hidden");
-    else root.setAttribute("aria-hidden", previousAriaHidden);
+  const shieldElement = (element) => {
+    if (!(element instanceof Element) || element === overlay || shielded.has(element)) return;
+    shielded.set(element, {
+      inert: element.inert,
+      ariaHidden: element.getAttribute("aria-hidden"),
+    });
+    element.inert = true;
+    element.setAttribute("aria-hidden", "true");
+  };
+
+  const shieldDocument = () => {
+    shieldElement(root);
+    for (const child of documentObject.body?.children ?? []) shieldElement(child);
+    const Observer = documentObject.defaultView?.MutationObserver
+      ?? globalThis.MutationObserver;
+    if (!shieldObserver && documentObject.body
+        && typeof Observer === "function") {
+      shieldObserver = new Observer((records) => {
+        if (destroyed || snapshot.state !== "locked") return;
+        for (const record of records) {
+          for (const node of record.addedNodes) shieldElement(node);
+        }
+      });
+      shieldObserver.observe(documentObject.body, { childList: true });
+    }
+  };
+
+  const restoreDocument = () => {
+    shieldObserver?.disconnect();
+    shieldObserver = null;
+    for (const [element, previous] of shielded) {
+      element.inert = previous.inert;
+      if (previous.ariaHidden === null) element.removeAttribute("aria-hidden");
+      else element.setAttribute("aria-hidden", previous.ariaHidden);
+    }
+    shielded.clear();
   };
 
   const removeOverlay = () => {
     overlay?.remove();
     overlay = null;
-    restoreRoot();
+    restoreDocument();
   };
 
   const render = ({ preserveSecret = false } = {}) => {
@@ -50,10 +88,6 @@ export function mountLocalSessionLock(
       return;
     }
     if (!overlay) {
-      previousInert = root.inert;
-      previousAriaHidden = root.getAttribute("aria-hidden");
-      root.inert = true;
-      root.setAttribute("aria-hidden", "true");
       overlay = documentObject.createElement("section");
       overlay.className = "ordax-local-session-lock";
       overlay.setAttribute("role", "dialog");
@@ -61,6 +95,7 @@ export function mountLocalSessionLock(
       overlay.setAttribute("aria-labelledby", "ordax-local-session-lock-title");
       documentObject.body.append(overlay);
     }
+    shieldDocument();
 
     const previousInput = preserveSecret
       ? overlay.querySelector("[data-local-session-secret]")

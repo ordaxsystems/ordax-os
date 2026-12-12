@@ -66,6 +66,9 @@ export function createNativePersonalOrdaxStore(windowRef = globalThis.window) {
       try {
         raw = storage.getItem(key);
       } catch {
+        // Unreadable is not empty: block this owner so a later save cannot
+        // destroy bytes this session never read.
+        blockedOwners.add(ownerKey);
         throw new Error("Native Personal OrdaX owner partition is unreadable");
       }
       if (raw === null) return null;
@@ -88,6 +91,24 @@ export function createNativePersonalOrdaxStore(windowRef = globalThis.window) {
       }
       if (blockedOwners.has(ownerKey)) {
         throw new Error("Native Personal OrdaX owner partition requires recovery");
+      }
+
+      // A first write without a preceding load must not overwrite an
+      // unreadable or corrupt on-disk owner partition.
+      let existing;
+      try {
+        existing = storage.getItem(storageKey(owner));
+      } catch {
+        blockedOwners.add(ownerKey);
+        return false;
+      }
+      if (existing !== null) {
+        try {
+          parseRecord(existing, owner);
+        } catch {
+          blockedOwners.add(ownerKey);
+          return false;
+        }
       }
 
       try {

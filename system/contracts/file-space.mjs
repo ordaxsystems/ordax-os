@@ -63,21 +63,26 @@ export function validateFileSpacePath(path) {
   return path;
 }
 
+export function validateFileEntryName(name) {
+  if (
+    typeof name !== "string" ||
+    !name ||
+    name === "." ||
+    name === ".." ||
+    name.includes("/") ||
+    name.includes("\0") ||
+    RESERVED_ENTRY_NAMES.has(name)
+  ) {
+    throw new TypeError("File-space entry name is invalid");
+  }
+  return name;
+}
+
 export function validateFileEntry(value) {
   if (!value || typeof value !== "object") {
     throw new TypeError("File-space entry must be an object");
   }
-  if (
-    typeof value.name !== "string" ||
-    !value.name ||
-    value.name === "." ||
-    value.name === ".." ||
-    value.name.includes("/") ||
-    value.name.includes("\0") ||
-    RESERVED_ENTRY_NAMES.has(value.name)
-  ) {
-    throw new TypeError("File-space entry name is invalid");
-  }
+  validateFileEntryName(value.name);
   if (!ENTRY_KINDS.has(value.kind)) {
     throw new TypeError(`Unsupported file-space entry kind: ${String(value.kind)}`);
   }

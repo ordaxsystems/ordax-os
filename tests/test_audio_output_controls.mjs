@@ -172,3 +172,45 @@ test("web mode explains the host boundary without exposing native output control
   assert.equal(controls.hidden, true);
   mounted.destroy();
 });
+
+test("rapid volume changes during a held write queue the latest target instead of dropping it", async () => {
+  const documentObject = createDocument();
+  const container = documentObject.createElement("div");
+  let current = audioSnapshot();
+  const calls = [];
+  let releaseFirst;
+  const port = {
+    schema: AUDIO_OUTPUTS_SCHEMA,
+    async read() { return current; },
+    async setDefaultOutput() { return current; },
+    setVolume(outputId, volumePercent) {
+      calls.push(["volume", outputId, volumePercent]);
+      const applyValue = () => {
+        current = audioSnapshot({ outputs: current.outputs.map((output) =>
+          output.id === outputId ? { ...output, volumePercent } : output) });
+        return current;
+      };
+      if (calls.length === 1) return new Promise((resolve) => { releaseFirst = () => resolve(applyValue()); });
+      return Promise.resolve(applyValue());
+    },
+    async setMuted() { return current; },
+  };
+  const mounted = mountAudioOutputControls(container, { documentObject, translate: (id) => id, port });
+  await settle();
+  const volume = find(mounted.element, (element) => element.dataset.audioVolume === "true");
+  volume.value = "63";
+  volume.dispatch("change");
+  await settle();
+  assert.equal(volume.disabled, false, "slider stays enabled during its own write so focus and input survive");
+  volume.value = "64";
+  volume.dispatch("input");
+  volume.dispatch("change");
+  releaseFirst();
+  await settle();
+  assert.deepEqual(calls, [
+    ["volume", "alsa_output.speakers", 63],
+    ["volume", "alsa_output.speakers", 64],
+  ], "latest target is written after the in-flight write settles");
+  assert.equal(volume.value, "64");
+  mounted.destroy();
+});

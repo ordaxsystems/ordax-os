@@ -6,11 +6,12 @@ import { WindowContent } from './window-content';
 import { SurfaceErrorBoundary } from './error-boundary';
 import type { DesktopAction, DesktopState } from './desktop-state';
 import { WindowAppIcon } from './primitives';
+import { runWorkspaceActionWithDeadline } from '../../lib/action-deadline.mjs';
 
 export type WindowControl = { label: string; title: string; icon: LucideIcon; action: DesktopAction; expanded?: boolean };
 
 // Stable module identity. No dropdown code is loaded before the first compact app.
-const CompactActions = lazy(() => import('./compact-actions').then(module => ({ default: module.CompactActions })));
+const CompactActions = lazy(() => runWorkspaceActionWithDeadline(() => import('./compact-actions')).then(module => ({ default: module.CompactActions })));
 
 function ExpandCompactAction({ title, dispatch, failed = false }: { title: string; dispatch: Dispatch<DesktopAction>; failed?: boolean }) {
   return <><Button variant="ghost" size="icon" aria-label={'Expandir janela ' + title} title={failed ? 'Ações indisponíveis. Expandir janela' : 'Carregando ações. Expandir janela'} onClick={() => dispatch({ type: 'restore', title })}><Copy/></Button>{failed && <span className="sr-only" role="status">Não foi possível carregar as ações. Expanda a janela para usar seus controles.</span>}</>;

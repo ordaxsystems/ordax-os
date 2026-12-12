@@ -80,3 +80,30 @@ test("find results are bounded, trusted as event metadata only and never documen
 test("Web mode never claims native find capabilities", () => {
   assert.equal(createNativeBrowserPageFind({}),null);
 });
+
+test("find result state and count must agree", () => {
+  for (const detail of [
+    {type:"page-find.result",tabId:"tab-1",query:"a",state:"found",count:0},
+    {type:"page-find.result",tabId:"tab-1",query:"a",state:"not-found",count:7},
+  ]) {
+    assert.throws(()=>validatePageFindResult(detail),TypeError);
+  }
+  const h=fakeWindow();
+  const port=createNativeBrowserPageFind(h);
+  const received=[];
+  port.subscribe(value=>received.push(value));
+  h.emit({type:"page-find.result",tabId:"tab-1",query:"a",state:"found",count:0});
+  assert.deepEqual(received,[]);
+  port.dispose();
+});
+
+test("a throwing find listener does not swallow the result for others", () => {
+  const h=fakeWindow();
+  const port=createNativeBrowserPageFind(h);
+  const received=[];
+  port.subscribe(()=>{throw new Error("listener boom");});
+  port.subscribe(value=>received.push(value));
+  h.emit({type:"page-find.result",tabId:"tab-1",query:"a",state:"found",count:3});
+  assert.deepEqual(received,[{tabId:"tab-1",query:"a",state:"found",count:3}]);
+  port.dispose();
+});

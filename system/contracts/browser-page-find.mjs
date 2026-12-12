@@ -29,6 +29,12 @@ export function validatePageFindResult(value) {
   if (!query || !Number.isSafeInteger(value.count) || value.count < 0 || value.count > 1000) {
     throw new TypeError("Page find result count is invalid");
   }
+  // State and count are one fact: "found" with zero matches (or
+  // "not-found" carrying matches) is a malformed result, never a
+  // truthful occurrence count for the find bar to present.
+  if ((value.state === "found") !== (value.count > 0)) {
+    throw new TypeError("Page find result state and count disagree");
+  }
   return Object.freeze({ tabId, query, state: value.state, count: value.count });
 }
 

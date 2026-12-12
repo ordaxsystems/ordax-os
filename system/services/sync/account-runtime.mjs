@@ -187,8 +187,9 @@ export function createAccountSyncRuntime({
   let preferencesDirty = false;
   let workspaceDirty = false;
   let syncing = false;
+  let flushAgain = false;
+  let flushPromise = null;
   let synchronizationPromise = null;
-  let retryRequested = false;
   let lastPreferenceFingerprint = fingerprint(portablePreferences(preferencePort.getSnapshot()));
   let lastWorkspaceFingerprint = fingerprint(workspaceSource.getSnapshot());
 
@@ -382,7 +383,6 @@ export function createAccountSyncRuntime({
       try {
         ack = await remote.applyMutation({ ...current, resolverVersion: 1 });
       } catch {
-        retryRequested = true;
         return;
       }
 
@@ -394,7 +394,6 @@ export function createAccountSyncRuntime({
         preferenceSync.rebasePending(revision);
         current = preferenceSync.pendingMutations()[0] ?? null;
         if (!current || attempt >= MAX_CONFLICT_REBASE_ATTEMPTS) {
-          retryRequested = true;
           return;
         }
         continue;
@@ -403,7 +402,6 @@ export function createAccountSyncRuntime({
       const acknowledged = preferenceSync.acknowledge(current.idempotencyKey, revision);
       if (!acknowledged && preferenceSync.pendingMutations().length > 0) {
         preferenceSync.rebasePending(revision);
-        retryRequested = true;
       }
       return;
     }
@@ -423,7 +421,6 @@ export function createAccountSyncRuntime({
       try {
         ack = await remote.applyMutation(current);
       } catch {
-        retryRequested = true;
         return;
       }
 
@@ -434,7 +431,6 @@ export function createAccountSyncRuntime({
       if (ack.conflict) {
         current = rebasePortablePending(objectId, revision);
         if (!current || attempt >= MAX_CONFLICT_REBASE_ATTEMPTS) {
-          retryRequested = true;
           return;
         }
         continue;
@@ -445,33 +441,52 @@ export function createAccountSyncRuntime({
         pending.delete(objectId);
       } else if (latest) {
         rebasePortablePending(objectId, revision);
-        retryRequested = true;
       }
       persistCheckpoint();
       return;
     }
   };
 
-  async function flush() {
-    const identitySnapshot = identity.getSnapshot();
-    if (destroyed || syncing || identitySnapshot.state !== "signed-in" || !initialized) {
-      return;
-    }
+  async function runFlush() {
     syncing = true;
-    retryRequested = false;
     try {
-      await flushAppearance();
-      for (const [objectId, pendingMutation] of [...pending]) {
-        await flushPortableObject(objectId, pendingMutation);
-      }
-      if (memoryRuntime) {
-        requireMemorySubject(identitySnapshot.subjectId);
-        await memoryRuntime.flush(remote);
-      }
+      // Work queued while a pass is in flight (its object may already have
+      // been passed, or replaced the mutation being acknowledged) must get
+      // another pass: dropping the request would strand visible pending
+      // work until an unrelated trigger. A transport failure does not set
+      // flushAgain, so an offline queue is never hammered in a loop.
+      do {
+        flushAgain = false;
+        const identitySnapshot = identity.getSnapshot();
+        if (destroyed || identitySnapshot.state !== "signed-in" || !initialized) break;
+        await flushAppearance();
+        for (const [objectId, pendingMutation] of [...pending]) {
+          await flushPortableObject(objectId, pendingMutation);
+        }
+        if (memoryRuntime) {
+          requireMemorySubject(identitySnapshot.subjectId);
+          await memoryRuntime.flush(remote);
+        }
+        emit();
+      } while (flushAgain);
     } finally {
       syncing = false;
-      emit();
     }
+  }
+
+  function flush() {
+    const identitySnapshot = identity.getSnapshot();
+    if (destroyed || identitySnapshot.state !== "signed-in" || !initialized) {
+      return Promise.resolve();
+    }
+    if (flushPromise !== null) {
+      flushAgain = true;
+      return flushPromise;
+    }
+    flushPromise = runFlush().finally(() => {
+      flushPromise = null;
+    });
+    return flushPromise;
   }
 
   const applyRemotePreferences = (object) => {
@@ -603,7 +618,6 @@ export function createAccountSyncRuntime({
       checkpointLoaded = true;
       if (result.changes.length < PULL_PAGE_SIZE) return;
     }
-    retryRequested = true;
   }
 
   async function runSynchronization() {

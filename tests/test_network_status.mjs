@@ -109,6 +109,32 @@ test("network tray falls back to cable and never invents connection", () => {
   );
 });
 
+test("a connected tunnel is generic network, never a promised VPN state", () => {
+  // No VPN port/promise exists: tunnels arrive as kind "other" and the tray
+  // names them generically instead of inventing a VPN state.
+  assert.deepEqual(
+    summarizeNetworkStatus({
+      interfaces: [
+        { name: "wlan0", kind: "wifi", state: "disconnected", signalDbm: null },
+        { name: "tun0", kind: "other", state: "connected", signalDbm: null },
+      ],
+    }),
+    {
+      kind: "other",
+      state: "connected",
+      signalLevel: 0,
+      labelMessageId: "network.kind.other",
+      titleMessageId: "network.status.other.connected.title",
+      qualityMessageId: null,
+    },
+  );
+  assert.throws(() =>
+    validateNetworkStatusSnapshot({
+      interfaces: [{ name: "tun0", kind: "vpn", state: "connected", signalDbm: null }],
+    }),
+  );
+});
+
 test("network status port remains read-only", () => {
   const port = {
     schema: NETWORK_STATUS_SCHEMA,

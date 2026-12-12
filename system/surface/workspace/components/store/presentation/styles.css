@@ -1,8 +1,10 @@
 @font-face{
-  font-family:Inter;
-  src:url('../../../../ui/fonts/inter-latin-wght-normal.woff2') format('woff2');
+  font-family:"Inter";
+  font-style:normal;
   font-weight:100 900;
-  font-display:swap
+  font-display:swap;
+  src:url('../../../../ui/fonts/inter-latin-wght-normal.woff2') format('woff2');
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD
 }
 *{
   box-sizing:border-box
@@ -47,6 +49,7 @@ ul{
 input,select{
   color:var(--md-ink)
 }
+summary{cursor:pointer}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{
   outline:2px solid var(--md-focus);
   outline-offset:4px
@@ -82,12 +85,14 @@ main:focus{
 .store-shell{
   display:grid;
   grid-template-columns:220px minmax(0,1fr);
-  min-height:100vh
+  min-height:100vh;
+  min-height:100dvh
 }
 .sidebar{
   position:sticky;
   top:0;
   height:100vh;
+  height:100dvh;
   background:var(--md-rail);
   color:var(--md-rail-text);
   padding:32px 20px;
@@ -295,6 +300,7 @@ main:focus{
   border:0;
   background:transparent;
   font-size:0.625rem;
+  min-height:24px;
   padding:2px
 }
 .preview-strip button{
@@ -308,7 +314,8 @@ main{
   padding:40px 48px 48px;
   max-width:1500px;
   margin-inline:auto;
-  min-height:calc(100vh - 220px)
+  min-height:calc(100vh - 220px);
+  min-height:calc(100dvh - 220px)
 }
 .page-heading{
   display:flex;
@@ -2057,7 +2064,7 @@ dialog .permission-list li{
 :host { display:block; height:100%; min-height:0; container:store-presentation / inline-size; }
 .presentation-scroll { height:100%; overflow:auto; background:var(--md-canvas); color:var(--md-ink); font:400 0.8125rem var(--md-font); }
 .presentation-scroll .store-shell { min-height:100%; }
-.presentation-scroll .sidebar { height:100cqh; min-height:560px; }
+.presentation-scroll .sidebar { height:100cqh; min-height:min(560px,100cqh); overflow-y:auto; }
 .presentation-scroll .page-footer { padding-bottom:30px; }
 .presentation-scroll .skip { position:absolute; }
 @container store-presentation (max-width:760px) { .presentation-scroll .sidebar { position:absolute; height:100%; min-height:0; } }

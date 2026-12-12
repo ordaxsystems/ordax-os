@@ -25,5 +25,5 @@ test("status badges announce their own changes", async () => {
 
 test("dedicated feedback region remains the announcement path", async () => {
   const feedback = await read("../system/surface/ui/surface-feedback.mjs");
-  assert.match(feedback, /setAttribute\("aria-live", "polite"\)/);
+  assert.match(feedback, /setAttribute\("aria-live", tone === "attention" \? "assertive" : "polite"\)/);
 });

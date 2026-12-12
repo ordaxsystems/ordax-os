@@ -20,6 +20,7 @@ import {
 } from "../../contracts/update-status.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { readHomeStatusWithDeadline } from "./home-status-read.mjs";
+import { readHomeSnapshot } from "./home-snapshot-read.mjs";
 import { projectHomeSyncStatus } from "./home-sync-presentation.mjs";
 
 const GIBIBYTE = 1024 ** 3;
@@ -161,15 +162,15 @@ export function mountHomeStatus(rootValue, {
     .map((element) => [element.dataset.homeStatusValue, element]));
   const state = {
     network: null,
-    account: identityPort ? validateIdentitySessionSnapshot(identityPort.getSnapshot()) : null,
-    sync: syncPort ? validateSyncRuntimeSnapshot(syncPort.getSnapshot()) : null,
+    account: readHomeSnapshot(identityPort, validateIdentitySessionSnapshot),
+    sync: readHomeSnapshot(syncPort, validateSyncRuntimeSnapshot),
     storage: null,
     updates: updatePort?.getSnapshot() ?? null,
   };
   const sourceState = {
     network: networkPort ? "loading" : "unavailable",
-    account: identityPort && state.account.state !== "unavailable" ? "ready" : "unavailable",
-    sync: syncPort ? "ready" : "unavailable",
+    account: identityPort && state.account && state.account.state !== "unavailable" ? "ready" : "unavailable",
+    sync: syncPort && state.sync ? "ready" : "unavailable",
     storage: metricsPort ? "loading" : "unavailable",
     updates: updatePort ? (state.updates ? "ready" : "loading") : "unavailable",
   };
@@ -201,12 +202,14 @@ export function mountHomeStatus(rootValue, {
     // Re-read current authoritative snapshots at render time. Subscription
     // notifications can be delayed across logout, reconnect and account swap.
     if (identityPort) {
-      state.account = validateIdentitySessionSnapshot(identityPort.getSnapshot());
-      sourceState.account = state.account.state === "unavailable" ? "unavailable" : "ready";
+      // Invalid snapshot reads unavailable, never throws inside the
+      // publisher or freezes the last session as current.
+      state.account = readHomeSnapshot(identityPort, validateIdentitySessionSnapshot);
+      sourceState.account = !state.account || state.account.state === "unavailable" ? "unavailable" : "ready";
     }
     if (syncPort) {
-      state.sync = validateSyncRuntimeSnapshot(syncPort.getSnapshot());
-      sourceState.sync = "ready";
+      state.sync = readHomeSnapshot(syncPort, validateSyncRuntimeSnapshot);
+      sourceState.sync = state.sync ? "ready" : "unavailable";
     }
     const translate = localization.translate;
     const locale = localization.getLocale();

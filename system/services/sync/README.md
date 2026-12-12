@@ -66,6 +66,7 @@ Core rules remain:
 - shared data classes have stable IDs and versioned object schemas;
 - platform adapters provide secure storage, background execution and transport integration, but do not redefine conflict or entitlement policy;
 - mutations are idempotent so reconnect/retry does not duplicate state;
+- work queued while a flush pass is in flight gets another pass in the same flush; a transport failure leaves the mutation pending (visible, same idempotency key) for the next trigger instead of looping;
 - incremental cursors are opaque implementation details and clients must tolerate a safe full resync;
 - server revisions, not client wall clocks, are the conflict authority;
 - deletion is explicit state (tombstone), not an ambiguous absence;

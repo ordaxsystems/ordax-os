@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useProfileCatalogReader, type ProfileCatalogData } from './profile-catalog-context';
 import { Panel } from './primitives';
+import { runWorkspaceActionWithDeadline } from '../../lib/action-deadline.mjs';
 import { useStoreCatalog } from '../store/catalog-context';
 import { storeAppStatusLabel } from '../store/app-status-labels';
 import { projectProfileStoreAppStatus } from '../../../../services/profile-packs/store-app-status.mjs';
@@ -18,9 +19,9 @@ export function ProfileCatalogPanel() {
     const controller = new AbortController();
     setFailed(false);
     if (!readCatalog) { setFailed(true); return () => controller.abort(); }
-    void readCatalog(controller.signal).then(value => {
+    void runWorkspaceActionWithDeadline(() => readCatalog(controller.signal)).then(value => {
       if (!controller.signal.aborted) { setCatalog(value); setCategory(''); }
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    }).catch(() => { if (!controller.signal.aborted) { setFailed(true); controller.abort(); } });
     return () => controller.abort();
   }, [attempt, readCatalog]);
   const entries = catalog?.entries ?? null;

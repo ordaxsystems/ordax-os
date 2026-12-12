@@ -92,12 +92,14 @@ function mountSpacesPresentation(root, { onNavigate = () => { } } = {}) {
         return; const name = form.elements.namedItem('spaceName').value.trim(); if (!name)
         return; dialog.querySelector('.md-space-example-note').textContent = `${name}${m("meridian.text.0847")}`; }
     function cancel() { returnFocus?.focus(); }
+    function imageError(event) { if (event.target.matches?.('.md-spaces-hero-cover')) event.target.remove(); }
     page.addEventListener('click', click);
     page.addEventListener('input', input);
+    page.addEventListener('error', imageError, true);
     dialog.addEventListener('click', confirm);
     dialog.addEventListener('close', cancel);
     render();
-    return { setMaterial(material) { root.querySelector('[data-meridian]').setAttribute('data-material', material); }, destroy() { page.removeEventListener('click', click); page.removeEventListener('input', input); dialog.removeEventListener('click', confirm); dialog.removeEventListener('close', cancel); if (dialog.open)
+    return { setMaterial(material) { root.querySelector('[data-meridian]').setAttribute('data-material', material); }, destroy() { page.removeEventListener('click', click); page.removeEventListener('input', input); page.removeEventListener('error', imageError, true); dialog.removeEventListener('click', confirm); dialog.removeEventListener('close', cancel); if (dialog.open)
             close(); page.innerHTML = ''; } };
 }
  return {mountSpacesPresentation};

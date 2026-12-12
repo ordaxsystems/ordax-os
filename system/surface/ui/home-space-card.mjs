@@ -4,6 +4,7 @@ import {
 } from "../../contracts/space-selection.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { projectHomeSpaceCard } from "./home-space-card-presentation.mjs";
+import { readHomeSnapshot } from "./home-snapshot-read.mjs";
 
 function assertHomeSpaceCard(root) {
   if (!root || typeof root.querySelector !== "function") {
@@ -36,8 +37,7 @@ export function mountHomeSpaceCard(rootValue, {
     // Always re-read the current OS snapshot. Subscription notifications can
     // arrive after a logout, account switch or a newer catalog reconciliation;
     // their payload must not resurrect an earlier selected Space on Home.
-    const selection = selectionPort === null
-      ? null : validateSpaceSelectionSnapshot(selectionPort.getSnapshot());
+    const selection = readHomeSnapshot(selectionPort, validateSpaceSelectionSnapshot);
     const presentation = projectHomeSpaceCard(selection, localization.translate);
     elements.name.textContent = presentation.name;
     elements.kind.textContent = presentation.kind;

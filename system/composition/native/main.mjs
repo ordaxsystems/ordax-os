@@ -135,6 +135,7 @@ import { resolveProfilePackRestore } from "../../services/profile-packs/restore.
 import { createLocalProfileDistributions } from "../../profile-packs/distributions.mjs";
 import { createUpdateDiagnosticRecorder } from "../../services/diagnostics/update-recorder.mjs";
 import { createPreferenceSyncRuntime } from "../../services/sync/preference-runtime.mjs";
+import { applyAccessibilityPreferences } from "../../services/preferences/accessibility.mjs";
 import { createSyncStateNamespaceRegistry } from "../../services/sync/state-store-registry.mjs";
 import { createWorkspaceMetadataBridge } from "../../services/sync/workspace-metadata.mjs";
 import { createMemoryConflictReviewRuntime } from "../../services/sync/memory-conflict-review.mjs";
@@ -156,6 +157,7 @@ import { mountHomeSpaceCard } from "../../surface/ui/home-space-card.mjs";
 import { mountHomeStatus } from "../../surface/ui/home-status.mjs";
 import { mountPowerControls } from "../../surface/ui/power-controls.mjs";
 import { mountSurface } from "../../surface/ui/surface.mjs";
+import { installFileDropGuard } from "../../surface/ui/file-drop-guard.mjs";
 import { createSurfaceBootScreen } from "../../surface/ui/boot-screen.mjs";
 import { createNativeFirstRunCursor } from "../../adapters/native/first-run-cursor.mjs";
 import { mountLocalSessionLock } from "../../surface/ui/local-session-lock.mjs";
@@ -217,6 +219,13 @@ function blockedAccountMemoryMutations() {
   });
 }
 
+// Imports resolved: the inline module-failure watchdog in index.html stands
+// down and this composition owns boot failure from here on.
+window.__ordaxModuleAlive = true;
+
+// Installed before boot/first-run/lock mount: a file or link dropped on any
+// of those screens must not navigate the host away from the Surface.
+const disposeFileDropGuard = installFileDropGuard(window);
 const bootScreen = createSurfaceBootScreen(document);
 let bootLocale = "pt-BR";
 let workspaceComponentBootstrap = null;
@@ -491,6 +500,9 @@ async function start() {
     preferenceStore.load(),
     firstRunStateStore.load(),
   );
+  // Saved contrast/motion apply as soon as the durable store resolves, before
+  // boot leaves and before lock/first-run mount outside the Surface root.
+  applyAccessibilityPreferences(document.documentElement, preferenceStore.load());
   if (regionalRecovery.changed) {
     preferenceStore.save(regionalRecovery.snapshot);
   }
@@ -967,9 +979,12 @@ async function start() {
     workspaceStore,
     appActivation,
   );
-  // Select the verified workspace partition before downstream Account Sync subscribers.
+  // Select the verified workspace partition before downstream Account Sync
+  // subscribers, and make the mounted Surface adopt that owner's record:
+  // keeping the previous owner's windows would show them to the new owner
+  // and save them into the new owner's partition.
   const unsubscribeWorkspaceIdentity = identitySession.subscribe((snapshot) => {
-    if (localWorkspaceStore.selectOwner(snapshot)) workspaceStore.load();
+    if (localWorkspaceStore.selectOwner(snapshot)) surface.reloadWorkspace();
   });
   let unsubscribeCapabilityDiscovery = null;
   const reportCapabilityFabricFailure = (stage, error) => {
@@ -1877,6 +1892,7 @@ async function start() {
       terminalControls?.destroy?.();
       localSessionLock?.destroy();
       firstRun?.destroy();
+      disposeFileDropGuard();
       surfaceHeartbeat.dispose();
       desktopSurfaceReporter?.dispose();
       homePending.dispose();

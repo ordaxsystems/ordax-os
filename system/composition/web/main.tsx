@@ -14,8 +14,10 @@ import { createWebAccountSession } from './account-session.mjs';
 import { createWebEntryLifecycle, isLocalWebLayoutPreview, WEB_LOGIN_PATH } from './auth-entry-gate.mjs';
 import { createWebPreferenceStore } from '../../adapters/web/preferences.mjs';
 import { createPreferenceRuntime } from '../../services/preferences/runtime.mjs';
+import { applyAccessibilityPreferences } from '../../services/preferences/accessibility.mjs';
 import { WebPreferencesProvider } from '../../surface/workspace/components/central/preferences-context';
 import { createSurfaceBootScreen } from '../../surface/ui/boot-screen.mjs';
+import { installFileDropGuard } from '../../surface/ui/file-drop-guard.mjs';
 import { SURFACE_BOOT_SOURCE_MESSAGES } from '../../services/i18n/catalog/boot.mjs';
 import '../../surface/ui/tokens.css';
 import '../../surface/ui/color-palettes.css';
@@ -40,6 +42,13 @@ type IdentitySnapshot = {
 };
 
 document.documentElement.setAttribute('data-meridian', '');
+// Imports resolved: the inline module-failure watchdog in index.html stands
+// down and this composition owns boot failure from here on.
+(window as unknown as { __ordaxModuleAlive?: boolean }).__ordaxModuleAlive = true;
+
+// Installed before the identity gate resolves: a file or link dropped on the
+// boot screen must not navigate the browser away from the workspace.
+const disposeFileDropGuard = installFileDropGuard(window);
 const boot = createSurfaceBootScreen(document);
 // This composition currently uses pt-BR; boot text still has one canonical catalog.
 const text = (id: keyof typeof SURFACE_BOOT_SOURCE_MESSAGES) => SURFACE_BOOT_SOURCE_MESSAGES[id];
@@ -57,8 +66,12 @@ const storeCatalog = createUnavailableAppStoreCatalogPort('web-store-transport-u
 const intelligence = createUnavailableWebIntelligencePort();
 const accountSession = createWebAccountSession(window);
 const preferences = createPreferenceRuntime(createWebPreferenceStore(window));
+// Saved contrast/motion apply before the boot screen and identity gate leave;
+// the workspace provider keeps projecting later changes through the same owner.
+applyAccessibilityPreferences(document.documentElement, preferences.getSnapshot());
 const localLayoutPreview = isLocalWebLayoutPreview(window);
 const disposeServices = () => {
+  disposeFileDropGuard();
   releaseIdentityGate();
   releaseIdentityGate = () => {};
   releaseEntryLifecycle();

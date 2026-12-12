@@ -50,7 +50,7 @@
   border-radius: var(--ordax-radius-md);
   background: var(--ordax-app-bg);
   color: var(--ordax-text);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-family: var(--ordax-font-mono);
   font-size: 0.8rem;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -80,7 +80,7 @@
 .ordax-terminal-prompt {
   align-self: center;
   color: var(--ordax-accent);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-family: var(--ordax-font-mono);
   font-weight: 700;
 }
 
@@ -93,7 +93,7 @@
   border-radius: var(--ordax-radius-sm);
   background: var(--ordax-app-bg);
   color: var(--ordax-text);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-family: var(--ordax-font-mono);
   font-size: 0.85rem;
 }
 
@@ -118,7 +118,7 @@
 }
 
 .ordax-terminal-quick-button {
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-family: var(--ordax-font-mono);
 }
 
 .ordax-terminal-history-button {

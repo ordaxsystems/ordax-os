@@ -7,6 +7,7 @@ import { useProfileCatalogReader, type ProfileEntry } from './profile-catalog-co
 import { useWebAccount } from './account-context';
 import { Panel } from './primitives';
 import { Button } from '@/components/ui/button';
+import { runWorkspaceActionWithDeadline } from '../../lib/action-deadline.mjs';
 import './space-profile-apps.css';
 import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
 
@@ -80,10 +81,10 @@ function ActiveSpaceApps({ space }: { space: Space }) {
       setCatalog({ state: 'failed', entries: null });
       return () => controller.abort();
     }
-    void readCatalog(controller.signal).then(result => {
+    void runWorkspaceActionWithDeadline(() => readCatalog(controller.signal)).then(result => {
       if (!controller.signal.aborted) setCatalog({ state: 'ready', entries: result.entries });
     }).catch(() => {
-      if (!controller.signal.aborted) setCatalog({ state: 'failed', entries: null });
+      if (!controller.signal.aborted) { setCatalog({ state: 'failed', entries: null }); controller.abort(); }
     });
     return () => controller.abort();
   }, [readCatalog, pinned, space.profilePack, attempt]);

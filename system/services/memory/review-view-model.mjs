@@ -39,14 +39,26 @@ export function createMemoryReviewViewModel(reviewSessionValue, {
   let persistenceError = null;
   let persistenceOrdinal = 0;
   let disposed = false;
+  let observedOwnerKey = review.getSnapshot().selectedOwner.key;
   const listeners = new Set();
 
   const readPage = () => {
-    const page = review.list({
+    let page = review.list({
       query,
       limit: pageSize + 1,
       offset,
     });
+    // Removing (or editing out of the query) the last item of a later page
+    // must step back to the previous page instead of presenting an empty
+    // page while earlier items still exist.
+    while (page.length === 0 && offset > 0) {
+      offset = Math.max(0, offset - pageSize);
+      page = review.list({
+        query,
+        limit: pageSize + 1,
+        offset,
+      });
+    }
     items = Object.freeze(page.slice(0, pageSize));
     canNext = page.length > pageSize;
   };
@@ -86,6 +98,13 @@ export function createMemoryReviewViewModel(reviewSessionValue, {
     // Invalidate any asynchronous completion that belongs to the previous
     // owner/session view. It must not publish saved/error into the new owner.
     persistenceOrdinal += 1;
+    // A search typed against one owner must not hide the next owner's
+    // items: switching owner/account starts from the unfiltered list.
+    const ownerKey = review.getSnapshot().selectedOwner.key;
+    if (ownerKey !== observedOwnerKey) {
+      observedOwnerKey = ownerKey;
+      query = "";
+    }
     offset = 0;
     persistenceState = "idle";
     persistenceError = null;

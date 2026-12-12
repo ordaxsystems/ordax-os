@@ -8,21 +8,22 @@
    The palette is the concept's, shared with First Run.
    ════════════════════════════════════════════════════════════════════════════════════════ */
 .ordax-shell.meridian-native-workspace:has([data-central-presentation]:not([hidden])) {
-  --ct-ink:#f6f3e7;
-  --ct-lead:#dfe4f2;
-  --ct-muted:#cfc6b8;
-  --ct-peach:#e7a17f;
-  --ct-peach-ink:#ffd9c4;
-  --ct-clay:#a44426;
-  --ct-safe:#b9d9b5;
-  --ct-glass:rgb(20 27 23 / 65%);
-  --ct-glass-strong:rgb(18 24 21 / 82%);
-  --ct-glass-line:rgb(255 255 255 / 14%);
-  --ct-line:rgb(255 255 255 / 10%);
-  --ct-fill:rgb(255 255 255 / 8%);
-  --ct-fill-strong:rgb(255 255 255 / 12%);
+  /* Concept palette aliases; values are canonical in tokens.css. */
+  --ct-ink:var(--ordax-concept-ink);
+  --ct-lead:var(--ordax-concept-lead);
+  --ct-muted:var(--ordax-concept-muted);
+  --ct-peach:var(--ordax-concept-peach);
+  --ct-peach-ink:var(--ordax-concept-peach-ink);
+  --ct-clay:var(--ordax-concept-clay);
+  --ct-safe:var(--ordax-concept-safe);
+  --ct-glass:var(--ordax-concept-glass);
+  --ct-glass-strong:var(--ordax-concept-glass-strong);
+  --ct-glass-line:var(--ordax-concept-glass-line);
+  --ct-line:var(--ordax-concept-line);
+  --ct-fill:var(--ordax-concept-fill);
+  --ct-fill-strong:var(--ordax-concept-fill-strong);
   --ct-blur:blur(22px) saturate(140%);
-  background:#121a16;
+  background:var(--ordax-concept-bg);
 }
 
 /* The wallpaper the Central hid: now it is the page, under a gradient that keeps text legible. */
@@ -270,14 +271,8 @@
   .meridian-native-workspace .ordax-home-status-list small { grid-column:2; max-width:none; text-align:start; }
 }
 
-/* High contrast keeps the same layout and drops the translucency. */
-[data-ordax-contrast="high"] .meridian-native-workspace:has([data-central-presentation]:not([hidden])) {
-  --ct-glass:rgb(12 17 15 / 96%);
-  --ct-glass-strong:rgb(12 17 15 / 98%);
-  --ct-glass-line:rgb(255 255 255 / 42%);
-  --ct-line:rgb(255 255 255 / 32%);
-  --ct-muted:#e6e1d4;
-}
+/* High contrast keeps the same layout and drops the translucency: the
+   concept tokens turn near-opaque in tokens.css and the wallpaper goes solid. */
 [data-ordax-contrast="high"] .meridian-native-workspace .ordax-workspace:has([data-central-presentation]:not([hidden]))::before {
-  background:linear-gradient(0deg, #0b100e, #0b100e);
+  background:linear-gradient(0deg, var(--ordax-concept-solid), var(--ordax-concept-solid));
 }

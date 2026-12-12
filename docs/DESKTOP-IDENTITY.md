@@ -25,7 +25,7 @@ The user-approved symbol is `system/surface/ui/brand/ordax-symbol.png`, copied b
 
 ## Shared design-system ownership
 
-The canonical files are maintained in `ordaxsystems/ordax-os/main:system/surface/ui/` and materialized from that same OS commit. Within that staged tree, `system/surface/ui/tokens.css` owns base typography, geometry and accessibility policy. `system/surface/ui/color-palettes.css` owns standard light/dark colors moved from the approved Web stylesheet and semantic aliases for both renderers. These sources form the single source of visual policy. Each palette is declared once; Surface and first-party application styles consume that shared policy without a second palette per application.
+The canonical files are maintained in `ordaxsystems/ordax-os/main:system/surface/ui/` and materialized from that same OS commit. Within that staged tree, `system/surface/ui/tokens.css` owns base typography, geometry and accessibility policy. `system/surface/ui/color-palettes.css` owns standard light/dark colors moved from the approved Web stylesheet and semantic aliases for both renderers. These sources form the single source of visual policy. Each palette is declared once; Surface and first-party application styles consume that shared policy without a second palette per application. The fixed dark-over-wallpaper concept palette shared by First Run and the Central presentation is theme-independent by design and is declared once as `--ordax-concept-*` in `tokens.css` (with its high-contrast override); `central.css` and `first-run.css` consume it through aliases only.
 
 `system/surface/ui/identity.css` is the shared component/composition layer for this identity. It may map existing components onto the semantic tokens while older component CSS is migrated, but it must not become a second token source.
 
@@ -76,7 +76,7 @@ Motion is restrained to short UI transitions, normally 150–250 ms, and must ho
 
 Inter is the canonical UI/display family. The Surface ships a local Latin variable WOFF2 covering normal weights 100–900 at `system/surface/ui/fonts/inter-latin-wght-normal.woff2`. Its pinned source provenance is recorded under `third_party/fonts/` and its SIL OFL license under `third_party/licenses/`.
 
-`tokens.css` loads that font only through a relative local URL. The declared fallback chain remains `system-ui`, `Segoe UI`, sans-serif for hosts or glyphs outside the vendored subset; no host-specific font is source authority. The Surface/Web source graph follows local CSS assets, so the WOFF2 is copied into offline bundles without introducing a runtime network dependency.
+`tokens.css` loads that font only through a relative local URL. The declared fallback chain remains `system-ui`, `Segoe UI`, sans-serif for hosts or glyphs outside the vendored subset; no host-specific font is source authority. Every Surface stack uses that chain (the workspace `--font-sans`/`--font-display` included), code and identifiers use the single `--ordax-font-mono` token, and no surface names a host-only family such as Georgia. A second `@font-face` for the standalone Store preview must carry the same style, weight, display and unicode-range descriptors as `tokens.css` so both definitions describe the same face. The Surface/Web source graph follows local CSS assets, so the WOFF2 is copied into offline bundles without introducing a runtime network dependency.
 
 ## Interaction contract
 
@@ -170,7 +170,11 @@ area are deducted. Collapsing the carousel leaves only its accessible control
 row; minimizing or closing the last compact window releases the whole primary
 pane. The existing immersive mode remains a full-viewport option.
 
-Geometry is owned by two CSS Grid tracks in `workspace/styles.css`. The layout
+Geometry is owned by two CSS Grid tracks in `workspace/styles.css`. That sheet
+is currently not loaded by any composition (the Web shell it styles is not
+mounted); it is a declared orphan in `tests/test_surface_dead_assets.mjs`
+until the Intelligence `.oi-*` rules it also carries gain a loaded owner.
+The layout
 state is derived from the existing window reducer and carousel flag; there is
 no second window manager or persisted geometry copy. Every AppWindow keeps its
 key and parent across compact, restored and minimized modes, preserving mounted
@@ -389,6 +393,8 @@ its Space and settings actions use the existing shared window launcher.
 `presentationAccount` and the derived usage percent in Central config are the
 single demonstration fixture for this card and the Space panel. No live quota,
 subscription or identity backend is inferred from the sample 128/500 GB and Pro.
+(Superseded: the fixture no longer exists; `AccountCard` now projects the live
+identity through `projectSidebarAccount`/`sidebarAccountMarkup`.)
 The narrow rail keeps the launcher horizontal with compact 24x44px controls and
 an icon/usage card; small heights keep Space accessible while details remain in
 the Space panel. Measured More overflow still prevents sidebar scrolling.

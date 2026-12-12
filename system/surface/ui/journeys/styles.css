@@ -17,7 +17,7 @@
 [data-meridian] .md-panel-header .md-eyebrow{font-size:9px;letter-spacing:.1em;margin:0 0 4px;color:var(--md-muted)}
 [data-meridian] .md-journey-field select,[data-meridian] .md-journey-field input,[data-meridian] .md-journey-field textarea{width:100%;padding:11px 12px;border:1px solid var(--md-border);border-radius:8px;background:var(--md-canvas);color:var(--md-ink)}
 [data-meridian] .md-journey-consent input{accent-color:var(--md-accent)}
-[data-meridian] .md-settings-example-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 24px;border-bottom:1px solid var(--md-border);font-size:11px;background:var(--md-subtle);color:var(--md-muted)}
+[data-meridian] .md-settings-example-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 24px;border-bottom:1px solid var(--md-border);font-size:11px;background:var(--md-subtle);color:color-mix(in srgb,var(--md-muted) 82%,var(--md-ink))}
 [data-meridian] .md-settings-example-banner p{margin:0}
 /* Round 2 presentation primitives. Scoped to Meridian; no production tokens. */
 [data-meridian] .md-operating-strip{display:flex;align-items:center;gap:8px 18px;padding:4px 0 14px;margin-bottom:20px;border-bottom:1px solid var(--md-border);flex-wrap:wrap}
@@ -98,6 +98,10 @@
 [data-meridian] .md-lock-card h1{font-size:clamp(30px,5vw,48px);letter-spacing:-.04em;line-height:1.15;font-weight:550}
 [data-meridian] .md-lock-card p{line-height:1.7;color:var(--md-muted)}
 [data-meridian] .md-lock-card .md-button{margin:8px;min-height:44px}
+[data-meridian] .md-notice{display:flex;align-items:flex-start;gap:10px;margin:16px auto;padding:12px 14px;max-width:420px;border:1px solid var(--md-border);border-radius:12px;background:var(--md-subtle);color:var(--md-ink);text-align:left}
+[data-meridian] .md-notice svg{flex:none;margin-top:2px}
+[data-meridian] .md-notice p{margin:0;color:inherit}
+[data-meridian] .md-notice--warning{border-color:color-mix(in srgb,var(--md-danger) 50%,var(--md-border));background:var(--md-danger-soft);color:var(--md-danger)}
 [data-meridian] .md-lock-symbol{display:grid;place-items:center;width:100px;height:100px;margin:0 auto 30px;background:var(--md-sage-soft);color:var(--md-sage);border-radius:32px}
 [data-meridian] .md-topic-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:28px}
 [data-meridian] .md-topic-card{display:flex;align-items:flex-start;text-align:left;gap:14px;padding:20px;border:1px solid var(--md-border);border-radius:14px;background:var(--md-surface);color:var(--md-ink);font:inherit;cursor:pointer}

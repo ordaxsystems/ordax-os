@@ -23,15 +23,26 @@ function resolveStorage(windowRef) {
 export function createNativeProjectStore(windowRef = globalThis.window) {
   const storage = resolveStorage(windowRef);
   let memory = createEmptyProjectStoreState();
+  // An unreadable record is not an empty record: never overwrite bytes
+  // this session could not read. Corrupt bytes read successfully may heal.
+  let unreadable = false;
+  let readAttempted = false;
 
   const store = {
     schema: PROJECT_STORE_SCHEMA,
     scope: storage ? "device" : "session",
     load() {
       if (!storage) return memory;
+      readAttempted = true;
+      let raw;
       try {
-        const raw = storage.getItem(STORAGE_KEY);
-        if (raw === null) return memory;
+        raw = storage.getItem(STORAGE_KEY);
+      } catch {
+        unreadable = true;
+        return memory;
+      }
+      if (raw === null) return memory;
+      try {
         const record = JSON.parse(raw);
         if (!record || record.schema !== RECORD_SCHEMA) {
           memory = createEmptyProjectStoreState();
@@ -45,7 +56,15 @@ export function createNativeProjectStore(windowRef = globalThis.window) {
     },
     save(state) {
       memory = validateProjectStoreState(state);
-      if (!storage) return false;
+      if (!storage || unreadable) return false;
+      if (!readAttempted) {
+        try {
+          storage.getItem(STORAGE_KEY);
+        } catch {
+          unreadable = true;
+          return false;
+        }
+      }
       try {
         storage.setItem(
           STORAGE_KEY,

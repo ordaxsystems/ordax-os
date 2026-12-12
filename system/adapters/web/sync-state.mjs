@@ -10,23 +10,43 @@ const STORAGE_KEY = "ordax.sync-state.v1";
 export function createWebSyncStateStore(windowRef = globalThis.window) {
   const storage = resolveWebLocalStorage(windowRef);
   let memory = null;
+  // An unreadable record is not an empty record: never overwrite or delete
+  // bytes this session could not read.
+  let unreadable = false;
+  let readAttempted = false;
 
   const store = {
     schema: SYNC_STATE_STORE_SCHEMA,
     scope: storage ? "device" : "session",
     load() {
       if (!storage) return memory;
+      readAttempted = true;
+      let raw;
       try {
-        memory = validateSyncStatePayload(storage.getItem(STORAGE_KEY));
+        raw = storage.getItem(STORAGE_KEY);
       } catch {
-        // Corrupt/unavailable storage must not destroy the last good session payload.
+        unreadable = true;
+        return memory;
+      }
+      try {
+        memory = validateSyncStatePayload(raw);
+      } catch {
+        // Corrupt storage must not destroy the last good session payload.
       }
       return memory;
     },
     save(payload) {
       const validated = validateSyncStatePayload(payload);
       memory = validated;
-      if (!storage) return false;
+      if (!storage || unreadable) return false;
+      if (!readAttempted) {
+        try {
+          storage.getItem(STORAGE_KEY);
+        } catch {
+          unreadable = true;
+          return false;
+        }
+      }
       try {
         if (validated === null) {
           storage.removeItem?.(STORAGE_KEY);

@@ -14,6 +14,7 @@ import { readRememberedLoginEmail } from "../../services/account/remembered-logi
 import { HOSTED_ACCOUNT_SIGNUP_URL, isHostedSignupEnabled, requestNativeHostedSignup } from "../../services/account/hosted-signup.mjs";
 import {
   assertLocalSessionPort,
+  validateLocalSessionSecret,
   validateLocalSessionSnapshot,
 } from "../../contracts/local-session.mjs";
 import { assertNetworkManagementPort, validateWifiCredentials } from "../../contracts/network-management.mjs";
@@ -1503,8 +1504,15 @@ export function mountFirstRunExperience(
       return;
     }
     const invalidPin = securityMethod === "pin" && !/^\d{6}$/.test(localSessionSecretDraft);
-    const invalidSecret = localSessionSecretDraft.length < 6
-      || localSessionSecretDraft.length > 128 || !localSessionSecretDraft.trim();
+    // The contract owns the secret rule (6-128 chars, never only
+    // whitespace); the wizard must not reimplement a weaker copy, or a
+    // whitespace-only password passes here and only fails at the host.
+    let invalidSecret = false;
+    try {
+      validateLocalSessionSecret(localSessionSecretDraft);
+    } catch {
+      invalidSecret = true;
+    }
     if (invalidPin || invalidSecret || localSessionSecretDraft !== localSessionConfirmDraft) {
       localSessionValidationInvalid = true;
       localSessionFeedbackTone = "attention";

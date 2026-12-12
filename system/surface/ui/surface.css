@@ -292,7 +292,7 @@ kbd {
   background: var(--ordax-window-bg);
   box-shadow: var(--ordax-shadow);
   pointer-events: auto;
-  transition: border-color 140ms ease, opacity 140ms ease, box-shadow 140ms ease;
+  transition: border-color 140ms ease, opacity 140ms ease;
 }
 
 /* Desktop mode leaves enough of neighboring windows visible to select by titlebar.
@@ -300,6 +300,20 @@ kbd {
 .ordax-shell[data-view="desktop"] .ordax-window[data-maximized="false"] {
   width: min(var(--ordax-window-width, 52.5rem), 76%);
   left: calc(50% + var(--ordax-window-offset));
+}
+
+/* A dragged position is stored in pixels for the layer it was dragged on.
+   Clamp at render time so shrinking the viewport (or restoring on a smaller
+   display) keeps the whole width and the titlebar reachable, without
+   rewriting the stored geometry. */
+.ordax-window[data-positioned="true"] {
+  left: clamp(0px, var(--ordax-window-x), calc(100% - min(var(--ordax-window-width, 52.5rem), calc(100% - var(--ordax-window-gutter, 6rem)))));
+  top: clamp(0px, var(--ordax-window-y), calc(100% - var(--ordax-window-titlebar-height, 3.625rem)));
+  transform: none;
+}
+
+.ordax-shell[data-view="desktop"] .ordax-window[data-maximized="false"][data-positioned="true"] {
+  left: clamp(0px, var(--ordax-window-x), calc(100% - min(var(--ordax-window-width, 52.5rem), 76%)));
 }
 
 .ordax-window[data-active="false"] {
@@ -497,7 +511,7 @@ kbd {
 .ordax-capability-list li {
   padding: 8px 10px;
   border-bottom: 1px solid var(--ordax-border-soft);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--ordax-font-mono);
   font-size: 0.76rem;
 }
 
@@ -958,6 +972,7 @@ button.ordax-tray-item:focus-visible {
 
 .ordax-quick-panel {
   max-height: min(620px, calc(100vh - 88px));
+  max-height: min(620px, calc(100dvh - 88px));
   overflow: auto;
   padding: 18px;
   border: 1px solid var(--ordax-border);
@@ -1191,6 +1206,7 @@ button.ordax-tray-item:focus-visible {
   font-family: var(--ordax-font-display);
   font-size: 2.4rem;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .ordax-quick-battery-status span,
@@ -1250,12 +1266,86 @@ button.ordax-tray-item:focus-visible {
 
   [data-ordax-motion="standard"] .ordax-space-link,
   [data-ordax-motion="standard"] .ordax-rail-button {
-    transition: background-color 140ms ease, color 140ms ease, padding 140ms ease;
+    transition: background-color 140ms ease, color 140ms ease;
   }
 
   @keyframes ordax-enter {
     from {
       opacity: 0;
     }
+  }
+}
+
+/* Print: the shell is a dark, fixed-viewport surface; without this block a
+   browser print drops the backgrounds and leaves near-white text on white
+   paper, clipped to one viewport with the shell chrome included. Remap the
+   semantic tokens to paper values, unclip the layout and drop chrome so the
+   content itself prints. */
+@media print {
+  :root {
+    --ordax-bg: #ffffff;
+    --ordax-bg-start: #ffffff;
+    --ordax-bg-middle: #ffffff;
+    --ordax-bg-end: #ffffff;
+    --ordax-app-bg: #ffffff;
+    --ordax-panel: #ffffff;
+    --ordax-glass: #ffffff;
+    --ordax-rail-bg: #ffffff;
+    --ordax-text: #000000;
+    --ordax-muted: #333333;
+    --ordax-faint: #555555;
+    --ordax-border: #999999;
+    --ordax-border-soft: #cccccc;
+    --ordax-button-bg: #ffffff;
+    --ordax-button-text: #000000;
+    --ordax-hover-bg: #ffffff;
+    --ordax-selected-bg: #eeeeee;
+    --ordax-shadow: none;
+    --ordax-shadow-soft: none;
+    --ordax-glow-soft: transparent;
+  }
+
+  html,
+  body,
+  #ordax-root {
+    height: auto;
+    min-height: 0;
+  }
+
+  body {
+    overflow: visible;
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .ordax-shell {
+    display: block;
+    height: auto;
+    overflow: visible;
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .ordax-rail,
+  .ordax-statusbar,
+  .ordax-launcher,
+  .ordax-quick-panel-layer,
+  .ordax-power-menu,
+  .ordax-window-controls {
+    display: none !important;
+  }
+
+  .ordax-window,
+  .ordax-window-body,
+  .ordax-desktop {
+    position: static;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+
+  * {
+    box-shadow: none !important;
+    text-shadow: none !important;
   }
 }

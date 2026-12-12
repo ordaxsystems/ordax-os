@@ -318,9 +318,9 @@ function appendDetail(documentObject, target, entry, lifecycleRequests, pendingR
   if (removalConfirmationAppId === entry.appId && (entry.removable || ownerRemove)) {
     const confirmation = node(documentObject, "section", "ordax-store-removal-confirmation");
     confirmation.setAttribute("role", "group");
-    confirmation.setAttribute("aria-label", t("store.remove.confirmTitle"));
+    confirmation.setAttribute("aria-label", t("store.remove.confirmTitle", { app: entry.title }));
     confirmation.append(
-      node(documentObject, "strong", "", t("store.remove.confirmTitle")),
+      node(documentObject, "strong", "", t("store.remove.confirmTitle", { app: entry.title })),
       node(documentObject, "p", "", t("store.remove.confirmDescription")),
     );
     const controls = node(documentObject, "div", "ordax-store-actions");
@@ -1010,7 +1010,7 @@ export function mountStoreOverviewControls(
         selectedAppId = appId;
         removalConfirmationAppId = appId;
         render();
-        mountedSlot?.querySelector("[data-store-confirm-remove]")?.focus?.();
+        mountedSlot?.querySelector("[data-store-cancel-remove]")?.focus?.();
         return;
       }
       if (operation === "remove") removalConfirmationAppId = null;
@@ -1032,7 +1032,7 @@ export function mountStoreOverviewControls(
       selectedAppId = appId;
       removalConfirmationAppId = appId;
       render();
-      mountedSlot?.querySelector("[data-store-confirm-remove]")?.focus?.();
+      mountedSlot?.querySelector("[data-store-cancel-remove]")?.focus?.();
       return;
     }
     if (operation === "remove" && removalConfirmationAppId !== appId) return;

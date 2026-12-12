@@ -1,29 +1,23 @@
 // Device/browser-local convenience only. Never store passwords or provider tokens.
 // The same-origin profile keeps this value across Surface updates and restarts.
-const EMAIL_KEY = "ordax.account.remembered-email.v1";
+import { normalizeIdentityEmail } from "../../contracts/identity-credentials.mjs";
 
-function validEmail(value) {
-  return typeof value === "string"
-    && value.length > 0
-    && value.length <= 320
-    && !/[\r\n\0]/.test(value)
-    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-}
+const EMAIL_KEY = "ordax.account.remembered-email.v1";
 
 export function readRememberedLoginEmail(windowRef = globalThis.window) {
   try {
-    const email = windowRef?.localStorage?.getItem(EMAIL_KEY);
-    return validEmail(email) ? email : "";
+    return normalizeIdentityEmail(windowRef?.localStorage?.getItem(EMAIL_KEY)) ?? "";
   } catch {
     return "";
   }
 }
 
 export function rememberVerifiedLoginEmail(windowRef, email) {
-  if (!validEmail(email)) return false;
+  const normalized = normalizeIdentityEmail(email);
+  if (normalized === null) return false;
   try {
     if (typeof windowRef?.localStorage?.setItem !== "function") return false;
-    windowRef.localStorage.setItem(EMAIL_KEY, email);
+    windowRef.localStorage.setItem(EMAIL_KEY, normalized);
     return true;
   } catch {
     return false;

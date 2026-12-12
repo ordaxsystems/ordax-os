@@ -34,15 +34,26 @@ export function createWebMemoryStore(windowRef = globalThis.window) {
   const storage = resolveWebLocalStorage(windowRef);
   const scope = storage ? "device" : "session";
   let memory = null;
+  // An unreadable record is not an empty record: never overwrite bytes
+  // this session could not read. Corrupt bytes read successfully may heal.
+  let unreadable = false;
+  let readAttempted = false;
 
   const store = {
     schema: MEMORY_STORE_SCHEMA,
     scope,
     load() {
       if (!storage) return memory;
+      readAttempted = true;
+      let raw;
       try {
-        const raw = storage.getItem(STORAGE_KEY);
-        if (raw === null) return memory;
+        raw = storage.getItem(STORAGE_KEY);
+      } catch {
+        unreadable = true;
+        return memory;
+      }
+      if (raw === null) return memory;
+      try {
         memory = parseForScope(raw, scope);
       } catch {
         // Corrupt or oversized browser state is ignored without replacing the last valid snapshot.
@@ -54,6 +65,15 @@ export function createWebMemoryStore(windowRef = globalThis.window) {
       if (!storage) {
         memory = validated;
         return true;
+      }
+      if (unreadable) return false;
+      if (!readAttempted) {
+        try {
+          storage.getItem(STORAGE_KEY);
+        } catch {
+          unreadable = true;
+          return false;
+        }
       }
       try {
         storage.setItem(STORAGE_KEY, JSON.stringify(validated));

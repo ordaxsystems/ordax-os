@@ -181,7 +181,7 @@ async function scenario(modules,css,origin) {
    async configureCredential(secret){
     localSessionConfigureCalls+=1;
     if(localSessionConfigureFails)throw Error('Local session authority rejected the credential');
-    if(typeof secret!=='string'||secret.length<6)throw Error('Local session secret must contain at least 6 characters');
+    if(typeof secret!=='string'||secret.length<6||secret.length>128||!secret.trim())throw Error('Local session secret must contain 6-128 characters and not only whitespace');
     localSessionConfigured=true;
     const snapshot=localSessionSnapshot();
     for(const listener of localSessionListeners)listener(snapshot);
@@ -972,6 +972,18 @@ async function scenario(modules,css,origin) {
  checks.passwordTooShortStaysOnSecurity=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
   && document.querySelector('#ordax-first-run-local-feedback')?.textContent.includes('Use pelo menos 6 caracteres e repita exatamente a mesma senha.')
   && passwordFixture.localSessionConfigureCalls===0;
+ // Contract rule: a secret may not contain only whitespace. Six spaces
+ // satisfy the length check, so the wizard must apply the contract
+ // validator itself instead of calling configureCredential.
+ typeSecret(secretField(),'      ');
+ typeSecret(confirmField(),'      ');
+ await click('next');
+ checks.passwordWhitespaceOnlyStaysOnSecurity=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
+  && document.querySelector('#ordax-first-run-local-feedback')?.textContent.includes('Use pelo menos 6 caracteres e repita exatamente a mesma senha.')
+  && document.activeElement===secretField()
+  && secretField()?.getAttribute('aria-invalid')==='true'
+  && passwordFixture.localSessionConfigureCalls===0
+  && passwordFixture.localSessionConfigured===false;
  typeSecret(secretField(),'senha-forte-1');
  typeSecret(confirmField(),'senha-forte-1');
  await click('next');
@@ -1008,6 +1020,32 @@ async function scenario(modules,css,origin) {
  await click('finish');
  checks.desktopPinCompletesWithoutPersistingSecret=desktopPin.state.completed && desktopPin.writes.length===1
   && !JSON.stringify(desktopPin.writes).includes('123456');
+
+ // Desktop password method, whitespace-only: same contract rule, and
+ // clearing both fields afterwards still advances without a credential
+ // (the empty-fields design is unchanged).
+ const desktopPassword=await fixture({localSession:true});
+ const desktopPasswordWizard=mountFirstRunExperience(root,{...desktopPassword.ports,productMode:'desktop'});
+ await click('next');
+ await click('account-local');
+ if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='security')throw Error('Missing desktop password security step');
+ document.querySelector('[data-security-method="password"]').click();
+ await delay();
+ typeSecret(secretField(),'      ');
+ typeSecret(confirmField(),'      ');
+ await click('next');
+ checks.desktopPasswordWhitespaceOnlyStaysOnSecurity=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='security'
+  && document.querySelector('#ordax-first-run-local-feedback')?.textContent.includes('Use pelo menos 6 caracteres e repita exatamente a mesma senha.')
+  && document.activeElement===secretField()
+  && desktopPassword.localSessionConfigureCalls===0
+  && desktopPassword.localSessionConfigured===false;
+ typeSecret(secretField(),'');
+ typeSecret(confirmField(),'');
+ await click('next');
+ checks.desktopPasswordWhitespaceThenEmptyAdvancesWithoutConfigure=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='spaces'
+  && desktopPassword.localSessionConfigureCalls===0
+  && desktopPassword.localSessionConfigured===false;
+ desktopPasswordWizard.destroy();
 
  const desktopSpaces=await fixture();
  mountFirstRunExperience(root,{...desktopSpaces.ports,productMode:'desktop'});

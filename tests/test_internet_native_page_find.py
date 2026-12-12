@@ -113,6 +113,30 @@ class NativePageFindTests(unittest.TestCase):
         self.assertEqual(host.events[-1]["state"],"not-found")
         self.assertEqual(host.events[-1]["count"],0)
 
+    def test_nonpositive_match_count_is_not_found_never_found_zero(self):
+        host=isolated_host()
+        host.handle_page_find("page-find.search","tab-1","foo")
+        host.on_find_found(host.view.controller,0,"tab-1")
+        self.assertEqual(host.events[-1]["state"],"not-found")
+        self.assertEqual(host.events[-1]["count"],0)
+        host.on_find_found(host.view.controller,-3,"tab-1")
+        self.assertEqual(host.events[-1]["state"],"not-found")
+        self.assertEqual(host.events[-1]["count"],0)
+
+    def test_finish_and_clear_always_clear_even_while_loading(self):
+        host=isolated_host()
+        host.handle_page_find("page-find.search","tab-1","foo")
+        host.tabs["tab-1"].loading=True
+        host.handle_page_find("page-find.finish","tab-1")
+        self.assertIsNone(host.find_active_tab_id)
+        self.assertEqual(host.view.controller.calls[-1],("finish",))
+        host.tabs["tab-1"].loading=False
+        host.handle_page_find("page-find.search","tab-1","foo")
+        host.tabs["tab-1"].loading=True
+        host.handle_page_find("page-find.search","tab-1","")
+        self.assertIsNone(host.find_active_tab_id)
+        self.assertEqual(host.view.controller.calls[-1],("finish",))
+
     def test_find_command_never_extracts_page_text(self):
         host=isolated_host()
         host.handle_page_find("page-find.search","tab-1","private")

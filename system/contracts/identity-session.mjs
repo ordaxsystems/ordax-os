@@ -1,3 +1,5 @@
+import { normalizeIdentityEmail } from "./identity-credentials.mjs";
+
 export const IDENTITY_SESSION_SCHEMA = "ordax.identity-session/1";
 
 const STATES = new Set(["unavailable", "signed-out", "signed-in"]);
@@ -23,14 +25,13 @@ export function validateIdentitySessionSnapshot(value) {
     throw new TypeError("Signed-in identity session requires a non-empty displayName");
   }
 
+  const email = normalizeIdentityEmail(value.email);
   return Object.freeze({
     state,
     subjectId: value.subjectId,
     displayName: value.displayName,
     // Optional presentation data from the verified session; never an identity key.
-    ...(typeof value.email === "string" && value.email.length <= 320
-      && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email)
-      ? { email: value.email } : {}),
+    ...(email !== null ? { email } : {}),
   });
 }
 

@@ -75,7 +75,13 @@ function decodeContainer(payload, legacyNamespace) {
   }
 
   if (value?.$schema !== SYNC_STATE_CONTAINER_SCHEMA) {
-    if (legacyNamespace === null) {
+    // A container-shaped or future-container payload is never legacy data:
+    // claiming it would let the next save overwrite a newer version.
+    const containerLike = value && typeof value === "object" && !Array.isArray(value)
+      && ("slots" in value
+        || (typeof value.$schema === "string"
+          && value.$schema.startsWith("ordax.sync-state-container/")));
+    if (legacyNamespace === null || containerLike) {
       throw new TypeError("Sync-state root payload schema is incompatible");
     }
     return new Map([[slotKey(legacyNamespace), raw]]);
@@ -90,9 +96,15 @@ function decodeContainer(payload, legacyNamespace) {
   }
   const slots = new Map();
   for (const [key, slotPayload] of entries) {
-    if (!SLOT_KEY_RE.test(key)) throw new TypeError("Sync-state container slot key is invalid");
-    if (slots.has(key)) throw new TypeError("Duplicate sync-state slot");
-    slots.set(key, validateSyncStatePayload(slotPayload));
+    // One corrupt slot must not deny every other namespace. The slot is
+    // dropped; its owner re-validates payloads it does read. An unknown
+    // container schema above still fails closed and is never overwritten.
+    if (!SLOT_KEY_RE.test(key) || slots.has(key)) continue;
+    try {
+      slots.set(key, validateSyncStatePayload(slotPayload));
+    } catch {
+      continue;
+    }
   }
   return slots;
 }

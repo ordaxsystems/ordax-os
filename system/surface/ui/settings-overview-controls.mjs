@@ -8,6 +8,7 @@ import { BUNDLED_LOCAL_AI_MODEL_CANDIDATE } from "../../services/local-ai/model-
 import { assertNotificationsPort } from "../../contracts/notifications.mjs";
 import {
   assertLocalSessionPort,
+  validateLocalSessionSecret,
   validateLocalSessionSnapshot,
 } from "../../contracts/local-session.mjs";
 import {
@@ -51,6 +52,7 @@ import { assertAudioOutputsPort } from "../../contracts/audio-outputs.mjs";
 import { mountAudioOutputControls } from "./audio-output-controls.mjs";
 import { mountAccessibilityControls } from "./accessibility-controls.mjs";
 import { mountBluetoothControls, captivePortalBanner } from "./bluetooth-controls.mjs";
+import { runSettingsActionWithDeadline } from "./settings-action-deadline.mjs";
 
 const SETTINGS_WINDOW_SELECTOR = '[data-window-id="settings"]';
 const SETTINGS_EXTENSION_SELECTOR = '[data-app-extension="settings-overview"]';
@@ -255,6 +257,7 @@ export function mountSettingsOverviewControls(
   displayOutputs = null,
   audioOutputs = null,
   ownerPorts = null,
+  settingsActionTimeoutMs = undefined,
 ) {
   if (!(root instanceof Element)) {
     throw new TypeError("Settings overview controls require a Surface root Element");
@@ -316,6 +319,7 @@ export function mountSettingsOverviewControls(
   let networkManagementReadInFlight = false;
   let networkActionOrdinal = 0;
   let networkPoll = null;
+  let networkForgetConfirmationSsid = null;
   let selectedNetworkSsid = null;
   let activeSection = validSettingsSection(lifecycle.getAppTarget("settings"))
     ? lifecycle.getAppTarget("settings")
@@ -774,6 +778,7 @@ export function mountSettingsOverviewControls(
       port: displayOutputsPort,
       mode: "native",
       onExamples: () => settingsExamples?.open("display"),
+      actionTimeoutMs: settingsActionTimeoutMs,
     });
     if (typeof displayOutputsPort?.layout === "function") {
       const layoutRow = node(documentObject, "div", "ordax-display-layout");
@@ -787,7 +792,10 @@ export function mountSettingsOverviewControls(
         button.addEventListener("click", async () => {
           button.disabled = true;
           try {
-            await displayOutputsPort.layout(mode);
+            await runSettingsActionWithDeadline(
+              () => displayOutputsPort.layout(mode),
+              settingsActionTimeoutMs,
+            );
             layoutStatus.textContent = mode === "extend" ? "Monitores lado a lado." : "Monitores espelhados.";
           } catch {
             layoutStatus.textContent = "Não foi possível mudar o layout dos monitores.";
@@ -836,6 +844,7 @@ export function mountSettingsOverviewControls(
       port: audioOutputsPort,
       mode: "native",
       onExamples: () => settingsExamples?.open("audio"),
+      actionTimeoutMs: settingsActionTimeoutMs,
     });
   };
 
@@ -1200,7 +1209,22 @@ export function mountSettingsOverviewControls(
       if (!networkManagementSnapshot.currentSsid) {
         addAction("reconnect", "network.quick.action.reconnect");
       }
-      addAction("forget", "settings.network.action.forget");
+      if (networkForgetConfirmationSsid === networkManagementSnapshot.savedSsid) {
+        // Forgetting erases the saved credential: name the target and let
+        // cancel own initial focus so Enter never confirms by accident.
+        actions.append(node(
+          documentObject,
+          "span",
+          "ordax-settings-network-forget-prompt",
+          t("settings.network.forget.prompt", {
+            ssid: networkManagementSnapshot.savedSsid,
+          }),
+        ));
+        addAction("forget-confirm", "settings.network.forget.confirm");
+        addAction("forget-cancel", "settings.network.forget.cancel");
+      } else {
+        addAction("forget", "settings.network.action.forget");
+      }
     }
     heading.append(headingCopy, actions);
     panel.append(heading);
@@ -1582,7 +1606,10 @@ export function mountSettingsOverviewControls(
     if (destroyed || !connectorPort || connectorPending) return;
     const ordinal = ++connectorOrdinal;
     try {
-      const value = await connectorPort.status();
+      const value = await runSettingsActionWithDeadline(
+        () => connectorPort.status(),
+        settingsActionTimeoutMs,
+      );
       if (destroyed || connectorOrdinal !== ordinal) return;
       connectorSnapshot = value;
       connectorReadFailed = false;
@@ -1605,7 +1632,10 @@ export function mountSettingsOverviewControls(
     connectorError = false;
     replaceView();
     try {
-      const nextSnapshot = await connectorPort.configure(requested);
+      const nextSnapshot = await runSettingsActionWithDeadline(
+        () => connectorPort.configure(requested),
+        settingsActionTimeoutMs,
+      );
       if (destroyed || ordinal !== connectorOrdinal) return;
       connectorSnapshot = nextSnapshot;
       connectorReadFailed = false;
@@ -1624,7 +1654,12 @@ export function mountSettingsOverviewControls(
     if (!keyboardLayoutPort || destroyed || keyboardLayoutPending) return;
     const ordinal = ++keyboardLayoutOrdinal;
     try {
-      const nextSnapshot = validateKeyboardLayoutSnapshot(await keyboardLayoutPort.read());
+      const nextSnapshot = validateKeyboardLayoutSnapshot(
+        await runSettingsActionWithDeadline(
+          () => keyboardLayoutPort.read(),
+          settingsActionTimeoutMs,
+        ),
+      );
       if (destroyed || ordinal !== keyboardLayoutOrdinal) return;
       const changed =
         keyboardLayoutReadFailed
@@ -1659,7 +1694,10 @@ export function mountSettingsOverviewControls(
     replaceView();
     try {
       keyboardLayoutSnapshot = validateKeyboardLayoutSnapshot(
-        await keyboardLayoutPort.configure(layoutId),
+        await runSettingsActionWithDeadline(
+          () => keyboardLayoutPort.configure(layoutId),
+          settingsActionTimeoutMs,
+        ),
       );
       if (destroyed || ordinal !== keyboardLayoutOrdinal) return;
       keyboardLayoutReadFailed = false;
@@ -1683,7 +1721,9 @@ export function mountSettingsOverviewControls(
     const ordinal = ++networkReadOrdinal;
     let changed = false;
     try {
-      const nextSnapshot = validateNetworkStatusSnapshot(await networkPort.read());
+      const nextSnapshot = validateNetworkStatusSnapshot(
+        await runSettingsActionWithDeadline(() => networkPort.read(), settingsActionTimeoutMs),
+      );
       if (destroyed || ordinal !== networkReadOrdinal) return;
       changed =
         networkReadFailed ||
@@ -1708,7 +1748,10 @@ export function mountSettingsOverviewControls(
     let changed = false;
     try {
       const nextSnapshot = validateNetworkManagementSnapshot(
-        await networkManagementPort.status(),
+        await runSettingsActionWithDeadline(
+          () => networkManagementPort.status(),
+          settingsActionTimeoutMs,
+        ),
       );
       if (destroyed || ordinal !== networkManagementReadOrdinal) return;
       changed =
@@ -1799,10 +1842,13 @@ export function mountSettingsOverviewControls(
 
     try {
       const nextSnapshot = validateNetworkManagementSnapshot(
-        await runNetworkManagementAction(
-          networkManagementPort,
-          action,
-          action === "connect" ? { ssid, password } : null,
+        await runSettingsActionWithDeadline(
+          () => runNetworkManagementAction(
+            networkManagementPort,
+            action,
+            action === "connect" ? { ssid, password } : null,
+          ),
+          settingsActionTimeoutMs,
         ),
       );
       if (destroyed || ordinal !== networkActionOrdinal) return;
@@ -1900,7 +1946,10 @@ export function mountSettingsOverviewControls(
         localSessionPending = true;
         localSessionMessageId = null;
         replaceView();
-        void localSessionPort.lock().catch(() => {
+        void runSettingsActionWithDeadline(
+          () => localSessionPort.lock(),
+          settingsActionTimeoutMs,
+        ).catch(() => {
           if (!destroyed && ordinal === localSessionOrdinal) {
             localSessionMessageId = "settings.security.message.lockFailed";
           }
@@ -1922,7 +1971,11 @@ export function mountSettingsOverviewControls(
         const confirmation = confirm.value;
         input.value = "";
         confirm.value = "";
-        if (secret.length < 6 || secret !== confirmation) {
+        // Contract rule (6-128 chars, never only whitespace), not a
+        // weaker local copy: whitespace-only must fail here, not at host.
+        let invalidSecret = false;
+        try { validateLocalSessionSecret(secret); } catch { invalidSecret = true; }
+        if (invalidSecret || secret !== confirmation) {
           secret = "";
           localSessionMessageId = "settings.security.message.validation";
           replaceView();
@@ -1933,7 +1986,9 @@ export function mountSettingsOverviewControls(
         if (!(input instanceof HTMLInputElement)) return;
         secret = input.value;
         input.value = "";
-        if (secret.length < 6) {
+        let invalidCurrent = false;
+        try { validateLocalSessionSecret(secret); } catch { invalidCurrent = true; }
+        if (invalidCurrent) {
           secret = "";
           localSessionMessageId = "settings.security.message.currentRequired";
           replaceView();
@@ -1951,10 +2006,12 @@ export function mountSettingsOverviewControls(
       replaceView();
       const operationSecret = secret;
       secret = "";
-      const operation = action === "configure"
-        ? localSessionPort.configureCredential(operationSecret)
-        : localSessionPort.removeCredential(operationSecret);
-      void operation.then(() => {
+      void runSettingsActionWithDeadline(
+        () => (action === "configure"
+          ? localSessionPort.configureCredential(operationSecret)
+          : localSessionPort.removeCredential(operationSecret)),
+        settingsActionTimeoutMs,
+      ).then(() => {
         if (destroyed || ordinal !== localSessionOrdinal) return;
         localSessionMessageId = action === "configure"
           ? "settings.security.message.configured"
@@ -2044,6 +2101,32 @@ export function mountSettingsOverviewControls(
       return;
     }
 
+    if (action === "forget") {
+      networkForgetConfirmationSsid =
+        networkManagementSnapshot?.savedSsid ?? null;
+      replaceView();
+      root.querySelector('[data-settings-network-action="forget-cancel"]')
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    if (action === "forget-cancel") {
+      networkForgetConfirmationSsid = null;
+      replaceView();
+      root.querySelector('[data-settings-network-action="forget"]')
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    if (action === "forget-confirm") {
+      if (
+        networkForgetConfirmationSsid === null
+        || networkForgetConfirmationSsid
+          !== networkManagementSnapshot?.savedSsid
+      ) return;
+      networkForgetConfirmationSsid = null;
+      void runNetworkAction("forget");
+      return;
+    }
+
     void runNetworkAction(action);
   };
 
@@ -2054,6 +2137,14 @@ export function mountSettingsOverviewControls(
   };
 
   const onKeyDown = (event) => {
+    if (event.key === "Escape" && networkForgetConfirmationSsid !== null) {
+      event.preventDefault();
+      networkForgetConfirmationSsid = null;
+      replaceView();
+      root.querySelector('[data-settings-network-action="forget"]')
+        ?.focus({ preventScroll: true });
+      return;
+    }
     const input = event.target.closest("[data-settings-wifi-password]");
     if (!input || !root.contains(input)) return;
     if (event.key === "Enter") {

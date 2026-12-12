@@ -11,14 +11,25 @@ export function createWebSyncCheckpointStore(windowRef = globalThis.window) {
   const storage = resolveWebLocalStorage(windowRef);
   let memory = null;
   let lastSaveConfirmed = true;
+  // An unreadable record is not an empty record: never overwrite or delete
+  // bytes this session could not read.
+  let unreadable = false;
+  let readAttempted = false;
 
   const store = {
     schema: SYNC_CHECKPOINT_STORE_SCHEMA,
     scope: storage ? "device" : "session",
     load() {
       if (!storage) return memory;
+      readAttempted = true;
+      let raw;
       try {
-        const raw = storage.getItem(STORAGE_KEY);
+        raw = storage.getItem(STORAGE_KEY);
+      } catch {
+        unreadable = true;
+        return memory;
+      }
+      try {
         memory = raw === null ? null : validateSyncCheckpoint(JSON.parse(raw));
       } catch {
         memory = null;
@@ -31,6 +42,19 @@ export function createWebSyncCheckpointStore(windowRef = globalThis.window) {
       if (!storage) {
         lastSaveConfirmed = true;
         return true;
+      }
+      if (unreadable) {
+        lastSaveConfirmed = false;
+        return false;
+      }
+      if (!readAttempted) {
+        try {
+          storage.getItem(STORAGE_KEY);
+        } catch {
+          unreadable = true;
+          lastSaveConfirmed = false;
+          return false;
+        }
       }
       try {
         if (checkpoint === null) {

@@ -52,5 +52,8 @@ test("PF4/PF5 strings translate in every locale", () => {
 });
 
 test("secret pre-validation mirrors contract (whitespace/>128)", () => {
-  assert.match(src, /localSessionSecretDraft\.length > 128 \|\| !localSessionSecretDraft\.trim\(\)/);
+  // The wizard delegates to the contract validator instead of keeping a
+  // weaker inline copy of the 6-128 / non-whitespace rule.
+  assert.match(src, /validateLocalSessionSecret\(localSessionSecretDraft\)/);
+  assert.doesNotMatch(src, /localSessionSecretDraft\.length > 128/);
 });

@@ -1,6 +1,15 @@
 const BOOT_SCREEN_ID = "ordax-boot-screen";
+const ROOT_ID = "ordax-root";
 const STATUS_SELECTOR = "[data-ordax-boot-status]";
 
+// Boot accessibility rule: the status line is the single live region.
+// Loading stages announce politely as one atomic message; a terminal
+// failure escalates that same region to an assertive alert, moves focus
+// onto the error cover (never leaving it on a control hidden beneath
+// the cover) and makes the covered root inert. Ready hands focus that
+// was inside the boot screen to the revealed root instead of dropping
+// it when the cover hides, and never steals focus from a surface,
+// lock or first-run control that already owns it.
 export function createSurfaceBootScreen(documentObject = globalThis.document) {
   if (!documentObject || typeof documentObject.querySelector !== "function") {
     throw new TypeError("Surface boot screen requires a document");
@@ -16,10 +25,57 @@ export function createSurfaceBootScreen(documentObject = globalThis.document) {
 
   let finished = false;
 
+  const root = () => {
+    const candidate = documentObject.querySelector(`#${ROOT_ID}`);
+    return candidate instanceof Element ? candidate : null;
+  };
+  const focusInsideBoot = () => {
+    const active = documentObject.activeElement;
+    return Boolean(
+      active &&
+        typeof element.contains === "function" &&
+        element.contains(active),
+    );
+  };
+  const focusElement = (target) => {
+    if (!target || typeof target.focus !== "function") return;
+    // A plain container reports tabIndex -1 without being focusable;
+    // only an explicit tabindex attribute makes it a focus target.
+    const hasTabindex =
+      typeof target.getAttribute === "function" &&
+      target.getAttribute("tabindex") !== null;
+    if (!hasTabindex && typeof target.setAttribute === "function") {
+      target.setAttribute("tabindex", "-1");
+    }
+    try {
+      target.focus({ preventScroll: true });
+    } catch {
+      target.focus();
+    }
+  };
+  const announceLoading = () => {
+    // The cover itself is not a live region: announcing the whole card
+    // would repeat the wordmark with every stage.
+    element.removeAttribute("role");
+    element.removeAttribute("aria-live");
+    element.setAttribute("aria-busy", "true");
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    status.setAttribute("aria-atomic", "true");
+  };
+
+  announceLoading();
+
   const setStage = (message) => {
     if (finished) return false;
     const text = String(message ?? "").trim();
     if (!text) return false;
+    announceLoading();
+    const coveredRoot = root();
+    if (coveredRoot) {
+      coveredRoot.removeAttribute("inert");
+      if ("inert" in coveredRoot) coveredRoot.inert = false;
+    }
     status.textContent = text;
     element.dataset.state = "loading";
     return true;
@@ -30,6 +86,20 @@ export function createSurfaceBootScreen(documentObject = globalThis.document) {
     ready() {
       if (finished) return false;
       finished = true;
+      const coveredRoot = root();
+      if (coveredRoot) {
+        coveredRoot.removeAttribute("inert");
+        if ("inert" in coveredRoot) coveredRoot.inert = false;
+      }
+      // Hand focus over before hiding: a focused node inside a hidden,
+      // aria-hidden cover loses focus to the document body.
+      if (focusInsideBoot()) {
+        if (coveredRoot) focusElement(coveredRoot);
+        else if (typeof documentObject.activeElement?.blur === "function") {
+          documentObject.activeElement.blur();
+        }
+      }
+      element.setAttribute("aria-busy", "false");
       element.dataset.state = "ready";
       element.setAttribute("aria-hidden", "true");
       element.hidden = true;
@@ -38,10 +108,24 @@ export function createSurfaceBootScreen(documentObject = globalThis.document) {
     fail(message = "OrdaX") {
       if (finished) return false;
       const text = String(message ?? "").trim() || "OrdaX";
+      element.removeAttribute("role");
+      element.removeAttribute("aria-live");
+      element.setAttribute("aria-busy", "false");
+      // Escalate the region before writing the message so the failure
+      // is announced assertively, not queued behind polite stages.
+      status.setAttribute("role", "alert");
+      status.setAttribute("aria-live", "assertive");
+      status.setAttribute("aria-atomic", "true");
       status.textContent = text;
       element.dataset.state = "error";
       element.hidden = false;
       element.removeAttribute("aria-hidden");
+      const coveredRoot = root();
+      if (coveredRoot) {
+        coveredRoot.setAttribute("inert", "");
+        if ("inert" in coveredRoot) coveredRoot.inert = true;
+      }
+      if (!focusInsideBoot()) focusElement(element);
       return true;
     },
     isFinished() {

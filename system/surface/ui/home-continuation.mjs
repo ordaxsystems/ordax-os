@@ -11,6 +11,7 @@ import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lif
 import { assertPreferenceRuntimePort } from "../../contracts/preference-runtime.mjs";
 import { resolveRegionalTimeZone } from "../../services/preferences/regional.mjs";
 import { restoreHomeCollectionFocus } from "./home-collection-focus.mjs";
+import { readHomeSnapshot } from "./home-snapshot-read.mjs";
 
 const MAX_HOME_CONTINUATION_ITEMS = 4;
 const MAX_PROJECT_ITEMS = 2;
@@ -161,8 +162,8 @@ export function mountHomeContinuation(
     // Re-read the OS owners on every repaint so a delayed event cannot
     // recreate a project or recent file that a newer snapshot removed.
     // The existing presentation validates each snapshot exactly once.
-    const projectSnapshot = projectPort?.getSnapshot() ?? null;
-    const recentSnapshot = recentPort?.getSnapshot() ?? null;
+    const projectSnapshot = readHomeSnapshot(projectPort, validateProjectCatalogSnapshot);
+    const recentSnapshot = readHomeSnapshot(recentPort, validateRecentFilesSnapshot);
     const activeElement = documentObject.activeElement;
     const focusedWithin = section?.contains?.(activeElement) === true;
     const focusedKey = focusedWithin ? activeElement?.dataset?.homeContinuationKey ?? null : null;

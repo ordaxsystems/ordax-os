@@ -372,3 +372,82 @@ test("review view clearAll clears the full owner and resets search pagination af
   view.dispose();
   session.dispose();
 });
+
+test("removing the last item of a later page steps back instead of showing an empty page", async () => {
+  const memory = createMemoryRuntime();
+  for (let index = 0; index < 11; index += 1) memory.remember(item(index));
+  const session = createMemoryReviewSession({ memoryPort: memory });
+  const view = createMemoryReviewViewModel(session, { pageSize: 5 });
+
+  view.nextPage();
+  let snapshot = view.nextPage();
+  assert.equal(snapshot.offset, 10);
+  assert.deepEqual(snapshot.items.map((entry) => entry.id), ["mem-00"]);
+
+  await view.remove("mem-00");
+
+  snapshot = view.getSnapshot();
+  assert.equal(snapshot.offset, 5);
+  assert.deepEqual(
+    snapshot.items.map((entry) => entry.id),
+    ["mem-05", "mem-04", "mem-03", "mem-02", "mem-01"],
+  );
+  assert.equal(snapshot.canPrevious, true);
+  assert.equal(snapshot.canNext, false);
+  view.dispose();
+  session.dispose();
+});
+
+test("removing every item still lands on an honest empty first page", async () => {
+  const memory = createMemoryRuntime();
+  for (let index = 0; index < 6; index += 1) memory.remember(item(index));
+  const session = createMemoryReviewSession({ memoryPort: memory });
+  const view = createMemoryReviewViewModel(session, { pageSize: 5 });
+
+  let snapshot = view.nextPage();
+  assert.deepEqual(snapshot.items.map((entry) => entry.id), ["mem-00"]);
+  await view.remove("mem-00");
+  snapshot = view.getSnapshot();
+  assert.equal(snapshot.offset, 0);
+  assert.equal(snapshot.items.length, 5);
+
+  for (const entry of [...snapshot.items]) await view.remove(entry.id);
+  snapshot = view.getSnapshot();
+  assert.equal(snapshot.offset, 0);
+  assert.deepEqual(snapshot.items, []);
+  assert.equal(snapshot.canPrevious, false);
+  assert.equal(snapshot.canNext, false);
+  view.dispose();
+  session.dispose();
+});
+
+test("review view does not inherit a search query across owners", () => {
+  const memory = createMemoryRuntime();
+  memory.remember(item(1, { content: "agulha do aparelho" }));
+  memory.remember(item(2, {
+    id: "account-item",
+    ownerKind: "account",
+    ownerId: "account-1",
+    content: "outra coisa da conta",
+  }));
+  const identity = identityPort(signedIn());
+  const session = createMemoryReviewSession({
+    memoryPort: memory,
+    identitySessionPort: identity,
+  });
+  const view = createMemoryReviewViewModel(session);
+
+  view.setQuery("agulha");
+  assert.deepEqual(view.getSnapshot().items.map((entry) => entry.id), ["mem-01"]);
+
+  view.selectOwner({ ownerKind: "account", ownerId: "account-1" });
+  assert.equal(view.getSnapshot().query, "");
+  assert.deepEqual(view.getSnapshot().items.map((entry) => entry.id), ["account-item"]);
+
+  // Same-owner refresh keeps an active search.
+  view.setQuery("outra");
+  view.refresh();
+  assert.equal(view.getSnapshot().query, "outra");
+  view.dispose();
+  session.dispose();
+});

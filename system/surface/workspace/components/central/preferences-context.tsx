@@ -1,7 +1,7 @@
 import { HOME_SHORTCUTS_PREFERENCE_ID, setFavoriteShortcutValue } from '../../../../services/preferences/home-shortcuts.mjs';
 import { createContext, useContext, useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import type { createPreferenceRuntime } from '../../../../services/preferences/runtime.mjs';
-import { ACCESSIBILITY_CONTRAST_PREFERENCE_ID, ACCESSIBILITY_MOTION_PREFERENCE_ID, ACCESSIBILITY_TEXT_SCALE_PREFERENCE_ID } from '../../../../services/preferences/accessibility.mjs';
+import { ACCESSIBILITY_CONTRAST_PREFERENCE_ID, ACCESSIBILITY_MOTION_PREFERENCE_ID, ACCESSIBILITY_TEXT_SCALE_PREFERENCE_ID, applyAccessibilityPreferences } from '../../../../services/preferences/accessibility.mjs';
 import { resolveColorAppearance, selectColorTheme } from '../../../../services/preferences/color-palette.mjs';
 import { DISPLAY_SCALE_PREFERENCE_ID } from '../../../../services/preferences/display.mjs';
 
@@ -17,10 +17,11 @@ export function WebPreferencesProvider({ port, children }: { port: Preferences; 
   const displayScale = String(snapshot[DISPLAY_SCALE_PREFERENCE_ID]);
   useLayoutEffect(() => {
     const root = document.documentElement;
-    const attributes = { 'data-theme': colorTheme, 'data-ordax-palette': colorTheme === 'native' ? 'native' : 'standard', 'data-ordax-theme': theme, 'data-ordax-contrast': contrast, 'data-ordax-motion': motion, 'data-ordax-text-scale': textScale, 'data-ordax-display-scale': displayScale };
-    const previousAttributes = Object.keys(attributes).map(name => [name, root.getAttribute(name)] as const);
+    const attributes = { 'data-theme': colorTheme, 'data-ordax-palette': colorTheme === 'native' ? 'native' : 'standard', 'data-ordax-theme': theme, 'data-ordax-text-scale': textScale, 'data-ordax-display-scale': displayScale };
+    const previousAttributes = [...Object.keys(attributes), 'data-ordax-contrast', 'data-ordax-motion'].map(name => [name, root.getAttribute(name)] as const);
     const previousScheme = root.style.colorScheme;
     for (const [name, value] of Object.entries(attributes)) root.setAttribute(name, value);
+    applyAccessibilityPreferences(root, snapshot);
     root.style.colorScheme = theme;
     return () => {
       for (const [name, value] of previousAttributes) {

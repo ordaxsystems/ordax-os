@@ -32,7 +32,7 @@ export function WorkspaceHome({ onOpen, onLauncher }: { onOpen: (id: WebAppId) =
             <Monitor/><strong>Aparência</strong><small>Nesta sessão</small>
           </Button>
           <Button variant="ghost" asChild>
-            <a href="/conta/"><ShieldCheck/><strong>Minha conta</strong><small>Gerenciar perfil</small></a>
+            <a href="/conta/" target="_blank" rel="noopener noreferrer"><ShieldCheck/><strong>Minha conta</strong><small>Gerenciar perfil</small><span className="sr-only"> — abre em nova aba</span></a>
           </Button>
         </div>
         <Button variant="ghost" className="web-environment-settings" onClick={() => onOpen('settings')}>

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import { activeEntry, flowFor, initialSession, sessionReducer, type SessionAction, type SessionState } from '@/lib/intelligence/session';
 import { classify, type ResultEntry } from '@/lib/intelligence/demo';
 import { askIntelligence } from '@/lib/intelligence/ai.functions';
+import { createUnsavedExitGuard } from '../../../../services/surface/unsaved-exit-guard.mjs';
 
 type Ctx = { state: SessionState; dispatch: (a: SessionAction) => void; submit: (prompt: string) => void };
 const SessionContext = createContext<Ctx | null>(null);
@@ -14,6 +15,15 @@ export function IntelligenceSessionProvider({ children }: { children: ReactNode 
   const timers = useRef<number[]>([]);
   const submitting = useRef(false);
   useEffect(() => () => timers.current.forEach(t => window.clearTimeout(t)), []);
+
+  // The composer draft lives in this session owner; closing or reloading
+  // with it unsent asks first. Submitting clears it, so clean exits pass.
+  const draft = state.draft;
+  useEffect(() => {
+    if (!draft.trim()) return;
+    const guard = createUnsavedExitGuard(window, () => true);
+    return () => guard.dispose();
+  }, [draft]);
 
   const submit = useCallback((raw: string) => {
     const prompt = raw.trim(); const s = ref.current;

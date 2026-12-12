@@ -72,6 +72,19 @@ The summary validates that the source manifest agrees with the structured report
 
 `system/contracts/diagnostic-copy.mjs` is deliberately narrow: it accepts only a bounded UTF-8 plain-text diagnostic summary and exposes one `copy(summary)` action. `copy.mjs` converts adapter failures to the stable `copy-failed` code without carrying exception strings. The Web adapter delegates only to `clipboard.writeText()` at explicit action time; it has no `execCommand` fallback, storage access, network request or raw-document path. Clipboard availability/permission remains a host capability rather than something the shared diagnostic service fakes.
 
+## Redaction rule
+
+`redaction.mjs` is the single redaction policy for every diagnostic text that
+can be shown, copied or exported, including journal correlation identity.
+It must cover compound and Portuguese credential key names
+(`access_token`, `client_secret`, `senha`, ...), quoted JSON assignments,
+CLI flag values, URL-authority credentials, Basic/Bearer authorization,
+bare JWTs and known provider token shapes, PEM private-key blocks, user
+home paths on every host shape, e-mail, IPv4/IPv6 and MAC addresses.
+Redaction runs before truncation so a secret starting inside the kept
+window cannot survive as a partial value. Clock times and stable
+diagnostic codes are not identifying material and must survive.
+
 ## Explicit review controller
 
 `controller.mjs` is the narrow orchestration boundary intended for the diagnostic UI. The Surface does not call collectors, redaction/summary logic, clipboard adapters or export services separately. It asks the controller to `prepare()` a review and, only after review, may call `copyPreparedSummary()` or `exportPrepared()`.

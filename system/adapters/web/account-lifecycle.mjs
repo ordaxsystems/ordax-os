@@ -16,6 +16,10 @@ export function createSameOriginAccountLifecycle(
   let snapshot = validateAccountLifecycleSnapshot({ supportedActions: [] });
   let disposed = false;
   let refreshPromise = null;
+  // Close-account support belongs to one subject. A switch invalidates the
+  // previous account's answer before the new account's read can land.
+  let subjectId = null;
+  let subjectGeneration = 0;
   const listeners = new Set();
 
   const emit = () => {
@@ -40,7 +44,9 @@ export function createSameOriginAccountLifecycle(
       return Promise.resolve(snapshot);
     }
     if (refreshPromise) return refreshPromise;
-    refreshPromise = (async () => {
+    const generation = subjectGeneration;
+    const isCurrent = () => generation === subjectGeneration && !disposed;
+    const attempt = (async () => {
       try {
         const response = await windowRef.fetch("/auth/session", {
           method: "GET",
@@ -48,36 +54,45 @@ export function createSameOriginAccountLifecycle(
           cache: "no-store",
           headers: { Accept: "application/json" },
         });
+        if (!isCurrent()) return snapshot;
         if (!response.ok) {
           setSupported(false);
           return snapshot;
         }
         const payload = await response.json();
+        if (!isCurrent()) return snapshot;
         setSupported(
           payload?.authenticated === true
           && payload?.accountCloseEnabled === true,
         );
       } catch {
-        setSupported(false);
+        if (isCurrent()) setSupported(false);
       }
       return snapshot;
-    })().finally(() => {
-      refreshPromise = null;
+    })();
+    const tracked = attempt.finally(() => {
+      if (refreshPromise === tracked) refreshPromise = null;
     });
+    refreshPromise = tracked;
     return refreshPromise;
   };
 
   let initialSessionEmission = true;
   const unsubscribe = session?.subscribe((sessionSnapshot) => {
+    const nextSubjectId = sessionSnapshot.state === "signed-in"
+      ? sessionSnapshot.subjectId
+      : null;
+    if (nextSubjectId !== subjectId) {
+      subjectId = nextSubjectId;
+      subjectGeneration += 1;
+      refreshPromise = null;
+      setSupported(false);
+    }
     if (initialSessionEmission) {
       initialSessionEmission = false;
-      if (sessionSnapshot.state !== "signed-in") setSupported(false);
       return;
     }
-    if (sessionSnapshot.state !== "signed-in") {
-      setSupported(false);
-      return;
-    }
+    if (sessionSnapshot.state !== "signed-in") return;
     void refresh();
   }) ?? (() => {});
 

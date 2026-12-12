@@ -184,6 +184,31 @@ class SurfaceVisualIdentityTests(unittest.TestCase):
                         self.assertGreaterEqual(contrast(colors[state], colors[background]), 4.5)
                 self.assertGreaterEqual(contrast(colors['button-text'], colors['button-bg']), 4.5)
 
+    def test_concept_palette_is_declared_once_in_tokens(self):
+        # The fixed dark-over-wallpaper concept look shared by First Run and
+        # the Central presentation is theme-independent by design, but its
+        # palette is still declared once: canonical --ordax-concept-* tokens
+        # in tokens.css, aliases only in component CSS, and a high-contrast
+        # override that drops the translucency on both surfaces.
+        tokens = (SURFACE / "tokens.css").read_text(encoding="utf-8")
+        for declaration in (
+            "--ordax-concept-ink: #f6f3e7;",
+            "--ordax-concept-muted: #cfc6b8;",
+            "--ordax-concept-glass: rgb(20 27 23 / 65%);",
+        ):
+            self.assertIn(declaration, tokens)
+        high_contrast = tokens[tokens.index('[data-ordax-contrast="high"] {\n  --ordax-concept-muted'):]
+        self.assertIn("--ordax-concept-glass: rgb(12 17 15 / 96%);", high_contrast)
+        for name in ("central.css", "first-run.css"):
+            css = (SURFACE / name).read_text(encoding="utf-8")
+            literal_defs = re.findall(
+                r"--(?:ct|fr|ordax-welcome)-[\w-]+\s*:\s*(?:#|rgb)", css)
+            self.assertEqual(literal_defs, [], f"{name} redeclares the concept palette")
+            self.assertIn("var(--ordax-concept-", css)
+        first_run = (SURFACE / "first-run.css").read_text(encoding="utf-8")
+        self.assertIn('[data-ordax-contrast="high"] .ordax-first-run[data-first-run-step]',
+                      first_run)
+
     def test_approved_symbol_is_pinned_and_shared_without_a_duplicate_asset(self):
         symbol = SURFACE / 'brand' / 'ordax-symbol.png'
         data = symbol.read_bytes()

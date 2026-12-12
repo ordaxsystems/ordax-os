@@ -47,6 +47,10 @@ export function createIntelligenceClient(input) {
       if (typeof release !== "function") {
         throw new TypeError("Intelligence port subscription must return cleanup");
       }
+      // Close the render/subscribe gap even when the port does not emit
+      // immediately: a mutation between creation and subscription reached
+      // no listener, and the cached snapshot must not present it as current.
+      if (refresh()) listener();
       return () => { active = false; release(); };
     },
     /**

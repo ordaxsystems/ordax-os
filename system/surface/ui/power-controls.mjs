@@ -90,6 +90,8 @@ export function mountPowerControls(root, powerActions = null, surfaceLifecycle =
   toggle.type = "button";
   toggle.dataset.powerToggle = "";
   toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-haspopup", "dialog");
+  toggle.setAttribute("aria-controls", "ordax-power-menu");
   toggle.setAttribute("aria-label", t("power.controls.open"));
   toggle.append(
     node(documentObject, "span", "ordax-rail-power-icon", "⏻"),
@@ -98,6 +100,7 @@ export function mountPowerControls(root, powerActions = null, surfaceLifecycle =
   slot.append(toggle);
 
   const overlay = node(documentObject, "div", "ordax-launcher ordax-power-menu");
+  overlay.id = "ordax-power-menu";
   overlay.dataset.powerMenu = "";
   overlay.hidden = true;
   const panel = node(documentObject, "div", "ordax-launcher-panel");
@@ -200,6 +203,9 @@ export function mountPowerControls(root, powerActions = null, surfaceLifecycle =
       confirming = action;
       messageId = descriptor.confirmationMessageId;
       render();
+      // The safe choice owns initial focus: a stray Enter must cancel
+      // (close the menu), never execute restart/shutdown.
+      toggle.focus({ preventScroll: true });
       return;
     }
 

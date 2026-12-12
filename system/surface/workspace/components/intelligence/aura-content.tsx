@@ -6,6 +6,9 @@ import { useWebAccount } from '../central/account-context';
 import { meridianHomeContextKey } from '../../../ui/meridian-home-context.mjs';
 import { deriveAuthorizedSpaces } from '../../../../services/spaces/authorized-view.mjs';
 import { getSurfaceWindowTitle } from '../../../../services/surface/destination-catalog.mjs';
+import { createUnsavedExitGuard } from '../../../../services/surface/unsaved-exit-guard.mjs';
+import { INTELLIGENCE_MAX_PROMPT_CHARS } from '../../../../contracts/intelligence.mjs';
+import { AURA_MAX_CONTEXT_TURNS, AURA_MAX_VISIBLE_TURNS } from '../../lib/intelligence/conversation.mjs';
 import './aura-content.css';
 
 const AURA_CONVERSATION_DEADLINE_MS = 120_000;
@@ -13,9 +16,13 @@ type Props = { initialPrompt?: { text: string; scopeKey?: string } | undefined }
 type ResultState =
   | { state: 'idle' }
   | { state: 'pending'; prompt: string; partial: string }
-  | { state: 'unavailable' }
-  | { state: 'error' }
-  | { state: 'timeout' };
+  // Unconfirmed partial text stays visible, labelled, and never enters
+  // the conversation store or the next request context.
+  | { state: 'stopped'; prompt: string; partial: string }
+  | { state: 'unavailable'; prompt?: string; partial?: string }
+  | { state: 'error'; prompt: string; partial: string }
+  | { state: 'timeout'; prompt: string; partial: string }
+  | { state: 'too-long' };
 
 /** Aura consumes the OS Intelligence port; all transcript data stays in Surface memory. */
 export function AuraContent({ initialPrompt }: Props) {
@@ -33,6 +40,14 @@ export function AuraContent({ initialPrompt }: Props) {
   const activeRequest = useRef<AbortController | null>(null);
   const requestGeneration = useRef(0);
   const consumedInitialPrompt = useRef<Props['initialPrompt']>(undefined);
+
+  // An unsent question is unsaved text: closing or reloading asks first.
+  // Sending clears the prompt, so a clean exit never warns.
+  useEffect(() => {
+    if (!prompt.trim()) return;
+    const guard = createUnsavedExitGuard(window, () => true);
+    return () => guard.dispose();
+  }, [prompt]);
 
   // Scope is presentation isolation, never authorization; Native still checks
   // Identity and Space itself. Hide stale data before the effect can run.
@@ -57,7 +72,9 @@ export function AuraContent({ initialPrompt }: Props) {
       requestGeneration.current++;
       activeRequest.current.abort();
       activeRequest.current = null;
-      setResult({ state: 'unavailable' });
+      setResult(current => current.state === 'pending'
+        ? { state: 'unavailable', prompt: current.prompt, partial: current.partial }
+        : { state: 'unavailable' });
     }
   }, [snapshot.state]);
 
@@ -65,11 +82,14 @@ export function AuraContent({ initialPrompt }: Props) {
     requestGeneration.current++;
     activeRequest.current?.abort();
     activeRequest.current = null;
-    setResult({ state: 'idle' });
+    setResult(current => current.state === 'pending' && current.partial
+      ? { state: 'stopped', prompt: current.prompt, partial: current.partial }
+      : { state: 'idle' });
   }, []);
 
   const startNewConversation = () => {
     stop();
+    setResult({ state: 'idle' });
     conversation.clear();
     setPrompt('');
   };
@@ -85,6 +105,10 @@ export function AuraContent({ initialPrompt }: Props) {
     const liveAuthorized = deriveAuthorizedSpaces(
       liveIdentity, session.spaces.getSnapshot(), session.selection.getSnapshot());
     if (meridianHomeContextKey(liveIdentity, liveAuthorized.activeSpace) !== scopeKey) return;
+    if (normalized.length > INTELLIGENCE_MAX_PROMPT_CHARS) {
+      setResult({ state: 'too-long' });
+      return;
+    }
     if (snapshot.state !== 'ready' || !snapshot.inferenceAvailable) {
       setResult({ state: 'unavailable' });
       return;
@@ -94,6 +118,7 @@ export function AuraContent({ initialPrompt }: Props) {
     const generation = ++requestGeneration.current;
     const context = conversation.context();
     setResult({ state: 'pending', prompt: normalized, partial: '' });
+    let partialText = '';
     let timedOut = false;
     const watchdog = setTimeout(() => {
       timedOut = true;
@@ -105,19 +130,23 @@ export function AuraContent({ initialPrompt }: Props) {
         signal: controller.signal,
         onDelta: (delta: string) => {
           if (controller.signal.aborted || generation !== requestGeneration.current) return;
+          partialText = Array.from(partialText + delta).slice(-65536).join('');
+          const shown = partialText;
           setResult(current => current.state === 'pending'
-            ? { ...current, partial: (current.partial + delta).slice(0, 65536) }
+            ? { ...current, partial: shown }
             : current);
         },
       });
       if (controller.signal.aborted || generation !== requestGeneration.current) return;
-      conversation.record(normalized, response);
+      conversation.record(normalized, response, scopeKey);
       setPrompt('');
       setResult({ state: 'idle' });
     } catch {
       if (generation !== requestGeneration.current || (controller.signal.aborted && !timedOut)) return;
-      setResult(timedOut ? { state: 'timeout' }
-        : client.getSnapshot().state !== 'ready' ? { state: 'unavailable' } : { state: 'error' });
+      setResult(timedOut ? { state: 'timeout', prompt: normalized, partial: partialText }
+        : client.getSnapshot().state !== 'ready'
+          ? { state: 'unavailable', prompt: normalized, partial: partialText }
+          : { state: 'error', prompt: normalized, partial: partialText });
     } finally {
       clearTimeout(watchdog);
       if (activeRequest.current === controller) activeRequest.current = null;
@@ -152,12 +181,12 @@ export function AuraContent({ initialPrompt }: Props) {
         setVoiceState('processing');
         try {
           const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-          const audioBase64 = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result).split(',', 2)[1] || '');
-            reader.onerror = () => reject(new Error('audio-read-failed'));
-            reader.readAsDataURL(blob);
-          });
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          let binary = '';
+          for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+            binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+          }
+          const audioBase64 = btoa(binary);
           const response = await fetch('/__ordax/native/voice-conversation', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ audioBase64, mimeType: blob.type }),
@@ -205,14 +234,14 @@ export function AuraContent({ initialPrompt }: Props) {
     </header>
     <p className="service-state" role="status" data-intelligence-state={snapshot.state}>{serviceLabel}</p>
     <div className="aura-thread" role="log" aria-label="Mensagens desta conversa" aria-live="polite">
-      {visibleTurns.length === 0 && !pending && <p className="aura-thread-empty">Faça uma pergunta para começar. As respostas reais aparecerão aqui quando o motor estiver pronto.</p>}
+      {visibleTurns.length === 0 && !pending && !(scoped && 'prompt' in result && result.prompt) && <p className="aura-thread-empty">Faça uma pergunta para começar. As respostas reais aparecerão aqui quando o motor estiver pronto.</p>}
       {visibleTurns.map(turn => <div key={turn.id} className="aura-exchange">
         <article className="aura-turn" data-speaker="user"><span className="aura-speaker">Você</span><p>{turn.prompt}</p></article>
         <article className="aura-turn" data-speaker="aura"><span className="aura-speaker">{productName}</span><p>{turn.answer}</p><p className="service-state">{turn.engineId} · {turn.modelId}</p></article>
       </div>)}
-      {pending && <div className="aura-exchange" aria-busy="true">
+      {scoped && result.state !== 'idle' && result.state !== 'too-long' && 'prompt' in result && result.prompt && <div className="aura-exchange" aria-busy={pending || undefined}>
         <article className="aura-turn" data-speaker="user"><span className="aura-speaker">Você</span><p>{result.prompt}</p></article>
-        <article className="aura-turn" data-speaker="aura"><span className="aura-speaker">{productName} · processando</span><p>{result.partial || 'Aguardando resposta do motor…'}</p></article>
+        <article className="aura-turn" data-speaker="aura"><span className="aura-speaker">{productName} · {pending ? 'processando' : 'resposta não confirmada'}</span><p>{result.partial || (pending ? 'Aguardando resposta do motor…' : 'Nenhuma resposta foi confirmada.')}</p></article>
       </div>}
     </div>
     <form className="aura-search" onSubmit={submit}>
@@ -229,6 +258,8 @@ export function AuraContent({ initialPrompt }: Props) {
     {scoped && result.state === 'error' && <p className="desktop-unconnected aura-feedback" role="alert">Não foi possível concluir a solicitação. A pergunta foi preservada para nova tentativa.</p>}
     {scoped && result.state === 'timeout' && <p className="desktop-unconnected aura-feedback" role="alert">A Aura não respondeu dentro do prazo. A espera foi encerrada; nenhuma resposta foi confirmada.</p>}
     {voiceState === 'error' && <p className="desktop-unconnected aura-feedback" role="alert">Voz indisponível: verifique microfone, transcrição (whisper) e o motor local (llama). Nada foi enviado para fora do aparelho.</p>}
-    <p className="aura-footnote">Conversa temporária nesta sessão da Surface. Sem sincronização ou memória persistente; somente respostas confirmadas entram no contexto.</p>
+    {scoped && result.state === 'stopped' && <p className="desktop-unconnected aura-feedback" role="status">Espera interrompida. O texto parcial acima não foi confirmado nem entrou no contexto.</p>}
+    {scoped && result.state === 'too-long' && <p className="desktop-unconnected aura-feedback" role="alert">A pergunta passa do limite de {INTELLIGENCE_MAX_PROMPT_CHARS} caracteres e não foi enviada. Encurte o texto e tente novamente.</p>}
+    <p className="aura-footnote">Conversa temporária nesta sessão da Surface. Sem sincronização ou memória persistente; somente respostas confirmadas entram no contexto. Mostra as últimas {AURA_MAX_VISIBLE_TURNS} trocas; o contexto usa as {AURA_MAX_CONTEXT_TURNS} mais recentes.</p>
   </section>;
 }

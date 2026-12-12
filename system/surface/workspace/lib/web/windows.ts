@@ -8,7 +8,7 @@ export const initialWindows: WindowState[] = [];
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 export function windowReducer(state: WindowState[], action: WindowAction): WindowState[] {
   const nextLayer = Math.max(0, ...state.map(win => win.layer)) + 1;
-  if (action.type === 'compact-all') return state.map(win => ({ ...win, mode: 'compact', previousMode: 'normal' }));
+  if (action.type === 'compact-all') return state.map(win => ({ ...win, mode: 'compact', previousMode: win.mode === 'normal' || win.mode === 'maximized' ? win.mode : win.previousMode }));
   if (action.type === 'desktop') return state.map(win => win.mode === 'minimized' || win.mode === 'compact' ? win : ({ ...win, previousMode: win.mode === 'immersive' ? win.previousMode : win.mode, mode: 'minimized' }));
   if (action.type === 'arrange') {
     const visible = state.filter(win => win.mode === 'normal' || win.mode === 'maximized');
@@ -21,9 +21,9 @@ export function windowReducer(state: WindowState[], action: WindowAction): Windo
   return state.map(win => {
     if (win.appId !== action.appId) return win;
     if (action.type === 'focus') return { ...win, layer: nextLayer };
-    if (action.type === 'open' || action.type === 'restore') return { ...win, layer: nextLayer, mode: win.mode === 'minimized' ? (win.previousMode === 'compact' ? 'maximized' : win.previousMode) : win.mode === 'compact' ? 'maximized' : win.mode === 'immersive' ? win.previousMode : win.mode };
+    if (action.type === 'open' || action.type === 'restore') return { ...win, layer: nextLayer, mode: win.mode === 'minimized' || win.mode === 'compact' || win.mode === 'immersive' ? win.previousMode : win.mode };
     if (action.type === 'minimize') return { ...win, mode: 'minimized', previousMode: win.mode === 'minimized' || win.mode === 'immersive' ? win.previousMode : win.mode };
-    if (action.type === 'compact') return { ...win, mode: 'compact', previousMode: 'normal' };
+    if (action.type === 'compact') return { ...win, mode: 'compact', previousMode: win.mode === 'normal' || win.mode === 'maximized' ? win.mode : win.previousMode };
     if (action.type === 'maximize') return { ...win, layer: nextLayer, mode: win.mode === 'maximized' ? win.previousMode : 'maximized', previousMode: win.mode === 'maximized' || win.mode === 'minimized' || win.mode === 'immersive' ? win.previousMode : win.mode };
     if (action.type === 'immersive') return { ...win, layer: nextLayer, mode: win.mode === 'immersive' ? win.previousMode : 'immersive', previousMode: win.mode === 'immersive' || win.mode === 'minimized' ? win.previousMode : win.mode };
     if (action.type === 'geometry' && win.mode === 'normal') { const width = clamp(action.width ?? win.width, 26, 98), height = clamp(action.height ?? win.height, 25, 98); return { ...win, width, height, x: clamp(action.x, 0, 100 - width), y: clamp(action.y, 0, 100 - height) }; }

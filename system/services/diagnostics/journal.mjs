@@ -108,7 +108,9 @@ export function validateDiagnosticEvent(value) {
     component: UPDATE_COMPONENT,
     severity: value.severity,
     occurredAt: requireTimestamp(value.occurredAt, "occurredAt"),
-    correlationKey: boundedString(value.correlationKey, "correlationKey"),
+    // Correlation identity is host-derived free text shown in the review,
+    // summary and export; it passes the same redaction policy as message.
+    correlationKey: redactDiagnosticText(boundedString(value.correlationKey, "correlationKey")),
     deliveryNumber: value.deliveryNumber,
     sourceSha: boundedString(value.sourceSha, "sourceSha", 64),
     targetSha: nullableBoundedString(value.targetSha, "targetSha", 64),

@@ -5,6 +5,15 @@ import {
   FIRST_RUN_TRANSLATION_LOCALES,
   translateFirstRunText,
 } from "../system/services/i18n/first-run.mjs";
+import {
+  NETWORK_ENGLISH_MESSAGES,
+  NETWORK_SOURCE_MESSAGES,
+} from "../system/services/i18n/catalog/network.mjs";
+import {
+  SURFACE_NETWORK_FRENCH_MESSAGES,
+  SURFACE_NETWORK_GERMAN_MESSAGES,
+  SURFACE_NETWORK_SPANISH_MESSAGES,
+} from "../system/services/i18n/catalog/network-locales.mjs";
 
 const LOCALES = ["en-US", "es-ES", "de-DE", "fr-FR"];
 
@@ -108,6 +117,86 @@ test("network action/failure messages and singular Spaces are translated in ever
       if (locale === "es-ES" && identicalOk.has(message)) continue;
       assert.notEqual(
         translateFirstRunText(locale, message), message, `${locale}: ${message}`);
+    }
+  }
+});
+
+test("network management failure messages translate in every first-run locale", () => {
+  // The first-run network step renders networkManagementFailureMessage()
+  // output through translateFirstRunText, so every failure kind the runtime
+  // can produce must have an entry here. Expected values come from the live
+  // Surface network catalog (network.management.error.<kind>); the two tables
+  // must stay in sync by design.
+  const byLocale = {
+    "en-US": NETWORK_ENGLISH_MESSAGES,
+    "es-ES": SURFACE_NETWORK_SPANISH_MESSAGES,
+    "de-DE": SURFACE_NETWORK_GERMAN_MESSAGES,
+    "fr-FR": SURFACE_NETWORK_FRENCH_MESSAGES,
+  };
+  const kinds = [
+    "connectConflict", "authentication", "dhcp", "supplicant", "ownerUnavailable",
+    "dhcpRuntime", "scanFailed", "connectFailure", "reconnectFailure", "noSavedNetwork",
+    "requestInvalid", "invalidCredentials", "sessionUnavailable", "hostUnreachable",
+    "endpointUnavailable", "nativeFailure", "snapshotInvalid", "brokerUnavailable",
+    "brokerTimeout", "brokerIo", "keyDerivationUnavailable", "wifiTools", "noInterface",
+    "credentialSave", "disconnectState", "credentialDelete", "reconnectState",
+    "reconnectConflict", "validation", "generic",
+  ];
+  assert.equal(kinds.length, 30);
+  // The 27 entries added here must match the network catalog verbatim.
+  // The 3 pre-existing entries (connectConflict, validation, generic) keep
+  // their established first-run wording, which differs from the network
+  // catalog in 7 locale slots (same meaning, different phrasing); unifying
+  // those is a separate translation decision, so they only need to translate.
+  const preExisting = new Set(["connectConflict", "validation", "generic"]);
+  for (const kind of kinds) {
+    const key = `network.management.error.${kind}`;
+    const source = NETWORK_SOURCE_MESSAGES[key];
+    assert.equal(typeof source, "string", `${key} must have a pt-BR source`);
+    for (const locale of LOCALES) {
+      if (preExisting.has(kind)) {
+        assert.notEqual(translateFirstRunText(locale, source), source, `${locale}/${kind}`);
+      } else {
+        assert.equal(
+          translateFirstRunText(locale, source),
+          byLocale[locale][key],
+          `${locale}/${kind}`,
+        );
+      }
+    }
+  }
+});
+
+test("network scan/connect progress messages translate in every first-run locale", () => {
+  const expected = {
+    "Procurando redes Wi-Fi…": {
+      "en-US": "Scanning Wi-Fi networks…",
+      "es-ES": "Buscando redes Wi-Fi…",
+      "de-DE": "WLAN-Netzwerke werden gesucht…",
+      "fr-FR": "Recherche des réseaux Wi-Fi…",
+    },
+    "Redes Wi-Fi atualizadas.": {
+      "en-US": "Wi-Fi networks updated.",
+      "es-ES": "Redes Wi-Fi actualizadas.",
+      "de-DE": "WLAN-Netzwerke aktualisiert.",
+      "fr-FR": "Réseaux Wi-Fi actualisés.",
+    },
+    "Conectando ao Wi-Fi…": {
+      "en-US": "Connecting to Wi-Fi…",
+      "es-ES": "Conectando al Wi-Fi…",
+      "de-DE": "Verbindung mit WLAN wird hergestellt…",
+      "fr-FR": "Connexion au Wi-Fi…",
+    },
+    "Wi-Fi conectado.": {
+      "en-US": "Wi-Fi connected.",
+      "es-ES": "Wi-Fi conectado.",
+      "de-DE": "WLAN verbunden.",
+      "fr-FR": "Wi-Fi connecté.",
+    },
+  };
+  for (const [source, byLocale] of Object.entries(expected)) {
+    for (const locale of LOCALES) {
+      assert.equal(translateFirstRunText(locale, source), byLocale[locale], `${locale}: ${source}`);
     }
   }
 });

@@ -17,6 +17,8 @@ Local persistence does **not** imply account sync, cloud backup or secret storag
 
 Unknown preference IDs are ignored by mutation helpers, while invalid values for known preferences fail closed. New preference semantics require an explicit owner and stable ID.
 
+Persisted records recover per entry (`recoverPreferenceRecord`): one corrupt or future entry never discards valid preferences, and adapters preserve entries absent from a save snapshot so a downgrade save cannot silently overwrite newer-version data. Strict validation still governs every write.
+
 The Web composition now uses runtime.mjs as a portable observable binding for
 the same catalog through ordax.preference-runtime/1. It recovers validated
 defaults, persists changed values only via ordax.preference-store/1, and reports
@@ -69,6 +71,17 @@ to dark while preserving that brightness record; Claro/Escuro select standard
 colors and requested brightness. Web and Native use the same semantics and
 their existing preference-store/1 adapters, without another theme store.
 
+System theme rule: the theme choice is explicit (Claro, Escuro or OrdaX USB,
+default Claro). No Surface owner consumes `prefers-color-scheme`, and no
+Settings copy promises a system/automatic theme, so a host light/dark change
+never overrides or relabels the saved choice. The hosts' `color-scheme:
+light dark` meta only declares support for both explicit schemes. Adding a
+system option is a new preference value with its own owner, copy in every
+locale and live-change projection in both hosts — never a silent
+`prefers-color-scheme` consumer. `tests/test_surface_system_theme.mjs` locks
+the option set, the fail-closed rejection of `system`/`auto`, and the
+no-consumer inventory.
+
 The standard palette lives once in surface/ui/color-palettes.css; the original
 USB palette lives once in surface/ui/tokens.css. The shared stylesheet maps
 semantic variables in both renderers. Native Settings miniatures consume these
@@ -114,6 +127,17 @@ CI/QEMU simulations cannot replace the physical check.
 
 The only preference value serialized is the harmless expected cosmetic choice,
 `dark` or `light`; the Native GET body is never included in reports.
+
+## Accessibility application rule
+
+`applyAccessibilityPreferences` in `accessibility.mjs` is the single writer
+of `data-ordax-contrast`/`data-ordax-motion`. Both compositions apply the
+saved snapshot as soon as it is readable (Web: right after creating the
+preference runtime; Native: as soon as the durable store resolves), so boot,
+the identity gate, lock and first-run inherit the chosen contrast/motion
+instead of the defaults. The Native shell root and the Web provider keep
+projecting later changes through the same owner; an invalid stored value
+falls back to the definition default.
 
 ## Physical USB preference-continuity acceptance
 

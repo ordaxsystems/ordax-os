@@ -33,7 +33,7 @@ function entityFor(kind, id, data, topics) {
 }
 function fieldMarkup(field, state) {
     const value = state.fields[field.id] ?? field.value ?? '';
-    const id = `md-journey-${field.id}`;
+    const id = `md-journey-${esc(field.id)}`;
     const control = field.options
         ? `<select id="${id}" data-story-field="${esc(field.id)}">${field.options.map(option => `<option value="${esc(option.value)}" ${value === option.value ? 'selected' : ''}>${esc(option.label)}</option>`).join('')}</select>` : field.multiline
         ? `<textarea id="${id}" data-story-field="${esc(field.id)}" maxlength="${field.max ?? 1000}" rows="4">${esc(value)}</textarea>` : `<input id="${id}" data-story-field="${esc(field.id)}" value="${esc(value)}" maxlength="${field.max ?? 64}" autocomplete="off"/>`;
@@ -58,7 +58,7 @@ function journeyView(kind, definition, state, data, ui) {
     const planned = kind === 'profile' && entity?.id === 'law';
     if (unavailableEntity || planned)
         return `<div class="md-journey-unavailable">${glyph('shield', 'amber', 32)}<h3>${planned ? m("meridian.text.0687") : m("meridian.text.0688")}</h3><p>${planned ? m("meridian.text.0689") : m("meridian.text.0690")}</p>${button(m("meridian.text.0691"), 'journey-close', 'arrow')}${planned ? rows([{ label: m("meridian.text.1091"), value: m("meridian.text.0692") }, { label: m("meridian.text.0693"), value: m("meridian.text.0694") }]) : ''}</div>`;
-    return `<div class="md-journey" data-story="${kind}" data-story-step="${state.step}" data-tone="${frame.tone ?? 'neutral'}">
+    return `<div class="md-journey" data-story="${esc(kind)}" data-story-step="${esc(state.step)}" data-tone="${esc(frame.tone ?? 'neutral')}">
  <div class="md-journey-context"><span>${esc(entity?.name ?? definition.label)}</span>${progress ? `<span class="md-step-count">${m("meridian.text.0175")} ${progress.current + 1} de ${progress.total}</span>` : ''}</div>
  <div class="md-journey-layout">${progress ? progress.markup : kind === 'identity' ? accountIntro() : `<aside class="md-journey-trail" aria-label="${m("meridian.text.0697")}"><p class="md-eyebrow">${m("meridian.text.1093")}</p><ol>${history.map(id => `<li ${id === state.step ? 'aria-current="step"' : ''}><span>${id === state.step ? icon('arrow', 13) : icon('check', 13)}</span><p>${esc(kind === 'settings' ? ({ edit: m("meridian.text.1014"), pending: m("meridian.text.0887"), complete: m("meridian.text.0696"), undo: m("meridian.text.1092") }[id] ?? definition.screens[id].title) : definition.screens[id].title)}</p></li>`).join('')}</ol></aside>`}
  <section class="md-journey-step"><div class="md-journey-step-icon md-glyph--${frame.tone === 'warning' ? 'amber' : frame.tone === 'success' ? 'sage' : 'clay'}">${icon(frame.tone === 'success' ? 'check' : stepIcon, 30)}</div>
@@ -77,7 +77,7 @@ function journeyView(kind, definition, state, data, ui) {
  ${frame.summary && completedFields.length ? rows(completedFields.map(([key, value]) => { const spec = (definition.summaryFields ?? []).concat(Object.values(definition.screens).flatMap(s => s.fields ?? [])).concat(ui.lab.topics.flatMap(t => t.fields ?? [])).find(f => f.id === key); return { label: spec?.label ?? key, value: spec?.options?.find(o => o.value === value)?.label ?? String(value) }; })) : ''}
  ${frame.note ? `<p class="md-hint">${esc(frame.note)}</p>` : ''}
  ${frame.receipt ? `<div class="md-journey-receipt" role="status">${icon('check', 22)}<div><strong>${m("meridian.text.1085")}</strong><p>${esc(frame.receipt)}</p></div></div>` : ''}
- ${confirm ? `<label class="md-journey-consent"><input type="checkbox" data-story-field="confirm:${state.step}" ${!nextDisabled ? 'checked' : ''}/><span>${esc(confirm)}</span></label>` : ''}
+ ${confirm ? `<label class="md-journey-consent"><input type="checkbox" data-story-field="confirm:${esc(state.step)}" ${!nextDisabled ? 'checked' : ''}/><span>${esc(confirm)}</span></label>` : ''}
  <div class="md-journey-actions">${state.trail.length ? button(m("meridian.text.0691"), 'story-back', 'arrow') : ''}
  ${frame.next ? `<button type="button" class="md-button md-button--${frame.primaryAction ? 'quiet' : 'solid'}" data-action="story-next" ${nextDisabled ? 'disabled' : ''}>${esc(frame.nextLabel ?? m("meridian.text.0028"))} ${icon('arrow', 18)}</button>` : ''}
  ${frame.finish ? button(frame.finish, 'story-finish', 'check', 'solid') : ''}

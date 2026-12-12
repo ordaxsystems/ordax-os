@@ -8,6 +8,7 @@ import {
 } from "../../contracts/sync-runtime.mjs";
 import { assertSurfaceRenderLifecycle } from "../../contracts/surface-render-lifecycle.mjs";
 import { restoreHomeCollectionFocus } from "./home-collection-focus.mjs";
+import { readHomeSnapshot } from "./home-snapshot-read.mjs";
 
 const MAX_HOME_PENDING_ITEMS = 2;
 
@@ -140,8 +141,8 @@ export function mountHomePending(
     // The current OS snapshots override event payloads: a delayed unread
     // notification or Sync callback must not resurrect cleared pending work.
     // createHomePendingPresentation performs the contract validation.
-    const notificationsSnapshot = notificationsPort?.getSnapshot() ?? null;
-    const syncSnapshot = syncPort?.getSnapshot() ?? null;
+    const notificationsSnapshot = readHomeSnapshot(notificationsPort, validateNotificationsSnapshot);
+    const syncSnapshot = readHomeSnapshot(syncPort, validateSyncRuntimeSnapshot);
     const activeElement = documentObject.activeElement;
     const focusedWithin = section?.contains?.(activeElement) === true;
     const focusedKey = focusedWithin ? activeElement?.dataset?.homePendingKey ?? null : null;

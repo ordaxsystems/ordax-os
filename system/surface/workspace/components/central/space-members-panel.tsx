@@ -6,6 +6,7 @@ import { createMemberPageAnchors } from '../../../../services/spaces/member-page
 import type { validateSpaceMembersPage } from '../../../../contracts/space-members.mjs';
 import type { validateSpaceActorCapability } from '../../../../contracts/space-actor-capability.mjs';
 import { useWebAccount } from './account-context';
+import { runWorkspaceActionWithDeadline } from '../../lib/action-deadline.mjs';
 import './space-members-panel.css';
 import { isolateDisplayText } from '../../../../services/i18n/interpolation.mjs';
 
@@ -73,7 +74,7 @@ export function SpaceMembersPanel() {
     membersReadInFlight.current = { spaceId: targetSpaceId, cursor, append };
     setLoadState('loading');
     try {
-      const page = await members.list({ spaceId: targetSpaceId, cursor });
+      const page = await runWorkspaceActionWithDeadline(() => members.list({ spaceId: targetSpaceId, cursor }));
       if (!isCurrent()) return;
       pageAnchors.current.record({ cursor, members: page.members, append });
       setItems(previous => append ? [...previous, ...page.members] : page.members);
@@ -100,7 +101,7 @@ export function SpaceMembersPanel() {
     setCapabilityState('loading');
     setCapability(null);
     try {
-      const value = await actorCapability.read({ spaceId: targetSpaceId });
+      const value = await runWorkspaceActionWithDeadline(() => actorCapability.read({ spaceId: targetSpaceId }));
       if (!isCurrent()) return;
       setCapability(value);
       setCapabilityState('ready');
@@ -153,7 +154,7 @@ export function SpaceMembersPanel() {
     setCapabilityState('loading');
     let mutationStarted = false;
     try {
-      const verified = await actorCapability.read({ spaceId });
+      const verified = await runWorkspaceActionWithDeadline(() => actorCapability.read({ spaceId }));
       if (!isCurrent()) return;
       if (verified.spaceId !== spaceId || verified.userId !== subjectId) {
         setCapability(null);
@@ -172,10 +173,10 @@ export function SpaceMembersPanel() {
       // attempts, and never submit automatically.
       const attempt = attempts.current.begin({ subjectId, spaceId, action, targetUserId: member.userId, role: role ?? null });
       mutationStarted = true;
-      if (action === 'change-role' && role) await membershipActions.changeMemberRole(spaceId, member.userId, role, attempt.idempotencyKey);
-      else if (action === 'suspend') await membershipActions.suspendMember(spaceId, member.userId, attempt.idempotencyKey);
-      else if (action === 'reactivate') await membershipActions.reactivateMember(spaceId, member.userId, attempt.idempotencyKey);
-      else if (action === 'remove') await membershipActions.removeMember(spaceId, member.userId, attempt.idempotencyKey);
+      if (action === 'change-role' && role) await runWorkspaceActionWithDeadline(() => membershipActions.changeMemberRole(spaceId, member.userId, role, attempt.idempotencyKey));
+      else if (action === 'suspend') await runWorkspaceActionWithDeadline(() => membershipActions.suspendMember(spaceId, member.userId, attempt.idempotencyKey));
+      else if (action === 'reactivate') await runWorkspaceActionWithDeadline(() => membershipActions.reactivateMember(spaceId, member.userId, attempt.idempotencyKey));
+      else if (action === 'remove') await runWorkspaceActionWithDeadline(() => membershipActions.removeMember(spaceId, member.userId, attempt.idempotencyKey));
       attempt.confirm();
       if (isCurrent()) {
         await reloadRemoteState(spaceId, returnCursor);
@@ -253,7 +254,7 @@ export function SpaceMembersPanel() {
     {!offline && <div className="meridian-space-members-capability" data-state={capabilityState}>
       {capabilityState === 'loading' ? <span>Verificando permissões no servidor…</span>
         : capabilityState === 'error' ? <><span>Não foi possível confirmar permissões administrativas.</span><Button variant="outline" onClick={() => void readCapability(spaceId)}>Tentar novamente</Button></>
-        : capabilityCurrent ? <span>Sua função: <strong>{roleLabels[capability.role] ?? 'Função não reconhecida'}</strong>. {canManageMembers ? 'Gestão de membros autorizada pelo servidor para esta sessão.' : capability.state === 'suspended' ? 'Acesso suspenso; ações de gestão indisponíveis.' : 'Modo somente leitura; sem permissão para gerenciar membros.'}</span>
+        : capabilityCurrent ? <span>Sua função: <strong>{roleLabels[capability.role] ?? 'Função não reconhecida'}</strong>. {canManageMembers ? 'Gestão de membros autorizada pelo servidor para esta sessão.' : capability.state === 'suspended' ? 'Acesso suspenso; ações de gestão indisponíveis. Peça a um proprietário ou administrador deste Space para reativar o seu acesso.' : 'Modo somente leitura; sem permissão para gerenciar membros. Para gerenciar membros, peça a um proprietário ou administrador deste Space que altere a sua função.'}</span>
         : capabilityState === 'ready' ? <span>Não foi possível validar suas permissões para esta conta e Space. Nenhuma ação habilitada.</span> : null}
     </div>}
     {actionError && <div className="meridian-space-members-action-error" role="alert">{actionError}</div>}
@@ -279,8 +280,13 @@ export function SpaceMembersPanel() {
               {actions.canChangeRole && assignableRoles.length > 0 && <label><span>Alterar função</span><select value="" disabled={actionPending !== null} aria-label={`Alterar função de ${isolateDisplayText(member.userId)}`} onChange={event => void runAction('change-role', member, event.currentTarget.value as ActionRole)}><option value="" disabled>Escolha uma função</option>{assignableRoles.map((role: ActionRole) => <option key={role} value={role}>{roleLabels[role]}</option>)}</select></label>}
               {actions.canSuspend && <Button variant="outline" disabled={actionPending !== null} onClick={() => void runAction('suspend', member)}>Suspender</Button>}
               {actions.canReactivate && <Button variant="outline" disabled={actionPending !== null} onClick={() => void runAction('reactivate', member)}>Reativar</Button>}
-              {actions.canRemove && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (window.confirm('Remover este membro do Space?')) void runAction('remove', member); }}>Remover</Button>}
+              {actions.canRemove && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (window.confirm(`Remover ${member.userId} do Space ${activeSpaceName ?? ''}? O membro perde o acesso a este Space.`)) void runAction('remove', member); }}>Remover</Button>}
             </div>}
+            {/* A manager whose row projection grants nothing must see why the
+                row has no actions instead of a silent gap next to editable
+                rows. The reason stays with the server projection; authority
+                is never inferred from the member role here. */}
+            {canManageMembers && !editable && <span className="meridian-space-member-no-actions">Sem ações de gestão para este membro — o servidor não as autorizou para a sua sessão.</span>}
           </article>;
         })}</div>
           : <div className="meridian-space-members-state" role="status"><strong>{windowCursor === null ? 'Nenhum membro retornado.' : 'Nenhum membro neste trecho.'}</strong><span>Esta é a resposta real do serviço para o trecho consultado. Você pode voltar ao início.</span></div>}
@@ -288,7 +294,10 @@ export function SpaceMembersPanel() {
           <span>{items.length} {items.length === 1 ? 'membro carregado' : 'membros carregados'}{nextCursor ? ' · há mais resultados' : ''}</span>
           {windowCursor !== null && <span className="meridian-space-members-window">Trecho da lista consultado após a última alteração.</span>}
           {loadState === 'error' && items.length > 0 && <span role="alert">Não foi possível carregar a próxima página. Os membros já carregados foram preservados.</span>}
-          {nextCursor && <Button variant="outline" disabled={loadingMore || actionPending !== null} onClick={() => void readPage(spaceId, nextCursor, true)}>{loadingMore ? 'Carregando…' : loadState === 'error' ? 'Tentar página novamente' : 'Carregar mais'}</Button>}
+          {/* Not disabled while loading: disabling the focused button drops
+              keyboard focus to <body>; readPage already dedupes the same
+              in-flight page, so a repeat click cannot append twice. */}
+          {nextCursor && <Button variant="outline" disabled={actionPending !== null} aria-busy={loadingMore || undefined} onClick={() => void readPage(spaceId, nextCursor, true)}>{loadingMore ? 'Carregando…' : loadState === 'error' ? 'Tentar página novamente' : 'Carregar mais'}</Button>}
           {loadState !== 'loading' && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (!membersReadInFlight.current && !pendingAction.current) { setActionNotice(null); void reloadRemoteState(spaceId, windowCursor); } }}>{windowCursor === null ? 'Atualizar lista' : 'Atualizar trecho'}</Button>}
           {windowCursor !== null && loadState !== 'loading' && <Button variant="outline" disabled={actionPending !== null} onClick={() => { if (!membersReadInFlight.current && !pendingAction.current) { setActionNotice(null); void reloadRemoteState(spaceId); } }}>Voltar ao início</Button>}
         </footer>

@@ -116,7 +116,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ordax-boot-spinner {
-    animation-duration: 1.8s;
+    animation: none;
   }
 
   .ordax-boot-progress::after {

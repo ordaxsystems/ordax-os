@@ -56,11 +56,31 @@ The development profile also has separate resilience paths: `ordax-rescue` consu
 
 Do not add a plugin/launcher framework merely to prepare for runtime replacement; the stable entrypoint already supplies the required indirection.
 
+## Lock rule
+
+The local session lock is a document-wide security boundary. While locked,
+the lock overlay sits above every other Surface layer (including First Run)
+and every other body-level element is inert and hidden from assistive
+technology, including siblings mounted after locking; unlocking restores
+each element's prior state. Shielding only the Surface root is not enough,
+because First Run, boot and portal content live outside it. There is no
+automatic-lock timeout preference: locking is manual ("Lock now") or the
+configured credential starting the next Surface locked, and no copy may
+promise a timeout that no owner implements.
+
 ## Capability rule
 
 Environment differences are consumed through platform-neutral contracts under `system/contracts/` and implemented by `system/adapters/`.
 
 Shared Surface code may react to capability availability. It must not import concrete Web/Mobile/Desktop/native adapter implementations or branch on platform identity when the difference can be expressed as a capability.
+
+**Wired/VPN rule:** network status is read-only observability
+(`ordax.network-status/1`: wifi/ethernet/other). There is no VPN port or
+promise; tunnels report as generic `other` and are named as such, never as a
+VPN state. The 64-interface contract bound in every provider selects by
+state/kind (connected first, ethernet/wifi before other), never by
+enumeration order, so a connected cable cannot hide behind virtual
+interfaces and read as disconnected.
 
 The machine-readable boundaries are:
 
@@ -69,6 +89,27 @@ The machine-readable boundaries are:
 - `docs/contracts/runtime-configuration.json`.
 
 Destination rule: every navigation destination target must resolve to a real section or app. A destination without a section or host data on this shell (for example Native Devices, which has no account section) renders disabled with the unavailable reason on the control and carries no launch target; it must never fall through to another section. The Web shell owns its honest devices page.
+
+## Unsaved-exit rule
+
+Text the user typed but has not saved yet belongs to its draft owner: a re-render, a section switch, or an owner round trip must not silently discard it, and closing or reloading the page with unsaved text asks first through the single guard in `system/services/surface/unsaved-exit-guard.mjs`. Saving, sending, or clearing the draft removes the warning; a clean exit never warns. Secrets are never registered with the guard: passwords and PINs are cleared on purpose when leaving, not preserved.
+
+## Snapshot cache rule
+
+A presentation cache over a snapshot port re-reads the port when a listener subscribes and notifies that listener if the snapshot changed. Creation and subscription are separate moments (React creates during render and subscribes after commit), so a mutation in between emits to nobody; without the re-read the cache presents the old snapshot as current until the next emission. Stale values kept after a failed read are labelled with their received time, never as current.
+
+## File drop rule
+
+The Surface has no file drop target, so a dropped file — or a link/image dragged in from another window (`text/uri-list`) — must never navigate the host away from the running Surface. `system/surface/ui/file-drop-guard.mjs` owns that guard: it blocks navigation drags with `dropEffect: "none"`, keeps text drags and links into editable fields working, and both composition entries install it before boot, first-run, lock or workspace mount. A future real drop target handles its own drop and declares itself against this rule instead of adding a second guard.
+
+## Permission-state rule
+
+An action gated by role or permission is never silently absent. Where the
+server projection grants a manager no action on a row, the row says so; where
+the session is read-only or suspended, the surface names who can grant access
+(an owner or administrator of the Space) instead of only refusing. The reason
+comes from the server projection, never inferred from a role label, and no
+request-access service is implied where none exists.
 
 ## Multimedia runtime
 
@@ -89,3 +130,54 @@ The owner/development USB currently uses Cage + Barkery/WebKitGTK as the native 
 Framework/runtime selection must satisfy the shared capability/module contracts and remain replaceable. Product/domain semantics belong to shared OrdaX source, not to a UI framework or host shell.
 
 No target-specific visual fork is allowed.
+
+## Email identity rule
+
+One owner (`normalizeIdentityEmail` in the identity-credentials contract)
+decides email shape for sign-in, registration, the remembered login email
+and the session snapshot: surrounding whitespace is trimmed, the domain is
+lowercased, the address is NFC, and the local part keeps its case. Inner
+whitespace, a second `@`, empty labels and dot/hyphen label edges are
+refused everywhere, never sent to the gateway as a generic failure.
+
+## Settings hung action rule
+
+Every awaited host action or read in Settings — connector status/configure,
+keyboard-layout read/configure, network status, management status and
+actions, local-session configure/remove/lock, and the audio/display device
+controls mounted by Settings — runs through the `settings-action-deadline`
+presentation deadline. A hung action names the existing failure for that
+control and returns the controls for another attempt instead of trapping
+Settings in a pending state with disabled controls and no retry; the
+deadline never claims the host applied or saved nothing, a late settle
+cannot repaint over the named failure, and the host operation itself is
+never cancelled by the presentation deadline.
+
+## Workspace hung action rule
+
+Every awaited action or read in the workspace — Space members list,
+capability reads and membership actions, the account panel identity
+actions and connection refresh, the Spaces connection refresh, the
+profile catalog reads, and the lazy Store/Settings/compact-actions
+resource loads — runs through the `workspace/lib/action-deadline`
+presentation deadline. A hung action names the existing failure for
+that owner and returns the controls for a new attempt; the host
+operation is never cancelled and a timeout never claims nothing was
+applied. A late settle never repaints over the named failure.
+
+## Two instances rule
+
+Two live Surface instances may share the workspace and preference stores (second root, second tab, remount). A mount on a root that already has a live instance replaces it: the old instance is destroyed first and becomes inert. Before a persist or preference write, an instance re-reads the store and adopts a record another instance saved (`workspace.restore` / `preferences.restore`) instead of overwriting it with its stale snapshot; `destroy()` likewise never overwrites a newer external record, is idempotent, and restores document locale/scale only when it is the last live instance in the document. Adoption happens on write, not as live sync: an idle instance keeps its current view until it acts.
+
+## Aura conversation rule
+
+The Aura transcript is session-only Surface memory, isolated by account and
+Space scope in its store owner: changing scope clears it, and a late answer
+from a previous scope is refused by the store itself, never recorded or sent
+as context in the current one. Only confirmed answers enter the transcript
+and the next request context; partial streamed text stays visible labelled
+unconfirmed after stop, error, timeout or mid-flight unavailability, and is
+never recorded. Context excerpts are code-point safe and mark their cut.
+The visible/context turn bounds are exported by the store and disclosed in
+the presentation; a prompt beyond the contract bound is named before
+sending instead of failing as a generic retryable error.

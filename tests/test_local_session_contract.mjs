@@ -38,6 +38,9 @@ test("local session secret validation is bounded", () => {
   assert.equal(validateLocalSessionSecret("uma senha local longa"), "uma senha local longa");
   assert.throws(() => validateLocalSessionSecret("12345"), /between 6 and 128/);
   assert.throws(() => validateLocalSessionSecret("      "), /whitespace/);
+  assert.throws(() => validateLocalSessionSecret("  \t  \t    "), /whitespace/);
+  // Edge whitespace around real content stays valid and untrimmed.
+  assert.equal(validateLocalSessionSecret("  senha1  "), "  senha1  ");
 });
 
 test("local session port is independent and complete", () => {

@@ -190,15 +190,21 @@ class InternetNavigationHost:
 
     def handle_page_find(self, action: str, tab_id_value: object, query: object = None) -> None:
         tab_id = self.valid_tab_id(tab_id_value)
+        # Finishing (or clearing the query) is cleanup: it must clear the
+        # highlight even while the tab is loading, inactive or navigated
+        # away, never raise and leave matches painted behind a closed bar.
+        if action == "page-find.finish":
+            self.finish_page_find()
+            return
+        if action == "page-find.search" and query == "":
+            self.finish_page_find()
+            return
         tab = self.tabs.get(tab_id)
         if tab is None or tab_id != self.active_tab_id or tab.loading:
             raise ValueError("Page find requires an active loaded tab")
         uri = tab.view.get_uri() or ""
         if uri != tab.url or not allowed_external_uri(uri):
             raise ValueError("Page find requires a public loaded page")
-        if action == "page-find.finish":
-            self.finish_page_find()
-            return
         controller = tab.view.get_find_controller()
         if action == "page-find.search":
             if (
@@ -208,8 +214,6 @@ class InternetNavigationHost:
             ):
                 raise ValueError("Page find query is invalid")
             self.finish_page_find()
-            if not query:
-                return
             self.find_active_tab_id = tab_id
             self.find_query = query
             controller.search(
@@ -233,12 +237,15 @@ class InternetNavigationHost:
         tab = self.tabs.get(tab_id)
         if tab is None or tab.loading or controller.get_search_text() != self.find_query:
             return
+        matches = min(MAX_PAGE_FIND_MATCHES, int(count))
+        # State and count are one fact: a non-positive match count is
+        # "not-found", never a "found" result presenting zero occurrences.
         self.emit_host_event({
             "type": "page-find.result",
             "tabId": tab_id,
             "query": self.find_query,
-            "state": "found",
-            "count": min(MAX_PAGE_FIND_MATCHES, max(0, int(count))),
+            "state": "found" if matches > 0 else "not-found",
+            "count": max(0, matches),
         })
 
     def on_find_failed(self, controller: object, tab_id: str) -> None:

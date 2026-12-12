@@ -1,4 +1,5 @@
 import { MEMORY_REVIEW_VIEW_SCHEMA } from "../../services/memory/review-view-model.mjs";
+import { createUnsavedExitGuard } from "../../services/surface/unsaved-exit-guard.mjs";
 
 export const MEMORY_REVIEW_CONTROLS_SCHEMA = "ordax.memory-review-controls/1";
 
@@ -94,6 +95,52 @@ function findItemActionButton(container, datasetKey, id) {
     .find((entry) => entry.dataset?.[datasetKey] === id) ?? null;
 }
 
+// Every render rebuilds the controls. Capture the focused control's
+// identity before the rebuild so paging, searching or an external refresh
+// never drops keyboard focus to <body>.
+const FOCUS_IDENTITY_KEYS = [
+  "memoryReviewSearch",
+  "memoryReviewOwner",
+  "memoryReviewExport",
+  "memoryReviewClear",
+  "memoryReviewClearConfirm",
+  "memoryReviewClearCancel",
+  "memoryReviewNew",
+  "memoryReviewCreate",
+  "memoryReviewContent",
+  "memoryReviewSave",
+  "memoryReviewRemove",
+  "memoryReviewRemoveConfirm",
+  "memoryReviewRemoveCancel",
+  "memoryReviewPage",
+];
+
+function captureFocusIdentity(container, documentObject) {
+  const active = documentObject.activeElement;
+  if (!active || !container.contains(active)) return null;
+  const key = FOCUS_IDENTITY_KEYS.find((candidate) => active.dataset?.[candidate] !== undefined);
+  if (!key) return null;
+  let selection = null;
+  if (Number.isInteger(active.selectionStart) && Number.isInteger(active.selectionEnd)) {
+    selection = { start: active.selectionStart, end: active.selectionEnd };
+  }
+  return Object.freeze({
+    key,
+    value: active.dataset[key],
+    ownerKind: active.dataset.ownerKind ?? null,
+    ownerId: active.dataset.ownerId ?? null,
+    selection,
+  });
+}
+
+function findFocusIdentity(container, identity) {
+  if (!identity) return null;
+  return Array.from(container.querySelectorAll("button, input, textarea"))
+    .find((entry) => entry.dataset?.[identity.key] === identity.value
+      && (entry.dataset.ownerKind ?? null) === identity.ownerKind
+      && (entry.dataset.ownerId ?? null) === identity.ownerId) ?? null;
+}
+
 export function mountMemoryReviewControls(containerValue, viewModelValue, copyValue) {
   const container = requireElement(containerValue, "Memory review container");
   const viewModel = requireViewModel(viewModelValue);
@@ -104,6 +151,21 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
   let pendingRemovalId = null;
   let clearAllConfirmation = false;
   let exportState = "idle";
+  let pendingFocusIdentity = null;
+  // Unsaved text belongs to this owner, keyed by memory owner, so a
+  // re-render (export, search, pagination, removal prompt, snapshot
+  // refresh) or an owner round trip never silently discards it. A draft
+  // is dropped only when its own mutation succeeds.
+  const createDrafts = new Map();
+  const editDrafts = new Map();
+  const editKey = (ownerKey, id) => `${ownerKey}\u0000${id}`;
+  const hasUnsavedDraft = () =>
+    [...createDrafts.values()].some((value) => value.trim().length > 0)
+    || [...editDrafts.values()].some((draft) => draft.value !== draft.original);
+  const unsavedExitGuard = createUnsavedExitGuard(
+    documentObject.defaultView,
+    hasUnsavedDraft,
+  );
 
   const render = (snapshot = viewModel.getSnapshot()) => {
     if (destroyed) return;
@@ -113,6 +175,10 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
     ) {
       pendingRemovalId = null;
     }
+    const focusIdentity = captureFocusIdentity(container, documentObject)
+      ?? (documentObject.activeElement === documentObject.body
+        ? pendingFocusIdentity
+        : null);
     container.replaceChildren();
     container.dataset.memoryReview = "";
 
@@ -209,6 +275,7 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
     const createBox = node(documentObject, "div", "ordax-memory-review-create");
     const createInput = documentObject.createElement("textarea");
     createInput.maxLength = 32768;
+    createInput.value = createDrafts.get(snapshot.selectedOwner.key) ?? "";
     createInput.placeholder = copy.addPlaceholder;
     createInput.setAttribute("aria-label", copy.addPlaceholder);
     createInput.dataset.memoryReviewNew = "";
@@ -262,7 +329,13 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       );
       const textarea = documentObject.createElement("textarea");
       textarea.maxLength = 32768;
-      textarea.value = item.content;
+      const editDraft = editDrafts.get(editKey(snapshot.selectedOwner.key, item.id));
+      if (editDraft && editDraft.value === item.content) {
+        editDrafts.delete(editKey(snapshot.selectedOwner.key, item.id));
+      }
+      textarea.value = editDraft && editDraft.value !== item.content
+        ? editDraft.value
+        : item.content;
       textarea.dataset.memoryReviewContent = item.id;
       textarea.disabled = mutationPending;
       label.append(textarea);
@@ -322,23 +395,63 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
     next.disabled = !snapshot.canNext || mutationPending;
     pagination.append(previous, next);
     container.append(pagination);
+
+    if (focusIdentity) {
+      let target = findFocusIdentity(container, focusIdentity);
+      if (target?.disabled && focusIdentity.key === "memoryReviewPage") {
+        // Reaching the first/last page disables the button just used; land
+        // on the opposite page control instead of losing focus entirely.
+        target = focusIdentity.value === "next" ? previous : next;
+      }
+      if (target && !target.disabled) {
+        pendingFocusIdentity = null;
+        target.focus({ preventScroll: true });
+        if (focusIdentity.selection && typeof target.setSelectionRange === "function") {
+          const length = target.value?.length ?? 0;
+          const start = Math.min(focusIdentity.selection.start, length);
+          const end = Math.min(focusIdentity.selection.end, length);
+          try { target.setSelectionRange(start, end); } catch { /* search inputs may reject ranges */ }
+        }
+      } else if (mutationPending) {
+        // Controls are disabled mid-mutation; restore once they re-enable.
+        pendingFocusIdentity = focusIdentity;
+      } else {
+        pendingFocusIdentity = null;
+      }
+    }
   };
 
   const onInput = (event) => {
     const target = event.target;
-    if (!target || target.dataset?.memoryReviewSearch === undefined) return;
+    if (!target) return;
+    const ownerKey = viewModel.getSnapshot().selectedOwner.key;
+    if (target.dataset?.memoryReviewNew !== undefined) {
+      createDrafts.set(ownerKey, target.value);
+      return;
+    }
+    if (target.dataset?.memoryReviewContent !== undefined) {
+      const id = target.dataset.memoryReviewContent;
+      const item = viewModel.getSnapshot().items.find((entry) => entry.id === id);
+      editDrafts.set(editKey(ownerKey, id), {
+        value: target.value,
+        original: item?.content ?? editDrafts.get(editKey(ownerKey, id))?.original ?? "",
+      });
+      return;
+    }
+    if (target.dataset?.memoryReviewSearch === undefined) return;
     pendingRemovalId = null;
     clearAllConfirmation = false;
     viewModel.setQuery(target.value);
   };
 
-  const runMutation = async (operation) => {
+  const runMutation = async (operation, onSuccess) => {
     if (mutationPending) return;
     exportState = "idle";
     mutationPending = true;
     render();
     try {
       await operation();
+      onSuccess?.();
     } catch {
       // The view model intentionally exposes only a generic persistence state.
       // Do not leak adapter/host error details through an unhandled rejection.
@@ -346,6 +459,19 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       mutationPending = false;
       render();
     }
+  };
+
+  // A completed removal re-renders without the focused confirm button.
+  // Land focus on the same item when it survived a failed removal, else on
+  // the next removable item, else on the search field — never on <body>.
+  const focusAfterRemoval = (id = null) => {
+    if (destroyed) return;
+    const target = (id === null
+      ? container.querySelector("button[data-memory-review-clear]")
+      : findItemActionButton(container, "memoryReviewRemove", id))
+      ?? container.querySelector("button[data-memory-review-remove]")
+      ?? container.querySelector("input[data-memory-review-search]");
+    target?.focus({ preventScroll: true });
   };
 
   const downloadExport = () => {
@@ -410,7 +536,11 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       clearAllConfirmation = false;
       const textarea = container.querySelector("textarea[data-memory-review-new]");
       if (!textarea || textarea.value.trim().length === 0) return;
-      void runMutation(() => viewModel.create(textarea.value));
+      const ownerKey = viewModel.getSnapshot().selectedOwner.key;
+      void runMutation(
+        () => viewModel.create(textarea.value),
+        () => createDrafts.delete(ownerKey),
+      );
       return;
     }
     if (target.dataset.memoryReviewPage === "previous") {
@@ -431,7 +561,11 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       const id = target.dataset.memoryReviewSave;
       const textarea = findItemTextarea(container, id);
       if (!textarea) return;
-      void runMutation(() => viewModel.update(id, { content: textarea.value }));
+      const ownerKey = viewModel.getSnapshot().selectedOwner.key;
+      void runMutation(
+        () => viewModel.update(id, { content: textarea.value }),
+        () => editDrafts.delete(editKey(ownerKey, id)),
+      );
       return;
     }
     if (target.dataset.memoryReviewRemove) {
@@ -440,7 +574,7 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       render();
       findItemActionButton(
         container,
-        "memoryReviewRemoveConfirm",
+        "memoryReviewRemoveCancel",
         pendingRemovalId,
       )?.focus({ preventScroll: true });
       return;
@@ -449,7 +583,7 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       pendingRemovalId = null;
       clearAllConfirmation = true;
       render();
-      container.querySelector("button[data-memory-review-clear-confirm]")?.focus({
+      container.querySelector("button[data-memory-review-clear-cancel]")?.focus({
         preventScroll: true,
       });
       return;
@@ -466,7 +600,13 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       if (!clearAllConfirmation) return;
       clearAllConfirmation = false;
       pendingRemovalId = null;
-      void runMutation(() => viewModel.clearAll());
+      const ownerKey = viewModel.getSnapshot().selectedOwner.key;
+      void runMutation(() => viewModel.clearAll(), () => {
+        createDrafts.delete(ownerKey);
+        for (const key of [...editDrafts.keys()]) {
+          if (key.startsWith(`${ownerKey}\u0000`)) editDrafts.delete(key);
+        }
+      }).then(() => focusAfterRemoval());
       return;
     }
     if (target.dataset.memoryReviewRemoveCancel) {
@@ -486,7 +626,11 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
       const id = target.dataset.memoryReviewRemoveConfirm;
       if (pendingRemovalId !== id) return;
       pendingRemovalId = null;
-      void runMutation(() => viewModel.remove(id));
+      const ownerKey = viewModel.getSnapshot().selectedOwner.key;
+      void runMutation(
+        () => viewModel.remove(id),
+        () => editDrafts.delete(editKey(ownerKey, id)),
+      ).then(() => focusAfterRemoval(id));
     }
   };
 
@@ -503,6 +647,10 @@ export function mountMemoryReviewControls(containerValue, viewModelValue, copyVa
     dispose() {
       if (destroyed) return;
       destroyed = true;
+      pendingFocusIdentity = null;
+      unsavedExitGuard.dispose();
+      createDrafts.clear();
+      editDrafts.clear();
       pendingRemovalId = null;
       clearAllConfirmation = false;
       unsubscribe();

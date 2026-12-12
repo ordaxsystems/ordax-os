@@ -29,10 +29,13 @@ function InternetApp() {
   const [error, setError] = useState('');
   function openAddress(e: React.FormEvent) {
     e.preventDefault();
+    const address = query.trim();
     try {
-      const url = new URL(query.includes('://') ? query : `https://${query}`);
-      if (!query.trim() || !['http:', 'https:'].includes(url.protocol) || !url.hostname.includes('.')) { setError('Informe um endereço Web válido.'); return; }
-      window.open(url.href, '_blank', 'noopener,noreferrer'); setError('');
+      const url = new URL(address.includes('://') ? address : `https://${address}`);
+      if (!address || !['http:', 'https:'].includes(url.protocol) || !url.hostname.includes('.') || url.username || url.password) { setError('Informe um endereço Web válido.'); return; }
+      const opened = window.open(url.href, '_blank', 'noopener,noreferrer');
+      if (!opened) { setError('O navegador bloqueou a nova aba. Permita pop-ups para abrir o endereço.'); return; }
+      setError('');
     } catch { setError('Informe um endereço Web válido.'); }
   }
   return <div className="web-internet-app"><Toolbar><Button disabled size="icon" variant="ghost" aria-label="Voltar indisponível"><ArrowLeft/></Button><Button disabled size="icon" variant="ghost" aria-label="Avançar indisponível"><ArrowRight/></Button><Button disabled size="icon" variant="ghost" aria-label="Recarregar indisponível"><RotateCw/></Button><span className="web-browser-address"><ShieldCheck/>Nova aba</span></Toolbar><div className="web-browser-home"><img className="web-browser-earth" src={landscape} alt="Planeta azul sobre montanhas" width={1920} height={640}/><div className="web-browser-brand"><img src={mark} alt="" width={50} height={50}/><h2>OrdaX</h2></div><form onSubmit={openAddress}><Search/><input aria-label="Endereço Web" placeholder="Digite um endereço Web…" value={query} onChange={e => setQuery(e.target.value)}/><Button type="submit" variant="ghost" size="icon" aria-label="Abrir endereço em nova aba"><ArrowUpRight/></Button></form>{error && <p role="alert">{error}</p>}<div className="web-browser-links">{[{ name: 'OrdaX', url: 'https://ordax.com.br/' }, { name: 'GitHub', url: 'https://github.com/ordaxsystems' }].map(site => <Button asChild variant="outline" key={site.name}><a href={site.url} target="_blank" rel="noopener noreferrer"><Globe2/>{site.name}<ArrowUpRight/></a></Button>)}</div><p className="web-browser-note">Host não conectado · links abrem em uma nova aba</p></div></div>;

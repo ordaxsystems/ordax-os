@@ -468,9 +468,15 @@ export function mountNotificationCenterControls(root, notifications, appActivati
   const view = mountNotificationCenterView(markup.content, center, activation, {
     preferences, localization: lifecycle.localization, tray: markup.tray,
   });
+  // ResizeObserver and the window resize event both fire per resize
+  // frame; rewriting the same custom property invalidated style for the
+  // next geometry read. Only a moved edge writes.
+  let positionedEdge = null;
   const positionPanel = () => {
     const sidebar = root.querySelector(".ordax-product-sidebar");
     const edge = sidebar?.getBoundingClientRect().right ?? 0;
+    if (edge === positionedEdge) return;
+    positionedEdge = edge;
     markup.panel.style.setProperty("--notification-sidebar-edge", `${edge}px`);
   };
   const documentWindow = root.ownerDocument.defaultView;

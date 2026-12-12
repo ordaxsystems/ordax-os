@@ -154,3 +154,7 @@
   --md-shadow-small:0 3px 12px #0001;
   color-scheme:dark;
 }
+
+/* Disclosure owner: every summary is a pointer target with visible focus. */
+[data-meridian] summary { cursor: pointer; }
+[data-meridian] summary:focus-visible { outline: 2px solid var(--md-focus); outline-offset: 2px; }

@@ -26,15 +26,28 @@ export function createNativeNotificationStore(windowRef = globalThis.window) {
   const storage = resolveStorage(windowRef);
   let memory = Object.freeze([]);
   let memoryPolicy = validateNotificationPolicyPayload(null);
+  // An unreadable record is not an empty record: never overwrite bytes
+  // this session could not read. Corrupt bytes read successfully may heal.
+  let entriesUnreadable = false;
+  let policyUnreadable = false;
+  let entriesReadAttempted = false;
+  let policyReadAttempted = false;
 
   const store = {
     schema: NOTIFICATION_STORE_SCHEMA,
     scope: storage ? "device" : "session",
     load() {
       if (!storage) return memory;
+      entriesReadAttempted = true;
+      let raw;
       try {
-        const raw = storage.getItem(STORAGE_KEY);
-        if (raw === null) return memory;
+        raw = storage.getItem(STORAGE_KEY);
+      } catch {
+        entriesUnreadable = true;
+        return memory;
+      }
+      if (raw === null) return memory;
+      try {
         const record = JSON.parse(raw);
         if (!record || record.schema !== RECORD_SCHEMA) {
           memory = Object.freeze([]);
@@ -48,7 +61,15 @@ export function createNativeNotificationStore(windowRef = globalThis.window) {
     },
     save(entries) {
       memory = validateNotificationStorePayload(entries);
-      if (!storage) return false;
+      if (!storage || entriesUnreadable) return false;
+      if (!entriesReadAttempted) {
+        try {
+          storage.getItem(STORAGE_KEY);
+        } catch {
+          entriesUnreadable = true;
+          return false;
+        }
+      }
       try {
         storage.setItem(
           STORAGE_KEY,
@@ -61,9 +82,16 @@ export function createNativeNotificationStore(windowRef = globalThis.window) {
     },
     loadPolicy() {
       if (!storage) return memoryPolicy;
+      policyReadAttempted = true;
+      let raw;
       try {
-        const raw = storage.getItem(POLICY_STORAGE_KEY);
-        if (raw === null) return memoryPolicy;
+        raw = storage.getItem(POLICY_STORAGE_KEY);
+      } catch {
+        policyUnreadable = true;
+        return memoryPolicy;
+      }
+      if (raw === null) return memoryPolicy;
+      try {
         const record = JSON.parse(raw);
         if (!record || record.schema !== POLICY_RECORD_SCHEMA) {
           memoryPolicy = validateNotificationPolicyPayload(null);
@@ -77,7 +105,15 @@ export function createNativeNotificationStore(windowRef = globalThis.window) {
     },
     savePolicy(policy) {
       memoryPolicy = validateNotificationPolicyPayload(policy);
-      if (!storage) return false;
+      if (!storage || policyUnreadable) return false;
+      if (!policyReadAttempted) {
+        try {
+          storage.getItem(POLICY_STORAGE_KEY);
+        } catch {
+          policyUnreadable = true;
+          return false;
+        }
+      }
       try {
         storage.setItem(
           POLICY_STORAGE_KEY,

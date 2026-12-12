@@ -161,7 +161,7 @@
 [data-meridian] .md-spaces-hero-top .md-button{font-size:11px;min-height:36px;background:var(--md-canvas);color:var(--md-ink);border:1px solid var(--md-border)}
 [data-meridian] .md-spaces-hero-name{display:flex;gap:16px;align-items:center;position:relative;margin-bottom:22px}
 [data-meridian] .md-spaces-hero-name>.md-glyph{width:66px;height:66px;border-radius:20px;flex-shrink:0;border:1px solid var(--md-border)}
-[data-meridian] .md-spaces-hero h2{font-family:Georgia,serif;font-size:clamp(24px,2vw,32px);letter-spacing:-.035em;margin:0 0 7px;font-weight:500}
+[data-meridian] .md-spaces-hero h2{font-family:var(--md-font);font-size:clamp(24px,2vw,32px);letter-spacing:-.035em;margin:0 0 7px;font-weight:500}
 [data-meridian] .md-spaces-hero-name p{font-size:13px;margin:0 0 8px;color:var(--md-muted)}
 [data-meridian] .md-spaces-hero-name small{font-size:11px;color:var(--md-muted)}
 [data-meridian] .md-spaces-metrics{display:flex;margin:0;gap:14px;flex-wrap:wrap;border-top:1px solid var(--md-border);padding-top:18px}
@@ -184,7 +184,7 @@
 [data-meridian] .md-spaces-cover{background:var(--art-bg);color:var(--art-ink);height:125px;position:relative;overflow:hidden;padding:20px}
 [data-meridian] .md-spaces-cover>span{position:relative;z-index:1;display:inline-grid;place-items:center;height:66px;width:66px;background:var(--md-surface);border-radius:20px;box-shadow:0 6px 14px #0000000b}
 [data-meridian] .md-spaces-cover i{position:absolute;right:20px;top:20px;width:110px;height:150px;border:24px solid currentColor;border-radius:90px 90px 0 0;transform:rotate(28deg);opacity:.14}
-[data-meridian] .md-spaces-cover b{position:absolute;bottom:-6px;right:4px;font-family:Georgia,serif;font-size:48px;opacity:.15;letter-spacing:-.06em;white-space:nowrap}
+[data-meridian] .md-spaces-cover b{position:absolute;bottom:-6px;right:4px;font-family:var(--md-font);font-size:48px;opacity:.15;letter-spacing:-.06em;white-space:nowrap}
 [data-meridian] .md-spaces-favorite{position:absolute;top:12px;right:12px;z-index:2;display:grid;place-items:center;width:32px;height:32px;border:1px solid var(--md-border);border-radius:9px;background:var(--md-surface);color:var(--md-muted);cursor:pointer}
 [data-meridian] .md-spaces-favorite.is-favorite{color:var(--md-accent)}
 [data-meridian] .md-spaces-favorite.is-favorite svg{fill:var(--md-accent-soft)}

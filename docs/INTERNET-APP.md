@@ -320,6 +320,12 @@ Arquitetura:
 - ações tipadas `page-find.search|next|previous|finish`, sem tokens de login ou texto do documento;
 - até 256 caracteres na consulta e 1.000 correspondências reportadas;
 - respostas trazem somente `tabId`, `query`, `state` e `count` — nenhum conteúdo da página;
+  `state` e `count` são um único fato (`found` exige `count >= 1`,
+  `not-found` exige `count = 0`); resultado inconsistente é rejeitado no
+  contrato e contagem não positiva do controlador é reportada como
+  `not-found`, nunca como `found` com zero ocorrências;
+- `finish` e limpar a consulta são limpeza idempotente: sempre removem o
+  realce, mesmo com a aba carregando, inativa ou já navegada;
 - host recusa busca em aba inativa/carregando/URL não permitida; descarta resultados
   de aba ou consulta alterada; fecha a busca ao trocar de aba ou navegar;
 - modo Web não oferece busca nativa inexistente; mantém controle desabilitado;

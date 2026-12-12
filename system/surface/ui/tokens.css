@@ -179,6 +179,7 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   /* Typography. Inter is the canonical UI/display family. */
   --ordax-font: Inter, system-ui, "Segoe UI", sans-serif;
   --ordax-font-display: Inter, system-ui, "Segoe UI", sans-serif;
+  --ordax-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ordax-title-weight: 540;
   --ordax-control-weight: 550;
   --ordax-tracking-tight: -0.025em;
@@ -254,6 +255,45 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
   --ordax-glow-soft: 0 0 0 transparent;
 }
 
+/*
+ * Concept palette: the fixed dark-over-wallpaper look shared by First Run and
+ * the Central presentation. It is theme-independent by design (it sits on the
+ * landscape artwork, not on the light/dark canvas), so it is declared once
+ * here and consumed through aliases; component CSS must not redeclare it.
+ * High contrast drops the translucency, mirroring the canvas policy above.
+ */
+:root {
+  --ordax-concept-ink: #f6f3e7;
+  --ordax-concept-lead: #dfe4f2;
+  --ordax-concept-muted: #cfc6b8;
+  --ordax-concept-peach: #e7a17f;
+  --ordax-concept-peach-ink: #ffd9c4;
+  --ordax-concept-clay: #a44426;
+  --ordax-concept-safe: #b9d9b5;
+  --ordax-concept-bg: #121a16;
+  --ordax-concept-solid: #0b100e;
+  --ordax-concept-glass: rgb(20 27 23 / 65%);
+  --ordax-concept-glass-strong: rgb(18 24 21 / 82%);
+  --ordax-concept-welcome-glass: rgb(35 31 29 / 78%);
+  --ordax-concept-panel: rgb(15 24 25 / 82%);
+  --ordax-concept-glass-line: rgb(255 255 255 / 14%);
+  --ordax-concept-line: rgb(255 255 255 / 10%);
+  --ordax-concept-panel-line: rgb(226 231 225 / 18%);
+  --ordax-concept-fill: rgb(255 255 255 / 8%);
+  --ordax-concept-fill-strong: rgb(255 255 255 / 12%);
+}
+
+[data-ordax-contrast="high"] {
+  --ordax-concept-muted: #e6e1d4;
+  --ordax-concept-glass: rgb(12 17 15 / 96%);
+  --ordax-concept-glass-strong: rgb(12 17 15 / 98%);
+  --ordax-concept-welcome-glass: rgb(20 17 15 / 96%);
+  --ordax-concept-panel: rgb(12 17 15 / 96%);
+  --ordax-concept-glass-line: rgb(255 255 255 / 42%);
+  --ordax-concept-line: rgb(255 255 255 / 32%);
+  --ordax-concept-panel-line: rgb(255 255 255 / 42%);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --ordax-motion-fast: 0ms;
@@ -280,3 +320,7 @@ html[data-ordax-text-scale="extra-large"] { font-size: 125%; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Disclosure owner: every summary is a pointer target with visible focus. */
+summary { cursor: pointer; }
+summary:focus-visible { outline: 2px solid var(--ordax-focus); outline-offset: 2px; }

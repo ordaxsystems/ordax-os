@@ -76,6 +76,31 @@ class NativeNetworkStatusTests(unittest.TestCase):
             for forbidden in ("mac", "address", "ssid", "bssid", "password", "psk"):
                 self.assertNotIn(forbidden, flattened.lower())
 
+    def test_interface_bound_never_hides_connected_cable_behind_virtuals(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            sys_net = Path(temporary) / "net"
+            sys_net.mkdir()
+            for index in range(70):
+                path = sys_net / f"br-{index:02d}"
+                path.mkdir()
+                (path / "type").write_text("1\n", encoding="utf-8")
+                (path / "carrier").write_text("0\n", encoding="utf-8")
+                (path / "operstate").write_text("down\n", encoding="utf-8")
+            cable = sys_net / "enp0s31f6"
+            cable.mkdir()
+            (cable / "type").write_text("1\n", encoding="utf-8")
+            (cable / "carrier").write_text("1\n", encoding="utf-8")
+            (cable / "operstate").write_text("up\n", encoding="utf-8")
+            snapshot = native_host.read_network_status(
+                str(sys_net), str(Path(temporary) / "wireless")
+            )
+            self.assertEqual(len(snapshot["interfaces"]), 64)
+            self.assertIn(
+                {"name": "enp0s31f6", "kind": "ethernet",
+                 "state": "connected", "signalDbm": None},
+                snapshot["interfaces"],
+            )
+
     def test_contract_adapter_composition_and_shared_ui_stay_separated(self):
         contract = CONTRACT.read_text(encoding="utf-8")
         adapter = ADAPTER.read_text(encoding="utf-8")
