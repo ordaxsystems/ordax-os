@@ -217,8 +217,8 @@ class LanTlsTests(unittest.TestCase):
         defconfig = (ROOT / "bootstrap/surface-runtime/configs/"
                      "ordax_surface_defconfig").read_text()
         build = (ROOT / "bootstrap/surface-runtime/build.py").read_text()
-        self.assertIn("BR2_PACKAGE_OPENSSL_BIN=y", defconfig)
-        self.assertIn('"BR2_PACKAGE_OPENSSL_BIN=y"', build)
+        self.assertIn("BR2_PACKAGE_LIBOPENSSL_BIN=y", defconfig)
+        self.assertIn('"BR2_PACKAGE_LIBOPENSSL_BIN=y"', build)
 
 
 if __name__ == "__main__":
