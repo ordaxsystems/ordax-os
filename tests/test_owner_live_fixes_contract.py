@@ -17,11 +17,15 @@ def read(rel):
 
 class OwnerLiveFixesContractTest(unittest.TestCase):
     def test_git_https_transport_is_built_and_verified(self):
-        fragment = read("bootstrap/independent-base/configs/owner-development.fragment")
-        self.assertIn("BR2_PACKAGE_GIT_CURL=y", fragment)
-        build = read("bootstrap/independent-base/build.py")
-        self.assertIn('"BR2_PACKAGE_GIT_CURL=y"', build)
-        self.assertIn("git-remote-https", build)
+        # Static owner base cannot build libcurl; HTTPS git lives in the
+        # shared-libs Surface runtime (Buildroot has no GIT_CURL symbol:
+        # selecting libcurl enables the transport).
+        defconfig = read("bootstrap/surface-runtime/configs/ordax_surface_defconfig")
+        for symbol in ("BR2_PACKAGE_GIT=y", "BR2_PACKAGE_LIBCURL=y",
+                       "BR2_PACKAGE_OPENSSL=y", "BR2_PACKAGE_LIBCURL_OPENSSL=y"):
+            self.assertIn(symbol, defconfig.splitlines())
+        build = read("bootstrap/surface-runtime/build.py")
+        self.assertIn('"BR2_PACKAGE_LIBCURL=y"', build)
 
     def test_mcp_agent_runs_in_graphical_chroot_after_binds(self):
         surface = read("system/surface/bin/ordax-surface")

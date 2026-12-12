@@ -18,7 +18,6 @@ BR2_PACKAGE_PYTHON3_SSL=y
 # libcurl does not build static, so supervisor/ordax-pull run remote git
 # (ls-remote/fetch/clone) inside this shared-libs runtime via chroot.
 BR2_PACKAGE_GIT=y
-BR2_PACKAGE_GIT_CURL=y
 BR2_PACKAGE_LIBCURL=y
 BR2_PACKAGE_OPENSSL=y
 BR2_PACKAGE_LIBCURL_OPENSSL=y

@@ -15,7 +15,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 GIT_SET = (
     "BR2_PACKAGE_GIT=y",
-    "BR2_PACKAGE_GIT_CURL=y",
     "BR2_PACKAGE_LIBCURL=y",
     "BR2_PACKAGE_OPENSSL=y",
     "BR2_PACKAGE_LIBCURL_OPENSSL=y",
