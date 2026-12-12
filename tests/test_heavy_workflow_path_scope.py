@@ -23,20 +23,33 @@ class HeavyWorkflowPathScopeTests(unittest.TestCase):
     def test_domain_workflows_do_not_use_native_main_as_a_catch_all_trigger(self):
         native_main = "      - 'system/composition/native/main.mjs'"
         domain_workflows = (
-            "account-memory-local-continuity-flush.yml",
-            "account-memory-protected-mutations.yml",
             "account-memory-sync-foundation.yml",
-            "application-action-capability-foundation.yml",
             "component-trusted-context.yml",
             "first-party-app-delivery.yml",
             "intelligence-foundation.yml",
-            "native-intelligence-service-foundation.yml",
             "runtime-component-candidate.yml",
         )
         for name in domain_workflows:
             with self.subTest(workflow=name):
                 text = (WORKFLOW_DIR / name).read_text(encoding="utf-8")
                 self.assertNotIn(native_main, text)
+
+        # Areas consolidated into the area-tests matrix keep the same scope:
+        # their preserved paths must not catch native main either.
+        areas = json.loads(
+            (ROOT / "tools" / "ci" / "area-tests.json").read_text(encoding="utf-8")
+        )["areas"]
+        by_area = {a["area"]: a for a in areas}
+        for name in (
+            "account-memory-local-continuity-flush",
+            "account-memory-protected-mutations",
+            "application-action-capability-foundation",
+            "native-intelligence-service-foundation",
+        ):
+            with self.subTest(area=name):
+                self.assertNotIn(
+                    "system/composition/native/main.mjs", by_area[name]["paths"]
+                )
 
         intelligence = (WORKFLOW_DIR / "intelligence-foundation.yml").read_text(encoding="utf-8")
         self.assertNotIn("system/surface/ui/account-overview-controls.mjs", intelligence)

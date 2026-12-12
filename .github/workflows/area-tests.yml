@@ -1,0 +1,89 @@
+name: Area Tests
+
+# One matrix workflow replacing the per-area wrapper workflows. Entries in
+# tools/ci/area-tests.json preserve each wrapper's paths, timeout, setup and
+# verbatim run steps; tools/ci/area_tests_select.py picks the areas whose
+# paths changed, exactly as the wrappers' `paths:` filters did.
+on:
+  push:
+    branches: [main, 'integration/capability-fabric-v1-*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      area:
+        description: 'Single area to run (empty = every dispatchable area)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Select areas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      count: ${{ steps.select.outputs.count }}
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Select areas by changed paths
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          INPUT_AREA: ${{ inputs.area }}
+          RUN_ID: ${{ github.run_id }}
+        run: python3 tools/ci/area_tests_select.py
+
+  area:
+    name: ${{ matrix.area }}
+    needs: changes
+    if: needs.changes.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.timeout }}
+    concurrency:
+      group: ${{ matrix.concurrency_group }}
+      cancel-in-progress: ${{ matrix.concurrency_cancel }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.checkout_head && github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ matrix.fetch_depth }}
+
+      - name: Set up Python
+        if: matrix.python != ''
+        uses: actions/setup-python@ece7cb06caefa5fff74198c8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Set up Node
+        if: matrix.node != ''
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Run area steps
+        env:
+          AREA_SHA: ${{ github.sha }}
+          AREA_REF: ${{ github.ref }}
+          AREA_BEFORE: ${{ github.event.before }}
+          AREA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AREA_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/ci/area_tests_run.py "${{ matrix.area }}"

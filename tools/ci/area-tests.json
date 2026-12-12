@@ -1,0 +1,1669 @@
+{
+ "version": 1,
+ "areas": [
+  {
+   "area": "account-close-cleanup-foundation-v2",
+   "name": "Account Close Cleanup Foundation v2",
+   "paths": [
+    "infra/supabase/product/migrations/20261005183000_account_close_cleanup_foundation_v2.sql",
+    "infra/supabase/product/migrations/20261005184500_account_close_cleanup_rpc_v2.sql",
+    "docs/contracts/account-close-cleanup.json",
+    "tests/test_account_close_cleanup_reconvergence.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": null,
+   "python": "3.12",
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate account-close cleanup source contract",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/account-close-cleanup.json >/dev/null\npython -m unittest tests.test_account_close_cleanup_reconvergence -v\n"
+    }
+   ]
+  },
+  {
+   "area": "account-memory-authorized-composition",
+   "name": "Account Memory Authorized Composition",
+   "paths": [
+    "system/contracts/entitlements.mjs",
+    "system/contracts/identity-session.mjs",
+    "system/contracts/memory.mjs",
+    "system/contracts/sync-state-store.mjs",
+    "system/adapters/web/entitlements.mjs",
+    "system/services/memory/**",
+    "system/services/sync/state-store-registry.mjs",
+    "system/services/sync/account-memory-authorization.mjs",
+    "system/services/sync/account-memory-entitlement-session.mjs",
+    "system/services/sync/account-memory-local-bridge.mjs",
+    "system/services/sync/account-memory-composition.mjs",
+    "system/services/sync/account-memory-deferred-intents.mjs",
+    "system/services/sync/account-memory-authorized-composition.mjs",
+    "system/composition/native/account-memory.mjs",
+    "system/composition/native/account-memory-foundation.mjs",
+    "tests/test_account_memory_authorization.mjs",
+    "tests/test_account_memory_entitlement_session.mjs",
+    "tests/test_account_memory_local_bridge.mjs",
+    "tests/test_account_memory_transport_authorization.mjs",
+    "tests/test_account_memory_deferred_intents.mjs",
+    "tests/test_account_memory_authorized_composition.mjs",
+    "tests/test_account_memory_authorized_lifecycle_replay.mjs",
+    "tests/test_native_account_memory_composition.mjs",
+    "tests/test_native_account_memory_foundation.mjs",
+    "tests/test_native_account_memory_inbound_authorization.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\nnode --check system/adapters/web/entitlements.mjs\nnode --check system/services/sync/account-memory-local-bridge.mjs\nnode --check system/services/sync/account-memory-deferred-intents.mjs\nnode --check system/services/sync/account-memory-authorized-composition.mjs\nnode --check system/composition/native/account-memory.mjs\nnode --check system/composition/native/account-memory-foundation.mjs\nnode --check tests/test_account_memory_local_bridge.mjs\nnode --check tests/test_account_memory_deferred_intents.mjs\nnode --check tests/test_account_memory_authorized_composition.mjs\nnode --check tests/test_account_memory_authorized_lifecycle_replay.mjs\nnode --check tests/test_native_account_memory_composition.mjs\nnode --check tests/test_native_account_memory_foundation.mjs\nnode --check tests/test_native_account_memory_inbound_authorization.mjs\n"
+    },
+    {
+     "name": "Prove entitlement-gated local-first Memory composition",
+     "run": "set -euo pipefail\nnode --test tests/test_account_memory_authorization.mjs\nnode --test tests/test_account_memory_entitlement_session.mjs\nnode --test tests/test_memory_entitlement_web_adapter.mjs\nnode --test tests/test_account_memory_local_bridge.mjs\nnode --test tests/test_account_memory_transport_authorization.mjs\nnode --test tests/test_account_memory_deferred_intents.mjs\nnode --test tests/test_account_memory_authorized_composition.mjs\nnode --test tests/test_account_memory_authorized_lifecycle_replay.mjs\nnode --test tests/test_native_account_memory_composition.mjs\nnode --test tests/test_native_account_memory_foundation.mjs\nnode --test tests/test_native_account_memory_inbound_authorization.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "account-memory-crash-recovery-journal",
+   "name": "Account Memory Crash Recovery Journal",
+   "paths": [
+    "system/contracts/identity-session.mjs",
+    "system/contracts/memory.mjs",
+    "system/contracts/sync-state-store.mjs",
+    "system/services/sync/account-memory-runtime.mjs",
+    "system/services/sync/account-memory-crash-recovery-journal.mjs",
+    "tests/test_account_memory_crash_recovery_journal.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\nnode --check system/services/sync/account-memory-crash-recovery-journal.mjs\nnode --check tests/test_account_memory_crash_recovery_journal.mjs\n"
+    },
+    {
+     "name": "Prove crash recovery ownership and durability ordering",
+     "run": "set -euo pipefail\nnode --test tests/test_account_memory_crash_recovery_journal.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "account-memory-entitlement-session",
+   "name": "Account Memory Entitlement Session",
+   "paths": [
+    "system/contracts/entitlements.mjs",
+    "system/contracts/identity-session.mjs",
+    "system/services/sync/account-memory-authorization.mjs",
+    "system/services/sync/account-memory-entitlement-session.mjs",
+    "tests/test_account_memory_authorization.mjs",
+    "tests/test_account_memory_entitlement_session.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\nnode --check system/services/sync/account-memory-entitlement-session.mjs\nnode --check tests/test_account_memory_entitlement_session.mjs\n"
+    },
+    {
+     "name": "Prove identity-bound Memory entitlement lifecycle",
+     "run": "set -euo pipefail\nnode --test tests/test_account_memory_authorization.mjs\nnode --test tests/test_account_memory_entitlement_session.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "account-memory-local-bridge",
+   "name": "Account Memory Local Sync Bridge",
+   "paths": [
+    "system/contracts/memory.mjs",
+    "system/services/memory/**",
+    "system/services/sync/account-memory-runtime.mjs",
+    "system/services/sync/account-memory-local-bridge.mjs",
+    "tests/test_account_memory_local_bridge.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\nnode --check system/services/sync/account-memory-local-bridge.mjs\nnode --check tests/test_account_memory_local_bridge.mjs\n"
+    },
+    {
+     "name": "Prove local-first staging semantics",
+     "run": "set -euo pipefail\nnode --test tests/test_account_memory_local_bridge.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "account-memory-local-continuity-flush",
+   "name": "Account Memory Local Continuity Flush",
+   "paths": [
+    "system/contracts/sync-state-store.mjs",
+    "system/services/sync/state-store-registry.mjs",
+    "system/services/sync/account-memory-deferred-intents.mjs",
+    "system/services/sync/account-memory-authorized-composition.mjs",
+    "tests/test_sync_state_namespace_registry.mjs",
+    "tests/test_sync_state_namespace_durability.mjs",
+    "tests/test_account_memory_local_continuity_flush.mjs",
+    "tests/test_account_memory_authorized_composition.mjs",
+    "tests/test_native_preferences.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\nnode --check system/services/sync/state-store-registry.mjs\nnode --check system/services/sync/account-memory-deferred-intents.mjs\nnode --check system/services/sync/account-memory-authorized-composition.mjs\nnode --check tests/test_sync_state_namespace_registry.mjs\nnode --check tests/test_sync_state_namespace_durability.mjs\nnode --check tests/test_account_memory_local_continuity_flush.mjs\n"
+    },
+    {
+     "name": "Prove namespace and Memory continuity durability",
+     "run": "set -euo pipefail\nnode --test \\\n  tests/test_sync_state_namespace_registry.mjs \\\n  tests/test_sync_state_namespace_durability.mjs \\\n  tests/test_account_memory_local_continuity_flush.mjs \\\n  tests/test_account_memory_authorized_composition.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "account-memory-protected-mutations",
+   "name": "Account Memory Protected Mutations",
+   "paths": [
+    "system/contracts/memory.mjs",
+    "system/contracts/memory-store.mjs",
+    "system/contracts/memory-mutation.mjs",
+    "system/contracts/sync-state-store.mjs",
+    "system/services/memory/runtime.mjs",
+    "system/services/memory/mutation-port.mjs",
+    "system/services/sync/account-memory-runtime.mjs",
+    "system/services/sync/account-memory-session-runtime.mjs",
+    "system/services/sync/account-memory-authorized-composition.mjs",
+    "system/services/sync/account-memory-deferred-intents.mjs",
+    "system/services/sync/account-memory-crash-recovery-journal.mjs",
+    "system/composition/native/account-memory.mjs",
+    "tests/test_memory_mutation_port.mjs",
+    "system/composition/native/account-memory-foundation.mjs",
+    "tests/test_native_account_memory_foundation.mjs",
+    "tests/test_native_account_memory_protected_composition.mjs",
+    "tests/test_account_memory_protected_mutations.mjs",
+    "tests/test_account_memory_deferred_intents.mjs",
+    "tests/test_account_memory_authorized_composition.mjs",
+    "tests/test_account_memory_authorized_lifecycle_replay.mjs",
+    "tests/test_account_memory_crash_recovery_journal.mjs",
+    "tests/test_account_memory_crash_recovery_ownership.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate protected mutation source syntax",
+     "run": "set -euo pipefail\nnode --check system/services/memory/runtime.mjs\nnode --check system/contracts/memory-mutation.mjs\nnode --check system/services/memory/mutation-port.mjs\nnode --check system/services/sync/account-memory-session-runtime.mjs\nnode --check system/services/sync/account-memory-authorized-composition.mjs\nnode --check system/services/sync/account-memory-deferred-intents.mjs\nnode --check system/services/sync/account-memory-crash-recovery-journal.mjs\nnode --check system/composition/native/account-memory.mjs\nnode --check system/composition/native/main.mjs\nnode --check tests/test_memory_mutation_port.mjs\nnode --check system/composition/native/account-memory-foundation.mjs\nnode --check tests/test_native_account_memory_foundation.mjs\nnode --check tests/test_native_account_memory_protected_composition.mjs\nnode --check tests/test_account_memory_protected_mutations.mjs\nnode --check tests/test_account_memory_deferred_intents.mjs\nnode --check tests/test_account_memory_crash_recovery_ownership.mjs\n"
+    },
+    {
+     "name": "Prove protected mutation durability and recovery",
+     "run": "set -euo pipefail\nnode --test \\\n  tests/test_account_memory_protected_mutations.mjs \\\n  tests/test_account_memory_deferred_intents.mjs \\\n  tests/test_account_memory_authorized_composition.mjs \\\n  tests/test_account_memory_authorized_lifecycle_replay.mjs \\\n  tests/test_account_memory_crash_recovery_journal.mjs \\\n  tests/test_account_memory_crash_recovery_ownership.mjs \\\n  tests/test_memory_mutation_port.mjs \\\n  tests/test_native_account_memory_foundation.mjs \\\n  tests/test_native_account_memory_protected_composition.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "account-memory-safe-composition",
+   "name": "Account Memory Safe Composition",
+   "paths": [
+    "system/services/sync/account-memory-composition.mjs",
+    "system/services/sync/account-memory-local-bridge.mjs",
+    "system/services/sync/account-memory-session-runtime.mjs",
+    "system/services/sync/account-memory-runtime.mjs",
+    "tests/test_account_memory_composition.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\nnode --check system/services/sync/account-memory-composition.mjs\nnode --check tests/test_account_memory_composition.mjs\n"
+    },
+    {
+     "name": "Prove local and remote Memory composition boundaries",
+     "run": "set -euo pipefail\nnode --test tests/test_account_memory_composition.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "account-sync-checkpoint-durability",
+   "name": "Account Sync Checkpoint Durability",
+   "paths": [
+    "system/contracts/sync-checkpoint-store.mjs",
+    "system/adapters/native/sync-checkpoint.mjs",
+    "system/adapters/web/sync-checkpoint.mjs",
+    "system/services/sync/session-checkpoint-store.mjs",
+    "system/services/sync/account-runtime.mjs",
+    "system/adapters/native/workspace.mjs",
+    "system/services/sync/workspace-metadata.mjs",
+    "system/composition/native/main.mjs",
+    "tests/test_native_workspace_owner_isolation.mjs",
+    "tests/test_account_memory_reinstall_restore.mjs",
+    "tests/test_native_sync_checkpoint_durability.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate checkpoint durability source syntax",
+     "run": "set -euo pipefail\nnode --check system/contracts/sync-checkpoint-store.mjs\nnode --check system/adapters/native/sync-checkpoint.mjs\nnode --check system/adapters/web/sync-checkpoint.mjs\nnode --check system/services/sync/session-checkpoint-store.mjs\nnode --check system/services/sync/account-runtime.mjs\nnode --check system/adapters/native/workspace.mjs\nnode --check system/services/sync/workspace-metadata.mjs\nnode --check system/composition/native/main.mjs\nnode --check tests/test_native_workspace_owner_isolation.mjs\nnode --check tests/test_account_memory_reinstall_restore.mjs\nnode --check tests/test_native_sync_checkpoint_durability.mjs\n"
+    },
+    {
+     "name": "Prove restore checkpoint is durable before continuity activates",
+     "run": "set -euo pipefail\nnode --test tests/test_native_sync_checkpoint_durability.mjs\nnode --test tests/test_account_memory_reinstall_restore.mjs\nnode --test tests/test_account_sync_runtime.mjs\nnode --test tests/test_account_memory_sync_orchestration.mjs\nnode --test tests/test_native_workspace_owner_isolation.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "action-policy-foundation",
+   "name": "Action Policy Foundation",
+   "paths": [
+    "docs/contracts/action-policy.json",
+    "system/contracts/action-policy.mjs",
+    "system/services/action-policy/**",
+    "system/services/personal-ordax/action-gateway.mjs",
+    "tests/test_action_policy.mjs",
+    "tests/test_personal_ordax_action_gateway.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate contracts and modules",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/action-policy.json >/dev/null\nnode --check system/contracts/action-policy.mjs\nnode --check system/services/action-policy/policy-engine.mjs\nnode --check system/services/personal-ordax/action-gateway.mjs\n"
+    },
+    {
+     "name": "Prove restrictive policy and gateway integration",
+     "run": "set -euo pipefail\nnode --test tests/test_action_policy.mjs\nnode --test tests/test_personal_ordax_action_gateway.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "action-review-foundation",
+   "name": "Action Review Foundation",
+   "paths": [
+    "docs/contracts/action-review.json",
+    "system/contracts/action-review.mjs",
+    "system/services/action-review/**",
+    "system/services/personal-ordax/action-gateway.mjs",
+    "tests/test_action_review.mjs",
+    "tests/test_personal_ordax_action_gateway.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate contracts and modules",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/action-review.json >/dev/null\nnode --check system/contracts/action-review.mjs\nnode --check system/services/action-review/review-engine.mjs\nnode --check system/services/personal-ordax/action-gateway.mjs\n"
+    },
+    {
+     "name": "Prove independent review and gateway integration",
+     "run": "set -euo pipefail\nnode --test tests/test_action_review.mjs\nnode --test tests/test_personal_ordax_action_gateway.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "app-data-foundation",
+   "name": "App Data Foundation",
+   "paths": [
+    "system/contracts/app-data.mjs",
+    "system/services/app-data/**",
+    "system/adapters/web/app-data.mjs",
+    "docs/contracts/app-data.json",
+    "tests/test_app_data.mjs",
+    "tests/test_web_app_data.mjs",
+    "tests/test_app_data_status_contract.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": null,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate App Data sources",
+     "run": "set -euo pipefail\nnode --check system/contracts/app-data.mjs\nnode --check system/services/app-data/runtime.mjs\nnode --check system/adapters/web/app-data.mjs\npython3 -m json.tool docs/contracts/app-data.json >/dev/null\n"
+    },
+    {
+     "name": "Prove bound isolation CAS copies and quotas",
+     "run": "node --test tests/test_app_data.mjs\nnode --test tests/test_web_app_data.mjs\npython tests/test_app_data_status_contract.py\n"
+    }
+   ]
+  },
+  {
+   "area": "app-sdk-external-candidate-toolkit",
+   "name": "App SDK External Candidate Toolkit",
+   "paths": [
+    "sdk/app-sdk-v1/verify_unsigned_candidate.py",
+    "sdk/app-sdk-v1/runtime-component-package-policy.json",
+    "sdk/app-sdk-v1/EXTERNAL-CANDIDATE-TOOLKIT.md",
+    "docs/contracts/runtime-component-package.json",
+    "tests/test_runtime_component_unsigned_candidate.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Prove SDK verifier is the canonical implementation",
+     "run": "set -euo pipefail\ntest -f sdk/app-sdk-v1/verify_unsigned_candidate.py\ntest ! -L sdk/app-sdk-v1/verify_unsigned_candidate.py\npython3 -m py_compile sdk/app-sdk-v1/verify_unsigned_candidate.py\n"
+    },
+    {
+     "name": "Prove public policy snapshot has no drift",
+     "run": "set -euo pipefail\ncmp -s \\\n  docs/contracts/runtime-component-package.json \\\n  sdk/app-sdk-v1/runtime-component-package-policy.json\npython3 -m json.tool sdk/app-sdk-v1/runtime-component-package-policy.json >/dev/null\n"
+    },
+    {
+     "name": "Prove unsigned candidate verification behavior",
+     "run": "python3 -m unittest tests/test_runtime_component_unsigned_candidate.py"
+    },
+    {
+     "name": "Prove SDK verifier CLI is public and read-only",
+     "run": "set -euo pipefail\npython3 sdk/app-sdk-v1/verify_unsigned_candidate.py --help >/dev/null\npython3 - <<'PY'\nimport ast\nfrom pathlib import Path\n\npath = Path('sdk/app-sdk-v1/verify_unsigned_candidate.py')\ntree = ast.parse(path.read_text(encoding='utf-8'))\nallowed_imports = {\n    '__future__', 'argparse', 'hashlib', 'json', 're', 'stat', 'pathlib', 'zipfile'\n}\nforbidden_calls = {'sign', 'publish', 'install', 'activate', 'promote', 'rollback'}\nfor node in ast.walk(tree):\n    if isinstance(node, ast.Import):\n        for alias in node.names:\n            assert alias.name.split('.')[0] in allowed_imports, alias.name\n    elif isinstance(node, ast.ImportFrom):\n        assert (node.module or '').split('.')[0] in allowed_imports, node.module\n    elif isinstance(node, ast.Call):\n        target = node.func.attr if isinstance(node.func, ast.Attribute) else (\n            node.func.id if isinstance(node.func, ast.Name) else None\n        )\n        assert target not in forbidden_calls, target\nprint('APP_SDK_EXTERNAL_CANDIDATE_AUTHORITY=none')\nPY\n"
+    }
+   ]
+  },
+  {
+   "area": "application-action-capability-foundation",
+   "name": "Application Action Capability Foundation",
+   "paths": [
+    "system/services/intelligence/application-context.mjs",
+    "system/services/intelligence/application-semantic-router.mjs",
+    "system/services/intelligence/verified-app-semantics.mjs",
+    "system/apps/intelligence-catalog.mjs",
+    "system/apps/**/ai/**",
+    "tests/test_application_intelligence_context.mjs",
+    "tests/test_application_semantic_router.mjs",
+    "docs/APPLICATION-ACTIONS.md",
+    "system/contracts/application-action-capability.mjs",
+    "system/contracts/application-action-preparation.mjs",
+    "system/contracts/application-action-provider-binding.mjs",
+    "system/contracts/application-action-provider-manifest.mjs",
+    "system/contracts/application-action-provider-resolution.mjs",
+    "system/contracts/application-intelligence-awareness.mjs",
+    "system/services/intelligence/application-action-capabilities.mjs",
+    "system/services/personal-ordax/application-action-preparations.mjs",
+    "system/services/personal-ordax/application-action-proposal-planner.mjs",
+    "system/services/personal-ordax/application-action-provider-bindings.mjs",
+    "system/services/personal-ordax/application-action-provider-artifact-resolver.mjs",
+    "system/adapters/native/verified-component-artifact-identity.mjs",
+    "system/composition/native/personal-ordax.mjs",
+    "system/services/intelligence/application-awareness.mjs",
+    "tests/test_application_action_capability.mjs",
+    "tests/test_application_action_preparations.mjs",
+    "tests/test_application_action_provider_bindings.mjs",
+    "tests/test_application_action_provider_binding_composition.mjs",
+    "tests/test_application_action_provider_manifest.mjs",
+    "tests/test_application_action_provider_resolver.mjs",
+    "tests/test_native_verified_component_artifact_identity.mjs",
+    "tests/test_verified_app_semantics_source.mjs",
+    "tests/test_application_action_preparation_composition.mjs",
+    "tests/test_personal_ordax_native_composition.mjs",
+    "tests/test_personal_work_semantic_recovery.mjs",
+    "tests/test_personal_intelligence_foreground_e2e.mjs",
+    ".github/workflows/area-tests.yml",
+    "system/contracts/capability-discovery.mjs",
+    "system/services/system-foundation/capability-discovery.mjs",
+    "system/services/system-foundation/current-verified-action-gate.mjs",
+    "system/services/intelligence/live-verified-app-semantics.mjs",
+    "system/services/personal-ordax/action-executor.mjs",
+    "system/services/personal-ordax/proposal-planner.mjs",
+    "tests/test_capability_discovery.mjs",
+    "tests/test_current_verified_action_gate.mjs",
+    "tests/test_capability_fabric_aura_context.mjs",
+    "tests/test_capability_fabric_native_action_bridge.mjs",
+    "tests/test_capability_fabric_windows_file_space_e2e.mjs",
+    "tests/test_application_action_manifest.mjs",
+    "tests/test_application_action_owner_ssot.mjs",
+    "tests/test_application_action_provider.mjs",
+    "tests/test_application_action_provider_activation.mjs",
+    "tests/test_desktop_browser_transport.mjs",
+    "tests/test_desktop_file_space.mjs",
+    "tests/test_native_app_lifecycle_delegate.mjs",
+    "tests/test_native_intelligence_host_bridge.mjs",
+    "tests/test_native_intelligence_service.mjs",
+    "tests/test_native_store_catalog_composition.mjs",
+    "tests/test_native_verified_app_store_catalog.mjs",
+    "tests/test_native_verified_installed_apps.mjs",
+    "tests/test_personal_ordax_action_catalog.mjs",
+    "tests/test_personal_ordax_action_executor.mjs",
+    "tests/test_personal_ordax_action_gateway.mjs",
+    "tests/test_personal_ordax_action_lifecycle.mjs",
+    "tests/test_personal_ordax_approval_consent.mjs",
+    "tests/test_personal_ordax_approvals.mjs",
+    "tests/test_personal_ordax_contracts.mjs",
+    "tests/test_personal_ordax_first_foreground_action.mjs",
+    "tests/test_personal_ordax_live_grant_reconciliation.mjs",
+    "tests/test_personal_ordax_native_file_action.mjs",
+    "tests/test_personal_ordax_native_state_migration.mjs",
+    "tests/test_personal_ordax_native_transport.mjs",
+    "tests/test_personal_ordax_runtime.mjs",
+    "tests/test_personal_ordax_store_adapters.mjs",
+    "tests/test_verified_store_projection.mjs"
+   ],
+   "no_dispatch": true,
+   "push_branches": [
+    "main",
+    "integration/capability-fabric-v1-*"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": "24",
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\nnode --check system/contracts/application-action-capability.mjs\nnode --check system/contracts/application-action-preparation.mjs\nnode --check system/contracts/application-action-provider-binding.mjs\nnode --check system/contracts/application-action-provider-manifest.mjs\nnode --check system/contracts/application-action-provider-resolution.mjs\nnode --check system/contracts/application-intelligence-awareness.mjs\nnode --check system/services/intelligence/application-action-capabilities.mjs\nnode --check system/services/intelligence/verified-app-semantics.mjs\nnode --check system/services/personal-ordax/application-action-preparations.mjs\nnode --check system/services/personal-ordax/application-action-proposal-planner.mjs\nnode --check system/services/personal-ordax/application-action-provider-bindings.mjs\nnode --check system/services/personal-ordax/application-action-provider-artifact-resolver.mjs\nnode --check system/adapters/native/verified-component-artifact-identity.mjs\nnode --check system/composition/native/personal-ordax.mjs\nnode --check system/composition/native/main.mjs\nnode --check system/services/intelligence/application-awareness.mjs\nnode --check system/services/intelligence/application-context.mjs\nnode --check system/services/intelligence/application-semantic-router.mjs\nnode --check system/apps/intelligence-catalog.mjs\nfind system/apps -path '*/ai/*.mjs' -type f -print0 | sort -z | xargs -0 -n1 node --check\nnode --check tests/test_application_intelligence_context.mjs\nnode --check tests/test_application_semantic_router.mjs\nnode --check tests/test_application_action_capability.mjs\nnode --check tests/test_application_action_preparations.mjs\nnode --check tests/test_application_action_provider_bindings.mjs\nnode --check tests/test_application_action_provider_binding_composition.mjs\nnode --check tests/test_application_action_provider_manifest.mjs\nnode --check tests/test_application_action_provider_resolver.mjs\nnode --check tests/test_native_verified_component_artifact_identity.mjs\nnode --check tests/test_application_action_preparation_composition.mjs\nnode --check tests/test_personal_ordax_native_composition.mjs\nnode --check tests/test_personal_work_semantic_recovery.mjs\nnode --check tests/test_personal_intelligence_foreground_e2e.mjs\nnode --check tests/test_verified_app_semantics_source.mjs\nnode --check system/contracts/capability-discovery.mjs\nnode --check system/services/system-foundation/capability-discovery.mjs\nnode --check system/services/system-foundation/current-verified-action-gate.mjs\nnode --check system/services/intelligence/live-verified-app-semantics.mjs\nnode --check tests/test_capability_discovery.mjs\nnode --check tests/test_current_verified_action_gate.mjs\nnode --check tests/test_capability_fabric_aura_context.mjs\nnode --check tests/test_capability_fabric_native_action_bridge.mjs\nnode --check tests/test_capability_fabric_windows_file_space_e2e.mjs\n"
+    },
+    {
+     "name": "Run capability, preparation, provider binding, artifact resolution, composition and awareness contract tests",
+     "run": "set -euo pipefail\nnode --test tests/test_application_action_capability.mjs\nnode --test tests/test_application_action_preparations.mjs\nnode --test tests/test_application_action_provider_bindings.mjs\nnode --test tests/test_application_action_provider_binding_composition.mjs\nnode --test tests/test_application_action_provider_manifest.mjs\nnode --test tests/test_application_action_provider_resolver.mjs\nnode --test tests/test_native_verified_component_artifact_identity.mjs\nnode --test tests/test_application_action_preparation_composition.mjs\nnode --test tests/test_personal_ordax_native_composition.mjs\nnode --test tests/test_personal_work_semantic_recovery.mjs\nnode --test tests/test_personal_intelligence_foreground_e2e.mjs\nnode --test tests/test_verified_app_semantics_source.mjs\nnode --test tests/test_application_intelligence_awareness.mjs\nnode --test tests/test_application_intelligence_context.mjs\nnode --test tests/test_application_semantic_router.mjs\n"
+    },
+    {
+     "name": "Verify Capability Fabric CURRENT, Aura, Native approval and File Space contracts",
+     "run": "set -euo pipefail\nnode --test tests/test_capability_discovery.mjs tests/test_current_verified_action_gate.mjs tests/test_capability_fabric_aura_context.mjs tests/test_capability_fabric_native_action_bridge.mjs tests/test_capability_fabric_windows_file_space_e2e.mjs\n"
+    },
+    {
+     "name": "Verify remaining Native, Store, Personal and Desktop Fabric contracts",
+     "run": "set -euo pipefail\nnode --test tests/test_application_action_manifest.mjs\nnode --test tests/test_application_action_owner_ssot.mjs\nnode --test tests/test_application_action_provider.mjs\nnode --test tests/test_application_action_provider_activation.mjs\nnode --test tests/test_desktop_browser_transport.mjs\nnode --test tests/test_desktop_file_space.mjs\nnode --test tests/test_native_app_lifecycle_delegate.mjs\nnode --test tests/test_native_intelligence_host_bridge.mjs\nnode --test tests/test_native_intelligence_service.mjs\nnode --test tests/test_native_store_catalog_composition.mjs\nnode --test tests/test_native_verified_app_store_catalog.mjs\nnode --test tests/test_native_verified_installed_apps.mjs\nnode --test tests/test_personal_ordax_action_catalog.mjs\nnode --test tests/test_personal_ordax_action_executor.mjs\nnode --test tests/test_personal_ordax_action_gateway.mjs\nnode --test tests/test_personal_ordax_action_lifecycle.mjs\nnode --test tests/test_personal_ordax_approval_consent.mjs\nnode --test tests/test_personal_ordax_approvals.mjs\nnode --test tests/test_personal_ordax_contracts.mjs\nnode --test tests/test_personal_ordax_first_foreground_action.mjs\nnode --test tests/test_personal_ordax_live_grant_reconciliation.mjs\nnode --test tests/test_personal_ordax_native_file_action.mjs\nnode --test tests/test_personal_ordax_native_state_migration.mjs\nnode --test tests/test_personal_ordax_native_transport.mjs\nnode --test tests/test_personal_ordax_runtime.mjs\nnode --test tests/test_personal_ordax_store_adapters.mjs\nnode --test tests/test_verified_store_projection.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "background-runtime-foundation",
+   "name": "Background Runtime Foundation",
+   "paths": [
+    "docs/contracts/background-runtime.json",
+    "system/contracts/background-runtime.mjs",
+    "system/services/background/**",
+    "tests/test_background_runtime.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate contracts and modules",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/background-runtime.json >/dev/null\nnode --check system/contracts/background-runtime.mjs\nnode --check system/services/background/runtime.mjs\n"
+    },
+    {
+     "name": "Prove leases budgets checkpoints cancellation and recovery",
+     "run": "set -euo pipefail\nnode --test tests/test_background_runtime.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "base-update-agent-fast",
+   "name": "Base Update Agent Fast Checks",
+   "paths": [
+    "system/services/base-update/agent.sh",
+    "system/services/base-update/efivarfs_preflight.py",
+    "tests/test_efivarfs_agent_idempotence.py",
+    "tests/test_base_update_efivarfs_preflight.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 3,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Syntax and evidence-only regressions (no OS build)",
+     "run": "set -euo pipefail\nsh -n system/services/base-update/agent.sh\npython -m unittest tests.test_base_update_efivarfs_preflight -v\npython -m unittest tests.test_efivarfs_agent_idempotence -v\n"
+    }
+   ]
+  },
+  {
+   "area": "cloud-memory-operator-proof-contract",
+   "name": "Cloud Memory Operator Proof Contract",
+   "paths": [
+    "docs/contracts/cloud-memory-sync-boundary.json",
+    "docs/contracts/cloud-memory-runtime-restore-proof.json",
+    "services/public-identity/supabase_memory.py",
+    "tools/cloud-memory/prove_authenticated_atomic_sync.py",
+    "tools/cloud-memory/prove_authenticated_bidirectional_restore.py",
+    "tools/cloud-memory/run_operator_authenticated_proof.py",
+    "tools/cloud-memory/validate_authenticated_proof_receipt.py",
+    "tools/cloud-memory/validate_bidirectional_restore_receipt.py",
+    "tests/test_cloud_memory_authenticated_proof.py",
+    "tests/test_cloud_memory_bidirectional_restore_proof.py",
+    "tests/test_cloud_memory_operator_proof_workflow.py",
+    "tests/test_cloud_memory_runtime_restore_proof_contract.py",
+    ".github/workflows/cloud-memory-authenticated-proof.yml",
+    ".github/workflows/cloud-memory-operator-authenticated-proof.yml",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source and contract syntax",
+     "run": "set -euo pipefail\npython -m py_compile tools/cloud-memory/prove_authenticated_atomic_sync.py\npython -m py_compile tools/cloud-memory/prove_authenticated_bidirectional_restore.py\npython -m py_compile tools/cloud-memory/run_operator_authenticated_proof.py\npython -m py_compile tools/cloud-memory/validate_authenticated_proof_receipt.py\npython -m py_compile tools/cloud-memory/validate_bidirectional_restore_receipt.py\npython -m py_compile tests/test_cloud_memory_authenticated_proof.py\npython -m py_compile tests/test_cloud_memory_bidirectional_restore_proof.py\npython -m py_compile tests/test_cloud_memory_operator_proof_workflow.py\npython -m py_compile tests/test_cloud_memory_runtime_restore_proof_contract.py\npython -m json.tool docs/contracts/cloud-memory-sync-boundary.json >/dev/null\npython -m json.tool docs/contracts/cloud-memory-runtime-restore-proof.json >/dev/null\n"
+    },
+    {
+     "name": "Prove operator workflow remains manual and fail-closed",
+     "run": "set -euo pipefail\npython -m unittest tests.test_cloud_memory_authenticated_proof -v\npython -m unittest tests.test_cloud_memory_bidirectional_restore_proof -v\npython -m unittest tests.test_cloud_memory_operator_proof_workflow -v\npython -m unittest tests.test_cloud_memory_runtime_restore_proof_contract -v\n"
+    }
+   ]
+  },
+  {
+   "area": "component-update-compatibility",
+   "name": "Component Update Compatibility",
+   "paths": [
+    "docs/contracts/component-update-compatibility.json",
+    "docs/SYSTEM-FOUNDATION.md",
+    "system/contracts/component-manifest.mjs",
+    "system/contracts/component-update-compatibility.mjs",
+    "system/services/components/compatibility/**",
+    "system/services/components/manager.mjs",
+    "tests/test_component_manager.mjs",
+    "tests/test_component_manager_update_safety.mjs",
+    "tests/test_component_update_compatibility.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate machine-readable policy",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/component-update-compatibility.json >/dev/null\n"
+    },
+    {
+     "name": "Validate JavaScript syntax",
+     "run": "set -euo pipefail\nnode --check system/contracts/component-manifest.mjs\nnode --check system/contracts/component-update-compatibility.mjs\nnode --check system/services/components/compatibility/core.mjs\nnode --check system/services/components/manager.mjs\n"
+    },
+    {
+     "name": "Prove manager and compatibility regressions",
+     "run": "set -euo pipefail\nnode --test tests/test_component_manager.mjs\nnode --test tests/test_component_manager_update_safety.mjs\nnode --test tests/test_component_update_compatibility.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "intelligence-source",
+   "name": "Same-commit OrdaX Intelligence",
+   "paths": [
+    "system/intelligence/**",
+    "system/services/intelligence/runtime.mjs",
+    "system/services/intelligence/model-router.mjs",
+    "system/services/local-ai/*.mjs",
+    "docs/contracts/intelligence-source.json",
+    "tests/test_intelligence_windows_artifact_distribution.py",
+    "tests/test_intelligence_product_consumers.py",
+    ".github/workflows/windows-desktop-dev.yml",
+    "system/services/local-ai/source-lock.json",
+    "tools/intelligence/**",
+    ".github/actions/assemble-intelligence/**",
+    ".github/actions/resolve-intelligence-builder/**",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": null,
+   "python": "3.12",
+   "node": "24",
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Verify same OS commit source and execution safety",
+     "run": "python3 tools/intelligence/verify.py\npython -m unittest discover -s tests -p 'test_intelligence_canonical_integrity.py' -v\n\npython -m unittest discover -s tests -p 'test_intelligence_windows_artifact_distribution.py' -v\npython -m unittest discover -s tests -p 'test_intelligence_product_consumers.py' -v\n/bin/sh -n system/intelligence/owner-stage.sh\npython -m unittest discover -s system/intelligence/tests -p 'test_inference_builder_isolation.py' -v\npython -m unittest discover -s system/intelligence/tests -p 'test_windows_inference_candidate.py' -v\npython -m unittest discover -s system/intelligence/tests -p 'test_local_http_benchmark.py' -v\n"
+    },
+    {
+     "name": "Test portable inference, routing, streaming and OS integration",
+     "run": "npm --prefix system/intelligence run ci\nnpm --prefix system/intelligence run test:compat\nnode --test tests/test_intelligence_runtime.mjs tests/test_local_ai_runtime.mjs tests/test_application_intelligence_context.mjs tests/test_native_intelligence_service.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "kernel-upstream-signature-tests",
+   "name": "Kernel Upstream Signature Tests",
+   "paths": [
+    "bootstrap/kernel/verify_upstream_signature.py",
+    "tests/test_kernel_upstream_signature.py",
+    "tests/test_kernel_build_authentication_gate.py",
+    "bootstrap/kernel/build.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 12,
+   "python": "3.12",
+   "node": null,
+   "checkout_head": true,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate required local verification programs",
+     "run": "set -euo pipefail\ncommand -v gpg\ncommand -v xz\ngpg --version\nxz --version\n"
+    },
+    {
+     "name": "Test real offline detached OpenPGP verification and rejection",
+     "run": "python -m unittest discover -s tests -p 'test_kernel_upstream_signature.py' -v\npython -m unittest discover -s tests -p 'test_kernel_build_authentication_gate.py' -v\n"
+    }
+   ]
+  },
+  {
+   "area": "memory-entitlement-client-boundary",
+   "name": "Memory Entitlement Client Boundary",
+   "paths": [
+    "system/contracts/entitlements.mjs",
+    "system/adapters/web/entitlements.mjs",
+    "tests/test_memory_entitlement_web_adapter.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\nnode --check system/adapters/web/entitlements.mjs\nnode --check tests/test_memory_entitlement_web_adapter.mjs\n"
+    },
+    {
+     "name": "Prove fail-closed same-origin entitlement resolution",
+     "run": "set -euo pipefail\nnode --test tests/test_memory_entitlement_web_adapter.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "memory-entitlement-native-gateway",
+   "name": "Memory Entitlement Native Gateway",
+   "paths": [
+    "system/surface/runtime/native_account_gateway.py",
+    "tests/test_native_account_gateway.py",
+    "system/surface/runtime/native_account_vault.py",
+    "tests/test_native_account_vault.py",
+    "docs/contracts/native-account-session.json",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\npython -m py_compile system/surface/runtime/native_account_gateway.py system/surface/runtime/native_account_vault.py\npython -m py_compile tests/test_native_account_gateway.py\n"
+    },
+    {
+     "name": "Prove device-bound read-only entitlement transport",
+     "run": "set -euo pipefail\npython -m unittest tests.test_native_account_gateway tests.test_native_account_vault tests.test_native_account_session_contract -v\n"
+    }
+   ]
+  },
+  {
+   "area": "memory-entitlement-native-proxy",
+   "name": "Memory Entitlement Native Proxy",
+   "paths": [
+    "system/surface/runtime/native_memory_entitlement_proxy.py",
+    "system/surface/runtime/native_account_gateway.py",
+    "system/surface/runtime/native_host_server.py",
+    "tests/test_native_memory_entitlement_proxy.py",
+    "tests/test_native_memory_entitlement_host_route.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\npython -m py_compile system/surface/runtime/native_memory_entitlement_proxy.py\npython -m py_compile system/surface/runtime/native_host_server.py\npython -m py_compile tests/test_native_memory_entitlement_proxy.py\npython -m py_compile tests/test_native_memory_entitlement_host_route.py\n"
+    },
+    {
+     "name": "Prove fixed fail-closed Native entitlement proxy and host route",
+     "run": "set -euo pipefail\npython -m unittest tests.test_native_account_gateway -v\npython -m unittest tests.test_native_memory_entitlement_proxy -v\npython -m unittest tests.test_native_memory_entitlement_host_route -v\n"
+    }
+   ]
+  },
+  {
+   "area": "memory-entitlement-server-boundary",
+   "name": "Memory Entitlement Server Boundary",
+   "paths": [
+    "services/public-identity/gateway.py",
+    "services/public-identity/memory_entitlements.py",
+    "services/public-identity/supabase_memory.py",
+    "infra/supabase/functions/ordax-account-gateway/index.ts",
+    "tests/test_memory_entitlement_gateway_route.py",
+    "tests/test_memory_entitlement_edge_source.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\npython -m py_compile services/public-identity/gateway.py\npython -m py_compile services/public-identity/memory_entitlements.py\npython -m py_compile services/public-identity/supabase_memory.py\npython -m py_compile tests/test_memory_entitlement_gateway_route.py\npython -m py_compile tests/test_memory_entitlement_edge_source.py\n"
+    },
+    {
+     "name": "Prove authenticated read-only server authority",
+     "run": "set -euo pipefail\npython -m unittest tests.test_memory_entitlement_gateway_route -v\npython -m unittest tests.test_memory_entitlement_edge_source -v\n"
+    }
+   ]
+  },
+  {
+   "area": "native-app-data-binding",
+   "name": "Native App Data Binding",
+   "paths": [
+    "system/surface/bin/ordax-surface",
+    "system/surface/runtime/native_app_data_binding.py",
+    "system/surface/runtime/native_app_data_host.py",
+    "system/surface/runtime/native_app_data_runtime.py",
+    "system/surface/runtime/native_app_data_port_bootstrap.py",
+    "system/surface/runtime/native_app_install_identity.py",
+    "system/surface/runtime/native_app_data.py",
+    "system/surface/runtime/native_app_data_endpoint.py",
+    "system/surface/runtime/native_host_server.py",
+    "system/surface/runtime/native_request_boundary.py",
+    "system/surface/runtime/ordax_browser_host.py",
+    "system/composition/native/index.html",
+    "system/composition/native/app-data-bootstrap.mjs",
+    "system/adapters/native/app-data.mjs",
+    "system/adapters/native/bound-app-data.mjs",
+    "system/contracts/app-data.mjs",
+    "system/services/app-data/runtime.mjs",
+    "system/services/components/runtime-loader.mjs",
+    "docs/contracts/native-app-data-binding.json",
+    "tests/test_native_app_data_binding.py",
+    "tests/test_native_app_data_host.py",
+    "tests/test_native_app_data_port_bootstrap.py",
+    "tests/test_native_app_data_runtime_wiring.py",
+    "tests/test_native_app_data_no_global_bootstrap_event.py",
+    "tests/test_native_app_data_composition_bootstrap.mjs",
+    "tests/test_native_bound_app_data_port.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": null,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate binding and trusted composition sources",
+     "run": "set -euo pipefail\npython3 -m py_compile \\\n  system/surface/runtime/native_app_data_binding.py \\\n  system/surface/runtime/native_app_data_host.py \\\n  system/surface/runtime/native_app_data_runtime.py \\\n  system/surface/runtime/native_app_data_port_bootstrap.py \\\n  system/surface/runtime/ordax_browser_host.py\nnode --check system/adapters/native/bound-app-data.mjs\nnode --check system/composition/native/app-data-bootstrap.mjs\nnode --check system/services/components/runtime-loader.mjs\npython3 -m json.tool docs/contracts/native-app-data-binding.json >/dev/null\nsh -n system/surface/bin/ordax-surface\n"
+    },
+    {
+     "name": "Prove verified opaque binding lifecycle",
+     "run": "python3 tests/test_native_app_data_binding.py"
+    },
+    {
+     "name": "Prove thin Native HTTP capability route",
+     "run": "python3 tests/test_native_app_data_host.py"
+    },
+    {
+     "name": "Prove root-owned one-shot composition handoff",
+     "run": "python3 -m unittest tests.test_native_app_data_port_bootstrap -v"
+    },
+    {
+     "name": "Prove trusted runtime wiring and bridge boundaries",
+     "run": "python3 -m unittest tests.test_native_app_data_runtime_wiring -v"
+    },
+    {
+     "name": "Prove App Data bootstrap never uses a global DOM event",
+     "run": "python3 -m unittest tests.test_native_app_data_no_global_bootstrap_event -v"
+    },
+    {
+     "name": "Prove trusted composition injects only typed app port",
+     "run": "node --test tests/test_native_app_data_composition_bootstrap.mjs"
+    },
+    {
+     "name": "Prove app-facing port hides transport capability",
+     "run": "node --test tests/test_native_bound_app_data_port.mjs"
+    }
+   ]
+  },
+  {
+   "area": "native-app-data-session-binding",
+   "name": "Native App Data Session Binding",
+   "paths": [
+    "system/surface/bin/ordax-surface",
+    "system/surface/runtime/native_app_data_binding.py",
+    "system/surface/runtime/native_app_data_host.py",
+    "system/surface/runtime/native_app_data_runtime.py",
+    "system/surface/runtime/native_app_data_session_binding.py",
+    "system/surface/runtime/native_app_install_identity.py",
+    "system/surface/runtime/native_app_install_identity_bootstrap.py",
+    "system/surface/runtime/native_app_install_identity_producer.py",
+    "system/services/apps/first-party-identities.json",
+    "docs/contracts/native-app-data-binding.json",
+    "tests/test_native_app_data_session_binding.py",
+    "tests/test_native_app_data_runtime_wiring.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": null,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source and contract syntax",
+     "run": "set -euo pipefail\npython3 -m py_compile \\\n  system/surface/runtime/native_app_data_binding.py \\\n  system/surface/runtime/native_app_data_host.py \\\n  system/surface/runtime/native_app_data_runtime.py \\\n  system/surface/runtime/native_app_data_session_binding.py \\\n  system/surface/runtime/native_app_install_identity.py \\\n  system/surface/runtime/native_app_install_identity_bootstrap.py \\\n  system/surface/runtime/native_app_install_identity_producer.py\npython3 -m json.tool docs/contracts/native-app-data-binding.json >/dev/null\nsh -n system/surface/bin/ordax-surface\n"
+    },
+    {
+     "name": "Prove current-boot receipt index binds only verified identities",
+     "run": "set -euo pipefail\npython3 -m unittest tests.test_native_app_data_session_binding -v\n"
+    },
+    {
+     "name": "Prove private runtime consumes verified bindings fail-closed",
+     "run": "set -euo pipefail\npython3 -m unittest tests.test_native_app_data_runtime_wiring -v\n"
+    }
+   ]
+  },
+  {
+   "area": "native-app-install-bootstrap",
+   "name": "Verified App Install Receipt Bootstrap",
+   "paths": [
+    "system/surface/bin/ordax-surface",
+    "system/surface/runtime/native_app_install_identity.py",
+    "system/surface/runtime/native_app_install_identity_producer.py",
+    "system/surface/runtime/native_app_install_identity_bootstrap.py",
+    "system/services/apps/first-party-identities.json",
+    "docs/contracts/verified-app-install-identity.json",
+    "tests/test_native_app_install_identity.py",
+    "tests/test_native_app_install_identity_producer.py",
+    "tests/test_native_app_install_identity_bootstrap.py",
+    "tests/test_native_app_install_identity_runtime_wiring.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": null,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate bootstrap and launcher syntax",
+     "run": "set -euo pipefail\npython3 -m py_compile \\\n  system/surface/runtime/native_app_install_identity.py \\\n  system/surface/runtime/native_app_install_identity_producer.py \\\n  system/surface/runtime/native_app_install_identity_bootstrap.py\npython3 -m json.tool docs/contracts/verified-app-install-identity.json >/dev/null\nsh -n system/surface/bin/ordax-surface\n"
+    },
+    {
+     "name": "Prove verified receipt producer, bootstrap and runtime wiring boundary",
+     "run": "set -euo pipefail\npython3 -m unittest \\\n  tests.test_native_app_install_identity \\\n  tests.test_native_app_install_identity_producer \\\n  tests.test_native_app_install_identity_bootstrap \\\n  tests.test_native_app_install_identity_runtime_wiring \\\n  -v\n"
+    }
+   ]
+  },
+  {
+   "area": "native-automation-state",
+   "name": "Native Automation State Foundation",
+   "paths": [
+    "docs/contracts/native-automation-state.json",
+    "system/surface/runtime/native_automation_state.py",
+    "system/surface/runtime/native_automation_endpoint.py",
+    "system/adapters/native/bounded-json-transport.mjs",
+    "system/adapters/native/automation-state.mjs",
+    "system/services/background/runtime.mjs",
+    "system/services/scheduler/runtime.mjs",
+    "tests/test_native_bounded_json_transport.mjs",
+    "tests/test_automation_native_state.py",
+    "tests/test_automation_native_endpoint.py",
+    "tests/test_native_automation_adapter.mjs",
+    "tests/test_background_runtime.mjs",
+    "tests/test_scheduler_runtime.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate modules and contract",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/native-automation-state.json >/dev/null\npython -m py_compile system/surface/runtime/native_automation_state.py system/surface/runtime/native_automation_endpoint.py\nnode --check system/adapters/native/bounded-json-transport.mjs\nnode --check system/adapters/native/automation-state.mjs\nnode --check system/services/background/runtime.mjs\nnode --check system/services/scheduler/runtime.mjs\n"
+    },
+    {
+     "name": "Prove private atomic CAS and outbox persistence",
+     "run": "set -euo pipefail\npython -m unittest tests.test_automation_native_state tests.test_automation_native_endpoint\n"
+    },
+    {
+     "name": "Prove shared bounded transport and async Native bridge",
+     "run": "set -euo pipefail\nnode --test tests/test_native_bounded_json_transport.mjs\nnode --test tests/test_native_automation_adapter.mjs\nnode --test tests/test_background_runtime.mjs\nnode --test tests/test_scheduler_runtime.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "native-intelligence-service-foundation",
+   "name": "Native Intelligence Service Foundation",
+   "paths": [
+    "system/services/intelligence/native-service.mjs",
+    "system/composition/native/intelligence-host-bridge.mjs",
+    "system/surface/runtime/native_intelligence_ipc.py",
+    "system/surface/runtime/ordax_browser_host.py",
+    "tests/test_native_intelligence_service.mjs",
+    "tests/test_native_intelligence_host_bridge.mjs",
+    "tests/test_native_intelligence_ipc.py",
+    "docs/plans/NATIVE-INTELLIGENCE-SERVICE-BOUNDARY-2026-10-14.md",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate runner runtimes",
+     "run": "node --version\npython3 --version\n"
+    },
+    {
+     "name": "Validate Native Intelligence source syntax",
+     "run": "node --check system/services/intelligence/native-service.mjs\nnode --check system/composition/native/intelligence-host-bridge.mjs\npython3 -m py_compile system/surface/runtime/native_intelligence_ipc.py system/surface/runtime/ordax_browser_host.py\n"
+    },
+    {
+     "name": "Run Native Intelligence JavaScript contracts",
+     "run": "node --test tests/test_native_intelligence_service.mjs tests/test_native_intelligence_host_bridge.mjs"
+    },
+    {
+     "name": "Run Native Intelligence private IPC contracts",
+     "run": "python3 tests/test_native_intelligence_ipc.py"
+    }
+   ]
+  },
+  {
+   "area": "native-personal-ordax-state",
+   "name": "Native Personal OrdaX State Foundation",
+   "paths": [
+    "docs/PERSONAL-ORDAX.md",
+    "docs/contracts/personal-ordax-native-state.json",
+    "system/surface/runtime/native_partitioned_json_state.py",
+    "system/surface/runtime/native_personal_ordax_state.py",
+    "system/surface/runtime/native_personal_ordax_endpoint.py",
+    "system/adapters/native/bounded-json-transport.mjs",
+    "system/adapters/native/personal-ordax-state.mjs",
+    "system/services/personal-ordax/native-state-migration.mjs",
+    "tests/test_native_partitioned_json_state.py",
+    "tests/test_native_bounded_json_transport.mjs",
+    "tests/test_personal_ordax_native_state.py",
+    "tests/test_personal_ordax_native_endpoint.py",
+    "tests/test_personal_ordax_native_transport.mjs",
+    "tests/test_personal_ordax_native_state_migration.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate modules and contract",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/personal-ordax-native-state.json >/dev/null\npython -m py_compile \\\n  system/surface/runtime/native_partitioned_json_state.py \\\n  system/surface/runtime/native_personal_ordax_state.py \\\n  system/surface/runtime/native_personal_ordax_endpoint.py\nnode --check system/adapters/native/bounded-json-transport.mjs\nnode --check system/adapters/native/personal-ordax-state.mjs\nnode --check system/services/personal-ordax/native-state-migration.mjs\n"
+    },
+    {
+     "name": "Prove shared private partitioned state owner",
+     "run": "set -euo pipefail\npython -m unittest tests.test_native_partitioned_json_state\n"
+    },
+    {
+     "name": "Prove private owner partitions CAS and fail-closed recovery",
+     "run": "set -euo pipefail\npython -m unittest \\\n  tests.test_personal_ordax_native_state \\\n  tests.test_personal_ordax_native_endpoint\n"
+    },
+    {
+     "name": "Prove shared bounded transport and async owner bridge",
+     "run": "set -euo pipefail\nnode --test tests/test_native_bounded_json_transport.mjs\nnode --test tests/test_personal_ordax_native_transport.mjs\n"
+    },
+    {
+     "name": "Prove one-way legacy migration never overwrites divergence",
+     "run": "set -euo pipefail\nnode --test tests/test_personal_ordax_native_state_migration.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "native-product-candidate-handoff",
+   "name": "Native Product Candidate Handoff",
+   "paths": [
+    "system/services/device-agent/studio-runtime-source-lock.json",
+    "tests/test_studio_runtime_source_lock.mjs",
+    "tools/ci/verify_native_product_candidate.py",
+    "tests/test_native_product_candidate_verifier.py",
+    "tests/test_owner_dev_native_product_handoff.py",
+    "tests/test_native_product_lifecycle.py",
+    "system/services/device-agent/owner-dev-native-product.sh",
+    "system/services/device-agent/owner-dev-native-product.txt",
+    "system/services/device-agent/native-product-lifecycle.sh",
+    "system/supervisor",
+    "system/surface/runtime/product_device_presence.py",
+    "tests/test_product_device_presence_native.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Verify candidate gate regressions",
+     "run": "python3 -m unittest discover -s tests -p test_native_product_candidate_verifier.py -v"
+    },
+    {
+     "name": "Verify Owner USB Native handoff without a kernel rebuild",
+     "run": "python3 -m unittest discover -s tests -p test_owner_dev_native_product_handoff.py -v"
+    },
+    {
+     "name": "Preserve signed and legacy Native lifecycle denial tests",
+     "run": "python3 -m unittest discover -s tests -p test_native_product_lifecycle.py -v"
+    },
+    {
+     "name": "Prove exclusive Native presence heartbeat against canonical Runtime singleton",
+     "run": "python3 -m unittest discover -s tests -p test_product_device_presence_native.py -v"
+    },
+    {
+     "name": "Verify canonical source lock and closed dispatch",
+     "run": "node --test tests/test_studio_runtime_source_lock.mjs"
+    }
+   ]
+  },
+  {
+   "area": "native-project-cas-runtime",
+   "name": "Native Project CAS Runtime",
+   "paths": [
+    "system/contracts/project-catalog.mjs",
+    "system/contracts/project-mutations.mjs",
+    "system/contracts/project-store.mjs",
+    "system/services/files/project-transitions.mjs",
+    "system/services/files/projects.mjs",
+    "system/services/files/native-project-catalog-runtime.mjs",
+    "tests/test_projects.mjs",
+    "tests/test_native_project_catalog_runtime.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate Project CAS runtime sources",
+     "run": "set -euo pipefail\nnode --check system/contracts/project-mutations.mjs\nnode --check system/services/files/project-transitions.mjs\nnode --check system/services/files/projects.mjs\nnode --check system/services/files/native-project-catalog-runtime.mjs\nnode --check tests/test_native_project_catalog_runtime.mjs\n"
+    },
+    {
+     "name": "Prove shared transitions preserve legacy Project runtime",
+     "run": "set -euo pipefail\nnode --test tests/test_projects.mjs\n"
+    },
+    {
+     "name": "Prove async Native CAS Project runtime",
+     "run": "set -euo pipefail\nnode --test tests/test_native_project_catalog_runtime.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "native-project-state",
+   "name": "Native Project State Foundation",
+   "paths": [
+    "docs/contracts/project-native-state.json",
+    "system/contracts/project-catalog.mjs",
+    "system/contracts/project-store.mjs",
+    "system/adapters/native/bounded-json-transport.mjs",
+    "system/adapters/native/projects.mjs",
+    "system/adapters/native/project-state.mjs",
+    "system/services/files/projects.mjs",
+    "system/services/files/native-project-state-migration.mjs",
+    "system/surface/runtime/native_host_server.py",
+    "system/composition/native/main.mjs",
+    "system/composition/native/component-workspace-ports.mjs",
+    "system/services/files/native-project-catalog-runtime.mjs",
+    "system/services/files/project-continuity-file-space.mjs",
+    "system/services/projects/cloud-links.mjs",
+    "system/services/projects/web-references.mjs",
+    "system/services/personal-ordax/runtime.mjs",
+    "tests/test_project_files_ui_contract.py",
+    "tests/test_internet_project_context_contract.py",
+    "tests/test_native_files_probation_context.mjs",
+    "system/surface/runtime/native_partitioned_json_state.py",
+    "system/surface/runtime/native_project_state.py",
+    "system/surface/runtime/native_project_endpoint.py",
+    "tests/test_native_bounded_json_transport.mjs",
+    "tests/test_native_partitioned_json_state.py",
+    "tests/test_native_project_state.py",
+    "tests/test_native_project_endpoint.py",
+    "tests/test_project_native_state_transport.mjs",
+    "tests/test_project_native_state_migration.mjs",
+    "tests/test_projects.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate contract and modules",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/project-native-state.json >/dev/null\npython -m py_compile \\\n  system/surface/runtime/native_partitioned_json_state.py \\\n  system/surface/runtime/native_project_state.py \\\n  system/surface/runtime/native_project_endpoint.py\nnode --check system/adapters/native/bounded-json-transport.mjs\nnode --check system/adapters/native/project-state.mjs\nnode --check system/services/files/native-project-state-migration.mjs\nnode --check system/services/files/native-project-catalog-runtime.mjs\nnode --check system/services/files/project-continuity-file-space.mjs\nnode --check system/services/projects/cloud-links.mjs\nnode --check system/services/projects/web-references.mjs\nnode --check system/services/personal-ordax/runtime.mjs\nnode --check system/composition/native/component-workspace-ports.mjs\nnode --check system/composition/native/main.mjs\n"
+    },
+    {
+     "name": "Prove private revisioned host state and endpoint",
+     "run": "set -euo pipefail\npython -m unittest \\\n  tests.test_native_partitioned_json_state \\\n  tests.test_native_project_state \\\n  tests.test_native_project_endpoint\n"
+    },
+    {
+     "name": "Preserve current Project runtime contract",
+     "run": "set -euo pipefail\nnode --test tests/test_projects.mjs\n"
+    },
+    {
+     "name": "Prove bounded Native transport",
+     "run": "set -euo pipefail\nnode --test tests/test_native_bounded_json_transport.mjs\nnode --test tests/test_project_native_state_transport.mjs\n"
+    },
+    {
+     "name": "Prove fail-closed one-way migration and mounted CAS composition",
+     "run": "set -euo pipefail\nnode --test tests/test_project_native_state_migration.mjs\nnode --test tests/test_project_native_state_transport.mjs\nnode --test tests/test_project_file_space_continuity.mjs\nnode --test tests/test_native_files_probation_context.mjs\npython -m unittest \\\n  tests.test_project_files_ui_contract \\\n  tests.test_internet_project_context_contract\n"
+    }
+   ]
+  },
+  {
+   "area": "native-sync-state-durability",
+   "name": "Native Sync State Durability",
+   "paths": [
+    "system/contracts/sync-state-store.mjs",
+    "system/adapters/native/sync-state.mjs",
+    "tests/test_native_sync_state_durability.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate source syntax",
+     "run": "set -euo pipefail\nnode --check system/contracts/sync-state-store.mjs\nnode --check system/adapters/native/sync-state.mjs\nnode --check tests/test_native_sync_state_durability.mjs\n"
+    },
+    {
+     "name": "Prove Native sync-state durability confirmation",
+     "run": "set -euo pipefail\nnode --test tests/test_native_sync_state_durability.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "owner-dev-preflight",
+   "name": "Owner Development Preflight",
+   "paths": [
+    "bootstrap/dev/**",
+    "bootstrap/dev-base/**",
+    "bootstrap/recovery/**",
+    "bootstrap/independent-base/**",
+    "system/**",
+    "tools/ci/owner_rootfs_capabilities.py",
+    "tools/ci/preflight_owner_dev.py",
+    "tests/test_owner_rootfs_capabilities.py",
+    "tests/test_dev_git_flow.py",
+    "tests/test_dev_pull_expected_sha.py",
+    "tests/test_owner_fetch_power_regression.py",
+    "tests/test_dev_network_contract.py",
+    "tests/test_owner_surface_health_budget.py",
+    "tests/test_system_runtime_contract.py",
+    "tests/test_owner_usb_durable_power_transition.py",
+    "tests/test_owner_usb_superblock_seal.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": "3.12",
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": {
+    "group": "owner-dev-preflight-${{ github.ref }}",
+    "cancel": true
+   },
+   "steps": [
+    {
+     "name": "Run Owner Development preflight",
+     "run": "set -euo pipefail\npython tools/ci/preflight_owner_dev.py\n"
+    }
+   ]
+  },
+  {
+   "area": "proactive-research-foundation",
+   "name": "Proactive Research Foundation",
+   "paths": [
+    "docs/contracts/proactive-research.json",
+    "system/contracts/proactive-research.mjs",
+    "system/services/proactive-research/**",
+    "tests/test_proactive_research.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate contracts and modules",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/proactive-research.json >/dev/null\nnode --check system/contracts/proactive-research.mjs\nnode --check system/services/proactive-research/runtime.mjs\n"
+    },
+    {
+     "name": "Prove authorization privacy and authority boundaries",
+     "run": "set -euo pipefail\nnode --test tests/test_proactive_research.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "product-version-governance",
+   "name": "OrdaX Product Version Governance",
+   "paths": [],
+   "pr_branches": [
+    "main"
+   ],
+   "timeout": 8,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 0,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Verify version governance syntax and contracts",
+     "run": "set -euo pipefail\nnode --check system/contracts/product-version-governance.mjs\nnode --check tools/verify/product_version_changes.mjs\nnode --test tests/test_product_version_governance.mjs tests/test_product_version_changes.mjs\n"
+    },
+    {
+     "name": "Verify only an explicit product-version change must advance",
+     "run": "set -euo pipefail\nif [[ \"${BASE_SHA}\" =~ ^[0-9a-f]{40}$ ]] && [[ ! \"${BASE_SHA}\" =~ ^0{40}$ ]]; then\n  node tools/verify/product_version_changes.mjs \"${BASE_SHA}\"\nelse\n  node tools/verify/product_version_changes.mjs\nfi\n",
+     "env": {
+      "BASE_SHA": "${{ github.event.pull_request.base.sha || github.event.before }}"
+     }
+    }
+   ]
+  },
+  {
+   "area": "project-catalog-contract",
+   "name": "Project Catalog Contract",
+   "paths": [
+    "system/contracts/project-catalog.mjs",
+    "tests/test_project_catalog_reader.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate Project catalog contract",
+     "run": "set -euo pipefail\nnode --check system/contracts/project-catalog.mjs\nnode --check tests/test_project_catalog_reader.mjs\nnode --test tests/test_project_catalog_reader.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "public-account-bridge-candidate",
+   "name": "Public Account Bridge Candidate",
+   "paths": [
+    ".github/workflows/area-tests.yml",
+    ".github/workflows/ordax-public-account-gateway-destination.yml",
+    "tools/account/ensure_public_account_bridge.py",
+    "tools/account/prove_gateway_negative_boundary.mjs",
+    "tests/test_account_gateway_release_negative_proof.mjs",
+    "tests/test_public_account_bridge_provisioning.py",
+    "infra/supabase/functions/_shared/account_service_bridge.mjs"
+   ],
+   "no_dispatch": true,
+   "timeout": 5,
+   "python": "3.12",
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Verify bridge provisioning contract",
+     "run": "set -euo pipefail\npython -m unittest tests.test_public_account_bridge_provisioning -v\nnode --test tests/test_account_gateway_release_negative_proof.mjs\ngrep -Fq 'ordax_account_public_bridge' infra/supabase/functions/_shared/account_service_bridge.mjs\ngrep -Fq 'ensure_public_account_bridge.py' .github/workflows/ordax-public-account-gateway-destination.yml\n! grep -Fq 'SUPABASE_SERVICE_ROLE_KEY' tools/account/ensure_public_account_bridge.py\n! grep -Fq 'reveal=true' tools/account/ensure_public_account_bridge.py\n"
+    }
+   ]
+  },
+  {
+   "area": "scheduler-foundation",
+   "name": "Scheduler Foundation",
+   "paths": [
+    "docs/contracts/scheduler.json",
+    "system/contracts/scheduler.mjs",
+    "system/services/scheduler/**",
+    "tests/test_scheduler_runtime.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate contracts and modules",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/scheduler.json >/dev/null\nnode --check system/contracts/scheduler.mjs\nnode --check system/services/scheduler/runtime.mjs\n"
+    },
+    {
+     "name": "Prove outbox recurrence disable and authority boundaries",
+     "run": "set -euo pipefail\nnode --test tests/test_scheduler_runtime.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "studio-host-composition",
+   "name": "Studio Host Composition",
+   "paths": [
+    "system/composition/native/studio-host.mjs",
+    "system/contracts/studio-runtime-v2.mjs",
+    "system/contracts/studio-action-context.mjs",
+    "system/contracts/device-action-envelope-v2.mjs",
+    "system/contracts/memory.mjs",
+    "system/contracts/intelligence.mjs",
+    "system/contracts/localization.mjs",
+    "system/contracts/device-capabilities.mjs",
+    "system/contracts/project-catalog.mjs",
+    "tests/test_studio_native_host_composition.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate Studio host composition syntax",
+     "run": "set -euo pipefail\nnode --check system/composition/native/studio-host.mjs\nnode --check tests/test_studio_native_host_composition.mjs\n"
+    },
+    {
+     "name": "Prove Studio host authority and public-port boundary",
+     "run": "set -euo pipefail\nnode --test tests/test_studio_native_host_composition.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "studio-runtime-v2",
+   "name": "Studio Runtime v2",
+   "paths": [
+    "system/contracts/device-action-envelope-v2.mjs",
+    "system/contracts/studio-action-context.mjs",
+    "system/contracts/studio-runtime-v2.mjs",
+    "tests/test_studio_runtime_v2.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate versioned contract syntax",
+     "run": "set -euo pipefail\nnode --check system/contracts/device-action-envelope-v2.mjs\nnode --check system/contracts/studio-action-context.mjs\nnode --check system/contracts/studio-runtime-v2.mjs\nnode --check tests/test_studio_runtime_v2.mjs\n"
+    },
+    {
+     "name": "Prove no-account owner scopes and request/receipt safety",
+     "run": "set -euo pipefail\nnode --test tests/test_studio_runtime_v2.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "studio-runtime-v3",
+   "name": "Studio Runtime v3",
+   "paths": [
+    "system/contracts/device-action-result.mjs",
+    "system/contracts/studio-runtime-v3.mjs",
+    "tests/test_studio_action_result.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate result/runtime contract syntax",
+     "run": "set -euo pipefail\nnode --check system/contracts/device-action-result.mjs\nnode --check system/contracts/studio-runtime-v3.mjs\nnode --check tests/test_studio_action_result.mjs\n"
+    },
+    {
+     "name": "Prove bounded action results and host correlation",
+     "run": "set -euo pipefail\nnode --test tests/test_studio_action_result.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "user-cloud-storage-contract",
+   "name": "User Cloud Storage Contract",
+   "paths": [
+    "system/contracts/user-cloud-storage.mjs",
+    "system/contracts/service-quota.mjs",
+    "system/services/user-cloud-storage/**",
+    "docs/contracts/user-cloud-storage.json",
+    "docs/contracts/mvp-account-cloud.json",
+    "docs/contracts/service-quotas.json",
+    "infra/supabase/product/migrations/*user_cloud_storage*",
+    "tests/test_user_cloud_storage_reconvergence.mjs",
+    "tests/test_user_cloud_storage_source.py",
+    "tests/sql/test_user_cloud_storage_quota_reservation_link_v1.sql",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate storage contracts and policy",
+     "run": "set -euo pipefail\nnode --check system/contracts/user-cloud-storage.mjs\nnode --check system/services/user-cloud-storage/policy.mjs\nnode --check tests/test_user_cloud_storage_reconvergence.mjs\npython3 -m py_compile tests/test_user_cloud_storage_source.py\nnode - <<'NODE'\nconst fs = require('fs');\nconst storage = JSON.parse(fs.readFileSync('docs/contracts/user-cloud-storage.json', 'utf8'));\nconst aggregate = JSON.parse(fs.readFileSync('docs/contracts/mvp-account-cloud.json', 'utf8'));\nconst quotas = JSON.parse(fs.readFileSync('docs/contracts/service-quotas.json', 'utf8'));\nconst quota = quotas.prepared_resources.find((item) => item.key === 'storage.user.bytes');\nif (!quota || quota.unit !== 'bytes' || quota.commercial_value_assigned !== false) {\n  throw new Error('storage.user.bytes must remain prepared and cost-unassigned');\n}\nif (storage.quota.key !== 'storage.user.bytes' || storage.quota.unit !== 'bytes') {\n  throw new Error('user cloud storage quota binding drifted');\n}\nif (storage.quota.upload_reservation_must_reference_exact_quota_reservation !== true) {\n  throw new Error('storage reservation must retain the exact quota reservation identity');\n}\nif (storage.status !== 'source-foundation-destination-not-installed-rollout-disabled' || storage.deployment.transactional_schema_deployed !== false || storage.deployment.public_rollout_enabled !== false || aggregate.public_rollout_enabled !== false) {\n  throw new Error('user/account cloud rollout must remain disabled in foundation');\n}\nif (storage.invariants.public_bucket_allowed !== false || storage.invariants.action_gateway_authority_created !== false) {\n  throw new Error('cloud storage authority/privacy invariant drifted');\n}\nNODE\nnode --test tests/test_user_cloud_storage_reconvergence.mjs\npython3 -m unittest tests.test_user_cloud_storage_source\n"
+    },
+    {
+     "name": "Start image-provided PostgreSQL 16 (no Docker Hub dependency)",
+     "run": "set -euo pipefail\nsudo systemctl start postgresql.service\n# The Ubuntu 24.04 x64 runner includes PostgreSQL 16. Fail rather\n# than silently test migrations against another major version.\nversion=\"$(sudo -u postgres psql --no-psqlrc -Atc 'SHOW server_version_num')\"\nif [[ ! \"$version\" =~ ^[0-9]+$ ]] || (( version < 160000 || version >= 170000 )); then\n  echo 'User Cloud Storage proof requires PostgreSQL 16' >&2\n  exit 1\nfi\nsudo -u postgres psql --no-psqlrc -v ON_ERROR_STOP=1 -Atc 'SELECT 1' | grep -qx '1'\n"
+    },
+    {
+     "name": "Prove storage reservation integrity on PostgreSQL 16",
+     "run": "set -euo pipefail\n# Hosted runner workspaces are inaccessible to the postgres Unix\n# account. Stage exact committed SQL inputs in an isolated, readable\n# directory. Keep \\\\ir relative includes intact and avoid passwords,\n# TCP access and Docker Hub entirely.\nstage=\"$(mktemp -d)\"\ntrap 'rm -rf \"$stage\"' EXIT\nchmod 755 \"$stage\"\ninstall -d -m 755 \"$stage/tests/sql\" \"$stage/infra/supabase/product/migrations\"\ninstall -m 644 tests/sql/test_user_cloud_storage_quota_reservation_link_v1.sql \"$stage/tests/sql/\"\ncp -R infra/supabase/product/migrations/. \"$stage/infra/supabase/product/migrations/\"\nsudo -u postgres psql --no-psqlrc -v ON_ERROR_STOP=1 \\\n  -f \"$stage/tests/sql/test_user_cloud_storage_quota_reservation_link_v1.sql\"\n"
+    }
+   ]
+  },
+  {
+   "area": "web-research-foundation",
+   "name": "Web Research Foundation",
+   "paths": [
+    "system/contracts/web-research.mjs",
+    "system/services/web-research/**",
+    "tests/test_web_research_contract.mjs",
+    "tests/test_web_provider_router.mjs",
+    "docs/WEB-RESEARCH.md",
+    "00-PLANOS-PRIORITARIOS/plans/WEB-001-WEB-RESEARCH.md",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": 5,
+   "python": null,
+   "node": "22.18.0",
+   "checkout_head": true,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Run Web Research foundation regressions",
+     "run": "node --test tests/test_web_research_contract.mjs\nnode --test tests/test_web_provider_router.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "work-coordination-native-state",
+   "name": "Work Coordination Native State Foundation",
+   "paths": [
+    "docs/contracts/work-coordination-native-state.json",
+    "system/contracts/work-coordination-store.mjs",
+    "system/adapters/native/bounded-json-transport.mjs",
+    "system/adapters/native/work-coordination-state.mjs",
+    "system/surface/runtime/native_partitioned_json_state.py",
+    "system/surface/runtime/native_work_coordination_state.py",
+    "system/surface/runtime/native_work_coordination_endpoint.py",
+    "tests/test_native_bounded_json_transport.mjs",
+    "tests/test_work_coordination_store.mjs",
+    "tests/test_work_coordination_native_state.mjs",
+    "tests/test_native_partitioned_json_state.py",
+    "tests/test_native_work_coordination_state.py",
+    "tests/test_work_coordination_native_endpoint.py",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate contract and modules",
+     "run": "set -euo pipefail\npython -m json.tool docs/contracts/work-coordination-native-state.json >/dev/null\npython -m py_compile \\\n  system/surface/runtime/native_partitioned_json_state.py \\\n  system/surface/runtime/native_work_coordination_state.py \\\n  system/surface/runtime/native_work_coordination_endpoint.py\nnode --check system/adapters/native/bounded-json-transport.mjs\nnode --check system/adapters/native/work-coordination-state.mjs\nnode --check system/contracts/work-coordination-store.mjs\n"
+    },
+    {
+     "name": "Prove partitioned Native host state and authority-bound endpoint",
+     "run": "set -euo pipefail\npython -m unittest \\\n  tests.test_native_partitioned_json_state \\\n  tests.test_native_work_coordination_state \\\n  tests.test_work_coordination_native_endpoint\n"
+    },
+    {
+     "name": "Prove bounded Native client and CAS-only store",
+     "run": "set -euo pipefail\nnode --test tests/test_native_bounded_json_transport.mjs\nnode --test tests/test_work_coordination_store.mjs\nnode --test tests/test_work_coordination_native_state.mjs\n"
+    }
+   ]
+  },
+  {
+   "area": "work-coordination",
+   "name": "Work Coordination Contract",
+   "paths": [
+    "docs/WORK-COORDINATION.md",
+    "docs/contracts/work-coordination.json",
+    "system/contracts/work-coordination*.mjs",
+    "system/services/work-coordination/**",
+    "system/adapters/native/work-coordination*.mjs",
+    "tests/test_work_coordination_*.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "no_dispatch": true,
+   "timeout": 10,
+   "python": null,
+   "node": null,
+   "checkout_head": true,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate Work Coordination source syntax",
+     "run": "set -euo pipefail\nnode --check system/contracts/work-coordination.mjs\nnode --check system/contracts/work-coordination-store.mjs\nnode --check system/services/work-coordination/runtime.mjs\nnode --check tests/test_work_coordination_runtime_authority.mjs\n"
+    },
+    {
+     "name": "Run Work Coordination contract tests",
+     "run": "set -euo pipefail\nnode --test tests/test_work_coordination_contracts.mjs\nnode --test tests/test_work_coordination_store.mjs\nnode --test tests/test_work_coordination_runtime.mjs\nnode --test tests/test_work_coordination_runtime_authority.mjs\n"
+    }
+   ]
+  }
+ ]
+}

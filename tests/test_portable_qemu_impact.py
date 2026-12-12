@@ -526,14 +526,15 @@ class PortableQemuImpactTests(unittest.TestCase):
     def test_ci_scope_migration_does_not_require_portable_qemu(self):
         result = impact.classify_paths(
             [
-                ".github/workflows/account-memory-local-continuity-flush.yml",
-                ".github/workflows/account-memory-protected-mutations.yml",
                 ".github/workflows/account-memory-sync-foundation.yml",
-                ".github/workflows/application-action-capability-foundation.yml",
+                ".github/workflows/area-tests.yml",
+                "tools/ci/area-tests.json",
+                "tools/ci/area_tests_select.py",
+                "tools/ci/area_tests_run.py",
+                "tests/test_area_tests_matrix.py",
                 ".github/workflows/component-trusted-context.yml",
                 ".github/workflows/first-party-app-delivery.yml",
                 ".github/workflows/intelligence-foundation.yml",
-                ".github/workflows/native-intelligence-service-foundation.yml",
                 ".github/workflows/runtime-component-candidate.yml",
                 "tools/ci/portable_qemu_impact.py",
                 "tests/test_portable_qemu_impact.py",

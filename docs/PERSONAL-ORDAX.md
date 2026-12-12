@@ -348,8 +348,9 @@ real, inicialização da engine, latência, segurança do backend Native real ou
 resultado em máquina física. O caminho de aprovação é explicitamente humano;
 o modelo não ganha o poder de aprovar, executar ou criar grants.
 
-O teste é requisito de regressão de
-`.github/workflows/application-action-capability-foundation.yml`. O
+O teste é requisito de regressão da área
+`application-action-capability-foundation` da matriz
+`.github/workflows/area-tests.yml` (`tools/ci/area-tests.json`). O
 passe na CI não altera o estado `PUBLIC RUNTIME DISABLED` nem substitui o
 gate físico Stable/MVP ou a revisão de segurança de distribuição.
 

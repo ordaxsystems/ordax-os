@@ -32,7 +32,8 @@ O OS atual declara `0.1.0`, `maturity=prototype` e `stableRelease=false`. Essa i
 
 ## Gate executável
 
-`.github/workflows/product-version-governance.yml` é um gate leve e focado:
+A área `product-version-governance` da matriz
+`.github/workflows/area-tests.yml` (`tools/ci/area-tests.json`) é um gate leve e focado:
 
 1. valida a gramática e a identidade atuais;
 2. detecta se `system/contracts/product-version.mjs` foi realmente alterado;
