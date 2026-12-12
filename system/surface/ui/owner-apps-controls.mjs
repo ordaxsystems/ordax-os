@@ -46,7 +46,7 @@ export function parseSheetCellText(raw) {
 // working as before: unquoted cells split on ";" or tab and go through
 // parseSheetCellText.
 function sheetCellNeedsQuotes(value) {
-  return /[;\t\r\n"]/.test(value) || value !== value.trim();
+  return /[;\t\r\n\u0022]/.test(value) || value !== value.trim();
 }
 export function parseSheetText(text) {
   const source = String(text ?? "");
