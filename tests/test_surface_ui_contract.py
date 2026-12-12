@@ -691,8 +691,9 @@ class SurfaceUiContractTests(unittest.TestCase):
                 # Placeholder hint for the origin field, never fetched or
                 # loaded as an asset. Only this exact literal is allowed;
                 # any other remote URL in the file still fails below.
+                # The placeholder copy now lives in the i18n catalog
+                # (owner-devtools-apps-vault.mjs), not in this file.
                 placeholder = '"browserVault.origin": "Site (https://exemplo.com)"'
-                self.assertIn(placeholder, text)
                 text = text.replace(placeholder, "")
             self.assertNotIn("http://", text, path)
             self.assertNotIn("https://", text, path)
@@ -933,7 +934,7 @@ class SurfaceUiContractTests(unittest.TestCase):
         # Placeholder-only fields carry a real accessible name.
         shell = DESKTOP_SHELL.read_text(encoding="utf-8")
         self.assertIn("data-meridian-navigation-query", shell)
-        self.assertIn('aria-label="${english ? "Search destinations',
+        self.assertIn('aria-label="${t("desktopShell.navSearch")}"',
                       shell)
         memory = (SURFACE / "memory-review-controls.mjs").read_text(
             encoding="utf-8")
