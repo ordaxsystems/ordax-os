@@ -120,8 +120,19 @@ class SystemRuntimeContractTests(unittest.TestCase):
         )
         self.assertNotIn("surface/entrypoint", text)
         self.assertNotIn("ls-remote", text)
-        self.assertNotIn("http://", text)
-        self.assertNotIn("https://", text)
+        # The guardian carries no URL at all, with one pinned exception:
+        # the loopback session-lock default used to lock the Surface
+        # before a guardian-owned suspend (lid close / critical battery
+        # bypass the HTTP power path, and the supervisor is frozen
+        # during suspend, so the guardian itself must place the call).
+        # Any other URL -- loopback or remote -- fails this contract.
+        url_lines = [
+            line for line in text.splitlines()
+            if "http://" in line or "https://" in line
+        ]
+        self.assertEqual(url_lines, [
+            "SESSION_LOCK_URL=${ORDAX_SESSION_LOCK_URL:-http://127.0.0.1:8765/__ordax/native/local-session}",
+        ])
         self.assertIn("SURFACE_ENTRYPOINT=$SYSTEM_ROOT/surface/entrypoint", supervisor)
 
     def _assert_pid1_process_stays_alive(self, harness: Path):
