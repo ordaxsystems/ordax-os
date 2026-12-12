@@ -53,7 +53,8 @@ export const SURFACE_CORE_SPANISH_MESSAGES = Object.freeze({
   "localSession.lock.action.unlock": "Desbloquear",
   "localSession.lock.message.minLength": "Introduce al menos 6 caracteres.",
   "localSession.lock.message.rateLimited": "Demasiados intentos. Espera unos segundos e inténtalo de nuevo.",
-  "localSession.lock.message.incorrect": "PIN o contraseña local incorrectos."
+  "localSession.lock.message.incorrect": "PIN o contraseña local incorrectos.",
+  "localSession.lock.recoveryHint": "¿Olvidaste tu PIN? Introduce aquí el código de recuperación del propietario (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx, derivado de la clave sembrada) o pide al agente MCP que reinicie Surface (restart_surface)."
 });
 export const SURFACE_CORE_GERMAN_MESSAGES = Object.freeze({
   "sidebar.account.unavailable": "Konto nicht verbunden",
@@ -109,7 +110,8 @@ export const SURFACE_CORE_GERMAN_MESSAGES = Object.freeze({
   "localSession.lock.action.unlock": "Entsperren",
   "localSession.lock.message.minLength": "Gib mindestens 6 Zeichen ein.",
   "localSession.lock.message.rateLimited": "Zu viele Versuche. Warte einige Sekunden und versuche es erneut.",
-  "localSession.lock.message.incorrect": "Lokale PIN oder Passwort falsch."
+  "localSession.lock.message.incorrect": "Lokale PIN oder Passwort falsch.",
+  "localSession.lock.recoveryHint": "PIN vergessen? Gib hier den Wiederherstellungscode des Eigentümers ein (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx, aus dem hinterlegten Schlüssel abgeleitet) oder bitte den MCP-Agenten, Surface neu zu starten (restart_surface)."
 });
 export const SURFACE_CORE_FRENCH_MESSAGES = Object.freeze({
   "sidebar.account.unavailable": "Compte non connecté",
@@ -165,5 +167,6 @@ export const SURFACE_CORE_FRENCH_MESSAGES = Object.freeze({
   "localSession.lock.action.unlock": "Déverrouiller",
   "localSession.lock.message.minLength": "Saisissez au moins 6 caractères.",
   "localSession.lock.message.rateLimited": "Trop de tentatives. Attendez quelques secondes puis réessayez.",
-  "localSession.lock.message.incorrect": "Code PIN ou mot de passe local incorrect."
+  "localSession.lock.message.incorrect": "Code PIN ou mot de passe local incorrect.",
+  "localSession.lock.recoveryHint": "Code PIN oublié ? Saisissez ici le code de récupération du propriétaire (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx, dérivé de la clé amorcée) ou demandez à l’agent MCP de redémarrer Surface (restart_surface)."
 });

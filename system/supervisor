@@ -134,6 +134,9 @@ OWNER_INITIAL_HEALTH_PENDING=0
 OWNER_USB_CACHE_ATTEMPTED=0
 OWNER_INITIAL_HEALTH_RETRIES=0
 OWNER_MANUAL_CHECK=0
+# Consecutive ls-remote failures drive the poll backoff below; a manual
+# check request still wakes the loop immediately (it breaks the wait).
+REMOTE_CHECK_FAILURE_STREAK=0
 OWNER_INITIAL_HEALTH_SINCE=0
 OWNER_INITIAL_HEALTH_STATE=""
 
@@ -432,6 +435,36 @@ retry_backoff_seconds() {
         retry_index=$((retry_index + 1))
     done
     printf '%s' "$retry_delay"
+}
+
+# ls-remote poll interval: the configured interval while healthy, then
+# the canonical 15s doubling capped at 300s per consecutive failure.
+# Never faster than the configured interval (Stable polls at 60s).
+remote_poll_interval_seconds() {
+    case "${REMOTE_CHECK_FAILURE_STREAK:-0}" in
+        ''|*[!0-9]*|0) printf '%s' "$UPDATE_INTERVAL"; return 0 ;;
+    esac
+    poll_backoff=$(retry_backoff_seconds "$REMOTE_CHECK_FAILURE_STREAK") || poll_backoff=300
+    if [ "$poll_backoff" -gt "$UPDATE_INTERVAL" ] 2>/dev/null; then
+        printf '%s' "$poll_backoff"
+    else
+        printf '%s' "$UPDATE_INTERVAL"
+    fi
+}
+
+# $1=0 resets the streak after a valid remote answer; anything else
+# counts one more consecutive failure (bounded, the delay caps anyway).
+note_remote_check_result() {
+    if [ "${1:-1}" = 0 ]; then
+        REMOTE_CHECK_FAILURE_STREAK=0
+        return 0
+    fi
+    case "${REMOTE_CHECK_FAILURE_STREAK:-0}" in
+        ''|*[!0-9]*) REMOTE_CHECK_FAILURE_STREAK=0 ;;
+    esac
+    [ "$REMOTE_CHECK_FAILURE_STREAK" -lt 16 ] 2>/dev/null &&
+        REMOTE_CHECK_FAILURE_STREAK=$((REMOTE_CHECK_FAILURE_STREAK + 1))
+    return 0
 }
 
 record_fetch_failure() {
@@ -3079,6 +3112,7 @@ check_for_update() {
             chmod 600 "$remote_receipt_tmp" &&
             /bin/busybox mv -f "$remote_receipt_tmp" "$REMOTE_CHECK_RECEIPT" || rm -f "$remote_receipt_tmp"
         record_owner_poll_boot_stage git-remote-failed
+        note_remote_check_result 1
         log "remote check failed (category=$remote_check_reason, exit=$remote_check_rc); keeping running Surface"
         set_update_context error "" "" "remote-check-$remote_check_reason"
         write_update_state "$current" network-error none
@@ -3092,11 +3126,13 @@ check_for_update() {
     remote_sha=${1:-}
     case "$remote_sha" in
         ''|*[!0-9a-f]*)
+            note_remote_check_result 1
             set_update_context error "" "" "invalid-remote-sha"
             write_update_state "$current" remote-error none
             return 0
             ;;
     esac
+    note_remote_check_result 0
 
     if [ -n "$local_head_for_adoption" ] &&
        [ "$remote_sha" != "$local_head_for_adoption" ]; then
@@ -3491,15 +3527,18 @@ record_owner_poll_boot_stage poll-loop-entered
 while :; do
     supervisor_heartbeat || fail_closed "supervisor liveness checkpoint could not be published"
     # The same queue wakes the Supervisor for DEV Git and Portable releases.
+    # Consecutive ls-remote failures stretch this wait (15-300s backoff);
+    # a manual check request breaks it within a second, backoff or not.
+    poll_interval=$(remote_poll_interval_seconds)
     if [ -n "$MANUAL_CHECK_ACTION" ]; then
         poll_waited=0
-        while [ "$poll_waited" -lt "$UPDATE_INTERVAL" ]; do
+        while [ "$poll_waited" -lt "$poll_interval" ]; do
             [ -f "$MANUAL_CHECK_REQUEST" ] && break
             /bin/busybox sleep 1
             poll_waited=$((poll_waited + 1))
         done
     else
-        /bin/busybox sleep "$UPDATE_INTERVAL"
+        /bin/busybox sleep "$poll_interval"
     fi
     OWNER_MANUAL_CHECK=0
     if [ -n "$MANUAL_CHECK_ACTION" ] && [ -f "$MANUAL_CHECK_REQUEST" ]; then

@@ -2,7 +2,7 @@
 // The same ORDAX_STICK_MCP_KEY secret is seeded into the stick image,
 // configured here as a Worker secret, and held by Muse's connector.
 // The owner types nothing anywhere.
-// Mirror of TOOL_DEFS in system/services/mcp-agent/agent.py (19 tools).
+// Mirror of TOOL_DEFS in system/services/mcp-agent/agent.py (22 tools).
 // Keep names/descriptions/schemas identical; tests/test_mcp_relay_contract.py
 // fails if the two lists drift apart.
 const TOOLS = [
@@ -45,6 +45,16 @@ const TOOLS = [
     { key: { type: "string" } }, ["key"]],
   ["type_text", "Type text into the focused Wayland client",
     { text: { type: "string" } }, ["text"]],
+  ["host_exec", "Run a shell command on the host rootfs via chroot /proc/1/root",
+    { command: { type: "string" }, timeout_seconds: { type: "number" },
+      cwd: { type: "string" } }, ["command"]],
+  ["read_binary_chunk", "Read a binary file chunk as base64 with sha256 (max 1 MiB)",
+    { path: { type: "string" }, offset: { type: "number" },
+      limit: { type: "number" } }, ["path"]],
+  ["write_binary_chunk", "Write a base64 binary chunk at offset, sha256 verified",
+    { path: { type: "string" }, data_base64: { type: "string" },
+      offset: { type: "number" }, sha256: { type: "string" },
+      truncate: { type: "boolean" } }, ["path", "data_base64"]],
 ].map(([name, description, props, required]) => ({
   name, description,
   inputSchema: { type: "object", properties: props, required: required || [] },

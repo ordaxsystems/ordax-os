@@ -14,6 +14,7 @@ const ACTIONS = Object.freeze([
     pendingMessageId: "power.controls.restart.pending",
     descriptionMessageId: "power.controls.restart.description",
     confirmationMessageId: "power.controls.restart.confirmation",
+    requestMessageId: "power.controls.request.restart",
     mark: "↻",
   }),
   Object.freeze({
@@ -23,6 +24,7 @@ const ACTIONS = Object.freeze([
     pendingMessageId: "power.controls.suspend.pending",
     descriptionMessageId: "power.controls.suspend.description",
     confirmationMessageId: "power.controls.suspend.confirmation",
+    requestMessageId: "power.controls.request.suspend",
     mark: "☾",
   }),
   Object.freeze({
@@ -32,6 +34,7 @@ const ACTIONS = Object.freeze([
     pendingMessageId: "power.controls.shutdown.pending",
     descriptionMessageId: "power.controls.shutdown.description",
     confirmationMessageId: "power.controls.shutdown.confirmation",
+    requestMessageId: "power.controls.request.shutdown",
     mark: "⏻",
   }),
 ]);
@@ -193,7 +196,7 @@ export function mountPowerControls(root, powerActions = null, surfaceLifecycle =
     observedCurrentRequest = false;
     // A stale failure for the same action is not proof that this request failed.
     lastPowerReceipt = updatePort?.getSnapshot()?.hostPower ?? null;
-    messageId = `power.controls.request.${action}`;
+    messageId = descriptor.requestMessageId;
     render();
     Promise.resolve()
       .then(() => port.execute(action))

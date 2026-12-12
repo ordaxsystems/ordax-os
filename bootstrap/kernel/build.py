@@ -104,6 +104,161 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+# --- Kernel seed cache -------------------------------------------------------
+# The seed (downloaded tarball/auth inputs + ccache) lives OUTSIDE the work
+# and out trees, which build() deletes wholesale; a seed inside either tree
+# would be wiped before reuse, and a work/out tree inside the seed would be
+# captured by the cache save. Reuse is digest-gated by a manifest written
+# after a successful build: anything the manifest cannot vouch for is
+# discarded, never trusted. ccache entries are content-addressed, so a
+# digest-verified ccache survives a kernel pin change; downloads do not.
+SEED_MANIFEST_NAME = "seed-manifest.json"
+SEED_SCHEMA = "prototype-ordax.kernel-seed/1"
+
+
+def _seed_tree_files(root: Path) -> dict[str, Path] | None:
+    """Regular files under root by relative POSIX path; None if unsafe."""
+    files: dict[str, Path] = {}
+    if not root.exists():
+        return files
+    if root.is_symlink() or not root.is_dir():
+        return None
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            return None
+        if path.is_dir():
+            continue
+        if not path.is_file():
+            return None
+        files[path.relative_to(root).as_posix()] = path
+    return files
+
+
+def _seed_tree_sha256(root: Path) -> str | None:
+    files = _seed_tree_files(root)
+    if files is None:
+        return None
+    digest = hashlib.sha256()
+    for relative, path in files.items():
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(sha256_file(path).encode("ascii"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def _clear_seed_tree(root: Path) -> None:
+    if root.is_symlink() or (root.exists() and not root.is_dir()):
+        root.unlink()
+    root.mkdir(parents=True, exist_ok=True)
+    for child in root.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
+def validate_seed_location(seed_dir: Path, work_dir: Path, out_dir: Path) -> Path:
+    """Seed must not overlap the deleted work/out trees in either direction."""
+    seed = seed_dir.resolve()
+    for label, tree in (("work", work_dir), ("out", out_dir)):
+        resolved = tree.resolve()
+        if seed == resolved or resolved in seed.parents or seed in resolved.parents:
+            raise BuildError(
+                f"kernel seed dir must live outside the deleted {label} tree: {seed}"
+            )
+    return seed
+
+
+def write_seed_manifest(seed_dir: Path, contract: dict) -> dict:
+    """Record digests of the seed as built; the next run reuses only these."""
+    seed = seed_dir.resolve()
+    dl_files = _seed_tree_files(seed / "dl")
+    ccache_digest = _seed_tree_sha256(seed / "ccache")
+    if dl_files is None or ccache_digest is None:
+        raise BuildError("kernel seed contains a linked or special file; not manifesting it")
+    manifest = {
+        "$schema": SEED_SCHEMA,
+        "kernel_version": contract["version"],
+        "archive_sha256": contract["archive_sha256"],
+        "dl": {relative: sha256_file(path) for relative, path in dl_files.items()},
+        "ccache_tree_sha256": ccache_digest,
+    }
+    seed.mkdir(parents=True, exist_ok=True)
+    temporary = seed / (SEED_MANIFEST_NAME + ".part")
+    temporary.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    temporary.replace(seed / SEED_MANIFEST_NAME)
+    return manifest
+
+
+def prepare_seed(seed_dir: Path, contract: dict) -> dict:
+    """Verify a restored seed against its manifest; discard what it can't vouch for."""
+    seed = seed_dir.resolve()
+    (seed / "dl").mkdir(parents=True, exist_ok=True)
+    (seed / "ccache").mkdir(parents=True, exist_ok=True)
+    info = {
+        "manifest_verified": False,
+        "dl_reused": False,
+        "ccache_reused": False,
+        "discarded": [],
+    }
+    manifest_path = seed / SEED_MANIFEST_NAME
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        manifest = None
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("$schema") != SEED_SCHEMA
+        or not isinstance(manifest.get("dl"), dict)
+        or not isinstance(manifest.get("ccache_tree_sha256"), str)
+        or not _SHA256.fullmatch(manifest["ccache_tree_sha256"])
+        or any(
+            not isinstance(name, str) or not isinstance(digest, str)
+            or not _SHA256.fullmatch(digest)
+            for name, digest in manifest["dl"].items()
+        )
+    ):
+        # No trustworthy manifest: nothing in the seed can be vouched for.
+        _clear_seed_tree(seed / "dl")
+        _clear_seed_tree(seed / "ccache")
+        manifest_path.unlink(missing_ok=True)
+        info["discarded"].append("manifest-missing-or-invalid")
+        return info
+
+    pin_matches = (
+        manifest.get("kernel_version") == contract["version"]
+        and manifest.get("archive_sha256") == contract["archive_sha256"]
+    )
+    info["manifest_verified"] = pin_matches
+
+    if not pin_matches:
+        _clear_seed_tree(seed / "dl")
+        info["discarded"].append("dl-pin-mismatch")
+    else:
+        dl_files = _seed_tree_files(seed / "dl")
+        actual = (
+            {relative: sha256_file(path) for relative, path in dl_files.items()}
+            if dl_files is not None
+            else None
+        )
+        if actual != manifest["dl"]:
+            _clear_seed_tree(seed / "dl")
+            info["discarded"].append("dl-digest-mismatch")
+        elif actual:
+            info["dl_reused"] = True
+
+    ccache_files = _seed_tree_files(seed / "ccache")
+    if ccache_files is None or _seed_tree_sha256(seed / "ccache") != manifest["ccache_tree_sha256"]:
+        _clear_seed_tree(seed / "ccache")
+        info["discarded"].append("ccache-digest-mismatch")
+    elif ccache_files:
+        info["ccache_reused"] = True
+    return info
+
+
 def load_contract() -> dict:
     try:
         value = json.loads(SOURCE_CONTRACT.read_text(encoding="utf-8"))
@@ -255,18 +410,28 @@ def compiler_identity() -> tuple[str, str]:
     return compiler, version
 
 
-def build_environment(compiler: str, temp_root: Path) -> dict[str, str]:
+def build_environment(
+    compiler: str, temp_root: Path, seed_ccache_dir: Path | None = None
+) -> dict[str, str]:
     env = dict(os.environ)
     env.update(FIXED_ENV)
+    # ccache only with an explicit seed: without one the compiler invocation
+    # (and therefore the pinned-environment bytes) stays exactly as before.
+    ccache = shutil.which("ccache") if seed_ccache_dir is not None else None
+    cc = f"{ccache} {compiler}" if ccache else compiler
     env.update(
         {
             "ARCH": "x86_64",
-            "CC": compiler,
-            "HOSTCC": compiler,
+            "CC": cc,
+            "HOSTCC": cc,
             "HOME": str(temp_root / "home"),
             "TMPDIR": str(temp_root / "tmp"),
         }
     )
+    if seed_ccache_dir is not None:
+        seed_ccache_dir.mkdir(parents=True, exist_ok=True)
+        env["CCACHE_DIR"] = str(seed_ccache_dir)
+        env["CCACHE_BASEDIR"] = str(ROOT)
     Path(env["HOME"]).mkdir(parents=True, exist_ok=True)
     Path(env["TMPDIR"]).mkdir(parents=True, exist_ok=True)
     return env
@@ -588,7 +753,13 @@ def command_version(argv: list[str]) -> str:
     return output.splitlines()[0] if output else "unknown"
 
 
-def build(work_dir: Path, out_dir: Path, jobs: int, config_overlay: Path | None = None) -> dict:
+def build(
+    work_dir: Path,
+    out_dir: Path,
+    jobs: int,
+    config_overlay: Path | None = None,
+    seed_dir: Path | None = None,
+) -> dict:
     contract = load_contract()
     fragment = fragment_path(contract)
     preflight = check_contract(config_overlay)
@@ -601,6 +772,10 @@ def build(work_dir: Path, out_dir: Path, jobs: int, config_overlay: Path | None 
 
     work_dir = work_dir.resolve()
     out_dir = out_dir.resolve()
+    # Validate + verify the seed before deleting anything: it must survive
+    # the work/out wipe below, and unverified bytes are discarded up front.
+    seed = validate_seed_location(seed_dir, work_dir, out_dir) if seed_dir else None
+    seed_info = prepare_seed(seed, contract) if seed is not None else None
     if work_dir.exists():
         shutil.rmtree(work_dir)
     if out_dir.exists():
@@ -608,14 +783,16 @@ def build(work_dir: Path, out_dir: Path, jobs: int, config_overlay: Path | None 
     work_dir.mkdir(parents=True)
     out_dir.mkdir(parents=True)
 
-    cache_dir = work_dir / "cache"
+    cache_dir = seed / "dl" if seed is not None else work_dir / "cache"
     archive = download_archive(contract, cache_dir)
     signature_receipt = authenticate_upstream_archive(contract, archive, cache_dir)
     source = extract_archive(archive, work_dir / "source", contract["version"])
     build_dir = work_dir / "build"
     module_stage = work_dir / "module-stage"
     temp_root = work_dir / "tmp-env"
-    env = build_environment(compiler, temp_root)
+    env = build_environment(
+        compiler, temp_root, seed / "ccache" if seed is not None else None
+    )
 
     run(["make", "-C", str(source), f"O={build_dir}", "defconfig"], cwd=ROOT, env=env)
     requested = merge_fragment(build_dir / ".config", fragment)
@@ -709,7 +886,12 @@ def build(work_dir: Path, out_dir: Path, jobs: int, config_overlay: Path | None 
         },
         "required_module_basenames": sorted(REQUIRED_MODULE_BASENAMES),
         "observed_module_basenames": sorted(modules),
+        "seed_cache": seed_info,
     }
+    if seed is not None:
+        # Manifest last, after a successful build: it vouches for exactly
+        # the dl/ccache bytes the cache save will capture.
+        write_seed_manifest(seed, contract)
     provenance_path = out_dir / "kernel-provenance.json"
     provenance_path.write_text(json.dumps(provenance, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     sums = out_dir / "SHA256SUMS"
@@ -737,6 +919,10 @@ def main() -> int:
     build_parser.add_argument("--out-dir", type=Path, default=ROOT / "out" / "kernel")
     build_parser.add_argument("--jobs", type=int, default=max(1, os.cpu_count() or 1))
     build_parser.add_argument(
+        "--seed-dir", type=Path,
+        help="digest-verified download/ccache seed outside the deleted work/out trees",
+    )
+    build_parser.add_argument(
         "--source-contract", type=Path, default=SOURCE_CONTRACT,
         help="canonical pin or explicitly reviewed staged kernel source contract",
     )
@@ -754,7 +940,7 @@ def main() -> int:
         if args.command == "check":
             print(json.dumps(check_contract(args.config_overlay), indent=2, sort_keys=True))
         else:
-            print(json.dumps(build(args.work_dir, args.out_dir, args.jobs, args.config_overlay), indent=2, sort_keys=True))
+            print(json.dumps(build(args.work_dir, args.out_dir, args.jobs, args.config_overlay, args.seed_dir), indent=2, sort_keys=True))
         return 0
     except (BuildError, subprocess.CalledProcessError, OSError) as exc:
         print(f"kernel-build: ERROR: {exc}", file=sys.stderr)

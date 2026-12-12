@@ -67,3 +67,47 @@ test("account status and session messages are translated for each supported firs
     }
   }
 });
+
+test("network action/failure messages and singular Spaces are translated in every locale", async () => {
+  const runtime = await import("../system/services/network/management-runtime.mjs");
+  const messages = new Set([
+    "1 escolhido",
+    "1 sugestão escolhida; ainda não criada",
+    "A ação de conta demorou demais. O uso local continua disponível; tente novamente.",
+  ]);
+  for (const action of ["scan", "connect", "disconnect", "reconnect", "forget"]) {
+    messages.add(runtime.networkManagementActionMessage(action, 0));
+    messages.add(runtime.networkManagementActionMessage(action, 1));
+  }
+  for (const reason of [
+    "authentication-failed", "dhcp-failed", "supplicant-start-failed",
+    "network-owner-unavailable", "dhcp-runtime-unavailable", "scan-failed",
+    "connect-failed", "reconnect-failed", "saved-network-unavailable",
+    "network-broker-unavailable", "network-broker-timeout",
+    "network-broker-io-failed", "wifi-tools-unavailable",
+    "wifi-key-derivation-unavailable", "no-wifi-interface",
+    "credential-save-failed", "disconnect-state-failed",
+    "credential-delete-failed", "reconnect-state-failed",
+    "network-session-unavailable", "network-request-invalid",
+    "invalid-credentials", "network-native-response-invalid",
+    "network-host-unreachable", "network-endpoint-unavailable",
+    "network-native-failure", "network-snapshot-invalid",
+  ]) {
+    messages.add(runtime.networkManagementFailureMessage(
+      "connect", { status: 503, networkReason: reason }));
+  }
+  messages.add(runtime.networkManagementFailureMessage("connect", { status: 409 }));
+  messages.add(runtime.networkManagementFailureMessage("reconnect", { status: 409 }));
+  messages.add(runtime.networkManagementFailureMessage("connect", {}));
+  // Spanish cognates that are legitimately identical to the pt-BR source.
+  const identicalOk = new Set([
+    "Wi-Fi conectado.", "Wi-Fi desconectado.", "Wi-Fi reconectado.",
+  ]);
+  for (const locale of LOCALES) {
+    for (const message of messages) {
+      if (locale === "es-ES" && identicalOk.has(message)) continue;
+      assert.notEqual(
+        translateFirstRunText(locale, message), message, `${locale}: ${message}`);
+    }
+  }
+});

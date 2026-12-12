@@ -71,7 +71,9 @@ class SurfaceResidualLocalizationTests(unittest.TestCase):
             "localization.subscribe",
             '"power.controls.restart.confirm"',
             '"power.controls.shutdown.confirm"',
+            '"power.controls.suspend.confirm"',
             '"power.controls.request.restart"',
+            '"power.controls.request.suspend"',
             '"power.controls.request.shutdown"',
             '"power.controls.failed"',
         ):

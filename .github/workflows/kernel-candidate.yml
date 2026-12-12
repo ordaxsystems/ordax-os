@@ -50,7 +50,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc-13 make bc perl bison flex openssl libssl-dev libelf-dev \
-            dwarves kmod xz-utils pkg-config
+            dwarves kmod xz-utils pkg-config ccache
 
       - name: Validate kernel source/config contract
         run: python bootstrap/kernel/build.py check
@@ -60,10 +60,31 @@ jobs:
           python -m unittest discover -s tests -p 'test_kernel_artifact_verifier.py' -v
           python -m unittest discover -s tests -p 'test_kernel_build_authentication_gate.py' -v
 
+      # Seed = verified downloads + ccache outside the deleted work tree.
+      # build.py discards anything its manifest digest cannot vouch for,
+      # so a prefix restore is safe; the per-run key lets each run save
+      # its warmed ccache instead of colliding with the restored key.
+      - name: Restore kernel seed cache
+        id: kernel-seed-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordax-kernel-seed
+          key: ordax-kernel-seed-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/kernel/source.json', 'bootstrap/kernel/config/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ordax-kernel-seed-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/kernel/source.json', 'bootstrap/kernel/config/**') }}-
+            ordax-kernel-seed-v1-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Build kernel candidate with provenance
         env:
           ORDAX_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python bootstrap/kernel/build.py build --jobs 4
+        run: python bootstrap/kernel/build.py build --jobs 4 --seed-dir "$RUNNER_TEMP/ordax-kernel-seed"
+
+      - name: Save kernel seed cache
+        if: always() && steps.kernel-seed-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordax-kernel-seed
+          key: ordax-kernel-seed-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/kernel/source.json', 'bootstrap/kernel/config/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Verify kernel candidate artifacts
         run: python bootstrap/kernel/verify.py out/kernel

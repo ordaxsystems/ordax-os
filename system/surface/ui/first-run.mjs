@@ -33,6 +33,7 @@ import { markSurfaceFeedback } from "./surface-feedback.mjs";
 import { captureFirstRunFocus, restoreFirstRunFocus,
   captureFirstRunReadingState, restoreFirstRunReadingState } from "./first-run-presentation-state.mjs";
 import { shouldSubmitTextInputOnEnter } from "./keyboard-submit.mjs";
+import { withIdentityActionTimeout } from "./identity-action-timeout.mjs";
 import { SYSTEM_TERMS_DOCUMENT, createSystemTermsAcceptance } from "../../contracts/system-terms.mjs";
 import { translateFirstRunText } from "../../services/i18n/first-run.mjs";
 import { FIRST_RUN_JOURNEY } from "../../services/first-run/journey.mjs";
@@ -238,6 +239,7 @@ export function mountFirstRunExperience(
   let identityActionOrdinal = 0;
   let identityAvailabilityPending = false;
   let identityMessage = "";
+  let identityValidationInvalid = false;
   let identityFeedbackTone = "information";
   let identityEmailDraft = readRememberedLoginEmail(documentObject.defaultView);
   let identityPasswordDraft = "";
@@ -805,6 +807,7 @@ export function mountFirstRunExperience(
       email.value = identityEmailDraft;
       email.dataset.firstRunIdentityEmail = "";
       if (identityMessage) email.setAttribute("aria-describedby", "ordax-first-run-identity-feedback");
+      if (identityValidationInvalid) email.setAttribute("aria-invalid", "true");
       email.disabled = identityPending !== null;
       emailField.append(email);
       const passwordField = el(documentObject, "div", "ordax-first-run-field");
@@ -820,6 +823,7 @@ export function mountFirstRunExperience(
       password.value = identityPasswordDraft;
       password.dataset.firstRunIdentityPassword = "";
       if (identityMessage) password.setAttribute("aria-describedby", "ordax-first-run-identity-feedback");
+      if (identityValidationInvalid) password.setAttribute("aria-invalid", "true");
       password.disabled = identityPending !== null;
       const reveal = action(documentObject, passwordVisible ? "Ocultar" : "Mostrar", "account-password");
       reveal.setAttribute("aria-label", translateFirstRunText(draft.locale, passwordVisible ? "Ocultar senha" : "Mostrar senha"));
@@ -949,7 +953,7 @@ export function mountFirstRunExperience(
     ));
     const gallery = el(documentObject, "section", "ordax-first-run-spaces");
     gallery.setAttribute("aria-label", translateFirstRunText(draft.locale, "Escolha seus Espaços"));
-    const count = el(documentObject, "strong", "ordax-first-run-spaces-count", `${selectedSpaces.size} escolhidos`);
+    const count = el(documentObject, "strong", "ordax-first-run-spaces-count", selectedSpaces.size === 1 ? "1 escolhido" : `${selectedSpaces.size} escolhidos`);
     gallery.append(count);
     const cards = el(documentObject, "div", "ordax-first-run-space-cards");
     const options = [
@@ -1070,7 +1074,7 @@ export function mountFirstRunExperience(
       ["Fuso", draft.timeZone],
       ["Bloqueio", localSessionSnapshot?.credentialConfigured ? "PIN/senha local" : "Não configurado"],
       ["Conta", draft.accountMode === "identity" ? sessionSnapshot.displayName : "Somente local"],
-      ["Espaços", `${selectedSpaces.size} sugestões escolhidas; ainda não criadas`],
+      ["Espaços", selectedSpaces.size === 1 ? "1 sugestão escolhida; ainda não criada" : `${selectedSpaces.size} sugestões escolhidas; ainda não criadas`],
       ["Aura", "Prévia de preferências; permissões inalteradas"],
       ...(STEPS.includes("name") ? [["Dispositivo", deviceProfileSnapshot?.displayName ?? "Nome gerenciado pelo sistema"]] : []),
       ["Execução", productMode === "desktop" ? "OrdaX Desktop" : productMode === "native-disk" ? "OrdaX instalado" : "Pendrive USB"],
@@ -1295,14 +1299,21 @@ export function mountFirstRunExperience(
       preferencePort.set(REGIONAL_LOCALE_PREFERENCE_ID, draft.locale);
       preferencePort.set(REGIONAL_TIME_ZONE_PREFERENCE_ID, draft.timeZone);
     }
+    // AH=B: leaving a step clears its message; a result that arrives
+    // during the absence sets it again and shows on return.
     if (STEPS[stepIndex] === "network") {
       passwordDraft = "";
       networkValidationInvalid = false;
+      networkMessage = "";
     }
     if (STEPS[stepIndex] === "account") {
       identityPasswordDraft = "";
       passwordVisible = false;
+      identityMessage = "";
+      identityValidationInvalid = false;
     }
+    if (STEPS[stepIndex] === "spaces") spacesMessage = "";
+    if (STEPS[stepIndex] === "name") deviceNameMessage = "";
     if (STEPS[stepIndex] === "security") {
       localSessionSecretDraft = "";
       localSessionConfirmDraft = "";
@@ -1537,8 +1548,14 @@ export function mountFirstRunExperience(
     if (kind === "register" && (!registrationPolicy || !registrationLegalAccepted)) return;
     if (kind === "sign-in" || kind === "register") {
       for (const field of overlay.querySelectorAll(".ordax-first-run-credentials input")) {
-        if (!field.reportValidity()) return;
+        if (!field.reportValidity()) {
+          // D2: validation that comes back marks the field aria-invalid.
+          identityValidationInvalid = true;
+          field.setAttribute("aria-invalid", "true");
+          return;
+        }
       }
+      identityValidationInvalid = false;
     }
     if (kind === "sign-out") {
       selectedIdentitySubjectId = null;
@@ -1562,16 +1579,16 @@ export function mountFirstRunExperience(
       let result = null;
       if (credentialInput) {
         result = kind === "sign-in"
-          ? await credentialsPort.signIn(credentialInput)
-          : await credentialsPort.register(credentialInput);
+          ? await withIdentityActionTimeout(credentialsPort.signIn(credentialInput))
+          : await withIdentityActionTimeout(credentialsPort.register(credentialInput));
         // A newer authenticated subject can arrive while credentials are
         // in flight. Never refresh or annotate that subject for an old action.
         if (destroyed || ordinal !== identityActionOrdinal) return;
         if (typeof sessionPort.refresh === "function") {
-          await sessionPort.refresh();
+          await withIdentityActionTimeout(sessionPort.refresh());
         }
       } else {
-        await actionsPort.execute(kind);
+        await withIdentityActionTimeout(actionsPort.execute(kind));
       }
       if (destroyed || ordinal !== identityActionOrdinal) return;
       sessionSnapshot = sessionPort.getSnapshot();
@@ -1586,9 +1603,11 @@ export function mountFirstRunExperience(
             ? "Não foi possível confirmar a sessão da Conta OrdaX. Verifique internet e horário e tente novamente."
             : "A autenticação não foi confirmada. O uso local continua disponível.";
       identityFeedbackTone = result?.confirmationRequired === true ? "information" : "attention";
-    } catch {
+    } catch (error) {
       if (!destroyed && ordinal === identityActionOrdinal) {
-        identityMessage = "A ação de conta não pôde ser concluída. O uso local continua disponível.";
+        identityMessage = error?.code === "identity-action-timeout"
+          ? "A ação de conta demorou demais. O uso local continua disponível; tente novamente."
+          : "A ação de conta não pôde ser concluída. O uso local continua disponível.";
         identityFeedbackTone = "attention";
       }
     } finally {
@@ -1860,7 +1879,7 @@ export function mountFirstRunExperience(
     if (!(input instanceof HTMLInputElement) || !overlay.contains(input)) return;
     if (input.matches("[data-first-run-wifi-password]")) {
       passwordDraft = input.value;
-      if (networkValidationInvalid) {
+      if (networkValidationInvalid || (networkMessage && !networkPending)) {
         networkValidationInvalid = false;
         networkMessage = "";
         input.removeAttribute("aria-invalid");
@@ -1880,7 +1899,7 @@ export function mountFirstRunExperience(
       deviceNameMessage = "";
     }
     if (input.matches("[data-first-run-local-session-secret], [data-first-run-local-session-confirm]")
-        && localSessionValidationInvalid) {
+        && (localSessionValidationInvalid || (localSessionMessage && !localSessionPending))) {
       localSessionValidationInvalid = false;
       localSessionMessage = "";
       overlay.querySelector("#ordax-first-run-local-feedback")?.remove();
@@ -1891,8 +1910,12 @@ export function mountFirstRunExperience(
       }
     }
     if (input.matches("[data-first-run-identity-email], [data-first-run-identity-password]")
-        && identityMessage && identityPending === null) {
+        && (identityMessage || identityValidationInvalid) && identityPending === null) {
       identityMessage = "";
+      identityValidationInvalid = false;
+      for (const field of overlay.querySelectorAll(".ordax-first-run-credentials input")) {
+        field.removeAttribute("aria-invalid");
+      }
       overlay.querySelector("#ordax-first-run-identity-feedback")?.remove();
       for (const field of overlay.querySelectorAll(".ordax-first-run-credentials input")) {
         if (field.getAttribute("aria-describedby") === "ordax-first-run-identity-feedback") {

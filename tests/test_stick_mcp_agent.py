@@ -167,7 +167,7 @@ class StickMcpAgentTests(unittest.TestCase):
     def test_hostname_and_panel_show_direct_access(self):
         network = (ROOT / "bootstrap/dev-base/ordax-network").read_text()
         self.assertIn("ensure_hostname", network)
-        self.assertIn("hostname ordax", network)
+        self.assertIn("/proc/sys/kernel/hostname", network)
         panel = (ROOT / "system/surface/ui/network-quick-panel.mjs").read_text()
         self.assertIn("ordax.local:17641", panel)
         self.assertIn('dataset.observation = "lan-access"', panel)
@@ -339,6 +339,166 @@ class StickMcpAgentTests(unittest.TestCase):
             "message": "empty"}})
         self.assertFalse(out["ok"], out)
         self.assertIn("nothing to commit", out["error"])
+
+    def test_tool_count_is_22_and_defs_match_tools(self):
+        self.assertEqual(len(self.agent.TOOLS), 22)
+        self.assertEqual([d["name"] for d in self.agent.TOOL_DEFS],
+                         list(self.agent.TOOLS))
+        for name in ("host_exec", "read_binary_chunk",
+                     "write_binary_chunk"):
+            self.assertIn(name, self.agent.TOOLS)
+
+    def _fake_host_root(self):
+        root = Path(self.tmp.name) / "host-root"
+        (root / "bin").mkdir(parents=True)
+        sh = root / "bin/sh"
+        sh.write_text("#!/bin/sh\n")
+        sh.chmod(0o755)
+        self.agent.HOST_ROOT = root
+        return root
+
+    def test_host_exec_chroots_into_host_root_minimal_env(self):
+        root = self._fake_host_root()
+        calls = []
+        def fake_run(argv, timeout=120, cwd=None, env=None):
+            calls.append((argv, timeout, env))
+            return {"exit_code": 0, "output": "host-oi\n"}
+        with unittest.mock.patch.object(self.agent, "_run", fake_run), \
+                unittest.mock.patch.object(
+                    self.agent.shutil, "which",
+                    lambda name: "/usr/bin/busybox"):
+            out = self.agent.execute({"tool": "host_exec", "arguments": {
+                "command": "echo host-oi", "cwd": "/var/lib/my dir",
+                "timeout_seconds": 30}})
+        self.assertTrue(out["ok"], out)
+        argv, timeout, env = calls[0]
+        self.assertEqual(argv, ["/usr/bin/busybox", "chroot", str(root),
+                                "/bin/sh", "-c",
+                                "cd '/var/lib/my dir' && echo host-oi"])
+        self.assertEqual(timeout, 30)
+        # Minimal env: nothing inherited, no secret can leak to the host.
+        self.assertEqual(set(env), {"PATH", "HOME", "TERM"})
+        self.assertEqual(out["result"]["host_root"], str(root))
+
+    def test_host_exec_honest_errors(self):
+        self._fake_host_root()
+        with unittest.mock.patch.object(
+                self.agent.shutil, "which", lambda name: None), \
+                unittest.mock.patch.object(
+                    self.agent.os, "access", return_value=False):
+            out = self.agent.execute({"tool": "host_exec", "arguments": {
+                "command": "true"}})
+        # /bin/sh check fires before busybox when access is denied.
+        self.assertFalse(out["ok"])
+        self.assertIn("host_exec unavailable", out["error"])
+        self.agent.HOST_ROOT = Path(self.tmp.name) / "no-such-root"
+        out = self.agent.execute({"tool": "host_exec", "arguments": {
+            "command": "true"}})
+        self.assertFalse(out["ok"])
+        self.assertIn("host root", out["error"])
+        for args, needle in (({}, "command is required"),
+                             ({"command": "true", "cwd": "relative"},
+                              "absolute")):
+            out = self.agent.execute(
+                {"tool": "host_exec", "arguments": args})
+            self.assertFalse(out["ok"], out)
+            self.assertIn(needle, out["error"])
+
+    def test_binary_chunk_roundtrip_with_sha256(self):
+        import base64
+        import hashlib
+        payload = bytes(range(256)) * 40  # 10240 bytes, not text-safe
+        path = str(Path(self.tmp.name) / "blob.bin")
+        offset = 0
+        while offset < len(payload):
+            chunk = payload[offset:offset + 4096]
+            out = self.agent.execute({
+                "tool": "write_binary_chunk", "arguments": {
+                    "path": path, "offset": offset,
+                    "data_base64": base64.b64encode(chunk).decode(),
+                    "sha256": hashlib.sha256(chunk).hexdigest(),
+                    "truncate": offset == 0}})
+            self.assertTrue(out["ok"], out)
+            self.assertEqual(out["result"]["bytes_written"], len(chunk))
+            offset = out["result"]["next_offset"]
+        self.assertEqual(Path(path).read_bytes(), payload)
+        got, offset = b"", 0
+        while True:
+            out = self.agent.execute({
+                "tool": "read_binary_chunk", "arguments": {
+                    "path": path, "offset": offset, "limit": 3000}})
+            self.assertTrue(out["ok"], out)
+            result = out["result"]
+            data = base64.b64decode(result["data_base64"])
+            self.assertEqual(hashlib.sha256(data).hexdigest(),
+                             result["sha256"])
+            self.assertEqual(result["size"], len(payload))
+            got += data
+            offset = result["next_offset"]
+            if result["eof"]:
+                break
+        self.assertEqual(got, payload)
+        # Limit above the cap is clamped to one 1 MiB chunk.
+        out = self.agent.execute({"tool": "read_binary_chunk",
+                                  "arguments": {"path": path,
+                                                "limit": 10 ** 9}})
+        self.assertLessEqual(out["result"]["bytes"],
+                             self.agent.MAX_BINARY_CHUNK)
+
+    def test_write_binary_chunk_sha_mismatch_writes_nothing(self):
+        import base64
+        path = Path(self.tmp.name) / "blob.bin"
+        out = self.agent.execute({"tool": "write_binary_chunk",
+                                  "arguments": {
+                                      "path": str(path),
+                                      "data_base64": base64.b64encode(
+                                          b"data").decode(),
+                                      "sha256": "0" * 64}})
+        self.assertFalse(out["ok"])
+        self.assertIn("sha256 mismatch", out["error"])
+        self.assertFalse(path.exists())
+
+    def test_binary_chunks_refuse_sensitive_paths(self):
+        import base64
+        base = Path(self.tmp.name)
+        (base / ".env").write_text("SECRET=1\n")
+        key_dir = base / "state/ordax/mcp"
+        key_dir.mkdir(parents=True)
+        (key_dir / "key").write_text("k" * 40)
+        link = base / "innocent.bin"
+        link.symlink_to(key_dir / "key")
+        encoded = base64.b64encode(b"x").decode()
+        for target in (str(base / ".env"), str(key_dir / "key"),
+                       str(link), str(base / ".ssh/known_hosts"),
+                       str(base / "id_rsa"), str(base / "cert.pem")):
+            for tool, args in (
+                    ("read_binary_chunk", {"path": target}),
+                    ("write_binary_chunk",
+                     {"path": target, "data_base64": encoded})):
+                out = self.agent.execute({"tool": tool, "arguments": args})
+                self.assertFalse(out["ok"], (tool, target, out))
+                self.assertIn("sensitive", out["error"])
+        self.assertEqual((base / ".env").read_text(), "SECRET=1\n")
+
+    def test_binary_chunk_validation(self):
+        import base64
+        path = str(Path(self.tmp.name) / "blob.bin")
+        big = base64.b64encode(
+            b"x" * (self.agent.MAX_BINARY_CHUNK + 1)).decode()
+        for tool, args, needle in (
+                ("write_binary_chunk",
+                 {"path": path, "data_base64": "!!!not-base64!!!"},
+                 "base64"),
+                ("write_binary_chunk",
+                 {"path": path, "data_base64": big}, "too large"),
+                ("write_binary_chunk",
+                 {"path": path, "data_base64": "eA==", "offset": -1},
+                 "offset"),
+                ("read_binary_chunk",
+                 {"path": path, "offset": -1}, "offset")):
+            out = self.agent.execute({"tool": tool, "arguments": args})
+            self.assertFalse(out["ok"], out)
+            self.assertIn(needle, out["error"])
 
     def _lan_post(self, port, rpc, key=None):
         headers = {"Content-Type": "application/json"}

@@ -76,6 +76,8 @@ def _broker_script(root, body, **variables):
         "SCAN_RAW": root / "network-scan.raw",
         "SAVED_SSID_LINE": root / "network-saved-ssid",
         "LINK_STATE": root / "network-link-state",
+        "LINK_STATE_SUMMARY": root / "link-state-summary",
+        "LAST_LINK_SUMMARY": "",
         "CANDIDATE": root / "wpa.conf.candidate",
         "DHCP_PID_DIR": root,
         "DHCP_SCRIPT": root / "udhcpc.script",
@@ -567,6 +569,10 @@ class NativeNetworkManagementTests(unittest.TestCase):
             self.assertIn("wlan1", result.stdout.splitlines()[0])
             self.assertIn("radio-blocked", result.stdout)
             self.assertIn("rfkill=blocked", result.stdout)
+            summary = (root / "link-state-summary").read_text()
+            self.assertIn("schema=ordax.link-state-summary/1", summary)
+            self.assertIn("state=disconnected", summary)
+            self.assertIn("rfkill=blocked", summary)
             calls = log.read_text(encoding="utf-8")
             self.assertIn("iw reg set BR", calls)
             self.assertIn("rfkill unblock wifi", calls)
@@ -730,6 +736,11 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn('trap \'stop_clock_supervisor\' HUP INT TERM', section)
         self.assertIn('kill -TERM "$ntp_pid"', section)
         self.assertIn('supervise_time_sync_agent &', surface)
+        for token in ("waiting-network", "stepped", "step-failed",
+                      "daemon-exited"):
+            self.assertIn(f"write_time_sync_summary {token}", section)
+        self.assertIn("time-sync-summary", surface)
+        self.assertIn("schema=ordax.time-sync-summary/1", surface)
         self.assertEqual(surface.count("start_time_sync_agent() {"), 1)
 
     def test_broker_is_shell_valid_private_and_has_no_secret_logging(self):

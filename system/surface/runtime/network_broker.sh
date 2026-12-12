@@ -17,6 +17,11 @@ SAVED_SSID_LINE=$SESSION_DIR/network-saved-ssid
 # never an SSID, PSK or raw WPA log. The host snapshot reads this file
 # lock-free so auth failure is visible in the UI with an action.
 LINK_STATE=$SESSION_DIR/network-link-state
+# Persistent, secret-free copy of the same bounded tokens for post-boot
+# evidence (QEMU proof reads it from the guest disk; /run tmpfs is gone
+# by then). Written only when the tokens change, never per poll.
+LINK_STATE_SUMMARY=${ORDAX_LINK_STATE_SUMMARY:-$STATE_DIR/link-state-summary}
+LAST_LINK_SUMMARY=""
 WPA_CONF=$STATE_DIR/wpa.conf
 # The boot/Wizard network owner retains the only WPA control socket and PID.
 # The Surface broker consumes that owner; it never starts a second namespace.
@@ -122,6 +127,32 @@ write_link_state() {
     bounded 3 mv -f "$_state_tmp" "$LINK_STATE" >/dev/null 2>&1 || {
         bounded 3 rm -f "$_state_tmp" >/dev/null 2>&1 || true
     }
+    # Persistent evidence summary: same bounded tokens plus schema,
+    # deduped in memory so steady state costs no flash writes.
+    if [ -n "${LINK_STATE_SUMMARY:-}" ]; then
+        case "${LINK_RFKILL:-clear}" in
+            blocked) _state_rfkill=blocked ;;
+            *) _state_rfkill=clear ;;
+        esac
+        _summary="state=$_state_token auth_failures=$_state_failures wpa_state=$_state_wpa rfkill=$_state_rfkill"
+        if [ "$_summary" != "${LAST_LINK_SUMMARY:-}" ]; then
+            _summary_tmp=$LINK_STATE_SUMMARY.tmp.$$
+            if {
+                printf 'schema=ordax.link-state-summary/1\n'
+                printf 'state=%s\n' "$_state_token"
+                printf 'auth_failures=%s\n' "$_state_failures"
+                printf 'wpa_state=%s\n' "$_state_wpa"
+                printf 'rfkill=%s\n' "$_state_rfkill"
+            } >"$_summary_tmp" 2>/dev/null; then
+                bounded 3 chmod 600 "$_summary_tmp" >/dev/null 2>&1 || true
+                if bounded 3 mv -f "$_summary_tmp" "$LINK_STATE_SUMMARY" >/dev/null 2>&1; then
+                    LAST_LINK_SUMMARY=$_summary
+                else
+                    bounded 3 rm -f "$_summary_tmp" >/dev/null 2>&1 || true
+                fi
+            fi
+        fi
+    fi
     return 0
 }
 

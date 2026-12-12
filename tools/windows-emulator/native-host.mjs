@@ -193,13 +193,10 @@ export function createEmulatorNativeHost({
       }
       const validated = route[1](JSON.parse(Buffer.concat(chunks).toString("utf8")));
       const state = await change(state => {
-        // Previously completed development receipts without a Terms field
-        // remain readable/idempotent. Every NEW completion must carry the
-        // versioned OS acknowledgement already required by First Run UI.
-        if (route[0] === "firstRun" && !state.firstRun.completed
-            && validated.completed && validated.systemTerms === undefined) {
-          throw new TypeError("New First Run completion requires OS terms acknowledgement");
-        }
+        // OS terms acknowledgement is optional in First Run (owner
+        // no-barriers decision): a new completion may or may not carry
+        // the versioned systemTerms receipt. Monotonicity still holds:
+        // a completed receipt, with or without terms, cannot be replaced.
         if (route[0] === "firstRun" && state.firstRun.completed
             && JSON.stringify(state.firstRun) !== JSON.stringify(validated)) {
           const conflict = new Error("Completed development receipt cannot be replaced");

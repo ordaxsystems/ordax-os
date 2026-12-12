@@ -18,6 +18,7 @@ import hmac
 import json
 import os
 import platform
+import shlex
 import shutil
 import socket
 import struct
@@ -381,6 +382,121 @@ def tool_commit_and_push(args):
             "state/ordax/mcp/github-token, or pull/rebase a "
             "non-fast-forward) and push again.")
     return result
+
+
+# --- host_exec + binary chunks: host rootfs and byte-exact transfer ---
+# The agent runs inside the graphical runtime chroot, where /proc is the
+# host proc. PID 1 is the host init, so /proc/1/root is the host rootfs:
+# busybox chroot there runs the host shell (host binaries, host paths),
+# unlike terminal_exec, which is the runtime chroot shell. The child
+# gets a minimal environment: nothing inherited, so no agent secret can
+# leak into the host shell or its logs. ORDAX_HOST_ROOT overrides the
+# host root for tests only.
+HOST_ROOT = Path(os.environ.get("ORDAX_HOST_ROOT", "/proc/1/root"))
+MAX_BINARY_CHUNK = 1_048_576  # 1 MiB raw per chunk (~1.33 MiB base64)
+_SENSITIVE_DIRS = (".ssh", ".gnupg", ".aws")
+
+
+def tool_host_exec(args):
+    command = str(args.get("command", "")).strip()
+    if not command:
+        raise ValueError("command is required")
+    timeout = min(max(int(args.get("timeout_seconds", 120)), 1), 600)
+    cwd = str(args.get("cwd", "")).strip()
+    if cwd:
+        if not cwd.startswith("/"):
+            raise ValueError("cwd must be an absolute host path")
+        command = f"cd {shlex.quote(cwd)} && {command}"
+    if not HOST_ROOT.is_dir():
+        raise RuntimeError(
+            f"host_exec unavailable: host root {HOST_ROOT} not found "
+            "(agent not running under the host /proc?)")
+    if not os.access(HOST_ROOT / "bin/sh", os.X_OK):
+        raise RuntimeError(
+            f"host_exec unavailable: no executable /bin/sh in host "
+            f"root {HOST_ROOT}")
+    busybox = shutil.which("busybox") or (
+        "/bin/busybox" if os.access("/bin/busybox", os.X_OK) else None)
+    if not busybox:
+        raise RuntimeError(
+            "host_exec unavailable: busybox not installed in the "
+            "graphical runtime (checked PATH and /bin/busybox)")
+    env = {"PATH": "/bin:/usr/bin:/sbin:/usr/sbin", "HOME": "/root",
+           "TERM": "dumb"}
+    result = _run([busybox, "chroot", str(HOST_ROOT),
+                   "/bin/sh", "-c", command], timeout=timeout, env=env)
+    result["host_root"] = str(HOST_ROOT)
+    return result
+
+
+def _refuse_sensitive(path):
+    """Refuse secret-bearing paths for binary transfer, symlink-safe.
+
+    Same rules as commit_and_push (_is_sensitive_path) plus credential
+    directories and the provisioned key/token files by exact location.
+    Checked on the path as given and resolved, so a symlink to a secret
+    is refused too. The error names the path only, never file content.
+    """
+    for candidate in (Path(path), Path(path).resolve()):
+        parts = [p.lower() for p in candidate.parts]
+        if _is_sensitive_path(str(candidate)) or \
+                any(part in _SENSITIVE_DIRS for part in parts) or \
+                candidate in (KEY_FILE, MCP_DIR / "github-token"):
+            raise ValueError(f"refusing sensitive path: {path}")
+
+
+def tool_read_binary_chunk(args):
+    path = Path(str(args["path"]))
+    _refuse_sensitive(path)
+    offset = int(args.get("offset", 0))
+    if offset < 0:
+        raise ValueError("offset must be >= 0")
+    limit = int(args.get("limit", MAX_BINARY_CHUNK))
+    limit = MAX_BINARY_CHUNK if limit <= 0 else min(limit, MAX_BINARY_CHUNK)
+    size = path.stat().st_size
+    with path.open("rb") as fh:
+        fh.seek(offset)
+        data = fh.read(limit)
+    return {"path": str(path), "offset": offset,
+            "next_offset": offset + len(data), "size": size,
+            "eof": offset + len(data) >= size, "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "data_base64": base64.b64encode(data).decode()}
+
+
+def tool_write_binary_chunk(args):
+    path = Path(str(args["path"]))
+    _refuse_sensitive(path)
+    offset = int(args.get("offset", 0))
+    if offset < 0:
+        raise ValueError("offset must be >= 0")
+    try:
+        data = base64.b64decode(str(args["data_base64"]), validate=True)
+    except ValueError:
+        raise ValueError("data_base64 is not valid base64") from None
+    if len(data) > MAX_BINARY_CHUNK:
+        raise ValueError(
+            f"chunk too large: {len(data)} bytes "
+            f"(max {MAX_BINARY_CHUNK} per chunk)")
+    digest = hashlib.sha256(data).hexdigest()
+    expected = str(args.get("sha256", "")).strip().lower()
+    if expected and expected != digest:
+        # Nothing written; the error carries hashes only, never data.
+        raise ValueError(
+            f"sha256 mismatch: expected {expected}, chunk is {digest}; "
+            "nothing written")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = "r+b" if path.exists() else "w+b"
+    with path.open(mode) as fh:
+        if args.get("truncate"):
+            fh.truncate(offset)
+        fh.seek(offset)
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+    return {"path": str(path), "offset": offset,
+            "next_offset": offset + len(data), "bytes_written": len(data),
+            "size": path.stat().st_size, "sha256": digest}
 
 
 def _session_env():
@@ -874,6 +990,9 @@ TOOLS = {
     "click": tool_click,
     "key": tool_key,
     "type_text": tool_type_text,
+    "host_exec": tool_host_exec,
+    "read_binary_chunk": tool_read_binary_chunk,
+    "write_binary_chunk": tool_write_binary_chunk,
 }
 
 
@@ -931,6 +1050,21 @@ TOOL_DEFS = [
          {"key": {"type": "string"}}, ["key"]),
         ("type_text", "Type text into the focused Wayland client",
          {"text": {"type": "string"}}, ["text"]),
+        ("host_exec",
+         "Run a shell command on the host rootfs via chroot /proc/1/root",
+         {"command": {"type": "string"},
+          "timeout_seconds": {"type": "number"},
+          "cwd": {"type": "string"}}, ["command"]),
+        ("read_binary_chunk",
+         "Read a binary file chunk as base64 with sha256 (max 1 MiB)",
+         {"path": {"type": "string"}, "offset": {"type": "number"},
+          "limit": {"type": "number"}}, ["path"]),
+        ("write_binary_chunk",
+         "Write a base64 binary chunk at offset, sha256 verified",
+         {"path": {"type": "string"},
+          "data_base64": {"type": "string"},
+          "offset": {"type": "number"}, "sha256": {"type": "string"},
+          "truncate": {"type": "boolean"}}, ["path", "data_base64"]),
     ]
 ]
 

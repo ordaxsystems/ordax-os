@@ -104,6 +104,51 @@ class ProveBootMarkerTests(unittest.TestCase):
         self.assertEqual(markers["clock_ntp_step"]["code"],
                          "ntp-step-failed-retrying")
 
+    def test_link_and_time_sync_summaries_classify(self):
+        evidence = {
+            "link_state_summary": (
+                "schema=ordax.link-state-summary/1\n"
+                "state=no-wifi-interface\nauth_failures=0\n"
+                "wpa_state=\nrfkill=clear\n"),
+            "time_sync_summary": (
+                "schema=ordax.time-sync-summary/1\n"
+                "state=waiting-network\n"),
+        }
+        markers = prove_boot.evaluate_markers(BOOT_LOG, SHA, evidence)
+        # Broker published state under -net none: pass for responding,
+        # with the offline token named, never a connectivity claim.
+        self.assertEqual(markers["network_broker_responds"],
+                         {"status": "pass",
+                          "code": "broker-link-state-no-wifi-interface",
+                          "required": False})
+        self.assertEqual(markers["clock_ntp_step"],
+                         {"status": "classified",
+                          "code": "ntp-waiting-network",
+                          "required": False})
+        evidence["time_sync_summary"] = (
+            "schema=ordax.time-sync-summary/1\nstate=stepped\n")
+        markers = prove_boot.evaluate_markers(BOOT_LOG, SHA, evidence)
+        self.assertEqual(markers["clock_ntp_step"]["status"], "pass")
+        self.assertEqual(
+            prove_boot.GUEST_EVIDENCE_FILES["link_state_summary"],
+            "/state/network/link-state-summary")
+        self.assertEqual(
+            prove_boot.GUEST_EVIDENCE_FILES["time_sync_summary"],
+            "/state/ordax/native-state/time-sync-summary")
+
+    def test_untrusted_summary_tokens_collapse_to_invalid(self):
+        evidence = {
+            "link_state_summary":
+                "schema=ordax.link-state-summary/1\nstate=../../etc/passwd\n",
+            "time_sync_summary": "schema=other/9\nstate=stepped\n",
+        }
+        markers = prove_boot.evaluate_markers(BOOT_LOG, SHA, evidence)
+        self.assertEqual(markers["network_broker_responds"]["code"],
+                         "broker-link-state-summary-invalid")
+        self.assertEqual(markers["clock_ntp_step"]["code"],
+                         "time-sync-summary-invalid")
+        self.assertNotIn("passwd", str(markers))
+
     def test_mcp_key_absent_is_classified_not_pass(self):
         evidence = {"mcp_launcher_log":
                     "ordax-surface: stick MCP key absent; agent stays off\n"}
@@ -122,9 +167,18 @@ class ProveBootMarkerTests(unittest.TestCase):
             subprocess.run(["mkfs.ext4", "-q", "-F", str(partition)], check=True)
             log_file = work / "launcher.log"
             log_file.write_text("ordax-surface: stick MCP agent is running\n")
+            link_file = work / "link-state-summary"
+            link_file.write_text(
+                "schema=ordax.link-state-summary/1\nstate=disconnected\n")
+            sync_file = work / "time-sync-summary"
+            sync_file.write_text(
+                "schema=ordax.time-sync-summary/1\nstate=waiting-network\n")
             for command in (
                 "mkdir /state", "mkdir /state/ordax", "mkdir /state/ordax/mcp",
+                "mkdir /state/network", "mkdir /state/ordax/native-state",
                 f"write {log_file} /state/ordax/mcp/launcher.log",
+                f"write {link_file} /state/network/link-state-summary",
+                f"write {sync_file} /state/ordax/native-state/time-sync-summary",
             ):
                 subprocess.run(["debugfs", "-w", "-R", command, str(partition)],
                                check=True, capture_output=True)
@@ -138,6 +192,10 @@ class ProveBootMarkerTests(unittest.TestCase):
             evidence = prove_boot.inspect_guest_evidence(disk, work, offset)
             self.assertIn("stick MCP agent is running",
                           evidence["mcp_launcher_log"])
+            self.assertIn("state=disconnected",
+                          evidence["link_state_summary"])
+            self.assertIn("state=waiting-network",
+                          evidence["time_sync_summary"])
             self.assertIsNone(evidence["remote_check_receipt"])
             self.assertFalse(evidence["saved_wifi_config_present"])
             # Evidence map never carries secret-bearing paths.

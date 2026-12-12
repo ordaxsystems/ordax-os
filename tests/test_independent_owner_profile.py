@@ -64,6 +64,7 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
             "BR2_PACKAGE_WPA_SUPPLICANT=y",
             "BR2_PACKAGE_WPA_SUPPLICANT_PASSPHRASE=y",
             "BR2_PACKAGE_WPA_SUPPLICANT_CLI=y",
+            "BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y",
         }
         self.assertTrue(required_wifi.issubset(wifi_lines))
         firmware = wifi_lines - required_wifi

@@ -7,6 +7,7 @@ export const LOCAL_SESSION_SOURCE_MESSAGES = Object.freeze({
   "localSession.lock.message.minLength": "Digite pelo menos 6 caracteres.",
   "localSession.lock.message.rateLimited": "Muitas tentativas. Aguarde alguns segundos e tente novamente.",
   "localSession.lock.message.incorrect": "PIN ou senha local incorreto.",
+  "localSession.lock.recoveryHint": "Esqueceu o PIN? Digite aqui o código de recuperação do dono (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx, derivado da chave semeada) ou peça ao agente MCP para reiniciar a Surface (restart_surface).",
 });
 
 export const LOCAL_SESSION_ENGLISH_MESSAGES = Object.freeze({
@@ -18,4 +19,5 @@ export const LOCAL_SESSION_ENGLISH_MESSAGES = Object.freeze({
   "localSession.lock.message.minLength": "Enter at least 6 characters.",
   "localSession.lock.message.rateLimited": "Too many attempts. Wait a few seconds and try again.",
   "localSession.lock.message.incorrect": "Incorrect local PIN or password.",
+  "localSession.lock.recoveryHint": "Forgot your PIN? Enter the owner's recovery code here (xxxx-xxxx-xxxx-xxxx-xxxx-xxxx, derived from the seeded key) or ask the MCP agent to restart Surface (restart_surface).",
 });

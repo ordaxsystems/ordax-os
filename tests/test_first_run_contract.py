@@ -72,8 +72,15 @@ class FirstRunContractTests(unittest.TestCase):
         self.assertTrue(contract["account"]["optional"])
         self.assertTrue(contract["account"]["local_only_always_available"])
         self.assertFalse(contract["account"]["cloud_sync_required_for_mvp"])
-        self.assertTrue(contract["system_terms"]["required_in_current_first_run_ui"])
-        self.assertTrue(contract["system_terms"]["required_for_local_only_and_identity_modes"])
+        # Terms and PIN are optional (no-barriers): completion must not
+        # be blocked by either, in any account mode or on Windows.
+        self.assertTrue(contract["system_terms"]["optional"])
+        self.assertFalse(contract["system_terms"]["required_in_current_first_run_ui"])
+        self.assertFalse(contract["system_terms"]["required_for_local_only_and_identity_modes"])
+        self.assertTrue(contract["system_terms"]["completion_without_acknowledgement_allowed"])
+        self.assertFalse(contract["system_terms"]["windows_new_completion_without_acknowledgement_denied"])
+        self.assertTrue(contract["security"]["pin_optional"])
+        self.assertTrue(contract["security"]["completion_without_pin_allowed"])
         self.assertEqual(contract["system_terms"]["document_status"], "draft")
         self.assertTrue(contract["system_terms"]["draft_acknowledgement_is_not_account_legal_receipt"])
         self.assertTrue(contract["mvp"]["runs_from_usb"])

@@ -345,7 +345,7 @@ jobs:
           for attempt in 1 2 3; do
             if sudo apt-get update && sudo apt-get install -y --no-install-recommends \
               gcc-13 make bc perl bison flex openssl libssl-dev libelf-dev \
-              dwarves kmod xz-utils pkg-config binutils bzip2 \
+              dwarves kmod xz-utils pkg-config binutils bzip2 ccache \
               e2fsprogs util-linux erofs-utils gawk cpio unzip rsync \
               file wget curl patch gettext musl-tools; then break; fi
             [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
@@ -379,6 +379,21 @@ jobs:
           path: out/kernel
           key: ordax-portable-component-v1-${{ runner.os }}-${{ runner.arch }}-kernel-${{ steps.component-fingerprints.outputs.kernel }}
 
+      # Seed = verified downloads + ccache outside the deleted work tree.
+      # build.py discards anything its manifest digest cannot vouch for,
+      # so a prefix restore is safe; the per-run key lets each run save
+      # its warmed ccache instead of colliding with the restored key.
+      - name: Restore kernel seed cache
+        if: steps.changes.outputs.publish == 'true' && steps.kernel-cache.outputs.cache-hit != 'true'
+        id: kernel-seed-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordax-kernel-seed
+          key: ordax-kernel-seed-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/kernel/source.json', 'bootstrap/kernel/config/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ordax-kernel-seed-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/kernel/source.json', 'bootstrap/kernel/config/**') }}-
+            ordax-kernel-seed-v1-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Build kernel candidate on verified cache miss
         if: steps.changes.outputs.publish == 'true' && steps.kernel-cache.outputs.cache-hit != 'true'
         env:
@@ -386,7 +401,14 @@ jobs:
         run: |
           set -euo pipefail
           python bootstrap/kernel/build.py check
-          python bootstrap/kernel/build.py build --jobs 4
+          python bootstrap/kernel/build.py build --jobs 4 --seed-dir "$RUNNER_TEMP/ordax-kernel-seed"
+
+      - name: Save kernel seed cache
+        if: always() && steps.changes.outputs.publish == 'true' && steps.kernel-cache.outputs.cache-hit != 'true' && steps.kernel-seed-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ordax-kernel-seed
+          key: ordax-kernel-seed-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bootstrap/kernel/source.json', 'bootstrap/kernel/config/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Verify kernel component and exact integration binding
         if: steps.changes.outputs.publish == 'true'

@@ -202,12 +202,12 @@ function remoteCheckReasonOf(snapshot) {
 // the chosen artifact differs from the request. The host snapshot does not
 // expose it yet; read defensively so the page lights up the moment the host
 // publishes baseResolution/devBaseResolution, and stays silent until then.
-const BASE_RESOLUTION_REASON_TEXT_PT_BR = Object.freeze({
-  "exact-commit-published": "Base exata do commit pedido publicada.",
-  "exact-commit-cached": "Base exata do commit pedido já estava no aparelho.",
-  "exact-unpublished-compatible-ancestor": "O commit pedido ainda não tem Base publicada; usando a Base compatível mais recente anterior a ele.",
-  "exact-unpublished-newer-published": "O commit pedido ainda não tem Base publicada; usando a Base publicada mais nova que já contém a mudança.",
-  "exact-unpublished-latest-published": "O commit pedido ainda não tem Base publicada; usando a Base publicada mais recente conhecida.",
+const BASE_RESOLUTION_REASON_MESSAGE_IDS = Object.freeze({
+  "exact-commit-published": "system.updates.baseResolution.reason.exactCommitPublished",
+  "exact-commit-cached": "system.updates.baseResolution.reason.exactCommitCached",
+  "exact-unpublished-compatible-ancestor": "system.updates.baseResolution.reason.compatibleAncestor",
+  "exact-unpublished-newer-published": "system.updates.baseResolution.reason.newerPublished",
+  "exact-unpublished-latest-published": "system.updates.baseResolution.reason.latestPublished",
 });
 
 function baseResolutionOf(snapshot) {
@@ -225,34 +225,28 @@ function baseResolutionOf(snapshot) {
   return { requested, chosen, relation, reason, ageSeconds: age, waiting: raw.waiting === true || chosen === null };
 }
 
-function formatBaseResolutionAge(ageSeconds, locale) {
+function formatBaseResolutionAge(ageSeconds, t) {
   if (ageSeconds === null) return null;
-  const pt = String(locale ?? "").toLowerCase().startsWith("pt");
-  if (ageSeconds < 90) return pt ? "há menos de 2 minutos" : "for under 2 minutes";
+  if (ageSeconds < 90) return t("system.updates.baseResolution.age.underTwoMinutes");
   const minutes = Math.round(ageSeconds / 60);
-  if (minutes < 90) return pt ? `há ${minutes} min` : `for ${minutes} min`;
+  if (minutes < 90) return t("system.updates.baseResolution.age.minutes", { minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return pt ? `há ${hours} h` : `for ${hours} h`;
+  if (hours < 48) return t("system.updates.baseResolution.age.hours", { hours });
   const days = Math.round(hours / 24);
-  return pt ? `há ${days} dias` : `for ${days} days`;
+  return t("system.updates.baseResolution.age.days", { days });
 }
 
-function baseResolutionText(resolution, locale) {
+function baseResolutionText(resolution, t) {
   if (!resolution) return null;
-  const pt = String(locale ?? "").toLowerCase().startsWith("pt");
-  const reasonText = pt
-    ? BASE_RESOLUTION_REASON_TEXT_PT_BR[resolution.reason]
-      ?? (resolution.waiting
-        ? "Aguardando uma Base publicada para o commit pedido."
-        : "Base resolvida para o commit pedido.")
-    : (resolution.waiting
-      ? "Waiting for a published Base for the requested commit."
-      : "Base resolved for the requested commit.");
-  const ageText = formatBaseResolutionAge(resolution.ageSeconds, locale);
+  const reasonMessageId = BASE_RESOLUTION_REASON_MESSAGE_IDS[resolution.reason]
+    ?? (resolution.waiting
+      ? "system.updates.baseResolution.reason.waiting"
+      : "system.updates.baseResolution.reason.resolved");
+  const ageText = formatBaseResolutionAge(resolution.ageSeconds, t);
   const waitingText = resolution.waiting && ageText
-    ? (pt ? ` Pedido aguardando ${ageText}.` : ` Request waiting ${ageText}.`)
+    ? t("system.updates.baseResolution.waitingAge", { age: ageText })
     : "";
-  return `${reasonText}${waitingText}`;
+  return `${t(reasonMessageId)}${waitingText}`;
 }
 
 function updateDiagnosticText(snapshot, locale, t) {
@@ -1084,12 +1078,9 @@ export function mountSystemOverviewControls(
       }
     }
     const baseResolution = baseResolutionOf(updateSnapshot);
-    const baseResolutionLabel = baseResolutionText(baseResolution, locale);
+    const baseResolutionLabel = baseResolutionText(baseResolution, t);
     if (baseResolutionLabel) {
-      addFact(
-        String(locale ?? "").toLowerCase().startsWith("pt") ? "Base do sistema" : "System Base",
-        baseResolutionLabel,
-      );
+      addFact(t("system.updates.fact.baseResolution"), baseResolutionLabel);
       if (baseResolution.chosen && baseResolution.chosen !== updateSnapshot.baseUpdateSha) {
         addFact(t("system.updates.fact.baseCandidate"), shortSha(baseResolution.chosen));
       }

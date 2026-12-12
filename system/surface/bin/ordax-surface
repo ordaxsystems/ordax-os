@@ -39,6 +39,9 @@ RUNTIME_PROOF_CONTEXT=$SESSION_DIR/runtime-proof-context
 HTTP_LOG=$SESSION_DIR/http.log
 HOST_LOG=$SESSION_DIR/host.log
 TIME_SYNC_LOG=$SESSION_DIR/time-sync.log
+# Persistent bounded evidence for post-boot/QEMU proof; the tmpfs log
+# above is gone by the time the guest disk is inspected.
+TIME_SYNC_SUMMARY=${ORDAX_TIME_SYNC_SUMMARY:-$PERSISTENT_NATIVE_STATE/time-sync-summary}
 NETWORK_LOG=$SESSION_DIR/network-broker.log
 NETWORK_CONTROL=$SESSION_DIR/network-control
 NETWORK_REQUEST=$SESSION_DIR/network-request
@@ -1165,6 +1168,29 @@ start_network_broker() {
     return 1
 }
 
+write_time_sync_summary() {
+    # $1 bounded state token; deduped, atomic, fail-soft evidence.
+    case "${1:-}" in
+        waiting-network|stepped|step-failed|daemon-exited) ;;
+        *) return 0 ;;
+    esac
+    [ "$1" != "${LAST_TIME_SYNC_SUMMARY:-}" ] || return 0
+    [ -n "${TIME_SYNC_SUMMARY:-}" ] || return 0
+    summary_tmp=$TIME_SYNC_SUMMARY.tmp.$$
+    if {
+        printf 'schema=ordax.time-sync-summary/1\n'
+        printf 'state=%s\n' "$1"
+    } >"$summary_tmp" 2>/dev/null; then
+        /bin/busybox chmod 600 "$summary_tmp" >/dev/null 2>&1 || true
+        if /bin/busybox mv -f "$summary_tmp" "$TIME_SYNC_SUMMARY" >/dev/null 2>&1; then
+            LAST_TIME_SYNC_SUMMARY=$1
+            return 0
+        fi
+    fi
+    /bin/busybox rm -f "$summary_tmp" >/dev/null 2>&1 || true
+    return 0
+}
+
 supervise_time_sync_agent() (
     # The clock must recover AFTER network readiness. Launching ntpd once
     # before a saved Wi-Fi connection exists could leave the 2015 RTC intact
@@ -1182,6 +1208,7 @@ supervise_time_sync_agent() (
     while :; do
         if ! /sbin/ip -4 -o addr show scope global 2>/dev/null |
             /bin/busybox grep -q ' inet '; then
+            write_time_sync_summary waiting-network
             /bin/busybox sleep 5
             continue
         fi
@@ -1194,8 +1221,10 @@ supervise_time_sync_agent() (
             -p pool.ntp.org \
             >>"$TIME_SYNC_LOG" 2>&1; then
             echo "ordax-surface: clock stepped to network time" >>"$TIME_SYNC_LOG"
+            write_time_sync_summary stepped
         else
             echo "ordax-surface: clock step failed; retrying after network recovery" >>"$TIME_SYNC_LOG"
+            write_time_sync_summary step-failed
             /bin/busybox sleep 15
             continue
         fi
@@ -1208,6 +1237,7 @@ supervise_time_sync_agent() (
         wait "$ntp_pid" >/dev/null 2>&1 || true
         ntp_pid=""
         echo "ordax-surface: clock synchronization exited; retrying after network recovery" >>"$TIME_SYNC_LOG"
+        write_time_sync_summary daemon-exited
         /bin/busybox sleep 15
     done
 )

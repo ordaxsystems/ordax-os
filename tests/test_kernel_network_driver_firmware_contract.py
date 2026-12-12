@@ -54,9 +54,12 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
             "BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_7010=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_9271=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT76X2E=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7921=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7922=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_RTL_81XX=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_RTL_87XX=y",
             "BR2_PACKAGE_LINUX_FIRMWARE_RTL_88XX=y",
+            "BR2_PACKAGE_LINUX_FIRMWARE_RTL_RTW88=y",
         }
         selections = {
             line.strip()
@@ -67,6 +70,15 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
         }
         self.assertEqual(selections, proven)
         self.assertIn("deliberately not guessed", FIRMWARE)
+
+    def test_wpa3_and_mt7610_decision(self):
+        # WPA3/SAE is an explicit selection, not a wpa_supplicant default.
+        self.assertIn("BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y\n", FIRMWARE)
+        # MT7610: no proven Buildroot option, so no guessed selection; the
+        # decision and its fail-soft consequence stay documented in place.
+        self.assertIn("MT7610 decision", FIRMWARE)
+        self.assertNotIn("BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7610", FIRMWARE)
+        self.assertNotIn("BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT76X0", FIRMWARE)
 
 
 if __name__ == "__main__":

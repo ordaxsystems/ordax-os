@@ -228,14 +228,47 @@ probe_git_remote() {
         ls-remote --heads "$PROBE_REPO_URL" refs/heads/main >/dev/null 2>&1
 }
 
+clock_epoch() {
+    /bin/busybox date +%s 2>/dev/null || printf '0'
+}
+
 sync_clock() {
     # One bounded NTP transaction owns all peers. Clock recovery is useful for
     # HTTPS, but it may never turn an otherwise usable boot into a long stall.
-    if /bin/busybox timeout -k 1 "$CLOCK_SYNC_TIMEOUT" \
+    # Sanity gate: the stepped clock must land in 2024-2035, and a clock
+    # that was already plausible may not jump more than 366 days (a dead
+    # RTC in 2015 may still step straight to today). An absurd step is
+    # rejected and the previous epoch restored, never kept.
+    clock_before=$(clock_epoch)
+    case "$clock_before" in ''|*[!0-9]*) clock_before=0 ;; esac
+    clock_rc=0
+    /bin/busybox timeout -k 1 "$CLOCK_SYNC_TIMEOUT" \
         /bin/busybox ntpd -q -n \
         -p time.cloudflare.com \
         -p time.google.com \
-        -p pool.ntp.org >/dev/null 2>&1; then
+        -p pool.ntp.org >/dev/null 2>&1 || clock_rc=$?
+    clock_after=$(clock_epoch)
+    case "$clock_after" in ''|*[!0-9]*) clock_after=0 ;; esac
+    clock_absurd=0
+    if [ "$clock_after" -lt 1704067200 ] || [ "$clock_after" -ge 2082758400 ]; then
+        # Outside 2024-01-01..2035-12-31: only absurd if NTP moved it
+        # there or claimed success; an untouched dead RTC is just unsynced.
+        if [ "$clock_rc" -eq 0 ] || [ "$clock_after" != "$clock_before" ]; then
+            clock_absurd=1
+        fi
+    elif [ "$clock_before" -ge 1704067200 ] && [ "$clock_before" -lt 2082758400 ]; then
+        clock_jump=$((clock_after - clock_before))
+        [ "$clock_jump" -ge 0 ] || clock_jump=$((-clock_jump))
+        [ "$clock_jump" -le 31622400 ] || clock_absurd=1
+    fi
+    if [ "$clock_absurd" -eq 1 ]; then
+        if [ "$clock_before" -gt 0 ]; then
+            /bin/busybox date -s "@$clock_before" >/dev/null 2>&1 || true
+        fi
+        echo "ordax-network: rejected-absurd-step before=$clock_before after=$clock_after; relogio anterior restaurado" >&2
+        return 1
+    fi
+    if [ "$clock_rc" -eq 0 ]; then
         echo "ordax-network: relogio sincronizado"
         return 0
     fi

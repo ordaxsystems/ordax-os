@@ -1,5 +1,6 @@
 import { captureSectionNavigationScroll, restoreSectionNavigationScroll, restoreSectionFocusFallback } from "./section-navigation.mjs";
 import { markSurfaceFeedback } from "./surface-feedback.mjs";
+import { withIdentityActionTimeout } from "./identity-action-timeout.mjs";
 import { assertAppActivationPort } from "../../contracts/app-activation.mjs";
 import { deriveAuthorizedSpaces } from "../../services/spaces/authorized-view.mjs";
 import { readRememberedLoginEmail } from "../../services/account/remembered-login-email.mjs";
@@ -1517,24 +1518,25 @@ export function mountAccountOverviewControls(
       let credentialResult = null;
       if (credentialInput) {
         credentialResult = action === "sign-in"
-          ? await credentialsPort.signIn(credentialInput)
-          : await credentialsPort.register(credentialInput);
+          ? await withIdentityActionTimeout(credentialsPort.signIn(credentialInput))
+          : await withIdentityActionTimeout(credentialsPort.register(credentialInput));
         // The adapter can complete after the user has changed or revoked the
         // session. Do not refresh the new account for the old operation.
         if (destroyed || ordinal !== actionOrdinal) return;
         if (typeof sessionPort.refresh === "function") {
-          await sessionPort.refresh();
+          await withIdentityActionTimeout(sessionPort.refresh());
         }
         if (credentialResult?.confirmationRequired) {
           actionMessage = t("account.credentials.confirmationRequired");
         }
       } else {
-        await actionsPort.execute(action);
+        await withIdentityActionTimeout(actionsPort.execute(action));
       }
       if (destroyed || ordinal !== actionOrdinal) return;
-    } catch {
+    } catch (error) {
       if (destroyed || ordinal !== actionOrdinal) return;
-      actionMessage = t("account.action.failed");
+      actionMessage = t(error?.code === "identity-action-timeout"
+        ? "account.action.timeout" : "account.action.failed");
     } finally {
       if (!destroyed && ordinal === actionOrdinal) {
         pendingAction = null;

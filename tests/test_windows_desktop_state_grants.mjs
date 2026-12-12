@@ -109,9 +109,11 @@ test("Windows Desktop first-run and preferences require Electron-only state gran
   }finally{if(h)await h.close();await rm(dir,{recursive:true,force:true});}
 });
 
-test("new Windows First Run completion requires explicit OS acknowledgement while retaining legacy receipts",async()=>{
+test("new Windows First Run completion accepts optional OS acknowledgement while retaining legacy receipts",async()=>{
   const contract=JSON.parse(await readFile(new URL("../docs/contracts/first-run.json",import.meta.url),"utf8"));
-  assert.equal(contract.system_terms.windows_new_completion_without_acknowledgement_denied,true);
+  assert.equal(contract.system_terms.optional,true);
+  assert.equal(contract.system_terms.windows_new_completion_without_acknowledgement_denied,false);
+  assert.equal(contract.security.pin_optional,true);
   const dir=await mkdtemp(join(tmpdir(),"ordax-native-state-terms-"));
   let h;
   try{
@@ -123,20 +125,17 @@ test("new Windows First Run completion requires explicit OS acknowledgement whil
     });
     const initial=await (await h.trusted(route)).json();
     const noTerms={...initial,completed:true,accountMode:"local-only"};
-    assert.equal((await post(noTerms)).status,400,
-      "the authorized Desktop host cannot mint a completed receipt without OS acknowledgement");
-    assert.deepEqual(await (await h.trusted(route)).json(),initial,
-      "invalid completion must leave the on-disk onboarding state unchanged");
-    const accepted={...noTerms,systemTerms:createSystemTermsAcceptance(true)};
-    assert.equal((await post(accepted)).status,200);
-    assert.equal((await post(accepted)).status,200,
+    assert.equal((await post(noTerms)).status,200,
+      "terms acknowledgement is optional: completion without it is accepted");
+    assert.equal((await post(noTerms)).status,200,
       "identical current completed receipt must remain idempotent");
-    assert.deepEqual(await (await h.trusted(route)).json(),accepted);
-    assert.equal((await post(noTerms)).status,409,
-      "a completed acknowledgement cannot be removed by a later write");
+    assert.deepEqual(await (await h.trusted(route)).json(),noTerms);
+    const accepted={...noTerms,systemTerms:createSystemTermsAcceptance(true)};
+    assert.equal((await post(accepted)).status,409,
+      "a completed receipt cannot be replaced by a later write, terms or not");
     await h.close();h=null;
 
-    // Existing development receipts predating the acknowledgement remain
+    // Existing development receipts without the acknowledgement remain
     // valid without inventing or backfilling a legal decision for the user.
     const legacyDir=await mkdtemp(join(tmpdir(),"ordax-native-state-legacy-terms-"));
     let oldHost;

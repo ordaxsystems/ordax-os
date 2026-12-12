@@ -48,7 +48,20 @@ GUEST_EVIDENCE_FILES = {
     "remote_check_receipt": "/state/ordax/native-state/remote-check-last.tsv",
     "supervisor_boot_witness": "/state/ordax/native-state/supervisor-boot-witness.json",
     "boot_metrics": "/state/ordax/boot-last.tsv",
+    # Bounded secret-free summaries the guest persists on state (the
+    # live link-state/time-sync log live on tmpfs and die with QEMU).
+    "link_state_summary": "/state/network/link-state-summary",
+    "time_sync_summary": "/state/ordax/native-state/time-sync-summary",
 }
+
+LINK_STATE_TOKENS = frozenset({
+    "connected", "connecting", "authentication-failed",
+    "handshake-timeout", "dhcp-failed", "ssid-mismatch",
+    "disconnected", "paused", "no-wifi-interface",
+})
+TIME_SYNC_TOKENS = frozenset({
+    "waiting-network", "stepped", "step-failed", "daemon-exited",
+})
 GUEST_EVIDENCE_STAT_ONLY = {
     "saved_wifi_config_present": "/state/network/wpa.conf",
 }
@@ -123,6 +136,26 @@ def _witness_stage(witness: str | None) -> str | None:
     return stage if stage in known else None
 
 
+def _summary_state(summary: str | None, schema: str,
+                   tokens: frozenset) -> str | None:
+    """Allowlisted state token from a guest summary, else None.
+
+    Absent summary -> None (caller reports not_observed). A present but
+    malformed/untrusted summary -> "invalid", never echoed verbatim.
+    """
+    if not summary:
+        return None
+    fields = {}
+    for line in summary.splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key in ("schema", "state"):
+            fields[key] = value.strip()
+    if fields.get("schema") != schema:
+        return "invalid"
+    state = fields.get("state")
+    return state if state in tokens else "invalid"
+
+
 def evaluate_markers(log: str, source_commit: str,
                      evidence: dict | None = None) -> dict:
     """Structured per-marker result from serial log + guest evidence.
@@ -142,9 +175,9 @@ def evaluate_markers(log: str, source_commit: str,
     surface_started = "iniciando a Surface local" in log
     # Network: ordax-network --init-hardware runs before the Surface
     # and its failure is printed on serial; silence + Surface start
-    # means hardware init returned success. The broker itself logs
-    # only to guest tmpfs (/run), so broker response has no channel
-    # this proof can read without real network.
+    # means hardware init returned success. Broker response is read
+    # from the persisted link-state-summary the broker mirrors to
+    # state; without it, there is no channel this proof can read.
     if "Wi-Fi hardware init failed" in log:
         markers["network_hardware_init"] = _marker(
             "classified", "wifi-hardware-init-failed-surface-continues", False)
@@ -154,17 +187,46 @@ def evaluate_markers(log: str, source_commit: str,
     else:
         markers["network_hardware_init"] = _marker(
             "not_observed", "surface-start-not-observed", False)
-    if "network broker" in log.lower() and "respond" in log.lower():
+    link_state = _summary_state(
+        evidence.get("link_state_summary"),
+        "ordax.link-state-summary/1", LINK_STATE_TOKENS)
+    if link_state not in (None, "invalid"):
+        # The broker ran and published its bounded link state; the
+        # token itself (e.g. no-wifi-interface under -net none) is the
+        # honest outcome, not a connectivity claim.
+        markers["network_broker_responds"] = _marker(
+            "pass", f"broker-link-state-{link_state}", False)
+    elif link_state == "invalid":
+        markers["network_broker_responds"] = _marker(
+            "classified", "broker-link-state-summary-invalid", False)
+    elif "network broker" in log.lower() and "respond" in log.lower():
         markers["network_broker_responds"] = _marker(
             "pass", "broker-responded-serial", False)
     else:
         markers["network_broker_responds"] = _marker(
             "not_observed", "broker-evidence-not-persisted", False)
 
-    # Clock: NTP step lines exist in ordax-network/ordax-surface but
-    # go to guest tmpfs logs, not serial. Parse them if they ever
-    # reach serial; otherwise name the missing channel honestly.
-    if "clock stepped to network time" in log or "relogio sincronizado" in log:
+    # Clock: the time-sync agent persists time-sync-summary on state;
+    # serial NTP lines are the fallback, and with neither the missing
+    # channel is named honestly instead of faking a pass.
+    time_sync = _summary_state(
+        evidence.get("time_sync_summary"),
+        "ordax.time-sync-summary/1", TIME_SYNC_TOKENS)
+    if time_sync == "stepped":
+        markers["clock_ntp_step"] = _marker("pass", "ntp-stepped", False)
+    elif time_sync == "step-failed":
+        markers["clock_ntp_step"] = _marker(
+            "classified", "ntp-step-failed-retrying", False)
+    elif time_sync == "daemon-exited":
+        markers["clock_ntp_step"] = _marker(
+            "classified", "ntp-daemon-exited-retrying", False)
+    elif time_sync == "waiting-network":
+        markers["clock_ntp_step"] = _marker(
+            "classified", "ntp-waiting-network", False)
+    elif time_sync == "invalid":
+        markers["clock_ntp_step"] = _marker(
+            "classified", "time-sync-summary-invalid", False)
+    elif "clock stepped to network time" in log or "relogio sincronizado" in log:
         markers["clock_ntp_step"] = _marker("pass", "ntp-stepped", False)
     elif "clock step failed" in log:
         markers["clock_ntp_step"] = _marker(

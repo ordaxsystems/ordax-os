@@ -126,13 +126,10 @@ export function mountLocalSessionLock(
     const recovery = documentObject.createElement("p");
     recovery.className = "ordax-local-session-lock-recovery";
     recovery.dataset.localSessionRecoveryHint = "";
-    // Owner-device hint (pt-BR) until an i18n key exists for it: the same
-    // field accepts the recovery code derived from the owner's seeded key,
-    // and the MCP agent can restart the Surface without the keyboard.
-    recovery.textContent =
-      "Esqueceu o PIN? Digite aqui o código de recuperação do dono "
-      + "(xxxx-xxxx-xxxx-xxxx-xxxx-xxxx, derivado da chave semeada) "
-      + "ou peça ao agente MCP para reiniciar a Surface (restart_surface).";
+    // Owner-device hint: the same field accepts the recovery code derived
+    // from the owner's seeded key, and the MCP agent can restart the
+    // Surface without the keyboard.
+    recovery.textContent = t("localSession.lock.recoveryHint");
     card.append(brand, title, copy, form, status, recovery);
     overlay.append(card);
 

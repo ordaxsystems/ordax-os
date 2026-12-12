@@ -15,16 +15,24 @@ honesto se grim/sessão ausentes), restart_surface (mata a Surface, o
 supervisor relança, verificação de morte/relançamento), update_now
 (escreve `manual-check-request` do supervisor), network_status
 (IP/rota/SSID, sem senha) e logs (update, launcher do MCP, broker de
-rede, host).
+rede, host). São **22 ferramentas** no total, idênticas na ponte e no
+LAN (`tools/list` igual nos dois).
 
 Roda **dentro do chroot do runtime gráfico** (python3 só existe lá; o
 rootfs owner é estático e não tem python), lançado depois dos bind
 mounts: enxerga a partição em `/ordax` (state em `/ordax/state/ordax`,
 checkout em `/ordax/workspace/ordax`), `/proc`, `/sys`, `/dev` e `/run`
-do host. Limitação honesta: `terminal_exec` é o shell do chroot, não do
-host — binários só do rootfs owner (ex.: git) podem não existir lá, e
-`git_status`/`checkout_head` dependem disso; system_info, arquivos da
-partição e processos funcionam.
+do host. `terminal_exec` é o shell desse chroot; para o shell do
+**host**, `host_exec` faz `busybox chroot /proc/1/root /bin/sh -c ...`
+(PID 1 é o init do host, `/proc` é o do host), com ambiente mínimo —
+nada herdado, nenhum segredo vaza para o shell do host. Transferência
+binária byte-exata em chunks: `read_binary_chunk`/`write_binary_chunk`
+(base64, até 1 MiB por chunk, offset/next_offset/eof, sha256 do chunk;
+na escrita o sha256 esperado é verificado antes de gravar e
+`truncate` reinicia o arquivo no offset). Caminho sensível é recusado
+nos dois sentidos (`.env*`, `id_rsa*`, `*.pem`/`*.key`, `*token*`/
+`*secret*`/credencial, `.ssh`/`.gnupg`/`.aws`, a chave e o token
+provisionados — inclusive via symlink); erro nunca carrega conteúdo.
 
 ## Chave: zero digitação
 

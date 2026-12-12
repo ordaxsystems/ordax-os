@@ -285,7 +285,7 @@ export function mountNetworkQuickPanel(
         documentObject,
         "p",
         "ordax-quick-message",
-        "Wi-Fi bloqueado (rfkill): verifique a chave física do Wi-Fi ou desbloqueie o rádio e tente de novo.",
+        t("network.quick.rfkillBlocked"),
       );
       rfkill.dataset.observation = "rfkill-blocked";
       rfkill.setAttribute("role", "alert");
