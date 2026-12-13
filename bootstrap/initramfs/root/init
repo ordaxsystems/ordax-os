@@ -137,6 +137,7 @@ splash_stage() {
 BOOT_TIMING_FILE=/state/ordax/boot-timing.tsv
 TIMING_INITRAMFS_START=""
 TIMING_USB_DISCOVERED=""
+TIMING_RESUME_CHECKED=""
 boot_uptime() {
     uptime_value=""
     read -r uptime_value _uptime_idle </proc/uptime 2>/dev/null || uptime_value=""
@@ -404,6 +405,7 @@ attempt_hibernate_resume() {
     return 0
 }
 attempt_hibernate_resume
+TIMING_RESUME_CHECKED=$(boot_uptime)
 
 discover_owner_development_device() {
     ORDAX_DEVICE=""
@@ -566,6 +568,10 @@ case "$OWNER_DEVELOPMENT" in
             case "$TIMING_INITRAMFS_START" in
                 "") ;;
                 *) printf 'initramfs_start\t%s\n' "$TIMING_INITRAMFS_START" ;;
+            esac
+            case "$TIMING_RESUME_CHECKED" in
+                "") ;;
+                *) printf 'resume_checked\t%s\n' "$TIMING_RESUME_CHECKED" ;;
             esac
             case "$TIMING_USB_DISCOVERED" in
                 "") ;;

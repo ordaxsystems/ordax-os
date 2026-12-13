@@ -179,6 +179,46 @@ OWNER_GRAPHICS_PROBE_EVENTS = frozenset({
 })
 
 
+SURFACE_BOOT_UPTIME_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+
+
+def surface_boot_uptime(proc_uptime_path: str = "/proc/uptime") -> str:
+    """Raw /proc/uptime stamp, in the exact ordax.boot-timing/1 format.
+
+    Same clock and validation as the initramfs ``boot_uptime``: seconds
+    since kernel start with one dot, no arithmetic. Fail-soft: an
+    unreadable or malformed value yields "" and the caller emits the
+    bare marker instead of failing or inventing a stamp.
+    """
+    try:
+        with open(proc_uptime_path, encoding="ascii") as proc_uptime:
+            fields = proc_uptime.read(64).split()
+    except (OSError, UnicodeError):
+        return ""
+    if not fields or SURFACE_BOOT_UPTIME_RE.fullmatch(fields[0]) is None:
+        return ""
+    return fields[0]
+
+
+def surface_boot_timing_line(event: str, uptime: str | None = None) -> str:
+    """One Surface marker as a boot-timing record line: event<TAB>uptime.
+
+    Closes the post-handoff gap (S1): the page-load and first-run
+    welcome markers used to carry no stamp, so on physical hardware no
+    duration could be attributed to dev-init -> Surface -> first paint.
+    The stamp is appended in the same ``stage<TAB>uptime`` shape the
+    ordax.boot-timing/1 record uses, so the two records join on the
+    same clock. When no valid stamp exists the bare event is returned:
+    timing never blocks or fails the marker itself.
+    """
+    if event not in OWNER_GRAPHICS_PROBE_EVENTS:
+        raise ValueError("unsupported native WebKit lifecycle event")
+    stamp = surface_boot_uptime() if uptime is None else uptime
+    if not stamp or SURFACE_BOOT_UPTIME_RE.fullmatch(stamp) is None:
+        return event
+    return f"{event}\t{stamp}"
+
+
 def owner_qemu_graphics_probe_enabled(distribution_profile: str) -> bool:
     if distribution_profile != "owner-development":
         return False
@@ -250,10 +290,13 @@ def owner_qemu_webkit_executable_maps(proc_root: str = "/proc") -> tuple[str, ..
     return ()
 
 
-def emit_owner_graphics_probe(enabled: bool, event: str) -> None:
+def emit_owner_graphics_probe(
+    enabled: bool, event: str, timing_line: str | None = None
+) -> None:
     if event not in OWNER_GRAPHICS_PROBE_EVENTS:
         return
-    _emit_owner_qemu_serial(enabled, f"ORDAX_OWNER_WEBKIT_EVENT={event}")
+    line = timing_line if timing_line is not None else surface_boot_timing_line(event)
+    _emit_owner_qemu_serial(enabled, f"ORDAX_OWNER_WEBKIT_EVENT={line}")
 
 
 def emit_owner_boot_error_probe(enabled: bool, error_name: str, source: str) -> None:
@@ -802,8 +845,12 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
     def record_surface_loading_event(self, event: str) -> None:
         if event not in OWNER_GRAPHICS_PROBE_EVENTS:
             raise ValueError("unsupported native WebKit lifecycle event")
-        print(f"ordax-browser-host: {event}", file=sys.stderr, flush=True)
-        emit_owner_graphics_probe(self.owner_graphics_probe_enabled, event)
+        # One stamp per event, shared by both channels, so the stderr
+        # log and the QEMU serial probe can never disagree on a marker.
+        timing_line = surface_boot_timing_line(event)
+        print(f"ordax-browser-host: {timing_line}", file=sys.stderr, flush=True)
+        emit_owner_graphics_probe(
+            self.owner_graphics_probe_enabled, event, timing_line)
 
     def emit_owner_webkit_exec_map_evidence(self) -> bool:
         """QEMU-only /proc snapshot before a WebKit child can disappear.

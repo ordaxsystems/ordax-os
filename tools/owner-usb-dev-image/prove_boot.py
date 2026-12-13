@@ -183,10 +183,10 @@ def graphics_argv(graphics: str) -> list[str]:
             code="invalid-graphics-device") from None
 BOOT_TIMING_SCHEMA = "ordax.boot-timing/1"
 # Guest stage stamps, in boot order. Writers: bootstrap/initramfs/root/init
-# (first six) and bootstrap/dev-base/ordax-dev-init (rest). Readers
+# (first seven) and bootstrap/dev-base/ordax-dev-init (rest). Readers
 # (this proof, ordax-diagnose) accept only these names.
 BOOT_TIMING_STAGES = (
-    "initramfs_start", "usb_discovered", "root_mounted",
+    "initramfs_start", "resume_checked", "usb_discovered", "root_mounted",
     "surface_runtime_verify", "surface_runtime_ready", "initramfs_handoff",
     "dev_init_start", "rootfs_selected", "swap_provisioned",
     "checkout_verified",

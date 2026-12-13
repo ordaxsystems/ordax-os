@@ -78,7 +78,7 @@ Where boot time goes, in order. Per-stage timing is measured, not
 estimated: the guest persists raw `/proc/uptime` stamps (seconds since
 kernel start, so firmware/loader time is excluded) per stage in
 `state/ordax/boot-timing.tsv` (`ordax.boot-timing/1`: initramfs start,
-USB discovered, root mounted, Surface runtime verify, Surface runtime
+resume checked, USB discovered, root mounted, Surface runtime verify, Surface runtime
 ready, initramfs handoff, dev-init start, rootfs selected, swap
 provisioned, checkout verified, network hardware init, optional
 hardware init, Surface handoff, plus a `complete` line with mode/SHA/

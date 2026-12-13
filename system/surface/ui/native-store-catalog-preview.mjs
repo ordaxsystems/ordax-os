@@ -71,7 +71,9 @@ function renderPreview(slot, catalog, t, locale) {
   if (result.total > result.entries.length) {
     const extra = doc.createElement("p");
     // This is the catalog's authoritative total, not an invented "more apps" count.
-    extra.textContent = t("store.results.count", { count: String(result.total) });
+    extra.textContent = t(
+      result.total === 1 ? "store.results.count.one" : "store.results.count",
+      { count: String(result.total) });
     slot.append(extra);
   }
   // A catalog verified days ago (offline device) must not present as fresh.

@@ -719,7 +719,9 @@ export function mountStoreOverviewControls(
       }
     }
     const resultCount = mountedSlot.querySelector("[data-store-results-count]");
-    if (resultCount) resultCount.textContent = t("store.results.count", { count: String(filtered.length) });
+    if (resultCount) resultCount.textContent = t(
+      filtered.length === 1 ? "store.results.count.one" : "store.results.count",
+      { count: String(filtered.length) });
     const empty = mountedSlot.querySelector("[data-store-filter-empty]");
     if (empty) {
       const presentation = storeEmptyPresentation(snapshot.entries.length, filtered.length, activeView, searchQuery);
@@ -831,9 +833,18 @@ export function mountStoreOverviewControls(
         const state = batchInFlight ? "queued" : report?.state ?? "failed";
         const status = node(documentObject, "p", "ordax-store-request-status",
           t("store.updateAll.status." + state, {
-            accepted: String(report?.acceptedRequests ?? 0),
-            rejected: String(report?.rejectedRequests ?? 0),
-            skipped: String(report?.skippedRequests ?? 0),
+            accepted: t(report?.acceptedRequests === 1
+              ? "store.updateAll.count.accepted.one"
+              : "store.updateAll.count.accepted.many",
+            { count: String(report?.acceptedRequests ?? 0) }),
+            rejected: t(report?.rejectedRequests === 1
+              ? "store.updateAll.count.rejected.one"
+              : "store.updateAll.count.rejected.many",
+            { count: String(report?.rejectedRequests ?? 0) }),
+            skipped: t(report?.skippedRequests === 1
+              ? "store.updateAll.count.skipped.one"
+              : "store.updateAll.count.skipped.many",
+            { count: String(report?.skippedRequests ?? 0) }),
           }));
         status.dataset.storeUpdateAllStatus = state;
         status.dataset.storeFeedbackState = ["catalog-unavailable", "failed"].includes(state)
