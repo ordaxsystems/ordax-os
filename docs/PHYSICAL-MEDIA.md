@@ -13,6 +13,8 @@ This document describes the current bootstrap seed and the transitional physical
 
 The Creator and its physical writer were retired by ADR-032. This document describes layout contracts and non-destructive proofs only; no OrdaX product currently writes installation media.
 
+On-device recovery of a damaged bootstrap root is a separate flow, documented in `bootstrap/recovery/README.md`: `bootstrap/recovery/guided-recovery` runs a fail-closed state machine (detect, read-only diagnosis, backup verified by re-read hash onto distinct media, explicit typed consent, materialization only through `ordax-release-agent --local-bundle`, then readback), reached from the recovery entrypoint or with the `ordax.recovery=guided` kernel token. It never writes the damaged device and never activates or promotes a release; promotion remains owned by the base-update flow.
+
 ## 1. Bootstrap seed proof
 
 `docs/contracts/physical-media.json` remains the byte-level bootstrap seed/proof contract:

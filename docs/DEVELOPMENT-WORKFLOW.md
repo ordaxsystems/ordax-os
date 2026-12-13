@@ -298,7 +298,7 @@ Git main
 
 Ordinary system changes must not require USB reflash, a remote shell or Codex. Boot/kernel/initramfs changes remain separately gated and may require a base update plus reboot.
 
-Base-update evolution is now governed by `docs/contracts/base-update.json`: candidate kernel/initramfs bytes must stage only into an inactive A/B slot, use a one-shot systemd-boot candidate entry, leave the default/current entry untouched before health, and promote only after base heartbeat plus Surface health. The current contract/planner does **not** authorize ESP writes yet; disposable FAT32 and physical rollback proofs remain required.
+Base-update evolution is now governed by `docs/contracts/base-update.json`: candidate kernel/initramfs bytes must stage only into an inactive A/B slot, use a one-shot systemd-boot candidate entry, leave the default/current entry untouched before health, and promote only after base heartbeat plus Surface health that is fresh (Surface heartbeat at most 90 seconds old and at most 30 seconds in the future, revalidated at the commit point) and never at or below the persisted anti-downgrade release-sequence floor. The promoted slot's current entry is written in counted form (three tries): on a later healthy boot of that same promoted slot, the runtime owner confirms the promotion (development channel: `dev_postboot_confirm.py`, run after the postboot promotion pass) and restores the plain current entry; a promotion whose counted tries are exhausted without confirmation falls back to the recovery entry for the previous slot, and a trial boot never confirms. The current contract/planner does **not** authorize ESP writes yet; disposable FAT32 and physical rollback proofs remain required.
 
 ## Branching
 
