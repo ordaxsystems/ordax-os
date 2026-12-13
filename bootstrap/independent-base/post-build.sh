@@ -99,6 +99,12 @@ test -f "$ROOT/bootstrap/stable-base/ordax-stable-init"
 cp "$ROOT/bootstrap/stable-base/ordax-stable-init" "$TARGET_DIR/sbin/ordax-stable-init"
 chmod 0755 "$TARGET_DIR/sbin/ordax-stable-init"
 test -x "$TARGET_DIR/sbin/modprobe"
+
+# Developer-only cinematic boot splash: fail-closed staging of the
+# hash-locked assets and renderer. Other profiles stage nothing.
+if test "$PROFILE" = "owner-development"; then
+    sh "$HERE/boot-splash-stage.sh" "$TARGET_DIR" "$ROOT"
+fi
 # Kernel uevent helper (CONFIG_UEVENT_HELPER_PATH): loads the driver for
 # hardware plugged in after boot in every profile; without it modular
 # USB-class drivers only ever coldplug at boot.

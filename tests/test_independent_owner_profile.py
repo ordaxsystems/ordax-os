@@ -64,6 +64,12 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
             "BR2_PACKAGE_BASH=y",
             "BR2_PACKAGE_WIREGUARD_TOOLS=y",
             "BR2_PACKAGE_IPTABLES=y",
+            # Boot splash userspace (owner-development only): zstd
+            # decompresses the cinematic frames and aplay plays the
+            # boot audio staged by boot-splash-stage.sh.
+            "BR2_PACKAGE_ZSTD=y",
+            "BR2_PACKAGE_ALSA_UTILS=y",
+            "BR2_PACKAGE_ALSA_UTILS_APLAY=y",
             OWNER_BUSYBOX_CONFIG,
         })
         required_wifi = {

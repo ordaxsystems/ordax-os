@@ -66,6 +66,32 @@ class DevInitSplashContractTest(unittest.TestCase):
             body = DEV_INIT[DEV_INIT.index(fn):]
             self.assertIn("BOOT_SPLASH=0", body[:400], fn)
 
+    def test_audio_pair_loads_before_splash_launcher(self) -> None:
+        # The launcher tests /dev/snd exactly once, at its first
+        # frame, and aplay cannot seek into the shared 8.83s A/V
+        # timeline: audio drivers loaded at the normal hardware
+        # init points (all after the launch) can never join the
+        # animation. The pair must load immediately before it.
+        body = DEV_INIT[DEV_INIT.index("initialize_audio_hardware() {"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("load_optional_module snd_hda_intel", body)
+        self.assertIn("load_optional_module snd_usb_audio", body)
+        # The call site is the line directly above the launcher.
+        self.assertIn(
+            "initialize_audio_hardware\n"
+            "/usr/local/bin/ordax-boot-splash >/run/ordax-boot-splash.log",
+            DEV_INIT)
+        # The pair also stays in the full optional list below
+        # (test_games_contract pins that list against the stable
+        # init): the later coldplug re-asks modprobe, which is a
+        # no-op for already-loaded modules.
+        optional = DEV_INIT[
+            DEV_INIT.index("initialize_optional_hardware() {"):]
+        optional = optional[:optional.index("\n}\n")]
+        self.assertIn("for module in snd_hda_intel snd_usb_audio ",
+                      optional)
+        self.assertIn('load_optional_module "$module"', optional)
+
     def test_detection_matches_initramfs_and_ordax_run(self) -> None:
         block = _splash_gate_block()
         cases = [

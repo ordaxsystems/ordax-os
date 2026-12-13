@@ -219,10 +219,28 @@ initialize_network_hardware() {
 # gamepads; fuse is built-in (CONFIG_FUSE_FS=y), never a module.
 # Overridable only so tests can prove the selection.
 MODPROBE_BIN=${ORDAX_MODPROBE:-modprobe}
+load_optional_module() {
+    bb timeout -k 1 3 "$MODPROBE_BIN" "$1" >/dev/null 2>&1 ||
+        printf 'OrdaX: optional hardware module %s unresolved; continuing\n' "$1" >&2
+}
+
+# The boot splash launcher tests /dev/snd exactly once, at its
+# first frame, and the WAV shares the video's 8.83s timeline
+# (aplay has no seek): audio drivers loaded at the normal point
+# below can never join the animation, so the main flow loads just
+# this pair before launching the splash. No loaded-state registry
+# is needed for the repeat below: modprobe itself is the registry
+# -- asking again for an already-loaded module is a no-op success,
+# so when initialize_optional_hardware reaches the pair in its
+# list the second load costs nothing and changes nothing.
+initialize_audio_hardware() {
+    load_optional_module snd_hda_intel
+    load_optional_module snd_usb_audio
+}
+
 initialize_optional_hardware() {
     for module in snd_hda_intel snd_usb_audio btusb uvcvideo amdgpu radeon nouveau joydev xpad hid_playstation hid_nintendo hid_steam hid_sony hid_microsoft hidp uinput uhid; do
-        bb timeout -k 1 3 "$MODPROBE_BIN" "$module" >/dev/null 2>&1 ||
-            printf 'OrdaX: optional hardware module %s unresolved; continuing\n' "$module" >&2
+        load_optional_module "$module"
     done
     boot_timing_mark optional_hardware_init
     return 0
@@ -475,6 +493,29 @@ rebind_independent_console() {
     fi
     return 0
 }
+
+# Crash core dumps for post-mortem diagnosis (issue #2613): a crashed
+# process leaves a core only when BOTH knobs are set -- the inherited
+# RLIMIT_CORE is 0 (no core is even attempted) and the default
+# core_pattern ("core", relative to the process cwd) points into the
+# read-only EROFS rootfs. Set both here, before any Surface starts:
+# the pattern is kernel-global, so only the real boot PID 1 may write
+# it (the call site gates on that); the limit is inherited by every
+# child, the Surface launcher included. Dev-only by construction:
+# this init ships only in the owner-development image. Fail-soft
+# like the other provisioning steps -- a boot without crash dumps
+# beats no boot. ulimit -c counts 512-byte blocks (the POSIX scale
+# BusyBox ash implements): the cap below is 512 MiB, so one core
+# cannot fill the state partition.
+CRASH_DIR=$STATE_DIR/crash
+CORE_PATTERN_FILE=${ORDAX_CORE_PATTERN_FILE:-/proc/sys/kernel/core_pattern}
+CORE_LIMIT_BLOCKS=1048576
+
+enable_crash_core_dumps() {
+    mkdir -p "$CRASH_DIR" 2>/dev/null || return 0
+    printf '%s\n' "$CRASH_DIR/core-%p" >"$CORE_PATTERN_FILE" 2>/dev/null || return 0
+    ulimit -c "$CORE_LIMIT_BLOCKS" 2>/dev/null || return 0
+}
 start_local_surface() {
     # Self-heal the recorded current commit from the verified checkout:
     # a fresh stick (or one whose state was reset) must boot offline
@@ -510,6 +551,9 @@ maintenance_shell() {
     # Clear the EXIT trap first: a failure inside maintenance itself
     # must exit instead of re-entering maintenance_shell() forever.
     trap - EXIT
+    # The cinematic splash must release the framebuffer before the
+    # maintenance console is revealed; stopping is best-effort.
+    /usr/local/bin/ordax-boot-splash-stop || true
     if [ -n "${1:-}" ]; then
         say_err "OrdaX Dev: maintenance shell: $1"
     fi
@@ -796,6 +840,13 @@ if [ "$boot_pid" -eq 1 ]; then
     provision_swap_resume || true
 fi
 
+# Crash core dumps (issue #2613), before any Surface starts. Only
+# the real boot PID 1 owns the kernel-global core_pattern; CLI/CI
+# invocations must never rewrite the machine they happen to run on.
+if [ "$boot_pid" -eq 1 ]; then
+    enable_crash_core_dumps || true
+fi
+
 # Verbose/recovery keeps the development banner; a quiet boot leaves
 # the initramfs splash on screen until ordax-run redraws the desktop
 # stage, so the splash holds for the whole dev-init stretch instead
@@ -808,6 +859,17 @@ else
     say 'OrdaX Development Base'
     printf 'Kernel + drivers + network + Git\n\n'
 fi
+
+# Pre-Surface cinematic splash, launched after the banner decision
+# above: in a quiet boot it succeeds the held initramfs splash, in a
+# verbose boot it plays over the banner. Best-effort and non-blocking:
+# the launcher exits silently when the player, frames or framebuffer
+# are absent, and ordax-surface stops it before taking DRM ownership.
+# The audio pair loads first (see initialize_audio_hardware): the
+# launcher tests /dev/snd once, at its first frame, so drivers that
+# arrive at the hardware-init points below are already too late.
+initialize_audio_hardware
+/usr/local/bin/ordax-boot-splash >/run/ordax-boot-splash.log 2>&1 &
 
 # Rollback pins start immediately. The running supervisor owns the remote retry:
 # if this was an automatic boot rejection, it releases the pin only after main

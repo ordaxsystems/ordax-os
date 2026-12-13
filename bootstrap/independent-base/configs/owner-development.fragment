@@ -18,3 +18,14 @@ BR2_PACKAGE_IPTABLES=y
 
 # Clock/diagnostic applets are needed by the canonical Dev acquisition flow.
 BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ORDAX_MINIMAL_PATH)/configs/portable-handoff.busybox.fragment $(BR2_EXTERNAL_ORDAX_MINIMAL_PATH)/configs/owner-development.busybox.fragment"
+
+# Pre-Surface cinematic boot splash (Developer Base only): the
+# fail-closed staging in boot-splash-stage.sh aborts this profile's
+# build unless the launcher's runtime payload is in the rootfs -- the
+# zstd CLI (ordax-boot-splash decompresses frames.rgb565.zst through
+# it) and aplay from alsa-utils (boot audio, played only when a PCM
+# device exists). Symbol names are the ones the staging script itself
+# names in its failure messages.
+BR2_PACKAGE_ZSTD=y
+BR2_PACKAGE_ALSA_UTILS=y
+BR2_PACKAGE_ALSA_UTILS_APLAY=y

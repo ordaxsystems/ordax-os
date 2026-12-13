@@ -1819,8 +1819,12 @@ export ORDAX_SURFACE_MODE=native-graphical
 HTTP_PID=$!
 wait_for_native_server 30 || fallback_with_reason "native Surface HTTP/control server failed readiness check"
 
-printf '\033[2J\033[H'
-printf 'OrdaX: iniciando Surface grafica...\n'
+# The cinematic boot splash owns the framebuffer until this handoff:
+# stop it explicitly (bounded, best-effort) instead of clearing over
+# it, and keep the console note in the host log so nothing overwrites
+# the animation before the compositor takes the DRM.
+/usr/local/bin/ordax-boot-splash-stop >>"$HOST_LOG" 2>&1 || true
+printf 'OrdaX: iniciando Surface grafica...\n' >>"$HOST_LOG"
 
 # WebKitGTK 2.48 can negotiate DMA-BUF on a DRM device that cannot present
 # those buffers. Restrict shared-memory transport to the *active* virtio DRM
