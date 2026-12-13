@@ -34,6 +34,41 @@ def write_json(path: Path, value: dict) -> bytes:
 def sha256(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
+CANONICAL_FIRST_RUN_RECEIPT = {
+    "schema": "ordax.first-run-state/1",
+    "completed": True,
+    "locale": "pt-BR",
+    "timeZone": "America/Sao_Paulo",
+    "accountMode": "local-only",
+}
+
+_REAL_POPEN = subprocess.Popen
+
+
+def _popen_double(double):
+    """Popen side_effect that keeps the host First Run verdict real.
+
+    The orchestrator consumes the Surface host's strict First Run
+    verdict by running native_host_server.py
+    --verify-first-run-receipt as a subprocess. A double that forbids
+    or fakes acquisition subprocesses must not intercept that
+    verdict -- it is the check under test -- so the verdict command
+    is delegated to the real Popen and every other command goes to
+    ``double`` (an exception to raise, a callable side effect, or a
+    fixed process to return).
+    """
+
+    def dispatch(command, *args, **kwargs):
+        if "--verify-first-run-receipt" in command:
+            return _REAL_POPEN(command, *args, **kwargs)
+        if isinstance(double, BaseException):
+            raise double
+        if callable(double):
+            return double(command, *args, **kwargs)
+        return double
+
+    return dispatch
+
 
 class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
     def fixture(self, root: Path, promoted: bool = True):
@@ -315,6 +350,7 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
 
             target = physical / "bootstrap/trust/release-ed25519.json"
             self.assertEqual(target.read_bytes(), trust_bytes)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o644)
             self.assertTrue(first["physicalTrustEnrolled"])
             self.assertEqual(first["trustEnrollmentState"], "enrolled")
             self.assertEqual(second["trustEnrollmentState"], "already-enrolled")
@@ -1115,7 +1151,7 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
             },
         }
         write_json(repo / "docs/evidence/canonical-v4-release-proof.json", proof)
-        write_json(state / "native-state/first-run.json", {"completed": True})
+        write_json(state / "native-state/first-run.json", CANONICAL_FIRST_RUN_RECEIPT)
         return repo, state, physical, digest, size, release, lock
 
     def test_optional_aura_never_runs_before_first_run_or_for_stable(self):
@@ -1131,6 +1167,26 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
             self.assertNotIn("localAiAcquisitionState", stable)
             self.assertEqual(first_run["state"], "first-run-pending")
             self.assertEqual(skipped["state"], "unsupported-profile")
+            self.assertFalse((state / "base-update/aura-ready.sha256").exists())
+
+    def test_optional_aura_rejects_receipt_the_host_would_reject(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo, state, physical, *_rest = self._aura_fixture(Path(temporary))
+            # The shape the orchestrator's old intermediate criterion
+            # accepted on its own: strict JSON, completed true, and
+            # nothing else. The host's valid_first_run_state() rejects
+            # it (no schema, locale, timeZone or accountMode), so the
+            # strict verdict keeps eligibility pending and no
+            # acquisition subprocess may run.
+            write_json(state / "native-state/first-run.json", {"completed": True})
+            with mock.patch.object(
+                owner.subprocess, "Popen",
+                side_effect=_popen_double(AssertionError("unexpected acquisition")),
+            ):
+                dev = owner.run_once(repo, state, physical, "c" * 40, "owner-development")
+                first_run = owner.run_aura_once(repo, state, physical, "owner-development")
+            self.assertEqual(dev["localAiAcquisitionState"], "first-run-pending")
+            self.assertEqual(first_run["state"], "first-run-pending")
             self.assertFalse((state / "base-update/aura-ready.sha256").exists())
 
     def test_optional_aura_exact_signed_acquisition_reuses_private_persisted_receipt(self):
@@ -1183,14 +1239,14 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
 
             prepared = owner.run_once(repo, state, physical, "c" * 40, "owner-development")
             self.assertEqual(prepared["localAiAcquisitionState"], "worker-eligible")
-            with mock.patch.object(owner.subprocess, "Popen", side_effect=materialize):
+            with mock.patch.object(owner.subprocess, "Popen", side_effect=_popen_double(materialize)):
                 first = owner.run_aura_once(repo, state, physical, "owner-development")
             self.assertEqual(first["state"], "materialized")
             self.assertEqual(len(calls), 1)
             marker = state / "base-update/aura-ready.sha256"
             self.assertEqual(marker.read_text(encoding="ascii"), digest + "\n")
             self.assertEqual(marker.stat().st_mode & 0o777, 0o600)
-            with mock.patch.object(owner.subprocess, "Popen", side_effect=AssertionError("should reuse")):
+            with mock.patch.object(owner.subprocess, "Popen", side_effect=_popen_double(AssertionError("should reuse"))):
                 second = owner.run_aura_once(repo, state, physical, "owner-development")
             self.assertEqual(second["state"], "already-materialized")
             self.assertEqual(len(calls), 1)
@@ -1198,7 +1254,7 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
             # Same-size tampering invalidates the cache; the verified agent
             # refuses an already existing, inconsistent digest directory.
             image.write_bytes(b"z" * size)
-            with mock.patch.object(owner.subprocess, "Popen", return_value=CompletedAgent(b"", 1)):
+            with mock.patch.object(owner.subprocess, "Popen", side_effect=_popen_double(CompletedAgent(b"", 1))):
                 third = owner.run_aura_once(repo, state, physical, "owner-development")
             self.assertEqual(third["state"], "blocked")
             self.assertFalse(third["boot_authority"])
@@ -1221,7 +1277,7 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
                     return self.returncode
 
             calls = []
-            with mock.patch.object(owner.subprocess, "Popen", return_value=StalledAgent()), \
+            with mock.patch.object(owner.subprocess, "Popen", side_effect=_popen_double(StalledAgent())), \
                  mock.patch.object(owner.os, "killpg", side_effect=lambda pid, sig: calls.append((pid, sig))):
                 result = owner.run_aura_once(repo, state, physical, "owner-development")
             self.assertEqual(result["state"], "blocked")
@@ -1309,7 +1365,7 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
             proof = json.loads(proof_path.read_text(encoding="utf-8"))
             proof["canonical_trust_sha256"] = "f" * 64
             write_json(proof_path, proof)
-            with mock.patch.object(owner.subprocess, "Popen", side_effect=AssertionError("untrusted proof")):
+            with mock.patch.object(owner.subprocess, "Popen", side_effect=_popen_double(AssertionError("untrusted proof"))):
                 status = owner.run_aura_once(repo, state, physical, "owner-development")
             self.assertEqual(status["state"], "blocked")
             self.assertFalse((state / "base-update/aura-ready.sha256").exists())
@@ -1317,7 +1373,7 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
     def test_base_owner_never_blocks_on_optional_aura_and_worker_honors_pending_base(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo, state, physical, *_other = self._aura_fixture(Path(temporary))
-            with mock.patch.object(owner.subprocess, "Popen", side_effect=AssertionError("Base update must not download Aura")):
+            with mock.patch.object(owner.subprocess, "Popen", side_effect=_popen_double(AssertionError("Base update must not download Aura"))):
                 status = owner.run_once(repo, state, physical, "c" * 40, "owner-development")
             self.assertEqual(status["localAiAcquisitionState"], "worker-eligible")
             (state / "boot-refresh-required").write_text("c" * 40 + "\n")
@@ -1349,7 +1405,7 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
             agent.rindex("reconcile_optional_aura_worker\n    else"),
         )
         self.assertLess(
-            agent.rindex("prepare_dev_base_postboot_promotion\n        fi"),
+            agent.rindex("prepare_dev_base_postboot_confirmation\n        fi"),
             agent.rindex("reconcile_optional_aura_worker\n    else"),
         )
         orchestrator = MODULE_PATH.read_text(encoding="utf-8")

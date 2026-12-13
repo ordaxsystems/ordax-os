@@ -143,6 +143,7 @@
     "signed_manifest_required": true,
     "release_envelope_schema": "prototype-ordax.release-envelope/1",
     "release_manifest_schema": "prototype-ordax.release-manifest/1",
+    "sequenced_release_manifest_schema": "prototype-ordax.release-manifest/5",
     "canonical_trust_path": "/ordax/bootstrap/trust/release-ed25519.json",
     "verifier": "/ordax/bootstrap/release-acquisition/ordax-release-agent verify-envelope",
     "signed_system_artifact_required": true,
@@ -163,7 +164,9 @@
     "materialization_precedes_esp_stage": true,
     "persisted_verified_envelope": "/ordax/releases/{release_sha}/release-envelope.json",
     "stager_must_use_persisted_verified_envelope": true,
-    "second_envelope_network_fetch_for_stage": false
+    "second_envelope_network_fetch_for_stage": false,
+    "release_sequence_gate_before_esp_mutation": true,
+    "verify_envelope_result_includes_release_sequence": true
   },
   "health": {
     "candidate_cmdline_identity_required": true,
@@ -179,6 +182,9 @@
       "cmdline": "/proc/cmdline"
     },
     "boot_id_must_match_across_base_and_surface": true,
+    "surface_heartbeat_freshness_required": true,
+    "surface_heartbeat_max_age_seconds": 90,
+    "surface_heartbeat_max_future_skew_seconds": 30,
     "boot_id_source": "guardian-generated-random-session-id-in-tmpfs"
   },
   "promotion": {
@@ -211,6 +217,7 @@
     "live_candidate_entry_required": true,
     "live_candidate_slot_required": true,
     "rw_mount_only_after_health_passes": true,
+    "health_revalidated_at_commit": true,
     "previous_slot_derived_from_known_good_layout": true,
     "legacy_previous_slot_is_a": true,
     "postflight_readonly_validation_required": true,
@@ -223,10 +230,50 @@
     "reboot_requested_by_promotion_owner": false,
     "efi_variable_written_by_promotion_owner": false,
     "disposable_development_postboot_proof": "bootstrap/base-update/prove_dev_postboot_promotion.sh",
-    "physical_notebook_postboot_promotion_proven": false
+    "physical_notebook_postboot_promotion_proven": false,
+    "post_promotion_confirmation": {
+      "mechanism": "systemd-boot-boot-counting",
+      "helper": "bootstrap/base-update/confirm.py",
+      "promoted_current_entry_template": "/loader/entries/ordax+{tries_left}-{tries_done}.conf",
+      "promoted_current_tries_left": 3,
+      "promoted_current_tries_done": 0,
+      "entry_id_unchanged": "ordax.conf",
+      "loader_default_unchanged": true,
+      "previous_current_entry_removed_before_commit": true,
+      "confirmation_restores_plain_current_entry": true,
+      "confirmation_requires_later_healthy_boot_of_promoted_slot": true,
+      "trial_boot_never_confirms": true,
+      "fallback_on_confirmation_tries_exhausted": "recovery-entry-previous-slot",
+      "runtime_owner_confirmation_wiring_enabled": true,
+      "development_postboot_confirmation_helper": "system/services/base-update/dev_postboot_confirm.py",
+      "development_postboot_confirmation_schema": "prototype-ordax.dev-base-postboot-confirmation/1",
+      "base_heartbeat_post_promotion_record_required": true,
+      "confirmed_sha_state_file": "/state/ordax/base-update/dev-base-confirmed-sha",
+      "confirmation_result_state_file": "/state/ordax/base-update/dev-base-confirmation-result.json",
+      "confirmation_log_file": "/state/ordax/base-update/dev-postboot-confirmation.log",
+      "physical_notebook_post_promotion_revert_proven": false
+    }
+  },
+  "release_sequence": {
+    "manifest_field": "release_sequence",
+    "sequenced_manifest_schema": "prototype-ordax.release-manifest/5",
+    "legacy_manifest_schemas_without_sequence": ["prototype-ordax.release-manifest/1", "prototype-ordax.release-manifest/2", "prototype-ordax.release-manifest/3", "prototype-ordax.release-manifest/4"],
+    "sequence_in_other_schemas_forbidden": true,
+    "floor_state_file": "/ordax/state/base/release-sequence.json",
+    "floor_state_schema": "prototype-ordax.base-release-sequence/1",
+    "floor_advances_only_at_promotion_commit": true,
+    "stage_rejects_sequence_less_or_equal_floor": true,
+    "stage_rejects_unsequenced_after_floor_established": true,
+    "corrupt_floor_fails_closed_at_stage": true,
+    "corrupt_floor_does_not_block_boot_or_recovery": true,
+    "recovery_boot_does_not_lower_floor": true,
+    "not_the_delivery_number": true,
+    "emitter_allocation": "signing-time-monotonic-counter-never-reused",
+    "emitter_allocation_status": "policy-declared-emitter-pending-owner-decision"
   },
   "failure": {
     "current_entry_remains_unchanged": true,
+    "promoted_entry_reverts_to_recovery_when_confirmation_tries_exhausted": true,
     "previous_slot_remains_bootable": true,
     "candidate_never_promoted_without_health": true,
     "no_whole_esp_rewrite": true,
@@ -241,6 +288,9 @@
     "one-shot-efivar-proof",
     "failed-candidate-fallback-proof",
     "successful-candidate-promotion-proof",
+    "promoted-entry-confirmation-proof",
+    "promoted-entry-exhaustion-revert-proof",
+    "anti-downgrade-sequence-proof",
     "physical-notebook-proof"
   ],
   "legacy_transition": {

@@ -36,6 +36,10 @@ DEV_BASE_PROMOTED_FILE=$HOST_STATE_ROOT/base-update/dev-base-promoted-sha
 DEV_BASE_PROMOTION_RESULT_FILE=$HOST_STATE_ROOT/base-update/dev-base-promotion-result.json
 DEV_BASE_PROMOTION_LOG=$HOST_STATE_ROOT/base-update/dev-postboot-promotion.log
 ESP_PROMOTION_MOUNT_ROOT=${ORDAX_BASE_ESP_PROMOTION_MOUNT_ROOT:-/run/ordax-base-owner/esp-promotion}
+DEV_BASE_CONFIRMED_FILE=$HOST_STATE_ROOT/base-update/dev-base-confirmed-sha
+DEV_BASE_CONFIRMATION_RESULT_FILE=$HOST_STATE_ROOT/base-update/dev-base-confirmation-result.json
+DEV_BASE_CONFIRMATION_LOG=$HOST_STATE_ROOT/base-update/dev-postboot-confirmation.log
+ESP_CONFIRMATION_MOUNT_ROOT=${ORDAX_BASE_ESP_CONFIRMATION_MOUNT_ROOT:-/run/ordax-base-owner/esp-confirmation}
 DEV_BASE_LOG=$HOST_STATE_ROOT/base-update/dev-channel.log
 DEV_BASE_SURFACE_RUNTIME_FILE=$HOST_STATE_ROOT/base-update/dev-base-surface-runtime-sha
 DEV_BASE_SURFACE_RUNTIME_LOG=$HOST_STATE_ROOT/base-update/dev-surface-runtime-install.log
@@ -911,6 +915,80 @@ prepare_dev_base_postboot_promotion() {
     return 0
 }
 
+# Post-promotion confirmation is the mirror image of the promotion
+# above: it runs only on a later, normal boot of the promoted slot. A
+# boot carrying candidate identity is a trial -- promoted, never
+# confirmed -- and a boot without slot identity has nothing to confirm.
+# The durable active-slot record is the only expectation; once its
+# release carries a confirmation receipt, later cycles stay out of the
+# ESP entirely. Without this wiring the counted entry promotion commits
+# would spend its tries unconfirmed and revert on its own.
+prepare_dev_base_postboot_confirmation() {
+    if /bin/busybox grep -q 'ordax.base_candidate=' /proc/cmdline 2>/dev/null; then
+        return 0
+    fi
+    /bin/busybox grep -q 'ordax.base_slot=' /proc/cmdline 2>/dev/null || return 0
+    [ -n "$OWNER_STATE_CHROOT" ] || return 0
+
+    active_record=$OWNER_STATE_CHROOT/base/active-slot.json
+    [ -s "$active_record" ] && [ ! -L "$active_record" ] || return 0
+    record_release=$(/bin/busybox sed -n 's/.*"releaseSha":"\([0-9a-f]\{40\}\)".*/\1/p' "$active_record" 2>/dev/null || true)
+    is_sha "$record_release" || return 0
+    [ "$(read_state_value "$DEV_BASE_CONFIRMED_FILE")" = "$record_release" ] && return 0
+
+    helper=/srv/ordax-system/services/base-update/dev_postboot_confirm.py
+    [ -n "$PHYSICAL_ROOT_SOURCE" ] &&
+    [ -f "$RUNTIME_ROOT$helper" ] || return 0
+
+    base_heartbeat=$OWNER_STATE_CHROOT/base-update/base-heartbeat.json
+    surface_heartbeat=/run/ordax-update/surface-heartbeat.json
+    [ -s "$base_heartbeat" ] &&
+    [ -s "$RUNTIME_ROOT$surface_heartbeat" ] &&
+    [ -s "$RUNTIME_ROOT/run/ordax-update/base-boot-id" ] || return 0
+
+    directory=${DEV_BASE_CONFIRMATION_RESULT_FILE%/*}
+    /bin/busybox mkdir -p "$directory" >/dev/null 2>&1 || return 0
+    temporary=$(/bin/busybox mktemp "$directory/.dev-base-confirmation.XXXXXX") || return 0
+    /bin/busybox mkdir -p "${DEV_BASE_CONFIRMATION_LOG%/*}" >/dev/null 2>&1 || true
+
+    if /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 "$helper" \
+        --root-source "$PHYSICAL_ROOT_SOURCE" \
+        --esp-mount-root "$ESP_CONFIRMATION_MOUNT_ROOT" \
+        --state-root "$OWNER_STATE_CHROOT" \
+        --cmdline /proc/cmdline \
+        --boot-id /run/ordax-update/base-boot-id \
+        --base-heartbeat "$base_heartbeat" \
+        --surface-heartbeat "$surface_heartbeat" \
+        >"$temporary" 2>>"$DEV_BASE_CONFIRMATION_LOG"
+    then
+        if /bin/busybox grep -Fq "\"release_sha\": \"$record_release\"" "$temporary" &&
+           /bin/busybox grep -Fq '"health_verified": true' "$temporary" &&
+           /bin/busybox grep -Fq '"postflight_verified": true' "$temporary" &&
+           /bin/busybox grep -Fq '"reboot_requested": false' "$temporary" &&
+           /bin/busybox grep -Fq '"efi_variable_written": false' "$temporary" &&
+           { /bin/busybox grep -Fq '"status": "confirmed"' "$temporary" ||
+             /bin/busybox grep -Fq '"status": "not-required"' "$temporary"; }
+        then
+            /bin/busybox chmod 600 "$temporary" >/dev/null 2>&1 || true
+            if /bin/busybox mv -f "$temporary" "$DEV_BASE_CONFIRMATION_RESULT_FILE"; then
+                if write_state_value "$DEV_BASE_CONFIRMED_FILE" "$record_release"; then
+                    log "development Base postboot confirmation recorded: $record_release"
+                    return 0
+                fi
+            fi
+        fi
+        log "development Base confirmation result validation failed for $record_release"
+    else
+        rc=$?
+        if [ "$rc" -ne 2 ]; then
+            log "development Base postboot confirmation not ready for $record_release; counted entry remains armed"
+        fi
+    fi
+
+    /bin/busybox rm -f "$temporary" >/dev/null 2>&1 || true
+    return 0
+}
+
 # Optional Aura download remains a child of the EXISTING Base Update agent,
 # never a competing updater. Termination is forwarded to the Python worker,
 # which terminates its signed release-agent subprocess as well.
@@ -1038,6 +1116,7 @@ while :; do
             prepare_dev_base_physical_stage
             prepare_dev_base_activation_readiness
             prepare_dev_base_postboot_promotion
+            prepare_dev_base_postboot_confirmation
         fi
         reconcile_optional_aura_worker
     else

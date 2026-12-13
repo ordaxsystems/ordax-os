@@ -37,6 +37,7 @@ STABLE_ROOT=${ORDAX_STABLE_ROOT:-/ordax}
 STABLE_LAYOUT=${ORDAX_STABLE_LAYOUT:-legacy-tree}
 BASE_UPDATE_STATE_DIR=${ORDAX_BASE_UPDATE_STATE_DIR:-/state/ordax/base-update}
 BASE_HEARTBEAT_FILE=$BASE_UPDATE_STATE_DIR/base-heartbeat.json
+BASE_ACTIVE_RECORD_FILE=${ORDAX_BASE_ACTIVE_RECORD_FILE:-${ORDAX_STATE_DIR:-/state/ordax}/base/active-slot.json}
 BASE_BOOT_ID_FILE=$UPDATE_RUN_DIR/base-boot-id
 CMDLINE_FILE=/proc/cmdline
 GUARDIAN_PID_FILE=$UPDATE_RUN_DIR/guardian.pid
@@ -242,6 +243,44 @@ cmdline_value() {
     printf '%s' "$found"
 }
 
+# Post-promotion confirmation mode: a normal boot of the promoted slot
+# carries ordax.base_slot without ordax.base_candidate, so the cmdline
+# names no release at all. The only release such a boot may attest is
+# the one the promotion itself committed in the durable active-slot
+# record. That record has exactly one writer (promote.py) and one
+# serialized shape (exact field set, sorted keys, compact separators),
+# so each field is extracted here with an anchored pattern and
+# shape-checked; any doubt fails closed and the caller publishes no
+# heartbeat. This extraction only gates producing the evidence:
+# confirm.py revalidates the same record strictly before any ESP write.
+promoted_base_release_sha() {
+    expected_slot=$1
+    [ -f "$BASE_ACTIVE_RECORD_FILE" ] && [ ! -L "$BASE_ACTIVE_RECORD_FILE" ] || return 1
+    record_size=$(/bin/busybox stat -c %s "$BASE_ACTIVE_RECORD_FILE" 2>/dev/null || true)
+    case "$record_size" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$record_size" -gt 0 ] && [ "$record_size" -le 1024 ] || return 1
+    record=$(/bin/busybox cat "$BASE_ACTIVE_RECORD_FILE" 2>/dev/null || true)
+    [ -n "$record" ] || return 1
+    [ "$(printf '%s' "$record" | /bin/busybox tr -d '\n')" = "$record" ] || return 1
+    case "$record" in
+        *'"$schema":"prototype-ordax.base-active-slot/1"'*) ;;
+        *) return 1 ;;
+    esac
+    record_slot=$(printf '%s' "$record" | /bin/busybox sed -n 's/.*"activeSlot":"\([ab]\)".*/\1/p')
+    record_recovery=$(printf '%s' "$record" | /bin/busybox sed -n 's/.*"recoverySlot":"\([ab]\)".*/\1/p')
+    record_release=$(printf '%s' "$record" | /bin/busybox sed -n 's/.*"releaseSha":"\([0-9a-f]\{40\}\)".*/\1/p')
+    [ "$record_slot" = "$expected_slot" ] || return 1
+    case "$record_recovery" in
+        a|b) ;;
+        *) return 1 ;;
+    esac
+    [ "$record_recovery" != "$record_slot" ] || return 1
+    is_sha "$record_release" || return 1
+    printf '%s' "$record_release"
+}
+
 write_base_update_heartbeat() {
     candidate=$(cmdline_value ordax.base_candidate 2>/dev/null || true)
     slot=$(cmdline_value ordax.base_slot 2>/dev/null || true)
@@ -249,6 +288,20 @@ write_base_update_heartbeat() {
     if [ -z "$candidate" ] && [ -z "$slot" ]; then
         rm -f "$BASE_HEARTBEAT_FILE" >/dev/null 2>&1 || true
         return 0
+    fi
+
+    if [ -z "$candidate" ]; then
+        # No candidate identity on the cmdline: a normal boot of a
+        # slotted base. Attest the promoted release from the durable
+        # active-slot record, or nothing -- without a verifiable record
+        # there is no honest heartbeat to publish, so fail closed
+        # exactly like an unidentifiable candidate boot.
+        candidate=$(promoted_base_release_sha "$slot" 2>/dev/null || true)
+        is_sha "$candidate" || {
+            log "promoted base heartbeat rejected unverifiable active-slot record"
+            rm -f "$BASE_HEARTBEAT_FILE" >/dev/null 2>&1 || true
+            return 0
+        }
     fi
 
     is_sha "$candidate" || {

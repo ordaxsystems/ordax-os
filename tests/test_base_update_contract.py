@@ -18,6 +18,38 @@ class BaseUpdateContractTests(unittest.TestCase):
         self.assertTrue(CONTRACT["requires_reboot_to_activate"])
         self.assertEqual(CONTRACT["esp"]["filesystem_label"], "ORDAX-ESP")
 
+    def test_release_sequence_anti_downgrade_is_contracted(self):
+        sequence = CONTRACT["release_sequence"]
+        self.assertEqual(sequence["manifest_field"], "release_sequence")
+        self.assertEqual(
+            sequence["sequenced_manifest_schema"],
+            "prototype-ordax.release-manifest/5",
+        )
+        self.assertIn(
+            "prototype-ordax.release-manifest/1",
+            sequence["legacy_manifest_schemas_without_sequence"],
+        )
+        self.assertTrue(sequence["sequence_in_other_schemas_forbidden"])
+        self.assertEqual(
+            sequence["floor_state_file"], "/ordax/state/base/release-sequence.json"
+        )
+        self.assertEqual(
+            sequence["floor_state_schema"], "prototype-ordax.base-release-sequence/1"
+        )
+        self.assertTrue(sequence["floor_advances_only_at_promotion_commit"])
+        self.assertTrue(sequence["stage_rejects_sequence_less_or_equal_floor"])
+        self.assertTrue(
+            sequence["stage_rejects_unsequenced_after_floor_established"]
+        )
+        self.assertTrue(sequence["corrupt_floor_fails_closed_at_stage"])
+        self.assertTrue(sequence["corrupt_floor_does_not_block_boot_or_recovery"])
+        self.assertTrue(sequence["recovery_boot_does_not_lower_floor"])
+        self.assertTrue(sequence["not_the_delivery_number"])
+        staging = CONTRACT["staging"]
+        self.assertTrue(staging["release_sequence_gate_before_esp_mutation"])
+        self.assertTrue(staging["verify_envelope_result_includes_release_sequence"])
+        self.assertIn("anti-downgrade-sequence-proof", CONTRACT["implementation_gates"])
+
     def test_candidate_can_only_touch_inactive_slot(self):
         slots = CONTRACT["slots"]
         self.assertEqual(slots["names"], ["a", "b"])
@@ -101,8 +133,13 @@ class BaseUpdateContractTests(unittest.TestCase):
             "same_release_sha_required",
             "promotion_only_after_all_checks",
             "boot_id_must_match_across_base_and_surface",
+            "surface_heartbeat_freshness_required",
         ):
             self.assertTrue(health[key], key)
+        self.assertEqual(health["surface_heartbeat_max_age_seconds"], 90)
+        self.assertEqual(
+            health["surface_heartbeat_max_future_skew_seconds"], 30
+        )
         self.assertEqual(
             health["local_evidence"],
             {
@@ -143,6 +180,7 @@ class BaseUpdateContractTests(unittest.TestCase):
             "live_candidate_entry_required",
             "live_candidate_slot_required",
             "rw_mount_only_after_health_passes",
+            "health_revalidated_at_commit",
             "previous_slot_derived_from_known_good_layout",
             "legacy_previous_slot_is_a",
             "postflight_readonly_validation_required",
@@ -165,6 +203,78 @@ class BaseUpdateContractTests(unittest.TestCase):
         self.assertEqual(
             promotion["disposable_development_postboot_proof"],
             "bootstrap/base-update/prove_dev_postboot_promotion.sh",
+        )
+
+    def test_post_promotion_confirmation_is_contracted(self):
+        confirmation = CONTRACT["promotion"]["post_promotion_confirmation"]
+        self.assertEqual(confirmation["mechanism"], "systemd-boot-boot-counting")
+        self.assertEqual(
+            confirmation["helper"], "bootstrap/base-update/confirm.py"
+        )
+        self.assertEqual(
+            confirmation["promoted_current_entry_template"],
+            "/loader/entries/ordax+{tries_left}-{tries_done}.conf",
+        )
+        self.assertEqual(confirmation["promoted_current_tries_left"], 3)
+        self.assertEqual(confirmation["promoted_current_tries_done"], 0)
+        self.assertEqual(confirmation["entry_id_unchanged"], "ordax.conf")
+        self.assertTrue(confirmation["loader_default_unchanged"])
+        self.assertTrue(
+            confirmation["previous_current_entry_removed_before_commit"]
+        )
+        self.assertTrue(
+            confirmation["confirmation_restores_plain_current_entry"]
+        )
+        self.assertTrue(
+            confirmation[
+                "confirmation_requires_later_healthy_boot_of_promoted_slot"
+            ]
+        )
+        self.assertTrue(confirmation["trial_boot_never_confirms"])
+        self.assertEqual(
+            confirmation["fallback_on_confirmation_tries_exhausted"],
+            "recovery-entry-previous-slot",
+        )
+        self.assertTrue(
+            confirmation["runtime_owner_confirmation_wiring_enabled"]
+        )
+        self.assertEqual(
+            confirmation["development_postboot_confirmation_helper"],
+            "system/services/base-update/dev_postboot_confirm.py",
+        )
+        self.assertEqual(
+            confirmation["development_postboot_confirmation_schema"],
+            "prototype-ordax.dev-base-postboot-confirmation/1",
+        )
+        self.assertTrue(
+            confirmation["base_heartbeat_post_promotion_record_required"]
+        )
+        self.assertEqual(
+            confirmation["confirmed_sha_state_file"],
+            "/state/ordax/base-update/dev-base-confirmed-sha",
+        )
+        self.assertEqual(
+            confirmation["confirmation_result_state_file"],
+            "/state/ordax/base-update/dev-base-confirmation-result.json",
+        )
+        self.assertEqual(
+            confirmation["confirmation_log_file"],
+            "/state/ordax/base-update/dev-postboot-confirmation.log",
+        )
+        self.assertFalse(
+            confirmation["physical_notebook_post_promotion_revert_proven"]
+        )
+        self.assertTrue(
+            CONTRACT["failure"][
+                "promoted_entry_reverts_to_recovery_when_confirmation_tries_exhausted"
+            ]
+        )
+        self.assertIn(
+            "promoted-entry-confirmation-proof", CONTRACT["implementation_gates"]
+        )
+        self.assertIn(
+            "promoted-entry-exhaustion-revert-proof",
+            CONTRACT["implementation_gates"],
         )
 
     def test_failure_never_overwrites_current_kernel_in_place(self):

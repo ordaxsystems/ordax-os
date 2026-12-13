@@ -59,6 +59,11 @@ AURA_RECEIPT_RELATIVE = Path("base-update/aura-acquisition.json")
 AURA_READY_RELATIVE = Path("base-update/aura-ready.sha256")
 AURA_RECEIPT_SCHEMA = "ordax.owner-dev-aura-acquisition/1"
 AURA_MIN_FREE_RESERVE = 64 * 1024 * 1024
+FIRST_RUN_RECEIPT_RELATIVE = Path("native-state/first-run.json")
+FIRST_RUN_HOST_MODULE_RELATIVE = Path("surface/runtime/native_host_server.py")
+# One-shot eligibility check, not a poll: the budget covers a cold
+# start of the full host module on device.
+FIRST_RUN_VERIFY_TIMEOUT_SECONDS = 30
 
 
 class OwnerError(RuntimeError):
@@ -309,6 +314,7 @@ def _install_public_trust(
             if written <= 0:
                 raise OwnerError("short write while enrolling canonical public trust")
             offset += written
+        os.fchmod(descriptor, 0o644)
         os.fsync(descriptor)
         os.close(descriptor)
         descriptor = -1
@@ -770,6 +776,7 @@ def _install_release_channel(
                     "short write while enrolling canonical release channel"
                 )
             offset += written
+        os.fchmod(descriptor, 0o644)
         os.fsync(descriptor)
         os.close(descriptor)
         descriptor = -1
@@ -1193,13 +1200,51 @@ def _acquire_owner_dev_aura(
 
 
 def _owner_first_run_completed(state_root: Path) -> bool:
+    """The host's strict First Run verdict, consumed by exit code only.
+
+    "First Run completed" has exactly one criterion, owned by the
+    Surface host: valid_first_run_state(). The host publishes it as
+    the --verify-first-run-receipt mode of native_host_server.py (the
+    same helper the Supervisor's update gate consumes), so this
+    orchestrator keeps no intermediate rule of its own. The module is
+    resolved by the relative layout the repository tree and the
+    installed runtime share (system/services/base-update ->
+    system/surface/runtime). Any absence, error or timeout is False:
+    fail-closed.
+    """
+    receipt = state_root / FIRST_RUN_RECEIPT_RELATIVE
+    # Cheap pre-check, mirroring the agent.sh preflight: the common
+    # "First Run has not finished yet" case costs no process. The host
+    # re-validates regularity, size and content itself.
     try:
-        _raw, receipt = _strict_json(
-            state_root / "native-state/first-run.json", "Owner Dev First Run",
-        )
-    except OwnerError:
+        receipt_metadata = receipt.lstat()
+    except OSError:
         return False
-    return receipt.get("completed") is True
+    if stat.S_ISLNK(receipt_metadata.st_mode) or not stat.S_ISREG(receipt_metadata.st_mode):
+        return False
+    host_module = Path(__file__).resolve().parents[2] / FIRST_RUN_HOST_MODULE_RELATIVE
+    try:
+        host_metadata = host_module.lstat()
+    except OSError:
+        return False
+    if stat.S_ISLNK(host_metadata.st_mode) or not stat.S_ISREG(host_metadata.st_mode):
+        return False
+    try:
+        verdict = subprocess.run(
+            [
+                sys.executable,
+                str(host_module),
+                "--verify-first-run-receipt",
+                str(receipt),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=FIRST_RUN_VERIFY_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return verdict.returncode == 0
 
 
 def run_once(
