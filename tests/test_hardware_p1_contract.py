@@ -22,7 +22,7 @@ class P1(unittest.TestCase):
   for s in "CONFIG_BT_RTL CONFIG_BT_MTK CONFIG_BT_BCM".split():
    self.assertNotIn("\n"+s+"=",K,s)
  def test_firmware_selections(self):
-  for s in "ATHEROS_10K_QCA9377 ATHEROS_10K_QCA998X ATHEROS_10K_QCA6174 BRCM_BCM43XX BRCM_BCM43XXX RTL_RTW89 IBT MEDIATEK_MT7921_BT RTL_87XX_BT RTL_88XX_BT AMDGPU RADEON INTEL_SST_DSP".split():
+  for s in "ATHEROS_10K_QCA9377 ATHEROS_10K_QCA998X QUALCOMM_6174 BRCM_BCM43XX BRCM_BCM43XXX RTL_RTW89 IBT MEDIATEK_MT7921_BT RTL_87XX_BT RTL_88XX_BT AMDGPU RADEON INTEL_SST_DSP".split():
    self.assertIn(f"BR2_PACKAGE_LINUX_FIRMWARE_{s}=y\n",F,s)
   self.assertIn("Nouveau GSP firmware is not selected",K)
  def test_userspace_and_matrix(self):

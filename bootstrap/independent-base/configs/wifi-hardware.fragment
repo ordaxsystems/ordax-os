@@ -43,7 +43,10 @@ BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_10K_QCA998X=y
 # failed on real notebooks while the per-module coverage check passed
 # on the QCA9377 alternative. The Buildroot option installs
 # ath10k/QCA6174/hw3.0/{board.bin,board-2.bin,firmware-4.bin,firmware-6.bin}.
-BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_10K_QCA6174=y
+# Canonical 2026.08 symbol is QUALCOMM_6174: the ATHEROS_10K_QCA6174
+# name was a duplicate removed upstream, and a defconfig carrying it
+# aborts the build as legacy configuration (Makefile.legacy).
+BR2_PACKAGE_LINUX_FIRMWARE_QUALCOMM_6174=y
 # ath11k WCN6855 (ath11k/WCN6855/hw2.0); pinned Buildroot has no
 # QCA6390 option, so that chip fails named fail-soft, never guessed.
 BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_11K_WCN6855=y
