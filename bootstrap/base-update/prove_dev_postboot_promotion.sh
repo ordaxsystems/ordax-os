@@ -122,8 +122,8 @@ printf '%s\n' "$BAD_SHA" >"$HEALTHY_SHA"
 printf 'pending\n' >"$STATE_ROOT/boot-refresh-required"
 printf '{"$schema":"prototype-ordax.base-heartbeat/1","candidateSha":"%s","sourceSha":"%s","slot":"b","bootId":"%s"}\n' \
   "$SOURCE_SHA" "$SOURCE_SHA" "$BOOT_ID" >"$BASE_HEARTBEAT"
-printf '{"sourceSha":"%s","bootId":"%s","observedEpoch":1}\n' \
-  "$SOURCE_SHA" "$BOOT_ID" >"$SURFACE_HEARTBEAT"
+printf '{"sourceSha":"%s","bootId":"%s","observedEpoch":%s}\n' \
+  "$SOURCE_SHA" "$BOOT_ID" "$(date +%s)" >"$SURFACE_HEARTBEAT"
 
 IMAGE_BEFORE_BAD="$(sha256sum "$IMAGE" | awk '{print $1}')"
 set +e
@@ -176,10 +176,11 @@ mountpoint -q "$PROMOTE_MOUNT" && {
 }
 
 sudo mount -t vfat -o ro,nosuid,nodev,noexec "$ESP" "$ESP_MOUNT"
-sudo grep -Fq 'linux /ordax/base/b/vmlinuz' "$ESP_MOUNT/loader/entries/ordax.conf"
-sudo grep -Fq 'initrd /ordax/base/b/initrd.gz' "$ESP_MOUNT/loader/entries/ordax.conf"
-sudo grep -Fq 'ordax.mode=normal ordax.base_slot=b' "$ESP_MOUNT/loader/entries/ordax.conf"
-! sudo grep -Fq 'ordax.base_candidate=' "$ESP_MOUNT/loader/entries/ordax.conf"
+sudo grep -Fq 'linux /ordax/base/b/vmlinuz' "$ESP_MOUNT/loader/entries/ordax+03-00.conf"
+sudo grep -Fq 'initrd /ordax/base/b/initrd.gz' "$ESP_MOUNT/loader/entries/ordax+03-00.conf"
+sudo grep -Fq 'ordax.mode=normal ordax.base_slot=b' "$ESP_MOUNT/loader/entries/ordax+03-00.conf"
+! sudo grep -Fq 'ordax.base_candidate=' "$ESP_MOUNT/loader/entries/ordax+03-00.conf"
+test ! -e "$ESP_MOUNT/loader/entries/ordax.conf"
 sudo grep -Fq 'linux /ordax/base/a/vmlinuz' "$ESP_MOUNT/loader/entries/ordax-recovery.conf"
 sudo grep -Fq 'initrd /ordax/base/a/initrd.gz' "$ESP_MOUNT/loader/entries/ordax-recovery.conf"
 sudo grep -Fq 'ordax.mode=recovery ordax.base_slot=a' "$ESP_MOUNT/loader/entries/ordax-recovery.conf"
@@ -235,6 +236,7 @@ proof = {
         "live_candidate_entry_required": True,
         "known_good_previous_slot_preserved_as_recovery": True,
         "candidate_becomes_current_only_after_health": True,
+        "promoted_current_entry_born_counted": True,
         "candidate_entry_removed_after_promotion": True,
         "active_slot_record_written": True,
         "boot_refresh_marker_cleared_after_promotion": True,

@@ -24,6 +24,11 @@ SOURCE_ROOT = HERE.parents[2]
 SCHEMA = "prototype-ordax.dev-base-postboot-promotion/1"
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 RW_MOUNT_OPTIONS = {"rw", "nosuid", "nodev", "noexec"}
+# Stored verified releases live under the contract root
+# (docs/contracts/base-update.json: verified_release_root
+# "/ordax/releases/{release_sha}"); the shared stager's
+# DEFAULT_RELEASES_ROOT names the same directory.
+DEFAULT_RELEASES_ROOT = Path("/ordax/releases")
 
 
 class PostbootPromotionError(RuntimeError):
@@ -96,6 +101,35 @@ def _derive_previous_slot(layout: dict, candidate_slot: str) -> str:
     return active
 
 
+def _candidate_release_sequence(
+    releases_root: Path, release_sha: str
+) -> int | None:
+    """Re-derive the candidate's release sequence from its stored manifest.
+
+    The sequence is never trusted from intermediate state: promote.py's
+    read_release_sequence() re-derives it from the stored copy of the
+    signed manifest. A candidate with no stored manifest (pre-transition
+    install, or a dev-channel candidate that never went through signed
+    acquisition) has no sequence: promotion proceeds exactly as before
+    and no sequence floor is recorded. A stored manifest that cannot be
+    re-derived fails closed — treating it as legacy could silently skip
+    the floor for a sequenced release.
+    """
+    manifest = releases_root / release_sha / "release-manifest.json"
+    try:
+        manifest.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise PostbootPromotionError(
+            "stored release manifest is unavailable"
+        ) from exc
+    try:
+        return _promote.read_release_sequence(releases_root, release_sha)
+    except _promote.PromotionError as exc:
+        raise PostbootPromotionError(str(exc)) from exc
+
+
 
 # Every failure of promote_running_candidate() is reported as
 # PostbootPromotionError so callers (including this module's CLI) can rely
@@ -161,6 +195,7 @@ def promote_running_candidate(
     mountinfo: Path = Path("/proc/self/mountinfo"),
     mount_command: Path = Path("/bin/mount"),
     umount_command: Path = Path("/bin/umount"),
+    releases_root: Path = DEFAULT_RELEASES_ROOT,
 ) -> dict:
     if SHA40_RE.fullmatch(source_sha) is None:
         raise PostbootPromotionError("current checkout SHA is invalid")
@@ -299,6 +334,41 @@ def promote_running_candidate(
             if head != source_sha:
                 raise PostbootPromotionError("current checkout changed before ESP commit")
 
+        # Health was sampled before the ESP was mounted and revalidated.
+        # Re-read the evidence at the commit border and evaluate it again:
+        # a Surface that died after its first heartbeat, or a heartbeat
+        # that aged out while the mount/revalidation ran, must not be
+        # promoted on stale proof.
+        try:
+            health = _promote.evaluate_health(
+                cmdline=cmdline,
+                boot_id=_read_text(boot_id_file, "Base boot id", 1024).strip(),
+                source_sha=source_sha,
+                healthy_sha=_read_text(
+                    healthy_sha_file,
+                    "Surface health SHA",
+                    1024,
+                ).strip(),
+                base_heartbeat=_promote.load_json(base_heartbeat_file),
+                surface_heartbeat=_promote.load_json(surface_heartbeat_file),
+                expected_release_sha=expected_release_sha,
+                expected_candidate_slot=identity["slot"],
+                previous_slot=previous_slot,
+                prove_source_compatibility=proof,
+            )
+        except _promote.PromotionError as exc:
+            raise PostbootPromotionError(str(exc)) from exc
+
+        # The health proof is final at this border; attach the candidate's
+        # release sequence, re-derived from its stored signed manifest, so
+        # promote() persists the anti-downgrade floor with the commit.
+        # Legacy candidates carry no sequence and promote exactly as before.
+        sequence = _candidate_release_sequence(
+            releases_root, expected_release_sha
+        )
+        if sequence is not None:
+            health["release_sequence"] = sequence
+
         try:
             promotion = _promote.promote(
                 esp_root=esp_mount_root,
@@ -338,6 +408,10 @@ def promote_running_candidate(
             ),
             "active_slot_record_written": bool(
                 promotion["active_slot_record_written"]
+            ),
+            "release_sequence": promotion.get("release_sequence"),
+            "release_sequence_record_written": bool(
+                promotion.get("release_sequence_record_written")
             ),
             "boot_refresh_marker_status": promotion[
                 "boot_refresh_marker_status"
@@ -433,6 +507,9 @@ def main() -> int:
         type=Path,
         default=Path("/proc/self/mountinfo"),
     )
+    parser.add_argument(
+        "--releases-root", type=Path, default=DEFAULT_RELEASES_ROOT
+    )
     args = parser.parse_args()
 
     try:
@@ -453,6 +530,7 @@ def main() -> int:
             by_label_root=args.by_label_root,
             sys_class_block=args.sys_class_block,
             mountinfo=args.mountinfo,
+            releases_root=args.releases_root,
         )
     except NotCandidateBoot:
         return 2

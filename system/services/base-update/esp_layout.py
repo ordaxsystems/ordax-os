@@ -20,6 +20,7 @@ MAX_ENTRY_BYTES = 16 * 1024
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 SLOT_RE = re.compile(r"^[ab]$")
 CURRENT_ENTRY = Path("loader/entries/ordax.conf")
+COUNTED_CURRENT_ENTRY_RE = re.compile(r"^ordax\+(\d{2})-(\d{2})\.conf$")
 RECOVERY_ENTRY = Path("loader/entries/ordax-recovery.conf")
 CANDIDATE_ENTRY = Path("loader/entries/ordax-candidate+01-00.conf")
 LEGACY_KERNEL = "/ordax/vmlinuz"
@@ -174,10 +175,40 @@ def _candidate_identity(root: Path) -> dict | None:
     }
 
 
+def _locate_current_entry(root: Path) -> Path:
+    """Locate the one current entry: plain or boot-counted.
+
+    A promoted entry inside its confirmation window is counted
+    (ordax+NN-MM.conf, the same entry id as ordax.conf). Exactly one
+    form may exist; both forms or several counted forms fail closed.
+    A missing plain name still reports through _read_entry so the
+    long-standing error wording for an absent current entry is kept.
+    """
+    entries = root / "loader" / "entries"
+    try:
+        counted = [
+            path
+            for path in sorted(entries.glob("ordax+*.conf"))
+            if COUNTED_CURRENT_ENTRY_RE.fullmatch(path.name)
+        ]
+    except OSError:
+        counted = []
+    plain = root / CURRENT_ENTRY
+    if (plain.exists() or plain.is_symlink()) and counted:
+        raise EspLayoutError(
+            "current entry is ambiguous: plain and counted entries coexist"
+        )
+    if len(counted) > 1:
+        raise EspLayoutError("multiple counted current entries")
+    if counted:
+        return counted[0].relative_to(root)
+    return CURRENT_ENTRY
+
+
 def inspect_layout(esp_root: Path) -> dict:
     root = _root(esp_root)
     current = _known_good_identity(
-        _read_entry(root, CURRENT_ENTRY, "current entry"),
+        _read_entry(root, _locate_current_entry(root), "current entry"),
         "normal",
         "current entry",
     )

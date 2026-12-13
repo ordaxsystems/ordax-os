@@ -213,6 +213,39 @@ class EspLayoutTests(unittest.TestCase):
             ):
                 layout.inspect_layout(root)
 
+    def test_counted_current_entry_reports_ab_layout_and_slots(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.ab_fixture(root, current="b", recovery="a")
+            entries = root / "loader/entries"
+            (entries / "ordax+03-00.conf").write_bytes(
+                (entries / "ordax.conf").read_bytes()
+            )
+            (entries / "ordax.conf").unlink()
+
+            value = layout.inspect_layout(root)
+
+            self.assertEqual(value["layout"], "ab")
+            self.assertEqual(value["stage_active_slot"], "b")
+            self.assertEqual(value["active_slot"], "b")
+            self.assertEqual(value["recovery_slot"], "a")
+            self.assertFalse(value["candidate_entry_present"])
+
+    def test_plain_and_counted_current_entries_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.ab_fixture(root, current="b", recovery="a")
+            entries = root / "loader/entries"
+            (entries / "ordax+02-01.conf").write_bytes(
+                (entries / "ordax.conf").read_bytes()
+            )
+
+            with self.assertRaisesRegex(
+                layout.EspLayoutError,
+                "ambiguous",
+            ):
+                layout.inspect_layout(root)
+
     def test_symlinked_known_good_entry_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

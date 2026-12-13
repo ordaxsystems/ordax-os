@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from importlib.util import module_from_spec, spec_from_file_location
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -120,6 +121,65 @@ PROMOTION_RESULT = {
 }
 
 
+def _attempt_promotion(extra_patches, *, owner=False, setup=None):
+    tmp = Path(tempfile.mkdtemp())
+    (tmp / "cmdline").write_text(
+        f"quiet ordax.base_candidate={RELEASE_SHA} ordax.base_slot=b"
+    )
+    for name in ("boot-id", "healthy"):
+        (tmp / name).write_text("x")
+    if setup is not None:
+        setup(tmp)
+    patches = [
+        patch.object(
+            promotion._promote, "parse_cmdline",
+            return_value={"release_sha": RELEASE_SHA, "slot": "b"},
+        ),
+        patch.object(
+            promotion._readonly, "readonly_preflight",
+            return_value={
+                "layout": dict(CANDIDATE_LAYOUT),
+                "esp_device": "/dev/sda1",
+            },
+        ),
+        patch.object(
+            promotion._promote, "evaluate_health",
+            return_value={"boot_id": "boot-1"},
+        ),
+        patch.object(promotion._promote, "load_json", return_value={}),
+        patch.object(
+            promotion._discovery, "discover_esp",
+            return_value={"esp_device": "/dev/sda1"},
+        ),
+        *extra_patches,
+    ]
+    kwargs = {}
+    if owner:
+        kwargs = {
+            "owner_worktree": Path("."),
+            "requested_source_sha": SOURCE_SHA,
+        }
+    for item in patches:
+        item.__enter__()
+    try:
+        return promotion.promote_running_candidate(
+            root_source=tmp,
+            esp_mount_root=tmp / "esp",
+            state_root=tmp,
+            cmdline_file=tmp / "cmdline",
+            boot_id_file=tmp / "boot-id",
+            base_heartbeat_file=tmp / "hb",
+            surface_heartbeat_file=tmp / "hs",
+            healthy_sha_file=tmp / "healthy",
+            source_sha=SOURCE_SHA,
+            expected_release_sha=RELEASE_SHA,
+            releases_root=tmp / "releases",
+            **kwargs,
+        )
+    finally:
+        for item in reversed(patches):
+            item.__exit__(None, None, None)
+
 class PostbootPromotionErrorContractTests(unittest.TestCase):
     """promote_running_candidate() must only raise PostbootPromotionError.
 
@@ -131,62 +191,7 @@ class PostbootPromotionErrorContractTests(unittest.TestCase):
     """
 
     def _attempt(self, extra_patches, *, owner=False, setup=None):
-        tmp = Path(tempfile.mkdtemp())
-        (tmp / "cmdline").write_text(
-            f"quiet ordax.base_candidate={RELEASE_SHA} ordax.base_slot=b"
-        )
-        for name in ("boot-id", "healthy"):
-            (tmp / name).write_text("x")
-        if setup is not None:
-            setup(tmp)
-        patches = [
-            patch.object(
-                promotion._promote, "parse_cmdline",
-                return_value={"release_sha": RELEASE_SHA, "slot": "b"},
-            ),
-            patch.object(
-                promotion._readonly, "readonly_preflight",
-                return_value={
-                    "layout": dict(CANDIDATE_LAYOUT),
-                    "esp_device": "/dev/sda1",
-                },
-            ),
-            patch.object(
-                promotion._promote, "evaluate_health",
-                return_value={"boot_id": "boot-1"},
-            ),
-            patch.object(promotion._promote, "load_json", return_value={}),
-            patch.object(
-                promotion._discovery, "discover_esp",
-                return_value={"esp_device": "/dev/sda1"},
-            ),
-            *extra_patches,
-        ]
-        kwargs = {}
-        if owner:
-            kwargs = {
-                "owner_worktree": Path("."),
-                "requested_source_sha": SOURCE_SHA,
-            }
-        for item in patches:
-            item.__enter__()
-        try:
-            return promotion.promote_running_candidate(
-                root_source=tmp,
-                esp_mount_root=tmp / "esp",
-                state_root=tmp,
-                cmdline_file=tmp / "cmdline",
-                boot_id_file=tmp / "boot-id",
-                base_heartbeat_file=tmp / "hb",
-                surface_heartbeat_file=tmp / "hs",
-                healthy_sha_file=tmp / "healthy",
-                source_sha=SOURCE_SHA,
-                expected_release_sha=RELEASE_SHA,
-                **kwargs,
-            )
-        finally:
-            for item in reversed(patches):
-                item.__exit__(None, None, None)
+        return _attempt_promotion(extra_patches, owner=owner, setup=setup)
 
     def test_mount_failure_is_named(self):
         with self.assertRaisesRegex(
@@ -335,6 +340,143 @@ class PostbootPromotionErrorContractTests(unittest.TestCase):
         self.assertEqual(result["status"], "promoted")
         self.assertTrue(result["postflight_verified"])
         self.assertTrue(result["mount_released"])
+
+
+class PostbootReleaseSequenceWiringTests(unittest.TestCase):
+    """The postboot caller must feed health["release_sequence"] from the
+    candidate's stored signed manifest so promote() persists the
+    anti-downgrade floor with the promotion commit. The real
+    read_release_sequence() runs in these tests (only load_json is
+    restored to the real implementation); the manifest under
+    tmp/"releases" is the stored copy it re-derives from.
+    """
+
+    def _write_manifest(self, tmp, manifest):
+        root = tmp / "releases" / RELEASE_SHA
+        root.mkdir(parents=True)
+        (root / "release-manifest.json").write_text(json.dumps(manifest))
+
+    def _success_patches(self, promote_patch):
+        real_load_json = promotion._promote.load_json
+
+        def load_json_for_manifest(path, **kwargs):
+            # The harness mocks load_json (heartbeats); the wiring under
+            # test must re-derive the sequence through the real reader.
+            if Path(path).name == "release-manifest.json":
+                return real_load_json(path, **kwargs)
+            return {}
+
+        return [
+            patch.object(
+                promotion._promote, "load_json",
+                side_effect=load_json_for_manifest,
+            ),
+            patch.object(
+                promotion._readonly, "readonly_preflight",
+                side_effect=[
+                    {
+                        "layout": dict(CANDIDATE_LAYOUT),
+                        "esp_device": "/dev/sda1",
+                    },
+                    {
+                        "layout": dict(PROMOTED_LAYOUT),
+                        "esp_device": "/dev/sda1",
+                    },
+                ],
+            ),
+            patch.object(
+                promotion._readonly, "_run_mount_command", return_value=None
+            ),
+            patch.object(
+                promotion._readonly, "_mount_record",
+                side_effect=[dict(MOUNT_RECORD), None],
+            ),
+            patch.object(
+                promotion._layout, "inspect_layout",
+                return_value=dict(CANDIDATE_LAYOUT),
+            ),
+            promote_patch,
+        ]
+
+    def _recording_promote(self, captured, result):
+        def fake_promote(**kwargs):
+            captured.update(kwargs)
+            return result
+
+        return patch.object(
+            promotion._promote, "promote", side_effect=fake_promote
+        )
+
+    def test_sequenced_manifest_feeds_sequence_into_health(self):
+        captured = {}
+        result = _attempt_promotion(
+            self._success_patches(self._recording_promote(
+                captured,
+                dict(
+                    PROMOTION_RESULT,
+                    release_sequence=7,
+                    release_sequence_record_written=True,
+                ),
+            )),
+            setup=lambda tmp: self._write_manifest(tmp, {
+                "$schema": "prototype-ordax.release-manifest/5",
+                "source_commit": RELEASE_SHA,
+                "release_id": RELEASE_SHA,
+                "release_sequence": 7,
+            }),
+        )
+        self.assertEqual(captured["health"]["release_sequence"], 7)
+        self.assertEqual(result["release_sequence"], 7)
+        self.assertTrue(result["release_sequence_record_written"])
+        self.assertEqual(result["status"], "promoted")
+
+    def test_legacy_manifest_promotes_without_sequence(self):
+        captured = {}
+        result = _attempt_promotion(
+            self._success_patches(self._recording_promote(
+                captured, dict(PROMOTION_RESULT)
+            )),
+            setup=lambda tmp: self._write_manifest(tmp, {
+                "$schema": "prototype-ordax.release-manifest/1",
+                "source_commit": RELEASE_SHA,
+                "release_id": RELEASE_SHA,
+            }),
+        )
+        self.assertNotIn("release_sequence", captured["health"])
+        self.assertIsNone(result["release_sequence"])
+        self.assertFalse(result["release_sequence_record_written"])
+        self.assertEqual(result["status"], "promoted")
+
+    def test_missing_manifest_promotes_without_sequence(self):
+        captured = {}
+        result = _attempt_promotion(
+            self._success_patches(self._recording_promote(
+                captured, dict(PROMOTION_RESULT)
+            )),
+        )
+        self.assertNotIn("release_sequence", captured["health"])
+        self.assertIsNone(result["release_sequence"])
+        self.assertFalse(result["release_sequence_record_written"])
+        self.assertEqual(result["status"], "promoted")
+
+    def test_unreadable_stored_manifest_fails_closed(self):
+        captured = {}
+        with self.assertRaisesRegex(
+            promotion.PostbootPromotionError,
+            "stored release manifest identity mismatch",
+        ):
+            _attempt_promotion(
+                self._success_patches(self._recording_promote(
+                    captured, dict(PROMOTION_RESULT)
+                )),
+                setup=lambda tmp: self._write_manifest(tmp, {
+                    "$schema": "prototype-ordax.release-manifest/5",
+                    "source_commit": "c" * 40,
+                    "release_id": "c" * 40,
+                    "release_sequence": 7,
+                }),
+            )
+        self.assertEqual(captured, {})
 
 
 if __name__ == "__main__":

@@ -45,6 +45,7 @@ class BaseUpdatePromotionTests(unittest.TestCase):
             "expected_release_sha": self.RELEASE,
             "expected_candidate_slot": "b",
             "previous_slot": "a",
+            "now_epoch": 31,
         }
 
     def fixture(self, root: Path):
@@ -92,6 +93,28 @@ class BaseUpdatePromotionTests(unittest.TestCase):
         self.assertEqual(health["candidate_slot"], "b")
         self.assertEqual(health["previous_slot"], "a")
         self.assertTrue(all(health["checks"].values()))
+
+    def test_stale_surface_heartbeat_fails_closed(self):
+        evidence = self.evidence()
+        evidence["now_epoch"] = 1 + promote.SURFACE_HEARTBEAT_MAX_AGE_SECONDS + 1
+        with self.assertRaises(promote.PromotionError):
+            promote.evaluate_health(**evidence)
+
+    def test_future_surface_heartbeat_fails_closed(self):
+        evidence = self.evidence()
+        evidence["now_epoch"] = 1 - promote.SURFACE_HEARTBEAT_MAX_FUTURE_SKEW_SECONDS - 1
+        with self.assertRaises(promote.PromotionError):
+            promote.evaluate_health(**evidence)
+
+    def test_fresh_surface_heartbeat_at_bounds_is_accepted(self):
+        evidence = self.evidence()
+        evidence["now_epoch"] = 1 + promote.SURFACE_HEARTBEAT_MAX_AGE_SECONDS
+        health = promote.evaluate_health(**evidence)
+        self.assertTrue(health["checks"]["surface_heartbeat_fresh"])
+        evidence = self.evidence()
+        evidence["now_epoch"] = 1 - promote.SURFACE_HEARTBEAT_MAX_FUTURE_SKEW_SECONDS
+        health = promote.evaluate_health(**evidence)
+        self.assertTrue(health["checks"]["surface_heartbeat_fresh"])
 
     def test_any_release_or_boot_mismatch_fails_closed(self):
         mutations = [
@@ -147,6 +170,8 @@ class BaseUpdatePromotionTests(unittest.TestCase):
             self.assertTrue(receipt["promoted"])
             self.assertEqual(receipt["boot_refresh_marker_status"], "deferred-to-supervisor")
             self.assertEqual((state / "boot-refresh-required").read_text().strip(), self.RELEASE)
+            self.assertTrue((esp / "loader/entries/ordax+03-00.conf").exists())
+            self.assertFalse((esp / "loader/entries/ordax.conf").exists())
 
     def test_duplicate_candidate_cmdline_identity_is_rejected(self):
         evidence = self.evidence()
@@ -172,7 +197,26 @@ class BaseUpdatePromotionTests(unittest.TestCase):
             self.assertEqual(result["boot_refresh_marker_status"], "cleared")
             self.assertTrue(result["boot_refresh_marker_cleared"])
             self.assertFalse((state / "boot-refresh-required").exists())
-            current_text = current.read_text(encoding="utf-8")
+            self.assertEqual(
+                result["current_entry"], "/loader/entries/ordax+03-00.conf"
+            )
+            confirmation = result["post_promotion_confirmation"]
+            self.assertTrue(confirmation["required"])
+            self.assertEqual(
+                confirmation["counted_entry"], "/loader/entries/ordax+03-00.conf"
+            )
+            self.assertEqual(confirmation["tries_left"], 3)
+            self.assertEqual(confirmation["tries_done"], 0)
+            self.assertEqual(
+                confirmation["confirmation_helper"],
+                "bootstrap/base-update/confirm.py",
+            )
+            self.assertFalse(
+                confirmation["runtime_owner_confirmation_wiring_enabled"]
+            )
+            self.assertFalse(current.exists())
+            counted = esp / "loader" / "entries" / "ordax+03-00.conf"
+            current_text = counted.read_text(encoding="utf-8")
             recovery_text = recovery.read_text(encoding="utf-8")
             self.assertIn("linux /ordax/base/b/vmlinuz", current_text)
             self.assertIn("ordax.mode=normal ordax.base_slot=b", current_text)
@@ -227,14 +271,15 @@ class BaseUpdatePromotionTests(unittest.TestCase):
     def test_current_commit_reports_durability_uncertainty_after_replace(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            esp, _state, current, _recovery, _candidate = self.fixture(root)
+            esp, _state, _current, _recovery, _candidate = self.fixture(root)
             payload = promote.entry_payload("OrdaX", "b", "normal")
 
             with mock.patch.object(promote, "fsync_directory", side_effect=OSError("fsync unavailable")):
                 durable = promote.commit_current_entry(esp, payload)
 
             self.assertFalse(durable)
-            self.assertEqual(current.read_bytes(), payload)
+            counted = esp / "loader" / "entries" / "ordax+03-00.conf"
+            self.assertEqual(counted.read_bytes(), payload)
 
     def test_unsafe_boot_refresh_marker_is_never_followed_or_removed(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -260,6 +305,14 @@ class BaseUpdatePromotionTests(unittest.TestCase):
         block = source.split("def promote(", 1)[1].split("\n\ndef main()", 1)[0]
         self.assertLess(block.index("candidate.unlink()"), block.index("commit_current_entry("))
         self.assertLess(block.index("prepare_active_record("), block.index("candidate.unlink()"))
+        self.assertLess(
+            block.index("candidate.unlink()"),
+            block.index("remove_previous_current_entry("),
+        )
+        self.assertLess(
+            block.index("remove_previous_current_entry("),
+            block.index("commit_current_entry("),
+        )
         self.assertGreater(block.index("clear_boot_refresh_marker("), block.index("commit_current_entry("))
 
     def test_symlinked_protected_or_candidate_entries_are_rejected(self):
@@ -287,10 +340,11 @@ class BaseUpdatePromotionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             esp, state, current, recovery, _candidate = self.fixture(root)
+            counted = esp / "loader" / "entries" / "ordax+03-00.conf"
             pid = os.getpid()
             stale = [
                 recovery.with_name(f".{recovery.name}.ordax-promote-{pid}"),
-                current.with_name(f".{current.name}.ordax-commit-{pid}"),
+                counted.with_name(f".{counted.name}.ordax-commit-{pid}"),
                 state / "base" / f".active-slot.json.prepared-{pid}",
             ]
             stale[2].parent.mkdir(parents=True, exist_ok=True)
@@ -301,12 +355,148 @@ class BaseUpdatePromotionTests(unittest.TestCase):
             result = promote.promote(esp_root=esp, state_root=state, health=health)
 
             self.assertTrue(result["promoted"])
-            self.assertIn("ordax.base_slot=b", current.read_text(encoding="utf-8"))
+            self.assertFalse(current.exists())
+            self.assertIn("ordax.base_slot=b", counted.read_text(encoding="utf-8"))
             self.assertIn("ordax.base_slot=a", recovery.read_text(encoding="utf-8"))
             for path in stale:
                 self.assertEqual(
                     path.read_text(encoding="utf-8"), "interrupted attempt\n"
                 )
+
+    def test_promotion_replaces_spent_counted_current_entry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, state, current, recovery, _candidate = self.fixture(root)
+            spent = esp / "loader" / "entries" / "ordax+02-01.conf"
+            spent.write_bytes(current.read_bytes())
+            current.unlink()
+            health = promote.evaluate_health(**self.evidence())
+
+            result = promote.promote(esp_root=esp, state_root=state, health=health)
+
+            self.assertTrue(result["promoted"])
+            self.assertFalse(spent.exists())
+            counted = esp / "loader" / "entries" / "ordax+03-00.conf"
+            self.assertIn("ordax.base_slot=b", counted.read_text(encoding="utf-8"))
+            self.assertIn("ordax.base_slot=a", recovery.read_text(encoding="utf-8"))
+
+    def test_occupied_or_ambiguous_counted_name_aborts_before_any_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, state, current, recovery, candidate = self.fixture(root)
+            occupied = esp / "loader" / "entries" / "ordax+03-00.conf"
+            occupied.write_bytes(promote.entry_payload("OrdaX", "b", "normal"))
+            before = (
+                current.read_bytes(),
+                recovery.read_bytes(),
+                candidate.read_bytes(),
+                occupied.read_bytes(),
+            )
+            health = promote.evaluate_health(**self.evidence())
+
+            with self.assertRaises(promote.PromotionError):
+                promote.promote(esp_root=esp, state_root=state, health=health)
+
+            self.assertEqual(
+                (
+                    current.read_bytes(),
+                    recovery.read_bytes(),
+                    candidate.read_bytes(),
+                    occupied.read_bytes(),
+                ),
+                before,
+            )
+            self.assertFalse((state / "base" / "active-slot.json").exists())
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, state, current, recovery, candidate = self.fixture(root)
+            fresh = esp / "loader" / "entries" / "ordax+03-00.conf"
+            fresh.write_bytes(current.read_bytes())
+            current.unlink()
+            before = (
+                recovery.read_bytes(),
+                candidate.read_bytes(),
+                fresh.read_bytes(),
+            )
+            health = promote.evaluate_health(**self.evidence())
+
+            with self.assertRaisesRegex(
+                promote.PromotionError, "already occupied"
+            ):
+                promote.promote(esp_root=esp, state_root=state, health=health)
+
+            self.assertEqual(
+                (
+                    recovery.read_bytes(),
+                    candidate.read_bytes(),
+                    fresh.read_bytes(),
+                ),
+                before,
+            )
+            self.assertFalse((state / "base" / "active-slot.json").exists())
+
+    def test_sequenced_promotion_persists_sequence_floor_record(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, state, *_ = self.fixture(root)
+            health = promote.evaluate_health(**self.evidence())
+            health["release_sequence"] = 7
+
+            result = promote.promote(esp_root=esp, state_root=state, health=health)
+
+            self.assertTrue(result["promoted"])
+            self.assertEqual(result["release_sequence"], 7)
+            self.assertTrue(result["release_sequence_record_written"])
+            record = json.loads(
+                (state / "base/release-sequence.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                record,
+                {
+                    "$schema": "prototype-ordax.base-release-sequence/1",
+                    "releaseSequence": 7,
+                    "releaseSha": self.RELEASE,
+                },
+            )
+
+    def test_legacy_promotion_writes_no_sequence_floor_record(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, state, *_ = self.fixture(root)
+            health = promote.evaluate_health(**self.evidence())
+
+            result = promote.promote(esp_root=esp, state_root=state, health=health)
+
+            self.assertTrue(result["promoted"])
+            self.assertIsNone(result["release_sequence"])
+            self.assertFalse(result["release_sequence_record_written"])
+            self.assertFalse((state / "base/release-sequence.json").exists())
+
+    def test_read_release_sequence_from_stored_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            releases = root / "releases"
+            release_root = releases / self.RELEASE
+            release_root.mkdir(parents=True)
+            manifest_path = release_root / "release-manifest.json"
+            manifest = {
+                "$schema": "prototype-ordax.release-manifest/1",
+                "source_commit": self.RELEASE,
+                "release_id": self.RELEASE,
+            }
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            self.assertIsNone(promote.read_release_sequence(releases, self.RELEASE))
+
+            manifest["$schema"] = "prototype-ordax.release-manifest/5"
+            manifest["release_sequence"] = 12
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            self.assertEqual(promote.read_release_sequence(releases, self.RELEASE), 12)
+
+            manifest["$schema"] = "prototype-ordax.release-manifest/1"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaises(promote.PromotionError):
+                promote.read_release_sequence(releases, self.RELEASE)
 
     def test_replace_failure_is_named_promotion_error(self):
         with tempfile.TemporaryDirectory() as temporary:

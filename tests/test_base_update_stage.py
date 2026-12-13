@@ -164,6 +164,24 @@ class BaseUpdateStageTests(unittest.TestCase):
             self.assertIn("ordax.base_slot=b", entry)
             self.assertIn("ordax.base_candidate=" + "a" * 40, entry)
 
+    def test_stage_preserves_counted_current_entry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, kernel, initrd, candidate = self.fixture(root)
+            current = esp / "loader" / "entries" / "ordax.conf"
+            counted = esp / "loader" / "entries" / "ordax+03-00.conf"
+            counted.write_bytes(current.read_bytes())
+            current.unlink()
+            protected_before = stage.snapshot_protected_files(esp)
+            self.assertIsNotNone(protected_before["loader/entries/ordax.conf"])
+
+            result = stage.stage(esp, "a", candidate, kernel, initrd)
+
+            self.assertTrue(result["activation_ready"])
+            self.assertEqual(stage.snapshot_protected_files(esp), protected_before)
+            self.assertEqual(counted.read_bytes(), b"current-a\n")
+            self.assertFalse(current.exists())
+
     def test_interrupted_stage_leftover_neither_blocks_nor_is_deleted(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -557,6 +575,7 @@ class BaseUpdateStageTests(unittest.TestCase):
                     "release_sha": commit,
                     "kernel_sha256": kernel_sha,
                     "initramfs_sha256": initramfs_sha,
+                    "release_sequence": None,
                 },
             )
 
@@ -581,6 +600,232 @@ class BaseUpdateStageTests(unittest.TestCase):
             payload = bytearray(archive.read_bytes())
             payload[0] ^= 1
             archive.write_bytes(payload)
+
+            with self.assertRaises(stage.StageError):
+                stage.verified_candidate_from_release(envelope, trust, agent, releases)
+
+    def sequence_state(
+        self,
+        root: Path,
+        floor_sequence=None,
+        floor_sha=None,
+        floor_raw=None,
+        floor_symlink=False,
+    ):
+        state = root / "state"
+        base = state / "base"
+        base.mkdir(parents=True)
+        if floor_sha is not None:
+            (base / "active-slot.json").write_text(
+                json.dumps(
+                    {
+                        "$schema": "prototype-ordax.base-active-slot/1",
+                        "releaseSha": floor_sha,
+                        "activeSlot": "a",
+                        "recoverySlot": "b",
+                        "bootId": "0" * 32,
+                    },
+                    separators=(",", ":"),
+                ),
+                encoding="utf-8",
+            )
+        floor = base / "release-sequence.json"
+        if floor_symlink:
+            target = root / "floor-target.json"
+            target.write_text("{}\n", encoding="utf-8")
+            floor.symlink_to(target)
+        elif floor_raw is not None:
+            floor.write_bytes(floor_raw)
+        elif floor_sequence is not None:
+            floor.write_text(
+                json.dumps(
+                    {
+                        "$schema": "prototype-ordax.base-release-sequence/1",
+                        "releaseSequence": floor_sequence,
+                        "releaseSha": floor_sha,
+                    },
+                    separators=(",", ":"),
+                ),
+                encoding="utf-8",
+            )
+        return state
+
+    def test_sequence_below_floor_is_rejected_before_esp_mutation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, kernel, initrd, candidate = self.fixture(root)
+            state = self.sequence_state(root, floor_sequence=10, floor_sha="a" * 40)
+            candidate["release_sequence"] = 5
+            protected_before = stage.snapshot_protected_files(esp)
+
+            with self.assertRaisesRegex(
+                stage.StageError, "does not exceed the established floor"
+            ):
+                stage.stage(esp, "a", candidate, kernel, initrd, state_root=state)
+
+            self.assertEqual(stage.snapshot_protected_files(esp), protected_before)
+            self.assertFalse((esp / "ordax/base/b/vmlinuz").exists())
+            self.assertFalse(
+                (esp / "loader/entries/ordax-candidate+01-00.conf").exists()
+            )
+
+    def test_sequence_equal_to_floor_is_rejected_before_esp_mutation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, kernel, initrd, candidate = self.fixture(root)
+            state = self.sequence_state(root, floor_sequence=10, floor_sha="a" * 40)
+            candidate["release_sequence"] = 10
+            protected_before = stage.snapshot_protected_files(esp)
+
+            with self.assertRaisesRegex(
+                stage.StageError, "does not exceed the established floor"
+            ):
+                stage.stage(esp, "a", candidate, kernel, initrd, state_root=state)
+
+            self.assertEqual(stage.snapshot_protected_files(esp), protected_before)
+            self.assertFalse((esp / "ordax/base/b/vmlinuz").exists())
+            self.assertFalse(
+                (esp / "loader/entries/ordax-candidate+01-00.conf").exists()
+            )
+
+    def test_sequence_above_floor_stages_without_advancing_floor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, kernel, initrd, candidate = self.fixture(root)
+            state = self.sequence_state(root, floor_sequence=10, floor_sha="a" * 40)
+            floor_path = state / "base/release-sequence.json"
+            floor_before = floor_path.read_bytes()
+            candidate["release_sequence"] = 11
+
+            result = stage.stage(esp, "a", candidate, kernel, initrd, state_root=state)
+
+            self.assertTrue(result["activation_ready"])
+            self.assertEqual(result["release_sequence"], 11)
+            self.assertEqual(result["sequence_floor"], 10)
+            self.assertEqual(floor_path.read_bytes(), floor_before)
+
+    def test_corrupt_sequence_floor_fails_closed(self):
+        floor_record = {
+            "$schema": "prototype-ordax.base-release-sequence/1",
+            "releaseSequence": 10,
+            "releaseSha": "a" * 40,
+        }
+        variants = {
+            "invalid-json": b"not-json",
+            "string-sequence": json.dumps(
+                dict(floor_record, releaseSequence="10")
+            ).encode("utf-8"),
+            "zero": json.dumps(dict(floor_record, releaseSequence=0)).encode("utf-8"),
+            "negative": json.dumps(dict(floor_record, releaseSequence=-3)).encode(
+                "utf-8"
+            ),
+            "duplicate-keys": (
+                '{"$schema": "prototype-ordax.base-release-sequence/1", '
+                '"releaseSequence": 10, "releaseSequence": 11, '
+                '"releaseSha": "' + "a" * 40 + '"}'
+            ).encode("utf-8"),
+        }
+        for name, raw in variants.items():
+            with self.subTest(variant=name):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    esp, kernel, initrd, candidate = self.fixture(root)
+                    state = self.sequence_state(root, floor_raw=raw)
+                    candidate["release_sequence"] = 99
+
+                    with self.assertRaises(stage.StageError):
+                        stage.stage(
+                            esp, "a", candidate, kernel, initrd, state_root=state
+                        )
+
+                    self.assertFalse((esp / "ordax/base/b/vmlinuz").exists())
+                    self.assertFalse(
+                        (esp / "loader/entries/ordax-candidate+01-00.conf").exists()
+                    )
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, kernel, initrd, candidate = self.fixture(root)
+            state = self.sequence_state(root, floor_symlink=True)
+            candidate["release_sequence"] = 99
+
+            with self.assertRaises(stage.StageError):
+                stage.stage(esp, "a", candidate, kernel, initrd, state_root=state)
+
+            self.assertFalse((esp / "ordax/base/b/vmlinuz").exists())
+
+    def test_legacy_candidate_requires_no_floor_but_is_rejected_after_floor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, kernel, initrd, candidate = self.fixture(root)
+            state = self.sequence_state(root)
+
+            result = stage.stage(esp, "a", candidate, kernel, initrd, state_root=state)
+
+            self.assertTrue(result["activation_ready"])
+            self.assertIsNone(result["release_sequence"])
+            self.assertIsNone(result["sequence_floor"])
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, kernel, initrd, candidate = self.fixture(root)
+            state = self.sequence_state(root, floor_sequence=10, floor_sha="a" * 40)
+
+            with self.assertRaisesRegex(
+                stage.StageError,
+                "unsequenced release after sequence floor established",
+            ):
+                stage.stage(esp, "a", candidate, kernel, initrd, state_root=state)
+
+            self.assertFalse((esp / "ordax/base/b/vmlinuz").exists())
+            self.assertFalse(
+                (esp / "loader/entries/ordax-candidate+01-00.conf").exists()
+            )
+
+    def sequenced_fixture(self, root: Path, schema: str, sequence):
+        agent, envelope, trust, releases, _archive, commit, _k, _i = (
+            make_signed_release_fixture(root)
+        )
+        manifest_path = releases / commit / "release-manifest.json"
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest["$schema"] = schema
+        if sequence is not None:
+            manifest["release_sequence"] = sequence
+        manifest_bytes = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
+        manifest_path.write_bytes(manifest_bytes)
+        envelope.write_text(
+            json.dumps(
+                {
+                    "$schema": "prototype-ordax.release-envelope/1",
+                    "payload": base64.b64encode(manifest_bytes).decode("ascii"),
+                    "signature": base64.b64encode(b"0" * 64).decode("ascii"),
+                    "key_id": "ordax-prototype-release-v1",
+                },
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+        return agent, envelope, trust, releases
+
+    def test_sequenced_manifest_yields_release_sequence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            agent, envelope, trust, releases = self.sequenced_fixture(
+                root, "prototype-ordax.release-manifest/5", 42
+            )
+
+            candidate = stage.verified_candidate_from_release(
+                envelope, trust, agent, releases
+            )
+
+            self.assertEqual(candidate["release_sequence"], 42)
+
+    def test_legacy_manifest_with_sequence_field_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            agent, envelope, trust, releases = self.sequenced_fixture(
+                root, "prototype-ordax.release-manifest/1", 42
+            )
 
             with self.assertRaises(stage.StageError):
                 stage.verified_candidate_from_release(envelope, trust, agent, releases)

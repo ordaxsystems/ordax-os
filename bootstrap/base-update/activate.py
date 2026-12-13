@@ -27,6 +27,8 @@ ENTRY_ID = "ordax-candidate.conf"
 CANDIDATE_ENTRY = Path("loader/entries/ordax-candidate+01-00.conf")
 CURRENT_ENTRY = Path("loader/entries/ordax.conf")
 RECOVERY_ENTRY = Path("loader/entries/ordax-recovery.conf")
+PROMOTED_CURRENT_TRIES_LEFT = 3
+COUNTED_CURRENT_ENTRY_RE = re.compile(r"^ordax\+(\d{2})-(\d{2})\.conf$")
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 SLOT_RE = re.compile(r"^[ab]$")
 ACTIVE_SLOT_RE = re.compile(r"^/ordax/base/([ab])/vmlinuz$")
@@ -80,6 +82,82 @@ def single(values: dict[str, list[str]], key: str) -> str:
     return candidates[0]
 
 
+def parse_boot_counter(name: str) -> tuple[int, int] | None:
+    """Parse a systemd-boot counted entry name into (tries_left, tries_done).
+
+    Mirrors the counter this module arms for candidates
+    (ordax-candidate+01-00.conf): the loader renames the entry on every
+    attempt, spending one try. Names that are not counted current entries
+    return None.
+    """
+    match = COUNTED_CURRENT_ENTRY_RE.fullmatch(name)
+    if match is None:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def counted_current_entry_path(tries_left: int, tries_done: int = 0) -> Path:
+    """The counted current entry name for a remaining-try budget."""
+    if not 0 <= tries_left <= 99 or not 0 <= tries_done <= 99:
+        raise ActivateError("boot counter is out of range")
+    return CURRENT_ENTRY.with_name(
+        f"ordax+{tries_left:02d}-{tries_done:02d}.conf"
+    )
+
+
+def locate_current_entry(root: Path) -> Path:
+    """Return the relative path of the one current boot entry.
+
+    The current entry exists in exactly one form: plain (ordax.conf), or
+    boot-counted (ordax+NN-MM.conf, the same systemd-boot entry id) while
+    a promotion awaits confirmation. Zero forms, both forms, several
+    counted forms or an unsafe counted file all fail closed: guessing
+    which file is the known-good default would let callers act on the
+    wrong entry.
+    """
+    entries = root / "loader" / "entries"
+    counted: list[Path] = []
+    try:
+        paths = sorted(entries.glob("ordax+*.conf"))
+    except OSError as exc:
+        raise ActivateError("cannot inspect current boot entries") from exc
+    for path in paths:
+        if parse_boot_counter(path.name) is None:
+            continue
+        try:
+            metadata = path.lstat()
+        except OSError:
+            continue
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+            raise ActivateError(
+                f"counted current boot entry is unsafe: {path.name}"
+            )
+        counted.append(path)
+
+    plain = root / CURRENT_ENTRY
+    try:
+        plain_metadata = plain.lstat()
+    except FileNotFoundError:
+        plain_metadata = None
+    except OSError as exc:
+        raise ActivateError("cannot inspect current boot entry") from exc
+    if plain_metadata is not None and counted:
+        raise ActivateError(
+            "current boot entry is ambiguous: plain and counted forms coexist"
+        )
+    if len(counted) > 1:
+        raise ActivateError("multiple counted current boot entries")
+    if counted:
+        return counted[0].relative_to(root)
+    if plain_metadata is None:
+        raise ActivateError("current boot entry is missing")
+    if stat.S_ISLNK(plain_metadata.st_mode) or not stat.S_ISREG(
+        plain_metadata.st_mode
+    ):
+        raise ActivateError("current boot entry is unsafe")
+    return CURRENT_ENTRY
+
+
 def active_slot(root: Path) -> str:
     """Return the slot the known-good current entry boots.
 
@@ -87,7 +165,7 @@ def active_slot(root: Path) -> str:
     an entry whose kernel path does not name a slot fails closed instead
     of letting the caller guess which slot is safe to arm against.
     """
-    linux = single(read_entry(root / CURRENT_ENTRY), "linux")
+    linux = single(read_entry(root / locate_current_entry(root)), "linux")
     match = ACTIVE_SLOT_RE.fullmatch(linux)
     if match is None:
         raise ActivateError("cannot determine the active slot from the current entry")
@@ -111,14 +189,21 @@ def validate_candidate_entry(esp_root: Path, release_sha: str, candidate_slot: s
     ):
         require_directory(root / relative, f"ESP directory {relative}")
 
-    for protected in (CURRENT_ENTRY, RECOVERY_ENTRY):
-        path = root / protected
-        try:
-            metadata = path.lstat()
-        except OSError as exc:
-            raise ActivateError(f"known-good boot entry missing: {protected.name}") from exc
-        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
-            raise ActivateError(f"known-good boot entry is unsafe: {protected.name}")
+    # The current entry may be plain or boot-counted (a promotion inside
+    # its confirmation window); the locator fails closed unless exactly
+    # one safe form exists.
+    locate_current_entry(root)
+    path = root / RECOVERY_ENTRY
+    try:
+        metadata = path.lstat()
+    except OSError as exc:
+        raise ActivateError(
+            f"known-good boot entry missing: {RECOVERY_ENTRY.name}"
+        ) from exc
+    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+        raise ActivateError(
+            f"known-good boot entry is unsafe: {RECOVERY_ENTRY.name}"
+        )
 
     if active_slot(root) == candidate_slot:
         raise ActivateError("candidate slot is the active slot")

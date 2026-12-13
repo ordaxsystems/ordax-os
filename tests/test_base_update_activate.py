@@ -188,6 +188,34 @@ class BaseUpdateActivateTests(unittest.TestCase):
                 activate.arm(esp, efivars, release_sha, "b")
             self.assertEqual(outside.read_bytes(), b"do not touch")
 
+    def test_arm_reads_active_slot_from_counted_current_entry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, efivars, release_sha = self.fixture(root)
+            current = esp / "loader/entries/ordax.conf"
+            counted = esp / "loader/entries/ordax+03-00.conf"
+            counted.write_bytes(current.read_bytes())
+            current.unlink()
+
+            result = activate.arm(esp, efivars, release_sha, "b")
+
+            self.assertTrue(result["armed"])
+            self.assertFalse(result["default_entry_changed"])
+
+    def test_plain_and_counted_current_entries_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp, efivars, release_sha = self.fixture(root)
+            counted = esp / "loader/entries/ordax+03-00.conf"
+            counted.write_text(
+                "title OrdaX Current\nlinux /ordax/base/a/vmlinuz\n",
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(activate.ActivateError):
+                activate.arm(esp, efivars, release_sha, "b")
+            self.assertFalse((efivars / activate.VARIABLE_NAME).exists())
+
     def test_payload_rejects_any_other_entry_id(self):
         with self.assertRaises(activate.ActivateError):
             activate.efivar_payload("ordax.conf")

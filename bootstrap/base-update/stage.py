@@ -20,6 +20,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import stat
 import subprocess
@@ -36,6 +37,14 @@ ENTRY_MODE = 0o644
 COPY_CHUNK = 1024 * 1024
 RELEASE_ENVELOPE_SCHEMA = "prototype-ordax.release-envelope/1"
 RELEASE_MANIFEST_SCHEMA = "prototype-ordax.release-manifest/1"
+RELEASE_MANIFEST_SCHEMA_V5 = "prototype-ordax.release-manifest/5"
+RELEASE_SEQUENCE_SCHEMA = "prototype-ordax.base-release-sequence/1"
+RELEASE_SEQUENCE_RELATIVE = Path("base/release-sequence.json")
+ACTIVE_RECORD_RELATIVE = Path("base/active-slot.json")
+ACTIVE_RECORD_SCHEMA = "prototype-ordax.base-active-slot/1"
+DEFAULT_STATE_ROOT = Path("/ordax/state")
+MAX_SEQUENCE_RECORD_BYTES = 16 * 1024
+MAX_RELEASE_SEQUENCE = (1 << 63) - 1
 BASE_CANDIDATE_SCHEMA = "prototype-ordax.base-update-candidate/1"
 BASE_CANDIDATE_MEMBER = "system/base-update/candidate.json"
 DEFAULT_RELEASE_AGENT = Path("/ordax/bootstrap/release-acquisition/ordax-release-agent")
@@ -48,6 +57,7 @@ LEGACY_KERNEL = Path("ordax/vmlinuz")
 LEGACY_INITRAMFS = Path("ordax/initrd.gz")
 CURRENT_ENTRY = Path("loader/entries/ordax.conf")
 RECOVERY_ENTRY = Path("loader/entries/ordax-recovery.conf")
+COUNTED_CURRENT_ENTRY_RE = re.compile(r"^ordax\+(\d{2})-(\d{2})\.conf$")
 
 
 class StageError(RuntimeError):
@@ -345,6 +355,36 @@ def _preserve_legacy_file(
     return False
 
 
+def _current_entry_snapshot(esp_root: Path) -> str | None:
+    """Hash of the one current entry, plain or counted, else None.
+
+    During a promotion's confirmation window the current entry is
+    boot-counted (ordax+NN-MM.conf, the same entry id as ordax.conf).
+    Both forms at once, several counted forms or an unsafe file are
+    ambiguous and snapshot as None, which fails the staging gate closed
+    instead of blessing a guess.
+    """
+    entries = esp_root / "loader" / "entries"
+    plain = esp_root / CURRENT_ENTRY
+    counted = []
+    try:
+        names = sorted(path.name for path in entries.glob("ordax+*.conf"))
+    except OSError:
+        names = []
+    for name in names:
+        if COUNTED_CURRENT_ENTRY_RE.fullmatch(name):
+            counted.append(entries / name)
+    if plain.is_symlink():
+        return None
+    if plain.is_file() and not counted:
+        return sha256_file(plain)
+    if len(counted) == 1 and not plain.exists():
+        candidate = counted[0]
+        if candidate.is_file() and not candidate.is_symlink():
+            return sha256_file(candidate)
+    return None
+
+
 def snapshot_protected_files(esp_root: Path) -> dict[str, str | None]:
     result = {}
     for relative in (
@@ -352,7 +392,10 @@ def snapshot_protected_files(esp_root: Path) -> dict[str, str | None]:
         "loader/entries/ordax-recovery.conf",
     ):
         path = esp_root / relative
-        result[relative] = sha256_file(path) if path.is_file() and not path.is_symlink() else None
+        if relative == CURRENT_ENTRY.as_posix():
+            result[relative] = _current_entry_snapshot(esp_root)
+        else:
+            result[relative] = sha256_file(path) if path.is_file() and not path.is_symlink() else None
     return result
 
 
@@ -452,6 +495,27 @@ def _verified_release_commit(
     return source_commit
 
 
+def _manifest_release_sequence(manifest: dict) -> int | None:
+    schema = manifest.get("$schema")
+    if schema == RELEASE_MANIFEST_SCHEMA:
+        if "release_sequence" in manifest:
+            raise StageError(
+                "legacy signed release manifest must not carry a release sequence"
+            )
+        return None
+    if schema == RELEASE_MANIFEST_SCHEMA_V5:
+        sequence = manifest.get("release_sequence")
+        if (
+            isinstance(sequence, bool)
+            or not isinstance(sequence, int)
+            or sequence < 1
+            or sequence > MAX_RELEASE_SEQUENCE
+        ):
+            raise StageError("signed release manifest release sequence is invalid")
+        return sequence
+    raise StageError("signed release manifest schema is unsupported")
+
+
 def _signed_manifest_from_envelope(envelope_path: Path, verified_commit: str) -> tuple[bytes, dict]:
     envelope = _strict_json_document(
         _read_regular_bytes(envelope_path, "release envelope", MAX_ENVELOPE_BYTES),
@@ -478,10 +542,19 @@ def _signed_manifest_from_envelope(envelope_path: Path, verified_commit: str) ->
         "created_from_ci_recipe",
         "artifacts",
     }
-    if set(manifest) != expected_manifest_fields:
+    manifest_fields = set(manifest)
+    sequenced_manifest_fields = expected_manifest_fields | {"release_sequence"}
+    if manifest_fields not in (expected_manifest_fields, sequenced_manifest_fields):
         raise StageError("signed release manifest has unexpected fields")
-    if manifest.get("$schema") != RELEASE_MANIFEST_SCHEMA:
+    if manifest.get("$schema") == RELEASE_MANIFEST_SCHEMA:
+        if manifest_fields != expected_manifest_fields:
+            raise StageError("signed release manifest has unexpected fields")
+    elif manifest.get("$schema") == RELEASE_MANIFEST_SCHEMA_V5:
+        if manifest_fields != sequenced_manifest_fields:
+            raise StageError("signed release manifest has unexpected fields")
+    else:
         raise StageError("signed release manifest schema is unsupported")
+    _manifest_release_sequence(manifest)
     if manifest.get("source_repository") != "ordaxsystems/ordax-os":
         raise StageError("signed release manifest repository mismatch")
     if manifest.get("source_commit") != verified_commit or manifest.get("release_id") != verified_commit:
@@ -585,7 +658,133 @@ def verified_candidate_from_release(
         "release_sha": verified_commit,
         "kernel_sha256": descriptor["kernel_sha256"],
         "initramfs_sha256": descriptor["initramfs_sha256"],
+        "release_sequence": _manifest_release_sequence(manifest),
     }
+
+
+def load_release_sequence_floor(state_root: Path) -> tuple[int, str] | None:
+    """Return the (sequence, release_sha) promotion floor, or None.
+
+    A missing record is the pre-transition state (no sequenced release was
+    ever promoted on this device). A present but invalid record is a hard
+    failure: treating corruption as "no floor" would silently reopen the
+    downgrade this gate exists to close.
+    """
+    path = state_root / RELEASE_SEQUENCE_RELATIVE
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise StageError("release sequence floor record is unavailable") from exc
+    record = _strict_json_document(
+        _read_regular_bytes(
+            path, "release sequence floor record", MAX_SEQUENCE_RECORD_BYTES
+        ),
+        "release sequence floor record",
+        MAX_SEQUENCE_RECORD_BYTES,
+    )
+    if set(record) != {"$schema", "releaseSequence", "releaseSha"}:
+        raise StageError("release sequence floor record has unexpected fields")
+    if record.get("$schema") != RELEASE_SEQUENCE_SCHEMA:
+        raise StageError("release sequence floor record schema is unsupported")
+    sequence = record.get("releaseSequence")
+    if (
+        isinstance(sequence, bool)
+        or not isinstance(sequence, int)
+        or sequence < 1
+        or sequence > MAX_RELEASE_SEQUENCE
+    ):
+        raise StageError("release sequence floor value is invalid")
+    release_sha = record.get("releaseSha")
+    if not isinstance(release_sha, str) or not _planner.SHA40_RE.fullmatch(release_sha):
+        raise StageError("release sequence floor release identity is invalid")
+    return sequence, release_sha
+
+
+def _read_active_slot_record(state_root: Path) -> dict | None:
+    path = state_root / ACTIVE_RECORD_RELATIVE
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise StageError("active-slot state record is unavailable") from exc
+    record = _strict_json_document(
+        _read_regular_bytes(
+            path, "active-slot state record", MAX_SEQUENCE_RECORD_BYTES
+        ),
+        "active-slot state record",
+        MAX_SEQUENCE_RECORD_BYTES,
+    )
+    if set(record) != {"$schema", "releaseSha", "activeSlot", "recoverySlot", "bootId"}:
+        raise StageError("active-slot state record has unexpected fields")
+    if record.get("$schema") != ACTIVE_RECORD_SCHEMA:
+        raise StageError("active-slot state record schema is unsupported")
+    release_sha = record.get("releaseSha")
+    if not isinstance(release_sha, str) or not _planner.SHA40_RE.fullmatch(release_sha):
+        raise StageError("active-slot state record release identity is invalid")
+    return record
+
+
+def _stored_manifest_sequence(releases_root: Path, release_sha: str) -> int | None:
+    manifest = _strict_json_document(
+        _read_regular_bytes(
+            releases_root / release_sha / "release-manifest.json",
+            "stored active release manifest",
+            MAX_MANIFEST_BYTES,
+        ),
+        "stored active release manifest",
+        MAX_MANIFEST_BYTES,
+    )
+    if (
+        manifest.get("source_commit") != release_sha
+        or manifest.get("release_id") != release_sha
+    ):
+        raise StageError("stored active release manifest identity mismatch")
+    return _manifest_release_sequence(manifest)
+
+
+def _enforce_sequence_gate(
+    state_root: Path,
+    floor: tuple[int, str] | None,
+    candidate_sequence: int | None,
+    releases_root: Path | None,
+) -> None:
+    """Anti-downgrade gate, evaluated before any ESP mutation.
+
+    The floor only ever advances at the promotion commit (promote.py), so
+    staging can never raise it: a staged candidate that later fails health
+    must not block its own retry or a legitimate intermediate release.
+    Recovery boot selection never passes through here and never lowers
+    the floor.
+    """
+    active = _read_active_slot_record(state_root)
+    if floor is not None:
+        floor_sequence, floor_sha = floor
+        if active is None or active.get("releaseSha") != floor_sha:
+            raise StageError(
+                "release sequence floor diverges from active-slot record"
+            )
+        if releases_root is not None:
+            active_sequence = _stored_manifest_sequence(releases_root, floor_sha)
+            if active_sequence != floor_sequence:
+                raise StageError(
+                    "release sequence floor diverges from active release manifest"
+                )
+        if candidate_sequence is None:
+            raise StageError(
+                "unsequenced release after sequence floor established"
+            )
+        if candidate_sequence <= floor_sequence:
+            raise StageError(
+                "release sequence does not exceed the established floor"
+            )
+    elif releases_root is not None and active is not None:
+        if _stored_manifest_sequence(releases_root, active["releaseSha"]) is not None:
+            raise StageError(
+                "sequenced active release has no sequence floor record"
+            )
 
 
 def stage(
@@ -594,14 +793,33 @@ def stage(
     candidate: dict,
     kernel_source: Path,
     initramfs_source: Path,
+    state_root: Path = DEFAULT_STATE_ROOT,
+    releases_root: Path | None = None,
 ) -> dict:
     esp_root = esp_root.resolve()
     if not esp_root.is_dir() or esp_root.is_symlink():
         raise StageError("ESP root must be an existing directory")
 
+    sequence_floor = load_release_sequence_floor(state_root)
+    candidate_sequence = candidate.get("release_sequence")
+    if candidate_sequence is not None and (
+        isinstance(candidate_sequence, bool)
+        or not isinstance(candidate_sequence, int)
+        or candidate_sequence < 1
+        or candidate_sequence > MAX_RELEASE_SEQUENCE
+    ):
+        raise StageError("candidate release sequence is invalid")
+    _enforce_sequence_gate(
+        state_root, sequence_floor, candidate_sequence, releases_root
+    )
+
     legacy_enrollment = active_slot == "legacy"
     planner_active_slot = "a" if legacy_enrollment else active_slot
-    plan = _planner.plan(planner_active_slot, candidate)
+    # The planner validates the exact legacy candidate shape; the release
+    # sequence is a stage-level gate concern and is not part of the plan.
+    planner_candidate = dict(candidate)
+    planner_candidate.pop("release_sequence", None)
+    plan = _planner.plan(planner_active_slot, planner_candidate)
     protected_before = snapshot_protected_files(esp_root)
     if any(value is None for value in protected_before.values()):
         raise StageError("known-good current/recovery entries must exist before staging")
@@ -698,6 +916,8 @@ def stage(
         "kernel_target": plan["stage"]["kernel"]["target_path"],
         "initramfs_target": plan["stage"]["initramfs"]["target_path"],
         "candidate_entry": plan["stage"]["candidate_entry"],
+        "release_sequence": candidate_sequence,
+        "sequence_floor": sequence_floor[0] if sequence_floor is not None else None,
         "activation_ready": True,
         "efi_variable_written": False,
         "reboot_requested": False,
@@ -707,6 +927,7 @@ def stage(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--esp-root", type=Path, required=True)
+    parser.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT)
     parser.add_argument("--active-slot", choices=("a", "b", "legacy"), required=True)
     parser.add_argument("--envelope", type=Path, required=True)
     parser.add_argument("--kernel", type=Path, required=True)
@@ -725,6 +946,8 @@ def main() -> int:
             candidate,
             args.kernel,
             args.initramfs,
+            state_root=args.state_root,
+            releases_root=DEFAULT_RELEASES_ROOT,
         )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0

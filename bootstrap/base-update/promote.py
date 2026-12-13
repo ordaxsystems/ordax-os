@@ -3,7 +3,11 @@
 
 Promotion is fail-closed. The known-good current entry remains untouched unless
 cmdline identity, base heartbeat, Git release identity, Surface health and
-current boot identity all agree.
+current boot identity all agree. The promoted entry is committed
+boot-counted (ordax+03-00.conf, the same systemd-boot entry id as
+ordax.conf), so a promotion no later healthy boot confirms reverts on its
+own when the tries run out; confirm.py closes that window by restoring
+the plain name after a later healthy boot of the promoted slot.
 
 Every failure of this module is reported as PromotionError: helpers owned by
 activate.py and the filesystem calls below are translated at this border, so
@@ -24,6 +28,7 @@ import re
 import secrets
 import stat
 import sys
+import time
 from typing import Callable
 
 HERE = Path(__file__).resolve().parent
@@ -39,8 +44,23 @@ BOOT_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 SLOTS = ("a", "b")
 CURRENT_ENTRY = Path("loader/entries/ordax.conf")
 RECOVERY_ENTRY = Path("loader/entries/ordax-recovery.conf")
+PROMOTED_CURRENT_ENTRY = _activate.counted_current_entry_path(
+    _activate.PROMOTED_CURRENT_TRIES_LEFT
+)
 ACTIVE_RECORD_RELATIVE = Path("base/active-slot.json")
+SEQUENCE_RECORD_RELATIVE = Path("base/release-sequence.json")
+SEQUENCE_RECORD_SCHEMA = "prototype-ordax.base-release-sequence/1"
+RELEASE_MANIFEST_SCHEMA = "prototype-ordax.release-manifest/1"
+RELEASE_MANIFEST_SCHEMA_V5 = "prototype-ordax.release-manifest/5"
+MAX_RELEASE_SEQUENCE = (1 << 63) - 1
 BOOT_REFRESH_RELATIVE = Path("boot-refresh-required")
+
+# A single heartbeat proves the Surface was alive at one instant, not that
+# the candidate is healthy. Promotion requires the observation to be fresh
+# at evaluation time (same 90s freshness bound the Supervisor diagnostics
+# use) and not implausibly ahead of the local clock.
+SURFACE_HEARTBEAT_MAX_AGE_SECONDS = 90
+SURFACE_HEARTBEAT_MAX_FUTURE_SKEW_SECONDS = 30
 
 
 class PromotionError(RuntimeError):
@@ -61,6 +81,47 @@ def load_json(path: Path, max_bytes: int = 16 * 1024) -> dict:
     if not isinstance(value, dict):
         raise PromotionError(f"{path.name} must contain an object")
     return value
+
+
+def read_release_sequence(releases_root: Path, release_sha: str) -> int | None:
+    """Re-derive a release's sequence from its stored signed manifest.
+
+    The sequence is never trusted from intermediate state: the stored
+    manifest is the byte-checked copy of the signed envelope payload.
+    Legacy (/1) manifests carry no sequence and return None; a sequence
+    field on a legacy manifest, an unknown schema or an invalid value is
+    a hard failure. Wiring that feeds this value into the health proof
+    (health["release_sequence"]) belongs to the postboot caller.
+    """
+    if not isinstance(release_sha, str) or not SHA40_RE.fullmatch(release_sha):
+        raise PromotionError("release identity is invalid")
+    manifest = load_json(
+        releases_root / release_sha / "release-manifest.json",
+        max_bytes=512 * 1024,
+    )
+    if (
+        manifest.get("source_commit") != release_sha
+        or manifest.get("release_id") != release_sha
+    ):
+        raise PromotionError("stored release manifest identity mismatch")
+    schema = manifest.get("$schema")
+    if schema == RELEASE_MANIFEST_SCHEMA:
+        if "release_sequence" in manifest:
+            raise PromotionError(
+                "legacy release manifest must not carry a release sequence"
+            )
+        return None
+    if schema == RELEASE_MANIFEST_SCHEMA_V5:
+        sequence = manifest.get("release_sequence")
+        if (
+            isinstance(sequence, bool)
+            or not isinstance(sequence, int)
+            or sequence < 1
+            or sequence > MAX_RELEASE_SEQUENCE
+        ):
+            raise PromotionError("release manifest release sequence is invalid")
+        return sequence
+    raise PromotionError("stored release manifest schema is unsupported")
 
 
 def parse_cmdline(text: str) -> dict[str, str]:
@@ -127,6 +188,7 @@ def evaluate_health(
     expected_candidate_slot: str,
     previous_slot: str,
     prove_source_compatibility: Callable[[str, str], bool] | None = None,
+    now_epoch: int | None = None,
 ) -> dict:
     if not SHA40_RE.fullmatch(expected_release_sha):
         raise PromotionError("expected release SHA is invalid")
@@ -143,6 +205,9 @@ def evaluate_health(
     identity = parse_cmdline(cmdline)
     base = validate_base_heartbeat(base_heartbeat)
     surface = validate_surface_heartbeat(surface_heartbeat)
+
+    current_epoch = int(time.time()) if now_epoch is None else now_epoch
+    heartbeat_age = current_epoch - surface["observedEpoch"]
 
     def compatible(observed: str) -> bool:
         if observed == expected_release_sha:
@@ -161,6 +226,11 @@ def evaluate_health(
         "surface_health_release": healthy_sha == source_sha,
         "surface_heartbeat_release": surface["sourceSha"] == source_sha,
         "surface_current_boot": surface["bootId"] == current_boot_id,
+        "surface_heartbeat_fresh": (
+            -SURFACE_HEARTBEAT_MAX_FUTURE_SKEW_SECONDS
+            <= heartbeat_age
+            <= SURFACE_HEARTBEAT_MAX_AGE_SECONDS
+        ),
     }
     failed = sorted(key for key, passed in comparisons.items() if not passed)
     if failed:
@@ -221,6 +291,31 @@ def validate_candidate_entry(
     }
     if not required.issubset(options):
         raise PromotionError("candidate boot entry identity does not match health proof")
+
+
+def validate_current_entry(root: Path) -> Path:
+    """Locate the one current entry (plain or counted), failing closed.
+
+    While a promotion awaits confirmation the current entry is
+    boot-counted under the same entry id, so readers locate it instead
+    of assuming the plain name. Ambiguity (both forms, several counted
+    forms, an unsafe file) is a PromotionError before any write.
+    """
+    try:
+        return _activate.locate_current_entry(root)
+    except _activate.ActivateError as exc:
+        raise PromotionError(str(exc)) from exc
+
+
+def remove_previous_current_entry(root: Path, relative: Path) -> None:
+    target = root / relative
+    try:
+        target.unlink()
+        fsync_directory(target.parent)
+    except OSError as exc:
+        raise PromotionError(
+            "previous current entry could not be removed before promotion commit"
+        ) from exc
 
 
 def validate_protected_entry(root: Path, relative: Path) -> None:
@@ -317,13 +412,20 @@ def atomic_replace_regular(root: Path, relative: Path, payload: bytes) -> None:
 
 
 def commit_current_entry(root: Path, payload: bytes) -> bool:
-    target = root / CURRENT_ENTRY
+    # The promotion commit point writes the counted name, never the plain
+    # one: promote() removed the previous current entry (the only other
+    # file with this entry id) beforehand, so the counted name must be
+    # free. An occupied name means the id would be ambiguous and fails
+    # closed instead of replacing someone else's entry.
+    target = root / PROMOTED_CURRENT_ENTRY
     try:
         existing = target.lstat()
+    except FileNotFoundError:
+        existing = None
     except OSError as exc:
-        raise PromotionError("protected current boot entry is missing") from exc
-    if stat.S_ISLNK(existing.st_mode) or not stat.S_ISREG(existing.st_mode):
-        raise PromotionError("protected current boot entry is unsafe")
+        raise PromotionError("cannot inspect promoted current boot entry") from exc
+    if existing is not None:
+        raise PromotionError("promoted current boot entry name is already occupied")
 
     temporary = _temporary_sibling(target, "commit")
     flags = (
@@ -429,6 +531,67 @@ def prepare_active_record(
         raise
 
 
+def prepare_sequence_record(
+    state_root: Path,
+    release_sequence: int,
+    release_sha: str,
+) -> tuple[Path, Path]:
+    """Prepare the release-sequence floor record next to the active record.
+
+    Same prepare-before-commit / finalize-after-commit discipline as
+    prepare_active_record: the floor only becomes visible once the
+    promotion commit point has passed, and a post-commit finalize
+    failure is reported, never reclassified as a pre-commit failure
+    (the stage gate fails closed on the resulting divergence instead).
+    """
+    root = state_root.resolve()
+    if not root.is_dir() or state_root.is_symlink():
+        raise PromotionError("state root must be an existing non-symlink directory")
+    target = root / SEQUENCE_RECORD_RELATIVE
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise PromotionError("cannot create release-sequence state directory") from exc
+    if target.parent.is_symlink():
+        raise PromotionError("release-sequence state directory is unsafe")
+    try:
+        existing = target.lstat()
+    except FileNotFoundError:
+        existing = None
+    except OSError as exc:
+        raise PromotionError("cannot inspect release-sequence state record") from exc
+    if existing is not None and (stat.S_ISLNK(existing.st_mode) or not stat.S_ISREG(existing.st_mode)):
+        raise PromotionError("release-sequence state record is unsafe")
+
+    payload = {
+        "$schema": SEQUENCE_RECORD_SCHEMA,
+        "releaseSequence": release_sequence,
+        "releaseSha": release_sha,
+    }
+    temporary = _temporary_sibling(target, "prepared")
+    try:
+        with open(temporary, "x", encoding="utf-8") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            json.dump(payload, handle, separators=(",", ":"), sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        fsync_directory(target.parent)
+        return temporary, target
+    except OSError as exc:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise PromotionError("cannot prepare release-sequence state record") from exc
+    except Exception:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def discard_prepared_active_record(temporary: Path) -> None:
     try:
         temporary.unlink()
@@ -491,13 +654,26 @@ def promote(
     ):
         raise PromotionError("healthy candidate proof is malformed")
     validate_boot_id(boot_id)
+    release_sequence = health.get("release_sequence")
+    if release_sequence is not None and (
+        isinstance(release_sequence, bool)
+        or not isinstance(release_sequence, int)
+        or release_sequence < 1
+        or release_sequence > MAX_RELEASE_SEQUENCE
+    ):
+        raise PromotionError("healthy candidate proof release sequence is invalid")
 
     root = esp_root.resolve()
     if not root.is_dir() or root.is_symlink():
         raise PromotionError("ESP root must be an existing directory")
     candidate = locate_candidate_entry(root)
     validate_candidate_entry(candidate, release_sha, candidate_slot)
-    validate_protected_entry(root, CURRENT_ENTRY)
+    current_entry = validate_current_entry(root)
+    if current_entry == PROMOTED_CURRENT_ENTRY:
+        # A counted entry still holding the full try budget was committed
+        # but never booted: its confirmation window has not even started,
+        # so replacing it would silently discard a pending promotion.
+        raise PromotionError("promoted current boot entry name is already occupied")
     validate_protected_entry(root, RECOVERY_ENTRY)
 
     state_root_resolved = state_root.resolve()
@@ -508,6 +684,14 @@ def promote(
         previous_slot,
         boot_id,
     )
+    sequence_temporary: Path | None = None
+    sequence_target: Path | None = None
+    if release_sequence is not None:
+        sequence_temporary, sequence_target = prepare_sequence_record(
+            state_root,
+            release_sequence,
+            release_sha,
+        )
 
     committed = False
     try:
@@ -525,6 +709,15 @@ def promote(
         except OSError as exc:
             raise PromotionError("candidate entry could not be removed before promotion commit") from exc
 
+        # The previous current entry (plain, or counted from an earlier
+        # promotion still inside its confirmation window) shares the
+        # ordax.conf entry id with the counted entry committed below, so
+        # it leaves before the commit point and the id is never
+        # ambiguous. Until the replace, the previous slot remains
+        # bootable through the recovery entry rewritten above; after the
+        # removal it is the fallback until the commit lands.
+        remove_previous_current_entry(root, current_entry)
+
         # This is the promotion commit point. No mandatory operation after this
         # line is allowed to turn the already-promoted boot configuration into
         # a reported pre-commit failure.
@@ -536,8 +729,15 @@ def promote(
     finally:
         if not committed:
             discard_prepared_active_record(active_temporary)
+            if sequence_temporary is not None:
+                discard_prepared_active_record(sequence_temporary)
 
     active_record_written = finalize_active_record(active_temporary, active_target)
+    sequence_record_written = False
+    if release_sequence is not None:
+        sequence_record_written = finalize_active_record(
+            sequence_temporary, sequence_target
+        )
     boot_refresh_status = (
         clear_boot_refresh_marker(state_root_resolved)
         if clear_refresh_marker else "deferred-to-supervisor"
@@ -548,11 +748,22 @@ def promote(
         "release_sha": release_sha,
         "active_slot": candidate_slot,
         "recovery_slot": previous_slot,
-        "current_entry": "/" + CURRENT_ENTRY.as_posix(),
+        "current_entry": "/" + PROMOTED_CURRENT_ENTRY.as_posix(),
         "recovery_entry": "/" + RECOVERY_ENTRY.as_posix(),
         "current_entry_durable": current_entry_durable,
+        "post_promotion_confirmation": {
+            "required": True,
+            "counted_entry": "/" + PROMOTED_CURRENT_ENTRY.as_posix(),
+            "tries_left": _activate.PROMOTED_CURRENT_TRIES_LEFT,
+            "tries_done": 0,
+            "confirmation_helper": "bootstrap/base-update/confirm.py",
+            "runtime_owner_confirmation_wiring_enabled": False,
+            "fallback_on_exhaustion": "recovery-entry",
+        },
         "candidate_entry_removed": True,
         "active_slot_record_written": active_record_written,
+        "release_sequence": release_sequence,
+        "release_sequence_record_written": sequence_record_written,
         "boot_refresh_marker_status": boot_refresh_status,
         "boot_refresh_marker_cleared": boot_refresh_status in {"cleared", "absent"},
         "reboot_requested": False,
