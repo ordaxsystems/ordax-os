@@ -757,6 +757,9 @@ def verify_static_userspace_elf_closure(target: Path) -> dict:
     not just Kconfig or /sbin/ip, so future native agents cannot quietly add
     Alpine/glibc/musl dynamic loader requirements. Kernel .ko objects use
     ET_REL and have no userspace process loader; exclude those by ELF type.
+    Device firmware under lib/firmware is likewise not userspace: it is
+    opaque data the kernel copies into a chip, in whatever ELF shape that
+    chip's processor uses, and the firmware policy owns that tree.
     No second ELF implementation: the existing host readelf is the authority.
     """
     root = target.resolve(strict=True)
@@ -772,6 +775,15 @@ def verify_static_userspace_elf_closure(target: Path) -> dict:
         if not elf.startswith(b"\x7fELF"):
             continue
         relative = file_path.relative_to(target).as_posix()
+        if relative.startswith(("lib/firmware/", "usr/lib/firmware/")):
+            # Device firmware is not a host process image: the ath11k
+            # WCN6855 amss.bin, for example, is an ELF for the radio SoC,
+            # loaded by the kernel into the chip and never interpreted by
+            # a userspace loader. bootstrap/base/firmware_policy.py gates
+            # this tree instead: declaration coverage, a SHA-256 per
+            # selected file in the coverage receipt, and an Owner-profile
+            # prune of everything unreferenced.
+            continue
         if len(elf) != 20 or elf[4:7] != b"\x02\x01\x01":
             raise BaseError(f"unsupported Independent Base ELF architecture: {relative}")
         if int.from_bytes(elf[18:20], "little") != 62:

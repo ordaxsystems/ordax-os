@@ -402,6 +402,73 @@ class IndependentStaticElfClosureTests(unittest.TestCase):
                     builder.verify_static_userspace_elf_closure(root)
             calls.assert_not_called()
 
+    @staticmethod
+    def device_firmware_elf():
+        # ELF32 LSB ET_DYN for a non-host processor: the shape of a device
+        # firmware image such as the ath11k WCN6855 amss.bin, which the
+        # kernel copies into the radio SoC and no userspace loader reads.
+        data = bytearray(20)
+        data[:7] = bytes.fromhex("7f454c46010101")
+        data[16:18] = (3).to_bytes(2, "little")
+        data[18:20] = (40).to_bytes(2, "little")
+        return bytes(data)
+
+    def test_device_firmware_elf_is_not_userspace(self):
+        builder = self.builder()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "bin").mkdir()
+            (root / "bin" / "ordax-product-agent").write_bytes(self.elf())
+            firmware = root / "lib" / "firmware" / "ath11k" / "WCN6855" / "hw2.0"
+            firmware.mkdir(parents=True)
+            (firmware / "amss.bin").write_bytes(self.device_firmware_elf())
+            (firmware / "board-2.bin").write_bytes(b"QCA-ATH11K-BOARD")
+            with patch.object(builder, "run", side_effect=[
+                "Program Headers:\n  LOAD", "No dynamic section",
+            ]) as calls:
+                result = builder.verify_static_userspace_elf_closure(root)
+            self.assertEqual(calls.call_count, 2)
+            self.assertEqual(result["userspace_elf_files_examined"], 1)
+
+    def test_merged_usr_firmware_spelling_is_also_device_firmware(self):
+        builder = self.builder()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "bin").mkdir()
+            (root / "bin" / "ordax-product-agent").write_bytes(self.elf())
+            firmware = root / "usr" / "lib" / "firmware" / "ath11k" / "WCN6855" / "hw2.0"
+            firmware.mkdir(parents=True)
+            (firmware / "amss.bin").write_bytes(self.device_firmware_elf())
+            with patch.object(builder, "run", side_effect=[
+                "Program Headers:\n  LOAD", "No dynamic section",
+            ]) as calls:
+                result = builder.verify_static_userspace_elf_closure(root)
+            self.assertEqual(calls.call_count, 2)
+            self.assertEqual(result["userspace_elf_files_examined"], 1)
+
+    def test_foreign_elf_outside_firmware_tree_is_still_rejected(self):
+        builder = self.builder()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "usr" / "lib").mkdir(parents=True)
+            (root / "usr" / "lib" / "libforeign.so").write_bytes(self.device_firmware_elf())
+            with patch.object(builder, "run") as calls:
+                with self.assertRaisesRegex(builder.BaseError, "unsupported Independent Base ELF architecture"):
+                    builder.verify_static_userspace_elf_closure(root)
+            calls.assert_not_called()
+
+    def test_firmware_only_tree_proves_no_userspace_executables(self):
+        builder = self.builder()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            firmware = root / "lib" / "firmware" / "ath11k" / "WCN6855" / "hw2.0"
+            firmware.mkdir(parents=True)
+            (firmware / "amss.bin").write_bytes(self.device_firmware_elf())
+            with patch.object(builder, "run") as calls:
+                with self.assertRaisesRegex(builder.BaseError, "no executables"):
+                    builder.verify_static_userspace_elf_closure(root)
+            calls.assert_not_called()
+
     def test_build_and_verify_pin_static_closure_receipt(self):
         source = BUILD.read_text(encoding="utf-8")
         self.assertIn("userspace_elf_closure = verify_static_userspace_elf_closure(target)", source)
