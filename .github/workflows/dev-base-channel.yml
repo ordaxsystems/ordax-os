@@ -77,6 +77,11 @@ on:
         required: true
         default: false
         type: boolean
+      fast_dev_image:
+        description: 'Fast owner dev image: assemble and upload the image WITHOUT the QEMU boot proofs (development only; gate output and run summary record the skip — this is never a proven image)'
+        required: false
+        default: false
+        type: boolean
       owner_validation_pr:
         description: 'Optional draft PR number to validate a non-main dispatch; never required'
         required: false
@@ -1046,6 +1051,7 @@ jobs:
       # dispatch is byte-equivalent to the historical run.
       - name: Prove disposable USB UEFI boot through OVMF (required)
         id: qemu-proof
+        if: ${{ !inputs.fast_dev_image }}
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -1123,6 +1129,14 @@ jobs:
         id: qemu-gate
         if: always()
         run: |
+          if [ "${{ inputs.fast_dev_image }}" = 'true' ]; then
+            echo 'status=skipped-fast-dev-image' >> "$GITHUB_OUTPUT"
+            {
+              echo '## Owner USB Dev image - FAST DEV (QEMU proofs skipped)'
+              echo 'This dispatch set fast_dev_image=true: the image was assembled and uploaded WITHOUT the QEMU boot proof. Development image only - not a proven image.'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           work="$RUNNER_TEMP/owner-usb-dev"
           set +e
           python3 tools/owner-usb-dev-image/prove_boot.py gate \
