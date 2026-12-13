@@ -80,3 +80,29 @@ its final markers are emitted, then moves that same mount into Stable Base
 immediately before switch_root. Failure to publish a marker is reported to
 /dev/console and is non-boot-critical; QEMU/UEFI proof still fails when
 required serial markers are absent.
+
+## Guided recovery inside the fixed capsule
+
+The canonical guided-recovery flow source,
+bootstrap/recovery/guided-recovery, is installed by this builder as
+/sbin/ordax-guided-recovery (contract block `guided_recovery` in
+source.json). The same single source also ships on the ORDAX
+partition; there is one flow, not two. PID 1 rescue() -- the path
+taken when the ORDAX ext4 cannot even be probed or mounted read-only
+-- invokes the embedded copy, so the fail-closed state machine
+(verified backup and audited consent before any materialization)
+stays reachable when the partition copy is not. PID 1 provisions
+only the damaged device it discovered (`ORDAX_GR_DEVICE`); the
+flow's backup stage is why the fixed BusyBox set includes the `dd`
+applet.
+
+Only the flow script is embedded. The release agent it invokes is a
+7,278,752-byte Go binary with its own delivery boundary
+(system/services/base-update/release-agent-refresh.json pins its
+SHA-256 and size; its target lives on the ORDAX partition and
+refreshes without rewriting physical media), so it is intentionally
+not part of this fixed archive: inside the capsule, materialization
+still requires the agent -- and the trust anchor and diagnostics --
+to be reachable through the flow's ORDAX_GR_* environment (the
+mounted partition, or operator-carried media). Absent any of them,
+the flow aborts closed and named before writing anything.

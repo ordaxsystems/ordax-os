@@ -4,7 +4,12 @@
 No legacy initramfs is imported. The fixed capsule contains a static BusyBox,
 a minimal repository-owned ext4 growth helper, and the small PID 1 script owned
 by this repository. Network/release acquisition lives on the ORDAX partition
-and is intentionally outside this fixed archive.
+and is intentionally outside this fixed archive. The guided recovery flow
+script is the one exception to partition residence: the builder installs the
+canonical bootstrap/recovery/guided-recovery source into the archive so PID 1
+rescue() can reach the flow when the ORDAX partition cannot be mounted at
+all. The release agent the flow invokes is not part of this archive; it
+keeps its own pinned delivery boundary on the ORDAX partition.
 """
 
 from __future__ import annotations
@@ -80,7 +85,7 @@ PINNED_BUSYBOX = _load_repo_module("ordax_pinned_busybox", ROOT / "bootstrap/pin
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 REQUIRED_APPLETS = {
-    "blkid", "cat", "chmod", "cp", "echo", "findfs", "losetup", "mkdir", "mount",
+    "blkid", "cat", "chmod", "cp", "dd", "echo", "findfs", "losetup", "mkdir", "mount",
     "poweroff", "reboot", "sh", "sha256sum", "sleep", "stat", "switch_root", "sync", "test", "awk",
     "[", "umount", "mv", "readlink",
 }
@@ -95,6 +100,7 @@ REQUESTED_CONFIG = {
     "CONFIG_CAT": "y",
     "CONFIG_CHMOD": "y",
     "CONFIG_CP": "y",
+    "CONFIG_DD": "y",
     "CONFIG_ECHO": "y",
     "CONFIG_FINDFS": "y",
     "CONFIG_LOSETUP": "y",
@@ -239,6 +245,16 @@ def boot_status_helper_source_path() -> Path:
     return path
 
 
+def guided_recovery_source_path() -> Path:
+    source = ROOT / "bootstrap" / "recovery" / "guided-recovery"
+    if source.is_symlink() or not source.is_file():
+        raise BuildError("guided recovery flow source is missing or unsafe")
+    path = source.resolve()
+    if ROOT.resolve() not in path.parents:
+        raise BuildError("guided recovery flow source escapes repository")
+    return path
+
+
 def check_contract() -> dict:
     contract = load_contract()
     init = init_path(contract)
@@ -277,6 +293,28 @@ def check_contract() -> dict:
     )
     if any(token not in init.read_text(encoding="utf-8") for token in required_owner_handoff):
         raise BuildError("Owner Development PID1 handoff is not profile-gated or canonical")
+    guided_recovery_source = guided_recovery_source_path()
+    guided_recovery_contract = contract.get("guided_recovery")
+    expected_guided_recovery_contract = {
+        "source": "bootstrap/recovery/guided-recovery",
+        "runtime_path": "/sbin/ordax-guided-recovery",
+        "cmdline_token": "ordax.recovery=guided",
+        "partition_path": "/ordax/bootstrap/recovery/guided-recovery",
+        "release_agent_embedded": False,
+        "backup_dd_applet": True,
+        "network_inside_fixed_initramfs": False,
+        "physical_write_authorized": False,
+    }
+    if guided_recovery_contract != expected_guided_recovery_contract:
+        raise BuildError("guided recovery contract is missing or unsafe")
+    if "dd" not in REQUIRED_APPLETS or REQUESTED_CONFIG.get("CONFIG_DD") != "y":
+        raise BuildError("guided recovery backup stage requires the BusyBox dd applet")
+    init_text_for_guided = init.read_text(encoding="utf-8")
+    if (
+        "GUIDED_RECOVERY_EMBEDDED_PATH=/sbin/ordax-guided-recovery" not in init_text_for_guided
+        or '"$GUIDED_RECOVERY_EMBEDDED_PATH"' not in init_text_for_guided
+    ):
+        raise BuildError("PID1 rescue must reach the guided recovery flow embedded in the fixed initramfs")
     if "select_development_rootfs" not in owner_dev_init_text or "activate_versioned_rootfs" not in owner_dev_init_text:
         raise BuildError("Owner Development init does not own the versioned rootfs handoff")
     boot_status_source = boot_status_helper_source_path()
@@ -389,6 +427,13 @@ def check_contract() -> dict:
         "busybox_archive_sha256": contract["busybox"]["archive_sha256"],
         "root_init": str(init.relative_to(ROOT)),
         "root_init_sha256": sha256_file(init),
+        "guided_recovery": {
+            "source": str(guided_recovery_source.relative_to(ROOT)),
+            "source_sha256": sha256_file(guided_recovery_source),
+            "runtime_path": "/sbin/ordax-guided-recovery",
+            "release_agent_embedded": False,
+            "physical_write_authorized": False,
+        },
         "owner_development_handoff": {
             "source": str(owner_dev_init.relative_to(ROOT)),
             "source_sha256": sha256_file(owner_dev_init),
@@ -874,6 +919,7 @@ def build(
     portable_base_verify_source = portable_base_verify_source_path()
     portable_init_source = portable_init_source_path()
     boot_status_source = boot_status_helper_source_path()
+    guided_recovery_source = guided_recovery_source_path()
     check_contract()
     for name in ("make", profile["initramfsCompiler"], "readelf"):
         resolve_program(name)
@@ -961,6 +1007,9 @@ def build(
     owner_dev_init_install.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(owner_dev_init_source, owner_dev_init_install)
     os.chmod(owner_dev_init_install, 0o755)
+    guided_recovery_install = rootfs / "sbin" / "ordax-guided-recovery"
+    shutil.copy2(guided_recovery_source, guided_recovery_install)
+    os.chmod(guided_recovery_install, 0o755)
     install_portable_capsule_pin(rootfs, capsule_pin)
     install_portable_stable_base_pin(rootfs, stable_base_pin)
     grow_binary = work_dir / "ordax-grow-ext4"
@@ -1047,6 +1096,17 @@ def build(
             "physical_boot_authorized": False,
             "physical_write_authorized": False,
             "network_inside_fixed_initramfs": False,
+        },
+        "guided_recovery": {
+            "installed": True,
+            "helper_path": "/sbin/ordax-guided-recovery",
+            "source": str(guided_recovery_source.relative_to(ROOT)),
+            "source_sha256": sha256_file(guided_recovery_source),
+            "cmdline_token": "ordax.recovery=guided",
+            "partition_path": "/ordax/bootstrap/recovery/guided-recovery",
+            "release_agent_embedded": False,
+            "backup_dd_applet": True,
+            "physical_write_authorized": False,
         },
         "portable_bootstrap_capsule_pin": capsule_pin,
         "portable_stable_base_pin": stable_base_pin,
@@ -1230,6 +1290,20 @@ def verify(out_dir: Path) -> dict:
         or owner_dev_handoff.get("network_inside_fixed_initramfs") is not False
     ):
         raise BuildError("initramfs Owner Development handoff provenance is invalid")
+    guided_recovery_source = guided_recovery_source_path()
+    guided_recovery = provenance.get("guided_recovery", {})
+    if (
+        guided_recovery.get("installed") is not True
+        or guided_recovery.get("helper_path") != "/sbin/ordax-guided-recovery"
+        or guided_recovery.get("source") != str(guided_recovery_source.relative_to(ROOT))
+        or guided_recovery.get("source_sha256") != sha256_file(guided_recovery_source)
+        or guided_recovery.get("cmdline_token") != "ordax.recovery=guided"
+        or guided_recovery.get("partition_path") != "/ordax/bootstrap/recovery/guided-recovery"
+        or guided_recovery.get("release_agent_embedded") is not False
+        or guided_recovery.get("backup_dd_applet") is not True
+        or guided_recovery.get("physical_write_authorized") is not False
+    ):
+        raise BuildError("initramfs guided recovery provenance is invalid")
     capsule_pin = provenance.get("portable_bootstrap_capsule_pin", {})
     if capsule_pin.get("provided") is True:
         if (

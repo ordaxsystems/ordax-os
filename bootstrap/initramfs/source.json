@@ -66,6 +66,16 @@
     "entrypoint": "/ordax/bootstrap/recovery/entrypoint",
     "network_started": false
   },
+  "guided_recovery": {
+    "source": "bootstrap/recovery/guided-recovery",
+    "runtime_path": "/sbin/ordax-guided-recovery",
+    "cmdline_token": "ordax.recovery=guided",
+    "partition_path": "/ordax/bootstrap/recovery/guided-recovery",
+    "release_agent_embedded": false,
+    "backup_dd_applet": true,
+    "network_inside_fixed_initramfs": false,
+    "physical_write_authorized": false
+  },
   "legacy_archive_imported": false,
   "network_inside_fixed_initramfs": false,
   "ssh_inside_fixed_initramfs": false,

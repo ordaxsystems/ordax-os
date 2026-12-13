@@ -6,6 +6,8 @@ export PATH
 
 BOOTSTRAP_PATH=/ordax/bootstrap/entrypoint
 RECOVERY_BOOTSTRAP_PATH=/ordax/bootstrap/recovery/entrypoint
+GUIDED_RECOVERY_PATH=/ordax/bootstrap/recovery/guided-recovery
+GUIDED_RECOVERY_EMBEDDED_PATH=/sbin/ordax-guided-recovery
 OWNER_ROOT_PROBE=/run/ordax-owner-root-probe
 OWNER_ESP_PROBE=/run/ordax-owner-esp-probe
 
@@ -166,6 +168,44 @@ rescue() {
     say "Uma versao anterior nao conserta metadados ext4 danificados."
     say "Para reparo offline, preserve uma imagem do disco e verifique o sistema de arquivos desmontado."
     say "Digite 'poweroff -f' para desligar, ou use o shell local para diagnostico."
+    # Guided recovery (opt-in via ordax.recovery=guided) ships inside
+    # the fixed initramfs: the builder installs the canonical
+    # bootstrap/recovery/guided-recovery source as
+    # /sbin/ordax-guided-recovery, so the flow stays reachable exactly
+    # here, where the ORDAX partition cannot be mounted and its own
+    # copy of the flow is unreachable. PID 1 provisions only the one
+    # input it knows first-hand -- the damaged device it discovered;
+    # backup media, bundle, release agent, trust and diagnostics keep
+    # the flow's ORDAX_GR_* environment contract and fail closed,
+    # named, when absent. The partition copy remains the fallback for
+    # an image built without the embedded flow.
+    case "${GUIDED_RECOVERY_MODE:-0}" in
+        1)
+            guided_tool=""
+            if test -x "$GUIDED_RECOVERY_EMBEDDED_PATH"; then
+                guided_tool=$GUIDED_RECOVERY_EMBEDDED_PATH
+            elif test -x "$GUIDED_RECOVERY_PATH"; then
+                guided_tool=$GUIDED_RECOVERY_PATH
+            fi
+            case "${ORDAX_DEVICE:-}" in
+                ?*)
+                    case "${ORDAX_GR_DEVICE:-}" in
+                        "") ORDAX_GR_DEVICE=$ORDAX_DEVICE; export ORDAX_GR_DEVICE ;;
+                    esac
+                    ;;
+            esac
+            case "$guided_tool" in
+                ?*)
+                    ORDAX_GUIDED_RECOVERY=1
+                    export ORDAX_GUIDED_RECOVERY
+                    "$guided_tool" || say "ordax-initramfs: recuperacao guiada encerrou sem concluir; shell de manutencao."
+                    ;;
+                *)
+                    say "ordax-initramfs: recuperacao guiada indisponivel: o fluxo nao esta na imagem fixa nem acessivel na particao ORDAX; nenhum dado foi alterado."
+                    ;;
+            esac
+            ;;
+    esac
     # PID 1 must NEVER exit: a shell that ends (EOF on a console without a
     # controlling TTY on physical hardware) panics the kernel with
     # "Attempted to kill init". Respawn on /dev/console forever.
@@ -216,6 +256,10 @@ case "$CMDLINE" in
 esac
 case "$CMDLINE" in
     *" ordax.distribution_profile=owner-development "*) OWNER_DEVELOPMENT=1 ;;
+esac
+GUIDED_RECOVERY_MODE=0
+case "$CMDLINE" in
+    *" ordax.recovery=guided "*) GUIDED_RECOVERY_MODE=1 ;;
 esac
 case "$RECOVERY_MODE" in
     0)
@@ -480,6 +524,9 @@ enter_recovery() {
     SPLASH_MODE=0
     ORDAX_BOOT_VERBOSE=1
     export ORDAX_BOOT_VERBOSE
+    case "${GUIDED_RECOVERY_MODE:-0}" in
+        1) ORDAX_GUIDED_RECOVERY=1; export ORDAX_GUIDED_RECOVERY ;;
+    esac
     say "ordax-initramfs: $reason; abrindo recuperacao somente leitura"
     mount -t ext4 -o ro,noload "$ORDAX_DEVICE" /ordax || rescue "nao foi possivel montar ORDAX somente leitura"
     cat "$RECOVERY_BOOTSTRAP_PATH" >/dev/null 2>&1 || rescue "entrada de recuperacao ausente ou ilegivel: $RECOVERY_BOOTSTRAP_PATH"
@@ -554,6 +601,7 @@ owner_development_handoff() {
     # into state; verify and compose it here, before dev-init pivots into
     # the versioned rootfs (its rbind of /run retains these mounts).
     splash_stage graphics
+    boot_timing_mark surface_runtime_verify
     SURFACE_RUNTIME_IMAGE=/state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs
     SURFACE_RUNTIME_PIN=/state/ordax/runtime/native-surface/offline/owner-surface-runtime.sha256
     SURFACE_RUNTIME_CACHE=/state/ordax/runtime/native-surface/offline/.erofs-verify-cache

@@ -35,6 +35,14 @@ if [ "$OWNER_DEV_MANUAL_TOOLS" -eq 1 ]; then
     ordax-pull || echo "OrdaX: aviso: atualizacao falhou; seguindo."
     ordax-run || echo "OrdaX: aviso: inicio automatico falhou; shell de manutencao."
 fi
+# Guided recovery is opt-in only (ordax.recovery=guided on the kernel
+# command line, forwarded by the initramfs as ORDAX_GUIDED_RECOVERY=1).
+# Default recovery behavior is unchanged; the guided flow is fail-soft
+# and never replaces the maintenance shell below.
+if [ "${ORDAX_GUIDED_RECOVERY:-0}" = "1" ] && [ -x /ordax/bootstrap/recovery/guided-recovery ]; then
+    echo "OrdaX: iniciando recuperacao guiada (backup verificado e consentimento antes de qualquer escrita)..."
+    /ordax/bootstrap/recovery/guided-recovery || echo "OrdaX: aviso: recuperacao guiada nao concluiu; shell de manutencao."
+fi
     # PID 1 must NEVER exit: a shell that ends (EOF on a console without a
     # controlling TTY on physical hardware) panics the kernel with
     # "Attempted to kill init". Respawn on /dev/console forever.

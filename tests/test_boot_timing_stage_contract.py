@@ -67,6 +67,7 @@ class BootTimingStageContractTests(unittest.TestCase):
             "initramfs_start\t1.00\n"
             "usb_discovered\t2.00\n"
             "root_mounted\t2.50\n"
+            "surface_runtime_verify\t2.80\n"
             "surface_runtime_ready\t3.00\n"
             "initramfs_handoff\t3.10\n"
             "dev_init_start\t3.20\n"
@@ -80,6 +81,7 @@ class BootTimingStageContractTests(unittest.TestCase):
         parsed = prove_boot.parse_boot_timing(text)
         self.assertEqual(parsed["state"], "complete")
         self.assertEqual(parsed["stages_ms"]["swap_provisioned"], 4000)
+        self.assertEqual(parsed["stages_ms"]["surface_runtime_verify"], 2800)
 
     def test_loader_timeout_matches_owner_image(self):
         loader = (ROOT / "boot/esp/loader/loader.conf").read_text(

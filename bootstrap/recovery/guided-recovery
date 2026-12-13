@@ -1,0 +1,321 @@
+#!/bin/sh
+# OrdaX guided recovery (issue #2005, first step): a fail-closed state
+# machine that takes a damaged ORDAX partition from detection to a
+# verified, materialized signed release WITHOUT ever writing to the
+# damaged device and WITHOUT activating or promoting anything.
+#
+# States, in mandatory order (any failure aborts to the maintenance
+# shell with nothing written beyond the backup directory):
+#
+#   detectado -> diagnosticado -> backup-verificado -> consentido
+#             -> materializado -> readback-ok
+#
+# Invariants, by construction:
+# - The damaged device (ORDAX_GR_DEVICE) is only ever READ (dd input).
+#   The damaged root (ORDAX_GR_ROOT) is only ever read; the backup
+#   directory must not be the damaged root or inside it.
+# - Diagnosis is read-only (the Native diagnostics SSOT command).
+# - No materialization without a hash-verified backup AND an explicit,
+#   audited operator consent typed at the moment of the write.
+# - Materialization happens EXCLUSIVELY through the canonical
+#   ordax-release-agent with --local-bundle (signed Ed25519 envelope,
+#   exact-commit pin; the agent preflights everything before staging,
+#   so an invalid package aborts before touching the materialization
+#   root). The materialization root lives inside the backup directory
+#   in this first step: restoring bytes onto the device itself is a
+#   separate, later gate, as is any activation/promotion (this script
+#   has no such code path at all).
+#
+# Configuration (environment; defaults are the on-device paths):
+#   ORDAX_GR_DEVICE          damaged partition device (required)
+#   ORDAX_GR_ROOT            damaged root mountpoint (default /ordax)
+#   ORDAX_GR_BACKUP_DIR      writable dir on distinct media (required)
+#   ORDAX_GR_BUNDLE_DIR      local signed bundle directory (required)
+#   ORDAX_GR_EXPECTED_COMMIT pinned signed commit, 40 lowercase hex
+#   ORDAX_GR_AGENT           release agent path (default on-device)
+#   ORDAX_GR_TRUST           Ed25519 trust file (default on-device)
+#   ORDAX_GR_MATERIALIZE     agent materialize subcommand
+#                            (default materialize; use
+#                            materialize-portable/-v3/-v4 per schema)
+#   ORDAX_GR_VERIFY          optional agent verify-*-exact subcommand
+#   ORDAX_GR_DIAGNOSE        diagnostics command (default: resolve
+#                            ordax-diagnose from PATH or the dev-base)
+#   ORDAX_GR_CONSENT_FILE    consent input (default /dev/console)
+#   ORDAX_GR_AUDIT_LOG       audit log path (default in backup dir)
+#   ORDAX_GR_DD              dd command (default dd)
+#   ORDAX_GR_SHA256SUM       sha256sum command (default sha256sum)
+#   ORDAX_GR_REQUIRE_DEVICE  1 = device must be a block device
+#
+# Exit codes: 0 readback-ok; 10 detectado; 11 diagnosticado;
+# 12 backup-verificado; 13 consentido; 14 materializado; 15 readback.
+
+set -u
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/bin
+export PATH
+
+GR_STATE=inicial
+GR_DEVICE=${ORDAX_GR_DEVICE:-}
+GR_ROOT=${ORDAX_GR_ROOT:-/ordax}
+GR_BACKUP_DIR=${ORDAX_GR_BACKUP_DIR:-}
+GR_BUNDLE_DIR=${ORDAX_GR_BUNDLE_DIR:-}
+GR_EXPECTED_COMMIT=${ORDAX_GR_EXPECTED_COMMIT:-}
+GR_AGENT=${ORDAX_GR_AGENT:-/ordax/bootstrap/release-acquisition/ordax-release-agent}
+GR_TRUST=${ORDAX_GR_TRUST:-/ordax/bootstrap/trust/release-ed25519.json}
+GR_MATERIALIZE=${ORDAX_GR_MATERIALIZE:-materialize}
+GR_VERIFY=${ORDAX_GR_VERIFY:-}
+GR_DIAGNOSE=${ORDAX_GR_DIAGNOSE:-}
+GR_CONSENT_FILE=${ORDAX_GR_CONSENT_FILE:-/dev/console}
+GR_DD=${ORDAX_GR_DD:-dd}
+GR_SHA256SUM=${ORDAX_GR_SHA256SUM:-sha256sum}
+GR_REQUIRE_DEVICE=${ORDAX_GR_REQUIRE_DEVICE:-1}
+GR_AUDIT_LOG=${ORDAX_GR_AUDIT_LOG:-}
+GR_BACKUP_IMG=""
+GR_BACKUP_SHA256=""
+GR_ENVELOPE_SHA256=""
+GR_DESTINO=""
+
+gr_now() {
+    date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || printf '%s' unknown-time
+}
+
+gr_audit() {
+    case "$GR_AUDIT_LOG" in
+        "") return 0 ;;
+    esac
+    printf '%s state=%s %s\n' "$(gr_now)" "$1" "$2" >>"$GR_AUDIT_LOG" 2>/dev/null || true
+}
+
+gr_fail() {
+    gr_stage=$1
+    gr_msg=$2
+    gr_code=$3
+    printf 'OrdaX recuperacao guiada: FALHA no estado %s: %s\n' "$gr_stage" "$gr_msg" >&2
+    printf 'OrdaX recuperacao guiada: nada foi escrito no dispositivo danificado nem ativado.\n' >&2
+    gr_audit "falha:$gr_stage" "$gr_msg"
+    exit "$gr_code"
+}
+
+gr_hash_of() {
+    gr_h=$("$GR_SHA256SUM" "$1" 2>/dev/null) || return 1
+    printf '%s' "${gr_h%% *}"
+}
+
+gr_require_state() {
+    case "$GR_STATE" in
+        "$1") ;;
+        *) gr_fail "$2" "ordem de estados violada: esperado $1, atual $GR_STATE" "$3" ;;
+    esac
+}
+
+gr_stage_detectado() {
+    GR_STATE=detectado
+    case "$GR_DEVICE" in
+        "") gr_fail detectado "ORDAX_GR_DEVICE nao definido" 10 ;;
+    esac
+    case "$GR_REQUIRE_DEVICE" in
+        1)
+            if ! test -b "$GR_DEVICE"; then
+                gr_fail detectado "dispositivo nao e um device de bloco: $GR_DEVICE" 10
+            fi
+            ;;
+    esac
+    if ! test -d "$GR_ROOT"; then
+        gr_fail detectado "raiz danificada nao acessivel: $GR_ROOT" 10
+    fi
+    case "$GR_BACKUP_DIR" in
+        "") gr_fail detectado "ORDAX_GR_BACKUP_DIR nao definido" 10 ;;
+    esac
+    if ! test -d "$GR_BACKUP_DIR" || ! test -w "$GR_BACKUP_DIR"; then
+        gr_fail detectado "diretorio de backup inexistente ou sem escrita: $GR_BACKUP_DIR" 10
+    fi
+    # The backup must live on distinct media: never the damaged root
+    # itself and never a path inside its (read-only/damaged) tree.
+    case "$GR_BACKUP_DIR" in
+        "$GR_ROOT"|"$GR_ROOT"/*)
+            gr_fail detectado "backup nao pode ficar dentro da particao danificada" 10
+            ;;
+    esac
+    case "$GR_BUNDLE_DIR" in
+        "") gr_fail detectado "ORDAX_GR_BUNDLE_DIR nao definido" 10 ;;
+    esac
+    if ! test -d "$GR_BUNDLE_DIR"; then
+        gr_fail detectado "pacote local inexistente: $GR_BUNDLE_DIR" 10
+    fi
+    if ! test -f "$GR_BUNDLE_DIR/release-envelope.json"; then
+        gr_fail detectado "pacote sem release-envelope.json" 10
+    fi
+    case "$GR_EXPECTED_COMMIT" in
+        *[!0-9a-f]*|"")
+            gr_fail detectado "ORDAX_GR_EXPECTED_COMMIT nao e um commit de 40 hex minusculo" 10
+            ;;
+    esac
+    if ! test "${#GR_EXPECTED_COMMIT}" -eq 40; then
+        gr_fail detectado "ORDAX_GR_EXPECTED_COMMIT nao tem 40 caracteres" 10
+    fi
+    GR_DESTINO=$GR_BACKUP_DIR/materialized
+    # The agent requires bundle and output root to be disjoint.
+    case "$GR_BUNDLE_DIR" in
+        "$GR_DESTINO"|"$GR_DESTINO"/*)
+            gr_fail detectado "pacote nao pode ficar dentro do destino de materializacao" 10
+            ;;
+    esac
+    case "$GR_DESTINO" in
+        "$GR_BUNDLE_DIR"/*)
+            gr_fail detectado "destino de materializacao nao pode ficar dentro do pacote" 10
+            ;;
+    esac
+    case "$GR_AUDIT_LOG" in
+        "") GR_AUDIT_LOG=$GR_BACKUP_DIR/guided-recovery-audit.log ;;
+    esac
+    if ! : >>"$GR_AUDIT_LOG" 2>/dev/null; then
+        gr_fail detectado "registro de auditoria sem escrita: $GR_AUDIT_LOG" 10
+    fi
+    GR_ENVELOPE_SHA256=$(gr_hash_of "$GR_BUNDLE_DIR/release-envelope.json") ||
+        gr_fail detectado "nao foi possivel calcular o hash do envelope do pacote" 10
+    case "$GR_ENVELOPE_SHA256" in
+        "") gr_fail detectado "hash do envelope vazio" 10 ;;
+    esac
+    gr_audit detectado "device=$GR_DEVICE root=$GR_ROOT envelope_sha256=$GR_ENVELOPE_SHA256"
+    printf 'OrdaX recuperacao guiada: estado detectado (dispositivo %s identificado).\n' "$GR_DEVICE"
+}
+
+gr_stage_diagnosticado() {
+    gr_require_state detectado diagnosticado 11
+    if ! test -x "$GR_AGENT"; then
+        gr_fail diagnosticado "release-agent indisponivel: $GR_AGENT" 11
+    fi
+    if ! test -f "$GR_TRUST"; then
+        gr_fail diagnosticado "arquivo de confianca indisponivel: $GR_TRUST" 11
+    fi
+    case "$GR_DIAGNOSE" in
+        "")
+            if command -v ordax-diagnose >/dev/null 2>&1; then
+                GR_DIAGNOSE=ordax-diagnose
+            elif test -x /ordax/bootstrap/dev-base/ordax-diagnose; then
+                GR_DIAGNOSE=/ordax/bootstrap/dev-base/ordax-diagnose
+            else
+                gr_fail diagnosticado "diagnostico indisponivel (ordax-diagnose nao encontrado)" 11
+            fi
+            ;;
+    esac
+    gr_diag_out=$GR_BACKUP_DIR/guided-recovery-diagnosis.txt
+    # Read-only by contract: the diagnostics SSOT never mounts RW and
+    # never repairs; its output is evidence, kept with the backup.
+    if ! "$GR_DIAGNOSE" >"$gr_diag_out" 2>&1; then
+        gr_fail diagnosticado "diagnostico retornou falha; ver $gr_diag_out" 11
+    fi
+    GR_STATE=diagnosticado
+    gr_audit diagnosticado "diagnose=$GR_DIAGNOSE output=$gr_diag_out"
+    printf 'OrdaX recuperacao guiada: estado diagnosticado (somente leitura).\n'
+}
+
+gr_stage_backup() {
+    gr_require_state diagnosticado backup-verificado 12
+    GR_BACKUP_IMG=$GR_BACKUP_DIR/ordax-root-backup.img
+    if ! "$GR_DD" if="$GR_DEVICE" of="$GR_BACKUP_IMG" bs=1048576 2>/dev/null; then
+        gr_fail backup-verificado "copia do dispositivo para o backup falhou" 12
+    fi
+    sync
+    gr_first=$(gr_hash_of "$GR_BACKUP_IMG") ||
+        gr_fail backup-verificado "nao foi possivel calcular o hash do backup" 12
+    # Re-read the backup from the media and hash it again: only a
+    # verified, re-readable backup unlocks the next state.
+    gr_second=$(gr_hash_of "$GR_BACKUP_IMG") ||
+        gr_fail backup-verificado "nao foi possivel reler o backup para verificar" 12
+    case "$gr_first" in
+        "") gr_fail backup-verificado "hash do backup vazio" 12 ;;
+    esac
+    if ! test "$gr_first" = "$gr_second"; then
+        gr_fail backup-verificado "hash do backup divergiu na releitura" 12
+    fi
+    GR_BACKUP_SHA256=$gr_first
+    printf '%s  %s\n' "$GR_BACKUP_SHA256" "$GR_BACKUP_IMG" >"$GR_BACKUP_IMG.sha256" ||
+        gr_fail backup-verificado "nao foi possivel gravar o hash do backup" 12
+    GR_STATE=backup-verificado
+    gr_audit backup-verificado "image=$GR_BACKUP_IMG sha256=$GR_BACKUP_SHA256"
+    printf 'OrdaX recuperacao guiada: estado backup-verificado (sha256 %s).\n' "$GR_BACKUP_SHA256"
+}
+
+gr_stage_consentido() {
+    gr_require_state backup-verificado consentido 13
+    case "$GR_BACKUP_SHA256" in
+        "") gr_fail consentido "backup verificado ausente; consentimento nao pode ser coletado" 13 ;;
+    esac
+    printf '%s\n' "OrdaX recuperacao guiada: CONSENTIMENTO NECESSARIO" >&2
+    printf '%s\n' "Dispositivo danificado (somente leitura, nunca escrito): $GR_DEVICE" >&2
+    printf '%s\n' "Backup verificado: $GR_BACKUP_IMG sha256=$GR_BACKUP_SHA256" >&2
+    printf '%s\n' "Pacote assinado local: $GR_BUNDLE_DIR envelope_sha256=$GR_ENVELOPE_SHA256" >&2
+    printf '%s\n' "Commit exato esperado: $GR_EXPECTED_COMMIT" >&2
+    printf '%s\n' "A materializacao escrevera SOMENTE em: $GR_DESTINO" >&2
+    printf '%s\n' "Nada sera ativado ou promovido. Para consentir, digite exatamente:" >&2
+    printf 'RESTAURAR %s\n' "$GR_EXPECTED_COMMIT" >&2
+    if ! test -r "$GR_CONSENT_FILE"; then
+        gr_fail consentido "entrada de consentimento ilegivel: $GR_CONSENT_FILE" 13
+    fi
+    if ! IFS= read -r gr_consent_line <"$GR_CONSENT_FILE"; then
+        gr_fail consentido "consentimento ausente (fim da entrada)" 13
+    fi
+    if ! test "$gr_consent_line" = "RESTAURAR $GR_EXPECTED_COMMIT"; then
+        gr_fail consentido "consentimento nao confere com o commit esperado" 13
+    fi
+    GR_STATE=consentido
+    gr_audit consentido "commit=$GR_EXPECTED_COMMIT backup_sha256=$GR_BACKUP_SHA256 envelope_sha256=$GR_ENVELOPE_SHA256"
+    printf 'OrdaX recuperacao guiada: estado consentido (registrado em auditoria).\n'
+}
+
+gr_stage_materializado() {
+    gr_require_state consentido materializado 14
+    # Exclusively the canonical agent with the local signed bundle.
+    # Its preflight (Ed25519, manifest, size/SHA-256 of every artifact,
+    # exact-commit pin) runs before any staging, so an invalid package
+    # aborts before touching the materialization root.
+    if ! "$GR_AGENT" "$GR_MATERIALIZE" \
+            --local-bundle "$GR_BUNDLE_DIR" \
+            --trust "$GR_TRUST" \
+            --root "$GR_DESTINO" \
+            --expected-commit "$GR_EXPECTED_COMMIT"; then
+        gr_fail materializado "release-agent rejeitou o pacote ou falhou ao materializar" 14
+    fi
+    GR_STATE=materializado
+    gr_audit materializado "root=$GR_DESTINO commit=$GR_EXPECTED_COMMIT"
+    printf 'OrdaX recuperacao guiada: estado materializado em %s.\n' "$GR_DESTINO"
+}
+
+gr_stage_readback() {
+    gr_require_state materializado readback-ok 15
+    gr_rel=$GR_DESTINO/releases/$GR_EXPECTED_COMMIT
+    if ! test -f "$gr_rel/release-envelope.json"; then
+        gr_fail readback-ok "release materializada sem release-envelope.json: $gr_rel" 15
+    fi
+    if ! test -f "$gr_rel/release-manifest.json"; then
+        gr_fail readback-ok "release materializada sem release-manifest.json: $gr_rel" 15
+    fi
+    gr_rel_hash=$(gr_hash_of "$gr_rel/release-envelope.json") ||
+        gr_fail readback-ok "nao foi possivel reler o envelope materializado" 15
+    if ! test "$gr_rel_hash" = "$GR_ENVELOPE_SHA256"; then
+        gr_fail readback-ok "envelope materializado diverge do pacote consentido" 15
+    fi
+    case "$GR_VERIFY" in
+        "")
+            ;;
+        *)
+            if ! "$GR_AGENT" "$GR_VERIFY" \
+                    --trust "$GR_TRUST" \
+                    --root "$GR_DESTINO" \
+                    --expected-commit "$GR_EXPECTED_COMMIT"; then
+                gr_fail readback-ok "verificacao exata do release-agent falhou" 15
+            fi
+            ;;
+    esac
+    GR_STATE=readback-ok
+    gr_audit readback-ok "release=$gr_rel envelope_sha256=$gr_rel_hash"
+    printf 'OrdaX recuperacao guiada: estado readback-ok. Release verificada em %s (sem ativacao).\n' "$gr_rel"
+}
+
+gr_stage_detectado
+gr_stage_diagnosticado
+gr_stage_backup
+gr_stage_consentido
+gr_stage_materializado
+gr_stage_readback
+exit 0
