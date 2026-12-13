@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import codecs
 import fcntl
+import fnmatch
 import hashlib
 import json
 import os
@@ -16,6 +17,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -780,7 +782,284 @@ def prepare_surface_config(
     return resolved_sha
 
 
-def build(out_dir: Path, cache_dir: Path, jobs: int, *, persistent_work_dir: Path | None = None) -> dict:
+# --- Symbol sidecar (host-side crash symbolication) -----------------------
+# The shipped EROFS keeps the Buildroot default stripped libraries; the
+# defconfig is deliberately NOT switched to BR2_ENABLE_DEBUG /
+# BR2_STRIP_none, because that would change the artifact the QEMU gate
+# proves. Instead, when explicitly requested (--symbol-sidecar), the
+# build retains the unstripped copies of the crash-relevant libraries
+# from the Buildroot staging tree next to the artifact, each verified by
+# GNU build-id against the stripped library that actually shipped in
+# the rootfs. The sidecar is evidence for host-side addr2line/gdb use
+# with a rescued core dump; it never enters the image and no consumer
+# is required to fetch it. Symbolication stays host-side (no gdb in
+# the image) by the decision recorded in the F49 audit.
+SYMBOL_SIDECAR_SCHEMA = "prototype-ordax.surface-symbol-sidecar/1"
+SYMBOL_SIDECAR_ARCHIVE = "surface-symbol-sidecar.tar"
+SYMBOL_SIDECAR_MANIFEST = "surface-symbol-sidecar.json"
+SYMBOL_SIDECAR_LIB_PATTERNS = (
+    "libwebkit2gtk-*.so*",
+    "libjavascriptcoregtk-*.so*",
+    "libGL.so*",
+    "libEGL.so*",
+    "libgbm.so*",
+    "libstdc++.so*",
+    "*_dri.so",
+)
+
+
+def _elf_sections(stream) -> list[tuple[str, int, int, int]]:
+    """(name, type, offset, size) per section of an ELF file stream."""
+    stream.seek(0)
+    ident = stream.read(16)
+    if len(ident) != 16 or ident[:4] != b"\x7fELF":
+        raise SurfaceBuildError("symbol sidecar candidate is not an ELF file")
+    endian = "<" if ident[5] == 1 else ">"
+    if ident[4] == 2:
+        header = struct.unpack(endian + "HHIQQQIHHHHHH", stream.read(48))
+        section_format, section_size = endian + "IIQQQQIIQQ", 64
+    elif ident[4] == 1:
+        header = struct.unpack(endian + "HHIIIIIHHHHHH", stream.read(40))
+        section_format, section_size = endian + "IIIIIIIIII", 40
+    else:
+        raise SurfaceBuildError("symbol sidecar candidate has unknown ELF class")
+    shoff, shentsize = header[5], header[10]
+    shnum, shstrndx = header[11], header[12]
+    if shoff == 0 or shentsize < section_size:
+        return []
+
+    def read_section(index: int) -> tuple[int, int, int, int, int, int]:
+        stream.seek(shoff + index * shentsize)
+        fields = struct.unpack(section_format, stream.read(section_size))
+        return fields[0], fields[1], fields[4], fields[5], fields[6], fields[3]
+
+    if shnum == 0:
+        # Extended numbering: the real count is section 0's size field.
+        shnum = read_section(0)[3]
+    if shstrndx == 0xFFFF:
+        shstrndx = read_section(0)[4]
+    raw = [read_section(index) for index in range(shnum)]
+    names = b""
+    if 0 < shstrndx < len(raw):
+        _, _, str_offset, str_size, _, _ = raw[shstrndx]
+        stream.seek(str_offset)
+        names = stream.read(str_size)
+
+    def section_name(name_offset: int) -> str:
+        end = names.find(b"\0", name_offset)
+        if name_offset >= len(names) or end < 0:
+            return ""
+        return names[name_offset:end].decode("utf-8", "replace")
+
+    return [
+        (section_name(name), sh_type, offset, size)
+        for name, sh_type, offset, size, _, _ in raw
+    ]
+
+
+def elf_build_id(stream) -> str | None:
+    """GNU build-id (hex) from an ELF stream, or None when absent."""
+    for _name, sh_type, offset, size in _elf_sections(stream):
+        if sh_type != 7:  # SHT_NOTE
+            continue
+        stream.seek(offset)
+        data = stream.read(size)
+        position = 0
+        while position + 12 <= len(data):
+            namesz, descsz, note_type = struct.unpack_from("<III", data, position)
+            name_start = position + 12
+            desc_start = name_start + (namesz + 3) & ~3
+            if desc_start + descsz > len(data):
+                break
+            if data[name_start:name_start + namesz].rstrip(b"\0") == b"GNU" and note_type == 3:
+                return data[desc_start:desc_start + descsz].hex()
+            position = desc_start + (descsz + 3) & ~3
+    return None
+
+
+def elf_file_build_id(path: Path) -> str | None:
+    with path.open("rb") as stream:
+        return elf_build_id(stream)
+
+
+def elf_file_has_symtab(path: Path) -> bool:
+    with path.open("rb") as stream:
+        return any(name == ".symtab" for name, *_ in _elf_sections(stream))
+
+
+def _sidecar_target_libraries(target_root: Path) -> dict[str, Path]:
+    """Canonical runtime path -> shipped file for sidecar libraries."""
+    lib_root = target_root / "usr" / "lib"
+    if lib_root.is_symlink() or not lib_root.is_dir():
+        raise SurfaceBuildError("Surface symbol sidecar target library tree is missing")
+    found: dict[str, Path] = {}
+    for path in sorted(lib_root.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        if any(fnmatch.fnmatchcase(path.name, pattern)
+               for pattern in SYMBOL_SIDECAR_LIB_PATTERNS):
+            found[path.relative_to(target_root).as_posix()] = path
+    return found
+
+
+def collect_symbol_sidecar(
+    *,
+    target_root: Path,
+    staging_root: Path,
+    out_dir: Path,
+    rootfs_tar_sha256: str,
+    image: dict,
+    resolved_config_sha256: str,
+) -> dict:
+    """Retain unstripped libraries verified by build-id next to the artifact.
+
+    Every check runs before anything is written: a counterpart that is
+    missing, stripped, or from another build fails the build by name
+    instead of publishing a sidecar that would silently mislead a
+    future symbolication.
+    """
+    targets = _sidecar_target_libraries(target_root)
+    if not targets:
+        raise SurfaceBuildError("Surface symbol sidecar found no shipped libraries to mirror")
+    records: list[dict] = []
+    for relative, target_path in sorted(targets.items()):
+        staging_path = staging_root / relative
+        if staging_path.is_symlink() or not staging_path.is_file():
+            raise SurfaceBuildError(
+                f"Surface symbol sidecar lacks an unstripped counterpart: {relative}")
+        target_id = elf_file_build_id(target_path)
+        if target_id is None:
+            raise SurfaceBuildError(
+                f"Surface symbol sidecar target library has no GNU build-id: {relative}")
+        if elf_file_build_id(staging_path) != target_id:
+            raise SurfaceBuildError(
+                f"Surface symbol sidecar build-id mismatch: {relative}")
+        if not elf_file_has_symtab(staging_path):
+            raise SurfaceBuildError(
+                f"Surface symbol sidecar counterpart is stripped: {relative}")
+        stat = staging_path.stat()
+        records.append({
+            "path": relative,
+            "member": relative,
+            "build_id": target_id,
+            "sha256": sha256_file(staging_path),
+            "size": stat.st_size,
+            "_staging_path": staging_path,
+            "_inode": (stat.st_dev, stat.st_ino),
+            "_mode": stat.st_mode & 0o777,
+        })
+    # Mesa DRI drivers are typically hardlinks to one megadriver: store
+    # the bytes once and let the other runtime paths hardlink to it.
+    canonical: dict[tuple[int, int], dict] = {}
+    for record in records:
+        canonical.setdefault(record["_inode"], record)
+    archive_path = out_dir / SYMBOL_SIDECAR_ARCHIVE
+    with tarfile.open(archive_path, "w") as archive:
+        for record in records:
+            info = tarfile.TarInfo(record["member"])
+            info.mtime = 0
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            first = canonical[record["_inode"]]
+            if first is record:
+                info.type = tarfile.REGTYPE
+                info.mode = record["_mode"]
+                info.size = record["size"]
+                with record["_staging_path"].open("rb") as stream:
+                    archive.addfile(info, stream)
+            else:
+                info.type = tarfile.LNKTYPE
+                info.linkname = first["member"]
+                archive.addfile(info)
+    manifest = {
+        "$schema": SYMBOL_SIDECAR_SCHEMA,
+        "rootfs_tar_sha256": rootfs_tar_sha256,
+        "resolved_config_sha256": resolved_config_sha256,
+        "image": {
+            "name": image["name"],
+            "sha256": image["sha256"],
+            "uuid": image["uuid"],
+        },
+        "archive": {
+            "name": SYMBOL_SIDECAR_ARCHIVE,
+            "sha256": sha256_file(archive_path),
+            "size": archive_path.stat().st_size,
+        },
+        "libraries": [
+            {key: record[key] for key in ("path", "member", "build_id", "sha256", "size")}
+            for record in records
+        ],
+    }
+    manifest_path = out_dir / SYMBOL_SIDECAR_MANIFEST
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return manifest
+
+
+def validate_symbol_sidecar(out_dir: Path, provenance: dict) -> dict | None:
+    """Verify a recorded sidecar against provenance; None when absent.
+
+    Absence is the historical artifact shape and changes nothing. A
+    sidecar that is present must be whole and keyed to this exact
+    rootfs/image, or verification fails by name.
+    """
+    manifest_path = out_dir / SYMBOL_SIDECAR_MANIFEST
+    if not manifest_path.exists() and not manifest_path.is_symlink():
+        return None
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise SurfaceBuildError("Surface symbol sidecar manifest is missing or unsafe")
+    manifest = load_json(manifest_path)
+    if manifest.get("$schema") != SYMBOL_SIDECAR_SCHEMA:
+        raise SurfaceBuildError("unexpected Surface symbol sidecar schema")
+    if manifest.get("rootfs_tar_sha256") != provenance.get("rootfs_tar_sha256"):
+        raise SurfaceBuildError("Surface symbol sidecar is keyed to another rootfs")
+    image_meta = provenance.get("image") or {}
+    sidecar_image = manifest.get("image") or {}
+    if (sidecar_image.get("name") != image_meta.get("name")
+            or sidecar_image.get("sha256") != image_meta.get("sha256")):
+        raise SurfaceBuildError("Surface symbol sidecar is keyed to another image")
+    archive_meta = manifest.get("archive") or {}
+    archive_path = out_dir / SYMBOL_SIDECAR_ARCHIVE
+    if (archive_meta.get("name") != SYMBOL_SIDECAR_ARCHIVE
+            or archive_path.is_symlink() or not archive_path.is_file()
+            or sha256_file(archive_path) != archive_meta.get("sha256")
+            or archive_path.stat().st_size != archive_meta.get("size")):
+        raise SurfaceBuildError("Surface symbol sidecar archive is missing or changed")
+    libraries = manifest.get("libraries")
+    if not isinstance(libraries, list) or not libraries:
+        raise SurfaceBuildError("Surface symbol sidecar records no libraries")
+    with tarfile.open(archive_path, "r:") as archive:
+        members = {member.name: member for member in archive.getmembers()}
+        for library in libraries:
+            member = members.get(str(library.get("member", "")))
+            seen: set[str] = set()
+            while member is not None and (member.islnk() or member.issym()):
+                if member.name in seen:
+                    member = None
+                    break
+                seen.add(member.name)
+                member = members.get(member.linkname)
+            if member is None or not member.isfile():
+                raise SurfaceBuildError(
+                    f"Surface symbol sidecar member is missing: {library.get('path')}")
+            stream = archive.extractfile(member)
+            if stream is None:
+                raise SurfaceBuildError(
+                    f"Surface symbol sidecar member is unreadable: {library.get('path')}")
+            digest = hashlib.sha256()
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+            if digest.hexdigest() != library.get("sha256"):
+                raise SurfaceBuildError(
+                    f"Surface symbol sidecar member bytes changed: {library.get('path')}")
+            stream.seek(0)
+            if elf_build_id(stream) != library.get("build_id"):
+                raise SurfaceBuildError(
+                    f"Surface symbol sidecar member build-id mismatch: {library.get('path')}")
+    return manifest
+
+
+def build(out_dir: Path, cache_dir: Path, jobs: int, *, persistent_work_dir: Path | None = None, symbol_sidecar: bool = False) -> dict:
     source, base = contracts()
     if platform.system() != "Linux" or platform.machine().lower() not in {"x86_64", "amd64"}:
         raise SurfaceBuildError("Buildroot Surface candidate requires x86_64 Linux builder")
@@ -963,6 +1242,20 @@ def build(out_dir: Path, cache_dir: Path, jobs: int, *, persistent_work_dir: Pat
         }
         destination = out_dir / "provenance.json"
         destination.write_text(json.dumps(provenance, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if symbol_sidecar:
+            # Opt-in only: the default build publishes exactly the
+            # historical {EROFS, provenance.json} pair. The sidecar is
+            # collected from this build's own O= tree (target holds the
+            # stripped bytes that shipped; staging holds the unstripped
+            # copies) and never feeds back into the image.
+            collect_symbol_sidecar(
+                target_root=build_dir / "target",
+                staging_root=build_dir / "staging",
+                out_dir=out_dir,
+                rootfs_tar_sha256=rootfs_sha,
+                image=provenance["image"],
+                resolved_config_sha256=resolved_config_sha_after,
+            )
         return provenance
     finally:
         if lock_fd is not None:
@@ -1018,6 +1311,9 @@ def verify(out_dir: Path) -> dict:
             or identity.get("LABEL") != artifact["label"]
             or identity.get("UUID", "").lower() != expected_uuid):
         raise SurfaceBuildError("Surface runtime EROFS identity/UUID mismatch")
+    # A sidecar is optional evidence: absent changes nothing, present
+    # must verify against this exact provenance.
+    validate_symbol_sidecar(out_dir, provenance)
     return provenance
 
 
@@ -1042,6 +1338,8 @@ def main() -> int:
     build_parser.add_argument("--cache", type=Path, required=True)
     build_parser.add_argument("--jobs", type=int, default=max(1, min(4, os.cpu_count() or 1)))
     build_parser.add_argument("--work-dir", type=Path, help="Optional trusted persistent native Buildroot O= workspace")
+    build_parser.add_argument("--symbol-sidecar", action="store_true",
+                              help="Also retain the host-side symbol sidecar (unstripped libraries verified by build-id) next to the artifact; never changes the EROFS")
     verify_parser = sub.add_parser("verify")
     verify_parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -1049,7 +1347,7 @@ def main() -> int:
         if args.command == "check":
             check()
         elif args.command == "build":
-            print(json.dumps(build(args.out, args.cache, args.jobs, persistent_work_dir=args.work_dir), sort_keys=True))
+            print(json.dumps(build(args.out, args.cache, args.jobs, persistent_work_dir=args.work_dir, symbol_sidecar=args.symbol_sidecar), sort_keys=True))
         elif args.command == "verify":
             print(json.dumps(verify(args.out), sort_keys=True))
         return 0

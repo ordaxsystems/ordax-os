@@ -14,6 +14,14 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ".ordax-independent-surface-cache.json"
 SCHEMA = "prototype-ordax.independent-surface-component-cache/1"
 REUSE_SCHEMA = "prototype-ordax.independent-surface-component-reuse/1"
+# Optional host-side symbol sidecar (see bootstrap/surface-runtime/
+# build.py --symbol-sidecar). It is evidence for crash symbolication,
+# never part of the strict artifact set: a component recorded before
+# the sidecar existed verifies exactly as before, and a consumer is
+# never required to fetch it.
+SIDECAR_SCHEMA = "prototype-ordax.surface-symbol-sidecar/1"
+SIDECAR_MANIFEST = "surface-symbol-sidecar.json"
+SIDECAR_ARCHIVE = "surface-symbol-sidecar.tar"
 FINGERPRINT_VERSION = "independent-surface-inputs-v3"
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -268,6 +276,43 @@ def artifact_entries(out_dir: Path) -> dict[str, dict[str, object]]:
     return result
 
 
+def symbol_sidecar_entry(out_dir: Path, prov: dict) -> dict | None:
+    """Digest/binding record for the optional symbol sidecar.
+
+    Returns None when the producer did not collect a sidecar (the
+    historical component shape). A partial or redirected sidecar is
+    corruption, not absence, and a sidecar keyed to another rootfs is
+    another build's evidence: both fail closed here.
+    """
+    manifest_path = out_dir / SIDECAR_MANIFEST
+    archive_path = out_dir / SIDECAR_ARCHIVE
+    if (not manifest_path.exists() and not manifest_path.is_symlink()
+            and not archive_path.exists() and not archive_path.is_symlink()):
+        return None
+    if (manifest_path.is_symlink() or not manifest_path.is_file()
+            or archive_path.is_symlink() or not archive_path.is_file()):
+        raise CacheError("Surface symbol sidecar is incomplete or unsafe")
+    try:
+        sidecar = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CacheError(f"cannot read Surface symbol sidecar: {exc}") from exc
+    if not isinstance(sidecar, dict) or sidecar.get("$schema") != SIDECAR_SCHEMA:
+        raise CacheError("unexpected Surface symbol sidecar schema")
+    if sidecar.get("rootfs_tar_sha256") != prov.get("rootfs_tar_sha256"):
+        raise CacheError("Surface symbol sidecar is keyed to another rootfs")
+    archive_meta = sidecar.get("archive")
+    if not isinstance(archive_meta, dict) or archive_meta.get("name") != SIDECAR_ARCHIVE:
+        raise CacheError("Surface symbol sidecar archive record is invalid")
+    if (archive_meta.get("sha256") != sha256_file(archive_path)
+            or archive_meta.get("size") != archive_path.stat().st_size):
+        raise CacheError("Surface symbol sidecar archive bytes changed")
+    return {
+        "manifest": {"sha256": sha256_file(manifest_path), "size": manifest_path.stat().st_size},
+        "archive": {"sha256": archive_meta["sha256"], "size": archive_meta["size"]},
+        "rootfs_tar_sha256": sidecar["rootfs_tar_sha256"],
+    }
+
+
 def record(out_dir: Path, source_commit: str, root: Path = ROOT) -> dict:
     source_commit = exact_commit(source_commit, "source commit")
     out_dir = verified_output_dir(out_dir)
@@ -286,6 +331,12 @@ def record(out_dir: Path, source_commit: str, root: Path = ROOT) -> dict:
         "build_source_commit": source_commit,
         "artifacts": artifact_entries(out_dir),
     }
+    sidecar = symbol_sidecar_entry(out_dir, prov)
+    if sidecar is not None:
+        # Bound into the cache manifest under the input fingerprint:
+        # the sidecar is citable evidence for this exact component,
+        # not a third member of the strict artifact set.
+        value["symbol_sidecar"] = sidecar
     manifest_path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return value
 
@@ -387,6 +438,15 @@ def verify(
         "provenance_rewritten": False,
         "artifacts": actual,
     }
+    recorded_sidecar = manifest.get("symbol_sidecar")
+    if recorded_sidecar is not None:
+        # The producer bound a sidecar into this component's identity:
+        # it must still be present, byte-identical and keyed to this
+        # rootfs, or the cached component fails closed like any other
+        # recorded byte. A manifest without the key verifies as before.
+        if symbol_sidecar_entry(out_dir, provenance(out_dir)) != recorded_sidecar:
+            raise CacheError("cached Surface symbol sidecar changed")
+        result["symbol_sidecar"] = recorded_sidecar
     if redirected_path(receipt):
         raise CacheError("Surface receipt destination is unsafe")
     receipt = receipt.resolve()

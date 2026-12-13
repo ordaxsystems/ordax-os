@@ -18,6 +18,10 @@ The canonical producer workflow is .github/workflows/independent-surface-runtime
 
 The producer builds in a bounded environment, restores the original Buildroot configuration, emits provenance and verifies the resulting EROFS before publishing. Cache hits do not skip verification.
 
+## Symbol sidecar (optional evidence)
+
+The shipped EROFS keeps the Buildroot default stripped libraries; the defconfig is never switched to a debug/strip-off profile for diagnostics, because that would change the artifact the gates prove. When the producer build is invoked with `build.py build --symbol-sidecar`, the builder additionally retains the unstripped copies of the crash-relevant libraries (WebKitGTK, JavaScriptCore, Mesa, libstdc++) from the same build's staging tree as `surface-symbol-sidecar.tar` plus a `surface-symbol-sidecar.json` manifest, each library verified by GNU build-id against the stripped bytes that shipped and keyed to the provenance `rootfs_tar_sha256` and image digest. The cache manifest binds the sidecar digests under the component's input fingerprint when one is present; a component without a sidecar keeps exactly its historical shape, the strict artifact set remains {EROFS, provenance.json}, and no consumer is required to fetch the sidecar. It exists so a core dump rescued from a proof guest can be symbolicated host-side; it is evidence, never part of the image or of any verdict.
+
 ## Consumers
 
 The Surface artifact may be consumed by:
