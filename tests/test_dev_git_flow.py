@@ -1450,6 +1450,163 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         self.assertIn('start_local_surface recovered-graphical', dev_init)
         self.assertNotIn('start_main_watch_background()', dev_init)
 
+    def test_standalone_pull_runtime_bind_contract(self) -> None:
+        pull = PULL.read_text(encoding="utf-8")
+
+        self.assertIn("ensure_runtime_workspace_bind()", pull)
+        self.assertIn("release_runtime_workspace_bind()", pull)
+        self.assertIn(
+            'runtime_mount -o bind "$RUNTIME_ORDAX_DIR" "$SURFACE_RUNTIME_ROOT/ordax"',
+            pull,
+        )
+        # The release runs in the existing EXIT-trap cleanup, so every
+        # exit path after lock acquisition drops a Pull-created bind.
+        exit_cleanup = pull.split("record_pull_exit() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("release_runtime_workspace_bind", exit_cleanup)
+        # The bind is established inside the standalone branch, before
+        # the discovery it exists to serve -- never on the Supervisor
+        # handoff path, where the session bind is guaranteed.
+        standalone = pull.split("# Standalone maintenance Pull", 1)[1]
+        self.assertLess(
+            standalone.index("ensure_runtime_workspace_bind"),
+            standalone.index("if remote_sha=$(remote_main_sha"),
+        )
+        handoff = pull.split('if [ -n "$EXPECTED_SHA" ]; then', 1)[1].split("else", 1)[0]
+        self.assertNotIn("ensure_runtime_workspace_bind", handoff)
+
+    def _runtime_bind_harness(self, *, host_workspace: bool) -> tuple[dict[str, str], Path, Path]:
+        """Fake runtime rootfs + mount tool + host git without transport.
+
+        Models the recovery-no-checkout boot: the initramfs handoff has
+        composed the runtime rootfs (its git exists), but no graphical
+        session ever ran, so /ordax is not bound into it. The host git
+        on PATH has no HTTPS remote helper, exactly like the static
+        Base git; only the runtime chroot git can discover the remote.
+        """
+        real_git = shutil.which("git")
+        self.assertIsNotNone(real_git)
+
+        runtime_root = self.root / "runtime-rootfs"
+        runtime_git = runtime_root / "usr/bin/git"
+        runtime_git.parent.mkdir(parents=True)
+        runtime_git.symlink_to(real_git)
+
+        host_ordax = self.root / "host-ordax"
+        host_ordax.mkdir(parents=True)
+        if host_workspace:
+            # /ordax/workspace on the host holds the checkout parent.
+            os.symlink(self.worktree.parent, host_ordax / "workspace")
+
+        mount_log = self.root / "runtime-mount.log"
+        mount_tool = self.root / "fake-mount-tool"
+        mount_tool.write_text(
+            "#!/bin/sh\n"
+            f"printf '%s\\n' \"$*\" >>'{mount_log}'\n"
+            "applet=$1; shift\n"
+            "case \"$applet\" in\n"
+            "    mount) rm -rf \"$4\"; ln -s \"$3\" \"$4\" ;;\n"
+            "    umount) rm -f \"$1\" ;;\n"
+            "esac\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        mount_tool.chmod(0o755)
+
+        fake_chroot = self.root / "fake-chroot-bind"
+        fake_chroot.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = chroot ]; then shift; fi\n"
+            "root=$1\n"
+            "shift\n"
+            "count=$#\n"
+            "index=0\n"
+            "while [ \"$index\" -lt \"$count\" ]; do\n"
+            "    arg=$1\n"
+            "    shift\n"
+            "    if [ -e \"$root$arg\" ]; then arg=$root$arg; fi\n"
+            "    set -- \"$@\" \"$arg\"\n"
+            "    index=$((index + 1))\n"
+            "done\n"
+            "exec \"$@\"\n",
+            encoding="utf-8",
+        )
+        fake_chroot.chmod(0o755)
+
+        shim_dir = self.root / "host-git-shim"
+        shim_dir.mkdir()
+        host_git = shim_dir / "git"
+        host_git.write_text(
+            "#!/bin/sh\n"
+            "for arg in \"$@\"; do\n"
+            "    case \"$arg\" in\n"
+            "        ls-remote|clone|fetch)\n"
+            "            echo \"fatal: unable to find remote helper for 'https'\" >&2\n"
+            "            exit 128\n"
+            "            ;;\n"
+            "    esac\n"
+            "done\n"
+            f"exec '{real_git}' \"$@\"\n",
+            encoding="utf-8",
+        )
+        host_git.chmod(0o755)
+
+        env = self._env()
+        env.update(
+            {
+                "ORDAX_SURFACE_RUNTIME_ROOT": str(runtime_root),
+                "ORDAX_CHROOT_BIN": str(fake_chroot),
+                "ORDAX_RUNTIME_ORDAX_DIR": str(host_ordax),
+                "ORDAX_RUNTIME_MOUNT_BIN": str(mount_tool),
+                "PATH": str(shim_dir) + os.pathsep + env["PATH"],
+            }
+        )
+        env.pop("ORDAX_GIT_BIN", None)
+        return env, runtime_root, mount_log
+
+    def test_standalone_pull_binds_runtime_workspace_for_discovery(self) -> None:
+        # Seed a valid local checkout with the plain host git first.
+        self._script(PULL)
+
+        env, runtime_root, mount_log = self._runtime_bind_harness(host_workspace=True)
+        result = self._script(PULL, env=env)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = mount_log.read_text(encoding="utf-8")
+        self.assertIn(
+            f"mount -o bind {self.root / 'host-ordax'} {runtime_root}/ordax", log
+        )
+        self.assertIn(f"umount {runtime_root}/ordax", log)
+        # The Pull-created bind is released on exit; nothing leaks.
+        self.assertFalse(os.path.lexists(runtime_root / "ordax"))
+        self.assertEqual(
+            (self.root / "run/ordax-update/pull-result").read_text(encoding="utf-8").strip(),
+            "completed",
+        )
+        self.assertEqual(
+            self._run(["git", "-C", str(self.worktree), "rev-parse", "HEAD"]).stdout.strip(),
+            self.commit_v1,
+        )
+
+    def test_standalone_pull_without_host_workspace_keeps_classified_failure(self) -> None:
+        # No /ordax/workspace on the host: the bind cannot be
+        # established, so discovery keeps the exact classified failure
+        # and the local checkout is preserved untouched.
+        self._script(PULL)
+
+        env, runtime_root, mount_log = self._runtime_bind_harness(host_workspace=False)
+        result = self._script(PULL, env=env, check=False)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(mount_log.exists())
+        self.assertEqual(
+            (self.root / "run/ordax-update/pull-result").read_text(encoding="utf-8").strip(),
+            "remote-discovery-runtime-unavailable",
+        )
+        self.assertEqual(
+            self._run(["git", "-C", str(self.worktree), "rev-parse", "HEAD"]).stdout.strip(),
+            self.commit_v1,
+        )
+
     def test_pull_quarantines_local_edits_applies_update_and_repairs_origin(self) -> None:
         self._script(PULL)
 

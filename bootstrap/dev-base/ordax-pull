@@ -105,8 +105,22 @@ bb() {
 # Surface runtime can build; the static owner base cannot. When that
 # runtime is mounted with /ordax bound, bounded git runs there via
 # chroot; otherwise host git (local ops work, remote fail classified).
+# The /ordax bind is owned by the graphical session (ordax-surface
+# bind_runtime_mounts) and removed when the session ends, so a
+# standalone Pull -- dev-init recovery, the maintenance shell -- runs
+# exactly when the bind cannot exist yet: the initramfs handoff has
+# mounted the rootfs, but nothing has bound /ordax into it. The
+# standalone discovery below therefore establishes the same bind for
+# its own process first (ensure_runtime_workspace_bind) and drops it
+# again on exit; a bind that already exists is never touched.
 SURFACE_RUNTIME_ROOT=${ORDAX_SURFACE_RUNTIME_ROOT:-/run/ordax/runtime/native-surface/rootfs}
 CHROOT_BIN=${ORDAX_CHROOT_BIN:-/bin/busybox}
+RUNTIME_ORDAX_DIR=${ORDAX_RUNTIME_ORDAX_DIR:-/ordax}
+# Overridable only so tests can prove the bind; production dispatches
+# the BusyBox mount/umount applets through bb(), mirroring the
+# ORDAX_MODPROBE pattern in ordax-dev-init.
+RUNTIME_MOUNT_BIN=${ORDAX_RUNTIME_MOUNT_BIN:-}
+RUNTIME_WORKSPACE_BIND_CREATED=0
 
 runtime_git_available() {
     [ -z "${ORDAX_GIT_BIN:-}" ] &&
@@ -141,6 +155,48 @@ run_bounded_git() {
         -c http.lowSpeedLimit=1 \
         -c "http.lowSpeedTime=$GIT_LOW_SPEED_TIME" \
         "$@"
+}
+
+runtime_mount() {
+    if [ -n "$RUNTIME_MOUNT_BIN" ]; then
+        "$RUNTIME_MOUNT_BIN" mount "$@"
+    else
+        bb mount "$@"
+    fi
+}
+
+runtime_umount() {
+    if [ -n "$RUNTIME_MOUNT_BIN" ]; then
+        "$RUNTIME_MOUNT_BIN" umount "$@"
+    else
+        bb umount "$@"
+    fi
+}
+
+# Establish the /ordax bind runtime_git_available() requires, only
+# when this process is the one missing it: rootfs composed but no
+# session bind, and the host /ordax tree really present. Every doubt
+# is a no-op -- the bounded git then falls back to the host git and
+# remote operations keep failing classified, exactly as before.
+ensure_runtime_workspace_bind() {
+    [ -z "${ORDAX_GIT_BIN:-}" ] || return 0
+    [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/git" ] || return 0
+    [ -d "$SURFACE_RUNTIME_ROOT/ordax/workspace" ] && return 0
+    [ -d "$RUNTIME_ORDAX_DIR/workspace" ] || return 0
+    bb mkdir -p "$SURFACE_RUNTIME_ROOT/ordax" 2>/dev/null || return 0
+    if runtime_mount -o bind "$RUNTIME_ORDAX_DIR" "$SURFACE_RUNTIME_ROOT/ordax" 2>/dev/null; then
+        RUNTIME_WORKSPACE_BIND_CREATED=1
+    fi
+    return 0
+}
+
+# Drop only the bind this process created; a session bind that was
+# already present belongs to ordax-surface and is never touched.
+release_runtime_workspace_bind() {
+    [ "$RUNTIME_WORKSPACE_BIND_CREATED" -eq 1 ] || return 0
+    runtime_umount "$SURFACE_RUNTIME_ROOT/ordax" 2>/dev/null || true
+    RUNTIME_WORKSPACE_BIND_CREATED=0
+    return 0
 }
 
 is_sha() {
@@ -1490,6 +1546,7 @@ fi
 record_pull_exit() {
     code=$1
     # Cleanup runs on success, failure and catchable termination signals.
+    release_runtime_workspace_bind
     if [ -n "$REMOTE_STDERR_FILE" ]; then
         rm -f "$REMOTE_STDERR_FILE"
     fi
@@ -1654,6 +1711,12 @@ else
     # Standalone maintenance Pull has no Supervisor witness; in this mode
     # remote discovery is owned by ordax-pull itself.
     PULL_PHASE=remote-discovery
+    # No graphical session can have bound /ordax into the runtime
+    # rootfs in this mode (dev-init recovery runs before any session;
+    # the maintenance shell runs after one ended), so establish the
+    # bind this process needs for the HTTPS transport first. It is
+    # released by record_pull_exit on every exit path.
+    ensure_runtime_workspace_bind
     REMOTE_STDERR_FILE=$(umask 077; mktemp "$RUN_DIR/.pull-remote.XXXXXXXX") || {
         echo "ordax-git: private remote diagnostic file unavailable; checkout local preserved" >&2
         exit 1
