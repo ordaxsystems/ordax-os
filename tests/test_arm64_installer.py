@@ -135,8 +135,12 @@ class InstallerTest(unittest.TestCase):
         (base / "queue" / "logical_block_size").write_text("4096")
         (base / "device" / "serial").write_text("SER-4KN")
         mounts = self.dir / "mounts"; mounts.write_text("")
-        info = installer.probe_disk("/dev/sdz", sysfs=sysfs, mounts_file=mounts)
+        swaps = self.dir / "swaps"
+        swaps.write_text("Filename Type Size Used Priority\n")
+        info = installer.probe_disk("/dev/sdz", sysfs=sysfs, mounts_file=mounts,
+                                     swaps_file=swaps)
         self.assertEqual(info.logical_block_size, 4096)
+        self.assertEqual(info.in_use, [])
 
     def test_cli_dry_run_writes_nothing(self):
         # probe_disk on a nonexistent device refuses cleanly (exit 2),

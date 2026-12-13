@@ -21,7 +21,10 @@ class OwnerMediaShareTest(unittest.TestCase):
             (dev / "snd").mkdir()
             (dev / "snd/pcmC0D0c").touch()
             (dev / "snd/pcmC0D0p").touch()
-            inv = media_inventory(dev)
+            sysv = Path(tmp) / "sys-video"
+            sysv.mkdir()
+            inv = media_inventory(dev, sysv)
+            self.assertNotIn("name", inv["cameras"][0])
             self.assertTrue(inv["cameraAvailable"])
             self.assertTrue(inv["microphoneAvailable"])
             self.assertEqual(len(inv["speakers"]), 1)

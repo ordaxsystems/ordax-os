@@ -32,12 +32,18 @@ SWAP_ZRAM = SWAPS_HEADER + "/dev/zram0\t\t\t\tpartition\t4194300\t0\t100\n"
 
 def fixture(t, *, state="freeze mem disk", disk="[platform] shutdown reboot suspend test_resume",
             resume="8:2", swaps=SWAP_PARTITION, cmdline="quiet resume=UUID=abc",
-            image_size="1073741824", meminfo="MemTotal:       16777216 kB"):
+            image_size="1073741824", meminfo="MemTotal:       16777216 kB",
+            mem_sleep=""):
+    # mem_sleep defaults to an empty fixture file: without it the probe
+    # fell back to the HOST's real /sys/power/mem_sleep and the suite
+    # passed or failed with the machine it ran on (CI runners advertise
+    # [s2idle]). Every probe path is a fixture path — no host leaks.
     r = Path(t)
     paths = {}
     for name, value in (("state", state), ("disk", disk), ("resume", resume),
                         ("swaps", swaps), ("cmdline", cmdline),
-                        ("image_size", image_size), ("meminfo", meminfo)):
+                        ("image_size", image_size), ("meminfo", meminfo),
+                        ("mem_sleep", mem_sleep)):
         p = r / name
         if value is not None:
             p.write_text(value + "\n")
@@ -213,13 +219,13 @@ class Request(unittest.TestCase):
     def test_suspend_prefers_deep_over_s2idle(self):
         with tempfile.TemporaryDirectory() as t:
             paths = fixture(t)
-            mem_sleep = Path(t) / "mem_sleep"
+            mem_sleep = paths["mem_sleep_path"]
             mem_sleep.write_text("[s2idle] deep\n")
-            cap = power_capabilities(mem_sleep_path=mem_sleep, **paths)
+            cap = power_capabilities(**paths)
             self.assertEqual(cap["suspend"]["memSleep"],
                              {"modes": ["s2idle", "deep"], "selected": "s2idle",
                               "deepAvailable": True})
-            result = request_suspend(mem_sleep_path=mem_sleep, **paths)
+            result = request_suspend(**paths)
             self.assertEqual(result["memSleep"], "deep")
             self.assertEqual(mem_sleep.read_text(), "deep\n")
             self.assertEqual(paths["state_path"].read_text(), "mem\n")
