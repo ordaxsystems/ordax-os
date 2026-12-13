@@ -33,8 +33,8 @@ OWNER_NATIVE_PRODUCT_ADAPTER = "system/services/device-agent/owner-dev-native-pr
 SHELL_ONLY = {
     ".", ":", "[", "alias", "break", "cd", "continue", "echo", "eval", "exec",
     "exit", "export", "getopts", "hash", "printf", "pwd", "read", "readonly",
-    "return", "set", "shift", "test", "trap", "type", "umask", "unalias", "unset",
-    "wait", "case", "do", "done", "elif", "else", "esac", "fi", "for", "function",
+    "return", "set", "shift", "test", "trap", "type", "ulimit", "umask", "unalias",
+    "unset", "wait", "case", "do", "done", "elif", "else", "esac", "fi", "for", "function",
     "if", "in", "then", "until", "while", "!", "{", "}",
 }
 INTERNAL_COMMANDS = {
@@ -43,6 +43,12 @@ INTERNAL_COMMANDS = {
     "ordax-portable-state", "ordax-remote", "ordax-usb-mountattr",
     "ordax-commit", "ordax-owner-usb-git",
     "ordax-checkout-exchange", "ordax-swap-offset", "entrypoint",
+    # Boot splash launcher/stop installed into the owner-development
+    # rootfs by bootstrap/independent-base/boot-splash-stage.sh.
+    "ordax-boot-splash", "ordax-boot-splash-stop",
+    # Guided recovery flow (bootstrap/recovery/guided-recovery), also
+    # embedded into the fixed initramfs as /sbin/ordax-guided-recovery.
+    "guided-recovery",
 }
 # Fixed initramfs utilities are not Dev rootfs packages or helper-manifest
 # entries. A use from bootstrap/dev/entrypoint is accepted only when the
