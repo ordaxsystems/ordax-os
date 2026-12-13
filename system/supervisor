@@ -2163,8 +2163,10 @@ classify_changes() {
                 ;;
             system/surface/bin/*|system/surface/runtime/*|system/surface/entrypoint|system/services/telemetry/base-agent.sh|system/services/telemetry/relay.json|system/services/base-update/agent.sh|system/services/mcp-agent/agent.py|system/services/local-ai/*.sh)
                 # Long-running processes the Surface launcher owns: the MCP
-                # agent is only (re)installed/restarted by ensure_mcp_agent
-                # during Surface startup, and local-AI lifecycle scripts are
+                # agent is only (re)installed by ensure_mcp_agent during
+                # Surface startup (the launcher's session supervision only
+                # revives the installed copy; it never installs or
+                # refreshes source), and local-AI lifecycle scripts are
                 # not page code. A page reload cannot apply them, so health
                 # acknowledgement would claim an update that never ran.
                 surface_host_changed=1

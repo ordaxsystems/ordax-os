@@ -734,6 +734,35 @@ class StickMcpAgentTests(unittest.TestCase):
         self.assertNotIn("owner-development", body)
         self.assertIn('"$MCP_AGENT_DIR/key"', body)
 
+    def test_mcp_agent_session_supervision_contract(self):
+        text = (ROOT / "system/surface/bin/ordax-surface").read_text()
+        self.assertIn("supervise_mcp_agent()", text)
+        self.assertIn("MCP_AGENT_MAX_RESTARTS=5", text)
+        self.assertIn("restart budget exhausted", text)
+        # Supervision arms only from ensure_mcp_agent leaving the
+        # agent running -- never when the agent stayed off by design.
+        ensure_start = text.index("ensure_mcp_agent() {")
+        ensure_body = text[ensure_start:text.index("\n}\n", ensure_start)]
+        self.assertIn("MCP_AGENT_SUPERVISED=1", ensure_body)
+        self.assertIn("launch_mcp_agent", ensure_body)
+        # The watchdog rides the existing graphics session loop; it
+        # does not add a process or a second supervision mechanism.
+        loop = text[text.index('while kill -0 "$GRAPHICS_PID"'):]
+        self.assertIn("supervise_mcp_agent || true", loop)
+        # Revive-only: the supervision body never installs or
+        # refreshes source (no source path, no copy), so a mid-session
+        # agent.py change is still applied solely by a Surface
+        # restart, exactly as the Supervisor contract states.
+        start = text.index("supervise_mcp_agent() {")
+        body = text[start:text.index("\n}\n", start)]
+        self.assertNotIn("MCP_AGENT_SOURCE", body)
+        self.assertNotIn("cp ", body)
+        self.assertIn("launch_mcp_agent", body)
+        self.assertIn("mcp_agent_running", body)
+        supervisor = (ROOT / "system/supervisor").read_text()
+        self.assertIn("system/services/mcp-agent/agent.py", supervisor)
+        self.assertIn("revives the installed copy", supervisor)
+
 
     def _git_repo_with_remote(self):
         import subprocess
