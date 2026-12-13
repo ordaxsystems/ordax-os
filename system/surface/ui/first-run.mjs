@@ -650,6 +650,12 @@ export function mountFirstRunExperience(
     const selected = resolveFirstRunNetworkSelection(selectedSsid, selectedNetworkEntry, networkSnapshot);
     if (selected && !selected.connected) {
       const connectForm = el(documentObject, "div", "ordax-first-run-connect");
+      // Open networks carry no credential: the network-management
+      // contract, the Native adapter and the broker all treat an empty
+      // password as key_mgmt=NONE, and the quick panel already joins
+      // them that way. A mandatory password field here made open
+      // networks impossible to join from First Run.
+      const openNetwork = selected.security === "open";
       const passwordField = el(documentObject, "div", "ordax-first-run-field");
       const passwordLabel = el(documentObject, "label", "", `Senha de ${selected.ssid}`);
       passwordLabel.htmlFor = "ordax-first-run-wifi-password";
@@ -674,7 +680,12 @@ export function mountFirstRunExperience(
       const connect = action(documentObject, "Conectar", "network-connect", true);
       connect.dataset.firstRunSsid = selected.ssid;
       connect.disabled = networkPending;
-      connectForm.append(passwordField, connect);
+      if (openNetwork) {
+        connectForm.append(el(documentObject, "p", "ordax-first-run-note",
+          "Rede aberta: nenhuma senha é necessária."), connect);
+      } else {
+        connectForm.append(passwordField, connect);
+      }
       panel.append(connectForm);
     }
     body.append(panel);
@@ -1963,11 +1974,18 @@ export function mountFirstRunExperience(
     } else if (kind === "network-connect") {
       const input = overlay.querySelector("[data-first-run-wifi-password]");
       const ssid = button.dataset.firstRunSsid;
-      if (!(input instanceof HTMLInputElement) || !ssid) return;
-      const password = input.value;
-      input.value = "";
+      if (!ssid) return;
+      // Open networks render no password field: join with the empty
+      // password the contract defines for them (key_mgmt=NONE at the
+      // broker). A secured network still requires its field and a
+      // non-empty password.
+      const openNetwork = resolveFirstRunNetworkSelection(
+        ssid, selectedNetworkEntry, networkSnapshot)?.security === "open";
+      if (!openNetwork && !(input instanceof HTMLInputElement)) return;
+      const password = openNetwork ? "" : input.value;
+      if (input instanceof HTMLInputElement) input.value = "";
       passwordDraft = "";
-      if (!password) {
+      if (!password && !openNetwork) {
         networkValidationInvalid = true;
         networkFeedbackTone = "attention";
         networkMessage = "Digite a senha da rede Wi-Fi.";
@@ -1975,7 +1993,7 @@ export function mountFirstRunExperience(
         overlay.querySelector("[data-first-run-wifi-password]")?.focus({ preventScroll: true });
       } else {
         try {
-          validateWifiCredentials({ ssid, password });
+          if (!openNetwork) validateWifiCredentials({ ssid, password });
         } catch {
           networkValidationInvalid = true;
           networkFeedbackTone = "attention";
