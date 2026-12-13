@@ -444,6 +444,10 @@ jobs:
           echo 'PHYSICAL_WRITE_AUTHORIZED=NO'
 
       - name: Upload proof metadata only
+        # Always: the metadata is the proof record; on failure it is
+        # the diagnosis, and the implicit success() gate would skip
+        # this step exactly when the evidence matters.
+        if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: portable-v2-pinned-initramfs-proof-${{ github.event.pull_request.head.sha || github.sha }}

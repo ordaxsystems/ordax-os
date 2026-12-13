@@ -1437,12 +1437,19 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload proof metadata only
+        # Always: on a proof failure the receipt at these paths is a
+        # failure receipt and the serial copies preserved next to it
+        # are the diagnosis; without always() the implicit success()
+        # gate would skip this step exactly when the evidence matters.
+        if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: portable-v2-qemu-boot-proof-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
             ${{ runner.temp }}/portable-v2-qemu/qemu-proof/proof.json
+            ${{ runner.temp }}/portable-v2-qemu/qemu-proof/serial*.log*
             ${{ runner.temp }}/portable-v2-qemu/qemu-one-shot-proof/proof.json
+            ${{ runner.temp }}/portable-v2-qemu/qemu-one-shot-proof/serial*.log*
             ${{ runner.temp }}/portable-v2-qemu/qemu-signed-fault-proof/proof.json
             ${{ runner.temp }}/portable-v2-qemu/qemu-signed-fault-proof/serial/*.log
             ${{ runner.temp }}/portable-v2-qemu/qemu-cold-health-proof/proof.json

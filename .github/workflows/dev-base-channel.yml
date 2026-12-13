@@ -81,6 +81,43 @@ on:
         description: 'Optional draft PR number to validate a non-main dispatch; never required'
         required: false
         type: number
+      qemu_loop_boots:
+        description: 'Opt-in intermittency hunt: repeat the Owner USB QEMU boot proof this many times on the same SHA (0 = off, dispatch only)'
+        required: false
+        default: '0'
+        type: choice
+        options:
+          - '0'
+          - '10'
+          - '15'
+          - '20'
+      framebuffer_capture:
+        description: 'Opt-in framebuffer evidence: pass --framebuffer to the Owner USB QEMU boot proof so the receipt carries the QMP screendump annex (0 = off, dispatch only)'
+        required: false
+        default: '0'
+        type: choice
+        options:
+          - '0'
+          - '1'
+      qemu_graphics:
+        description: 'Graphics device for the Owner USB QEMU proofs (issue #2613 matrix, one cell per dispatch): std = QEMU default VGA (current behaviour), virtio-vga / virtio-gpu = the virtio GPU of the historical crash configuration (dispatch only)'
+        required: false
+        default: 'std'
+        type: choice
+        options:
+          - 'std'
+          - 'virtio-vga'
+          - 'virtio-gpu'
+      qemu_graphics_probe:
+        description: 'Opt-in graphics-probe image: assemble the Owner USB image with --graphics-probe on so the guest cmdline carries ordax.owner_qemu_graphics_probe=1 and the issue #2613 crash-attribution instrumentation is armed (dispatch only)'
+        required: false
+        default: false
+        type: boolean
+      qemu_oobe_proof:
+        description: 'Opt-in OOBE proof: assemble the first-run-pending variant of the same candidate and prove the Welcome/OOBE boot in QEMU (dispatch only)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -852,7 +889,9 @@ jobs:
       needs.publish.outputs.superseded != 'true'
     needs: publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # 240, not 120: a dispatch that opts into qemu_loop_boots can add
+    # up to 20 extra QEMU boots to this job; other dispatches end early.
+    timeout-minutes: 240
     outputs:
       qemu_boot_status: ${{ steps.qemu-gate.outputs.status }}
     concurrency:
@@ -939,9 +978,12 @@ jobs:
           python3 -m unittest -v \
             tests.test_owner_usb_dev_image \
             tests.test_prove_boot_markers \
+            tests.test_prove_boot_loop \
+            tests.test_prove_boot_framebuffer \
             tests.test_owner_diagnose_receipts \
             tests.test_init_panic_rescue \
             tests.test_initramfs_source_contract \
+            tests.test_initramfs_guided_recovery \
             tests.test_portable_component_cache
 
       # Absent provisioning must be loud, not discovered on the
@@ -970,12 +1012,17 @@ jobs:
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/owner-usb-dev"
+          graphics_probe_args=()
+          if [ "${{ inputs.qemu_graphics_probe }}" = 'true' ]; then
+            graphics_probe_args+=(--graphics-probe on)
+          fi
           sudo -E python3 tools/owner-usb-dev-image/build.py build \
             --candidate-dir "$work/candidate" \
             --source-repo "$GITHUB_WORKSPACE" \
             --bootloader "$work/esp-out/$(python3 bootstrap/arch/arch_profiles.py --field systemdBootName)" \
             --source-commit "$GITHUB_SHA" \
-            --out-dir "$work/image"
+            --out-dir "$work/image" \
+            "${graphics_probe_args[@]}"
           sudo chown -R "$(id -u):$(id -g)" "$work/image"
           python3 tools/owner-usb-dev-image/build.py verify \
             --image "$work/image/ordax-owner-usb-dev.img" \
@@ -988,17 +1035,36 @@ jobs:
       # image was assembled but boot was not proven in QEMU; a red run
       # is never a flashable candidate. Advisory subsystem markers
       # (network/clock/git/MCP) stay classified, never fake-green.
+      # Opt-in framebuffer evidence, dispatch-only via the
+      # framebuffer_capture input: --framebuffer is passed only when
+      # the dispatcher asked for it. The annex never changes the
+      # verdict: the gate step below does not read it.
+      # Opt-in graphics device, dispatch-only via the qemu_graphics
+      # input (issue #2613 matrix): --graphics is passed only for a
+      # non-default cell, so a plain dispatch runs the byte-identical
+      # proof command. With the defaults of both graphics inputs a
+      # dispatch is byte-equivalent to the historical run.
       - name: Prove disposable USB UEFI boot through OVMF (required)
         id: qemu-proof
         continue-on-error: true
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/owner-usb-dev"
+          framebuffer_args=()
+          if [ "${{ inputs.framebuffer_capture }}" = '1' ]; then
+            framebuffer_args+=(--framebuffer)
+          fi
+          graphics_args=()
+          if [ "${{ inputs.qemu_graphics }}" != 'std' ]; then
+            graphics_args+=(--graphics "${{ inputs.qemu_graphics }}")
+          fi
           python3 tools/owner-usb-dev-image/prove_boot.py \
             --image "$work/image/ordax-owner-usb-dev.img" \
             --receipt "$work/image/ordax-owner-usb-dev.receipt.json" \
             --source-commit "$GITHUB_SHA" \
-            --out "$work/image/owner-usb-dev-qemu-boot-proof.json"
+            --out "$work/image/owner-usb-dev-qemu-boot-proof.json" \
+            "${framebuffer_args[@]}" \
+            "${graphics_args[@]}"
 
       - name: Detect assembled Owner USB Dev image
         id: owner-image
@@ -1029,6 +1095,7 @@ jobs:
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-boot-proof.json
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
+            ${{ runner.temp }}/owner-usb-dev/image/framebuffer/*.ppm
           if-no-files-found: error
           # The image carries the seeded owner MCP key (zero-typing boot):
           # shortest retention, download promptly and delete the artifact.
@@ -1044,6 +1111,7 @@ jobs:
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
             ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.receipt.json
+            ${{ runner.temp }}/owner-usb-dev/image/framebuffer/*.ppm
           if-no-files-found: ignore
           retention-days: 7
 
@@ -1070,6 +1138,152 @@ jobs:
             echo '::error::Owner USB Dev image assembled but QEMU boot not proven; do not flash this run.'
           fi
           exit "$gate_rc"
+      # Opt-in intermittency hunt (issue #2613): repeat the same proof
+      # on the same image/SHA, dispatch-only, only when the dispatcher
+      # asked for it via qemu_loop_boots. Deferred verdict, same pattern
+      # as the proof above: the loop step never fails inline, the
+      # evidence upload always runs, and the loop gate step after the
+      # upload fails the job if any boot failed or carried a fatal
+      # Surface token. The normal 1-boot gate above is untouched and
+      # still required; this hunt only adds evidence on top of it.
+      # The loop runs ONE #2613 matrix cell per dispatch: the
+      # qemu_graphics and framebuffer_capture inputs are threaded
+      # into every boot of the loop (same conditional-array pattern
+      # as the proof step above), and the loop receipt records the
+      # cell at its top level.
+      - name: Prove QEMU boot in a loop (intermittency hunt, opt-in)
+        id: qemu-loop
+        if: ${{ always() && inputs.qemu_loop_boots != '0' && steps.owner-image.outputs.present == 'true' }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          framebuffer_args=()
+          if [ "${{ inputs.framebuffer_capture }}" = '1' ]; then
+            framebuffer_args+=(--framebuffer)
+          fi
+          graphics_args=()
+          if [ "${{ inputs.qemu_graphics }}" != 'std' ]; then
+            graphics_args+=(--graphics "${{ inputs.qemu_graphics }}")
+          fi
+          python3 tools/owner-usb-dev-image/prove_boot_loop.py \
+            --image "$work/image/ordax-owner-usb-dev.img" \
+            --receipt "$work/image/ordax-owner-usb-dev.receipt.json" \
+            --source-commit "$GITHUB_SHA" \
+            --boots "${{ inputs.qemu_loop_boots }}" \
+            --out "$work/image/qemu-loop/owner-usb-dev-qemu-boot-loop.json" \
+            "${framebuffer_args[@]}" \
+            "${graphics_args[@]}"
+
+      - name: Upload QEMU boot loop evidence
+        if: ${{ always() && inputs.qemu_loop_boots != '0' && steps.owner-image.outputs.present == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-owner-usb-dev-qemu-loop-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/owner-usb-dev/image/qemu-loop/owner-usb-dev-qemu-boot-loop.json
+            ${{ runner.temp }}/owner-usb-dev/image/qemu-loop/boot-*/owner-usb-dev-qemu-boot-proof.json
+            ${{ runner.temp }}/owner-usb-dev/image/qemu-loop/boot-*/owner-usb-dev-qemu-serial.log
+            ${{ runner.temp }}/owner-usb-dev/image/qemu-loop/boot-*/owner-usb-dev-qemu-stderr.log
+            ${{ runner.temp }}/owner-usb-dev/image/qemu-loop/boot-*/framebuffer/*.ppm
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Gate on QEMU boot loop and publish result
+        id: qemu-loop-gate
+        if: ${{ always() && inputs.qemu_loop_boots != '0' && steps.owner-image.outputs.present == 'true' }}
+        run: |
+          work="$RUNNER_TEMP/owner-usb-dev"
+          set +e
+          python3 tools/owner-usb-dev-image/prove_boot_loop.py gate \
+            --image "$work/image/ordax-owner-usb-dev.img" \
+            --loop "$work/image/qemu-loop/owner-usb-dev-qemu-boot-loop.json" \
+            --summary-out "$GITHUB_STEP_SUMMARY"
+          loop_gate_rc=$?
+          set -e
+          if [ "$loop_gate_rc" -ne 0 ]; then
+            echo '::error::QEMU boot loop not fully green; do not flash this run. The first failing boot serial is preserved in the loop artifact.'
+          fi
+          exit "$loop_gate_rc"
+
+      # Opt-in OOBE proof (issue #1932): the required proof above runs
+      # the seeded image, which boots straight to the desktop -- its
+      # markers cannot distinguish that boot from a guest that sat at
+      # the Welcome/OOBE flow. When the dispatcher opts in, the same
+      # candidate is assembled again with --first-run-seed pending and
+      # prove_oobe.py proves the OOBE boot (Supervisor witness held at
+      # first-run-pending, no first-run receipt on the disk after the
+      # boot, broker evidence in a guest with no network). Deferred
+      # verdict, same pattern as the proofs above: the proof step
+      # never fails inline, the evidence upload always runs, and the
+      # gate step after it fails the job if the OOBE image was
+      # assembled but not proven. The normal gate above is untouched
+      # and still required.
+      - name: Assemble OOBE variant image (first-run pending, opt-in)
+        if: ${{ always() && inputs.qemu_oobe_proof && steps.owner-image.outputs.present == 'true' }}
+        env:
+          ORDAX_STICK_MCP_KEY: ${{ secrets.ORDAX_STICK_MCP_KEY }}
+          ORDAX_STICK_GITHUB_TOKEN: ${{ secrets.ORDAX_STICK_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          sudo -E python3 tools/owner-usb-dev-image/build.py build \
+            --candidate-dir "$work/candidate" \
+            --source-repo "$GITHUB_WORKSPACE" \
+            --bootloader "$work/esp-out/$(python3 bootstrap/arch/arch_profiles.py --field systemdBootName)" \
+            --source-commit "$GITHUB_SHA" \
+            --out-dir "$work/oobe-image" \
+            --first-run-seed pending
+          sudo chown -R "$(id -u):$(id -g)" "$work/oobe-image"
+          python3 tools/owner-usb-dev-image/build.py verify \
+            --image "$work/oobe-image/ordax-owner-usb-dev.img" \
+            --receipt "$work/oobe-image/ordax-owner-usb-dev.receipt.json" \
+            --source-commit "$GITHUB_SHA"
+
+      - name: Prove OOBE boot through OVMF (opt-in)
+        id: qemu-oobe-proof
+        if: ${{ always() && inputs.qemu_oobe_proof && steps.owner-image.outputs.present == 'true' }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          python3 tools/owner-usb-dev-image/prove_oobe.py \
+            --image "$work/oobe-image/ordax-owner-usb-dev.img" \
+            --receipt "$work/oobe-image/ordax-owner-usb-dev.receipt.json" \
+            --source-commit "$GITHUB_SHA" \
+            --out "$work/oobe-image/owner-usb-dev-qemu-oobe-proof.json" \
+            --framebuffer
+
+      - name: Upload OOBE proof evidence
+        if: ${{ always() && inputs.qemu_oobe_proof && steps.owner-image.outputs.present == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-owner-usb-dev-qemu-oobe-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/owner-usb-dev/oobe-image/owner-usb-dev-qemu-oobe-proof.json
+            ${{ runner.temp }}/owner-usb-dev/oobe-image/owner-usb-dev-qemu-oobe-serial.log
+            ${{ runner.temp }}/owner-usb-dev/oobe-image/owner-usb-dev-qemu-oobe-stderr.log
+            ${{ runner.temp }}/owner-usb-dev/oobe-image/ordax-owner-usb-dev.receipt.json
+            ${{ runner.temp }}/owner-usb-dev/oobe-image/framebuffer/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Gate on OOBE proof and publish result
+        id: qemu-oobe-gate
+        if: ${{ always() && inputs.qemu_oobe_proof && steps.owner-image.outputs.present == 'true' }}
+        run: |
+          work="$RUNNER_TEMP/owner-usb-dev"
+          set +e
+          python3 tools/owner-usb-dev-image/prove_oobe.py gate \
+            --image "$work/oobe-image/ordax-owner-usb-dev.img" \
+            --proof "$work/oobe-image/owner-usb-dev-qemu-oobe-proof.json" \
+            --summary-out "$GITHUB_STEP_SUMMARY"
+          oobe_gate_rc=$?
+          set -e
+          if [ "$oobe_gate_rc" -ne 0 ]; then
+            echo '::error::OOBE variant image assembled but the Welcome/OOBE boot was not proven in QEMU; the OOBE evidence artifact keeps the serial.'
+          fi
+          exit "$oobe_gate_rc"
 
   owner-usb-dev-contract:
     if: github.event_name == 'pull_request'
@@ -1096,11 +1310,15 @@ jobs:
           set -euo pipefail
           python3 tools/owner-usb-dev-image/build.py check
           python3 bootstrap/initramfs/build.py check
-          python3 -m py_compile tools/owner-usb-dev-image/build.py tools/owner-usb-dev-image/prove_boot.py
+          python3 -m py_compile tools/owner-usb-dev-image/build.py tools/owner-usb-dev-image/prove_boot.py tools/owner-usb-dev-image/prove_boot_loop.py tools/owner-usb-dev-image/prove_oobe.py tools/owner-usb-dev-image/framebuffer_capture.py
           python3 -m unittest -v \
             tests.test_owner_usb_dev_image \
             tests.test_prove_boot_markers \
+            tests.test_prove_boot_loop \
+            tests.test_prove_oobe_markers \
+            tests.test_prove_boot_framebuffer \
             tests.test_owner_diagnose_receipts \
             tests.test_init_panic_rescue \
             tests.test_initramfs_source_contract \
+            tests.test_initramfs_guided_recovery \
             tests.test_portable_component_cache
