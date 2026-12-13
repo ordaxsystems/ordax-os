@@ -15,13 +15,13 @@
     },
     "normal_entry_template": {
       "source": "boot/native/loader/ordax-native.conf.in",
-      "sha256": "5ba95c0563a969125941c206e8c2ae79b02ac67c5149969413f09008c3b8bd51",
+      "sha256": "bbae9f1019963c43ed6654ec7b2cffa94739f049d8647834a5cc994f75016eaa",
       "target": "loader/entries/ordax-native.conf",
       "placeholder": "@ORDAX_POOL_UUID@"
     },
     "recovery_entry_template": {
       "source": "boot/native/loader/ordax-native-recovery.conf.in",
-      "sha256": "b0f52904ad935453fbef83c23a982a58e84af2f2d3bd62448bdd673026ef8eb2",
+      "sha256": "09ed2d3dde8cc90af43ecbd5c236c21d4b2acd4d0cc47a0d51f82c1432adca55",
       "target": "loader/entries/ordax-native-recovery.conf",
       "placeholder": "@ORDAX_POOL_UUID@"
     }

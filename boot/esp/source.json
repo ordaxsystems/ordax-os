@@ -14,9 +14,9 @@
     "loader_conf": "boot/esp/loader/loader.conf",
     "loader_conf_sha256": "d2e1843bffbcfe5f70e0b5a9a6e2d78789cb17b0a7e9633b1a913034d1693257",
     "normal_entry": "boot/esp/loader/entries/ordax.conf",
-    "normal_entry_sha256": "a0cbed8e3f9886f6a44f7288b4501cbffa908903d060abad992c6d34503ef928",
+    "normal_entry_sha256": "3d5e034fc8f8464b31155bc449df35818c08a24022758f767a294b9b733d5d40",
     "recovery_entry": "boot/esp/loader/entries/ordax-recovery.conf",
-    "recovery_entry_sha256": "009525ec20f431284a9dd6848140f98b64ce1bccfd7056962405bcb7ae94f3af"
+    "recovery_entry_sha256": "d494f17dadcae52a2c49afd2e1d2c11d1d3b095a7216001874d06234d8a41acd"
   },
   "target_layout": [
     "EFI/BOOT/BOOTX64.EFI",

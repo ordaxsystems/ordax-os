@@ -1,4 +1,4 @@
 title OrdaX Native
 linux /ordax/vmlinuz
 initrd /ordax/native-initrd.gz
-options console=tty0 ordax.mode=normal ordax.product_mode=native-disk ordax.pool_uuid=@ORDAX_POOL_UUID@
+options console=tty0 quiet loglevel=3 logo.nologo vt.global_cursor_default=0 ordax.mode=normal ordax.product_mode=native-disk ordax.pool_uuid=@ORDAX_POOL_UUID@
