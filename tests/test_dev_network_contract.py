@@ -32,6 +32,41 @@ class DevelopmentNetworkContractTest(unittest.TestCase):
             text.index('        finish_network "$wifi"', text.index('mv -f "$CANDIDATE_CONF" "$WPA_CONF"')),
         )
 
+    def test_module_loads_are_bounded_and_timeout_is_named(self) -> None:
+        # load_network_modules runs synchronously in the boot path:
+        # ordax-dev-init and the recovery entrypoint both wait on this
+        # script's --init-hardware call, so an unbounded modprobe whose
+        # probe wedges would hang the boot forever with no diagnosis.
+        # Every load must go through the bounded helper (the bb-timeout
+        # pattern ordax-dev-init uses for its own modules), and a
+        # timeout must be named as a timeout, not lumped in with a
+        # missing module/firmware.
+        text = NETWORK.read_text(encoding="utf-8")
+        self.assertIn(
+            "MODULE_LOAD_TIMEOUT=${ORDAX_MODULE_LOAD_TIMEOUT_SECONDS:-10}",
+            text,
+        )
+        self.assertIn(
+            'MODULE_LOAD_TIMEOUT=$(normalize_timeout "$MODULE_LOAD_TIMEOUT" 10 3)',
+            text,
+        )
+        self.assertIn("MODPROBE_BIN=${ORDAX_MODPROBE:-modprobe}", text)
+        helper = text.index("\nload_module_bounded() {")
+        loader = text.index("\nload_network_modules() {")
+        self.assertLess(helper, loader)
+        self.assertIn('bb timeout -k 1 "$MODULE_LOAD_TIMEOUT"', text)
+        self.assertIn('"$MODPROBE_BIN" "$bounded_module"', text)
+        self.assertIn(
+            "modprobe de $bounded_module nao terminou em "
+            "${MODULE_LOAD_TIMEOUT}s (timeout); seguindo sem o modulo",
+            text,
+        )
+        body = text.split("\nload_network_modules() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('load_module_bounded "$modalias" "driver para $modalias"', body)
+        self.assertIn('load_module_bounded "$module"', body)
+        self.assertNotIn('modprobe "$modalias"', body)
+        self.assertNotIn('modprobe "$module"', body)
+
     def test_network_status_writer_is_defined_before_startup_use(self) -> None:
         text = NETWORK.read_text(encoding="utf-8")
         writer = text.index("\nwrite_network_status() {")

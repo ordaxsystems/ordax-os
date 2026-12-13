@@ -4,6 +4,17 @@ set -eu
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
+# BusyBox applet when the Base provides it; the same applet name from PATH
+# elsewhere (dev host/CI), mirroring ordax-dev-init/ordax-run. Without this,
+# a missing /bin/busybox silently disables guards and classification.
+bb() {
+    if [ -x /bin/busybox ]; then
+        /bin/busybox "$@"
+    else
+        command "$@"
+    fi
+}
+
 STATE_DIR=/state/network
 WPA_CONF=$STATE_DIR/wpa.conf
 CANDIDATE_CONF=$STATE_DIR/wpa.conf.candidate.$$
@@ -21,6 +32,7 @@ HTTPS_PROBE_TIMEOUT=${ORDAX_HTTPS_PROBE_TIMEOUT_SECONDS:-6}
 GIT_PROBE_TIMEOUT=${ORDAX_GIT_PROBE_TIMEOUT_SECONDS:-8}
 DHCP_TIMEOUT=${ORDAX_DHCP_TIMEOUT_SECONDS:-6}
 WIFI_LINK_TIMEOUT=${ORDAX_WIFI_LINK_TIMEOUT_SECONDS:-8}
+MODULE_LOAD_TIMEOUT=${ORDAX_MODULE_LOAD_TIMEOUT_SECONDS:-10}
 WIFI_SETUP_ATTEMPTS=${ORDAX_WIFI_SETUP_ATTEMPTS:-3}
 umask 077
 mkdir -p "$STATE_DIR" /run
@@ -43,6 +55,7 @@ HTTPS_PROBE_TIMEOUT=$(normalize_timeout "$HTTPS_PROBE_TIMEOUT" 6 3)
 GIT_PROBE_TIMEOUT=$(normalize_timeout "$GIT_PROBE_TIMEOUT" 8 3)
 DHCP_TIMEOUT=$(normalize_timeout "$DHCP_TIMEOUT" 6 3)
 WIFI_LINK_TIMEOUT=$(normalize_timeout "$WIFI_LINK_TIMEOUT" 8 3)
+MODULE_LOAD_TIMEOUT=$(normalize_timeout "$MODULE_LOAD_TIMEOUT" 10 3)
 WIFI_SETUP_ATTEMPTS=$(normalize_timeout "$WIFI_SETUP_ATTEMPTS" 3 1)
 [ "$WIFI_SETUP_ATTEMPTS" -le 5 ] 2>/dev/null || WIFI_SETUP_ATTEMPTS=5
 
@@ -87,6 +100,36 @@ wireless_interface_present() {
     return 1
 }
 
+# Overridable only so tests can prove the bounded call; the boot path
+# always uses the real modprobe, exactly as in ordax-dev-init.
+MODPROBE_BIN=${ORDAX_MODPROBE:-modprobe}
+
+# modprobe runs synchronously in the boot path: ordax-dev-init waits on
+# this script's --init-hardware call and the recovery entrypoint waits
+# on the same call, so a module whose probe wedges (hung device, stuck
+# firmware hand-off) would block that call -- and the boot -- forever,
+# with no diagnosis. Bound every load with the same bb-timeout pattern
+# ordax-dev-init uses for its optional hardware modules, and name a
+# timeout distinctly from an ordinary load failure. Both outcomes stay
+# fail-soft: startup continues degraded (possibly without network)
+# instead of hanging.
+load_module_bounded() {
+    bounded_module=$1
+    bounded_label=${2:-modulo $bounded_module}
+    bounded_status=0
+    bb timeout -k 1 "$MODULE_LOAD_TIMEOUT" \
+        "$MODPROBE_BIN" "$bounded_module" >/dev/null 2>&1 || bounded_status=$?
+    if [ "$bounded_status" -eq 0 ]; then
+        return 0
+    fi
+    if [ "$bounded_status" -eq 124 ]; then
+        echo "ordax-network: modprobe de $bounded_module nao terminou em ${MODULE_LOAD_TIMEOUT}s (timeout); seguindo sem o modulo" >&2
+    else
+        echo "ordax-network: $bounded_label nao carregou (ausente ou firmware faltando); seguindo" >&2
+    fi
+    return 0
+}
+
 load_network_modules() {
     # Network hardware discovery is not part of OrdaX local boot readiness.
     # Load the supported Wi-Fi families only when the network owner actually runs.
@@ -124,8 +167,7 @@ load_network_modules() {
             *" $modalias "*) continue ;;
         esac
         seen_modalias="$seen_modalias$modalias "
-        modprobe "$modalias" >/dev/null 2>&1 ||
-            echo "ordax-network: driver para $modalias nao carregou (ausente ou firmware faltando); seguindo" >&2
+        load_module_bounded "$modalias" "driver para $modalias"
     done
     wireless_interface_present && return 0
     # Fallback: hardware without a usable modalias (or a driver that only
@@ -133,8 +175,7 @@ load_network_modules() {
     # Fail-soft and named: a missing module/firmware never blocks
     # network startup, but the failure is recorded by module name.
     for module in iwlwifi rtl8xxxu mt76x2u mt76x2e ath9k ath9k_htc mt76x0u mt76x0e mt7921e mt7921u rtw88_8822bu rtw88_8821cu rtw88_8723du rtw88_8822ce rtw88_8821ce rtw88_8822be rtw88_8822cu rtw88_8723de rtl8192ce rtl8192se rtl8192de rtl8188ee rtl8723be rtl8821ae ath10k_pci ath11k_pci brcmfmac rtw89_8851be rtw89_8852ae rtw89_8852be rtw89_8852ce; do
-        modprobe "$module" >/dev/null 2>&1 ||
-            echo "ordax-network: modulo $module nao carregou (ausente ou firmware faltando); seguindo" >&2
+        load_module_bounded "$module"
         wireless_interface_present && return 0
     done
     return 0

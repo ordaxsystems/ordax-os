@@ -96,7 +96,12 @@ class NetworkColdplugTest(unittest.TestCase):
         network = ROOT / "bootstrap/dev-base/ordax-network"
         functions = "\n".join(
             shell_function(network, name)
-            for name in ("wireless_interface_present", "load_network_modules")
+            for name in (
+                "bb",
+                "wireless_interface_present",
+                "load_module_bounded",
+                "load_network_modules",
+            )
         )
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "modprobe.log"
@@ -111,7 +116,15 @@ class NetworkColdplugTest(unittest.TestCase):
                 "}\n"
             )
             script = (
-                f'NETWORK_SYS_ROOT="{sys_root}"\n' + fake + functions
+                f'NETWORK_SYS_ROOT="{sys_root}"\n'
+                + "MODULE_LOAD_TIMEOUT=10\n"
+                + "MODPROBE_BIN=modprobe\n"
+                + fake + functions
+                # In-process bb stand-in: drop the "timeout -k 1 <s>"
+                # prefix and run the rest directly, so the modprobe
+                # function stub above intercepts the bounded call (a
+                # real timeout binary could not see a shell function).
+                + "\nbb() {\n  shift\n  shift\n  shift\n  shift\n  \"$@\"\n}\n"
                 + "\nload_network_modules\n"
             )
             result = subprocess.run(
