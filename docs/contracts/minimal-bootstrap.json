@@ -64,7 +64,7 @@
         {
           "source_path": "boot/esp/loader/entries/ordax.conf",
           "target_path": "/loader/entries/ordax.conf",
-          "sha256": "a0cbed8e3f9886f6a44f7288b4501cbffa908903d060abad992c6d34503ef928",
+          "sha256": "3d5e034fc8f8464b31155bc449df35818c08a24022758f767a294b9b733d5d40",
           "mode": "0644",
           "logical_owner": "uefi-boot",
           "reason": "Normal OrdaX boot entry"
@@ -72,7 +72,7 @@
         {
           "source_path": "boot/esp/loader/entries/ordax-recovery.conf",
           "target_path": "/loader/entries/ordax-recovery.conf",
-          "sha256": "009525ec20f431284a9dd6848140f98b64ce1bccfd7056962405bcb7ae94f3af",
+          "sha256": "d494f17dadcae52a2c49afd2e1d2c11d1d3b095a7216001874d06234d8a41acd",
           "mode": "0644",
           "logical_owner": "uefi-boot",
           "reason": "Explicit read-only recovery boot entry"
@@ -239,7 +239,7 @@
         {
           "source_path": "bootstrap/recovery/entrypoint",
           "target_path": "/ordax/bootstrap/recovery/entrypoint",
-          "sha256": "d84e41848829c5001f9a3eb4b3f987a0bba75991e7eabdb34e51e88804732b72",
+          "sha256": "2fc5005b5ea3fc7dc69bcb5142512a04e066ffeff7a1d6bacd1b9494718d1a64",
           "mode": "0755",
           "logical_owner": "bootstrap-recovery",
           "reason": "Local read-only recovery shell without automatic networking or mutation"

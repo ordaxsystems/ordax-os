@@ -99,6 +99,11 @@ WIFI_USERSPACE_CONFIG = (
     "BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y",
 )
 OWNER_USERSPACE_CONFIG = WIFI_USERSPACE_CONFIG + (
+    # Pre-Surface boot splash (owner-development only): zstd decompresses
+    # the animation frames, alsa-utils' aplay plays the boot audio.
+    "BR2_PACKAGE_ZSTD=y",
+    "BR2_PACKAGE_ALSA_UTILS=y",
+    "BR2_PACKAGE_ALSA_UTILS_APLAY=y",
     "BR2_PACKAGE_GIT=y",
     # WireGuard owner tunnel: wg-quick only installs with bash in the
     # pinned Buildroot, bash needs SHOW_OTHERS, and wg-quick's

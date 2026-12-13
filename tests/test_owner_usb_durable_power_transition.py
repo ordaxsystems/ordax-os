@@ -159,7 +159,10 @@ class OwnerUsbDurablePowerTransitionTests(unittest.TestCase):
         self.assertEqual(source.count("reconcile_optional_aura_worker() {"), 1)
         self.assertEqual(source.splitlines().count("        reconcile_optional_aura_worker"), 1)
         self.assertLess(
-            source.rindex("prepare_dev_base_postboot_promotion\n        fi"),
+            source.rindex(
+                "prepare_dev_base_postboot_promotion\n"
+                "            prepare_dev_base_postboot_confirmation\n"
+                "        fi"),
             source.rindex("reconcile_optional_aura_worker\n    else"),
         )
         self.assertIn('if base_update_priority_pending; then\n            stop_aura_worker', source)

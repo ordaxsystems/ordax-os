@@ -9572,7 +9572,7 @@ async function* scenario(modules,css,origin) {
  await click('network-connect');
  await delay();
  checks.networkShortPasswordValidated=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network'
-  && networkFeedback()==='A senha precisa ter de 8 a 63 bytes UTF-8 e não pode conter caracteres de controle.'
+  && networkFeedback()==='A senha precisa ter de 8 a 63 bytes UTF-8 (ou ser um PSK de 64 hexadecimais) e não pode conter caracteres de controle.'
   && wifiPasswordField()?.getAttribute('aria-invalid')==='true'
   && document.activeElement===wifiPasswordField()
   && networkFixture.networkConnectCalls===0;
@@ -9581,7 +9581,7 @@ async function* scenario(modules,css,origin) {
  // feedback tone to "attention" (first-run.mjs:1718). Lane4-6 proved the
  // text, aria-invalid, focus and 0 connect calls, never the tone.
  checks.networkShortPasswordToneIsAttention=document.querySelector('#ordax-first-run-network-feedback')?.dataset.surfaceFeedbackTone==='attention'
-  && networkFeedback()==='A senha precisa ter de 8 a 63 bytes UTF-8 e não pode conter caracteres de controle.';
+  && networkFeedback()==='A senha precisa ter de 8 a 63 bytes UTF-8 (ou ser um PSK de 64 hexadecimais) e não pode conter caracteres de controle.';
  typeWifiPassword('senha-errada');
  await click('network-connect');
  await delay();
@@ -9769,7 +9769,11 @@ async function* scenario(modules,css,origin) {
   && get('network-scan')?.disabled===false;
  at5Wizard.destroy();
 
- // validateWifiCredentials enforces 8 to 63 UTF-8 bytes; the smoke only
+ // validateWifiCredentials enforces 8 to 63 UTF-8 bytes, with one
+ // contract exception: a 64-hex-digit string is a raw PSK and is
+ // accepted verbatim. The 64-byte rejection case below therefore
+ // uses 'g' (not a hex digit); 'a'.repeat(64) would be a valid PSK
+ // and would connect instead of validating. The smoke only
  // proved the short-password case. A 64-byte password must hit the same
  // validation message without calling connect, a 63-byte password must
  // pass validation so connect is attempted, and a 32-character string
@@ -9781,18 +9785,18 @@ async function* scenario(modules,css,origin) {
  if(document.querySelector('.ordax-first-run')?.dataset.firstRunStep!=='network')throw Error('Missing network step');
  await delay();
  document.querySelector('[data-first-run-ssid="Casa-5G"]').click();await delay();
- typeWifiPassword('a'.repeat(64));
+ typeWifiPassword('g'.repeat(64));
  await click('network-connect');
  await delay();
  checks.wifiPassword64BytesValidated=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network'
-  && networkFeedback()==='A senha precisa ter de 8 a 63 bytes UTF-8 e não pode conter caracteres de controle.'
+  && networkFeedback()==='A senha precisa ter de 8 a 63 bytes UTF-8 (ou ser um PSK de 64 hexadecimais) e não pode conter caracteres de controle.'
   && wifiPasswordField()?.getAttribute('aria-invalid')==='true'
   && wifiLimitFixture.networkConnectCalls===0;
  typeWifiPassword('é'.repeat(32));
  await click('network-connect');
  await delay();
  checks.wifiPassword64BytesInMultibyteValidated=document.querySelector('.ordax-first-run')?.dataset.firstRunStep==='network'
-  && networkFeedback()==='A senha precisa ter de 8 a 63 bytes UTF-8 e não pode conter caracteres de controle.'
+  && networkFeedback()==='A senha precisa ter de 8 a 63 bytes UTF-8 (ou ser um PSK de 64 hexadecimais) e não pode conter caracteres de controle.'
   && wifiLimitFixture.networkConnectCalls===0;
  typeWifiPassword('a'.repeat(63));
  await click('network-connect');

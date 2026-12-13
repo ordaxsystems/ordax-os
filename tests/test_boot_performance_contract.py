@@ -67,16 +67,43 @@ wait_agent_running check
         self.assertLess(elapsed, 0.6)
 
     def test_no_fixed_sleep_or_unconditional_copy_in_agent_bootstrap(self):
-        text = (ROOT / "system/surface/bin/ordax-surface").read_text()
+        path = ROOT / "system/surface/bin/ordax-surface"
+        text = path.read_text()
+        defined = {
+            line[:-4]
+            for line in text.splitlines()
+            if line.endswith("() {") and not line.startswith((" ", "\t"))
+        }
         for name in (
             "ensure_base_telemetry_agent",
             "ensure_base_update_agent",
             "ensure_mcp_agent",
             "ensure_rescue_agent",
         ):
-            body = shell_function(ROOT / "system/surface/bin/ordax-surface", name)
+            body = shell_function(path, name)
             self.assertNotIn("/bin/busybox sleep 1", body, name)
-            self.assertIn("wait_agent_running", body, name)
+            if "wait_agent_running" not in body:
+                # The bootstrap may delegate the launch to a same-file
+                # helper (ensure_mcp_agent -> launch_mcp_agent since the
+                # intra-session supervision refactor): the polling
+                # confirmation must live in that helper, and the helper
+                # must not smuggle the fixed sleep back in. Only a helper
+                # whose own body performs the polling wait qualifies --
+                # check/teardown helpers the ensure body also calls
+                # (mcp_agent_running, terminate_child) do not.
+                delegated = [
+                    shell_function(path, helper)
+                    for helper in sorted(defined)
+                    if helper != name and helper in body
+                ]
+                self.assertTrue(
+                    any(
+                        "wait_agent_running" in helper_body
+                        and "/bin/busybox sleep 1" not in helper_body
+                        for helper_body in delegated
+                    ),
+                    name,
+                )
         # Copies only happen when cmp proved the agent changed.
         self.assertIn('if [ "$base_agent_changed" -eq 1 ]; then', text)
         self.assertIn('if [ "$owner_changed" -eq 1 ]; then', text)

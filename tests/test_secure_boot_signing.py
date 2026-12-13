@@ -25,6 +25,7 @@ def _load(name, relative):
 
 sign = _load("ordax_esp_sign_test", "boot/esp/sign.py")
 layout = _load("ordax_esp_secure_boot_sign_test", "boot/esp/secure_boot.py")
+IMAGE = _load("ordax_owner_usb_dev_image_sign_test", "tools/owner-usb-dev-image/build.py")
 
 
 def make_pe(path: Path, *, signed: bool, sbat: bool = True) -> Path:
@@ -154,8 +155,29 @@ class SigningTest(unittest.TestCase):
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_cmdline_matches_owner_entry(self):
-        build = (ROOT / "tools/owner-usb-dev-image/build.py").read_text()
-        self.assertIn(f"options {sign.OWNER_CMDLINE}", build)
+        # The contract is the assembled entry that lands on the ESP, not
+        # the source formatting of build.py: install the loader for real
+        # and compare the written options line with the signed UKI
+        # cmdline. The default (graphics probe off) must stay
+        # byte-identical; the probe variant may only append its token.
+        esp = self.root / "esp"
+        self.assertIsNone(IMAGE.install_loader(
+            esp, self.bootloader, self.kernel, self.initramfs, 0))
+        entry = (esp / "loader/entries/ordax-dev.conf").read_text()
+        options = next(
+            line for line in entry.splitlines() if line.startswith("options "))
+        self.assertEqual(options, f"options {sign.OWNER_CMDLINE}")
+        esp_probe = self.root / "esp-probe"
+        self.assertIsNone(IMAGE.install_loader(
+            esp_probe, self.bootloader, self.kernel, self.initramfs, 0,
+            graphics_probe="on"))
+        probe_entry = (esp_probe / "loader/entries/ordax-dev.conf").read_text()
+        probe_options = next(
+            line for line in probe_entry.splitlines()
+            if line.startswith("options "))
+        self.assertEqual(
+            probe_options,
+            f"options {sign.OWNER_CMDLINE} {IMAGE.GRAPHICS_PROBE_TOKEN}")
 
     def test_real_openssl_der_export(self):
         if shutil.which("openssl") is None:
