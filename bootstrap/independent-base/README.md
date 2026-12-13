@@ -29,7 +29,7 @@ O baseline Wi-Fi continua definido somente por `docs/contracts/hardware-support-
 
 `bootstrap/kernel/module_archive.py` consome esse archive, lê os módulos exigidos pela hardware matrix, resolve dependências com kmod/modprobe e `modules.dep` do próprio artefato, materializa somente o payload necessário e gera `kernel-module-selection.json`. Ele não constrói kernel nem baixa módulos.
 
-`bootstrap/base/firmware_policy.py` lê as declarações reais `firmware=` dos módulos materializados e exige cobertura no target. O provider dos bytes é o `linux-firmware` selecionado no fragmento Buildroot; a política não baixa firmware por conta própria.
+`bootstrap/base/firmware_policy.py` lê as declarações reais `firmware=` dos módulos materializados e exige cobertura no target. O provider dos bytes é o `linux-firmware` selecionado no fragmento Buildroot; a política não baixa firmware por conta própria. Declarações em padrão de diretório (`ath11k/<chip>/<hw>/*`, a forma que o ath11k declara no kernel) são expandidas contra a árvore do target: o padrão cobre os arquivos concretos que alcança e continua fail-closed quando não alcança nenhum.
 
 No perfil Owner, os receipts externos de módulos e firmware são copiados byte a byte para `/etc/ordax/kernel-module-selection.json` e `/etc/ordax/firmware-coverage.json` antes da geração do rootfs. `cmp` exige identidade exata entre evidência externa e cópia embutida. Como a provenance do builder autentica o EROFS final por SHA-256, esses mesmos receipts ficam transitivamente vinculados à candidata imutável.
 

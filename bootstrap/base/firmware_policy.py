@@ -5,11 +5,19 @@ The policy reads firmware= declarations from the selected canonical kernel
 modules and verifies that the target root contains at least one usable firmware
 alternative for every module that requires firmware. Firmware acquisition stays
 with the base builder; this module owns only coverage and evidence.
+
+Declarations are usually exact file names, but a module may declare a
+directory pattern instead (ath11k_pci.ko declares ``ath11k/<chip>/<hw>/*``
+because the runtime file set varies by silicon). A pattern expands against
+the target tree and covers the concrete files it reaches; it counts as
+available only when at least one reached file resolves, so a chip whose
+directory is absent still fails closed.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -153,6 +161,43 @@ def resolve_firmware_source(firmware_root: Path, name: str) -> Path | None:
     return chain[-1] if chain else None
 
 
+def firmware_tree_paths(firmware_root: Path) -> list[str]:
+    """Every file/symlink under /lib/firmware as a relative posix path."""
+    paths: list[str] = []
+    for path in sorted(firmware_root.rglob("*")):
+        metadata = path.lstat()
+        if stat.S_ISREG(metadata.st_mode) or stat.S_ISLNK(metadata.st_mode):
+            paths.append(path.relative_to(firmware_root).as_posix())
+    return paths
+
+
+def expand_firmware_declaration(
+    firmware_root: Path,
+    name: str,
+    tree_paths: list[str] | None = None,
+) -> tuple[str, ...]:
+    """Concrete firmware names a declaration covers in this rootfs.
+
+    Exact names cover themselves when they resolve. A directory pattern
+    such as ``ath11k/WCN6855/hw2.0/*`` covers every tree path matching the
+    pattern that resolves to a usable file; matching nothing resolvable
+    means the declared firmware is not shipped, never a literal file
+    named ``*``.
+    """
+    if not any(char in name for char in "*?["):
+        if resolve_firmware_source_chain(firmware_root, name) is not None:
+            return (name,)
+        return ()
+    if tree_paths is None:
+        tree_paths = firmware_tree_paths(firmware_root)
+    return tuple(
+        candidate
+        for candidate in tree_paths
+        if fnmatch.fnmatchcase(candidate, name)
+        and resolve_firmware_source_chain(firmware_root, candidate) is not None
+    )
+
+
 def available_firmware_names(
     rootfs: Path,
     *,
@@ -172,13 +217,16 @@ def available_firmware_names(
     unavailable_alternatives = 0
     uncovered: list[tuple[Path, set[str]]] = []
 
+    tree_paths: list[str] | None = None
     for module, names in requiring.items():
-        available = {
-            name
-            for name in names
-            if resolve_firmware_source_chain(firmware_root, name) is not None
-        }
-        unavailable_alternatives += len(names - available)
+        available: set[str] = set()
+        for name in names:
+            if tree_paths is None and any(char in name for char in "*?["):
+                tree_paths = firmware_tree_paths(firmware_root)
+            matches = expand_firmware_declaration(firmware_root, name, tree_paths)
+            if not matches:
+                unavailable_alternatives += 1
+            available.update(matches)
         if not available:
             uncovered.append((module, names))
             continue

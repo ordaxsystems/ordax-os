@@ -223,6 +223,70 @@ class NeutralFirmwarePolicyTests(unittest.TestCase):
             self.assertEqual(result["firmware_bytes_after"], 16)
             self.assertEqual(result["removed_bytes"], 4096)
 
+    def make_glob_rootfs(self, root: Path, *, with_firmware: bool) -> Path:
+        # Kernel 6.6 ath11k_pci.ko declares per-chip directory patterns,
+        # not exact files (drivers/net/wireless/ath/ath11k/pci.c
+        # MODULE_FIRMWARE): the runtime file set varies by silicon, so
+        # coverage must expand each pattern against the target tree.
+        module = (
+            root
+            / "lib/modules/6.6.158/kernel/drivers/net/wireless/ath/ath11k/ath11k_pci.ko"
+        )
+        module.parent.mkdir(parents=True)
+        module.write_bytes(
+            b"fixture\x00"
+            b"firmware=ath11k/QCA6390/hw2.0/*\x00"
+            b"firmware=ath11k/QCN9074/hw1.0/*\x00"
+            b"firmware=ath11k/WCN6855/hw2.0/*\x00"
+            b"firmware=ath11k/WCN6855/hw2.1/*\x00"
+        )
+        firmware = root / "lib/firmware"
+        firmware.mkdir(parents=True)
+        if with_firmware:
+            chip = firmware / "ath11k/WCN6855/hw2.0"
+            chip.mkdir(parents=True)
+            (chip / "amss.bin").write_bytes(b"wcn6855-amss")
+            (chip / "board-2.bin").write_bytes(b"wcn6855-board")
+        return root
+
+    def test_ath11k_directory_pattern_coverage_uses_installed_chip_files(self) -> None:
+        # Runs 49125782282/49125637982: the Buildroot WCN6855 selection
+        # installs ath11k/WCN6855/hw2.0, but the policy looked for a
+        # literal file named "*" and failed the build at target-finalize.
+        # The pattern must cover the concrete files it reaches; the
+        # unshipped chips (QCA6390/QCN9074/hw2.1) stay uncovered
+        # alternatives of the same module, not a build failure.
+        with tempfile.TemporaryDirectory() as raw:
+            root = self.make_glob_rootfs(Path(raw), with_firmware=True)
+            receipt = POLICY.coverage_receipt(root, log_prefix="ORDAX_TEST")
+            self.assertEqual(receipt["status"], "kernel-declarations-covered")
+            self.assertEqual(
+                sorted(entry["name"] for entry in receipt["files"]),
+                [
+                    "ath11k/WCN6855/hw2.0/amss.bin",
+                    "ath11k/WCN6855/hw2.0/board-2.bin",
+                ],
+            )
+
+    def test_ath11k_directory_pattern_fails_closed_without_chip_files(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = self.make_glob_rootfs(Path(raw), with_firmware=False)
+            with self.assertRaises(POLICY.FirmwareSelectionError):
+                POLICY.coverage_receipt(root, log_prefix="ORDAX_TEST")
+
+    def test_owner_prune_keeps_glob_matched_firmware_only(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = self.make_glob_rootfs(Path(raw), with_firmware=True)
+            firmware = root / "lib/firmware"
+            (firmware / "unused.bin").write_bytes(b"unused")
+
+            result = POLICY.prune_unreferenced_firmware(root)
+
+            self.assertEqual(result["removed_files"], 1)
+            self.assertTrue((firmware / "ath11k/WCN6855/hw2.0/amss.bin").is_file())
+            self.assertTrue((firmware / "ath11k/WCN6855/hw2.0/board-2.bin").is_file())
+            self.assertFalse((firmware / "unused.bin").exists())
+
     def test_mt76x2u_coverage_uses_mediatek_mt76x2e_file_set(self) -> None:
         # Kernel 6.6 mt76x2u declares firmware=mt7662.bin and
         # firmware=mt7662_rom_patch.bin (usb.c MODULE_FIRMWARE). The
