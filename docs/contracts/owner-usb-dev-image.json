@@ -26,6 +26,10 @@
   "source_commit_policy": "exact-main-commit",
   "workspace_remote": "https://github.com/ordaxsystems/ordax-os.git",
   "update_mechanism": "ordax-pull-git-first",
+  "first_run_seed": {
+    "default": "completed",
+    "states": ["completed", "pending"]
+  },
   "physical_boot_authorized": false,
   "physical_write_authorized": false,
   "public_release": false,

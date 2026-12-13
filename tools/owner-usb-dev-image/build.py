@@ -358,7 +358,8 @@ def load_secure_boot_layout():
 
 
 def install_loader(esp: Path, bootloader: Path, kernel: Path, initramfs: Path, epoch: int,
-                   secure_boot_inputs: dict | None = None) -> dict | None:
+                   secure_boot_inputs: dict | None = None,
+                   graphics_probe: str = "off") -> dict | None:
     """Install the ESP boot files; return the Secure Boot plan, if any.
 
     Without ``secure_boot_inputs`` this is byte-for-byte the historical
@@ -367,7 +368,16 @@ def install_loader(esp: Path, bootloader: Path, kernel: Path, initramfs: Path, e
     missing/unsigned degrades to the same unsigned layout with named
     reasons (fail-soft: the image build never fails on Secure Boot and
     never claims it). Firmware variables are never written.
+
+    ``graphics_probe="on"`` appends the QEMU graphics-probe token to
+    the dev entry's kernel cmdline (issue #2613): the token arms the
+    guest's WebKit crash-attribution instrumentation (exec maps, DRM
+    identity evidence) that no consumer enables without it. Proof
+    images only -- the default "off" keeps the entry byte-identical,
+    so the owner's physical stick never carries the token.
     """
+    if graphics_probe not in GRAPHICS_PROBE_STATES:
+        raise ImageError(f"unknown graphics probe state: {graphics_probe!r}")
     plan = None
     if secure_boot_inputs is None:
         files = (
@@ -396,9 +406,15 @@ def install_loader(esp: Path, bootloader: Path, kernel: Path, initramfs: Path, e
     # unaffected by kernel loglevel. Recovery stays verbose on purpose:
     # it is the diagnostic path, chosen explicitly.
     (esp / "loader/loader.conf").write_text("default ordax-dev.conf\ntimeout 1\neditor no\nconsole-mode keep\n", encoding="utf-8")
+    dev_options = (
+        "options console=ttyS0,115200n8 console=tty0 quiet loglevel=3 "
+        "ordax.distribution_profile=owner-development ordax.base_slot=a"
+    )
+    if graphics_probe == "on":
+        dev_options += f" {GRAPHICS_PROBE_TOKEN}"
     (entries / "ordax-dev.conf").write_text(
         "title OrdaX Owner Development\nlinux /ordax/vmlinuz\ninitrd /ordax/initrd.gz\n"
-        "options console=ttyS0,115200n8 console=tty0 quiet loglevel=3 ordax.distribution_profile=owner-development ordax.base_slot=a\n",
+        + dev_options + "\n",
         encoding="utf-8",
     )
     (entries / "ordax-dev-recovery.conf").write_text(
@@ -467,6 +483,11 @@ def install_surface_runtime(mountpoint: Path, source: Path, sha256: str) -> Path
     return destination
 
 
+FIRST_RUN_SEED_STATES = ("completed", "pending")
+
+GRAPHICS_PROBE_STATES = ("off", "on")
+GRAPHICS_PROBE_TOKEN = "ordax.owner_qemu_graphics_probe=1"
+
 FIRST_RUN_SEED = {
     "schema": "ordax.first-run-state/1",
     "completed": True,
@@ -491,6 +512,23 @@ def seed_first_run_complete(mountpoint: Path) -> Path:
     os.chmod(destination.parent, 0o700)
     os.chmod(destination, 0o600)
     return destination
+
+
+def apply_first_run_seed(mountpoint: Path, state: str) -> str:
+    """Apply the build-time first-run variant; return its receipt value.
+
+    ``completed`` (the default) seeds the completed receipt, so the
+    owner stick boots straight to the desktop. ``pending`` seeds
+    nothing: the stick boots into the Welcome/OOBE flow -- the variant
+    the OOBE QEMU proof (prove_oobe.py) exercises. This is the single
+    point that decides; any other value is a build error, never a
+    silent default.
+    """
+    if state == "completed":
+        seed_first_run_complete(mountpoint)
+    elif state != "pending":
+        raise ImageError(f"unknown first-run seed state: {state!r}")
+    return state
 
 
 def _write_secret_seed(destination: Path, value: str) -> None:
@@ -540,7 +578,12 @@ def seed_github_token(mountpoint: Path) -> bool:
 
 
 def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source_commit: str, out_dir: Path,
-                secure_boot_inputs: dict | None = None) -> dict:
+                secure_boot_inputs: dict | None = None, first_run_seed: str = "completed",
+                graphics_probe: str = "off") -> dict:
+    if first_run_seed not in FIRST_RUN_SEED_STATES:
+        raise ImageError(f"unknown first-run seed state: {first_run_seed!r}")
+    if graphics_probe not in GRAPHICS_PROBE_STATES:
+        raise ImageError(f"unknown graphics probe state: {graphics_probe!r}")
     contract = load_contract()
     require_root()
     descriptor, inputs = candidate_inputs(candidate_dir, source_commit)
@@ -611,7 +654,7 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
             )
             mcp_key_seeded = seed_mcp_key(mountpoint)
             github_token_seeded = seed_github_token(mountpoint)
-            seed_first_run_complete(mountpoint)
+            apply_first_run_seed(mountpoint, first_run_seed)
             normalize_tree_mtime(mountpoint / "workspace/ordax", epoch)
             normalize_tree_mtime(rootfs_version, epoch)
 
@@ -621,7 +664,8 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
         esp_kernel = (sb_inputs.pop("signed_kernel", None) or inputs["kernel"]) if sb_inputs else inputs["kernel"]
         with mounted_image(esp_image, work / "mnt-esp") as mountpoint:
             sb_plan = install_loader(mountpoint, bootloader, esp_kernel, inputs["initramfs"], epoch,
-                                     secure_boot_inputs=sb_inputs)
+                                     secure_boot_inputs=sb_inputs,
+                                     graphics_probe=graphics_probe)
 
         esp_info = run(["blkid", "-p", "-o", "export", esp_image], capture=True)
         ordax_info = run(["blkid", "-p", "-o", "export", ordax_image], capture=True)
@@ -676,6 +720,8 @@ def build_image(candidate_dir: Path, source_repo: Path, bootloader: Path, source
                 "mcp_key": mcp_key_seeded,
                 "github_token": github_token_seeded,
             },
+            "first_run_seed": first_run_seed,
+            "graphics_probe": graphics_probe,
             "first_boot_network_required_for_checkout": False,
         }
         os.replace(disk_image, image_out)
@@ -695,6 +741,19 @@ def verify_image(image: Path, receipt_path: Path, source_commit: str) -> dict:
         or not all(isinstance(value, bool) for value in seeded.values())
     ):
         raise ImageError("Owner USB Dev receipt seeded_credentials must be booleans only")
+    # Receipts from before the variant existed are the completed
+    # (desktop) variant by definition; a present value must be one of
+    # the two named states, so a proof can trust the pairing.
+    first_run_seed = receipt.get("first_run_seed", "completed")
+    if first_run_seed not in FIRST_RUN_SEED_STATES:
+        raise ImageError("Owner USB Dev receipt first_run_seed is invalid")
+    # Same rule for the graphics-probe variant: receipts from before
+    # it existed are the probe-off variant by definition; a present
+    # value must be one of the two named states, so a #2613 matrix
+    # cell can trust that the image it booted was the armed one.
+    graphics_probe = receipt.get("graphics_probe", "off")
+    if graphics_probe not in GRAPHICS_PROBE_STATES:
+        raise ImageError("Owner USB Dev receipt graphics_probe is invalid")
     layout = layout_for(load_contract()["image_size_bytes"])
     workspace = receipt.get("workspace", {})
     if (
@@ -733,6 +792,8 @@ def verify_image(image: Path, receipt_path: Path, source_commit: str) -> dict:
             "image_size_bytes": receipt["image_size_bytes"], "partition_count": 2,
             "physical_write_authorized": False, "physical_boot_proven": False,
             "seeded_credentials": seeded,
+            "first_run_seed": first_run_seed,
+            "graphics_probe": graphics_probe,
             "update_mechanism": "ordax-pull-git-first"}
 
 
@@ -756,6 +817,24 @@ def main() -> int:
     build.add_argument("--uki", type=Path)
     build.add_argument("--signed-kernel", type=Path)
     build.add_argument("--expected-mok-sha256")
+    # First-run variant of the same candidate. The default preserves
+    # the owner stick exactly: a completed receipt is seeded and the
+    # stick boots straight to the desktop. "pending" seeds no receipt,
+    # so the stick boots into the Welcome/OOBE flow -- the variant
+    # prove_oobe.py proves in QEMU. The build receipt records the
+    # variant as first_run_seed so a proof can trust the pairing.
+    build.add_argument("--first-run-seed", choices=FIRST_RUN_SEED_STATES,
+                       default="completed")
+    # Graphics-probe variant of the same candidate (issue #2613).
+    # "on" appends ordax.owner_qemu_graphics_probe=1 to the dev
+    # entry's cmdline, arming the guest's WebKit crash-attribution
+    # instrumentation (exec maps, DRM identity evidence) for the
+    # QEMU graphics matrix. The default keeps the image
+    # byte-identical and the token off the owner's physical stick.
+    # The build receipt records the variant as graphics_probe so a
+    # proof can trust the pairing.
+    build.add_argument("--graphics-probe", choices=GRAPHICS_PROBE_STATES,
+                       default="off")
     verify = sub.add_parser("verify")
     verify.add_argument("--image", type=Path, required=True)
     verify.add_argument("--receipt", type=Path, required=True)
@@ -772,7 +851,8 @@ def main() -> int:
                       "uki": args.uki, "signed_kernel": args.signed_kernel,
                       "expected_mok_sha256": args.expected_mok_sha256}
             result = build_image(args.candidate_dir, args.source_repo, args.bootloader, args.source_commit, args.out_dir,
-                                 secure_boot_inputs=sb)
+                                 secure_boot_inputs=sb, first_run_seed=args.first_run_seed,
+                                 graphics_probe=args.graphics_probe)
         else:
             result = verify_image(args.image, args.receipt, args.source_commit)
         print(json.dumps(result, indent=2, sort_keys=True))

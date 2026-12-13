@@ -137,6 +137,110 @@ class OwnerUsbDevImageContractTests(unittest.TestCase):
             self.assertNotIn("systemTerms", payload)
             self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
 
+    def test_first_run_seed_pending_variant_seeds_no_receipt(self):
+        # apply_first_run_seed is the single point that decides the
+        # variant: "pending" writes nothing (the stick boots into the
+        # Welcome/OOBE flow prove_oobe.py exercises), "completed" is
+        # the desktop seed above, and any other value is a build
+        # error, never a silent default.
+        with tempfile.TemporaryDirectory() as temporary:
+            mountpoint = Path(temporary)
+            receipt_path = mountpoint / "state/ordax/native-state/first-run.json"
+            self.assertEqual(
+                IMAGE.apply_first_run_seed(mountpoint, "pending"), "pending")
+            self.assertFalse(receipt_path.exists())
+            self.assertEqual(
+                IMAGE.apply_first_run_seed(mountpoint, "completed"),
+                "completed")
+            self.assertTrue(receipt_path.is_file())
+            with self.assertRaises(IMAGE.ImageError):
+                IMAGE.apply_first_run_seed(mountpoint, "skipped")
+
+    def test_graphics_probe_default_entry_is_byte_identical(self):
+        # The probe-off default reproduces the historical dev entry
+        # exactly: the #2613 token exists only in the "on" variant,
+        # so the owner's stick image is unchanged by this axis.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp = root / "esp"
+            sources = []
+            for name in ("bootloader.efi", "vmlinuz", "initrd.gz"):
+                source = root / name
+                source.write_bytes(b"x")
+                sources.append(source)
+            IMAGE.install_loader(esp, sources[0], sources[1], sources[2], 0)
+            normal = (esp / "loader/entries/ordax-dev.conf").read_text(
+                encoding="utf-8")
+            self.assertEqual(
+                normal,
+                "title OrdaX Owner Development\n"
+                "linux /ordax/vmlinuz\n"
+                "initrd /ordax/initrd.gz\n"
+                "options console=ttyS0,115200n8 console=tty0 quiet "
+                "loglevel=3 ordax.distribution_profile=owner-development "
+                "ordax.base_slot=a\n")
+            self.assertNotIn(IMAGE.GRAPHICS_PROBE_TOKEN, normal)
+
+    def test_graphics_probe_on_arms_only_the_dev_entry(self):
+        # "on" appends the token to the dev entry's cmdline -- the
+        # single point the #2613 attribution consumers read -- and
+        # nowhere else: the recovery entry stays the diagnostic path
+        # without Surface instrumentation. An unknown state is a
+        # build error, never a silent default.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            esp = root / "esp"
+            sources = []
+            for name in ("bootloader.efi", "vmlinuz", "initrd.gz"):
+                source = root / name
+                source.write_bytes(b"x")
+                sources.append(source)
+            IMAGE.install_loader(esp, sources[0], sources[1], sources[2], 0,
+                                 graphics_probe="on")
+            normal = (esp / "loader/entries/ordax-dev.conf").read_text(
+                encoding="utf-8")
+            self.assertIn(
+                "ordax.base_slot=a " + IMAGE.GRAPHICS_PROBE_TOKEN + "\n",
+                normal)
+            recovery = (esp / "loader/entries/ordax-dev-recovery.conf").read_text(
+                encoding="utf-8")
+            self.assertNotIn(IMAGE.GRAPHICS_PROBE_TOKEN, recovery)
+            with self.assertRaises(IMAGE.ImageError):
+                IMAGE.install_loader(esp, sources[0], sources[1], sources[2], 0,
+                                     graphics_probe="armed")
+
+    def test_receipt_graphics_probe_is_validated(self):
+        # The build receipt records the variant so a #2613 matrix
+        # cell can trust the pairing; an unknown value must fail
+        # verification instead of letting an attribution claim ride
+        # an image that was never armed.
+        build = (ROOT / "tools/owner-usb-dev-image/build.py").read_text()
+        self.assertIn('"graphics_probe": graphics_probe', build)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            image = root / "img"
+            image.write_bytes(b"x")
+            receipt = root / "receipt.json"
+            receipt.write_text(json.dumps({"graphics_probe": "armed"}))
+            with self.assertRaises(IMAGE.ImageError):
+                IMAGE.verify_image(image, receipt, "0" * 40)
+
+    def test_receipt_first_run_seed_is_validated(self):
+        # The build receipt records the variant so a proof can trust
+        # the pairing; an unknown value must fail verification instead
+        # of letting an OOBE claim ride a desktop image (or the
+        # reverse).
+        build = (ROOT / "tools/owner-usb-dev-image/build.py").read_text()
+        self.assertIn('"first_run_seed": first_run_seed', build)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            image = root / "img"
+            image.write_bytes(b"x")
+            receipt = root / "receipt.json"
+            receipt.write_text(json.dumps({"first_run_seed": "skipped"}))
+            with self.assertRaises(IMAGE.ImageError):
+                IMAGE.verify_image(image, receipt, "0" * 40)
+
     def test_github_token_seed_like_mcp_key(self):
         # Same pattern as seed_mcp_key: env secret -> 0600 file under
         # state/ordax/mcp/, absent/short secret -> no file, fail-soft.
