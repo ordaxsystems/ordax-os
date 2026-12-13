@@ -15,6 +15,7 @@ SUPERVISOR_HEARTBEAT_FILE=$RUN_DIR/supervisor-heartbeat
 CURRENT_FILE=$STATE_DIR/current-commit
 UPDATE_STATE=$RUN_DIR/state.json
 OWNER_STATE=""
+FIRST_RUN_VERIFIED_STAMP=""
 PULL_FAILURE_STREAK=0
 MANUAL_CHECK_REQUEST=$RUN_DIR/manual-check-request
 SLEEP_PID=""
@@ -24,6 +25,19 @@ case "$INTERVAL" in
     ''|*[!0-9]*) INTERVAL=5 ;;
 esac
 [ "$INTERVAL" -ge 5 ] 2>/dev/null || INTERVAL=5
+
+# "First Run completed" is the host's verdict, never a shell pattern:
+# the gate in the watch loop consumes the same --verify-first-run-receipt
+# mode of the Surface runtime's native_host_server.py that the
+# Supervisor uses, under the same defaults this script's sibling
+# ordax-pull already shares for the runtime root and the chroot binary.
+SURFACE_RUNTIME_ROOT=${ORDAX_SURFACE_RUNTIME_ROOT:-/run/ordax/runtime/native-surface/rootfs}
+CHROOT_BIN=${ORDAX_CHROOT_BIN:-/bin/busybox}
+FIRST_RUN_VALIDATE_TIMEOUT=${ORDAX_FIRST_RUN_VALIDATE_TIMEOUT_SECONDS:-10}
+case "$FIRST_RUN_VALIDATE_TIMEOUT" in
+    ''|*[!0-9]*) FIRST_RUN_VALIDATE_TIMEOUT=10 ;;
+esac
+[ "$FIRST_RUN_VALIDATE_TIMEOUT" -ge 3 ] 2>/dev/null || FIRST_RUN_VALIDATE_TIMEOUT=10
 
 mkdir -p "$STATE_DIR" "$RUN_DIR"
 
@@ -269,14 +283,60 @@ handoff_runtime_drift_if_needed() {
     kill -TERM "$pid" >/dev/null 2>&1 || true
 }
 
+# The receipt rule lives in exactly one place --
+# valid_first_run_state() in the Surface runtime's
+# native_host_server.py -- so this gate runs that module's
+# --verify-first-run-receipt mode inside the runtime chroot (the same
+# transport the Supervisor's first_run_receipt_verified and ordax-pull's
+# bounded git already use) and trusts only its exit code. The Supervisor
+# bounds the call with its own update-job runner, which is coupled to
+# its heartbeat machinery; the watcher uses the dev-base bounded form
+# instead (timeout, as in ordax-pull's run_bounded_git). Fail-closed:
+# missing or symlinked receipt, no runtime, no validator, an invalid
+# receipt, a validator error or a timeout all mean NOT verified; there
+# is no grep fallback. A verified receipt is cached by size+mtime stamp
+# so the poll loop pays the chroot validation only when the receipt
+# changes.
+first_run_receipt_verified() {
+    first_run_receipt_path=$1
+    [ -f "$first_run_receipt_path" ] && [ ! -L "$first_run_receipt_path" ] || return 1
+    first_run_stamp=$(bb stat -c '%s-%Y' "$first_run_receipt_path" 2>/dev/null) || return 1
+    [ -n "$first_run_stamp" ] || return 1
+    if [ "$first_run_stamp" = "$FIRST_RUN_VERIFIED_STAMP" ]; then
+        return 0
+    fi
+    # Host /state is /ordax/state inside the runtime chroot (the bind
+    # the Supervisor's git transport relies on). Any other host path
+    # passes through unchanged, exactly like the git transport, and
+    # still only counts if the receipt is visible through the runtime
+    # root below.
+    case "$first_run_receipt_path" in
+        /state|/state/*) first_run_chroot_receipt=/ordax$first_run_receipt_path ;;
+        *) first_run_chroot_receipt=$first_run_receipt_path ;;
+    esac
+    [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/python3" ] || return 1
+    [ -f "$SURFACE_RUNTIME_ROOT/srv/ordax-system/surface/runtime/native_host_server.py" ] || return 1
+    [ -f "$SURFACE_RUNTIME_ROOT$first_run_chroot_receipt" ] || return 1
+    if ! timeout -k 5 "$FIRST_RUN_VALIDATE_TIMEOUT" \
+        "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/python3 \
+        /srv/ordax-system/surface/runtime/native_host_server.py \
+        --verify-first-run-receipt "$first_run_chroot_receipt" \
+        >>"$LOG_FILE" 2>&1; then
+        return 1
+    fi
+    FIRST_RUN_VERIFIED_STAMP=$first_run_stamp
+    return 0
+}
+
 log "watch da main iniciado; intervalo=${INTERVAL}s"
 
 while :; do
     # OOBE is a durable transaction. Never update or drift-restart the UI
-    # before the exact First Run completion receipt exists.
+    # before the exact First Run completion receipt exists -- exact as
+    # verified by the host's own validator above, never a pattern match
+    # in this script.
     first_run_receipt=$STATE_DIR/native-state/first-run.json
-    if [ ! -f "$first_run_receipt" ] || [ -L "$first_run_receipt" ] ||
-       ! bb grep -q '"completed"[[:space:]]*:[[:space:]]*true' "$first_run_receipt"; then
+    if ! first_run_receipt_verified "$first_run_receipt"; then
         sleep_interval
         continue
     fi

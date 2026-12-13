@@ -100,6 +100,7 @@ PORTABLE_MATERIALIZE_RECEIPT=$UPDATE_RUN_DIR/portable-materialize.json
 STABLE_INSPECT_TIMEOUT=${ORDAX_STABLE_INSPECT_TIMEOUT_SECONDS:-30}
 STABLE_MATERIALIZE_TIMEOUT=${ORDAX_STABLE_MATERIALIZE_TIMEOUT_SECONDS:-660}
 STABLE_ACTIVATION_TIMEOUT=${ORDAX_STABLE_ACTIVATION_TIMEOUT_SECONDS:-30}
+FIRST_RUN_VALIDATE_TIMEOUT=${ORDAX_FIRST_RUN_VALIDATE_TIMEOUT_SECONDS:-10}
 BRANCH=${ORDAX_REPO_BRANCH:-main}
 UPDATE_INTERVAL=${ORDAX_UPDATE_INTERVAL_SECONDS:-5}
 REMOTE_TIMEOUT=${ORDAX_REMOTE_TIMEOUT_SECONDS:-20}
@@ -129,6 +130,9 @@ SURFACE_STALE_RECOVERY_ARMED=1
 OWNER_POLL_BOOT_STAGE=""
 OWNER_POLL_BOOT_FINISHED=0
 OWNER_POLL_BOOT_FILE=$STATE_DIR/native-state/supervisor-boot-witness.json
+# Stamp (size+mtime) of the receipt last verified by the host validator;
+# a matching stamp skips the chroot revalidation in the poll loop.
+FIRST_RUN_VERIFIED_STAMP=""
 # One event loop owns both initial Surface validation and Git discovery.
 OWNER_INITIAL_HEALTH_PENDING=0
 # One non-authoritative Git object import attempt per Supervisor boot.
@@ -261,6 +265,11 @@ case "$STABLE_ACTIVATION_TIMEOUT" in
     ''|*[!0-9]*) STABLE_ACTIVATION_TIMEOUT=30 ;;
 esac
 [ "$STABLE_ACTIVATION_TIMEOUT" -ge 5 ] 2>/dev/null || STABLE_ACTIVATION_TIMEOUT=30
+
+case "$FIRST_RUN_VALIDATE_TIMEOUT" in
+    ''|*[!0-9]*) FIRST_RUN_VALIDATE_TIMEOUT=10 ;;
+esac
+[ "$FIRST_RUN_VALIDATE_TIMEOUT" -ge 3 ] 2>/dev/null || FIRST_RUN_VALIDATE_TIMEOUT=10
 
 case "$REMOTE_TIMEOUT" in
     ''|*[!0-9]*) REMOTE_TIMEOUT=20 ;;
@@ -3099,6 +3108,47 @@ reconcile_dev_base_promotion() {
     log "development Base request fulfilled by promoted artifact $completed_artifact"
 }
 
+# "First Run completed" is the host's verdict, never a shell pattern.
+# The static owner base has no Python and the receipt rule lives in
+# exactly one place -- valid_first_run_state() in the Surface runtime's
+# native_host_server.py -- so this gate runs that module's
+# --verify-first-run-receipt mode inside the runtime chroot (the same
+# transport run_bounded_git and the routines runner already use) and
+# trusts only its exit code. Fail-closed: missing or symlinked receipt,
+# no runtime, no validator, an unreadable or invalid receipt, a
+# validator error or a timeout all mean NOT verified; there is no grep
+# fallback. A verified receipt is cached by size+mtime stamp so the
+# poll loop pays the chroot validation only when the receipt changes.
+first_run_receipt_verified() {
+    first_run_receipt_path=$1
+    [ -f "$first_run_receipt_path" ] && [ ! -L "$first_run_receipt_path" ] || return 1
+    first_run_stamp=$(bb stat -c '%s-%Y' "$first_run_receipt_path" 2>/dev/null) || return 1
+    [ -n "$first_run_stamp" ] || return 1
+    if [ "$first_run_stamp" = "$FIRST_RUN_VERIFIED_STAMP" ]; then
+        return 0
+    fi
+    # Host /state is /ordax/state inside the runtime chroot (the bind
+    # run_bounded_git relies on). Any other host path passes through
+    # unchanged, exactly like the git transport, and still only counts
+    # if the receipt is visible through the runtime root below.
+    case "$first_run_receipt_path" in
+        /state|/state/*) first_run_chroot_receipt=/ordax$first_run_receipt_path ;;
+        *) first_run_chroot_receipt=$first_run_receipt_path ;;
+    esac
+    [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/python3" ] || return 1
+    [ -f "$SURFACE_RUNTIME_ROOT/srv/ordax-system/surface/runtime/native_host_server.py" ] || return 1
+    [ -f "$SURFACE_RUNTIME_ROOT$first_run_chroot_receipt" ] || return 1
+    if ! run_bounded_update_job yes "$FIRST_RUN_VALIDATE_TIMEOUT" \
+        "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/python3 \
+        /srv/ordax-system/surface/runtime/native_host_server.py \
+        --verify-first-run-receipt "$first_run_chroot_receipt" \
+        >>"$UPDATE_LOG" 2>&1; then
+        return 1
+    fi
+    FIRST_RUN_VERIFIED_STAMP=$first_run_stamp
+    return 0
+}
+
 check_for_update() {
     current=$(current_sha)
 
@@ -3146,9 +3196,11 @@ check_for_update() {
 
     # The welcome flow must not be interrupted by a Git hot update.
     # This is the same persistent state bound to /var/lib/ordax in Cage.
+    # "Completed" is the host's strict validation (see
+    # first_run_receipt_verified), never a pattern match: a receipt
+    # the host would reject releases neither discovery nor activation.
     first_run_receipt=$STATE_DIR/native-state/first-run.json
-    if [ ! -f "$first_run_receipt" ] || [ -L "$first_run_receipt" ] ||
-       ! bb grep -q '"completed"[[:space:]]*:[[:space:]]*true' "$first_run_receipt"; then
+    if ! first_run_receipt_verified "$first_run_receipt"; then
         record_owner_poll_boot_stage first-run-pending
         return 0
     fi

@@ -178,6 +178,12 @@ class NativeFirstRunHttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", value=self.complete())[0], 500)
         self.assertEqual(self.receipt.read_text(encoding="utf-8"), "{corrupt")
 
+    def test_existing_non_utf8_receipt_reads_as_initial_and_is_never_overwritten(self):
+        self.receipt.write_bytes(b"\xff\xfe{broken")
+        self.assertEqual(json.loads(self.request()[1]), native.initial_first_run_state())
+        self.assertEqual(self.request("POST", value=self.complete())[0], 500)
+        self.assertEqual(self.receipt.read_bytes(), b"\xff\xfe{broken")
+
 
 if __name__ == "__main__":
     unittest.main()

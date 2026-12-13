@@ -10,6 +10,7 @@ import shlex
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -21,6 +22,14 @@ ROLLBACK = ROOT / "bootstrap/dev-base/ordax-rollback"
 RUN = ROOT / "bootstrap/dev-base/ordax-run"
 DEV_INIT = ROOT / "bootstrap/dev-base/ordax-dev-init"
 NETWORK = ROOT / "bootstrap/dev-base/ordax-network"
+# A receipt the host's valid_first_run_state() accepts as completed:
+# exact key set, canonical schema, known locale/time zone and a local
+# account mode. The watcher's gate consumes the host's strict verdict,
+# so the weak {"completed":true} pattern no longer releases it.
+VALID_FIRST_RUN_RECEIPT = (
+    '{"accountMode":"local-only","completed":true,"locale":"pt-BR",'
+    '"schema":"ordax.first-run-state/1","timeZone":"America/Sao_Paulo"}'
+)
 
 
 class DevelopmentGitFlowTest(unittest.TestCase):
@@ -705,6 +714,44 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         env = self._env()
         env["ORDAX_BIN_DIR"] = str(bin_dir)
         env["ORDAX_UPDATE_INTERVAL_SECONDS"] = "5"
+        # Fake Surface runtime for the watcher's first-run gate: the
+        # real host validator module, copied from this checkout, behind
+        # a fake chroot that prefixes an argv path with the runtime
+        # root when the path exists there (the pattern of the
+        # Supervisor's test_owner_supervisor_real_git_discovery
+        # harness). The watcher runs the module's
+        # --verify-first-run-receipt mode through it.
+        runtime_root = self.root / "runtime-rootfs"
+        runtime_dir = runtime_root / "srv/ordax-system/surface/runtime"
+        runtime_dir.mkdir(parents=True)
+        for module in (ROOT / "system/surface/runtime").glob("*.py"):
+            shutil.copyfile(module, runtime_dir / module.name)
+        python_link = runtime_root / "usr/bin/python3"
+        python_link.parent.mkdir(parents=True, exist_ok=True)
+        python_link.symlink_to(sys.executable)
+        fake_chroot = self.root / "fake-chroot"
+        fake_chroot.write_text(
+            "#!/bin/sh\n"
+            # The watcher calls "$CHROOT_BIN" chroot <root> <cmd>
+            # (BusyBox applet form); drop the applet name first.
+            "if [ \"$1\" = chroot ]; then shift; fi\n"
+            "root=$1\n"
+            "shift\n"
+            "count=$#\n"
+            "index=0\n"
+            "while [ \"$index\" -lt \"$count\" ]; do\n"
+            "    arg=$1\n"
+            "    shift\n"
+            "    if [ -e \"$root$arg\" ]; then arg=$root$arg; fi\n"
+            "    set -- \"$@\" \"$arg\"\n"
+            "    index=$((index + 1))\n"
+            "done\n"
+            "exec \"$@\"\n",
+            encoding="utf-8",
+        )
+        fake_chroot.chmod(0o755)
+        env["ORDAX_SURFACE_RUNTIME_ROOT"] = str(runtime_root)
+        env["ORDAX_CHROOT_BIN"] = str(fake_chroot)
         receipt = self.state / "native-state/first-run.json"
         watch_log = self.state / "main-watch.log"
         result_file = self.root / "run/ordax-update/pull-result"
@@ -764,7 +811,13 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             self.assertEqual(result_file.stat().st_mtime_ns, initial_result_mtime)
 
             receipt.parent.mkdir(parents=True)
-            receipt.write_text('{"completed":true}\n', encoding="utf-8")
+            receipt.write_text(VALID_FIRST_RUN_RECEIPT + "\n", encoding="utf-8")
+            # The gate only trusts a receipt visible through the
+            # runtime root, at the path the chroot mapping produces
+            # (a non-/state state dir passes through unchanged).
+            planted = Path(str(runtime_root) + str(receipt))
+            planted.parent.mkdir(parents=True, exist_ok=True)
+            planted.write_text(VALID_FIRST_RUN_RECEIPT + "\n", encoding="utf-8")
             self.assertTrue(json.loads(receipt.read_text(encoding="utf-8"))["completed"])
 
             deadline = time.monotonic() + 35

@@ -2426,7 +2426,7 @@ def read_first_run_state() -> dict:
             payload = json.load(handle)
     except FileNotFoundError:
         return initial_first_run_state()
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return initial_first_run_state()
     return payload if valid_first_run_state(payload) else initial_first_run_state()
 
@@ -8850,6 +8850,35 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             file=sys.stderr, flush=True)
 
 
+def verify_first_run_receipt(path: str) -> int:
+    """Strict First Run verdict for callers without a Python of their own.
+
+    The Supervisor's update gate must not re-implement the receipt
+    rule in shell, so it runs this mode inside the Surface runtime
+    and trusts only the exit code: 0 exactly when the receipt at
+    ``path`` parses and ``valid_first_run_state`` accepts it with
+    ``completed is True`` -- the same verdict ``read_first_run_state``
+    honours. Anything else (missing, non-regular, oversized,
+    unparseable, schema-invalid, not completed) is 1, fail-closed.
+    """
+    try:
+        receipt_stat = os.lstat(path)
+    except OSError:
+        return 1
+    if not stat.S_ISREG(receipt_stat.st_mode):
+        return 1
+    if receipt_stat.st_size > 64 * 1024:
+        return 1
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, ValueError):
+        return 1
+    if not valid_first_run_state(payload):
+        return 1
+    return 0 if payload.get("completed") is True else 1
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="127.0.0.1")
@@ -8878,6 +8907,14 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    if sys.argv[1:2] == ["--verify-first-run-receipt"]:
+        if len(sys.argv) != 3:
+            print(
+                "ordax-native-host: --verify-first-run-receipt needs exactly one receipt path",
+                file=sys.stderr, flush=True,
+            )
+            return 2
+        return verify_first_run_receipt(sys.argv[2])
     args = parse_args()
     try:
         expected_surface_authority((args.bind, args.port))

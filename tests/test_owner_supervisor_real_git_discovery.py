@@ -12,11 +12,19 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SUPERVISOR = ROOT / "system/supervisor"
+# A receipt the host's valid_first_run_state() accepts as completed:
+# exact key set, canonical schema, known locale/time zone and a local
+# account mode. Anything weaker must stay first-run-pending.
+VALID_FIRST_RUN_RECEIPT = (
+    '{"accountMode":"local-only","completed":true,"locale":"pt-BR",'
+    '"schema":"ordax.first-run-state/1","timeZone":"America/Sao_Paulo"}'
+)
 
 
 def shell_function(source: str, name: str) -> str:
@@ -75,10 +83,55 @@ class OwnerSupervisorRealGitDiscoveryTests(unittest.TestCase):
         )
         self.git_wrapper.chmod(0o755)
 
-    def _one_poll(self, receipt: str | None) -> tuple[str, str]:
+        # Fake Surface runtime for the first-run gate: the real host
+        # validator module, copied from this checkout, behind a fake
+        # chroot that prefixes an argv path with the runtime root when
+        # the path exists there (the pattern of
+        # test_runtime_git_transport). The Supervisor's gate runs the
+        # module's --verify-first-run-receipt mode through it.
+        self.runtime_root = self.root / "runtime-rootfs"
+        runtime_dir = self.runtime_root / "srv/ordax-system/surface/runtime"
+        runtime_dir.mkdir(parents=True)
+        for module in (ROOT / "system/surface/runtime").glob("*.py"):
+            shutil.copyfile(module, runtime_dir / module.name)
+        python_link = self.runtime_root / "usr/bin/python3"
+        python_link.parent.mkdir(parents=True, exist_ok=True)
+        python_link.symlink_to(sys.executable)
+        self.fake_chroot = self.root / "fake-chroot"
+        self.fake_chroot.write_text(
+            "#!/bin/sh\n"
+            # The Supervisor calls "$CHROOT_BIN" chroot <root> <cmd>
+            # (BusyBox applet form); drop the applet name first.
+            "if [ \"$1\" = chroot ]; then shift; fi\n"
+            "root=$1\n"
+            "shift\n"
+            "count=$#\n"
+            "index=0\n"
+            "while [ \"$index\" -lt \"$count\" ]; do\n"
+            "    arg=$1\n"
+            "    shift\n"
+            "    if [ -e \"$root$arg\" ]; then arg=$root$arg; fi\n"
+            "    set -- \"$@\" \"$arg\"\n"
+            "    index=$((index + 1))\n"
+            "done\n"
+            "exec \"$@\"\n",
+            encoding="utf-8",
+        )
+        self.fake_chroot.chmod(0o755)
+
+    def _one_poll(self, receipt: str | None,
+                  runtime: Path | None = None) -> tuple[str, str]:
         path = self.state / "native-state/first-run.json"
+        planted = Path(str(self.runtime_root) + str(path))
         if receipt is not None:
             path.write_text(receipt + "\n", encoding="utf-8")
+            # The gate only trusts a receipt visible through the
+            # runtime root, at the path the chroot mapping produces
+            # (a non-/state state dir passes through unchanged).
+            planted.parent.mkdir(parents=True, exist_ok=True)
+            planted.write_text(receipt + "\n", encoding="utf-8")
+        else:
+            planted.unlink(missing_ok=True)
         source = SUPERVISOR.read_text(encoding="utf-8")
         witness = shell_function(source, "record_owner_poll_boot_stage")
         poll = shell_function(source, "check_for_update")
@@ -102,6 +155,10 @@ class OwnerSupervisorRealGitDiscoveryTests(unittest.TestCase):
             "GIT_BIN": self.git_wrapper,
             "ORDAX_GIT_CALLS": self.git_calls,
             "PULL_MARKER": self.pull_called,
+            "SURFACE_RUNTIME_ROOT": runtime if runtime is not None else self.runtime_root,
+            "CHROOT_BIN": self.fake_chroot,
+            "FIRST_RUN_VALIDATE_TIMEOUT": 10,
+            "FIRST_RUN_VERIFIED_STAMP": "",
         }
         script = [
             "set -eu",
@@ -119,6 +176,7 @@ class OwnerSupervisorRealGitDiscoveryTests(unittest.TestCase):
             "epoch_now() { printf '1792454400\\n'; }",
             f"current_sha() {{ {shlex.quote(actual_git)} -C \"$WORKTREE\" rev-parse HEAD; }}",
             'run_bounded_git() { shift; "$GIT_BIN" "$@"; }',
+            'run_bounded_update_job() { shift 2; "$@"; }',
             'set_update_context() { :; }',
             'write_update_state() { printf "%s %s\\n" "$1" "$2" > "$UPDATE_STATE"; }',
             'read_state_value() { [ ! -s "$1" ] || cat "$1"; }',
@@ -127,6 +185,7 @@ class OwnerSupervisorRealGitDiscoveryTests(unittest.TestCase):
             shell_function(source, "bb"),
             shell_function(source, "log"),
             shell_function(source, "note_remote_check_result"),
+            shell_function(source, "first_run_receipt_verified"),
             witness,
             poll,
             "check_for_update",
@@ -144,7 +203,20 @@ class OwnerSupervisorRealGitDiscoveryTests(unittest.TestCase):
         return state["stage"], self.git_calls.read_text() if self.git_calls.exists() else ""
 
     def test_first_run_not_completed_blocks_real_git_discovery(self) -> None:
-        for receipt in (None, '{"completed":false}', '{"other":true}'):
+        for receipt in (
+            None,
+            '{"completed":false}',
+            '{"other":true}',
+            # The old grep gate released all of these; the host's
+            # strict validation rejects every one (no schema, broken
+            # JSON with the pattern, bare pattern in plain text, and a
+            # valid completed receipt with completed flipped to false
+            # is covered by the second case above).
+            '{"completed":true}',
+            '{"schema":"ordax.first-run-state/1","completed":true,',
+            '"completed":true',
+            VALID_FIRST_RUN_RECEIPT.replace('"pt-BR"', '"xx"'),
+        ):
             with self.subTest(receipt=receipt):
                 marker = self.state / "native-state/first-run.json"
                 marker.unlink(missing_ok=True)
@@ -153,8 +225,15 @@ class OwnerSupervisorRealGitDiscoveryTests(unittest.TestCase):
                 self.assertEqual(stage, "first-run-pending")
                 self.assertEqual(calls, "")
 
+    def test_validator_unavailable_blocks_discovery_fail_closed(self) -> None:
+        empty_runtime = self.root / "empty-runtime"
+        empty_runtime.mkdir()
+        stage, calls = self._one_poll(VALID_FIRST_RUN_RECEIPT, runtime=empty_runtime)
+        self.assertEqual(stage, "first-run-pending")
+        self.assertEqual(calls, "")
+
     def test_completed_first_run_discovers_main_but_does_not_activate_unhealthy_surface(self) -> None:
-        stage, calls = self._one_poll('{"completed":true}')
+        stage, calls = self._one_poll(VALID_FIRST_RUN_RECEIPT)
         self.assertEqual(stage, "git-remote-completed")
         self.assertIn("ls-remote", calls)
         self.assertIn("refs/heads/main", calls)
