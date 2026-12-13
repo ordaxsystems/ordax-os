@@ -28,6 +28,8 @@ import time
 from typing import Any
 
 SCHEMA = "prototype-ordax.portable-v2-qemu-boot-proof-result/1"
+FAILURE_SCHEMA = "prototype-ordax.portable-v2-qemu-boot-proof-failure/1"
+SERIAL_TAIL_LINES = 160
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 DISK_BYTES = 3 * 1024 * 1024 * 1024
@@ -56,6 +58,89 @@ ESP_BYTES = 512 * 1024 * 1024
 SUCCESS = "ORDAX_PORTABLE_V2_HANDOFF=VERIFIED"
 STABLE = "ORDAX_STABLE_INIT_HANDOFF=VERIFIED"
 ACTIVATION_DURABLE = "ORDAX_PORTABLE_ACTIVATION_STATE_DURABLE=YES"
+# Fatal guest failure markers: a Surface that dies after the positive
+# handoff markers (the #2613 sequence) must fail the proof, not ride
+# the first positive poll to success.
+FATAL_GUEST_MARKERS = (
+    "Surface falhou",
+    "sessao grafica encerrada",
+    "surface-web-process-terminated",
+    "surface-boot-probe-unavailable",
+    "segfault",
+)
+
+
+def fatal_guest_markers(text: str) -> tuple[str, ...]:
+    return tuple(marker for marker in FATAL_GUEST_MARKERS if marker in text)
+
+
+def _serial_tail(path: Path) -> str:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        return f"<unable to read serial log: {exc}>"
+    return "\n".join(lines[-SERIAL_TAIL_LINES:])
+
+
+def preserve_failure_diagnostics(
+    work: Path,
+    out: Path,
+    *,
+    phase: str,
+    exc: Exception,
+    source_commit: str,
+    previous_commit: str | None,
+    checks: dict[str, bool],
+) -> None:
+    """Persist bounded failure evidence before the disposable work tree is removed."""
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    serial_logs: dict[str, str] = {}
+    preserved_files: list[str] = []
+    copy_errors: dict[str, str] = {}
+
+    diagnostics = sorted(work.glob("serial*.log")) + sorted(
+        work.glob("serial*.log.stderr")
+    )
+    for path in diagnostics:
+        if path.name.endswith(".log"):
+            serial_logs[path.name] = _serial_tail(path)
+        try:
+            shutil.copyfile(path, out.parent / path.name)
+            preserved_files.append(path.name)
+        except OSError as copy_exc:
+            copy_errors[path.name] = str(copy_exc)
+
+    receipt = {
+        "$schema": FAILURE_SCHEMA,
+        "status": "fail",
+        "phase": phase,
+        "source_commit": source_commit,
+        "previous_commit": previous_commit,
+        "error_type": type(exc).__name__,
+        "error": str(exc),
+        "serial_tail_lines": SERIAL_TAIL_LINES,
+        "serial_logs": serial_logs,
+        "preserved_files": preserved_files,
+        "copy_errors": copy_errors,
+        "checks": dict(checks),
+    }
+    try:
+        out.write_text(
+            json.dumps(receipt, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+    except OSError as write_exc:
+        print(
+            f"portable-v2-qemu-boot-proof: unable to write failure receipt: {write_exc}",
+            file=sys.stderr,
+        )
+
+    print(
+        "portable-v2-qemu-boot-proof: FAILURE_RECEIPT="
+        + json.dumps(receipt, sort_keys=True),
+        file=sys.stderr,
+    )
 
 
 DIRECT_KERNEL_BOOT_TIMEOUT_SECONDS = 210.0
@@ -649,11 +734,13 @@ def boot_qemu_expected(
                     required_post_marker is None
                     or required_post_marker in text
                 ),
+                "no_fatal_guest_failure": not fatal_guest_markers(text),
             }
             required = (
                 checks["portable_pid1_handoff_marker"]
                 and checks["stable_init_handoff_marker"]
                 and checks["activation_state_durable_marker"]
+                and checks["no_fatal_guest_failure"]
                 and checks["expected_slot_selected"]
                 and checks["portable_source_sha_exact"]
                 and checks["stable_init_source_sha_exact"]
@@ -830,10 +917,9 @@ def inspect_one_shot_state(
 def prove(args: argparse.Namespace) -> dict[str, Any]:
     if os.name != "posix" or os.geteuid() != 0:
         raise ProofError("portable-v2 QEMU proof requires root on POSIX CI")
-    require_programs()
-    inputs = validate_inputs(args)
     work = Path(tempfile.mkdtemp(prefix="ordax-portable-v2-qemu-"))
     disk: Path | None = None
+    phase = "validate_inputs"
     checks = {
         "real_pinned_inputs_bound": True,
         "regular_sparse_guest_disk_only": False,
@@ -858,198 +944,219 @@ def prove(args: argparse.Namespace) -> dict[str, Any]:
         "guest_disk_destroyed": False,
     }
     try:
-        disk = stage_disk(args, inputs, work)
-        checks["regular_sparse_guest_disk_only"] = True
-        checks["final_two_partition_layout"] = True
-        activation = None
-        if args.previous_commit:
-            first_serial, first_checks = boot_qemu_expected(
-                args,
-                inputs,
-                disk,
-                work,
-                expected_slot="candidate",
-                expected_commit=args.source_commit,
-                serial_name="serial-candidate.log",
-            )
-            second_serial, second_checks = boot_qemu_expected(
-                args,
-                inputs,
-                disk,
-                work,
-                expected_slot="current",
-                expected_commit=args.previous_commit,
-                serial_name="serial-fallback.log",
-            )
-            state_checks = inspect_one_shot_state(
-                disk,
-                work,
-                previous_commit=args.previous_commit,
-                candidate_commit=args.source_commit,
-            )
-            activation_checks = {
-                "candidate_boot_selected_once": first_checks["expected_slot_selected"],
-                "candidate_source_sha_exact": first_checks["portable_source_sha_exact"],
-                "fallback_previous_selected": second_checks["expected_slot_selected"],
-                "fallback_previous_source_sha_exact": second_checks["portable_source_sha_exact"],
-                **state_checks,
-            }
-            if not all(activation_checks.values()):
-                raise ProofError(
-                    f"portable one-shot activation checks incomplete: {activation_checks}"
+        try:
+            require_programs()
+            inputs = validate_inputs(args)
+            phase = "stage_disk"
+            disk = stage_disk(args, inputs, work)
+            checks["regular_sparse_guest_disk_only"] = True
+            checks["final_two_partition_layout"] = True
+            activation = None
+            if args.previous_commit:
+                phase = "candidate_boot"
+                first_serial, first_checks = boot_qemu_expected(
+                    args,
+                    inputs,
+                    disk,
+                    work,
+                    expected_slot="candidate",
+                    expected_commit=args.source_commit,
+                    serial_name="serial-candidate.log",
                 )
-            checks.update({
-                "portable_pid1_handoff_marker": (
-                    first_checks["portable_pid1_handoff_marker"]
-                    and second_checks["portable_pid1_handoff_marker"]
-                ),
-                "stable_init_handoff_marker": (
-                    first_checks["stable_init_handoff_marker"]
-                    and second_checks["stable_init_handoff_marker"]
-                ),
-                "activation_state_durable_marker": (
-                    first_checks["activation_state_durable_marker"]
-                    and second_checks["activation_state_durable_marker"]
-                ),
-                "qemu_network_disabled": (
-                    first_checks["qemu_network_disabled"]
-                    and second_checks["qemu_network_disabled"]
-                ),
-                "qemu_durable_cache_mode": (
-                    first_checks["qemu_durable_cache_mode"]
-                    and second_checks["qemu_durable_cache_mode"]
-                ),
-                "candidate_rdinit_used": (
-                    first_checks["candidate_rdinit_used"]
-                    and second_checks["candidate_rdinit_used"]
-                ),
-                "current_slot_selected": second_checks["expected_slot_selected"],
-                "portable_source_sha_exact": first_checks["portable_source_sha_exact"],
-                "stable_init_source_sha_exact": (
-                    first_checks["stable_init_source_sha_exact"]
-                    and second_checks["stable_init_source_sha_exact"]
-                ),
-                "portable_manifest_selected": (
-                    first_checks["portable_manifest_selected"]
-                    and second_checks["portable_manifest_selected"]
-                ),
-                "surface_runtime_handoff_marker": (
-                    first_checks["surface_runtime_handoff_marker"]
-                    and second_checks["surface_runtime_handoff_marker"]
-                ),
-                "surface_runtime_sha_exact": (
-                    first_checks["surface_runtime_sha_exact"]
-                    and second_checks["surface_runtime_sha_exact"]
-                ),
-                "local_ai_runtime_requirement_satisfied": (
-                    first_checks["local_ai_runtime_requirement_satisfied"]
-                    and second_checks["local_ai_runtime_requirement_satisfied"]
-                ),
-                "local_ai_runtime_handoff_marker": (
-                    first_checks["local_ai_runtime_handoff_marker"]
-                    and second_checks["local_ai_runtime_handoff_marker"]
-                ),
-                "local_ai_runtime_sha_exact": (
-                    first_checks["local_ai_runtime_sha_exact"]
-                    and second_checks["local_ai_runtime_sha_exact"]
-                ),
-                "local_ai_backend_started": (
-                    first_checks["local_ai_backend_started"]
-                    and second_checks["local_ai_backend_started"]
-                ),
-            })
-            serial_text = first_serial + "\n--- SECOND BOOT ---\n" + second_serial
-            activation = {
-                "proven": True,
-                "candidate_commit": args.source_commit,
-                "previous_commit": args.previous_commit,
-                "candidate_boot_count": 1,
-                "fallback_boot_count": 1,
-                "cold_health_commit_proven": False,
-                "failure_fallback_proven": True,
-                "rejected_state_proven": True,
-                "checks": activation_checks,
+                phase = "fallback_boot"
+                second_serial, second_checks = boot_qemu_expected(
+                    args,
+                    inputs,
+                    disk,
+                    work,
+                    expected_slot="current",
+                    expected_commit=args.previous_commit,
+                    serial_name="serial-fallback.log",
+                )
+                phase = "inspect_one_shot_state"
+                state_checks = inspect_one_shot_state(
+                    disk,
+                    work,
+                    previous_commit=args.previous_commit,
+                    candidate_commit=args.source_commit,
+                )
+                phase = "activation_checks"
+                activation_checks = {
+                    "candidate_boot_selected_once": first_checks["expected_slot_selected"],
+                    "candidate_source_sha_exact": first_checks["portable_source_sha_exact"],
+                    "fallback_previous_selected": second_checks["expected_slot_selected"],
+                    "fallback_previous_source_sha_exact": second_checks["portable_source_sha_exact"],
+                    **state_checks,
+                }
+                if not all(activation_checks.values()):
+                    raise ProofError(
+                        f"portable one-shot activation checks incomplete: {activation_checks}"
+                    )
+                checks.update({
+                    "portable_pid1_handoff_marker": (
+                        first_checks["portable_pid1_handoff_marker"]
+                        and second_checks["portable_pid1_handoff_marker"]
+                    ),
+                    "stable_init_handoff_marker": (
+                        first_checks["stable_init_handoff_marker"]
+                        and second_checks["stable_init_handoff_marker"]
+                    ),
+                    "activation_state_durable_marker": (
+                        first_checks["activation_state_durable_marker"]
+                        and second_checks["activation_state_durable_marker"]
+                    ),
+                    "qemu_network_disabled": (
+                        first_checks["qemu_network_disabled"]
+                        and second_checks["qemu_network_disabled"]
+                    ),
+                    "qemu_durable_cache_mode": (
+                        first_checks["qemu_durable_cache_mode"]
+                        and second_checks["qemu_durable_cache_mode"]
+                    ),
+                    "candidate_rdinit_used": (
+                        first_checks["candidate_rdinit_used"]
+                        and second_checks["candidate_rdinit_used"]
+                    ),
+                    "current_slot_selected": second_checks["expected_slot_selected"],
+                    "portable_source_sha_exact": first_checks["portable_source_sha_exact"],
+                    "stable_init_source_sha_exact": (
+                        first_checks["stable_init_source_sha_exact"]
+                        and second_checks["stable_init_source_sha_exact"]
+                    ),
+                    "portable_manifest_selected": (
+                        first_checks["portable_manifest_selected"]
+                        and second_checks["portable_manifest_selected"]
+                    ),
+                    "surface_runtime_handoff_marker": (
+                        first_checks["surface_runtime_handoff_marker"]
+                        and second_checks["surface_runtime_handoff_marker"]
+                    ),
+                    "surface_runtime_sha_exact": (
+                        first_checks["surface_runtime_sha_exact"]
+                        and second_checks["surface_runtime_sha_exact"]
+                    ),
+                    "local_ai_runtime_requirement_satisfied": (
+                        first_checks["local_ai_runtime_requirement_satisfied"]
+                        and second_checks["local_ai_runtime_requirement_satisfied"]
+                    ),
+                    "local_ai_runtime_handoff_marker": (
+                        first_checks["local_ai_runtime_handoff_marker"]
+                        and second_checks["local_ai_runtime_handoff_marker"]
+                    ),
+                    "local_ai_runtime_sha_exact": (
+                        first_checks["local_ai_runtime_sha_exact"]
+                        and second_checks["local_ai_runtime_sha_exact"]
+                    ),
+                    "local_ai_backend_started": (
+                        first_checks["local_ai_backend_started"]
+                        and second_checks["local_ai_backend_started"]
+                    ),
+                })
+                serial_text = first_serial + "\n--- SECOND BOOT ---\n" + second_serial
+                activation = {
+                    "proven": True,
+                    "candidate_commit": args.source_commit,
+                    "previous_commit": args.previous_commit,
+                    "candidate_boot_count": 1,
+                    "fallback_boot_count": 1,
+                    "cold_health_commit_proven": False,
+                    "failure_fallback_proven": True,
+                    "rejected_state_proven": True,
+                    "checks": activation_checks,
+                }
+            else:
+                phase = "boot"
+                serial_text, qemu_checks = boot_qemu(args, inputs, disk, work)
+                checks.update(qemu_checks)
+            phase = "final_checks"
+            disk_sha = sha256_file(disk)
+            disk.unlink()
+            checks["guest_disk_destroyed"] = not disk.exists()
+            if not all(checks.values()):
+                raise ProofError(f"portable-v2 QEMU checks incomplete: {checks}")
+
+            def markers_for(release_info: dict[str, Any], slot: str) -> list[str]:
+                markers = [
+                    SUCCESS,
+                    STABLE,
+                    ACTIVATION_DURABLE,
+                    "ORDAX_PORTABLE_V2_SLOT=" + slot,
+                    "ORDAX_PORTABLE_V2_SOURCE_SHA=" + release_info["commit"],
+                    "ORDAX_STABLE_INIT_SOURCE_SHA=" + release_info["commit"],
+                    "ORDAX_PORTABLE_RELEASE_MANIFEST_SCHEMA=" + str(release_info["manifest_schema"]),
+                    "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED",
+                    "ORDAX_SURFACE_RUNTIME_SHA256=" + release_info["runtime_sha256"],
+                ]
+                if release_info["manifest_schema"] == 4:
+                    markers.extend([
+                        "ORDAX_LOCAL_AI_RUNTIME_HANDOFF=VERIFIED",
+                        "ORDAX_LOCAL_AI_RUNTIME_SHA256=" + release_info["ai_runtime_sha256"],
+                        "ORDAX_LOCAL_AI_BACKEND=STARTED",
+                    ])
+                return markers
+
+            if activation:
+                serial_markers = markers_for(inputs["candidate"], "candidate")
+                serial_markers.extend(markers_for(inputs["previous"], "current"))
+            else:
+                serial_markers = markers_for(inputs["candidate"], "current")
+
+            result = {
+                "$schema": SCHEMA,
+                "status": "pass",
+                "source_commit": args.source_commit,
+                "physical_target_device_touched": False,
+                "host_loop_devices_used": True,
+                "physical_write_authorized": False,
+                "qemu_direct_kernel_boot_proven": True,
+                "qemu_uefi_boot_proven": False,
+                "physical_usb_boot_proven": False,
+                "public_physical_promotion_allowed": False,
+                "candidate_pid1_default_changed": False,
+                "network_required_for_first_boot": False,
+                "owner_git_boot_proven": False,
+                "owner_git_fallback_proven": False,
+                "boot_mode_switch_proven": False,
+                "portable_on_transitional_dev_geometry_proven": False,
+                "armed_candidate_one_shot_proven": bool(activation),
+                "activation_one_shot": activation,
+                "serial_markers": serial_markers,
+                "guest_disk": {
+                    "sha256_before_destruction": disk_sha,
+                    "retained": False,
+                    "layout": ["ORDAX-ESP", "ORDAX-DATA"],
+                    "intermediate_ordax_contains_owner_checkout": False,
+                },
+                "artifacts": {
+                    "kernel_sha256": sha256_file(inputs["kernel"]),
+                    "initramfs_sha256": sha256_file(inputs["initramfs"]),
+                    "capsule_sha256": sha256_file(inputs["capsule"]),
+                    "stable_base_sha256": sha256_file(inputs["stable_base"]),
+                    "state_image_sha256": sha256_file(inputs["state_image"]),
+                    "surface_runtime_sha256": sha256_file(inputs["runtime"]),
+                    "release_manifest_schema": inputs["manifest_schema"],
+                    "local_ai_runtime_sha256": (
+                        sha256_file(inputs["ai_runtime"])
+                        if inputs["ai_runtime"] is not None
+                        else None
+                    ),
+                },
+                "checks": checks,
             }
-        else:
-            serial_text, qemu_checks = boot_qemu(args, inputs, disk, work)
-            checks.update(qemu_checks)
-        disk_sha = sha256_file(disk)
-        disk.unlink()
-        checks["guest_disk_destroyed"] = not disk.exists()
-        if not all(checks.values()):
-            raise ProofError(f"portable-v2 QEMU checks incomplete: {checks}")
-
-        def markers_for(release_info: dict[str, Any], slot: str) -> list[str]:
-            markers = [
-                SUCCESS,
-                STABLE,
-                ACTIVATION_DURABLE,
-                "ORDAX_PORTABLE_V2_SLOT=" + slot,
-                "ORDAX_PORTABLE_V2_SOURCE_SHA=" + release_info["commit"],
-                "ORDAX_STABLE_INIT_SOURCE_SHA=" + release_info["commit"],
-                "ORDAX_PORTABLE_RELEASE_MANIFEST_SCHEMA=" + str(release_info["manifest_schema"]),
-                "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED",
-                "ORDAX_SURFACE_RUNTIME_SHA256=" + release_info["runtime_sha256"],
-            ]
-            if release_info["manifest_schema"] == 4:
-                markers.extend([
-                    "ORDAX_LOCAL_AI_RUNTIME_HANDOFF=VERIFIED",
-                    "ORDAX_LOCAL_AI_RUNTIME_SHA256=" + release_info["ai_runtime_sha256"],
-                    "ORDAX_LOCAL_AI_BACKEND=STARTED",
-                ])
-            return markers
-
-        if activation:
-            serial_markers = markers_for(inputs["candidate"], "candidate")
-            serial_markers.extend(markers_for(inputs["previous"], "current"))
-        else:
-            serial_markers = markers_for(inputs["candidate"], "current")
-
-        result = {
-            "$schema": SCHEMA,
-            "status": "pass",
-            "source_commit": args.source_commit,
-            "physical_target_device_touched": False,
-            "host_loop_devices_used": True,
-            "physical_write_authorized": False,
-            "qemu_direct_kernel_boot_proven": True,
-            "qemu_uefi_boot_proven": False,
-            "physical_usb_boot_proven": False,
-            "public_physical_promotion_allowed": False,
-            "candidate_pid1_default_changed": False,
-            "network_required_for_first_boot": False,
-            "owner_git_boot_proven": False,
-            "owner_git_fallback_proven": False,
-            "boot_mode_switch_proven": False,
-            "portable_on_transitional_dev_geometry_proven": False,
-            "armed_candidate_one_shot_proven": bool(activation),
-            "activation_one_shot": activation,
-            "serial_markers": serial_markers,
-            "guest_disk": {
-                "sha256_before_destruction": disk_sha,
-                "retained": False,
-                "layout": ["ORDAX-ESP", "ORDAX-DATA"],
-                "intermediate_ordax_contains_owner_checkout": False,
-            },
-            "artifacts": {
-                "kernel_sha256": sha256_file(inputs["kernel"]),
-                "initramfs_sha256": sha256_file(inputs["initramfs"]),
-                "capsule_sha256": sha256_file(inputs["capsule"]),
-                "stable_base_sha256": sha256_file(inputs["stable_base"]),
-                "state_image_sha256": sha256_file(inputs["state_image"]),
-                "surface_runtime_sha256": sha256_file(inputs["runtime"]),
-                "release_manifest_schema": inputs["manifest_schema"],
-                "local_ai_runtime_sha256": (
-                    sha256_file(inputs["ai_runtime"])
-                    if inputs["ai_runtime"] is not None
-                    else None
-                ),
-            },
-            "checks": checks,
-        }
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        return result
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            return result
+        except Exception as exc:
+            preserve_failure_diagnostics(
+                work,
+                args.out,
+                phase=phase,
+                exc=exc,
+                source_commit=args.source_commit,
+                previous_commit=args.previous_commit,
+                checks=checks,
+            )
+            raise
     finally:
         if disk is not None and disk.exists():
             disk.unlink()

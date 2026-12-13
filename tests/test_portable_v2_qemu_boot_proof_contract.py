@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 from pathlib import Path
@@ -409,6 +410,188 @@ class PortableV2QEMUBootProofTests(unittest.TestCase):
         self.assertIn("bootstrap/portable-v2/uefi_boot.py", WORKFLOW)
         self.assertNotIn("/dev/sd", WORKFLOW)
         self.assertNotIn("PhysicalDrive", WORKFLOW)
+
+
+class PortableQemuFailureDiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "portable_qemu_failure_diagnostics", SCRIPT
+        )
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+
+    def test_contract_records_failure_receipt_schema(self):
+        runner = CONTRACT["current_runner_invariants"]
+        self.assertEqual(
+            runner["failure_receipt_schema"],
+            "prototype-ordax.portable-v2-qemu-boot-proof-failure/1",
+        )
+        self.assertTrue(runner["failure_serial_logs_preserved_next_to_receipt"])
+        self.assertEqual(self.module.FAILURE_SCHEMA, runner["failure_receipt_schema"])
+
+    def test_preserve_failure_diagnostics_writes_receipt_and_serial_copies(self):
+        module = self.module
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "work"
+            work.mkdir()
+            lines = [f"line-{index:03d}" for index in range(200)]
+            (work / "serial.log").write_text(
+                "\n".join(lines) + "\n", encoding="utf-8"
+            )
+            (work / "serial.log.stderr").write_text("qemu stderr\n", encoding="utf-8")
+            (work / "serial-candidate.log").write_text(
+                "candidate boot\n", encoding="utf-8"
+            )
+            out = root / "proof" / "proof.json"
+            module.preserve_failure_diagnostics(
+                work,
+                out,
+                phase="boot",
+                exc=module.ProofError("boom"),
+                source_commit="a" * 40,
+                previous_commit=None,
+                checks={"handoff": True, "health": False},
+            )
+            receipt = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(receipt["$schema"], module.FAILURE_SCHEMA)
+            self.assertEqual(receipt["status"], "fail")
+            self.assertEqual(receipt["phase"], "boot")
+            self.assertEqual(receipt["error_type"], "ProofError")
+            self.assertEqual(receipt["error"], "boom")
+            self.assertEqual(receipt["source_commit"], "a" * 40)
+            self.assertIsNone(receipt["previous_commit"])
+            self.assertEqual(receipt["checks"], {"handoff": True, "health": False})
+            self.assertEqual(receipt["copy_errors"], {})
+            tail = receipt["serial_logs"]["serial.log"].splitlines()
+            self.assertEqual(len(tail), module.SERIAL_TAIL_LINES)
+            self.assertEqual(tail[0], "line-040")
+            self.assertEqual(tail[-1], "line-199")
+            self.assertEqual(
+                receipt["serial_logs"]["serial-candidate.log"], "candidate boot"
+            )
+            self.assertEqual(
+                (out.parent / "serial.log").read_text(encoding="utf-8"),
+                "\n".join(lines) + "\n",
+            )
+            self.assertEqual(
+                (out.parent / "serial.log.stderr").read_text(encoding="utf-8"),
+                "qemu stderr\n",
+            )
+            self.assertEqual(
+                (out.parent / "serial-candidate.log").read_text(encoding="utf-8"),
+                "candidate boot\n",
+            )
+            self.assertIn("serial-candidate.log", receipt["preserved_files"])
+            self.assertIn("serial.log.stderr", receipt["preserved_files"])
+
+    def test_prove_failure_preserves_diagnostics_and_reraises(self):
+        module = self.module
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "work"
+            work.mkdir()
+            (work / "serial.log").write_text("partial serial\n", encoding="utf-8")
+            out = root / "proof" / "proof.json"
+            args = argparse.Namespace(
+                source_commit="b" * 40, previous_commit=None, out=out
+            )
+            with patch("os.geteuid", return_value=0), patch.object(
+                module.tempfile, "mkdtemp", return_value=str(work)
+            ), patch.object(module, "require_programs", lambda: None), patch.object(
+                module,
+                "validate_inputs",
+                side_effect=module.ProofError("inputs broken"),
+            ):
+                with self.assertRaisesRegex(module.ProofError, "inputs broken"):
+                    module.prove(args)
+            receipt = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(receipt["$schema"], module.FAILURE_SCHEMA)
+            self.assertEqual(receipt["status"], "fail")
+            self.assertEqual(receipt["phase"], "validate_inputs")
+            self.assertEqual(receipt["error"], "inputs broken")
+            self.assertEqual(
+                (out.parent / "serial.log").read_text(encoding="utf-8"),
+                "partial serial\n",
+            )
+            self.assertFalse(work.exists())
+
+    def test_prove_success_writes_pass_receipt_without_failure_diagnostics(self):
+        module = self.module
+        source_commit = "c" * 40
+        runtime_sha = "d" * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "work"
+            work.mkdir()
+            disk = work / "portable-v2-qemu.raw"
+            disk.write_bytes(b"disposable")
+            artifact = root / "artifact"
+            artifact.write_bytes(b"artifact")
+            inputs = {
+                "kernel": artifact,
+                "initramfs": artifact,
+                "capsule": artifact,
+                "stable_base": artifact,
+                "state_image": artifact,
+                "runtime": artifact,
+                "ai_runtime": None,
+                "manifest_schema": 3,
+                "candidate": {
+                    "commit": source_commit,
+                    "runtime_sha256": runtime_sha,
+                    "manifest_schema": 3,
+                    "ai_runtime_sha256": None,
+                },
+                "previous": None,
+            }
+            boot_checks = {
+                "portable_pid1_handoff_marker": True,
+                "stable_init_handoff_marker": True,
+                "activation_state_durable_marker": True,
+                "qemu_network_disabled": True,
+                "qemu_durable_cache_mode": True,
+                "candidate_rdinit_used": True,
+                "current_slot_selected": True,
+                "portable_source_sha_exact": True,
+                "stable_init_source_sha_exact": True,
+                "portable_manifest_selected": True,
+                "surface_runtime_handoff_marker": True,
+                "surface_runtime_sha_exact": True,
+                "local_ai_runtime_requirement_satisfied": True,
+                "local_ai_runtime_handoff_marker": True,
+                "local_ai_runtime_sha_exact": True,
+                "local_ai_backend_started": True,
+            }
+            out = root / "proof" / "proof.json"
+            args = argparse.Namespace(
+                source_commit=source_commit, previous_commit=None, out=out
+            )
+            with patch("os.geteuid", return_value=0), patch.object(
+                module.tempfile, "mkdtemp", return_value=str(work)
+            ), patch.object(module, "require_programs", lambda: None), patch.object(
+                module, "validate_inputs", return_value=inputs
+            ), patch.object(
+                module, "stage_disk", return_value=disk
+            ), patch.object(
+                module, "boot_qemu", return_value=("serial text", boot_checks)
+            ), patch.object(
+                module, "sha256_file", return_value="e" * 64
+            ):
+                result = module.prove(args)
+            self.assertEqual(result["status"], "pass")
+            self.assertEqual(result["$schema"], module.SCHEMA)
+            receipt = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(receipt["status"], "pass")
+            self.assertNotIn("phase", receipt)
+            self.assertNotIn("error", receipt)
+            self.assertEqual(
+                sorted(path.name for path in out.parent.iterdir()), ["proof.json"]
+            )
+            self.assertFalse(work.exists())
+            self.assertFalse(disk.exists())
 
 
 if __name__ == "__main__":

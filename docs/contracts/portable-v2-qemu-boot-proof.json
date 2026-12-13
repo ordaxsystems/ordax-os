@@ -72,6 +72,7 @@
     "local-ai-runtime-content-addressed-digest-is-exact",
     "local-ai-runtime-erofs-mounted-read-only",
     "local-ai-backend-started",
+    "no-fatal-guest-failure-in-serial-log",
     "stable-boot-does-not-install-runtime-packages"
   ],
   "promotion_effect": {
@@ -99,7 +100,9 @@
     "activation_state_durable_serial_marker": "ORDAX_PORTABLE_ACTIVATION_STATE_DURABLE=YES",
     "qemu_termination_requires_durable_state_marker": true,
     "applies_to_future_proof_runs": true,
-    "historical_last_proven_artifact_rewritten": false
+    "historical_last_proven_artifact_rewritten": false,
+    "failure_receipt_schema": "prototype-ordax.portable-v2-qemu-boot-proof-failure/1",
+    "failure_serial_logs_preserved_next_to_receipt": true
   },
   "proof_artifact_id": 15444158215,
   "proof_artifact_name": "portable-v2-qemu-boot-proof-c67ed87c5424f9990e8bbc170a7a8d9978355189",
