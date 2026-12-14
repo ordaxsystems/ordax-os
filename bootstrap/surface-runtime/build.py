@@ -277,37 +277,86 @@ def indexed_rootfs_members(archive: tarfile.TarFile) -> dict[str, tarfile.TarInf
     return result
 
 
+def _resolved_member(
+    members: dict[str, tarfile.TarInfo], path: str
+) -> tarfile.TarInfo | None:
+    """Resolve a runtime path component by component through in-image links.
+
+    A link may sit at any component, not only the last one: Buildroot's
+    tzdata exposes whole zone directories through a single symlink
+    (usr/share/zoneinfo/America -> posix/America), so the canonical zone
+    paths have no tar member of their own yet resolve to real files.
+    Returns the member the path resolves to, or None when some component
+    has no target. Unsafe, cyclic or image-escaping links raise, as does
+    traversal through a non-directory member.
+    """
+    seen: set[str] = set()
+    parts = path.split("/")
+    prefix: list[str] = []
+    index = 0
+    hops = 0
+    while index < len(parts):
+        candidate = "/".join([*prefix, parts[index]])
+        member = members.get(candidate)
+        last = index == len(parts) - 1
+        if member is None:
+            if last:
+                return None
+            # Tar producers are not required to record every directory;
+            # keep walking and let the leaf lookup decide.
+            prefix.append(parts[index])
+            index += 1
+            continue
+        if member.isdir():
+            if last:
+                return member
+            prefix.append(parts[index])
+            index += 1
+            continue
+        if member.issym() or member.islnk():
+            hops += 1
+            if hops > 32:
+                raise SurfaceBuildError(f"cyclic or overlong Surface runtime link: {path}")
+            target = member.linkname
+            if not target or "\\" in target or any(ord(char) < 32 for char in target):
+                raise SurfaceBuildError(f"unsafe Surface runtime link target: {path}")
+            if member.issym() and not target.startswith("/"):
+                base = "/".join(prefix)
+                joined = posixpath.join(base, target) if base else target
+            else:
+                # Absolute symlinks are image-relative; hardlink names
+                # are already recorded relative to the image root.
+                joined = target.lstrip("/")
+            rest = parts[index + 1:]
+            rewritten = posixpath.normpath("/".join([joined, *rest]) if rest else joined)
+            rewritten = normalized_member_name(rewritten)
+            if not rewritten:
+                return None
+            if rewritten in seen:
+                raise SurfaceBuildError(f"cyclic or overlong Surface runtime link: {path}")
+            seen.add(rewritten)
+            parts = rewritten.split("/")
+            prefix = []
+            index = 0
+            continue
+        if last:
+            return member
+        raise SurfaceBuildError(f"Surface runtime required path is not a file: {path}")
+    return None
+
+
 def resolve_runtime_file(
     members: dict[str, tarfile.TarInfo], path: str
 ) -> tarfile.TarInfo:
     """Follow in-image file links; reject dangling, cyclic or escaping links."""
-    seen: set[str] = set()
-    current = path
-    for _ in range(32):
-        if current in seen:
-            break
-        seen.add(current)
-        member = members.get(current)
-        if member is None:
-            raise SurfaceBuildError(f"Surface runtime required path has no target: {path}")
-        if member.isfile():
-            if member.size <= 0:
-                raise SurfaceBuildError(f"Surface runtime required file is empty: {path}")
-            return member
-        if not (member.issym() or member.islnk()):
-            raise SurfaceBuildError(f"Surface runtime required path is not a file: {path}")
-        target = member.linkname
-        if not target or "\\" in target or any(ord(char) < 32 for char in target):
-            raise SurfaceBuildError(f"unsafe Surface runtime link target: {path}")
-        if member.issym():
-            current = posixpath.normpath(
-                posixpath.join(posixpath.dirname(current), target)
-                if not target.startswith("/") else target.lstrip("/")
-            )
-        else:
-            current = posixpath.normpath(target.lstrip("/"))
-        current = normalized_member_name(current)
-    raise SurfaceBuildError(f"cyclic or overlong Surface runtime link: {path}")
+    member = _resolved_member(members, path)
+    if member is None:
+        raise SurfaceBuildError(f"Surface runtime required path has no target: {path}")
+    if not member.isfile():
+        raise SurfaceBuildError(f"Surface runtime required path is not a file: {path}")
+    if member.size <= 0:
+        raise SurfaceBuildError(f"Surface runtime required file is empty: {path}")
+    return member
 
 
 def _compat_symlink(path: str, target: str) -> tarfile.TarInfo:
@@ -368,7 +417,13 @@ def inspect_rootfs_tar(rootfs_tar: Path, source: dict) -> dict:
         by_name = indexed_rootfs_members(archive)
     names = set(by_name)
     required = set(source["required_runtime_paths"])
-    missing = sorted(required - names)
+    # Presence is resolvability, not a literal tar member name: a required
+    # path may be reachable only through a directory symlink recorded as
+    # its own member (Buildroot tzdata exposes usr/share/zoneinfo/America
+    # as a symlink to posix/America, where the zone files actually live).
+    missing = sorted(
+        path for path in required if _resolved_member(by_name, path) is None
+    )
     if missing:
         raise SurfaceBuildError(f"Buildroot Surface runtime missing required paths: {missing}")
     python_hashlib = [

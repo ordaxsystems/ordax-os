@@ -799,6 +799,63 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
         with self.assertRaisesRegex(self.builder.SurfaceBuildError, "missing required paths"):
             self.builder.inspect_rootfs_tar(tar_path, self.source)
 
+    def test_rootfs_inventory_resolves_tzdata_directory_symlinks(self):
+        # Buildroot 2026.08's tzdata package installs the compiled zones
+        # under usr/share/zoneinfo/posix/ (and right/) and exposes each
+        # top-level zone directory through ONE symlink
+        # (usr/share/zoneinfo/America -> posix/America). The canonical
+        # zone paths in the contract therefore have no tar member of
+        # their own, yet resolve to real files in the image -- the exact
+        # layout the first lean build produced when the verifier
+        # rejected America/Sao_Paulo and America/New_York as "missing".
+        zones = {
+            "usr/share/zoneinfo/America/Sao_Paulo",
+            "usr/share/zoneinfo/America/New_York",
+        }
+        paths = self.buildroot_like_paths() - zones
+        paths |= {
+            "usr/share/zoneinfo/posix/America/Sao_Paulo",
+            "usr/share/zoneinfo/posix/America/New_York",
+            "usr/share/zoneinfo/posix/Etc/UTC",
+            "usr/share/zoneinfo/right/America/Sao_Paulo",
+            "usr/share/zoneinfo/right/America/New_York",
+            "usr/share/zoneinfo/America",
+            "usr/share/zoneinfo/Etc",
+        }
+        symlinks = {
+            "usr/share/zoneinfo/America": "posix/America",
+            "usr/share/zoneinfo/Etc": "posix/Etc",
+        }
+        tar_path = self.make_tar(paths, symlinks=symlinks)
+        self.builder.ensure_surface_runtime_path_compatibility(tar_path)
+        result = self.builder.inspect_rootfs_tar(tar_path, self.source)
+        self.assertEqual(result["required_runtime_paths"],
+                         sorted(self.source["required_runtime_paths"]))
+
+        # A zone absent even under posix/ stays missing, reported under
+        # its canonical contract path.
+        paths.discard("usr/share/zoneinfo/posix/America/Sao_Paulo")
+        absent = self.make_tar(paths, symlinks=symlinks)
+        self.builder.ensure_surface_runtime_path_compatibility(absent)
+        with self.assertRaisesRegex(self.builder.SurfaceBuildError, "missing required paths"):
+            self.builder.inspect_rootfs_tar(absent, self.source)
+
+    def test_rootfs_inventory_rejects_cyclic_directory_symlink(self):
+        # Directory-level resolution must stay fail-closed: a zone
+        # directory symlink that loops back onto itself is rejected,
+        # never followed forever or treated as present.
+        zones = {
+            "usr/share/zoneinfo/America/Sao_Paulo",
+            "usr/share/zoneinfo/America/New_York",
+        }
+        paths = self.buildroot_like_paths() - zones
+        paths.add("usr/share/zoneinfo/America")
+        tar_path = self.make_tar(
+            paths, symlinks={"usr/share/zoneinfo/America": "../zoneinfo/America"})
+        self.builder.ensure_surface_runtime_path_compatibility(tar_path)
+        with self.assertRaisesRegex(self.builder.SurfaceBuildError, "cyclic or overlong"):
+            self.builder.inspect_rootfs_tar(tar_path, self.source)
+
     def test_buildroot_xkb_database_missing_or_empty_rejects_surface_image(self):
         # A linked libxkbcommon alone is not enough for Cage. Missing
         # /usr/share/X11/xkb caused a real QEMU SIGSEGV before WebKit.
