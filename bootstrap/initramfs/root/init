@@ -272,6 +272,20 @@ esac
 splash_stage finding
 
 
+# Enumeration poll pause for the two device-wait loops below. PID 1
+# runs under set -e and the fixed initramfs BusyBox is built from
+# allnoconfig plus an explicit selector list: a build without
+# CONFIG_FEATURE_FANCY_SLEEP rejects the fractional argument
+# ("sleep: invalid number '0.2'"), and a bare failing sleep in a loop
+# body exits the shell into the EXIT trap on the FIRST pause -- the
+# first physical boot (2026-12-14) died exactly there, with the stick
+# already present and correctly labeled but its enumeration budget
+# never spent. Fall back to a whole-second pause so the wait survives
+# a fractional-less sleep, and never let a pause failure kill PID 1.
+poll_pause() {
+    sleep 0.2 2>/dev/null || sleep 1 || true
+}
+
 # Hibernate resume, before anything mounts the ORDAX ext4: a
 # hibernated filesystem must never be mounted read-write (or probed)
 # by the fresh kernel, or the restored image and the disk diverge.
@@ -302,7 +316,7 @@ attempt_hibernate_resume() {
         case "$esp_device" in
             ?*) break ;;
         esac
-        sleep 0.2
+        poll_pause
     done
     case "$esp_device" in
         "") return 0 ;;
@@ -496,7 +510,7 @@ case "$OWNER_DEVELOPMENT" in
                 0)
                     case "$attempts_left" in
                         "") rescue "owner-development USB root not found on exactly one removable ORDAX/ORDAX-ESP device" ;;
-                        *) sleep 0.2 ;;
+                        *) poll_pause ;;
                     esac
                     ;;
                 *) rescue "multiple owner-development USB roots detected; refusing ambiguous writable mount" ;;
