@@ -85,8 +85,8 @@ PINNED_BUSYBOX = _load_repo_module("ordax_pinned_busybox", ROOT / "bootstrap/pin
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 REQUIRED_APPLETS = {
-    "blkid", "cat", "chmod", "cp", "dd", "echo", "findfs", "losetup", "mkdir", "mount",
-    "poweroff", "reboot", "sh", "sha256sum", "sleep", "stat", "switch_root", "sync", "test", "awk",
+    "blkid", "cat", "chmod", "cp", "date", "dd", "echo", "findfs", "losetup", "mkdir", "mount",
+    "poweroff", "reboot", "setsid", "sh", "sha256sum", "sleep", "stat", "switch_root", "sync", "test", "awk",
     "[", "umount", "mv", "readlink",
 }
 REQUESTED_CONFIG = {
@@ -100,6 +100,7 @@ REQUESTED_CONFIG = {
     "CONFIG_CAT": "y",
     "CONFIG_CHMOD": "y",
     "CONFIG_CP": "y",
+    "CONFIG_DATE": "y",
     "CONFIG_DD": "y",
     "CONFIG_ECHO": "y",
     "CONFIG_FINDFS": "y",
@@ -112,9 +113,11 @@ REQUESTED_CONFIG = {
     "CONFIG_POWEROFF": "y",
     "CONFIG_READLINK": "y",
     "CONFIG_REBOOT": "y",
+    "CONFIG_SETSID": "y",
     "CONFIG_SHA256SUM": "y",
     "CONFIG_FEATURE_MD5_SHA1_SUM_CHECK": "y",
     "CONFIG_SLEEP": "y",
+    "CONFIG_FEATURE_FANCY_SLEEP": "y",
     "CONFIG_STAT": "y",
     "CONFIG_FEATURE_STAT_FORMAT": "y",
     "CONFIG_SWITCH_ROOT": "y",

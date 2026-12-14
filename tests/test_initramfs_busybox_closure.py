@@ -1,0 +1,346 @@
+"""Every external command the fixed-initramfs scripts invoke must be an
+applet the fixed initramfs BusyBox is configured to deliver.
+
+The fixed initramfs BusyBox is built ``allnoconfig`` + REQUESTED_CONFIG
+(bootstrap/initramfs/build.py), so an applet exists only if the config
+names it; the build then proves REQUIRED_APPLETS against the built
+binary's ``--list``. Scripts installed into that rootfs (PID 1, the
+/sbin helpers) -- and the partition entrypoints PID 1 execs before any
+switch_root -- resolve bare commands against that one BusyBox.
+
+First real boot proved the class twice in one screen:
+
+- PID 1 polls device discovery with ``sleep 0.2``; BusyBox sleep
+  rejects fractional arguments without CONFIG_FEATURE_FANCY_SLEEP, and
+  under ``set -e`` the failure exits PID 1 into its own rescue path
+  ("initramfs init exited unexpectedly").
+- rescue() respawns the maintenance shell with ``setsid -c sh``, but
+  CONFIG_SETSID was never requested, so recovery itself printed
+  ``setsid: not found`` (bootstrap/recovery/entrypoint carries the
+  same unguarded line on the same rootfs). The embedded guided
+  recovery also calls bare ``date`` for its audit log, which degraded
+  to "unknown-time" for the same reason.
+
+tests/test_busybox_applet_contract.py pins the same idea for the Base
+rootfs, but only for explicit ``/bin/busybox <applet>`` / ``bb
+<applet>`` forms; the initramfs scripts invoke bare commands, which is
+the hole this test closes.
+"""
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILDER = (ROOT / "bootstrap/initramfs/build.py").read_text(encoding="utf-8")
+
+# Scripts whose commands resolve against the fixed initramfs BusyBox:
+# everything the builder installs as shell, plus the two ORDAX-partition
+# entrypoints PID 1 execs while still on the initramfs root.
+INITRAMFS_SCRIPTS = {
+    "bootstrap/initramfs/root/init": set(),
+    "bootstrap/initramfs/portable_init.sh": set(),
+    "bootstrap/initramfs/portable_capsule_verify.sh": set(),
+    "bootstrap/initramfs/portable_base_verify.sh": set(),
+    "bootstrap/initramfs/boot_status.sh": set(),
+    # Embedded in the fixed initramfs as /sbin/ordax-guided-recovery.
+    "bootstrap/recovery/guided-recovery": set(),
+    # exec'd by PID 1 (enter_recovery) on the initramfs root.
+    "bootstrap/recovery/entrypoint": {
+        # Guarded by [ -x /usr/local/bin/ordax-pull ] etc.: absent on
+        # the initramfs root (never invoked there); on the Base root
+        # they are Base tools, not BusyBox applets.
+        "ordax-network", "ordax-pull", "ordax-run",
+    },
+    # exec'd by PID 1 for the canonical handoff, same rootfs.
+    "bootstrap/entrypoint": set(),
+}
+
+DEV_INIT = "bootstrap/dev-base/ordax-dev-init"
+# dev-init is installed in the fixed initramfs as /sbin/ordax-dev-init
+# and its stage-1 functions run on the initramfs BusyBox before the
+# versioned-Base switch_root re-exec. Only these functions (plus the
+# top-level prologue that calls them) are audited here; the rest of
+# dev-init runs on the Base rootfs, whose applet closure is pinned by
+# the Base builder and tests/test_busybox_applet_contract.py.
+DEV_INIT_STAGE1_FUNCTIONS = (
+    "say", "say_err", "is_commit_sha", "write_state", "boot_timing_mark",
+    "ensure_uefi_efivarfs", "cmdline_value", "rootfs_version_valid",
+    "write_rootfs_slot_mapping", "activate_versioned_rootfs",
+    "candidate_root_failure", "select_development_rootfs",
+    "rebind_independent_console", "maintenance_shell",
+)
+# bb forms used only by dev-init's post-selection main flow (hardware
+# init), where /bin/busybox is the Base's; the Base pins CONFIG_TIMEOUT
+# in its portable-handoff fragment.
+DEV_INIT_BASE_CONTEXT_BB = {"timeout"}
+
+KEYWORDS = {
+    "if", "then", "else", "elif", "while", "until", "do", "done", "fi",
+    "esac", "case", "in", "for", "select", "{", "}", "!", "time",
+    "coproc", "function",
+}
+# BusyBox ash builtins need no applet (printf is the CONFIG_ASH_PRINTF
+# builtin; test/[ are both builtin and applet).
+BUILTINS = {
+    ".", ":", "[", "alias", "bg", "break", "cd", "command", "continue",
+    "echo", "eval", "exec", "exit", "export", "false", "fg", "getopts",
+    "hash", "jobs", "kill", "let", "local", "printf", "pwd", "read",
+    "readonly", "return", "set", "shift", "source", "test", "times",
+    "trap", "true", "type", "ulimit", "umask", "unalias", "unset",
+    "wait",
+}
+
+
+def requested_config() -> dict[str, str]:
+    section = BUILDER.split("REQUESTED_CONFIG = {", 1)[1].split("}", 1)[0]
+    return dict(re.findall(r'"(CONFIG_[A-Z0-9_]+)":\s*"([yn])"', section))
+
+
+def required_applets() -> set[str]:
+    section = BUILDER.split("REQUIRED_APPLETS = {", 1)[1].split("}", 1)[0]
+    return set(re.findall(r'"([^"]+)"', section))
+
+
+def configured_applets() -> set[str]:
+    """Applet names a REQUESTED_CONFIG symbol delivers."""
+    applets = set()
+    for symbol in requested_config():
+        name = symbol.removeprefix("CONFIG_")
+        if name.startswith("FEATURE_") or name in {
+            "BUSYBOX", "STATIC", "SH_IS_ASH", "ASH_PRINTF",
+        }:
+            continue  # features / shell plumbing, not applets
+        if name == "ASH":
+            applets.add("sh")
+        elif name == "TEST1":
+            applets.add("[")
+        else:
+            applets.add(name.lower())
+    return applets
+
+
+def _strip_case_patterns(text: str) -> str:
+    """Blank the pattern list of each case branch (patterns are not
+    commands). A pattern ends at the first unquoted ')' and contains no
+    unquoted whitespace; anything else on the line is branch body."""
+    out = []
+    depth = 0
+    for line in text.splitlines():
+        if depth > 0:
+            stripped = line.lstrip()
+            quote = None
+            cut = None
+            for index, char in enumerate(stripped):
+                if quote:
+                    if char == quote:
+                        quote = None
+                elif char in "'\"":
+                    quote = char
+                elif char in " \t":
+                    break
+                elif char == ")":
+                    cut = index + 1
+                    break
+            if cut is not None:
+                line = stripped[cut:]
+        out.append(line)
+        depth += len(re.findall(r"(?<![\w-])case(?![\w-])", line))
+        depth -= len(re.findall(r"(?<![\w-])esac(?![\w-])", line))
+    return "\n".join(out)
+
+
+def _segments(line: str) -> list[str]:
+    segments, current, quote, index = [], [], None, 0
+    while index < len(line):
+        char = line[index]
+        if quote:
+            current.append(char)
+            if char == quote:
+                quote = None
+            elif char == "\\" and index + 1 < len(line):
+                current.append(line[index + 1])
+                index += 1
+        elif char in "'\"":
+            quote = char
+            current.append(char)
+        elif char == "#" and (index == 0 or line[index - 1] in " \t;|&()"):
+            break
+        elif char in ";|&()`":
+            if char in "|&" and index + 1 < len(line) and line[index + 1] == char:
+                index += 1
+            segments.append("".join(current))
+            current = []
+        elif char == "$" and index + 1 < len(line) and line[index + 1] == "(":
+            segments.append("".join(current))
+            current = []
+            index += 1
+        else:
+            current.append(char)
+        index += 1
+    segments.append("".join(current))
+    return segments
+
+
+def _skip_value(segment: str, start: int) -> int:
+    """Skip an assignment value starting at `start`, respecting quotes
+    and $( ) nesting; returns the index just past the value."""
+    quote, depth, index = None, 0, start
+    while index < len(segment):
+        char = segment[index]
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char == "$" and index + 1 < len(segment) and segment[index + 1] == "(":
+            depth += 1
+            index += 1
+        elif char == "(" and depth:
+            depth += 1
+        elif char == ")" and depth:
+            depth -= 1
+        elif char in " \t" and depth == 0:
+            break
+        index += 1
+    return index
+
+
+def _segment_command(segment: str) -> str | None:
+    segment = segment.strip()
+    while segment:
+        match = re.match(r"\d*[<>]+&?[^\s]*\s*", segment)  # redirection
+        if match and match.end() > 0:
+            segment = segment[match.end():].lstrip()
+            continue
+        match = re.match(r"[A-Za-z_][A-Za-z0-9_]*=", segment)  # assignment
+        if match:
+            segment = segment[_skip_value(segment, match.end()):].lstrip()
+            continue
+        first = segment.split(None, 1)[0]
+        if first in KEYWORDS:
+            if first in {"for", "select"}:
+                return None  # the iteration list is not a command
+            segment = segment[len(first):].lstrip()
+            continue
+        break
+    if not segment:
+        return None
+    word = segment.split(None, 1)[0].strip("'\"")
+    if (
+        not word
+        or word[0] in "$*?\"'<>=!-0123456789\\"
+        or ":" in word
+        or "=" in word
+        or any(char in word for char in "*?[]()")
+        or (len(word) > 1 and word.isalpha() and word == word.upper())
+    ):
+        return None
+    return word
+
+
+def invoked_commands(text: str, known_functions: set[str] | None = None) -> set[str]:
+    """Bare command-position words, minus builtins and local functions."""
+    text = _strip_case_patterns(text)
+    functions = set(re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{", text, re.M))
+    if known_functions:
+        functions |= known_functions
+    found = set()
+    for line in text.splitlines():
+        for segment in _segments(line):
+            word = _segment_command(segment)
+            if word and word not in BUILTINS and word not in functions:
+                found.add(word)
+    return found
+
+
+def busybox_forms(text: str) -> set[str]:
+    """Applets invoked as `/bin/busybox <applet>` or `bb <applet>`."""
+    code = "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
+    return set(re.findall(r"(?:/bin/busybox|(?<![\w/-])bb) ([a-z][a-z0-9_-]*)", code))
+
+
+def function_body(text: str, name: str) -> str:
+    match = re.search(rf"^{re.escape(name)}\(\) \{{\n(.*?)^\}}", text, re.M | re.S)
+    if not match:
+        raise AssertionError(f"function {name} not found")
+    return match.group(1)
+
+
+class InitramfsBusyboxClosureTests(unittest.TestCase):
+    def test_bare_commands_have_applets(self):
+        enabled = configured_applets()
+        offenders = {}
+        for relative, external in INITRAMFS_SCRIPTS.items():
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            missing = invoked_commands(text) - external - enabled
+            # Path-invoked helpers (/sbin/ordax-*) are installed files,
+            # not applets.
+            missing = {word for word in missing if "/" not in word}
+            if missing:
+                offenders[relative] = sorted(missing)
+        dev_init = (ROOT / DEV_INIT).read_text(encoding="utf-8")
+        stage1 = "\n".join(
+            function_body(dev_init, name) for name in DEV_INIT_STAGE1_FUNCTIONS
+        )
+        prologue = "trap 'maintenance_shell" + dev_init.split(
+            "\ntrap 'maintenance_shell", 1
+        )[1].split("select_development_rootfs", 1)[0]
+        all_functions = set(
+            re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{", dev_init, re.M)
+        )
+        missing = invoked_commands(stage1 + prologue, all_functions) - enabled
+        missing = {word for word in missing if "/" not in word}
+        if missing:
+            offenders[DEV_INIT + " (stage-1)"] = sorted(missing)
+        self.assertEqual(offenders, {})
+
+    def test_invoked_applets_are_build_proven(self):
+        # An applet the scripts invoke must also sit in REQUIRED_APPLETS,
+        # or the build's --list proof never vouches for it.
+        proven = required_applets()
+        offenders = {}
+        for relative in INITRAMFS_SCRIPTS:
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            missing = busybox_forms(text) - proven
+            if missing:
+                offenders[relative] = sorted(missing)
+        dev_init = (ROOT / DEV_INIT).read_text(encoding="utf-8")
+        missing = busybox_forms(dev_init) - proven - DEV_INIT_BASE_CONTEXT_BB
+        if missing:
+            offenders[DEV_INIT] = sorted(missing)
+        self.assertEqual(offenders, {})
+
+    def test_guided_recovery_default_tools_have_applets(self):
+        # The guided flow defaults to bare dd / sha256sum on this rootfs.
+        text = (ROOT / "bootstrap/recovery/guided-recovery").read_text(encoding="utf-8")
+        defaults = set(re.findall(r"ORDAX_GR_(?:DD|SHA256SUM):-([a-z0-9_-]+)\}", text))
+        self.assertEqual(defaults, {"dd", "sha256sum"})
+        self.assertLessEqual(defaults, configured_applets())
+        self.assertLessEqual(defaults, required_applets())
+
+    def test_fractional_sleep_requires_fancy_sleep(self):
+        fractional = []
+        for relative in INITRAMFS_SCRIPTS:
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            if re.search(r"(?<![\w-])sleep\s+\d+\.\d+", text):
+                fractional.append(relative)
+        if fractional:
+            self.assertEqual(
+                requested_config().get("CONFIG_FEATURE_FANCY_SLEEP"),
+                "y",
+                f"fractional sleep invoked by {fractional} requires "
+                "CONFIG_FEATURE_FANCY_SLEEP=y (BusyBox sleep rejects "
+                "fractional arguments without it)",
+            )
+
+    def test_config_and_required_applets_agree(self):
+        # Drift either way breaks the guarantee: a configured applet the
+        # build never proves, or a proven applet the config never sets.
+        self.assertEqual(configured_applets(), required_applets())
+
+
+if __name__ == "__main__":
+    unittest.main()
