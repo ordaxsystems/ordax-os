@@ -241,7 +241,11 @@ def materialize(
             archive.extractall(
                 temporary,
                 members=validated["members"],
-                filter="data",
+                # The consumer's validated filter: the plain "data" filter
+                # would reject the confined absolute link targets that
+                # _validate_rootfs_archive has just accepted for this
+                # self-contained rootfs; everything else stays fail-closed.
+                filter=consumer._rootfs_extract_filter,
             )
         _verify_seed_tree(temporary)
         # mkdtemp creates the staging root as 0700. The installed rootfs

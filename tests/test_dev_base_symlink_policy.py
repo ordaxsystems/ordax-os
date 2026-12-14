@@ -1,5 +1,6 @@
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+import gzip
 import hashlib
 import json
 import os
@@ -178,20 +179,224 @@ class DevBaseSymlinkPolicyTests(unittest.TestCase):
             members = consumer._validate_rootfs_archive(candidate / "rootfs.tar")
             self.assertGreaterEqual(sum(member.issym() for member in members), 2)
 
-            # The archive layer accepts the confined absolute link, but
-            # materialize_versioned_rootfs re-verifies the extracted tree
-            # with host-namespace resolution (_verify_materialized_tree):
-            # an absolute link extracted verbatim resolves against the
-            # HOST root, not the slot, so materialization still fails
-            # closed. End-to-end acceptance of absolute links additionally
-            # requires re-rooted resolution in that layer (named follow-up
-            # in the F220 report); the archive contract proven here is the
-            # step that rejected the real Base candidate in CI.
+            # The whole chain accepts the confined absolute link end to
+            # end: archive validation confines the target to the archive
+            # root, extraction keeps the link verbatim, and the
+            # materialized-tree verification re-resolves it against the
+            # slot root instead of the host root.
+            materialized, reused = consumer.materialize_versioned_rootfs(
+                candidate, SOURCE, root / "versions"
+            )
+            self.assertFalse(reused)
+            link = materialized / "lib/firmware/example.bin"
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(os.readlink(link), "/bin/busybox")
+            consumer.verify_versioned_rootfs(materialized, SOURCE)
+
+            # The reuse path re-verifies the same tree and accepts it too.
+            same, reused = consumer.materialize_versioned_rootfs(
+                candidate, SOURCE, root / "versions"
+            )
+            self.assertTrue(reused)
+            self.assertEqual(same, materialized)
+
+    @unittest.skipUnless(os.name == "posix", "symlink materialization requires POSIX")
+    def test_compressed_transport_materializes_absolute_link(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = write_candidate(
+                root,
+                extra_link=(
+                    "lib/firmware/example.bin",
+                    "/bin/busybox",
+                ),
+            )
+            raw = (candidate / "rootfs.tar").read_bytes()
+            transport = root / "rootfs.tar.gz"
+            transport.write_bytes(gzip.compress(raw, compresslevel=6, mtime=0))
+            expected = {
+                "size": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+            }
+
+            consumer._validate_rootfs_archive(transport, compressed=True)
+            installed = root / "installed"
+            installed.mkdir()
+            consumer._extract_compressed_rootfs(transport, installed, expected)
+            link = installed / "lib/firmware/example.bin"
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(os.readlink(link), "/bin/busybox")
+            consumer._verify_materialized_tree(installed)
+
+    @unittest.skipUnless(os.name == "posix", "symlink materialization requires POSIX")
+    def test_compressed_extraction_rejects_absolute_escape_without_prevalidation(self):
+        # The extraction filter itself is fail-closed: even when a caller
+        # extracts an archive that was not validated first, an escaping
+        # absolute target is refused instead of being written verbatim.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive_path = root / "evil.tar.gz"
+            with tarfile.open(archive_path, "w:gz") as archive:
+                add_file(archive, "bin/busybox", b"busybox\n")
+                add_symlink(archive, "lib/firmware/evil.bin", "/../../escape")
+            raw_size = 0
+            installed = root / "installed"
+            installed.mkdir()
             with self.assertRaisesRegex(
-                consumer.DevBaseChannelError, "unsafe symlink"
+                consumer.DevBaseChannelError, "unsafe symlink escape"
             ):
-                consumer.materialize_versioned_rootfs(
-                    candidate, SOURCE, root / "versions"
+                consumer._extract_compressed_rootfs(
+                    archive_path,
+                    installed,
+                    {"size": raw_size, "sha256": "0" * 64},
+                )
+
+    @unittest.skipUnless(os.name == "posix", "symlink materialization requires POSIX")
+    def test_materialized_tree_resolution_is_rerooted_and_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+
+            def build_tree(name: str, links: dict[str, str], files: tuple[str, ...] = ()) -> Path:
+                tree = root / name
+                tree.mkdir()
+                for relative in files:
+                    target = tree / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(b"payload\n")
+                for relative, target in links.items():
+                    link = tree / relative
+                    link.parent.mkdir(parents=True, exist_ok=True)
+                    link.symlink_to(target)
+                return tree
+
+            # Absolute chains, including a hop through an absolute
+            # intermediate directory symlink, resolve inside the tree.
+            confined = build_tree(
+                "confined",
+                {
+                    "lib/firmware": "/usr/lib/firmware",
+                    "lib/direct.bin": "/usr/lib/firmware/real.bin",
+                    "etc/chain": "/lib/firmware/real.bin",
+                },
+                files=("usr/lib/firmware/real.bin",),
+            )
+            consumer._verify_materialized_tree(confined)
+
+            # Every unsafe form still fails closed in this layer.
+            for name, links in (
+                ("dangling-absolute", {"lib/dead.bin": "/lib/not-there.bin"}),
+                ("loop", {"a": "b", "b": "a"}),
+                ("root-target", {"x": "/"}),
+                ("absolute-escape", {"x": "/../../escape"}),
+                ("relative-escape", {"x": "../../escape"}),
+                ("chain-to-escape", {"a": "b", "b": "/../escape"}),
+            ):
+                with self.subTest(name=name):
+                    tree = build_tree(name, links)
+                    with self.assertRaisesRegex(
+                        consumer.DevBaseChannelError, "unsafe symlink"
+                    ):
+                        consumer._verify_materialized_tree(tree)
+
+    @unittest.skipUnless(os.name == "posix", "symlink materialization requires POSIX")
+    def test_independent_materialize_accepts_absolute_link(self):
+        proof = load_module(
+            Path(__file__).resolve().parents[1]
+            / "tools" / "dev-base-channel" / "prove_independent_rootfs.py",
+            "ordax_f227_independent_proof",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = write_candidate(
+                root,
+                extra_link=(
+                    "lib/firmware/example.bin",
+                    "/bin/busybox",
+                ),
+            )
+            rootfs = candidate / "rootfs.tar"
+            provenance = root / "provenance.json"
+            provenance.write_text(
+                json.dumps(
+                    {
+                        "$schema": "prototype-ordax.independent-base-provenance/1",
+                        "status": "candidate-build-only",
+                        "source_commit": SOURCE,
+                        "profile": "owner-development",
+                        "owner_development_capabilities_verified": True,
+                        "artifacts": {
+                            "rootfs.tar": hashlib.sha256(
+                                rootfs.read_bytes()
+                            ).hexdigest(),
+                        },
+                        "physical_artifact_authorized": False,
+                        "signed_release_equivalence_proven": False,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            destination_parent = root / "materialized"
+            destination_parent.mkdir()
+            destination = destination_parent / "rootfs"
+
+            result = proof.policy.materialize(
+                rootfs=rootfs,
+                provenance_path=provenance,
+                expected_commit=SOURCE,
+                destination=destination,
+            )
+            self.assertEqual(result["destination"], destination)
+            link = destination / "lib/firmware/example.bin"
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(os.readlink(link), "/bin/busybox")
+
+    @unittest.skipUnless(os.name == "posix", "symlink materialization requires POSIX")
+    def test_independent_materialize_rejects_absolute_escape(self):
+        proof = load_module(
+            Path(__file__).resolve().parents[1]
+            / "tools" / "dev-base-channel" / "prove_independent_rootfs.py",
+            "ordax_f227_independent_proof_escape",
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = write_candidate(
+                root,
+                extra_link=(
+                    "lib/firmware/evil.bin",
+                    "/../../escape",
+                ),
+            )
+            rootfs = candidate / "rootfs.tar"
+            provenance = root / "provenance.json"
+            provenance.write_text(
+                json.dumps(
+                    {
+                        "$schema": "prototype-ordax.independent-base-provenance/1",
+                        "status": "candidate-build-only",
+                        "source_commit": SOURCE,
+                        "profile": "owner-development",
+                        "owner_development_capabilities_verified": True,
+                        "artifacts": {
+                            "rootfs.tar": hashlib.sha256(
+                                rootfs.read_bytes()
+                            ).hexdigest(),
+                        },
+                        "physical_artifact_authorized": False,
+                        "signed_release_equivalence_proven": False,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            destination_parent = root / "materialized"
+            destination_parent.mkdir()
+            with self.assertRaisesRegex(
+                proof.policy.IndependentRootfsError, "unsafe symlink escape"
+            ):
+                proof.policy.materialize(
+                    rootfs=rootfs,
+                    provenance_path=provenance,
+                    expected_commit=SOURCE,
+                    destination=destination_parent / "rootfs",
                 )
 
     @unittest.skipUnless(os.name == "posix", "symlink materialization requires POSIX")

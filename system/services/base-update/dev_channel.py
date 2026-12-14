@@ -710,7 +710,7 @@ def _extract_compressed_rootfs(
         with gzip.open(archive_path, "rb") as source:
             reader = _DigestingReader(source)
             with tarfile.open(fileobj=reader, mode="r|") as archive:
-                archive.extractall(destination, filter="data")
+                archive.extractall(destination, filter=_rootfs_extract_filter)
                 while reader.read(1024 * 1024):
                     pass
     except DevBaseChannelError:
@@ -785,6 +785,65 @@ def materialize_rootfs_tar(
         raise
 
 
+def _resolve_materialized_link(root: Path, relative: str, linkname: str) -> None:
+    """Resolve a materialized symlink with the slot root as filesystem root.
+
+    The tree below ``root`` is a self-contained rootfs that is only ever
+    activated as a root filesystem, so an absolute target names a path
+    inside the slot, never on the host — the same re-rooting
+    ``_confined_symlink_target`` applies to archive members and the other
+    in-repo resolvers (firmware policy, private component libraries) apply
+    to their trees. Intermediate symlinks are followed under the same rule,
+    so a chain cannot escape the slot, loop, or hide a dangling hop behind
+    a confined first hop. Raises DevBaseChannelError unless the chain ends
+    at an existing object strictly inside the slot.
+    """
+    if PurePosixPath(linkname).is_absolute():
+        resolved: list[str] = []
+        pending = linkname.split("/")[1:]
+    else:
+        resolved = list(PurePosixPath(relative).parent.parts)
+        pending = linkname.split("/")
+    hops = 0
+    index = 0
+    while index < len(pending):
+        part = pending[index]
+        index += 1
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not resolved:
+                raise DevBaseChannelError(
+                    f"versioned development rootfs has unsafe symlink: {relative}"
+                )
+            resolved.pop()
+            continue
+        resolved.append(part)
+        candidate = root.joinpath(*resolved)
+        if candidate.is_symlink():
+            hops += 1
+            if hops > 40:
+                raise DevBaseChannelError(
+                    f"versioned development rootfs has unsafe symlink: {relative}"
+                )
+            target = os.readlink(candidate)
+            if not target or "\\" in target or "\x00" in target:
+                raise DevBaseChannelError(
+                    f"versioned development rootfs has unsafe symlink: {relative}"
+                )
+            if PurePosixPath(target).is_absolute():
+                resolved = []
+                pending = target.split("/")[1:] + pending[index:]
+            else:
+                resolved = resolved[:-1]
+                pending = target.split("/") + pending[index:]
+            index = 0
+    if not resolved or not os.path.lexists(root.joinpath(*resolved)):
+        raise DevBaseChannelError(
+            f"versioned development rootfs has unsafe symlink: {relative}"
+        )
+
+
 def _verify_materialized_tree(path: Path) -> None:
     root = path.resolve(strict=True)
     for entry in path.rglob("*"):
@@ -795,13 +854,7 @@ def _verify_materialized_tree(path: Path) -> None:
         if stat.S_ISLNK(metadata.st_mode):
             linkname = os.readlink(entry)
             _confined_symlink_target(relative, linkname)
-            try:
-                resolved = entry.resolve(strict=True)
-                resolved.relative_to(root)
-            except (OSError, RuntimeError, ValueError) as exc:
-                raise DevBaseChannelError(
-                    f"versioned development rootfs has unsafe symlink: {relative}"
-                ) from exc
+            _resolve_materialized_link(root, relative, linkname)
             continue
         raise DevBaseChannelError(
             f"versioned development rootfs has unsafe object: {relative}"
