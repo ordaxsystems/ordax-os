@@ -56,6 +56,29 @@ makes its absence survivable, the audited missing set of each
 function must equal its exemption set exactly (a stale or a missing
 exemption fails), and test_dev_init_stage1_exemption_guards_hold
 pins the cited guards so an exemption cannot outlive its guard.
+
+Fourth pass (prologue completion): the prologue audit above sliced
+the raw text from the EXIT trap to the select_development_rootfs
+call, so the rest of the top-level code sat outside the command
+closure -- the header (globals and the BOOT_SPLASH case, before the
+trap) and everything after the selection call: the console rebind,
+the banner, the rollback-pin check, the dirty-checkout probe and
+the recovery tail, all of which still execute on this rootfs on the
+seed/fallback paths (where select_development_rootfs returns
+without switch_root). Both segments are audited now, sliced from
+the function-stripped top-level text: the header must invoke no
+absent command, and the post-selection segment's only absent
+commands are git and rm, each in
+DEV_INIT_PROLOGUE_REST_EXEMPTIONS with its guard, held to the same
+exact-equality discipline and pinned by
+test_dev_init_prologue_rest_guards_hold. With this, every top-level
+statement of dev-init is inside the model; the remaining frontier
+is the function axis (see DEV_INIT_PROLOGUE_REST_EXEMPTIONS'
+companion note in the test): the prologue also calls functions that
+are not stage-1 units -- local_checkout_bootable,
+initialize_hardware and its callees, initialize_audio_hardware,
+start_local_surface -- whose bodies resolve commands on this rootfs
+on the same seed/fallback paths.
 """
 
 import re
@@ -166,6 +189,32 @@ DEV_INIT_STAGE1_EXEMPTIONS = {
         # metrics .tmp file in the state partition.
         "rm": "`|| true` cleanup after a failed mv (stale .tmp at worst)",
     },
+}
+
+# Fail-soft exemptions for the post-selection prologue segment (the
+# top-level code after the select_development_rootfs call, audited as
+# its own unit): same discipline as DEV_INIT_STAGE1_EXEMPTIONS --
+# the segment's missing set must equal this set exactly, and
+# test_dev_init_prologue_rest_guards_hold pins the cited guards.
+# On the seed/fallback paths this segment runs on the initramfs
+# rootfs; on the versioned path it runs after the switch_root
+# re-exec, on the Base rootfs that provides both tools.
+DEV_INIT_PROLOGUE_REST_EXEMPTIONS = {
+    # git is a checkout/Base tool; the initramfs carries no git.
+    # Its three call sites are all inside command substitutions in
+    # non-fatal positions: the pin probe carries `|| true` inside
+    # the substitution, and the two dirty-checkout probes are
+    # non-final elements of the `&&` list that forms an `if`
+    # condition, where set -e never fires. Absent git yields empty
+    # values: the pin can never verify (it is treated as divergent,
+    # cleared, and HEAD boots as-is) and the dirty probe reads as
+    # clean -- feature loss on the seed path, never a PID 1 kill.
+    "git": "`|| true` inside the pin-probe substitution; the "
+           "dirty-probe substitutions sit in an `if` condition's "
+           "`&&` chain (set -e inert there)",
+    # The divergent-pin cleanup, `|| true`: worst case a stale pin
+    # file survives in the state partition.
+    "rm": "every call site is `|| true` (stale pin file at worst)",
 }
 
 KEYWORDS = {
@@ -418,6 +467,17 @@ def function_body(text: str, name: str) -> str:
     return match.group(1)
 
 
+def top_level_text(text: str) -> str:
+    """Script text with every function definition removed: only the
+    top-level statements remain (header/globals and the prologue),
+    in execution order. Uses the same body-boundary idiom as
+    function_body (a definition ends at the first column-0 `}`)."""
+    return re.sub(
+        r"^[A-Za-z_][A-Za-z0-9_]*\(\) \{\n.*?^\}\n", "", text,
+        flags=re.M | re.S,
+    )
+
+
 class InitramfsBusyboxClosureTests(unittest.TestCase):
     def test_bare_commands_have_applets(self):
         enabled = configured_applets()
@@ -461,6 +521,21 @@ class InitramfsBusyboxClosureTests(unittest.TestCase):
             "\ntrap 'maintenance_shell", 1
         )[1].split("select_development_rootfs", 1)[0]
         audit(f"{DEV_INIT} (prologue)", prologue, {})
+        # The remaining top-level code, sliced from the
+        # function-stripped text so function bodies are not
+        # double-audited here: the header before the trap (globals,
+        # the BOOT_SPLASH case) and the post-selection segment after
+        # the select_development_rootfs call, which still executes
+        # on this rootfs on the seed/fallback paths.
+        top_level = top_level_text(dev_init)
+        header = top_level.split("trap 'maintenance_shell", 1)[0]
+        audit(f"{DEV_INIT} (prologue header)", header, {})
+        post_selection = top_level.split("\nselect_development_rootfs\n", 1)[1]
+        audit(
+            f"{DEV_INIT} (prologue post-selection)",
+            post_selection,
+            DEV_INIT_PROLOGUE_REST_EXEMPTIONS,
+        )
         self.assertEqual(offenders, {})
 
     def test_dev_init_stage1_exemption_guards_hold(self):
@@ -494,6 +569,53 @@ class InitramfsBusyboxClosureTests(unittest.TestCase):
         for line in handoff.splitlines():
             if re.search(r"(?<![\w/-])git\s+-", line):
                 self.assertIn("|| printf 'unknown'", line, line)
+
+    def test_dev_init_prologue_rest_guards_hold(self):
+        # The post-selection exemptions are only as true as the
+        # guards they cite; pin those guards, the segment boundary
+        # the audit slices on, and the header's one command the
+        # extractor cannot see (see below), so none of them can
+        # silently stop being true.
+        dev_init = (ROOT / DEV_INIT).read_text(encoding="utf-8")
+        top_level = top_level_text(dev_init)
+        # The selection call stands alone on its line in the
+        # top-level text exactly once: that line is the boundary
+        # between the F229 prologue slice and the segment audited
+        # here, and the segment runs to the final maintenance_shell.
+        self.assertEqual(
+            len(re.findall(r"^select_development_rootfs$", top_level, re.M)),
+            1,
+        )
+        header, post_selection = (
+            top_level.split("trap 'maintenance_shell", 1)[0],
+            top_level.split("\nselect_development_rootfs\n", 1)[1],
+        )
+        self.assertIn(
+            "record_boot_handoff recovery-no-checkout", post_selection
+        )
+        self.assertEqual(
+            [line for line in post_selection.splitlines() if line.strip()][-1],
+            "maintenance_shell",
+        )
+        # Every bare git call site in the segment carries one of the
+        # two cited guards: `|| true` inside the substitution, or a
+        # non-final slot in the `if` condition's `&&` chain (the
+        # line ends with `&&`). Every bare rm call site is `|| true`.
+        for line in post_selection.splitlines():
+            if re.search(r"(?<![\w/-])git\s+-", line):
+                self.assertTrue(
+                    "|| true" in line or line.rstrip().endswith("&&"),
+                    line,
+                )
+            if re.search(r"(?<![\w/-])rm\s+-", line):
+                self.assertIn("|| true", line, line)
+        # The header's BOOT_SPLASH case reads the cmdline with cat
+        # inside a quoted command substitution in the case subject;
+        # the extractor's segmenter cannot see through the nested
+        # quotes, so pin the call's shape and its applet coverage
+        # explicitly instead of trusting the empty extraction.
+        self.assertIn('cat "$CMDLINE_FILE"', header)
+        self.assertIn("cat", configured_applets())
 
     def test_invoked_applets_are_build_proven(self):
         # An applet the scripts invoke must also sit in REQUIRED_APPLETS,
