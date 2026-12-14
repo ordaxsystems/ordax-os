@@ -92,6 +92,54 @@ class VendoredWaylandTools(unittest.TestCase):
                 f"{sorted(passed - allowed)}",
             )
 
+    def test_no_vendored_completions_installed_by_default(self):
+        # Companion pin to test_conf_opts_exist_in_pinned_upstream: the
+        # vendored tools carry no shell-completions payload in the
+        # runtime image (the intent declared in the grim and
+        # wl-clipboard .mk files). Every completions option a pinned
+        # upstream defines must be explicitly disabled in the package's
+        # CONF_OPTS -- an option left at its upstream default is a
+        # silent opt-in. wlrctl 0.2.2 was the case: its zsh-completions
+        # boolean defaults to true and the .mk did not pass it, so
+        # usr/share/zsh/site-functions/_wlrctl shipped in the image.
+        # The maps below were read from the meson_options.txt of the
+        # exact pinned tarballs (sha256 in each package's .hash) on
+        # 2026-12-14; refresh them when a pinned version changes.
+        completions_off = {
+            # grim 1.5.0: fish-completions / bash-completions are
+            # booleans (default false upstream; pinned off anyway).
+            "ordax-grim": {"fish-completions": "false", "bash-completions": "false"},
+            # wtype 0.4: no meson_options.txt and no completions
+            # payload in its meson.build -- nothing to disable.
+            "ordax-wtype": {},
+            # wlrctl 0.2.2: zsh-completions is the only completions
+            # option (no bash/fish options exist) and it defaults to
+            # TRUE, so it must be pinned off explicitly.
+            "ordax-wlrctl": {"zsh-completions": "false"},
+            # wl-clipboard 2.3.0: zshcompletiondir / fishcompletiondir
+            # are strings; upstream documents "no" as the disable value.
+            "ordax-wl-clipboard": {"zshcompletiondir": "no", "fishcompletiondir": "no"},
+            # wf-recorder 0.6.0 defines no completions option: its
+            # meson.build installs completions/wf-recorder.fish
+            # unconditionally, so no CONF_OPTS flag can pin it off.
+            # The package is not selected in the lean profile, so
+            # nothing of it reaches the image; selecting it later
+            # would need an upstream patch, not a flag.
+            "ordax-wf-recorder": {},
+        }
+        for pkg, off in completions_off.items():
+            mk = (EXT / "package" / pkg / f"{pkg}.mk").read_text()
+            joined = mk.replace("\\\n", " ")
+            passed = {}
+            for match in re.finditer(r"_CONF_OPTS\s*=\s*(.*)", joined):
+                passed.update(re.findall(r"-D([A-Za-z0-9_.-]+)=([^\s\\]+)", match.group(1)))
+            for opt, off_value in off.items():
+                self.assertEqual(
+                    passed.get(opt), off_value,
+                    f"{pkg} must pass -D{opt}={off_value} so no shell "
+                    f"completions payload is installed by default",
+                )
+
     def test_defconfig_required_and_paths_agree(self):
         defconfig = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
         build = (ROOT / "bootstrap/surface-runtime/build.py").read_text()
