@@ -94,6 +94,8 @@ REQUESTED_CONFIG = {
     "CONFIG_STATIC": "y",
     "CONFIG_ASH": "y",
     "CONFIG_ASH_PRINTF": "y",
+    "CONFIG_FEATURE_SH_MATH": "y",
+    "CONFIG_FEATURE_SH_MATH_64": "y",
     "CONFIG_AWK": "y",
     "CONFIG_SH_IS_ASH": "y",
     "CONFIG_BLKID": "y",

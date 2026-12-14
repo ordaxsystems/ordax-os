@@ -25,6 +25,23 @@ tests/test_busybox_applet_contract.py pins the same idea for the Base
 rootfs, but only for explicit ``/bin/busybox <applet>`` / ``bb
 <applet>`` forms; the initramfs scripts invoke bare commands, which is
 the hole this test closes.
+
+Second real boot (same day) proved the sibling hole: a shell FEATURE
+is not an applet. root/init execs ordax-dev-init as PID 1 on this same
+rootfs, and its prologue calls provision_swap_resume() before any
+switch_root re-exec; that function sizes the hibernate swapfile with
+``$((...))``, and BusyBox ash raises the fatal expansion error
+"syntax error: support for $((arith)) is disabled" when the shared
+shell math library is compiled out (CONFIG_FEATURE_SH_MATH). The
+error is not a command exit status: the call site's ``|| true`` cannot
+catch it, PID 1 exited with status 2 and the kernel panicked
+("Attempted to kill init!"). build.py's check_contract already
+forbids ``$((`` in root/init itself for exactly this reason; dev-init
+was never held to the closure. test_shell_feature_gates below scans
+the same script set (dev-init as a whole file: on the seed/fallback
+path its entire prologue runs under this interpreter) for every
+config-gated shell feature and for the features BusyBox ash does not
+provide at any config.
 """
 
 import re
@@ -90,6 +107,57 @@ BUILTINS = {
     "trap", "true", "type", "ulimit", "umask", "unalias", "unset",
     "wait",
 }
+
+
+# Shell grammar features gated by a BusyBox config symbol, as
+# (label, pattern, symbols that must all be "y" when the pattern is
+# used). Patterns run over comment-stripped code (see _code_lines):
+# prose in comments legitimately contains words like "let".
+#
+# The arithmetic row also demands CONFIG_FEATURE_SH_MATH_64: the one
+# arithmetic user in this set (ordax-dev-init swap sizing) computes
+# byte counts clamped to 16 GiB (2^34), far past the 32-bit arith_t;
+# CONFIG_FEATURE_TEST_64 already gives the test builtin 64-bit, and
+# the expansion must match or the sizing silently wraps.
+GATED_FEATURES = (
+    ("arithmetic expansion $((...))", re.compile(r"\$\(\("),
+     ("CONFIG_FEATURE_SH_MATH", "CONFIG_FEATURE_SH_MATH_64")),
+    ("arithmetic command ((...))", re.compile(r"(?<!\$)\(\("),
+     ("CONFIG_FEATURE_SH_MATH",)),
+    ("let builtin", re.compile(r"(?:^|[;|&]\s*)let\s+[A-Za-z_][A-Za-z0-9_]*=", re.M),
+     ("CONFIG_FEATURE_SH_MATH",)),
+    ("$RANDOM", re.compile(r"\$RANDOM\b|\$\{RANDOM\}"),
+     ("CONFIG_ASH_RANDOM_SUPPORT",)),
+    ("pattern substitution ${var/pat/rep}",
+     re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*//?"),
+     ("CONFIG_ASH_BASH_COMPAT",)),
+    ("substring expansion ${var:off:len}",
+     re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:(?:\s+-?[0-9]|[0-9])"),
+     ("CONFIG_ASH_BASH_COMPAT",)),
+)
+
+# Features BusyBox ash does not provide at ANY config: using one is a
+# defect in the script, not a missing selector.
+FORBIDDEN_FEATURES = (
+    ("[[ ... ]] tests", re.compile(r"\[\[")),
+    ("process substitution <(...) / >(...)", re.compile(r"[<>]\(")),
+    ("array assignment name=(...)",
+     re.compile(r"(?<![\w$])[A-Za-z_][A-Za-z0-9_]*=\(")),
+    ("ANSI-C quoting $'...'", re.compile(r"\$'")),
+    ("select loops", re.compile(r"^\s*select\s+[A-Za-z_][A-Za-z0-9_]*\s+in\b", re.M)),
+    ("function keyword", re.compile(r"^\s*function\s+[A-Za-z_]", re.M)),
+    ("coproc", re.compile(r"^\s*coproc\b", re.M)),
+    ("declare/typeset",
+     re.compile(r"(?:^|[;|&]\s*)(?:declare|typeset)\s", re.M)),
+)
+
+
+def _code_lines(text: str) -> str:
+    """Script text with full-line comments removed."""
+    return "\n".join(
+        line for line in text.splitlines()
+        if not line.lstrip().startswith("#")
+    )
 
 
 def requested_config() -> dict[str, str]:
@@ -335,6 +403,24 @@ class InitramfsBusyboxClosureTests(unittest.TestCase):
                 "CONFIG_FEATURE_FANCY_SLEEP=y (BusyBox sleep rejects "
                 "fractional arguments without it)",
             )
+
+    def test_shell_feature_gates(self):
+        config = requested_config()
+        offenders = {}
+        for relative in [*INITRAMFS_SCRIPTS, DEV_INIT]:
+            text = _code_lines((ROOT / relative).read_text(encoding="utf-8"))
+            for label, pattern, symbols in GATED_FEATURES:
+                if pattern.search(text):
+                    missing = [s for s in symbols if config.get(s) != "y"]
+                    if missing:
+                        offenders.setdefault(relative, []).append(
+                            f"{label} requires {', '.join(missing)}=y")
+            for label, pattern in FORBIDDEN_FEATURES:
+                if pattern.search(text):
+                    offenders.setdefault(relative, []).append(
+                        f"{label}: BusyBox ash does not provide this "
+                        "at any config")
+        self.assertEqual(offenders, {})
 
     def test_config_and_required_applets_agree(self):
         # Drift either way breaks the guarantee: a configured applet the
