@@ -50,6 +50,48 @@ class VendoredWaylandTools(unittest.TestCase):
             cfg = (EXT / "package" / pkg / "Config.in").read_text()
             self.assertIn(f"config BR2_PACKAGE_{var}", cfg)
 
+    def test_conf_opts_exist_in_pinned_upstream(self):
+        # Regression pin for the lean Surface build failure of
+        # 2026-12-14 (ISR run 49209855200): ordax-grim passed
+        # -Dzsh-completions=false, an option grim 1.5.0 does not define,
+        # and meson aborted the whole build at configure time with
+        # 'Unknown option: "zsh-completions"'. Every -D<name> a vendored
+        # .mk passes must exist in the pinned upstream's meson options.
+        # The sets below were read from the meson_options.txt of the
+        # exact pinned tarballs (sha256 in each package's .hash) on
+        # 2026-12-14; refresh them when a pinned version changes.
+        upstream_options = {
+            # grim 1.5.0: jpeg, man-pages, fish-completions,
+            # bash-completions. No zsh option or payload exists.
+            "ordax-grim": {"jpeg", "man-pages", "fish-completions", "bash-completions"},
+            # wtype 0.4: the .mk passes no CONF_OPTS.
+            "ordax-wtype": set(),
+            # wlrctl 0.2.2: zsh-completions, man-pages.
+            "ordax-wlrctl": {"zsh-completions", "man-pages"},
+            # wl-clipboard 2.3.0: protocols, zshcompletiondir,
+            # fishcompletiondir.
+            "ordax-wl-clipboard": {"protocols", "zshcompletiondir", "fishcompletiondir"},
+            # wf-recorder 0.6.0: default_* / fallback_* strings plus
+            # the pulse and pipewire feature options.
+            "ordax-wf-recorder": {
+                "default_codec", "default_pixel_format", "default_audio_codec",
+                "default_audio_sample_rate", "default_container_format",
+                "fallback_audio_sample_fmt", "pulse", "pipewire",
+                "default_audio_backend",
+            },
+        }
+        for pkg, allowed in upstream_options.items():
+            mk = (EXT / "package" / pkg / f"{pkg}.mk").read_text()
+            joined = mk.replace("\\\n", " ")
+            passed = set()
+            for match in re.finditer(r"_CONF_OPTS\s*=\s*(.*)", joined):
+                passed |= set(re.findall(r"-D([A-Za-z0-9_.-]+)=", match.group(1)))
+            self.assertLessEqual(
+                passed, allowed,
+                f"{pkg} passes meson options its pinned upstream does not define: "
+                f"{sorted(passed - allowed)}",
+            )
+
     def test_defconfig_required_and_paths_agree(self):
         defconfig = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
         build = (ROOT / "bootstrap/surface-runtime/build.py").read_text()
