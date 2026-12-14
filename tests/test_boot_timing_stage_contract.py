@@ -97,7 +97,11 @@ class BootTimingStageContractTests(unittest.TestCase):
         self.assertEqual(
             INIT.count('while test -n "$resume_attempts"'), 1)
         self.assertEqual(INIT.count('"' + "." * 50 + '"'), 2)
-        self.assertEqual(INIT.count("sleep 0.2"), 2)
+        # Post-F228 form: the fine-grained pause lives once, inside the
+        # fail-safe poll_pause() helper (whose fractional sleep can
+        # never kill PID 1), and both discovery loops call the helper.
+        self.assertEqual(INIT.count("sleep 0.2"), 1)
+        self.assertEqual(INIT.count("poll_pause"), 3)
 
 
 if __name__ == "__main__":
