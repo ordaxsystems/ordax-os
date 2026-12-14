@@ -127,17 +127,72 @@ class DevBaseSymlinkPolicyTests(unittest.TestCase):
             "bin/busybox",
         )
 
-    def test_absolute_and_escaping_symlinks_are_rejected(self):
+    def test_absolute_targets_are_confined_to_the_archive_root(self):
+        # Absolute targets are root-relative inside the self-contained
+        # archive (the pinned Buildroot linux-firmware directory copies
+        # ship such links); they are never host-absolute.
+        self.assertEqual(
+            consumer._confined_symlink_target("bin/sh", "/bin/busybox"),
+            "bin/busybox",
+        )
+        self.assertEqual(
+            consumer._confined_symlink_target(
+                "lib/firmware/amdgpu/example.bin", "/lib/firmware/amdgpu/real.bin"
+            ),
+            "lib/firmware/amdgpu/real.bin",
+        )
+        self.assertEqual(
+            consumer._confined_symlink_target(
+                "lib/firmware/amdgpu/example.bin", "/lib/firmware/../firmware/x.bin"
+            ),
+            "lib/firmware/x.bin",
+        )
+
+    def test_escaping_symlinks_are_rejected(self):
         for name, target in (
-            ("bin/sh", "/bin/busybox"),
             ("bin/sh", "../../escape"),
             ("usr/bin/awk", "../../../escape"),
+            ("bin/sh", "/../escape"),
+            ("lib/firmware/amdgpu/example.bin", "/../../escape"),
+            ("bin/sh", "/"),
+            ("bin/sh", ""),
+            ("bin/sh", "..\\escape"),
         ):
             with self.subTest(name=name, target=target):
                 with self.assertRaisesRegex(
                     consumer.DevBaseChannelError, "unsafe symlink"
                 ):
                     consumer._confined_symlink_target(name, target)
+
+    @unittest.skipUnless(os.name == "posix", "symlink materialization requires POSIX")
+    def test_materializes_absolute_link_confined_to_the_slot(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = write_candidate(
+                root,
+                extra_link=(
+                    "lib/firmware/example.bin",
+                    "/bin/busybox",
+                ),
+            )
+            members = consumer._validate_rootfs_archive(candidate / "rootfs.tar")
+            self.assertGreaterEqual(sum(member.issym() for member in members), 2)
+
+            # The archive layer accepts the confined absolute link, but
+            # materialize_versioned_rootfs re-verifies the extracted tree
+            # with host-namespace resolution (_verify_materialized_tree):
+            # an absolute link extracted verbatim resolves against the
+            # HOST root, not the slot, so materialization still fails
+            # closed. End-to-end acceptance of absolute links additionally
+            # requires re-rooted resolution in that layer (named follow-up
+            # in the F220 report); the archive contract proven here is the
+            # step that rejected the real Base candidate in CI.
+            with self.assertRaisesRegex(
+                consumer.DevBaseChannelError, "unsafe symlink"
+            ):
+                consumer.materialize_versioned_rootfs(
+                    candidate, SOURCE, root / "versions"
+                )
 
     @unittest.skipUnless(os.name == "posix", "symlink materialization requires POSIX")
     def test_materializes_safe_relative_symlinks_without_flattening(self):

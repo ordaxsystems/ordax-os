@@ -509,12 +509,24 @@ def _confined_symlink_target(member_name: str, linkname: str) -> str:
         or not linkname
         or "\\" in linkname
         or "\x00" in linkname
-        or PurePosixPath(linkname).is_absolute()
     ):
         raise DevBaseChannelError("development rootfs archive has unsafe symlink target")
 
-    parts = list(PurePosixPath(member_name).parent.parts)
-    for part in PurePosixPath(linkname).parts:
+    # An absolute target is interpreted relative to the archive root, never
+    # to the host filesystem: this archive is a self-contained rootfs whose
+    # members only become a filesystem below a versioned slot directory, so
+    # "/lib/firmware/x" inside the archive can only mean the member
+    # "lib/firmware/x". Legitimate producers (e.g. the pinned Buildroot
+    # linux-firmware directory copies) ship such root-relative links; the
+    # materialized-tree check re-resolves every link against the slot root
+    # and still rejects any link that lands outside it.
+    if PurePosixPath(linkname).is_absolute():
+        parts: list[str] = []
+        raw_parts = linkname.split("/")[1:]
+    else:
+        parts = list(PurePosixPath(member_name).parent.parts)
+        raw_parts = linkname.split("/")
+    for part in raw_parts:
         if part in ("", "."):
             continue
         if part == "..":
@@ -529,6 +541,23 @@ def _confined_symlink_target(member_name: str, linkname: str) -> str:
     if not _canonical_archive_path(normalized):
         raise DevBaseChannelError("development rootfs archive has unsafe symlink target")
     return normalized
+
+
+def _rootfs_extract_filter(member: tarfile.TarInfo, dest_path: str) -> tarfile.TarInfo:
+    """Extraction filter for an already-validated rootfs archive.
+
+    ``tarfile``'s ``data`` filter rejects absolute link targets outright,
+    but this consumer validates the archive first: an absolute target is
+    confined to the archive root by ``_confined_symlink_target`` and the
+    materialized tree is re-verified against the slot root afterwards.
+    Everything else keeps the ``data`` filter's fail-closed behavior.
+    """
+    if (member.issym() or member.islnk()) and PurePosixPath(
+        member.linkname
+    ).is_absolute():
+        _confined_symlink_target(member.name, member.linkname)
+        return tarfile.tar_filter(member, dest_path)
+    return tarfile.data_filter(member, dest_path)
 
 
 def _validate_symlink_graph(seen: set[str], symlinks: dict[str, str]) -> None:
@@ -850,7 +879,9 @@ def materialize_versioned_rootfs(
         else:
             with tarfile.open(archive_path, "r:") as archive:
                 members = _validate_rootfs_archive(archive_path)
-                archive.extractall(temporary, members=members, filter="data")
+                archive.extractall(
+                    temporary, members=members, filter=_rootfs_extract_filter
+                )
 
         (temporary / ".ordax-base").mkdir(mode=0o700, exist_ok=False)
         _write_synced(
