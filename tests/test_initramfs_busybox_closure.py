@@ -73,12 +73,34 @@ DEV_INIT_PROLOGUE_REST_EXEMPTIONS with its guard, held to the same
 exact-equality discipline and pinned by
 test_dev_init_prologue_rest_guards_hold. With this, every top-level
 statement of dev-init is inside the model; the remaining frontier
-is the function axis (see DEV_INIT_PROLOGUE_REST_EXEMPTIONS'
-companion note in the test): the prologue also calls functions that
-are not stage-1 units -- local_checkout_bootable,
+was the function axis: the prologue also called functions that
+were not stage-1 units -- local_checkout_bootable,
 initialize_hardware and its callees, initialize_audio_hardware,
 start_local_surface -- whose bodies resolve commands on this rootfs
 on the same seed/fallback paths.
+
+Fifth pass (function-axis completion): those bodies are audited
+units now (DEV_INIT_S2_FUNCTIONS), together with the bb dispatcher
+itself, under the same exact-equality exemption discipline, plus a
+busybox-form axis for load_optional_module: its ``bb timeout`` is
+the one dev-init bb form this BusyBox cannot deliver (timeout is a
+Base-context applet, pinned by the Base's portable-handoff
+fragment), exempted only because the call carries its own
+``|| printf`` fallback -- on this rootfs every optional module is
+skipped with that warning and the boot continues, which is the
+function's documented contract (optional hardware, never
+boot-critical). local_checkout_bootable and start_local_surface
+each exempt only git, behind the same ``|| true``-inside-the-
+substitution guard the prologue segment already pins. A final
+completeness assertion requires the functions defined in dev-init
+to equal the union of the stage-1 and S2 sets exactly, so a new
+function cannot be born outside the model. With this pass every
+pre-switch_root execution path of dev-init is inside the model:
+header, prologue (both segments), every function body, the EXIT
+trap path (maintenance_shell, a stage-1 unit) and the shell-feature
+axis. Functions of OTHER scripts remain those scripts' own units
+above; code that runs only after the switch_root re-exec, on the
+Base rootfs, is the Base closure's jurisdiction, not this test's.
 """
 
 import re
@@ -215,6 +237,93 @@ DEV_INIT_PROLOGUE_REST_EXEMPTIONS = {
     # The divergent-pin cleanup, `|| true`: worst case a stale pin
     # file survives in the state partition.
     "rm": "every call site is `|| true` (stale pin file at worst)",
+}
+
+# The function axis the prologue audit left open (fifth pass): the
+# post-selection segment calls these functions, and on the
+# seed/fallback paths their bodies resolve commands against this
+# BusyBox too -- initialize_hardware and its callees
+# (initialize_network_hardware, initialize_optional_hardware ->
+# load_optional_module), initialize_audio_hardware (via
+# load_optional_module), local_checkout_bootable and
+# start_local_surface. bb joins them: every bb form in dev-init is
+# dispatched through it, and its own body must stay free of external
+# commands. Together with DEV_INIT_STAGE1_FUNCTIONS this set is
+# every function defined in dev-init; the guards test asserts that
+# equality, so a function added to dev-init fails here until it is
+# classified into one of the two sets.
+DEV_INIT_S2_FUNCTIONS = (
+    "bb", "initialize_audio_hardware", "load_optional_module",
+    "initialize_optional_hardware", "initialize_network_hardware",
+    "initialize_hardware", "local_checkout_bootable",
+    "start_local_surface",
+)
+# Per-function fail-soft exemptions for the S2 command audit: same
+# discipline as DEV_INIT_STAGE1_EXEMPTIONS (the missing set must
+# equal the exemption set exactly; the guards test pins the cited
+# guards).
+DEV_INIT_S2_EXEMPTIONS = {
+    # bb's body is only `[ -x /bin/busybox ]`, the dispatch itself
+    # and the `command` builtin fallback: no external commands.
+    "bb": {},
+    # Only load_optional_module calls, for the splash's audio pair.
+    "initialize_audio_hardware": {},
+    # Only the bb timeout form (busybox-form axis below) and the
+    # printf builtin: no bare external commands.
+    "load_optional_module": {},
+    # A for loop over literal module names calling
+    # load_optional_module, plus boot_timing_mark (a stage-1 unit).
+    "initialize_optional_hardware": {},
+    # ordax-network is invoked by path under `if !` with a printed
+    # fallback: an installed-file call, outside the applet axis.
+    "initialize_network_hardware": {},
+    # Only the two initialize_* delegations above.
+    "initialize_hardware": {},
+    "local_checkout_bootable": {
+        # Both probes (rev-parse, status --porcelain) sit inside
+        # command substitutions carrying `|| true`, so the
+        # substitutions always succeed and an absent git yields
+        # empty values: the SHA check then returns 1, the caller
+        # reads "checkout not bootable" and routes to the recovery
+        # tail. Feature loss on this rootfs, never a kill.
+        "git": "`|| true` inside both probe substitutions; absence "
+               "reads as not-bootable and routes to recovery",
+    },
+    "start_local_surface": {
+        # The HEAD self-heal probe, same shape as
+        # local_checkout_bootable's: `|| true` inside the
+        # substitution; an absent git leaves head_sha empty, the
+        # heal block is skipped, and the recorded commit stands.
+        "git": "`|| true` inside the HEAD-probe substitution; "
+               "absence skips the current-commit self-heal",
+    },
+}
+# Busybox-form exemptions for the S2 units: applets a unit invokes
+# as `/bin/busybox <applet>` / `bb <applet>` that REQUIRED_APPLETS
+# does not prove for this BusyBox, each with the guard that makes
+# its absence survivable here. (This is also the per-function
+# justification for timeout's entry in DEV_INIT_BASE_CONTEXT_BB,
+# which the file-level invoked-applets test subtracts.)
+DEV_INIT_S2_BB_EXEMPTIONS = {
+    "load_optional_module": {
+        # timeout is a Base-context applet (the Base pins
+        # CONFIG_TIMEOUT in its portable-handoff fragment); this
+        # BusyBox never requests it. On this rootfs
+        # /bin/busybox answers "applet not found", the call exits
+        # non-zero and the function's own `|| printf` fallback
+        # reports the module unresolved and returns 0: every
+        # optional module (audio pair, then the optional-hardware
+        # list) is skipped with a warning and the boot continues.
+        # No boot-critical module travels this path -- the list is
+        # audio/bluetooth/webcam/GPU/gamepad by the function's own
+        # contract; Wi-Fi is initialize_network_hardware's separate
+        # path. On the versioned path the same call runs after the
+        # switch_root re-exec, on the Base that provides timeout
+        # and modprobe.
+        "timeout": "`|| printf` fallback on the same call; absent "
+                   "applet skips every optional module with a "
+                   "warning, never a kill",
+    },
 }
 
 KEYWORDS = {
@@ -517,6 +626,27 @@ class InitramfsBusyboxClosureTests(unittest.TestCase):
                 function_body(dev_init, name),
                 DEV_INIT_STAGE1_EXEMPTIONS.get(name, {}),
             )
+        proven = required_applets()
+        for name in DEV_INIT_S2_FUNCTIONS:
+            body = function_body(dev_init, name)
+            audit(
+                f"{DEV_INIT} (S2 {name})",
+                body,
+                DEV_INIT_S2_EXEMPTIONS.get(name, {}),
+            )
+            # The busybox-form axis for the same unit: an applet
+            # invoked as bb//bin/busybox <applet> that this build
+            # never proves is the same defect in another spelling,
+            # held to the same exact-equality discipline.
+            forms_absent = busybox_forms(body) - proven
+            bb_exemptions = DEV_INIT_S2_BB_EXEMPTIONS.get(name, {})
+            if forms_absent != set(bb_exemptions):
+                offenders[f"{DEV_INIT} (S2 {name}, busybox forms)"] = {
+                    "unguarded": sorted(forms_absent - set(bb_exemptions)),
+                    "stale_exemptions": sorted(
+                        set(bb_exemptions) - forms_absent
+                    ),
+                }
         prologue = "trap 'maintenance_shell" + dev_init.split(
             "\ntrap 'maintenance_shell", 1
         )[1].split("select_development_rootfs", 1)[0]
@@ -616,6 +746,95 @@ class InitramfsBusyboxClosureTests(unittest.TestCase):
         # explicitly instead of trusting the empty extraction.
         self.assertIn('cat "$CMDLINE_FILE"', header)
         self.assertIn("cat", configured_applets())
+
+    def test_dev_init_s2_exemption_guards_hold(self):
+        # The S2 exemptions are only as true as the guards they
+        # cite; pin those guards, the branched shape of the
+        # ordax-run invocation, and the completeness of the audited
+        # function sets, so none of them can silently stop being
+        # true.
+        self.assertLessEqual(
+            set(DEV_INIT_S2_EXEMPTIONS), set(DEV_INIT_S2_FUNCTIONS)
+        )
+        self.assertLessEqual(
+            set(DEV_INIT_S2_BB_EXEMPTIONS), set(DEV_INIT_S2_FUNCTIONS)
+        )
+        dev_init = (ROOT / DEV_INIT).read_text(encoding="utf-8")
+        # Completeness: every function defined in dev-init is an
+        # audited unit in exactly one of the two sets. A function
+        # added to dev-init fails here until it is classified.
+        defined = set(
+            re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{", dev_init, re.M)
+        )
+        self.assertEqual(
+            defined,
+            set(DEV_INIT_STAGE1_FUNCTIONS) | set(DEV_INIT_S2_FUNCTIONS),
+        )
+        # bb stays a pure dispatcher: busybox when present, the
+        # `command` builtin otherwise, no external command of its
+        # own for the audit's {} exemption to hide behind.
+        bb_body = function_body(dev_init, "bb")
+        self.assertIn('/bin/busybox "$@"', bb_body)
+        self.assertIn('command "$@"', bb_body)
+        # load_optional_module: the bb timeout call and its
+        # `|| printf` fallback, in that order, are the whole of the
+        # timeout exemption; the only busybox form in the body is
+        # the exempted one.
+        loader = function_body(dev_init, "load_optional_module")
+        self.assertIn('bb timeout -k 1 3 "$MODPROBE_BIN" "$1"', loader)
+        self.assertLess(
+            loader.index("bb timeout"),
+            loader.index("optional hardware module %s unresolved; continuing"),
+            "the printf fallback must follow the bb timeout call",
+        )
+        self.assertIn("||", loader)
+        self.assertEqual(busybox_forms(loader), {"timeout"})
+        # initialize_audio_hardware loads exactly the splash's
+        # audio pair through the loader, nothing else.
+        audio = function_body(dev_init, "initialize_audio_hardware")
+        self.assertEqual(audio.count("load_optional_module "), 2)
+        self.assertIn("load_optional_module snd_hda_intel", audio)
+        self.assertIn("load_optional_module snd_usb_audio", audio)
+        # initialize_optional_hardware drives the loader over its
+        # literal list; initialize_hardware is only the two
+        # delegations.
+        optional = function_body(dev_init, "initialize_optional_hardware")
+        self.assertIn('load_optional_module "$module"', optional)
+        hardware = function_body(dev_init, "initialize_hardware")
+        self.assertIn("initialize_network_hardware", hardware)
+        self.assertIn("initialize_optional_hardware", hardware)
+        # initialize_network_hardware: the ordax-network call is a
+        # path invocation under `if !`, with its printed fallback.
+        network = function_body(dev_init, "initialize_network_hardware")
+        self.assertIn('if ! "$BIN_DIR/ordax-network" --init-hardware', network)
+        self.assertIn(
+            "Wi-Fi hardware init failed; local Surface can still start.",
+            network,
+        )
+        # Every bare git call site in the two exempting functions
+        # carries its `|| true` inside the substitution.
+        for name in ("local_checkout_bootable", "start_local_surface"):
+            body = function_body(dev_init, name)
+            for line in body.splitlines():
+                if re.search(r"(?<![\w/-])git\s+-", line):
+                    self.assertIn("|| true", line, line)
+        # start_local_surface: ordax-run is invoked by path as the
+        # condition of an if/else whose else branch reports the
+        # failure, the handoff record precedes it, and the function
+        # ends in maintenance_shell on every outcome -- the branched
+        # shape the git exemption's "never a kill" rests on.
+        surface = function_body(dev_init, "start_local_surface")
+        self.assertIn('"$BIN_DIR/ordax-run"; then', surface)
+        self.assertIn("OrdaX: Surface falhou; checkout preservado.", surface)
+        self.assertLess(
+            surface.index('record_boot_handoff "$1"'),
+            surface.index('"$BIN_DIR/ordax-run"'),
+            "the handoff record must precede the ordax-run invocation",
+        )
+        self.assertEqual(
+            [line.strip() for line in surface.splitlines() if line.strip()][-1],
+            "maintenance_shell",
+        )
 
     def test_invoked_applets_are_build_proven(self):
         # An applet the scripts invoke must also sit in REQUIRED_APPLETS,
