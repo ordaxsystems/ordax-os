@@ -73,19 +73,27 @@ class LauncherContractTests(unittest.TestCase):
         self.assertIn("rm -f /run/dbus/system_bus_socket", start)
 
     def test_runtime_payload_gates_daemon_and_client(self):
+        # Lean profile (2026-12-14): the Bluetooth daemon/client are
+        # NOT in the boot-critical runtime (they return with the full
+        # profile layer); the provider code in system/ stays and
+        # reports provider-missing honestly. D-Bus stays (GTK/WebKit).
         build = (ROOT / "bootstrap/surface-runtime/build.py").read_text(
             encoding="utf-8")
-        self.assertIn('"BR2_PACKAGE_BLUEZ5_UTILS=y"', build)
-        self.assertIn('"BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y"', build)
+        self.assertNotIn('"BR2_PACKAGE_BLUEZ5_UTILS=y"', build)
+        self.assertNotIn('"BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y"', build)
         defconfig = (ROOT / "bootstrap/surface-runtime/configs/"
                      "ordax_surface_defconfig").read_text(encoding="utf-8")
-        self.assertIn("BR2_PACKAGE_BLUEZ5_UTILS=y", defconfig)
+        self.assertNotIn("BR2_PACKAGE_BLUEZ5_UTILS=y", defconfig)
         self.assertIn("BR2_PACKAGE_DBUS=y", defconfig)
+        full = (ROOT / "bootstrap/surface-runtime/configs/"
+                "ordax_surface_full_defconfig.txt").read_text(encoding="utf-8")
+        self.assertIn("BR2_PACKAGE_BLUEZ5_UTILS=y", full)
         source = json.loads((ROOT / "bootstrap/surface-runtime/"
                              "source.json").read_text(encoding="utf-8"))
-        for path in ("usr/bin/dbus-daemon", "usr/bin/bluetoothctl",
+        self.assertIn("usr/bin/dbus-daemon", source["required_runtime_paths"])
+        for path in ("usr/bin/bluetoothctl",
                      "usr/libexec/bluetooth/bluetoothd"):
-            self.assertIn(path, source["required_runtime_paths"])
+            self.assertNotIn(path, source["required_runtime_paths"])
 
 
 class ProviderClassificationTests(unittest.TestCase):

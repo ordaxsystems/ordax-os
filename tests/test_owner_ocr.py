@@ -85,17 +85,22 @@ class Ocr(unittest.TestCase):
 
     def test_wiring_defconfig_source_gate_host(self):
         defconfig = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
-        self.assertIn("BR2_PACKAGE_TESSERACT_OCR=y\n", defconfig)
-        self.assertIn("BR2_PACKAGE_TESSERACT_OCR_LANG_ENG=y\n", defconfig)
+        # Lean profile (2026-12-14): OCR is not in the boot-critical
+        # runtime; the full profile reference carries the selection and
+        # the vendored package stays wired in the external tree.
+        full = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_full_defconfig.txt").read_text()
+        self.assertNotIn("BR2_PACKAGE_TESSERACT_OCR=y\n", defconfig)
+        self.assertIn("BR2_PACKAGE_TESSERACT_OCR=y\n", full)
+        self.assertIn("BR2_PACKAGE_TESSERACT_OCR_LANG_ENG=y\n", full)
         source = (ROOT / "bootstrap/surface-runtime/source.json").read_text()
-        self.assertIn('"usr/bin/tesseract"', source)
+        self.assertNotIn('"usr/bin/tesseract"', source)
         build = (ROOT / "bootstrap/surface-runtime/build.py").read_text()
-        self.assertIn('"BR2_PACKAGE_TESSERACT_OCR=y"', build)
+        self.assertNotIn('"BR2_PACKAGE_TESSERACT_OCR=y"', build)
         # Portuguese data is vendored: pinned Buildroot offers no por
         # option, so the external package must stay wired everywhere.
-        self.assertIn("BR2_PACKAGE_ORDAX_TESSDATA_POR=y\n", defconfig)
-        self.assertIn('"usr/share/tessdata/por.traineddata"', source)
-        self.assertIn('"BR2_PACKAGE_ORDAX_TESSDATA_POR=y"', build)
+        self.assertIn("BR2_PACKAGE_ORDAX_TESSDATA_POR=y\n", full)
+        self.assertNotIn('"usr/share/tessdata/por.traineddata"', source)
+        self.assertNotIn('"BR2_PACKAGE_ORDAX_TESSDATA_POR=y"', build)
         pkg = ROOT / "bootstrap/surface-runtime/external/package/ordax-tessdata-por"
         mk = (pkg / "ordax-tessdata-por.mk").read_text()
         self.assertIn("tessdata_fast", mk)

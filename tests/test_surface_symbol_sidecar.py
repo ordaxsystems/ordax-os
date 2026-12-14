@@ -114,10 +114,10 @@ class SymbolSidecarBuildTests(unittest.TestCase):
 
     def test_collect_matches_by_build_id(self):
         webkit = bytes.fromhex("aa" * 20)
-        libgl = bytes.fromhex("bb" * 20)
+        libegl = bytes.fromhex("bb" * 20)
         dri = bytes.fromhex("cc" * 20)
         self.plant("usr/lib/libwebkit2gtk-4.1.so.0", webkit)
-        self.plant("usr/lib/libGL.so.1", libgl)
+        self.plant("usr/lib/libEGL.so.1", libegl)
         self.plant("usr/lib/dri/iris_dri.so", dri)
         # Not a sidecar library: never mirrored, never required.
         self.plant("usr/lib/libc.so.6", bytes.fromhex("dd" * 20), staging=False)
@@ -130,18 +130,18 @@ class SymbolSidecarBuildTests(unittest.TestCase):
         libraries = {entry["path"]: entry for entry in manifest["libraries"]}
         self.assertEqual(sorted(libraries), [
             "usr/lib/dri/iris_dri.so",
-            "usr/lib/libGL.so.1",
+            "usr/lib/libEGL.so.1",
             "usr/lib/libwebkit2gtk-4.1.so.0",
         ])
         self.assertEqual(libraries["usr/lib/libwebkit2gtk-4.1.so.0"]["build_id"],
                          webkit.hex())
         archive_path = self.out / self.build.SYMBOL_SIDECAR_ARCHIVE
         with tarfile.open(archive_path, "r:") as archive:
-            member = archive.getmember("usr/lib/libGL.so.1")
+            member = archive.getmember("usr/lib/libEGL.so.1")
             stream = archive.extractfile(member)
             assert stream is not None
             self.assertEqual(stream.read(),
-                             (self.staging / "usr/lib/libGL.so.1").read_bytes())
+                             (self.staging / "usr/lib/libEGL.so.1").read_bytes())
         provenance = {
             "rootfs_tar_sha256": ROOTFS_SHA,
             "image": {"name": "native-surface-runtime.erofs", "sha256": "d" * 64},

@@ -35,7 +35,10 @@ class SurfaceRuntimeSourceContractTests(unittest.TestCase):
         self.assertEqual(contract["artifact"]["max_pcluster_bytes"], 65536)
         self.assertEqual(contract["artifact"]["label"], "ORDAX-SURFACE")
         required=set(contract["required_runtime_paths"])
-        self.assertTrue({"usr/bin/cage","usr/bin/python3","usr/bin/Xwayland","usr/bin/pipewire","usr/bin/wireplumber","usr/lib/gstreamer-1.0/libgstlibav.so"}.issubset(required))
+        self.assertTrue({"usr/bin/cage","usr/bin/python3","usr/bin/pipewire","usr/bin/wireplumber","usr/bin/grim"}.issubset(required))
+        # Lean profile (2026-12-14): no X11, no GStreamer in the runtime.
+        self.assertNotIn("usr/bin/Xwayland", required)
+        self.assertNotIn("usr/lib/gstreamer-1.0/libgstlibav.so", required)
         forbidden=set(contract["forbidden_runtime_paths"])
         self.assertTrue({"sbin/apk","lib/apk","etc/apk","etc/alpine-release"}.issubset(forbidden))
         self.assertFalse(required & forbidden)

@@ -126,34 +126,37 @@ garantido em `required_runtime_paths` de
 |---|---|---|
 | OpenSSH cliente+servidor+key-utils 10.5p1 | `BR2_PACKAGE_OPENSSH{,_CLIENT,_SERVER,_KEY_UTILS}` | `usr/bin/ssh`, `usr/sbin/sshd`, `usr/bin/ssh-keygen` |
 | rsync 3.5.0 | `BR2_PACKAGE_RSYNC` | `usr/bin/rsync` |
-| Podman v5.7.0 (rede rootless via passt) + crun 1.24 | `BR2_PACKAGE_PODMAN`, `BR2_PACKAGE_PODMAN_NET_PASST`, `BR2_PACKAGE_CRUN` | `usr/bin/podman`, `usr/bin/docker` (alias → podman), `usr/bin/crun` |
-| QEMU system x86_64 11.0.0 (KVM+TCG, tools, SLIRP, SDL) | `BR2_PACKAGE_QEMU{,_SYSTEM,_SYSTEM_KVM,_SYSTEM_TCG,_CHOOSE_TARGETS,_TARGET_X86_64,_TOOLS,_SLIRP,_SDL}` | `usr/bin/qemu-system-x86_64`, `usr/bin/qemu-img` |
 | nano 9.0 (completo, não tiny) + vim 9.2.0943 | `BR2_PACKAGE_NANO`, `BR2_PACKAGE_VIM` | `usr/bin/nano`, `usr/bin/vim` |
 | tmux 3.6b | `BR2_PACKAGE_TMUX` | `usr/bin/tmux` |
 | curl 8.22.0 + wget 1.25.0 | `BR2_PACKAGE_LIBCURL_CURL`, `BR2_PACKAGE_WGET` | `usr/bin/curl`, `usr/bin/wget` |
 | make 4.4.1 | `BR2_PACKAGE_MAKE` | `usr/bin/make` |
 
-Suporte de rede de containers/VM também selecionado: `iproute2`,
-`nftables` (backend do netavark, com suporte JSON) e
-`fuse-overlayfs` (overlay rootless). `vim`/`wget` exigem
-`BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y` (visibilidade no Kconfig).
+`vim`/`wget` exigem `BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y`
+(visibilidade no Kconfig).
 
-**Um stack de container só (enxugamento 12/12/2026):** docker-engine/
-docker-cli, nerdctl, containerd, runc e iptables saíram da imagem
-base — eram um segundo/terceiro stack Go fazendo o mesmo trabalho do
-podman (daemonless, runtime primário do backend). `usr/bin/docker`
-continua como symlink de compatibilidade para o podman, então o
-hábito/CLI docker segue funcionando sem `dockerd`. Quem quiser
-dockerd/containerd de verdade instala como app local em `state/`; o
-backend continua detectando `docker`/`nerdctl` no PATH. O ciclo de vida
+**Containers e VM fora do runtime enxuto (decisão do dono,
+14/12/2026):** podman+crun, QEMU e o suporte de rede de containers
+(`iproute2`, `nftables`, `fuse-overlayfs`) saíram do defconfig da
+Surface. O runtime que a imagem de desenvolvimento carrega é o perfil
+enxuto (só o caminho crítico de boot/desktop/pull/MCP); o conjunto
+completo — Podman v5.7.0 + crun 1.24, QEMU 11.0.0 e a rede rootless —
+está preservado em
+`bootstrap/surface-runtime/configs/ordax_surface_full_defconfig.txt`
+e volta como **camada posterior** instalada sobre o runtime, o mesmo
+padrão dos apps do dono em `state/`. O suporte de kernel a
+containers/KVM (namespaces, cgroups, netfilter, KVM, vhost) permanece
+no fragmento do kernel, pronto para a camada. Sem podman não há alias
+`usr/bin/docker` no runtime enxuto; o backend continua detectando
+`docker`/`podman`/`nerdctl` no PATH quando a camada estiver presente.
+
+**Um stack de container só (enxugamento 12/12/2026, histórico):**
+docker-engine/docker-cli, nerdctl, containerd, runc e iptables
+saíram da imagem base — eram um segundo/terceiro stack Go fazendo o
+mesmo trabalho do podman. Em 14/12/2026 o próprio podman saiu do
+runtime enxuto (parágrafo acima); quando a camada posterior voltar,
+volta um stack só (podman), nunca os duplicados. O ciclo de vida
 na UI é completo: rodar, iniciar, parar, reiniciar e logs (`--tail`
-limitado a 2000) — container parado religa sem recriar. Medido na
-resolução do defconfig no Buildroot pinado: o fechamento cai de 555
-para 541 símbolos de pacote (−18, +4: SDL2_OPENGLES/WAYLAND que
-faltavam, nftables JSON/jansson do netavark), sem nenhum símbolo do
-defconfig descartado em silêncio. Estimativa de tamanho (proxy
-Alpine/Arch, build completo ainda não rodou): −205–265 MB crus,
-−75–105 MB no EROFS LZ4. O EROFS da Surface é gerado com
+limitado a 2000) — container parado religa sem recriar. O EROFS da Surface é gerado com
 `mkfs.erofs -zlz4hc,12 -C65536`: LZ4HC escreve o mesmo formato LZ4
 que o kernel já descomprime (leitura sem custo novo, só o mkfs
 demora mais) e o cluster físico de 64 KiB substitui o padrão de
@@ -170,8 +173,8 @@ Indisponível / não selecionado, com motivo verificado na fonte pinada:
   `sshd` como fallback do dropbear.
 - **libvirt/virsh** (7.10.0, símbolo existe): com `BR2_INIT_NONE`,
   `BR2_PACKAGE_LIBVIRT` faz `select BR2_PACKAGE_CGROUPFS_MOUNT`, que
-  bloqueia o `cgroupfs-v2-mount` do podman. VM é via QEMU direto;
-  virsh só volta se o init virar systemd.
+  bloqueia o `cgroupfs-v2-mount` do podman. VM é via QEMU da camada
+  posterior; virsh só volta se o init virar systemd.
 - **micro** (editor): sem pacote no Buildroot 2026.08 pinado; não
   vendorizado (build Go com módulos não é o padrão external simples
   existente). nano+vim cobrem edição.
@@ -180,7 +183,8 @@ Indisponível / não selecionado, com motivo verificado na fonte pinada:
   help do pacote `make` registra isso. `make` presente, compilador
   indisponível.
 - **QEMU display gtk**: sem opção de frontend GTK no pacote pinado;
-  `sdl` e `none` são os displays reais.
+  `sdl` e `none` são os displays reais. (QEMU hoje está só no perfil
+  completo/camada posterior — ver o parágrafo do runtime enxuto.)
 
 VM/SSH do backend (`owner_devtools.py`): o formato da imagem da VM é
 o real (sufixo `qcow2`/`vmdk`/`raw`, `.img` por magic QFI/KDMV) —
@@ -199,17 +203,19 @@ Ressalvas honestas:
 - Daemon (`sshd`) é binário presente; o runtime Surface é payload
   EROFS sem PID1 (`BR2_INIT_NONE`), então quem sobe daemon é o
   terminal/backend do dono, não um init. Podman é daemonless e é o
-  runtime primário do backend.
+  runtime primário do backend quando a camada posterior está
+  instalada; no runtime enxuto ele não está presente.
 - tmux pede locale UTF-8; `BR2_GENERATE_LOCALE` não existe para musl
   no pinado (só uClibc/glibc) — musl traz `C.UTF-8` nativo, a provar
   no boot real.
 - Tamanho: fechamento medido na resolução do defconfig (Buildroot
   pinado, 12/12/2026): 541 símbolos de pacote após o enxugamento
-  (555 antes). Estimativa restante, não medição (build completo não
-  rodou): podman+crun, QEMU+blobs e runtime do vim (~11 MB) somam
-  ordem de 120–170 MB crus. No primeiro build, registrar aqui o
-  `size-stats.csv` (`make graph-size`) e o tamanho do EROFS do
-  provenance, trocando estimativa por medição.
+  (555 antes). O corte enxuto de 14/12/2026 removeu do build, entre
+  outros, justamente os blocos estimados em 120–170 MB crus
+  (podman+crun, QEMU+blobs) e os demais blocos de abrangência
+  (jogos/multimídia/impressão/OCR). No primeiro build enxuto,
+  registrar aqui o `size-stats.csv` (`make graph-size`) e o tamanho
+  do EROFS do provenance, trocando estimativa por medição.
 
 ## Rotinas do dono (agendador)
 

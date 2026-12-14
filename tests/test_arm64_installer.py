@@ -344,7 +344,10 @@ class ArchProfilesTest(unittest.TestCase):
         self.assertEqual(
             arch.render_buildroot_defconfig(source, "x86_64"), source)
         variant = arch.render_buildroot_defconfig(source, "arm64")
-        self.assertIn("BR2_PACKAGE_QEMU_TARGET_AARCH64=y", variant)
+        # Lean defconfig (2026-12-14) carries no QEMU family, so the
+        # QEMU-target swap has nothing to swap and stays a no-op; it
+        # fires again for a QEMU-carrying (full profile) source.
+        self.assertNotIn("QEMU_TARGET", variant)
         for dropped in arch.PROFILES["arm64"]["defconfigDrop"]:
             self.assertNotIn(dropped, variant)
         for added in arch.PROFILES["arm64"]["defconfigAdd"]:

@@ -94,10 +94,13 @@ class ThirdPartyInventoryTests(unittest.TestCase):
         self.assertIn("BR2_PACKAGE_WEBKITGTK=y", profile)
         self.assertIn("BR2_PACKAGE_CAGE=y", profile)
         self.assertIn("BR2_PACKAGE_PIPEWIRE=y", profile)
-        self.assertIn("BR2_PACKAGE_GST1_LIBAV=y", profile)
+        # Lean profile (2026-12-14): no GStreamer/libav in the runtime.
+        self.assertNotIn("BR2_PACKAGE_GST1_LIBAV=y", profile)
         self.assertTrue({
-            "usr/bin/cage", "usr/bin/pipewire", "usr/lib/gstreamer-1.0/libgstlibav.so",
+            "usr/bin/cage", "usr/bin/pipewire",
         }.issubset(source["required_runtime_paths"]))
+        self.assertNotIn("usr/lib/gstreamer-1.0/libgstlibav.so",
+                         source["required_runtime_paths"])
         text = SURFACE.read_text(encoding="utf-8")
         self.assertNotIn("runtime_packages() {", text)
         self.assertNotIn("packages=$(runtime_packages)", text)

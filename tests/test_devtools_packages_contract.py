@@ -7,6 +7,10 @@ and checked package/<name>/Config.in + <name>.mk / kernel Kconfig;
 resolved Buildroot .config kept every symbol below. Absent/conflicting
 tools (dropbear, libvirt/virsh, micro, target gcc) must stay documented
 as unavailable instead of entering the defconfig by guesswork.
+
+Lean profile (owner decision 2026-12-14): only the small tools below
+ship in the boot-critical runtime. podman/crun, QEMU and the container
+networking tools moved to the full profile as a future layer.
 """
 import json
 from pathlib import Path
@@ -19,17 +23,7 @@ SOURCE = json.loads((ROOT / "bootstrap/surface-runtime/source.json").read_text()
 BUILD = (ROOT / "bootstrap/surface-runtime/build.py").read_text()
 DOC = (ROOT / "docs/OWNER-DIRECT-SYSTEM.md").read_text()
 
-DEVTOOLS_SYMBOLS = """BR2_PACKAGE_BUSYBOX_SHOW_OTHERS BR2_PACKAGE_OPENSSH
-BR2_PACKAGE_OPENSSH_CLIENT BR2_PACKAGE_OPENSSH_SERVER
-BR2_PACKAGE_OPENSSH_KEY_UTILS BR2_PACKAGE_RSYNC BR2_PACKAGE_PODMAN
-BR2_PACKAGE_PODMAN_NET_PASST BR2_PACKAGE_CRUN
-BR2_PACKAGE_QEMU BR2_PACKAGE_QEMU_SYSTEM
-BR2_PACKAGE_QEMU_SYSTEM_KVM BR2_PACKAGE_QEMU_SYSTEM_TCG
-BR2_PACKAGE_QEMU_CHOOSE_TARGETS BR2_PACKAGE_QEMU_TARGET_X86_64
-BR2_PACKAGE_QEMU_TOOLS BR2_PACKAGE_QEMU_SLIRP BR2_PACKAGE_QEMU_SDL
-BR2_PACKAGE_NANO BR2_PACKAGE_VIM BR2_PACKAGE_TMUX BR2_PACKAGE_LIBCURL_CURL
-BR2_PACKAGE_WGET BR2_PACKAGE_MAKE BR2_PACKAGE_IPROUTE2 BR2_PACKAGE_NFTABLES
-BR2_PACKAGE_FUSE_OVERLAYFS""".split()
+DEVTOOLS_SYMBOLS = """BR2_PACKAGE_BUSYBOX_SHOW_OTHERS BR2_PACKAGE_OPENSSH BR2_PACKAGE_OPENSSH_CLIENT BR2_PACKAGE_OPENSSH_SERVER BR2_PACKAGE_OPENSSH_KEY_UTILS BR2_PACKAGE_RSYNC BR2_PACKAGE_NANO BR2_PACKAGE_VIM BR2_PACKAGE_TMUX BR2_PACKAGE_LIBCURL_CURL BR2_PACKAGE_WGET BR2_PACKAGE_MAKE""".split()
 
 # One container stack only (slim 2026-12-12): the duplicate Go stacks
 # must stay out of the base image; usr/bin/docker is a podman alias.
@@ -37,10 +31,7 @@ REMOVED_SYMBOLS = """BR2_PACKAGE_DOCKER_ENGINE BR2_PACKAGE_DOCKER_CLI
 BR2_PACKAGE_NERDCTL BR2_PACKAGE_CONTAINERD BR2_PACKAGE_RUNC
 BR2_PACKAGE_IPTABLES BR2_PACKAGE_IPTABLES_NFTABLES""".split()
 
-DEVTOOLS_PATHS = """usr/bin/ssh usr/sbin/sshd usr/bin/ssh-keygen usr/bin/rsync
-usr/bin/podman usr/bin/docker usr/bin/crun usr/bin/qemu-system-x86_64
-usr/bin/qemu-img usr/bin/nano usr/bin/vim usr/bin/tmux usr/bin/curl
-usr/bin/wget usr/bin/make""".split()
+DEVTOOLS_PATHS = """usr/bin/ssh usr/sbin/sshd usr/bin/ssh-keygen usr/bin/rsync usr/bin/nano usr/bin/vim usr/bin/tmux usr/bin/curl usr/bin/wget usr/bin/make""".split()
 
 KERNEL_SYMBOLS = """CONFIG_MULTIUSER CONFIG_NAMESPACES CONFIG_UTS_NS
 CONFIG_IPC_NS CONFIG_USER_NS CONFIG_PID_NS CONFIG_NET_NS CONFIG_TIME_NS
@@ -86,25 +77,36 @@ class DevtoolsPackagesContract(unittest.TestCase):
         required = SOURCE["required_runtime_paths"]
         for path in DEVTOOLS_PATHS:
             self.assertIn(path, required, path)
-            if path == "usr/bin/qemu-system-x86_64":
-                # Parametrized per-arch in build.py (arch_profiles SSOT);
-                # source.json keeps the x86_64 instance name.
-                self.assertIn("ARCH['qemuBinary']", BUILD, path)
-            else:
-                self.assertIn(f'"{path}"', BUILD, path)
+            self.assertIn(f'"{path}"', BUILD, path)
         self.assertEqual(len(required), len(set(required)))
 
-    def test_duplicate_container_stacks_stay_out(self):
+    def test_no_container_stack_in_lean_runtime(self):
+        # Lean profile (2026-12-14): NO container/VM stack ships in the
+        # boot-critical runtime -- neither the duplicate Go stacks nor
+        # podman/crun/QEMU. They are preserved in the full profile
+        # (ordax_surface_full_defconfig.txt) as a future layer; the
+        # kernel support (namespaces/cgroups/KVM) stays in the kernel
+        # fragment, ready for that layer.
         for symbol in REMOVED_SYMBOLS:
             self.assertNotIn(symbol + "=y", DEFCONFIG, symbol)
             self.assertNotIn(f'"{symbol}=y"', BUILD, symbol)
+        for symbol in ("BR2_PACKAGE_PODMAN", "BR2_PACKAGE_CRUN",
+                       "BR2_PACKAGE_QEMU", "BR2_PACKAGE_IPROUTE2",
+                       "BR2_PACKAGE_NFTABLES", "BR2_PACKAGE_FUSE_OVERLAYFS"):
+            self.assertNotIn(symbol + "=y\n", DEFCONFIG, symbol)
+            self.assertNotIn(f'"{symbol}=y"', BUILD, symbol)
         for path in ("usr/bin/dockerd", "usr/bin/nerdctl",
-                     "usr/bin/containerd", "usr/bin/runc"):
+                     "usr/bin/containerd", "usr/bin/runc",
+                     "usr/bin/podman", "usr/bin/docker", "usr/bin/crun",
+                     "usr/bin/qemu-system-x86_64", "usr/bin/qemu-img"):
             self.assertNotIn(path, SOURCE["required_runtime_paths"], path)
-        # docker CLI habit survives as a compat alias to podman.
-        self.assertIn('"usr/bin/docker": "usr/bin/podman"', BUILD)
-        self.assertIn('"usr/bin/docker": "podman"', BUILD)
-        self.assertIn("alias", DOC)
+        # The lean trim is fail-closed: the giants are forbidden paths.
+        self.assertIn("usr/bin/podman", SOURCE["forbidden_runtime_paths"])
+        self.assertIn("usr/bin/qemu-system-x86_64", SOURCE["forbidden_runtime_paths"])
+        # No docker->podman compat alias exists without podman.
+        self.assertNotIn('"usr/bin/docker": "usr/bin/podman"', BUILD)
+        self.assertNotIn('"usr/bin/docker": "podman"', BUILD)
+        self.assertIn("camada posterior", DOC)
 
     def test_absent_or_conflicting_tools_not_selected(self):
         for symbol in ("BR2_PACKAGE_DROPBEAR", "BR2_PACKAGE_LIBVIRT",

@@ -4,6 +4,11 @@
 Kernel symbols verified in Linux 6.6.158 Kconfig; Buildroot symbols in
 2026.08 Config.in (sha256 in independent-base/source.json). Steam/Proton
 must stay honest: not baked, not claimed. Physical proof pending.
+
+Lean profile (owner decision 2026-12-14): the games USERSPACE
+(Vulkan/SDL/capture) is not in the boot-critical runtime; it is
+preserved in the full profile (ordax_surface_full_defconfig.txt) as a
+future layer. Kernel gamepad support stays in the image.
 """
 import json
 from pathlib import Path
@@ -11,6 +16,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 K = (ROOT / "bootstrap/kernel/config/ordax.fragment").read_text()
 S = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
+FULL = (ROOT / "bootstrap/surface-runtime/configs/ordax_surface_full_defconfig.txt").read_text()
 M = json.loads((ROOT / "docs/contracts/hardware-support-matrix.json").read_text())
 ST = json.loads((ROOT / "bootstrap/stable-base/source.json").read_text())
 INIT = (ROOT / "bootstrap/stable-base/ordax-stable-init").read_text()
@@ -28,6 +34,8 @@ class Games(unittest.TestCase):
                   "CONFIG_BT_HIDP=m CONFIG_FUSE_FS=y").split():
             self.assertIn(s + "\n", K, s)
     def test_userspace_vulkan_capture(self):
+        # Lean defconfig must NOT carry the games userspace; the full
+        # profile reference must carry every verified symbol.
         for s in ("BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y "
                   "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_SWRAST=y "
                   "BR2_PACKAGE_VULKAN_LOADER=y "
@@ -42,7 +50,8 @@ class Games(unittest.TestCase):
                   "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VA=y "
                   "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VPX=y "
                   "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MATROSKA=y").split():
-            self.assertIn(s + "\n", S, s)
+            self.assertNotIn(s + "\n", S, s)
+            self.assertIn(s + "\n", FULL, s)
         # No guessed/absent packages may enter.
         for bad in ("BR2_PACKAGE_STEAM", "BR2_PACKAGE_GAMESCOPE",
                     "BR2_PACKAGE_MANGOHUD", "BR2_PACKAGE_WF_RECORDER",
@@ -54,6 +63,7 @@ class Games(unittest.TestCase):
                     # Diagnostic-only weight, loader stays.
                     "BR2_PACKAGE_VULKAN_TOOLS=y"):
             self.assertNotIn(bad, S, bad)
+            self.assertNotIn(bad, FULL, bad)
     def test_matrix_and_coldplug(self):
         opt = {i["id"]: i for i in M["optional_observed_capabilities"]}
         for id_ in ("gamepad", "vulkan"):
@@ -97,7 +107,11 @@ class Games(unittest.TestCase):
         self.assertIn("initialize_optional_hardware\n", DEV_INIT)
     def test_runtime_payload_required(self):
         # Symbols alone shipped no proof: without the ICD JSON the
-        # Vulkan loader finds no driver, and libSDL3 was absent.
+        # Vulkan loader finds no driver, and libSDL3 was absent. In the
+        # lean profile the payload is NOT required (it belongs to the
+        # full profile layer); the verified symbol set stays pinned
+        # against the preserved full defconfig so the layer can be
+        # rebuilt from it without re-verification.
         src = json.loads((ROOT / "bootstrap/surface-runtime/source.json").read_text())
         for p in ("usr/lib/libvulkan.so.1", "usr/lib/libvulkan_radeon.so",
                   "usr/lib/libvulkan_lvp.so",
@@ -105,12 +119,13 @@ class Games(unittest.TestCase):
                   "usr/share/vulkan/icd.d/lvp_icd.x86_64.json",
                   "usr/lib/libSDL2-2.0.so.0", "usr/lib/libSDL3.so.0",
                   "usr/lib/libevdev.so.2"):
-            self.assertIn(p, src["required_runtime_paths"], p)
+            self.assertNotIn(p, src["required_runtime_paths"], p)
         build = (ROOT / "bootstrap/surface-runtime/build.py").read_text()
         for s in ("BR2_PACKAGE_SDL2_X11=y", "BR2_PACKAGE_SDL2_KMSDRM=y",
                   "BR2_PACKAGE_SDL3=y", "BR2_PACKAGE_SDL3_WAYLAND=y",
                   "BR2_PACKAGE_SDL3_X11=y", "BR2_PACKAGE_SDL3_KMSDRM=y"):
-            self.assertIn(s, build, s)
+            self.assertNotIn(s, build, s)
+            self.assertIn(s, FULL, s)
     def test_shader_cache_persistent(self):
         # Regression: Mesa cache followed the per-SHA tmpfs
         # XDG_CACHE_HOME, recompiling every shader each boot.

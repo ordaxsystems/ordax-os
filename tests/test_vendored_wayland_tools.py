@@ -1,4 +1,9 @@
-"""Vendored grim/wtype/wlrctl/wl-clipboard/wf-recorder external package contract."""
+"""Vendored grim/wtype/wlrctl/wl-clipboard/wf-recorder external package contract.
+
+Lean profile (2026-12-14): grim/wtype/wlrctl/wl-clipboard are selected
+(the MCP screen tools); wf-recorder stays vendored in the external tree
+but is NOT selected -- it returns with the full profile layer.
+"""
 import json
 import re
 import unittest
@@ -50,6 +55,15 @@ class VendoredWaylandTools(unittest.TestCase):
         build = (ROOT / "bootstrap/surface-runtime/build.py").read_text()
         source = json.loads((ROOT / "bootstrap/surface-runtime/source.json").read_text())
         for var, _v, _lic, _lic_file, binaries in PKGS.values():
+            if var == "ORDAX_WF_RECORDER":
+                # Vendored but not selected in the lean profile; its
+                # binary is a forbidden path so it cannot creep back.
+                self.assertNotIn(f"BR2_PACKAGE_{var}=y", defconfig)
+                self.assertNotIn(f'"BR2_PACKAGE_{var}=y"', build)
+                for binary in binaries:
+                    self.assertNotIn(f"usr/bin/{binary}", source["required_runtime_paths"])
+                    self.assertIn(f"usr/bin/{binary}", source["forbidden_runtime_paths"])
+                continue
             self.assertIn(f"BR2_PACKAGE_{var}=y", defconfig)
             self.assertIn(f'"BR2_PACKAGE_{var}=y"', build)
             for binary in binaries:

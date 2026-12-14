@@ -64,15 +64,10 @@ HASH = re.compile(r"[0-9a-f]{64}\Z")
 SURFACE_NATIVE_PATHS = {
     "bin/udevadm": "usr/bin/udevadm",
     "usr/lib/udev/rules.d/60-input-id.rules": "lib/udev/rules.d/60-input-id.rules",
-    # One container stack (podman+crun); docker CLI habits keep
-    # working through the alias instead of a second Go stack
-    # (docker-engine/containerd/nerdctl/runc) in the base image.
-    "usr/bin/docker": "usr/bin/podman",
 }
 SURFACE_COMPAT_LINKS = {
     "bin/udevadm": "../usr/bin/udevadm",
     "usr/lib/udev/rules.d/60-input-id.rules": "../../../../lib/udev/rules.d/60-input-id.rules",
-    "usr/bin/docker": "podman",
 }
 
 
@@ -388,18 +383,16 @@ def inspect_rootfs_tar(rootfs_tar: Path, source: dict) -> dict:
     for path in required - set(SURFACE_COMPAT_LINKS):
         target = resolve_runtime_file(by_name, path)
         if path in {
-            "usr/bin/cage", "usr/bin/python3", "usr/bin/Xwayland",
+            "usr/bin/cage", "usr/bin/python3",
             "usr/bin/grim", "usr/bin/wlrctl", "usr/bin/wtype",
-            "usr/bin/wlr-randr", "usr/bin/bluetoothctl",
-            "usr/bin/wf-recorder",
+            "usr/bin/wlr-randr",
             "usr/bin/seatd-launch", "sbin/udevd", "bin/busybox",
             "bin/sh", "bin/mount", "bin/umount",
             # Owner devtools: guaranteed binaries from pinned Buildroot
             # 2026.08 packages (see ordax_surface_defconfig comments).
             "usr/bin/ssh", "usr/sbin/sshd", "usr/bin/ssh-keygen",
-            "usr/bin/rsync", "usr/bin/podman",
-            "usr/bin/crun", f"usr/bin/{ARCH['qemuBinary']}",
-            "usr/bin/qemu-img", "usr/bin/nano", "usr/bin/vim",
+            "usr/bin/rsync",
+            "usr/bin/nano", "usr/bin/vim",
             "usr/bin/tmux", "usr/bin/curl", "usr/bin/wget", "usr/bin/make",
         } and target.mode & 0o111 == 0:
             raise SurfaceBuildError(f"Surface runtime executable is not executable: {path}")
@@ -460,18 +453,10 @@ GRAPHICAL_KCONFIG_REQUIRED = (
         "BR2_PACKAGE_EUDEV=y",
         "BR2_PACKAGE_CAGE=y",
         "BR2_PACKAGE_WLR_RANDR=y",
-        "BR2_PACKAGE_BLUEZ5_UTILS=y",
-        "BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y",
         "BR2_PACKAGE_ORDAX_GRIM=y",
         "BR2_PACKAGE_ORDAX_WLRCTL=y",
         "BR2_PACKAGE_ORDAX_WTYPE=y",
         "BR2_PACKAGE_ORDAX_WL_CLIPBOARD=y",
-        "BR2_PACKAGE_ORDAX_WF_RECORDER=y",
-        "BR2_PACKAGE_ORDAX_WHISPER_CPP=y",
-        "BR2_PACKAGE_TESSERACT_OCR=y",
-        "BR2_PACKAGE_TESSERACT_OCR_LANG_ENG=y",
-        "BR2_PACKAGE_ORDAX_TESSDATA_POR=y",
-        "BR2_PACKAGE_ESPEAK=y",
         "BR2_PACKAGE_WEBKITGTK=y",
         "BR2_PACKAGE_WEBKITGTK_WAYLAND=y",
         "BR2_PACKAGE_LIBGTK3=y",
@@ -489,52 +474,28 @@ GRAPHICAL_KCONFIG_REQUIRED = (
         "BR2_PACKAGE_LIBCURL_OPENSSL=y",
         "BR2_PACKAGE_PYTHON_GOBJECT=y",
         "BR2_PACKAGE_GOBJECT_INTROSPECTION=y",
-        "BR2_PACKAGE_XWAYLAND=y",
         "BR2_PACKAGE_XKEYBOARD_CONFIG=y",
         "BR2_PACKAGE_MESA3D_LLVM=y",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_I915=y",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_CROCUS=y",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y",
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y",
-        # AMD/NVIDIA/virtio Gallium + EGL/GLES/GBM were selected in the
-        # defconfig but ungated: a silent Kconfig drop shipped a runtime
-        # whose only working EGL was Intel/software (same class as the
-        # measured SDL2_WAYLAND/ANV drops on musl).
-        "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_RADEONSI=y",
-        "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU=y",
+        # virtio Gallium + EGL/GLES/GBM were selected in the defconfig
+        # but ungated: a silent Kconfig drop shipped a runtime whose
+        # only working EGL was Intel/software. AMD/NVIDIA Gallium moved
+        # to the full profile with the lean trim (2026-12-14).
         "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y",
         "BR2_PACKAGE_MESA3D_OPENGL_EGL=y",
         "BR2_PACKAGE_MESA3D_OPENGL_ES=y",
         "BR2_PACKAGE_MESA3D_GBM=y",
-        "BR2_PACKAGE_MESA3D_OPENGL_GLX=y",
         "BR2_PACKAGE_SEATD=y",
     "BR2_PACKAGE_WEBKITGTK_HTTPS=y",
     "BR2_PACKAGE_WEBKITGTK_SANDBOX=y",
-    "BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=y",
-    # Maintain media support without a second Alpine/APK runtime.
-    "BR2_PACKAGE_GSTREAMER1=y",
-    "BR2_PACKAGE_GSTREAMER1_INSTALL_TOOLS=y",
-    "BR2_PACKAGE_GST1_PLUGINS_BASE=y",
-    "BR2_PACKAGE_GST1_PLUGINS_GOOD=y",
-    "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y",
-    "BR2_PACKAGE_GST1_LIBAV=y",
     "BR2_PACKAGE_PIPEWIRE=y",
-    "BR2_PACKAGE_PIPEWIRE_GSTREAMER=y",
-    # Bluetooth audio codecs: without SBC the pinned pipewire.mk
-    # silently disables the SPA bluez5 plugin (no A2DP/HFP nodes).
-    "BR2_PACKAGE_BLUEZ5_UTILS=y",
-    "BR2_PACKAGE_SBC=y",
-    "BR2_PACKAGE_OPUS=y",
-    "BR2_PACKAGE_LIBLC3=y",
-    "BR2_PACKAGE_PULSEAUDIO=y",
     "BR2_PACKAGE_LUA=y",
     "BR2_PACKAGE_LUA_5_4=y",
     "BR2_PACKAGE_WIREPLUMBER=y",
     "BR2_PACKAGE_DBUS=y",
-    # Bluetooth: daemon + client. Gated so a silently dropped symbol
-    # fails the build instead of shipping a client with no daemon.
-    "BR2_PACKAGE_BLUEZ5_UTILS=y",
-    "BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y",
     # Owner devtools: resolved-config proof that no devtool symbol was
     # silently dropped by unmet depends in pinned Buildroot 2026.08.
     "BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y",
@@ -543,58 +504,12 @@ GRAPHICAL_KCONFIG_REQUIRED = (
     "BR2_PACKAGE_OPENSSH_SERVER=y",
     "BR2_PACKAGE_OPENSSH_KEY_UTILS=y",
     "BR2_PACKAGE_RSYNC=y",
-    "BR2_PACKAGE_PODMAN=y",
-    "BR2_PACKAGE_PODMAN_NET_PASST=y",
-    "BR2_PACKAGE_CRUN=y",
-    # ffmpeg/x264: voice conversion + wf-recorder codec, gated for
-    # the same reason as games below (was ungated while heavier
-    # owner-only tools were gated).
-    "BR2_PACKAGE_FFMPEG=y",
-    "BR2_PACKAGE_FFMPEG_GPL=y",
-    "BR2_PACKAGE_X264=y",
-    # Games: gated so a symbol silently dropped by unmet depends
-    # (ANV/glibc, SDL2_WAYLAND without OPENGLES -- both measured
-    # dropped on musl) fails the build instead of shipping a
-    # false claim. See docs/GAMES.md.
-    "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y",
-    "BR2_PACKAGE_MESA3D_VULKAN_DRIVER_SWRAST=y",
-    "BR2_PACKAGE_VULKAN_LOADER=y",
-    "BR2_PACKAGE_SDL2=y",
-    "BR2_PACKAGE_SDL2_OPENGLES=y",
-    "BR2_PACKAGE_SDL2_WAYLAND=y",
-    "BR2_PACKAGE_SDL2_X11=y",
-    "BR2_PACKAGE_SDL2_KMSDRM=y",
-    "BR2_PACKAGE_SDL2_OPENGL=y",
-    "BR2_PACKAGE_SDL3=y",
-    "BR2_PACKAGE_SDL3_OPENGLES=y",
-    "BR2_PACKAGE_SDL3_WAYLAND=y",
-    "BR2_PACKAGE_SDL3_X11=y",
-    "BR2_PACKAGE_SDL3_KMSDRM=y",
-    "BR2_PACKAGE_SDL3_OPENGL=y",
-    "BR2_PACKAGE_LIBEVDEV=y",
-    "BR2_PACKAGE_GST1_PLUGINS_BAD=y",
-    "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WAYLAND=y",
-    "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VA=y",
-    "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VPX=y",
-    "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MATROSKA=y",
-    "BR2_PACKAGE_QEMU=y",
-    "BR2_PACKAGE_QEMU_SYSTEM=y",
-    "BR2_PACKAGE_QEMU_SYSTEM_KVM=y",
-    "BR2_PACKAGE_QEMU_SYSTEM_TCG=y",
-    "BR2_PACKAGE_QEMU_CHOOSE_TARGETS=y",
-    "BR2_PACKAGE_QEMU_TARGET_X86_64=y",
-    "BR2_PACKAGE_QEMU_TOOLS=y",
-    "BR2_PACKAGE_QEMU_SLIRP=y",
-    "BR2_PACKAGE_QEMU_SDL=y",
     "BR2_PACKAGE_NANO=y",
     "BR2_PACKAGE_VIM=y",
     "BR2_PACKAGE_TMUX=y",
     "BR2_PACKAGE_LIBCURL_CURL=y",
     "BR2_PACKAGE_WGET=y",
     "BR2_PACKAGE_MAKE=y",
-    "BR2_PACKAGE_IPROUTE2=y",
-    "BR2_PACKAGE_NFTABLES=y",
-    "BR2_PACKAGE_FUSE_OVERLAYFS=y",
 )
 
 
@@ -800,7 +715,6 @@ SYMBOL_SIDECAR_MANIFEST = "surface-symbol-sidecar.json"
 SYMBOL_SIDECAR_LIB_PATTERNS = (
     "libwebkit2gtk-*.so*",
     "libjavascriptcoregtk-*.so*",
-    "libGL.so*",
     "libEGL.so*",
     "libgbm.so*",
     "libstdc++.so*",

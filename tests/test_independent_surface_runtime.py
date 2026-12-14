@@ -56,9 +56,6 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
         required = set(self.source["required_runtime_paths"])
         required.discard("bin/udevadm")
         required.discard("usr/lib/udev/rules.d/60-input-id.rules")
-        # usr/bin/docker is a compat alias to podman appended by the
-        # builder, not a Buildroot-provided binary.
-        required.discard("usr/bin/docker")
         required.add("usr/bin/udevadm")
         required.add("lib/udev/rules.d/60-input-id.rules")
         required.add(PYTHON_HASHLIB_EXTENSION)
@@ -631,7 +628,7 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
             preflight.index('"defconfig"'),
         )
 
-    def test_profile_selects_full_graphical_parity_without_package_manager(self):
+    def test_profile_selects_lean_graphical_core_without_package_manager(self):
         text = CONFIG_PATH.read_text(encoding="utf-8")
         for marker in (
             "BR2_TOOLCHAIN_BUILDROOT_MUSL=y",
@@ -643,55 +640,65 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
             "BR2_PACKAGE_WEBKITGTK_WAYLAND=y",
             "BR2_PACKAGE_WEBKITGTK_HTTPS=y",
             "BR2_PACKAGE_WEBKITGTK_SANDBOX=y",
-            "BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=y",
             "BR2_PACKAGE_LIBGTK3=y",
             "BR2_PACKAGE_LIBGTK3_WAYLAND=y",
             "BR2_PACKAGE_PYTHON_GOBJECT=y",
-            "BR2_PACKAGE_XWAYLAND=y",
             "BR2_PACKAGE_XKEYBOARD_CONFIG=y",
             "BR2_PACKAGE_MESA3D_LLVM=y",
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_I915=y",
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_CROCUS=y",
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y",
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y",
-            "BR2_PACKAGE_MESA3D_OPENGL_GLX=y",
             "BR2_PACKAGE_SEATD=y",
-            "BR2_PACKAGE_GSTREAMER1=y",
-            "BR2_PACKAGE_GSTREAMER1_INSTALL_TOOLS=y",
-            "BR2_PACKAGE_GST1_PLUGINS_BASE=y",
-            "BR2_PACKAGE_GST1_PLUGINS_GOOD=y",
-            "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y",
-            "BR2_PACKAGE_GST1_LIBAV=y",
             "BR2_PACKAGE_PIPEWIRE=y",
-            "BR2_PACKAGE_PIPEWIRE_GSTREAMER=y",
-            "BR2_PACKAGE_PULSEAUDIO=y",
             "BR2_PACKAGE_LUA=y",
             "BR2_PACKAGE_LUA_5_4=y",
             "BR2_PACKAGE_WIREPLUMBER=y",
             "BR2_PACKAGE_DBUS=y",
         ):
             self.assertIn(marker, text)
+        # Lean trim locks (owner decision 2026-12-14): the breadth blocks
+        # live in ordax_surface_full_defconfig.txt as a future layer and
+        # must not creep back into the boot-critical build.
+        for dropped in (
+            "BR2_PACKAGE_QEMU=Y",
+            "BR2_PACKAGE_PODMAN=Y",
+            "BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=Y",
+            "BR2_PACKAGE_SDL2=Y",
+            "BR2_PACKAGE_SDL3=Y",
+            "BR2_PACKAGE_CUPS=Y",
+            "BR2_PACKAGE_XWAYLAND=Y",
+            "BR2_PACKAGE_MESA3D_OPENGL_GLX=Y",
+        ):
+            self.assertNotIn(dropped, text.upper())
         upper = text.upper()
         self.assertNotIn("BR2_ROOTFS_MERGED_USR=Y", upper)
         self.assertNotIn("BR2_PACKAGE_OPKG", upper)
         self.assertNotIn("BR2_PACKAGE_RPM", upper)
         self.assertNotIn("BR2_STATIC_LIBS=Y", upper)
 
-    def test_buildroot_runtime_preserves_media_probe_dependencies(self):
-        # Audio/video capabilities formerly provided by APK must be part
-        # of the same immutable Buildroot Surface artifact.
+    def test_buildroot_runtime_preserves_lean_media_probe_dependencies(self):
+        # Lean profile (2026-12-14): the MCP screen tools and the basic
+        # PipeWire/WirePlumber audio path stay in the immutable Buildroot
+        # Surface artifact; the GStreamer multimedia stack moved to the
+        # full profile as a future layer and must not be required here.
         expected = {
-            "usr/bin/gst-inspect-1.0",
-            "usr/bin/gst-launch-1.0",
             "usr/bin/pipewire",
             "usr/bin/wireplumber",
+            "usr/bin/grim",
+            "usr/bin/wlrctl",
+            "usr/bin/wtype",
+        }
+        self.assertTrue(expected.issubset(self.source["required_runtime_paths"]))
+        for dropped in (
+            "usr/bin/gst-inspect-1.0",
+            "usr/bin/gst-launch-1.0",
             "usr/bin/pactl",
             "usr/lib/gstreamer-1.0/libgstpipewire.so",
             "usr/lib/gstreamer-1.0/libgstpulseaudio.so",
             "usr/lib/gstreamer-1.0/libgstlibav.so",
-        }
-        self.assertNotIn("usr/lib/gstreamer-1.0/libgstpulse.so", self.source["required_runtime_paths"])
-        self.assertTrue(expected.issubset(self.source["required_runtime_paths"]))
+        ):
+            self.assertNotIn(dropped, self.source["required_runtime_paths"])
         config = CONFIG_PATH.read_text(encoding="utf-8")
         # Buildroot's python-gobject Kconfig selects GObject Introspection;
         # its derived symbol belongs in the resolved-Kconfig verifier, not
@@ -721,8 +728,6 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
             by_name["usr/lib/udev/rules.d/60-input-id.rules"].linkname,
             "../../../../lib/udev/rules.d/60-input-id.rules",
         )
-        self.assertTrue(by_name["usr/bin/docker"].issym())
-        self.assertEqual(by_name["usr/bin/docker"].linkname, "podman")
 
     def test_eudev_compatibility_is_idempotent_on_persistent_build_resume(self):
         # A resumable Buildroot O= tree can preserve rootfs.tar after the
@@ -813,10 +818,14 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
                     self.builder.inspect_rootfs_tar(empty, self.source)
 
     def test_buildroot_opengl_runtime_missing_or_empty_rejects_surface_image(self):
-        # QEMU proved libepoxy abort(134) when Mesa EGL/GLES was present
-        # but libGL.so.1 was absent; softpipe is the supported virtio fallback.
+        # QEMU proved libepoxy abort(134) when the Mesa GL stack was
+        # incomplete (EGL/GLES present, libGL.so.1 absent in the GLX
+        # composition). The lean profile has no GLX/libGL at all: the
+        # Wayland stack is EGL/GLES, and softpipe is the supported
+        # virtio fallback -- those are the paths guarded now.
         required = self.buildroot_like_paths()
-        for missing in ("usr/lib/libGL.so.1", "usr/lib/dri/swrast_dri.so"):
+        for missing in ("usr/lib/libEGL.so.1", "usr/lib/libGLESv2.so.2",
+                        "usr/lib/dri/swrast_dri.so"):
             with self.subTest(missing=missing):
                 absent = self.make_tar(required - {missing})
                 self.builder.ensure_surface_runtime_path_compatibility(absent)
@@ -836,17 +845,19 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
             "usr/lib/dri/i915_dri.so",
             "usr/lib/dri/crocus_dri.so",
             "usr/lib/dri/iris_dri.so",
-            # AMD/NVIDIA/virtio Gallium + EGL/GLES/GBM were selected but
-            # not required paths: they could vanish from the EROFS while
-            # the Intel/software proof stayed green.
-            "usr/lib/dri/radeonsi_dri.so",
-            "usr/lib/dri/nouveau_dri.so",
+            # virtio Gallium + EGL/GLES/GBM were selected but not
+            # required paths: they could vanish from the EROFS while
+            # the Intel/software proof stayed green. AMD/NVIDIA Gallium
+            # (radeonsi/nouveau) moved to the full profile in the lean
+            # trim (2026-12-14); softpipe covers that hardware here.
             "usr/lib/dri/virgl_dri.so",
             "usr/lib/libEGL.so.1",
             "usr/lib/libGLESv2.so.2",
             "usr/lib/libgbm.so.1",
         )
         required = set(self.source["required_runtime_paths"])
+        self.assertNotIn("usr/lib/dri/radeonsi_dri.so", required)
+        self.assertNotIn("usr/lib/dri/nouveau_dri.so", required)
         for driver in drivers:
             self.assertIn(driver, required)
             with self.subTest(driver=driver):

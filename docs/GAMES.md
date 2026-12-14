@@ -1,5 +1,13 @@
 # Jogos no OrdaX (sem barreiras, sem promessa falsa)
 
+> **Estado (14/12/2026):** a imagem de desenvolvimento carrega o
+> runtime Surface **enxuto** — o userspace de jogos descrito abaixo
+> (Vulkan/SDL/captura) **não** está nele. Ele está preservado,
+> símbolo a símbolo, no perfil completo
+> (`bootstrap/surface-runtime/configs/ordax_surface_full_defconfig.txt`)
+> e volta como camada posterior sobre o runtime. O suporte de
+> **kernel** a gamepad (primeiro item abaixo) permanece na imagem.
+
 ## O que já entra na imagem
 
 - **Gamepad**: kernel `xpad` (Xbox, com rumble), `hid_playstation`,
@@ -20,14 +28,17 @@
   foco. Ao conectar, o aparelho é nomeado numa live region localizada
   nos 5 locales. Sem Gamepad API no motor, o mount é inerte — nada é
   prometido. Prova física (parear e navegar no notebook) pendente.
-- **Vulkan/Mesa**: RADV (AMD) e lavapipe (software), `vulkan-loader`,
+- **Vulkan/Mesa** (perfil completo/camada posterior; fora do runtime
+  enxuto): RADV (AMD) e lavapipe (software), `vulkan-loader`,
   SDL2 **e SDL3** com drivers Wayland, X11 (via Xwayland), KMSDRM e
   OpenGL/GLES (antes só SDL2 Wayland: jogo que força X11 e jogo moderno
   linkado em `libSDL3` não tinham driver/biblioteca) e `libevdev` para
   jogo nativo. Os payloads (`libSDL2`/`libSDL3`, `libvulkan`, drivers
   `libvulkan_radeon`/`libvulkan_lvp` e os ICD JSON em
-  `usr/share/vulkan/icd.d/`) agora são `required_runtime_paths`: sem
-  ICD o loader não acha driver nenhum, e nada provava a presença deles.
+  `usr/share/vulkan/icd.d/`) eram `required_runtime_paths` do perfil
+  completo: sem ICD o loader não acha driver nenhum, e nada provava a
+  presença deles. No runtime enxuto eles não são exigidos (o contrato
+  de testes os fixa contra o perfil completo preservado).
   Limites do Buildroot pinado, medidos no `.mk`: SDL2/SDL3 compilam com
   Vulkan de vídeo **desligado** (`--disable-video-vulkan`/`SDL_VULKAN=OFF`),
   então `SDL_Vulkan_CreateSurface` não existe — Vulkan direto pelo

@@ -1,3 +1,15 @@
+# OrdaX Surface runtime -- LEAN DEVELOPMENT profile (owner decision
+# 2026-12-14). This defconfig builds only what the development image
+# needs to be born and proven: boot to the Wayland desktop, WebKit UI,
+# Wi-Fi support libraries, git pull, the MCP screen tools and small
+# devtools. The complete desktop set (games/SDL/Vulkan/QEMU, printing,
+# scanning, OCR, containers, multimedia, Bluetooth audio, X11) is
+# preserved verbatim in ordax_surface_full_defconfig.txt in this same
+# directory and returns later as a layer installed on top of the lean
+# runtime, not as part of the boot-critical build: the full set made a
+# single Buildroot build longer than the 6h hosted-runner ceiling, so
+# no image could ever finish. Keep this file lean on purpose: a symbol
+# enters only when the development image's critical path needs it.
 BR2_x86_64=y
 BR2_TOOLCHAIN_BUILDROOT_MUSL=y
 BR2_TOOLCHAIN_BUILDROOT_CXX=y
@@ -20,8 +32,8 @@ BR2_PACKAGE_PYTHON_PIP=y
 # first-run time zones resolve through Python zoneinfo in this runtime;
 # without tzdata every ZoneInfo() lookup fails in the image.
 BR2_TARGET_TZ_INFO=y
-# Owner-local installs accept .tar.xz/.tar.bz2 payloads (Wine/Steam ship
-# xz); python3 builds _lzma/_bz2 only when liblzma/libbz2 are present.
+# Owner-local installs accept .tar.xz/.tar.bz2 payloads;
+# python3 builds _lzma/_bz2 only when liblzma/libbz2 are present.
 BR2_PACKAGE_XZ=y
 BR2_PACKAGE_BZIP2=y
 # Git https transport lives here: the owner base is BR2_STATIC_LIBS and
@@ -38,23 +50,22 @@ BR2_PACKAGE_MESA3D=y
 # Native Intel i915 DRM is not a userspace Mesa driver. Physical laptops
 # require Gallium DRI drivers in the same immutable Surface EROFS image.
 # iris (Intel Gen8+) needs LLVM in Buildroot 2026.08; crocus covers Gen4-7;
-# Gallium i915 covers remaining supported older i915 devices.
+# Gallium i915 covers remaining supported older i915 devices. softpipe is
+# the universal fallback (any GPU, incl. AMD/NVIDIA hardware this lean
+# profile does not carry a native driver for); virgl serves the QEMU
+# proof (kernel DRM_VIRTIO_GPU=y already ships). AMD radeonsi and
+# nouveau moved to the full profile (see header).
 BR2_PACKAGE_MESA3D_LLVM=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_I915=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_CROCUS=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y
-BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_RADEONSI=y
-# No R600: with LLVM it needs uClibc/glibc (elfutils) in pinned
-# Buildroot, so on musl the symbol was silently dropped from the
-# resolved .config (measured 2026-12-12). Old Radeon uses radeonsi.
-BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_NOUVEAU=y
-# virgl: kernel DRM_VIRTIO_GPU=y already ships for the QEMU proof, but
-# without the Gallium virgl driver Mesa fell back to softpipe there.
 BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y
 BR2_PACKAGE_MESA3D_OPENGL_EGL=y
 BR2_PACKAGE_MESA3D_OPENGL_ES=y
-BR2_PACKAGE_MESA3D_OPENGL_GLX=y
+# No GLX: it depends on the X11 stack (dropped with Xwayland) and the
+# Wayland-native Surface uses EGL/GLES only; Kconfig silently drops
+# the symbol without X11 (measured by preflight 2026-12-14).
 BR2_PACKAGE_MESA3D_GBM=y
 BR2_PACKAGE_LIBGTK3=y
 BR2_PACKAGE_LIBGTK3_WAYLAND=y
@@ -62,51 +73,17 @@ BR2_PACKAGE_WEBKITGTK=y
 BR2_PACKAGE_WEBKITGTK_WAYLAND=y
 BR2_PACKAGE_WEBKITGTK_HTTPS=y
 BR2_PACKAGE_WEBKITGTK_SANDBOX=y
-BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=y
-BR2_PACKAGE_GSTREAMER1=y
-BR2_PACKAGE_GSTREAMER1_INSTALL_TOOLS=y
-BR2_PACKAGE_GST1_PLUGINS_BASE=y
-BR2_PACKAGE_GST1_PLUGINS_GOOD=y
-BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y
-BR2_PACKAGE_GST1_LIBAV=y
+# Basic audio path only: PipeWire + WirePlumber + ALSA. The GStreamer
+# multimedia stack, WebKit multimedia, PulseAudio and Bluetooth audio
+# moved to the full profile (see header).
 BR2_PACKAGE_PIPEWIRE=y
-BR2_PACKAGE_PIPEWIRE_GSTREAMER=y
-BR2_PACKAGE_PIPEWIRE_V4L2=y
 BR2_PACKAGE_ALSA_LIB=y
 BR2_PACKAGE_ALSA_UTILS=y
-BR2_PACKAGE_BLUEZ5_UTILS=y
-BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y
-# Bluetooth audio: pinned Buildroot pipewire.mk only enables the SPA
-# bluez5 plugin (-Dbluez5=enabled) when BLUEZ5_UTILS+SBC+LIBGLIB2 are all
-# selected; without SBC it silently builds -Dbluez5=disabled and no
-# A2DP/HFP sink ever appears, however well pairing works. SBC is the
-# mandatory A2DP codec; Opus/LC3 add the optional PipeWire codecs
-# (LC3 = LE Audio). AAC (fdk-aac) stays out: restrictive license, and
-# every A2DP device must accept SBC anyway.
-BR2_PACKAGE_SBC=y
-BR2_PACKAGE_OPUS=y
-BR2_PACKAGE_LIBLC3=y
-# Printer: CUPS + gutenprint drivers (verified in pinned Buildroot 2026.08).
-BR2_PACKAGE_CUPS=y
-BR2_PACKAGE_GUTENPRINT=y
-# Scanner: SANE backends + scanimage (multifunction USB/network scanners).
-BR2_PACKAGE_SANE_BACKENDS=y
-# OCR: Tesseract for scanned pages. Pinned Buildroot 2026.08 offers only
-# eng/fra/deu/spa/chi language data -- no Portuguese option exists in its
-# Config.in -- so eng+spa ship and owner_ocr reports portuguese-missing
-# honestly until por.traineddata is vendored; never a silent wrong model.
-BR2_PACKAGE_TESSERACT_OCR=y
-BR2_PACKAGE_TESSERACT_OCR_LANG_ENG=y
-BR2_PACKAGE_TESSERACT_OCR_LANG_SPA=y
-BR2_PACKAGE_ORDAX_TESSDATA_POR=y
-BR2_PACKAGE_PULSEAUDIO=y
 BR2_PACKAGE_LUA=y
 BR2_PACKAGE_LUA_5_4=y
 BR2_PACKAGE_WIREPLUMBER=y
 BR2_PACKAGE_DBUS=y
-BR2_PACKAGE_XORG7=y
 BR2_PACKAGE_XKEYBOARD_CONFIG=y
-BR2_PACKAGE_XWAYLAND=y
 BR2_PACKAGE_SEATD=y
 BR2_PACKAGE_SEATD_DAEMON=y
 BR2_PACKAGE_CAGE=y
@@ -118,113 +95,34 @@ BR2_PACKAGE_WLR_RANDR=y
 # tap-to-click off: the global patch dir carries the cage seat patch
 # enabling tap-to-click/clickfinger/natural scroll on touchpads.
 BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_ORDAX_SURFACE_PATH)/patches"
-# grim/wlrctl/wtype/wl-clipboard/wf-recorder are absent from pinned
+# grim/wlrctl/wtype/wl-clipboard are absent from pinned
 # Buildroot 2026.08, vendored as a Buildroot external tree
 # (bootstrap/surface-runtime/external, pinned upstream + sha256 +
 # license per package) for the MCP screenshot/click/key/type_text
-# tools, the system clipboard and owner screen recording.
-# wf-recorder's default codec is libx264: ffmpeg GPL + x264 verified
-# in pinned Buildroot (ffmpeg.mk enables libx264 only with both).
-BR2_PACKAGE_FFMPEG=y
-BR2_PACKAGE_FFMPEG_GPL=y
-BR2_PACKAGE_X264=y
+# tools and the system clipboard. wf-recorder (screen recording) and
+# its ffmpeg/x264 stack moved to the full profile (see header).
 BR2_PACKAGE_ORDAX_GRIM=y
 BR2_PACKAGE_ORDAX_WLRCTL=y
 BR2_PACKAGE_ORDAX_WTYPE=y
 BR2_PACKAGE_ORDAX_WL_CLIPBOARD=y
-BR2_PACKAGE_ORDAX_WF_RECORDER=y
-# Games: Vulkan RADV (AMD) + lavapipe (software; the only Vulkan on
-# Intel here) + loader, SDL2 Wayland + libevdev for native
-# games/gamepads, GStreamer wayland/VA/VPX/Matroska for gameplay
-# capture encode. ANV (Intel Vulkan) depends on a glibc toolchain in
-# pinned Buildroot 2026.08, so on musl its symbol was silently
-# dropped from the resolved .config (measured 2026-12-12) -- it is
-# not selected and not claimed. vulkan-tools (vulkaninfo/cube demos)
-# is diagnostic-only weight and stays out; the loader remains.
-# SDL2_WAYLAND depends on SDL2_OPENGLES; without it the Wayland
-# driver was silently dropped too. build.py GRAPHICAL_KCONFIG_REQUIRED
-# now gates every symbol below so a silent drop fails the build.
-# No steam/gamescope/mangohud package exists in the pinned source
-# (wf-recorder is the vendored external above); see docs/GAMES.md.
-BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y
-BR2_PACKAGE_MESA3D_VULKAN_DRIVER_SWRAST=y
-BR2_PACKAGE_VULKAN_LOADER=y
-BR2_PACKAGE_SDL2=y
-BR2_PACKAGE_SDL2_OPENGLES=y
-BR2_PACKAGE_SDL2_WAYLAND=y
-# X11 (via Xwayland) + KMSDRM + GLX: native games that force the X11
-# video driver or run outside the compositor had no SDL driver at
-# all -- only Wayland was selected. All resolve in pinned Buildroot
-# 2026.08 (measured defconfig 2026-12-12). SDL3 same drivers: modern
-# native games link libSDL3, which was absent entirely.
-BR2_PACKAGE_SDL2_X11=y
-BR2_PACKAGE_SDL2_KMSDRM=y
-BR2_PACKAGE_SDL2_OPENGL=y
-BR2_PACKAGE_SDL3=y
-BR2_PACKAGE_SDL3_OPENGLES=y
-BR2_PACKAGE_SDL3_WAYLAND=y
-BR2_PACKAGE_SDL3_X11=y
-BR2_PACKAGE_SDL3_KMSDRM=y
-BR2_PACKAGE_SDL3_OPENGL=y
-BR2_PACKAGE_LIBEVDEV=y
-BR2_PACKAGE_GST1_PLUGINS_BAD=y
-BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_WAYLAND=y
-BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VA=y
-BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_VPX=y
-BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_MATROSKA=y
-BR2_PACKAGE_ORDAX_WHISPER_CPP=y
-# TTS fallback confirmed in pinned Buildroot 2026.08 (piper needs
-# onnxruntime, absent there; piper is owner-supplied in state).
-BR2_PACKAGE_ESPEAK=y
 BR2_PACKAGE_DEJAVU=y
 BR2_PACKAGE_HICOLOR_ICON_THEME=y
 BR2_PACKAGE_SHARED_MIME_INFO=y
-# Owner devtools (sem barreiras). Every symbol below was verified in the
-# pinned Buildroot 2026.08 source (sha256 in
-# bootstrap/independent-base/source.json): package/<name>/Config.in for the
-# symbol and package/<name>/<name>.mk for the installed binary path.
-# build.py GRAPHICAL_KCONFIG_REQUIRED re-checks the resolved .config, so a
+# Owner devtools (sem barreiras), small C tools only. Every symbol
+# below was verified in the pinned Buildroot 2026.08 source (sha256 in
+# bootstrap/independent-base/source.json). build.py
+# GRAPHICAL_KCONFIG_REQUIRED re-checks the resolved .config, so a
 # symbol silently dropped by unmet depends fails the build instead of
-# shipping a missing tool. Versions: openssh 10.5p1, rsync 3.5.0,
-# podman v5.7.0, crun 1.24, qemu 11.0.0, nano 9.0,
-# vim 9.2.0943, tmux 3.6b, libcurl 8.22.0, wget 1.25.0, make 4.4.1.
-# Not selected, verified absent or conflicting in the pinned source (see
-# docs/OWNER-DIRECT-SYSTEM.md "Devtools"): dropbear (installs usr/bin/ssh
-# and usr/bin/scp symlinks colliding with the OpenSSH client), libvirt/
-# virsh (selects cgroupfs-mount under BR2_INIT_NONE, which docker-engine
-# forbids and which blocks cgroupfs-v2-mount for podman), micro editor
-# (no package), target gcc (Buildroot ships no target toolchain package).
-# vim/wget depend on BR2_PACKAGE_BUSYBOX_SHOW_OTHERS visibility.
+# shipping a missing tool. The container stack (podman/crun) and QEMU
+# moved to the full profile (see header): they return as an installed
+# layer, the pattern this project already uses for owner apps in
+# state/. vim/wget depend on BR2_PACKAGE_BUSYBOX_SHOW_OTHERS visibility.
 BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y
 BR2_PACKAGE_OPENSSH=y
 BR2_PACKAGE_OPENSSH_CLIENT=y
 BR2_PACKAGE_OPENSSH_SERVER=y
 BR2_PACKAGE_OPENSSH_KEY_UTILS=y
 BR2_PACKAGE_RSYNC=y
-# One container stack, not three: podman (daemonless, the backend's
-# primary runtime) + crun. docker-engine/docker-cli, nerdctl,
-# containerd and runc were a second/third Go stack doing the same
-# job; measured on the pinned Buildroot defconfig resolution
-# (2026-12-12) dropping them removes 14 package symbols from the
-# closure (incl. util-linux mount/pivot-root helpers only containerd
-# pulled) and an estimated 205-265 MB raw / 75-105 MB EROFS LZ4
-# (proxy estimate, build not yet run). usr/bin/docker remains as a
-# compat symlink to podman (build.py SURFACE_COMPAT_LINKS), so
-# docker CLI habits keep working without dockerd. An owner who
-# wants real dockerd/containerd installs it as a local app in
-# state/; the backend still detects docker/nerdctl on PATH.
-BR2_PACKAGE_PODMAN=y
-BR2_PACKAGE_PODMAN_NET_PASST=y
-BR2_PACKAGE_CRUN=y
-BR2_PACKAGE_QEMU=y
-BR2_PACKAGE_QEMU_SYSTEM=y
-BR2_PACKAGE_QEMU_SYSTEM_KVM=y
-BR2_PACKAGE_QEMU_SYSTEM_TCG=y
-BR2_PACKAGE_QEMU_CHOOSE_TARGETS=y
-BR2_PACKAGE_QEMU_TARGET_X86_64=y
-BR2_PACKAGE_QEMU_TOOLS=y
-BR2_PACKAGE_QEMU_SLIRP=y
-BR2_PACKAGE_QEMU_SDL=y
 BR2_PACKAGE_NANO=y
 # Full nano, not the size-optimized tiny variant (default y upstream).
 # BR2_PACKAGE_NANO_TINY is not set
@@ -233,13 +131,6 @@ BR2_PACKAGE_TMUX=y
 BR2_PACKAGE_LIBCURL_CURL=y
 BR2_PACKAGE_WGET=y
 BR2_PACKAGE_MAKE=y
-# Container/VM networking support: ip and nftables (netavark's
-# backend; without iptables it selects nftables JSON support),
-# rootless overlay via FUSE. iptables/iptables-nft-compat left with
-# docker-engine, their only consumer.
-BR2_PACKAGE_IPROUTE2=y
-BR2_PACKAGE_NFTABLES=y
-BR2_PACKAGE_FUSE_OVERLAYFS=y
 BR2_TARGET_ROOTFS_TAR=y
 # This artifact is a runtime payload mounted by the canonical portable boot flow.
 # It deliberately contains no package manager and does not define another PID1.
