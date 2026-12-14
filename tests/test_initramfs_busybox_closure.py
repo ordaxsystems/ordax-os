@@ -42,6 +42,20 @@ the same script set (dev-init as a whole file: on the seed/fallback
 path its entire prologue runs under this interpreter) for every
 config-gated shell feature and for the features BusyBox ash does not
 provide at any config.
+
+Third pass (audit completion): the stage-1 function list below at
+first omitted three functions the dev-init prologue calls before any
+switch_root re-exec -- provision_swap_resume,
+enable_crash_core_dumps and record_boot_handoff. The feature closure
+scans dev-init whole-file, but the command closure audited only the
+listed functions, so an unguarded call those three make to a command
+this BusyBox lacks would have failed on the notebook, not in CI.
+They are in the stage-1 set now; every command they invoke that is
+not an applet sits in DEV_INIT_STAGE1_EXEMPTIONS with the guard that
+makes its absence survivable, the audited missing set of each
+function must equal its exemption set exactly (a stale or a missing
+exemption fails), and test_dev_init_stage1_exemption_guards_hold
+pins the cited guards so an exemption cannot outlive its guard.
 """
 
 import re
@@ -86,11 +100,73 @@ DEV_INIT_STAGE1_FUNCTIONS = (
     "write_rootfs_slot_mapping", "activate_versioned_rootfs",
     "candidate_root_failure", "select_development_rootfs",
     "rebind_independent_console", "maintenance_shell",
+    # Called by the prologue before any switch_root re-exec on the
+    # seed/fallback path (provisioning and crash dumps under the
+    # boot_pid == 1 gate, the handoff record on the Surface and
+    # recovery paths), so they resolve commands against this BusyBox
+    # too. The first version of this list stopped at
+    # select_development_rootfs and missed all three.
+    "provision_swap_resume", "enable_crash_core_dumps",
+    "record_boot_handoff",
 )
 # bb forms used only by dev-init's post-selection main flow (hardware
 # init), where /bin/busybox is the Base's; the Base pins CONFIG_TIMEOUT
 # in its portable-handoff fragment.
 DEV_INIT_BASE_CONTEXT_BB = {"timeout"}
+
+# Per-function fail-soft exemptions for the stage-1 command audit:
+# commands a stage-1 function invokes that are NOT applets of this
+# BusyBox, each with the guard that makes its absence survivable on
+# the initramfs root. The audit requires the missing set of each
+# function to equal its exemption set exactly, and
+# test_dev_init_stage1_exemption_guards_hold pins the guards cited
+# here, so an exemption cannot silently outlive its guard. A call
+# without such a guard is a defect: request the applet in build.py
+# instead of extending this table.
+DEV_INIT_STAGE1_EXEMPTIONS = {
+    "provision_swap_resume": {
+        # The function gates on `command -v` for exactly these tools
+        # (plus blkid, an applet) before any use and returns 0 when
+        # one is absent: on this rootfs the gate always trips, so the
+        # uses below it are unreachable here; where the gate passes
+        # (the Base rootfs) the tools exist. fallocate's two call
+        # sites are additionally an `if !` condition and a `|| true`.
+        "fallocate": "command -v gate; unreachable when absent",
+        "mkswap": "command -v gate; call site is an `if !` condition",
+        "swapon": "command -v gate; call site is an `if !` condition",
+        # Also unreachable behind the same gate, and independently
+        # fail-soft: df feeds a pipeline whose last stage is awk (an
+        # applet), so the substitution's status is awk's, and an
+        # absent df yields an empty value the next line normalizes
+        # to 0 before the sizing case can act on it.
+        "df": "behind the command -v gate; pipeline status is awk's, "
+              "empty output normalized to 0",
+        # Same gate: the PARTUUID extraction pipeline runs only
+        # after the gate passed. Where the pipeline runs at all, a
+        # failed extraction yields an empty PARTUUID, which the case
+        # right below rejects with say_err + return 0.
+        "sed": "behind the command -v gate; empty result rejected "
+               "by the PARTUUID case",
+        "head": "behind the command -v gate; empty result rejected "
+                "by the PARTUUID case",
+        # Every rm call site in this function is `|| true`: worst
+        # case a stale swap .tmp file in the state partition.
+        "rm": "every call site is `|| true` (stale .tmp at worst)",
+    },
+    # mkdir is an applet; printf and ulimit are builtins. Audited,
+    # nothing to exempt.
+    "enable_crash_core_dumps": {},
+    "record_boot_handoff": {
+        # Only a HEAD probe for a diagnostic record: the substitution
+        # falls back with `|| printf 'unknown'`, and the function
+        # returns 0 on every path by design (boot metrics must never
+        # kill PID 1).
+        "git": "`|| printf 'unknown'` fallback inside the substitution",
+        # Cleanup after a failed mv, `|| true`: worst case a stale
+        # metrics .tmp file in the state partition.
+        "rm": "`|| true` cleanup after a failed mv (stale .tmp at worst)",
+    },
+}
 
 KEYWORDS = {
     "if", "then", "else", "elif", "while", "until", "do", "done", "fi",
@@ -309,6 +385,11 @@ def _segment_command(segment: str) -> str | None:
 
 def invoked_commands(text: str, known_functions: set[str] | None = None) -> set[str]:
     """Bare command-position words, minus builtins and local functions."""
+    # Arithmetic expansions are expressions, not command positions:
+    # blank them so a sizing variable ($((mem_kib * 512))) is not
+    # mistaken for a command name. The feature closure audits
+    # $((...)) itself, on the raw text, against CONFIG_FEATURE_SH_MATH.
+    text = re.sub(r"\$\(\(.*?\)\)", "0", text, flags=re.S)
     text = _strip_case_patterns(text)
     functions = set(re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{", text, re.M))
     if known_functions:
@@ -350,20 +431,69 @@ class InitramfsBusyboxClosureTests(unittest.TestCase):
             if missing:
                 offenders[relative] = sorted(missing)
         dev_init = (ROOT / DEV_INIT).read_text(encoding="utf-8")
-        stage1 = "\n".join(
-            function_body(dev_init, name) for name in DEV_INIT_STAGE1_FUNCTIONS
-        )
-        prologue = "trap 'maintenance_shell" + dev_init.split(
-            "\ntrap 'maintenance_shell", 1
-        )[1].split("select_development_rootfs", 1)[0]
         all_functions = set(
             re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)\s*\(\)\s*\{", dev_init, re.M)
         )
-        missing = invoked_commands(stage1 + prologue, all_functions) - enabled
-        missing = {word for word in missing if "/" not in word}
-        if missing:
-            offenders[DEV_INIT + " (stage-1)"] = sorted(missing)
+
+        def audit(unit: str, text: str, exemptions: dict[str, str]) -> None:
+            # The missing set must equal the exemption set exactly:
+            # an unguarded absent command fails, and so does an
+            # exemption reality no longer needs (it would otherwise
+            # mask a future unguarded call of the same name).
+            invoked_absent = {
+                word
+                for word in invoked_commands(text, all_functions)
+                if "/" not in word
+            } - enabled
+            if invoked_absent != set(exemptions):
+                offenders[unit] = {
+                    "unguarded": sorted(invoked_absent - set(exemptions)),
+                    "stale_exemptions": sorted(set(exemptions) - invoked_absent),
+                }
+
+        for name in DEV_INIT_STAGE1_FUNCTIONS:
+            audit(
+                f"{DEV_INIT} (stage-1 {name})",
+                function_body(dev_init, name),
+                DEV_INIT_STAGE1_EXEMPTIONS.get(name, {}),
+            )
+        prologue = "trap 'maintenance_shell" + dev_init.split(
+            "\ntrap 'maintenance_shell", 1
+        )[1].split("select_development_rootfs", 1)[0]
+        audit(f"{DEV_INIT} (prologue)", prologue, {})
         self.assertEqual(offenders, {})
+
+    def test_dev_init_stage1_exemption_guards_hold(self):
+        # The exemptions are only as true as the guards they cite; pin
+        # those guards so an edit that removes one fails here instead
+        # of silently voiding the exemption it justified.
+        self.assertLessEqual(
+            set(DEV_INIT_STAGE1_EXEMPTIONS), set(DEV_INIT_STAGE1_FUNCTIONS)
+        )
+        dev_init = (ROOT / DEV_INIT).read_text(encoding="utf-8")
+        swap = function_body(dev_init, "provision_swap_resume")
+        handoff = function_body(dev_init, "record_boot_handoff")
+        # The command -v gate the swap exemptions rest on must keep
+        # listing exactly the gated tools, ahead of the first use.
+        self.assertIn("for tool in fallocate mkswap swapon blkid; do", swap)
+        self.assertIn('command -v "$tool"', swap)
+        self.assertLess(
+            swap.index("for tool in fallocate"),
+            swap.index("fallocate -l"),
+            "the command -v gate must precede the first gated use",
+        )
+        # df's cited shape: a pipeline whose last stage is awk.
+        self.assertIn('df -Pk "$STATE_DIR" 2>/dev/null | awk', swap)
+        # Every bare rm call site in the exempting functions carries
+        # its `|| true`; every bare git call site in the handoff
+        # carries its `|| printf 'unknown'` fallback.
+        for body in (swap, handoff):
+            for line in body.splitlines():
+                if re.search(r"(?<![\w/-])rm\s+-", line):
+                    self.assertIn("|| true", line, line)
+        for line in handoff.splitlines():
+            if re.search(r"(?<![\w/-])git\s+-", line):
+                self.assertIn("|| printf 'unknown'", line, line)
 
     def test_invoked_applets_are_build_proven(self):
         # An applet the scripts invoke must also sit in REQUIRED_APPLETS,
