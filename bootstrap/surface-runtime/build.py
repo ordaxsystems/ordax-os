@@ -433,6 +433,25 @@ def inspect_rootfs_tar(rootfs_tar: Path, source: dict) -> dict:
     if len(python_hashlib) != 1:
         raise SurfaceBuildError("Buildroot Surface runtime must contain the Python OpenSSL _hashlib extension")
     resolve_runtime_file(by_name, python_hashlib[0])
+    # Mesa 26 carries the Gallium drivers (i915/crocus/iris/softpipe/
+    # virgl) inside one versioned megadriver library: libEGL links
+    # libgallium_dri directly and the GBM DRI backend (usr/lib/gbm/
+    # dri_gbm.so, a required path above) does the same, so EGL/GBM
+    # never dlopen per-driver files. The legacy usr/lib/dri/*_dri.so
+    # names are only materialized by the dril install script, which
+    # upstream builds solely for GLX/X11 consumers (Mesa src/meson.
+    # build gates targets/dril on glx=dri, x11 or xcb); this
+    # Wayland-only profile ships none of those consumers, so the
+    # names legitimately never exist. Guard the capability in the
+    # form Mesa 26 actually installs: exactly one megadriver,
+    # resolved to a nonempty in-image file.
+    mesa_megadriver = [
+        name for name in names
+        if re.fullmatch(r"usr/lib/libgallium-\d+\.\d+\.\d+\.so", name)
+    ]
+    if len(mesa_megadriver) != 1:
+        raise SurfaceBuildError("Buildroot Surface runtime must contain exactly one Mesa Gallium megadriver (usr/lib/libgallium-<version>.so)")
+    resolve_runtime_file(by_name, mesa_megadriver[0])
     # Names alone are not proof: resolve required executables and typelibs
     # to nonempty in-image files, including Buildroot's legitimate symlinks.
     for path in required - set(SURFACE_COMPAT_LINKS):

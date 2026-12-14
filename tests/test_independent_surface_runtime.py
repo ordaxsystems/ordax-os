@@ -15,6 +15,7 @@ SOURCE_PATH = ROOT / "bootstrap/surface-runtime/source.json"
 CONFIG_PATH = ROOT / "bootstrap/surface-runtime/configs/ordax_surface_defconfig"
 WORKFLOW_PATH = ROOT / ".github/workflows/independent-surface-runtime.yml"
 PYTHON_HASHLIB_EXTENSION = "usr/lib/python3.14/lib-dynload/_hashlib.cpython-314-x86_64-linux-musl.so"
+MESA_MEGADRIVER = "usr/lib/libgallium-26.1.8.so"
 
 
 def load_builder():
@@ -59,6 +60,7 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
         required.add("usr/bin/udevadm")
         required.add("lib/udev/rules.d/60-input-id.rules")
         required.add(PYTHON_HASHLIB_EXTENSION)
+        required.add(MESA_MEGADRIVER)
         required.difference_update(omit)
         required.update(extra)
         return required
@@ -882,7 +884,7 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
         # virtio fallback -- those are the paths guarded now.
         required = self.buildroot_like_paths()
         for missing in ("usr/lib/libEGL.so.1", "usr/lib/libGLESv2.so.2",
-                        "usr/lib/dri/swrast_dri.so"):
+                        "usr/lib/gbm/dri_gbm.so"):
             with self.subTest(missing=missing):
                 absent = self.make_tar(required - {missing})
                 self.builder.ensure_surface_runtime_path_compatibility(absent)
@@ -892,42 +894,83 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
                 self.builder.ensure_surface_runtime_path_compatibility(empty)
                 with self.assertRaisesRegex(self.builder.SurfaceBuildError, "empty"):
                     self.builder.inspect_rootfs_tar(empty, self.source)
+        # The drivers themselves live in the versioned Mesa megadriver
+        # (see the Intel test below): absent, empty or duplicated
+        # megadrivers all reject the image.
+        absent = self.make_tar(required - {MESA_MEGADRIVER})
+        self.builder.ensure_surface_runtime_path_compatibility(absent)
+        with self.assertRaisesRegex(self.builder.SurfaceBuildError, "Mesa Gallium megadriver"):
+            self.builder.inspect_rootfs_tar(absent, self.source)
+        empty = self.make_tar(required, empty={MESA_MEGADRIVER})
+        self.builder.ensure_surface_runtime_path_compatibility(empty)
+        with self.assertRaisesRegex(self.builder.SurfaceBuildError, "empty"):
+            self.builder.inspect_rootfs_tar(empty, self.source)
+        doubled = self.make_tar(required | {"usr/lib/libgallium-99.0.0.so"})
+        self.builder.ensure_surface_runtime_path_compatibility(doubled)
+        with self.assertRaisesRegex(self.builder.SurfaceBuildError, "Mesa Gallium megadriver"):
+            self.builder.inspect_rootfs_tar(doubled, self.source)
 
-    def test_intel_i915_drm_requires_real_mesa_dri_drivers(self):
+    def test_intel_i915_drm_requires_mesa26_builtin_megadriver(self):
         # On the physical Intel notebook, /dev/dri/card0 (i915) exists but
         # Cage EGL fails with EGL_NOT_INITIALIZED / DRI2 screen creation.
         # A softpipe-only Mesa package passes the VirtIO/Pixman QEMU proof
         # yet cannot provide native Intel GPU EGL. Guard all generations.
-        drivers = (
+        #
+        # Mesa 26 changed the on-disk form of that guard: the Gallium
+        # drivers are compiled into the single versioned megadriver
+        # usr/lib/libgallium-<version>.so, which libEGL links directly
+        # (src/egl/meson.build: link_for_egl += libgallium_dri) and the
+        # GBM DRI backend usr/lib/gbm/dri_gbm.so does the same. The
+        # legacy usr/lib/dri/*_dri.so names are only materialized by
+        # the dril install script for GLX/X11 consumers (upstream
+        # src/meson.build gates targets/dril on glx=dri, x11 or xcb);
+        # this Wayland-only profile has none, so the names never
+        # exist -- the run-49250442096 verification failure proved the
+        # old contract demanded files Mesa 26 does not produce here.
+        legacy_names = (
             "usr/lib/dri/i915_dri.so",
             "usr/lib/dri/crocus_dri.so",
             "usr/lib/dri/iris_dri.so",
-            # virtio Gallium + EGL/GLES/GBM were selected but not
-            # required paths: they could vanish from the EROFS while
-            # the Intel/software proof stayed green. AMD/NVIDIA Gallium
-            # (radeonsi/nouveau) moved to the full profile in the lean
-            # trim (2026-12-14); softpipe covers that hardware here.
+            "usr/lib/dri/swrast_dri.so",
             "usr/lib/dri/virgl_dri.so",
+            "usr/lib/dri/radeonsi_dri.so",
+            "usr/lib/dri/nouveau_dri.so",
+        )
+        required = set(self.source["required_runtime_paths"])
+        for name in legacy_names:
+            self.assertNotIn(name, required)
+        # The EGL/GLES/GBM ABI the megadriver plugs into stays guarded
+        # path by path, including the GBM DRI backend that links it.
+        for path in (
             "usr/lib/libEGL.so.1",
             "usr/lib/libGLESv2.so.2",
             "usr/lib/libgbm.so.1",
-        )
-        required = set(self.source["required_runtime_paths"])
-        self.assertNotIn("usr/lib/dri/radeonsi_dri.so", required)
-        self.assertNotIn("usr/lib/dri/nouveau_dri.so", required)
-        for driver in drivers:
-            self.assertIn(driver, required)
-            with self.subTest(driver=driver):
-                absent = self.make_tar(self.buildroot_like_paths(omit={driver}))
+            "usr/lib/gbm/dri_gbm.so",
+        ):
+            self.assertIn(path, required)
+            with self.subTest(path=path):
+                absent = self.make_tar(self.buildroot_like_paths(omit={path}))
                 self.builder.ensure_surface_runtime_path_compatibility(absent)
                 with self.assertRaisesRegex(self.builder.SurfaceBuildError, "missing required paths"):
                     self.builder.inspect_rootfs_tar(absent, self.source)
-                empty = self.make_tar(self.buildroot_like_paths(), empty={driver})
+                empty = self.make_tar(self.buildroot_like_paths(), empty={path})
                 self.builder.ensure_surface_runtime_path_compatibility(empty)
                 with self.assertRaisesRegex(self.builder.SurfaceBuildError, "empty"):
                     self.builder.inspect_rootfs_tar(empty, self.source)
+        # And the megadriver itself: exactly one, nonempty (the
+        # absent/empty/duplicated cases are covered in the OpenGL
+        # runtime test above; here the positive form must resolve).
+        good = self.make_tar(self.buildroot_like_paths())
+        self.builder.ensure_surface_runtime_path_compatibility(good)
+        inventory = self.builder.inspect_rootfs_tar(good, self.source)
+        self.assertTrue(inventory["forbidden_runtime_paths_absent"])
+        self.assertGreater(inventory["member_count"], 0)
 
-        # Kernel i915 alone is not proof of EGL userspace capability.
+        # Kernel i915 alone is not proof of EGL userspace capability:
+        # the Gallium drivers must stay selected so they are compiled
+        # into the megadriver. AMD/NVIDIA Gallium (radeonsi/nouveau)
+        # moved to the full profile in the lean trim (2026-12-14);
+        # softpipe covers that hardware here.
         profile = CONFIG_PATH.read_text(encoding="utf-8")
         for setting in (
             "BR2_PACKAGE_MESA3D_LLVM=y",
@@ -935,6 +978,7 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_CROCUS=y",
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_IRIS=y",
             "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SOFTPIPE=y",
+            "BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_VIRGL=y",
         ):
             self.assertEqual(profile.splitlines().count(setting), 1)
             self.assertIn(setting, self.builder.GRAPHICAL_KCONFIG_REQUIRED)
