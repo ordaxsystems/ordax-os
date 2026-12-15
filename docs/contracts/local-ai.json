@@ -92,7 +92,18 @@
       "other-local-provider"
     ],
     "mvp_delivery": "whole-os-signed-release-artifact",
-    "future_independent_delivery": "component-slot-after-canonical-component-trust-and-health-rollback-are-proven"
+    "future_independent_delivery": "component-slot-after-canonical-component-trust-and-health-rollback-are-proven",
+    "deferred_improvements": [
+      {
+        "id": "local-ai-linux-build-environment-freeze",
+        "classification": "DEFERRED_IMPROVEMENT",
+        "item": "Freeze the Linux local-AI engine build environment: OCI base image pinned by manifest digest + APT snapshot + exact expected package versions + an environment verifier, with both the producer (local-ai-runtime-candidate) and the consumer (portable-v2-qemu-boot-proof) engine builds executing inside it, following the kernel precedent.",
+        "rationale": "The pinned engine bytes in system/services/local-ai/source-lock.json are produced on the live hosted-runner Ubuntu archive; glibc/binutils security updates change the statically linked bytes and drift the pin. First drift: 2026-12 (glibc 2.39-0ubuntu8.12 -> 2.39-0ubuntu8.13, binutils 2.42-4ubuntu2.10 -> 2.42-4ubuntu2.11; pin re-based by recorded measurement + candidate double-build adoption). Re-basing is cheap but recurrent on the SRU cadence; freezing the environment removes the recurrence at era-level cost, so it is deferred behind a named trigger instead of a date.",
+        "trigger": "Whichever occurs first: (1) a second drift of the engine artifact pin after the 2026-12 re-base, observed as a toolchain-gate failure or an artifact hash mismatch against the lock in the candidate, producer or consumer workflows; or (2) the portable-v2 line becoming a release path, i.e. its QEMU proof gating a release rather than serving as diagnostics.",
+        "precedent": "docs/contracts/kernel-build-environment.json (base image by manifest digest, APT snapshot 20260910T000000Z, exact expected_versions); bootstrap/kernel/verify_environment.py; bootstrap/kernel/PROVENANCE.md (KERNEL_REPRODUCIBILITY=PASS, REPEAT_BUILD_DIGEST_MATCH=YES, run 38094493855).",
+        "note": "The freeze does not replace a pin re-base: the first build inside the frozen environment produces the hash that must then be pinned through the same candidate-flow adoption (toolchain gate + double build). Adopting this item starts from the environment contract, not from weakening exact_engine_artifact_pinned."
+      }
+    ]
   },
   "privacy": {
     "prompts_local_by_default": true,
