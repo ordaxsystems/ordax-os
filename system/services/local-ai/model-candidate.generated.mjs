@@ -7,7 +7,7 @@ export const BUNDLED_LOCAL_AI_MODEL_CANDIDATE = Object.freeze(
   "engine": "llama.cpp",
   "engineBytes": 17039536,
   "engineLicense": "MIT",
-  "engineSha256": "c170393570f105856508d5d2f5423e853194dbcd8a55e61136f084e9a0619471",
+  "engineSha256": "ef48dba2ce7963ef576bdd02928838220f6f30a43498be436bb54639cda5fea8",
   "id": "qwen3.5-0.8b-q4_0",
   "independentInstallAvailable": false,
   "independentUpdateAvailable": false,

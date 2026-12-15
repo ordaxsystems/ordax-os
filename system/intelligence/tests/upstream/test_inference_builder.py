@@ -215,7 +215,7 @@ class LocalAiRuntimeBuilderTests(unittest.TestCase):
                 "platform": "linux-x86_64",
                 "binary_format": "ELF",
                 "linkage": "static",
-                "sha256": "c170393570f105856508d5d2f5423e853194dbcd8a55e61136f084e9a0619471",
+                "sha256": "ef48dba2ce7963ef576bdd02928838220f6f30a43498be436bb54639cda5fea8",
                 "size_bytes": 17039536,
             },
         )

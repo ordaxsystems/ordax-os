@@ -36,14 +36,14 @@ class LocalAiContractTests(unittest.TestCase):
         self.assertEqual(lock["engine"]["artifact"]["platform"], "linux-x86_64")
         self.assertEqual(lock["engine"]["artifact"]["binary_format"], "ELF")
         self.assertEqual(lock["engine"]["artifact"]["linkage"], "static")
-        self.assertEqual(lock["engine"]["artifact"]["sha256"], "c170393570f105856508d5d2f5423e853194dbcd8a55e61136f084e9a0619471")
+        self.assertEqual(lock["engine"]["artifact"]["sha256"], "ef48dba2ce7963ef576bdd02928838220f6f30a43498be436bb54639cda5fea8")
         self.assertEqual(lock["engine"]["artifact"]["size_bytes"], 17039536)
         self.assertEqual(lock["engine"]["linux_build_toolchain"], {
             "runner_os": "ubuntu-24.04",
             "gcc": "13.3.0",
-            "libc6": "2.39-0ubuntu8.12",
-            "libc6_dev": "2.39-0ubuntu8.12",
-            "binutils": "2.42-4ubuntu2.10",
+            "libc6": "2.39-0ubuntu8.13",
+            "libc6_dev": "2.39-0ubuntu8.13",
+            "binutils": "2.42-4ubuntu2.11",
             "cmake": "3.31.6",
         })
         windows = lock["engine"]["windows_artifact"]

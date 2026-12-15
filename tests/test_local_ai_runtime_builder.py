@@ -22,14 +22,14 @@ class LocalAiRuntimeBuilderTests(unittest.TestCase):
         lock = BUILDER.load_source_lock()
         self.assertEqual(lock["engine"]["commit"], "7ab4ee7baad2d920464cbacfad4f4b07cf111fd2")
         self.assertEqual(lock["engine"]["build_targets"], ["llama-server"])
-        self.assertEqual(lock["engine"]["linux_build_toolchain"]["libc6_dev"], "2.39-0ubuntu8.12")
+        self.assertEqual(lock["engine"]["linux_build_toolchain"]["libc6_dev"], "2.39-0ubuntu8.13")
         self.assertEqual(
             lock["engine"]["artifact"],
             {
                 "platform": "linux-x86_64",
                 "binary_format": "ELF",
                 "linkage": "static",
-                "sha256": "c170393570f105856508d5d2f5423e853194dbcd8a55e61136f084e9a0619471",
+                "sha256": "ef48dba2ce7963ef576bdd02928838220f6f30a43498be436bb54639cda5fea8",
                 "size_bytes": 17039536,
             },
         )
