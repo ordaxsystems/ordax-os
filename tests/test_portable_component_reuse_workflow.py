@@ -4,6 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/portable-v2-qemu-boot-proof.yml"
+PRODUCER_WORKFLOW = ROOT / ".github/workflows/local-ai-runtime-candidate.yml"
 CACHE_SHA = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
 
 
@@ -13,6 +14,18 @@ class PortableComponentReuseWorkflowTests(unittest.TestCase):
 
     def step_block(self, name: str) -> str:
         text = self.workflow()
+        marker = f"      - name: {name}\n"
+        start = text.index(marker)
+        next_step = text.find("\n      - name: ", start + len(marker))
+        if next_step < 0:
+            next_step = len(text)
+        return text[start:next_step]
+
+    def producer_workflow(self) -> str:
+        return PRODUCER_WORKFLOW.read_text(encoding="utf-8")
+
+    def producer_step_block(self, name: str) -> str:
+        text = self.producer_workflow()
         marker = f"      - name: {name}\n"
         start = text.index(marker)
         next_step = text.find("\n      - name: ", start + len(marker))
@@ -158,6 +171,43 @@ class PortableComponentReuseWorkflowTests(unittest.TestCase):
             "!bootstrap/release-acquisition/**/*.md",
         ):
             self.assertEqual(workflow.count(f"- '{exclusion}'"), 2, exclusion)
+
+    def test_local_ai_install_step_matches_producer_exactly(self):
+        # The consumer must not upgrade the runner-provided binutils the
+        # producer's fail-closed toolchain check pins in source-lock.json.
+        self.assertEqual(
+            self.step_block("Install bounded local AI build dependencies"),
+            self.producer_step_block("Install bounded local AI build dependencies"),
+        )
+
+    def test_local_ai_toolchain_verify_step_matches_producer_exactly(self):
+        self.assertEqual(
+            self.step_block(
+                "Verify exact Linux inference build toolchain before compilation"
+            ),
+            self.producer_step_block(
+                "Verify exact Linux inference build toolchain before compilation"
+            ),
+        )
+        self.assertEqual(
+            self.workflow().count(
+                "      - name: Verify exact Linux inference build toolchain"
+                " before compilation"
+            ),
+            1,
+        )
+
+    def test_local_ai_toolchain_gate_orders_install_verify_restore_build(self):
+        workflow = self.workflow()
+        install = workflow.index("Install bounded local AI build dependencies")
+        verify = workflow.index(
+            "Verify exact Linux inference build toolchain before compilation"
+        )
+        restore = workflow.index("Restore verified local AI component")
+        build = workflow.index("Build and verify exact local AI runtime on cache miss")
+        self.assertLess(install, verify)
+        self.assertLess(verify, restore)
+        self.assertLess(restore, build)
 
 if __name__ == "__main__":
     unittest.main()
