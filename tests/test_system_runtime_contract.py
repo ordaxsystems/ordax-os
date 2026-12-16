@@ -310,7 +310,6 @@ class SystemRuntimeContractTests(unittest.TestCase):
         for required in (
             "$RUNTIME_ROOT/usr/bin/cage",
             "$RUNTIME_ROOT/usr/bin/python3",
-            "$RUNTIME_ROOT/usr/bin/Xwayland",
             "$RUNTIME_ROOT/sbin/udevd",
             "$RUNTIME_ROOT/bin/udevadm",
         ):

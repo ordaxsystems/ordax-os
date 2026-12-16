@@ -554,7 +554,6 @@ static int mount_surface_runtime(
     static const char *required_exec[] = {
         "usr/bin/cage",
         "usr/bin/python3",
-        "usr/bin/Xwayland",
         "usr/bin/seatd-launch",
         "sbin/udevd",
         "bin/udevadm",

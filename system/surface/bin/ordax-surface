@@ -914,7 +914,6 @@ runtime_base_is_ready() {
 
 runtime_is_ready() {
     runtime_base_is_ready &&
-        [ -x "$RUNTIME_ROOT/usr/bin/Xwayland" ] &&
         [ -x "$RUNTIME_ROOT/sbin/udevd" ] &&
         [ -x "$RUNTIME_ROOT/bin/udevadm" ] &&
         [ -f "$RUNTIME_ROOT/usr/lib/udev/rules.d/60-input-id.rules" ]
