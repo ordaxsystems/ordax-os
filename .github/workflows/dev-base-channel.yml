@@ -143,6 +143,11 @@ on:
           - 'K1'
           - 'K2'
           - 'K3'
+      symbol_sidecar:
+        description: 'Opt-in symbol sidecar: pass --symbol-sidecar to the Surface build so the unstripped libraries of the exact build are collected next to the component for host-side crash symbolication (issue #2613 evidence, dispatch only). Collected only when this dispatch actually builds the Surface component: on a durable artifact/cache hit the build step is skipped and no sidecar is produced'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -761,9 +766,13 @@ jobs:
             --cache "$BR2_DL_DIR"
           jobs="$(nproc)"
           if [ "$jobs" -gt 4 ]; then jobs=4; fi
+          sidecar_args=()
+          if [ "${{ inputs.symbol_sidecar }}" = 'true' ]; then
+            sidecar_args=(--symbol-sidecar)
+          fi
           python3 bootstrap/surface-runtime/build.py build \
             --out "$RUNNER_TEMP/ordax-independent-surface" \
-            --cache "$BR2_DL_DIR" --jobs "$jobs"
+            --cache "$BR2_DL_DIR" --jobs "$jobs" "${sidecar_args[@]}"
           git checkout -- bootstrap/surface-runtime/configs/ordax_surface_defconfig
           git diff --exit-code -- bootstrap/surface-runtime/configs/ordax_surface_defconfig
           python3 tools/ci/independent_surface_component_cache.py record \

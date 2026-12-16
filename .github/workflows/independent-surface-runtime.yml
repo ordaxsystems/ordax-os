@@ -34,6 +34,11 @@ on:
         description: 'force the expensive Buildroot Surface build/QEMU proof'
         required: false
         default: false
+      symbol_sidecar:
+        type: boolean
+        description: 'also collect the Surface symbol sidecar (--symbol-sidecar) when the build runs; pair with force_build=true: a cache-hit dispatch skips the build and produces no sidecar'
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -381,6 +386,7 @@ jobs:
           # A dedicated runner retains the underlying disk across jobs.
           ORDAX_SURFACE_BUILD_JOBS: ${{ vars.ORDAX_SURFACE_BUILD_JOBS || '64' }}
           ORDAX_SURFACE_TRANSIENT_WORK_DIR: ${{ runner.temp }}/ordax-independent-surface-build
+          ORDAX_SYMBOL_SIDECAR: ${{ inputs.symbol_sidecar || false }}
         run: |
           set -euo pipefail
           work_args=()
@@ -390,6 +396,10 @@ jobs:
               exit 1
             fi
             work_args=(--work-dir "$ORDAX_SURFACE_RESOLVED_BUILD_WORK_ROOT/${{ steps.surface-artifact-fingerprint.outputs.fingerprint }}")
+          fi
+          sidecar_args=()
+          if [ "$ORDAX_SYMBOL_SIDECAR" = true ]; then
+            sidecar_args=(--symbol-sidecar)
           fi
           case "$ORDAX_SURFACE_BUILD_JOBS" in
             ''|*[!0-9]*) echo "::error::Invalid Surface parallel job count" >&2; exit 1 ;;
@@ -433,7 +443,7 @@ jobs:
           python3 bootstrap/surface-runtime/build.py build \
             --out "$RUNNER_TEMP/ordax-independent-surface" \
             --cache "${BR2_DL_DIR:?}" \
-            --jobs "$ORDAX_SURFACE_BUILD_JOBS" "${work_args[@]}"
+            --jobs "$ORDAX_SURFACE_BUILD_JOBS" "${work_args[@]}" "${sidecar_args[@]}"
 
       - name: Report Surface compiler cache after Buildroot
         if: ${{ !cancelled() && (steps.surface-build.outcome == 'success' || steps.surface-build.outcome == 'failure') }}
