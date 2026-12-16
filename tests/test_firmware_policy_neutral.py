@@ -254,7 +254,7 @@ class NeutralFirmwarePolicyTests(unittest.TestCase):
         # installs ath11k/WCN6855/hw2.0, but the policy looked for a
         # literal file named "*" and failed the build at target-finalize.
         # The pattern must cover the concrete files it reaches; the
-        # unshipped chips (QCA6390/QCN9074/hw2.1) stay uncovered
+        # unshipped chips (QCA6390/QCN9074) stay uncovered
         # alternatives of the same module, not a build failure.
         with tempfile.TemporaryDirectory() as raw:
             root = self.make_glob_rootfs(Path(raw), with_firmware=True)
@@ -284,6 +284,83 @@ class NeutralFirmwarePolicyTests(unittest.TestCase):
 
             self.assertEqual(result["removed_files"], 1)
             self.assertTrue((firmware / "ath11k/WCN6855/hw2.0/amss.bin").is_file())
+            self.assertTrue((firmware / "ath11k/WCN6855/hw2.0/board-2.bin").is_file())
+            self.assertFalse((firmware / "unused.bin").exists())
+
+    def make_glob_rootfs_with_hw21_links(self, root: Path) -> Path:
+        # WCN6855 hw2.1 ships no bytes of its own in the pinned
+        # linux-firmware release: WHENCE declares every hw2.1 name a
+        # relative Link: to the hw2.0 file, and the pinned Buildroot
+        # package creates those links at install time because the hw2.0
+        # targets are installed (linux-firmware.mk LINUX_FIRMWARE_
+        # INSTALL_FW). Mirror that installed layout exactly.
+        root = self.make_glob_rootfs(root, with_firmware=True)
+        firmware = root / "lib/firmware"
+        hw20 = firmware / "ath11k/WCN6855/hw2.0"
+        (hw20 / "m3.bin").write_bytes(b"wcn6855-m3")
+        (hw20 / "regdb.bin").write_bytes(b"wcn6855-regdb")
+        (hw20 / "nfa765").mkdir()
+        (hw20 / "nfa765/amss.bin").write_bytes(b"wcn6855-nfa765-amss")
+        (hw20 / "nfa765/m3.bin").write_bytes(b"wcn6855-nfa765-m3")
+        hw21 = firmware / "ath11k/WCN6855/hw2.1"
+        (hw21 / "nfa765").mkdir(parents=True)
+        os.symlink("../hw2.0/amss.bin", hw21 / "amss.bin")
+        os.symlink("../hw2.0/board-2.bin", hw21 / "board-2.bin")
+        os.symlink("../hw2.0/m3.bin", hw21 / "m3.bin")
+        os.symlink("../hw2.0/regdb.bin", hw21 / "regdb.bin")
+        os.symlink("../../hw2.0/nfa765/amss.bin", hw21 / "nfa765/amss.bin")
+        os.symlink("../../hw2.0/nfa765/m3.bin", hw21 / "nfa765/m3.bin")
+        return root
+
+    def test_ath11k_hw21_whence_links_cover_directory_pattern(self) -> None:
+        # The hw2.1 pattern must bind the six WHENCE link names as
+        # concrete files, each with the sha256 of the hw2.0 bytes it
+        # resolves to; only QCA6390/QCN9074 stay unavailable.
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as raw:
+            root = self.make_glob_rootfs_with_hw21_links(Path(raw))
+            receipt = POLICY.coverage_receipt(root, log_prefix="ORDAX_TEST")
+            self.assertEqual(receipt["status"], "kernel-declarations-covered")
+            entries = {entry["name"]: entry for entry in receipt["files"]}
+            self.assertEqual(len(entries), 12)
+            hw20_bytes = {
+                "amss.bin": b"wcn6855-amss",
+                "board-2.bin": b"wcn6855-board",
+                "m3.bin": b"wcn6855-m3",
+                "regdb.bin": b"wcn6855-regdb",
+                "nfa765/amss.bin": b"wcn6855-nfa765-amss",
+                "nfa765/m3.bin": b"wcn6855-nfa765-m3",
+            }
+            for relative, payload in hw20_bytes.items():
+                entry = entries[f"ath11k/WCN6855/hw2.1/{relative}"]
+                self.assertEqual(
+                    entry["sha256"], hashlib.sha256(payload).hexdigest()
+                )
+                self.assertEqual(
+                    entry["source"], f"/lib/firmware/ath11k/WCN6855/hw2.0/{relative}"
+                )
+
+    def test_owner_prune_keeps_hw21_whence_links_and_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = self.make_glob_rootfs_with_hw21_links(Path(raw))
+            firmware = root / "lib/firmware"
+            (firmware / "unused.bin").write_bytes(b"unused")
+
+            result = POLICY.prune_unreferenced_firmware(root)
+
+            self.assertEqual(result["removed_files"], 1)
+            hw21 = firmware / "ath11k/WCN6855/hw2.1"
+            for relative in (
+                "amss.bin",
+                "board-2.bin",
+                "m3.bin",
+                "regdb.bin",
+                "nfa765/amss.bin",
+                "nfa765/m3.bin",
+            ):
+                self.assertTrue((hw21 / relative).is_symlink(), relative)
+                self.assertTrue((hw21 / relative).resolve().is_file(), relative)
             self.assertTrue((firmware / "ath11k/WCN6855/hw2.0/board-2.bin").is_file())
             self.assertFalse((firmware / "unused.bin").exists())
 

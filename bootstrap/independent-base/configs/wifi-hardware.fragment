@@ -49,6 +49,12 @@ BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_10K_QCA998X=y
 BR2_PACKAGE_LINUX_FIRMWARE_QUALCOMM_6174=y
 # ath11k WCN6855 (ath11k/WCN6855/hw2.0); pinned Buildroot has no
 # QCA6390 option, so that chip fails named fail-soft, never guessed.
+# WCN6855 hw2.1 needs no extra symbol and no vendoring: in the pinned
+# linux-firmware release every ath11k/WCN6855/hw2.1 name is a WHENCE
+# Link: to the hw2.0 file, and the pinned package creates those links
+# at install time because the hw2.0 targets are installed. The
+# firmware policy binds the hw2.1 names in the coverage receipt and
+# the Owner prune keeps the aliases; both are pinned by tests.
 BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_11K_WCN6855=y
 BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XX=y
 BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XXX=y

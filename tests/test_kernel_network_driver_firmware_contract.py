@@ -127,6 +127,17 @@ class KernelNetworkDriverFirmwareContractTest(unittest.TestCase):
         self.assertNotIn("BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT7610", FIRMWARE)
         self.assertNotIn("BR2_PACKAGE_LINUX_FIRMWARE_MEDIATEK_MT76X0", FIRMWARE)
 
+    def test_wcn6855_hw21_covered_by_pinned_whence_links(self):
+        # hw2.1 is NOT vendored and gets no symbol of its own: the
+        # fragment must keep documenting that the pinned release ships
+        # every hw2.1 name as a WHENCE Link: to the hw2.0 file and the
+        # pinned package installs those links, so nobody re-vendors
+        # what the package already provides. The functional pin (the
+        # coverage receipt binds the hw2.1 names; the Owner prune keeps
+        # the aliases) lives in test_firmware_policy_neutral.py.
+        self.assertIn("every ath11k/WCN6855/hw2.1 name is a WHENCE", FIRMWARE)
+        self.assertIn("BR2_PACKAGE_LINUX_FIRMWARE_ATHEROS_11K_WCN6855=y\n", FIRMWARE)
+
 
 if __name__ == "__main__":
     unittest.main()
