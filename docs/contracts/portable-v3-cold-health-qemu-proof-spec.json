@@ -81,6 +81,18 @@
     "required_in_portable_qemu_workflow": false,
     "reason": "real cold-health promotion requires physical Stable/MVP Surface heartbeat and exact-SHA health on target hardware",
     "synthetic_health_forbidden": true,
-    "qemu_boot_fallback_and_uefi_proofs_remain_required": true
+    "qemu_boot_fallback_and_uefi_proofs_remain_required": true,
+    "optional_dispatch_diagnostic_allowed": true,
+    "optional_dispatch_diagnostic": {
+      "workflow_input": "cold_health_diagnostic",
+      "default": false,
+      "authority": "diagnostic-only-never-promotion",
+      "receipt_path": "qemu-cold-health-proof/proof.json",
+      "non_promotion_strings_must_remain": [
+        "PORTABLE_V4_QEMU_COLD_HEALTH_COMMIT_PROVEN=NO",
+        "COLD_HEALTH_COMMIT_PROOF=REQUIRES_PHYSICAL_STABLE_MVP_NO_SYNTHETIC_CI"
+      ]
+    },
+    "policy_amendment": "2026-12-13: optional dispatch-only diagnostic execution of the retained runner is permitted; previously it was not executed anywhere. The runner remains not required in the portable QEMU workflow and its result remains without promotion effect: every physical gate in promotion_effect stays closed until the physical Stable/MVP proof."
   }
 }

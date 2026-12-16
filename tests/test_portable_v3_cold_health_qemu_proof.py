@@ -127,6 +127,25 @@ class PortableV3ColdHealthQemuProofTests(unittest.TestCase):
         self.assertFalse(spec["ci_policy"]["required_in_portable_qemu_workflow"])
         self.assertTrue(spec["ci_policy"]["synthetic_health_forbidden"])
         self.assertTrue(spec["ci_policy"]["qemu_boot_fallback_and_uefi_proofs_remain_required"])
+        # Declared policy amendment (2026-12-13): the retained runner may
+        # be executed as an optional dispatch-only diagnostic. It stays
+        # not required and its result has no promotion effect.
+        self.assertTrue(spec["ci_policy"]["optional_dispatch_diagnostic_allowed"])
+        diagnostic = spec["ci_policy"]["optional_dispatch_diagnostic"]
+        self.assertEqual(diagnostic["workflow_input"], "cold_health_diagnostic")
+        self.assertIs(diagnostic["default"], False)
+        self.assertEqual(diagnostic["authority"], "diagnostic-only-never-promotion")
+        self.assertEqual(
+            diagnostic["receipt_path"], "qemu-cold-health-proof/proof.json"
+        )
+        self.assertIn(
+            "PORTABLE_V4_QEMU_COLD_HEALTH_COMMIT_PROVEN=NO",
+            diagnostic["non_promotion_strings_must_remain"],
+        )
+        self.assertIn(
+            "COLD_HEALTH_COMMIT_PROOF=REQUIRES_PHYSICAL_STABLE_MVP_NO_SYNTHETIC_CI",
+            diagnostic["non_promotion_strings_must_remain"],
+        )
         self.assertEqual(spec["required_final_state"]["current"], "candidate")
         self.assertEqual(spec["required_final_state"]["known_good"], "previous")
         self.assertEqual(spec["required_final_state"]["second_boot_slot"], "current")
@@ -164,7 +183,6 @@ class PortableV3ColdHealthQemuProofTests(unittest.TestCase):
     def test_workflow_proves_fallback_and_uefi_without_promoting_cold_health(self):
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("PORTABLE_V4_TO_V3_QEMU_ONE_SHOT_FALLBACK=PASS", text)
-        self.assertNotIn("qemu_cold_health_commit.py", text)
         self.assertNotIn("PORTABLE_V4_QEMU_COLD_HEALTH_COMMIT=PASS", text)
         self.assertIn("PORTABLE_V4_QEMU_COLD_HEALTH_COMMIT_PROVEN=NO", text)
         self.assertIn(
@@ -172,6 +190,27 @@ class PortableV3ColdHealthQemuProofTests(unittest.TestCase):
             text,
         )
         self.assertIn("Boot same portable-v2 disk through OVMF and systemd-boot", text)
+
+    def test_workflow_cold_health_runner_is_dispatch_diagnostic_only(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        # Declared policy amendment (2026-12-13): the retained runner may
+        # appear exactly once in the workflow, inside the opt-in
+        # diagnostic step. It is never part of the required proof path
+        # and the non-promotion strings stay in force.
+        self.assertEqual(text.count("qemu_cold_health_commit.py"), 1)
+        step = text.split(
+            "- name: Run retained cold-health runner as dispatch diagnostic only",
+            1,
+        )[1].split("\n      - name:", 1)[0]
+        self.assertIn("inputs.cold_health_diagnostic", step)
+        self.assertIn("qemu_cold_health_commit.py", step)
+        self.assertIn("qemu-cold-health-proof/proof.json", step)
+        self.assertIn("PORTABLE_V4_QEMU_COLD_HEALTH_COMMIT_PROVEN=NO", step)
+        dispatch = text.split("workflow_dispatch:", 1)[1].split(
+            "workflow_call:", 1
+        )[0]
+        self.assertIn("cold_health_diagnostic:", dispatch)
+        self.assertIn("default: false", dispatch)
 
 
 if __name__ == "__main__":
