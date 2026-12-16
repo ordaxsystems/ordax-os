@@ -10,6 +10,18 @@ SPEC = importlib.util.spec_from_file_location("ordax_web_builder", ROOT / "tools
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
+# The canonical frontend compiler emits the composition index carrying the
+# two classic boot scripts in their source-tree form (the pre-paint theme in
+# the head, the module-failure watchdog before the entry module). The bundle
+# producer fails closed when either tag is missing and rebases the watchdog
+# tag to the bundle root, so a stubbed-compiler fixture must model the
+# compiled index faithfully, boot scripts included.
+COMPILED_INDEX_FIXTURE = (
+    '<script src="./boot-theme.js"></script>'
+    '<script src="../../surface/ui/boot-watchdog.js"></script>'
+    '<script type="module" src="./assets/app.js"></script>'
+)
+
 
 class SurfaceWebBuilderTests(unittest.TestCase):
     def test_canonical_inputs_have_one_composition_lock_and_brand(self):
@@ -237,7 +249,7 @@ class SurfaceWebBuilderTests(unittest.TestCase):
             base = Path(tmp)
             compiled = base / "compiled"
             (compiled / "assets").mkdir(parents=True)
-            (compiled / "index.html").write_text('<script src="./assets/app.js"></script>', encoding="utf-8")
+            (compiled / "index.html").write_text(COMPILED_INDEX_FIXTURE, encoding="utf-8")
             (compiled / "assets/app.js").write_text('console.log("candidate");', encoding="utf-8")
             with patch.object(MODULE, "compile_frontend", return_value=compiled):
                 first = MODULE.build_bundle(base / "a", "1" * 40)
@@ -258,7 +270,7 @@ class SurfaceWebBuilderTests(unittest.TestCase):
         compiled = base / "compiled"
         (compiled / "assets").mkdir(parents=True)
         (compiled / "index.html").write_text(
-            '<script src="./assets/app.js"></script>', encoding="utf-8"
+            COMPILED_INDEX_FIXTURE, encoding="utf-8"
         )
         (compiled / "assets/app.js").write_text(
             'console.log("local bundle");', encoding="utf-8"
@@ -266,6 +278,26 @@ class SurfaceWebBuilderTests(unittest.TestCase):
         with patch.object(MODULE, "compile_frontend", return_value=compiled):
             MODULE.build_bundle(base / "bundle", "b" * 40)
         return base / "bundle"
+
+    def test_bundle_rejects_compiled_index_without_classic_boot_scripts(self):
+        # The classic boot scripts are the pre-paint theme and the
+        # module-failure watchdog: a compiled index without them must never
+        # become a bundle, or the shipped client would lose both.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            compiled = base / "compiled"
+            (compiled / "assets").mkdir(parents=True)
+            (compiled / "index.html").write_text(
+                '<script src="./assets/app.js"></script>', encoding="utf-8"
+            )
+            (compiled / "assets/app.js").write_text(
+                'console.log("no boot scripts");', encoding="utf-8"
+            )
+            with patch.object(MODULE, "compile_frontend", return_value=compiled):
+                with self.assertRaisesRegex(
+                    MODULE.BundleError, "missing a classic boot script tag"
+                ):
+                    MODULE.build_bundle(base / "bundle", "c" * 40)
 
     def test_web_receipt_rejects_duplicate_file_and_source_input_records(self):
         with tempfile.TemporaryDirectory() as tmp:
