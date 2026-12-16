@@ -1121,6 +1121,7 @@ jobs:
             ${{ runner.temp }}/owner-usb-dev/image/SHA256SUMS
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-boot-proof.json
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial-boot2.log
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
             ${{ runner.temp }}/owner-usb-dev/image/framebuffer/*.ppm
           if-no-files-found: error
@@ -1143,6 +1144,7 @@ jobs:
           path: |
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-boot-proof.json
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
+            ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial-boot2.log
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
             ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.receipt.json
             ${{ runner.temp }}/owner-usb-dev/image/crash-cores/core-*
