@@ -1129,6 +1129,13 @@ jobs:
           retention-days: 1
 
       - name: Upload failed Owner USB Dev diagnostics
+        # A fatal-token boot also leaves the guest crash cores the
+        # proof rescued next to it (crash-cores/ for boot 1,
+        # crash-cores-boot2/ for boot 2): they ride along here, under
+        # the same relative names the receipt's crash_cores block
+        # records, so a failed boot stays symbolicable from the run's
+        # own artifacts (issue #2613). Boots that left no core match
+        # nothing, which if-no-files-found: ignore already covers.
         if: ${{ always() && steps.owner-image.outputs.present == 'true' && steps.qemu-proof.outcome == 'failure' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -1138,6 +1145,8 @@ jobs:
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-serial.log
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
             ${{ runner.temp }}/owner-usb-dev/image/ordax-owner-usb-dev.receipt.json
+            ${{ runner.temp }}/owner-usb-dev/image/crash-cores/core-*
+            ${{ runner.temp }}/owner-usb-dev/image/crash-cores-boot2/core-*
             ${{ runner.temp }}/owner-usb-dev/image/framebuffer/*.ppm
           if-no-files-found: ignore
           retention-days: 7
@@ -1220,6 +1229,7 @@ jobs:
             ${{ runner.temp }}/owner-usb-dev/image/qemu-loop/boot-*/owner-usb-dev-qemu-boot-proof.json
             ${{ runner.temp }}/owner-usb-dev/image/qemu-loop/boot-*/owner-usb-dev-qemu-serial.log
             ${{ runner.temp }}/owner-usb-dev/image/qemu-loop/boot-*/owner-usb-dev-qemu-stderr.log
+            ${{ runner.temp }}/owner-usb-dev/image/qemu-loop/boot-*/crash-cores/core-*
             ${{ runner.temp }}/owner-usb-dev/image/qemu-loop/boot-*/framebuffer/*.ppm
           if-no-files-found: ignore
           retention-days: 7
