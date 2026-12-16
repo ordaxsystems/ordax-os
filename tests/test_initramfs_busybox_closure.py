@@ -62,7 +62,7 @@ the raw text from the EXIT trap to the select_development_rootfs
 call, so the rest of the top-level code sat outside the command
 closure -- the header (globals and the BOOT_SPLASH case, before the
 trap) and everything after the selection call: the console rebind,
-the banner, the rollback-pin check, the dirty-checkout probe and
+the banner, the rollback-pin check and
 the recovery tail, all of which still execute on this rootfs on the
 seed/fallback paths (where select_development_rootfs returns
 without switch_root). Both segments are audited now, sliced from
@@ -101,6 +101,17 @@ trap path (maintenance_shell, a stage-1 unit) and the shell-feature
 axis. Functions of OTHER scripts remain those scripts' own units
 above; code that runs only after the switch_root re-exec, on the
 Base rootfs, is the Base closure's jurisdiction, not this test's.
+
+Post-completion maintenance (F294 A1): the dirty-checkout probe
+the fourth pass audited in the post-selection segment was dead
+code -- unreachable behind the fast path (start_local_surface
+never returns) and arming a variable nothing read, under a
+comment claiming the verified boot refuses a dirty checkout
+while local_checkout_bootable accepts it with a warning. The
+probe was removed from dev-init; the segment's absent set is
+unchanged ({git, rm}: the pin probe and the divergent-pin
+cleanup survive), so the exemption keys stand and the git
+exemption's prose now cites only the pin probe.
 """
 
 import re
@@ -223,17 +234,13 @@ DEV_INIT_STAGE1_EXEMPTIONS = {
 # re-exec, on the Base rootfs that provides both tools.
 DEV_INIT_PROLOGUE_REST_EXEMPTIONS = {
     # git is a checkout/Base tool; the initramfs carries no git.
-    # Its three call sites are all inside command substitutions in
-    # non-fatal positions: the pin probe carries `|| true` inside
-    # the substitution, and the two dirty-checkout probes are
-    # non-final elements of the `&&` list that forms an `if`
-    # condition, where set -e never fires. Absent git yields empty
-    # values: the pin can never verify (it is treated as divergent,
-    # cleared, and HEAD boots as-is) and the dirty probe reads as
-    # clean -- feature loss on the seed path, never a PID 1 kill.
-    "git": "`|| true` inside the pin-probe substitution; the "
-           "dirty-probe substitutions sit in an `if` condition's "
-           "`&&` chain (set -e inert there)",
+    # Its one call site in this segment sits inside a command
+    # substitution in a non-fatal position: the pin probe carries
+    # `|| true` inside the substitution. Absent git yields an empty
+    # value: the pin can never verify (it is treated as divergent,
+    # cleared, and HEAD boots as-is) -- feature loss on the seed
+    # path, never a PID 1 kill.
+    "git": "`|| true` inside the pin-probe substitution",
     # The divergent-pin cleanup, `|| true`: worst case a stale pin
     # file survives in the state partition.
     "rm": "every call site is `|| true` (stale pin file at worst)",

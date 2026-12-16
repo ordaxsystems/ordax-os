@@ -1273,6 +1273,25 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         boot_metrics = (self.state / "boot-last.tsv").read_text(encoding="utf-8")
         self.assertTrue(boot_metrics.startswith("fast-graphical\t"))
 
+    def test_dev_init_has_no_dead_dirty_checkout_block(self) -> None:
+        # F294 A1/A2: behind the fast path sat a block claiming the
+        # verified boot refuses a dirty checkout and arming a
+        # variable nothing read. It was unreachable in every state
+        # (local_checkout_bootable accepts a dirty checkout with a
+        # warning and runs first; start_local_surface never returns)
+        # and its comment contradicted the code a diagnostician reads
+        # during a boot incident. The real behavior is pinned by
+        # test_dirty_checkout_boots_as_is_with_warning above; this
+        # pins the dead block and the stale current-commit comment
+        # (which claimed a divergent record goes through ordax-pull
+        # while the code heals it from HEAD, like ordax-run) stay
+        # out of the source.
+        text = DEV_INIT.read_text(encoding="utf-8")
+        self.assertNotIn("dirty_checkout_recovery", text)
+        self.assertNotIn("edicoes nao confirmadas", text)
+        self.assertNotIn("still refuses a dirty checkout", text)
+        self.assertNotIn("a divergent record still goes through ordax-pull", text)
+
     def test_absent_checkout_boot_keeps_missing_mode(self) -> None:
         # No Pull has ever seeded the worktree: the checkout is absent,
         # not dirty. The recovery handoff must keep the missing mode.

@@ -195,6 +195,28 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertIn('owner_dev_init_install = rootfs / "sbin" / "ordax-dev-init"', BUILDER)
         self.assertIn('"owner_development_handoff": {', BUILDER)
 
+    def test_owner_dev_handoff_verifies_workspace_is_the_ordax_mount(self):
+        # F294 A3: the bind loop is fail-soft per directory, so a lone
+        # workspace bind failure would leave /workspace a plain
+        # directory of the volatile initramfs root; the Surface would
+        # start, recovery would pull into the volatile directory, and
+        # the day's work would vanish on the next reboot with the
+        # system looking normal. After the binds and before the
+        # dev-init exec, the handoff must prove from the mount table
+        # that /workspace is the ORDAX ext4 itself (same source
+        # device as /ordax, type ext4) and stop in rescue when it
+        # is not -- a stop, not another degradation.
+        bind = 'mount -o bind "/ordax/$directory" "/$directory"'
+        check = '$2 == "/workspace"'
+        self.assertIn(check, INIT)
+        self.assertIn('wtype == "ext4"', INIT)
+        self.assertIn(
+            'rescue "OrdaX: /workspace nao esta montado a partir da particao ORDAX',
+            INIT,
+        )
+        self.assertLess(INIT.index(bind), INIT.index(check))
+        self.assertLess(INIT.index(check), INIT.index("exec /sbin/ordax-dev-init"))
+
     def test_owner_dev_bootstrap_does_not_require_unbuilt_shell_features(self):
         self.assertNotIn("[ -", DEV_BOOTSTRAP)
         self.assertNotIn("test -", DEV_BOOTSTRAP)

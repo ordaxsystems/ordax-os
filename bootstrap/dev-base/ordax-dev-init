@@ -519,8 +519,9 @@ enable_crash_core_dumps() {
 start_local_surface() {
     # Self-heal the recorded current commit from the verified checkout:
     # a fresh stick (or one whose state was reset) must boot offline
-    # without the owner typing anything. Only a missing/invalid record
-    # is healed; a divergent record still goes through ordax-pull.
+    # without the owner typing anything. A missing, invalid or
+    # divergent record heals from HEAD (the same heal ordax-run
+    # performs); boot never waits on paperwork.
     recorded=$(cat "$STATE_DIR/current-commit" 2>/dev/null || true)
     head_sha=${BOOT_HEAD_SHA:-}
     [ -n "$head_sha" ] ||
@@ -898,21 +899,6 @@ if local_checkout_bootable; then
     initialize_hardware
     start_local_surface fast-graphical
 fi
-dirty_checkout_recovery=0
-# A present checkout with uncommitted edits is neither absent nor broken:
-# name it explicitly instead of reporting it as missing or inconsistent.
-# The verified graphical boot still refuses a dirty checkout; the owner
-# tests edits with ordax-run --local or commits them first.
-if [ -d "$WORKTREE/.git" ] && [ -x "$WORKTREE/system/entrypoint" ] &&
-   dirty_sha=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null) &&
-   is_commit_sha "$dirty_sha" &&
-   dirty_status=$(git -C "$WORKTREE" status --porcelain 2>/dev/null) &&
-   [ -n "$dirty_status" ]; then
-    say_err "OrdaX: checkout local com edicoes nao confirmadas em $WORKTREE ($dirty_sha)."
-    say_err "OrdaX: Surface verificada indisponivel com edicoes locais; use ordax-run --local COMANDO para testar ou confirme as edicoes antes do boot verificado."
-    dirty_checkout_recovery=1
-fi
-
 # An absent or inconsistent checkout is a recovery condition. Do not
 # replace it with an automatic network-dependent boot transaction.
 say_err "OrdaX: checkout ausente ou inconsistente em $WORKTREE; tentando rede e atualizacao automaticamente."

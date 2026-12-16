@@ -616,6 +616,20 @@ owner_development_handoff() {
             say "OrdaX: aviso: nao foi possivel montar /$directory; seguindo degradado."
     done
 
+    # Conference of the workspace bind, before anything writes into
+    # it: the loop above is fail-soft per directory, so a workspace
+    # bind that alone failed would leave /workspace a plain directory
+    # of the volatile initramfs root -- the day's work would vanish
+    # on the next reboot with the system looking normal (the durable
+    # current-commit record lives in /state, so not even the "all
+    # fresh" symptom would show). The mount table must show
+    # /workspace as the ORDAX ext4 itself: same source device as
+    # /ordax, type ext4. Anything else is a stop here, not a
+    # degradation.
+    if ! awk '$2 == "/ordax" { dev = $1 } $2 == "/workspace" { wdev = $1; wtype = $3 } END { exit !(wtype == "ext4" && wdev != "" && wdev == dev) }' /proc/mounts; then
+        rescue "OrdaX: /workspace nao esta montado a partir da particao ORDAX; parando antes de qualquer escrita nele."
+    fi
+
     # The graphical Surface fails closed without the verified offline
     # EROFS runtime handoff. The image seeds the runtime + sha256sum pin
     # into state; verify and compose it here, before dev-init pivots into
