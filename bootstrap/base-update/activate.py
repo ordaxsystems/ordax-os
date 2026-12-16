@@ -12,6 +12,7 @@ before any EFI write.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -32,6 +33,9 @@ COUNTED_CURRENT_ENTRY_RE = re.compile(r"^ordax\+(\d{2})-(\d{2})\.conf$")
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 SLOT_RE = re.compile(r"^[ab]$")
 ACTIVE_SLOT_RE = re.compile(r"^/ordax/base/([ab])/vmlinuz$")
+LEGACY_KERNEL_PATH = "/ordax/vmlinuz"
+LEGACY_INITRAMFS_PATH = "/ordax/initrd.gz"
+LEGACY_BASELINE_SLOT = "a"
 
 
 class ActivateError(RuntimeError):
@@ -158,18 +162,76 @@ def locate_current_entry(root: Path) -> Path:
     return CURRENT_ENTRY
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _preserved_copy_matches(root: Path, legacy_path: str, slot_path: str) -> bool:
+    """True only when the slot copy is a regular file byte-identical to legacy."""
+    digests: list[str] = []
+    for relative in (legacy_path, slot_path):
+        path = root / relative.lstrip("/")
+        try:
+            metadata = path.lstat()
+        except OSError:
+            return False
+        if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+            return False
+        try:
+            digests.append(_sha256_file(path))
+        except OSError:
+            return False
+    return digests[0] == digests[1]
+
+
+def _legacy_enrollment_active(root: Path, entry: dict[str, list[str]]) -> bool:
+    """Prove the legacy transition state the contract declares.
+
+    docs/contracts/base-update.json (legacy_transition) pins the enrolled
+    state: the current entry still boots the legacy paths, the legacy bytes
+    were preserved into the previous slot ("a") before the candidate was
+    staged, and the legacy entries remain unchanged. The preservation is
+    accepted only with byte proof — stage.py's enrollment itself refuses a
+    baseline copy whose bytes diverge from the legacy source — so a legacy
+    entry on an ESP that never enrolled (or whose copy diverged) does not
+    satisfy this check and the caller still fails closed.
+    """
+    try:
+        initrd = single(entry, "initrd")
+    except ActivateError:
+        return False
+    if initrd != LEGACY_INITRAMFS_PATH:
+        return False
+    baseline = f"/ordax/base/{LEGACY_BASELINE_SLOT}"
+    return _preserved_copy_matches(
+        root, LEGACY_KERNEL_PATH, f"{baseline}/vmlinuz"
+    ) and _preserved_copy_matches(
+        root, LEGACY_INITRAMFS_PATH, f"{baseline}/initrd.gz"
+    )
+
+
 def active_slot(root: Path) -> str:
     """Return the slot the known-good current entry boots.
 
     The current entry is the only on-ESP record of which slot is live, so
     an entry whose kernel path does not name a slot fails closed instead
-    of letting the caller guess which slot is safe to arm against.
+    of letting the caller guess which slot is safe to arm against. The one
+    exception is the contract's legacy transition: a legacy entry whose
+    bytes stage.py verifiably preserved into slot "a" names that slot by
+    proof, not by guess (see _legacy_enrollment_active).
     """
-    linux = single(read_entry(root / locate_current_entry(root)), "linux")
+    entry = read_entry(root / locate_current_entry(root))
+    linux = single(entry, "linux")
     match = ACTIVE_SLOT_RE.fullmatch(linux)
-    if match is None:
-        raise ActivateError("cannot determine the active slot from the current entry")
-    return match.group(1)
+    if match is not None:
+        return match.group(1)
+    if linux == LEGACY_KERNEL_PATH and _legacy_enrollment_active(root, entry):
+        return LEGACY_BASELINE_SLOT
+    raise ActivateError("cannot determine the active slot from the current entry")
 
 
 def validate_candidate_entry(esp_root: Path, release_sha: str, candidate_slot: str) -> dict:

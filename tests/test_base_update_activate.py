@@ -117,6 +117,66 @@ class BaseUpdateActivateTests(unittest.TestCase):
                 activate.arm(esp, efivars, release_sha, "b")
             self.assertFalse((efivars / activate.VARIABLE_NAME).exists())
 
+    def legacy_fixture(self, root: Path, *, preserved: bool = True, divergent: bool = False):
+        esp, efivars, release_sha = self.fixture(root)
+        entries = esp / "loader" / "entries"
+        legacy_kernel = b"known-good kernel"
+        legacy_initramfs = b"known-good initramfs"
+        (esp / "ordax" / "vmlinuz").write_bytes(legacy_kernel)
+        (esp / "ordax" / "initrd.gz").write_bytes(legacy_initramfs)
+        (entries / "ordax.conf").write_text(
+            "title OrdaX Current\n"
+            "linux /ordax/vmlinuz\n"
+            "initrd /ordax/initrd.gz\n"
+            "options console=tty0 ordax.mode=normal\n",
+            encoding="utf-8",
+        )
+        (entries / "ordax-recovery.conf").write_text(
+            "title OrdaX Recovery\n"
+            "linux /ordax/vmlinuz\n"
+            "initrd /ordax/initrd.gz\n"
+            "options console=tty0 ordax.mode=recovery\n",
+            encoding="utf-8",
+        )
+        if preserved:
+            baseline = esp / "ordax" / "base" / "a"
+            baseline.mkdir(parents=True)
+            (baseline / "vmlinuz").write_bytes(
+                b"divergent kernel" if divergent else legacy_kernel
+            )
+            (baseline / "initrd.gz").write_bytes(legacy_initramfs)
+        return esp, efivars, release_sha
+
+    def test_enrolled_legacy_entry_arms_candidate_in_inactive_slot(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            esp, efivars, release_sha = self.legacy_fixture(Path(temporary))
+
+            result = activate.arm(esp, efivars, release_sha, "b")
+
+            self.assertTrue(result["armed"])
+            self.assertEqual(result["candidate_slot"], "b")
+            self.assertTrue((efivars / activate.VARIABLE_NAME).exists())
+
+    def test_unenrolled_legacy_entry_fails_closed_before_efi_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            esp, efivars, release_sha = self.legacy_fixture(
+                Path(temporary), preserved=False
+            )
+
+            with self.assertRaisesRegex(activate.ActivateError, "active slot"):
+                activate.arm(esp, efivars, release_sha, "b")
+            self.assertFalse((efivars / activate.VARIABLE_NAME).exists())
+
+    def test_legacy_entry_with_divergent_baseline_copy_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            esp, efivars, release_sha = self.legacy_fixture(
+                Path(temporary), divergent=True
+            )
+
+            with self.assertRaisesRegex(activate.ActivateError, "active slot"):
+                activate.arm(esp, efivars, release_sha, "b")
+            self.assertFalse((efivars / activate.VARIABLE_NAME).exists())
+
     def test_missing_candidate_artifact_fails_before_efi_write(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
