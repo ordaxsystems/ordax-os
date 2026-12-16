@@ -219,6 +219,46 @@ def surface_boot_timing_line(event: str, uptime: str | None = None) -> str:
     return f"{event}\t{stamp}"
 
 
+# The one post-handoff stage this host can stamp honestly into the
+# persisted ordax.boot-timing/1 record: WebKit load FINISHED is the end
+# of the composition page's fetch+parse stretch (the module graph is
+# loaded by then). It is NOT first paint and NOT shell readiness --
+# module bootstrap continues asynchronously past it (see
+# on_surface_load_changed), and no always-on paint observable exists on
+# physical boots: the boot-overlay sampling that sees the rendered
+# Welcome/desktop is QEMU-probe-only by design.
+SURFACE_PAGE_LOAD_FINISHED_TIMING_STAGE = "surface_page_load_finished"
+# The same file the initramfs created and dev-init appended to, seen
+# from inside the graphical chroot, where bind_runtime_mounts exposes
+# the ORDAX partition at /ordax (the stick MCP agent's state root lives
+# at /ordax/state/ordax for the same reason).
+BOOT_TIMING_PATH_IN_RUNTIME = "/ordax/state/ordax/boot-timing.tsv"
+
+
+def append_surface_boot_timing_stage(
+    stage: str, path: str = BOOT_TIMING_PATH_IN_RUNTIME
+) -> bool:
+    """Append one stage stamp to this boot's timing record, fail-soft.
+
+    Mirrors the shell writers (dev-init boot_timing_mark): append only
+    when the record already exists (the initramfs creates it on Owner
+    Development boots), stamp from the same /proc/uptime clock in the
+    same ``stage<TAB>uptime`` shape, never raise -- timing must not
+    fail or delay the Surface.
+    """
+    stamp = surface_boot_uptime()
+    if not stamp:
+        return False
+    try:
+        if not os.path.isfile(path):
+            return False
+        with open(path, "a", encoding="ascii") as record:
+            record.write(f"{stage}\t{stamp}\n")
+    except OSError:
+        return False
+    return True
+
+
 def owner_qemu_graphics_probe_enabled(distribution_profile: str) -> bool:
     if distribution_profile != "owner-development":
         return False
@@ -359,6 +399,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.distribution_profile = distribution_profile
         self.owner_graphics_probe_enabled = owner_qemu_graphics_probe_enabled(distribution_profile)
         self.owner_webkit_exec_maps_recorded = False
+        self.surface_boot_timing_recorded = False
         self.surface_web_process_failed = False
         if self.distribution_profile not in {"owner-development", "stable-mvp"}:
             raise ValueError("invalid OrdaX distribution profile")
@@ -852,6 +893,20 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         emit_owner_graphics_probe(
             self.owner_graphics_probe_enabled, event, timing_line)
 
+    def record_surface_boot_timing(self) -> None:
+        # Once per host process: the first composition load is the boot
+        # being measured; a later reload must not move the stamp (the
+        # record's readers keep the first occurrence of a stage anyway).
+        # Owner Development only: that is the profile whose initramfs
+        # creates the record this appends to.
+        if self.surface_boot_timing_recorded:
+            return
+        self.surface_boot_timing_recorded = True
+        if self.distribution_profile != "owner-development":
+            return
+        append_surface_boot_timing_stage(
+            SURFACE_PAGE_LOAD_FINISHED_TIMING_STAGE)
+
     def emit_owner_webkit_exec_map_evidence(self) -> bool:
         """QEMU-only /proc snapshot before a WebKit child can disappear.
 
@@ -935,6 +990,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         if load_event != WebKit2.LoadEvent.FINISHED:
             return
         self.record_surface_loading_event("surface-page-load-finished")
+        self.record_surface_boot_timing()
         if self.owner_graphics_probe_enabled:
             # Capture executable module ranges BEFORE a possible WebProcess
             # crash. The evidence is serial-only under Owner/QEMU boot token.

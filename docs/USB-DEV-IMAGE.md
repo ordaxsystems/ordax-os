@@ -88,8 +88,15 @@ resume checked, USB discovered, root mounted, Surface runtime verify, Surface ru
 ready, initramfs handoff, dev-init start, rootfs selected, swap
 provisioned, checkout verified, network hardware init, optional
 hardware init, Surface handoff, plus a `complete` line with mode/SHA/
-end epoch). A boot that dies mid-way leaves an incomplete record
-naming the last stage reached. `ordax-diagnose` exposes it validated
+end epoch written at handoff, then the Surface-side stages the
+handoff used to leave unmeasured -- Surface start, native server
+ready, browser launched and page load finished -- appended by the
+Surface processes themselves). A boot that dies mid-way leaves an
+incomplete record naming the last stage reached. Page load finished
+is the end of the composition page's fetch+parse stretch, not first
+paint: no always-on paint observable exists on physical boots, so
+the remaining stretch to the visible desktop is still only bounded
+by external measurement. `ordax-diagnose` exposes it validated
 as `boot.timing.*_ms` plus `boot.last.*` from `boot-last.tsv`, and the
 QEMU proof records host monotonic time from QEMU launch to each
 required marker alongside the guest stages. No physical-hardware stage

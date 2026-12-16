@@ -9,6 +9,16 @@ ACCOUNT_GATEWAY_CONFIG=$SYSTEM_ROOT/services/account/gateway-base-url
 SOURCE_SHA_HINT=${ORDAX_SOURCE_SHA:-}
 SOURCE_SHA=unknown
 STATE_ROOT=${ORDAX_STATE_DIR:-/state/ordax}
+# Per-stage boot timing (ordax.boot-timing/1, started by the initramfs
+# and appended by ordax-dev-init up to surface_handoff): this process
+# appends the post-handoff stages. The record exists only on Owner
+# Development boots (the initramfs creates it only on that profile),
+# so other profiles leave BOOT_TIMING_FILE empty and every mark is a
+# no-op; the mark helper's [ -f ] guard covers the rest.
+BOOT_TIMING_FILE=""
+case "$DISTRIBUTION_PROFILE" in
+    owner-development) BOOT_TIMING_FILE=${ORDAX_BOOT_TIMING_FILE:-$STATE_ROOT/boot-timing.tsv} ;;
+esac
 PERSISTENT_NATIVE_STATE=$STATE_ROOT/native-state
 KEYBOARD_LAYOUT_STATE=$PERSISTENT_NATIVE_STATE/keyboard-layout
 PERSISTENT_USER_HOME=${ORDAX_USER_HOME:-$STATE_ROOT/home}
@@ -1828,6 +1838,22 @@ prepare_input_stack() {
     echo "ordax-surface: eudev input classification complete" >>"$HOST_LOG"
 }
 
+# Per-stage boot timing (ordax.boot-timing/1, started by the initramfs):
+# append raw /proc/uptime stamps for allowlisted stages only. Bounded,
+# secret-free, fail-soft; readers (ordax-diagnose, prove_boot.py)
+# validate stage names and convert to ms. Never fails the boot.
+boot_timing_mark() {
+    [ -n "${BOOT_TIMING_FILE:-}" ] && [ -f "$BOOT_TIMING_FILE" ] || return 0
+    timing_stamp=""
+    read -r timing_stamp _timing_idle </proc/uptime 2>/dev/null || timing_stamp=""
+    case "$timing_stamp" in
+        ''|*[!0-9.]*|*.*.*|.*|*.) return 0 ;;
+    esac
+    printf '%s\t%s\n' "$1" "$timing_stamp" >>"$BOOT_TIMING_FILE" 2>/dev/null || true
+    return 0
+}
+
+boot_timing_mark surface_start
 [ -n "$SYSTEM_ROOT" ] || fallback_with_reason "ORDAX_SYSTEM_ROOT is empty"
 reconcile_stale_power_request || echo "ordax-surface: stale power request reconciliation failed safely" >>"$HOST_LOG"
 ensure_base_telemetry_agent || echo "ordax-surface: base telemetry bootstrap failed; continuing Surface startup" >>"$HOST_LOG"
@@ -1902,6 +1928,7 @@ export ORDAX_SURFACE_MODE=native-graphical
     >"$HTTP_LOG" 2>&1 &
 HTTP_PID=$!
 wait_for_native_server 30 || fallback_with_reason "native Surface HTTP/control server failed readiness check"
+boot_timing_mark surface_native_ready
 
 # The cinematic boot splash owns the framebuffer until this handoff:
 # stop it explicitly (bounded, best-effort) instead of clearing over
@@ -1992,6 +2019,7 @@ START_URI="http://127.0.0.1:8765/composition/native/index.html?source=$SOURCE_SH
     --distribution-profile "$DISTRIBUTION_PROFILE" \
     >"$HOST_LOG" 2>&1 &
 GRAPHICS_PID=$!
+boot_timing_mark surface_browser_launched
 host_rc=0
 while kill -0 "$GRAPHICS_PID" >/dev/null 2>&1; do
     if ! kill -0 "$HTTP_PID" >/dev/null 2>&1; then

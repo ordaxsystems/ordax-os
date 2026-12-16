@@ -183,7 +183,9 @@ def graphics_argv(graphics: str) -> list[str]:
             code="invalid-graphics-device") from None
 BOOT_TIMING_SCHEMA = "ordax.boot-timing/1"
 # Guest stage stamps, in boot order. Writers: bootstrap/initramfs/root/init
-# (first seven) and bootstrap/dev-base/ordax-dev-init (rest). Readers
+# (first seven), bootstrap/dev-base/ordax-dev-init (next seven, up to
+# surface_handoff), system/surface/bin/ordax-surface (next three) and
+# system/surface/runtime/ordax_browser_host.py (last). Readers
 # (this proof, ordax-diagnose) accept only these names.
 BOOT_TIMING_STAGES = (
     "initramfs_start", "resume_checked", "usb_discovered", "root_mounted",
@@ -191,6 +193,8 @@ BOOT_TIMING_STAGES = (
     "dev_init_start", "rootfs_selected", "swap_provisioned",
     "checkout_verified",
     "network_hardware_init", "optional_hardware_init", "surface_handoff",
+    "surface_start", "surface_native_ready", "surface_browser_launched",
+    "surface_page_load_finished",
 )
 BOOT_MODES = frozenset({
     "fast-graphical", "pinned-graphical", "recovered-graphical",
@@ -403,12 +407,15 @@ def parse_boot_timing(text: str | None) -> dict:
     """Bounded, allowlisted guest per-stage timing; never echoes raw text.
 
     Format (ordax.boot-timing/1): schema line, ``stage<TAB>uptime``
-    lines, and a final ``complete<TAB>mode<TAB>sha<TAB>epoch`` line
-    appended at Surface handoff. A boot that died mid-way leaves no
-    ``complete`` line and reports ``incomplete`` with the stages it
-    reached. Repeated stages keep the first stamp, except
-    ``surface_handoff``/``complete`` where the last (recovery retry)
-    wins. Non-monotonic or malformed content is ``invalid``.
+    lines, and a ``complete<TAB>mode<TAB>sha<TAB>epoch`` line appended
+    at Surface handoff. The post-handoff Surface stages are appended
+    after that ``complete`` line by the Surface processes themselves,
+    so ``complete`` closes the dev-init part of the record, not the
+    file. A boot that died mid-way leaves no ``complete`` line and
+    reports ``incomplete`` with the stages it reached. Repeated stages
+    keep the first stamp, except ``surface_handoff``/``complete``
+    where the last (recovery retry) wins. Non-monotonic or malformed
+    content is ``invalid``.
     """
     result: dict = {"state": "unavailable", "stages_ms": {}}
     if not text:
