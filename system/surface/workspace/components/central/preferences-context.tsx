@@ -91,9 +91,9 @@ export function useWebPreferences() {
 export function useWebI18n() {
   const port = useContext(PreferencesContext);
   const snapshot = useSyncExternalStore(
-    port?.subscribe ?? (() => () => {}),
-    port?.getSnapshot ?? (() => ({})),
-    port?.getSnapshot ?? (() => ({})),
+    port ? port.subscribe : noSubscribe,
+    port ? port.getSnapshot : emptySnapshot,
+    port ? port.getSnapshot : emptySnapshot,
   );
   const locale = String((snapshot as Record<string, unknown>)[REGIONAL_LOCALE_PREFERENCE_ID] ?? 'pt-BR');
   const t = (id: string, values?: Record<string, string | number>) => translateSurfaceMessage(locale, id, values);
