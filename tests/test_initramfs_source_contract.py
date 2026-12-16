@@ -179,7 +179,7 @@ class InitramfsSourceContractTests(unittest.TestCase):
             INIT,
         )
         self.assertIn("owner-surface-runtime.sha256", INIT)
-        self.assertIn('/bin/busybox sha256sum -c "$SURFACE_RUNTIME_PIN"', INIT)
+        self.assertIn('/bin/busybox sha256sum "$SURFACE_RUNTIME_IMAGE"', INIT)
         self.assertIn("/sbin/ordax-portable-mount mount-surface-runtime", INIT)
         self.assertIn("ORDAX_SURFACE_RUNTIME_MODE=verified-erofs-overlay", INIT)
         self.assertIn(

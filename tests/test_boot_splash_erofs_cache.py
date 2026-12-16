@@ -93,10 +93,22 @@ class ErofsVerifyCacheSourceTests(unittest.TestCase):
         self.assertIn('test ! "$SURFACE_RUNTIME_IMAGE" -nt "$SURFACE_RUNTIME_CACHE"', INIT)
 
     def test_miss_runs_full_hash_before_mount(self):
-        self.assertIn('/bin/busybox sha256sum -c "$SURFACE_RUNTIME_PIN"', INIT)
+        self.assertIn('/bin/busybox sha256sum "$SURFACE_RUNTIME_IMAGE"', INIT)
         verify_pos = INIT.index("cache_hit=0")
         mount_pos = INIT.index("/sbin/ordax-portable-mount mount-surface-runtime")
         self.assertLess(verify_pos, mount_pos)
+
+    def test_miss_hashes_image_exactly_once(self):
+        # Single pass (F122 Spec A): on a miss the image is hashed once
+        # and the result is compared with the pin in shell; a divergent
+        # or absent pin re-pins from that same hash. The old two-read
+        # shape (sha256sum -c against the pin, then a fresh hash on
+        # failure) must never come back.
+        self.assertEqual(
+            INIT.count('/bin/busybox sha256sum "$SURFACE_RUNTIME_IMAGE"'), 1
+        )
+        self.assertNotIn('/bin/busybox sha256sum -c "$SURFACE_RUNTIME_PIN"', INIT)
+        self.assertIn('test "$computed_sha" = "$pin_sha"', INIT)
 
     def test_cache_written_after_verification(self):
         self.assertIn("printf 'sha256=%s\\nsize=%s\\nmtime=%s\\n'", INIT)

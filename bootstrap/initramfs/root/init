@@ -684,16 +684,22 @@ owner_development_handoff() {
         fi
         if test "$cache_hit" = 1; then
             ORDAX_SURFACE_RUNTIME_SHA256=$pin_sha
-        elif test -f "$SURFACE_RUNTIME_PIN" &&
-           /bin/busybox sha256sum -c "$SURFACE_RUNTIME_PIN" >/dev/null 2>&1; then
-            ORDAX_SURFACE_RUNTIME_SHA256=$pin_sha
         else
-            say "OrdaX: aviso: pin do runtime divergente ou ausente; regravando e seguindo."
+            # Miss: hash the image exactly once and compare with the pin
+            # in shell. A divergent or absent pin degrades and re-pins
+            # from the hash already computed; the image is never read
+            # twice and a mismatch never bricks the boot.
             set -- $(/bin/busybox sha256sum "$SURFACE_RUNTIME_IMAGE" 2>/dev/null || true)
-            ORDAX_SURFACE_RUNTIME_SHA256=${1:-}
-            if test -n "$ORDAX_SURFACE_RUNTIME_SHA256"; then
-                printf '%s  %s\n' "$ORDAX_SURFACE_RUNTIME_SHA256" "$SURFACE_RUNTIME_IMAGE" \
-                    >"$SURFACE_RUNTIME_PIN" 2>/dev/null || true
+            computed_sha=${1:-}
+            if test -n "$pin_sha" && test "$computed_sha" = "$pin_sha"; then
+                ORDAX_SURFACE_RUNTIME_SHA256=$pin_sha
+            else
+                say "OrdaX: aviso: pin do runtime divergente ou ausente; regravando e seguindo."
+                ORDAX_SURFACE_RUNTIME_SHA256=$computed_sha
+                if test -n "$ORDAX_SURFACE_RUNTIME_SHA256"; then
+                    printf '%s  %s\n' "$ORDAX_SURFACE_RUNTIME_SHA256" "$SURFACE_RUNTIME_IMAGE" \
+                        >"$SURFACE_RUNTIME_PIN" 2>/dev/null || true
+                fi
             fi
         fi
         if test -n "$ORDAX_SURFACE_RUNTIME_SHA256" && test "$cache_hit" = 0; then
