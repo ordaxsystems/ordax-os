@@ -115,7 +115,7 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertIn("ordax.base_slot", text)
         self.assertIn('"$schema":"prototype-ordax.base-heartbeat/1"', text)
         self.assertLess(
-            text.index("write_base_update_heartbeat\n"),
+            text.index('write_base_update_heartbeat || log "base update heartbeat could not be published" || true\n'),
             text.index("while :; do\n    start_supervisor"),
         )
         self.assertNotIn("surface/entrypoint", text)

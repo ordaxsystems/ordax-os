@@ -68,6 +68,7 @@ CHECK_INTERVAL=${ORDAX_GUARDIAN_CHECK_SECONDS:-10}
 STALE_SECONDS=${ORDAX_SUPERVISOR_STALE_SECONDS:-120}
 CRASH_LIMIT=${ORDAX_SUPERVISOR_CRASH_LIMIT:-3}
 STABLE_SECONDS=${ORDAX_SUPERVISOR_STABLE_SECONDS:-60}
+RELAUNCH_LIMIT=${ORDAX_GUARDIAN_RELAUNCH_LIMIT:-3}
 SUPERVISOR_PID=""
 STOPPING=0
 HOST_POWER_ACTION=""
@@ -100,6 +101,7 @@ CHECK_INTERVAL=$(normalize_number "$CHECK_INTERVAL" 10 5)
 STALE_SECONDS=$(normalize_number "$STALE_SECONDS" 120 60)
 CRITICAL_BATTERY_PERCENT=$(normalize_number "$CRITICAL_BATTERY_PERCENT" 5 1)
 CRASH_LIMIT=$(normalize_number "$CRASH_LIMIT" 3 2)
+RELAUNCH_LIMIT=$(normalize_number "$RELAUNCH_LIMIT" 3 1)
 STABLE_SECONDS=$(normalize_number "$STABLE_SECONDS" 60 30)
 
 epoch_now() {
@@ -329,13 +331,31 @@ write_base_update_heartbeat() {
         *[!0-9a-f]*) log "candidate base heartbeat rejected invalid boot session id"; return 0 ;;
     esac
 
-    /bin/busybox mkdir -p "$BASE_UPDATE_STATE_DIR"
-    chmod 700 "$BASE_UPDATE_STATE_DIR"
+    /bin/busybox mkdir -p "$BASE_UPDATE_STATE_DIR" || {
+        log "candidate base heartbeat could not create state directory" || true
+        return 0
+    }
+    chmod 700 "$BASE_UPDATE_STATE_DIR" || {
+        log "candidate base heartbeat could not restrict state directory" || true
+        return 0
+    }
     temporary=$BASE_HEARTBEAT_FILE.tmp.$$
     printf '{"$schema":"prototype-ordax.base-heartbeat/1","candidateSha":"%s","sourceSha":"%s","slot":"%s","bootId":"%s"}\n' \
-        "$candidate" "$source_sha" "$slot" "$boot_id" >"$temporary"
-    chmod 600 "$temporary"
-    /bin/busybox mv -f "$temporary" "$BASE_HEARTBEAT_FILE"
+        "$candidate" "$source_sha" "$slot" "$boot_id" >"$temporary" || {
+        log "candidate base heartbeat could not write heartbeat file" || true
+        rm -f "$temporary" >/dev/null 2>&1 || true
+        return 0
+    }
+    chmod 600 "$temporary" || {
+        log "candidate base heartbeat could not restrict heartbeat file" || true
+        rm -f "$temporary" >/dev/null 2>&1 || true
+        return 0
+    }
+    /bin/busybox mv -f "$temporary" "$BASE_HEARTBEAT_FILE" || {
+        log "candidate base heartbeat could not publish heartbeat file" || true
+        rm -f "$temporary" >/dev/null 2>&1 || true
+        return 0
+    }
 }
 
 terminate_supervisor() {
@@ -1197,11 +1217,41 @@ fail_closed() {
     rm -f "$SUPERVISOR_PID_FILE" "$GUARDIAN_PID_FILE" >/dev/null 2>&1 || true
     close_host_power_channel || true
 
+    # The canonical log lives on this stage's /run tmpfs; a shell opened
+    # in another boot stage (or after a pivot) cannot see it, exactly
+    # when the failure evidence is needed. Mirror the tail to durable
+    # state, which every recovery context can read. Best effort only:
+    # state may be read-only in some failure shapes and that must never
+    # block recovery. The ${...:-} forms keep this last-resort path
+    # working even if a global above failed to initialize.
+    if [ -f "$GUARDIAN_LOG" ] && [ -n "${BASE_UPDATE_STATE_DIR:-}" ]; then
+        /bin/busybox mkdir -p "$BASE_UPDATE_STATE_DIR" >/dev/null 2>&1 || true
+        /bin/busybox tail -c 262144 "$GUARDIAN_LOG" \
+            >"$BASE_UPDATE_STATE_DIR/guardian-last-failure.log" 2>/dev/null || true
+    fi
+
+    # The recovery entrypoint auto-starts ordax-run, which starts a new
+    # Guardian. If that Guardian also fails closed, its own recovery
+    # nests one level deeper and no level ever returns: an unbounded
+    # relaunch chain with no backoff and no cap, growing processes and
+    # log lines on every turn. Bound the automatic chain per boot; the
+    # depth travels in the environment (recovery -> ordax-run -> the
+    # next Guardian inherits it). Past the budget, stay in the local
+    # shell below: PID 1 alive, evidence preserved, a human in control.
+    relaunch_depth=${ORDAX_GUARDIAN_RELAUNCH_DEPTH:-0}
+    case "$relaunch_depth" in ''|*[!0-9]*) relaunch_depth=0 ;; esac
+    auto_recovery=1
+    if [ "$relaunch_depth" -ge "${RELAUNCH_LIMIT:-3}" ] 2>/dev/null; then
+        auto_recovery=0
+        log "automatic recovery relaunch budget exhausted (depth=$relaunch_depth); local shell only" || true
+    fi
+
     while :; do
         recovery_rc=127
-        if [ -x "$RECOVERY_ENTRYPOINT" ]; then
+        if [ "$auto_recovery" -eq 1 ] && [ -x "$RECOVERY_ENTRYPOINT" ]; then
             recovery_rc=0
-            "$RECOVERY_ENTRYPOINT" || recovery_rc=$?
+            ORDAX_GUARDIAN_RELAUNCH_DEPTH=$((relaunch_depth + 1)) \
+                "$RECOVERY_ENTRYPOINT" || recovery_rc=$?
         fi
         log "fail-closed recovery entrypoint returned status=$recovery_rc; PID1 remains alive" || true
         printf 'ordax-guardian: recovery returned status=%s; PID1 remains alive\n' "$recovery_rc" >/dev/console 2>&1 || true
@@ -1301,10 +1351,10 @@ trap terminate HUP INT TERM
 
 prepare_host_power_channel || fail_closed "host power request channel could not be initialized"
 ensure_acpi_button_listener
-write_pid "$GUARDIAN_PID_FILE" "$$"
-log "guardian started pid=$$"
+write_pid "$GUARDIAN_PID_FILE" "$$" || log "guardian pid file could not be recorded" || true
+log "guardian started pid=$$" || true
 ensure_base_boot_id || fail_closed "boot session id could not be initialized"
-write_base_update_heartbeat
+write_base_update_heartbeat || log "base update heartbeat could not be published" || true
 
 consecutive_failures=0
 
