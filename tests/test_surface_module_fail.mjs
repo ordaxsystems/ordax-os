@@ -19,28 +19,32 @@ const HOSTS = [
   { html: "system/composition/web/index.html", entry: 'src="./main.tsx"', alive: "system/composition/web/main.tsx" },
 ];
 
-function watchdogBlock(html) {
-  const match = html.match(/<script>\n([\s\S]*?__ordaxModuleAlive[\s\S]*?)<\/script>/);
-  assert.ok(match, "inline module-failure watchdog present");
-  const lines = match[1].split("\n").filter((line) => line.trim());
-  const indent = Math.min(...lines.map((line) => line.match(/^ */)[0].length));
-  return lines.map((line) => line.slice(indent)).join("\n");
+// The watchdog is ONE shared classic file, loaded by both hosts: the public
+// Content-Security-Policy forbids inline scripts, so the former identical
+// inline copies are now a single external delivery. Identity is structural
+// (one file on disk), not a copy-equality check.
+const WATCHDOG_FILE = "system/surface/ui/boot-watchdog.js";
+const WATCHDOG_TAG = '<script src="../../surface/ui/boot-watchdog.js"></script>';
+
+function watchdogBlock() {
+  return read(WATCHDOG_FILE).replace(/\n$/, "");
 }
 
-test("both hosts carry the identical watchdog before the entry module", () => {
-  const blocks = HOSTS.map(({ html, entry, alive }) => {
+test("both hosts load the one shared watchdog file before the entry module", () => {
+  const block = watchdogBlock();
+  assert.ok(block.includes("__ordaxModuleAlive"), "shared watchdog file carries the watchdog");
+  assert.ok(!/\bimport\b/.test(block), "watchdog has no imports");
+  for (const { html, entry, alive } of HOSTS) {
     const source = read(html);
-    const block = watchdogBlock(source);
-    assert.ok(source.indexOf(block.trim().slice(0, 40)) < source.indexOf(entry), `${html}: watchdog precedes entry module`);
-    assert.ok(!/\bimport\b/.test(block), `${html}: watchdog has no imports`);
+    assert.ok(source.includes(WATCHDOG_TAG), `${html}: loads the shared watchdog file`);
+    assert.ok(source.indexOf(WATCHDOG_TAG) < source.indexOf(entry), `${html}: watchdog precedes entry module`);
+    assert.doesNotMatch(source, /<script(?![^>]*\bsrc=)/, `${html}: no inline script remains`);
     assert.ok(read(alive).includes("__ordaxModuleAlive = true"), `${alive}: entry module stands the watchdog down`);
-    return block;
-  });
-  assert.equal(blocks[0], blocks[1], "watchdog copies are identical");
+  }
 });
 
 test("watchdog failure copy is pinned to the canonical boot catalog", () => {
-  const block = watchdogBlock(read(HOSTS[0].html));
+  const block = watchdogBlock();
   for (const catalog of [
     SURFACE_BOOT_SOURCE_MESSAGES,
     SURFACE_BOOT_ENGLISH_MESSAGES,
@@ -84,7 +88,7 @@ function runWatchdog({ alive = false } = {}) {
     clearTimeout: () => {},
   };
   sandbox.window.window = sandbox.window;
-  vm.runInNewContext(watchdogBlock(read(HOSTS[0].html)), sandbox);
+  vm.runInNewContext(watchdogBlock(), sandbox);
   return { boot, status, card, listeners, timers };
 }
 

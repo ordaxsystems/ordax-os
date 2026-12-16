@@ -46,7 +46,7 @@ type IdentitySnapshot = {
 };
 
 document.documentElement.setAttribute('data-meridian', '');
-// Imports resolved: the inline module-failure watchdog in index.html stands
+// Imports resolved: the module-failure watchdog loaded by index.html stands
 // down and this composition owns boot failure from here on.
 (window as unknown as { __ordaxModuleAlive?: boolean }).__ordaxModuleAlive = true;
 

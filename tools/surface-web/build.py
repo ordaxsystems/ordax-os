@@ -121,6 +121,8 @@ def discover_graph(root: Path = ROOT) -> list[PurePosixPath]:
     """Build inputs owned by Surface, thin composition, shared boot/i18n and one lock."""
     inputs = {
         ENTRYPOINT,
+        PurePosixPath("system/composition/web/boot-theme.js"),
+        PurePosixPath("system/surface/ui/boot-watchdog.js"),
         PurePosixPath("system/composition/web/main.tsx"),
         PurePosixPath("system/composition/web/auth-entry-gate.mjs"),
         PurePosixPath("package.json"), PurePosixPath("package-lock.json"),
@@ -201,6 +203,24 @@ def build_bundle(out_dir: Path, source_commit: str, root: Path = ROOT, mount_pat
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, destination)
         shutil.copyfile(root / "third_party/licenses/Inter-OFL-1.1.txt", stage / "Inter-LICENSE.txt")
+
+        # Classic boot scripts are delivered as bundle-root files, never
+        # inline: the public Content-Security-Policy forbids inline scripts.
+        # Vite leaves classic script tags untouched and copies neither file,
+        # so the bundle producer emits both from their canonical sources and
+        # rebases the watchdog tag from its source-tree path to the bundle
+        # root. The theme tag already names its bundle-root file.
+        index_stage = stage / "index.html"
+        index_text = index_stage.read_text(encoding="utf-8")
+        watchdog_source_tag = 'src="../../surface/ui/boot-watchdog.js"'
+        if watchdog_source_tag not in index_text or 'src="./boot-theme.js"' not in index_text:
+            raise BundleError("compiled index is missing a classic boot script tag")
+        index_stage.write_text(
+            index_text.replace(watchdog_source_tag, 'src="./boot-watchdog.js"'),
+            encoding="utf-8",
+        )
+        shutil.copyfile(root / "system/composition/web/boot-theme.js", stage / "boot-theme.js")
+        shutil.copyfile(root / "system/surface/ui/boot-watchdog.js", stage / "boot-watchdog.js")
 
         records = []
         for path in sorted((p for p in stage.rglob("*") if p.is_file()), key=lambda item: item.relative_to(stage).as_posix()):

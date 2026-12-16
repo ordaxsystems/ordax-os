@@ -1,3 +1,23 @@
+/* Critical first paint, delivered as a sheet: the public
+   Content-Security-Policy forbids style attributes, so the Web host's
+   document/body/boot-screen critical paint lives here instead of inline
+   (the Native host keeps its inline critical attributes; the values are
+   the same). One inline declaration is NOT carried: the boot screen's
+   pre-sheet padding-top:40vh. Once this sheet is live its grid centers
+   the card, and the boot owner only clears inline centering — sheet
+   padding would push the card below center for the whole boot. */
+html {
+  background: #f4f2ed;
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  background: inherit;
+  color: inherit;
+  font-family: system-ui, sans-serif;
+}
+
 .ordax-boot-screen {
   position: fixed;
   inset: 0;
@@ -5,8 +25,9 @@
   display: grid;
   place-items: safe center;
   overflow: auto;
-  background: var(--ordax-bg);
-  color: var(--ordax-text);
+  background: var(--ordax-bg, #f4f2ed);
+  color: var(--ordax-text, #282c29);
+  text-align: center;
 }
 
 .ordax-boot-screen::before,

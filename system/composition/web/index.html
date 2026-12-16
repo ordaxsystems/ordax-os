@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="pt-BR" data-meridian style="background:#f4f2ed;color-scheme:light">
+<html lang="pt-BR" data-meridian>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f4f2ed">
-  <script>try{var p=JSON.parse(localStorage.getItem("ordax.preferences.v1")||"{}");if(p["appearance.theme"]==="dark"){var e=document.documentElement;e.dataset.ordaxTheme="dark";e.dataset.theme="dark";e.style.background="#202824";e.style.colorScheme="dark";e.style.color="#eeeede";e.style.setProperty("--ordax-bg","#202824");e.style.setProperty("--ordax-text","#eeeede");}}catch(_){}</script>
+  <script src="./boot-theme.js"></script>
   <meta name="robots" content="noindex,nofollow">
   <title>OrdaX Web</title>
 </head>
-<body style="margin:0;background:inherit;color:inherit;font-family:system-ui,sans-serif">
-  <div id="ordax-boot-screen" class="ordax-boot-screen" style="position:fixed;inset:0;z-index:10000;background:var(--ordax-bg,#f4f2ed);color:var(--ordax-text,#282c29);text-align:center;padding-top:40vh" data-state="loading" aria-busy="true" tabindex="-1">
+<body>
+  <div id="ordax-boot-screen" class="ordax-boot-screen" data-state="loading" aria-busy="true" tabindex="-1">
     <div class="ordax-boot-screen-card"><span class="ordax-boot-mark" aria-hidden="true"></span><strong class="ordax-boot-wordmark">OrdaX</strong><span class="ordax-boot-spinner" aria-hidden="true"></span><span class="ordax-boot-status" data-ordax-boot-status role="status" aria-live="polite" aria-atomic="true">OrdaX</span></div>
   </div>
   <div id="ordax-root"></div>
@@ -18,63 +18,10 @@
   <!-- Module failure watchdog: classic script with no imports, so it still
        runs when the entry module graph fails to load or evaluate. The entry
        module sets window.__ordaxModuleAlive once its imports resolved;
-       after that, boot failure is owned by the composition itself. -->
-  <script>
-    (function () {
-      var boot = document.getElementById("ordax-boot-screen");
-      if (!boot) return;
-      var messages = {
-        pt: ["Não foi possível iniciar a interface", "Tentar novamente"],
-        en: ["The interface could not be started", "Try again"],
-        es: ["No fue posible iniciar la interfaz", "Intentar de nuevo"],
-        de: ["Die Oberfläche konnte nicht gestartet werden", "Erneut versuchen"],
-        fr: ["Impossible de démarrer l'interface", "Réessayer"]
-      };
-      var lang = (document.documentElement.lang || "pt").slice(0, 2).toLowerCase();
-      var message = messages[lang] || messages.pt;
-      var done = false;
-      var timer = null;
-      function disarm() {
-        if (done) return;
-        done = true;
-        if (timer !== null) clearTimeout(timer);
-        window.removeEventListener("error", onError, true);
-        observer.disconnect();
-      }
-      function fail() {
-        if (done || boot.dataset.state !== "loading") return;
-        disarm();
-        boot.dataset.state = "error";
-        boot.hidden = false;
-        boot.removeAttribute("aria-hidden");
-        var status = boot.querySelector("[data-ordax-boot-status]");
-        if (status) status.textContent = message[0];
-        var retry = document.createElement("button");
-        retry.type = "button";
-        retry.className = "ordax-boot-retry";
-        retry.textContent = message[1];
-        retry.addEventListener("click", function () { window.location.reload(); });
-        (boot.querySelector(".ordax-boot-screen-card") || boot).appendChild(retry);
-      }
-      function onError(event) {
-        if (window.__ordaxModuleAlive) { disarm(); return; }
-        var target = event && event.target;
-        if (target && target.tagName === "SCRIPT") fail();
-        else if (event && event.message) fail();
-      }
-      function arm() {
-        if (timer !== null) clearTimeout(timer);
-        timer = setTimeout(fail, 30000);
-      }
-      var observer = new MutationObserver(function () {
-        if (boot.dataset.state !== "loading") disarm();
-        else arm();
-      });
-      window.addEventListener("error", onError, true);
-      observer.observe(boot, { attributes: true, attributeFilter: ["data-state"], childList: true, subtree: true, characterData: true });
-      arm();
-    })();
-  </script>
+       after that, boot failure is owned by the composition itself. It is
+       delivered as one shared classic file (system/surface/ui/boot-watchdog.js)
+       because the public Content-Security-Policy forbids inline scripts. -->
+  <script src="../../surface/ui/boot-watchdog.js"></script>
   <script type="module" src="./main.tsx"></script>
 </body>
 </html>

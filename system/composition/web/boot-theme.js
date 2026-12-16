@@ -1,0 +1,1 @@
+try{var p=JSON.parse(localStorage.getItem("ordax.preferences.v1")||"{}");if(p["appearance.theme"]==="dark"){var e=document.documentElement;e.dataset.ordaxTheme="dark";e.dataset.theme="dark";e.style.background="#202824";e.style.colorScheme="dark";e.style.color="#eeeede";e.style.setProperty("--ordax-bg","#202824");e.style.setProperty("--ordax-text","#eeeede");}}catch(_){}

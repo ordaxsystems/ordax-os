@@ -123,6 +123,11 @@ test("both hosts consume the single owner and no other file declares a scheme", 
     "system/surface/ui/color-scheme.mjs",
     "system/composition/native/index.html",
     "system/composition/web/index.html",
+    // First-paint delivery under the public CSP: the boot sheet carries the
+    // document color-scheme declaration and the Web theme bootstrap is the
+    // classic file that writes the scheme before first paint.
+    "system/surface/ui/boot-screen.css",
+    "system/composition/web/boot-theme.js",
     // Standalone Store sheet mirrors the Meridian scrollbar thumb.
     "system/surface/workspace/components/store/presentation/styles.css",
   ]);
