@@ -269,7 +269,7 @@
     "recovery_boot_does_not_lower_floor": true,
     "not_the_delivery_number": true,
     "emitter_allocation": "signing-time-monotonic-counter-never-reused",
-    "emitter_allocation_status": "policy-declared-emitter-pending-owner-decision"
+    "emitter_allocation_status": "operator-a1-ledger-plus-published-reconciliation"
   },
   "failure": {
     "current_entry_remains_unchanged": true,

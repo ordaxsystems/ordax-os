@@ -45,6 +45,19 @@ class BaseUpdateContractTests(unittest.TestCase):
         self.assertTrue(sequence["corrupt_floor_does_not_block_boot_or_recovery"])
         self.assertTrue(sequence["recovery_boot_does_not_lower_floor"])
         self.assertTrue(sequence["not_the_delivery_number"])
+        self.assertEqual(
+            sequence["emitter_allocation_status"],
+            "operator-a1-ledger-plus-published-reconciliation",
+        )
+        stage_source = (
+            ROOT / "bootstrap" / "base-update" / "stage.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn('"release_sequence"', stage_source)
+        self.assertIn(
+            'set(verified) != {"status", "source_commit", "artifact_count", '
+            '"release_sequence"}',
+            stage_source,
+        )
         staging = CONTRACT["staging"]
         self.assertTrue(staging["release_sequence_gate_before_esp_mutation"])
         self.assertTrue(staging["verify_envelope_result_includes_release_sequence"])
