@@ -239,7 +239,8 @@ mark_if_log_contains() {
 
 show_boot_timing() {
     # Per-stage boot timing (ordax.boot-timing/1): allowlisted stage
-    # names + numeric /proc/uptime stamps only, converted to ms here.
+    # names + numeric /proc/uptime stamps only, converted to ms here,
+    # plus the one token line (surface_runtime_cache hit|miss).
     # Malformed/untrusted content reports invalid; raw lines, paths and
     # arbitrary text are never printed. No complete line = the boot
     # died or is still in progress before Surface handoff.
@@ -248,7 +249,7 @@ show_boot_timing() {
     else
         /bin/busybox awk -F '\t' '
             BEGIN {
-                split("initramfs_start resume_checked usb_discovered root_mounted surface_runtime_verify surface_runtime_ready initramfs_handoff dev_init_start rootfs_selected swap_provisioned checkout_verified network_hardware_init optional_hardware_init surface_handoff surface_start surface_native_ready surface_browser_launched surface_page_load_finished", order, " ")
+                split("initramfs_start resume_checked usb_discovered root_mounted surface_runtime_verify surface_runtime_hash_start surface_runtime_hash_end surface_runtime_ready initramfs_handoff dev_init_start rootfs_selected swap_provisioned checkout_verified network_hardware_init optional_hardware_init surface_handoff surface_start surface_native_ready surface_browser_launched surface_page_load_finished desktop_ready", order, " ")
                 for (i in order) allowed[order[i]] = 1
                 split("fast-graphical pinned-graphical recovered-graphical recovery-no-checkout recovery-dirty-checkout", modes, " ")
                 for (i in modes) mode_ok[modes[i]] = 1
@@ -261,6 +262,11 @@ show_boot_timing() {
                     !($3 == "unknown" || (length($3) == 40 && $3 ~ /^[0-9a-f]+$/)) ||
                     $4 !~ /^[0-9]+$/ || length($4) > 12) invalid = 1
                 else { complete = 1; cmode = $2; csha = $3; cepoch = $4 }
+                next
+            }
+            $1 == "surface_runtime_cache" {
+                if (NF != 2 || !($2 == "hit" || $2 == "miss")) invalid = 1
+                else cache_token = $2
                 next
             }
             {
@@ -288,7 +294,8 @@ show_boot_timing() {
                     print "boot.timing.ended_epoch=" cepoch
                 } else if (seen) print "boot.timing.state=incomplete"
                 else { print "boot.timing.state=invalid"; exit }
-                for (i = 1; i <= 18; i++)
+                if (cache_token != "") print "boot.timing.surface_runtime_cache=" cache_token
+                for (i = 1; i <= 21; i++)
                     if (order[i] in stage_ms)
                         printf "boot.timing.%s_ms=%d\n", order[i], stage_ms[order[i]]
                 if (seen) printf "boot.timing.elapsed_to_last_stage_ms=%d\n", last_ms

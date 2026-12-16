@@ -535,6 +535,7 @@ start_local_surface() {
     fi
     record_boot_handoff "$1"
     say 'OrdaX: iniciando a Surface local sem internet...'
+    boot_timing_mark surface_start
     if ORDAX_BOOT_HEAD_SHA=${BOOT_HEAD_SHA:-} \
        ORDAX_BOOT_CHECKOUT_DIRTY=${BOOT_CHECKOUT_DIRTY:-} \
        "$BIN_DIR/ordax-run"; then

@@ -703,8 +703,16 @@ owner_development_handoff() {
             # in shell. A divergent or absent pin degrades and re-pins
             # from the hash already computed; the image is never read
             # twice and a mismatch never bricks the boot.
+            # Boot timing (ordax.boot-timing/1): bracket the single
+            # full hash so a cache miss prices the hash separately
+            # from the mount. This branch is miss-only by
+            # construction, so a hit runs no hash and takes no hash
+            # stamps; the cache verdict is recorded as a token line
+            # after the branch.
+            boot_timing_mark surface_runtime_hash_start
             set -- $(/bin/busybox sha256sum "$SURFACE_RUNTIME_IMAGE" 2>/dev/null || true)
             computed_sha=${1:-}
+            boot_timing_mark surface_runtime_hash_end
             if test -n "$pin_sha" && test "$computed_sha" = "$pin_sha"; then
                 ORDAX_SURFACE_RUNTIME_SHA256=$pin_sha
             else
@@ -716,6 +724,10 @@ owner_development_handoff() {
                 fi
             fi
         fi
+        case "$cache_hit" in
+            1) printf 'surface_runtime_cache\thit\n' >>"$BOOT_TIMING_FILE" 2>/dev/null || true ;;
+            *) printf 'surface_runtime_cache\tmiss\n' >>"$BOOT_TIMING_FILE" 2>/dev/null || true ;;
+        esac
         if test -n "$ORDAX_SURFACE_RUNTIME_SHA256" && test "$cache_hit" = 0; then
             printf 'sha256=%s\nsize=%s\nmtime=%s\n' \
                 "$ORDAX_SURFACE_RUNTIME_SHA256" "$image_size" "$image_mtime" \

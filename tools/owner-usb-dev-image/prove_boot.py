@@ -189,13 +189,18 @@ BOOT_TIMING_SCHEMA = "ordax.boot-timing/1"
 # (this proof, ordax-diagnose) accept only these names.
 BOOT_TIMING_STAGES = (
     "initramfs_start", "resume_checked", "usb_discovered", "root_mounted",
-    "surface_runtime_verify", "surface_runtime_ready", "initramfs_handoff",
+    "surface_runtime_verify", "surface_runtime_hash_start",
+    "surface_runtime_hash_end", "surface_runtime_ready", "initramfs_handoff",
     "dev_init_start", "rootfs_selected", "swap_provisioned",
     "checkout_verified",
     "network_hardware_init", "optional_hardware_init", "surface_handoff",
     "surface_start", "surface_native_ready", "surface_browser_launched",
-    "surface_page_load_finished",
+    "surface_page_load_finished", "desktop_ready",
 )
+# Token line (not a stage): the Surface runtime verify cache verdict,
+# ``surface_runtime_cache<TAB>hit|miss``, recorded between the verify
+# and ready stamps so first boot and steady state read differently.
+BOOT_TIMING_CACHE_TOKENS = ("hit", "miss")
 BOOT_MODES = frozenset({
     "fast-graphical", "pinned-graphical", "recovered-graphical",
     "recovery-no-checkout", "recovery-dirty-checkout",
@@ -411,7 +416,10 @@ def parse_boot_timing(text: str | None) -> dict:
     at Surface handoff. The post-handoff Surface stages are appended
     after that ``complete`` line by the Surface processes themselves,
     so ``complete`` closes the dev-init part of the record, not the
-    file. A boot that died mid-way leaves no ``complete`` line and
+    file. One token line is not a stage:
+    ``surface_runtime_cache<TAB>hit|miss`` records the verify cache
+    verdict and is exposed as ``surface_runtime_cache`` without an ms
+    value. A boot that died mid-way leaves no ``complete`` line and
     reports ``incomplete`` with the stages it reached. Repeated stages
     keep the first stamp, except ``surface_handoff``/``complete``
     where the last (recovery retry) wins. Non-monotonic or malformed
@@ -426,9 +434,15 @@ def parse_boot_timing(text: str | None) -> dict:
         return {"state": "invalid", "stages_ms": {}}
     stages: dict[str, int] = {}
     complete = None
+    cache_token = None
     previous_ms = -1
     for line in lines[1:]:
         fields = line.split("\t")
+        if fields[0] == "surface_runtime_cache":
+            if len(fields) != 2 or fields[1] not in BOOT_TIMING_CACHE_TOKENS:
+                return {"state": "invalid", "stages_ms": {}}
+            cache_token = fields[1]
+            continue
         if fields[0] == "complete":
             if len(fields) != 4 or fields[1] not in BOOT_MODES \
                     or not (fields[2] == "unknown" or re.fullmatch(
@@ -448,6 +462,8 @@ def parse_boot_timing(text: str | None) -> dict:
             stages[fields[0]] = ms
     result["stages_ms"] = {name: stages[name]
                            for name in BOOT_TIMING_STAGES if name in stages}
+    if cache_token is not None:
+        result["surface_runtime_cache"] = cache_token
     if stages:
         result["elapsed_to_last_stage_ms"] = max(stages.values())
     if complete is not None:

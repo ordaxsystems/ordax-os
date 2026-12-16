@@ -49,6 +49,9 @@ def _emitted_stages() -> set[str]:
     # complete closes the dev-init part of the record (the Surface
     # stages are appended after it); it is not itself a stage.
     stages.discard("complete")
+    # The verify cache verdict line is a token (hit|miss), not an
+    # uptime stage either; it has its own test below.
+    stages.discard("surface_runtime_cache")
     # The browser host appends its post-handoff stage from Python: the
     # stage name is the value of its *_TIMING_STAGE constant, not a
     # shell boot_timing_mark call.
@@ -131,6 +134,69 @@ class BootTimingStageContractTests(unittest.TestCase):
         self.assertEqual(parsed["stages_ms"]["swap_provisioned"], 4000)
         self.assertEqual(parsed["stages_ms"]["surface_runtime_verify"], 2800)
         self.assertEqual(parsed["stages_ms"]["resume_checked"], 1400)
+
+    def test_full_record_with_hash_split_token_and_close_parses(self):
+        prove_boot = _load_prove_boot()
+        sha = "a" * 40
+        text = (
+            "ordax.boot-timing/1\n"
+            "initramfs_start\t1.00\n"
+            "resume_checked\t1.40\n"
+            "usb_discovered\t2.00\n"
+            "root_mounted\t2.50\n"
+            "surface_runtime_verify\t2.80\n"
+            "surface_runtime_hash_start\t2.85\n"
+            "surface_runtime_hash_end\t9.85\n"
+            "surface_runtime_cache\tmiss\n"
+            "surface_runtime_ready\t10.00\n"
+            "initramfs_handoff\t10.10\n"
+            "dev_init_start\t10.20\n"
+            "rootfs_selected\t10.40\n"
+            "swap_provisioned\t11.00\n"
+            "checkout_verified\t11.10\n"
+            "network_hardware_init\t11.20\n"
+            "optional_hardware_init\t11.30\n"
+            "surface_handoff\t11.40\n"
+            "surface_start\t11.50\n"
+            "desktop_ready\t14.50\n"
+            f"complete\tfast-graphical\t{sha}\t1700000000\n"
+        )
+        parsed = prove_boot.parse_boot_timing(text)
+        self.assertEqual(parsed["state"], "complete")
+        self.assertEqual(parsed["surface_runtime_cache"], "miss")
+        self.assertEqual(parsed["stages_ms"]["surface_runtime_hash_start"],
+                         2850)
+        self.assertEqual(parsed["stages_ms"]["surface_runtime_hash_end"],
+                         9850)
+        self.assertEqual(parsed["stages_ms"]["surface_start"], 11500)
+        self.assertEqual(parsed["stages_ms"]["desktop_ready"], 14500)
+        self.assertNotIn("surface_runtime_cache", parsed["stages_ms"])
+
+    def test_cache_token_emitted_and_handled_by_both_readers(self):
+        # The initramfs emits the token line inside the verify block.
+        self.assertIn("printf 'surface_runtime_cache\\thit", INIT)
+        self.assertIn("printf 'surface_runtime_cache\\tmiss", INIT)
+        self.assertLess(INIT.index("surface_runtime_verify"),
+                        INIT.index("surface_runtime_cache"))
+        self.assertLess(INIT.index("surface_runtime_cache"),
+                        INIT.index("surface_runtime_ready"))
+        # prove_boot validates the token value; ordax-diagnose has a
+        # dedicated awk block for it (it is not an uptime stage).
+        self.assertIn('$1 == "surface_runtime_cache"', DIAGNOSE)
+        prove_boot = _load_prove_boot()
+        bad = ("ordax.boot-timing/1\n"
+               "initramfs_start\t1.00\n"
+               "surface_runtime_cache\twarm\n")
+        self.assertEqual(prove_boot.parse_boot_timing(bad)["state"],
+                         "invalid")
+        hit = ("ordax.boot-timing/1\n"
+               "initramfs_start\t1.00\n"
+               "surface_runtime_verify\t2.80\n"
+               "surface_runtime_cache\thit\n"
+               "surface_runtime_ready\t2.90\n")
+        parsed = prove_boot.parse_boot_timing(hit)
+        self.assertEqual(parsed["state"], "incomplete")
+        self.assertEqual(parsed["surface_runtime_cache"], "hit")
 
     def test_loader_timeout_matches_owner_image(self):
         loader = (ROOT / "boot/esp/loader/loader.conf").read_text(

@@ -363,6 +363,12 @@ UPDATE_STATE_FILE = "/run/ordax-update/state.json"
 REMOTE_CHECK_RECEIPT_FILE = "/var/lib/ordax/remote-check-last.tsv"
 OWNER_USB_POWER_RECEIPTS = "/srv/ordax-power-receipts"
 HEALTH_STATE_FILE = "/run/ordax-update/healthy-sha"
+# Boot timing record (ordax.boot-timing/1) persisted by the dev
+# image's initramfs/dev-init chain; the native runtime is chrooted,
+# so the same state dir appears under both views (cf.
+# OWNER_MCP_KEY_FILES).
+BOOT_TIMING_FILES = ("/state/ordax/boot-timing.tsv",
+                     "/ordax/state/ordax/boot-timing.tsv")
 PREFERENCES_FILE = "/var/lib/ordax/preferences.json"
 SPACE_SELECTION_FILE = "/var/lib/ordax/space-selection.json"
 KEYBOARD_LAYOUT_FILE = "/var/lib/ordax/keyboard-layout"
@@ -5405,6 +5411,38 @@ def record_surface_heartbeat(source_sha: str) -> None:
             pass
 
 
+# Boot timing close (ordax.boot-timing/1): the first accepted health
+# ack of this server's lifetime appends the desktop_ready stamp to
+# the record the initramfs/dev-init chain started, so the stretch
+# from Surface start to a usable desktop has a number. Measurement
+# only and fail-soft: profiles without the dev timing chain never
+# create the record, and any I/O error leaves the stamp unwritten
+# instead of disturbing the ack. Readers keep the first stamp, so a
+# repeat append after a server restart stays honest.
+_DESKTOP_READY_LOCK = threading.Lock()
+_desktop_ready_stamped = False
+
+
+def record_desktop_ready_timing() -> None:
+    global _desktop_ready_stamped
+    with _DESKTOP_READY_LOCK:
+        if _desktop_ready_stamped:
+            return
+        try:
+            with open("/proc/uptime", encoding="ascii") as handle:
+                uptime = handle.read().split()[0]
+            if not re.fullmatch(r"[0-9]+\.[0-9]+", uptime):
+                return
+            for path in BOOT_TIMING_FILES:
+                if os.path.isfile(path):
+                    with open(path, "a", encoding="ascii") as handle:
+                        handle.write(f"desktop_ready\t{uptime}\n")
+                    _desktop_ready_stamped = True
+                    return
+        except (OSError, ValueError, IndexError):
+            return
+
+
 def record_surface_health(source_sha: str) -> None:
     directory = os.path.dirname(HEALTH_STATE_FILE)
     os.makedirs(directory, exist_ok=True)
@@ -8060,6 +8098,7 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 print(f"ordax-native-host: could not record Surface health: {exc}", file=sys.stderr, flush=True)
                 self._empty(500)
                 return
+            record_desktop_ready_timing()
             self._empty(204)
             return
 

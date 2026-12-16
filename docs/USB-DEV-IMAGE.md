@@ -84,14 +84,18 @@ Where boot time goes, in order. Per-stage timing is measured, not
 estimated: the guest persists raw `/proc/uptime` stamps (seconds since
 kernel start, so firmware/loader time is excluded) per stage in
 `state/ordax/boot-timing.tsv` (`ordax.boot-timing/1`: initramfs start,
-resume checked, USB discovered, root mounted, Surface runtime verify, Surface runtime
+resume checked, USB discovered, root mounted, Surface runtime verify,
+Surface runtime hash start/end (only on a verify-cache miss,
+bracketing the single full SHA-256 pass) with a
+`surface_runtime_cache` hit|miss token line, Surface runtime
 ready, initramfs handoff, dev-init start, rootfs selected, swap
 provisioned, checkout verified, network hardware init, optional
 hardware init, Surface handoff, plus a `complete` line with mode/SHA/
 end epoch written at handoff, then the Surface-side stages the
 handoff used to leave unmeasured -- Surface start, native server
 ready, browser launched and page load finished -- appended by the
-Surface processes themselves). A boot that dies mid-way leaves an
+Surface processes themselves -- and desktop ready, appended by the
+native host server at the first accepted Surface health ack). A boot that dies mid-way leaves an
 incomplete record naming the last stage reached. Page load finished
 is the end of the composition page's fetch+parse stretch, not first
 paint: no always-on paint observable exists on physical boots, so
