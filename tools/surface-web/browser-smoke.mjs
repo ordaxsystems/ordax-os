@@ -275,9 +275,20 @@ try {
 
       assert.equal(await evaluate("!!document.querySelector('.home-footer,.home-mode-select')"),false,'Home footer and its mode selector are removed');
       assert.equal(await evaluate("getComputedStyle(document.querySelector('.workspace-sidebar')).overflowY"),'hidden','Sidebar does not scroll');
-      const railGeometry=await evaluate("(()=>{const rail=document.querySelector('.workspace-sidebar');const box=rail.getBoundingClientRect();return {bottom:box.bottom,viewport:innerHeight,visible:!!rail.getClientRects().length,launcherVisible:!!document.querySelector('.meridian-launcher')?.getClientRects().length};})()");
+      const railGeometry=await evaluate("(()=>{const rail=document.querySelector('.workspace-sidebar');const box=rail.getBoundingClientRect();return {bottom:box.bottom,viewport:innerHeight,workspaceScrollTop:document.querySelector('.window-workspace').scrollTop,visible:!!rail.getClientRects().length,launcherVisible:!!document.querySelector('.meridian-launcher')?.getClientRects().length};})()");
       if(width<=600) assert.equal(railGeometry.visible===false&&railGeometry.launcherVisible,true,'Narrow screens use the global launcher instead of the rail');
-      else assert.ok(Math.abs(railGeometry.bottom-railGeometry.viewport)<2,'Sidebar reaches viewport bottom: '+JSON.stringify(railGeometry));
+      // The rail is an absolute child of the workspace docked by inset:0, so
+      // its layout geometry is exact; but the click helper centers each
+      // control with scrollIntoView, and the workspace is itself a scroll
+      // container (overflow:hidden) with exactly 3px of scrollable overflow
+      // — the dock carries the pinned focus clip-room geometry
+      // (tests/test_surface_corner_clip.mjs: padding 6px, margin
+      // calc(-1 * 6px + 2px) = -4px), so its box overshoots the running
+      // track by 3px. Centering the Notifications rail button scrolls the
+      // workspace to that 3px maximum and the rail's visual box rides the
+      // scroll. The contract is the unscrolled geometry: add the workspace
+      // scrollTop back before comparing with the viewport bottom.
+      else assert.ok(Math.abs(railGeometry.bottom+railGeometry.workspaceScrollTop-railGeometry.viewport)<2,'Sidebar reaches viewport bottom: '+JSON.stringify(railGeometry));
       assert.equal(await evaluate("!!document.querySelector('.workspace-navigation [data-workspace-switch]') && !document.querySelector('.desktop-start-button')"),true,'View switch belongs to the dock; Start button is absent');
       // Current verified Surface has no Web Aura composer or legacy prompt.
       // Smoke must not demand a retired input or imply engine availability.
