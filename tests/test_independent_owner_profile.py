@@ -70,6 +70,11 @@ class IndependentOwnerDevelopmentProfileTests(unittest.TestCase):
             "BR2_PACKAGE_ZSTD=y",
             "BR2_PACKAGE_ALSA_UTILS=y",
             "BR2_PACKAGE_ALSA_UTILS_APLAY=y",
+            # Field hardware identification (lspci) for install-day and
+            # support diagnosis; no hard dependency in this profile
+            # (zlib arrives with Git). usbutils is unselectable here:
+            # libudev has no provider under BR2_STATIC_LIBS.
+            "BR2_PACKAGE_PCIUTILS=y",
             OWNER_BUSYBOX_CONFIG,
         })
         required_wifi = {

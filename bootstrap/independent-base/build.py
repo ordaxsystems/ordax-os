@@ -51,7 +51,7 @@ BUSYBOX_HANDOFF_SYMBOLS = ("CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CON
                            "CONFIG_IFCONFIG=y", "CONFIG_ROUTE=y", "CONFIG_UNAME=y")
 OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y", "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y", "CONFIG_RFKILL=y", "CONFIG_ASH=y", "CONFIG_BASE64=y", "CONFIG_CAT=y", "CONFIG_CHMOD=y", "CONFIG_CHROOT=y", "CONFIG_CMP=y", "CONFIG_CP=y", "CONFIG_CUT=y", "CONFIG_DATE=y", "CONFIG_DF=y", "CONFIG_DIRNAME=y", "CONFIG_ECHO=y", "CONFIG_FIND=y", "CONFIG_GREP=y", "CONFIG_HEAD=y", "CONFIG_KILL=y", "CONFIG_KILLALL=y", "CONFIG_MKDIR=y", "CONFIG_MKFIFO=y", "CONFIG_MODPROBE=y", "CONFIG_MOUNT=y", "CONFIG_OD=y", "CONFIG_PIVOT_ROOT=y", "CONFIG_POWEROFF=y", "CONFIG_REBOOT=y", "CONFIG_RMDIR=y", "CONFIG_SED=y", "CONFIG_SETSID=y", "CONFIG_SHA256SUM=y", "CONFIG_SLEEP=y", "CONFIG_SORT=y", "CONFIG_STTY=y", "CONFIG_SWITCH_ROOT=y", "CONFIG_SYNC=y", "CONFIG_TAIL=y", "CONFIG_TAR=y", "CONFIG_TEST=y", "CONFIG_TOUCH=y", "CONFIG_TR=y", "CONFIG_TRUE=y", "CONFIG_UDHCPC=y", "CONFIG_UMOUNT=y", "CONFIG_WC=y",
                         "CONFIG_FALLOCATE=y", "CONFIG_MKSWAP=y", "CONFIG_SWAPON=y", "CONFIG_SWAPOFF=y",
-                        "CONFIG_FINDFS=y", "CONFIG_BB_SYSCTL=y")
+                        "CONFIG_FINDFS=y", "CONFIG_BB_SYSCTL=y", "CONFIG_DMESG=y")
 SUPPORTED_PROFILES = ("minimal", "owner-development", "stable-mvp")
 
 def _arch_profile():
@@ -112,6 +112,12 @@ OWNER_USERSPACE_CONFIG = WIFI_USERSPACE_CONFIG + (
     "BR2_PACKAGE_BASH=y",
     "BR2_PACKAGE_WIREGUARD_TOOLS=y",
     "BR2_PACKAGE_IPTABLES=y",
+    # Field hardware identification (owner-development only): lspci names
+    # every PCI device and its bound driver on the device itself. pciutils
+    # has no hard dependency in this profile (zlib arrives with Git, so
+    # pci.ids ships compressed). usbutils stays out: it requires libudev,
+    # which has no provider under BR2_STATIC_LIBS in the pinned Buildroot.
+    "BR2_PACKAGE_PCIUTILS=y",
 )
 OWNER_FIRMWARE_CONFIG_PREFIX = "BR2_PACKAGE_LINUX_FIRMWARE"
 HASH = re.compile(r"[0-9a-f]{64}\Z")
@@ -942,7 +948,7 @@ def verify_target(target: Path, profile: str) -> dict:
             # tests/test_busybox_applet_contract.py keeps this closure exact.
             # (ip is deliberately absent: iproute2 owns /sbin/ip.)
             "acpid", "base64", "chroot", "cmp", "cp", "cut", "find", "kill", "mkfifo",
-            "readlink", "rfkill", "rmdir", "sha256sum", "sort", "switch_root", "tar",
+            "readlink", "rfkill", "rmdir", "sha256sum", "sort", "switch_root", "tar", "dmesg",
             # Swap/hibernate provisioning + wg-quick sysctl.
             "fallocate", "mkswap", "swapon", "swapoff", "findfs", "sysctl",
         })

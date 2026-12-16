@@ -18,6 +18,12 @@ CONFIG_READLINK=y
 # ordax-network unblocks a soft-blocked Wi-Fi radio before bootstrap;
 # without the rfkill applet the unblock silently never happens.
 CONFIG_RFKILL=y
+# Field diagnosis reads the kernel ring buffer: the Wi-Fi install-day
+# procedure reads firmware/driver errors with dmesg, and the in-tree
+# prove_mt76x2u_firmware.sh proof fails without it. Upstream BusyBox
+# enables it by default today; pin it here like every other Owner
+# applet so a default change can never remove it silently.
+CONFIG_DMESG=y
 # Full Owner command closure: every applet Owner scripts invoke is
 # pinned here (or in the portable fragment), never an upstream-default
 # accident. tests/test_owner_rootfs_capabilities.py keeps this exact.

@@ -29,3 +29,12 @@ BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_ORDAX_MINIMAL_PATH)/co
 BR2_PACKAGE_ZSTD=y
 BR2_PACKAGE_ALSA_UTILS=y
 BR2_PACKAGE_ALSA_UTILS_APLAY=y
+
+# Field hardware identification (Owner/Development only): lspci names
+# every PCI device and its bound driver in one command on the device,
+# which /sys alone cannot do (hex IDs only). pciutils has no hard
+# dependency in this profile (zlib is already selected by Git, so
+# pci.ids ships compressed). usbutils is deliberately absent: it
+# requires libudev, which has no provider under BR2_STATIC_LIBS in
+# the pinned Buildroot.
+BR2_PACKAGE_PCIUTILS=y
