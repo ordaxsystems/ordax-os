@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -83,6 +84,188 @@ func writeManifestForTest(t *testing.T, root string, data []byte) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func validManifestV5Bytes() []byte {
+	return []byte(`{
+  "$schema": "prototype-ordax.release-manifest/5",
+  "source_repository": "ordaxsystems/ordax-os",
+  "source_commit": "0123456789abcdef0123456789abcdef01234567",
+  "release_id": "0123456789abcdef0123456789abcdef01234567",
+  "release_sequence": 42,
+  "created_from_ci_recipe": "release/native/1",
+  "artifacts": [
+    {
+      "name": "system.tar",
+      "role": "system",
+      "url": "https://example.invalid/releases/system.tar",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 123
+    }
+  ]
+}
+`)
+}
+
+func uint64Ptr(value uint64) *uint64 {
+	return &value
+}
+
+func sequencedManifestVariant(t *testing.T, mutate func(*Manifest)) []byte {
+	t.Helper()
+	var manifest Manifest
+	if err := json.Unmarshal(validManifestV5Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	mutate(&manifest)
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestStrictManifestAcceptsSequencedV5(t *testing.T) {
+	manifest, err := strictManifest(validManifestV5Bytes(), defaultRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.ReleaseSequence == nil || *manifest.ReleaseSequence != 42 {
+		t.Fatalf("verified release sequence = %v", manifest.ReleaseSequence)
+	}
+}
+
+func TestStrictManifestRejectsSequencedV5Variants(t *testing.T) {
+	cases := []struct {
+		name    string
+		mutate  func(*Manifest)
+		message string
+	}{
+		{"missing sequence", func(m *Manifest) { m.ReleaseSequence = nil }, "release-manifest/5 requires a release sequence"},
+		{"zero sequence", func(m *Manifest) { m.ReleaseSequence = uint64Ptr(0) }, "release-manifest/5 requires a release sequence"},
+		{"sequence above maximum", func(m *Manifest) { m.ReleaseSequence = uint64Ptr(1 << 63) }, "release-manifest/5 requires a release sequence"},
+		{"portable identity field", func(m *Manifest) { m.ProductMode = "usb" }, "release-manifest/5 forbids portable-v2 and local AI identity fields"},
+		{"two artifacts", func(m *Manifest) { m.Artifacts = append(m.Artifacts, m.Artifacts[0]) }, "release-manifest/5 requires exactly one system.tar artifact"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := strictManifest(sequencedManifestVariant(t, tc.mutate), defaultRepo)
+			if err == nil || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("variant %q error = %v", tc.name, err)
+			}
+		})
+	}
+}
+
+func TestStrictManifestRejectsSequenceOnLegacySchemas(t *testing.T) {
+	for _, fixture := range []struct {
+		name    string
+		data    []byte
+		message string
+	}{
+		{"v1", validManifestBytes(), "release-manifest/1 forbids a release sequence"},
+		{"v2", validManifestV2Bytes(), "release-manifest/2 forbids a release sequence"},
+	} {
+		var manifest Manifest
+		if err := json.Unmarshal(fixture.data, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		manifest.ReleaseSequence = uint64Ptr(7)
+		data, err := json.Marshal(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := strictManifest(data, defaultRepo); err == nil || !strings.Contains(err.Error(), fixture.message) {
+			t.Fatalf("%s with sequence error = %v", fixture.name, err)
+		}
+	}
+}
+
+func TestSignAndVerifySequencedV5RoundTrip(t *testing.T) {
+	root := t.TempDir()
+	privatePath := filepath.Join(root, "private.pem")
+	trustPath := filepath.Join(root, "trust.json")
+	manifestPath := writeManifestForTest(t, root, validManifestV5Bytes())
+	envelopePath := filepath.Join(root, "envelope.json")
+
+	if _, err := generateKeyFiles(privatePath, trustPath, "prototype-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := signManifest(manifestPath, privatePath, trustPath, envelopePath, "prototype-1", defaultRepo); err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := verifyEnvelope(envelopePath, trustPath, defaultRepo)
+	if err != nil {
+		t.Fatalf("verifyEnvelope: %v", err)
+	}
+	if manifest.ReleaseSequence == nil || *manifest.ReleaseSequence != 42 {
+		t.Fatalf("round-trip release sequence = %v", manifest.ReleaseSequence)
+	}
+	data, err := os.ReadFile(envelopePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope Envelope
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if string(envelope.Payload) != string(validManifestV5Bytes()) {
+		t.Fatal("signed payload is not byte-identical to the sequenced manifest")
+	}
+}
+
+func captureStdout(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	original := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = writer
+	fnErr := fn()
+	_ = writer.Close()
+	os.Stdout = original
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data), fnErr
+}
+
+func TestVerifyCommandPrintsReleaseSequenceOnlyForSequencedManifest(t *testing.T) {
+	root := t.TempDir()
+	privatePath := filepath.Join(root, "private.pem")
+	trustPath := filepath.Join(root, "trust.json")
+	if _, err := generateKeyFiles(privatePath, trustPath, "prototype-1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range []struct {
+		name        string
+		data        []byte
+		sequenceTag string
+	}{
+		{"sequenced", validManifestV5Bytes(), "RELEASE_SEQUENCE=42\n"},
+		{"legacy", validManifestBytes(), ""},
+	} {
+		manifestPath := writeManifestForTest(t, root, fixture.data)
+		envelopePath := filepath.Join(root, "envelope-"+fixture.name+".json")
+		if _, err := signManifest(manifestPath, privatePath, trustPath, envelopePath, "prototype-1", defaultRepo); err != nil {
+			t.Fatal(err)
+		}
+		output, err := captureStdout(t, func() error {
+			return verifyCommand([]string{"--envelope", envelopePath, "--trust", trustPath})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fixture.sequenceTag == "" {
+			if strings.Contains(output, "RELEASE_SEQUENCE=") {
+				t.Fatalf("legacy verification printed a sequence line: %q", output)
+			}
+		} else if !strings.Contains(output, fixture.sequenceTag) {
+			t.Fatalf("sequenced verification output missing %q: %q", fixture.sequenceTag, output)
+		}
+	}
 }
 
 func TestGenerateDeriveAndSignRoundTrip(t *testing.T) {

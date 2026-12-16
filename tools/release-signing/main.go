@@ -27,6 +27,7 @@ const (
 	manifestSchemaV2 = "prototype-ordax.release-manifest/2"
 	manifestSchemaV3 = "prototype-ordax.release-manifest/3"
 	manifestSchemaV4 = "prototype-ordax.release-manifest/4"
+	manifestSchemaV5 = "prototype-ordax.release-manifest/5"
 	trustSchema      = "prototype-ordax.release-trust/1"
 	defaultRepo    = "ordaxsystems/ordax-os"
 	maxManifest    = 512 << 10
@@ -35,6 +36,8 @@ const (
 	maxTrust       = 16 << 10
 	maxArtifact    = int64(16 << 30)
 )
+
+const maxReleaseSequence = uint64((1 << 63) - 1)
 
 var (
 	keyIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -63,6 +66,7 @@ type Manifest struct {
 	SourceRepository    string     `json:"source_repository"`
 	SourceCommit        string     `json:"source_commit"`
 	ReleaseID           string     `json:"release_id"`
+	ReleaseSequence     *uint64    `json:"release_sequence,omitempty"`
 	CreatedFromCIRecipe string     `json:"created_from_ci_recipe"`
 	ProductMode         string     `json:"product_mode,omitempty"`
 	StorageProfile      string     `json:"storage_profile,omitempty"`
@@ -335,8 +339,24 @@ func strictManifest(data []byte, expectedRepository string) (Manifest, error) {
 		if manifest.ProductMode != "" || manifest.StorageProfile != "" || manifest.RuntimeFormat != "" || manifest.LocalAI != nil {
 			return Manifest{}, errors.New("release-manifest/1 forbids portable-v2 and local AI identity fields")
 		}
+		if manifest.ReleaseSequence != nil {
+			return Manifest{}, errors.New("release-manifest/1 forbids a release sequence")
+		}
 		if manifest.Artifacts[0].Name != "system.tar" || manifest.Artifacts[0].Role != "system" {
 			return Manifest{}, errors.New("release-manifest/1 artifact must be system.tar with role=system")
+		}
+	case manifestSchemaV5:
+		if len(manifest.Artifacts) != 1 {
+			return Manifest{}, errors.New("release-manifest/5 requires exactly one system.tar artifact")
+		}
+		if manifest.ProductMode != "" || manifest.StorageProfile != "" || manifest.RuntimeFormat != "" || manifest.LocalAI != nil {
+			return Manifest{}, errors.New("release-manifest/5 forbids portable-v2 and local AI identity fields")
+		}
+		if manifest.ReleaseSequence == nil || *manifest.ReleaseSequence < 1 || *manifest.ReleaseSequence > maxReleaseSequence {
+			return Manifest{}, errors.New("release-manifest/5 requires a release sequence in [1, 2^63-1]")
+		}
+		if manifest.Artifacts[0].Name != "system.tar" || manifest.Artifacts[0].Role != "system" {
+			return Manifest{}, errors.New("release-manifest/5 artifact must be system.tar with role=system")
 		}
 	case manifestSchemaV2:
 		if len(manifest.Artifacts) != 1 {
@@ -344,6 +364,9 @@ func strictManifest(data []byte, expectedRepository string) (Manifest, error) {
 		}
 		if manifest.LocalAI != nil {
 			return Manifest{}, errors.New("release-manifest/2 forbids local_ai binding")
+		}
+		if manifest.ReleaseSequence != nil {
+			return Manifest{}, errors.New("release-manifest/2 forbids a release sequence")
 		}
 		if manifest.ProductMode != "usb" || manifest.StorageProfile != "portable-usb-v2" || manifest.RuntimeFormat != "erofs" {
 			return Manifest{}, errors.New("release-manifest/2 requires usb portable-usb-v2 erofs identity")
@@ -361,6 +384,9 @@ func strictManifest(data []byte, expectedRepository string) (Manifest, error) {
 		if manifest.ProductMode != "usb" || manifest.StorageProfile != "portable-usb-v2" || manifest.RuntimeFormat != "erofs" {
 			return Manifest{}, errors.New("release-manifest/3 requires usb portable-usb-v2 erofs identity")
 		}
+		if manifest.ReleaseSequence != nil {
+			return Manifest{}, errors.New("release-manifest/3 forbids a release sequence")
+		}
 		if manifest.Artifacts[0].Name != "system.erofs" || manifest.Artifacts[0].Role != "system-image" {
 			return Manifest{}, errors.New("release-manifest/3 first artifact must be system.erofs with role=system-image")
 		}
@@ -373,6 +399,9 @@ func strictManifest(data []byte, expectedRepository string) (Manifest, error) {
 		}
 		if manifest.ProductMode != "usb" || manifest.StorageProfile != "portable-usb-v2" || manifest.RuntimeFormat != "erofs" {
 			return Manifest{}, errors.New("release-manifest/4 requires usb portable-usb-v2 erofs identity")
+		}
+		if manifest.ReleaseSequence != nil {
+			return Manifest{}, errors.New("release-manifest/4 forbids a release sequence")
 		}
 		if manifest.Artifacts[0].Name != "system.erofs" || manifest.Artifacts[0].Role != "system-image" {
 			return Manifest{}, errors.New("release-manifest/4 first artifact must be system.erofs with role=system-image")
@@ -567,9 +596,13 @@ func verifyCommand(args []string) error {
 		return err
 	}
 	fmt.Printf(
-		"RELEASE_ENVELOPE_VERIFIED=YES\nSOURCE_COMMIT=%s\nKEY_ID_VERIFIED=YES\nSIGNATURE_VERIFIED=YES\n",
+		"RELEASE_ENVELOPE_VERIFIED=YES\nSOURCE_COMMIT=%s\n",
 		manifest.SourceCommit,
 	)
+	if manifest.ReleaseSequence != nil {
+		fmt.Printf("RELEASE_SEQUENCE=%d\n", *manifest.ReleaseSequence)
+	}
+	fmt.Printf("KEY_ID_VERIFIED=YES\nSIGNATURE_VERIFIED=YES\n")
 	return nil
 }
 
