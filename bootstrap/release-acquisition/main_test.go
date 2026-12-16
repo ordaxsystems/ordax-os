@@ -1682,7 +1682,7 @@ func sequencedManifestFor(url string, data []byte) Manifest {
 
 func TestValidateManifestAcceptsSequencedV5(t *testing.T) {
 	manifest := sequencedManifestFor("https://example.invalid/system.tar", []byte("system"))
-	if err := validateManifest(manifest); err != nil {
+	if err := validateManifest(manifest, defaultRepo); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1703,7 +1703,7 @@ func TestValidateManifestRejectsSequencedV5Variants(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			manifest := sequencedManifestFor("https://example.invalid/system.tar", []byte("system"))
 			tc.mutate(&manifest)
-			if err := validateManifest(manifest); err == nil || !strings.Contains(err.Error(), tc.message) {
+			if err := validateManifest(manifest, defaultRepo); err == nil || !strings.Contains(err.Error(), tc.message) {
 				t.Fatalf("variant %q error = %v", tc.name, err)
 			}
 		})
@@ -1714,7 +1714,7 @@ func TestValidateManifestRejectsSequenceOnLegacyV1(t *testing.T) {
 	manifest := manifestFor("https://example.invalid/system.tar", []byte("system"))
 	sequence := uint64(7)
 	manifest.ReleaseSequence = &sequence
-	if err := validateManifest(manifest); err == nil || !strings.Contains(err.Error(), "release-manifest/1 forbids a release sequence") {
+	if err := validateManifest(manifest, defaultRepo); err == nil || !strings.Contains(err.Error(), "release-manifest/1 forbids a release sequence") {
 		t.Fatalf("legacy manifest with sequence error = %v", err)
 	}
 }
