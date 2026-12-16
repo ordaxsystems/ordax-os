@@ -29,12 +29,15 @@ const (
 	manifestSchemaV2 = "prototype-ordax.release-manifest/2"
 	manifestSchemaV3 = "prototype-ordax.release-manifest/3"
 	manifestSchemaV4 = "prototype-ordax.release-manifest/4"
+	manifestSchemaV5 = "prototype-ordax.release-manifest/5"
 	trustSchema      = "prototype-ordax.release-trust/1"
 	defaultRepo    = "ordaxsystems/ordax-os"
 	maxEnvelope    = 1 << 20
 	maxPayload     = 512 << 10
 	maxArtifact    = int64(16 << 30)
 )
+
+const maxReleaseSequence = uint64((1 << 63) - 1)
 
 var (
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -58,6 +61,7 @@ type Manifest struct {
 	SourceRepository    string     `json:"source_repository"`
 	SourceCommit        string     `json:"source_commit"`
 	ReleaseID           string     `json:"release_id"`
+	ReleaseSequence     *uint64    `json:"release_sequence,omitempty"`
 	CreatedFromCIRecipe string     `json:"created_from_ci_recipe"`
 	ProductMode         string     `json:"product_mode,omitempty"`
 	StorageProfile      string     `json:"storage_profile,omitempty"`
@@ -258,8 +262,24 @@ func validateManifest(m Manifest, expectedRepo string) error {
 		if m.ProductMode != "" || m.StorageProfile != "" || m.RuntimeFormat != "" || m.LocalAI != nil {
 			return errors.New("release-manifest/1 forbids portable-v2 and local AI identity fields")
 		}
+		if m.ReleaseSequence != nil {
+			return errors.New("release-manifest/1 forbids a release sequence")
+		}
 		if m.Artifacts[0].Name != "system.tar" || m.Artifacts[0].Role != "system" {
 			return errors.New("release-manifest/1 artifact must be system.tar with role=system")
+		}
+	case manifestSchemaV5:
+		if len(m.Artifacts) != 1 {
+			return errors.New("release-manifest/5 requires exactly one system.tar artifact")
+		}
+		if m.ProductMode != "" || m.StorageProfile != "" || m.RuntimeFormat != "" || m.LocalAI != nil {
+			return errors.New("release-manifest/5 forbids portable-v2 and local AI identity fields")
+		}
+		if m.ReleaseSequence == nil || *m.ReleaseSequence < 1 || *m.ReleaseSequence > maxReleaseSequence {
+			return errors.New("release-manifest/5 requires a release sequence in [1, 2^63-1]")
+		}
+		if m.Artifacts[0].Name != "system.tar" || m.Artifacts[0].Role != "system" {
+			return errors.New("release-manifest/5 artifact must be system.tar with role=system")
 		}
 	case manifestSchemaV2:
 		if len(m.Artifacts) != 1 {
@@ -267,6 +287,9 @@ func validateManifest(m Manifest, expectedRepo string) error {
 		}
 		if m.LocalAI != nil {
 			return errors.New("release-manifest/2 forbids local_ai binding")
+		}
+		if m.ReleaseSequence != nil {
+			return errors.New("release-manifest/2 forbids a release sequence")
 		}
 		if m.ProductMode != "usb" || m.StorageProfile != "portable-usb-v2" || m.RuntimeFormat != "erofs" {
 			return errors.New("release-manifest/2 requires usb portable-usb-v2 erofs identity")
@@ -284,6 +307,9 @@ func validateManifest(m Manifest, expectedRepo string) error {
 		if m.ProductMode != "usb" || m.StorageProfile != "portable-usb-v2" || m.RuntimeFormat != "erofs" {
 			return errors.New("release-manifest/3 requires usb portable-usb-v2 erofs identity")
 		}
+		if m.ReleaseSequence != nil {
+			return errors.New("release-manifest/3 forbids a release sequence")
+		}
 		if m.Artifacts[0].Name != "system.erofs" || m.Artifacts[0].Role != "system-image" {
 			return errors.New("release-manifest/3 first artifact must be system.erofs with role=system-image")
 		}
@@ -296,6 +322,9 @@ func validateManifest(m Manifest, expectedRepo string) error {
 		}
 		if m.ProductMode != "usb" || m.StorageProfile != "portable-usb-v2" || m.RuntimeFormat != "erofs" {
 			return errors.New("release-manifest/4 requires usb portable-usb-v2 erofs identity")
+		}
+		if m.ReleaseSequence != nil {
+			return errors.New("release-manifest/4 forbids a release sequence")
 		}
 		if m.Artifacts[0].Name != "system.erofs" || m.Artifacts[0].Role != "system-image" {
 			return errors.New("release-manifest/4 first artifact must be system.erofs with role=system-image")
@@ -2024,6 +2053,13 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 
+func sequenceAttestation(m Manifest) any {
+	if m.ReleaseSequence == nil {
+		return nil
+	}
+	return *m.ReleaseSequence
+}
+
 func verifyCommand(args []string) error {
 	fs := flag.NewFlagSet("verify-envelope", flag.ContinueOnError)
 	envelopePath := fs.String("envelope", "", "signed release envelope file")
@@ -2047,7 +2083,12 @@ func verifyCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	return printJSON(map[string]any{"status": "verified", "source_commit": manifest.SourceCommit, "artifact_count": len(manifest.Artifacts)})
+	return printJSON(map[string]any{
+		"status":           "verified",
+		"source_commit":    manifest.SourceCommit,
+		"artifact_count":   len(manifest.Artifacts),
+		"release_sequence": sequenceAttestation(manifest),
+	})
 }
 
 func inspectCommand(args []string) error {

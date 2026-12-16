@@ -454,7 +454,7 @@ def _verified_release_commit(
     envelope_path: Path,
     trust_path: Path,
     release_agent: Path,
-) -> str:
+) -> tuple[str, int | None]:
     envelope_path = _require_regular_local_file(envelope_path, "release envelope")
     trust_path = _require_regular_local_file(trust_path, "release trust anchor")
     release_agent = _require_regular_local_file(
@@ -485,14 +485,22 @@ def _verified_release_commit(
     verified = _strict_json_document(
         completed.stdout, "release verification result", 16 * 1024
     )
-    if set(verified) != {"status", "source_commit", "artifact_count"}:
+    if set(verified) != {"status", "source_commit", "artifact_count", "release_sequence"}:
         raise StageError("release verification result has unexpected fields")
     if verified.get("status") != "verified" or verified.get("artifact_count") != 1:
         raise StageError("release verification did not prove canonical manifest")
     source_commit = verified.get("source_commit")
     if not isinstance(source_commit, str) or not _planner.SHA40_RE.fullmatch(source_commit):
         raise StageError("release verification source identity is invalid")
-    return source_commit
+    sequence = verified.get("release_sequence")
+    if sequence is not None and (
+        isinstance(sequence, bool)
+        or not isinstance(sequence, int)
+        or sequence < 1
+        or sequence > MAX_RELEASE_SEQUENCE
+    ):
+        raise StageError("release verification result sequence is invalid")
+    return source_commit, sequence
 
 
 def _manifest_release_sequence(manifest: dict) -> int | None:
@@ -634,8 +642,15 @@ def verified_candidate_from_release(
     release_agent: Path,
     releases_root: Path,
 ) -> dict:
-    verified_commit = _verified_release_commit(envelope_path, trust_path, release_agent)
+    verified_commit, attested_sequence = _verified_release_commit(
+        envelope_path, trust_path, release_agent
+    )
     payload, manifest = _signed_manifest_from_envelope(envelope_path, verified_commit)
+    release_sequence = _manifest_release_sequence(manifest)
+    if attested_sequence != release_sequence:
+        raise StageError(
+            "release verification sequence diverges from signed release manifest"
+        )
 
     release_root = releases_root / verified_commit
     if release_root.is_symlink() or not release_root.is_dir():
@@ -658,7 +673,7 @@ def verified_candidate_from_release(
         "release_sha": verified_commit,
         "kernel_sha256": descriptor["kernel_sha256"],
         "initramfs_sha256": descriptor["initramfs_sha256"],
-        "release_sequence": _manifest_release_sequence(manifest),
+        "release_sequence": release_sequence,
     }
 
 

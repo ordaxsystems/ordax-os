@@ -92,6 +92,7 @@ def make_signed_release_fixture(root: Path):
                     "status": "verified",
                     "source_commit": commit,
                     "artifact_count": 1,
+                    "release_sequence": None,
                 },
                 separators=(",", ":"),
             )
@@ -101,6 +102,17 @@ def make_signed_release_fixture(root: Path):
     )
     agent.chmod(0o755)
     return agent, envelope, trust, releases_root, archive_path, commit, kernel_sha, initramfs_sha
+
+
+def write_fake_agent(agent: Path, result: dict) -> None:
+    agent.write_text(
+        "#!/bin/sh\n"
+        "printf '%s\\n' "
+        + json.dumps(json.dumps(result, separators=(",", ":")))
+        + "\n",
+        encoding="utf-8",
+    )
+    agent.chmod(0o755)
 
 
 class BaseUpdateStageTests(unittest.TestCase):
@@ -805,6 +817,18 @@ class BaseUpdateStageTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
+        attested = (
+            sequence if schema == "prototype-ordax.release-manifest/5" else None
+        )
+        write_fake_agent(
+            agent,
+            {
+                "status": "verified",
+                "source_commit": commit,
+                "artifact_count": 1,
+                "release_sequence": attested,
+            },
+        )
         return agent, envelope, trust, releases
 
     def test_sequenced_manifest_yields_release_sequence(self):
@@ -829,6 +853,91 @@ class BaseUpdateStageTests(unittest.TestCase):
 
             with self.assertRaises(stage.StageError):
                 stage.verified_candidate_from_release(envelope, trust, agent, releases)
+
+    def test_agent_result_without_sequence_key_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            agent, envelope, trust, releases, _a, commit, _k, _i = (
+                make_signed_release_fixture(root)
+            )
+            write_fake_agent(
+                agent,
+                {
+                    "status": "verified",
+                    "source_commit": commit,
+                    "artifact_count": 1,
+                },
+            )
+
+            with self.assertRaisesRegex(
+                stage.StageError, "release verification result has unexpected fields"
+            ):
+                stage.verified_candidate_from_release(envelope, trust, agent, releases)
+
+    def test_agent_result_with_invalid_attested_sequence_is_rejected(self):
+        for attested in (True, 0, 1 << 63, "42"):
+            with self.subTest(attested=attested):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    agent, envelope, trust, releases = self.sequenced_fixture(
+                        root, "prototype-ordax.release-manifest/5", 42
+                    )
+                    commit = next(iter(releases.iterdir())).name
+                    write_fake_agent(
+                        agent,
+                        {
+                            "status": "verified",
+                            "source_commit": commit,
+                            "artifact_count": 1,
+                            "release_sequence": attested,
+                        },
+                    )
+
+                    with self.assertRaisesRegex(
+                        stage.StageError,
+                        "release verification result sequence is invalid",
+                    ):
+                        stage.verified_candidate_from_release(
+                            envelope, trust, agent, releases
+                        )
+
+    def test_agent_attested_sequence_must_match_signed_manifest(self):
+        cases = (
+            ("prototype-ordax.release-manifest/5", 42, 41),
+            ("prototype-ordax.release-manifest/5", 42, None),
+            ("prototype-ordax.release-manifest/1", None, 7),
+        )
+        for schema, manifest_sequence, attested in cases:
+            with self.subTest(schema=schema, attested=attested):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    if manifest_sequence is None:
+                        agent, envelope, trust, releases, _a, commit, _k, _i = (
+                            make_signed_release_fixture(root)
+                        )
+                    else:
+                        agent, envelope, trust, releases = self.sequenced_fixture(
+                            root, schema, manifest_sequence
+                        )
+                        commit = next(iter(releases.iterdir())).name
+                    write_fake_agent(
+                        agent,
+                        {
+                            "status": "verified",
+                            "source_commit": commit,
+                            "artifact_count": 1,
+                            "release_sequence": attested,
+                        },
+                    )
+
+                    with self.assertRaisesRegex(
+                        stage.StageError,
+                        "release verification sequence diverges from signed "
+                        "release manifest",
+                    ):
+                        stage.verified_candidate_from_release(
+                            envelope, trust, agent, releases
+                        )
 
     def test_stage_cli_has_no_unsigned_or_alternate_trust_input(self):
         text = MODULE_PATH.read_text(encoding="utf-8")

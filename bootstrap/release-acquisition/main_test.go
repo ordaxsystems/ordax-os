@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1668,5 +1669,172 @@ func TestVerifyPortableV4ExactRejectsTamperedAIRuntime(t *testing.T) {
 	if _, err := verifyPortableV4Exact(root, trust, pub, defaultRepo, testCommit); err == nil ||
 		!strings.Contains(err.Error(), "digest") {
 		t.Fatalf("tampered local AI runtime was accepted: %v", err)
+	}
+}
+
+func sequencedManifestFor(url string, data []byte) Manifest {
+	manifest := manifestFor(url, data)
+	manifest.Schema = manifestSchemaV5
+	sequence := uint64(42)
+	manifest.ReleaseSequence = &sequence
+	return manifest
+}
+
+func TestValidateManifestAcceptsSequencedV5(t *testing.T) {
+	manifest := sequencedManifestFor("https://example.invalid/system.tar", []byte("system"))
+	if err := validateManifest(manifest); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateManifestRejectsSequencedV5Variants(t *testing.T) {
+	cases := []struct {
+		name    string
+		mutate  func(*Manifest)
+		message string
+	}{
+		{"missing sequence", func(m *Manifest) { m.ReleaseSequence = nil }, "release-manifest/5 requires a release sequence in [1, 2^63-1]"},
+		{"zero sequence", func(m *Manifest) { zero := uint64(0); m.ReleaseSequence = &zero }, "release-manifest/5 requires a release sequence in [1, 2^63-1]"},
+		{"sequence above maximum", func(m *Manifest) { above := uint64(1 << 63); m.ReleaseSequence = &above }, "release-manifest/5 requires a release sequence in [1, 2^63-1]"},
+		{"portable identity field", func(m *Manifest) { m.ProductMode = "usb" }, "release-manifest/5 forbids portable-v2 and local AI identity fields"},
+		{"two artifacts", func(m *Manifest) { m.Artifacts = append(m.Artifacts, m.Artifacts[0]) }, "release-manifest/5 requires exactly one system.tar artifact"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest := sequencedManifestFor("https://example.invalid/system.tar", []byte("system"))
+			tc.mutate(&manifest)
+			if err := validateManifest(manifest); err == nil || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("variant %q error = %v", tc.name, err)
+			}
+		})
+	}
+}
+
+func TestValidateManifestRejectsSequenceOnLegacyV1(t *testing.T) {
+	manifest := manifestFor("https://example.invalid/system.tar", []byte("system"))
+	sequence := uint64(7)
+	manifest.ReleaseSequence = &sequence
+	if err := validateManifest(manifest); err == nil || !strings.Contains(err.Error(), "release-manifest/1 forbids a release sequence") {
+		t.Fatalf("legacy manifest with sequence error = %v", err)
+	}
+}
+
+func TestVerifyEnvelopeAcceptsSignedSequencedManifest(t *testing.T) {
+	trust, pub, priv := testKeys(t)
+	data := signedEnvelope(t, sequencedManifestFor("https://example.invalid/system.tar", []byte("system")), "prototype-1", priv)
+	manifest, payload, err := verifyEnvelope(data, trust, pub, defaultRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.ReleaseSequence == nil || *manifest.ReleaseSequence != 42 {
+		t.Fatalf("verified release sequence = %v", manifest.ReleaseSequence)
+	}
+	var stored map[string]any
+	if err := json.Unmarshal(payload, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored["release_sequence"] != float64(42) {
+		t.Fatalf("verified payload sequence = %v", stored["release_sequence"])
+	}
+}
+
+func TestVerifyEnvelopeRejectsLegacyPayloadCarryingSequence(t *testing.T) {
+	trust, pub, priv := testKeys(t)
+	manifest := manifestFor("https://example.invalid/system.tar", []byte("system"))
+	sequence := uint64(7)
+	manifest.ReleaseSequence = &sequence
+	data := signedEnvelope(t, manifest, "prototype-1", priv)
+	if _, _, err := verifyEnvelope(data, trust, pub, defaultRepo); err == nil || !strings.Contains(err.Error(), "release-manifest/1 forbids a release sequence") {
+		t.Fatalf("legacy payload with sequence error = %v", err)
+	}
+}
+
+func TestVerifyEnvelopeRejectsTamperedSequence(t *testing.T) {
+	trust, pub, priv := testKeys(t)
+	data := signedEnvelope(t, sequencedManifestFor("https://example.invalid/system.tar", []byte("system")), "prototype-1", priv)
+	var envelope Envelope
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	var payloadFields map[string]json.RawMessage
+	if err := json.Unmarshal(envelope.Payload, &payloadFields); err != nil {
+		t.Fatal(err)
+	}
+	payloadFields["release_sequence"] = json.RawMessage("43")
+	tamperedPayload, err := json.Marshal(payloadFields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	envelope.Payload = tamperedPayload
+	tampered, err := json.Marshal(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := verifyEnvelope(tampered, trust, pub, defaultRepo); err == nil || !strings.Contains(err.Error(), "signature") {
+		t.Fatalf("tampered sequence error = %v", err)
+	}
+}
+
+func captureStdout(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	original := os.Stdout
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = writer
+	fnErr := fn()
+	_ = writer.Close()
+	os.Stdout = original
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data), fnErr
+}
+
+func TestVerifyEnvelopeCommandAttestsSequence(t *testing.T) {
+	trust, _, priv := testKeys(t)
+	root := t.TempDir()
+	trustData, err := json.Marshal(trust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trustPath := filepath.Join(root, "trust.json")
+	if err := os.WriteFile(trustPath, trustData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name     string
+		manifest Manifest
+		wantRaw  string
+	}{
+		{"sequenced", sequencedManifestFor("https://example.invalid/system.tar", []byte("system")), "42"},
+		{"legacy", manifestFor("https://example.invalid/system.tar", []byte("system")), "null"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			envelopePath := filepath.Join(root, "envelope-"+tc.name+".json")
+			data := signedEnvelope(t, tc.manifest, "prototype-1", priv)
+			if err := os.WriteFile(envelopePath, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			output, err := captureStdout(t, func() error {
+				return verifyCommand([]string{"--envelope", envelopePath, "--trust", trustPath})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(output), &result); err != nil {
+				t.Fatal(err)
+			}
+			if len(result) != 4 {
+				t.Fatalf("verify-envelope result key count = %d, want 4: %s", len(result), output)
+			}
+			if string(result["release_sequence"]) != tc.wantRaw {
+				t.Fatalf("verify-envelope release_sequence = %s, want %s", result["release_sequence"], tc.wantRaw)
+			}
+		})
 	}
 }
