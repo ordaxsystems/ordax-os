@@ -10,6 +10,9 @@ import { projectSpaceProfileStoreStatus } from '../system/services/spaces/profil
 let server, SpaceProfileAppsStatus, SpaceProfileAppsPanel, WebAccountProvider;
 before(async () => {
   server = await createServer({
+    // cacheDir próprio: servidores Vite de arquivos vizinhos dividindo o cache do otimizador
+    // correm o commit por rename sobre o mesmo diretório (ENOTEMPTY intermitente).
+    cacheDir: fileURLToPath(new URL('../node_modules/.vite-test-web-space-profile-apps', import.meta.url)),
     configFile: fileURLToPath(new URL('../tools/surface-web/vite.config.ts', import.meta.url)),
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] },

@@ -100,6 +100,8 @@ test('one Web Store renderer mounts shared Native presentation without demo or s
   const { createServer } = await import('vite');
   const { createElement } = await import('react');
   const server = await createServer({
+    // cacheDir próprio: servidores Vite de arquivos vizinhos dividindo o cache do otimizador correm o commit por rename sobre o mesmo diretório (ENOTEMPTY intermitente).
+    cacheDir: new URL('../node_modules/.vite-test-web-store-catalog', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
     configFile: new URL('../tools/surface-web/vite.config.ts', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'),
     server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom',
     optimizeDeps: { noDiscovery: true, include: [] },

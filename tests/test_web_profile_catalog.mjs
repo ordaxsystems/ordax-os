@@ -6,7 +6,8 @@ import { createServer } from 'vite';
 
 let server, reader;
 before(async () => {
-  server = await createServer({ configFile: false, root: fileURLToPath(new URL('../system/composition/web', import.meta.url)), server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] } });
+  // cacheDir próprio: servidores Vite de arquivos vizinhos dividindo o cache do otimizador correm o commit por rename sobre o mesmo diretório (ENOTEMPTY intermitente).
+  server = await createServer({ configFile: false, cacheDir: fileURLToPath(new URL('../node_modules/.vite-test-web-profile-catalog', import.meta.url)), root: fileURLToPath(new URL('../system/composition/web', import.meta.url)), server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] } });
   reader = (await server.ssrLoadModule('/profile-catalog.ts')).readWebProfileCatalog;
 });
 after(async () => { await server?.close(); });
