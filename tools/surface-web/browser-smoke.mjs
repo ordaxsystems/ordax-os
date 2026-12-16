@@ -99,11 +99,11 @@ try {
     async function chooseColorTheme(theme) {
       // Use the real shared Settings application and its accessible buttons.
       // Never write preference storage or DOM theme attributes from the proof.
-      const selector='[aria-label="Janela Configurações"] [data-color-theme='+JSON.stringify(theme)+']';
+      const selector='[aria-label="Janela Ajustes"] [data-color-theme='+JSON.stringify(theme)+']';
       await until("([...document.querySelectorAll("+JSON.stringify(selector)+")].some(n=>n.getClientRects().length>0))");
       await click(selector);
       await until("document.documentElement.dataset.theme==="+JSON.stringify(theme));
-      await until("document.querySelector("+JSON.stringify(selector)+")?.getAttribute('aria-pressed')==='true'");
+      await until("document.querySelector("+JSON.stringify(selector)+")?.getAttribute('aria-checked')==='true'");
     }
     async function clickByText(selector,text){
       // Radix popup items are mounted asynchronously after the pointer event.
@@ -167,7 +167,7 @@ try {
       assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true,'No horizontal document overflow');
       assert.equal(await evaluate("(()=>{const main=document.querySelector('.central-presentation .os-main');return main.clientHeight>0&&main.scrollWidth<=main.clientWidth+1&&['auto','scroll','hidden'].includes(getComputedStyle(main).overflowY);})()"),true,'Central fits horizontally and retains its bounded content area');
       assert.equal(await evaluate("!document.querySelector('.home-overflow')"),true,'Home overflow button is removed');
-      assert.equal(await evaluate("!!document.querySelector('.meridian-welcome h1') && !!document.querySelector('.meridian-home-space-picker select[aria-label=\"Selecionar Space autorizado\"]') && !!document.querySelector('.meridian-session-strip[aria-label]')"),true,'Meridian greeting, authorized Space picker and session state remain available');
+      assert.equal(await evaluate("!!document.querySelector('.meridian-welcome h1') && !!document.querySelector('.meridian-home-space-picker[aria-label] select') && !!document.querySelector('.meridian-session-strip[aria-label]')"),true,'Meridian greeting, authorized Space picker and session state remain available');
       await click('.meridian-session-strip button');
       await until("!!document.querySelector('.meridian-account-panel')");
       assert.equal(await evaluate("(()=>{const panel=document.querySelector('.meridian-account-panel');return parseFloat(getComputedStyle(panel).paddingLeft)>=18&&panel.scrollWidth<=panel.clientWidth+1;})()"),true,'Account retains readable padding without horizontal overflow');
@@ -225,7 +225,7 @@ try {
       await client.send('Page.navigate',{url:runtimeUrl});await ready();
       await until("document.documentElement.dataset.theme==='dark'");
       await openSidebarDestination('Ajustes');
-      await until("document.querySelector('[aria-label=\"Janela Configurações\"] [data-color-theme=\"dark\"]')?.getAttribute('aria-pressed')==='true'");
+      await until("document.querySelector('[aria-label=\"Janela Ajustes\"] [data-color-theme=\"dark\"]')?.getAttribute('aria-checked')==='true'");
       await chooseColorTheme('native');
       assert.equal(await evaluate("document.documentElement.dataset.ordaxTheme"),'dark','USB palette remains a dark accessible color scheme');
       assert.equal(await evaluate("document.documentElement.dataset.ordaxPalette"),'native','USB palette is the canonical native palette, not a fourth app theme');
@@ -233,7 +233,7 @@ try {
       await until("document.documentElement.dataset.theme==='native'");
       await openSidebarDestination('Ajustes');
       await chooseColorTheme('light');
-      await click('[aria-label="Fechar Configurações"]');
+      await click('[aria-label="Fechar Ajustes"]');
       assert.equal(await evaluate("document.querySelectorAll('.workspace-navigation').length"),1,'One navigation in both views');
       assert.equal(await evaluate("document.querySelectorAll('.workspace-sidebar').length"),1,'One shared sidebar');
       if(width>950){
