@@ -76,7 +76,7 @@ restore_surface() {
 set -euo pipefail
 printf 'hit=false\n' >> "$GITHUB_OUTPUT"
 if [ -z "${ORDAX_R2_ACCESS_KEY_ID:-}" ] || [ -z "${ORDAX_R2_SECRET_ACCESS_KEY:-}" ]; then
-  echo 'Durable R2 is unavailable on this runner; an exact GitHub cache hit or trusted persistent producer is required.'
+  echo '::warning::Durable R2 restore skipped: ORDAX_R2_ACCESS_KEY_ID/ORDAX_R2_SECRET_ACCESS_KEY are not configured for this job, so the durable Surface store was not consulted. An exact GitHub cache hit or trusted persistent producer is required.'
   exit 0
 fi
 
@@ -160,7 +160,7 @@ echo 'Restored cryptographically verified Surface bytes from durable R2 store.'
 publish_surface() {
 set -euo pipefail
 if [ -z "${ORDAX_R2_ACCESS_KEY_ID:-}" ] || [ -z "${ORDAX_R2_SECRET_ACCESS_KEY:-}" ]; then
-  echo 'Durable R2 credentials are unavailable; verified GitHub cache remains usable, but durable publication was skipped.'
+  echo '::warning::Durable R2 publication skipped: ORDAX_R2_ACCESS_KEY_ID/ORDAX_R2_SECRET_ACCESS_KEY are not configured for this job, so the verified Surface component was NOT written to the durable R2 store. The verified GitHub cache remains usable.'
   exit 0
 fi
 

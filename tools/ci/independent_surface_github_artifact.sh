@@ -52,8 +52,10 @@ for item in items:
     published_main = main_push and status == "in_progress" and conclusion is None
     # The independent QEMU job may fail after the producer has uploaded a
     # verified EROFS. Permit that run only after proving buildroot-surface
-    # itself succeeded, then validate the exact artifact bytes.
-    failed_qemu = main_push and status == "completed" and conclusion == "failure"
+    # itself succeeded, then validate the exact artifact bytes. An
+    # owner-dispatched producer is as trusted as a canonical main push
+    # here: the same build-job proof and byte verification decide.
+    failed_qemu = (main_push or event == "workflow_dispatch") and status == "completed" and conclusion == "failure"
     if not (finished or published_main or failed_qemu):
         continue
     run_id = item.get("id")

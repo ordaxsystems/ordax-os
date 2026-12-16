@@ -913,7 +913,7 @@ with Path(os.environ["SURFACE_MOCK_CURL_LOG"]).open("a") as log:
         self.assertIn('event=push -f per_page=100', script)
         self.assertIn('event=workflow_dispatch -f per_page=100', script)
         self.assertNotIn('event=pull_request', script)
-        self.assertIn('failed_qemu = main_push and status == "completed" and conclusion == "failure"', script)
+        self.assertIn('failed_qemu = (main_push or event == "workflow_dispatch") and status == "completed" and conclusion == "failure"', script)
         self.assertIn('job.get("name") == "buildroot-surface"', script)
         self.assertIn('job.get("conclusion") == "success"', script)
         self.assertIn('independent_surface_component_cache.py verify', script)
@@ -939,6 +939,11 @@ with Path(os.environ["SURFACE_MOCK_CURL_LOG"]).open("a") as log:
         self.assertIn("secrets.ORDAX_R2_SECRET_ACCESS_KEY", workflow)
         self.assertNotRegex(workflow, r"ORDAX_R2_(ACCESS_KEY_ID|SECRET_ACCESS_KEY): '[^']+'")
         self.assertIn("refusing overwrite", R2_SCRIPT.read_text(encoding="utf-8"))
+        # A missing R2 credential must never be a silent green step: both
+        # no-credential branches (restore and publish) emit a named warning.
+        r2_script = R2_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("::warning::Durable R2 restore skipped:", r2_script)
+        self.assertIn("::warning::Durable R2 publication skipped:", r2_script)
 
 
 if __name__ == "__main__":
