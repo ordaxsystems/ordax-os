@@ -70,6 +70,7 @@ class ReleaseV4SigningRunbookTests(unittest.TestCase):
     def test_windows_signing_runbook_is_manifest_v4_aware(self):
         script = SIGN_SCRIPT.read_text(encoding="utf-8")
         self.assertIn("prototype-ordax.release-manifest/4", script)
+        self.assertIn("prototype-ordax.release-manifest/5", script)
         self.assertIn("RELEASE_MANIFEST_SCHEMA=", script)
         self.assertIn("RELEASE_BOUND_ARTIFACTS=", script)
         self.assertIn("system.erofs, native-surface-runtime.erofs and local-ai-runtime.erofs", script)

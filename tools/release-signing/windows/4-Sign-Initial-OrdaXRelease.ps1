@@ -54,7 +54,8 @@ $SupportedSchemas = @(
     'prototype-ordax.release-manifest/1',
     'prototype-ordax.release-manifest/2',
     'prototype-ordax.release-manifest/3',
-    'prototype-ordax.release-manifest/4'
+    'prototype-ordax.release-manifest/4',
+    'prototype-ordax.release-manifest/5'
 )
 if ($ManifestSchema -notin $SupportedSchemas) {
     throw "Signed manifest schema is not recognized by this runbook: $ManifestSchema"

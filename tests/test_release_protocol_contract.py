@@ -336,6 +336,38 @@ class ReleaseProtocolContractTests(unittest.TestCase):
         for key in ("generator", "signer", "consumer"):
             self.assertTrue((ROOT / owners[key]).exists())
 
+    def test_manifest_v5_sequenced_schema_is_pinned_in_all_go_owners(self):
+        acquisition = self.read_source(ACQUISITION)
+        signing = self.read_source(SIGNING)
+        generator = self.read_source(MANIFEST_TOOL)
+        for source in (acquisition, signing, generator):
+            self.assertIn("prototype-ordax.release-manifest/5", source)
+            self.assertIn("release_sequence", source)
+            self.assertIn("maxReleaseSequence", source)
+        for source in (acquisition, signing):
+            self.assertIn(
+                "release-manifest/5 requires exactly one system.tar artifact",
+                source,
+            )
+            self.assertIn(
+                "release-manifest/5 requires a release sequence in [1, 2^63-1]",
+                source,
+            )
+            self.assertIn(
+                "release-manifest/5 artifact must be system.tar with role=system",
+                source,
+            )
+            self.assertIn("release-manifest/1 forbids a release sequence", source)
+        self.assertIn("buildSequencedManifest", generator)
+        self.assertIn(
+            "release-manifest/5 requires --release-sequence in [1, 2^63-1]",
+            generator,
+        )
+        self.assertIn(
+            "--release-sequence is only valid with --manifest-schema 5", generator
+        )
+        self.assertIn('"release_sequence": sequenceAttestation(manifest)', acquisition)
+
 
 if __name__ == "__main__":
     unittest.main()

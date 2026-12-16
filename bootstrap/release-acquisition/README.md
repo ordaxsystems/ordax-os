@@ -74,6 +74,30 @@ Prototype schema:
 
 The agent rejects unknown JSON fields, unsafe names, non-HTTPS artifact URLs, repository mismatch, malformed commits/hashes, duplicate artifact names and oversized documents/artifacts.
 
+Sequenced releases use schema `prototype-ordax.release-manifest/5`: the `/1` form plus the mandatory `release_sequence` (the operator-allocated anti-downgrade counter, an integer in `1..2^63-1`). The field is forbidden in schemas `/1`–`/4`.
+
+```json
+{
+  "$schema": "prototype-ordax.release-manifest/5",
+  "source_repository": "ordaxsystems/ordax-os",
+  "source_commit": "<lowercase 40-hex commit>",
+  "release_id": "<same commit in prototype>",
+  "release_sequence": 42,
+  "created_from_ci_recipe": "release/native/1",
+  "artifacts": [
+    {
+      "name": "system.tar",
+      "role": "system",
+      "url": "https://...",
+      "sha256": "<lowercase 64-hex>",
+      "size": 123
+    }
+  ]
+}
+```
+
+`verify-envelope` always reports four keys: `status`, `source_commit`, `artifact_count` and `release_sequence` — the attested sequence for a `/5` manifest, `null` for legacy schemas. Consumers can therefore distinguish a verified legacy release from an agent too old to attest sequences.
+
 ## Agent
 
 `main.go` uses only the Go standard library:
