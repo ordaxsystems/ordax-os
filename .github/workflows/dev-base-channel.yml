@@ -128,6 +128,21 @@ on:
         required: false
         default: false
         type: boolean
+      qemu_recovery_field_kit:
+        description: 'Opt-in field-kit completion proof (issue #2005): produce CI field-kit media under an ephemeral in-run test anchor and drive the guided-recovery operator procedure in QEMU to readback-ok (dispatch only; implies the kit producer step)'
+        required: false
+        default: false
+        type: boolean
+      qemu_recovery_kill_point:
+        description: 'Opt-in power-loss matrix (issue #2005): with a kill point selected, the field-kit proof SIGKILLs QEMU at that named point and requires the redone procedure to reach readback-ok (dispatch only; none = no power-loss run)'
+        required: false
+        default: 'none'
+        type: choice
+        options:
+          - 'none'
+          - 'K1'
+          - 'K2'
+          - 'K3'
 
 permissions:
   contents: read
@@ -934,7 +949,7 @@ jobs:
               exfat-fuse exfatprogs file flex gcc-13 g++ gdisk git gperf \
               iproute2 kmod libblkid-dev libcap-dev libelf-dev liblz4-dev \
               liblzma-dev libmount-dev libpcre2-dev libssl-dev libzstd-dev \
-              make meson musl-tools ninja-build openssl ovmf perl pkg-config \
+              make meson mtools musl-tools ninja-build openssl ovmf perl pkg-config \
               qemu-system-x86 util-linux xz-utils; then break; fi
             [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
           done
@@ -1359,6 +1374,175 @@ jobs:
           {
             echo '## Guided-recovery QEMU proof (issue #2005)'
             echo 'Candidate kernel + fixed initramfs booted in QEMU against a disposable disk with the named gdesc0-checksum-flip ext4 corruption: rescue() reached through the failed read-only probe, the embedded guided flow failed closed and named at detectado, the maintenance shell followed, and both partition regions stayed byte-identical (zero writes). Receipt: guided-recovery-qemu-proof.json in the ordax-owner-usb-dev-qemu-recovery artifact.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Opt-in field-kit completion proof (issue #2005), on top of the
+      # rescue proof above: the harness's field-kit and
+      # field-kit-power-loss scenarios refuse to run without five kit
+      # inputs the job does not otherwise produce -- a signed local
+      # bundle, the pinned release agent, its trust file, the diagnose
+      # command and the bundle's exact commit (KIT_INPUT_BLOCKER in
+      # prove_guided_recovery_qemu.py: "producing these inputs is a CI
+      # step of the release pipeline"). The producer step below is
+      # that step: it chains only house tools (tools/release-signing,
+      # tools/release-manifest, the bootstrap/release-acquisition
+      # agent) around a fresh Ed25519 anchor generated inside this
+      # run. The canonical release anchor is operator-custodied
+      # outside the repository (bootstrap/trust/README.md) and is
+      # never used here; the ephemeral private key lives only under
+      # kit-private/ in the runner temp, is never printed, never
+      # enters an upload glob and dies with the runner. The producer
+      # rehearses the full chain on the host (verify-envelope plus a
+      # throwaway materialize with the same agent) so a broken link
+      # fails named in seconds, not inside a QEMU guest. The harness
+      # itself builds the ORDAX-KIT/ORDAX-BACKUP media from the
+      # inputs. Same deferred verdict as the proofs above: the proof
+      # step never fails inline, the evidence upload always runs, and
+      # the gate step after it fails the job if the proof did not
+      # pass. The required gate above is untouched and still required.
+      - name: Set up Go for field-kit producer (opt-in)
+        if: ${{ always() && steps.owner-image.outputs.present == 'true' && (inputs.qemu_recovery_field_kit || inputs.qemu_recovery_kill_point != 'none') }}
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.27.1'
+          check-latest: false
+
+      - name: Produce guided-recovery field kit (opt-in)
+        if: ${{ always() && steps.owner-image.outputs.present == 'true' && (inputs.qemu_recovery_field_kit || inputs.qemu_recovery_kill_point != 'none') }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          kit="$work/kit"
+          mkdir -p "$kit/bundle" "$kit/trust" "$work/kit-private" \
+            "$work/kit-tools" "$work/kit-tar-stage/system"
+
+          # House tools and the pinned release agent: stdlib only, no
+          # module downloads. CGO_ENABLED=0 keeps the agent static --
+          # the initramfs rescue environment has no dynamic loader.
+          (cd tools/release-manifest && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$work/kit-tools/ordax-release-manifest" .)
+          (cd tools/release-signing && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$work/kit-tools/ordax-release-signing" .)
+          (cd bootstrap/release-acquisition && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$kit/ordax-release-agent" .)
+
+          # Ephemeral CI-only test anchor: one fresh Ed25519 pair per
+          # run under a self-evident test key_id. generate-key writes
+          # the matched pair (PKCS#8 private + derived trust JSON)
+          # and prints only the key_id and public fingerprint.
+          "$work/kit-tools/ordax-release-signing" generate-key \
+            --private-key "$work/kit-private/release-signing.key" \
+            --trust "$kit/trust/release-ed25519.json" \
+            --key-id ordax-ci-field-kit-ephemeral
+
+          # Fixture payload: the exact shape of the release agent's
+          # own test fixture (system/ 0755, system/entrypoint 0755,
+          # system/version 0644), packed deterministically. Inert by
+          # design: nothing in the guest executes system/entrypoint.
+          stage="$work/kit-tar-stage"
+          printf '#!/bin/sh\necho ordax-test\n' > "$stage/system/entrypoint"
+          printf 'prototype-test\n' > "$stage/system/version"
+          chmod 0755 "$stage/system" "$stage/system/entrypoint"
+          chmod 0644 "$stage/system/version"
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+            -cf "$kit/bundle/system.tar" -C "$stage" system
+
+          # Schema /1 manifest pinned to this dispatch's exact commit.
+          # The recipe names the package as a CI fixture inside the
+          # signed bytes; the artifact URL is example.invalid --
+          # signed provenance only, local-bundle mode never fetches.
+          "$work/kit-tools/ordax-release-manifest" \
+            --artifact "$kit/bundle/system.tar" \
+            --source-commit "$GITHUB_SHA" \
+            --artifact-url "https://example.invalid/ordax-field-kit-ci/system.tar" \
+            --recipe "release/field-kit-ci/1" \
+            --manifest-schema 1 \
+            --out "$kit/bundle/release-manifest.json"
+
+          # Sign: the tool refuses any drift between the private key,
+          # the trust anchor and the key_id.
+          "$work/kit-tools/ordax-release-signing" sign \
+            --manifest "$kit/bundle/release-manifest.json" \
+            --private-key "$work/kit-private/release-signing.key" \
+            --trust "$kit/trust/release-ed25519.json" \
+            --key-id ordax-ci-field-kit-ephemeral \
+            --out "$kit/bundle/release-envelope.json"
+
+          cp bootstrap/dev-base/ordax-diagnose "$kit/ordax-diagnose"
+          chmod +x "$kit/ordax-release-agent" "$kit/ordax-diagnose"
+
+          # Host-side rehearsal: the same verify + materialize the
+          # guest flow will run, against a throwaway root, plus the
+          # readback rule (materialized envelope == bundle envelope).
+          "$work/kit-tools/ordax-release-signing" verify-envelope \
+            --envelope "$kit/bundle/release-envelope.json" \
+            --trust "$kit/trust/release-ed25519.json"
+          "$kit/ordax-release-agent" materialize \
+            --local-bundle "$kit/bundle" \
+            --trust "$kit/trust/release-ed25519.json" \
+            --root "$work/kit-rehearsal" \
+            --expected-commit "$GITHUB_SHA"
+          test "$(sha256sum < "$work/kit-rehearsal/releases/$GITHUB_SHA/release-envelope.json" | cut -d' ' -f1)" \
+            = "$(sha256sum < "$kit/bundle/release-envelope.json" | cut -d' ' -f1)"
+
+          # Anti-leak guard: the ephemeral private key never rides
+          # along under the kit directory or the evidence directory.
+          test ! -e "$work/recovery-proof/release-signing.key"
+          if find "$kit" \( -name '*.key' -o -name '*private*' \) -print | grep -q .; then
+            echo '::error::Ephemeral field-kit key material found under the kit directory; refusing to continue.'
+            exit 1
+          fi
+
+      - name: Prove guided-recovery field kit in QEMU (opt-in)
+        id: qemu-recovery-kit-proof
+        if: ${{ always() && steps.owner-image.outputs.present == 'true' && (inputs.qemu_recovery_field_kit || inputs.qemu_recovery_kill_point != 'none') }}
+        continue-on-error: true
+        timeout-minutes: 45
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          mkdir -p "$work/recovery-proof"
+          scenario_args=(--scenario field-kit)
+          if [ "${{ inputs.qemu_recovery_kill_point }}" != 'none' ]; then
+            scenario_args=(--scenario field-kit-power-loss
+                           --kill-point "${{ inputs.qemu_recovery_kill_point }}")
+          fi
+          python3 bootstrap/initramfs/prove_guided_recovery_qemu.py \
+            --kernel "$work/candidate/vmlinuz" \
+            --initramfs "$work/candidate/initrd.gz" \
+            --source-commit "$GITHUB_SHA" \
+            "${scenario_args[@]}" \
+            --kit-bundle-dir "$work/kit/bundle" \
+            --kit-agent "$work/kit/ordax-release-agent" \
+            --kit-trust "$work/kit/trust/release-ed25519.json" \
+            --kit-diagnose "$work/kit/ordax-diagnose" \
+            --kit-expected-commit "$GITHUB_SHA" \
+            --out "$work/recovery-proof/guided-recovery-qemu-field-kit-proof.json"
+
+      - name: Upload guided-recovery field-kit QEMU proof evidence
+        if: ${{ always() && steps.owner-image.outputs.present == 'true' && (inputs.qemu_recovery_field_kit || inputs.qemu_recovery_kill_point != 'none') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-owner-usb-dev-qemu-recovery-kit-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/owner-usb-dev/recovery-proof/guided-recovery-qemu-field-kit-proof.json
+            ${{ runner.temp }}/owner-usb-dev/recovery-proof/serial.log
+            ${{ runner.temp }}/owner-usb-dev/recovery-proof/serial-resume.log
+            ${{ runner.temp }}/owner-usb-dev/recovery-proof/serial*.log*
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Gate on guided-recovery field-kit QEMU proof
+        if: ${{ always() && steps.owner-image.outputs.present == 'true' && (inputs.qemu_recovery_field_kit || inputs.qemu_recovery_kill_point != 'none') }}
+        run: |
+          if [ "${{ steps.qemu-recovery-kit-proof.outcome }}" != 'success' ]; then
+            echo '::error::Guided-recovery field-kit QEMU proof did not pass; the failure receipt and serials are preserved in the ordax-owner-usb-dev-qemu-recovery-kit evidence artifact.'
+            exit 1
+          fi
+          scenario='field-kit'
+          if [ "${{ inputs.qemu_recovery_kill_point }}" != 'none' ]; then
+            scenario="field-kit-power-loss (kill point ${{ inputs.qemu_recovery_kill_point }})"
+          fi
+          {
+            echo '## Guided-recovery field-kit QEMU proof (issue #2005)'
+            echo "Scenario $scenario: the producer chained the house release tools under a fresh ephemeral in-run test anchor (ordax-ci-field-kit-ephemeral), rehearsed verify + materialize on the host, and the harness drove the embedded operator procedure in QEMU on disposable kit media: verified backup of the damaged disk, consent RESTAURAR <commit>, materialization onto the backup media only, and readback-ok, with the damaged disk byte-identical afterwards. Receipt: guided-recovery-qemu-field-kit-proof.json in the ordax-owner-usb-dev-qemu-recovery-kit artifact. This proves the mechanism under a disposable CI anchor, not a real field kit signed by the operator-custodied canonical anchor."
           } >> "$GITHUB_STEP_SUMMARY"
 
   owner-usb-dev-contract:
