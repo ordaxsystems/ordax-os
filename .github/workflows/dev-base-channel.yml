@@ -123,6 +123,11 @@ on:
         required: false
         default: false
         type: boolean
+      qemu_recovery_proof:
+        description: 'Opt-in guided-recovery proof (issue #2005): boot the candidate kernel + fixed initramfs in QEMU against a disposable disk carrying the named gdesc0-checksum-flip ext4 corruption and prove the rescue path fails closed with zero writes (dispatch only)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -989,6 +994,7 @@ jobs:
             tests.test_init_panic_rescue \
             tests.test_initramfs_source_contract \
             tests.test_initramfs_guided_recovery \
+            tests.test_initramfs_guided_recovery_qemu_proof \
             tests.test_portable_component_cache
 
       # Absent provisioning must be loud, not discovered on the
@@ -1299,6 +1305,62 @@ jobs:
           fi
           exit "$oobe_gate_rc"
 
+      # Opt-in guided-recovery proof (issue #2005): the proofs above
+      # boot the assembled image; this one does not. When the
+      # dispatcher opts in, prove_guided_recovery_qemu.py boots the
+      # candidate's kernel and fixed initramfs directly (the same
+      # vmlinuz/initrd.gz the image was assembled from) against a
+      # synthetic, disposable GPT USB disk whose ORDAX ext4 carries
+      # ONE named, host-verified corruption (gdesc0-checksum-flip),
+      # and requires the rescue path: rescue() reached through the
+      # failed read-only probe, the embedded guided flow executed
+      # and failed closed and named at detectado, the maintenance
+      # shell afterwards, and both partition regions byte-identical
+      # before/after (zero writes to the damaged device). Deferred
+      # verdict, same pattern as the proofs above: the proof step
+      # never fails inline, the evidence upload always runs, and the
+      # gate step after it fails the job if the proof did not pass.
+      # The harness has no separate gate mode: its exit code is the
+      # verdict (0 only after the pass receipt is written). The
+      # required gate above is untouched and still required.
+      - name: Prove guided-recovery rescue in QEMU (opt-in)
+        id: qemu-recovery-proof
+        if: ${{ always() && inputs.qemu_recovery_proof && steps.owner-image.outputs.present == 'true' }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/owner-usb-dev"
+          mkdir -p "$work/recovery-proof"
+          python3 bootstrap/initramfs/prove_guided_recovery_qemu.py \
+            --kernel "$work/candidate/vmlinuz" \
+            --initramfs "$work/candidate/initrd.gz" \
+            --source-commit "$GITHUB_SHA" \
+            --out "$work/recovery-proof/guided-recovery-qemu-proof.json"
+
+      - name: Upload guided-recovery QEMU proof evidence
+        if: ${{ always() && inputs.qemu_recovery_proof && steps.owner-image.outputs.present == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ordax-owner-usb-dev-qemu-recovery-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/owner-usb-dev/recovery-proof/guided-recovery-qemu-proof.json
+            ${{ runner.temp }}/owner-usb-dev/recovery-proof/guided-recovery-qemu-serial.log
+            ${{ runner.temp }}/owner-usb-dev/recovery-proof/serial*.log*
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Gate on guided-recovery QEMU proof
+        if: ${{ always() && inputs.qemu_recovery_proof && steps.owner-image.outputs.present == 'true' }}
+        run: |
+          if [ "${{ steps.qemu-recovery-proof.outcome }}" != 'success' ]; then
+            echo '::error::Guided-recovery QEMU proof did not pass; the failure receipt and serial are preserved in the ordax-owner-usb-dev-qemu-recovery evidence artifact.'
+            exit 1
+          fi
+          {
+            echo '## Guided-recovery QEMU proof (issue #2005)'
+            echo 'Candidate kernel + fixed initramfs booted in QEMU against a disposable disk with the named gdesc0-checksum-flip ext4 corruption: rescue() reached through the failed read-only probe, the embedded guided flow failed closed and named at detectado, the maintenance shell followed, and both partition regions stayed byte-identical (zero writes). Receipt: guided-recovery-qemu-proof.json in the ordax-owner-usb-dev-qemu-recovery artifact.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   owner-usb-dev-contract:
     if: github.event_name == 'pull_request'
     needs: verify
@@ -1335,4 +1397,5 @@ jobs:
             tests.test_init_panic_rescue \
             tests.test_initramfs_source_contract \
             tests.test_initramfs_guided_recovery \
+            tests.test_initramfs_guided_recovery_qemu_proof \
             tests.test_portable_component_cache
