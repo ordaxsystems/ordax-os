@@ -20,6 +20,7 @@ const (
 	manifestSchemaV2              = "prototype-ordax.release-manifest/2"
 	manifestSchemaV3               = "prototype-ordax.release-manifest/3"
 	manifestSchemaV4               = "prototype-ordax.release-manifest/4"
+	manifestSchemaV5               = "prototype-ordax.release-manifest/5"
 	defaultRepo                    = "ordaxsystems/ordax-os"
 	defaultRecipe                  = "release/native/1"
 	defaultPortableRecipe          = "release/portable-usb-v2/1"
@@ -27,6 +28,8 @@ const (
 	defaultPortableAIRuntimeRecipe = "release/portable-usb-v2-local-ai/1"
 	maxArtifact                    = int64(16 << 30)
 )
+
+const maxReleaseSequence = uint64((1 << 63) - 1)
 
 var (
 	commitPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -41,6 +44,7 @@ type Manifest struct {
 	SourceRepository    string     `json:"source_repository"`
 	SourceCommit        string     `json:"source_commit"`
 	ReleaseID           string     `json:"release_id"`
+	ReleaseSequence     *uint64    `json:"release_sequence,omitempty"`
 	CreatedFromCIRecipe string     `json:"created_from_ci_recipe"`
 	ProductMode         string     `json:"product_mode,omitempty"`
 	StorageProfile      string     `json:"storage_profile,omitempty"`
@@ -197,6 +201,20 @@ func buildManifest(artifactPath, sourceCommit, artifactURL, repository, recipe s
 			Size:   size,
 		}},
 	}, nil
+}
+
+func buildSequencedManifest(artifactPath, sourceCommit, artifactURL, repository, recipe string, sequence int64) (Manifest, error) {
+	if sequence < 1 || uint64(sequence) > maxReleaseSequence {
+		return Manifest{}, errors.New("release-manifest/5 requires --release-sequence in [1, 2^63-1]")
+	}
+	manifest, err := buildManifest(artifactPath, sourceCommit, artifactURL, repository, recipe)
+	if err != nil {
+		return Manifest{}, err
+	}
+	value := uint64(sequence)
+	manifest.Schema = manifestSchemaV5
+	manifest.ReleaseSequence = &value
+	return manifest, nil
 }
 
 func buildPortableManifest(artifactPath, sourceCommit, artifactURL, repository, recipe string) (Manifest, error) {
@@ -433,12 +451,16 @@ func run(args []string) error {
 	out := flags.String("out", "", "new release-manifest.json path")
 	repository := flags.String("repository", defaultRepo, "source repository")
 	recipe := flags.String("recipe", "", "CI recipe identity; defaults by schema")
-	schema := flags.String("manifest-schema", "1", "release manifest schema major: 1, 2, 3 or 4")
+	schema := flags.String("manifest-schema", "1", "release manifest schema major: 1, 2, 3, 4 or 5")
+	releaseSequence := flags.Int64("release-sequence", 0, "operator-allocated release sequence; required for schema 5")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if *artifact == "" || *commit == "" || *artifactURL == "" || *out == "" || flags.NArg() != 0 {
 		return errors.New("requires --artifact, --source-commit, --artifact-url and --out")
+	}
+	if *releaseSequence != 0 && *schema != "5" {
+		return errors.New("--release-sequence is only valid with --manifest-schema 5")
 	}
 
 	selectedRecipe := *recipe
@@ -491,8 +513,13 @@ func run(args []string) error {
 			*repository,
 			selectedRecipe,
 		)
+	case "5":
+		if selectedRecipe == "" {
+			selectedRecipe = defaultRecipe
+		}
+		manifest, err = buildSequencedManifest(*artifact, *commit, *artifactURL, *repository, selectedRecipe, *releaseSequence)
 	default:
-		return errors.New("unsupported manifest schema major; expected 1, 2, 3 or 4")
+		return errors.New("unsupported manifest schema major; expected 1, 2, 3, 4 or 5")
 	}
 	if err != nil {
 		return err
@@ -508,6 +535,9 @@ func run(args []string) error {
 		manifest.Artifacts[0].SHA256,
 		manifest.Artifacts[0].Size,
 	)
+	if manifest.Schema == manifestSchemaV5 {
+		fmt.Printf("RELEASE_SEQUENCE=%d\n", *manifest.ReleaseSequence)
+	}
 	if manifest.Schema == manifestSchemaV3 || manifest.Schema == manifestSchemaV4 {
 		fmt.Printf(
 			"RUNTIME_ARTIFACT_NAME=%s\nRUNTIME_ARTIFACT_SHA256=%s\nRUNTIME_ARTIFACT_SIZE=%d\n",

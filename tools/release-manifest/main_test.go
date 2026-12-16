@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -309,6 +310,106 @@ func validLocalAISourceLockFixture() []byte {
   }
 }
 `)
+}
+
+func TestBuildSequencedManifestPinsSequenceAndV1Form(t *testing.T) {
+	artifact := makeArtifact(t)
+	manifest, err := buildSequencedManifest(artifact, testCommit, "https://example.invalid/system.tar", defaultRepo, defaultRecipe, 42)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Schema != manifestSchemaV5 {
+		t.Fatalf("sequenced schema = %q", manifest.Schema)
+	}
+	if manifest.ReleaseSequence == nil || *manifest.ReleaseSequence != 42 {
+		t.Fatalf("release sequence = %v", manifest.ReleaseSequence)
+	}
+	if manifest.SourceCommit != testCommit || manifest.ReleaseID != testCommit || manifest.CreatedFromCIRecipe != defaultRecipe {
+		t.Fatalf("sequenced identity drifted from v1 form: %#v", manifest)
+	}
+	if manifest.ProductMode != "" || manifest.StorageProfile != "" || manifest.RuntimeFormat != "" || manifest.LocalAI != nil {
+		t.Fatalf("sequenced manifest gained portable identity fields: %#v", manifest)
+	}
+	if len(manifest.Artifacts) != 1 || manifest.Artifacts[0].Name != "system.tar" || manifest.Artifacts[0].Role != "system" {
+		t.Fatalf("sequenced artifacts drifted from v1 form: %#v", manifest.Artifacts)
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"$schema", "source_repository", "source_commit", "release_id", "release_sequence", "created_from_ci_recipe", "artifacts"}
+	if len(fields) != len(want) {
+		t.Fatalf("sequenced manifest field count = %d, want %d: %s", len(fields), len(want), data)
+	}
+	for _, key := range want {
+		if _, ok := fields[key]; !ok {
+			t.Fatalf("sequenced manifest missing field %q: %s", key, data)
+		}
+	}
+	var sequence uint64
+	if err := json.Unmarshal(fields["release_sequence"], &sequence); err != nil || sequence != 42 {
+		t.Fatalf("serialized release_sequence = %s", fields["release_sequence"])
+	}
+}
+
+func TestBuildSequencedManifestRejectsMissingOrInvalidSequence(t *testing.T) {
+	artifact := makeArtifact(t)
+	for _, sequence := range []int64{0, -1} {
+		if _, err := buildSequencedManifest(artifact, testCommit, "https://example.invalid/system.tar", defaultRepo, defaultRecipe, sequence); err == nil {
+			t.Fatalf("sequence %d was accepted", sequence)
+		}
+	}
+}
+
+func TestRunSchema5RequiresSequenceFlagAndBuildsSequencedManifest(t *testing.T) {
+	artifact := makeArtifact(t)
+	out := filepath.Join(t.TempDir(), "release-manifest.json")
+	base := []string{
+		"--artifact", artifact,
+		"--source-commit", testCommit,
+		"--artifact-url", "https://example.invalid/system.tar",
+		"--out", out,
+		"--manifest-schema", "5",
+	}
+	if err := run(base); err == nil || !strings.Contains(err.Error(), "release-manifest/5 requires --release-sequence") {
+		t.Fatalf("schema 5 without sequence error = %v", err)
+	}
+	if err := run(append(base, "--release-sequence", "9")); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest Manifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	if manifest.Schema != manifestSchemaV5 || manifest.ReleaseSequence == nil || *manifest.ReleaseSequence != 9 {
+		t.Fatalf("written sequenced manifest drifted: %#v", manifest)
+	}
+}
+
+func TestRunRejectsSequenceFlagForLegacySchemas(t *testing.T) {
+	artifact := makeArtifact(t)
+	for _, schema := range []string{"1", "2", "3", "4"} {
+		out := filepath.Join(t.TempDir(), "release-manifest.json")
+		err := run([]string{
+			"--artifact", artifact,
+			"--source-commit", testCommit,
+			"--artifact-url", "https://example.invalid/system.tar",
+			"--out", out,
+			"--manifest-schema", schema,
+			"--release-sequence", "9",
+		})
+		if err == nil || !strings.Contains(err.Error(), "--release-sequence is only valid with --manifest-schema 5") {
+			t.Fatalf("schema %s with sequence flag error = %v", schema, err)
+		}
+	}
 }
 
 func TestBuildPortableAIManifestV4PinsRuntimeAndSourceLock(t *testing.T) {
