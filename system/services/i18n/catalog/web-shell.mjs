@@ -140,7 +140,7 @@ export const WEB_SHELL_SOURCE_MESSAGES = Object.freeze({
   "web.shell.account.identityAvailable": "Identidade disponível",
   "web.shell.account.myAccountTitle": "Minha Conta",
   "web.shell.account.ordaxSite": "Site OrdaX",
-  "web.shell.chrome.searchAppsTitle": "Pesquisar aplicativos (Ctrl K)",
+  "web.shell.chrome.searchAppsTitle": "Buscar aplicativos (Ctrl K)",
   "web.shell.chrome.openLauncher": "Abrir launcher",
   "web.shell.skipToDesktop": "Ir para a área de trabalho",
   "web.shell.sidebarAria": "Navegação do workspace",

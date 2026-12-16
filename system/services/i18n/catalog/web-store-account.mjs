@@ -104,7 +104,7 @@ export const WEB_STORE_ACCOUNT_ENGLISH_MESSAGES = Object.freeze({
   "web.account.owner.billing": "OrdaX billing",
   "web.account.owner.sessionsDevices": "OrdaX sessions and devices",
   "web.account.owner.privacy": "OrdaX privacy",
-  "web.account.owner.audit": "OrdaX account audit",
+  "web.account.owner.audit": "OrdaX Account audit",
   "web.account.owner.preferences": "OrdaX preferences",
   "web.account.owner.support": "OrdaX support",
   "web.account.capability.authenticatedProfile": "Authenticated profile",

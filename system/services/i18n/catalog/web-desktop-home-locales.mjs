@@ -139,7 +139,7 @@ export const WEB_DESKTOP_HOME_FRENCH_MESSAGES = Object.freeze({
   "webHome.session.aria": "État de la session",
   "webHome.session.web": "Web · session du navigateur",
   "webHome.session.account": "Compte · {status}",
-  "webHome.session.pending": "Fonctionnalités en attente · voir les Réglages",
+  "webHome.session.pending": "Fonctionnalités en attente · voir les Paramètres",
   "webHome.tabs.aria": "Perspectives de Central",
   "webHome.tabs.day": "Vue du jour",
   "webHome.tabs.work": "Votre travail",

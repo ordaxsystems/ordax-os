@@ -42,7 +42,7 @@ export const WEB_PROFILE_LAUNCHER_SOURCE_MESSAGES = Object.freeze({
   "webSpaceApps.noApps": "Este Profile Pack não referencia aplicativos.",
   "webLauncher.title": "Recursos do ambiente",
   "webLauncher.description": "Ferramentas acessíveis nesta sessão. A Loja informa quando o catálogo oficial estiver indisponível; esta lista não confirma aplicativos instalados.",
-  "webLauncher.searchAria": "Pesquisar recursos",
+  "webLauncher.searchAria": "Buscar recursos",
   "webLauncher.searchPlaceholder": "Buscar recursos…",
   "webLauncher.clearSearch": "Limpar busca de recursos",
   "webLauncher.resultsAria": "Recursos encontrados",
