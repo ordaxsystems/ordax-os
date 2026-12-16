@@ -885,23 +885,6 @@ fallback_with_reason() {
     console_fallback "$*"
 }
 
-runtime_media_is_ready() {
-    # Baseline demuxers/decoders used by the platform's advertised file types.
-    # This checks the runtime payload, not physical audio/acceleration health.
-    for plugin in alsa playback isomp4 matroska mpg123 wavparse flac libav; do
-        [ -f "$RUNTIME_ROOT/usr/lib/gstreamer-1.0/libgst$plugin.so" ] || return 1
-    done
-}
-
-runtime_audio_is_ready() {
-    [ -x "$RUNTIME_ROOT/usr/bin/dbus-run-session" ] &&
-        [ -x "$RUNTIME_ROOT/usr/bin/pipewire" ] &&
-        [ -x "$RUNTIME_ROOT/usr/bin/wireplumber" ] &&
-        [ -x "$RUNTIME_ROOT/usr/bin/pipewire-pulse" ] &&
-        [ -x "$RUNTIME_ROOT/usr/bin/pactl" ] &&
-        [ -f "$RUNTIME_ROOT/usr/lib/gstreamer-1.0/libgstpipewire.so" ]
-}
-
 runtime_base_is_ready() {
     # Every channel uses the same exact, externally verified offline EROFS.
     # Refuse blank/relative paths, host /usr fallthrough and unverified payloads.

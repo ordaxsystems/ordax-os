@@ -107,6 +107,60 @@ class SurfaceRuntimeMirrorContractTests(unittest.TestCase):
                     + path,
                 )
 
+    def test_every_launcher_readiness_helper_follows_source(self):
+        # Generalizes the composed-gate test above: ANY *_is_ready()
+        # helper in the launcher is a statement about the payload,
+        # including helpers not wired into the hard gate today. The
+        # 2026-12-14 lean profile left runtime_media_is_ready() and
+        # runtime_audio_is_ready() behind as dead helpers demanding
+        # payload source.json does not promise (GStreamer plugins,
+        # pactl, dbus-run-session); they were removed in their own
+        # changeset (F440). This test keeps the whole class closed: a
+        # future readiness helper that demands an unpromised path
+        # fails here even before anyone wires it into a gate.
+        names = re.findall(
+            r"^(\w+_is_ready)\(\) \{", self.launcher, re.MULTILINE
+        )
+        self.assertTrue(names, "no *_is_ready() helpers parsed")
+        # Anchors: the composed hard gate must exist, or this test
+        # would pass over a launcher that lost its readiness checks.
+        self.assertIn("runtime_base_is_ready", names)
+        self.assertIn("runtime_is_ready", names)
+        for name in names:
+            body = _shell_function_body(self.launcher, name)
+            checks = re.findall(
+                r'\[ -([xf]) "\$RUNTIME_ROOT/([^"]+)" \]', body
+            )
+            for flag, path in checks:
+                if "$" in path:
+                    # Templated path (e.g. libgst$plugin.so): the
+                    # demanded directory must still hold at least one
+                    # promised path, or the helper demands a payload
+                    # family the profile does not ship at all.
+                    directory = path.split("$", 1)[0].rsplit("/", 1)[0] + "/"
+                    self.assertTrue(
+                        any(
+                            promised.startswith(directory)
+                            for promised in self.required
+                        ),
+                        name + "() demands a path family source.json "
+                        "does not promise: " + path,
+                    )
+                    continue
+                self.assertIn(
+                    path,
+                    self.required,
+                    name + "() demands a path source.json does not "
+                    "promise: " + path,
+                )
+                if flag == "x":
+                    self.assertIn(
+                        path,
+                        self.executables,
+                        name + "() demands as executable a path outside "
+                        "the executable subset of source.json: " + path,
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

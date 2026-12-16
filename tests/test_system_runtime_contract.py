@@ -333,10 +333,20 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertIn("owner-development|stable-mvp", text)
         self.assertIn('runtime_mode=verified-erofs-overlay', text)
         self.assertIn('evidence_scope=canonical-stable-mvp', text)
-        self.assertIn("runtime_media_is_ready()", text)
-        self.assertIn("runtime_audio_is_ready()", text)
-        self.assertIn("/usr/bin/wireplumber", text)
         self.assertIn("--runtime-dir /run/ordax-surface/audio --", text)
+        # The audio payload is required payload at build time
+        # (source.json required paths), not a boot-time readiness gate:
+        # the launcher starts the audio session unconditionally and a
+        # missing optional binary disables its feature instead of
+        # refusing the whole verified runtime.
+        source_json = (ROOT / "bootstrap/surface-runtime/source.json").read_text(
+            encoding="utf-8")
+        for required in (
+            "usr/bin/pipewire",
+            "usr/bin/wireplumber",
+            "usr/bin/pipewire-pulse",
+        ):
+            self.assertIn(required, source_json)
 
     def test_native_browser_is_configured_for_local_shared_surface(self):
         text = SURFACE_RUNTIME.read_text(encoding="utf-8")
