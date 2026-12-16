@@ -291,6 +291,14 @@ export async function runBrowser(proof) {
   const profile = await mkdtemp(join(tmpdir(), 'ordax-browser-smoke-'));
   const args = [
     '--headless=new',
+    // Full Chrome reports the CDP-driven, never-foregrounded page as
+    // hidden (chrome-headless-shell reports it visible), and hidden pages
+    // get background timer throttling: a 1s clamp on nested timers, then
+    // minute-aligned intensive throttling. Timer-paced in-page proof
+    // scenarios (the first-run slices advance on setTimeout) starve under
+    // that cadence and die as slice stalls. The driven page is the proof's
+    // foreground; keep its timers at foreground cadence.
+    '--disable-background-timer-throttling',
     '--disable-gpu',
     '--disable-background-networking',
     '--disable-component-update',
