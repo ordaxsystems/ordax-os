@@ -133,6 +133,8 @@ on:
       - 'tests/test_web_identity_capability_refresh.mjs'
       - 'tests/test_surface_localization.mjs'
       - 'tests/test_surface_app_localization.mjs'
+      - 'tests/test_store_results_count_plural.mjs'
+      - 'tests/test_store_update_all_count_plural.mjs'
       - 'tests/test_surface_residual_localization.py'
       - 'tests/test_surface_workspace.mjs'
       - 'tests/test_web_store_catalog.mjs'
@@ -368,6 +370,8 @@ on:
       - 'tests/test_web_identity_capability_refresh.mjs'
       - 'tests/test_surface_localization.mjs'
       - 'tests/test_surface_app_localization.mjs'
+      - 'tests/test_store_results_count_plural.mjs'
+      - 'tests/test_store_update_all_count_plural.mjs'
       - 'tests/test_surface_residual_localization.py'
       - 'tests/test_surface_workspace.mjs'
       - 'tests/test_web_store_catalog.mjs'
@@ -547,6 +551,8 @@ jobs:
           node --test tests/test_surface_preferences.mjs tests/test_preference_runtime.mjs tests/test_color_palette.mjs
           node --test tests/test_surface_localization.mjs
           node --test tests/test_surface_app_localization.mjs
+          node --test tests/test_store_results_count_plural.mjs
+          node --test tests/test_store_update_all_count_plural.mjs
           node --test tests/test_surface_workspace.mjs
           node --test tests/test_surface_external_app_catalog.mjs
           node --test tests/test_recent_files.mjs
