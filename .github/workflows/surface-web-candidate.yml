@@ -551,6 +551,7 @@ jobs:
           node --test tests/test_surface_preferences.mjs tests/test_preference_runtime.mjs tests/test_color_palette.mjs
           node --test tests/test_surface_localization.mjs
           node --test tests/test_surface_app_localization.mjs
+          node --test tests/test_terminology_consistency.mjs
           node --test tests/test_store_results_count_plural.mjs
           node --test tests/test_store_update_all_count_plural.mjs
           node --test tests/test_surface_workspace.mjs
