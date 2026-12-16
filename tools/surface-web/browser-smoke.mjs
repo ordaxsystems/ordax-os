@@ -264,7 +264,11 @@ try {
       const notificationScreenshot = await screenshot();
       await writeFile(join(evidence,'notifications-'+width+'x'+height+'.png'),Buffer.from(notificationScreenshot.data,'base64'));
 
-      assert.equal(await evaluate("(()=>{const node=document.querySelector('.web-notifications');return node.scrollWidth<=node.clientWidth+1;})()"),true,'Notification content fits narrow panes');
+      // The notification rail carries the pinned focus clip-room geometry
+      // (tests/test_surface_corner_clip.mjs): padding 6px, margin
+      // calc(-1 * 6px + 2px) = -4px, so the rail overshoots the pane by
+      // exactly 4px by design; the fit allowance is that overshoot, not 1px.
+      assert.equal(await evaluate("(()=>{const node=document.querySelector('.web-notifications');return node.scrollWidth<=node.clientWidth+4;})()"),true,'Notification content fits narrow panes');
       await click('[aria-label="Compactar Notificações"]');
       assert.equal(await evaluate("document.querySelectorAll('.web-notifications [data-notification-center]').length"),1,'Compact mode keeps one notification view');
       await click('[aria-label="Fechar Notificações"]');
@@ -319,7 +323,7 @@ try {
       await click('[aria-label="Fechar Atividades"]');
       await compactAction('Projetos','Minimizar Projetos','Minimizar');
       await until("window.proofPrimary.hidden===true");
-      await click('[aria-label="Restaurar janela Projetos"]');
+      await click('[aria-label="Restaurar janela Projetos · Minimizado"]');
       assert.equal(await evaluate("window.proofPrimary===document.querySelector('[aria-label=\"Janela Projetos\"]')"),true,
         'Minimize and restore preserve the mounted window');
       await compactAction('Projetos','Expandir janela Projetos','Expandir janela');
@@ -330,7 +334,7 @@ try {
       assert.equal(await evaluate("Math.abs(document.querySelector('[data-workspace-switch]').getBoundingClientRect().left-document.querySelector('.workspace-navigation').getBoundingClientRect().left-window.proofToggle)<2"),true,'Toggle stays at the dock edge in both views');
       await until("!!document.querySelector('.classic-desktop')");
       await clickByText('.desktop-shortcuts button','Projetos');
-      await click('[aria-label="Restaurar janela Projetos"]');
+      await click('[aria-label="Janela Projetos ativa · Ativo"]');
       assert.equal(await evaluate("document.querySelectorAll('[aria-label=\"Janela Projetos\"]').length"),1);
       await click('[aria-label="Restaurar Projetos"]');
       await click('[aria-label="Maximizar Projetos"]');
@@ -338,13 +342,13 @@ try {
       assert.equal(await evaluate("document.querySelector('[aria-label=\"Janela Projetos\"]').dataset.maximized"),'true');
       await click('[aria-label="Minimizar Projetos"]');
       assert.equal(await evaluate("document.querySelector('[aria-label=\"Janela Projetos\"]').hidden"),true);
-      await click('[aria-label="Restaurar janela Projetos"]');
+      await click('[aria-label="Restaurar janela Projetos · Minimizado"]');
       assert.equal(await evaluate("document.querySelector('[aria-label=\"Janela Projetos\"]').dataset.maximized"),'true');
       await click('[aria-label="Minimizar Projetos"]');
       assert.equal(await evaluate("document.querySelectorAll('.desktop-window:not([hidden])').length"),0);
-      await click('[aria-label="Restaurar janela Projetos"]');
+      await click('[aria-label="Restaurar janela Projetos · Minimizado"]');
       await click('[aria-label="Fechar Projetos"]');
-      assert.equal(await evaluate("!document.querySelector('[aria-label=\"Restaurar janela Projetos\"]')"),true);
+      assert.equal(await evaluate("!document.querySelector('[aria-label=\"Restaurar janela Projetos · Minimizado\"]')"),true);
       await click('[data-workspace-switch]');
       await until("!!document.querySelector('.os-shell')");
       const shot=await screenshot({captureBeyondViewport:false});
