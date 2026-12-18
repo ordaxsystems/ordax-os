@@ -203,9 +203,33 @@ record_owner_poll_boot_stage() {
 supervisor_heartbeat() {
     # Liveness is independent from update-state transitions and Surface health.
     # The guardian verifies that this beat belongs to its current child PID.
-    temporary=$SUPERVISOR_HEARTBEAT_FILE.tmp.$$
-    printf '%s\n' "$$" >"$temporary" || return 1
-    bb mv -f "$temporary" "$SUPERVISOR_HEARTBEAT_FILE"
+    # A single failed write must not fail closed the whole session (boot
+    # no. 4): the Guardian already tolerates STALE_SECONDS of missing
+    # beats, so a transient /run failure gets a bounded retry here first
+    # -- recreate the run directory idempotently between attempts and,
+    # if the failure persists, name the step that failed (printf vs mv)
+    # before returning failure to the caller's fail_closed, which remains
+    # the outcome for a persistent failure.
+    heartbeat_attempt=1
+    while [ "$heartbeat_attempt" -le 3 ]; do
+        temporary=$SUPERVISOR_HEARTBEAT_FILE.tmp.$$
+        heartbeat_step=printf
+        if printf '%s\n' "$$" >"$temporary" 2>/dev/null; then
+            heartbeat_step=mv
+            if bb mv -f "$temporary" "$SUPERVISOR_HEARTBEAT_FILE" 2>/dev/null; then
+                return 0
+            fi
+        fi
+        bb rm -f "$temporary" >/dev/null 2>&1 || true
+        if [ "$heartbeat_attempt" -ge 3 ]; then
+            log "supervisor heartbeat publish failed at step $heartbeat_step after 3 attempts" || true
+            return 1
+        fi
+        bb mkdir -p "$UPDATE_RUN_DIR" >/dev/null 2>&1 || true
+        bb sleep 1 >/dev/null 2>&1 || true
+        heartbeat_attempt=$((heartbeat_attempt + 1))
+    done
+    return 1
 }
 
 # Retry deadlines use monotonic uptime scoped to this boot, never wall
@@ -1918,6 +1942,15 @@ fail_closed() {
     stop_surface
     if [ -x "$RECOVERY_ENTRYPOINT" ]; then
         trap - EXIT HUP INT TERM
+        # This exec is an automatic relaunch like the Guardian's own
+        # recovery path: it must carry the same relaunch-depth
+        # increment, or the Supervisor -> recovery -> ordax-run ->
+        # Guardian chain loops forever without consuming the budget
+        # ORDAX_GUARDIAN_RELAUNCH_LIMIT exists to bound (boot no. 4).
+        relaunch_depth=${ORDAX_GUARDIAN_RELAUNCH_DEPTH:-0}
+        case "$relaunch_depth" in ''|*[!0-9]*) relaunch_depth=0 ;; esac
+        ORDAX_GUARDIAN_RELAUNCH_DEPTH=$((relaunch_depth + 1))
+        export ORDAX_GUARDIAN_RELAUNCH_DEPTH
         exec "$RECOVERY_ENTRYPOINT"
     fi
     log "recovery entrypoint unavailable"

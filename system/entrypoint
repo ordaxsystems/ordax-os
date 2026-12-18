@@ -66,6 +66,7 @@ BASE_UPDATE_PID_FILE=${ORDAX_STATE_DIR:-/state/ordax}/base-update/agent.pid
 BASE_UPDATE_AGENT=${ORDAX_STATE_DIR:-/state/ordax}/base-update/agent.sh
 CHECK_INTERVAL=${ORDAX_GUARDIAN_CHECK_SECONDS:-10}
 STALE_SECONDS=${ORDAX_SUPERVISOR_STALE_SECONDS:-120}
+SUPERVISOR_STARTUP_GRACE_SECONDS=${ORDAX_SUPERVISOR_STARTUP_GRACE_SECONDS:-120}
 CRASH_LIMIT=${ORDAX_SUPERVISOR_CRASH_LIMIT:-3}
 STABLE_SECONDS=${ORDAX_SUPERVISOR_STABLE_SECONDS:-60}
 RELAUNCH_LIMIT=${ORDAX_GUARDIAN_RELAUNCH_LIMIT:-3}
@@ -99,6 +100,7 @@ normalize_number() {
 
 CHECK_INTERVAL=$(normalize_number "$CHECK_INTERVAL" 10 5)
 STALE_SECONDS=$(normalize_number "$STALE_SECONDS" 120 60)
+SUPERVISOR_STARTUP_GRACE_SECONDS=$(normalize_number "$SUPERVISOR_STARTUP_GRACE_SECONDS" 120 60)
 CRITICAL_BATTERY_PERCENT=$(normalize_number "$CRITICAL_BATTERY_PERCENT" 5 1)
 CRASH_LIMIT=$(normalize_number "$CRASH_LIMIT" 3 2)
 RELAUNCH_LIMIT=$(normalize_number "$RELAUNCH_LIMIT" 3 1)
@@ -126,6 +128,16 @@ state_epoch() {
         return 0
     }
     /bin/busybox stat -c %Y "$UPDATE_STATE" 2>/dev/null || printf '0\n'
+}
+
+supervisor_beat_present() {
+    # True only when the heartbeat file on disk was published by the
+    # current child. The compatibility fallback in state_epoch() (the
+    # inherited mtime of state.json) is not a beat: it predates this
+    # child and must never be aged against it.
+    [ -f "$SUPERVISOR_HEARTBEAT_FILE" ] && [ ! -L "$SUPERVISOR_HEARTBEAT_FILE" ] || return 1
+    beat_owner=$(/bin/busybox cat "$SUPERVISOR_HEARTBEAT_FILE" 2>/dev/null || true)
+    [ "$beat_owner" = "$SUPERVISOR_PID" ]
 }
 
 is_pid() {
@@ -298,6 +310,17 @@ write_base_update_heartbeat() {
         # active-slot record, or nothing -- without a verifiable record
         # there is no honest heartbeat to publish, so fail closed
         # exactly like an unidentifiable candidate boot.
+        if [ ! -e "$BASE_ACTIVE_RECORD_FILE" ] && [ ! -L "$BASE_ACTIVE_RECORD_FILE" ]; then
+            # The record is absent, not unverifiable: no promotion has
+            # ever committed on this state. Factory boots and every
+            # boot before the first promotion live here. Say so
+            # honestly and publish nothing, exactly like the fail-closed
+            # branch below -- the absence is the fact; only a present
+            # record that fails verification is a rejection.
+            log "promoted base heartbeat skipped: no active-slot record (pre-promotion boot)"
+            rm -f "$BASE_HEARTBEAT_FILE" >/dev/null 2>&1 || true
+            return 0
+        fi
         candidate=$(promoted_base_release_sha "$slot" 2>/dev/null || true)
         is_sha "$candidate" || {
             log "promoted base heartbeat rejected unverifiable active-slot record"
@@ -1246,7 +1269,22 @@ fail_closed() {
         log "automatic recovery relaunch budget exhausted (depth=$relaunch_depth); local shell only" || true
     fi
 
+    # The depth budget above bounds how deep the automatic chain may
+    # nest, but this loop itself must also be bounded: a local shell
+    # that exits at once (no controlling tty, EOF on the console) would
+    # otherwise re-run the whole recovery entrypoint forever inside a
+    # single fail_closed call. After the same RELAUNCH_LIMIT rounds in
+    # this invocation, stop relaunching and stay in the local shell
+    # only: PID 1 alive, evidence preserved, a human in control.
+    recovery_round_limit=${RELAUNCH_LIMIT:-3}
+    case "$recovery_round_limit" in ''|*[!0-9]*) recovery_round_limit=3 ;; esac
+    recovery_rounds=0
     while :; do
+        recovery_rounds=$((recovery_rounds + 1))
+        if [ "$recovery_rounds" -gt "$recovery_round_limit" ] && [ "$auto_recovery" -eq 1 ]; then
+            auto_recovery=0
+            log "fail-closed recovery round budget exhausted (rounds=$recovery_rounds limit=$recovery_round_limit); local shell only" || true
+        fi
         recovery_rc=127
         if [ "$auto_recovery" -eq 1 ] && [ -x "$RECOVERY_ENTRYPOINT" ]; then
             recovery_rc=0
@@ -1393,10 +1431,31 @@ while :; do
             *[!0-9:]*|'0:'*|*:0) continue ;;
         esac
 
-        age=$((now - heartbeat))
         if [ "$now" -lt "$RESUME_GRACE_UNTIL" ]; then
             continue
         fi
+        if ! supervisor_beat_present; then
+            # The child has published no beat of its own yet. The epoch
+            # above is the compatibility fallback -- the inherited mtime
+            # of state.json, written before this child existed (on a
+            # factory boot, by an earlier context entirely). Aging that
+            # inherited timestamp against the child fabricates a stale
+            # verdict (boot no. 4: "stale for 406s" after 10s of life)
+            # and burns the crash budget on a child that never had the
+            # chance to beat. Grant the startup grace measured from the
+            # child's own start -- the same STALE_SECONDS tolerance a
+            # published beat already gets -- and past the grace, fail
+            # with the distinct, honest verdict: no beat was published.
+            if [ "$now" -lt $((started_at + SUPERVISOR_STARTUP_GRACE_SECONDS)) ] 2>/dev/null; then
+                continue
+            fi
+            log "supervisor heartbeat never published within ${SUPERVISOR_STARTUP_GRACE_SECONDS}s startup grace; restarting child"
+            stale_restart=1
+            terminate_supervisor
+            break
+        fi
+
+        age=$((now - heartbeat))
         if [ "$age" -gt "$STALE_SECONDS" ] 2>/dev/null; then
             log "supervisor heartbeat stale for ${age}s; restarting child"
             stale_restart=1
