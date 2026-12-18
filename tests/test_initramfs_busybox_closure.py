@@ -251,7 +251,8 @@ DEV_INIT_PROLOGUE_REST_EXEMPTIONS = {
 # seed/fallback paths their bodies resolve commands against this
 # BusyBox too -- initialize_hardware and its callees
 # (initialize_network_hardware, initialize_optional_hardware ->
-# load_optional_module), initialize_audio_hardware (via
+# load_optional_module and the pci_display_gpu_present gate),
+# initialize_audio_hardware (via
 # load_optional_module), local_checkout_bootable and
 # start_local_surface. bb joins them: every bb form in dev-init is
 # dispatched through it, and its own body must stay free of external
@@ -265,6 +266,7 @@ DEV_INIT_S2_FUNCTIONS = (
     "initialize_hardware", "local_checkout_bootable",
     "launch_checkout_dirty_probe",
     "launch_hardware_init", "await_hardware_ready",
+    "pci_display_gpu_present",
     "start_local_surface",
 )
 # Per-function fail-soft exemptions for the S2 command audit: same
@@ -281,8 +283,14 @@ DEV_INIT_S2_EXEMPTIONS = {
     # printf builtin: no bare external commands.
     "load_optional_module": {},
     # A for loop over literal module names calling
-    # load_optional_module, plus boot_timing_mark (a stage-1 unit).
+    # load_optional_module, gated for the three PCI GPU modules
+    # by pci_display_gpu_present (an S2 unit), plus
+    # boot_timing_mark (a stage-1 unit).
     "initialize_optional_hardware": {},
+    # The PCI GPU gate probe (F2353/P3): only builtins -- the
+    # sysfs scan tests with [ and reads the class file with the
+    # read builtin; no external command.
+    "pci_display_gpu_present": {},
     # ordax-network is invoked by path under `if !` with a printed
     # fallback: an installed-file call, outside the applet axis.
     "initialize_network_hardware": {},

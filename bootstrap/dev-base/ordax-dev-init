@@ -263,11 +263,42 @@ initialize_network_hardware() {
 # the list mirrors ordax-stable-init (test_games_contract pins both).
 # hid_sony/hid_microsoft/hidp cover DualShock 4 and Bluetooth
 # gamepads; fuse is built-in (CONFIG_FUSE_FS=y), never a module.
+# The three PCI GPU modules in the list (amdgpu, radeon, nouveau
+# -- the hardware matrix's amd-nvidia-gpu-basic family) are the
+# one gated exception to the blind sweep (F2353/P3): a PCI
+# display adapter is soldered, present at birth or never, so
+# probing its drivers with none present is pure cost -- unlike
+# the USB/hotplug entries, which must stay blind because a device
+# plugged in later only binds if its driver is already loaded.
+# The gate has the network coldplug's shape (ordax-network): a
+# PCI display-class (0x03xxxx) device with no driver bound and a
+# modalias to match against. Everything else in the list keeps
+# today's blind load, and the list itself does not change.
 # Overridable only so tests can prove the selection.
 MODPROBE_BIN=${ORDAX_MODPROBE:-modprobe}
+PCI_SYS_ROOT=${ORDAX_PCI_SYS_ROOT:-/sys}
 load_optional_module() {
     bb timeout -k 1 3 "$MODPROBE_BIN" "$1" >/dev/null 2>&1 ||
         printf 'OrdaX: optional hardware module %s unresolved; continuing\n' "$1" >&2
+}
+
+# PCI display GPU probe for the gate above: returns 0 when a
+# display-class PCI device still has no driver. Builtins only --
+# the answer gates three modprobes, it is never a boot
+# dependency, and a sysfs that cannot be read reads as "no GPU"
+# (the three modules are skipped; every other entry still loads).
+pci_display_gpu_present() {
+    for gpu_device in "$PCI_SYS_ROOT"/bus/pci/devices/*; do
+        [ -e "$gpu_device/modalias" ] || continue
+        [ -e "$gpu_device/driver" ] && continue
+        [ -e "$gpu_device/class" ] || continue
+        gpu_class=""
+        IFS= read -r gpu_class <"$gpu_device/class" 2>/dev/null || gpu_class=""
+        case "$gpu_class" in
+            0x03*) return 0 ;;
+        esac
+    done
+    return 1
 }
 
 # The boot splash launcher tests /dev/snd exactly once, at its
@@ -285,7 +316,17 @@ initialize_audio_hardware() {
 }
 
 initialize_optional_hardware() {
+    if pci_display_gpu_present; then
+        gpu_gate_open=1
+    else
+        gpu_gate_open=0
+    fi
     for module in snd_hda_intel snd_usb_audio btusb uvcvideo amdgpu radeon nouveau joydev xpad hid_playstation hid_nintendo hid_steam hid_sony hid_microsoft hidp uinput uhid; do
+        case "$module" in
+            amdgpu|radeon|nouveau)
+                [ "$gpu_gate_open" = 1 ] || continue
+                ;;
+        esac
         load_optional_module "$module"
     done
     boot_timing_mark optional_hardware_init

@@ -45,6 +45,7 @@ EXTRACTED = (
     "initialize_optional_hardware",
     "initialize_hardware",
     "load_optional_module",
+    "pci_display_gpu_present",
     "launch_hardware_init",
     "await_hardware_ready",
 )
@@ -75,6 +76,14 @@ class DeferredHardwareInitTest(unittest.TestCase):
         self.bin_dir = base / "bin"
         self.state.mkdir()
         self.bin_dir.mkdir()
+        # F2353/P3: the optional leg's GPU gate probes this
+        # sysroot; the fabricated one is empty, so the gate stays
+        # closed here and the three GPU modules are skipped. This
+        # suite's pins never covered GPU attempts (the P3 suite
+        # covers the gate both ways); every other optional entry
+        # still loads through the modprobe stub below.
+        self.sys_root = base / "sys"
+        (self.sys_root / "bus/pci/devices").mkdir(parents=True)
         self.seq = base / "sequence.log"
         self.stamps = base / "stamps.log"
         self.sayerr = base / "sayerr.log"
@@ -104,6 +113,7 @@ class DeferredHardwareInitTest(unittest.TestCase):
             "HARDWARE_INIT_LAUNCHED=0\n"
             "NETWORK_HARDWARE_FAILED=0\n"
             f'MODPROBE_BIN="{self.modprobe_stub}"\n'
+            f'PCI_SYS_ROOT="{self.sys_root}"\n'
             "boot_timing_mark() {\n"
             '    printf \'%s\\n\' "$1" >>"$STAMPS"\n'
             "}\n"
