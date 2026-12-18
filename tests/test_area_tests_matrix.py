@@ -25,9 +25,9 @@ BY_AREA = {a["area"]: a for a in AREAS}
 
 class AreaTestsMatrixTests(unittest.TestCase):
     def test_matrix_shape(self):
-        self.assertEqual(len(AREAS), 116)
-        self.assertEqual(len(BY_AREA), 116)
-        self.assertEqual(sum(len(a["steps"]) for a in AREAS), 409)
+        self.assertEqual(len(AREAS), 115)
+        self.assertEqual(len(BY_AREA), 115)
+        self.assertEqual(sum(len(a["steps"]) for a in AREAS), 404)
         for area in AREAS:
             with self.subTest(area=area["area"]):
                 self.assertTrue(area["steps"])
@@ -46,7 +46,7 @@ class AreaTestsMatrixTests(unittest.TestCase):
                 )
 
     def test_families_present(self):
-        for prefix, count in (("account-", 11), ("native-", 14), ("memory-", 4), ("network-", 8), ("space-", 5)):
+        for prefix, count in (("account-", 10), ("native-", 14), ("memory-", 4), ("network-", 8), ("space-", 5)):
             self.assertEqual(
                 sum(a["area"].startswith(prefix) for a in AREAS), count, prefix
             )
@@ -296,7 +296,7 @@ class AreaTestsMatrixTests(unittest.TestCase):
                 "vercel-web-surface",
             },
         )
-        self.assertEqual(flagged["bun_cache"], {"account-lovable-source-candidate"})
+        self.assertEqual(flagged["bun_cache"], set())
         self.assertEqual(flagged["pip_cache"], {"esp-bootloader-candidate"})
         # pip caching is pointless while the step forbids the pip cache.
         self.assertNotIn("--no-cache-dir", json.dumps(BY_AREA["esp-bootloader-candidate"]))

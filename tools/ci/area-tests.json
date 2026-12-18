@@ -433,7 +433,6 @@
     "system/services/intelligence/application-semantic-router.mjs",
     "system/services/intelligence/verified-app-semantics.mjs",
     "system/apps/intelligence-catalog.mjs",
-    "system/apps/**/ai/**",
     "tests/test_application_intelligence_context.mjs",
     "tests/test_application_semantic_router.mjs",
     "docs/APPLICATION-ACTIONS.md",
@@ -1688,46 +1687,6 @@
    ]
   },
   {
-   "area": "account-lovable-source-candidate",
-   "name": "Account Lovable Source Candidate",
-   "paths": [
-    "sites/account-ui/**"
-   ],
-   "pr_only": true,
-   "concurrency": null,
-   "timeout": 12,
-   "python": null,
-   "node": null,
-   "checkout_head": false,
-   "fetch_depth": 1,
-   "bun": "1.3.10",
-   "steps": [
-    {
-     "name": "Verify immutable original assets and snapshots",
-     "run": "set -euo pipefail\npython sites/account-ui/verify_source.py\n"
-    },
-    {
-     "name": "Install source dependencies from original lockfile",
-     "run": "bun install --frozen-lockfile --ignore-scripts",
-     "cwd": "sites/account-ui/lovable-original"
-    },
-    {
-     "name": "Verify canonical OrdaX session contract in React bridge",
-     "run": "bun test src/test",
-     "cwd": "sites/account-ui/lovable-original"
-    },
-    {
-     "name": "Compile copied Lovable components",
-     "run": "bunx --no-install vite build --config vite.config.account.ts",
-     "cwd": "sites/account-ui/lovable-original"
-    },
-    {
-     "name": "Check standalone build and deterministic hash",
-     "run": "set -euo pipefail\ntest -s sites/account-ui/candidate-dist/index.html\n# Exactly the source-built output must be shipped by the Vercel builder.\ndiff -qr sites/account-ui/candidate-dist sites/account-ui/prebuilt\necho 'ORDAX_ACCOUNT_PREBUILT_MATCHES_SOURCE=PASS'\nfind sites/account-ui/candidate-dist -type f | LC_ALL=C sort | xargs sha256sum > \"$RUNNER_TEMP/account-build-a.sha\"\ncd sites/account-ui/lovable-original\nbunx --no-install vite build --config vite.config.account.ts\ncd ../../..\nfind sites/account-ui/candidate-dist -type f | LC_ALL=C sort | xargs sha256sum > \"$RUNNER_TEMP/account-build-b.sha\"\ndiff -u \"$RUNNER_TEMP/account-build-a.sha\" \"$RUNNER_TEMP/account-build-b.sha\"\necho 'ORDAX_LOVABLE_ORIGINAL_BUILD=PASS'\necho 'PRODUCTION_ACTIVATION=BLOCKED_UNTIL_OFFICIAL_SESSION_ADAPTER_AND_E2E'\n"
-    }
-   ]
-  },
-  {
    "area": "account-memory-sync-foundation",
    "name": "Account Memory Sync Foundation",
    "paths": [
@@ -2451,10 +2410,6 @@
     "docs/contracts/surface-source.json",
     "system/composition/native/component-workspace-ports.mjs",
     "system/services/components/verified-host-context.mjs",
-    "system/apps/projects/**",
-    "system/apps/internet/**",
-    "system/apps/assistant/**",
-    "system/apps/network/**",
     "tests/test_first_party_portable_boundary.py",
     "system/contracts/first-party-app-delivery.mjs",
     "system/contracts/file-association-manifest.mjs",
@@ -2521,10 +2476,6 @@
     "docs/contracts/surface-source.json",
     "system/composition/native/component-workspace-ports.mjs",
     "system/services/components/verified-host-context.mjs",
-    "system/apps/projects/**",
-    "system/apps/internet/**",
-    "system/apps/assistant/**",
-    "system/apps/network/**",
     "tests/test_first_party_portable_boundary.py",
     "system/contracts/first-party-app-delivery.mjs",
     "system/contracts/file-association-manifest.mjs",
@@ -2704,7 +2655,6 @@
    "paths": [
     "docs/contracts/surface-source.json",
     "system/apps/intelligence-catalog.mjs",
-    "system/apps/**/ai/**",
     "tests/test_application_intelligence_awareness.mjs",
     "tests/test_application_intelligence_context.mjs",
     "tests/test_application_semantic_router.mjs",
@@ -2747,7 +2697,6 @@
     "system/contracts/space-selection.mjs",
     "system/profile-packs/**",
     "system/services/intelligence/**",
-    "system/apps/assistant/**",
     "system/adapters/web/space-selection.mjs",
     "system/composition/web/main.tsx",
     "tests/test_web_intelligence_canvas.mjs",
@@ -2878,7 +2827,6 @@
    "pr_paths": [
     "docs/contracts/surface-source.json",
     "system/apps/intelligence-catalog.mjs",
-    "system/apps/**/ai/**",
     "tests/test_application_intelligence_awareness.mjs",
     "tests/test_application_intelligence_context.mjs",
     "tests/test_application_semantic_router.mjs",
@@ -2920,7 +2868,6 @@
     "system/contracts/profile-discovery.mjs",
     "system/profile-packs/**",
     "system/services/intelligence/**",
-    "system/apps/assistant/**",
     "system/adapters/web/space-selection.mjs",
     "system/composition/web/main.tsx",
     "tests/test_web_intelligence_canvas.mjs",
@@ -5113,7 +5060,6 @@
     "docs/contracts/runtime-component-package.json",
     "docs/contracts/runtime-component-trust-policy.json",
     "system/trust/**",
-    "system/apps/internet/**",
     "system/components/**",
     "system/services/local-ai/**",
     "system/services/intelligence/**",
@@ -5177,7 +5123,6 @@
     "docs/contracts/runtime-component-package.json",
     "docs/contracts/runtime-component-trust-policy.json",
     "system/trust/**",
-    "system/apps/internet/**",
     "system/components/**",
     "system/services/local-ai/**",
     "system/services/intelligence/**",

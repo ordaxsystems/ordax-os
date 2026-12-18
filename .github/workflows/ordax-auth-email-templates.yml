@@ -2,10 +2,6 @@ name: OrdaX Auth Email Templates
 
 # Publishes only a tested main commit, never untrusted PR code.
 on:
-  workflow_run:
-    workflows: ["Public Site Candidate"]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
   pull_request:
     paths:
@@ -46,11 +42,7 @@ jobs:
           python -m unittest tests.test_brand_pipeline -v
 
   publish:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.head_repository.full_name == 'ordaxsystems/ordax-os')
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: ordax-auth-templates-production
@@ -59,10 +51,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
       - name: Reject obsolete main or unreviewed source
         env:
-          APPROVED_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          APPROVED_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           ACTUAL="$(git rev-parse HEAD)"

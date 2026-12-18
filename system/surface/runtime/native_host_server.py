@@ -5339,11 +5339,6 @@ def requested_profile_content_parameters(request_target: str) -> tuple[str, str 
     return space_id, relevance_query
 
 
-def requested_profile_content_space_id(request_target: str) -> str:
-    # Retained read-only helper for existing Native callers.
-    return requested_profile_content_parameters(request_target)[0]
-
-
 def requested_file_path(request_target: str, endpoint: str = FILES_PATH) -> str:
     parsed = urlsplit(request_target)
     if parsed.path != endpoint:
@@ -5980,21 +5975,6 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                 self._abort_session_stream()
                 return False
             self.wfile.write(view[offset:offset + SESSION_STREAM_CHUNK_BYTES])
-        return True
-
-    def _write_stream_file(self, stream, size: int) -> bool:
-        """Stream a file object in chunks with the same lock abort."""
-        remaining = size
-        while remaining > 0:
-            if not self._session_stream_admitted():
-                self._abort_session_stream()
-                return False
-            chunk = stream.read(min(SESSION_STREAM_CHUNK_BYTES, remaining))
-            if not chunk:
-                self._abort_session_stream()
-                return False
-            self.wfile.write(chunk)
-            remaining -= len(chunk)
         return True
 
     def _write_json(self, status: int, payload: dict) -> None:
