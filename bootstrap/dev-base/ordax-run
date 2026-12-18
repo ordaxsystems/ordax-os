@@ -10,6 +10,7 @@ PRODUCT_CONTROL_PLANE_URL=${ORDAX_PRODUCT_CONTROL_PLANE_URL:-}
 PRODUCT_CONTROL_PLANE_CONFIG=$WORKTREE/bootstrap/base-update/owner-development/product-control-plane-origin
 STATE_DIR=${ORDAX_STATE_DIR:-/state/ordax}
 CURRENT_FILE=$STATE_DIR/current-commit
+CHECKOUT_DIRTY_FILE=$STATE_DIR/boot-checkout-dirty
 OWNER_UPDATE_STAGE_TIMEOUT=${ORDAX_STAGE_TIMEOUT_SECONDS:-60}
 ENTRY_PID=""
 TAIL_PID=""
@@ -346,9 +347,29 @@ case "${ORDAX_BOOT_CHECKOUT_DIRTY:-}" in
         echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
         ;;
     *)
-        checkout_status=$("$GIT_BIN" -C "$WORKTREE" status --porcelain 2>/dev/null || true)
-        [ -z "$checkout_status" ] || \
-            echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
+        # dev-init no longer scans synchronously (F2338/P1): its
+        # background probe leaves a HEAD-tagged verdict when it
+        # finishes in time. Consume it only inside a dev-init
+        # handoff (env HEAD present) and only when the tag matches
+        # the SHA being booted; anything else -- manual run, probe
+        # still running, stale or foreign verdict -- falls back to
+        # asking git directly, exactly as before.
+        probe_verdict=""
+        if is_sha "${ORDAX_BOOT_HEAD_SHA:-}"; then
+            probe_verdict=$(read_state_value "$CHECKOUT_DIRTY_FILE")
+        fi
+        case "$probe_verdict" in
+            "$source_sha 1")
+                echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
+                ;;
+            "$source_sha 0")
+                ;;
+            *)
+                checkout_status=$("$GIT_BIN" -C "$WORKTREE" status --porcelain 2>/dev/null || true)
+                [ -z "$checkout_status" ] || \
+                    echo "ordax-run: aviso: checkout com edicoes locais; iniciando como esta" >&2
+                ;;
+        esac
         ;;
 esac
 

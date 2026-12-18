@@ -263,6 +263,7 @@ DEV_INIT_S2_FUNCTIONS = (
     "bb", "initialize_audio_hardware", "load_optional_module",
     "initialize_optional_hardware", "initialize_network_hardware",
     "initialize_hardware", "local_checkout_bootable",
+    "launch_checkout_dirty_probe",
     "start_local_surface",
 )
 # Per-function fail-soft exemptions for the S2 command audit: same
@@ -287,14 +288,35 @@ DEV_INIT_S2_EXEMPTIONS = {
     # Only the two initialize_* delegations above.
     "initialize_hardware": {},
     "local_checkout_bootable": {
-        # Both probes (rev-parse, status --porcelain) sit inside
-        # command substitutions carrying `|| true`, so the
-        # substitutions always succeed and an absent git yields
-        # empty values: the SHA check then returns 1, the caller
+        # The one remaining probe (rev-parse) sits inside a
+        # command substitution carrying `|| true`, so the
+        # substitution always succeeds and an absent git yields
+        # an empty value: the SHA check then returns 1, the caller
         # reads "checkout not bootable" and routes to the recovery
-        # tail. Feature loss on this rootfs, never a kill.
-        "git": "`|| true` inside both probe substitutions; absence "
+        # tail. Feature loss on this rootfs, never a kill. (The
+        # status --porcelain half of the old probe pair moved to
+        # launch_checkout_dirty_probe in F2338/P1.)
+        "git": "`|| true` inside the rev-parse substitution; absence "
                "reads as not-bootable and routes to recovery",
+    },
+    "launch_checkout_dirty_probe": {
+        # The deferred dirty scan (F2338/P1): the probe
+        # substitution carries `|| true`, so an absent git yields
+        # an empty status and the probe records a clean verdict;
+        # that verdict is only ever written after the gate proved
+        # HEAD with a present git, and if no verdict lands at all
+        # ordax-run falls back to its own scan. The launcher is
+        # fire-and-forget (background, `return 0`): feature loss
+        # on this rootfs, never a kill.
+        "git": "`|| true` inside the probe substitution; absence "
+               "reads as no verdict and ordax-run scans itself",
+        # The stale-verdict cleanup before the launch, `|| true`:
+        # worst case a previous boot's verdict survives until the
+        # probe's own tmp+mv replaces it; it is tagged with the
+        # HEAD it described, and ordax-run ignores a verdict
+        # whose tag does not match the SHA being booted.
+        "rm": "every call site is `|| true` (stale verdict file "
+              "at worst, neutralized by its HEAD tag)",
     },
     "start_local_surface": {
         # The HEAD self-heal probe, same shape as

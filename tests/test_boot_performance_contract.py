@@ -207,6 +207,28 @@ class GitInterrogationTest(unittest.TestCase):
         self.assertIn('"$GIT_BIN" -C "$WORKTREE" rev-parse HEAD', run)
         self.assertIn('"$GIT_BIN" -C "$WORKTREE" status --porcelain', run)
 
+    def test_dev_init_gate_never_scans_and_probe_is_deferred(self):
+        # F2338/P1: the boot gate is identity-only. The full status
+        # scan moved to the background probe, whose HEAD-tagged
+        # verdict ordax-run consumes before falling back to its
+        # own scan; the gate itself must not invoke the scan in
+        # any form.
+        dev_init_path = ROOT / "bootstrap/dev-base/ordax-dev-init"
+        dev_init = dev_init_path.read_text()
+        run = (ROOT / "bootstrap/dev-base/ordax-run").read_text()
+        gate = shell_function(dev_init_path, "local_checkout_bootable")
+        self.assertNotIn("status --porcelain", gate)
+        self.assertIn("launch_checkout_dirty_probe() {", dev_init)
+        probe = shell_function(dev_init_path, "launch_checkout_dirty_probe")
+        self.assertIn("status --porcelain", probe)
+        self.assertIn(
+            "CHECKOUT_DIRTY_FILE=$STATE_DIR/boot-checkout-dirty", dev_init
+        )
+        self.assertIn(
+            "CHECKOUT_DIRTY_FILE=$STATE_DIR/boot-checkout-dirty", run
+        )
+        self.assertIn('read_state_value "$CHECKOUT_DIRTY_FILE"', run)
+
 
 class HostKeepAliveTest(unittest.TestCase):
     def test_http11_keepalive_with_nodelay_and_post_closes(self):

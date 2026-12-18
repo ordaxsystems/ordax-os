@@ -1244,8 +1244,13 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             f"#!/bin/sh\ntouch '{pull_marker}'\nexit 99\n",
             encoding="utf-8",
         )
+        # F2338/P1: the dirty warning is no longer dev-init's --
+        # the gate is identity-only and the deferred probe (or
+        # ordax-run's own fallback scan) produces it downstream,
+        # so the stub must exec the real ordax-run for the warning
+        # to be observable here, as in the pinned-boot test above.
         (bin_dir / "ordax-run").write_text(
-            f"#!/bin/sh\ntouch '{runtime_marker}'\nexit 42\n",
+            f"#!/bin/sh\ntouch '{runtime_marker}'\nexec /bin/sh '{RUN}'\n",
             encoding="utf-8",
         )
         (bin_dir / "ordax-rollback").write_text(

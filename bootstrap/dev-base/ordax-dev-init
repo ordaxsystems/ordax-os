@@ -97,29 +97,58 @@ write_state() {
     mv -f "$temporary" "$destination" || return 1
 }
 
-# One git interrogation per boot: rev-parse + a full status scan of the
-# checkout on USB cost real time, and the answer cannot change between
-# dev-init and ordax-run seconds later. Cache it here and hand it to
-# ordax-run through the environment; a manual ordax-run (no env) still
-# asks git itself.
+# One synchronous git interrogation per boot: rev-parse of the
+# checkout on USB costs real time, and the answer cannot change
+# between dev-init and ordax-run seconds later. Cache it here and
+# hand it to ordax-run through the environment; a manual ordax-run
+# (no env) still asks git itself. The full status scan is NOT part
+# of the gate (F2338/P1): it gated nothing and cost seconds of USB
+# time on the critical path. launch_checkout_dirty_probe runs it
+# in background instead and leaves a HEAD-tagged verdict in
+# CHECKOUT_DIRTY_FILE; ordax-run consumes the verdict when it is
+# ready and falls back to its own scan otherwise.
 BOOT_HEAD_SHA=""
 BOOT_CHECKOUT_DIRTY=""
+CHECKOUT_DIRTY_FILE=$STATE_DIR/boot-checkout-dirty
 
 local_checkout_bootable() {
     [ -d "$WORKTREE/.git" ] || return 1
     [ -x "$WORKTREE/system/entrypoint" ] || return 1
     local_sha=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
     is_commit_sha "$local_sha" || return 1
-    # Dirty checkout boots as-is: local edits are the owner's work, not a
-    # boot blocker. Warn only.
-    local_status=$(git -C "$WORKTREE" status --porcelain 2>/dev/null || true)
     BOOT_HEAD_SHA=$local_sha
-    if [ -n "$local_status" ]; then
-        BOOT_CHECKOUT_DIRTY=1
-        say_err 'OrdaX: aviso: checkout com edicoes locais; iniciando como esta.'
-    else
-        BOOT_CHECKOUT_DIRTY=0
-    fi
+    # Identity only -- no status scan here (F2338/P1). A dirty
+    # checkout boots as-is: local edits are the owner's work, not a
+    # boot blocker, so the scan's only product was a warning, and
+    # it cost seconds of USB time on the critical path.
+    # BOOT_CHECKOUT_DIRTY stays empty (unknown); the deferred probe
+    # answers it in background and ordax-run consumes the verdict
+    # or scans itself, exactly as it already did when the env was
+    # absent.
+    BOOT_CHECKOUT_DIRTY=""
+    return 0
+}
+
+# Deferred dirty-checkout probe (F2338/P1): launched in background
+# the moment a checkout verifies, while hardware initialization
+# runs. The verdict -- "<HEAD sha> 0|1" -- lands in
+# CHECKOUT_DIRTY_FILE through a tmp+mv so a reader never sees a
+# partial line, tagged with the HEAD it describes so a stale or
+# foreign verdict cannot be consumed for another checkout.
+# Fire-and-forget and fail-soft: a probe that never writes leaves
+# ordax-run to its own scan, the pre-P1 fallback.
+launch_checkout_dirty_probe() {
+    rm -f "$CHECKOUT_DIRTY_FILE" 2>/dev/null || true
+    (
+        probe_status=$(git -C "$WORKTREE" status --porcelain 2>/dev/null || true)
+        if [ -n "$probe_status" ]; then
+            probe_dirty=1
+        else
+            probe_dirty=0
+        fi
+        printf '%s %s\n' "$BOOT_HEAD_SHA" "$probe_dirty" >"$CHECKOUT_DIRTY_FILE.tmp.$$" 2>/dev/null || exit 0
+        mv -f "$CHECKOUT_DIRTY_FILE.tmp.$$" "$CHECKOUT_DIRTY_FILE" 2>/dev/null || true
+    ) >/dev/null 2>&1 &
     return 0
 }
 
@@ -881,6 +910,7 @@ if [ -s "$PINNED_FILE" ]; then
     current=$(git -C "$WORKTREE" rev-parse HEAD 2>/dev/null || true)
     if is_commit_sha "$pinned" && [ "$current" = "$pinned" ] && [ -x "$WORKTREE/system/entrypoint" ]; then
         BOOT_HEAD_SHA=$current
+        launch_checkout_dirty_probe
         boot_timing_mark checkout_verified
         initialize_hardware
         start_local_surface pinned-graphical
@@ -895,6 +925,7 @@ fi
 # Neither wireless association nor a Git remote is allowed on this path.
 if local_checkout_bootable; then
     current=$BOOT_HEAD_SHA
+    launch_checkout_dirty_probe
     say "Checkout local verificado: $current"
     boot_timing_mark checkout_verified
     initialize_hardware
@@ -911,6 +942,7 @@ if [ -x "$BIN_DIR/ordax-pull" ]; then
     "$BIN_DIR/ordax-pull" || say_err 'OrdaX: aviso: atualizacao automatica falhou; seguindo.'
 fi
 if local_checkout_bootable; then
+    launch_checkout_dirty_probe
     start_local_surface recovered-graphical
 fi
 maintenance_shell

@@ -764,7 +764,12 @@ owner_development_handoff() {
     export ORDAX_SURFACE_RUNTIME_MODE ORDAX_SURFACE_RUNTIME_ROOT
     export ORDAX_SURFACE_RUNTIME_SHA256
     echo "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED"
-    printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" 2>/dev/null >/dev/tty0 || true
+    # The tty0 mirror obeys the same splash gate as say() (F2338/V1):
+    # in splash mode the display keeps the clean splash; stdout and
+    # the serial mirror keep the marker for prove_boot.py.
+    if test "${SPLASH_MODE:-0}" != 1 && test -c /dev/tty0 && test -w /dev/tty0; then
+        printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" 2>/dev/null >/dev/tty0 || true
+    fi
     printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" 2>/dev/null >/dev/ttyS0 || true
 
     ORDAX_DISTRIBUTION_PROFILE=owner-development
@@ -777,8 +782,13 @@ owner_development_handoff() {
 
     echo "ORDAX_OWNER_DEV_HANDOFF=READY"
     # Mirror the handoff marker to the physical display without touching
-    # the stdout marker prove_boot.py reads from the serial log.
-    printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" 2>/dev/null >/dev/tty0 || true
+    # the stdout marker prove_boot.py reads from the serial log. The
+    # tty0 mirror obeys the same splash gate as say() (F2338/V1): in
+    # splash mode the display keeps the clean splash instead of a raw
+    # marker line over it.
+    if test "${SPLASH_MODE:-0}" != 1 && test -c /dev/tty0 && test -w /dev/tty0; then
+        printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" 2>/dev/null >/dev/tty0 || true
+    fi
     printf '%s\n' "ORDAX_OWNER_DEV_HANDOFF=READY" 2>/dev/null >/dev/ttyS0 || true
     splash_stage desktop
     boot_timing_mark initramfs_handoff
