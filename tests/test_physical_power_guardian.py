@@ -197,10 +197,44 @@ class PhysicalPowerGuardianTests(unittest.TestCase):
         # (Surface-UI suspend) grant grace before the stale kill.
         self.assertIn("RESUME_GRACE_UNTIL=$((now + STALE_SECONDS))", guardian)
         self.assertIn("wall clock jumped", guardian)
-        stale = guardian.split('age=$((now - heartbeat))', 1)[1]
-        self.assertLess(
-            stale.index('if [ "$now" -lt "$RESUME_GRACE_UNTIL" ]'),
-            stale.index('if [ "$age" -gt "$STALE_SECONDS" ]'),
+        # Post-defect-14 loop form (F2330): every liveness gate runs
+        # BEFORE any age is computed, so no verdict can be reached ahead
+        # of the graces. Pin the relative order of the loop's named
+        # milestones, not loose text:
+        #   beat read -> resume grace -> no-beat branch (startup grace
+        #   ahead of the never-published verdict) -> age -> stale.
+        # (a) The resume grace is checked before the age exists: a
+        # heartbeat stale only by the sleep can never reach the stale
+        # verdict inside the grace, and the grace branch skips the rest
+        # of the iteration (continue), it does not merely get evaluated.
+        # (b) With no beat of its own, the child is judged by the
+        # startup grace measured from its own start; the inherited
+        # state.json mtime that state_epoch() falls back to is never
+        # aged against it, and the only no-beat verdict is the distinct
+        # "never published" one, reachable only past the grace.
+        # (c) With a real beat, the classic stale verdict still applies.
+        milestones = [
+            "heartbeat=$(state_epoch)",
+            'if [ "$now" -lt "$RESUME_GRACE_UNTIL" ]',
+            "if ! supervisor_beat_present; then",
+            "started_at + SUPERVISOR_STARTUP_GRACE_SECONDS",
+            "supervisor heartbeat never published within",
+            "age=$((now - heartbeat))",
+            'if [ "$age" -gt "$STALE_SECONDS" ]',
+            "supervisor heartbeat stale for",
+        ]
+        positions = []
+        for milestone in milestones:
+            self.assertIn(milestone, guardian)
+            positions.append(guardian.index(milestone))
+        for earlier, later in zip(positions, positions[1:]):
+            self.assertLess(earlier, later)
+        grace_branch = guardian.split('if [ "$now" -lt "$RESUME_GRACE_UNTIL" ]', 1)[1]
+        self.assertIn("continue", grace_branch.split("if ! supervisor_beat_present", 1)[0])
+        startup_branch = guardian.split("started_at + SUPERVISOR_STARTUP_GRACE_SECONDS", 1)[1]
+        self.assertIn(
+            "continue",
+            startup_branch.split("supervisor heartbeat never published within", 1)[0],
         )
 
     def test_critical_battery_suspends_once_per_episode(self):
