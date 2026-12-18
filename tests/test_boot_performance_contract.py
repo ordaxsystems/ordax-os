@@ -229,6 +229,47 @@ class GitInterrogationTest(unittest.TestCase):
         )
         self.assertIn('read_state_value "$CHECKOUT_DIRTY_FILE"', run)
 
+    def test_dev_init_defers_hardware_on_graphical_paths(self):
+        # F2343/P2: hardware initialization (network coldplug +
+        # optional modules) is not local graphical boot readiness,
+        # so the graphical paths launch it deferred and start the
+        # Surface without waiting; the recovery tail keeps the
+        # blocking call ahead of the pull. The legs keep their
+        # order and their timing stamps inside initialize_hardware.
+        dev_init_path = ROOT / "bootstrap/dev-base/ordax-dev-init"
+        dev_init = dev_init_path.read_text()
+        self.assertIn("launch_hardware_init() {", dev_init)
+        self.assertIn("await_hardware_ready() {", dev_init)
+        self.assertIn(
+            "HARDWARE_READY_FILE=$STATE_DIR/boot-hardware-ready", dev_init
+        )
+        launch = shell_function(dev_init_path, "launch_hardware_init")
+        self.assertIn("initialize_hardware", launch)
+        self.assertIn('"$HARDWARE_READY_FILE.tmp.$$"', launch)
+        # Both graphical call sites launch; neither waits: in the
+        # window right before each handoff call, the launch is
+        # present and the old synchronous call is gone.
+        for mode in ("pinned-graphical", "fast-graphical"):
+            site = dev_init.index(f"start_local_surface {mode}")
+            window = dev_init[max(0, site - 200):site]
+            self.assertIn("launch_hardware_init", window)
+            self.assertNotIn("initialize_hardware", window)
+        # The recovery tail keeps the old blocking order: hardware,
+        # then the pull, and it never launches the deferred job.
+        recovery = dev_init[
+            dev_init.index("record_boot_handoff recovery-no-checkout"):]
+        self.assertLess(
+            recovery.index("\ninitialize_hardware\n"),
+            recovery.index('"$BIN_DIR/ordax-pull"'),
+        )
+        self.assertNotIn("launch_hardware_init", recovery)
+        # The legs still stamp, in order, inside initialize_hardware.
+        hardware = shell_function(dev_init_path, "initialize_hardware")
+        self.assertLess(
+            hardware.index("initialize_network_hardware"),
+            hardware.index("initialize_optional_hardware"),
+        )
+
 
 class HostKeepAliveTest(unittest.TestCase):
     def test_http11_keepalive_with_nodelay_and_post_closes(self):

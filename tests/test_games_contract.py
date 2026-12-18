@@ -101,10 +101,22 @@ class Games(unittest.TestCase):
         # fuse is built-in (CONFIG_FUSE_FS=y): modprobing it fails
         # named on every boot and masks real failures.
         self.assertNotIn("fuse", dev)
-        # Every graphical/recovery boot path initializes hardware
-        # (network + optional), never network alone.
-        self.assertGreaterEqual(DEV_INIT.count("initialize_hardware\n"), 3)
+        # Every boot path initializes hardware (network +
+        # optional), never network alone. Since F2343/P2 the two
+        # graphical paths launch it deferred -- launch_hardware_init
+        # runs initialize_hardware in background, concurrent with
+        # the Surface start -- and the recovery tail keeps the
+        # blocking call ahead of the pull. The delegation itself
+        # (network leg, then optional leg) is unchanged; only its
+        # point in the graphical queue moved.
         self.assertIn("initialize_optional_hardware\n", DEV_INIT)
+        self.assertGreaterEqual(DEV_INIT.count("launch_hardware_init\n"), 2)
+        launch = DEV_INIT[DEV_INIT.index("launch_hardware_init() {"):]
+        launch = launch[:launch.index("\n}\n")]
+        self.assertIn("\n        initialize_hardware\n", launch)
+        recovery = DEV_INIT[
+            DEV_INIT.index("record_boot_handoff recovery-no-checkout"):]
+        self.assertIn("\ninitialize_hardware\n", recovery)
     def test_runtime_payload_required(self):
         # Symbols alone shipped no proof: without the ICD JSON the
         # Vulkan loader finds no driver, and libSDL3 was absent. In the

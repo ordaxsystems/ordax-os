@@ -264,6 +264,7 @@ DEV_INIT_S2_FUNCTIONS = (
     "initialize_optional_hardware", "initialize_network_hardware",
     "initialize_hardware", "local_checkout_bootable",
     "launch_checkout_dirty_probe",
+    "launch_hardware_init", "await_hardware_ready",
     "start_local_surface",
 )
 # Per-function fail-soft exemptions for the S2 command audit: same
@@ -318,6 +319,19 @@ DEV_INIT_S2_EXEMPTIONS = {
         "rm": "every call site is `|| true` (stale verdict file "
               "at worst, neutralized by its HEAD tag)",
     },
+    "launch_hardware_init": {
+        # The stale-verdict cleanup before the launch, `|| true`:
+        # worst case a previous boot's verdict survives until the
+        # background job's own tmp+mv replaces it; the only waiter
+        # (await_hardware_ready) runs in this same boot, after the
+        # launch removed the stale file, and only ever consumes a
+        # verdict this boot's job wrote.
+        "rm": "every call site is `|| true` (stale verdict file "
+              "at worst, removed synchronously at launch)",
+    },
+    # Only builtins, the sleep applet and the say_err unit: the
+    # bounded poll reads the verdict with the read builtin.
+    "await_hardware_ready": {},
     "start_local_surface": {
         # The HEAD self-heal probe, same shape as
         # local_checkout_bootable's: `|| true` inside the

@@ -111,6 +111,22 @@ BOOT_HEAD_SHA=""
 BOOT_CHECKOUT_DIRTY=""
 CHECKOUT_DIRTY_FILE=$STATE_DIR/boot-checkout-dirty
 
+# Deferred hardware initialization (F2343/P2): on the graphical
+# paths the hardware legs (network coldplug + optional modules)
+# are not boot readiness -- the local graphical path declares no
+# network need (see the fast-path comment below) -- so they run
+# in background, concurrent with the Surface start, and leave an
+# aggregate verdict in HARDWARE_READY_FILE: "ready", or
+# "degraded" when the network leg failed (its failure is printed
+# by initialize_network_hardware exactly as today; the optional
+# leg's failures stay named per module in the log, as today).
+# await_hardware_ready is the bounded wait for that verdict.
+# The recovery tail keeps the blocking initialize_hardware: it
+# needs the network before the pull.
+HARDWARE_READY_FILE=$STATE_DIR/boot-hardware-ready
+HARDWARE_INIT_LAUNCHED=0
+NETWORK_HARDWARE_FAILED=0
+
 local_checkout_bootable() {
     [ -d "$WORKTREE/.git" ] || return 1
     [ -x "$WORKTREE/system/entrypoint" ] || return 1
@@ -231,6 +247,7 @@ ensure_uefi_efivarfs() {
 
 initialize_network_hardware() {
     if ! "$BIN_DIR/ordax-network" --init-hardware >/dev/null 2>&1; then
+        NETWORK_HARDWARE_FAILED=1
         printf 'OrdaX: Wi-Fi hardware init failed; local Surface can still start.\n' >&2
     fi
     boot_timing_mark network_hardware_init
@@ -278,6 +295,74 @@ initialize_optional_hardware() {
 initialize_hardware() {
     initialize_network_hardware
     initialize_optional_hardware
+}
+
+# Deferred hardware initialization (F2343/P2): launched in
+# background the moment a graphical path verifies its checkout,
+# while the Surface starts, so the hardware legs leave the
+# desktop's critical path. The boot-timing stamps of both legs
+# (network_hardware_init, optional_hardware_init) are written by
+# the background job and land after surface_handoff in the
+# record; the readers collect stamps by name, so that new order
+# is the proof of the overlap. The verdict lands through a
+# tmp+mv so a reader never sees a partial line. A job that dies
+# before writing leaves await_hardware_ready to its timeout, the
+# named fail-soft below. Fire-and-forget and once per boot: a
+# second launch (the pinned path falling through to the fast
+# path in the proof harness) is a no-op, so the legs never run
+# twice concurrently.
+launch_hardware_init() {
+    [ "${HARDWARE_INIT_LAUNCHED:-0}" = 1 ] && return 0
+    HARDWARE_INIT_LAUNCHED=1
+    rm -f "$HARDWARE_READY_FILE" 2>/dev/null || true
+    (
+        initialize_hardware
+        if [ "${NETWORK_HARDWARE_FAILED:-0}" = 1 ]; then
+            hardware_verdict=degraded
+        else
+            hardware_verdict=ready
+        fi
+        printf '%s\n' "$hardware_verdict" >"$HARDWARE_READY_FILE.tmp.$$" 2>/dev/null || exit 0
+        mv -f "$HARDWARE_READY_FILE.tmp.$$" "$HARDWARE_READY_FILE" 2>/dev/null || true
+    ) >/dev/null &
+    return 0
+}
+
+# Bounded wait for the deferred hardware verdict (F2343/P2).
+# The one shell point that needs the hardware settled is the
+# maintenance shell after a graphical session: the manual
+# network tools it advertises must not race the still-running
+# background init, so start_local_surface waits here first.
+# Returns 0 when the verdict has landed -- ready or degraded:
+# completion is the waitable fact, and the failures themselves
+# are already named in the log by the legs. On timeout it names
+# the fact and returns 1; the caller guards it with || true, so
+# the wait can never become a new boot blocker, and the
+# background job keeps running and still publishes its verdict
+# when done. Without a launch in this boot there is nothing to
+# wait for.
+await_hardware_ready() {
+    [ "${HARDWARE_INIT_LAUNCHED:-0}" = 1 ] || return 0
+    await_limit=${ORDAX_HARDWARE_READY_TIMEOUT_SECONDS:-30}
+    case "$await_limit" in
+        ''|*[!0-9]*) await_limit=30 ;;
+    esac
+    [ "$await_limit" -ge 5 ] 2>/dev/null || await_limit=30
+    [ "$await_limit" -le 120 ] 2>/dev/null || await_limit=120
+    await_waited=0
+    while [ "$await_waited" -lt "$await_limit" ]; do
+        if [ -f "$HARDWARE_READY_FILE" ]; then
+            await_verdict=""
+            IFS= read -r await_verdict <"$HARDWARE_READY_FILE" || await_verdict=""
+            case "$await_verdict" in
+                ready|degraded) return 0 ;;
+            esac
+        fi
+        sleep 1
+        await_waited=$((await_waited + 1))
+    done
+    say_err "OrdaX: aviso: inicializacao de hardware nao concluiu em ${await_limit}s; seguindo sem ela."
+    return 1
 }
 
 
@@ -572,6 +657,10 @@ start_local_surface() {
     else
         say_err 'OrdaX: Surface falhou; checkout preservado. Use ordax-diagnose.'
     fi
+    # Settle the deferred hardware init before handing the owner
+    # this shell: the manual network tools it advertises must not
+    # race the background job. Bounded and fail-soft (F2343/P2).
+    await_hardware_ready || true
     maintenance_shell
 }
 
@@ -912,7 +1001,7 @@ if [ -s "$PINNED_FILE" ]; then
         BOOT_HEAD_SHA=$current
         launch_checkout_dirty_probe
         boot_timing_mark checkout_verified
-        initialize_hardware
+        launch_hardware_init
         start_local_surface pinned-graphical
     fi
 
@@ -928,7 +1017,7 @@ if local_checkout_bootable; then
     launch_checkout_dirty_probe
     say "Checkout local verificado: $current"
     boot_timing_mark checkout_verified
-    initialize_hardware
+    launch_hardware_init
     start_local_surface fast-graphical
 fi
 # An absent or inconsistent checkout is a recovery condition. Do not
