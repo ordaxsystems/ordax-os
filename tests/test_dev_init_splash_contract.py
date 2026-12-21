@@ -61,6 +61,32 @@ class DevInitSplashContractTest(unittest.TestCase):
         self.assertIn("printf '\\033[2J\\033[H'", verbose_branch)
         self.assertIn("say 'OrdaX Development Base'", verbose_branch)
 
+    def test_banner_mirror_reaches_serial_in_splash(self) -> None:
+        # Defect 16: in splash mode stdout was rebound to /dev/console
+        # (= tty0), which the QEMU proof discards (-display none), so
+        # the splash printf alone never reached the serial log that
+        # prove_boot.py reads (run #1640: checkout present in the
+        # serial log, banner absent) and the required
+        # ordax_pull_update_path_present check failed on a healthy
+        # boot. The banner block comment promises the text on
+        # stdout/serial either way, so the splash branch mirrors the
+        # banner to /dev/ttyS0 under the same guard say() uses --
+        # without say() itself, whose tty0 mirror is verbose-only by
+        # design (the display keeps the clean splash).
+        banner = DEV_INIT[DEV_INIT.index('if [ "$BOOT_SPLASH" = 1 ]; then'):]
+        banner = banner[:banner.index("\nfi\n")]
+        splash_branch = banner.split("else")[0]
+        self.assertIn("[ -c /dev/ttyS0 ] && [ -w /dev/ttyS0 ]",
+                      splash_branch)
+        mirror_lines = [line for line in splash_branch.splitlines()
+                        if ">/dev/ttyS0" in line]
+        self.assertTrue(mirror_lines)
+        self.assertTrue(any("OrdaX Development Base" in line
+                            for line in mirror_lines))
+        # The mirror is fail-soft, exactly like say()'s serial leg.
+        self.assertTrue(any(">/dev/ttyS0 || true" in line
+                            for line in mirror_lines))
+
     def test_maintenance_and_candidate_failure_speak(self) -> None:
         for fn in ("maintenance_shell() {", "candidate_root_failure() {"):
             body = DEV_INIT[DEV_INIT.index(fn):]

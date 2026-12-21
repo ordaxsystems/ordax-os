@@ -1015,6 +1015,13 @@ fi
 # banner text stays on stdout/serial either way (prove_boot marker).
 if [ "$BOOT_SPLASH" = 1 ]; then
     printf 'OrdaX Development Base\nKernel + drivers + network + Git\n\n'
+    # The display keeps the splash, but the banner is a prove_boot
+    # marker: mirror it to the serial console under the same guard
+    # say() uses, so a quiet boot still leaves the marker on the
+    # serial log, as the block comment above promises (stdout/serial).
+    if [ -c /dev/ttyS0 ] && [ -w /dev/ttyS0 ]; then
+        printf 'OrdaX Development Base\nKernel + drivers + network + Git\n\n' 2>/dev/null >/dev/ttyS0 || true
+    fi
 else
     printf '\033[2J\033[H'
     say 'OrdaX Development Base'

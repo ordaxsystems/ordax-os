@@ -41,6 +41,23 @@ BOOT_LOG = "\n".join([
 ])
 
 
+# The guest serial lines of the real #1640 full-mode proof, verbatim
+# (evidence: owner-usb-dev-qemu-serial.log in the run diagnostics; the
+# firmware/BDS prefix is ANSI menu noise none of the checks read).
+# The checkout is verified and present; the dev-init banner is
+# absent -- in splash mode it went to tty0 only (defect 16), so the
+# pull-path check was the proof's only red marker on a healthy boot.
+SHA_1640 = "30f2f3d67289bcfccdb14daeced2e6b9a8cd1448"
+SERIAL_1640 = "\n".join([
+    "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED",
+    "ORDAX_OWNER_DEV_HANDOFF=READY",
+    f"Base versionada conhecida como boa: {SHA_1640} (slot a).",
+    f"Checkout local verificado: {SHA_1640}",
+    "OrdaX: iniciando a Surface local sem internet...",
+    "[  160.595992] reboot: Power down",
+])
+
+
 class ProveBootMarkerTests(unittest.TestCase):
     def test_webkit_segfault_sequence_fails_surface_not_failed(self):
         # The #2613 sequence: page loads, then the WebKit process dies.
@@ -282,6 +299,18 @@ class ProveBootMarkerTests(unittest.TestCase):
         )
         self.assertNotIn("/home/", repr(expected))
         self.assertNotIn("token", repr(expected))
+
+    def test_real_1640_log_fails_pull_check_only_on_banner(self):
+        checks = prove_boot.required_checks(SERIAL_1640, SHA_1640)
+        # What the guest actually emitted passes on its own terms.
+        self.assertTrue(checks["local_checkout_main_clean"])
+        self.assertTrue(checks["source_commit_exact"])
+        # The pull-path check fails, and its only missing input is
+        # the banner line the splash branch never mirrored to serial.
+        self.assertFalse(checks["ordax_pull_update_path_present"])
+        with_banner = SERIAL_1640 + "\nOrdaX Development Base"
+        checks = prove_boot.required_checks(with_banner, SHA_1640)
+        self.assertTrue(checks["ordax_pull_update_path_present"])
 
     def test_missing_required_marker_fails_by_name(self):
         markers = prove_boot.evaluate_markers("nothing booted", SHA, {})
