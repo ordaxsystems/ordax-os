@@ -325,6 +325,108 @@ class LockReusedPidTests(unittest.TestCase):
         self.assertIn("preserved", result.stdout)
 
 
+
+
+class LockOwnerIdentityStepTests(unittest.TestCase):
+    """Package B (F3433): a failed identity publish names its step.
+
+    write_lock_owner publishes the owner record in three steps --
+    read our own starttime, printf the temporary record, mv it into
+    place -- and acquire_pull_lock used to fuse all three failures
+    into a single "update lock owner identity unavailable". Mirroring
+    the supervisor heartbeat instrumentation (F2330), the failing step
+    now names itself (starttime|printf|mv) so the next physical boot
+    decides the sub-step from the console line alone. No condition,
+    order or policy changes: only the emitted line and the step
+    variable behind it.
+    """
+
+    def setUp(self):
+        self.text = PULL.read_text(encoding="utf-8")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.run_dir = self.root / "run"
+        self.run_dir.mkdir()
+        (self.root / "uptime").write_text("1000.00 900.00\n")
+        (self.root / "bootid").write_text(
+            "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n")
+        self.env = {
+            "ORDAX_PROC_UPTIME": str(self.root / "uptime"),
+            "ORDAX_BOOT_ID_FILE": str(self.root / "bootid"),
+            "ORDAX_PULL_LOCK_INIT_GRACE_SECONDS": "0",
+        }
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def prelude(self):
+        fns = "".join(extract(self.text, n) for n in (
+            "is_pid", "lock_monotonic", "lock_boot_id", "proc_starttime",
+            "write_lock_owner", "lock_owner_alive", "acquire_pull_lock",
+            "release_pull_lock"))
+        return (f"RUN_DIR={shlex.quote(str(self.run_dir))}\n"
+                f"PULL_LOCK_DIR={shlex.quote(str(self.run_dir / 'pull.lock'))}\n"
+                f"PULL_LOCK_PID_FILE={shlex.quote(str(self.run_dir / 'pull.lock' / 'pid'))}\n"
+                "LOCK_HELD=0\nLOCK_OWNER_RECORD=\n" + fns)
+
+    def probe_step(self, rig):
+        result = run_sh(
+            self.prelude() + rig
+            + 'write_lock_owner || echo "failed step=$lock_owner_step"\n',
+            self.env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def test_starttime_step_is_named(self):
+        # The /proc read of our own starttime fails: nothing published.
+        step = self.probe_step("proc_starttime() { return 1; }\n")
+        self.assertEqual(step, "failed step=starttime")
+
+    def test_printf_step_is_named(self):
+        # The lock directory does not exist, so the temporary record
+        # cannot be created inside it.
+        missing = shlex.quote(str(self.run_dir / "missing" / "pull.lock"))
+        step = self.probe_step(
+            f"PULL_LOCK_DIR={missing}\nPULL_LOCK_PID_FILE=$PULL_LOCK_DIR/pid\n")
+        self.assertEqual(step, "failed step=printf")
+
+    def test_mv_step_is_named(self):
+        # The temporary record is written, but the pid file's parent
+        # directory does not exist, so the rename cannot land.
+        (self.run_dir / "pull.lock").mkdir()
+        step = self.probe_step(
+            "PULL_LOCK_PID_FILE=$PULL_LOCK_DIR/missing/pid\n")
+        self.assertEqual(step, "failed step=mv")
+
+    def test_acquire_message_names_the_step(self):
+        result = run_sh(
+            self.prelude() + "proc_starttime() { return 1; }\n"
+            "acquire_pull_lock\n", self.env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(
+            "ordax-git: update lock owner identity unavailable"
+            " at step starttime", result.stderr)
+        # The failed winner still removes its own lock directory.
+        self.assertFalse((self.run_dir / "pull.lock").exists())
+
+    def test_source_contract_names_steps_in_order(self):
+        body = extract(self.text, "write_lock_owner")
+        for token in ("lock_owner_step=starttime",
+                      "lock_owner_step=printf",
+                      "lock_owner_step=mv"):
+            self.assertIn(token, body)
+        self.assertLess(body.index("lock_owner_step=starttime"),
+                        body.index("lock_start=$(proc_starttime $$)"))
+        self.assertLess(body.index("lock_owner_step=printf"),
+                        body.index("printf '%s %s %s %s"))
+        self.assertLess(body.index("printf '%s %s %s %s"),
+                        body.index("lock_owner_step=mv"))
+        self.assertLess(body.index("lock_owner_step=mv"),
+                        body.index('mv -f "$lock_owner_tmp"'))
+        named = ('echo "ordax-git: update lock owner identity'
+                 ' unavailable at step $lock_owner_step" >&2')
+        self.assertEqual(self.text.count(named), 2)
+        self.assertNotIn('update lock owner identity unavailable"', self.text)
 class SplashRecoveryVerboseTests(unittest.TestCase):
     def run_ordax_run(self, cmdline, extra_env=None):
         tmp = tempfile.TemporaryDirectory()

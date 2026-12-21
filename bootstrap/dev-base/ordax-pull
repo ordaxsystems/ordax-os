@@ -271,12 +271,16 @@ write_lock_owner() {
     # every contender treats as a reused pid and reclaims under it; fail
     # closed instead. Publish by rename so no contender ever reads a
     # truncated identity record.
+    # lock_owner_step tracks the publish step so the caller can name it.
+    lock_owner_step=starttime
     lock_start=$(proc_starttime $$) || return 1
     case "$lock_start" in ''|*[!0-9]*|0) return 1 ;; esac
     lock_owner_tmp=$PULL_LOCK_DIR/.pid.tmp.$$
+    lock_owner_step=printf
     printf '%s %s %s %s\n' "$$" "$lock_start" "$(lock_boot_id)" \
         "$(($(lock_monotonic) + ${ORDAX_PULL_LOCK_TTL_SECONDS:-1800}))" \
         >"$lock_owner_tmp" || return 1
+    lock_owner_step=mv
     mv -f "$lock_owner_tmp" "$PULL_LOCK_PID_FILE" || return 1
     LOCK_OWNER_RECORD=$(cat "$PULL_LOCK_PID_FILE")
 }
@@ -299,7 +303,7 @@ acquire_pull_lock() {
     if mkdir "$PULL_LOCK_DIR" 2>/dev/null; then
         write_lock_owner || {
             rmdir "$PULL_LOCK_DIR" 2>/dev/null || true
-            echo "ordax-git: update lock owner identity unavailable" >&2
+            echo "ordax-git: update lock owner identity unavailable at step $lock_owner_step" >&2
             return 1
         }
         LOCK_HELD=1
@@ -340,7 +344,7 @@ acquire_pull_lock() {
     fi
     write_lock_owner || {
         rmdir "$PULL_LOCK_DIR" 2>/dev/null || true
-        echo "ordax-git: update lock owner identity unavailable" >&2
+        echo "ordax-git: update lock owner identity unavailable at step $lock_owner_step" >&2
         return 1
     }
     LOCK_HELD=1
