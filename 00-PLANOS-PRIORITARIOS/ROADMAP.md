@@ -1,7 +1,7 @@
 # Roadmap de prioridades — OrdaX OS
 
 Status: **EXECUTION ROUTER**  
-Atualizado: **2026-11-13**
+Atualizado: **2026-12-21** (cabeçalho corrigido: o conteúdo já refletia ADR-032, de 2026-11-30, sem o cabeçalho acompanhar; nenhuma classificação mudou nesta correção)
 
 Este roadmap ordena **janelas de execução**, não redefine arquitetura. Ele não substitui `docs/CURRENT-STATE.md` como índice de navegação, `docs/PROMOTION-GATES.md`, `MVP.md`, contratos ou ADRs; o índice não é fonte de status.
 

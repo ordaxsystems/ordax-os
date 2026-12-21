@@ -1,6 +1,6 @@
 # Registry de planos, pesquisas e handoffs
 
-Atualizado: **2026-11-13**
+Atualizado: **2026-12-21** (cabeçalho corrigido: o conteúdo já refletia ADR-032, de 2026-11-30, sem o cabeçalho acompanhar; nenhuma classificação mudou nesta correção)
 
 Este catálogo evita que múltiplos chats criem documentos concorrentes para a mesma frente e separa **valor documental** de **autorização para executar**.
 
