@@ -392,5 +392,70 @@ class ShutdownBlockTests(unittest.TestCase):
             terminated, clean_ext4)["clean_shutdown_proven"])
 
 
+class RepeatedBootExtractionTests(unittest.TestCase):
+    """Regression (F3439): prove() runs every boot against the SAME
+    work directory, and both partition extractions write to a fixed
+    name inside it with exclusive creation. The second boot must
+    re-extract and judge the disk as it then is -- never collide
+    with the first boot's leftover extraction. Run #1644: boot 1
+    judged ext4-clean, boot 2 came back partition-extract-failed
+    with the guest timing evidence likewise unavailable, although
+    the guest had powered down cleanly."""
+
+    def _make_disk(self, directory: Path) -> tuple[Path, int]:
+        offset = 1024 * 1024
+        partition = Path(directory) / "part.ext4"
+        with partition.open("wb") as handle:
+            handle.truncate(32 * 1024 * 1024)
+        subprocess.run(["mke2fs", "-t", "ext4", "-q", str(partition)],
+                       check=True, capture_output=True)
+        disk = Path(directory) / "disk.img"
+        with disk.open("wb") as handle:
+            handle.truncate(offset)
+            handle.seek(offset)
+            handle.write(partition.read_bytes())
+        return disk, offset
+
+    def test_second_inspection_of_same_work_dir_judges_clean(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            disk, offset = self._make_disk(work)
+            first = gs.inspect_disk_ext4_clean(disk, work, offset)
+            second = gs.inspect_disk_ext4_clean(disk, work, offset)
+            self.assertEqual(first["code"], "ext4-clean")
+            self.assertEqual(second["code"], "ext4-clean")
+            self.assertEqual(second["state"], gs.EXT4_CLEAN)
+            self.assertEqual(second["e2fsck_exit_code"], 0)
+
+    def test_extract_twice_to_same_dest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            payload = bytes(range(256)) * 64
+            offset = 1024 * 1024
+            disk = work / "disk.img"
+            with disk.open("wb") as handle:
+                handle.truncate(offset + len(payload))
+            with disk.open("r+b") as handle:
+                handle.seek(offset)
+                handle.write(payload)
+            dest = work / "part.img"
+            gs.extract_partition_image(disk, offset, dest)
+            again = gs.extract_partition_image(disk, offset, dest)
+            self.assertEqual(again.read_bytes(), payload)
+
+    def test_sparse_copy_partition_twice(self):
+        prove_boot = _load(
+            "ordax_prove_boot",
+            "tools/owner-usb-dev-image/prove_boot.py")
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            disk, offset = self._make_disk(work)
+            partition = work / "ordax-partition.img"
+            self.assertTrue(
+                prove_boot._sparse_copy_partition(disk, partition, offset))
+            self.assertTrue(
+                prove_boot._sparse_copy_partition(disk, partition, offset))
+
+
 if __name__ == "__main__":
     unittest.main()

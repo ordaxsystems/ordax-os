@@ -690,6 +690,11 @@ def _sparse_copy_partition(disk: Path, partition: Path,
         size = disk.stat().st_size - partition_offset
         if size <= 0:
             return False
+        # Same fixed-name scratch discipline as guest_shutdown's
+        # extraction: one work directory serves every boot of the
+        # proof, so a previous boot's copy is replaced, not
+        # collided with (F3439).
+        partition.unlink(missing_ok=True)
         with partition.open("xb") as handle:
             handle.truncate(size)
         with disk.open("rb") as src, partition.open("r+b") as dst:

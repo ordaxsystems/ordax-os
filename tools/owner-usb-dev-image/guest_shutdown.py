@@ -244,6 +244,12 @@ def extract_partition_image(disk: Path, partition_offset: int,
             raise ShutdownError(
                 "disk is smaller than the partition offset",
                 code="partition-extract-failed")
+        # The dest is harness-owned scratch inside the proof's work
+        # directory, whose lifetime spans every boot of the run: a
+        # previous boot's extraction is this function's own earlier
+        # output, so replace it -- the exclusive create below still
+        # refuses anything that appears after this point (F3439).
+        dest.unlink(missing_ok=True)
         with dest.open("xb") as handle:
             handle.truncate(size)
         with disk.open("rb") as src, dest.open("r+b") as dst:
