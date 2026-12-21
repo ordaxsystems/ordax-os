@@ -455,8 +455,14 @@ export function createNativePersonalOrdaxComposition({
       // the exact current provider instead of denying by default.
       const approval = runtimeSnapshot.approvals.find(item =>
         item.id === approvalId && item.workItemId === workItemId);
-      if (!approval || !["pending", "approved"].includes(approval.status)) return false;
+      if (!approval) return false;
+      // Without a discovery source nothing can have been revoked by
+      // discovery change: this fence is a no-op and approval state
+      // (pending, denied, already consumed) belongs to the runtime,
+      // whose canonical state errors must surface instead of the
+      // revocation error.
       if (getCapabilityDiscovery === null) return true;
+      if (!["pending", "approved"].includes(approval.status)) return false;
       if (!isManagedNativeToolId(approval.toolId)) return true;
       try { return nativeApprovalProviderCurrent(approval); }
       catch { return false; }

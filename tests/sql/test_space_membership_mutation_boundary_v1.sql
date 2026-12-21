@@ -1,7 +1,9 @@
 \set ON_ERROR_STOP on
 
 -- Reuse the real Space-creation authority proof so this test also verifies that
--- server-side creation keeps creating the owner membership after client DML closes.
+-- server-side creation keeps working after client DML closes, with ownership
+-- recorded canonically on the Space itself (owner_user_id, no synthetic
+-- membership row — issue #2007 SSOT, migration 20261031051500).
 \ir test_space_creation_authority_v1.sql
 
 -- Reproduce the historical membership policy names. The boundary migration must
@@ -119,8 +121,9 @@ $$;
 
 reset role;
 
--- The canonical Space creation RPC is a security-definer owner and must continue
--- creating its owner membership even though clients cannot write the table.
+-- The canonical Space creation RPC is security-definer and must keep working
+-- even though clients cannot write the membership table. Ownership is the
+-- Space's owner_user_id; the RPC generates no membership row.
 insert into auth.users(id)
 values ('33333333-3333-4333-8333-333333333333');
 insert into public.ordax_accounts(user_id)
@@ -152,14 +155,21 @@ do $$
 begin
   if not exists (
     select 1
+    from public.ordax_spaces s
+    where s.owner_user_id = '33333333-3333-4333-8333-333333333333'
+      and s.name = 'Space protegido'
+      and s.state = 'active'
+  ) then
+    raise exception 'creation RPC no longer records canonical owner_user_id';
+  end if;
+  if exists (
+    select 1
     from public.ordax_space_members m
     join public.ordax_spaces s on s.space_id = m.space_id
     where s.owner_user_id = '33333333-3333-4333-8333-333333333333'
       and m.user_id = '33333333-3333-4333-8333-333333333333'
-      and m.role = 'owner'
-      and m.state = 'active'
   ) then
-    raise exception 'creation RPC no longer creates canonical owner membership';
+    raise exception 'Space owner was duplicated into membership';
   end if;
 end;
 $$;

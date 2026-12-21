@@ -831,9 +831,18 @@ export function createAccountSyncRuntime({
       .then(() => {
         if (!synchronizationRequested) return;
         synchronizationRequested = false;
-        if (!destroyed && identity.getSnapshot().state === "signed-in") {
-          return synchronize();
-        }
+        if (destroyed) return;
+        const current = identity.getSnapshot();
+        if (current.state !== "signed-in") return;
+        // A remembered trigger whose run nevertheless completed
+        // initialized for the subject the identity port still names was
+        // served by that run: re-running would only repeat its last step
+        // (for example a pull immediately after a complete snapshot
+        // restore). Re-run only when the settled run did not serve the
+        // current subject — it was abandoned for a stale subject,
+        // signed out mid-flight, or failed before initializing.
+        if (initialized && activeSubjectId === current.subjectId) return;
+        return synchronize();
       });
     return synchronizationPromise;
   }

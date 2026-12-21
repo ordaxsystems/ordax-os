@@ -120,7 +120,7 @@
       "major": 1,
       "name": "browser-page-find",
       "schema": "ordax.browser-page-find-port/1",
-      "source_git_blob": "35f3aee251bfffeb09f95b7a6835017510a2a6b9",
+      "source_git_blob": "4142d866d6aa0a3651f541fb664b108539571b4c",
       "source_path": "system/contracts/browser-page-find.mjs"
     },
     {
@@ -225,7 +225,7 @@
       "major": 11,
       "name": "file-space",
       "schema": "ordax.file-space/11",
-      "source_git_blob": "133d40904f48bbf981dbdfe7e34d275d1a7b1cd1",
+      "source_git_blob": "a6c839f4b5de1e96f2e0cc4e3b2457db80339fbc",
       "source_path": "system/contracts/file-space.mjs"
     },
     {
@@ -253,7 +253,7 @@
       "major": 1,
       "name": "identity-session",
       "schema": "ordax.identity-session/1",
-      "source_git_blob": "1a4d6ceb7aaab482fb77712b3c6bc5a3cf36e5ba",
+      "source_git_blob": "7f24e1c64719bc29cfd31ba6fca5b3e7dd8d4759",
       "source_path": "system/contracts/identity-session.mjs"
     },
     {
