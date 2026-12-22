@@ -29,7 +29,7 @@
   "pending_health_promotion_available": false,
   "rollback_slot_activation_available": false,
   "publish_allowed": false,
-  "next_gate": "Prove Local AI and OrdaX Intelligence pending runtime health, promotion and rollback against canonical component trust before changing either releaseMode from bundled to component-slot; no USB reinstall may be required for later component updates.",
+  "next_gate": "Prove Local AI and Ordax Intelligence pending runtime health, promotion and rollback against canonical component trust before changing either releaseMode from bundled to component-slot; no USB reinstall may be required for later component updates.",
   "activation_state_machine_available": true,
   "activation_state_atomic_current_previous_pending_rejected": true,
   "activation_state_revalidates_signed_slots": true,
