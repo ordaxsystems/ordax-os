@@ -66,14 +66,6 @@ def clean_output() -> None:
 
 def build_independent_site_candidate(destination: Path, source_commit: str) -> str:
     """Build the canonical in-repository Site from the same OS Git commit."""
-    role = {
-        PUBLIC_PROJECT_ID: "public-site",
-        WEB_PROJECT_ID: "ordax-web",
-    }.get(project_id)
-    if role is None:
-        print("VERCEL_DEPLOYMENT_ERROR=unrecognized canonical project", file=sys.stderr)
-        return 1
-
     if not SHA40_RE.fullmatch(source_commit):
         raise DeploymentBuildError("canonical OS source commit required for Site")
     builder = ROOT / "site/scripts/build.py"
@@ -273,6 +265,14 @@ def checkout_head() -> str:
 def main() -> int:
     project_id = (os.environ.get("VERCEL_PROJECT_ID") or "").strip()
     source_commit = (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "").strip().lower()
+    role = {
+        PUBLIC_PROJECT_ID: "public-site",
+        WEB_PROJECT_ID: "ordax-web",
+    }.get(project_id)
+    if role is None:
+        print("VERCEL_DEPLOYMENT_ERROR=unrecognized canonical project", file=sys.stderr)
+        return 1
+
     if not SHA40_RE.fullmatch(source_commit):
         print("VERCEL_DEPLOYMENT_ERROR=canonical Git commit SHA required", file=sys.stderr)
         return 1
