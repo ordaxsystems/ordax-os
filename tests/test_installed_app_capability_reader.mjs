@@ -8,6 +8,7 @@ import {
 import {
   INSTALLED_APP_CAPABILITY_DECISION_SCHEMA,
   createInstalledAppCapabilityReader,
+  revokeInstalledAppCapabilityReader,
 } from "../system/services/device-agent/installed-app-capability-reader.mjs";
 
 const DIGEST_A = "a".repeat(64);
@@ -259,6 +260,148 @@ test("changing only the Native execution instance while permission discovery is 
   await assert.rejects(() => port.capabilities(), /changed during capability discovery/);
 });
 
+test("grant revoked while the device catalogue read is in flight is not exposed", async () => {
+  const current = caller();
+  let granted = [{ id: "orders.update", modes: ["read", "write"] }];
+  const port = createInstalledAppCapabilityReader({
+    resolveCaller: async () => current,
+    readAllowedCapabilities: async identity => decision(identity, granted),
+    capabilityReader: {
+      schema: DEVICE_AGENT_CAPABILITY_READER_SCHEMA,
+      async capabilities() {
+        // Revocation lands after discovery started but before it returns;
+        // the permission decision must be read after this point.
+        granted = [];
+        return {
+          schema: DEVICE_AGENT_CAPABILITIES_SCHEMA, state: "ready",
+          capabilities: [{ id: "orders.update", modes: ["read", "write"] }],
+        };
+      },
+    },
+  });
+  assert.deepEqual((await port.capabilities()).capabilities, []);
+});
+
+test("permission decision is read only after the device catalogue resolves", async () => {
+  const current = caller();
+  const events = [];
+  let releaseCatalogue;
+  const catalogueGate = new Promise(resolve => { releaseCatalogue = resolve; });
+  const port = createInstalledAppCapabilityReader({
+    resolveCaller: async () => current,
+    readAllowedCapabilities: async identity => {
+      events.push("decision");
+      return decision(identity, [{ id: "orders.update", modes: ["read"] }]);
+    },
+    capabilityReader: {
+      schema: DEVICE_AGENT_CAPABILITY_READER_SCHEMA,
+      async capabilities() {
+        events.push("catalogue");
+        await catalogueGate;
+        return {
+          schema: DEVICE_AGENT_CAPABILITIES_SCHEMA, state: "ready",
+          capabilities: [{ id: "orders.update", modes: ["read", "write"] }],
+        };
+      },
+    },
+  });
+  const pending = port.capabilities();
+  await new Promise(resolve => setImmediate(resolve)); // let resolveCaller settle
+  assert.deepEqual(events, ["catalogue"]); // decision not read yet
+  releaseCatalogue();
+  assert.deepEqual((await pending).capabilities,
+    [{ id: "orders.update", modes: ["read"] }]);
+  assert.deepEqual(events, ["catalogue", "decision"]);
+});
+
+test("grant modes reduced while the device catalogue read is in flight are not exposed", async () => {
+  const current = caller();
+  let granted = [{ id: "orders.update", modes: ["read", "write"] }];
+  const port = createInstalledAppCapabilityReader({
+    resolveCaller: async () => current,
+    readAllowedCapabilities: async identity => decision(identity, granted),
+    capabilityReader: {
+      schema: DEVICE_AGENT_CAPABILITY_READER_SCHEMA,
+      async capabilities() {
+        // Partial expiry/reduction lands before discovery returns; only the
+        // modes still granted at decision time may surface.
+        granted = [{ id: "orders.update", modes: ["read"] }];
+        return {
+          schema: DEVICE_AGENT_CAPABILITIES_SCHEMA, state: "ready",
+          capabilities: [{ id: "orders.update", modes: ["read", "write"] }],
+        };
+      },
+    },
+  });
+  assert.deepEqual((await port.capabilities()).capabilities,
+    [{ id: "orders.update", modes: ["read"] }]);
+});
+
+test("mount teardown during the device catalogue read fails closed before any permission read", async () => {
+  const current = caller();
+  let decisionsRead = 0;
+  let port;
+  port = createInstalledAppCapabilityReader({
+    resolveCaller: async () => current,
+    readAllowedCapabilities: async identity => {
+      decisionsRead++;
+      return decision(identity, [{ id: "orders.update", modes: ["read"] }]);
+    },
+    capabilityReader: {
+      schema: DEVICE_AGENT_CAPABILITY_READER_SCHEMA,
+      async capabilities() {
+        revokeInstalledAppCapabilityReader(port);
+        return {
+          schema: DEVICE_AGENT_CAPABILITIES_SCHEMA, state: "ready",
+          capabilities: [{ id: "orders.update", modes: ["read", "write"] }],
+        };
+      },
+    },
+  });
+  await assert.rejects(() => port.capabilities(), /no longer mounted/);
+  assert.equal(decisionsRead, 0);
+});
+
+test("device catalogue failure fails closed without reading the permission decision", async () => {
+  const current = caller();
+  let decisionsRead = 0;
+  const port = createInstalledAppCapabilityReader({
+    resolveCaller: async () => current,
+    readAllowedCapabilities: async identity => {
+      decisionsRead++;
+      return decision(identity, [{ id: "orders.update", modes: ["read"] }]);
+    },
+    capabilityReader: {
+      schema: DEVICE_AGENT_CAPABILITY_READER_SCHEMA,
+      async capabilities() {
+        throw new Error("device catalogue unavailable");
+      },
+    },
+  });
+  await assert.rejects(() => port.capabilities(), /device catalogue unavailable/);
+  assert.equal(decisionsRead, 0);
+});
+
+test("caller identity change during the device catalogue read fails closed", async () => {
+  let current = caller();
+  const initial = current;
+  const port = createInstalledAppCapabilityReader({
+    resolveCaller: async () => current,
+    readAllowedCapabilities: async identity =>
+      decision(identity, [{ id: "orders.update", modes: ["write"] }]),
+    capabilityReader: {
+      schema: DEVICE_AGENT_CAPABILITY_READER_SCHEMA,
+      async capabilities() {
+        current = { ...initial, spaceId: "changed-space" };
+        return {
+          schema: DEVICE_AGENT_CAPABILITIES_SCHEMA, state: "ready",
+          capabilities: [{ id: "orders.update", modes: ["read", "write"] }],
+        };
+      },
+    },
+  });
+  await assert.rejects(() => port.capabilities(), /changed during capability discovery/);
+});
 
 test("identity validation does not execute custom coercion on app, digest or instance fields", async () => {
   for (const field of ["appId", "packageSha256", "runtimeInstanceId"]) {
