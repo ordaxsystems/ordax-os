@@ -121,7 +121,7 @@
         {
           "source_path": "bootstrap/entrypoint",
           "target_path": "/ordax/bootstrap/entrypoint",
-          "sha256": "8b872f405e2a7d6f377a8f5766c6215ddaef1a980ea50553d94391d550968848",
+          "sha256": "a2c715044ceecb76c2264dc462bde1bae0c6e8cd179b6aefbbfc3aa7e7858c4f",
           "mode": "0755",
           "logical_owner": "bootstrap-orchestrator",
           "reason": "Prefer known-good offline current release; bind USB/native-disk product mode and only the signed system-owned account gateway configuration; otherwise acquire the first signed release through bounded network/bootstrap owners"
