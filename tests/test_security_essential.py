@@ -205,6 +205,9 @@ class RelayContractTests(unittest.TestCase):
         self.assertIn("relay secret not configured", worker)
         self.assertIn('request.method !== "POST"', worker)
         self.assertNotIn("if (env.ORDAX_STICK_MCP_KEY) {", worker)
+        # Key-hash comparison is constant-time, never short-circuiting.
+        self.assertIn("timingSafeEqualHex(hash, expected)", worker)
+        self.assertNotIn("hash !== expected", worker)
 
 
 if __name__ == "__main__":

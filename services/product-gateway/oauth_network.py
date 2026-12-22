@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping, Protocol
 from urllib.parse import parse_qs, urlsplit
 
@@ -68,8 +68,8 @@ ROUTE_SCOPES = {
 @dataclass(frozen=True)
 class HttpResponse:
     status: int
-    headers: tuple[tuple[str, str], ...]
-    body: bytes
+    headers: tuple[tuple[str, str], ...] = field(repr=False)
+    body: bytes = field(repr=False)
 
 
 class ProductNetworkAuthority(Protocol):
@@ -222,6 +222,11 @@ def _space_row(row: Mapping[str, object]) -> dict[str, object]:
 
 
 def _directory_row(row: Mapping[str, object]) -> dict[str, object]:
+    # Never mask a hidden Space returned by the authority (A3): if the row
+    # carries visibility it must already be discoverable; only rows without
+    # the field (the directory RPC contract) get the implicit value.
+    if "visibility" in row and row["visibility"] != "discoverable":
+        raise ProductNetworkUnavailable("space-row-malformed")
     extended = dict(row)
     extended["visibility"] = "discoverable"
     result = _space_row(extended)
@@ -377,6 +382,10 @@ class ProductNetworkHttpGateway:
             return _error(401, "invalid-token", "O token de produto não é válido.")
         except _oauth.OAuthUnavailable:
             return _error(503, "resource-unavailable", "A autoridade OAuth está indisponível.")
+        except _oauth.OAuthError:
+            # Includes OAuthInvalidRequest raised while validating the
+            # authority-returned token context (uuid/scopes/client).
+            return _error(502, "oauth-authority-error", "A autoridade OAuth retornou um resultado inválido.")
         except ProductNetworkUnavailable:
             return _error(503, "resource-unavailable", "A autoridade Network está indisponível.")
         except ValueError:
@@ -408,7 +417,11 @@ def application(environ, start_response):
         if key.startswith("HTTP_") and isinstance(value, str):
             headers[key[5:].replace("_", "-").lower()] = value
 
-    response = gateway.handle(method, target, headers, None)
+    try:
+        response = gateway.handle(method, target, headers, None)
+    except Exception:
+        # Last-resort guard: never leak a stack trace or exception detail.
+        response = _error(500, "resource-internal-error", "Erro interno.")
     reason = {
         200: "OK",
         400: "Bad Request",
@@ -416,6 +429,8 @@ def application(environ, start_response):
         403: "Forbidden",
         404: "Not Found",
         405: "Method Not Allowed",
+        500: "Internal Server Error",
+        502: "Bad Gateway",
         503: "Service Unavailable",
     }.get(response.status, "Error")
     start_response(f"{response.status} {reason}", list(response.headers))

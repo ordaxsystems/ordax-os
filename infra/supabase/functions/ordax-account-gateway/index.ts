@@ -404,7 +404,18 @@ function crossSiteStateChange(req: Request) {
 
   const forwardedHost = (req.headers.get("x-forwarded-host") ?? "").trim().toLowerCase();
   const origin = (req.headers.get("origin") ?? "").trim();
-  if (!forwardedHost || !origin) return false;
+  if (!forwardedHost || !origin) {
+    // Fail closed for ambient (cookie) authority: a state-changing
+    // request carrying a session/recovery cookie must prove its origin
+    // (matching Origin/host below, or Fetch-Metadata same-origin).
+    // Named exception: bearer-only native clients carry no cookie and
+    // are not CSRF-able, so they keep working without Origin headers.
+    const cookies = parseCookies(req);
+    const cookieAuthenticated = [ACCESS_COOKIE, REFRESH_COOKIE,
+      RECOVERY_COOKIE, RECOVERY_ACCESS_COOKIE, RECOVERY_REFRESH_COOKIE]
+      .some((name) => Boolean(cookies.get(name)));
+    return cookieAuthenticated && fetchSite !== "same-origin";
+  }
   try {
     return new URL(origin).host.toLowerCase() !== forwardedHost;
   } catch {

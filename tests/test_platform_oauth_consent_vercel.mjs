@@ -101,3 +101,33 @@ test("OAuth workflow watches shared account origin on both PR and main push", as
   assert.match(workflow, /node --test tests\/test_platform_oauth_consent_vercel\.mjs/);
   assert.match(workflow, /python -m unittest tests\.test_live_oauth_consent_probe/);
 });
+
+test("consent return URL is restricted to https or loopback http", async () => {
+  const response = oauthConsentResponse(new Request(consentUrl), config);
+  const text = await response.text();
+  assert.match(text, /target\.protocol==='https:'/);
+  assert.match(text, /target\.protocol==='http:'&&loopback/);
+  assert.match(text, /target\.hostname==='127\.0\.0\.1'/);
+  assert.match(text, /Redirecionamento inválido recebido/);
+  assert.match(text, /aria-live="polite"/);
+});
+
+test("consent handlers recover from thrown errors without reopening a taken decision", async () => {
+  const response = oauthConsentResponse(new Request(consentUrl), config);
+  const text = await response.text();
+  // Login buttons are re-enabled in finally, including when load() falls
+  // back to the login section after a successful password sign-in.
+  assert.match(text, /finally\{setBusy\(\['passwordLogin','magicLogin'\],false\)\}/);
+  assert.match(text, /show\('login'\);show\('consent',false\);setBusy\(\['passwordLogin','magicLogin'\],false\)/);
+  // Approve/deny only restore when no terminal decision/redirect happened,
+  // and restore the exact prior disabled state (like signOut): after a
+  // details error approve stays disabled (no informed consent) even if a
+  // subsequent deny fails or throws.
+  assert.match(text, /let terminal=false/);
+  assert.match(text, /finally\{if\(!terminal\)\['approve','deny','signOut'\]\.forEach\(\(id,index\)=>\{q\(id\)\.disabled=prior\[index\]\}\)\}/);
+  assert.doesNotMatch(text, /finally\{if\(!terminal\)setBusy\(\['approve','deny','signOut'\],false\)\}/);
+  // A details error keeps approve fail-closed but leaves deny/signOut usable.
+  assert.match(text, /q\('deny'\)\.disabled=false;q\('signOut'\)\.disabled=false/);
+  // approve, deny and signOut each capture the prior disabled state.
+  assert.ok((text.match(/const prior=\['approve','deny','signOut'\]\.map/g) || []).length >= 3);
+});

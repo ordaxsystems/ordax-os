@@ -8,7 +8,7 @@ not valid client configuration here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from typing import Mapping, Protocol
 from uuid import UUID
@@ -65,8 +65,8 @@ class UrllibTransport:
 
 @dataclass(frozen=True)
 class SessionTokens:
-    access_token: str
-    refresh_token: str
+    access_token: str = field(repr=False)
+    refresh_token: str = field(repr=False)
     expires_in: int
     token_type: str
 

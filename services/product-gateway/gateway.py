@@ -14,7 +14,7 @@ from __future__ import annotations
 import hmac
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping, Protocol
 from urllib.parse import urlsplit
 
@@ -55,8 +55,8 @@ ACCESS_MODES = frozenset({"read", "write"})
 @dataclass(frozen=True)
 class GatewayResponse:
     status: int
-    headers: tuple[tuple[str, str], ...]
-    body: bytes
+    headers: tuple[tuple[str, str], ...] = field(repr=False)
+    body: bytes = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -270,8 +270,12 @@ class ProductProjectGateway:
 
         presented_csrf = request_headers.get("x-ordax-csrf")
         if (
-            session.csrf_token is None
-            or presented_csrf is None
+            not isinstance(session.csrf_token, str)
+            or not isinstance(presented_csrf, str)
+            or not session.csrf_token
+            or not presented_csrf
+            or not session.csrf_token.isascii()
+            or not presented_csrf.isascii()
             or not hmac.compare_digest(session.csrf_token, presented_csrf)
         ):
             return _error(403, "csrf-rejected", "A proteção CSRF rejeitou a solicitação.")
@@ -342,7 +346,7 @@ class ProductProjectGateway:
         raw_capabilities = payload["allowed_capabilities"]
         if (
             not isinstance(raw_capabilities, list)
-            or len(raw_capabilities) > 64
+            or not 1 <= len(raw_capabilities) <= 64
             or any(not isinstance(item, str) for item in raw_capabilities)
         ):
             raise ValueError("allowed_capabilities")
