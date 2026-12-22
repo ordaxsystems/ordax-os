@@ -21,6 +21,13 @@ recovery() {
     if [ -x "$RECOVERY_ENTRYPOINT" ]; then
         exec "$RECOVERY_ENTRYPOINT"
     fi
+    # Threat model (deliberate, recoverability over lockout): this fallback
+    # is reached only when the recovery entrypoint itself is unavailable.
+    # Anyone with physical possession of the boot medium then gets an
+    # unauthenticated initramfs shell, so the medium must be treated as a
+    # credential. Whether this fallback should also exist on the Stable
+    # channel (vs Owner Dev only) is an owner decision; do not widen or
+    # remove it silently.
     log "recovery entrypoint unavailable; entering initramfs shell"
     exec sh
 }
