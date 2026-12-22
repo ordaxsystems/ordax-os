@@ -354,6 +354,83 @@ class ProductOAuthHttpGatewayTests(unittest.TestCase):
             self.authority.calls,
         )
 
+    def test_authorize_rejects_non_string_fields_without_issuing_code(self):
+        for overrides in (
+            {"state": 123},
+            {"code_challenge": ["x"]},
+            {"client_id": None},
+            {"space_id": {"id": SPACE}},
+            {"scope": ["network.space.read"]},
+        ):
+            response = self.http.handle(
+                "POST",
+                "/oauth/authorize",
+                headers(),
+                authorize_body(**overrides),
+            )
+            self.assertEqual(response.status, 400, overrides)
+        self.assertFalse(
+            any(call[0] == "issue_authorization_code" for call in self.authority.calls)
+        )
+
+    def test_authorize_rejects_duplicate_json_keys(self):
+        body = authorize_body()
+        duplicate = body[:-1] + b',"state":"' + STATE.encode("ascii") + b'"}'
+        response = self.http.handle(
+            "POST",
+            "/oauth/authorize",
+            headers(),
+            duplicate,
+        )
+        self.assertEqual(response.status, 400)
+        self.assertFalse(
+            any(call[0] == "issue_authorization_code" for call in self.authority.calls)
+        )
+
+    def test_empty_csrf_token_never_issues_code(self):
+        class EmptyCsrfSessions(StaticSessions):
+            def resolve(self, cookie_header):
+                return ProductSession(
+                    authenticated=True, user_id=USER, csrf_token=""
+                )
+
+        http = gateway.ProductOAuthHttpGateway(
+            sessions=EmptyCsrfSessions(), boundary=self.boundary
+        )
+        response = http.handle(
+            "POST",
+            "/oauth/authorize",
+            headers(**{"X-OrdaX-CSRF": ""}),
+            authorize_body(),
+        )
+        self.assertEqual(response.status, 403)
+        self.assertFalse(
+            any(call[0] == "issue_authorization_code" for call in self.authority.calls)
+        )
+
+    def test_response_repr_never_exposes_headers_or_body(self):
+        response = gateway.HttpResponse(
+            status=200,
+            headers=(("Set-Cookie", "session=marker-value"),),
+            body=b"marker-body",
+        )
+        rendered = repr(response)
+        self.assertNotIn("marker-value", rendered)
+        self.assertNotIn("marker-body", rendered)
+        self.assertIn("status=200", rendered)
+
+    def test_deeply_nested_json_is_rejected_as_invalid_request(self):
+        nested = b'{"state":' + b"[" * 2000 + b"]" * 2000 + b"}"
+        if len(nested) > gateway.MAX_BODY_BYTES:
+            self.skipTest("nested fixture exceeds body limit")
+        response = self.http.handle(
+            "POST", "/oauth/authorize", headers(), nested
+        )
+        self.assertEqual(response.status, 400)
+        self.assertFalse(
+            any(call[0] == "issue_authorization_code" for call in self.authority.calls)
+        )
+
     def test_oversized_or_wrong_media_type_requests_fail_before_authority(self):
         response = self.http.handle(
             "POST",
