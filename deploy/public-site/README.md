@@ -1,5 +1,20 @@
 # Public site same-origin adapter
 
+> **WARNING — NOT EQUIVALENT TO THE CANONICAL DEPLOYMENT PATH. Do not bring
+> this adapter up as a blind contingency.** The canonical path is the Vercel
+> deployment (`vercel.json`, `tools/vercel/`, `lib/account-proxy-core.mjs`),
+> which reaches the **public** OIDC account gateway
+> (`ordax-public-account-gateway`) with server-side Turnstile verification,
+> rate limiting and upstream cookie/`Location` validation. This Nginx adapter
+> instead forwards to the **inner** gateway (`ordax-account-gateway`), has no
+> OIDC bridge and no server-side Turnstile check, and covers only `/auth/*`
+> and `/sync/*` — not `/account/*` or `/oauth/consent`. Its hardcoded upstream
+> host also needs owner confirmation against the canonical project declared in
+> `docs/contracts/public-site-deployment.json` before any use. Until the owner
+> decides whether this adapter is retired or brought up to parity (public
+> gateway, Turnstile, full route coverage, real `nginx -t` + fake-upstream
+> tests), treat it as a historical/reference adapter, not a fallback.
+
 This directory contains the first production-shaped hosting adapter for the
 OrdaX public portal.
 

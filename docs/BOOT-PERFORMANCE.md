@@ -1,5 +1,9 @@
 # Boot e Surface — performance (medições e causas raiz)
 
+Status: medições em VM (não prova física); revisão documental 2026-12-21.
+
+> Canal: medição em VM (não é prova física). Artefato: medições de boot/Surface na VM de desenvolvimento (sem artefato de imagem). Claim permitido: comparação antes/depois no mesmo caminho/VM; não permitido: tempo de boot físico ou promessa para o notebook. Vizinhos: [USB-DEV-IMAGE](USB-DEV-IMAGE.md) · [CURRENT-STATE](CURRENT-STATE.md).
+
 Números medidos na VM de desenvolvimento em 2026-12-12, sobre a `main`
 anterior ao lazy-load de telas (não é o notebook; servem para comparar
 antes/depois do mesmo caminho, não como promessa de tempo de boot físico).
@@ -9,7 +13,9 @@ arquivos, CSS de `system/surface/ui/` somando 469.081 bytes, dos quais
 `first-run.css` = 148.493 bytes — hoje carregado só com first-run pendente
 (`system/composition/native/lazy-screens.mjs`), não mais a cada boot.
 
-## Causas raiz encontradas e corrigidas
+> **Duas medições de 2026-12-12 neste doc:** as seções iniciais (grafo 502 arquivos/4.025.459 B, CSS 432.087 B, `first-run.css` 143.207 B, checkout 3.362) foram **substituídas** pela seção final "Startup da Surface" (483 módulos/3.456.968 B, CSS bloqueante 357.848→261.300 B, `first-run.css` 148.493 B em `93a254e5e`, checkout 3.641). Não citar número das seções iniciais como atual; remedir antes de citar número novo.
+
+## Causas raiz encontradas e corrigidas (medição inicial, substituída — ver nota acima)
 
 | Gargalo | Antes | Depois |
 | --- | --- | --- |
@@ -45,9 +51,11 @@ Respostas não-GET/HEAD continuam fechando a conexão: corpo não lido nunca
   e 432 KiB de CSS (`first-run.css` = 143.207 bytes então, 33% do CSS,
   mesmo com first-run já concluído), parseado a cada boot. O lazy-load de
   telas fora da primeira pintura (conta, loja, configurações, first-run)
-  entrou depois dessa medição; remediar o grafo atual antes de citar novo
-  número. Cache continua tmpfs por SHA e respostas `no-store` (necessário
-  para hot reload não servir código velho).
+  entrou depois dessa medição; remedir o grafo atual antes de citar novo
+  número. Cache: a frase original (`no-store`) foi substituída pela seção
+  final — hoje é `no-cache` + ETag forte com 304 sem corpo para estáticos
+  (API/state seguem `no-store`); hot reload não serve código velho porque
+  edição muda o ETag.
 - i18n: catálogos es/de/fr saíram do grafo ansioso (lazy por locale em `surface-locale-tables.mjs`); pt-BR/en-US seguem ansiosos.
 - Tempo físico de boot (firmware do dongle, hash EROFS, cage/WebKit) só se
   mede no notebook; os itens acima removem espera artificial do caminho.

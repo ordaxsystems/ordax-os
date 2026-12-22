@@ -4,6 +4,12 @@ Status: CANONICAL FOR PROTOTYPE
 
 This repository remains a prototype until every required canonical product gate below is closed with reproducible evidence. A green CI candidate never implicitly authorizes physical-media mutation. Owner/Development evidence is recorded explicitly where it exists, but it must not be reinterpreted as Stable/MVP release proof.
 
+**Authority and freshness.** This document is promotion *policy* plus observed gate state; it is not a receipt. A `PASS`/`PENDING` flag below only promotes a gate when it is backed by a dated receipt or machine-readable contract at the exact revision being promoted (see `docs/CURRENT-STATE.md` and `docs/README.md`). A flag without a traceable receipt, date or source revision must be revalidated against its owning contract/evidence before use and never promotes a gate by itself. When this text conflicts with code, contracts or receipts at the exact revision, the owning contract/receipt prevails and this document must be corrected in the same change.
+
+**Evidence templates (discovery only).** Blank per-gate evidence molds live in [`docs/evidence-templates/`](evidence-templates/) (`gate-<issue>.md`); copy a mold to record a gate run, never fill the mold itself. Templates are not authority and not proof: a filled, dated receipt at the exact revision is what counts, per the paragraph above.
+
+**Channels, not a single queue.** Gates are grouped by the channel they actually block (transversal, Owner/Development USB, canonical Stable/MVP USB, and Web/account continuity). A channel is not blocked by another channel's gate unless a real dependency is stated; Owner/Development proof never substitutes for canonical Stable/MVP proof, and vice versa. "Stable/MVP" and "prototype" are the historical names used by the current contracts until an owner decision migrates them. Desktop/Windows promotion is not covered by these gates; its boundary is the `windows-desktop` profile in `docs/contracts/distribution-profiles.json` and its own owners.
+
 ## Gate 0 - Repository foundation
 
 Required:
@@ -18,7 +24,10 @@ HOST_INDEPENDENCE_CONTRACT=PASS
 PHYSICAL_MEDIA_CONTRACT=PASS
 DEVELOPMENT_WORKFLOW=PASS
 MIGRATION_LEDGER=PASS
+MAIN_BRANCH_PROTECTION=PENDING_ISSUE_2011
 ```
+
+`MAIN_BRANCH_PROTECTION` stays pending until the `main` branch-protection ruleset/required checks exist and are proven in the hosting provider (issue #2011); a candidate promoted from an unprotected `main` does not inherit the contract `PASS` flags above. Revalidate this flag against the provider state at promotion time; this document is not that proof.
 
 Remote control is not a promotion prerequisite unless a later ADR makes it a supported product requirement.
 
@@ -91,7 +100,7 @@ PROVISION_VERIFY=PASS
 PHYSICAL_WRITE_AUTHORIZED=NO
 ```
 
-This gate is proven against the capacity-independent **bootstrap seed** through an ephemeral regular RAW representation, exact source artifact staging, GPT/filesystem creation and byte/hash readback. It validates the two-partition bootstrap input only; it does not describe or provide the future complete distribution image and does not authorize a physical write. The former three-partition prepared-media contract and writer were retired under ADR-032; the Portable v2 layout remains an architecture contract and disposable proof target, not an active installation format.
+This gate is proven against the capacity-independent **bootstrap seed** through an ephemeral regular RAW representation, exact source artifact staging, GPT/filesystem creation and byte/hash readback. It validates the two-partition bootstrap input only; it does not describe or provide the future complete distribution image and does not authorize a physical write. The former three-partition prepared-media contract and writer were retired under ADR-032; the Portable v2 layout remains an architecture contract and disposable proof target, not an active installation format. Partition count/geometry authority lives in the physical contracts for each distinct artifact, not in this summary: the bootstrap seed (`docs/contracts/minimal-bootstrap.json`, `docs/PHYSICAL-MEDIA.md`), the Owner/Development image (`docs/USB-DEV-IMAGE.md`, `docs/contracts/owner-usb-dev-image.json`) and Portable v2 (`docs/contracts/portable-usb-v2.json`) are different artifacts even when a layout also has two partitions; do not copy geometry between them.
 
 ## Gate 4 - Boot artifact and bootstrap proof
 
@@ -113,12 +122,15 @@ PORTABLE_V4_QEMU_UEFI_BOOT_PROOF=PASS_CI_NON_PHYSICAL
 DEVELOPMENT_PHYSICAL_KERNEL_BOOT=PASS_PHYSICAL_DEVELOPMENT_USB
 CANONICAL_PHYSICAL_KERNEL_BOOT_PRE_HARDENING=PASS_PHYSICAL_STABLE_MVP_USB
 CANONICAL_PHYSICAL_KERNEL_BOOT_CURRENT_MAIN=PENDING_PHYSICAL_RETEST
+SECURE_BOOT=NOT_CLAIMED_PENDING_EVIDENCE_OR_EXPLICIT_POLICY
 LEGACY_MEDIA_DEPENDENCY=NO
 EMULATOR_SPECIFIC_DEPENDENCY=NO
 REMOTE_CONTROL_DEPENDENCY=NO
 ```
 
-The Owner/Development USB physically boots the pinned kernel path on the target notebook. The first governed Stable/MVP USB also reached real UEFI/kernel boot before the post-boot hardening merged in PR #588. That is valid historical Stable/MVP evidence, but it does not prove the current hardened `main` bytes. The canonical current-main kernel/boot gate therefore remains pending a non-destructive physical retest of a separately authorized future candidate; CI OVMF proof does not substitute for that retest.
+The Owner/Development USB physically boots the pinned kernel path on the target notebook. The first governed Stable/MVP USB also reached real UEFI/kernel boot before the post-boot hardening merged in PR #588. That is valid historical Stable/MVP evidence, but it does not prove the current hardened `main` bytes. The canonical current-main kernel/boot gate therefore remains pending a non-destructive physical retest of a separately authorized future candidate; CI OVMF proof does not substitute for that retest. UEFI boot proof above does not distinguish Secure Boot on/off and does not claim it: no current OrdaX image is signed for Secure Boot (`docs/SECURE-BOOT.md`), so `SECURE_BOOT` remains not claimed pending independent evidence or an explicit owner support policy that does not overclaim it.
+
+Trust-scope note: Gate 2/Gate 6 record the canonical public anchor as pinned and `AGENTS.md` records the full-bootstrap canonical-trust proof and the signed/materialized v4 release, while `RELEASE_TRUST_VALIDATION_WITH_CANONICAL_KEY=PENDING` above and `CANONICAL_RELEASE_SIGNATURE_VERIFY=PENDING_CANONICAL_TRUST_AND_PHYSICAL` in Gate 7 remain pending. Until the trust owner records which scope the Gate 4 flag covers (CI canonical validation vs. physical canonical verification) with its receipt, neither flag is promoted by the anchor/v4 facts alone; this stays fail-closed.
 
 ## Gate 5 - Host independence and retirement of the OrdaX writer
 
@@ -138,7 +150,9 @@ The existing OS build, boot and release owners remain independent of any media-w
 
 ## Gate 6 - Complete official image and external USB distribution
 
-**DEFERRED — NO COMPLETE IMAGE OR ORDA X WRITER AVAILABLE**
+**DEFERRED FOR STABLE/PUBLIC — NO COMPLETE OFFICIAL IMAGE OR ORDAX WRITER AVAILABLE**
+
+This deferral is scoped to the canonical Stable/public channel. The Owner/Development image documented in `docs/USB-DEV-IMAGE.md` exists as an owner tool; it is not a complete official image, not a public release and does not close this gate.
 
 The current bootstrap seed is not a full OS installation image. The previous Creator-prepared three-partition USB and its 17-artifact materialization flow are retired. The source-controlled Portable v2/QEMU handoff remains a non-destructive boot/storage candidate; it is not a physically promoted image and does not authorize a USB write.
 
@@ -154,7 +168,11 @@ FILES_DAILY_OPERATIONS=REQUIRED
 DIAGNOSTICS_RECOVERY_PRESENTATION=REQUIRED
 SUPPORTED_HARDWARE_MATRIX=REQUIRED
 SIGNED_RELEASE_V4_WITH_LOCAL_AI=REQUIRED
+SHOWCASE_PROFILES_SMOKE=PENDING_PHYSICAL_ISSUE_807
+RELEASE_COMPLIANCE=PENDING_BEFORE_FIRST_PUBLIC_RELEASE
 ```
+
+`REQUIRED` above is a policy requirement, not observed state: each item still needs its owning contract/receipt and state recorded by its owner before promotion (for example `SUPPORTED_HARDWARE_MATRIX` has no state/owner recorded in this document). The Profiles showcase physical smoke (Pizzaria/3D-printing profiles) remains pending in issue #807. First-public-release compliance (license notices, source-compliance material and software inventory/SBOM) is a separate fail-closed gate owned by `docs/RELEASE-COMPLIANCE.md` (`REQUIRED BEFORE FIRST PUBLIC RELEASE`); closing Gates 0-12 does not waive it.
 
 The future distribution contract is documented only in `docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md`. Before an image can be announced or supplied for Rufus, the OS must produce one complete, deterministic and signed image containing the boot layout, exact verified release and initial persistent state. It must pass capacity-safe layout/expansion, manifest/hash binding, disposable-media readback, UEFI boot, first-run health, offline reboot and recovery.
 
@@ -232,7 +250,7 @@ CANONICAL_STABLE_GRAPHICAL_MODE=PENDING
 CAPABILITY_ADAPTER_BOUNDARY=PASS_BY_CONTRACT
 ```
 
-The Web candidate is exercised against the shared Surface graph, and the Owner/Development USB has physically rendered that shared graphical source with keyboard/mouse interaction on the target notebook. A live-safe UI change and its cleanup were both pulled and visibly applied without reboot on the same notebook, closing the development same-source/same-session visual-change proof. The read-only MVP Surface smoke harness is source-controlled and CI-tested with bounded baseline/after collection, a machine-readable `tour-template`, comparison recomputation and a `finalize` step that fails closed unless all 12 required tour items are PASS and the supplied comparison matches a fresh recomputation. The running Surface publishes a private ephemeral runtime-proof context; the harness resolver now accepts only the verified EROFS/overlay root: `owner-development + verified-erofs-overlay + development` or `stable-mvp + verified-erofs-overlay + canonical-stable-mvp`. Both contexts require the exact runtime SHA-256; Owner/Development evidence remains development-scoped and cannot promote Stable. Stable/MVP no longer requires or mounts a Git repository into the graphical runtime. The automatic smoke also includes configured/applied physical keyboard layout with a same-session stability check. The actual canonical notebook session remains pending, so `MVP_SURFACE_SMOKE_PHYSICAL=PENDING` is still correct. None of these facts substitutes for first canonical Stable/MVP graphical boot proof.
+The Web candidate is exercised against the shared Surface graph, and the Owner/Development USB has physically rendered that shared graphical source with keyboard/mouse interaction on the target notebook. A live-safe UI change and its cleanup were both pulled and visibly applied without reboot on the same notebook, closing the development same-source/same-session visual-change proof. The read-only MVP Surface smoke harness is source-controlled and CI-tested with bounded baseline/after collection, a machine-readable `tour-template`, comparison recomputation and a `finalize` step that fails closed unless all 12 required tour items are PASS and the supplied comparison matches a fresh recomputation. The running Surface publishes a private ephemeral runtime-proof context; the harness resolver now accepts only the verified EROFS/overlay root: `owner-development + verified-erofs-overlay + development` or `stable-mvp + verified-erofs-overlay + canonical-stable-mvp`. Both contexts require the exact runtime SHA-256; Owner/Development evidence remains development-scoped and cannot promote Stable. Stable/MVP no longer requires or mounts a Git repository into the graphical runtime. The automatic smoke also includes configured/applied physical keyboard layout with a same-session stability check. The actual canonical notebook session remains pending, so `MVP_SURFACE_SMOKE_PHYSICAL=PENDING` is still correct. None of these facts substitutes for first canonical Stable/MVP graphical boot proof. The development physical `PASS` flags above are historical, dated evidence for the Owner/Development channel only; current graphical stability remains subject to the open blockers #2613 (intermittent WebKitWebProcess segfault; boot-loop/graphical matrix), #2032 (stale Supervisor polling after First Run; fresh witness) and #1932 (offline First Run plus sustained boot on real hardware). None of those issues is closed by the historical `PASS` flags in this gate.
 
 ## Gate 10 - Git-driven live incremental development
 
@@ -256,7 +274,7 @@ REMOTE_CONTROL_REQUIRED=NO
 CODEX_REQUIRED=NO
 ```
 
-The target Owner/Development notebook has already completed the end-to-end `main -> Git update -> Surface reload -> visible change` round trip and later returned to the original UI through a second live-safe update. Guardian/supervisor health and valid-candidate preflight were also physically exercised. This closes the Git-first **development** loop; it does not make Git an acceptable Stable/MVP user update channel. Stable/MVP release/delta acquisition and its production health/rollback path remain separate pending gates.
+The target Owner/Development notebook has already completed the end-to-end `main -> Git update -> Surface reload -> visible change` round trip and later returned to the original UI through a second live-safe update. Guardian/supervisor health and valid-candidate preflight were also physically exercised. This closes the Git-first **development** loop; it does not make Git an acceptable Stable/MVP user update channel. Stable/MVP release/delta acquisition and its production health/rollback path remain separate pending gates. Likewise, this historical development loop does not close the open Owner/Development stability blockers #2613, #2032 or #1932 (see Gate 9); each needs its own fresh physical evidence.
 
 ## Gate 11 - User continuity Web -> OrdaX OS booted from USB
 
@@ -264,8 +282,12 @@ The target Owner/Development notebook has already completed the end-to-end `main
 ACCOUNT_CONTINUITY=CONTRACT_DEFINED
 SYNC_POLICY=CONTRACT_DEFINED
 WEB_TO_USB_CONTINUITY=PENDING
+REAL_SIGNUP_LOGIN=PENDING_ISSUE_805
+ACCOUNT_CLOUD_E2E=PENDING_ISSUE_974
 DEVICE_SECRETS_STAY_LOCAL=PASS_BY_CONTRACT
 ```
+
+`CONTRACT_DEFINED` is not functional proof. Real signup/login (#805) and Account Cloud readiness (auth/sync/storage/quota, #974) are open blockers owned by the Web/account channel, and proven account functionality is a precondition for canonical Stable acceptance; OAuth/MCP consent and account-MCP ownership are tracked by their own owners/issues. State for this gate lives with those owners; this section only records that the contract alone does not promote continuity.
 
 ## Gate 12 - Recovery after failure
 
@@ -289,4 +311,4 @@ Only if Remote Core or another remote-management feature is later adopted as a s
 
 ## Promotion decision
 
-Only after the applicable canonical Gates 0-12 pass may the repository be declared a successor candidate. Owner/Development `PASS_PHYSICAL_DEVELOPMENT_USB` evidence reduces bring-up uncertainty but never substitutes for canonical trust, Stable/MVP media, canonical update/recovery or public-write authorization. In particular, the existence of a tagged unbound native raw-disk backend does not authorize physical mutation. No physical write is permitted while canonical release trust, canonical-trust media proof, public apply reachability, physical artifact authorization or explicit destructive authorization remain open.
+Promotion is decided per channel: only after the gates applicable to that channel (transversal gates plus that channel's own gates among Gates 0-12, each backed by dated receipts at the exact revision) pass may that channel be declared a successor/release candidate. No channel waits on another channel's gate without a stated real dependency, and first-public-release compliance (`docs/RELEASE-COMPLIANCE.md`) and the Secure Boot evidence-or-explicit-policy decision remain required before a first public Stable release. Owner/Development `PASS_PHYSICAL_DEVELOPMENT_USB` evidence reduces bring-up uncertainty but never substitutes for canonical trust, Stable/MVP media, canonical update/recovery or public-write authorization. In particular, the existence of a tagged unbound native raw-disk backend does not authorize physical mutation. No physical write is permitted while canonical release trust, canonical-trust media proof, public apply reachability, physical artifact authorization or explicit destructive authorization remain open.

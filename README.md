@@ -8,7 +8,7 @@ Repositório oficial e canônico do sistema operacional OrdaX em `ordaxsystems/o
 >
 > `washingtonmsdj/novo-ordax-os` permanece referência histórica, não uma segunda fonte de verdade ou destino de publicação.
 
-**Acesso rápido:** [por onde começar](#leia-primeiro) · [documentação por assunto](docs/README.md) · [índice operacional de owners e fontes](docs/CURRENT-STATE.md) · [owner de cada repositório](docs/REPOSITORY-OWNERSHIP.md) · [planos classificados](00-PLANOS-PRIORITARIOS/REGISTRY.md).
+**Acesso rápido:** [URGENTE — leia antes de trabalhar](URGENTE-LEIA.md) · [por onde começar](#leia-primeiro) · [documentação por assunto](docs/README.md) · [índice operacional de owners e fontes](docs/CURRENT-STATE.md) · [owner de cada repositório](docs/REPOSITORY-OWNERSHIP.md) · [planos classificados](00-PLANOS-PRIORITARIOS/REGISTRY.md).
 
 ## Integração dos repositórios
 
@@ -20,7 +20,7 @@ A regra operacional completa está em [docs/DEVELOPMENT-WORKFLOW.md](docs/DEVELO
 
 O alvo de lançamento, a divisão **Owner/Development vs Stable/MVP**, o modelo de atualização sem Git para usuário final e os gates mínimos de produto estão documentados em [MVP.md](MVP.md). Leia esse arquivo antes de trabalhar em pendrive, imagem de distribuição, releases, site, conta ou lançamento.
 
-**Canais físicos (não confundir):** (1) **Stable/canonical** — ainda sem imagem completa assinada nem distribuição pública; ADR-032 continua valendo para esse canal. (2) **Owner Development** — imagem de 4 GB gravável via Rufus DD existe (`docs/USB-DEV-IMAGE.md`, artefato `ordax-owner-usb-dev-<commit>`, retenção de **1 dia** — baixar logo e apagar o artefato, pois a imagem carrega a chave MCP semeada), não assinada, Secure Boot desligado; é ferramenta do dono, não release. (3) **Executor em disco descartável** — `system/surface/runtime/owner_disk_installer.py` existe (ver `docs/ARM64-AND-DISK-INSTALLER.md`); só escreve com autorização destrutiva explícita, frase exata e token do plano. Não há gravador físico OrdaX próprio nem instalador de distribuição.
+**Canais físicos (não confundir):** (1) **Stable/canonical** — sem promoção Stable nem distribuição pública e ainda sem imagem completa assinada desse canal; isso não nega a prerelease assinada registrada nos docs de release (ver `docs/RELEASE-MANIFEST.md`), que não é promoção Stable. ADR-032 continua valendo para esse canal. (2) **Owner Development** — imagem de 4 GB gravável via Rufus DD existe, não assinada, Secure Boot desligado; é ferramenta do dono, não release. Artefato, retenção de **1 dia** e credenciais semeadas: owner em [`docs/USB-DEV-IMAGE.md`](docs/USB-DEV-IMAGE.md) — baixar logo e apagar o artefato. (3) **Executor em disco descartável** — `system/surface/runtime/owner_disk_installer.py` existe (ver `docs/ARM64-AND-DISK-INSTALLER.md`); só escreve com autorização destrutiva explícita, frase exata e token do plano. Não há gravador físico OrdaX próprio nem instalador de distribuição.
 
 ## Continuidade do Intelligence entre OS, Web e aplicativos
 
@@ -80,7 +80,7 @@ A divisão canônica entre **sistema, apps, runtime e infraestrutura remota** es
 
 Não existe leitura obrigatória dos 19 documentos para cada alteração. Comece pelo menor conjunto aplicável:
 
-1. [`AGENTS.md`](AGENTS.md) — regras de trabalho e segurança; identifique o **owner** e o contrato afetado.
+1. [`URGENTE-LEIA.md`](URGENTE-LEIA.md) e [`AGENTS.md`](AGENTS.md) — política DEV obrigatória (via ponteiro) e regras de trabalho e segurança; identifique o **owner** e o contrato afetado.
 2. [`docs/README.md`](docs/README.md) — índice canônico por responsabilidade; abra apenas os documentos do domínio envolvido.
 3. [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md) e [`MVP.md`](MVP.md) — use o primeiro para localizar owners e fontes; confirme estado comprovado, entrega e gates nos contratos, código executado e recibos correspondentes.
 

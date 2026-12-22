@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Este arquivo e a entrada obrigatoria para qualquer IA, agente, Codex ou pessoa que trabalhe neste repositorio.
+Este arquivo e a entrada obrigatoria para qualquer IA, agente, Codex ou pessoa que trabalhe neste repositorio. Antes de trabalhar, leia tambem [`URGENTE-LEIA.md`](URGENTE-LEIA.md) (encaminhamento para a politica DEV referenciada — regime em decisao, ver abaixo) e [`MVP.md`](MVP.md). Atualizado em 2026-12-21 (correcoes documentais factuais; o regime de integracao da `main` — DEV direto x Forge/worktree/PR x protecao com PR obrigatorio — segue pendente de decisao do dono, sem precedencia nova criada por esta edicao).
 
 ## Regra canônica de integração entre repositórios — 13/11/2026
 
@@ -62,7 +62,7 @@ Para geometria do seed bootstrap, `docs/contracts/physical-media.json` continua 
 
 ## 3. Leitura proporcional ao impacto (sem auditoria integral obrigatoria)
 
-**Regra de Evolução Rápida DEV:** seguir a sequência de execução da [política operacional canônica](docs/DEVELOPMENT-WORKFLOW.md#regra-operacional-transversal--evolucao-rapida-dev-2026-11-04): localizar o owner e o ponto de mudança, **executar a tarefa**, integrar, realizar testes pertinentes e entregar. Não antecipar pesquisa ampla, relatório, novo workflow ou leitura de todo o projeto para uma mudança simples.
+**Regra de Evolução Rápida DEV:** seguir a sequência de execução da [política operacional canônica](docs/DEVELOPMENT-WORKFLOW.md#regra-operacional-transversal--evolução-rápida-dev-2026-11-04): localizar o owner e o ponto de mudança, **executar a tarefa**, integrar, realizar testes pertinentes e entregar. Não antecipar pesquisa ampla, relatório, novo workflow ou leitura de todo o projeto para uma mudança simples.
 
 Para mudanças localizadas, ler este `AGENTS.md`, os arquivos afetados e somente os contratos/documentos relevantes. A lista abaixo é um **roteiro de referência para tarefas transversais**, não um checklist obrigatório de dezessete leituras antes de cada edição. Alterações físicas, de trust, identidade, segurança, release ou arquitetura exigem os contratos e preflights específicos, independentemente da pressa.
 
@@ -162,7 +162,7 @@ SEPARATE_HOME_PARTITION=NO
 
 `ORDAX-DATA` pertence ao layout-alvo Portable USB v2, não ao seed bootstrap assinado e independente de capacidade. Não há writer OrdaX que materialize esse layout no momento. Não reintroduzir uma partição `ORDAX-HOME` ou `ORDAX-PLATFORM` sem decisão arquitetural registrada.
 
-## 5. Um produto, quatro modos de acesso e profiles internos
+## 5. Um produto, quatro modos de acesso e profiles internos (USB e imagem oficial sao o mesmo modo OS)
 
 ```text
 OrdaX Web
@@ -173,6 +173,8 @@ OrdaX Web
 ```
 
 Sao modos de capacidade do mesmo produto, nao forks. Nomes publicos e vinculo de versoes: `system/contracts/product-family.mjs`; IDs internos permanecem `web`, `mobile`, `desktop`, `usb`, `native-disk`. `native-disk` e identidade tecnica reservada de runtime, nao instalador nem edicao anunciada. O OrdaX OS tem uma unica direcao de distribuicao por imagem oficial assinada para USB; gravacao futura por ferramenta externa como Rufus. Tablet nao e um sexto modo; Studio e app. Nao inventar versao de APK/Web/Desktop nao publicado.
+
+Glossario "Native": `native-disk` e identidade tecnica reservada de runtime (instalacao Native em disco retirada por ADR-032); "composicao/runtime Native" e o subsistema vivo composto neste repo; "Desktop Native Windows" e o host em `desktop/`. Nao confundir os tres.
 
 A Surface **visual** tem SSOT em `ordaxsystems/ordax-os/main`, versionada diretamente em `system/surface/ui/` e `system/surface/workspace/`, com o mesmo commit do host Native, serviços e composição. O contrato `docs/contracts/surface-source.json` exige `same-commit` sem repositório externo. Os aplicativos pertencem aos respectivos owners. Diferencas de ambiente vivem apenas em adapters de capacidade.
 
@@ -358,6 +360,8 @@ graphical Surface smoke and known-good/rollback evidence on supported hardware
 Secure Boot evidence or an explicit MVP support policy that does not overclaim it
 ```
 
+Gates abertos por canal e prova exigida vivem em `docs/PROMOTION-GATES.md` e nos owners/recibos de cada canal, exceto Desktop Windows, cujos gates vivem no perfil `windows-desktop` (`docs/contracts/distribution-profiles.json`) e nos seus owners; a lista acima é somente o recorte físico e não declara nenhum canal pronto.
+
 Não há autorização de gravação física concedida por este repositório. A ferramenta externa de gravação, quando escolhida pelo usuário, não substitui assinatura, verificação de integridade, boot ou recuperação do OS.
 
 O menor caminho canonical continua:
@@ -393,7 +397,9 @@ Antes de abrir trabalho adjacente, classifique cada achado em uma destas categor
 
 1. **BLOCKER** — impede o fluxo funcional explicitamente em fechamento, pode corromper/perder dados, viola uma fronteira fundamental de seguranca, impede recovery seguro ou impede gerar/usar o artefato necessario para esse fluxo;
 2. **IN_SCOPE_DEFECT** — defeito real dentro do fluxo atual, mas que pode ser corrigido sem ampliar o produto;
-3. **DEFERRED_IMPROVEMENT** — melhoria, refino, hardening adicional, cobertura extra, otimizacao, compatibilidade adicional ou capacidade nova que nao impede o baseline atual.
+3. **DEFERRED_IMPROVEMENT** — melhoria, refino, hardening adicional, cobertura extra, otimizacao, compatibilidade adicional ou capacidade nova que nao impede o baseline atual;
+4. **COORDENACAO** — item que apenas coordena/agrupa trabalho; nao e gate por si so (o gate vive nas tarefas filhas);
+5. **SUPERSEDED_CANDIDATA** — item possivelmente substituido por outro; exige gate/verificacao previa antes de qualquer fechamento, nunca fechamento automatico.
 
 Regras obrigatorias:
 
@@ -403,6 +409,7 @@ Regras obrigatorias:
 - nao adicionar feature, refactor amplo, redesign, compatibilidade extra ou hardening adicional apenas porque foi descoberto durante o fechamento;
 - corrigir causa raiz dos BLOCKERs e IN_SCOPE_DEFECTs, sem `skip`, `xfail`, bypass, duplicacao de SSOT ou gambiarra;
 - registrar/deferir DEFERRED_IMPROVEMENTs no owner ja existente quando necessario, sem criar fila paralela;
+- nao deixar marcador de divida (`TODO`/`FIXME`/`HACK`/`XXX` seguido de dois-pontos, com referencia opcional entre parenteses) no codigo: a pendencia vive no owner/issue existente, nao em comentario. O gate de marcadores de divida (workflow debt-marker-scan, proposto e ainda nao presente na main) deve impor isso com regex case-sensitive (busca case-insensitive por "todo" gera falsos positivos em portugues/espanhol e nao e metrica valida); se um marcador for inevitavel, ele exige issue e condicao de remocao registrados no PR que o introduz;
 - uma vez que o baseline esteja funcional, protegê-lo com regressao proporcional ao risco antes de iniciar evolucao;
 - evolucao posterior nao pode regredir o baseline funcional ja fechado;
 - quando houver conflito entre deixar o fluxo minimo funcionando e expandir qualidade/cobertura nao essencial, terminar o fluxo minimo primeiro, mantendo integridade de dados e seguranca fundamental fail-closed.

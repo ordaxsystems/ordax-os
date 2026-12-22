@@ -16,6 +16,11 @@
     "unknown_fields_rejected": true,
     "duplicate_release_id_rejected": true,
     "duplicate_target_id_per_release_rejected": true,
+    "duplicate_href_rejected": true,
+    "duplicate_json_keys_rejected": true,
+    "duplicate_version_per_channel_rejected": true,
+    "publications_status_must_cohere_with_releases": true,
+    "release_metadata_format_validated": true,
     "empty_catalog_allowed": true,
     "compliance_artifacts_required": true,
     "compliance_authorization_required": true

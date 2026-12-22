@@ -8,7 +8,13 @@
 > e volta como camada posterior sobre o runtime. O suporte de
 > **kernel** a gamepad (primeiro item abaixo) permanece na imagem.
 
-## O que já entra na imagem
+## O que entra — imagem enxuta vs. perfil completo/camada posterior
+
+> Leitura: só os dois primeiros itens (gamepad de kernel e navegação por
+> controle) estão inequivocamente na imagem enxuta atual, ainda com prova
+> física pendente e sem gate rastreado no snapshot de issues auditado.
+> Vulkan/Mesa/SDL são perfil completo/camada posterior. Não leia o título
+> desta seção como "tudo abaixo já está na imagem enxuta".
 
 - **Gamepad**: kernel `xpad` (Xbox, com rumble), `hid_playstation`,
   `hid_nintendo`, `hid_steam`, `hid_sony`, `hid_microsoft`, interface
@@ -18,15 +24,16 @@
   coldplug — inclusive `hid_sony`/`hid_microsoft`/`hidp`, que estavam
   no fragmento do kernel mas fora do arquivo de módulos/coldplug, ou
   seja, DualShock 4 e Xbox Bluetooth nunca carregavam.
-  `joydev`, `uinput`/`uhid` (controle virtual/remap, estilo Steam Input)
-  e `fuse` (AppImage/pressure-vessel). Módulos fail-soft no coldplug; dispositivo plugado depois do boot carrega o driver pelo uevent helper do kernel (`/sbin/ordax-hotplug`, modprobe do modalias), sem precisar reiniciar com ele conectado.
+  Dispositivo plugado depois do boot carrega o driver pelo uevent helper do
+  kernel (`/sbin/ordax-hotplug`, modprobe do modalias), sem precisar reiniciar
+  com ele conectado.
 - **Navegação da Surface por controle**: o gamepad também comanda o
   shell (`system/surface/ui/gamepad-navigation.mjs`, Gamepad API,
   mapeamento padrão): direcional/analógico esquerdo move o foco
   (setas para os handlers existentes de menu/launcher, movimento
   espacial como fallback), A ativa, B volta (Escape), LB/RB cicla o
   foco. Ao conectar, o aparelho é nomeado numa live region localizada
-  nos 5 locales. Sem Gamepad API no motor, o mount é inerte — nada é
+  nos 5 locales do catálogo (cobertura de labels, não launch-complete; ver [LOCALIZATION](LOCALIZATION.md)). Sem Gamepad API no motor, o mount é inerte — nada é
   prometido. Prova física (parear e navegar no notebook) pendente.
 - **Vulkan/Mesa** (perfil completo/camada posterior; fora do runtime
   enxuto): RADV (AMD) e lavapipe (software), `vulkan-loader`,
@@ -60,7 +67,7 @@
   todo boot recompilava todos os shaders Vulkan/OpenGL — travadas e
   carregamento lento a cada partida. Apagar essa pasta só custa uma
   recompilação; ela nunca guarda dado do dono.
-- **Captura gameplay**: screenshot pelo `grim` (MCP/UI) e gravação de tela
+- **Captura gameplay** (perfil completo/camada posterior — fora da imagem enxuta, ver Estado acima): screenshot pelo `grim` (MCP/UI) e gravação de tela
   contínua pelo `wf-recorder` **vendorizado** 0.6.0
   (`bootstrap/surface-runtime/external/package/ordax-wf-recorder/`,
   `BR2_PACKAGE_ORDAX_WF_RECORDER=y`, binário em required paths; uso em

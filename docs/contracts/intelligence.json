@@ -1,7 +1,7 @@
 {
   "$schema": "prototype-ordax.intelligence/1",
   "status": "mvp-system-consultative-integration",
-  "product_name": "Ordax Intelligence",
+  "product_name": "OrdaX Intelligence",
   "layer": "system-intelligence",
   "stable_port": "ordax.intelligence/1",
   "owner": "system/services/intelligence",
@@ -15,7 +15,7 @@
   "architecture": {
     "surface_and_apps_are_clients": true,
     "assistant_ui_is_not_intelligence_owner": true,
-    "runtime_policy_owner": "Ordax Intelligence",
+    "runtime_policy_owner": "OrdaX Intelligence",
     "inference_backend_contract": "ordax.local-ai/1",
     "inference_backend_owner": "system/services/local-ai",
     "memory_contract": "ordax.memory/1",

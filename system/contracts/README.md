@@ -65,3 +65,208 @@ The product foundation also defines narrow provider-neutral ports for the next a
 - `application-compatibility-profile.mjs` — payload/runtime-bound isolated profile identity and side-effect-free creation planning; no absolute host path or profile mutation authority.
 
 These contracts prepare architecture only. They do not enable billing, public Store installation, cloud memory, external AI egress, Windows application execution or mutating MCP tools by themselves.
+
+## Complete contract index
+
+Manual index of the 184 contract modules in `system/contracts/` at its last regeneration (the prose above only describes a subset). No automatic check enforces this list yet, so it can lag the directory: if the count or entries differ from `system/contracts/` on disk, the directory wins. Regenerate this list whenever a contract is added or removed; a contract missing here is a documentation defect, not a signal that it is unused.
+
+- `account-lifecycle.mjs`
+- `action-executor.mjs`
+- `action-gateway.mjs`
+- `action-policy.mjs`
+- `action-review.mjs`
+- `app-activation.mjs`
+- `app-artifact-acquisition-source.mjs`
+- `app-artifact-identity.mjs`
+- `app-data.mjs`
+- `app-intelligence-manifest.mjs`
+- `app-lifecycle-plan.mjs`
+- `app-lifecycle-request.mjs`
+- `app-presentation-manifest.mjs`
+- `app-store.mjs`
+- `application-action-capability.mjs`
+- `application-action-manifest.mjs`
+- `application-action-preparation.mjs`
+- `application-action-provider-activation.mjs`
+- `application-action-provider-binding.mjs`
+- `application-action-provider-manifest.mjs`
+- `application-action-provider-resolution.mjs`
+- `application-action-provider.mjs`
+- `application-compatibility-profile.mjs`
+- `application-compatibility.mjs`
+- `application-intelligence-awareness.mjs`
+- `audio-outputs.mjs`
+- `background-runtime.mjs`
+- `browser-download.mjs`
+- `browser-favorites-store.mjs`
+- `browser-favorites.mjs`
+- `browser-history-store.mjs`
+- `browser-history.mjs`
+- `browser-navigation.mjs`
+- `browser-page-find.mjs`
+- `browser-page-selection.mjs`
+- `browser-search-preferences.mjs`
+- `browser-session.mjs`
+- `capability-discovery.mjs`
+- `component-manager.mjs`
+- `component-manifest.mjs`
+- `component-runtime-metadata.mjs`
+- `component-runtime.mjs`
+- `component-slot-source.mjs`
+- `component-state-store.mjs`
+- `component-update-compatibility.mjs`
+- `desktop-intelligence.mjs`
+- `desktop-recovery.mjs`
+- `device-action-envelope-v2.mjs`
+- `device-action-envelope.mjs`
+- `device-action-result.mjs`
+- `device-agent.mjs`
+- `device-capabilities.mjs`
+- `device-profile.mjs`
+- `diagnostic-copy.mjs`
+- `diagnostic-export.mjs`
+- `diagnostic-journal-store.mjs`
+- `display-outputs.mjs`
+- `entitlements.mjs`
+- `file-association-manifest.mjs`
+- `file-search-store.mjs`
+- `file-search.mjs`
+- `file-space.mjs`
+- `first-party-app-delivery.mjs`
+- `first-party-app.mjs`
+- `first-party-product-oauth.mjs`
+- `first-run-cursor.mjs`
+- `first-run-state-store.mjs`
+- `hardware-inventory.mjs`
+- `hardware-pack.mjs`
+- `identity-actions.mjs`
+- `identity-credentials.mjs`
+- `identity-session.mjs`
+- `installed-application.mjs`
+- `intelligence-artifact.mjs`
+- `intelligence-conversation-capabilities.mjs`
+- `intelligence-tool-grant-authority.mjs`
+- `intelligence-tool.mjs`
+- `intelligence.mjs`
+- `keyboard-layout.mjs`
+- `local-ai.mjs`
+- `local-session.mjs`
+- `locale-profile.mjs`
+- `localization-pack.mjs`
+- `localization.mjs`
+- `memory-capture.mjs`
+- `memory-context.mjs`
+- `memory-evolution.mjs`
+- `memory-mutation.mjs`
+- `memory-record-store.mjs`
+- `memory-store.mjs`
+- `memory.mjs`
+- `mobile-companion.mjs`
+- `model-router.mjs`
+- `network-draft.mjs`
+- `network-management.mjs`
+- `network-message-content-v1.mjs`
+- `network-mutation-outcome-v2.mjs`
+- `network-profile-affiliations.mjs`
+- `network-status.mjs`
+- `network-transport-v2.mjs`
+- `notification-store.mjs`
+- `notifications.mjs`
+- `operational-realtime.mjs`
+- `personal-action-catalog.mjs`
+- `personal-action-proposal.mjs`
+- `personal-activity-export.mjs`
+- `personal-approval-consent.mjs`
+- `personal-ordax-store.mjs`
+- `personal-ordax.mjs`
+- `personal-work-recovery-suggestion.mjs`
+- `portable-runtime-policy.mjs`
+- `power-actions.mjs`
+- `power-status.mjs`
+- `preference-runtime.mjs`
+- `preference-store.mjs`
+- `proactive-research.mjs`
+- `product-connector.mjs`
+- `product-family.mjs`
+- `product-version-governance.mjs`
+- `product-version.mjs`
+- `profile-activation-state.mjs`
+- `profile-app-references.mjs`
+- `profile-component-inventory.mjs`
+- `profile-content-context-capability.mjs`
+- `profile-content-context.mjs`
+- `profile-content-pack.mjs`
+- `profile-discovery.mjs`
+- `profile-install-receipt.mjs`
+- `profile-pack-catalog.mjs`
+- `profile-pack-restore.mjs`
+- `profile-pack-source.mjs`
+- `profile-pack.mjs`
+- `profile-provisioning.mjs`
+- `profile-taxonomy.mjs`
+- `project-binding-review.mjs`
+- `project-catalog.mjs`
+- `project-cloud-link-store.mjs`
+- `project-cloud-links-data.mjs`
+- `project-cloud-links-reader.mjs`
+- `project-cloud-links.mjs`
+- `project-mutations.mjs`
+- `project-store.mjs`
+- `project-web-reference-store.mjs`
+- `project-web-references.mjs`
+- `recent-files-store.mjs`
+- `recent-files.mjs`
+- `recovery-status.mjs`
+- `repository-connections.mjs`
+- `scheduler.mjs`
+- `semantic-index.mjs`
+- `service-quota.mjs`
+- `space-actor-capability.mjs`
+- `space-create-port.mjs`
+- `space-creation.mjs`
+- `space-experience.mjs`
+- `space-invites.mjs`
+- `space-lifecycle.mjs`
+- `space-members.mjs`
+- `space-membership-actions.mjs`
+- `space-selection.mjs`
+- `spaces.mjs`
+- `studio-action-context.mjs`
+- `studio-runtime-v2.mjs`
+- `studio-runtime-v3.mjs`
+- `studio-runtime.mjs`
+- `surface-host.mjs`
+- `surface-render-lifecycle.mjs`
+- `sync-checkpoint-store.mjs`
+- `sync-runtime.mjs`
+- `sync-state-store.mjs`
+- `sync-transport.mjs`
+- `system-foundation.mjs`
+- `system-metrics.mjs`
+- `system-terms.mjs`
+- `update-history.mjs`
+- `update-status.mjs`
+- `user-cloud-storage.mjs`
+- `verified-app-store-catalog.mjs`
+- `verified-component-package-source.mjs`
+- `web-research.mjs`
+- `work-coordination-store.mjs`
+- `work-coordination.mjs`
+- `workspace-metadata-source.mjs`
+- `workspace-store.mjs`
+
+## Versioned generations (status not yet declared)
+
+These families carry a version suffix on disk; only some coexist with another generation (`device-action-envelope` and `studio-runtime`), while the `network-*` families currently have a single versioned module and no unversioned sibling. Which generation is live, in migration, or retirable is **not declared anywhere yet** — that declaration is a pending owner decision, so do not infer it from the suffix alone and do not delete an older generation on the strength of this table:
+
+| Family | Generations on disk |
+|---|---|
+| `device-action-envelope` | `device-action-envelope.mjs`, `device-action-envelope-v2.mjs` |
+| `network-message-content` | `network-message-content-v1.mjs` (no unversioned sibling) |
+| `network-mutation-outcome` | `network-mutation-outcome-v2.mjs` (no unversioned sibling) |
+| `network-transport` | `network-transport-v2.mjs` (no unversioned sibling) |
+| `studio-runtime` | `studio-runtime.mjs`, `studio-runtime-v2.mjs`, `studio-runtime-v3.mjs` |
+
+## Contracts without a naming test reference
+
+Document audit found no exact `contracts/<name>` reference in `tests/` for `action-policy.mjs`, `action-review.mjs`, `component-manager.mjs`, `personal-approval-consent.mjs`, `profile-content-context-capability.mjs` and `profile-pack-restore.mjs`. They may still be exercised indirectly through importers; a naming reference is not proof of coverage, and its absence is not proof of no coverage. Directed tests for `action-policy.mjs` and `personal-approval-consent.mjs` are the recommended first step (policy/consent domain).

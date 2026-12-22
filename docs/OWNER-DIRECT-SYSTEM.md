@@ -1,5 +1,11 @@
 # Owner-direct system tools (sem barreiras)
 
+Status: **ferramenta do pendrive do dono** (revisado 2026-12-21) · canal: owner-direct
+
+> "Sem barreiras" vale somente neste canal (pendrive do dono). Não é
+> comportamento de produto para usuário final, que segue o modelo de
+> conta/entitlement/grants (ver `docs/MCP-SYSTEM-CAPABILITIES.md`).
+
 O pendrive do dono é ferramenta direta: terminal, backup/restore do
 `state/`, clipboard do sistema, mídia/captura/compartilhamento LAN, Secure Boot
 informativo, apps locais e notas/tarefas locais
@@ -68,7 +74,7 @@ notificações guardadas), ligados via `createOwnerSystemPorts`.
   loose, redirects recusados.
 - `system/surface/runtime/owner_proxy.py` (proxy de sistema + `proxy.env`)
 - `system/surface/runtime/owner_power.py` + provisionamento em `bootstrap/dev-base/ordax-dev-init` / resume em `bootstrap/initramfs/root/init`
-- `system/surface/ui/terminal-controls.mjs` + `owner-media-controls.mjs` (labels `terminal.*`/`media.*` no catálogo i18n, 5 locales)
+- `system/surface/ui/terminal-controls.mjs` + `owner-media-controls.mjs` (labels `terminal.*`/`media.*` no catálogo i18n, 5 locales de catálogo — não launch-complete; ver [LOCALIZATION](LOCALIZATION.md))
 - `system/surface/runtime/owner_calendar_contacts.py` + `system/surface/ui/calendar-contacts-controls.mjs` (slot Sistema)
 - `system/surface/runtime/owner_notes_tasks.py` + `system/surface/ui/owner-notes-controls.mjs`
 - `system/surface/runtime/owner_apps.py` + `system/surface/ui/owner-apps-controls.mjs`

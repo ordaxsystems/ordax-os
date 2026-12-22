@@ -2,6 +2,8 @@
 
 Status: **CANONICAL DESIGN + SOURCE FOUNDATION**
 
+Reviewed 2026-12-21 (document audit). Does not prove: Windows application execution, installation or launch today, packaged Wine/Proton, or AppImage mounting.
+
 This document owns the current OrdaX design for running foreign desktop application formats above the shared Runtime. It does not claim that Windows applications can execute today.
 
 The machine-readable state of this foundation is `docs/contracts/application-compatibility.json`.

@@ -2,13 +2,15 @@
 
 Status: GUIA OPERACIONAL PARA MÍDIAS OWNER/DEVELOPMENT JÁ PROVISIONADAS
 
+> Canal: owner-dev-usb (mídia já provisionada). Artefato: checkout existente. Claim permitido: atualização Git-first; não permitido: fabricação/distribuição. Vizinhos: [USB-DEV-IMAGE](USB-DEV-IMAGE.md) · [MINIMAL-USB-BOOTSTRAP](MINIMAL-USB-BOOTSTRAP.md) · [PHYSICAL-MEDIA](PHYSICAL-MEDIA.md) · [CURRENT-STATE](CURRENT-STATE.md).
+
 ## Escopo
 
 Este documento cobre somente um OrdaX Development USB que já inicia e possui o checkout de trabalho preparado. Ele não descreve a fabricação de uma nova mídia, reinstalação, regravação ou distribuição pública.
 
-O OrdaX Creator, o Core de preparação, o gravador físico e o pipeline de produção de mídia Owner/Development foram aposentados. Não existe atualmente um gravador OrdaX ou uma imagem completa pronta para Rufus.
+O OrdaX Creator, o Core de preparação e o gravador OrdaX próprio foram aposentados (ADR-032). Isso **não** significa que não exista imagem gravável: a imagem **Owner Development** atual é gravável via Rufus em modo DD (ver [USB-DEV-IMAGE](USB-DEV-IMAGE.md)) — é o canal interno do dono, não assinada, com Secure Boot desligado e retenção de 1 dia por carregar chave semeada. O que não existe é gravador OrdaX próprio nem imagem **Stable/oficial assinada** pronta para distribuição.
 
-A direção futura de distribuição é uma única imagem oficial, assinada e completa, gravada por ferramenta externa como Rufus. Ela continua sem implementação e está registrada apenas em docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md. O seed de bootstrap atual não é uma instalação completa.
+A direção futura de distribuição é uma única imagem oficial, assinada e completa, gravada por ferramenta externa como Rufus. Ela continua sem implementação e está registrada apenas em docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md. O seed de bootstrap atual não é uma instalação completa nem é a imagem Owner Dev (ver tabela de artefatos em [MINIMAL-USB-BOOTSTRAP](MINIMAL-USB-BOOTSTRAP.md)).
 
 ## Atualização de uma mídia existente
 
@@ -50,6 +52,6 @@ O resultado deve ser confirmado no dispositivo: SHA ativo, recibo do Supervisor,
 
 ## O que não faz mais parte do fluxo
 
-Não existe workflow de criação de ZIP/RAW Owner/Development via Creator, instalador Windows, writer RAW, descoberta de disco por app, nem comando de atualização paralelo. Não reinstalar Creator nem reativar scripts ou contracts históricos.
+Não existe workflow de criação de ZIP/RAW Owner/Development via Creator, instalador Windows, writer RAW de distribuição/app, descoberta de disco por app, nem comando de atualização paralelo (o executor owner-dev em disco descartável é CLI local separada, ver [ARM64-AND-DISK-INSTALLER](ARM64-AND-DISK-INSTALLER.md), não workflow/app deste fluxo). Não reinstalar Creator nem reativar scripts ou contracts históricos.
 
-Uma nova mídia só volta a ser distribuída depois de existir uma imagem oficial completa, reproduzível, assinada e validada, com layout, expansão, readback, boot UEFI e recovery demonstrados. Até lá, esta operação limita-se às mídias que já foram provisionadas.
+Uma nova mídia **de distribuição** só volta a ser distribuída depois de existir uma imagem oficial completa, reproduzível, assinada e validada, com layout, expansão, readback, boot UEFI e recovery demonstrados. Até lá, esta operação limita-se às mídias Owner/Development já provisionadas (fabricação de mídia dev nova: [USB-DEV-IMAGE](USB-DEV-IMAGE.md)).

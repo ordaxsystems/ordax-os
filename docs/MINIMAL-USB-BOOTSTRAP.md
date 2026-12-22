@@ -4,12 +4,19 @@
 >   `bootstrap/dev-base/ordax-pull` and `system/supervisor`. A Wi-Fi link
 >   does not prove Git HTTPS, candidate acquisition or boot activation.
 > - Creator and its physical writer were retired by ADR-032. No OrdaX
->   application currently prepares or writes a USB. The two-partition
+>   **distribution** application currently prepares or writes a USB
+>   (update after this audit: the named exception is the owner-dev
+>   disposable-disk executor in [ARM64-AND-DISK-INSTALLER](ARM64-AND-DISK-INSTALLER.md);
+>   the Owner Dev image is flashed externally via Rufus DD, see
+>   [USB-DEV-IMAGE](USB-DEV-IMAGE.md)). The two-partition
 >   `ordax-bootstrap-seed.raw.gz` is only a bootstrap input, not a complete
 >   installation image and not ready for distribution through Rufus.
 > - The former three-partition Owner DEV preparation flow is retired.
 >   Portable USB v2 remains a storage-layout contract and disposable proof
->   target, not an implemented physical writer.
+>   target, not an implemented distribution physical writer (update after
+>   this audit: a downloadable QEMU candidate now exists, see
+>   [USB-DEV-IMAGE](USB-DEV-IMAGE.md), still `bootable_proven:false` and
+>   with no physical-boot claim).
 > - The canonical Pull uses atomic checkout exchange with a transaction
 >   witness. Obsolete two-rename checkout recovery is **not** a fallback:
 >   retired trees without a current transaction are preserved and blocked,
@@ -22,6 +29,8 @@
 # Minimal USB Bootstrap
 
 Status: CANONICAL FOR PROTOTYPE
+
+> Channel: bootstrap seed (not the Owner Dev image). Artifact: `ordax-bootstrap-seed` seed. Allowed claim: bootstrap/acquisition design; not allowed: complete installation or distribution image. Neighbours: [USB-DEV-IMAGE](USB-DEV-IMAGE.md) · [PHYSICAL-MEDIA](PHYSICAL-MEDIA.md) · [DEV-USB-GIT](DEV-USB-GIT.md) · [CURRENT-STATE](CURRENT-STATE.md).
 
 **Current-main vs target architecture (13/11/2026):** PR #2243 is integrated. Owner/Development and Stable Base production now use the canonical Buildroot/musl owner; the retired Alpine/APK builders and dynamic package-manager path must not be restored. This document still distinguishes transitional physical layouts from the durable Portable v2 target, and none of those source changes alone authorizes Stable promotion or physical USB writes.
 
@@ -81,7 +90,18 @@ ORDAX-DATA/
 
 The intended portable USB v2 storage layout is described by `docs/contracts/portable-usb-v2.json`, backed by `docs/contracts/storage-architecture.json`. These contracts do not provide a writer or installation application.
 
-The v2 storage proof is intentionally non-destructive. Creator retirement removed the transitional physical writer; no physical profile is currently writable by an OrdaX installer. A future complete image must pass storage, boot/initramfs, recovery and physical-media readback gates before distribution.
+The v2 storage proof is intentionally non-destructive. Creator retirement removed the transitional physical writer; no physical profile is currently writable by an OrdaX **distribution** installer (named exception: the owner-dev disposable-disk executor in [ARM64-AND-DISK-INSTALLER](ARM64-AND-DISK-INSTALLER.md); the Owner Dev image is flashed externally via Rufus DD, see [USB-DEV-IMAGE](USB-DEV-IMAGE.md)). A future complete image must pass storage, boot/initramfs, recovery and physical-media readback gates before distribution.
+
+### Artifact map — seed × Owner Dev image × Portable v2 × ARM64 image
+
+Same-looking two-partition layouts carry opposite contents; do not confuse them. This table is the canonical artifact map; [USB-DEV-IMAGE](USB-DEV-IMAGE.md) keeps only a summary and links here — update this table first when sizes/claims change:
+
+| Artifact | Size / ESP | Seeded content | Channel | Allowed claim |
+|---|---|---|---|---|
+| Bootstrap seed (this doc) | capacity-independent; ESP 256 MiB; disposable proof 512 MiB | No Surface, no preseeded checkout (`/workspace/ordax/` created at runtime) | bootstrap/acquisition | bootstrap input only, not an installation |
+| Owner Development image ([USB-DEV-IMAGE](USB-DEV-IMAGE.md)) | 4 GB decimal; ESP 256 MiB | Clean `main` checkout, Base slot A, Surface runtime EROFS (~1 GiB), first-run seeded `completed`, seeded agent credentials | owner-dev-usb, Rufus DD, unsigned | internal dev candidate; current candidate physical boot pending gate #1932 |
+| Portable v2 candidate | 3 GiB target; ESP 512 MiB | `ORDAX-DATA` exFAT + release/state images | candidate, QEMU/OVMF proof | `bootable_proven:false`; no physical claim |
+| ARM64 dispatch image ([ARM64-AND-DISK-INSTALLER](ARM64-AND-DISK-INSTALLER.md)) | ESP 256 MiB + ext4 512 MiB intentionally empty | No rootfs/Surface arm64 | `planned`, dispatch-only build/smoke | `boot_proven:false`; no support claim |
 
 ## Bootstrap seed payload
 
@@ -356,7 +376,7 @@ every selected copy must independently pass the canonical exact verifier.
 
 Only after a release passes exact signature/hash verification does the candidate compose the Stable Base overlay, bind the verified `system/` subtree read-only, move all required mounts under the new root and invoke `switch_root` into `ordax-stable-init`.
 
-This does not claim a physically bootable MVP yet. The candidate chain has passed disposable direct-kernel QEMU and non-Secure-Boot OVMF/systemd-boot proof, and canonical public trust is pinned; public physical apply, real USB boot and Secure Boot remain open. The transitional Owner/Development `/init` remains the only boot path physically proven on the target notebook.
+This does not claim a physically bootable MVP yet. The candidate chain has passed disposable direct-kernel QEMU and non-Secure-Boot OVMF/systemd-boot proof, and canonical public trust is pinned; public physical apply, real USB boot and Secure Boot remain open. The transitional Owner/Development `/init` remains the only boot path physically proven on the target notebook — that is a **historical** proof on that notebook; the **current named candidate** still awaits its physical proof gate (#1932, with named SHA), which is what [USB-DEV-IMAGE](USB-DEV-IMAGE.md) means by "not yet proven".
 
 
 ### Pinned portable-v2 initramfs composition proof
@@ -387,4 +407,4 @@ This direct-kernel sub-proof is not itself a UEFI proof. A separate UEFI/OVMF ga
 
 After the direct-kernel candidate proof, the same disposable final-layout disk is staged with the pinned `systemd-boot` candidate at the standard fallback path `EFI/BOOT/BOOTX64.EFI`, the exact kernel/initramfs and dedicated portable-v2 loader entries. QEMU then boots it through non-Secure-Boot OVMF with networking disabled.
 
-The disposable UEFI workflow has exercised the firmware -> systemd-boot -> exact kernel/initramfs -> Portable PID1 -> Stable Base chain with networking disabled. It does **not** prove Secure Boot, physical USB boot or public promotion. No OrdaX physical-media apply path exists after ADR-032.
+The disposable UEFI workflow has exercised the firmware -> systemd-boot -> exact kernel/initramfs -> Portable PID1 -> Stable Base chain with networking disabled. It does **not** prove Secure Boot, physical USB boot or public promotion. No OrdaX physical-media apply (promotion) path exists after ADR-032; this is about promotion, not the owner-dev disposable-disk writer named above.
