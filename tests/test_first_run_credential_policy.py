@@ -8,6 +8,15 @@ I18N = ROOT / "system" / "services" / "i18n" / "first-run.mjs"
 POLICY_TEXT = "Use pelo menos 6 caracteres e repita exatamente a mesma senha."
 LOCALIZED_POLICY_TEXT = "Use pelo menos 6 caracteres e repita exatamente a mesma credencial."
 OPTIONAL_TEXT = "Deixe os dois campos vazios para continuar sem bloqueio autenticado. Você poderá configurar depois em Ajustes."
+# Issue #2110: a sessao de conta so sobrevive ao reboot do USB com senha
+# local forte (>=16, cofre AEAD); PIN curto e so bloqueio de tela. A
+# orientacao precisa continuar visivel no passo de seguranca do USB para o
+# usuario nao descobrir isso so depois de reiniciar e cair deslogado.
+PERSISTENCE_TEXT = (
+    "Para manter a Conta OrdaX conectada após reiniciar o USB, use uma "
+    "senha local forte com pelo menos 16 caracteres. PIN curto desbloqueia "
+    "apenas a tela."
+)
 
 
 class FirstRunCredentialPolicyTests(unittest.TestCase):
@@ -25,6 +34,22 @@ class FirstRunCredentialPolicyTests(unittest.TestCase):
         self.assertLess(visible_policy, optional_path)
         self.assertLess(optional_path, reactive_error)
         self.assertGreaterEqual(source.count(f'"{POLICY_TEXT}"'), 2)
+
+    def test_usb_persistence_guidance_is_visible_before_submission(self):
+        source = FIRST_RUN.read_text(encoding="utf-8")
+        security = source.index("const renderSecurity")
+        form_end = source.index("panel.append(form);", security)
+        usb_gate = source.index('if (productMode === "usb")', form_end)
+        guidance = source.index(f'"{PERSISTENCE_TEXT}"', usb_gate)
+        optional_path = source.index(f'"{OPTIONAL_TEXT}"', guidance)
+
+        self.assertLess(form_end, usb_gate)
+        self.assertLess(usb_gate, guidance)
+        self.assertLess(guidance, optional_path)
+
+        translations = I18N.read_text(encoding="utf-8")
+        # pt (chave) traduzida para en/es/de/fr no catalogo do first-run.
+        self.assertGreaterEqual(translations.count(f'"{PERSISTENCE_TEXT}"'), 4)
 
     def test_visible_policy_matches_the_enforced_minimum(self):
         source = FIRST_RUN.read_text(encoding="utf-8")

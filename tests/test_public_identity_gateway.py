@@ -118,6 +118,14 @@ class PublicIdentityGatewayTests(unittest.TestCase):
         self.assertTrue(contract["baseline"]["account_spaces_uses_user_bearer_rls"])
         self.assertEqual(contract["baseline"]["account_spaces_max_visible_items"], 64)
         self.assertFalse(contract["baseline"]["account_spaces_mutation_exposed"])
+        # The edge gateway source implements Space creation for the
+        # Native/Desktop direct flow; the public site does not expose it.
+        self.assertTrue(contract["baseline"]["account_spaces_create_source_implemented"])
+        self.assertEqual(
+            contract["baseline"]["account_spaces_create_route"],
+            "/account/spaces/create",
+        )
+        self.assertFalse(contract["baseline"]["account_spaces_create_public_site_enabled"])
         self.assertTrue(contract["baseline"]["account_spaces_edge_deployed"])
         self.assertTrue(contract["baseline"]["account_memory_entitlement_read_source_implemented"])
         self.assertEqual(

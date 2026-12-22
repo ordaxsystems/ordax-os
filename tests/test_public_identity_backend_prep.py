@@ -63,6 +63,12 @@ class PublicIdentityBackendPrepTests(unittest.TestCase):
         self.assertEqual(contract["backend"]["account_spaces_route"], "/account/spaces")
         self.assertTrue(contract["backend"]["account_spaces_edge_deployed"])
         self.assertFalse(contract["backend"]["account_spaces_mutation_exposed"])
+        self.assertTrue(contract["backend"]["account_spaces_create_source_implemented"])
+        self.assertEqual(
+            contract["backend"]["account_spaces_create_route"],
+            "/account/spaces/create",
+        )
+        self.assertFalse(contract["backend"]["account_spaces_create_public_site_enabled"])
         self.assertTrue(contract["backend"]["account_memory_entitlement_read_source_implemented"])
         self.assertEqual(
             contract["backend"]["account_memory_entitlement_route"],
