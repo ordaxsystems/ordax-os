@@ -1,0 +1,14 @@
+# Keep SHA-pinned GitHub Actions from going stale (document audit, P1-10).
+# Dependabot only opens pull requests; nothing merges automatically, and the
+# required-checks decision for main remains with the owner.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns:
+          - "*"
