@@ -263,7 +263,7 @@ class UnsignedExternalCandidateTests(unittest.TestCase):
             value = json.loads(policy.read_text(encoding="utf-8"))
             value["canonical_package_source_repository_by_component"]["notes"] = "washingtonmsdj/other"
             policy.write_bytes(canonical(value))
-            with self.assertRaisesRegex(verifier.CandidateError, "source is not canonical"):
+            with self.assertRaisesRegex(verifier.CandidateError, "source policy is invalid"):
                 verifier.verify(candidate, policy)
 
     def test_unexpected_file_is_rejected(self):
