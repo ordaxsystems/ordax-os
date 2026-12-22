@@ -95,6 +95,44 @@ class PublicSiteDeploymentTests(unittest.TestCase):
                 self.assertIn("assets/ordax-symbol.png", receipt["identity_support_files"])
                 self.assertIn("assets/ordax-symbol.png", {item["path"] for item in receipt["files"]})
 
+    def test_vercel_build_fails_closed_on_sha_head_mismatch(self):
+        # Regression (P1-1/P2-4): the env SHA recorded in deployment
+        # manifests must be the checked-out commit. A divergent or
+        # unavailable HEAD must fail before any output is cleaned, and
+        # clean_output must refuse a symlinked parent directory.
+        spec = importlib.util.spec_from_file_location(
+            "vercel_build_sha_head", ROOT / "tools/vercel/build.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        env = {
+            "VERCEL_PROJECT_ID": PUBLIC_VERCEL_PROJECT_ID,
+            "VERCEL_GIT_COMMIT_SHA": "a" * 40,
+        }
+        with patch.dict(os.environ, env), patch.object(
+            module, "clean_output"
+        ) as clean, patch.object(module, "checkout_head", return_value="b" * 40):
+            self.assertEqual(module.main(), 1)
+            clean.assert_not_called()
+        with patch.dict(os.environ, env), patch.object(
+            module, "clean_output"
+        ) as clean, patch.object(
+            module, "checkout_head",
+            side_effect=module.DeploymentBuildError("checkout HEAD unavailable"),
+        ):
+            self.assertEqual(module.main(), 1)
+            clean.assert_not_called()
+        with tempfile.TemporaryDirectory() as directory:
+            real = Path(directory) / "real"
+            real.mkdir()
+            linked_parent = Path(directory) / "out"
+            try:
+                linked_parent.symlink_to(real, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlink creation unavailable on this host")
+            with patch.object(module, "OUTPUT", linked_parent / "vercel"):
+                with self.assertRaises(module.DeploymentBuildError):
+                    module.clean_output()
+
     def test_vercel_node_major_is_pinned_and_lockfile_matches(self):
         # Vercel otherwise uses Node 26 for an open root engines range, even
         # when the existing project and the Site workspace select Node 24.

@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+case "${1:-}" in
+  -h|--help)
+    echo 'usage: prove-rootfs-selector.sh'
+    echo 'No arguments or environment required; must run as root inside a disposable CI runner.'
+    exit 0
+    ;;
+esac
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEV_INIT="$ROOT/bootstrap/dev-base/ordax-dev-init"
 SOURCE_SHA="1111111111111111111111111111111111111111"

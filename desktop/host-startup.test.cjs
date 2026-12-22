@@ -34,6 +34,26 @@ test('installed Desktop awaits its splash navigation before Native host startup'
   assert.ok(awaitedSplash>0&&nativeStart>awaitedSplash,
     'Native navigation must not cancel an unresolved splash load');
 });
+test('menu copy locales have identical non-empty labels',()=>{
+  const source=readFileSync(join(__dirname,'main.cjs'),'utf8');
+  const start=source.indexOf('const MENU_COPY=');
+  const end=source.indexOf('\n};',start);
+  assert.ok(start>0&&end>start,'menu copy table must exist');
+  const copy=runInNewContext('('+source.slice(start+'const MENU_COPY='.length,end+2).trim()+')');
+  assert.deepEqual(Object.keys(copy).sort(),['en-US','pt-BR']);
+  assert.deepEqual(Object.keys(copy['en-US']).sort(),Object.keys(copy['pt-BR']).sort(),
+    'a label added to one locale must be added to the other');
+  for(const labels of Object.values(copy))
+    for(const label of Object.values(labels))
+      assert.ok(typeof label==='string'&&label.length>0,'menu labels must not be empty');
+  // Regression guard: the navigationPolicy tests below slice and evaluate
+  // navigationPolicy()..menu() as one function expression, so no other
+  // declaration may live between those two functions.
+  const policy=source.indexOf('function navigationPolicy() {');
+  const menu=source.indexOf('\nfunction menu(userData) {',policy);
+  assert.ok(policy>0&&menu>policy);
+  assert.doesNotMatch(source.slice(policy,menu),/MENU_COPY/);
+});
 test('Native navigation installs before boot, blocks redirects and follows rollback origin',()=>{
   // Execute the canonical policy, not a duplicate test-only navigation gate.
   const source=readFileSync(join(__dirname,'main.cjs'),'utf8');

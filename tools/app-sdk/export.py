@@ -595,7 +595,30 @@ def schema_from_source(path: Path, constant: str) -> str:
     return match.group(1)
 
 
+def validate_contract_table(contracts_table) -> None:
+    # The table is hand-maintained: reject duplicates and a major that drifts
+    # from the schema suffix before any bundle bytes are produced.
+    # A path alone is not unique: one source file legitimately hosts several
+    # contracts (79 entries over 51 paths); only the (path, constant) pair
+    # identifies a single schema constant in a single file.
+    for field in ("name", "schema"):
+        values = [spec[field] for spec in contracts_table]
+        if len(set(values)) != len(values):
+            raise RuntimeError(f"duplicate contract {field} in export table")
+    pairs = [(spec["path"], spec["constant"]) for spec in contracts_table]
+    if len(set(pairs)) != len(pairs):
+        raise RuntimeError("duplicate contract path/constant in export table")
+    for spec in contracts_table:
+        match = re.fullmatch(r".+/(0|[1-9][0-9]*)", spec["schema"])
+        if match is None or int(match.group(1)) != spec["major"]:
+            raise RuntimeError(
+                f"contract major drift for {spec['name']}: "
+                f"schema {spec['schema']} vs major {spec['major']}"
+            )
+
+
 def build_bundle() -> dict:
+    validate_contract_table(CONTRACTS)
     contracts = []
     for spec in CONTRACTS:
         path = ROOT / spec["path"]

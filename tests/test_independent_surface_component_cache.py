@@ -944,6 +944,14 @@ with Path(os.environ["SURFACE_MOCK_CURL_LOG"]).open("a") as log:
         r2_script = R2_SCRIPT.read_text(encoding="utf-8")
         self.assertIn("::warning::Durable R2 restore skipped:", r2_script)
         self.assertIn("::warning::Durable R2 publication skipped:", r2_script)
+        # Credentials must not transit curl argv (visible in the process
+        # list); they go through a 0600 curl config file instead.
+        # Anchor on the argument form so a comment citing --user does not
+        # break this, and count so all five curl sites stay covered.
+        self.assertNotIn('--user "', r2_script)
+        self.assertNotIn("--user $", r2_script)
+        self.assertEqual(r2_script.count('--config "$r2_curl_config"'), 5)
+        self.assertIn('chmod 600 "$r2_curl_config"', r2_script)
 
 
 if __name__ == "__main__":

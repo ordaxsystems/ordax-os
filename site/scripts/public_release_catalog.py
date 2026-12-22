@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date, datetime
 from pathlib import Path
 
 PUBLICATIONS_SCHEMA = "prototype-ordax.public-release-publications/1"
@@ -46,6 +47,13 @@ CATALOG_RELEASE_KEYS = {
     "compliance",
 }
 CATALOG_TARGET_KEYS = {"id", "label", "href", "sha256", "size"}
+# Status values already used by the source file and its tests. "candidate" and
+# "public" describe a file that carries releases; the empty state has its own
+# explicit status so the declared state cannot diverge from the contents.
+ALLOWED_PUBLICATION_STATUSES = {"no-public-releases", "candidate", "public"}
+# Version/channel are identifiers, not free text: no whitespace or punctuation
+# beyond the separators already used by existing values (v1, offline-test).
+RELEASE_METADATA_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 class PublicReleaseCatalogError(ValueError):
@@ -66,6 +74,69 @@ def _same_origin_path(value: object) -> bool:
         and re.fullmatch(r"/[A-Za-z0-9._~/-]+", value) is not None
         and all(segment not in {".", ".."} for segment in value.split("/"))
     )
+
+
+def _object_without_duplicate_keys(pairs: list) -> dict:
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            # A duplicated authorization key must never resolve silently to
+            # whichever occurrence a parser happens to keep last.
+            raise PublicReleaseCatalogError(f"duplicate JSON key: {key!r}")
+        value[key] = item
+    return value
+
+
+def _load_json(path: Path, context: str) -> object:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise PublicReleaseCatalogError(
+            f"{context} cannot be read: {error}"
+        ) from error
+    try:
+        return json.loads(text, object_pairs_hook=_object_without_duplicate_keys)
+    except json.JSONDecodeError as error:
+        raise PublicReleaseCatalogError(
+            f"{context} is not valid JSON: {error}"
+        ) from error
+
+
+def _validate_release_metadata(
+    context: str, version: object, channel: object, published_at: object
+) -> None:
+    for name, value in (("version", version), ("channel", channel)):
+        if not isinstance(value, str) or not RELEASE_METADATA_RE.fullmatch(value):
+            raise PublicReleaseCatalogError(
+                f"{context}.{name} must be a plain identifier"
+            )
+    if not isinstance(published_at, str) or not published_at.strip():
+        raise PublicReleaseCatalogError(f"{context}.published_at is required")
+    if published_at != published_at.strip():
+        # Reject rather than emit verbatim: surrounding whitespace would
+        # otherwise leak into the public catalog artifact.
+        raise PublicReleaseCatalogError(
+            f"{context}.published_at must not have surrounding whitespace"
+        )
+    # Existing data uses both an ISO date and an ISO datetime with Z.
+    candidate = published_at
+    try:
+        if "T" in candidate:
+            datetime.fromisoformat(candidate.replace("Z", "+00:00"))
+        else:
+            date.fromisoformat(candidate)
+    except ValueError as error:
+        raise PublicReleaseCatalogError(
+            f"{context}.published_at must be an ISO date or datetime"
+        ) from error
+
+
+def _claim_href(seen_hrefs: set[str], href: str, context: str) -> None:
+    if href in seen_hrefs:
+        raise PublicReleaseCatalogError(
+            f"duplicate href {href!r} at {context}"
+        )
+    seen_hrefs.add(href)
 
 
 def _require_exact_keys(value: dict, allowed: set[str], context: str) -> None:
@@ -99,24 +170,54 @@ def _render_integrity_artifact(value: object, context: str) -> dict:
     return {"href": href, "sha256": sha256, "size": size}
 
 
+def _validate_publications_status(status: object, releases: list) -> None:
+    # isinstance first: a non-hashable status (list/dict) must raise the
+    # domain error, not TypeError from the set membership test.
+    if not isinstance(status, str) or status not in ALLOWED_PUBLICATION_STATUSES:
+        raise PublicReleaseCatalogError(
+            f"publications status must be one of {sorted(ALLOWED_PUBLICATION_STATUSES)}"
+        )
+    if status == "no-public-releases" and releases:
+        raise PublicReleaseCatalogError(
+            "publications status no-public-releases cannot contain releases"
+        )
+    if status != "no-public-releases" and not releases:
+        raise PublicReleaseCatalogError(
+            f"publications status {status} requires at least one release"
+        )
+
+
 def load_publications(path: Path) -> dict:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = _load_json(path, "publications")
     if not isinstance(value, dict):
         raise PublicReleaseCatalogError("publications root must be an object")
     _require_exact_keys(value, ALLOWED_PUBLICATION_KEYS, "publications")
     if value.get("$schema") != PUBLICATIONS_SCHEMA:
         raise PublicReleaseCatalogError("unexpected publications schema")
-    if not isinstance(value.get("status"), str) or not value["status"]:
-        raise PublicReleaseCatalogError("publications status is required")
     releases = value.get("releases")
     if not isinstance(releases, list):
         raise PublicReleaseCatalogError("publications releases must be an array")
+    _validate_publications_status(value.get("status"), releases)
     return value
 
 
 def render_catalog(publications: dict) -> dict:
+    if not isinstance(publications, dict) or not isinstance(
+        publications.get("releases"), list
+    ):
+        raise PublicReleaseCatalogError(
+            "publications must be an object with a releases array"
+        )
+    # Direct callers may project an in-memory empty state without a status
+    # (site/scripts/build.py); when a status is declared it must cohere.
+    if "status" in publications:
+        _validate_publications_status(
+            publications.get("status"), publications["releases"]
+        )
     releases_out = []
     release_ids: set[str] = set()
+    version_channels: set[tuple[str, str]] = set()
+    seen_hrefs: set[str] = set()
 
     for index, release in enumerate(publications["releases"]):
         context = f"release[{index}]"
@@ -145,13 +246,12 @@ def render_catalog(publications: dict) -> dict:
             raise PublicReleaseCatalogError(
                 f"{context}.source_commit must equal release_id"
             )
-        for name, value in (
-            ("version", version),
-            ("channel", channel),
-            ("published_at", published_at),
-        ):
-            if not isinstance(value, str) or not value.strip():
-                raise PublicReleaseCatalogError(f"{context}.{name} is required")
+        _validate_release_metadata(context, version, channel, published_at)
+        if (version, channel) in version_channels:
+            raise PublicReleaseCatalogError(
+                f"duplicate version {version!r} in channel {channel!r}"
+            )
+        version_channels.add((version, channel))
         if not isinstance(targets, list) or not targets:
             raise PublicReleaseCatalogError(f"{context}.targets must be a non-empty array")
 
@@ -169,6 +269,10 @@ def render_catalog(publications: dict) -> dict:
             )
             for name in ("sbom", "third_party_notices", "source_bundle")
         }
+        for name, artifact in compliance_out.items():
+            _claim_href(
+                seen_hrefs, artifact["href"], f"{context}.compliance.{name}"
+            )
 
         target_ids: set[str] = set()
         targets_out = []
@@ -208,6 +312,7 @@ def render_catalog(publications: dict) -> dict:
                 raise PublicReleaseCatalogError(
                     f"{target_context}.size must be a positive integer"
                 )
+            _claim_href(seen_hrefs, href, target_context)
 
             targets_out.append(
                 {
@@ -250,12 +355,15 @@ def write_catalog(publications_path: Path, destination: Path) -> dict:
 
 
 def validate_catalog(path: Path) -> dict:
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = _load_json(path, "public release catalog")
     if not isinstance(value, dict) or value.get("$schema") != CATALOG_SCHEMA:
         raise PublicReleaseCatalogError("unexpected public release catalog schema")
     if set(value) != {"$schema", "status", "releases"}:
         raise PublicReleaseCatalogError("public release catalog root fields are invalid")
-    if value.get("status") not in {"empty", "ready"}:
+    if not isinstance(value.get("status"), str) or value.get("status") not in {
+        "empty",
+        "ready",
+    }:
         raise PublicReleaseCatalogError("invalid public release catalog status")
     releases = value.get("releases")
     if not isinstance(releases, list):
@@ -266,6 +374,8 @@ def validate_catalog(path: Path) -> dict:
         raise PublicReleaseCatalogError("ready catalog must contain releases")
 
     release_ids: set[str] = set()
+    version_channels: set[tuple[str, str]] = set()
+    seen_hrefs: set[str] = set()
     for index, release in enumerate(releases):
         context = f"catalog.release[{index}]"
         if not isinstance(release, dict):
@@ -282,10 +392,19 @@ def validate_catalog(path: Path) -> dict:
             raise PublicReleaseCatalogError(f"{context}.source_commit mismatch")
         # A distributed catalog must meet the same metadata contract as the
         # publisher projection. Never render a partially valid release.
-        for name in ("version", "channel", "published_at"):
-            field = release.get(name)
-            if not isinstance(field, str) or not field.strip():
-                raise PublicReleaseCatalogError(f"{context}.{name} is required")
+        _validate_release_metadata(
+            context,
+            release.get("version"),
+            release.get("channel"),
+            release.get("published_at"),
+        )
+        version_channel = (release["version"], release["channel"])
+        if version_channel in version_channels:
+            raise PublicReleaseCatalogError(
+                f"duplicate version {release['version']!r} "
+                f"in channel {release['channel']!r}"
+            )
+        version_channels.add(version_channel)
 
         targets = release.get("targets")
         if not isinstance(targets, list) or not targets:
@@ -304,7 +423,7 @@ def validate_catalog(path: Path) -> dict:
             target_ids.add(target["id"])
             if not isinstance(target.get("label"), str) or not target["label"].strip():
                 raise PublicReleaseCatalogError(f"{target_context}.label is invalid")
-            _render_integrity_artifact(
+            artifact = _render_integrity_artifact(
                 {
                     "href": target.get("href"),
                     "sha256": target.get("sha256"),
@@ -312,6 +431,7 @@ def validate_catalog(path: Path) -> dict:
                 },
                 target_context,
             )
+            _claim_href(seen_hrefs, artifact["href"], target_context)
 
         compliance = release.get("compliance")
         if not isinstance(compliance, dict) or set(compliance) != {
@@ -321,6 +441,11 @@ def validate_catalog(path: Path) -> dict:
         }:
             raise PublicReleaseCatalogError(f"{context}.compliance fields are invalid")
         for name in ("sbom", "third_party_notices", "source_bundle"):
-            _render_integrity_artifact(compliance.get(name), f"{context}.compliance.{name}")
+            artifact = _render_integrity_artifact(
+                compliance.get(name), f"{context}.compliance.{name}"
+            )
+            _claim_href(
+                seen_hrefs, artifact["href"], f"{context}.compliance.{name}"
+            )
 
     return value

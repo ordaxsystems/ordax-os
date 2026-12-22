@@ -27,6 +27,9 @@ UUID_NAMESPACE = uuid.UUID("7a471b52-6f72-5d61-9f58-2fb58012e6d1")
 VOLUME_LABEL = "ORDAX-SYSTEM"
 MAX_ENTRIES = 100000
 MAX_TOTAL_BYTES = 16 << 30
+# Generous bound for mkfs.erofs/fsck.erofs on a full-size image; a hang must
+# still fail the job instead of waiting for the CI limit.
+COMMAND_TIMEOUT_SECONDS = 3600
 
 
 class ImageError(RuntimeError):
@@ -40,8 +43,9 @@ def run(argv: list[str]) -> subprocess.CompletedProcess[bytes]:
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            timeout=COMMAND_TIMEOUT_SECONDS,
         )
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         raise ImageError(f"cannot execute {' '.join(argv)}: {exc}") from exc
     if result.returncode != 0:
         raise ImageError(

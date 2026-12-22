@@ -382,41 +382,42 @@
     return messageIds.map((messageId) => t(messageId));
   }
 
-  // Server-generated redirect codes are mapped to safe, accessible messages.
+  // Server-generated redirect codes are mapped to safe, accessible messages
+  // via catalog message ids (identity.notice.*), never raw pt-BR copy.
   // Never interpolate query text as HTML or read credentials in JavaScript.
   const IDENTITY_NOTICES = Object.freeze({
     login: {
       cadastro: {
-        "verifique-email": ["success", "Cadastro recebido. Verifique seu e-mail para confirmar a conta antes de entrar."],
-        confirmado: ["success", "E-mail confirmado. Entre na sua Conta OrdaX para continuar."],
+        "verifique-email": ["success", "identity.notice.login.cadastroVerifiqueEmail"],
+        confirmado: ["success", "identity.notice.login.cadastroConfirmado"],
       },
       erro: {
-        formulario: ["error", "Revise o e-mail e a senha informados."],
-        credenciais: ["error", "Não foi possível entrar. Confira suas credenciais e tente novamente."],
-        "confirmacao-invalida": ["error", "O link de confirmação expirou ou já foi usado. Entre normalmente se seu e-mail já estiver confirmado."],
-        "confirmacao-indisponivel": ["error", "Não foi possível verificar o e-mail agora. Tente novamente mais tarde."],
-        "verificacao-falhou": ["error", "A verificação de segurança não foi concluída. Refaça a verificação e tente entrar novamente."],
-        "seguranca-indisponivel": ["error", "A verificação de segurança está temporariamente indisponível. Tente novamente mais tarde."],
-        "validacao-conta-indisponivel": ["error", "A validação da conta está indisponível. Tente novamente mais tarde."],
-        "conta-requer-reconciliacao": ["error", "Sua conta precisa de validação adicional antes do acesso público."],
+        formulario: ["error", "identity.notice.login.erroFormulario"],
+        credenciais: ["error", "identity.notice.login.erroCredenciais"],
+        "confirmacao-invalida": ["error", "identity.notice.login.erroConfirmacaoInvalida"],
+        "confirmacao-indisponivel": ["error", "identity.notice.login.erroConfirmacaoIndisponivel"],
+        "verificacao-falhou": ["error", "identity.notice.login.erroVerificacaoFalhou"],
+        "seguranca-indisponivel": ["error", "identity.notice.login.erroSegurancaIndisponivel"],
+        "validacao-conta-indisponivel": ["error", "identity.notice.login.erroValidacaoContaIndisponivel"],
+        "conta-requer-reconciliacao": ["error", "identity.notice.login.erroContaRequerReconciliacao"],
       },
     },
     register: {
       erro: {
-        formulario: ["error", "Revise os dados de cadastro."],
-        "aceite-legal": ["error", "É necessário ler e aceitar os documentos vigentes."],
-        senha: ["error", "Escolha uma senha com pelo menos 12 caracteres."],
-        "senha-comprometida": ["error", "Essa senha foi encontrada em vazamentos. Escolha outra."],
-        "seguranca-indisponivel": ["error", "A verificação de segurança está indisponível. Tente novamente mais tarde."],
-        "verificacao-falhou": ["error", "A verificação de segurança não foi concluída. Refaça a verificação antes de criar sua conta."],
-        "politica-legal-indisponivel": ["error", "A política de cadastro está indisponível. O cadastro não foi concluído."],
-        cadastro: ["error", "Não foi possível concluir o cadastro. Revise os dados e tente novamente."],
+        formulario: ["error", "identity.notice.register.erroFormulario"],
+        "aceite-legal": ["error", "identity.notice.register.erroAceiteLegal"],
+        senha: ["error", "identity.notice.register.erroSenha"],
+        "senha-comprometida": ["error", "identity.notice.register.erroSenhaComprometida"],
+        "seguranca-indisponivel": ["error", "identity.notice.register.erroSegurancaIndisponivel"],
+        "verificacao-falhou": ["error", "identity.notice.register.erroVerificacaoFalhou"],
+        "politica-legal-indisponivel": ["error", "identity.notice.register.erroPoliticaLegalIndisponivel"],
+        cadastro: ["error", "identity.notice.register.erroCadastro"],
       },
     },
     recover: { erro: {
-      formulario: ["error", "Informe um e-mail válido."],
-      "verificacao-falhou": ["error", "A verificação de segurança falhou. Tente novamente."],
-      "seguranca-indisponivel": ["error", "A verificação de segurança está indisponível. Tente novamente mais tarde."],
+      formulario: ["error", "identity.notice.recover.erroFormulario"],
+      "verificacao-falhou": ["error", "identity.notice.recover.erroVerificacaoFalhou"],
+      "seguranca-indisponivel": ["error", "identity.notice.recover.erroSegurancaIndisponivel"],
     } },
   });
 
@@ -435,7 +436,7 @@
       if (code === null) continue;
       if (!Object.hasOwn(allowed[key] ?? {}, code)) continue;
       const message = allowed[key][code];
-      notice.textContent = message[1];
+      notice.textContent = t(message[1]);
       notice.dataset.kind = message[0];
       notice.setAttribute("role", message[0] === "error" ? "alert" : "status");
       notice.hidden = false;
