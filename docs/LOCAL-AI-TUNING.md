@@ -1,17 +1,21 @@
 # Local AI performance qualification
 
-Status: **ENGINEERING FOUNDATION — NOT A RELEASE GATE**
+Status: **ENGINEERING FOUNDATION — NOT A RELEASE GATE** (revised 2026-12-21) · channel: engineering
 
 This document defines how OrdaX measures and later tunes the local inference
-backend without weakening the Stable/MVP portability, privacy or signed-runtime
-boundaries.
+backend without weakening the target `stable-mvp` profile's portability,
+privacy or signed-runtime boundaries.
 
 ## Current baseline
 
-The Stable/MVP local AI artifact is byte-pinned and uses the generic reproducible
+The target local AI artifact for the `stable-mvp` profile is byte-pinned and
+uses the generic reproducible
 `llama.cpp` build/launcher defined by the release lane. Performance flags must
 not be changed opportunistically in the product runtime because changing the
-engine or launcher changes the signed v4 payload identity.
+engine or launcher changes the signed v4 payload identity. No signed Stable
+image exists yet: `system/services/local-ai/source-lock.json` still records
+`signed_release_artifact_required=true`, so "signed" here describes the
+target identity, not a delivered release artifact.
 
 Four engineering tools are available on the source tree and do **not** modify
 the runtime artifact:
@@ -102,8 +106,8 @@ Its canonical default is
 `http://127.0.0.1:8765/__ordax/native/local-ai` (the Native Host gateway).
 The gateway attaches the ephemeral backend bearer credential; the benchmark
 does not read, print or persist the secret. The raw `127.0.0.1:17865` engine
-port is reserved for explicit **unprotected engineering runs**; a Stable/MVP
-backend secured with `LLAMA_ARG_API_KEY_FILE` must reject unauthenticated
+port is reserved for explicit **unprotected engineering runs**; a backend for
+the target `stable-mvp` profile secured with `LLAMA_ARG_API_KEY_FILE` must reject unauthenticated
 requests on that port. No automatic retry or fallback from Native Host to
 the raw listener is permitted.
 

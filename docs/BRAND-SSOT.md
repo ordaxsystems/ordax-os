@@ -1,5 +1,9 @@
 # OrdaX — Design System e publicação dos e-mails (SSOT de marca derivada)
 
+Status: SSOT DE MARCA DERIVADA
+Revisado em: 2026-12-21 (auditoria documental; revisão documental, sem execução de código/CI).
+Não prova: publicação de templates/e-mails em produção, que exige autorização explícita e segredo configurado.
+
 **Ownership vigente — 22/11/2026:** a fonte visual da marca pertence a `ordaxsystems/ordax-os/main:system/surface/ui/`. Os arquivos são versionados no OS e verificados pelo contrato [`docs/contracts/surface-source.json`](contracts/surface-source.json) com `same-commit`. `tools/brand/build.py` consome a mesma árvore canônica, sem cópia externa. Templates de e-mail e a política de publicação permanecem owners do OS.
 
 **Checkpoint histórico (09/10/2026):** ponte de distribuição implementada; publicação

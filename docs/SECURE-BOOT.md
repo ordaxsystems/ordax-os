@@ -1,5 +1,7 @@
 # Secure Boot (shim + MOK) — desenho fail-soft, sem brickar
 
+> Canal: owner-dev-usb / portable-v2 (imagens atuais não assinadas). Artefato: desenho/planner/produtor de assinatura (`boot/esp/secure_boot.py`, `boot/esp/sign.py`), sem imagem assinada publicada. Claim permitido: desenho fail-soft; não permitido: Secure Boot provado. Vizinhos: [USB-DEV-IMAGE](USB-DEV-IMAGE.md) · [CURRENT-STATE](CURRENT-STATE.md).
+
 Estado honesto: **nenhuma imagem OrdaX atual é assinada para Secure Boot**
 e Secure Boot continua não reivindicado (`secure-boot` em
 `not_claimed_for_mvp`, `secure_boot_proven: false` no recibo da imagem).

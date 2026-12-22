@@ -1,6 +1,10 @@
 # Installed Applications
 
 Status: **FOUNDATION / PRESENTATION CONTRACT ONLY**
+Revisado em: 2026-12-21 (auditoria documental; revisão documental, sem execução de código/CI).
+Não prova: autoridade de instalação, persistência, execução Wine/.exe/.msi, uninstall/update.
+
+Fronteira com os docs vizinhos: este documento é dono apenas da apresentação/confiança na superfície do usuário; compatibilidade e execução pertencem a `docs/APPLICATION-COMPATIBILITY.md` e a semântica verificada de apps a `docs/VERIFIED-APP-SEMANTICS.md`.
 
 OrdaX should make supported user-installed applications feel like applications, not like compatibility-runtime administration.
 

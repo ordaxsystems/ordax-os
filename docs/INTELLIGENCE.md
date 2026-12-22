@@ -1,6 +1,10 @@
-# Ordax Intelligence
+# OrdaX Intelligence
 
-Status: **MVP SYSTEM FOUNDATION**
+Status: **MVP SYSTEM FOUNDATION** (revisado 2026-12-21) · canal: produto
+
+> "MVP" aqui nomeia o perfil alvo (`stable-mvp`), não um canal entregue:
+> ainda não há imagem Stable assinada e o Stable permanece desativado
+> (ver `docs/CURRENT-STATE.md` e ADR-032).
 
 **Capability Fabric v1 (2026-11-04):** a descoberta Native de serviços,
 Application Actions e ações do Personal já está integrada à `ordax-os/main`
@@ -227,7 +231,7 @@ Os próximos cortes de #1572 devem integrar componentes de Canvas na Surface
 com contexto autorizado e resolver dados multimodais por seus próprios owners,
 sem tratar protótipos Lovable como fonte de verdade nem inferir ações de texto.
 
-Ordax Intelligence is a system capability, not an application.
+OrdaX Intelligence is a system capability, not an application.
 
 The first-party Assistant may later provide a conversational Surface, but it is
 only a client. Files, Notes, Search, Settings, diagnostics and future automation
@@ -263,8 +267,12 @@ hash/tamanho, source lock e arquitetura, monta read-only e mantém token
 efêmero na mesma rota do Native Host. Não introduz modelo paralelo,
 inferência remota ou dependência de boot.
 
-Isto **não** instala o payload no USB Dev: publicação, entrega verificada,
-staging, rollback e prova física continuam em #2071. A composição Web e
+O wiring de entrega governada já está em source (Base Update owner:
+`run_aura_once`/`_acquire_owner_dev_aura`, com check de espaço em disco,
+receipt verificado e `aura-status.json` sem autoridade de boot; detalhe em
+`bootstrap/release-acquisition/README.md`). Isto **não** prova o payload instalado no USB Dev físico:
+publicação/staging reais, receipts de rollback/recovery em hardware e
+prova física de inferência continuam em #2071. A composição Web e
 providers externos permanecem fail-closed. Na ausência do EROFS válido,
 a Aura continua indisponível sem simulação de resposta.
 
@@ -273,7 +281,7 @@ a Aura continua indisponível sem simulação de resposta.
 ```text
 Surface / applications
  -> shared OrdaX services and Workspace context
- -> Ordax Intelligence
+ -> OrdaX Intelligence
  -> model router
  -> AI Runtime / local inference backend
  -> llama.cpp + verified local model (initial implementation)
@@ -285,7 +293,7 @@ replaced without redefining the OrdaX Intelligence contract.
 
 ## MVP policy
 
-The Stable/MVP distribution is expected to include local inference by default
+The target `stable-mvp` profile distribution is expected to include local inference by default
 as part of the product. It is **not** an installation-time omission toggle.
 
 This does not make AI boot-critical. A missing, incompatible or failed model
@@ -502,7 +510,7 @@ Professional Profile Packs may influence retrieval sources and preferred model p
 
 Native composition now uses one identity-bound Memory composition with a shared budget. Device memory remains eligible offline and while signed in through an explicit device authorization; a real signed-in identity adds a separate account authorization; an explicitly selected Space adds a third authorization for that exact account-owned Space. No project/session/restricted scope is inferred, and a selected Space whose subject differs from the current authenticated identity fails closed. Native composition now also derives a narrow selected Space Memory authorization from the identity-bound Space selection. It authorizes only account-owned `scope=space` memory for the current `subjectId + selectedSpace.id`, excludes restricted memory, and performs no Memory read while selection is unavailable or absent. This is composition authority, not prompt or Profile authority. Consumer-supplied context keeps priority in the Intelligence budget; selected-Space Memory is supplemental, and Profile content remains supplemental after it.
 
-The source runtime now has a Profile-content context bridge for verified active Knowledge/Skill components. Native revalidates the active component against inventory/receipt, requires the exact immutable content-addressed payload hash, rechecks bounded pack structure and rejects Skill entries carrying tools or authority. The Surface receives only a bounded context projection. Consumers must bind the bridge to an explicit real `spaceId`; no global/current Space is inferred. Existing app-selected context keeps priority in the Intelligence budget. The selected-Space composition now binds Profile content to the explicit identity-bound Space selection at each request; when no Space is selected, Intelligence continues without Profile content rather than inferring a Space. This bridge is currently Owner/Development-only and does not publish or promote any Profile content: the canonical Profile-content trust anchor is still unpinned, and Stable/MVP exposes no Profile-content context endpoint.
+The source runtime now has a Profile-content context bridge for verified active Knowledge/Skill components. Native revalidates the active component against inventory/receipt, requires the exact immutable content-addressed payload hash, rechecks bounded pack structure and rejects Skill entries carrying tools or authority. The Surface receives only a bounded context projection. Consumers must bind the bridge to an explicit real `spaceId`; no global/current Space is inferred. Existing app-selected context keeps priority in the Intelligence budget. The selected-Space composition now binds Profile content to the explicit identity-bound Space selection at each request; when no Space is selected, Intelligence continues without Profile content rather than inferring a Space. This bridge is currently Owner/Development-only and does not publish or promote any Profile content: the canonical Profile-content trust anchor is still unpinned, and the target `stable-mvp` profile exposes no Profile-content context endpoint.
 
 ## Authority and input boundary
 
@@ -564,7 +572,7 @@ autonomous mutation remain disabled.
 
 ## Nova OrdaX reference
 
-The legacy `novo-ordax-os` architecture correctly separated **Ordax
+The legacy `novo-ordax-os` architecture correctly separated **OrdaX
 Intelligence** from the **AI Runtime / Inference Broker** and treated Surface
 apps as clients. This prototype reimplements those architecture invariants
 clean-room; it does not copy the legacy runtime, agents or permission system.

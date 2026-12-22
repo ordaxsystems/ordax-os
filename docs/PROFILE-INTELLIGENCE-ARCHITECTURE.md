@@ -1,6 +1,10 @@
 # OrdaX Intelligence — conhecimento profissional por Profile e por Space
 
-**Status em 2026-10-08:** arquitetura progressiva; fundação de Profile Content e Memory existe; RAG semântico, índice persistente operacional e gestão pública de centenas de perfis **não** estão entregues. Este documento é o guia canônico para expansão; não declara funcionalidades futuras como concluídas.
+**Status em 2026-10-08** (documento datado, anterior ao Capability Fabric v1 de 2026-11-04 — ver `docs/INTELLIGENCE.md` e `docs/CAPABILITY-FABRIC.md` para a projeção vigente; revisado 2026-12-21) · canal: produto
+
+Arquitetura progressiva; fundação de Profile Content e Memory existe; RAG semântico, índice persistente operacional e gestão pública de centenas de perfis **não** estão entregues. Este documento é o guia canônico para expansão; não declara funcionalidades futuras como concluídas.
+
+Auditoria documental: não prova: RAG semântico, índice persistente operacional, nem gestão pública de centenas de perfis.
 
 ## Decisão estrutural: não treinar um modelo isolado para cada profissão
 

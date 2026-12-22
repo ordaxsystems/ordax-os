@@ -281,6 +281,8 @@ https://github.com/ordaxsystems/ordax-os/releases/latest/download/release-envelo
 
 GitHub documents `/releases/latest/download/<asset>` as a direct download form for an asset on the latest Release. The `latest` pointer is intentionally mutable as a **selector**, while the release identity and authenticated payload remain immutable after verification.
 
+Dated state (2026-10-11): the signed candidate `03f88eea…` is published only as a **prerelease**, which GitHub does not serve as `latest`; therefore this selector does not yet deliver that candidate. Promotion is a separate explicit step — after release compliance (SBOM/notices/source bundle) and owner authorization, publish/promote a non-prerelease release so `latest` resolves to its exact signed envelope — and has not been performed. Whether that means flipping the existing prerelease flag or publishing a new non-prerelease release is not decided by this document; that mechanism choice belongs to the owner-authorized promotion step/contract and must not be inferred from this prose.
+
 Runtime path:
 
 ```text
