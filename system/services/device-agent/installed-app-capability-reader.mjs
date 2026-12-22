@@ -146,10 +146,14 @@ export function createInstalledAppCapabilityReader({
       if (pinnedCaller !== null && !sameCaller(caller, pinnedCaller)) {
         throw new TypeError("Installed app mount identity is no longer current");
       }
-      const [decision, available] = await Promise.all([
-        readAllowedCapabilities(caller),
-        reader.capabilities({ client: "ordax-native" }),
-      ]);
+      // Read the device catalogue first and the OS permission decision
+      // last: a grant revoked or expired while the (async) catalogue read
+      // is in flight must not surface in this snapshot. Reading the
+      // decision in parallel would return a stale authorized projection
+      // even though identity is revalidated below.
+      const available = await reader.capabilities({ client: "ordax-native" });
+      assertActive();
+      const decision = await readAllowedCapabilities(caller);
       const allowed = allowedDecision(decision, caller);
       const current = validateDeviceAgentCapabilitiesSnapshot(available);
       // A Space/account switch, package update or uninstall during the async

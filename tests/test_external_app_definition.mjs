@@ -73,3 +73,48 @@ test("built-ins cannot be replaced and repeated external ids fail closed", () =>
   assert.throws(() => createAppRuntimeCatalog({ builtIns: [listFirstPartyApps()[0], listFirstPartyApps()[0]] }), /Duplicate built-in app id/);
   assert.throws(() => createAppRuntimeCatalog({ external: [{ ...notes, panels: [] }] }), /descriptive component-slot data/);
 });
+
+test("external catalog entries cannot declare optional capabilities", () => {
+  const notes = defineExternalFirstPartyApp(component, presentation);
+  assert.deepEqual(notes.optionalCapabilities, []);
+  assert.throws(
+    () => createAppRuntimeCatalog({ external: [{ ...notes, optionalCapabilities: ["files.read"] }] }),
+    /descriptive component-slot data/,
+  );
+  assert.throws(
+    () => createAppRuntimeCatalog({ external: [{ ...notes, optionalCapabilities: undefined }] }),
+    /descriptive component-slot data/,
+  );
+});
+
+test("externalAppCopy falls back from regional locale to base language, then source", () => {
+  const app = {
+    presentation: {
+      source: { title: "Notas", description: "Suas notas." },
+      translations: { en: { title: "Notes", description: "Your notes." } },
+    },
+  };
+  assert.deepEqual(externalAppCopy(app, "en-US"), { title: "Notes", description: "Your notes." });
+  assert.deepEqual(externalAppCopy(app, "en"), { title: "Notes", description: "Your notes." });
+  assert.deepEqual(externalAppCopy(app, "fr-FR"), { title: "Notas", description: "Suas notas." });
+});
+
+test("externalAppCopy base fallback works through a validated presentation manifest", () => {
+  const app = defineExternalFirstPartyApp(component, {
+    ...presentation,
+    translations: { en: { title: "Notes", description: "Your notes." } },
+  });
+  assert.deepEqual(externalAppCopy(app, "en-US"), { title: "Notes", description: "Your notes." });
+});
+
+test("runtime catalog rejects non-string capability ids in built-in entries", () => {
+  const builtIn = listFirstPartyApps()[0];
+  assert.throws(
+    () => createAppRuntimeCatalog({ builtIns: [{ ...builtIn, requiredCapabilities: [42] }] }),
+    /Invalid built-in app catalog entry/,
+  );
+  assert.throws(
+    () => createAppRuntimeCatalog({ builtIns: [{ ...builtIn, optionalCapabilities: [""] }] }),
+    /Invalid built-in app catalog entry/,
+  );
+});

@@ -414,7 +414,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     result = {"plan": plan}
     if args.install_esp is not None:
-        result["install"] = install_layout(args.install_esp, plan, args.epoch)
+        try:
+            result["install"] = install_layout(
+                args.install_esp, plan, args.epoch)
+        except (SecureBootError, OSError) as exc:
+            # B4/R2: a failed install (incl. raw OSError from mkdir/
+            # copy/replace/utime) is a named error with clean exit 1,
+            # not a traceback. Degradation stays exit 0.
+            print(f"secure-boot: ERROR: {exc}", file=sys.stderr)
+            return 1
     print(json.dumps(result, indent=2, sort_keys=True))
     # Degrading to the unsigned layout is a report, not a build failure.
     return 0
