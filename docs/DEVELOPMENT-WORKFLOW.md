@@ -1,6 +1,8 @@
 # Development Workflow
 
 Status: CANONICAL FOR PROTOTYPE
+Revisado em: 2026-12-21 (auditoria documental; revisão documental, sem execução de código/CI).
+Não prova: regime de proteção de `ordax-os/main` (decisão do dono pendente, issue #2011) nem ativação física em dispositivo.
 
 
 ## URGENTE — DEV direto e compilação por necessidade (2026-11-21)

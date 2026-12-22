@@ -47,11 +47,12 @@ Do not use this mechanism to publish proprietary OrdaX source accidentally.
 
 ## Current state
 
-There is no authorized public release yet:
+There is no authorized public-catalog/production release yet. The frozen candidate `03f88eea…` was published on 2026-10-11 only as an HTTPS **prerelease** (`draft=false`, `prerelease=true`, five verified assets; `docs/evidence/release/canonical-v4-https-publication-03f88eea.md`) to allow canonical materialization proof. A prerelease is **not** a public-catalog release: it does not enter `platform/releases/publications.json`, does not move `latest`, and does not waive the SBOM/THIRD-PARTY-NOTICES/source-bundle requirements below, which remain mandatory before any catalog listing or broad distribution:
 
 ```text
 PRODUCTION_RELEASE_PUBLISHED=NO
 PUBLIC_RELEASE_COUNT=0
+CANDIDATE_03F88EEA_HTTPS_PRERELEASE=YES_2026-10-11_NOT_IN_PUBLIC_CATALOG
 ```
 
 Therefore no fake SBOM, notice file or source bundle is generated today.

@@ -417,13 +417,16 @@ ordax-release-agent materialize-owner-dev-local-ai \
 ```
 
 **Do not run this directly from the graphical Surface or device recovery
-shell.** The acquisition is a verified primitive, not delivery wiring. The
-authorized Owner/Development update supervisor must first receive a verified
-static release-agent binary through its existing component delivery boundary,
-then bind the exact candidate/trust and run this command in its governed
-component acquisition stage. The CLI is never invoked during graphical boot.
-That integration, disk-space checks, recovery/rollback receipts and real
-notebook inference remain separate gates in #2071. A CI pass here is **not**
-proof that the USB device received the model. This path introduces no APK or
-Alpine-specific package installation.
+shell.** The governed caller in source is the existing Base Update owner
+(`system/services/base-update/orchestrator.py`, `run_aura_once` /
+`_acquire_owner_dev_aura`, separately supervised by its `agent.sh` worker):
+it revalidates the enrolled release-agent binary and physical trust against
+the repository pins, binds the exact candidate, checks persistent disk
+space (pinned EROFS size plus a free-space reserve) before invoking this
+command, and records the verified receipt plus `aura-status.json` without
+boot authority. The CLI is never invoked during graphical boot. What
+remains a separate gate in #2071 is the physical side: publication/staging
+on a real USB, recovery/rollback receipts on hardware and real notebook
+inference. A CI pass here is **not** proof that the USB device received the
+model. This path introduces no APK or Alpine-specific package installation.
 

@@ -2,6 +2,8 @@
 
 **Status (08/10/2026):** fundação contratual de descoberta implementada; **nenhum catálogo patrocinado está publicado**, sem ingestão de provedores, cobrança, tracking, endpoint ou UI de anúncios em produção. Este documento não libera monetização.
 
+Revisado em 2026-12-21 (auditoria documental). Não prova: catálogo patrocinado publicado, monetização liberada, nem descoberta com verificador criptográfico conectado.
+
 ## Visão de produto
 
 O usuário pode descobrir conteúdos úteis **no perfil que escolheu**: cursos, receitas, guias, artigos, recursos, eventos e ofertas. Exemplo: `pizzaria-br@1` pode descobrir aulas de fermentação, guias sanitários verificados, fornecedores e equipamentos. `impressao-3d-br@1` pode descobrir cursos de modelagem, fichas de materiais e capacitação. O recurso deve ser expansível para centenas de perfis usando o **Profile Pack já existente**, sem duplicar runtime/loja/perfil.

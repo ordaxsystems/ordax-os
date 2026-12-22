@@ -41,13 +41,15 @@ Não confundir **documentação global de produto** com **documentação interna
 When two files disagree, use this order:
 
 1. **Source + machine-readable contracts** under `docs/contracts/` for exact structured behavior.
-2. **`docs/CURRENT-STATE.md`** as the operational navigation index for source owners and proof locations; it is not a snapshot or proof source.
-3. **`MVP.md`** for current launch baseline and owner-specific completion scope (not a global minimum-product queue).
-4. **`docs/DECISIONS.md`** for architectural decisions and rationale.
-5. **Canonical topic documents** listed below for active design/runbook detail.
-6. **Plans/proposals** for future work only.
-7. **`docs/evidence/`** for dated proof/history; evidence proves what happened but does not define what should happen now.
-8. **Superseded/archived material** has no current authority.
+2. **`AGENTS.md`** (root) for work/safety rules, with **`URGENTE-LEIA.md`** as a pointer to the mandatory DEV policy section — the pointer itself creates no new rule.
+3. **`docs/PROMOTION-GATES.md`** for promotion policy and gate grouping; its flags only promote with a dated receipt/contract at the exact revision.
+4. **`docs/CURRENT-STATE.md`** as the operational navigation index for source owners and proof locations; it is not a snapshot or proof source.
+5. **`MVP.md`** for current launch baseline and owner-specific completion scope (not a global minimum-product queue).
+6. **`docs/DECISIONS.md`** for architectural decisions and rationale.
+7. **Canonical topic documents** listed below for active design/runbook detail.
+8. **Plans/proposals** for future work only.
+9. **`docs/evidence/`** for dated proof/history; evidence proves what happened but does not define what should happen now.
+10. **Superseded/archived material** has no current authority.
 
 A prose document never silently overrides a machine-readable contract. A snapshot never silently overrides current source.
 
@@ -67,7 +69,7 @@ Para mudanças cross-repo, **comece por `AGENTS.md`, o owner e o contrato aplic�
 | Repository ownership + dependency direction | `docs/REPOSITORY-OWNERSHIP.md` + `docs/contracts/repository-ownership.json` |
 | Same-commit Surface source / staging | `docs/contracts/surface-source.json` + `docs/REPOSITORY-OWNERSHIP.md` + `system/surface/README.md` |
 | Brand tokens / derived public + email artifacts | `docs/BRAND-SSOT.md` (visual source is `system/surface/` in the OS; staged assets are verified against the same commit) |
-| External Intelligence source / verified staging | `docs/EXTERNAL-SOURCE-INTEGRATION.md` (source lock e materialização) + `docs/OWNER-INTELLIGENCE-TRANSACTION.md` (Supervisor/Owner) + `docs/contracts/intelligence-source.json` (estado/flags atuais). Histórico datado: [migração anterior](https://github.com/ordaxsystems/ordax-os/blob/f8c8f76d62de41fe5b91ef05904ce1f3d79068c8/docs/INTELLIGENCE-REPOSITORY-MIGRATION.md); não é autoridade vigente. |
+| Intelligence source (interna ao OS) / fontes externas | `docs/EXTERNAL-SOURCE-INTEGRATION.md` (ponteiro vigente: Intelligence não é fonte externa; fonte única em `system/intelligence/`) + `docs/OWNER-INTELLIGENCE-TRANSACTION.md` (Supervisor/Owner) + `docs/contracts/intelligence-source.json` (estado/flags atuais). Histórico datado: [migração anterior](https://github.com/ordaxsystems/ordax-os/blob/f8c8f76d62de41fe5b91ef05904ce1f3d79068c8/docs/INTELLIGENCE-REPOSITORY-MIGRATION.md); não é autoridade vigente. |
 | Personal OrdaX orchestration | `docs/PERSONAL-ORDAX.md` |
 | Web Research source boundary (providers disabled) | `docs/WEB-RESEARCH.md`, `system/contracts/web-research.mjs` |
 | Capability Fabric — arquitetura e fronteiras canônicas; checkpoints operacionais datados são referência | `docs/CAPABILITY-FABRIC.md` (arquitetura/limites); diário v1 histórico preservado na PR #2406 |
@@ -195,6 +197,7 @@ Todos os documentos de topo estão indexados aqui; o mapa canônico acima diz a 
 - [`CANONICAL-V4-PUBLIC-SIGNING-REQUEST.md`](CANONICAL-V4-PUBLIC-SIGNING-REQUEST.md)
 - [`CANONICAL-V4-PUBLICATION-STAGING.md`](CANONICAL-V4-PUBLICATION-STAGING.md)
 - [`CAPABILITY-FABRIC.md`](CAPABILITY-FABRIC.md)
+- [`CHANGELOG-USUARIO.md`](CHANGELOG-USUARIO.md) — novidades em linguagem de usuário (rascunho interno "em preparação"; publicação, versão, data e canal são decisão pendente do dono, sem anúncio de lançamento)
 - [`CI-OWNER-BASE-CACHE-SSOT.md`](CI-OWNER-BASE-CACHE-SSOT.md)
 - [`CI-SURFACE-CACHE-SSOT.md`](CI-SURFACE-CACHE-SSOT.md)
 - [`COMPONENT-TRUST-CEREMONY.md`](COMPONENT-TRUST-CEREMONY.md)
@@ -206,7 +209,10 @@ Todos os documentos de topo estão indexados aqui; o mapa canônico acima diz a 
 - [`DEVICE-AGENT-PROJECTS-WEB-MCP.md`](DEVICE-AGENT-PROJECTS-WEB-MCP.md)
 - [`EXTERNAL-COMPONENT-SIGNING-PREFLIGHT.md`](EXTERNAL-COMPONENT-SIGNING-PREFLIGHT.md)
 - [`EXTERNAL-SOURCE-INTEGRATION.md`](EXTERNAL-SOURCE-INTEGRATION.md)
+- [`FAQ.md`](FAQ.md)
+- [`GLOSSARIO-USUARIO.md`](GLOSSARIO-USUARIO.md) — glossário em linguagem de usuário (REFERENCE, rascunho aguardando aprovação do dono; não é fonte normativa nem promessa de disponibilidade)
 - [`GAMES.md`](GAMES.md)
+- [`GUIA-SUPORTE-TRIAGEM.md`](GUIA-SUPORTE-TRIAGEM.md) — suporte e triagem de issues (REFERENCE, rascunho aguardando aprovação do dono; não cria canal público, SLA, `SUPPORT.md` nem labels — decisões pendentes registradas no próprio guia)
 - [`HOST-INDEPENDENCE.md`](HOST-INDEPENDENCE.md)
 - [`INSTALLED-APPLICATIONS.md`](INSTALLED-APPLICATIONS.md)
 - [`INTELLIGENCE.md`](INTELLIGENCE.md)
@@ -216,6 +222,7 @@ Todos os documentos de topo estão indexados aqui; o mapa canônico acima diz a 
 - [`LOCALIZATION-PACKS.md`](LOCALIZATION-PACKS.md)
 - [`LOCALIZATION.md`](LOCALIZATION.md)
 - [`MCP-SYSTEM-CAPABILITIES.md`](MCP-SYSTEM-CAPABILITIES.md)
+- [`METRICAS-DE-SAUDE.md`](METRICAS-DE-SAUDE.md) — baseline datado (21/12/2026) das 12 métricas de saúde do repositório (PROPOSTA aguardando aprovação do dono; limiares não vigentes, valores são fotografia e não substituem estado vivo nem recibos)
 - [`MINIMAL-USB-BOOTSTRAP.md`](MINIMAL-USB-BOOTSTRAP.md)
 - [`MOBILE-COMPANION.md`](MOBILE-COMPANION.md)
 - [`OPERATIONAL-REALTIME.md`](OPERATIONAL-REALTIME.md)
@@ -235,6 +242,7 @@ Todos os documentos de topo estão indexados aqui; o mapa canônico acima diz a 
 - [`RELEASE-CHANNEL.md`](RELEASE-CHANNEL.md)
 - [`RELEASE-COMPLIANCE.md`](RELEASE-COMPLIANCE.md)
 - [`RELEASE-MANIFEST.md`](RELEASE-MANIFEST.md)
+- [`RELEASE-NOTES.md`](RELEASE-NOTES.md) — modelo das notas de uma publicação real (rascunho interno aguardando aprovação do dono; não publicado, sem versão/data/canal preenchidos, não é anúncio de lançamento)
 - [`RELEASE-PIPELINE.md`](RELEASE-PIPELINE.md)
 - [`RELEASE-SIGNING.md`](RELEASE-SIGNING.md)
 - [`RELEASE-TRUST-CEREMONY.md`](RELEASE-TRUST-CEREMONY.md)
@@ -256,6 +264,14 @@ Todos os documentos de topo estão indexados aqui; o mapa canônico acima diz a 
 - [`WINDOWS-COMPAT-RUNTIME.md`](WINDOWS-COMPAT-RUNTIME.md)
 - [`WORK-COORDINATION.md`](WORK-COORDINATION.md)
 
+## Documentos de governança na raiz do repositório
+
+Fora de `docs/`, na raiz (ainda não publicados): `CONTRIBUTING.md` (como contribuir) e `SECURITY.md` (política de segurança e reporte privado de vulnerabilidade). Ambos são rascunhos internos aguardando decisões do dono — contêm placeholders `[DECISÃO DO DONO]` (licença/CLA, canal de vulnerabilidade, prazos) e não são publicáveis como estão; não afirmam canal ativo nem prazo fechado.
+
 ## Subdiretórios de `docs/`
 
-Material histórico/contratual fora do índice de topo: `audits/`, `contracts/`, `evidence/`, `forge/`, `legal/`, `plans/`, `proposals/`, `runbooks/` — evidências e auditorias datadas não são autoridade atual; o mapa canônico acima manda.
+Material histórico/contratual fora do índice de topo: `audits/`, `contracts/`, `evidence/`, `evidence-templates/`, `forge/`, `legal/`, `plans/`, `proposals/`, `runbooks/` — evidências e auditorias datadas não são autoridade atual; o mapa canônico acima manda. Exceção intencional em `contracts/`: [`contracts/studio-app-runtime-port.md`](contracts/studio-app-runtime-port.md) é o único contrato em prosa (os demais são JSON); ele não habilita dispatch de runtime nem cutover de source.
+
+- `evidence-templates/`: moldes vazios de evidência por gate (`gate-<issue>.md`) e checklists de QA manual por canal (`qa-*.md`), indexados em [`evidence-templates/README.md`](evidence-templates/README.md) (canal, fonte e `[CONFIRMAR]` por gate) e apontados por [`PROMOTION-GATES.md`](PROMOTION-GATES.md); copiar para registrar uma execução de gate, nunca preencher o molde. Molde não é autoridade nem prova.
+- `evidence/`: classificação arquivo a arquivo em [`evidence/README.md`](evidence/README.md) (histórico datado × ambíguo sem data × procedimento × aposentado); nenhum arquivo é prova viva só por estar lá. Os 3 runbooks de prova física que moram em `evidence/` (`internet-native-physical-proof-runbook.md`, `mvp-surface-smoke-runbook.md`, `physical-ata-performance-runbook.md`) são procedimento, não prova datada, e estão registrados como tal no índice; movê-los para `runbooks/` é decisão pendente do dono.
+- `contracts/` sem citação nominal fora de `contracts/`/`evidence/` (triagem pendente, item a item — citar no doc dono, registrar como intencional ou aposentar; ausência de citação não prova contrato morto, pois o caminho pode ser montado dinamicamente): `contracts/external-app-proof.json`, `contracts/localization-pack.json`, `contracts/native-disposable-proof.json`, `contracts/portable-state-image-growth.json`, `contracts/recovery-status.json`, `contracts/repository-connections.json`, `contracts/studio-app-runtime-port.md` (citado acima por caminho relativo) e `contracts/system-foundation.json`. Não apagar nenhum sem decisão do dono.

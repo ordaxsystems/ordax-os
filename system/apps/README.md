@@ -14,3 +14,7 @@ The Store does not sign, verify, activate, remove or authorize packages directly
 Shared host contracts and runtime services remain OS-owned, including File Space,
 project continuity, identity, secure app-data, updater, trusted execution and recovery.
 Removed application UI must not be hidden by a fallback under Surface or bootstrap.
+
+Related owner: `system/services/apps/` holds the app/Store policy services
+(delivery, lifecycle, verified catalog/projection) — see its README. This
+directory only holds the descriptive catalogs those services consume.

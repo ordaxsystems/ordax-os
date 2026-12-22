@@ -1,5 +1,7 @@
 # Intelligence — transação canônica do OS
 
+Status: **transação canônica vigente; ativação NÃO autorizada** (revisado 2026-12-21) · canal: engenharia
+
 O OrdaX OS possui a única fonte de Intelligence em system/intelligence/.
 O Supervisor extrai apenas o commit selecionado do próprio OS, e
 system/intelligence/owner-stage.sh compara os blobs Git antes da troca

@@ -8,7 +8,14 @@ function validateEntry(value, source) {
       || typeof value.id !== "string" || !value.id
       || value.component?.id !== value.id || value.component?.kind !== "app"
       || typeof value.singleton !== "boolean"
-      || !Array.isArray(value.requiredCapabilities) || !Array.isArray(value.panels)) {
+      || !Array.isArray(value.requiredCapabilities)
+      || value.requiredCapabilities.some(
+        (capabilityId) => typeof capabilityId !== "string" || !capabilityId)
+      || (value.optionalCapabilities !== undefined
+        && (!Array.isArray(value.optionalCapabilities)
+          || value.optionalCapabilities.some(
+            (capabilityId) => typeof capabilityId !== "string" || !capabilityId)))
+      || !Array.isArray(value.panels)) {
     throw new TypeError(`Invalid ${source} app catalog entry`);
   }
   if (source === "external" && (
@@ -18,6 +25,8 @@ function validateEntry(value, source) {
     || value.panels[0]?.kind !== "extension"
     || value.panels[0]?.extensionId !== value.id
     || value.requiredCapabilities.length !== 0
+    || !Array.isArray(value.optionalCapabilities)
+    || value.optionalCapabilities.length !== 0
   )) {
     throw new TypeError("External catalog entry must be descriptive component-slot data");
   }

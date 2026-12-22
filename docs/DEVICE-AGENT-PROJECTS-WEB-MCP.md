@@ -1,6 +1,20 @@
 # OrdaX Device Agent, Projetos, GitHub, Web e MCP
 
-Status: fundação source em implementação. Não é claim de disponibilidade pública.
+Status: **fundação source em implementação. Não é claim de disponibilidade pública.** (revisado 2026-12-21) · canal: produto (futuro)
+
+> Nota de estado (revisado 2026-12-21): o modelo de autorização por
+> capability descrito aqui (§5) é o modelo-alvo geral; o modelo Owner de
+> ativação única device-wide (`full-computer-control`) descrito em
+> `docs/ACCOUNT-SYNC-AND-PLANS.md` (revisão 2026-12-01) é, até decisão do
+> dono em contrário, exceção do dono — não presumir que um substitui o
+> outro. Quanto à sequência do §8, o estado em source é parcial e fora de
+> ordem: rotas `/account/mcp/*` de inventário/autoridade (leitura) e
+> mutações de ativação/revogação/project-grants (território do passo 9)
+> já existem em source atrás de gates, enquanto Product MCP read-only
+> (passo 7) e OrdaX Web read-only (passo 8) não estão provados; o passo 6
+> (Action Gateway read-only) não deve ser presumido concluído a partir
+> dessas rotas. Nada disso significa disponibilidade pública; o estado
+> por capability e seus gates estão em `docs/ACCOUNT-SYNC-AND-PLANS.md`.
 
 ## 1. Produto
 
@@ -130,7 +144,7 @@ A convergência é de infraestrutura e protocolo, não de privilégio:
 OrdaX Web não terá backend de automação paralelo.
 
 ```text
-ordax.com
+ordax.com.br
    |
 Conta OrdaX
    |
@@ -140,6 +154,11 @@ Action Gateway
    |
 Device Agent
 ```
+
+Nota: o hostname acima é o usado na prova de deployment; esta seção citava
+`ordax.com` originalmente. O domínio canônico público segue pendente de
+confirmação do dono — se o canônico for `ordax.com`, o diagrama deve ser
+corrigido antes de qualquer publicação.
 
 O Web poderá, por capability, exibir presença, projetos, status Git, artifacts,
 capturas, apps e Intelligence e executar somente ações autorizadas.

@@ -85,9 +85,13 @@ def load_contract() -> dict:
         value = json.loads(CONTRACT.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise BuildError(f"cannot read ESP source contract: {exc}") from exc
+    if not isinstance(value, dict):
+        raise BuildError("ESP source contract is not an object")
     if value.get("$schema") != "prototype-ordax.esp-source/1":
         raise BuildError("unexpected ESP source contract schema")
     bootloader = value.get("bootloader", {})
+    if not isinstance(bootloader, dict):
+        raise BuildError("ESP bootloader contract is not an object")
     if bootloader.get("project") != "systemd-boot":
         raise BuildError("unexpected ESP bootloader project")
     if not COMMIT_RE.fullmatch(str(bootloader.get("source_commit", ""))):
@@ -99,7 +103,32 @@ def load_contract() -> dict:
 
 def check_contract() -> dict:
     value = load_contract()
+    # B7: fields that were only documented in source.json are
+    # now enforced, so a tampered contract cannot silently widen the ESP.
+    if value.get("status") != "candidate-build-defined":
+        raise BuildError("ESP source contract status is not canonical")
+    if value.get("forbidden_extra_entries") != [
+            "developer", "maintenance", "installer"]:
+        raise BuildError("ESP forbidden extra entries are not canonical")
+    build_cfg = value.get("build", {})
+    if not isinstance(build_cfg, dict):
+        raise BuildError("ESP build contract is not an object")
+    if build_cfg.get("physical_artifact_authorized") is not False:
+        raise BuildError("ESP candidate must not authorize physical media")
+    bootloader = value.get("bootloader", {})
+    version = str(bootloader.get("version", ""))
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)+", version):
+        raise BuildError("invalid pinned systemd version")
+    if bootloader.get("tag") != f"v{version}":
+        raise BuildError("pinned systemd tag does not match version")
+    if not COMMIT_RE.fullmatch(str(bootloader.get("tag_object_sha", ""))):
+        raise BuildError("invalid pinned systemd tag object sha")
+    if bootloader.get("upstream_repository") != (
+            "https://github.com/systemd/systemd.git"):
+        raise BuildError("unexpected ESP upstream repository")
     config = value.get("configuration", {})
+    if not isinstance(config, dict):
+        raise BuildError("ESP configuration contract is not an object")
     checked = {}
     for path_key, hash_key in (
         ("loader_conf", "loader_conf_sha256"),
@@ -128,9 +157,13 @@ def check_contract() -> dict:
     # source.json is the x86_64 instance; the arm64 layout is the
     # same tree with BOOTAA64.EFI derived from the profile.
     x86_fallback = _arch_module().PROFILES["x86_64"]["efiFallbackName"]
+    raw_layout = value.get("target_layout", [])
+    if not isinstance(raw_layout, list) or not all(
+            isinstance(entry, str) for entry in raw_layout):
+        raise BuildError("ESP target layout is not a list of paths")
     contract_layout = [
         entry.replace(x86_fallback, ARCH["efiFallbackName"])
-        for entry in value.get("target_layout", [])
+        for entry in raw_layout
     ]
     if contract_layout != expected_layout:
         raise BuildError("ESP target layout is no longer minimal/canonical")
@@ -179,9 +212,73 @@ def capture(argv: list[str], *, cwd: Path | None = None) -> str:
         raise BuildError(f"command failed: {' '.join(argv)}") from exc
 
 
+_BUILD_DIR_MARKER = ".ordax-esp-build-dir"
+_BUILD_DIR_MARKER_CONTENT = "esp-work\n"
+
+
+def _has_valid_marker(directory: Path) -> bool:
+    """R3: marker must be a regular non-symlink file with exact content."""
+    marker = directory / _BUILD_DIR_MARKER
+    try:
+        return (not marker.is_symlink() and marker.is_file()
+                and marker.read_text(encoding="utf-8")
+                == _BUILD_DIR_MARKER_CONTENT)
+    except OSError:
+        return False
+
+
+def _guard_removable_dir(path: Path, label: str, *, allow_bundle: bool = False) -> None:
+    """B1: never recursively delete an unmarked directory.
+
+    A fresh or empty directory, a directory this builder created before
+    (marker file), and the canonical ``ROOT/out/`` tree are removable.
+    Anything else -- repo root or an ancestor of it, ``$HOME``, ``/``, or
+    a non-empty foreign directory -- is refused, so a mistyped
+    ``--work-dir``/``--out-dir`` cannot erase operator data.
+    """
+    # R6: check the final component before resolve() (afterwards
+    # is_symlink() is always False). TOCTOU between guard and rmtree
+    # remains, accepted for a local build tool.
+    if path.is_symlink():
+        raise BuildError(f"refusing to delete symlinked {label}: {path}")
+    resolved = path.resolve()
+    root = ROOT.resolve()
+    if (resolved == Path(resolved.anchor) or resolved == Path.home()
+            or resolved == root or resolved in root.parents):
+        raise BuildError(f"refusing to delete unsafe {label}: {resolved}")
+    if not resolved.exists():
+        return
+    if not resolved.is_dir():
+        raise BuildError(f"refusing to delete non-directory {label}: {resolved}")
+    if not any(resolved.iterdir()):
+        return
+    if _has_valid_marker(resolved):
+        return
+    # R4: a previous candidate bundle (no marker: the out dir must stay
+    # a pure 3-file bundle for verify) is replaceable only as --out-dir
+    # and only when every entry is a regular non-symlink file.
+    entries = list(resolved.iterdir())
+    if allow_bundle and {entry.name for entry in entries} <= {
+            ARCH["systemdBootName"], "bootloader-provenance.json",
+            "SHA256SUMS"} and all(
+            entry.is_file() and not entry.is_symlink()
+            for entry in entries):
+        return
+    if (root / "out") in resolved.parents:
+        return
+    raise BuildError(
+        f"refusing to delete non-empty unmarked {label}: {resolved} "
+        f"(expected a fresh dir, a dir with {_BUILD_DIR_MARKER}, "
+        "or a path under out/)")
+
+
 def acquire_source(contract: dict, source: Path) -> None:
     source_commit = contract["bootloader"]["source_commit"]
     repository = contract["bootloader"]["upstream_repository"]
+    # ``source`` is always ``<work-dir>/systemd-source`` from build();
+    # refuse anything else before the recursive delete.
+    if source.name != "systemd-source" or not _has_valid_marker(source.parent):
+        raise BuildError(f"refusing to delete unexpected source dir: {source}")
     shutil.rmtree(source, ignore_errors=True)
     source.mkdir(parents=True)
     run([resolve("git"), "init", "-q"], cwd=source)
@@ -211,14 +308,22 @@ def build(work_dir: Path, out_dir: Path) -> dict:
     for program in ("git", "meson", "ninja", "objdump"):
         resolve(program)
 
+    # Guard before resolve() so a symlinked final component is seen (R6).
+    _guard_removable_dir(work_dir, "--work-dir")
+    _guard_removable_dir(out_dir, "--out-dir", allow_bundle=True)
     work_dir = work_dir.resolve()
     out_dir = out_dir.resolve()
+    if (work_dir == out_dir or work_dir in out_dir.parents
+            or out_dir in work_dir.parents):
+        raise BuildError("--work-dir and --out-dir must be separate trees")
     source = work_dir / "systemd-source"
     build_dir = work_dir / "systemd-build"
     shutil.rmtree(work_dir, ignore_errors=True)
     shutil.rmtree(out_dir, ignore_errors=True)
     work_dir.mkdir(parents=True)
     out_dir.mkdir(parents=True)
+    (work_dir / _BUILD_DIR_MARKER).write_text(
+        _BUILD_DIR_MARKER_CONTENT, encoding="utf-8")
 
     acquire_source(contract, source)
 
@@ -297,12 +402,23 @@ def build(work_dir: Path, out_dir: Path) -> dict:
 
 
 def verify(out_dir: Path) -> dict:
+    # R1: verify is the gate the Owner consumes, so it must impose the
+    # full B7 contract, not only load it.
+    check_contract()
     contract = load_contract()
     out_dir = out_dir.resolve()
     sums = out_dir / "SHA256SUMS"
     prov = out_dir / "bootloader-provenance.json"
     if not sums.is_file() or sums.is_symlink() or not prov.is_file() or prov.is_symlink():
         raise BuildError("ESP candidate checksum/provenance missing or unsafe")
+    # B2 (partial): a bundle is exactly the artifact, its
+    # provenance and SHA256SUMS; anything else in the directory is not
+    # covered by the manifest and must not ride along as "verified".
+    present = {entry.name for entry in out_dir.iterdir()}
+    if present != {ARCH["systemdBootName"], "bootloader-provenance.json",
+                   "SHA256SUMS"}:
+        raise BuildError(
+            f"ESP candidate directory has unexpected files: {sorted(present)}")
     provenance = json.loads(prov.read_text(encoding="utf-8"))
 
     expected_provenance_fields = {

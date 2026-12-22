@@ -49,7 +49,16 @@ export function externalAppCopy(app, locale) {
   if (!app?.presentation || typeof app.presentation !== "object") {
     throw new TypeError("External app presentation metadata is missing");
   }
-  const translated = app.presentation.translations?.[locale] ?? null;
+  // Fallback policy is base-language only, not full BCP 47: a regional
+  // locale falls back to its base language (pt-BR -> pt) before the source
+  // copy, so a regional caller never silently loses a translation. There is
+  // no reverse fallback (locale "en" does not use an "en-US" translation)
+  // and no intermediate script step ("zh-Hans-CN" goes straight to "zh").
+  const baseLocale = typeof locale === "string" ? locale.split(/[-_]/)[0] : null;
+  const translated = app.presentation.translations?.[locale]
+    ?? (baseLocale && baseLocale !== locale
+      ? app.presentation.translations?.[baseLocale] ?? null
+      : null);
   return Object.freeze({
     title: translated?.title ?? app.presentation.source.title,
     description: translated?.description ?? app.presentation.source.description,

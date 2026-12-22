@@ -1,12 +1,14 @@
 # CI — canonical Surface build/cache contract
 
 Status: ONE PRODUCER, SOURCE-VERIFIED CONSUMERS
+Revisado em: 2026-12-21 (auditoria documental; revisão documental, sem execução de código/CI).
+Não prova: reuso de objeto em cache/R2, imagem de distribuição completa, escrita USB ou boot em hardware.
 
 ## Ownership
 
-bootstrap/surface-runtime is the only producer of the verified Surface EROFS. The exact source identity is computed by tools/ci/independent_surface_component_cache.py from the builder, Buildroot source/configuration, kernel headers and pinned environment.
+`bootstrap/surface-runtime/` is the only producer of the verified Surface EROFS. The exact source identity is computed by `tools/ci/independent_surface_component_cache.py` from the builder, Buildroot source/configuration, kernel headers and pinned environment.
 
-The canonical producer workflow is .github/workflows/independent-surface-runtime.yml. The artifact is consumed only after its SHA-256, source commit, provenance and manifest are checked by the receiving OS build/proof.
+The canonical producer workflow is `.github/workflows/independent-surface-runtime.yml`. The artifact is consumed only after its SHA-256, source commit, provenance and manifest are checked by the receiving OS build/proof.
 
 ## Cache policy
 

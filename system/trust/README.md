@@ -1,7 +1,14 @@
-# Runtime component public trust
+# Runtime component and profile-content public trust
 
 This directory intentionally contains no canonical component trust anchor until
-the operator ceremony and encrypted-recovery proof have completed.
+the operator ceremony and encrypted-recovery proof have completed. It likewise
+contains no canonical profile-content trust anchor: that separate ceremony has
+not started (`docs/PROFILE-CONTENT-TRUST-CEREMONY.md`), and its future public
+anchor path is:
+
+```text
+system/trust/profile-content-ed25519.json  (future ceremony anchor — does not exist in the tree yet)
+```
 
 The future canonical public anchor path is:
 
