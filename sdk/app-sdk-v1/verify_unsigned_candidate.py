@@ -343,12 +343,14 @@ def verify(candidate_dir: Path, package_policy_path: Path) -> dict:
     # turn PASS into "eligible". Note release_descriptor_schema in the policy
     # names the signed release/1 descriptor, while this verifier checks the
     # unsigned-candidate release/2 descriptor; they are deliberately not
-    # cross-compared here.
+    # cross-compared here. Only the foundation invariants are pinned closed:
+    # publish_allowed and slot_activation_available are variable state whose
+    # consistency with the trust policy is owned by the production readiness
+    # checker, and the signing preflight must stay reachable in the
+    # publication-ready state.
     if policy.get("package_schema") != PACKAGE_SCHEMA:
         raise CandidateError("runtime-component package policy package schema drifted")
     for gate in (
-        "publish_allowed",
-        "slot_activation_available",
         "activation_allowed_from_unsigned_candidate",
         "direct_activation_allowed_from_signed_package",
     ):

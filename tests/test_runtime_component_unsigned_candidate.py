@@ -296,7 +296,7 @@ class UnsignedExternalCandidateTests(unittest.TestCase):
             root = Path(temporary)
             candidate, policy, _ = make_candidate(root)
             value = json.loads(policy.read_text(encoding="utf-8"))
-            value["publish_allowed"] = True
+            value["activation_allowed_from_unsigned_candidate"] = True
             policy.write_bytes(canonical(value))
             with self.assertRaisesRegex(verifier.CandidateError, "gate is not closed"):
                 verifier.verify(candidate, policy)
