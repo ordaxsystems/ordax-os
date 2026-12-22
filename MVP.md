@@ -2,6 +2,8 @@
 
 Status: CANÔNICO PARA ESCOPO DE LANÇAMENTO
 
+> Antes de trabalhar, leia também [`URGENTE-LEIA.md`](URGENTE-LEIA.md) (encaminhamento para a política DEV referenciada — regime em decisão, ver abaixo) e [`AGENTS.md`](AGENTS.md). Atualizado em 2026-12-21 (correções documentais factuais; regime de integração da `main` segue pendente de decisão do dono — ver `URGENTE-LEIA.md` e o contrato Forge no fim do `AGENTS.md`, sem precedência nova criada por esta edição).
+
 > Compatibilidade documental: o arquivo continua se chamando `MVP.md` porque esse caminho é referenciado por agentes, contratos, documentação e histórico. **“MVP” como redução artificial do produto não é a estratégia ativa.** O fechamento operacional é feito por jornadas completas e independentes por owner/canal, com sincronização somente onde houver dependência real. Quando documentos antigos, nomes de profiles, contratos ou identificadores técnicos usarem `MVP`/`stable-mvp`, leia-os como nomenclatura histórica ou identificador de compatibilidade até uma migração específica, e não como autorização para reduzir o produto ou impor uma fila global.
 
 Este arquivo define **o que pertence ao ciclo de lançamento do OrdaX**. Leia-o antes de trabalhar em lançamento, USB, Native, Surface, apps, Conta, Spaces, Intelligence, Studio, Runtime, Web, Mobile, Platform, distribuição ou monetização.
@@ -35,7 +37,7 @@ O equilíbrio obrigatório é:
 
 Cada canal mantém seu próprio critério de produto real. Para o **Desktop Windows**, continuam válidos os critérios antes definidos: instalador canônico realmente executado; Surface/OS/proveniência confirmados; Conta/Space quando o fluxo exigir; Loja com catálogo verificado; pelo menos um app real instalado/aberto/atualizado/removido quando essa jornada for declarada; atualização/recovery comprovados; prova física proporcional. Para o **OrdaX OS**, conclusão exige os artefatos canônicos, boot, health e recovery do runtime. O instalador Native e o gravador próprio foram retirados por ADR-032; a distribuição física futura depende da imagem oficial completa e assinada, ainda não disponível. Source/CI isolados não substituem provas do produto.
 
-**Integração entre repos:** `ordax-desktop` consome a composição OrdaX/OS; `ordax-surface`, `ordax-apps` e `ordax-intelligence` produzem componentes; `ordax-site` publica apresentação/distribuição pública. Dependências transitivas não são pinadas novamente pelos consumidores. Ver ADR-031 e `docs/DEVELOPMENT-WORKFLOW.md`.
+**Integração entre repos:** Desktop (`desktop/`), Surface (`system/surface/`), Intelligence (`system/intelligence/`) e Site público (`site/`) são módulos same-commit de `ordaxsystems/ordax-os`, sem pin de outro repositório; Apps, Runtime e Platform permanecem owners independentes que produzem componentes consumidos por contrato/artefato; o owner canônico do Forge segue em reconciliação (ver `docs/REPOSITORY-OWNERSHIP.md` §10). Dependências transitivas não são pinadas novamente pelos consumidores. Ver `docs/REPOSITORY-OWNERSHIP.md`, ADR-031 e `docs/DEVELOPMENT-WORKFLOW.md`.
 
 Priorizar integração vertical funcional em cada jornada em vez de polimento, auditorias, documentação ou infraestrutura repetitivos. Executar primeiro no owner correto, validar proporcionalmente e integrar com gates aplicáveis. Nenhum atalho revoga assinatura, autenticação, autorização, integridade, update/recovery ou critérios do canal. Provas ficam como recibos no owner do artefato/canal e em `docs/evidence/` quando aplicável; `docs/CURRENT-STATE.md` apenas aponta para os owners e caminhos de comprovação.
 
@@ -106,13 +108,15 @@ Uma modalidade não precisa bloquear outra quando são independentes. O modo USB
 
 ### Owner / Development
 
-Pode usar ferramentas de engenharia necessárias ao desenvolvimento, incluindo checkout Git e diagnóstico detalhado, desde que essas ferramentas não se tornem dependências ocultas do produto final.
+Pode usar ferramentas de engenharia necessárias ao desenvolvimento, incluindo checkout Git e diagnóstico detalhado, desde que essas ferramentas não se tornem dependências ocultas do produto final. Exceção: a recuperação/atualização offline do Owner Dev não pode depender de Git nem de rede (ex.: `git ls-remote` no notebook); o baseline funcional do Owner/Development Dev USB está detalhado no `AGENTS.md` §16.
 
 ### Stable
 
 O usuário não depende de Git operacional, shell, Codex, ferramenta do desenvolvedor ou conhecimento interno para usar, atualizar ou recuperar o OrdaX.
 
 Stable usa releases verificadas, health, conhecido-bom e rollback/recovery conforme os owners e contratos correspondentes.
+
+Na jornada do usuário, o canal hoje quebra no primeiro passo — obter a imagem oficial completa assinada e gravá-la com verificação (§11) — e os passos seguintes (boot UEFI, First Run, Wi-Fi, Conta, Space/Profile, persistência após reinício e atualização/recovery) só contam como provados quando exercitados num único ciclo físico sobre o mesmo candidato final nomeado e congelado (commit, imagem e hashes), conforme `docs/PROMOTION-GATES.md`. Recibos de CI/QEMU ou do canal Owner Development não substituem esse ciclo, e até ele não há claim de Secure Boot, Legacy/CSM, compatibilidade universal nem de Stable pronto para usuários finais. Se atualização/recovery e suporte ao usuário final são requisito do primeiro lançamento ou escopo explicitamente adiado é decisão do dono, ainda pendente; esta seção não a antecipa.
 
 Identificadores legados como `stable-mvp` podem continuar existindo tecnicamente até migração segura. O nome não redefine o escopo atual.
 
@@ -219,7 +223,7 @@ A disponibilidade de uma Conta real não deve criar uma segunda identidade local
 
 Quando o produto permitir uso offline, a indisponibilidade da nuvem não pode transformar o sistema em inutilizável.
 
-Fluxos de login, cadastro, recuperação, PIN/senha local, privacidade, idioma, teclado, região e rede que já estiverem iniciados devem ser concluídos nos owners correspondentes, e não removidos para reduzir escopo.
+Fluxos de login, cadastro, recuperação, PIN/senha local, privacidade, idioma, teclado, região e rede que já estiverem iniciados devem ser concluídos nos owners correspondentes, e não removidos para reduzir escopo. Cadastro público só abre após textos legais finais (Privacidade/Termos) aprovados e E2E same-origin provado; até lá, fail-closed.
 
 ## 11. USB, Native e distribuição por imagem
 
@@ -232,6 +236,8 @@ A única proposta futura está em docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUF
 Native em SSD/NVMe/HD permanece sem disponibilidade pública. Retirar o Creator também retira a implementação de preparação/instalação Native associada; qualquer retomada exige uma proposta e homologação próprias, sem reintroduzir um segundo instalador ou updater.
 
 Não usar uma opção de UI ou mudança documental para contornar integridade de imagem, identificação de mídia, preservação de dados ou provas de boot e recovery.
+
+Três coisas distintas, sem confundi-las: (1) seed bootstrap atual (somente bootstrap, geometria em `docs/contracts/physical-media.json`); (2) layout-alvo Portable v2 (`ORDAX-ESP` 512 MiB + `ORDAX-DATA` exFAT, em `docs/contracts/portable-usb-v2.json`, ainda sem writer que o materialize — ver `AGENTS.md` §4); (3) distribuição futura por imagem oficial completa assinada + ferramenta externa como Rufus (proposta, ainda não disponível).
 
 ## 12. Surface, Apps, Intelligence, Spaces, Studio, Runtime e Platform
 
@@ -256,7 +262,7 @@ Isso inclui, quando já iniciado ou assumido pelos owners atuais:
 
 A presença nesta lista **não declara que tudo está público hoje**. Disponibilidade continua capability-driven e baseada em prova.
 
-Também não autoriza criar implementações duplicadas para “fechar rapidamente” uma feature.
+Também não autoriza criar implementações duplicadas para “fechar rapidamente” uma feature. O inventário de itens iniciados mas deferidos vive no hub de planejamento `00-PLANOS-PRIORITARIOS/` (não canônico): ele não cria fila nem autoridade, e item deferido não bloqueia canal independente.
 
 ## 13. Segurança e integridade
 
@@ -346,11 +352,15 @@ O Baseline de Lançamento está suficientemente fechado quando:
 6. documentação, contratos e source não contradizem materialmente o produto entregue;
 7. itens futuros ainda não iniciados podem continuar evoluindo sem impedir a publicação do que já está completo.
 
+Gates abertos por canal e prova exigida vivem em `docs/PROMOTION-GATES.md` (e nos owners/recibos de cada canal), exceto Desktop Windows, cujos gates vivem no perfil `windows-desktop` (`docs/contracts/distribution-profiles.json`) e nos seus owners; esta lista não declara nenhum canal pronto nem substitui aqueles gates.
+
 ## 19. Autoridades relacionadas
 
 Consultar sempre, conforme a frente:
 
+- `URGENTE-LEIA.md` (encaminhamento para a política DEV referenciada — regime em decisão, ver cabeçalho);
 - `AGENTS.md`;
+- `docs/DEVELOPMENT-WORKFLOW.md`;
 - `docs/CURRENT-STATE.md`;
 - `docs/README.md`;
 - `docs/ARCHITECTURE.md`;
@@ -360,6 +370,9 @@ Consultar sempre, conforme a frente:
 - `docs/ACCOUNT-SYNC-AND-PLANS.md`;
 - `docs/PHYSICAL-MEDIA.md`;
 - `docs/PUBLIC-SITE.md`;
+- `docs/UPDATE-NOMENCLATURE.md`;
+- `docs/CAPABILITY-FABRIC.md`;
+- `docs/VERSION-GOVERNANCE.md`;
 - contratos machine-readable correspondentes em `docs/contracts/`.
 
 Este arquivo é o **SSOT de escopo do Baseline de Lançamento**. Estado atual, flags, versões, disponibilidade e provas permanecem nos owners, manifests, contratos e recibos do destino; `docs/CURRENT-STATE.md` é somente um índice de navegação e não recebe esses valores.

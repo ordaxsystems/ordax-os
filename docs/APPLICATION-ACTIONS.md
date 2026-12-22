@@ -10,6 +10,8 @@ continuam regidos pelos seus próprios contratos, sem novo registry.
 
 Status: **FOUNDATION / CAPABILITY DESCRIPTION AND PROPOSAL ONLY**
 
+Reviewed 2026-12-21 (document audit). Does not prove: an executor, approval/grant, or provider execution.
+
 OrdaX Intelligence may eventually help a user operate applications, but understanding that an action exists is not authority to perform it.
 
 This foundation introduces a strict semantic boundary between:

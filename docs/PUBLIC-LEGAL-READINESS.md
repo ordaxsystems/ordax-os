@@ -13,6 +13,22 @@ Uma falha no gate jurídico não deve bloquear desenvolvimento, boot offline ou 
 
 ## Estado público observado em 2026-12-01
 
+> Frescor: esta é uma observação datada (2026-12-01), não um fato permanente.
+> Revalidar antes de qualquer decisão de ativação e registrar aqui o novo
+> resultado de `tools/public-site/prove_deployment.py`; até lá, tratar o
+> estado abaixo como histórico. Semântica do contrato: em
+> `docs/contracts/public-legal-readiness.json`, `documents.*.final=true` e os
+> flags booleanos `identity_activation_requirements.*=true` (exceto
+> `account_lifecycle_contract`, que é o caminho do contrato de ciclo de
+> vida, não um flag) significam apenas source/fluxo presentes
+> ("source-ready"), **não** aprovação jurídica humana nem fluxo habilitado
+> em produção. O valor `account_activation_ready=false` nesse contrato,
+> zero snapshots aprovados em `docs/contracts/public-legal-snapshots.json`
+> (`status=no-approved-snapshots`, observado em 2026-12-21) e esta revisão
+> humana pendente mantêm a ativação fechada; a autoridade continua sendo o
+> contrato, o owner de Identity/Platform e o workflow de ativação. Fluxo
+> existir em source (ex.: encerramento) não implica switch ligado no gateway.
+
 - O endpoint de política em produção informa active=true, mas registrationEnabled=false e publicRegistrationEnabled=false. Portanto, cadastro público permanece fechado.
 - A política publicada referencia a versão 2026.10.09 para privacidade e termos.
 - Os bytes servidos em /privacidade/ e /termos/ não correspondem aos SHA-256 registrados na política. A prova tools/public-site/prove_deployment.py --origin https://ordax.com.br falha com public-legal-integrity:published-legal-document-hash-mismatch:privacy.

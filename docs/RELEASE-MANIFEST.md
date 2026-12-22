@@ -1,6 +1,8 @@
 # Release Manifest Contract
 
-Status: CANONICAL TOOLING CONTRACT — RELEASE SIGNING/PUBLICATION NOT YET AUTHORIZED
+Status: CANONICAL TOOLING CONTRACT — CANDIDATE 03f88eea SIGNED 2026-10-11 AND PUBLISHED AS HTTPS PRERELEASE; NO STABLE PROMOTION/ACTIVATION
+
+> Dated state (2026-10-11): the frozen candidate `03f88eeaf382a59aaefbcf4943d0639d2730741b` was signed offline with the canonical key and the signed handoff was verified; see `docs/evidence/canonical-v4-offline-signing-2026-10-11.md` and the Step 7 proof `docs/evidence/canonical-v4-release-proof.json`. Signing that candidate does not authorize a new signing, Stable promotion, activation or physical write; each remains a separate explicit gate.
 
 `tools/release-manifest` produces the exact unsigned manifest consumed by the release-signing boundary and release-acquisition agent.
 
@@ -170,7 +172,9 @@ V4_ACTIVATION_ENABLED=NO
 DELTA_REQUIRES_NEW_MANIFEST_SCHEMA=YES
 MULTI_ARTIFACT_REQUIRES_NEW_MANIFEST_SCHEMA=YES
 CANONICAL_RELEASE_TRUST_RESOLVED=YES
-CANONICAL_STABLE_V4_RELEASE_SIGNED=PENDING
+CANONICAL_STABLE_V4_CANDIDATE_03F88EEA_SIGNED=YES_2026-10-11
+CANONICAL_STABLE_V4_RELEASE_SIGNED=YES_2026-10-11_CANDIDATE_03F88EEA
+CANONICAL_STABLE_PROMOTION=NO
 PRODUCTION_RELEASE_PUBLISHED=NO
 PHYSICAL_USB_WRITE_EXECUTED=NO
 ```

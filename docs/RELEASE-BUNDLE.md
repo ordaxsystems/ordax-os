@@ -137,9 +137,13 @@ DETERMINISTIC_SYSTEM_TAR_CONTRACT=YES
 DEVICE_SIDE_SAFE_EXTRACTION_IMPLEMENTED=YES
 PORTABLE_V4_RUNTIME_ARTIFACTS=PASS_SOURCE_CI
 CANONICAL_RELEASE_TRUST_RESOLVED=YES
-CANONICAL_SIGNED_STABLE_V4_MATERIALIZATION=PENDING
+CANONICAL_SIGNED_STABLE_V4_CANDIDATE_03F88EEA_MATERIALIZATION=YES_2026-10-11
+CANONICAL_SIGNED_STABLE_V4_MATERIALIZATION=YES_2026-10-11_CANDIDATE_03F88EEA
+CANONICAL_STABLE_PROMOTION=NO
 PRODUCTION_RELEASE_PUBLISHED=NO
 PHYSICAL_USB_WRITE_EXECUTED=NO
 ```
+
+Materialization above refers only to the frozen candidate `03f88eea…` verified from its HTTPS prerelease on 2026-10-11 (`docs/evidence/canonical-v4-release-proof.json`, `canonical_materialization_verified=true`); it is not Stable promotion, activation or a physical write.
 
 `system/` is the **composed OS release tree** assembled from OS-owned bytes plus exact verified external component revisions; it is not the universal Git source of the product. The presence of bundle tooling must not be interpreted as a completed OrdaX release.

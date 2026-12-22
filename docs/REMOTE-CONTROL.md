@@ -91,7 +91,16 @@ Stable/MVP continues to use the public product authority and signed release/upda
 
 Product-facing remote actions remain a separate Action Gateway / Device Agent capability-grant problem with account, Space, project, device, read/write grant and audit boundaries.
 
-## Product remote requirement
+Related machine-readable contract: `docs/contracts/device-agent.json`. There is
+no dedicated `remote-*.json` contract in `docs/contracts/` as of the audited
+snapshot — do not infer a canonical remote-activation contract from this
+document alone.
+
+## Product remote requirement (future scope — not a Stable/MVP commitment)
+
+> The examples below are illustrative future scope. No tracked gate for this
+> product requirement was present in the audited issue snapshot; it requires
+> its own gate/decision before being read as a commitment.
 
 Authenticated OrdaX Web/Mobile clients may eventually observe live business/device state and request narrow remote actions.
 

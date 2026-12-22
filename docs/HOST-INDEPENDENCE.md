@@ -1,6 +1,8 @@
 # Host Independence
 
 Status: POLÍTICA CANÔNICA DE BUILD E RUNTIME
+Revisado em: 2026-12-21 (auditoria documental; revisão documental, sem execução de código/CI).
+Não prova: gravador/instalador próprio, imagem completa ou boot físico (limites no texto).
 
 ## Objetivo
 

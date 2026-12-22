@@ -2,6 +2,13 @@
 
 Status: **CANONICAL MERIDIAN VISUAL IDENTITY CONTRACT.** The historical filename/title describes the desktop product surface, **not repository ownership**: visual source authority is `ordaxsystems/ordax-os/main:system/surface/`; the Windows host/shell/packaging lives in `desktop/` in the same commit and must not become a second visual source. Test/build counts in the dated acceptance records below (e.g. "35 Node tests") are historical receipts from their checkpoint dates, not current suite sizes — recount before citing.
 
+> **Reading boundary / limiting gates:** the dated sections below are incremental
+> records, not all simultaneously current — where a later dated section contradicts
+> an earlier one, the later section governs, and unmarked earlier text must not be
+> read as current state. Visual-identity conformance does **not** prove Desktop
+> Windows readiness: the channel still depends on open physical-proof gates
+> (#2251, #2252, #2351, #2007, #2271 in the audited issue snapshot).
+
 The sole current visual language is **Meridian**. Its **source owner is `ordaxsystems/ordax-os/main`**; paths such as `system/surface/ui/meridian.tokens.css` are tracked directly in the same OS Git revision consumed by Web/Native compositions. Argila/light and Grafite/dark are materials of this identity, not alternate product designs. Historical Midnight/Ice and pre-Meridian presentation notes below are provenance, not permission to reintroduce another identity.
 
 Migration is staged without removing real operations or planned mocks. The current First Run uses Meridian directly in its canonical renderer/CSS, and the Windows emulator loads the actual Native composition used by USB rather than a Web preview. Later shell/app stages remain subject to this same visual rule; completing First Run does not imply that every legacy screen has already migrated.

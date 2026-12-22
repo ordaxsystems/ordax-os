@@ -1,6 +1,8 @@
 # Build Autonomy
 
 Status: CANONICAL FOR PROTOTYPE
+Revisado em: 2026-12-21 (auditoria documental; revisão documental, sem execução de código/CI).
+Não prova: imagem oficial assinada, escrita física em USB ou boot em hardware (ver limites ADR-032 no texto).
 
 ## Goal
 
@@ -147,7 +149,7 @@ The first-media distribution direction is one complete, reproducible, signed off
 
 Portable/QEMU CI remains a non-destructive proof of the source-owned boot handoff. No impact classifier may treat it as proof of physical USB installation or physical media authorization.
 
-This lets future targets and features be added without turning every commit into a kernel/full-product rebuild. The `public-site` artifact is owned by `tools/public-site/build.py` and its contract in `docs/contracts/public-site.json`; it is intentionally distinct from the `web-client` product mode.
+This lets future targets and features be added without turning every commit into a kernel/full-product rebuild. The `public-site` artifact is built by `site/scripts/build.py` from `site/public/` (per its contract in `docs/contracts/public-site.json`; there is no `tools/public-site/build.py`); it is intentionally distinct from the `web-client` product mode.
 
 ## Native system release assembly
 

@@ -2,6 +2,8 @@
 
 Status: **boot canônico com zero aplicativos removíveis no bootstrap; recomendações sem instalação automática; distribuição física pendente de comprovação**. Esta decisão não altera o payload USB atual nem a instalação dos usuários. A implementação de seleção sem autoridade está em `system/services/apps/first-run-selection.mjs`, com testes em `tests/test_first_run_selection.mjs`.
 
+Revisado em 2026-12-21 (auditoria documental). Não prova: distribuição física/assinada, inventário combinado bundled+slot na Loja, nem pré-instalação de ponta a ponta no First Run produtivo.
+
 ## Prova isolada do ciclo Native assinado
 
 O teste Go `TestSignedStoreRoundTripAcrossHealthUpdateRemovalAndOfflineReinstall`
