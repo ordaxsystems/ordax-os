@@ -64,7 +64,7 @@ Molde: [`gate-2252.md`](gate-2252.md) §§0–8.
       `files?path=%2F` = 401; `network-management`, `keyboard-layout`,
       `power-status` registrados (código × duração × corpo resumido).
 - [ ] §2.2 Controles sem regressão: `network-status`, `metrics`, `update`,
-      `update-history`, `desktop/recovery`.
+      `update-history`, `/__ordax/desktop/recovery`.
 - [ ] §2.3 Sessão autorizada pelo fluxo real da UI, só via Electron
       confiável; ação privilegiada representativa exercitada sem expor token.
 - [ ] §2.4 Negação a localhost não autorizado: leitura de `session`/arquivos

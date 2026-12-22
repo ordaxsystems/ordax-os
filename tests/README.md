@@ -13,8 +13,9 @@ prevalecem os arquivos executáveis do CI —
   executada por `tools/ci/area_tests_run.py`);
 - `.github/workflows/foundation.yml` (Foundation Contract, com seleção por
   impacto em `tools/ci/foundation_impact.py`);
-- `.github/workflows/secret-scan.yml` + `.gitleaks.toml` (gate de segredos
-  sobre a árvore de trabalho; ver o item 4 abaixo).
+- gate de segredos proposto (workflow secret-scan + `.gitleaks.toml`,
+  ainda não presentes na main; sobre a árvore de trabalho quando
+  publicado; ver o item 4 abaixo).
 
 Gates de promoção (Stable/MVP, aceite físico) continuam em
 [`docs/PROMOTION-GATES.md`](../docs/PROMOTION-GATES.md): teste verde aqui não
@@ -62,7 +63,7 @@ Ao criar um teste novo:
    corrija a causa ou registre o defeito no owner existente.
 4. Fixture com cara de segredo (token, chave, senha) deve ser obviamente
    falsa — prefixo `test`/`fake`/`example` — para não disparar o gate
-   `.github/workflows/secret-scan.yml`. Nunca versione segredo real; se uma
+   de segredos proposto (secret-scan). Nunca versione segredo real; se uma
    fixture sintética inevitavelmente casar com uma regra do scanner, a
    triagem fica registrada na allowlist explícita de `.gitleaks.toml`
    (caminho enumerado, com motivo), nunca como allowlist de diretório.

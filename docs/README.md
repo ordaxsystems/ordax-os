@@ -266,7 +266,7 @@ Todos os documentos de topo estão indexados aqui; o mapa canônico acima diz a 
 
 ## Documentos de governança na raiz do repositório
 
-Fora de `docs/`, na raiz: `../CONTRIBUTING.md` (como contribuir) e `../SECURITY.md` (política de segurança e reporte privado de vulnerabilidade). Ambos são rascunhos internos aguardando decisões do dono — contêm placeholders `[DECISÃO DO DONO]` (licença/CLA, canal de vulnerabilidade, prazos) e não são publicáveis como estão; não afirmam canal ativo nem prazo fechado.
+Fora de `docs/`, na raiz (ainda não publicados): `CONTRIBUTING.md` (como contribuir) e `SECURITY.md` (política de segurança e reporte privado de vulnerabilidade). Ambos são rascunhos internos aguardando decisões do dono — contêm placeholders `[DECISÃO DO DONO]` (licença/CLA, canal de vulnerabilidade, prazos) e não são publicáveis como estão; não afirmam canal ativo nem prazo fechado.
 
 ## Subdiretórios de `docs/`
 

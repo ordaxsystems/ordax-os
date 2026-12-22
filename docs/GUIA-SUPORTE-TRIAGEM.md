@@ -173,11 +173,11 @@ reativação do guarda-chuva.
 - **Legal/privacidade** (termos, consentimento OAuth): escalar ao dono; não
   responder como se estivesse ativado.
 - **Canal privado de segurança**: a minuta em
-  `../SECURITY.md` descreve onde ele vive (reporte
+  `SECURITY.md` (ainda não publicado) descreve onde ele vive (reporte
   privado proposto), mas os canais seguem como marcadores de decisão
   até ativação pelo dono (§10). Até lá, escalar direto ao dono, sem
   detalhe público. Contribuição segue a minuta em
-  `../CONTRIBUTING.md`.
+  `CONTRIBUTING.md` (ainda não publicado).
 
 ## 8. Fechamento e reabertura
 
@@ -212,11 +212,11 @@ palavra do dono:
 4. **SLA de primeira resposta**, se houver suporte externo. (Recomendação da
    fonte: não prometer SLA público antes do Stable; meta interna de triagem
    em até 7 dias.)
-5. **Publicar** `SUPPORT.md` na raiz e `.github/ISSUE_TEMPLATE/` com os
+5. **Publicar** `SUPPORT.md` na raiz e o diretório de templates de issue do GitHub (ainda a criar) com os
    modelos §6.1/6.3/6.5 no GitHub. (Recomendação da fonte: sim, no mesmo
    bloco de publicação das labels/reescritas.)
 6. **Canal privado para reporte de segurança** (§7): o "onde" já existe
-   como minuta em `../SECURITY.md`; falta ativar os
+   como minuta em `SECURITY.md` (ainda não publicado); falta ativar os
    canais (caixa dedicada e/ou private vulnerability reporting).
 
 ## 11. Anti-padrões vedados

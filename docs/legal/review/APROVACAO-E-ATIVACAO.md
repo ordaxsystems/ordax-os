@@ -44,7 +44,7 @@ comunicação adequada e revisão dos responsáveis pelo tratamento.
    `legal/<version>/<privacidade|termos>/index.html` exigida por
    `docs/contracts/public-legal-snapshots.json`. Essa rota é a rota pública
    do contrato, não um caminho de filesystem do repositório: o destino em
-   filesystem no owner do Site (hoje `site/public/legal/` não existe) deve
+   filesystem no owner do Site (hoje site/public/legal/ não existe) deve
    ser confirmado com esse owner antes de criar qualquer diretório — não
    criar `legal/` na raiz nem em `docs/`. O snapshot deve ter SHA-256 e
    tamanho idênticos aos bytes-fonte aprovados, sem reescrita pelo builder

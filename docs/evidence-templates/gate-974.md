@@ -6,8 +6,8 @@
 
 ---8<---
 # Evidência — Gate BLOCKER #974 / Account Sync Two Client Proof
-> Um arquivo por execução credentialled. Este gate prova só: duas sessões independentes (dois cookie jars) da mesma conta dedicada observam o mesmo stream incremental de Account Sync, com entrega A → B do objeto de prova e tombstone final desse objeto único (roteiro do gate #974; `docs/ACCOUNT-SYNC-AND-PLANS.md:77,83` no clone somente leitura).
-> NUNCA registrar neste arquivo nem em anexo: valor de `ORDAX_PROOF_ACCOUNT_EMAIL`/`ORDAX_PROOF_ACCOUNT_PASSWORD`, e-mail/senha da conta de prova, `access_token`, `refresh_token`, cookie ou qualquer identificador de conta (roteiro do gate #974; `docs/ACCOUNT-SYNC-AND-PLANS.md:81,83`). Se algum aparecer em log/receipt: parar, não anexar publicamente, tratar como incidente e pedir orientação de rotação ao dono (roteiro do gate #974).
+> Um arquivo por execução credentialled. Este gate prova só: duas sessões independentes (dois cookie jars) da mesma conta dedicada observam o mesmo stream incremental de Account Sync, com entrega A → B do objeto de prova e tombstone final desse objeto único (roteiro do gate #974; `docs/ACCOUNT-SYNC-AND-PLANS.md:77` e `docs/ACCOUNT-SYNC-AND-PLANS.md:83` no clone somente leitura).
+> NUNCA registrar neste arquivo nem em anexo: valor de `ORDAX_PROOF_ACCOUNT_EMAIL`/`ORDAX_PROOF_ACCOUNT_PASSWORD`, e-mail/senha da conta de prova, `access_token`, `refresh_token`, cookie ou qualquer identificador de conta (roteiro do gate #974; `docs/ACCOUNT-SYNC-AND-PLANS.md:81` e `docs/ACCOUNT-SYNC-AND-PLANS.md:83`). Se algum aparecer em log/receipt: parar, não anexar publicamente, tratar como incidente e pedir orientação de rotação ao dono (roteiro do gate #974).
 
 ## 0. Identificação da execução
 | Campo | Valor |
