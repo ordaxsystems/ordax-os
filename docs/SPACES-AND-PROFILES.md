@@ -2,6 +2,8 @@
 
 Status: CANONICAL PRODUCT UX — one Space journey; Profile Packs are technical composition
 
+Reviewed 2026-12-21 (document audit). Does not prove: installed Desktop delivery, login→create→provision→activate→select→restart, or a healthy Profile Pack lifecycle.
+
 This document is the **single user-facing UX authority** for Spaces and professional composition, subordinate to executable contracts and source. It does not create a second Profile catalog, Space authority, identity, provisioning runtime or Store.
 
 **Normative rule:** the ordinary user creates, switches and manages a **Space**. A professional type automatically resolves its exact, approved Profile Pack as a versioned composition under that Space. Profile Pack catalogs, installation reviews, advanced version/rollback controls and manifest editing may exist for authorized administrators/developers **inside Space configuration**, never as a competing primary product journey.

@@ -6,6 +6,8 @@ The visual Surface is owned by `ordaxsystems/ordax-os`; removable first-party ap
 
 ```text
 system/
+  entrypoint     # guardian / PID 1 script (boot, supervisor supervision, power, recovery)
+  supervisor     # update supervisor script (update checks, staging, activation/rollback)
   contracts/     # platform-neutral runtime interfaces/value shapes
   surface/       # OS-owned Surface host/runtime boundary; visual source external
   apps/          # catalogs, installed-state projection and structural app integration
@@ -18,7 +20,11 @@ system/
   composition/   # thin target wiring + verified external component assembly
 ```
 
+The tree above is partial, not a complete inventory: `system/` also contains `base-update/`, `components/`, `diagnostics/`, `intelligence/`, `network/`, `profile-content-sources/`, `profile-packs/`, `rescue/` and `trust/`. The directory on disk is authoritative.
+
 The machine-readable capability boundary is `docs/contracts/product-capabilities.json`. The dependency direction is owned by `docs/contracts/module-boundaries.json`. Shared product code asks for platform-neutral contracts instead of importing a concrete platform adapter.
+
+`entrypoint` (guardian/PID 1) and `supervisor` (update supervisor) are owned by system-nucleo, keep state under `${ORDAX_UPDATE_RUN_DIR:-/run/ordax-update}` and `${ORDAX_STATE_DIR:-/state/ordax}`, and are configured via the `ORDAX_*` variables declared at the top of each script. They are **not yet declared as a layer in `docs/contracts/module-boundaries.json`** — whether they become a formal layer or a documented exception is a pending owner decision, so no machine-readable dependency rule covers them today. Eight function names are duplicated between the two scripts and seven copies have already diverged textually (only `stable_release_identity_sha` is identical); each script's header carries the parity warning — do not sync the copies blindly, especially `fail_closed`.
 
 Rules:
 

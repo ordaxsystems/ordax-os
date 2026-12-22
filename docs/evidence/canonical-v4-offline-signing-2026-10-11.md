@@ -1,7 +1,9 @@
 # OrdaX Stable v4 — evidência da assinatura offline da candidata 03f88eea
 
 **Data:** 2026-10-11  
-**Estado:** manifesto v4 assinado e verificado contra a confiança pública canônica. **Não publicado, não materializado, não ativado e sem prova física Stable desta candidata.**
+**Estado:** manifesto v4 assinado e verificado contra a confiança pública canônica. (estado no instante desta evidência — ver nota de supersessão abaixo) **Não publicado, não materializado, não ativado e sem prova física Stable desta candidata.**
+
+> **Nota de supersessão (mesmo dia, 2026-10-11):** os itens "não publicado / não materializado" acima descrevem o instante desta evidência e foram superados depois: a candidata foi publicada como prerelease HTTPS, materializada canonicamente e aprovada na prova Step 7 — ver `docs/evidence/release/canonical-v4-https-publication-03f88eea.md` e `docs/evidence/canonical-v4-release-proof.json`. Promoção Stable, ativação e prova/gravação física continuam pendentes. Não repetir a cerimônia de assinatura com base neste arquivo isolado.
 
 ## Origem exata e cadeia anterior
 

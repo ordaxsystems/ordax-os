@@ -1,5 +1,9 @@
 # Application Action Provider Activation Foundation
 
+Status: **FOUNDATION / UNAVAILABLE — broker-only, authority-free**
+
+Reviewed 2026-12-21 (document audit). Does not prove: any provider activation or execution; v1 remains `unavailable`.
+
 ## Purpose
 
 This slice introduces an explicit platform-owned activation boundary after verified provider artifact resolution. It does not activate, import, load, mount, invoke, execute, authorize, grant, or confirm provider code.

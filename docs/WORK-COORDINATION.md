@@ -266,7 +266,13 @@ All mutating transitions use the same policy/trigger gate and all writes termina
 A stale writer therefore conflicts instead of overwriting newer work.
 
 This runtime is still **unmounted**. It is not yet exposed through Native/Web composition, provider
-connectors, Studio or public background work.
+connectors, Studio or public background work. Partial progress since the foundation cut: the Native
+durable-state boundary is already defined — adapter `system/adapters/native/work-coordination-state.mjs`,
+contract `docs/contracts/work-coordination-native-state.json`
+(`status: typed-endpoint-boundary-defined-unmounted`, endpoint `/__ordax/native/work-coordination-state`)
+and `docs/contracts/work-coordination.json`
+(`status: foundation-store-runtime-native-state-boundary-public-disabled`). Boundary defined is not
+mounted: composition/wiring remains the pending step, and the NOT PUBLICLY ENABLED status above stands.
 
 ## Authority and safety
 
@@ -336,10 +342,19 @@ separate explicit retention/delete operation is accepted and committed through C
 
 ## Next implementation order
 
-1. narrow Native durable store adapter using the existing Native state-owner pattern;
-2. Activity projection and Settings controls;
-3. typed provider connector operations;
-4. Studio as the first large consumer;
-5. specialist workers/background integration only after existing #848 gates.
+This mirrors the `next` list in `docs/contracts/work-coordination.json`; the
+contract is the SSOT if the two ever diverge.
+
+1. authoritative owner + selected-Project context plumbing in the Native host
+   router (`authoritative-owner-project-context-plumbing`) — the blocking gate:
+   request fields are assertions only, so the route must not be mounted trusting
+   browser-supplied partition fields before this exists;
+2. Native host route composition (`native-host-route-composition`), only after
+   step 1 supplies that authoritative context;
+3. mount/wire the already-defined Native durable store boundary (`system/adapters/native/work-coordination-state.mjs` + `docs/contracts/work-coordination-native-state.json`, currently `typed-endpoint-boundary-defined-unmounted`) into Native composition (`native-composition-store-mount`), keeping it public-disabled until its gates pass;
+4. Activity projection and Settings controls (`activity-settings`);
+5. typed provider connector operations (`provider-connectors`);
+6. Studio as the first large consumer (`studio-consumer`);
+7. specialist workers/background integration only after existing #848 gates.
 
 No step should create a second SSOT merely to move faster.

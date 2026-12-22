@@ -4,7 +4,9 @@
 
 A aprovação do handoff assinado **não publica automaticamente** uma versão. A publicação dos arquivos no canal HTTPS canônico continua sendo uma ação deliberada do operador, separada da materialização e da gravação física.
 
-A fonte oficial da candidata é o pedido ativo em `docs/contracts/canonical-v4-signing-request-active.json`. O documento `canonical-v4-publication-staging.json` é apenas um plano **derivado** dos bytes realmente verificados. Ele não substitui o manifesto assinado, o recibo da Step 5 nem o contrato de autorização física.
+A fonte oficial da candidata é o pedido ativo em `docs/contracts/canonical-v4-signing-request-active.json`; o pedido de publicação correspondente é `docs/contracts/canonical-v4-publication-request.json`. O documento `canonical-v4-publication-staging.json` é apenas um plano **derivado e gerado** dos bytes realmente verificados (não é um arquivo versionado neste repositório). Ele não substitui o manifesto assinado, o recibo da Step 5 nem o contrato de autorização física.
+
+> Estado datado (2026-10-11): a candidata `03f88eea…` foi publicada como prerelease HTTPS (`draft=false`, `prerelease=true`, cinco assets verificados), materializada canonicamente e aprovada na prova agregada Step 7 (`docs/evidence/release/canonical-v4-https-publication-03f88eea.md`, `docs/evidence/canonical-v4-release-proof.json`), sem promoção Stable, ativação ou gravação física. Os contratos de pedido acima ainda exibem status pré-execução (`pending-*`); fechá-los ou anotá-los é decisão do dono — não repetir assinatura/publicação com base nesses status.
 
 ## Verificação automatizada
 

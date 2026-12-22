@@ -1,5 +1,12 @@
 # IA local + voz + rotinas do dono (sem barreiras)
 
+Status: **ferramenta do pendrive do dono** (revisado 2026-12-21) · canal: owner-direct
+
+> "Sem barreiras" vale somente neste canal. Parte da capacidade de voz
+> depende de binário/modelo que o dono coloca em `state/ordax/voice/`
+> (piper + `.onnx`, whisper `ggml-*.bin`): não é capacidade entregue
+> pronta na imagem.
+
 Três motores, um caminho só, nada bloqueia boot/Surface:
 
 | Peça | Motor | Onde vive | Símbolo confirmado |

@@ -1,5 +1,7 @@
 # OrdaX Release Signing
 
+Status: owner de assinatura de release; revisão documental 2026-12-21. Não prova promoção Stable.
+
 ## Solicitação ativa após a transferência para ordaxsystems
 
 O arquivo `docs/contracts/canonical-v4-signing-request.json` é uma **evidência
@@ -247,7 +249,7 @@ For v4, it additionally requires the exact `local-ai-runtime.erofs` artifact wit
 
 The signature is standard Ed25519 over the **exact manifest file bytes**. Whitespace is preserved in the signed payload. The output envelope remains `prototype-ordax.release-envelope/1`; envelope and manifest versions evolve independently.
 
-Signer support does not authorize publication, activation or physical-media writes. The repository already proves v4 signing/materialization with an ephemeral CI-only key, and the disposable QEMU/UEFI v4 boot path is source/CI-proven. The remaining Stable/MVP release gate is execution of the operator-controlled canonical sequence outside Git: prepare the exact handoff, sign with the canonical private key, verify the signed handoff, review/publish the exact HTTPS artifacts, and run the step-6 canonical materialization verification. None of those steps by itself authorizes a physical USB write.
+Signer support does not authorize publication, activation or physical-media writes. The repository already proves v4 signing/materialization with an ephemeral CI-only key, and the disposable QEMU/UEFI v4 boot path is source/CI-proven. For the frozen candidate `03f88eeaf382a59aaefbcf4943d0639d2730741b`, that operator-controlled canonical sequence was executed on 2026-10-11: exact handoff prepared, signed with the canonical private key, signed handoff verified, exact HTTPS artifacts published as a **prerelease**, canonical materialization verified (step 6) and the Step 7 aggregate proof recorded (`docs/evidence/canonical-v4-release-proof.json`). The remaining gates are separate: Stable promotion (including moving the `latest` selector), activation, release compliance for the public catalog and any physical USB write — none is authorized by the candidate signing/materialization. Note: `docs/contracts/canonical-v4-signing-request-active.json` still carries its pre-signing `pending-public-assembly` status; closing or annotating that request contract is an owner decision and must not be inferred from this prose.
 
 The step-7 canonical v4 aggregate receipt requires JSON booleans and positive
 integer artifact sizes without PowerShell coercion. It emits UTF-8 without BOM

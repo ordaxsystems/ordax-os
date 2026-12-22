@@ -2,11 +2,13 @@
 
 Status: **PINNED SOURCE CANDIDATE — NOT BUILT — NOT ACTIVATABLE**
 
-This document owns the first concrete runtime-engine candidate for the Windows application compatibility architecture. It does not authorize Windows application execution.
+This document owns the first concrete runtime-engine candidate and its source proof for the Windows application compatibility architecture. It does not authorize Windows application execution. The execution design and machine-readable contract live in [`APPLICATION-COMPATIBILITY.md`](APPLICATION-COMPATIBILITY.md) and [`contracts/application-compatibility.json`](contracts/application-compatibility.json); game-specific expectations live in [`GAMES.md`](GAMES.md).
+
+Last reviewed: 2026-12-21, against `bootstrap/windows-compat-runtime/source.json`, `bootstrap/windows-compat-runtime/runtime-unixlib-preload-source.json` and `docs/contracts/application-compatibility.json` in this repository.
 
 ## Candidate identity
 
-The current Owner/Development candidate is Wine 11.0 from the upstream WineHQ source archive pinned by `bootstrap/windows-compat-runtime/source.json`.
+The current Owner/Development candidate is Wine 11.0 from the upstream WineHQ source archive pinned by `bootstrap/windows-compat-runtime/source.json`. This is a candidate pinned for source proof only: the compatibility contract still records `windows.runtime.selected_engine: null` with `provider_must_be_explicit: true`, so no engine is selected until the build gate below and a proven sandbox adapter exist.
 
 The source contract fixes:
 
@@ -38,7 +40,7 @@ fetch-source
 - members outside the expected source root, unsupported special objects, oversized member count or unpacked payload;
 - missing, duplicated, redirected or oversized Wine `VERSION` identity (must be a bounded regular file).
 
-Source-archive validation is a preparatory input-integrity boundary, **not** permission to extract, compile, install, activate or run Wine. Synthetic negative fixtures cover absolute and traversal links, unsafe hardlinks, duplicated VERSION, and resource limits.
+Source-archive validation is a preparatory input-integrity boundary, **not** permission to extract the archive to disk, compile, install, activate or run Wine. The preload probe below reads selected members (Makefiles and loader anchor sources) from the archive in memory; that read is part of the proof, not an extraction or build step. Synthetic negative fixtures cover absolute and traversal links, unsafe hardlinks, duplicated VERSION, and resource limits.
 
 The proof output explicitly states:
 
@@ -48,11 +50,21 @@ activation_authorized=false
 execution_authorized=false
 ```
 
-The CI workflow `.github/workflows/area-tests.yml (area: windows-compat-runtime-source-proof)` repeats this proof from fresh upstream bytes. No cached or extension-only identity is accepted as authority.
+The CI workflow `.github/workflows/area-tests.yml (area: windows-compat-runtime-source-proof)` repeats this proof with an empty cache directory, so CI always downloads fresh upstream bytes. Locally, `fetch-source` may reuse a cached archive only when its exact size and SHA-256 match the pin; a mismatched cache entry is discarded and re-downloaded. Cache reuse never substitutes for the pinned size/SHA-256 identity.
+
+## Source-derived unixlib preload probe
+
+The same directory carries a second proof instrument: `bootstrap/windows-compat-runtime/runtime_unixlib_preload_source_probe.py` (operations `check` and `prove`), pinned by `bootstrap/windows-compat-runtime/runtime-unixlib-preload-source.json` with status `source-derived-dependency-attach-unixlib-preloads-not-runtime-complete`. CI runs `prove` over the downloaded archive in the same `windows-compat-runtime-source-proof` area.
+
+What the probe proves, from source only: unixlib preload relations derived from the `dlls/*/Makefile.in` files of the pinned archive (for example `opengl32.so` requiring `win32u.so`), together with loader-semantics anchors in the pinned loader sources.
+
+What it does **not** prove: the promotion block of `runtime-unixlib-preload-source.json` keeps `unixlib_preload_relations_runtime_verified`, `dynamic_load_inventory_complete`, `external_transitive_closure_verified`, `runtime_dependency_inventory_complete`, `runtime_package_content_hashes_pinned` and `binary_artifact_pinned` all `false`, with `activation_authorized=false`, `execution_authorized=false`, `wine_executed=false` and `windows_payload_executed=false`. Source-derived relations are not runtime verification.
 
 ## Why Wine 11.0
 
-Wine 11.0 is the first stable Wine release in which the new WoW64 architecture is considered fully supported. That makes it a technically appropriate candidate for an x86-64 OrdaX host that must eventually support both 64-bit and 32-bit Windows applications without making an old 32-bit Unix userspace a permanent system dependency.
+Per the upstream release page cited in `source.json` (`release_page`, an external reference, not local proof), Wine 11.0 is the first stable Wine release in which the new WoW64 architecture is considered fully supported. That makes it a technically appropriate candidate for an x86-64 OrdaX host that must eventually support both 64-bit and 32-bit Windows applications without making an old 32-bit Unix userspace a permanent system dependency.
+
+The source contract fixes `new_wow64_required: true` and `pure_win32_prefixes_supported: false`: 32-bit applications are expected to run through the new WoW64 architecture inside a 64-bit prefix, and pure Win32 prefixes are **not** a supported configuration. Compatibility expectations must be set accordingly.
 
 This choice is still a **candidate**, not a permanent Foundation dependency. Wine remains behind the OrdaX application-compatibility contract and may be replaced or complemented by another runtime class later.
 
@@ -69,7 +81,14 @@ The next stage must prove all of the following before this source candidate can 
 7. immutable, content-addressed packaging outside the Stable Base;
 8. a descriptor that remains unavailable until the artifact bytes and sandbox adapter are both proven;
 9. no boot, Recovery, ESP, Trust Root or signing authority;
-10. no implicit access to user files, network, devices, audio or clipboard.
+10. no implicit access to user files, network, devices, audio or clipboard;
+11. a signed component before any activation (`distribution.signed_component_required_before_activation: true` in `source.json`) — distinct from item 9, which denies the runtime any signing authority of its own;
+12. profile isolation between compatibility profiles (`security.profile_isolation_required: true`), beyond the implicit-access ban in item 10;
+13. no network download of the runtime at runtime and no committed runtime binary (`network_download_at_runtime_allowed: false`, `committed_binary_allowed: false`).
+
+The Alpine/APK exclusion in item 1 is a settled decision, not an oversight: the retired APK lock must not be revived, and `tests/test_alpine_removal_boundary.py` is the executable guard of that boundary.
+
+For item 6, the candidate is registered in the third-party inventory as `wine-windows-compat-runtime-source-candidate` in `platform/compliance/declared-inputs.json` (see also [`THIRD-PARTY-INVENTORY.md`](THIRD-PARTY-INVENTORY.md)), where its license is still `unresolved-in-this-inventory` with `spdx: null` and its `promotion_status` is `not-built-not-activatable`. That inventory status is a compliance axis and does not replace the `source-candidate-not-built-not-activatable` status owned by `source.json`; the license/SPDX record must be resolved before any artifact distribution.
 
 A configure command succeeding is not sufficient proof. A Wine binary starting is not sufficient proof. Application execution remains blocked until sandboxing and capability mediation are implemented and tested.
 

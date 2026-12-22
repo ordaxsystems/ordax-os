@@ -26,3 +26,9 @@ The candidate directory must contain the deterministic package, release descript
 This toolkit is verification-only. It does not read private keys and cannot sign, publish, install, stage, promote, rollback, or activate components. A successful verification result means only that the unsigned candidate matches the public package/handoff contract. Production trust, publication authorization, component-slot activation, health/probation, promotion, rollback, and installed inventory remain platform-owned gates.
 
 The toolkit therefore remains compatible with App SDK `authority: none`.
+
+## What PASS does not prove
+
+`RUNTIME_COMPONENT_UNSIGNED_CANDIDATE=PASS` proves only internal consistency of the unsigned candidate against the public package/handoff contract and a closed-gate package policy (the verifier rejects a policy whose `package_schema` drifted or whose `publish_allowed`, `slot_activation_available`, `activation_allowed_from_unsigned_candidate`, or `direct_activation_allowed_from_signed_package` gate is not `false`). It does **not** prove that the component is eligible for signing, publication, installation, or activation, and it does not validate the semantics of the compatibility descriptor's `provides`/`requires`/`state` contents (only their shape), dependency satisfiability, or runtime behavior. Those remain platform-owned gates.
+
+Note on schema versions: the policy's `release_descriptor_schema` names the signed `prototype-ordax.runtime-component-release/1` descriptor, while this verifier checks the unsigned-candidate `prototype-ordax.runtime-component-release/2` descriptor. The two intentionally coexist; do not "align" them without a migration decision.

@@ -1,5 +1,9 @@
 # Atualizações LTS do kernel — contrato operacional OrdaX OS
 
+Status: CONTRATO OPERACIONAL
+Revisado em: 2026-12-21 (auditoria documental; revisão documental, sem execução de código/CI).
+Não prova: promoção de candidato, auto-merge, prova staged/QEMU executada ou boot físico.
+
 ## Princípio arquitetural
 
 Uma atualização de patch do kernel não deve exigir renomear workflows, replicar

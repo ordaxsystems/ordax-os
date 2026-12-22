@@ -38,8 +38,22 @@ comunicação adequada e revisão dos responsáveis pelo tratamento.
 
 1. Aprovar textos finais, identidade do controlador, canais e decisões de
    privacidade/comércio. Não substituir pendências por fatos presumidos.
-2. Gerar HTML acessível, versionado e imutável em
-   `sites/public/privacidade/index.html` e `sites/public/termos/index.html`.
+2. Gerar HTML acessível, versionado e imutável a partir do source do Site
+   em `site/public/privacidade/index.html` e `site/public/termos/index.html`
+   e preparar o snapshot imutável para a rota pública versionada
+   `legal/<version>/<privacidade|termos>/index.html` exigida por
+   `docs/contracts/public-legal-snapshots.json`. Essa rota é a rota pública
+   do contrato, não um caminho de filesystem do repositório: o destino em
+   filesystem no owner do Site (hoje `site/public/legal/` não existe) deve
+   ser confirmado com esse owner antes de criar qualquer diretório — não
+   criar `legal/` na raiz nem em `docs/`. O snapshot deve ter SHA-256 e
+   tamanho idênticos aos bytes-fonte aprovados, sem reescrita pelo builder
+   (`sha256_and_size_must_match_exact_source_bytes=true`,
+   `public_builder_may_rewrite_snapshot=false`). A página mutável
+   `/privacidade/` e `/termos/` não substitui o snapshot versionado. A
+   sequência completa (registrar hashes, publicar, verificar bytes servidos
+   e ativar pelo workflow oficial) é a de `docs/PUBLIC-LEGAL-READINESS.md`
+   e do passo 4 abaixo; este passo não a antecipa.
 3. Atualizar de forma revisada `docs/contracts/public-legal-readiness.json`,
    com `final=true`, identificadores estáveis e datas efetivas. A marcação
    **não é** autorização para ativar toda a Conta.
