@@ -19,9 +19,10 @@ import secrets
 import sys
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
+from urllib.parse import urlsplit
 
 
 def _load_oauth_core():
@@ -64,7 +65,7 @@ class RpcTransport(Protocol):
 @dataclass(frozen=True)
 class SupabaseAuthorityConfig:
     base_url: str
-    secret_key: str
+    secret_key: str = field(repr=False)
     enabled: bool = False
     timeout_seconds: float = 10.0
 
@@ -79,9 +80,30 @@ class SupabaseAuthorityConfig:
 
     @property
     def configured(self) -> bool:
+        # Fail closed on anything but a bare HTTPS origin: a URL with
+        # userinfo/path/query must never receive the secret key (A5).
+        if not isinstance(self.base_url, str) or not isinstance(self.secret_key, str):
+            return False
+        if isinstance(self.timeout_seconds, bool) or not isinstance(
+            self.timeout_seconds, (int, float)
+        ):
+            return False
+        if not 0 < self.timeout_seconds <= 60:
+            return False
+        try:
+            split = urlsplit(self.base_url)
+            _ = split.port
+        except ValueError:
+            return False
         return (
             self.enabled
-            and self.base_url.startswith("https://")
+            and split.scheme == "https"
+            and bool(split.hostname)
+            and split.username is None
+            and split.password is None
+            and split.path in ("", "/")
+            and not split.query
+            and not split.fragment
             and self.secret_key.startswith("sb_secret_")
         )
 

@@ -48,6 +48,35 @@ its version, source URL or digest. The CI test validates that source owner and
 checks other declared input versions/packages against their respective owners.
 It also rejects adding an SPDX identifier while a license remains unresolved.
 
+## Vendored license texts and notices present today
+
+The following third-party license texts/notices already exist in this
+repository. Listing them here is a pre-release notice index only: it is
+**not** the release `THIRD-PARTY-NOTICES` artifact required by
+`docs/RELEASE-COMPLIANCE.md`, which must still be generated from the final
+shipped bytes of a public release (no such release exists yet, so no fake
+notice file is generated). This section also does not decide the license of
+OrdaX product code; that remains a separate owner decision.
+
+| Component | License as recorded in this repo | Text / notice in this repo |
+|---|---|---|
+| Inter variable font (Latin subset) | OFL-1.1 | `third_party/licenses/Inter-OFL-1.1.txt`; provenance in `third_party/fonts/Inter-Latin-Variable-SOURCE.md` |
+| Local AI model | Apache-2.0 | `third_party/licenses/Apache-2.0.txt`; recorded in `docs/contracts/local-ai.json` |
+| Portuguese OCR language data (`ordax-tessdata-por`) | Apache-2.0 | Declared as `ORDAX_TESSDATA_POR_LICENSE` in `bootstrap/surface-runtime/external/package/ordax-tessdata-por/ordax-tessdata-por.mk` |
+| MediaTek firmware (`mt7610e`/`mt7610u`) | Vendor terms (redistribution restricted to MediaTek chipsets) | `bootstrap/independent-base/firmware/LICENCE.mediatek` |
+| llama.cpp engine (build-time) | MIT | Extracted from the pinned source at build time to `licenses/llama.cpp-MIT.txt` in the runtime bundle; not vendored in this repo |
+
+Known notice gaps that keep the public-release gate closed (do not paper
+over them here): upstream Apache attribution/NOTICE for the model and the
+OCR data is not yet evidenced in the shipped artifact, the OCR package has
+no `LICENSE_FILES` evidence, Electron/Chromium/Node notices for the Desktop
+installer do not exist in this repo yet, and every input in
+`platform/compliance/declared-inputs.json` still has its license
+`unresolved-in-this-inventory` with `spdx: null`. npm dependency closures
+(root, `desktop/`, `tools/visual-test-bridge/`) are likewise not resolved
+into notices here; shipped-vs-dev must be decided per real delivery channel,
+not by the lockfile `dev` flag alone.
+
 ## Machine-readable contract
 
 See `docs/contracts/third-party-inventory.json`.

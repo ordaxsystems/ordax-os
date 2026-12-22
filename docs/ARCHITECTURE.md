@@ -38,10 +38,10 @@ CUSTOM_CRYPTO_ALLOWED=NO
 
 - the capacity-independent bootstrap seed contains only `ORDAX-ESP` + `ORDAX`;
 - the former three-partition Creator-prepared USB is retired and remains historical evidence only;
-- the future Portable v2 target uses `ORDAX-ESP` + `ORDAX-DATA`, but no complete image or physical writer is available today;
+- the future Portable v2 target uses `ORDAX-ESP` + `ORDAX-DATA`, but no complete canonical/distribution image or physical writer is available today. Scope note: this does not deny the owner-development artifacts that exist outside the canonical distribution path — the recordable Owner Development USB image (`docs/USB-DEV-IMAGE.md`) and the disposable-disk owner executor (`system/surface/runtime/owner_disk_installer.py`, `docs/ARM64-AND-DISK-INSTALLER.md`), which only writes under explicit destructive authorization. Neither is a canonical installer, a Stable release, or public distribution; see `docs/CURRENT-STATE.md`.
 - `/ordax/home` remains a logical path inside `ORDAX`; there is no separate HOME partition.
 
-The machine-readable contracts describe the two-partition bootstrap seed (`docs/contracts/physical-media.json`) and the intended two-partition Portable v2 data layout (`docs/contracts/portable-usb-v2.json`). Neither provides a physical writer or authorizes media writes.
+The machine-readable contracts describe the two-partition bootstrap seed (`docs/contracts/physical-media.json`) and the intended two-partition Portable v2 data layout (`docs/contracts/portable-usb-v2.json`). Neither contract provides a canonical/distribution physical writer or authorizes media writes (owner-development artifacts are scoped in the note above).
 
 ## Acquisition profiles
 

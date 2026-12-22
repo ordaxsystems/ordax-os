@@ -22,15 +22,36 @@ The public Native/USB MVP selectors expose:
 All five locales have complete first-run/OOBE catalogs and complete shared
 Surface catalogs (exact key-set identity, measured by
 `surfaceCatalogCoverage`), so all five are offered by the public MVP
-selectors, including the welcome selector and resume.
+selectors, including the welcome selector and resume
+(`FIRST_RUN_PUBLIC_MVP_LOCALES` in `system/contracts/first-run-state-store.mjs`).
+
+Catalog coverage and launch-complete status are different claims. Only
+`pt-BR` and `en-US` are launch-complete Surface locales
+(`SURFACE_COMPLETE_LOCALES` in `system/services/i18n/surface.mjs`, mirrored by
+`public_complete_locales` in `docs/contracts/localization.json` and
+`docs/contracts/localization-packs.json`). Spanish, German and French have
+exact catalog coverage after their tables load, but they are lazy locales
+(`SURFACE_LAZY_LOCALES`), not launch-complete; see "Lazy locales" below.
+Promoting them to launch-complete is a separate decision that must change
+code, contracts and tests together, not this document alone.
+
+Note: `docs/contracts/localization-packs.json` currently also declares
+`surface_selector_only_lists_surface_complete_locales: true`, which does not
+match the five-locale public selector above. That contradiction is recorded
+here until the contract or the selector is reconciled by its owner; this
+document does not resolve it by assertion.
 
 ## Expansion order
 
-1. keep PT-BR and English complete across the shared Surface and first-party apps;
-2. complete Spanish;
-3. complete German;
-4. complete French;
-5. add further languages only when the shared i18n owner can keep them tested.
+Current state, in the order the work was sequenced:
+
+1. PT-BR and English are launch-complete across the shared Surface and
+   first-party apps;
+2. Spanish, German and French have complete OOBE catalogs and exact Surface
+   catalog coverage as lazy locales;
+3. next step for those three is a launch-complete promotion decision (with
+   layout/translation evidence), not more catalog completion;
+4. add further languages only when the shared i18n owner can keep them tested.
 
 This order is about engineering sequence, not the importance of a language or
 its speakers. PT-BR remains fully supported as the source language throughout.
@@ -57,9 +78,30 @@ the shared owner. First-party async feedback that must survive repaint stores se
 message identity instead of already-rendered Portuguese text. First-party update
 notifications likewise persist bounded semantic presentation identity so stored history
 can rerender when the locale changes; generic producer text remains untouched by design.
-Spanish, German and French have complete OOBE catalogs (320/320 keys each)
-and complete shared Surface catalogs, and are offered by the public MVP
-selectors alongside Portuguese and English.
+Spanish, German and French have complete OOBE catalogs (key parity with the
+source catalog is measured by `tests/test_first_run_i18n.mjs`; no absolute key
+count is claimed here because it changes with every new string) and complete
+shared Surface catalogs, and are offered by the public MVP selectors
+alongside Portuguese and English.
+
+### Lazy locales
+
+The Spanish, German and French Surface tables live in
+`system/services/i18n/surface-locale-tables.mjs` behind dynamic `import()`,
+so a `pt-BR`/`en-US` boot never parses them. Selecting a lazy locale renders
+the `pt-BR` source text until its table arrives, then the Surface
+re-renders in that locale. A failed load is named and retried on the next
+request; it never blocks boot or leaves the shell without strings. Exact
+coverage after load is measured separately from launch-complete policy by
+`tests/test_surface_localization.mjs`, and the eager-bundle budget and
+fallback-then-swap behavior are fixed by `tests/test_i18n_locale_split.mjs`.
+
+The block below is a dated source-status snapshot, not a gate output: no
+test or contract currently emits or checks these `*_PASS_SOURCE` markers
+(`tests/test_surface_docs_truth.mjs` validates cited paths/links, not status
+values), so treat each line as a claim to re-verify against the owners named
+above, not as proof. `RETAINED_COMPATIBLE_LOCALES=` is empty: no retained
+compatible locales are claimed.
 
 ```text
 SURFACE_LOCALIZATION_OWNER=PASS_SOURCE
@@ -88,7 +130,8 @@ INTERNET_DEEP_EN_US=PASS_SOURCE
 SHELL_DEEP_EN_US=PASS_SOURCE
 MVP_PUBLIC_LOCALES=pt-BR,en-US,es-ES,de-DE,fr-FR
 RETAINED_COMPATIBLE_LOCALES=
-SURFACE_COMPLETE_LOCALES=pt-BR,en-US,es-ES,de-DE,fr-FR
+SURFACE_COMPLETE_LOCALES=pt-BR,en-US
+SURFACE_LAZY_COMPLETE_LOCALES=es-ES,de-DE,fr-FR
 SURFACE_EN_US_APP_CONTROLS=PASS_SOURCE
 SURFACE_ES_ES=PASS_SOURCE
 SURFACE_DE_DE=PASS_SOURCE
@@ -233,3 +276,19 @@ Locale selection for an app is deterministic: compatible explicit app override, 
 Translation content and release authority are separate contracts. `prototype-ordax.localization-pack/1` contains the component-owned message catalog; `prototype-ordax.localization-pack-release/1` is an authority-free signed release descriptor used by the authorized update path. A language-pack release cannot declare permissions, capabilities, an entrypoint or executable payload.
 
 Detailed language-pack architecture and security rules: `docs/LOCALIZATION-PACKS.md`. Machine-readable policies: `docs/contracts/localization.json` and `docs/contracts/localization-packs.json`.
+
+## Out of scope for this document
+
+This document governs the device/Surface localization policy above. It is not
+a claim of total product coverage:
+
+- The public site is a separate owner with its own catalog
+  (`site/public/i18n/catalog.js`, currently `pt-BR` and `en-US` only) and does
+  not import the Surface runtime.
+- The account `preferred_locale` (migration, gateway and sync under
+  `infra/supabase/` and `site/`) is owned by the account side. How it relates
+  to the device-persisted `regional.locale` — which one wins and whether they
+  sync — is not defined here and must be recorded by that owner before either
+  side claims precedence.
+- Intelligence response language, Store catalog copy and CLI copy have their
+  own owners and are not covered by the Surface catalog claims above.

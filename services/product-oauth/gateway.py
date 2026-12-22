@@ -12,7 +12,7 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -58,8 +58,8 @@ ProductOAuthBoundary = _oauth.ProductOAuthBoundary
 @dataclass(frozen=True)
 class HttpResponse:
     status: int
-    headers: tuple[tuple[str, str], ...]
-    body: bytes
+    headers: tuple[tuple[str, str], ...] = field(repr=False)
+    body: bytes = field(repr=False)
 
 
 class AnonymousSessionResolver:
@@ -131,12 +131,24 @@ def _content_type(headers: Mapping[str, str]) -> str:
     return headers.get("content-type", "").split(";", 1)[0].strip().lower()
 
 
+def _object_without_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise OAuthInvalidRequest("duplicate json field")
+        result[key] = value
+    return result
+
+
 def _json_body(body: bytes | None) -> Mapping[str, object]:
     if body is None or len(body) == 0 or len(body) > MAX_BODY_BYTES:
         raise OAuthInvalidRequest("body")
     try:
-        value = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        value = json.loads(
+            body.decode("utf-8"),
+            object_pairs_hook=_object_without_duplicate_keys,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise OAuthInvalidRequest("body") from exc
     if not isinstance(value, dict):
         raise OAuthInvalidRequest("body")
@@ -266,6 +278,8 @@ class ProductOAuthHttpGateway:
                 "code_challenge",
                 "code_challenge_method",
             }:
+                raise OAuthInvalidRequest("fields")
+            if any(not isinstance(value, str) for value in payload.values()):
                 raise OAuthInvalidRequest("fields")
             if payload["response_type"] != "code":
                 raise OAuthInvalidRequest("response_type")
@@ -458,9 +472,12 @@ def application(environ, start_response):
         length = 0
     read_length = min(length, MAX_BODY_BYTES + 1)
     stream = environ.get("wsgi.input")
-    body = stream.read(read_length) if stream is not None and read_length else None
-
-    response = gateway.handle(method, target, headers, body)
+    try:
+        body = stream.read(read_length) if stream is not None and read_length else None
+        response = gateway.handle(method, target, headers, body)
+    except Exception:
+        # Last-resort guard: never leak a stack trace or exception detail.
+        response = _error(500, "oauth-internal-error", "Erro interno.")
     reason = {
         200: "OK",
         303: "See Other",
@@ -469,6 +486,7 @@ def application(environ, start_response):
         404: "Not Found",
         405: "Method Not Allowed",
         415: "Unsupported Media Type",
+        500: "Internal Server Error",
         502: "Bad Gateway",
         503: "Service Unavailable",
     }.get(response.status, "Error")

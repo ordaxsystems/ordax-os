@@ -6,12 +6,28 @@ PLAYER=${ORDAX_BOOT_RENDERER:-/usr/local/bin/ordax-fb-splash}
 CONTROL_ROOT=${ORDAX_BOOT_CONTROL_ROOT:-/run/ordax-boot-splash}
 FRAMES=$MEDIA/frames.rgb565.zst
 AUDIO=$MEDIA/boot-audio.wav
-[ -x "$PLAYER" ] && [ -r "$FRAMES" ] && [ -c /dev/fb0 ] && command -v zstd >/dev/null 2>&1 || exit 0
+if ! { [ -x "$PLAYER" ] && [ -r "$FRAMES" ] && [ -c /dev/fb0 ] && command -v zstd >/dev/null 2>&1; }; then
+  # Record the fallback in the boot log: the physical-proof receipt must
+  # distinguish "skipped, no prerequisite" from "never launched".
+  printf 'ORDAX_BOOT_SPLASH=skipped_missing_prerequisite\n'
+  exit 0
+fi
 umask 077
-mkdir -p "$CONTROL_ROOT" || exit 0
-[ ! -L "$CONTROL_ROOT/stop" ] || exit 0
+# Control-root fallbacks also record a marker: a silent exit here would be
+# indistinguishable in the physical-proof receipt from "never launched".
+if ! mkdir -p "$CONTROL_ROOT"; then
+  printf 'ORDAX_BOOT_SPLASH=skipped_control_root\n'
+  exit 0
+fi
+if [ -L "$CONTROL_ROOT/stop" ]; then
+  printf 'ORDAX_BOOT_SPLASH=skipped_control_root\n'
+  exit 0
+fi
 [ ! -e "$CONTROL_ROOT/stop" ] || rm -f "$CONTROL_ROOT/stop"
-mkfifo -m 600 "$CONTROL_ROOT/stop" || exit 0
+if ! mkfifo -m 600 "$CONTROL_ROOT/stop"; then
+  printf 'ORDAX_BOOT_SPLASH=skipped_control_root\n'
+  exit 0
+fi
 AUDIO_PID=''
 cleanup() {
   if [ -n "$AUDIO_PID" ]; then
@@ -33,5 +49,11 @@ else
 fi
 # zstd and player intentionally run as a bounded single animation, no loop.
 # The native Surface calls 'ordax-boot-splash-stop' before taking DRM ownership.
-zstd -d -q -c "$FRAMES" | "$PLAYER" --control-fifo "$CONTROL_ROOT/stop" || true
+# Start/finish markers go to the boot log so the physical-proof receipt can
+# show the splash ran (and how it ended) before the Surface; a renderer
+# failure still falls back to the console and never blocks boot.
+printf 'ORDAX_BOOT_SPLASH=started\n'
+status=0
+zstd -d -q -c "$FRAMES" | "$PLAYER" --control-fifo "$CONTROL_ROOT/stop" || status=$?
+printf 'ORDAX_BOOT_SPLASH=finished renderer_rc=%s\n' "$status"
 exit 0

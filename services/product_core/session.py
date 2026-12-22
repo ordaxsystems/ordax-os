@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 
@@ -10,7 +10,7 @@ from typing import Protocol
 class ProductSession:
     authenticated: bool
     user_id: str | None = None
-    csrf_token: str | None = None
+    csrf_token: str | None = field(default=None, repr=False)
 
 
 class SessionResolver(Protocol):

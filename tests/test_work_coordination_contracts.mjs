@@ -303,10 +303,91 @@ test("machine-readable coordination status reflects the Native boundary without 
   assert.equal(foundation.dependencies.project_authority_owner, "ordax.project-catalog-reader/1");
   assert.equal(foundation.dependencies.project_cutover_tracking_pr, 1237);
   assert.equal(foundation.dependencies.no_parallel_project_registry_allowed, true);
-  assert.equal(foundation.next[0], "project-authority-cutover");
+  // Project authority cutover is already mounted (project-native-state.json);
+  // the remaining gate is authoritative owner+selected-Project context in the
+  // host router. Until it exists the route stays unmounted: browser-supplied
+  // partition fields must never become authority.
+  assert.equal(foundation.dependencies.project_authority_cutover_satisfied, true);
+  assert.equal(
+    foundation.dependencies.authoritative_owner_project_context_plumbing_mounted,
+    false,
+  );
+  assert.equal(foundation.next[0], "authoritative-owner-project-context-plumbing");
   assert.equal(foundation.mvp.new_usb_mvp_blocker, false);
   assert.equal(foundation.mvp.public_enabled, false);
   assert.equal(foundation.mvp.background_autonomy_enabled, false);
   assert.equal(foundation.mvp.provider_connector_mutations_enabled, false);
   assert.equal(foundation.mvp.studio_is_authority_owner, false);
+});
+
+test("work-coordination gate agrees with project authority contract (#1154)", async () => {
+  const foundation = JSON.parse(await readFile(
+    new URL("../docs/contracts/work-coordination.json", import.meta.url),
+    "utf8",
+  ));
+  const project = JSON.parse(await readFile(
+    new URL("../docs/contracts/project-native-state.json", import.meta.url),
+    "utf8",
+  ));
+
+  // Cross-contract coherence: the regression behind #1154 was one contract
+  // listing project-authority-cutover as pending after the other had mounted
+  // it. Either both agree the cutover is satisfied, or this fails loudly.
+  const cutoverMounted =
+    project.status === "native-cas-mounted-authoritative" &&
+    project.composition.host_route_mounted === true &&
+    project.composition.project_runtime_cutover === true &&
+    project.composition.work_coordination_project_authority_ready === true;
+  assert.equal(
+    foundation.dependencies.project_authority_cutover_satisfied,
+    cutoverMounted,
+  );
+  if (cutoverMounted) {
+    assert.ok(!foundation.next.includes("project-authority-cutover"));
+    assert.equal(
+      foundation.next[0],
+      "authoritative-owner-project-context-plumbing",
+    );
+    assert.equal(
+      typeof foundation.dependencies.project_authority_cutover_evidence,
+      "string",
+    );
+    assert.match(
+      foundation.dependencies.project_authority_cutover_evidence,
+      /project-native-state\.json/,
+    );
+  }
+
+  // Until the host router supplies authoritative owner+selected-Project
+  // context, the route must stay unmounted: request fields are assertions
+  // only (native_work_coordination_endpoint.py), never authority.
+  if (
+    foundation.dependencies
+      .authoritative_owner_project_context_plumbing_mounted === false
+  ) {
+    assert.equal(foundation.native_state.host_route_mounted, false);
+    assert.equal(foundation.runtime.mounted_in_native, false);
+    assert.equal(foundation.runtime.mounted_in_web, false);
+  }
+  assert.equal(
+    foundation.native_state.authoritative_project_context_required,
+    true,
+  );
+  assert.equal(
+    foundation.native_state.project_browser_assertion_is_authority,
+    false,
+  );
+  assert.equal(
+    foundation.dependencies.no_parallel_project_registry_allowed,
+    true,
+  );
+  assert.equal(
+    foundation.dependencies
+      .project_authority_cutover_required_before_project_scoped_host_mount,
+    true,
+  );
+  assert.equal(foundation.mvp.public_enabled, false);
+  assert.equal(foundation.mvp.background_autonomy_enabled, false);
+  assert.equal(foundation.mvp.provider_connector_mutations_enabled, false);
+  assert.equal(foundation.mvp.new_usb_mvp_blocker, false);
 });

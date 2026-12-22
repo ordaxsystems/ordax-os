@@ -2,6 +2,8 @@
 
 Status: contrato canônico da configuração de origem **somente de transporte**.
 
+Revisado em 2026-12-21 (auditoria documental). Não prova: confiança, assinatura, inventário ou instalação na Loja; a origem é só transporte.
+
 ## SSOT
 
 `system/surface/runtime/native_store_https_origin.py` é o validador

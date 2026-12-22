@@ -83,6 +83,67 @@ class NativeAccountSessionContractTests(unittest.TestCase):
             "short-pin-only-with-future-hardware-backed-key-proof",
         )
 
+    def test_conditional_vault_contract_matches_2110_policy(self):
+        contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
+        vault = contract["conditional_persistent_vault"]
+        self.assertTrue(vault["enabled"])
+        self.assertEqual(vault["minimum_local_passphrase_characters"], 16)
+        self.assertEqual(
+            vault["short_pin_policy"],
+            "screen-lock-only-never-persist-refresh-on-copyable-usb",
+        )
+        self.assertEqual(vault["encrypted_path"], "/var/lib/ordax/account/session.vault")
+        self.assertIn("AES-256-GCM", vault["cipher"])
+        self.assertIn("scrypt N=65536", vault["kdf"])
+        self.assertTrue(vault["fail_closed_on_unavailable_crypto"])
+        self.assertTrue((ROOT / vault["owner"]).is_file())
+        self.assertTrue((ROOT / vault["local_unlock_owner"]).is_file())
+
+    def test_vault_constants_match_contract_across_owners(self):
+        import re
+
+        contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
+        vault = contract["conditional_persistent_vault"]
+        runtime = ROOT / "system" / "surface" / "runtime"
+        vault_source = (runtime / "native_account_vault.py").read_text(encoding="utf-8")
+        minimum = re.search(r"^VAULT_MIN_PASSPHRASE_CHARS = (\d+)$", vault_source, re.M)
+        self.assertIsNotNone(minimum)
+        self.assertEqual(int(minimum.group(1)), vault["minimum_local_passphrase_characters"])
+        host_source = (runtime / "native_host_server.py").read_text(encoding="utf-8")
+        vault_file = re.search(r'^ACCOUNT_VAULT_FILE = "([^"]+)"$', host_source, re.M)
+        self.assertIsNotNone(vault_file)
+        self.assertEqual(vault_file.group(1), vault["encrypted_path"])
+        gateway_source = (runtime / "native_account_gateway.py").read_text(encoding="utf-8")
+        self.assertIn("def unlock_local_session", gateway_source)
+        self.assertIn("def clear_local_session_vault", gateway_source)
+        self.assertIn(".unlock_local_session(", host_source)
+        self.assertIn(".clear_local_session_vault()", host_source)
+
+    def test_physical_proof_cannot_flip_without_receipt(self):
+        contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
+        vault = contract["conditional_persistent_vault"]
+        receipt = str(vault.get("physical_proof_receipt", "")).strip()
+        if vault["physical_proof"] == "pending":
+            # No receipt may be claimed before the physical proof exists;
+            # this branch must assert something instead of passing empty.
+            self.assertEqual(receipt, "")
+        else:
+            # A flipped proof needs a real, repo-relative receipt file,
+            # not just any non-empty string.
+            receipt_path = Path(receipt)
+            self.assertFalse(receipt_path.is_absolute(), receipt)
+            self.assertNotIn("..", receipt_path.parts, receipt)
+            self.assertTrue((ROOT / receipt_path).is_file(), receipt)
+
+    def test_offline_and_legacy_invariants_stay_honest(self):
+        contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
+        invariants = contract["invariants"]
+        self.assertFalse(invariants["offline_local_os_use_requires_cloud_session"])
+        self.assertFalse(invariants["legacy_plaintext_session_path_is_loaded"])
+        self.assertIn("silent-offline-cloud-authentication", contract["non_goals"])
+        self.assertFalse(contract["legacy_cleanup"]["filesystem_links_followed"])
+        self.assertEqual(contract["legacy_cleanup"]["purge_failure"], "fail-closed")
+
 
 if __name__ == "__main__":
     unittest.main()

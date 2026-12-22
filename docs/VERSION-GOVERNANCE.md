@@ -1,5 +1,7 @@
 # Política canônica de versões do ecossistema OrdaX
 
+Status: CANONICAL POLICY (identidade de versão vigente declarada em "Canais", abaixo; sem Stable pública)
+
 **Owner de política:** `ordaxsystems/ordax-os/system/contracts/product-version-governance.mjs`.
 
 A versão SemVer identifica uma **composição/candidato de produto deliberadamente versionado**. Ela não é contador de commits, branches ou PRs. Cada revisão de source continua identificada de forma inequívoca por Git SHA + proveniência.

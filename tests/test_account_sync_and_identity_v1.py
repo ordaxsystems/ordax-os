@@ -92,6 +92,9 @@ class AccountSyncAndIdentityV1Tests(unittest.TestCase):
         self.assertIn('crossSiteStateChange', text)
         self.assertIn('sec-fetch-site', text)
         self.assertIn('cross-site-request-rejected', text)
+        # Cookie-authenticated mutations without Origin/host fail closed;
+        # only bearer-only native clients are exempt (no ambient cookie).
+        self.assertIn('cookieAuthenticated && fetchSite !== "same-origin"', text)
         self.assertIn('x-forwarded-host', text)
         self.assertIn('redirectResponse', text)
         self.assertIn('wantsJson', text)

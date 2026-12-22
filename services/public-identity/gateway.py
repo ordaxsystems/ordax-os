@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.cookies import SimpleCookie
 from typing import Mapping
 from urllib.parse import parse_qs, urlsplit
@@ -85,8 +85,8 @@ SYNC_DATA_CLASSES = frozenset((
 @dataclass(frozen=True)
 class GatewayResponse:
     status: int
-    headers: tuple[tuple[str, str], ...]
-    body: bytes
+    headers: tuple[tuple[str, str], ...] = field(repr=False)
+    body: bytes = field(repr=False)
 
 
 def _provider_config() -> tuple[str, str] | None:

@@ -296,7 +296,7 @@ NOTES=Do not copy the SSH/QEMU/F7 subsystem. Reimplement additive authorization,
 
 Physical SSH/live-sync evidence remains pending because the USB is on Windows and the notebook is not booted from it.
 
-## Ledger 004 - Ordax Intelligence architecture invariants
+## Ledger 004 - OrdaX Intelligence architecture invariants
 
 ```text
 COMPONENT=ordax-intelligence-architecture-invariants
@@ -312,7 +312,7 @@ ARTIFACT_SHA256=NOT_APPLICABLE_SOURCE_REIMPLEMENTATION
 DECISION=REIMPLEMENTED
 TARGET_PATH=system/contracts/intelligence.mjs + system/services/intelligence + docs/contracts/intelligence.json
 IMPLEMENTATION=COMPLETE
-NOTES=Preserve the legacy separation Ordax Intelligence -> AI Runtime/Inference Broker while reimplementing clean-room in the current architecture. Assistant UI is a client, not the intelligence owner.
+NOTES=Preserve the legacy separation OrdaX Intelligence -> AI Runtime/Inference Broker while reimplementing clean-room in the current architecture. Assistant UI is a client, not the intelligence owner.
 ```
 
 

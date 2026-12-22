@@ -16,6 +16,7 @@ from __future__ import annotations
 import http.client
 import importlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -389,6 +390,97 @@ class StaticRevalidationTest(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+
+class BlockingCssBudgetTest(unittest.TestCase):
+    """Static byte budget for the CSS that blocks first paint.
+
+    docs/BOOT-PERFORMANCE.md measured the lazy-screen split bringing
+    blocking CSS from 357,848 B / 30 sheets to 261,300 B / 19 sheets;
+    a static recount on 2026-12-21 found 254,169 B / 18 blocking and
+    109,941 B / 13 deferred (preload fetchpriority=low). Nothing
+    failed CI if that weight crept back, so this budget guards it:
+    growing past it means deferring a screen sheet (the established
+    data-ordax-deferred-stylesheet pattern) or consciously raising
+    the budget together with a re-measurement in BOOT-PERFORMANCE.md.
+    The budget is a regression guard with ~6% headroom over the
+    recount, not a product target.
+    """
+
+    BLOCKING_BUDGET_BYTES = 270_000
+    BLOCKING_BUDGET_SHEETS = 18
+
+    def test_blocking_css_stays_within_budget_and_deferred_stays_low(self):
+        index = ROOT / "system/composition/native/index.html"
+        html = index.read_text(encoding="utf-8")
+        # Inline <style>/@import would escape the byte count entirely.
+        self.assertNotIn("<style", html.lower(),
+                         "inline <style> escapes the CSS budget: move it "
+                         "to a counted sheet or raise the budget with a "
+                         "BOOT-PERFORMANCE.md re-measurement")
+        self.assertNotIn("@import", html.lower(),
+                         "@import escapes the CSS budget")
+        blocking: list[tuple[str, int]] = []
+        deferred: list[str] = []
+
+        def attr(tag: str, name: str) -> str:
+            match = re.search(
+                rf"""{name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""",
+                tag, re.IGNORECASE)
+            if match is None:
+                return ""
+            return next(g for g in match.groups() if g is not None)
+
+        for tag in re.findall(r"<link\b[^>]*>", html, re.IGNORECASE):
+            href = attr(tag, "href")
+            if ".css" not in href.lower():
+                continue
+            # Query/fragment must not hide a sheet from the budget.
+            sheet_href = re.split(r"[?#]", href, maxsplit=1)[0]
+            self.assertTrue(sheet_href.lower().endswith(".css"),
+                            f"unclassifiable stylesheet href: {href}")
+            sheet = (index.parent / sheet_href).resolve()
+            self.assertTrue(sheet.is_file(), f"missing stylesheet: {href}")
+            self.assertNotIn(
+                "@import", sheet.read_text(encoding="utf-8",
+                                            errors="ignore").lower(),
+                f"@import in {href} escapes the CSS budget")
+            rel = attr(tag, "rel").lower().split()
+            if "data-ordax-deferred-stylesheet" in tag:
+                # Deferred screens must never compete with first paint.
+                self.assertIn("preload", rel, href)
+                self.assertEqual(attr(tag, "fetchpriority").lower(),
+                                 "low", href)
+                deferred.append(sheet_href)
+            elif "stylesheet" in rel:
+                blocking.append((sheet_href, sheet.stat().st_size))
+            else:
+                # Any other .css <link> (e.g. preload as=style without
+                # the deferred marker) must fail loudly, not slip
+                # past both lists.
+                self.fail(f"unclassified stylesheet link escapes the "
+                          f"CSS budget: {tag}")
+        self.assertTrue(deferred, "lazy-screen CSS split disappeared")
+        # first-run.css (148,493 B) is onboarding-only and must stay
+        # out of the common boot path (lazy-screens.mjs loads it).
+        self.assertNotIn(
+            "first-run.css", [Path(href).name for href, _ in blocking]
+        )
+        total = sum(size for _, size in blocking)
+        self.assertLessEqual(
+            len(blocking),
+            self.BLOCKING_BUDGET_SHEETS,
+            f"{len(blocking)} blocking sheets over budget "
+            f"{self.BLOCKING_BUDGET_SHEETS}: defer a screen sheet or "
+            "raise the budget with a BOOT-PERFORMANCE.md re-measurement",
+        )
+        self.assertLessEqual(
+            total,
+            self.BLOCKING_BUDGET_BYTES,
+            f"blocking CSS is {total} B, over budget "
+            f"{self.BLOCKING_BUDGET_BYTES} B: defer a screen sheet or "
+            "raise the budget with a BOOT-PERFORMANCE.md re-measurement",
+        )
 
 
 if __name__ == "__main__":

@@ -1,12 +1,14 @@
 # Manifesto de Inteligência de Apps
 
-Status: **contrato público v1**
+Status: **contrato público v1** (revisado 2026-12-21) · canal: produto
+
+Auditoria documental: não prova: execução de ferramentas nem autoridade do app (`authority=none`, `toolExecution=false`).
 
 O `ordax.app-intelligence-manifest/1` define como um app descreve ao OrdaX Intelligence o que ele é, como deve ser interpretado e quais intenções de alto nível oferece.
 
 ## Objetivo
 
-O manifesto permite que o OrdaX/Jarvis descubra semanticamente um app instalado sem depender do conhecimento congelado do modelo local.
+O manifesto permite que o OrdaX Intelligence descubra semanticamente um app instalado sem depender do conhecimento congelado do modelo local.
 
 Ele é a fonte operacional atual para:
 
@@ -58,7 +60,10 @@ commerce.publish-product
 ## Padrão de reconhecimento para todos os apps oficiais
 
 Este manifesto é **obrigatório para cada app first-party distribuível** e é
-validado contra `app.json`. O mínimo é a **mesma estrutura pública de
+validado contra `app.json`. A verificação de cumprimento roda no owner
+`ordax-apps` (`tools/verify_app_intelligence.py` de lá), não neste repo;
+este documento define o contrato, não prova o cumprimento. O mínimo é a
+**mesma estrutura pública de
 identidade, versão, instruções e lista de intents** em todos os apps; não
 exigir que apps diferentes implementem as mesmas funções. A lista `intents`
 pode estar vazia quando nenhuma intenção for comprovada. Para ações
@@ -157,7 +162,7 @@ Não faz parte do caminho normal:
 prompt → scan de disco/repositório → rede → parse de todos os apps → modelo
 ```
 
-Esse requisito vale tanto para a IA local/Jarvis quanto para clientes externos autorizados, incluindo o ORDAX Studio/MCP.
+Esse requisito vale tanto para a IA local/Intelligence quanto para clientes externos autorizados, incluindo o ORDAX Studio/MCP.
 
 ## Segurança
 
@@ -193,7 +198,7 @@ application-awareness
     ↓
 contexto semântico consultivo
     ↓
-Ordax Intelligence
+OrdaX Intelligence
 
 execução
     ↓

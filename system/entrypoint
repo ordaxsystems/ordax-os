@@ -1,6 +1,31 @@
 #!/bin/sh
 set -eu
 
+# Owner: system-nucleo. Role: guardian / PID 1 entrypoint (boot, supervisor
+# supervision, host power transitions, local recovery). On-disk state lives
+# under ${ORDAX_UPDATE_RUN_DIR:-/run/ordax-update} and
+# ${ORDAX_STATE_DIR:-/state/ordax}; configuration is via ORDAX_* variables
+# declared below. This script is not yet a layer in
+# docs/contracts/module-boundaries.json (pending owner decision: formal
+# layer vs documented exception) — see system/README.md.
+#
+# PARITY WARNING (document audit): eight function names are
+# duplicated between this script and system/supervisor: fail_closed,
+# terminate, is_sha, stable_current_release_sha,
+# portable_stable_source_sha, stable_release_identity_sha, epoch_now, log.
+# Only stable_release_identity_sha is textually identical in both; the
+# other seven have already diverged. In particular fail_closed here is
+# the rich PID 1/recovery variant and is much larger than the
+# supervisor's — do NOT "sync" the two copies blindly. The release
+# identity / SHA helpers (is_sha, stable_current_release_sha,
+# portable_stable_source_sha, stable_release_identity_sha) must stay
+# behaviorally equivalent in both scripts: a fix applied to only one
+# copy can make guardian and supervisor disagree about the active
+# release. Whether the duplication is deliberate (per-slot
+# self-sufficiency) or should be extracted to a shared source is a
+# pending owner decision; until then, change both copies together and
+# prove parity with a test, not by eyeballing.
+#
 # PID 1 protection is installed before startup filesystem operations.
 # If any early command exits, retain PID 1 and offer only local recovery.
 pid1_early_exit_guard() {
