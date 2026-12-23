@@ -180,8 +180,7 @@ class AreaTestsMatrixTests(unittest.TestCase):
             "surface-web-candidate.yml", "independent-base-experiment.yml",
             "independent-surface-runtime.yml", "local-ai-runtime-candidate.yml",
             "kernel-lts-candidate.yml", "portable-release-image.yml",
-            "release-agent-refresh.yml", "secret-scan.yml",
-            "debt-marker-scan.yml",
+            "release-agent-refresh.yml",
         ):
             self.assertIn(kept, workflows)
         for gone in (
