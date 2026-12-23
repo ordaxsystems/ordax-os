@@ -51,7 +51,7 @@ test("the canonical source route policy rejects arbitrary account paths", () => 
   assert.equal(normalizeProductPath("/account/close", "GET"), null);
   assert.equal(normalizeProductPath("/account/unexpected", "GET"), null);
   assert.equal(normalizeProductPath("/../evil", "POST"), null);
-  assert.equal(normalizeGatewayUrl("https://example.org/functions/v1/ordax-public-account-gateway/"), null);
+  assert.equal(normalizeGatewayUrl("https://example.supabase.co/functions/v1/ordax-public-account-gateway/"), null);
 });
 
 test("missing production origin and upstream remain fail-closed, never anonymous HTML", async () => {
@@ -74,7 +74,7 @@ test("missing production origin and upstream remain fail-closed, never anonymous
 });
 
 test("the proxy requires exact trusted origin and an independently supplied OIDC token", async () => {
-  const gatewayUrl = "https://example.org/functions/v1/ordax-public-account-gateway";
+  const gatewayUrl = "https://example.supabase.co/functions/v1/ordax-public-account-gateway";
   const req = new Request(`${ORIGIN}/api/account-proxy?ordax_path=/auth/session`, {
     headers: { "accept": "application/json", "x-forwarded-for": "192.0.2.1" },
   });

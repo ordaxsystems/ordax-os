@@ -1,5 +1,9 @@
 # OrdaX Capability Fabric - arquitetura canônica e continuidade
 
+Status: ARQUITETURA CANÔNICA / FRONTEIRAS (checkpoints datados são históricos)
+Revisado em: 2026-12-21 (auditoria documental; revisão documental, sem execução de código/CI).
+Não prova: liberação de ferramentas MCP, execução remota, produção ou E2E de interface humana.
+
 **Marco de implementação (2026-11-04):** **Capability Fabric v1 implementado e integrado ao `ordax-os/main`** pela [PR #2406](https://github.com/ordaxsystems/ordax-os/pull/2406), merge `b44659ec8caad2fff8820bcee83201174dc71702`. A documentação de fechamento entrou na `main` por `354d6d1462a14d0f6e708f9262353762588b1f01`. **Não equivale** a liberação de ferramentas MCP, execução remota, produção, nem E2E de interface humana.
 
 **Natureza deste arquivo:** guia canônico de arquitetura e fronteiras do Fabric. Não é outro contrato, catálogo, permission store ou registro de execução. **As tabelas de status, PRs e sequências marcadas em 04/11/2026 são checkpoints históricos, não fila operacional vigente.** Em conflito, prevalecem o código executado, contratos consumidos e recibos do owner/destino, segundo a hierarquia de `docs/README.md`; `docs/CURRENT-STATE.md` é somente índice de navegação para localizar esses owners e fontes. A OS #2400 foi integrada em 04/11/2026; qualquer trecho datado abaixo que a descreva como branch-only/aberta deve ser interpretado como fotografia anterior ao merge. O diário de implementação v1 foi retirado da árvore ativa e permanece recuperável pelo [histórico da PR #2406](https://github.com/ordaxsystems/ordax-os/pull/2406). Não é fila de tarefas.

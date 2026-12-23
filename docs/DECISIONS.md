@@ -8,6 +8,8 @@ This file records decisions that change the prototype's durable architecture. Do
 
 Decision: build the simplified architecture in `washingtonmsdj/prototipo-ordax-os` instead of rewriting the legacy repository in place.
 
+> **Namespace superseded:** that slug is historical. The canonical repository today is `ordaxsystems/ordax-os`; see `docs/REPOSITORY-OWNERSHIP.md` and `docs/contracts/repository-ownership.json`. Do not treat the old slug as a destination.
+
 Reason:
 
 - preserve the known legacy reference while the new model is unproven;
@@ -351,19 +353,19 @@ Rules:
 
 Reason: preserve zero/low-cost prototype velocity now while ensuring the long-term trust architecture can move to non-exportable managed custody and recover from operational key loss without reprovisioning the entire installed population.
 
-## ADR-024 - Ordax Intelligence is a system layer with replaceable inference
+## ADR-024 - OrdaX Intelligence is a system layer with replaceable inference
 
 Decision:
 
 ```text
 Surface / applications
  -> shared Runtime and authorized context
- -> Ordax Intelligence
+ -> OrdaX Intelligence
  -> AI Runtime / Inference Broker
  -> local model by default in Stable/MVP
 ```
 
-Ordax Intelligence is a first-class system service, not an application. A conversational Assistant may exist as one client, while Files, Notes, Search, Settings, diagnostics and future automation may consume the same stable intelligence contract.
+OrdaX Intelligence is a first-class system service, not an application. A conversational Assistant may exist as one client, while Files, Notes, Search, Settings, diagnostics and future automation may consume the same stable intelligence contract.
 
 For Stable/MVP, local inference is part of the target distribution and is not exposed as a Creator option to omit system Intelligence. This product requirement is deliberately separate from boot criticality: a failed or unavailable model degrades Intelligence but must not block boot, recovery, files or updates.
 
@@ -494,7 +496,7 @@ build proves a released Desktop, Web login, Space creation UI, or Profile Pack.
 
 ## ADR-030 - First usable integrated Windows delivery before independent USB completion (2026-11-06)
 
-> **Creator and Native-disk installation scope superseded by ADR-032 (2026-11-30):** the current OS has no Creator owner, physical writer or Native disk installer. The old Native whole-disk installation target is no longer an active launch capability. Windows/Surface/Apps/Site ownership below remains historical context only where those paths have since moved.
+> **Creator and Native-disk installation scope superseded by ADR-032 (2026-11-30):** the current OS has no Creator owner, physical writer or canonical Native disk installer for distribution. Scope note: a disposable-disk owner executor does exist (`system/surface/runtime/owner_disk_installer.py`, `docs/ARM64-AND-DISK-INSTALLER.md`) and an Owner Development USB image is recordable (`docs/USB-DEV-IMAGE.md`); both are owner-development artifacts under explicit destructive authorization, not a canonical installer or public distribution (see `docs/CURRENT-STATE.md`). The old Native whole-disk installation target is no longer an active launch capability. Windows/Surface/Apps/Site ownership below remains historical context only where those paths have since moved.
 
 > **Owner update (2026-11-21):** the separate Desktop, Surface and Site repository roles described in this historical decision were superseded by same-commit modules in `ordax-os/main`. The physical Windows installer acceptance criteria below remain mandatory. See `docs/contracts/repository-ownership.json`.
 
@@ -545,6 +547,8 @@ Existing machine-readable contracts remain authoritative: `docs/contracts/reposi
 
 **Status: ACCEPTED. Supersedes ADR-013 and the Creator/Native-install portion of ADR-026.**
 
+> **Scope note (2026-12-21):** the statements below retire the Creator product and its writer/installer; they do not deny the owner-development artifacts that exist outside the canonical distribution path — the disposable-disk owner executor (`system/surface/runtime/owner_disk_installer.py`, `docs/ARM64-AND-DISK-INSTALLER.md`) and the recordable Owner Development USB image (`docs/USB-DEV-IMAGE.md`), both usable only under explicit destructive authorization. Neither is a Creator replacement, a canonical installer, a Stable release, or public distribution; see `docs/CURRENT-STATE.md`. The decision body below is unchanged.
+
 ### Decision
 
 Retire the OrdaX Creator product from the active OrdaX OS source. Remove its standalone Windows app, Go Core, media-consumer channels, physical writer, Native-install path, Creator-only release/signing tools, contracts, tests, workflows and installation documentation. No active Creator owner, application package, updater, publisher or disk-writer implementation remains.
@@ -580,6 +584,8 @@ Until those gates are met, the proposal remains documentation only. No Creator c
 - **Runtime** owns local device execution and the native Forge executor transport.
 - **Apps** owns the Forge product, UI, App-owned tool catalog, Task/project semantics and its internal `ordax.forge/1` contract.
 - **OS** owns the cross-repository boundary and this decision; it does not copy the implementation or task store from another owner.
+
+> **Ownership reconciliation pending:** `docs/contracts/repository-ownership.json`, the operational owners table in `docs/REPOSITORY-OWNERSHIP.md` (§10) and `docs/CURRENT-STATE.md` register Forge App/Core, Forge MCP and Forge Git under the independent `ordaxsystems/forge` repository, which this ADR does not mention. Whether the canonical Forge owner is that repository, Apps, or product-in-Apps with source in `forge` is an open owner decision, to be closed by a reconciling note here or a successor ADR. Until then, neither reading alone is the complete map.
 
 The OrdaX MCP session may project the live Forge App catalog and internally route Forge-owned tool calls through the existing Platform gateway. This is a single external interface, not generic app dispatch. It must preserve OAuth owner/client identity, explicit instance selection, live catalog digest validation, write retry correlation, Task/command claims, fencing, receipts and Runtime-side enforcement. The Forge App remains optional and removable; its capabilities do not become OS boot or authorization dependencies.
 

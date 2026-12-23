@@ -101,14 +101,14 @@ Não é owner de:
 - Runtime local/Computer Control;
 - serviços nativos do OrdaX OS.
 
-### 5. Surface ? m?dulo integrado ao ordaxsystems/ordax-os
+### 5. Surface — módulo integrado ao ordaxsystems/ordax-os
 
-A interface visual compartilhada e o workspace pertencem ao pr?prio OS.
-Sua ?nica fonte edit?vel est? em system/surface/ui/ e system/surface/workspace/
-na MESMA revis?o Git do OS; o host e os servi?os mant?m limites modulares pr?prios.
-N?o existe checkout externo, lock transitivo ou outro dono do c?digo visual.
-O contrato docs/contracts/surface-source.json v2 representa a pol?tica da
-fonte ?nica, e o Supervisor mant?m a ativa??o e rollback da release.
+A interface visual compartilhada e o workspace pertencem ao próprio OS.
+Sua única fonte editável está em `system/surface/ui/` e `system/surface/workspace/`
+na MESMA revisão Git do OS; o host e os serviços mantêm limites modulares próprios.
+Não existe checkout externo, lock transitivo ou outro dono do código visual.
+O contrato `docs/contracts/surface-source.json` v2 representa a política da
+fonte única, e o Supervisor mantém a ativação e rollback da release.
 
 ### 6. Desktop Windows — módulo `ordax-os/desktop/`
 
@@ -143,18 +143,32 @@ O aplicativo Creator, seu Core e o gravador físico próprio foram aposentados e
 
 ### 9. OrdaX Intelligence — módulo canônico no OS
 
-O Intelligence pertence integralmente ao mesmo commit de ordaxsystems/ordax-os:
-system/intelligence/ contém o núcleo portátil de inferência, roteamento,
+O Intelligence pertence integralmente ao mesmo commit de `ordaxsystems/ordax-os`:
+`system/intelligence/` contém o núcleo portátil de inferência, roteamento,
 streaming, ferramentas, validação e testes. Os serviços Native já existentes
 injetam contratos do OS sem implementar um segundo motor.
 
-docs/contracts/intelligence-source.json declara source_revision=same-os-commit.
-tools/intelligence/verify.py compara blobs Git e composições Native com o
-recibo de proveniência. O Supervisor conserva a transação e o rollback.
+`docs/contracts/intelligence-source.json` declara `source_revision=same-os-commit`
+e `cutover_complete=true` (com `activation_authorized=false`: cutover de código
+não é ativação). `tools/intelligence/verify.py` compara blobs Git e composições
+Native com o recibo de proveniência. O Supervisor conserva a transação e o rollback.
 
-ordax-intelligence é um repositório histórico, não uma autoridade operacional.
+`ordax-intelligence` é um repositório histórico, não uma autoridade operacional.
 Runtime e Platform permanecem independentes. Cutover de código não concede
 ativação, instalação, publicação Stable, mudança de grants ou engines.
+
+### 10. Forge — owner registrado no contrato; reconciliação pendente
+
+O contrato `docs/contracts/repository-ownership.json` (papel `forge`), a tabela
+"Estado operacional dos owners" abaixo e `docs/CURRENT-STATE.md` registram
+Forge App/Core, Forge MCP e Forge Git sob o repositório independente
+`ordaxsystems/forge`. ADR-033 (`docs/DECISIONS.md`, 2026-12-01) atribui o
+produto/UI do Forge a Apps e o transporte do executor nativo ao Runtime, sem
+mencionar esse repositório. As duas descrições coexistem neste SSOT apenas
+como registro das fontes vigentes: qual é o owner canônico do Forge (repo
+independente, Apps, ou produto em Apps com source no repo `forge`) é decisão
+pendente do dono, a fechar com nota reconciliadora em ADR-033 ou ADR sucessor.
+Até lá, não tratar nenhuma das duas leituras isoladas como mapa completo.
 
 ## Fluxos oficiais
 
@@ -306,7 +320,7 @@ Atualizado em **2026-12-01**. Esta tabela resume roles; a autoridade executável
 | Product MCP / Control Plane / connectors | `ordaxsystems/ordax-platform` | canônico |
 | Distribuição USB por imagem + ferramenta externa | docs/proposals/ORDAX-OS-OFFICIAL-IMAGE-AND-RUFUS.md | proposta futura; não implementada |
 | Site público | `ordaxsystems/ordax-os:site/` | canônico para apresentação/build público |
-| Intelligence portátil | `ordaxsystems/ordax-intelligence` | source candidate; autoridade ativa depende do lock/cutover do OS |
+| Intelligence portátil | `ordaxsystems/ordax-os/system/intelligence/` | canônico; mesmo commit do OS (`source_revision=same-os-commit`, `cutover_complete=true`, ativação não autorizada); `ordax-intelligence` é histórico aposentado |
 | Incubação antiga | `washingtonmsdj/mcp-blender` | legado aposentado; não recebe novas features |
 
 ### Rastreamento histórico da migração inicial

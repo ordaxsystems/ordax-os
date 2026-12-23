@@ -1,7 +1,9 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
 import tempfile
+
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +71,29 @@ class GithubActionsSupplyChainTests(unittest.TestCase):
         sha = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
         self.assertIn(("actions/cache/restore", sha), approved)
         self.assertIn(("actions/cache/save", sha), approved)
+
+    def test_approved_external_binary_pin_matches_its_workflow(self):
+        # Binario baixado via run: nao passa pelo verificador de uses:;
+        # este teste amarra versao<->SHA-256 do contrato ao workflow, para
+        # bump so no workflow (sem mudanca revisada do contrato) falhar.
+        for entry in CONTRACT["approved_external_binaries"]:
+            self.assertRegex(entry["version"], r"^\d+\.\d+\.\d+$")
+            self.assertRegex(entry["sha256"], r"^[0-9a-f]{64}$")
+            workflow_path = ROOT / entry["workflow"]
+            if not workflow_path.exists():
+                continue
+            workflow = workflow_path.read_text(encoding="utf-8")
+            self.assertIn(f'"{entry["version"]}"', workflow)
+            self.assertIn(f'"{entry["sha256"]}"', workflow)
+            self.assertIn("sha256sum --check --strict", workflow)
+            self.assertNotIn("releases/latest", workflow)
+        secret_scan_path = ROOT / ".github" / "workflows" / "secret-scan.yml"
+        if not secret_scan_path.exists():
+            self.skipTest("secret-scan workflow lands with the CI PR")
+        secret_scan = secret_scan_path.read_text(encoding="utf-8")
+        self.assertIn("--redact", secret_scan)
+        self.assertIn("--exit-code 1", secret_scan)
+        self.assertIsNotNone(re.search(r"GITLEAKS_VERSION:\s*\"\d+\.\d+\.\d+\"", secret_scan))
 
     def test_checkout_missing_persist_credentials_false_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

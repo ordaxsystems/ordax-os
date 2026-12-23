@@ -1,6 +1,14 @@
 # MCP e capacidades compartilhadas do OrdaX OS
 
-Status: **fronteira de arquitetura + preflight compartilhado implementado; OrdaX MCP (Platform) é a única superfície MCP externa de produto para ChatGPT; despacho geral de apps NÃO ativado. Separado disso existe o stick MCP owner-direct do dono (seção própria abaixo), que não é superfície de produto.**
+Status: **fronteira de arquitetura + preflight compartilhado implementado; OrdaX MCP (Platform) é a única superfície MCP externa de produto para ChatGPT; despacho geral de apps NÃO ativado. Separado disso existe o stick MCP owner-direct do dono (seção própria abaixo), que não é superfície de produto.** (revisado 2026-12-21) · canal: produto (stick: owner-direct)
+
+## As três superfícies MCP × estado
+
+| Superfície | Canal | Estado |
+|---|---|---|
+| Product MCP da Platform (`mcp.ordax.com.br/mcp`) | produto | Única superfície MCP externa de produto. O OS hoje só anuncia presença (`capability_digest=null`, sem executor de ações — ver `docs/INTELLIGENCE.md`); despacho geral de apps NÃO ativado. "MCP conectado" ≠ "OS executável remotamente". |
+| Stick MCP do pendrive do dono (29 ferramentas) | owner-direct | Ferramenta pessoal do dono, sem grant/entitlement/policy da Platform por desenho; não é superfície de produto (seção própria abaixo). |
+| Device Agent (`docs/DEVICE-AGENT-PROJECTS-WEB-MCP.md`) | produto (futuro) | Fundação source em implementação; não é claim de disponibilidade pública. |
 
 ## Decisão de ownership
 
@@ -12,7 +20,7 @@ o host equivalente; Studio apresenta telas administrativas Owner no Windows,
 sem se tornar a autoridade.
 
 ```text
-ChatGPT / Grok / cliente MCP externo     Jarvis / Intelligence local
+ChatGPT / Grok / cliente MCP externo     Intelligence local
                  |                              |
                  v                              v
              Product MCP                 System tool contract

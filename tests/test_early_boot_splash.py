@@ -72,6 +72,56 @@ class EarlyBootSplashTests(unittest.TestCase):
         self.assertNotIn("ffplay", start + stop)
         self.assertNotIn("webkit", start.lower() + stop.lower())
 
+    def test_boot_log_markers_distinguish_skip_run_and_renderer_failure(self):
+        # Regression #1587: the launcher used to exit 0 in silence when a
+        # prerequisite was missing and swallowed the renderer status
+        # with `|| true`, so /run/ordax-boot-splash.log could not tell
+        # "skipped" from "never launched" in the physical-proof receipt.
+        start = (SRC / "ordax-boot-splash").read_text(encoding="utf-8")
+        skipped = "ORDAX_BOOT_SPLASH=skipped_missing_prerequisite"
+        started = "ORDAX_BOOT_SPLASH=started"
+        finished = "ORDAX_BOOT_SPLASH=finished renderer_rc=%s"
+        for marker in (skipped, started, finished):
+            self.assertEqual(start.count(marker), 1, marker)
+        # Each control-root fallback (mkdir, stale symlink, mkfifo)
+        # records its own skip instead of exiting in silence.
+        self.assertEqual(
+            start.count("ORDAX_BOOT_SPLASH=skipped_control_root"), 3)
+        # Skip is recorded only after every prerequisite was checked,
+        # and before any control FIFO / audio / renderer work starts.
+        for prereq in ('[ -x "$PLAYER" ]', '[ -r "$FRAMES" ]',
+                       "[ -c /dev/fb0 ]", "command -v zstd"):
+            self.assertLess(start.index(prereq), start.index(skipped))
+        self.assertLess(start.index(skipped), start.index("mkfifo -m 600"))
+        self.assertLess(start.index(skipped), start.index(started))
+        # Started precedes the pipeline; finished follows it and prints
+        # the captured renderer status, never a masked `|| true`.
+        pipeline = [line for line in start.splitlines()
+                    if "--control-fifo" in line]
+        self.assertEqual(len(pipeline), 1)
+        self.assertTrue(pipeline[0].endswith("|| status=$?"), pipeline[0])
+        self.assertNotIn("|| true", pipeline[0])
+        self.assertLess(start.index(started), start.index(pipeline[0]))
+        self.assertLess(start.index("status=0"), start.index(pipeline[0]))
+        self.assertLess(start.index(pipeline[0]), start.index(finished))
+        self.assertIn("printf '" + finished + "\\n' \"$status\"", start)
+        # Markers go to stdout: dev-init redirects it to
+        # /run/ordax-boot-splash.log (pinned in
+        # test_base_surface_and_kernel_follow_current_owners).
+        for line in start.splitlines():
+            if "ORDAX_BOOT_SPLASH=" in line and "printf" in line:
+                self.assertNotIn(">&2", line)
+                self.assertNotIn(">>", line)
+        # Fail-soft is unchanged: no wait/loop was added and the
+        # launcher still ends in exit 0 whatever the renderer did.
+        self.assertNotIn("sleep", start)
+        self.assertNotIn("while ", start)
+        self.assertTrue(start.rstrip().endswith("exit 0"))
+        # The audio marker the receipt already relied on stays.
+        self.assertIn("ORDAX_BOOT_AUDIO=started_or_device_pending", start)
+        self.assertIn(
+            "ORDAX_BOOT_AUDIO=unavailable_no_pcm_device_or_backend", start)
+
     def test_base_surface_and_kernel_follow_current_owners(self):
         kernel = (ROOT / "bootstrap/kernel/config/ordax.fragment").read_text(encoding="utf-8")
         stage = (ROOT / "bootstrap/independent-base/boot-splash-stage.sh").read_text(encoding="utf-8")
@@ -120,6 +170,27 @@ class EarlyBootSplashTests(unittest.TestCase):
         self.assertFalse(candidate['loops'])
         self.assertFalse(candidate['plays_again_in_surface'])
         self.assertEqual(candidate['physical_boot_proof'], "pending")
+
+    def test_proof_flags_stay_pending_until_physical_receipt(self):
+        # #1587 acceptance: graphical_splash_implemented / *_proof only
+        # flip with the owner's physical-boot receipt, in the same
+        # change set that updates this test.
+        branding = json.loads(
+            (ROOT / "docs/contracts/branding.json").read_text(encoding="utf-8"))
+        lock = json.loads((SRC / "asset-lock.json").read_text(encoding="utf-8"))
+        candidate = branding["early_boot"]["developer_cinematic_candidate"]
+        self.assertFalse(branding["early_boot"]["graphical_splash_implemented"])
+        self.assertEqual(candidate["status"], "candidate-not-hardware-proven")
+        self.assertEqual(candidate["physical_boot_proof"], "pending")
+        self.assertEqual(candidate["audio_hardware_proof"], "pending")
+        policy = lock["policy"]
+        self.assertEqual(policy["physical_boot_proof"], "pending")
+        self.assertEqual(policy["audio_hardware_proof"], "pending")
+        self.assertFalse(policy["waits_for_full_animation"])
+        self.assertFalse(policy["loops"])
+        self.assertFalse(policy["plays_again_in_surface"])
+        self.assertFalse(policy["boot_success_requires_splash"])
+        self.assertTrue(policy["console_recovery_always_available"])
 
     @unittest.skipUnless(shutil.which("cc"), "C compiler unavailable")
     def test_compiled_renderer_checks_raw_stream_and_refuses_fake_fb(self):

@@ -2,6 +2,19 @@
 
 Status: CANONICAL FOR PROTOTYPE
 
+> State map (reviewed 2026-12-21; revalidate before announcing any
+> capability). Canonical code in this document does not mean an activated
+> feature — each section declares its own gates:
+>
+> | Capability | Source / proof | Activation |
+> | --- | --- | --- |
+> | Cross-device sync | Partial source/backend; two-client proof with a real account still pending | Not publicly activated ("Em breve") |
+> | Cloud Memory | Source boundary defined | Disabled for the public MVP |
+> | Owner device console (`full-computer-control`) | Inventory/authority/activate/revoke routes in source; publication authority is the code on `main` (see below) | Owner-controlled release, not general public availability; gates `ORDAX_MCP_OWNER_DEVICE_GRANT_ENABLED` / `ORDAX_MCP_OWNER_PROJECT_GRANT_ENABLED` still apply |
+> | Project / GitHub OAuth onboarding | Routes in source | Manual `owner_project_rollout=enable` mechanism authorized, but not activated in this stage; binding and Project grants keep independent gates, off until E2E proof and future approval |
+> | Commercial catalog | Reference BRL prices | No checkout |
+> | Public registration / recovery / close | Flows exist in source | Off in the gateway until legal activation (see `docs/PUBLIC-LEGAL-READINESS.md`) |
+
 ## One identity
 
 An OrdaX user has one account across every supported product mode:

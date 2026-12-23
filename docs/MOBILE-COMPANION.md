@@ -2,6 +2,11 @@
 
 Status: **PRE-MVP CONTRACT FOUNDATION — MOBILE RUNTIME POST-MVP**
 
+Machine-readable authority: `docs/contracts/mobile-companion.json`
+(`status: pre-mvp-contract-foundation-runtime-post-mvp`). This document explains
+that contract; it does not by itself authorize a mobile runtime. No tracked gate
+for the post-MVP runtime was present in the audited issue snapshot.
+
 OrdaX Mobile is a first-class OrdaX client and can also act as a **capability provider** for
 other authorized OrdaX devices.
 
@@ -92,7 +97,7 @@ the OrdaX account dependent on the notebook.
 ## MVP boundary
 
 This is architecture and contract work only. It does not ship an Android APK, virtual camera driver,
-live microphone relay or device-locator runtime in the first USB.
+live microphone relay or device-locator runtime in the Stable/MVP release.
 
 It exists now so those capabilities can be delivered later through normal OrdaX app/runtime updates
 without redesigning Account, Spaces, permissions or Device Agent.

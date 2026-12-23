@@ -1,6 +1,8 @@
 # Canonical Profile Content Trust Ceremony
 
-Status: **SOURCE TOOLKIT READY — OPERATOR CEREMONY PENDING — NO CANONICAL PROFILE CONTENT KEY PINNED**
+Status: **SOURCE TOOLKIT READY — OPERATOR CEREMONY NOT STARTED — NO CANONICAL PROFILE CONTENT KEY PINNED**
+
+Reviewed 2026-12-21 (document audit). Does not prove: a pinned canonical key or signed Profile content; the operator ceremony has not started.
 
 This ceremony creates the Ed25519 trust identity used only for OrdaX Profile
 Knowledge Packs and Skill Packs. It is separate from whole-OS release trust,

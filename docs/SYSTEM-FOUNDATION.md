@@ -62,6 +62,8 @@ This does **not** mean public autonomous background is enabled. Personal OrdaX s
 
 Native durable ownership also exists for automation metadata in `/var/lib/ordax/automation-state.json`, with private permissions, atomic replace, fsync, cross-process locking, CAS and corruption fail-closed. The JavaScript Background/Scheduler runtimes are async-store ready and have a bounded same-origin Native adapter. The production `native_host_server.py` route is still deliberately not wired at this cut, so the adapter remains fail-closed instead of pretending persistence is active.
 
+Proof pointers for the "implemented" claims above (source presence, not public enablement): `system/services/scheduler/`, `system/services/background/` and `system/surface/runtime/native_automation_state.py` in this repository; public autonomous background remains gated by issue #848, and the service-update inventory below cites its own program issues (#1680/#684) and verification CLI. The not-wired route claim is a source-reading statement at this cut, not a runtime proof.
+
 ## Component evolution and independent updates
 
 The OrdaX component system already separates component identity/version, signed package staging, pending health, promotion and rollback. Independent component delivery must stay compatible with the same long-term rule used by whole-OS releases: an update is not safe merely because its signature and hash are valid.

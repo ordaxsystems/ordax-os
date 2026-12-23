@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stderr
 import hashlib
 import importlib.util
+import io
+from unittest import mock
 from pathlib import Path
 import struct
 import sys
@@ -237,6 +240,23 @@ class SecureBootLayoutTests(unittest.TestCase):
         bad = self.root / "bad.cer"
         bad.write_bytes(b"not a certificate")
         self.assertIn("not-der-certificate", sb.inspect_mok_cert(bad)["reasons"])
+
+    def test_main_install_oserror_is_named_exit_1(self):
+        # R2: raw OSError from install is named error, not traceback.
+        esp = self.root / "esp-oserror"; esp.mkdir()
+        err = io.StringIO()
+        with mock.patch.object(
+                sb, "install_layout",
+                side_effect=PermissionError("read-only ESP")):
+            with redirect_stderr(err):
+                code = sb.main([
+                    "--bootloader", str(self.bootloader),
+                    "--kernel", str(self.kernel),
+                    "--initramfs", str(self.initramfs),
+                    "--install-esp", str(esp)])
+        self.assertEqual(code, 1)
+        self.assertIn("secure-boot: ERROR:", err.getvalue())
+        self.assertIn("read-only ESP", err.getvalue())
 
 
 if __name__ == "__main__":

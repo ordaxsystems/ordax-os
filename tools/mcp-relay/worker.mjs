@@ -98,6 +98,16 @@ async function keyHash(request) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// Constant-time equality for the fixed-length hex key hashes: the
+// comparison must not leak how many leading characters matched.
+function timingSafeEqualHex(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length)
+    return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
 
@@ -367,7 +377,7 @@ export default {
     if (!hash) return json({ error: "missing or short bearer key" }, 401);
     const expected = await keyHash(new Request(request.url, {
       headers: { Authorization: `Bearer ${env.ORDAX_STICK_MCP_KEY}` } }));
-    if (hash !== expected) return json({ error: "unauthorized" }, 401);
+    if (!timingSafeEqualHex(hash, expected)) return json({ error: "unauthorized" }, 401);
     const bounded = await readBounded(request);
     if (bounded.tooLarge)
       return json({ error: "request too large" }, 413);

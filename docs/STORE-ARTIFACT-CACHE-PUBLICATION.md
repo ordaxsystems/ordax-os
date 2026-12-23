@@ -1,5 +1,9 @@
 # Publicação do cache Native de artefatos da Loja
 
+Status: **mecanismo de cache content-addressed; sem autoridade de assinatura, permissão ou ativação**
+
+Revisado em 2026-12-21 (auditoria documental). Não prova: inventário combinado bundled+slot, instalação/atualização/desinstalação na Loja, nem confiança do artefato.
+
 Owner: `system/surface/runtime/native_app_artifact_store.py`
 
 O cache de artefatos é **content-addressed**, derivado exclusivamente de

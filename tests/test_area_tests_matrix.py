@@ -95,7 +95,7 @@ class AreaTestsMatrixTests(unittest.TestCase):
         )
         # Infra changes re-run every push-eligible area; dispatch-only and
         # PR-only areas keep their original trigger scope.
-        self.assertEqual(len(chosen), 109)
+        self.assertEqual(len(chosen), 110)
 
     def test_dispatch_respects_no_dispatch(self):
         chosen = select.select(AREAS, "workflow_dispatch", None)

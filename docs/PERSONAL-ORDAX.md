@@ -8,7 +8,15 @@ com efeito é a aprovação/grant e Action Gateway/Executor já existente.
 Remoção, troca de provedor, Work ou owner invalidam a aprovação.
 Ver [Capability Fabric — fluxo e estado](CAPABILITY-FABRIC.md).
 
-Status: **CANONICAL FOUNDATION / PUBLIC RUNTIME DISABLED**
+Status: **CANONICAL FOUNDATION / PUBLIC AUTONOMY DISABLED** (revisado 2026-12-21) · canal: produto
+
+> Autonomia pública/background continua desativada, mas já existe **um**
+> side effect foreground habilitado: o adapter
+> `ordax-native-file-space/files.directory.ensure`, conectado na composição
+> Native e executado somente com approval humana, grant preso ao
+> `workItemId` e receipt (ver "Primeiro side effect foreground habilitado"
+> abaixo e `docs/contracts/personal-ordax.json`:
+> `native-foreground-runtime-bounded-action-enabled-public-autonomy-disabled`).
 
 ## Goal
 
@@ -365,8 +373,8 @@ o modelo não ganha o poder de aprovar, executar ou criar grants.
 O teste é requisito de regressão da área
 `application-action-capability-foundation` da matriz
 `.github/workflows/area-tests.yml` (`tools/ci/area-tests.json`). O
-passe na CI não altera o estado `PUBLIC RUNTIME DISABLED` nem substitui o
-gate físico Stable/MVP ou a revisão de segurança de distribuição.
+passe na CI não altera o estado `PUBLIC AUTONOMY DISABLED` nem substitui o
+gate físico do perfil-alvo `stable-mvp` ou a revisão de segurança de distribuição.
 
 
 ### Revogação monotônica de sugestões transientes (A → B → A)

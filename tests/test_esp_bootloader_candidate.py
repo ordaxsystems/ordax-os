@@ -149,6 +149,63 @@ class EspBootloaderCandidateVerificationTests(unittest.TestCase):
             ):
                 esp_build.verify(root)
 
+    def test_verify_rejects_tampered_contract(self):
+        # R1: verify must impose check_contract (B7), not only load it.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.bundle(root)
+            contract = json.loads(
+                esp_build.CONTRACT.read_text(encoding="utf-8"))
+            contract["status"] = "tampered"
+            tampered = root / "source.json"
+            tampered.write_text(json.dumps(contract), encoding="utf-8")
+            original = esp_build.CONTRACT
+            esp_build.CONTRACT = tampered
+            try:
+                with self.assertRaisesRegex(
+                        esp_build.BuildError, "status is not canonical"):
+                    esp_build.verify(root)
+            finally:
+                esp_build.CONTRACT = original
+
+    def test_guard_marker_content_and_bundle_scope(self):
+        # R3/R4: planted/empty marker and bundle-as-work-dir refused;
+        # valid marker and regular-file bundle as out-dir accepted.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            foreign = root / "foreign"; foreign.mkdir()
+            (foreign / "keep.txt").write_text("keep", encoding="utf-8")
+            (foreign / esp_build._BUILD_DIR_MARKER).write_text(
+                "wrong\n", encoding="utf-8")
+            with self.assertRaises(esp_build.BuildError):
+                esp_build._guard_removable_dir(foreign, "--work-dir")
+            self.assertTrue((foreign / "keep.txt").is_file())
+            (foreign / esp_build._BUILD_DIR_MARKER).write_text(
+                esp_build._BUILD_DIR_MARKER_CONTENT, encoding="utf-8")
+            esp_build._guard_removable_dir(foreign, "--work-dir")
+            bundle = root / "bundle"; bundle.mkdir()
+            (bundle / "SHA256SUMS").write_text("x", encoding="utf-8")
+            with self.assertRaises(esp_build.BuildError):
+                esp_build._guard_removable_dir(bundle, "--work-dir")
+            esp_build._guard_removable_dir(
+                bundle, "--out-dir", allow_bundle=True)
+            (bundle / "SHA256SUMS").unlink()
+            (bundle / "SHA256SUMS").mkdir()
+            with self.assertRaises(esp_build.BuildError):
+                esp_build._guard_removable_dir(
+                    bundle, "--out-dir", allow_bundle=True)
+
+    def test_acquire_source_requires_marked_parent(self):
+        # R7: direct call without builder marker must not delete.
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "systemd-source"
+            source.mkdir()
+            (source / "keep.txt").write_text("keep", encoding="utf-8")
+            with self.assertRaises(esp_build.BuildError):
+                esp_build.acquire_source(
+                    esp_build.load_contract(), source)
+            self.assertTrue((source / "keep.txt").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

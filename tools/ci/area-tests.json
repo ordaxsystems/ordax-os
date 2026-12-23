@@ -773,6 +773,8 @@
     "system/surface/runtime/native_account_vault.py",
     "tests/test_native_account_vault.py",
     "docs/contracts/native-account-session.json",
+    "system/surface/runtime/native_host_server.py",
+    "tests/test_native_account_session_contract.py",
     ".github/workflows/area-tests.yml"
    ],
    "timeout": 5,
@@ -1662,6 +1664,7 @@
    "paths": [
     "docs/WORK-COORDINATION.md",
     "docs/contracts/work-coordination.json",
+    "docs/contracts/project-native-state.json",
     "system/contracts/work-coordination*.mjs",
     "system/services/work-coordination/**",
     "system/adapters/native/work-coordination*.mjs",
@@ -4207,6 +4210,7 @@
     "tests/test_base_telemetry_agent.py",
     "tests/test_base_update_contract.py",
     "tests/test_base_update_runtime_owner.py",
+    "bootstrap/release-acquisition/README.md",
     "tests/test_hot_update_supervisor.py",
     "docs/contracts/physical-observability.json",
     "system/diagnostics/physical_ata.py",
@@ -4277,6 +4281,8 @@
     "tests/sql/setup_product_oauth_http_e2e.sql",
     "tests/test_product_oauth_persistent_http_e2e.py",
     "tests/test_product_oauth.py",
+    "tests/test_product_oauth_http_gateway.py",
+    "services/product_core/session.py",
     "tests/test_first_party_product_oauth.mjs",
     ".github/workflows/area-tests.yml"
    ],
@@ -5499,6 +5505,13 @@
     "services/public-identity/supabase_account.py",
     "tests/test_supabase_account_provider.py",
     "tests/test_account_spaces_source.py",
+    "docs/contracts/public-identity-gateway.json",
+    "docs/contracts/public-identity.json",
+    "services/public-identity/gateway.py",
+    "tools/windows-emulator/vite.config.mjs",
+    "tools/windows-emulator/account-gateway.mjs",
+    "system/composition/native/main.mjs",
+    "system/adapters/desktop/space-create.mjs",
     "infra/supabase/product/migrations/*space_members*",
     "infra/supabase/product/migrations/*space_actor_capability*",
     "tests/test_identity_bound_space_experience.mjs",
@@ -5909,6 +5922,33 @@
      "path": "${{ runner.temp }}/ordax-release-trust-toolkit.zip",
      "if_no_files_found": "error",
      "retention_days": 14
+    }
+   ]
+  },
+  {
+   "area": "installed-app-capability-reader",
+   "name": "Installed App Capability Reader",
+   "paths": [
+    "system/services/device-agent/installed-app-capability-reader.mjs",
+    "system/contracts/device-capabilities.mjs",
+    "system/composition/native/installed-app-capability-context.mjs",
+    "tests/test_installed_app_capability_reader.mjs",
+    ".github/workflows/area-tests.yml"
+   ],
+   "timeout": 5,
+   "python": null,
+   "node": null,
+   "checkout_head": false,
+   "fetch_depth": 1,
+   "concurrency": null,
+   "steps": [
+    {
+     "name": "Validate Installed App Capability Reader syntax",
+     "run": "set -euo pipefail\nnode --check system/services/device-agent/installed-app-capability-reader.mjs\nnode --check tests/test_installed_app_capability_reader.mjs\n"
+    },
+    {
+     "name": "Run Installed App Capability Reader tests",
+     "run": "set -euo pipefail\nnode --test tests/test_installed_app_capability_reader.mjs\n"
     }
    ]
   }

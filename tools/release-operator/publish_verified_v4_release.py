@@ -25,15 +25,20 @@ from validate_v4_publication_staging import (
 ASSET_NAMES = ("release-manifest.json", "release-envelope.json", *FILES)
 TRUST_PATH = "bootstrap/trust/release-ed25519.json"
 REPORT_SCHEMA = "prototype-ordax.canonical-v4-https-publication/1"
+COMMAND_TIMEOUT_SECONDS = 300
+# Asset upload can be large/slow; keep a generous but finite bound.
+UPLOAD_TIMEOUT_SECONDS = 3600
+GIT_TIMEOUT_SECONDS = 120
 
 
-def command(args: list[str], *, cwd: Path | None = None) -> str:
+def command(args: list[str], *, cwd: Path | None = None,
+            timeout: int = COMMAND_TIMEOUT_SECONDS) -> str:
     try:
         completed = subprocess.run(
             args, cwd=cwd, capture_output=True, text=True, encoding="utf-8",
-            check=True,
+            check=True, timeout=timeout,
         )
-    except (OSError, subprocess.CalledProcessError) as exc:
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         # Do not dump auth headers, tokens, shell environment or subprocess output.
         raise AdmissionError(f"required verification command failed: {args[0]}") from exc
     return completed.stdout.strip()
@@ -73,8 +78,9 @@ def subprocess_git_blob(source_root: Path, object_id: str) -> bytes:
         return subprocess.run(
             ["git", "-C", str(source_root), "cat-file", "blob", object_id],
             check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=GIT_TIMEOUT_SECONDS,
         ).stdout
-    except (OSError, subprocess.CalledProcessError) as exc:
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise AdmissionError("unable to read pinned public trust bytes") from exc
 
 
@@ -141,8 +147,9 @@ def require_tag_absent(tag: str) -> None:
         proc = subprocess.run(
             ["gh", "api", "--include", f"repos/{REPO}/git/ref/tags/{tag}"],
             capture_output=True, text=True, encoding="utf-8",
+            timeout=COMMAND_TIMEOUT_SECONDS,
         )
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         raise AdmissionError("GitHub tag preflight unavailable") from exc
     statuses = re.findall(r"^HTTP/\S+\s+(\d{3})\b", proc.stdout, re.MULTILINE)
     if proc.returncode != 0 and statuses == ["404"]:
@@ -173,7 +180,7 @@ def publish_reviewed(plan: dict, bundle: Path, *, confirmed_tag: str) -> dict:
                         "USB physical write and Stable channel promotion remain blocked."),
             "--draft", "--prerelease",
         ]
-        command(args)
+        command(args, timeout=UPLOAD_TIMEOUT_SECONDS)
         release = remote_release(tag)
         verify_uploaded_release(release, plan, draft=True)
 

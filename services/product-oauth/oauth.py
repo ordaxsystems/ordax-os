@@ -14,7 +14,7 @@ import base64
 import hashlib
 import hmac
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 from urllib.parse import parse_qsl, urlsplit
 
@@ -88,7 +88,7 @@ class AuthorizationRequest:
 @dataclass(frozen=True)
 class AuthorizationResponse:
     redirect_uri: str
-    code: str
+    code: str = field(repr=False)
     state: str
 
 
@@ -103,10 +103,10 @@ class ConsumedGrant:
 
 @dataclass(frozen=True)
 class TokenPair:
-    access_token: str
+    access_token: str = field(repr=False)
     token_type: str
     expires_in: int
-    refresh_token: str | None = None
+    refresh_token: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -212,8 +212,8 @@ def _normalize_scopes(scopes: tuple[str, ...] | list[str]) -> tuple[str, ...]:
         raise OAuthInvalidRequest("scope")
     normalized = tuple(scopes)
     if (
-        len(set(normalized)) != len(normalized)
-        or any(not isinstance(scope, str) for scope in normalized)
+        any(not isinstance(scope, str) for scope in normalized)
+        or len(set(normalized)) != len(normalized)
         or any(SCOPE_RE.fullmatch(scope) is None for scope in normalized)
         or any(scope not in KNOWN_SCOPES for scope in normalized)
     ):
@@ -260,6 +260,10 @@ class ProductOAuthBoundary:
             or session.user_id is None
             or not isinstance(session.csrf_token, str)
             or not isinstance(presented_csrf, str)
+            or not session.csrf_token
+            or not presented_csrf
+            or not session.csrf_token.isascii()
+            or not presented_csrf.isascii()
             or not hmac.compare_digest(session.csrf_token, presented_csrf)
         ):
             raise OAuthAccessDenied("authenticated same-origin consent is required")
@@ -272,9 +276,12 @@ class ProductOAuthBoundary:
 
         if request.code_challenge_method != "S256":
             raise OAuthInvalidRequest("code_challenge_method")
-        if PKCE_CHALLENGE_RE.fullmatch(request.code_challenge) is None:
+        if (
+            not isinstance(request.code_challenge, str)
+            or PKCE_CHALLENGE_RE.fullmatch(request.code_challenge) is None
+        ):
             raise OAuthInvalidRequest("code_challenge")
-        if STATE_RE.fullmatch(request.state) is None:
+        if not isinstance(request.state, str) or STATE_RE.fullmatch(request.state) is None:
             raise OAuthInvalidRequest("state")
 
         scopes = _normalize_scopes(request.scopes)
@@ -343,6 +350,7 @@ class ProductOAuthBoundary:
         pair = self.authority.issue_tokens(grant=grant)
         if (
             pair.token_type != "Bearer"
+            or isinstance(pair.expires_in, bool)
             or not isinstance(pair.expires_in, int)
             or not 60 <= pair.expires_in <= 3600
             or not isinstance(pair.access_token, str)

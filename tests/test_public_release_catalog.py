@@ -167,6 +167,126 @@ class PublicReleaseCatalogTests(unittest.TestCase):
         with self.assertRaises(catalog.PublicReleaseCatalogError):
             self.render(value)
 
+    def test_status_must_cohere_with_releases(self):
+        for status, releases in (
+            ("no-public-releases", [self.base_release()]),
+            ("public", []),
+            ("candidate", []),
+            ("invented-status", []),
+        ):
+            value = {
+                "$schema": catalog.PUBLICATIONS_SCHEMA,
+                "status": status,
+                "releases": releases,
+            }
+            with self.subTest(status=status, releases=len(releases)):
+                with self.assertRaises(catalog.PublicReleaseCatalogError):
+                    self.render(value)
+
+    def test_non_string_status_raises_domain_error(self):
+        # A list/dict status is non-hashable: it must surface as
+        # PublicReleaseCatalogError, not TypeError.
+        for status in (["public"], {"state": "public"}):
+            value = {
+                "$schema": catalog.PUBLICATIONS_SCHEMA,
+                "status": status,
+                "releases": [],
+            }
+            with self.subTest(status=status):
+                with self.assertRaises(catalog.PublicReleaseCatalogError):
+                    self.render(value)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "catalog.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "$schema": catalog.CATALOG_SCHEMA,
+                        "status": ["empty"],
+                        "releases": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaises(catalog.PublicReleaseCatalogError):
+                catalog.validate_catalog(path)
+
+    def test_published_at_surrounding_whitespace_is_rejected(self):
+        release = self.base_release()
+        release["published_at"] = " 2026-09-18T15:00:00Z "
+        value = {
+            "$schema": catalog.PUBLICATIONS_SCHEMA,
+            "status": "candidate",
+            "releases": [release],
+        }
+        with self.assertRaisesRegex(
+            catalog.PublicReleaseCatalogError, "surrounding whitespace"
+        ):
+            self.render(value)
+
+    def test_duplicate_json_keys_are_rejected(self):
+        # The second public_authorized must not silently win over the first.
+        text = (
+            '{"$schema": "%s", "status": "no-public-releases",'
+            ' "releases": [], "status": "public"}' % catalog.PUBLICATIONS_SCHEMA
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "publications.json"
+            path.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(
+                catalog.PublicReleaseCatalogError, "duplicate JSON key"
+            ):
+                catalog.load_publications(path)
+
+    def test_duplicate_href_across_target_and_compliance_is_rejected(self):
+        release = self.base_release()
+        release["compliance"]["sbom"]["href"] = release["targets"][0]["href"]
+        value = {
+            "$schema": catalog.PUBLICATIONS_SCHEMA,
+            "status": "candidate",
+            "releases": [release],
+        }
+        with self.assertRaisesRegex(
+            catalog.PublicReleaseCatalogError, "duplicate href"
+        ):
+            self.render(value)
+
+    def test_release_metadata_must_be_well_formed(self):
+        for field, bad in (
+            ("version", "v 1"),
+            ("channel", "sta ble"),
+            ("published_at", "amanha"),
+            ("published_at", "2026-13-40"),
+        ):
+            release = self.base_release()
+            release[field] = bad
+            value = {
+                "$schema": catalog.PUBLICATIONS_SCHEMA,
+                "status": "candidate",
+                "releases": [release],
+            }
+            with self.subTest(field=field, bad=bad):
+                with self.assertRaises(catalog.PublicReleaseCatalogError):
+                    self.render(value)
+
+    def test_duplicate_version_in_same_channel_is_rejected(self):
+        first = self.base_release()
+        second = self.base_release()
+        second["release_id"] = "2" * 40
+        second["source_commit"] = "2" * 40
+        second["targets"][0]["href"] = "/releases/v1/other.img"
+        for name in ("sbom", "third_party_notices", "source_bundle"):
+            filename = second["compliance"][name]["href"].rsplit("/", 1)[-1]
+            second["compliance"][name]["href"] = "/releases/v1/other-" + filename
+        value = {
+            "$schema": catalog.PUBLICATIONS_SCHEMA,
+            "status": "candidate",
+            "releases": [first, second],
+        }
+        with self.assertRaisesRegex(
+            catalog.PublicReleaseCatalogError, "duplicate version"
+        ):
+            self.render(value)
+
     def test_valid_release_catalog_omits_internal_authorization_flags(self):
         release = self.base_release()
         value = {

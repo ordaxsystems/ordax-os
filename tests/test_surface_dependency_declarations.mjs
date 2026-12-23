@@ -15,6 +15,12 @@ const SOURCE_PREFIXES = [
   "system/composition/",
   "tools/surface-web/",
   "site/scripts/",
+  // jsdom is imported dynamically by the surface-native smoke runners;
+  // scanning them proves the declaration instead of flagging a false orphan.
+  "tools/surface-native/",
+  // @vercel/oidc is imported dynamically by lib/account-proxy-core.mjs;
+  // scanning lib/ proves the declaration, so no nominal exemption is needed.
+  "lib/",
 ];
 const CODE_FILE = /\.(mjs|cjs|js|jsx|ts|tsx|mts|cts|css)$/;
 // Declared packages consumed without a source import: the typechecker binary
@@ -87,12 +93,7 @@ test("every declared root package has an importer or a named consumer", () => {
   const dead = [...declaredPackages().keys()].filter(
     (pkg) => !imported.has(pkg) && !NON_IMPORT_CONSUMERS.has(pkg),
   );
-  // @vercel/oidc is imported by the root api/lib gateway, outside the
-  // Surface source prefixes scanned above.
-  assert.deepEqual(
-    dead.filter((pkg) => pkg !== "@vercel/oidc"),
-    [],
-  );
+  assert.deepEqual(dead, []);
 });
 
 test("package-lock root entry mirrors the declared root packages", () => {

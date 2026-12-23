@@ -19,7 +19,11 @@ browse
 
 The visual direction follows the OrdaX browser concept: conventional navigation at the top, workspace/tab organization at the left, the web page as the primary center surface, and a collapsible project-context panel at the right.
 
-This application is being implemented in the clean-room prototype. It does not import the legacy `ordax.browser` implementation or any old browser directory wholesale.
+Current state (post-externalization): the product source lives in `ordax-apps`
+(see Status above) and signed Native distribution is not yet enabled — source
+implementation below does not mean the app is installed or available on the
+notebook. It does not import the legacy `ordax.browser` implementation or any
+old browser directory wholesale.
 
 ## Non-negotiable security boundary
 
@@ -154,7 +158,7 @@ The current USB/native-disk host uses WebKitGTK 4.1 as an OS-owned engine. The p
 - one unprivileged WebView per browser tab;
 - tab lifecycle, navigation history and viewport placement;
 - durable restoration of public tab URLs, tab order and the active tab across Surface restarts;
-- default-deny website permission requests in the first implementation slice;
+- default-deny website permission requests in the implemented source;
 - fail-closed rejection of localhost, loopback, private/link-local and other non-public literal IP navigation;
 - filtering of external WebView resource requests and redirects so literal/local non-public network targets are not intentionally dispatched by the browser plane;
 - downloads initiated by the unprivileged engine require a separate, explicit Surface approval before the Native host may persist them into the user's bounded `/Downloads` directory.
@@ -181,7 +185,7 @@ The browser host rejects direct local/non-public network destinations both for t
 
 The native loopback HTTP host now also owns the server-side request boundary. Every request must carry the exact bound `127.0.0.1:<port>` Host authority; privileged `/__ordax/native/` requests additionally reject explicit foreign Origin, Referer or Sec-Fetch-Site provenance. The live handler integration tests exercise canonical same-origin access, foreign-origin rejection and a DNS-rebinding-style public Host alias resolving to loopback. The server also refuses startup on a non-loopback bind.
 
-This closes the previously documented source-level Host/origin gap. Hardware validation is still required before the browser slice is considered proven on the notebook, and the external WebKit plane remains independently constrained by its public-network policy.
+This closes the previously documented source-level Host/origin gap. Hardware validation is still required before this implementation is considered proven on the notebook, and the external WebKit plane remains independently constrained by its public-network policy.
 
 ## Shared application shell
 
@@ -414,9 +418,9 @@ WebKitGTK físico continua pendente; testes Node/Python e CI não substituem
 verificações em hardware, permissões efetivas do usuário, tratamento de falta
 de espaço e UX sob falha de rede.
 
-## First implementation slice
+## Implemented in source (not distribution)
 
-Implemented in source:
+Implemented in source — this does **not** mean installed, signed or available on the notebook (see Status):
 
 - first-party `Internet` app registration;
 - visual browser shell based on the approved concept direction;
@@ -443,7 +447,7 @@ Implemented in source:
 Intentionally not faked yet:
 
 - collections/read-later;
-- retomada de download interrompido, verificação antivírus e revisão de destinos alternativos;
+- retomada de download interrompido, verificação antivírus e revisão de destinos alternativos (o download básico com aprovação explícita já está descrito em "Downloads seguros" acima);
 - website permission UI;
 - private-session lifecycle;
 - extração automática de páginas inteiras para IA (somente seleção explícita e consultiva foi implementada);
@@ -489,7 +493,7 @@ ordax-apps main
 The OS `main`/`ordax-pull` path separately updates the browser host and public
 contracts. Do not imply that source checkout alone makes Internet available.
 
-Physical hardware validation is still required before this slice can be called proven on the notebook. Until that proof exists, repository tests and CI validate structure and contracts but do not substitute for real keyboard/touchpad/GPU/network/WebKit behavior.
+Physical hardware validation is still required before this implementation can be called proven on the notebook. Until that proof exists, repository tests and CI validate structure and contracts but do not substitute for real keyboard/touchpad/GPU/network/WebKit behavior.
 
 ## Hardware proof checklist
 
@@ -508,8 +512,10 @@ On the notebook, validate in this order:
 9. `http://127.0.0.1`, `localhost`, private/link-local literal IPs and local-name navigation are rejected in the external content plane.
 10. A remote page attempting local/non-public subresource loads or redirects does not dispatch those literal targets from the external WebView.
 11. Native loopback Host/provenance pinning rejects a DNS-rebinding-style alias and foreign browser provenance on the real notebook runtime.
-12. Website permission prompts fail closed in this slice.
-13. Download attempts do not write files until the download contract exists.
+12. Website permission prompts fail closed in this implementation.
+13. Downloads follow the implemented `ordax.browser-download-port/1` contract:
+    no file is written before explicit user approval in the Surface, the page
+    does not choose the destination, and cancel/failure cleans up partial files.
 14. Existing Files, Ajustes, Conta, Sistema, network, power and update paths remain healthy.
 15. Update/health rollback still recovers if the new graphical host cannot remain healthy.
 

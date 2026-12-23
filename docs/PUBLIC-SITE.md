@@ -1,11 +1,25 @@
 # OrdaX Public Site
 
-Entrada pública atual do OrdaX Web: `https://web.ordax.com.br/`. Os links da
+Roteamento público do OrdaX Web: `https://web.ordax.com.br/`. Os links da
 landing usam o subdomínio diretamente; `/web/` no portal é compatibilidade
 legada com redirecionamento permanente. Referências à apresentação em `/web/`
 abaixo descrevem o artefato preservado, não uma etapa exigida de acesso.
+**Existir rota/subdomínio não prova OrdaX Web habilitado:** no snapshot
+auditado, `product.web.enabled=false` e `product.web.entry_url=null` em
+`site/public/config/public-site.json`, e o destino do redirecionamento não
+tinha prova viva registrada. Não inferir disponibilidade de sessão a partir
+da rota.
 
 Este documento descreve **arquitetura, ownership e invariantes atuais** do site público OrdaX.
+
+> **Gates que limitam este doc:** a jornada web-conta segue limitada pelos
+> quatro BLOCKERs do canal no snapshot auditado — #805 (cadastro/login real),
+> #974 (Account Cloud Readiness), #1639 (consentimento OAuth 2.1 para MCP) e
+> #2404 (Conta MCP: devices/authority/revogação). A arquitetura descrita aqui
+> não habilita essas capacidades, e verde em um bloco isolado não autoriza
+> anunciar "Conta pronta". #917 e #1731 são coordenação, fora do aceite
+> bloqueante; cutover da Conta React no meio de uma rodada de aceite
+> invalidaria os recibos do deployment.
 
 **Fonte de apresentação:** `ordaxsystems/ordax-os/main:site/`, com frontend em `site/public/`, builder em `site/scripts/` e APIs compartilhadas de Conta/OAuth em `api/` e `lib/` do mesmo commit. `docs/contracts/public-site-source.json` fixa essa autoridade. A produção `ordax.com.br` é servida pelo projeto Vercel `ordax-os-public`, conectado ao monorepo. O staging Vercel histórico `ordax-site` foi pausado em 2026-11-22: seus domínios `vercel.app` respondem `DEPLOYMENT_PAUSED`; o Git antigo `ordaxsystems/ordax-site` contém apenas histórico. Deploy não autoriza cadastro, Conta integral nem releases.
 Ele não é um diário de deploy nem substitui contratos machine-readable ou evidências datadas.
@@ -114,6 +128,36 @@ O rollout público pode admitir login/cadastro em modo `auth-only` sem declarar 
 `legal.auth_only_source_enabled` e `legal.account_activation_ready` têm responsabilidades diferentes. Uma sessão anônima válida ou uma política de registro ativa não prova recovery, sync, exportação, fechamento de conta, revogação global ou demais funções de Cloud.
 
 Recuperação permanece **fail-closed** enquanto `recovery_url` / `recovery_complete_url` e as provas E2E correspondentes não estiverem configuradas e aprovadas. As páginas podem existir e explicar o estado, mas o formulário não pode ser habilitado por apresentação ou mock.
+
+### Jornada web-conta — onde quebra hoje (snapshot auditado)
+
+A tabela abaixo é um retrato datado da jornada mapeada, **não** uma segunda
+fonte de estado: antes de agir, reconferir as flags no gateway
+(`infra/supabase/functions/ordax-account-gateway/index.ts`), a config pública
+(`site/public/config/public-site.json`) e os contratos proprietários. A ordem
+de destravamento é legal/ativação → nuvem → OAuth/MCP.
+
+| Passo do usuário | Estado no snapshot auditado | Prova que falta |
+| --- | --- | --- |
+| Explorar landing, demo, download e legal sem conta | Apresentação navegável; conta é opcional para uso local e "Continuar sem conta" é caminho de primeira classe | Confirmar "Continuar sem conta" em perfil limpo no E2E |
+| Criar conta em `/cadastro/` | **Fechado:** `PUBLIC_WEB_REGISTRATION_ENABLED=false` e `ACCOUNT_REGISTRATION_ENABLED=false` no gateway; formulário só libera com sessão verificada e hashes dos documentos legais publicados conferindo. Legal público e minutas divergiam (vigente × não vigente) e `account_activation_ready=false` | Legal final imutável versionado, pré-voo de flags/provider/rate-limit e virada autorizada só do cadastro (#805) |
+| Confirmar e-mail e ativar sessão | Não exercitável enquanto o cadastro estiver fechado; confirmação é política do provider a conferir, não fato provado | E2E feliz completo e negativos (senha curta, repetido, rate-limit, same-origin) |
+| Logout e novo login em `/login/` | Login habilitado **em source** (`PUBLIC_WEB_AUTH_ENABLED=true`, `auth_only_source_enabled=true`); formulário oculto/desabilitado se gateway/sessão não verificar. Source habilitado ≠ login funcionando | Prova viva de sessão, logout com revogação (sessão antiga não reautentica) e novo login; decisão manter/reverter a flag |
+| Recuperar senha em `/recuperar/` | **Desligado nas duas pontas:** `recovery_url`/`recovery_complete_url` nulos e flags de recuperação do gateway desligadas; páginas exibem indisponibilidade temporária | Gate próprio, um a um, após #805; verde do cadastro/login não prova recuperação |
+| Usar Minha Conta em `/conta/` | Seções existem, mas `PUBLIC_SITE_ACCOUNT_ENABLED=false` força edição de perfil, exportação, idioma e comunicações desligados para o site público; vários painéis são placeholder de indisponibilidade e `ACCOUNT_CLOSE_ENABLED=false` (encerrar conta não existe para o usuário) | Sessão real provada no portal; exportação e encerramento são gates seguintes, separados |
+| Abrir OrdaX Web em `/web/` | **Desligado:** `product.web.enabled=false`, `entry_url=null`; sem entry válido a página mostra estado pendente e não convida a logar | Habilitar entry e provar sessão→espaço, com prova própria |
+| Usar a conta em dois clientes (sync) | Sync público desligado; Two Client Proof nunca executada com conta real no snapshot — é 1 dos 17 gates do #974 | Execução credenciada única com recibo sanitizado e artefato baixado dentro da retenção; os demais gates (recovery, revogação de sessão, Cloud Memory, storage, quota, export/close, offline) seguem |
+| Consentir cliente MCP em `/oauth/consent` | Rota/rewrite existem; fluxo vivo não provado (deploy de produção, issuer canônico e DCR público a confirmar) | Discovery, fail-closed sem `authorization_id`, E2E aprovar/negar, refresh/revogação; consentimento não pareia nem libera PC automaticamente (#1639) |
+| Gerenciar dispositivos MCP em Minha Conta | UI e rotas em source (`/account/mcp/devices`, `authority`, `device-activate`, `device-revoke`); gates Owner desligados por padrão e E2E real ausente. A rota proibida `POST /account/mcp/revoke` deve seguir inexistente | Inventário/authority, fail-closed sem sessão, revogação real device-wide de PC descartável com o outro PC intacto; ativação é gate à parte (#2404) |
+
+Decisões do dono pendentes nesta jornada — registradas aqui **sem** serem
+tomadas por esta documentação: aprovar/publicar o legal final (ou rebaixar o
+HTML público para aviso de preparação) e autorizar a virada do cadastro;
+contas/dispositivos de prova dedicados por bloco; habilitar DCR público e
+confirmar issuer/URLs de produção; autorizar revogação real destrutiva de PC
+de prova e a promoção dos gates Owner; e decidir se OrdaX Web entra no MVP
+ou fica rotulado "em breve", e se o portal mostra seções placeholder ou só o
+que funciona.
 
 ## Turnstile
 
@@ -276,7 +320,13 @@ PRs são validados pelo `Public Site Candidate`. Deploy Git automático deve fic
 
 **Merge não significa deploy.** O domínio só pode ser declarado atualizado depois que o deployment da `main` estiver `READY` e a prova externa confirmar o conteúdo esperado.
 
-### Estado operacional observado em 2026-10-13
+### Estado operacional observado em 2026-10-13 (histórico — não é o estado atual)
+
+> Registro datado preservado como evidência do bloqueio da época. Sem prova
+> externa posterior de deployment `READY` registrada aqui, **não** conclua a
+> partir desta seção se a produção está ou não atrás da `main` hoje; o estado
+> operacional corrente pertence a `site/docs/HANDOFF.md` e a
+> `docs/contracts/public-site-deployment.json`.
 
 Após a consolidação da família pública de identidade, a Vercel registrou no commit da `main`:
 

@@ -1287,6 +1287,352 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
             self.assertEqual(ready["status"], "idle")
             self.assertFalse(ready["rebootRequested"])
 
+    def test_optional_aura_insufficient_space_blocks_only_aura_without_agent(self):
+        # #2071: the disk-space check runs before materialization; when
+        # persistent space cannot hold the pinned EROFS plus the reserve,
+        # only Intelligence degrades -- the signed agent is never invoked,
+        # no readiness marker is written and boot authority is untouched.
+        with tempfile.TemporaryDirectory() as temporary:
+            repo, state, physical, *_rest = self._aura_fixture(Path(temporary))
+            ready = owner.run_once(repo, state, physical, "c" * 40, "owner-development")
+            self.assertEqual(ready["status"], "idle")
+            self.assertEqual(ready["localAiAcquisitionState"], "worker-eligible")
+            full = mock.Mock(f_bavail=0, f_frsize=4096)
+            with mock.patch.object(owner.os, "statvfs", return_value=full), \
+                 mock.patch.object(
+                     owner.subprocess, "Popen",
+                     side_effect=_popen_double(AssertionError("agent must not run")),
+                 ):
+                result = owner.run_aura_once(repo, state, physical, "owner-development")
+            self.assertEqual(result["state"], "blocked")
+            self.assertIn("insufficient persistent space", result["detail"])
+            self.assertFalse(result["boot_authority"])
+            self.assertFalse(result["stable_activation"])
+            self.assertFalse((state / "base-update/aura-ready.sha256").exists())
+            status = json.loads(
+                (state / "base-update/aura-status.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(status["state"], "blocked")
+            self.assertFalse(status["boot_authority"])
+
+    # #2071 regression coverage proposed in review: the branches below
+    # (space boundary, unreadable storage budget, activating/malformed
+    # agent receipt, candidate diverging from proof/launcher, unenrolled
+    # agent/physical trust, prior ready marker, doc anti-drift) had no
+    # named test. Common invariant: a blocked Aura run degrades only
+    # Intelligence -- no boot authority, no Stable activation, and the
+    # persisted aura-status.json agrees with the returned state.
+    def _assert_aura_blocked(self, result, state):
+        self.assertEqual(result["state"], "blocked")
+        self.assertFalse(result["boot_authority"])
+        self.assertFalse(result["stable_activation"])
+        status = json.loads(
+            (state / "base-update/aura-status.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(status["state"], "blocked")
+        self.assertFalse(status["boot_authority"])
+        self.assertFalse(status["stable_activation"])
+
+    def _aura_completed_agent(self, data, returncode=0):
+        class CompletedAgent:
+            pid = 987654
+
+            def __init__(self, payload, rc):
+                self.data = payload
+                self.returncode = rc
+
+            def communicate(self, timeout):
+                self.timeout = timeout
+                return self.data, b""
+
+            def poll(self):
+                return self.returncode
+
+        return CompletedAgent(data, returncode)
+
+    def _aura_materializing_agent(self, state, digest, size, release, lock):
+        image = state / "local-ai" / "sha256" / digest / "local-ai-runtime.erofs"
+
+        def materialize(command, **kwargs):
+            self.assertEqual(command[1], "materialize-owner-dev-local-ai")
+            image.parent.mkdir(parents=True)
+            for directory in [image.parents[2], image.parents[1], image.parent]:
+                directory.chmod(0o700)
+            image.write_bytes(b"x" * size)
+            image.chmod(0o600)
+            payload = {
+                "status": "materialized-owner-dev-local-ai",
+                "release_commit": release,
+                "source_lock_sha256": sha256(lock),
+                "artifact_sha256": digest,
+                "artifact_path": str(image),
+                "reused": False,
+                "activation_allowed": False,
+            }
+            return self._aura_completed_agent((json.dumps(payload) + "\n").encode())
+
+        return materialize
+
+    def test_optional_aura_space_boundary_is_size_plus_reserve(self):
+        # One byte below size + reserve blocks without invoking the
+        # agent; exactly size + reserve is enough (the check is "<").
+        for available, expected in (
+            (None, "blocked"),  # filled in below: size + reserve - 1
+            ("exact", "materialized"),
+        ):
+            with self.subTest(expected=expected), \
+                    tempfile.TemporaryDirectory() as temporary:
+                repo, state, physical, digest, size, release, lock = \
+                    self._aura_fixture(Path(temporary))
+                ready = owner.run_once(
+                    repo, state, physical, "c" * 40, "owner-development",
+                )
+                self.assertEqual(ready["localAiAcquisitionState"], "worker-eligible")
+                budget = size + owner.AURA_MIN_FREE_RESERVE
+                if available is None:
+                    budget -= 1
+                    double = _popen_double(AssertionError("agent must not run"))
+                else:
+                    double = _popen_double(self._aura_materializing_agent(
+                        state, digest, size, release, lock,
+                    ))
+                space = mock.Mock(f_bavail=budget, f_frsize=1)
+                with mock.patch.object(owner.os, "statvfs", return_value=space), \
+                        mock.patch.object(owner.subprocess, "Popen", side_effect=double):
+                    result = owner.run_aura_once(
+                        repo, state, physical, "owner-development",
+                    )
+                self.assertEqual(result["state"], expected)
+                self.assertFalse(result["boot_authority"])
+                self.assertFalse(result["stable_activation"])
+                marker = state / "base-update/aura-ready.sha256"
+                if expected == "blocked":
+                    self.assertIn("insufficient persistent space", result["detail"])
+                    self._assert_aura_blocked(result, state)
+                    self.assertFalse(marker.exists())
+                else:
+                    self.assertEqual(marker.read_text(encoding="ascii"), digest + "\n")
+
+    def test_optional_aura_statvfs_failure_blocks_only_aura(self):
+        # #2071: without a readable disk budget, only Intelligence
+        # degrades; the signed agent is never invoked.
+        with tempfile.TemporaryDirectory() as temporary:
+            repo, state, physical, *_rest = self._aura_fixture(Path(temporary))
+            ready = owner.run_once(repo, state, physical, "c" * 40, "owner-development")
+            self.assertEqual(ready["localAiAcquisitionState"], "worker-eligible")
+            with mock.patch.object(owner.os, "statvfs", side_effect=OSError("gone")), \
+                    mock.patch.object(
+                        owner.subprocess, "Popen",
+                        side_effect=_popen_double(AssertionError("agent must not run")),
+                    ):
+                result = owner.run_aura_once(repo, state, physical, "owner-development")
+            self._assert_aura_blocked(result, state)
+            self.assertIn("storage budget is unavailable", result["detail"])
+            self.assertFalse((state / "base-update/aura-ready.sha256").exists())
+            self.assertFalse((state / "base-update/aura-acquisition.json").exists())
+
+    def test_optional_aura_rejects_activating_or_malformed_agent_receipt(self):
+        # The non-activating invariant of #2071 applied to the receipt
+        # the orchestrator validates: anything other than the exact
+        # pinned, activation_allowed=false receipt blocks, with no
+        # ready marker and no durable acquisition receipt.
+        cases = (
+            ("activation-allowed", "receipt conflicts with the pinned candidate"),
+            ("extra-key", "receipt conflicts with the pinned candidate"),
+            ("wrong-artifact-path", "receipt conflicts with the pinned candidate"),
+            ("reused-not-bool", "receipt conflicts with the pinned candidate"),
+            ("not-json", "receipt is invalid JSON"),
+            ("oversized", "exceeds bounded receipt size"),
+        )
+        for name, detail in cases:
+            with self.subTest(case=name), \
+                    tempfile.TemporaryDirectory() as temporary:
+                repo, state, physical, digest, size, release, lock = \
+                    self._aura_fixture(Path(temporary))
+                owner.run_once(repo, state, physical, "c" * 40, "owner-development")
+                image = state / "local-ai" / "sha256" / digest / "local-ai-runtime.erofs"
+                payload = {
+                    "status": "materialized-owner-dev-local-ai",
+                    "release_commit": release,
+                    "source_lock_sha256": sha256(lock),
+                    "artifact_sha256": digest,
+                    "artifact_path": str(image),
+                    "reused": False,
+                    "activation_allowed": False,
+                }
+                if name == "activation-allowed":
+                    payload["activation_allowed"] = True
+                elif name == "extra-key":
+                    payload["extra"] = True
+                elif name == "wrong-artifact-path":
+                    payload["artifact_path"] = str(image.with_name("other.erofs"))
+                elif name == "reused-not-bool":
+                    payload["reused"] = "yes"
+                if name == "not-json":
+                    stdout = b"not-json\n"
+                elif name == "oversized":
+                    stdout = b"x" * (owner.MAX_RECEIPT_BYTES + 1)
+                else:
+                    stdout = (json.dumps(payload) + "\n").encode()
+                with mock.patch.object(
+                    owner.subprocess, "Popen",
+                    side_effect=_popen_double(self._aura_completed_agent(stdout)),
+                ):
+                    result = owner.run_aura_once(
+                        repo, state, physical, "owner-development",
+                    )
+                self._assert_aura_blocked(result, state)
+                self.assertIn(detail, result["detail"])
+                self.assertFalse((state / "base-update/aura-ready.sha256").exists())
+                self.assertFalse((state / "base-update/aura-acquisition.json").exists())
+
+    def test_optional_aura_rejects_candidate_diverging_from_launcher_or_proof(self):
+        # Every _aura_candidate branch beyond the already-covered
+        # unpinned-trust case: launcher digest/size, unverified signed
+        # handoff, envelope URL for another commit, and artifact sizes
+        # outside 0 < size < 4 GiB. The agent must never run.
+        cases = (
+            ("launcher-digest", "signed Aura image differs from active Native launcher"),
+            ("launcher-size", "signed Aura image differs from active Native launcher"),
+            ("handoff-unverified", "canonical signed v4 Aura evidence differs"),
+            ("envelope-other-commit", "canonical signed v4 Aura evidence differs"),
+            ("size-zero", "digest or size is invalid"),
+            ("size-too-large", "digest or size is invalid"),
+        )
+        for name, detail in cases:
+            with self.subTest(case=name), \
+                    tempfile.TemporaryDirectory() as temporary:
+                repo, state, physical, digest, size, release, _lock = \
+                    self._aura_fixture(Path(temporary))
+                owner.run_once(repo, state, physical, "c" * 40, "owner-development")
+                proof_path = repo / "docs/evidence/canonical-v4-release-proof.json"
+                proof = json.loads(proof_path.read_text(encoding="utf-8"))
+                launcher = repo / "system/services/local-ai/owner-dev-runtime.sh"
+                if name == "launcher-digest":
+                    launcher.write_text(
+                        "IMAGE_SHA256=" + "d" * 64 + "\n"
+                        "IMAGE_SIZE=" + str(size) + "\n",
+                        encoding="utf-8",
+                    )
+                elif name == "launcher-size":
+                    launcher.write_text(
+                        "IMAGE_SHA256=" + digest + "\n"
+                        "IMAGE_SIZE=" + str(size + 1) + "\n",
+                        encoding="utf-8",
+                    )
+                elif name == "handoff-unverified":
+                    proof["signed_handoff_verified"] = False
+                    write_json(proof_path, proof)
+                elif name == "envelope-other-commit":
+                    proof["canonical_envelope_url"] = (
+                        "https://github.com/ordaxsystems/ordax-os/releases/download/"
+                        "ordax-stable-v4-" + "e" * 40 + "/release-envelope.json"
+                    )
+                    write_json(proof_path, proof)
+                else:
+                    bad_size = 0 if name == "size-zero" else 4 << 30
+                    proof["artifacts"]["local-ai-runtime.erofs"]["size"] = bad_size
+                    write_json(proof_path, proof)
+                    launcher.write_text(
+                        "IMAGE_SHA256=" + digest + "\n"
+                        "IMAGE_SIZE=" + str(bad_size) + "\n",
+                        encoding="utf-8",
+                    )
+                with mock.patch.object(
+                    owner.subprocess, "Popen",
+                    side_effect=_popen_double(AssertionError("agent must not run")),
+                ):
+                    result = owner.run_aura_once(
+                        repo, state, physical, "owner-development",
+                    )
+                self._assert_aura_blocked(result, state)
+                self.assertIn(detail, result["detail"])
+                self.assertFalse((state / "base-update/aura-ready.sha256").exists())
+
+    def test_optional_aura_rejects_unenrolled_agent_or_physical_trust(self):
+        # run_aura_once revalidates the physical release-agent binary
+        # and the physical trust against the repository pins before
+        # any acquisition subprocess.
+        cases = (
+            ("agent-diverges-from-pin", "not the exact enrolled release binary"),
+            ("physical-trust-diverges", "physical trust conflicts"),
+        )
+        for name, detail in cases:
+            with self.subTest(case=name), \
+                    tempfile.TemporaryDirectory() as temporary:
+                repo, state, physical, *_rest = self._aura_fixture(Path(temporary))
+                owner.run_once(repo, state, physical, "c" * 40, "owner-development")
+                if name == "agent-diverges-from-pin":
+                    agent = physical / owner.RELEASE_AGENT_RELATIVE
+                    agent.write_bytes(agent.read_bytes() + b"-tampered")
+                else:
+                    trust = physical / owner.PHYSICAL_TRUST_RELATIVE
+                    trust.write_bytes(b'{"tampered":true}\n')
+                with mock.patch.object(
+                    owner.subprocess, "Popen",
+                    side_effect=_popen_double(AssertionError("agent must not run")),
+                ):
+                    result = owner.run_aura_once(
+                        repo, state, physical, "owner-development",
+                    )
+                self._assert_aura_blocked(result, state)
+                self.assertIn(detail, result["detail"])
+                self.assertFalse((state / "base-update/aura-ready.sha256").exists())
+
+    def test_optional_aura_blocked_run_preserves_prior_ready_marker(self):
+        # Characterization of current behavior: a later blocked run
+        # does not erase a previously verified ready marker (the
+        # Native launcher rehashes the EROFS before executing it).
+        # Clearing the marker on block instead is an owner decision;
+        # this test is the conscious change point if that is chosen.
+        with tempfile.TemporaryDirectory() as temporary:
+            repo, state, physical, digest, size, release, lock = \
+                self._aura_fixture(Path(temporary))
+            owner.run_once(repo, state, physical, "c" * 40, "owner-development")
+            with mock.patch.object(
+                owner.subprocess, "Popen",
+                side_effect=_popen_double(self._aura_materializing_agent(
+                    state, digest, size, release, lock,
+                )),
+            ):
+                first = owner.run_aura_once(repo, state, physical, "owner-development")
+            self.assertEqual(first["state"], "materialized")
+            marker = state / "base-update/aura-ready.sha256"
+            marker_bytes = marker.read_bytes()
+            self.assertEqual(marker_bytes, (digest + "\n").encode("ascii"))
+            proof_path = repo / "docs/evidence/canonical-v4-release-proof.json"
+            proof = json.loads(proof_path.read_text(encoding="utf-8"))
+            proof["canonical_trust_sha256"] = "f" * 64
+            write_json(proof_path, proof)
+            with mock.patch.object(
+                owner.subprocess, "Popen",
+                side_effect=_popen_double(AssertionError("agent must not run")),
+            ):
+                second = owner.run_aura_once(repo, state, physical, "owner-development")
+            self._assert_aura_blocked(second, state)
+            self.assertEqual(marker.read_bytes(), marker_bytes)
+
+    def test_aura_delivery_docs_match_governed_wiring_source(self):
+        # Anti-drift (#2071): the governed delivery wiring exists in
+        # source (run_aura_once/_acquire_owner_dev_aura), so the docs
+        # must not claim it is missing, while the physical gates
+        # (publication/staging, hardware rollback, real inference)
+        # must remain declared.
+        readme = (ROOT / "bootstrap/release-acquisition/README.md").read_text(
+            encoding="utf-8",
+        )
+        intelligence = (ROOT / "docs/INTELLIGENCE.md").read_text(encoding="utf-8")
+        self.assertNotIn("not delivery wiring", readme)
+        self.assertNotIn(
+            "disk-space checks, recovery/rollback receipts and real", readme,
+        )
+        self.assertNotIn("entrega verificada,", intelligence)
+        for text in (readme, intelligence):
+            self.assertIn("run_aura_once", text)
+            self.assertIn("aura-status.json", text)
+        self.assertIn("recovery/rollback receipts on hardware", readme)
+        self.assertIn("prova física de inferência", intelligence)
+
     def _materialize_fixture(self, root: Path, agent_script: str) -> Path:
         physical = root / "physical"
         agent = physical / owner.RELEASE_AGENT_RELATIVE

@@ -112,12 +112,16 @@
   },
   "dependencies": {
     "project_authority_cutover_required_before_project_scoped_host_mount": true,
+    "project_authority_cutover_satisfied": true,
+    "project_authority_cutover_evidence": "docs/contracts/project-native-state.json: status native-cas-mounted-authoritative, composition.host_route_mounted=true, composition.project_runtime_cutover=true, composition.work_coordination_project_authority_ready=true",
     "project_authority_owner": "ordax.project-catalog-reader/1",
     "project_cutover_tracking_pr": 1237,
-    "no_parallel_project_registry_allowed": true
+    "no_parallel_project_registry_allowed": true,
+    "authoritative_owner_project_context_plumbing_mounted": false,
+    "authoritative_owner_project_context_note": "The typed endpoint requires the host router to supply the authoritative owner and selected Project; request fields are assertions only. No such context source exists in the Native host yet, so the route must stay unmounted rather than trust browser-supplied partition fields."
   },
   "next": [
-    "project-authority-cutover",
+    "authoritative-owner-project-context-plumbing",
     "native-host-route-composition",
     "native-composition-store-mount",
     "activity-settings",
