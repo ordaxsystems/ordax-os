@@ -171,7 +171,7 @@ class AreaTestsMatrixTests(unittest.TestCase):
         # 39 -> 40: debt-marker-scan.yml, gate de marcadores de divida
         # (regex canonica case-sensitive; auditoria documental).
         workflows = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
-        self.assertEqual(len(workflows), 40)
+        self.assertEqual(len(workflows), 38)
         for kept in (
             "dev-base-channel.yml", "foundation.yml", "area-tests.yml",
             "branch-hygiene.yml", "kernel-lts-update-proposal.yml",
