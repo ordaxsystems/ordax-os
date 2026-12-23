@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Reuse a canonical producer artifact across GitHub Actions branch/PR cache scopes.
 set -euo pipefail
+case "${1:-}" in
+  -h|--help)
+    echo 'usage: independent_surface_github_artifact.sh <out> <commit> <branch> <github-output>'
+    echo 'Env: GITHUB_REPOSITORY GH_TOKEN RUNNER_TEMP'
+    exit 0
+    ;;
+esac
 out="$1"
 commit="$2"
 branch="$3"

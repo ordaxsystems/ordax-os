@@ -166,6 +166,10 @@ class AreaTestsMatrixTests(unittest.TestCase):
     def test_phase2_3_consolidation_shape(self):
         # 98 workflows -> 38: image/foundation/heavy/schedule/secret and
         # ceremony workflows stay; converted wrappers are gone.
+        # 38 -> 39: secret-scan.yml, gate automatico de segredos
+        # (gitleaks pinado; auditoria documental).
+        # 39 -> 40: debt-marker-scan.yml, gate de marcadores de divida
+        # (regex canonica case-sensitive; auditoria documental).
         workflows = {p.name for p in (ROOT / ".github/workflows").glob("*.yml")}
         self.assertEqual(len(workflows), 38)
         for kept in (

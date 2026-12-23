@@ -1,0 +1,48 @@
+# Config do scanner de segredos (.github/workflows/secret-scan.yml).
+#
+# Regras padrao do gitleaks, sem regra customizada. A allowlist abaixo e
+# EXPLICITA e enumerada a partir da auditoria documental (varredura de
+# texto do clone: nenhum segredo real confirmado; achados sao fixtures
+# sinteticas de rejeicao/redacao, placeholders e envelopes assinados de
+# evidencia). Nao alargar para diretorios inteiros (ex.: tests/): segredo
+# real num arquivo novo de teste tem de falhar o gate. Arquivo novo so entra
+# aqui com triagem registrada (arquivo + tipo, nunca o valor).
+# Fixture nova com cara de segredo deve ser obviamente falsa
+# (prefixo test/fake/example) para nao gastar triagem.
+
+title = "OrdaX OS secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fixtures sinteticas de rejeicao/redacao e envelopes de evidencia triados em auditoria"
+paths = [
+  # Padrao GitHub ghp_ sintetico (fixture identica de rejeicao) e PEM sem corpo
+  '''^tests/test_ecosystem_contracts\.mjs$''',
+  '''^tests/test_memory_native_endpoint\.py$''',
+  '''^tests/test_memory_native_state\.py$''',
+  '''^tests/test_memory_review\.mjs$''',
+  # Fragmento tipo JWT + formas Bearer/Basic/PEM de redacao
+  '''^tests/test_surface_diagnostics_sweep\.mjs$''',
+  # Cabecalhos PEM fixture (sem corpo base64)
+  '''^tests/test_file_search\.mjs$''',
+  '''^tests/sql/test_cloud_memory_privacy_hardening\.sql$''',
+  # Padrao tipo sk- simulado em payload de teste
+  '''^tests/test_account_memory_sync_runtime\.mjs$''',
+  # Suites de credencial/rede com maior numero de fixtures
+  '''^tests/test_identity_credentials\.mjs$''',
+  '''^tests/test_network_management\.mjs$''',
+  # Bearer literal fixture (header/assert)
+  '''^tests/test_account_memory_gateway_policy\.mjs$''',
+  '''^tests/test_public_mcp_usage_bridge\.py$''',
+  '''^tests/test_public_site_vercel_proxy\.mjs$''',
+  # Token fixture de teste negativo (assert de rejeicao)
+  '''^desktop/desktop-health\.test\.cjs$''',
+  '''^desktop/desktop-instance\.test\.cjs$''',
+  # Exemplo documental no proprio codigo de mascaramento
+  '''^system/services/diagnostics/redaction\.mjs$''',
+  # Assinatura publica de evidencia (payload/signature/key_id), nao segredo
+  '''^docs/evidence/canonical-v4-signed-envelope-03f88eeaf382a59aaefbcf4943d0639d2730741b\.json$''',
+  '''^docs/evidence/release-trust-recovery-envelope\.json$''',
+]
