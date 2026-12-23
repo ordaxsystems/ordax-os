@@ -191,6 +191,33 @@ for (const key of ptKeys) {
 }
 
 const sourceMessages = new Set(Object.keys(catalog.sourceIndex).map(normalize));
+// A duplicated pt-BR source in STATIC_PAIRS silently shadows its second
+// translation (register() keeps the first sourceIndex entry); forbid it.
+{
+  const staticSources = new Map();
+  for (const key of ptKeys.filter(key => key.startsWith("static."))) {
+    const source = normalize(pt[key]);
+    assert(!staticSources.has(source),
+      `duplicate static pt-BR source shadows a translation: ${source} (${staticSources.get(source)} vs ${key})`);
+    staticSources.set(source, key);
+  }
+}
+// Same shadowing across origins (semantic/register vs static): a shared
+// pt-BR source is only harmless when every origin agrees on the en-US
+// text; divergent translations mean DOM text and t(id) disagree.
+{
+  const bySource = new Map();
+  for (const key of ptKeys) {
+    const source = normalize(pt[key]);
+    const previous = bySource.get(source);
+    if (previous) {
+      assert(normalize(en[previous]) === normalize(en[key]),
+        `duplicate pt-BR source with divergent en-US shadows a translation: ${source} (${previous}: ${en[previous]} vs ${key}: ${en[key]})`);
+    } else {
+      bySource.set(source, key);
+    }
+  }
+}
 const publicShell = JSON.parse(read("contracts/public-shell.json"));
 const resolveShellProfile = (group, value) => {
   if (!value || Array.isArray(value) || typeof value !== "object" || !value.profile) return value;
@@ -339,6 +366,27 @@ const semanticIds = [
   "compliance.empty.title",
   "compliance.ready.title",
   "compliance.error.title",
+  "identity.notice.login.cadastroVerifiqueEmail",
+  "identity.notice.login.cadastroConfirmado",
+  "identity.notice.login.erroFormulario",
+  "identity.notice.login.erroCredenciais",
+  "identity.notice.login.erroConfirmacaoInvalida",
+  "identity.notice.login.erroConfirmacaoIndisponivel",
+  "identity.notice.login.erroVerificacaoFalhou",
+  "identity.notice.login.erroSegurancaIndisponivel",
+  "identity.notice.login.erroValidacaoContaIndisponivel",
+  "identity.notice.login.erroContaRequerReconciliacao",
+  "identity.notice.register.erroFormulario",
+  "identity.notice.register.erroAceiteLegal",
+  "identity.notice.register.erroSenha",
+  "identity.notice.register.erroSenhaComprometida",
+  "identity.notice.register.erroSegurancaIndisponivel",
+  "identity.notice.register.erroVerificacaoFalhou",
+  "identity.notice.register.erroPoliticaLegalIndisponivel",
+  "identity.notice.register.erroCadastro",
+  "identity.notice.recover.erroFormulario",
+  "identity.notice.recover.erroVerificacaoFalhou",
+  "identity.notice.recover.erroSegurancaIndisponivel",
 ];
 for (const id of semanticIds) {
   assert(siteJs.includes(id), `dynamic public-site copy is not routed through message id ${id}`);

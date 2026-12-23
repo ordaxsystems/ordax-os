@@ -4,6 +4,34 @@
 # independent_surface_component_cache.py checksum/fingerprint verifier.
 set -euo pipefail
 operation=${1:?usage: independent_surface_r2.sh restore|publish}
+case "$operation" in
+  -h|--help)
+    echo 'usage: independent_surface_r2.sh restore|publish'
+    echo 'Env: RUNNER_TEMP ORDAX_R2_ACCOUNT_ID ORDAX_R2_BUCKET ORDAX_SURFACE_FINGERPRINT'
+    echo '     ORDAX_R2_ACCESS_KEY_ID ORDAX_R2_SECRET_ACCESS_KEY (optional; absence skips with warning)'
+    echo '     restore also requires GITHUB_OUTPUT and ORDAX_SOURCE_COMMIT'
+    exit 0
+    ;;
+esac
+# Keep R2 credentials out of curl argv (visible in the runner process list):
+# pass them via a 0600 curl config file under RUNNER_TEMP, removed on exit.
+r2_curl_config=''
+cleanup_r2_curl_config() {
+  if [ -n "$r2_curl_config" ]; then
+    rm -f "$r2_curl_config"
+  fi
+}
+trap cleanup_r2_curl_config EXIT
+make_r2_curl_config() {
+  local access_key_id secret_access_key
+  access_key_id=${ORDAX_R2_ACCESS_KEY_ID//\\/\\\\}
+  access_key_id=${access_key_id//\"/\\\"}
+  secret_access_key=${ORDAX_R2_SECRET_ACCESS_KEY//\\/\\\\}
+  secret_access_key=${secret_access_key//\"/\\\"}
+  r2_curl_config="$(mktemp "$RUNNER_TEMP/ordax-r2-curl.XXXXXX")"
+  chmod 600 "$r2_curl_config"
+  printf 'user = "%s:%s"\n' "$access_key_id" "$secret_access_key" > "$r2_curl_config"
+}
 : "${RUNNER_TEMP:?}"
 : "${ORDAX_R2_ACCOUNT_ID:?}"
 : "${ORDAX_R2_BUCKET:?}"
@@ -80,7 +108,12 @@ if [ -z "${ORDAX_R2_ACCESS_KEY_ID:-}" ] || [ -z "${ORDAX_R2_SECRET_ACCESS_KEY:-}
   exit 0
 fi
 
+make_r2_curl_config
 out="$RUNNER_TEMP/ordax-independent-surface"
+case "$out" in
+  "$RUNNER_TEMP"/*) ;;
+  *) echo 'refusing to remove Surface staging outside RUNNER_TEMP' >&2; exit 1 ;;
+esac
 rm -rf "$out"
 mkdir -p "$out"
 endpoint="https://${ORDAX_R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
@@ -95,7 +128,7 @@ r2_get() {
   code="$(curl --silent --show-error --retry 3 --retry-all-errors \
     --connect-timeout 15 --max-time 600 \
     --aws-sigv4 'aws:amz:auto:s3' \
-    --user "${ORDAX_R2_ACCESS_KEY_ID}:${ORDAX_R2_SECRET_ACCESS_KEY}" \
+    --config "$r2_curl_config" \
     --output "$tmp" --write-out '%{http_code}' \
     "${endpoint}/${ORDAX_R2_BUCKET}/${key}" || true)"
   case "$code" in
@@ -164,6 +197,7 @@ if [ -z "${ORDAX_R2_ACCESS_KEY_ID:-}" ] || [ -z "${ORDAX_R2_SECRET_ACCESS_KEY:-}
   exit 0
 fi
 
+make_r2_curl_config
 out="$RUNNER_TEMP/ordax-independent-surface"
 manifest="$out/.ordax-independent-surface-cache.json"
 endpoint="https://${ORDAX_R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
@@ -175,7 +209,7 @@ r2_status() {
   curl --silent --show-error --retry 3 --retry-all-errors \
     --connect-timeout 15 --max-time 600 \
     --aws-sigv4 'aws:amz:auto:s3' \
-    --user "${ORDAX_R2_ACCESS_KEY_ID}:${ORDAX_R2_SECRET_ACCESS_KEY}" \
+    --config "$r2_curl_config" \
     --head --output /dev/null --write-out '%{http_code}' \
     "${endpoint}/${ORDAX_R2_BUCKET}/${key}" || true
 }
@@ -188,7 +222,7 @@ r2_assert_same_manifest() {
   code="$(curl --silent --show-error --retry 3 --retry-all-errors \
     --connect-timeout 15 --max-time 120 \
     --aws-sigv4 'aws:amz:auto:s3' \
-    --user "${ORDAX_R2_ACCESS_KEY_ID}:${ORDAX_R2_SECRET_ACCESS_KEY}" \
+    --config "$r2_curl_config" \
     --output "$existing_manifest" --write-out '%{http_code}' \
     "${endpoint}/${ORDAX_R2_BUCKET}/${manifest_key}" || true)"
   if [ "$code" != 200 ] || ! cmp -s "$manifest" "$existing_manifest"; then
@@ -213,7 +247,7 @@ r2_assert_same_blob() {
   if ! actual="$(curl --fail --silent --show-error --retry 3 --retry-all-errors \
     --connect-timeout 15 --max-time 600 \
     --aws-sigv4 'aws:amz:auto:s3' \
-    --user "${ORDAX_R2_ACCESS_KEY_ID}:${ORDAX_R2_SECRET_ACCESS_KEY}" \
+    --config "$r2_curl_config" \
     "${endpoint}/${ORDAX_R2_BUCKET}/${key}" | sha256sum)"; then
     echo "R2 existing Surface blob could not be authenticated: $key" >&2
     return 1
@@ -245,7 +279,7 @@ r2_put_immutable() {
   code="$(curl --silent --show-error --retry 3 --retry-all-errors \
     --connect-timeout 15 --max-time 600 \
     --aws-sigv4 'aws:amz:auto:s3' \
-    --user "${ORDAX_R2_ACCESS_KEY_ID}:${ORDAX_R2_SECRET_ACCESS_KEY}" \
+    --config "$r2_curl_config" \
     --header 'If-None-Match: *' \
     --upload-file "$file" --output /dev/null --write-out '%{http_code}' \
     "${endpoint}/${ORDAX_R2_BUCKET}/${key}" || true)"

@@ -29,7 +29,8 @@ PACKAGE_POLICY = Path("docs/contracts/runtime-component-package.json")
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 APP_ID = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
-SEMVER = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$")
+# Prerelease identifiers must be non-empty, matching system/contracts/component-manifest.mjs.
+SEMVER = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$")
 MAX_PACKAGE_BYTES = 32 * 1024 * 1024
 MAX_DESCRIPTOR_BYTES = 512 * 1024
 MAX_FILES = 256
@@ -68,9 +69,13 @@ def _regular_bytes(path: Path, *, label: str, max_bytes: int) -> bytes:
     if metadata.st_size <= 0 or metadata.st_size > max_bytes:
         raise CandidateError(f"{label} size is outside allowed bounds")
     try:
-        return path.read_bytes()
+        payload = path.read_bytes()
     except OSError as exc:
         raise CandidateError(f"cannot read {label}") from exc
+    # Re-check after reading: the file may have changed between lstat and read.
+    if len(payload) != metadata.st_size or len(payload) > max_bytes:
+        raise CandidateError(f"{label} changed size during verification")
+    return payload
 
 
 def _json_bytes(payload: bytes, label: str, *, canonical: bool = True) -> dict:
@@ -132,12 +137,22 @@ def _validate_package(
             _safe_package_path(info.filename)
             mode = (info.external_attr >> 16) & 0o170000
             permissions = (info.external_attr >> 16) & 0o777
+            # Bound declared sizes before any archive.read() decompresses into memory.
+            size_limit = (
+                MAX_DESCRIPTOR_BYTES
+                if info.filename == "component-package.json"
+                else MAX_FILE_BYTES
+            )
             if (
                 info.is_dir()
                 or mode == stat.S_IFLNK
                 or info.compress_type != zipfile.ZIP_STORED
                 or info.date_time != (1980, 1, 1, 0, 0, 0)
                 or permissions != 0o644
+                or info.flag_bits & 0x1  # encrypted entry
+                or info.file_size <= 0
+                or info.file_size > size_limit
+                or info.compress_size != info.file_size  # ZIP_STORED
             ):
                 raise CandidateError("unsigned package is not in canonical deterministic ZIP form")
 
@@ -186,7 +201,31 @@ def _validate_package(
             or component.get("kind") != "app"
         ):
             raise CandidateError("component package identity does not match external app handoff")
-        if component.get("dependencies") is None or not isinstance(component["dependencies"], list):
+        # Mirror system/contracts/component-manifest.mjs: enum fields, bounded
+        # title, and dependencies as unique component ids other than self.
+        title = component.get("title")
+        if (
+            not isinstance(title, str)
+            or not title.strip()
+            or len(title.strip()) > 120
+            or "\x00" in title
+            or component.get("criticality") not in {"boot-critical", "system", "optional"}
+            or component.get("failureDomain") != "app"  # kind == "app" above
+            or component.get("restartScope") not in {"surface", "component", "none"}
+            or component.get("healthMode")
+            not in {"boot", "surface", "process", "runtime", "none"}
+        ):
+            raise CandidateError("component package identity values are invalid")
+        dependencies = component.get("dependencies")
+        if (
+            not isinstance(dependencies, list)
+            or any(
+                not isinstance(item, str) or APP_ID.fullmatch(item) is None
+                for item in dependencies
+            )
+            or len(set(dependencies)) != len(dependencies)
+            or app_id in dependencies
+        ):
             raise CandidateError("component package dependencies are invalid")
 
         expected_entrypoint = f"system/apps/{app_id}/src/runtime.mjs"
@@ -282,13 +321,15 @@ def _validate_sha256s(candidate_dir: Path, expected_files: set[str]) -> None:
 
 
 def verify(candidate_dir: Path, package_policy_path: Path) -> dict:
-    root = candidate_dir.resolve()
+    # lstat before resolve(), so a symlinked candidate dir is rejected rather
+    # than silently followed to its target.
     try:
-        metadata = root.lstat()
+        metadata = candidate_dir.lstat()
     except OSError as exc:
         raise CandidateError("candidate directory is unavailable") from exc
     if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
         raise CandidateError("candidate directory must be a real directory")
+    root = candidate_dir.resolve()
 
     policy_bytes = _regular_bytes(
         package_policy_path,
@@ -298,9 +339,33 @@ def verify(candidate_dir: Path, package_policy_path: Path) -> dict:
     policy = _json_bytes(policy_bytes, "runtime-component package policy", canonical=False)
     if policy.get("$schema") != POLICY_SCHEMA or policy.get("trust_domain") != TRUST_DOMAIN:
         raise CandidateError("runtime-component package policy identity is invalid")
+    # Fail closed on the policy itself: a tampered or drifted policy must not
+    # turn PASS into "eligible". Note release_descriptor_schema in the policy
+    # names the signed release/1 descriptor, while this verifier checks the
+    # unsigned-candidate release/2 descriptor; they are deliberately not
+    # cross-compared here. Only the foundation invariants are pinned closed:
+    # publish_allowed and slot_activation_available are variable state whose
+    # consistency with the trust policy is owned by the production readiness
+    # checker, and the signing preflight must stay reachable in the
+    # publication-ready state.
+    if policy.get("package_schema") != PACKAGE_SCHEMA:
+        raise CandidateError("runtime-component package policy package schema drifted")
+    for gate in (
+        "activation_allowed_from_unsigned_candidate",
+        "direct_activation_allowed_from_signed_package",
+    ):
+        if policy.get(gate) is not False:
+            raise CandidateError(f"runtime-component package policy gate is not closed: {gate}")
     external_sources = policy.get("canonical_package_source_repository_by_component")
-    if not isinstance(external_sources, dict):
+    if not isinstance(external_sources, dict) or not external_sources:
         raise CandidateError("runtime-component canonical package source policy is missing")
+    if any(
+        not isinstance(name, str)
+        or APP_ID.fullmatch(name) is None
+        or repository != EXPECTED_SOURCE_REPOSITORY
+        for name, repository in external_sources.items()
+    ):
+        raise CandidateError("runtime-component canonical package source policy is invalid")
 
     handoff_files = [
         path for path in root.iterdir()
@@ -491,6 +556,11 @@ def verify(candidate_dir: Path, package_policy_path: Path) -> dict:
         or compatibility.get("componentId") != app_id
         or compatibility.get("componentVersion") != version
         or compatibility.get("authority") != "none"
+        # Shape only: provides/requires/state semantics remain platform-owned
+        # (see EXTERNAL-CANDIDATE-TOOLKIT.md, "What PASS does not prove").
+        or not isinstance(compatibility.get("provides"), list)
+        or not isinstance(compatibility.get("requires"), list)
+        or not isinstance(compatibility.get("state"), dict)
     ):
         raise CandidateError("unsigned compatibility identity is invalid")
 
@@ -516,10 +586,9 @@ def verify(candidate_dir: Path, package_policy_path: Path) -> dict:
         expected_names["compatibility"],
         handoff_path.name,
     }
-    actual_files = {
-        path.name for path in root.iterdir()
-        if path.is_file() and not path.is_symlink()
-    }
+    # Any extra entry (subdirectory, symlink, fifo, ...) rejects the candidate,
+    # not only extra regular files.
+    actual_files = {path.name for path in root.iterdir()}
     if actual_files != expected_artifacts | {"SHA256SUMS"}:
         raise CandidateError("candidate directory contains unexpected or missing files")
     _validate_sha256s(root, expected_artifacts)

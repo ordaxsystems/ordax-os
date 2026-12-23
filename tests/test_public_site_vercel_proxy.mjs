@@ -335,6 +335,12 @@ test("gateway configuration is strict https and exact public account gateway pat
     "https://example.supabase.co/functions/v1/ordax-account-gateway",
     "https://example.supabase.co/functions/v1/other",
     "https://example.supabase.co/functions/v1/ordax-public-account-gateway?x=1",
+    // OIDC bearer + cookies go to this host: arbitrary HTTPS hosts and
+    // non-default ports are not the Supabase gateway.
+    "https://evil.example/functions/v1/ordax-public-account-gateway",
+    "https://example.supabase.co.evil.example/functions/v1/ordax-public-account-gateway",
+    "https://a.b.supabase.co/functions/v1/ordax-public-account-gateway",
+    "https://example.supabase.co:8443/functions/v1/ordax-public-account-gateway",
   ]) {
     assert.equal(normalizeGatewayUrl(invalid), null);
   }
@@ -382,6 +388,10 @@ test("Vercel OIDC token and edge address are bounded before upstream use", () =>
   assert.equal(normalizeTrustedEdgeAddress("2001:db8::1"), "2001:db8::1");
   assert.equal(normalizeTrustedEdgeAddress("203.0.113.15, 10.0.0.1"), null);
   assert.equal(normalizeTrustedEdgeAddress("not-an-ip"), null);
+  assert.equal(normalizeTrustedEdgeAddress("::ffff:203.0.113.15"), "::ffff:203.0.113.15");
+  for (const invalid of ["1.2.3.999", "01.2.3.4", "1.2.3", "...", ":::", "1::2::3", "12345::1", "fe80::1%eth0"]) {
+    assert.equal(normalizeTrustedEdgeAddress(invalid), null, invalid);
+  }
 });
 
 test("redirect and cookie passthrough are fail-closed", () => {
@@ -920,4 +930,26 @@ test("proxy rejects oversized bodies before upstream access", async () => {
     options(),
   );
   assert.equal(response.status, 413);
+});
+
+test("divergent repeated ordax_path fails closed without upstream access", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return new Response("{}", { status: 200 });
+  };
+  try {
+    const response = await proxyPublicAccountRequest(
+      new Request(
+        `${PUBLIC_ORIGIN}/api/account-proxy?ordax_path=%2Fauth%2Fsession&ordax_path=%2Faccount%2Fclose`,
+        { headers: { "x-forwarded-for": "203.0.113.15" } },
+      ),
+      options(),
+    );
+    assert.equal(response.status, 400);
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

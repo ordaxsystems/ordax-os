@@ -25,9 +25,9 @@ BY_AREA = {a["area"]: a for a in AREAS}
 
 class AreaTestsMatrixTests(unittest.TestCase):
     def test_matrix_shape(self):
-        self.assertEqual(len(AREAS), 115)
-        self.assertEqual(len(BY_AREA), 115)
-        self.assertEqual(sum(len(a["steps"]) for a in AREAS), 404)
+        self.assertEqual(len(AREAS), 116)
+        self.assertEqual(len(BY_AREA), 116)
+        self.assertEqual(sum(len(a["steps"]) for a in AREAS), 406)
         for area in AREAS:
             with self.subTest(area=area["area"]):
                 self.assertTrue(area["steps"])
@@ -95,7 +95,7 @@ class AreaTestsMatrixTests(unittest.TestCase):
         )
         # Infra changes re-run every push-eligible area; dispatch-only and
         # PR-only areas keep their original trigger scope.
-        self.assertEqual(len(chosen), 109)
+        self.assertEqual(len(chosen), 110)
 
     def test_dispatch_respects_no_dispatch(self):
         chosen = select.select(AREAS, "workflow_dispatch", None)

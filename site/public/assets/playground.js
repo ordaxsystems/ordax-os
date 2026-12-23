@@ -9,6 +9,9 @@
   }
   const t = (messageId, variables) => i18n.t(messageId, variables);
   const local = source => i18n.fromSource(source);
+  // Same escape as account-portal.js: fixture text interpolated into
+  // innerHTML templates must never be parsed as markup.
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]));
   const deviceLabel = device => local(device === "phone" ? "telefone" : "notebook");
   // One presentation fixture, versioned inside the Site bundle. No inline
   // 159 KB duplicate in HTML and no runtime imports from the Surface source.
@@ -20,11 +23,19 @@
     fixture = await window.OrdaXPublicJsonTransport.loadStatic(
       "/assets/playground-fixture.json", 512000
     );
+    const fixtureViews = fixture?.surface?.views;
     if (fixture?.$schema !== "prototype-ordax.public-playground-fixture/1"
         || !Array.isArray(fixture.apps)
         || !Array.isArray(fixture?.home?.rail_apps)
         || typeof fixture?.surface?.chrome !== "string"
-        || typeof fixture?.surface?.views?.home !== "string") throw new Error("fixture-schema");
+        || !fixtureViews || typeof fixtureViews !== "object" || Array.isArray(fixtureViews)
+        || typeof fixtureViews.home !== "string"
+        // Every view reaches innerHTML in mountCurrentSurface, so validate
+        // the type of all of them up front, not only views.home.
+        || !Object.values(fixtureViews).every(view => typeof view === "string")
+        || !Array.isArray(fixture.surface.navigation)
+        || !fixture.surface.navigation.every(item => item && typeof item.name === "string"
+            && (item.target === undefined || typeof item.target === "string"))) throw new Error("fixture-schema");
     root.dataset.fixtureReady = "true";
   } catch {
     root.dataset.fixtureReady = "false";
@@ -242,7 +253,7 @@
       }
     } else if (appDetails[view.app]) {
       const [eyebrow, title, description] = appDetails[view.app];
-      content.innerHTML = `<p class="demo-eyebrow">${eyebrow}</p><h3>${title}</h3><p class="demo-description">${description}</p><div class="demo-app-placeholder"><span>${icons[view.app]}</span><strong>${title} na Surface</strong><small>Esta área é uma demonstração local do app principal.</small></div><p class="demo-local">Volte à Home para continuar explorando.</p>`;
+      content.innerHTML = `<p class="demo-eyebrow">${esc(eyebrow)}</p><h3>${esc(title)}</h3><p class="demo-description">${esc(description)}</p><div class="demo-app-placeholder"><span>${esc(icons[view.app])}</span><strong>${esc(title)} na Surface</strong><small>Esta área é uma demonstração local do app principal.</small></div><p class="demo-local">Volte à Home para continuar explorando.</p>`;
     } else {
       const trail = document.createElement("div"); trail.className = "demo-breadcrumb";
       trail.append(button("Meu espaço", "folder", ""));

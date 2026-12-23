@@ -199,6 +199,11 @@ def make_candidate(root: Path):
     policy = {
         "$schema": verifier.POLICY_SCHEMA,
         "trust_domain": verifier.TRUST_DOMAIN,
+        "package_schema": verifier.PACKAGE_SCHEMA,
+        "publish_allowed": False,
+        "slot_activation_available": False,
+        "activation_allowed_from_unsigned_candidate": False,
+        "direct_activation_allowed_from_signed_package": False,
         "canonical_package_source_repository_by_component": {
             "notes": source,
             "assistant": source,
@@ -258,7 +263,7 @@ class UnsignedExternalCandidateTests(unittest.TestCase):
             value = json.loads(policy.read_text(encoding="utf-8"))
             value["canonical_package_source_repository_by_component"]["notes"] = "washingtonmsdj/other"
             policy.write_bytes(canonical(value))
-            with self.assertRaisesRegex(verifier.CandidateError, "source is not canonical"):
+            with self.assertRaisesRegex(verifier.CandidateError, "source policy is invalid"):
                 verifier.verify(candidate, policy)
 
     def test_unexpected_file_is_rejected(self):
@@ -285,6 +290,36 @@ class UnsignedExternalCandidateTests(unittest.TestCase):
             policy.write_bytes(canonical(value))
             with self.assertRaisesRegex(verifier.CandidateError, "source is not canonical"):
                 verifier.verify(candidate, policy)
+
+    def test_tampered_policy_gate_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate, policy, _ = make_candidate(root)
+            value = json.loads(policy.read_text(encoding="utf-8"))
+            value["activation_allowed_from_unsigned_candidate"] = True
+            policy.write_bytes(canonical(value))
+            with self.assertRaisesRegex(verifier.CandidateError, "gate is not closed"):
+                verifier.verify(candidate, policy)
+
+    def test_extra_subdirectory_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate, policy, _ = make_candidate(root)
+            (candidate / "extra").mkdir()
+            with self.assertRaisesRegex(verifier.CandidateError, "unexpected or missing files"):
+                verifier.verify(candidate, policy)
+
+    def test_symlinked_candidate_directory_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate, policy, _ = make_candidate(root)
+            link = root / "candidate-link"
+            try:
+                link.symlink_to(candidate, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks unavailable")
+            with self.assertRaisesRegex(verifier.CandidateError, "real directory"):
+                verifier.verify(link, policy)
 
     def test_canonical_component_policy_includes_aura_without_unsigned_activation(self):
         policy = json.loads((ROOT / "docs/contracts/runtime-component-package.json").read_text(encoding="utf-8"))

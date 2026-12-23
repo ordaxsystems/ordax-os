@@ -57,7 +57,7 @@ def run(*args: str) -> None:
 
 
 def clean_output() -> None:
-    if OUTPUT.is_symlink():
+    if OUTPUT.is_symlink() or OUTPUT.parent.is_symlink():
         raise DeploymentBuildError("refusing linked Vercel output directory")
     if OUTPUT.exists():
         shutil.rmtree(OUTPUT)
@@ -249,19 +249,45 @@ def build_web(source_commit: str) -> None:
     write_web_deployment_manifest(source_commit)
 
 
+def checkout_head() -> str:
+    """Return the checkout HEAD; the build manifest must name this commit."""
+    try:
+        head = subprocess.check_output(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
+        ).strip().lower()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise DeploymentBuildError("checkout HEAD unavailable") from exc
+    if not SHA40_RE.fullmatch(head):
+        raise DeploymentBuildError("checkout HEAD is not a canonical Git commit SHA")
+    return head
+
+
 def main() -> int:
     project_id = (os.environ.get("VERCEL_PROJECT_ID") or "").strip()
     source_commit = (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "").strip().lower()
-    if not SHA40_RE.fullmatch(source_commit):
-        print("VERCEL_DEPLOYMENT_ERROR=canonical Git commit SHA required", file=sys.stderr)
-        return 1
-
     role = {
         PUBLIC_PROJECT_ID: "public-site",
         WEB_PROJECT_ID: "ordax-web",
     }.get(project_id)
     if role is None:
         print("VERCEL_DEPLOYMENT_ERROR=unrecognized canonical project", file=sys.stderr)
+        return 1
+
+    if not SHA40_RE.fullmatch(source_commit):
+        print("VERCEL_DEPLOYMENT_ERROR=canonical Git commit SHA required", file=sys.stderr)
+        return 1
+    # The env SHA is recorded in the deployment manifests, so it must be the
+    # commit actually checked out -- not merely a well-formed SHA supplied by
+    # the platform. Fail closed on any mismatch.
+    try:
+        if checkout_head() != source_commit:
+            print(
+                "VERCEL_DEPLOYMENT_ERROR=VERCEL_GIT_COMMIT_SHA does not match checkout HEAD",
+                file=sys.stderr,
+            )
+            return 1
+    except DeploymentBuildError as exc:
+        print(f"VERCEL_DEPLOYMENT_ERROR={exc}", file=sys.stderr)
         return 1
 
     try:

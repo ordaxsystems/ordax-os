@@ -959,6 +959,16 @@ class SiteContractTests(unittest.TestCase):
         self.assertNotIn('response.text()', controller)
         self.assertNotIn('const response = await fetch(', controller)
         self.assertIn("for (const nestedMain of screen.querySelectorAll('main'))", controller)
+        # Fixture text interpolated into innerHTML is escaped, and every
+        # surface view (not only views.home) is type-validated up front.
+        self.assertIn("${esc(eyebrow)}", controller)
+        self.assertIn("${esc(title)}", controller)
+        self.assertIn("${esc(description)}", controller)
+        self.assertNotIn("${description}</p>", controller)
+        self.assertIn(
+            "Object.values(fixtureViews).every(view => typeof view === \"string\")",
+            controller,
+        )
 
     def test_readonly_preview_is_same_commit_os_output_without_source_copy(self):
         self.assertEqual(DEV_LOCK["surface_preview"], "source-bound")

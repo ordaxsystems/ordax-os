@@ -81,7 +81,7 @@ function status(message) {
   if(!window || window.isDestroyed())return Promise.resolve();
   const safe=String(message).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const navigation=window.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(
-    '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><body style="background:#101820;color:white;font:16px Segoe UI,Arial,sans-serif;margin:8%"><h2>OrdaX OS Desktop Dev</h2><p>'+safe+'</p></body>'
+    '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><title>OrdaX OS Desktop Dev</title></head><body style="background:#101820;color:white;font:16px Segoe UI,Arial,sans-serif;margin:8%"><main><h1>OrdaX OS Desktop Dev</h1><p>'+safe+'</p></main></body></html>'
   ));
   // A later Native navigation must never race with this splash load. A
   // transient status navigation may still fail on shutdown; do not leak an
@@ -89,6 +89,27 @@ function status(message) {
   navigation.catch(error=>log('Desktop status page unavailable: '+String(error?.message??error)));
   return navigation;
 }
+// Menu copy has pt-BR and en-US tables, matching the supported product
+// locales; any en* system locale uses the en-US copy and any other locale
+// falls back to the pt-BR source copy. The Surface locale preference
+// is not read here: the shell menu follows the OS locale
+// (app.getLocale(), valid once the app is ready, as when menu() is called).
+// Keep this table outside navigationPolicy()..menu(): host-startup tests
+// slice that span and evaluate it as a single function expression.
+const MENU_COPY={
+  'pt-BR':{reload:'Recarregar interface',logs:'Abrir logs',
+    checkUpdates:'Verificar atualizações Dev',resumeUpdates:'Retomar atualizações Dev',
+    quit:'Sair',edit:'Editar',undo:'Desfazer',redo:'Refazer',cut:'Recortar',
+    copy:'Copiar',paste:'Colar',selectAll:'Selecionar tudo',view:'Exibir',
+    resetZoom:'Zoom padrão',zoomIn:'Aumentar zoom',zoomOut:'Diminuir zoom',
+    development:'Desenvolvimento',devTools:'Ferramentas de desenvolvimento'},
+  'en-US':{reload:'Reload interface',logs:'Open logs',
+    checkUpdates:'Check for Dev updates',resumeUpdates:'Resume Dev updates',
+    quit:'Quit',edit:'Edit',undo:'Undo',redo:'Redo',cut:'Cut',
+    copy:'Copy',paste:'Paste',selectAll:'Select all',view:'View',
+    resetZoom:'Reset zoom',zoomIn:'Zoom in',zoomOut:'Zoom out',
+    development:'Development',devTools:'Developer tools'},
+};
 function navigationPolicy() {
   // Install once before any Native document loads. A provisional splash or
   // an unverified redirect has no authority to open external applications.
@@ -145,22 +166,38 @@ function navigationPolicy() {
   return Object.freeze({setTrustedOrigin});
 }
 function menu(userData) {
+  const copy=String(app.getLocale()??'').toLowerCase().startsWith('en')
+    ? MENU_COPY['en-US'] : MENU_COPY['pt-BR'];
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'OrdaX',submenu:[
-      {label:'Recarregar interface',accelerator:'Ctrl+R',click:()=>window?.webContents.reload()},
-      {label:'Abrir logs',click:()=>shell.openPath(join(userData,'desktop.log'))},
+      {label:copy.reload,accelerator:'Ctrl+R',click:()=>window?.webContents.reload()},
+      {label:copy.logs,click:()=>shell.openPath(join(userData,'desktop.log'))},
       ...(app.isPackaged ? [
         {type:'separator'},
-        {label:'Verificar atualizações Dev',click:()=>void stageInBackground(userData,resolveTemplate(__dirname,process.resourcesPath,true))},
-        {label:'Retomar atualizações Dev',click:()=>{
+        {label:copy.checkUpdates,click:()=>void stageInBackground(userData,resolveTemplate(__dirname,process.resourcesPath,true))},
+        {label:copy.resumeUpdates,click:()=>{
           try {unpin(userData);void stageInBackground(userData,resolveTemplate(__dirname,process.resourcesPath,true));}
           catch(error){log('Update unpin failed: '+error.message);}
         }},
       ] : []),
-      {type:'separator'},{role:'quit',label:'Sair'},
+      {type:'separator'},{role:'quit',label:copy.quit},
     ]},
-    {label:'Desenvolvimento',submenu:[
-      {label:'Ferramentas de desenvolvimento',accelerator:'Ctrl+Shift+I',
+    {label:copy.edit,submenu:[
+      {role:'undo',label:copy.undo},
+      {role:'redo',label:copy.redo},
+      {type:'separator'},
+      {role:'cut',label:copy.cut},
+      {role:'copy',label:copy.copy},
+      {role:'paste',label:copy.paste},
+      {role:'selectAll',label:copy.selectAll},
+    ]},
+    {label:copy.view,submenu:[
+      {role:'resetZoom',label:copy.resetZoom},
+      {role:'zoomIn',label:copy.zoomIn},
+      {role:'zoomOut',label:copy.zoomOut},
+    ]},
+    {label:copy.development,submenu:[
+      {label:copy.devTools,accelerator:'Ctrl+Shift+I',
         click:()=>window?.webContents.toggleDevTools()},
     ]},
   ]));

@@ -15,6 +15,7 @@ import sys
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+GIT_TIMEOUT_SECONDS = 120
 
 
 class EnvelopeExportError(ValueError):
@@ -28,8 +29,9 @@ def git(repo: Path, *args: str) -> bytes:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             check=True,
+            timeout=GIT_TIMEOUT_SECONDS,
         )
-    except (OSError, subprocess.CalledProcessError) as exc:
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise EnvelopeExportError("canonical Git blob cannot be read") from exc
     return result.stdout
 

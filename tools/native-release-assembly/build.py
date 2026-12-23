@@ -24,6 +24,8 @@ SYSTEM = ROOT / "system"
 RUNTIME_COMPONENT_CHANNEL = ROOT / "tools" / "runtime-component-channel"
 PROVENANCE_RELATIVE = Path("system/.ordax/native-release-tools.json")
 SCHEMA = "prototype-ordax.native-release-assembly/3"
+GIT_TIMEOUT_SECONDS = 30
+BUILD_TIMEOUT_SECONDS = 600
 
 HELPERS = (
     {
@@ -57,8 +59,9 @@ def git_head() -> str:
             check=True,
             capture_output=True,
             text=True,
+            timeout=GIT_TIMEOUT_SECONDS,
         ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError) as exc:
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise AssemblyError("cannot resolve source commit") from exc
     if len(value) != 40 or any(c not in "0123456789abcdef" for c in value):
         raise AssemblyError("source commit is not a lowercase 40-hex SHA")
@@ -188,8 +191,9 @@ def build_helper(destination: Path, spec: dict) -> Path:
         package,
     ]
     try:
-        subprocess.run(argv, cwd=module, env=env, check=True)
-    except (OSError, subprocess.CalledProcessError) as exc:
+        subprocess.run(argv, cwd=module, env=env, check=True,
+                       timeout=BUILD_TIMEOUT_SECONDS)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise AssemblyError(f"failed to build Native helper: {relative}") from exc
     if not output.is_file() or output.is_symlink() or output.stat().st_size <= 0:
         raise AssemblyError(f"Native helper build did not produce a safe file: {relative}")
