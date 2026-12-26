@@ -9,6 +9,16 @@ RUN_DIR=${ORDAX_UPDATE_RUN_DIR:-/run/ordax-update}
 MAX_HELPER_BYTES=1048576
 HELPER_MANIFEST=$WORKTREE/system/services/base-update/dev-helper-manifest.tsv
 
+# The Base ships BusyBox setsid at /usr/bin; looking only at /bin silently ran
+# every persistent agent inside the caller's session, so the Guardian could not
+# stop its orphaned children and they kept the disk busy at power-off.
+SETSID_BIN=
+for setsid_candidate in /usr/bin/setsid /bin/setsid; do
+    [ -x "$setsid_candidate" ] || continue
+    SETSID_BIN=$setsid_candidate
+    break
+done
+
 bb() {
     if [ -x /bin/busybox ]; then
         /bin/busybox "$@"
@@ -146,8 +156,8 @@ schedule_main_watch_refresh() {
     done
 
     if [ -z "$watcher_pids" ]; then
-        if [ -x /bin/setsid ]; then
-            /bin/setsid /usr/local/bin/ordax-main-watch >/dev/null 2>&1 </dev/null &
+        if [ -n "$SETSID_BIN" ]; then
+            "$SETSID_BIN" /usr/local/bin/ordax-main-watch >/dev/null 2>&1 </dev/null &
         else
             /usr/local/bin/ordax-main-watch >/dev/null 2>&1 </dev/null &
         fi
@@ -182,14 +192,14 @@ done
 # after KILL, the replacement watcher validates the recorded PID and safely
 # reclaims only a demonstrably stale lock.
 rm -f "$handoff" >/dev/null 2>&1 || true
-if [ -x /bin/setsid ]; then
-    exec /bin/setsid /usr/local/bin/ordax-main-watch
+if [ -n "$SETSID_BIN" ]; then
+    exec "$SETSID_BIN" /usr/local/bin/ordax-main-watch
 fi
 exec /usr/local/bin/ordax-main-watch
 EOF
     bb chmod 700 "$handoff"
-    if [ -x /bin/setsid ]; then
-        /bin/setsid "$handoff" >/dev/null 2>&1 </dev/null &
+    if [ -n "$SETSID_BIN" ]; then
+        "$SETSID_BIN" "$handoff" >/dev/null 2>&1 </dev/null &
     else
         "$handoff" >/dev/null 2>&1 </dev/null &
     fi

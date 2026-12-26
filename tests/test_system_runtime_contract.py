@@ -367,7 +367,7 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertIn("BASE_TELEMETRY_SOURCE=$SYSTEM_ROOT/services/telemetry/base-agent.sh", text)
         self.assertIn("BASE_TELEMETRY_DIR=$STATE_ROOT/telemetry", text)
         self.assertIn("ensure_base_telemetry_agent()", text)
-        self.assertIn('/bin/setsid "$BASE_TELEMETRY_AGENT"', text)
+        self.assertIn('"$SETSID_BIN" "$BASE_TELEMETRY_AGENT"', text)
         self.assertIn("base telemetry bootstrap failed; continuing Surface startup", text)
         self.assertNotIn('kill "$BASE_TELEMETRY_AGENT"', text)
 
@@ -376,7 +376,7 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertIn("RESCUE_SOURCE=$SYSTEM_ROOT/rescue/agent.sh", text)
         self.assertIn("RESCUE_DIR=$STATE_ROOT/rescue", text)
         self.assertIn("ensure_rescue_agent()", text)
-        self.assertIn('/bin/setsid "$RESCUE_AGENT"', text)
+        self.assertIn('"$SETSID_BIN" "$RESCUE_AGENT"', text)
         self.assertIn("rescue agent bootstrap failed; continuing Surface startup", text)
         self.assertNotIn('kill "$RESCUE', text)
 

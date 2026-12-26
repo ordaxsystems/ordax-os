@@ -1330,6 +1330,11 @@ refresh_release_history() {
     if [ "$DISTRIBUTION_PROFILE" = "stable-mvp" ]; then
         return 0
     fi
+    # Several Git walks per entry: minutes on a slow stick. Published lines are
+    # immutable per commit, so reuse them, and keep the liveness checkpoint
+    # fresh or the Guardian kills this Supervisor before it ever finishes.
+    history_tab=$(printf '\t')
+    bb rm -f "$RELEASE_HISTORY_FILE".tmp.*
     temporary=$RELEASE_HISTORY_FILE.tmp.$$
     : >"$temporary"
     for release_sha in $("$GIT_BIN" -C "$WORKTREE" rev-list --first-parent --max-count="$RELEASE_HISTORY_MAX_ENTRIES" HEAD -- \
@@ -1339,6 +1344,11 @@ refresh_release_history() {
         ':(exclude,glob)bootstrap/**/*.md' \
         ':(exclude,glob)boot/**/prove_*' \
         ':(exclude,glob)bootstrap/**/prove_*' 2>/dev/null || true); do
+        supervisor_heartbeat || true
+        if [ -f "$RELEASE_HISTORY_FILE" ] &&
+           bb grep -m 1 -F "$history_tab$release_sha$history_tab" "$RELEASE_HISTORY_FILE" >>"$temporary"; then
+            continue
+        fi
         release_delivery=$(delivery_number_for_sha "$release_sha")
         [ "$release_delivery" -gt 0 ] 2>/dev/null || continue
         released_at=$("$GIT_BIN" -C "$WORKTREE" show -s --format=%cI "$release_sha" 2>/dev/null || true)
@@ -1907,6 +1917,8 @@ check_owner_initial_surface_health() {
         if [ -c /dev/ttyS0 ] && [ -w /dev/ttyS0 ]; then
             printf 'ORDAX_SURFACE_HEALTH=READY sha=%s\n' "$initial_sha" 2>/dev/null >/dev/ttyS0 || true
         fi
+        # Never before this point: the history must not delay the first screen.
+        refresh_release_history
         return 0
     fi
     owner_now=$(owner_monotonic_seconds) || fail_closed "monotonic first-boot clock unavailable"
@@ -3623,7 +3635,6 @@ boot_runtime_sha=$(read_state_value "$RUNTIME_SURFACE_SHA_FILE")
 if [ "$DISTRIBUTION_PROFILE" = "stable-mvp" ]; then
     rm -f "$SUPERVISOR_GUARD_FILE" >/dev/null 2>&1 || true
 fi
-refresh_release_history
 clear_update_context
 write_update_state "$initial_sha" running initial
 record_owner_poll_boot_stage initialized

@@ -114,7 +114,7 @@ class BaseTelemetryAgentContractTests(unittest.TestCase):
         )
         self.assertIn("BASE_TELEMETRY_DIR=$STATE_ROOT/telemetry", launcher)
         self.assertIn('chmod 600 "$temporary"', launcher)
-        self.assertIn('/bin/setsid "$BASE_TELEMETRY_AGENT"', launcher)
+        self.assertIn('"$SETSID_BIN" "$BASE_TELEMETRY_AGENT"', launcher)
 
     def test_changed_base_agent_restarts_persistent_process_safely(self):
         launcher = LAUNCHER.read_text(encoding="utf-8")

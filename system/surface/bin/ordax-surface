@@ -121,6 +121,16 @@ chmod 700 "$SESSION_DIR" "$PERSISTENT_NATIVE_STATE" "$PERSISTENT_USER_HOME" "$RE
 : > "$NETWORK_LOG"
 rm -f "$RUNTIME_PROOF_CONTEXT" >/dev/null 2>&1 || true
 
+# The Base ships BusyBox setsid at /usr/bin; looking only at /bin silently ran
+# every persistent agent inside the caller's session, so the Guardian could not
+# stop its orphaned children and they kept the disk busy at power-off.
+SETSID_BIN=
+for setsid_candidate in /usr/bin/setsid /bin/setsid; do
+    [ -x "$setsid_candidate" ] || continue
+    SETSID_BIN=$setsid_candidate
+    break
+done
+
 valid_account_gateway_base_url() {
     value=${1:-}
     case "$value" in
@@ -265,10 +275,10 @@ ensure_base_telemetry_agent() {
 
     base_telemetry_agent_running && return 0
 
-    if [ -x /bin/setsid ]; then
+    if [ -n "$SETSID_BIN" ]; then
         ORDAX_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
         ORDAX_SOURCE_SHA="$SOURCE_SHA" \
-            /bin/setsid "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 </dev/null &
+            "$SETSID_BIN" "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 </dev/null &
     else
         ORDAX_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
         ORDAX_SOURCE_SHA="$SOURCE_SHA" \
@@ -338,12 +348,12 @@ ensure_base_update_agent() {
 
     base_update_agent_running && return 0
 
-    if [ -x /bin/setsid ]; then
+    if [ -n "$SETSID_BIN" ]; then
         ORDAX_BASE_RUNTIME_ROOT="$RUNTIME_ROOT" \
         ORDAX_BASE_HOST_REPO_ROOT="$repo_root" \
         ORDAX_BASE_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
         ORDAX_BASE_SOURCE_SHA="$SOURCE_SHA" \
-            /bin/setsid "$BASE_UPDATE_AGENT" >>"$BASE_UPDATE_LOG" 2>&1 </dev/null &
+            "$SETSID_BIN" "$BASE_UPDATE_AGENT" >>"$BASE_UPDATE_LOG" 2>&1 </dev/null &
     else
         ORDAX_BASE_RUNTIME_ROOT="$RUNTIME_ROOT" \
         ORDAX_BASE_HOST_REPO_ROOT="$repo_root" \
@@ -390,9 +400,9 @@ launch_mcp_agent() {
         echo "ordax-surface: graphical runtime python3 unavailable; MCP agent stays off" >>"$MCP_AGENT_LOG"
         return 2
     }
-    if [ -x /bin/setsid ]; then
+    if [ -n "$SETSID_BIN" ]; then
         ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax ORDAX_SESSION_DIR="$SESSION_DIR" \
-            /bin/setsid /bin/busybox chroot "$RUNTIME_ROOT" \
+            "$SETSID_BIN" /bin/busybox chroot "$RUNTIME_ROOT" \
             /usr/bin/python3 /ordax/state/ordax/mcp/agent.py >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
     else
         ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax ORDAX_SESSION_DIR="$SESSION_DIR" \
@@ -545,8 +555,8 @@ ensure_rescue_agent() {
 
     rescue_agent_running && return 0
 
-    if [ -x /bin/setsid ]; then
-        /bin/setsid "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 </dev/null &
+    if [ -n "$SETSID_BIN" ]; then
+        "$SETSID_BIN" "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 </dev/null &
     else
         "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 </dev/null &
     fi

@@ -65,7 +65,7 @@ class DevMainWatchSingleOwnerTest(unittest.TestCase):
         self.assertIn('kill -TERM "\\$pid"', text)
         self.assertNotIn('rm -rf "$RUN_DIR/main-watch.lock"', text)
         self.assertIn("replacement watcher validates the recorded PID", text)
-        self.assertIn("exec /bin/setsid /usr/local/bin/ordax-main-watch", text)
+        self.assertIn('exec "$SETSID_BIN" /usr/local/bin/ordax-main-watch', text)
         self.assertLess(
             text.index("schedule_main_watch_refresh"),
             text.rindex("ORDAX_DEV_HELPERS_SHA"),
