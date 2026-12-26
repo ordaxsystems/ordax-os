@@ -794,7 +794,7 @@ cleanup() {
         POWER_RECEIPTS_BOUND=0
     fi
     if [ "$ORDAX_BOUND" -eq 1 ]; then
-        /bin/busybox umount "$RUNTIME_ROOT/ordax" >/dev/null 2>&1 || true
+        release_runtime_ordax_tree
         ORDAX_BOUND=0
     fi
     if [ "$REPO_BOUND" -eq 1 ]; then
@@ -1104,6 +1104,44 @@ bind_owner_efivarfs_into_runtime() {
     return 0
 }
 
+# Inside the runtime chroot /ordax/state and /ordax/workspace are the
+# contract of the Supervisor's Git transport, the First Run validation, the
+# owner endpoints and the MCP agent. Before the versioned-rootfs pivot /ordax
+# is the data partition and carries both. After it, /ordax belongs to the
+# slot (bootstrap only) and they are the separate /state and /workspace
+# mounts: a plain /ordax bind then silently disables every update.
+ORDAX_TREE_PIVOTED=0
+bind_runtime_ordax_tree() {
+    if [ "$DISTRIBUTION_PROFILE" != "owner-development" ] ||
+       { [ -d /ordax/state ] && [ -d /ordax/workspace ]; } ||
+       [ ! -d /state ] || [ ! -d /workspace ]; then
+        /bin/busybox mount -o bind /ordax "$RUNTIME_ROOT/ordax" >>"$HOST_LOG" 2>&1
+        return $?
+    fi
+    ORDAX_TREE_PIVOTED=1
+    for ordax_entry in /ordax/bootstrap /state /workspace; do
+        [ -d "$ordax_entry" ] || continue
+        # Mount points live in the volatile overlay, never in the slot.
+        ordax_target=$RUNTIME_ROOT/ordax/${ordax_entry##*/}
+        mkdir -p "$ordax_target" || return 1
+        /bin/busybox mount -o bind "$ordax_entry" "$ordax_target" >>"$HOST_LOG" 2>&1 || return 1
+    done
+}
+
+release_runtime_ordax_tree() {
+    if [ "$ORDAX_TREE_PIVOTED" -eq 0 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/ordax" >/dev/null 2>&1 || true
+        return 0
+    fi
+    for ordax_entry in workspace state bootstrap; do
+        /bin/busybox umount "$RUNTIME_ROOT/ordax/$ordax_entry" >/dev/null 2>&1 || true
+        # rmdir only succeeds on an empty, unmounted directory: an absent
+        # workspace is what tells the Git transport the session is gone.
+        /bin/busybox rmdir "$RUNTIME_ROOT/ordax/$ordax_entry" >/dev/null 2>&1 || true
+    done
+    ORDAX_TREE_PIVOTED=0
+}
+
 bind_runtime_mounts() {
     repo_root=
     case "$DISTRIBUTION_PROFILE" in
@@ -1142,8 +1180,8 @@ bind_runtime_mounts() {
         /bin/busybox mount -o bind "$repo_root" "$RUNTIME_ROOT/srv/ordax-repo" >>"$HOST_LOG" 2>&1 || return 1
         REPO_BOUND=1
     fi
-    /bin/busybox mount -o bind /ordax "$RUNTIME_ROOT/ordax" >>"$HOST_LOG" 2>&1 || return 1
     ORDAX_BOUND=1
+    bind_runtime_ordax_tree || return 1
     /bin/busybox mount -o bind "$PERSISTENT_NATIVE_STATE" "$RUNTIME_ROOT/var/lib/ordax" >>"$HOST_LOG" 2>&1 || return 1
     STATE_BOUND=1
     /bin/busybox mount -o bind "$PERSISTENT_USER_HOME" "$RUNTIME_ROOT/var/lib/ordax-user" >>"$HOST_LOG" 2>&1 || return 1
