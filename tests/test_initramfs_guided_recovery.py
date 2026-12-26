@@ -123,7 +123,7 @@ class InitramfsGuidedRecoveryContractTests(unittest.TestCase):
         self.assertIn("ORDAX_GR_DEVICE=$ORDAX_DEVICE", rescue)
         # The failure stays named when neither copy is reachable.
         self.assertIn("recuperacao guiada indisponivel", rescue)
-        self.assertNotIn("fsck", INIT.lower())
+        self.assertNotIn("e2fsck", rescue.lower())
 
 
 class EmbeddedGuidedRecoveryFunctionalTests(unittest.TestCase):

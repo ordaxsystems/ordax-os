@@ -106,22 +106,27 @@ splash_stage() {
     case "${SPLASH_LOCALE:-pt-BR}:$1" in
         en-US:finding) splash "Looking for the system on the USB drive…" ;;
         en-US:preparing) splash "Preparing the system…" ;;
+        en-US:repairing) splash "Repairing the USB drive after an improper shutdown…" ;;
         en-US:graphics) splash "Checking the graphics environment…" ;;
         en-US:desktop) splash "Opening the desktop…" ;;
         es-ES:finding) splash "Buscando el sistema en la memoria USB…" ;;
         es-ES:preparing) splash "Preparando el sistema…" ;;
+        es-ES:repairing) splash "Reparando la memoria USB tras un apagado incorrecto…" ;;
         es-ES:graphics) splash "Comprobando el entorno gráfico…" ;;
         es-ES:desktop) splash "Abriendo el escritorio…" ;;
         de-DE:finding) splash "System auf dem USB-Stick wird gesucht…" ;;
         de-DE:preparing) splash "System wird vorbereitet…" ;;
+        de-DE:repairing) splash "USB-Stick wird nach unsachgemäßem Ausschalten repariert…" ;;
         de-DE:graphics) splash "Grafik-Umgebung wird geprüft…" ;;
         de-DE:desktop) splash "Desktop wird geöffnet…" ;;
         fr-FR:finding) splash "Recherche du système sur la clé USB…" ;;
         fr-FR:preparing) splash "Préparation du système…" ;;
+        fr-FR:repairing) splash "Réparation de la clé USB après un arrêt incorrect…" ;;
         fr-FR:graphics) splash "Vérification de l’environnement graphique…" ;;
         fr-FR:desktop) splash "Ouverture du bureau…" ;;
         *:finding) splash "Procurando o sistema no pendrive…" ;;
         *:preparing) splash "Preparando o sistema…" ;;
+        *:repairing) splash "Reparando o pendrive após um desligamento incorreto…" ;;
         *:graphics) splash "Verificando o ambiente gráfico…" ;;
         *) splash "Abrindo a área de trabalho…" ;;
     esac
@@ -519,8 +524,9 @@ case "$OWNER_DEVELOPMENT" in
         # Do not mount a known-damaged Owner USB read-write, and do not
         # confuse it with an absent device. The fixed initramfs is already
         # an independent, read-only recovery environment.
-        case "$ORDAX_ROOT_PROBE_FAILED" in
-            1) rescue "ORDAX USB identified, but ext4 read-only probe failed; offline filesystem repair required" ;;
+        # Recovery modes never write; a normal boot tries the repair below.
+        case "$ORDAX_ROOT_PROBE_FAILED:$RECOVERY_MODE$GUIDED_RECOVERY_MODE" in
+            1:*1*) rescue "ORDAX USB identified, but ext4 read-only probe failed; offline filesystem repair required" ;;
         esac
         ;;
     *)
@@ -556,6 +562,43 @@ case "$RECOVERY_MODE" in
         ;;
 esac
 
+# A notebook that is reset or loses power must boot again by itself. What the
+# journal alone cannot settle (26/12: "bad orphan inode", rw mount refused)
+# e2fsck fixes offline, before anything is mounted. On a clean filesystem
+# this only reads the superblock.
+E2FSCK_LOG=/run/ordax-e2fsck.log
+repair_owner_filesystem() {
+    E2FSCK_CONFIG=/etc/e2fsck.conf
+    export E2FSCK_CONFIG
+    repair_rc=0
+    /sbin/e2fsck -p "$ORDAX_DEVICE" >"$E2FSCK_LOG" 2>&1 || repair_rc=$?
+    case "$repair_rc" in
+        0) return 0 ;;
+        1|2|3) ;;
+        *)
+            splash_stage repairing
+            repair_rc=0
+            /sbin/e2fsck -f -y "$ORDAX_DEVICE" >>"$E2FSCK_LOG" 2>&1 || repair_rc=$?
+            ;;
+    esac
+    case "$repair_rc" in
+        0|1|2|3)
+            say "ORDAX_EXT4_REPAIR=DONE rc=$repair_rc"
+            ;;
+        *)
+            say "ORDAX_EXT4_REPAIR=FAILED rc=$repair_rc"
+            cat "$E2FSCK_LOG" 2>/dev/null || true
+            case "$ORDAX_ROOT_PROBE_FAILED" in
+                1) rescue "ORDAX USB identified, but its ext4 could not be repaired (e2fsck rc=$repair_rc)" ;;
+            esac
+            enter_recovery "o reparo do sistema de arquivos nao concluiu (e2fsck rc=$repair_rc)"
+            ;;
+    esac
+}
+case "$OWNER_DEVELOPMENT" in
+    1) repair_owner_filesystem ;;
+esac
+
 health_rc=0
 /sbin/ordax-grow-ext4 --check "$ORDAX_DEVICE" || health_rc=$?
 case "$health_rc" in
@@ -577,6 +620,10 @@ fi
 case "$OWNER_DEVELOPMENT" in
     1)
         mkdir -p /ordax/state/ordax 2>/dev/null || true
+        case "${repair_rc:-0}" in
+            0) ;;
+            *) cp "$E2FSCK_LOG" /ordax/state/ordax/last-filesystem-repair.log 2>/dev/null || true ;;
+        esac
         {
             printf 'ordax.boot-timing/1\n'
             case "$TIMING_INITRAMFS_START" in

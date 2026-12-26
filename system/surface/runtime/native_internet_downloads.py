@@ -29,6 +29,10 @@ class InternetDownloadHost:
     download_user_root and the canonical allowed_untrusted_uri predicate.
     """
 
+    def download_source_tab(self, view: object) -> object | None:
+        """The external tab the owner is looking at; hosts may add a window."""
+        return self.tabs.get(self.active_tab_id)
+
     def emit_download_state(self, item: dict, status: str) -> None:
         item["status"] = status
         self.emit_host_event({
@@ -67,7 +71,7 @@ class InternetDownloadHost:
         try:
             request_uri = download.get_request().get_uri()
             view = download.get_web_view()
-            tab = self.tabs.get(self.active_tab_id)
+            tab = self.download_source_tab(view)
             if (
                 not self.allowed_untrusted_uri(request_uri) or tab is None
                 or tab.view is not view

@@ -193,3 +193,17 @@ pela LAN, ou seja, acesso total local — trate-a como senha de root
 local e a mestra como senha de root global. Não faça port-forward da
 17641 no roteador nem exponha essa porta à internet; para acesso de
 fora da rede local, use a ponte (relay HTTPS).
+
+## Acesso pelo Forge (`forge_link.py`)
+
+Segundo caminho de acesso remoto, sem segredo em imagem: o dono abre
+**Acesso remoto** na barra do USB dev e digita um código de uso único gerado
+no Forge (Segurança → Adicionar outro computador). A chave do computador fica
+só no pendrive, em `state/ordax/forge/device.json` (0600). Com esse arquivo, a
+sessão Surface mantém uma conexão de saída com o relay do Forge e as IAs do
+dono chamam este computador pelo nome, `OrdaX USB`.
+
+Ferramentas: `system.info`, `shell.run`, `fs.read|write|list|stat`,
+`process.start|stop|list|logs|list_all` e `git.status|log|diff`; o resto se faz
+por `shell.run`. Os comandos rodam no hospedeiro. O PARAR remoto só trava;
+liberar é feito na janela, neste computador.

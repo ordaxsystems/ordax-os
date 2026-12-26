@@ -212,7 +212,6 @@ class GuidedRecoveryFlowTests(unittest.TestCase):
         self.assertIn("ordax.recovery=guided", source)
         self.assertIn("ORDAX_GUIDED_RECOVERY=1", source)
         self.assertIn("recuperacao guiada indisponivel", source)
-        self.assertNotIn("fsck", source.lower())
 
 
 if __name__ == "__main__":

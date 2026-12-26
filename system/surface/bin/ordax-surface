@@ -418,6 +418,25 @@ launch_mcp_agent() {
     return 0
 }
 
+# Outbound link to the owner's Forge account. The device file written by the
+# pairing window is the only gate: no file, no process. It is rooted in the
+# runtime like every other Python service, so cleanup and power-off reap it.
+FORGE_LINK=/srv/ordax-system/services/mcp-agent/forge_link.py
+FORGE_LINK_PID=""
+FORGE_LINK_WAIT=0
+supervise_forge_link() {
+    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
+    [ -s "$STATE_ROOT/forge/device.json" ] || return 0
+    persistent_agent_pid_matches "$FORGE_LINK_PID" "$FORGE_LINK" && return 0
+    if [ "$FORGE_LINK_WAIT" -gt 0 ]; then
+        FORGE_LINK_WAIT=$((FORGE_LINK_WAIT - 1))
+        return 0
+    fi
+    FORGE_LINK_WAIT=15
+    /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 "$FORGE_LINK" >>"$SESSION_DIR/forge-link.log" 2>&1 </dev/null &
+    FORGE_LINK_PID=$!
+}
+
 ensure_mcp_agent() {
     # Owner tool: pre-provisioned key only, outbound long-poll, fail-soft.
     # The seeded key is the gate, not the profile: any image carrying a
@@ -1298,7 +1317,10 @@ publish_runtime_proof_context() {
     return 0
 }
 
-supervise_network_broker() (
+# The supervise_* loops use { }, never ( ): they only run as "name &", and
+# BusyBox forks again for ( ). TERM then hit the outer shell alone and every
+# Surface restart left one more live broker fighting over the same radio.
+supervise_network_broker() {
     # A failed broker must not strand network management for the rest of a
     # graphical session. Keep its lifecycle under the existing Surface owner.
     broker_pid=""
@@ -1325,7 +1347,7 @@ supervise_network_broker() (
         echo "ordax-surface: Wi-Fi broker exited (status=$broker_exit); restarting its IPC owner" >>"$NETWORK_LOG"
         /bin/busybox sleep 3
     done
-)
+}
 
 start_network_broker() {
     [ -f "$NETWORK_BROKER_SOURCE" ] && [ ! -L "$NETWORK_BROKER_SOURCE" ] || return 1
@@ -1379,7 +1401,7 @@ apply_clock_floor() {
     echo "ordax-surface: clock was older than the installed version; using its date until NTP answers" >>"$TIME_SYNC_LOG"
 }
 
-supervise_time_sync_agent() (
+supervise_time_sync_agent() {
     # The clock must recover AFTER network readiness. Launching ntpd once
     # before a saved Wi-Fi connection exists could leave the 2015 RTC intact
     # for the entire graphical session after a transient DNS failure.
@@ -1432,7 +1454,7 @@ supervise_time_sync_agent() (
         write_time_sync_summary daemon-exited
         /bin/busybox sleep 15
     done
-)
+}
 
 start_time_sync_agent() {
     supervise_time_sync_agent &
@@ -2084,6 +2106,7 @@ while kill -0 "$GRAPHICS_PID" >/dev/null 2>&1; do
         exit 1
     fi
     supervise_mcp_agent || true
+    supervise_forge_link || true
     /bin/busybox sleep 1
 done
 wait "$GRAPHICS_PID" 2>/dev/null || host_rc=$?
