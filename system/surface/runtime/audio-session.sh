@@ -38,7 +38,6 @@ if [ "${ORDAX_MEDIA_SESSION_BUS:-}" != "ready" ] \
    && [ -x /usr/bin/pipewire ] \
    && [ -x /usr/bin/wireplumber ] \
    && [ -x /usr/bin/pipewire-pulse ] \
-   && [ -x /usr/bin/pactl ] \
    && /usr/bin/dbus-run-session -- /bin/busybox true >/dev/null 2>&1; then
     export ORDAX_MEDIA_SESSION_BUS=ready
     exec /usr/bin/dbus-run-session -- /bin/busybox sh "$0" --runtime-dir "$audio_session_dir" -- "$@"
@@ -47,8 +46,7 @@ fi
 if [ "${ORDAX_MEDIA_SESSION_BUS:-}" != "ready" ] \
    || [ ! -x /usr/bin/pipewire ] \
    || [ ! -x /usr/bin/wireplumber ] \
-   || [ ! -x /usr/bin/pipewire-pulse ] \
-   || [ ! -x /usr/bin/pactl ]; then
+   || [ ! -x /usr/bin/pipewire-pulse ]; then
     run_graphical_without_audio "$@"
 fi
 
@@ -166,7 +164,13 @@ start_pulse
 pulse_ready=0
 attempt=0
 while [ "$attempt" -lt 8 ]; do
-    if /bin/busybox timeout -k 1 1 /usr/bin/pactl info >/dev/null 2>&1; then
+    # The lean Owner runtime has no pactl: its daemon's own socket is the proof.
+    if [ -x /usr/bin/pactl ]; then
+        /bin/busybox timeout -k 1 1 /usr/bin/pactl info >/dev/null 2>&1
+    else
+        [ -S "$PULSE_RUNTIME_PATH/native" ]
+    fi
+    if [ "$?" -eq 0 ]; then
         pulse_ready=1
         break
     fi

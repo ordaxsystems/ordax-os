@@ -185,9 +185,12 @@
   background:var(--ct-glass); color:var(--ct-ink); font-size:.8125rem;
   -webkit-backdrop-filter:var(--ct-blur); backdrop-filter:var(--ct-blur);
 }
+/* Chips take their label's width and wrap as a row, never letter by letter. */
+.meridian-native-workspace .ordax-home-action { flex:0 0 auto; }
+.meridian-native-workspace .ordax-home-action span:last-child { white-space:nowrap; overflow-wrap:normal; }
 .meridian-native-workspace .ordax-home-action:is(:hover, :focus-visible) { background:var(--ct-fill-strong); border-color:rgb(255 255 255 / 26%); }
-.meridian-native-workspace .ordax-home-action .ordax-rail-icon {
-  width:1.125rem; height:1.125rem; padding:0; border-radius:0; background:none; color:var(--ct-peach);
+.meridian-native-workspace .ordax-home-action.ordax-home-action.ordax-home-action .ordax-rail-icon {
+  flex:0 0 1.125rem; width:1.125rem; height:1.125rem; padding:0; border:0; border-radius:0; background:none; color:var(--ct-peach);
 }
 
 /* ── Glass cards: what is happening now, the device's state, the current Space ────────── */

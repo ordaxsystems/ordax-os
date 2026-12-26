@@ -44,6 +44,11 @@ class WifiAdapterDiscoveryTests(unittest.TestCase):
         (self.net / name / "wireless").mkdir(parents=True)
         (self.net / name / "device").symlink_to(device)
 
+    def port(self, root_port, connect_type):
+        port = self.usb / root_port / "port"
+        port.mkdir(parents=True)
+        (port / "connect_type").write_text(connect_type + "\n")
+
     def run_broker(self, body, **variables):
         script = harness._broker_script(
             self.root, body, SYSFS_NET=str(self.net), SYSFS_USB=str(self.usb),
@@ -62,6 +67,32 @@ class WifiAdapterDiscoveryTests(unittest.TestCase):
         self.radio("wlan0", "pci0000:00")
         self.radio("wlan1", "pci0000:00/usb1")
         self.assertEqual(self.run_broker("find_wifi_interface\n").stdout.strip(), "wlan1")
+
+    def two_usb_radios(self):
+        # The owner's notebook: soldered RTL8723BU, dongle behind a hub.
+        self.radio("wlan0", "pci0000:00/usb1/1-7")
+        self.radio("wlan1", "pci0000:00/usb1/1-2/1-2.1")
+        self.port("1-7", "hardwired")
+        self.port("1-2", "hotplug")
+
+    def test_soldered_usb_radio_loses_to_the_plugged_one(self):
+        self.two_usb_radios()
+        self.assertEqual(self.run_broker("find_wifi_interface\n").stdout.strip(), "wlan1")
+
+    def test_radio_that_cannot_join_gives_way(self):
+        self.two_usb_radios()
+        self.assertEqual(self.run_broker(
+            "HEARING_WIFI=wlan1\nREFUSED_WIFI=wlan1\nfind_wifi_interface\n").stdout.strip(), "wlan0")
+
+    def test_supplicant_stuck_for_a_minute_moves_to_the_other_radio(self):
+        self.two_usb_radios()
+        (self.root / "wpa.conf").write_text("network={\n}\n")
+        result = self.run_broker(
+            "ensure_radio_ready() { :; }\nwpa_ping() { [ \"$1\" = wlan1 ]; }\n"
+            "wpa_status() { echo wpa_state=SCANNING; }\nnudge_wpa() { :; }\n"
+            "stop_wifi() { echo \"stop $1\"; }\nrestore_saved_network() { echo \"join $1\"; }\n"
+            "for n in 1 2 3 4 5; do restore_saved_network_if_needed || true; done\n")
+        self.assertEqual(result.stdout.split("\n")[:2], ["stop wlan1", "join wlan0"])
 
     def test_scan_moves_to_the_radio_that_hears_networks_and_stays(self):
         self.radio("wlan0", "pci0000:00")

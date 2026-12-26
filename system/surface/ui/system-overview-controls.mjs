@@ -997,7 +997,8 @@ export function mountSystemOverviewControls(
       `${t(connectivityMessageId)} · ${checkedLabel}`,
     ));
     section.append(hero);
-    if (manualUpdateResult) {
+    // An old failed check is no longer news once the state above is healthy.
+    if (manualUpdateResult && (manualUpdateResult.ok || alerting)) {
       const result = node(
         documentObject, "p",
         manualUpdateResult.ok ? "ordax-system-message" : "ordax-system-warning",

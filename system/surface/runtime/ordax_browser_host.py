@@ -512,6 +512,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.window.add_accel_group(self.accel_group)
         for accelerator, action, focus_surface in HOST_SHORTCUTS:
             self.register_shortcut(accelerator, action, focus_surface)
+        # This window is the system: GTK's own bar only offered to close it.
+        self.window.set_decorated(False)
         self.window.fullscreen()
         self.window.show_all()
         if self.distribution_profile == "owner-development":

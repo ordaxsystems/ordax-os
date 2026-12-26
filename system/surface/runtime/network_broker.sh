@@ -374,12 +374,30 @@ scan_radios() {
     return "$_scan_ok"
 }
 
+another_radio_than() {
+    for _other_path in "${SYSFS_NET:-/sys/class/net}"/*; do
+        [ -d "$_other_path/wireless" ] && [ "${_other_path##*/}" != "$1" ] && return 0
+    done
+    return 1
+}
+
+wifi_is_plugged_in() {
+    # $1 iface. The firmware marks soldered USB ports "hardwired"; an adapter
+    # someone chose to plug in hangs, even behind a hub, from a "hotplug" one.
+    _plug_path=$(bounded 2 /bin/busybox readlink -f "${SYSFS_NET:-/sys/class/net}/$1/device" 2>/dev/null || true)
+    case "$_plug_path" in */usb[0-9]*/*) ;; *) return 1 ;; esac
+    _plug_root=${_plug_path#*/usb[0-9]}
+    _plug_root=${_plug_root#*/}
+    _plug_root=${_plug_root%%/*}
+    [ "$(bounded 2 /bin/busybox cat "${SYSFS_USB:-/sys/bus/usb/devices}/$_plug_root/port/connect_type" 2>/dev/null || true)" != hardwired ]
+}
+
 find_wifi_interface() {
     # Best radio wins, not the first enumerated: carrier, operstate,
     # a live IPv4 lease and link signal all count. A dead first adapter
     # must not shadow a working second one.
     _best_wifi=""
-    _best_score=-1
+    _best_score=-1000
     for netpath in "${SYSFS_NET:-/sys/class/net}"/*; do
         [ -d "$netpath/wireless" ] || continue
         _candidate=${netpath##*/}
@@ -406,9 +424,10 @@ find_wifi_interface() {
         # Idle radios used to tie and the first name won. Prefer one that
         # already heard networks, then an adapter someone chose to plug in.
         [ "$_candidate" != "${HEARING_WIFI:-}" ] || _score=$((_score + 10))
-        case "$(bounded 2 /bin/busybox readlink -f "$netpath/device" 2>/dev/null || true)" in
-            */usb[0-9]*) _score=$((_score + 5)) ;;
-        esac
+        wifi_is_plugged_in "$_candidate" && _score=$((_score + 5))
+        # A radio that could not join gives the next attempt to another one
+        # (26/12: the notebook's own radio hears the network, never joins it).
+        [ "$_candidate" != "${REFUSED_WIFI:-}" ] || _score=$((_score - 40))
         if [ "$_score" -gt "$_best_score" ]; then
             _best_score=$_score
             _best_wifi=$_candidate
@@ -1116,6 +1135,7 @@ connect_conf() {
     if ! wait_for_wifi_link "$wifi" "$_connect_expected" "${3:-${WIFI_HANDSHAKE_ATTEMPTS:-18}}"; then
         connect_failure_reason=authentication-failed
         log_broker "connect-failed iface=$wifi reason=$wifi_wait_reason auth_failures=$wifi_auth_failures"
+        REFUSED_WIFI=$wifi
         case "$wifi_wait_reason" in
             authentication-failed|ssid-mismatch|handshake-timeout)
                 write_link_state "$wifi_wait_reason" "$wifi_auth_failures" ""
@@ -1146,6 +1166,7 @@ connect_conf() {
     apply_route_metric "$wifi" 600
     prefer_wired_routes
     connect_failure_reason=""
+    REFUSED_WIFI=""
     AUTO_AUTH_FAILURES=0
     AUTO_AUTH_BACKOFF_CYCLES=0
     write_link_state connected 0 COMPLETED
@@ -1190,6 +1211,7 @@ restore_saved_network_if_needed() {
             fi
             AUTO_AUTH_FAILURES=0
             AUTO_PREV_WPA_STATE=COMPLETED
+            STUCK_WIFI_CYCLES=0
             if have_ipv4 "$wifi" &&
                 [ -n "$(live_udhcpc_pid "$wifi" 2>/dev/null || true)" ]; then
                 clear_auto_reason
@@ -1232,6 +1254,15 @@ restore_saved_network_if_needed() {
             log_auto_reason "connecting iface=$wifi wpa_state=${_restore_state:-unknown}"
             write_link_state connecting "${AUTO_AUTH_FAILURES:-0}" "$_restore_state"
             connect_failure_reason=reconnect-failed
+        fi
+        # About a minute without joining: let another radio try, if there is one.
+        STUCK_WIFI_CYCLES=$((${STUCK_WIFI_CYCLES:-0} + 1))
+        if [ "$STUCK_WIFI_CYCLES" -ge 4 ] && another_radio_than "$wifi"; then
+            STUCK_WIFI_CYCLES=0
+            REFUSED_WIFI=$wifi
+            log_broker "wifi-radio-switched-away iface=$wifi"
+            stop_wifi "$wifi" || true
+            return 1
         fi
         # Bounded push: once per recovery cycle normally, every fourth
         # cycle once authentication is being rejected, so a wrong saved
@@ -1580,7 +1611,7 @@ handle_request() {
                 # Persist the file and its directory before reporting success.
                 if ! bounded 5 mv -f "$CANDIDATE" "$WPA_CONF" >/dev/null 2>&1 ||
                    ! bounded 5 rm -f "$AUTO_CONNECT_PAUSED" >/dev/null 2>&1 ||
-                   ! bounded 5 /bin/busybox sync >/dev/null 2>&1; then
+                   ! bounded "${STATE_SYNC_SECONDS:-30}" /bin/busybox sync >/dev/null 2>&1; then
                     log_broker "credential-save-failed iface=$wifi"
                     respond "$request_id" error "$wifi" credential-save-failed
                     return 0
@@ -1652,7 +1683,7 @@ handle_request() {
             pause_tmp=$AUTO_CONNECT_PAUSED.tmp.$$
             if ! : >"$pause_tmp" || ! bounded 5 chmod 600 "$pause_tmp" >/dev/null 2>&1 ||
                ! bounded 5 mv -f "$pause_tmp" "$AUTO_CONNECT_PAUSED" >/dev/null 2>&1 ||
-               ! bounded 5 /bin/busybox sync >/dev/null 2>&1; then
+               ! bounded 10 /bin/busybox sync >/dev/null 2>&1; then
                 bounded 3 rm -f "$pause_tmp" >/dev/null 2>&1 || true
                 log_broker "disconnect-state-failed iface=$wifi"
                 capture_link "$wifi"
@@ -1671,7 +1702,7 @@ handle_request() {
                 return 0
             fi
             bounded 5 rm -f "$WPA_CONF" "$AUTO_CONNECT_PAUSED" >/dev/null 2>&1 || true
-            if ! bounded 5 /bin/busybox sync >/dev/null 2>&1; then
+            if ! bounded 10 /bin/busybox sync >/dev/null 2>&1; then
                 respond "$request_id" error "$wifi" credential-delete-failed
                 return 0
             fi
@@ -1692,7 +1723,7 @@ handle_request() {
                 return 0
             fi
             if ! bounded 5 rm -f "$AUTO_CONNECT_PAUSED" >/dev/null 2>&1 ||
-                ! bounded 5 /bin/busybox sync >/dev/null 2>&1; then
+                ! bounded 10 /bin/busybox sync >/dev/null 2>&1; then
                 respond "$request_id" error "$wifi" reconnect-state-failed
                 return 0
             fi

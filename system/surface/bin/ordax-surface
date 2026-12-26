@@ -1904,8 +1904,9 @@ prepare_input_stack() {
     mkdir -p "$RUNTIME_ROOT/run/udev" || true
     /bin/busybox chroot "$RUNTIME_ROOT" /sbin/udevd --daemon >>"$HOST_LOG" 2>&1 || true
     UDEV_ACTIVE=1
+    # sound: PipeWire only sees a card that udev has classified.
     /bin/busybox chroot "$RUNTIME_ROOT" /bin/udevadm control --reload-rules >>"$HOST_LOG" 2>&1 || true
-    /bin/busybox chroot "$RUNTIME_ROOT" /bin/udevadm trigger --subsystem-match=input --action=add >>"$HOST_LOG" 2>&1 || true
+    /bin/busybox chroot "$RUNTIME_ROOT" /bin/udevadm trigger --subsystem-match=input --subsystem-match=sound --action=add >>"$HOST_LOG" 2>&1 || true
     /bin/busybox chroot "$RUNTIME_ROOT" /bin/udevadm settle --timeout=5 >>"$HOST_LOG" 2>&1 || true
     /bin/busybox chroot "$RUNTIME_ROOT" /bin/udevadm info --query=property --name="$1" >>"$HOST_LOG" 2>&1 || true
     echo "ordax-surface: eudev input classification complete" >>"$HOST_LOG"
