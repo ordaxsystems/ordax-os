@@ -95,7 +95,7 @@ class WifiAdapterDiscoveryTests(unittest.TestCase):
         (device / "idProduct").write_text("1a2b\n")
         eject = tool(self.root / "eject", f'echo "eject $*" >>{self.log}\n')
         self.run_broker("ensure_wifi_adapter 0 || true\n", EJECT_BIN=eject)
-        self.assertIn("eject -s /dev/sr0", self.log.read_text())
+        self.assertIn("eject /dev/sr0", self.log.read_text())
 
     def test_a_real_optical_drive_is_never_ejected(self):
         device = self.usb / "1-2"
