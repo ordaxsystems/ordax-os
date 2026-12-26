@@ -978,6 +978,8 @@ jobs:
               qemu-system-x86 util-linux xz-utils; then break; fi
             [ "$attempt" = 3 ] && exit 1; sleep $((attempt * 10))
           done
+          # Boot proofs use the real CPU when the runner offers it (#2613).
+          if [ -c /dev/kvm ]; then sudo chmod 0666 /dev/kvm; echo 'QEMU_ACCEL=kvm'; else echo 'QEMU_ACCEL=tcg'; fi
 
       - name: Download verified development Base candidate
         env:

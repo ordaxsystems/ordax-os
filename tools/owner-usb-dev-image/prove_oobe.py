@@ -244,7 +244,7 @@ def prove_oobe(image: Path, receipt: Path, source_commit: str,
         command = [
             pb.ARCH["qemuBinary"],
             "-machine", pb.ARCH["qemuMachine"],
-            "-accel", "tcg,thread=multi",
+            *pb.accel_argv(),
             "-m", "1536",
             "-smp", "2",
             "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf_code}",

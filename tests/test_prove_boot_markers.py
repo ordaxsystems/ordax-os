@@ -61,6 +61,15 @@ SERIAL_1640 = "\n".join([
 ])
 
 
+class ProveBootAcceleratorTests(unittest.TestCase):
+    def test_kvm_only_when_the_host_really_offers_it(self):
+        with tempfile.NamedTemporaryFile() as node:
+            self.assertEqual(prove_boot.accel_argv(Path(node.name)),
+                             ["-accel", "kvm", "-cpu", "host"])
+        self.assertEqual(prove_boot.accel_argv(Path(node.name)),
+                         ["-accel", "tcg,thread=multi"])
+
+
 class ProveBootMarkerTests(unittest.TestCase):
     def test_launched_but_never_painted_surface_is_not_a_boot(self):
         # The browser host aborted and restarted forever behind the
