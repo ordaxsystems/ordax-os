@@ -6,6 +6,11 @@
     "signature_url": "https://busybox.net/downloads/busybox-1.38.0.tar.bz2.sig",
     "archive_sha256": "34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2"
   },
+  "e2fsprogs": {
+    "version": "1.47.3",
+    "archive_url": "https://github.com/tytso/e2fsprogs/archive/refs/tags/v1.47.3.tar.gz",
+    "archive_sha256": "9286ee5471a8a5339a61eb952739e4614a5b1dbed79ca73a78f014885ce2ad53"
+  },
   "root_init": "bootstrap/initramfs/root/init",
   "main_partition_label": "ORDAX",
   "owner_development_media_discovery": {
@@ -92,7 +97,8 @@
     "normal_boot_error_policy": "read-only-recovery",
     "writable_mount_error_policy": "remount-ro",
     "helper_runtime_path": "/sbin/ordax-grow-ext4",
-    "automatic_destructive_repair": false
+    "owner_development_repair": "e2fsck-preen-then-yes-before-any-mount",
+    "recovery_modes_write": false
   },
   "portable_v2_prerequisites": {
     "losetup_applet": true,

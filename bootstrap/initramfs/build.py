@@ -201,6 +201,57 @@ def owner_dev_init_source_path() -> Path:
     return path
 
 
+def download_e2fsprogs(contract: dict, destination: Path) -> Path:
+    pin = contract["e2fsprogs"]
+    archive = destination / f"e2fsprogs-{pin['version']}.tar.gz"
+    if archive.is_file() and sha256_file(archive) == pin["archive_sha256"]:
+        return archive
+    destination.mkdir(parents=True, exist_ok=True)
+    for attempt in range(1, 4):
+        try:
+            with urllib.request.urlopen(pin["archive_url"], timeout=60) as response:
+                archive.write_bytes(response.read())
+            break
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if attempt == 3:
+                raise BuildError(f"e2fsprogs download failed: {exc}") from exc
+            time.sleep(attempt)
+    if sha256_file(archive) != pin["archive_sha256"]:
+        archive.unlink()
+        raise BuildError("e2fsprogs digest mismatch")
+    return archive
+
+
+def build_e2fsck(contract: dict, work_dir: Path, musl_cc: str, target: str, readelf: str,
+                 uapi_include: Path, jobs: int, env: dict[str, str]) -> Path:
+    """Static e2fsck: the only repair tool of the fixed initramfs."""
+    archive = download_e2fsprogs(contract, ROOT / "out" / "upstream" / "e2fsprogs")
+    destination = work_dir / "e2fsprogs"
+    destination.mkdir(parents=True)
+    with tarfile.open(archive, "r:gz") as handle:
+        handle.extractall(destination, filter="data")
+    source = destination / f"e2fsprogs-{contract['e2fsprogs']['version']}"
+    build_root = source / "build"
+    build_root.mkdir()
+    configure_env = dict(env)
+    configure_env.update({
+        "CC": musl_cc,
+        "CFLAGS": f"-Os -I{uapi_include} -ffile-prefix-map={source}=.",
+        "LDFLAGS": "-static -s -Wl,--build-id=none",
+    })
+    run([str(source / "configure"), f"--host={target}", "--disable-nls", "--disable-debugfs",
+         "--disable-imager", "--disable-resizer", "--disable-defrag", "--disable-fuse2fs",
+         "--disable-uuidd", "--disable-tdb", "--disable-e2initrd-helper",
+         "--disable-bmap-stats", "--without-libarchive", "--without-pthread",
+         "--enable-libuuid", "--enable-libblkid"], cwd=build_root, env=configure_env)
+    run(["make", f"-j{max(1, jobs)}", "libs"], cwd=build_root, env=env)
+    run(["make", "-C", "e2fsck", "e2fsck"], cwd=build_root, env=env)
+    binary = build_root / "e2fsck" / "e2fsck"
+    if "Requesting program interpreter" in capture([readelf, "-l", str(binary)]):
+        raise BuildError("e2fsck is dynamically linked; fixed initramfs requires static userspace")
+    return binary
+
+
 def growth_helper_source_path() -> Path:
     path = GROW_HELPER_SOURCE.resolve()
     if ROOT.resolve() not in path.parents or not path.is_file() or path.is_symlink():
@@ -414,6 +465,13 @@ def check_contract() -> dict:
     recovery_mount = 'mount -t ext4 -o ro,noload "$ORDAX_DEVICE" /ordax'
     if rw_mount not in text or health_call not in text or grow_call not in text:
         raise BuildError("normal boot must health-check ORDAX before writable mount and growth")
+    repair_call = "1) repair_owner_filesystem ;;"
+    if (
+        text.count(repair_call) != 1
+        or not text.index('enter_recovery "modo de recuperacao solicitado"')
+        < text.index(repair_call) < text.index(health_call)
+    ):
+        raise BuildError("ext4 repair must run after the read-only recovery exit and before the health check")
     if text.index(health_call) > text.index(rw_mount):
         raise BuildError("ext4 health check must run before the rw ORDAX mount")
     if text.index(grow_call) < text.index(rw_mount):
@@ -1025,6 +1083,17 @@ def build(
     shutil.copy2(grow_binary, grow_install)
     os.chmod(grow_install, 0o755)
 
+    e2fsck_binary = build_e2fsck(
+        contract, work_dir, musl_cc, toolchain["target"], readelf, uapi_include, jobs, env)
+    verify_elf_machine(e2fsck_binary, profile)
+    shutil.copy2(e2fsck_binary, rootfs / "sbin" / "e2fsck")
+    os.chmod(rootfs / "sbin" / "e2fsck", 0o755)
+    (rootfs / "etc").mkdir(exist_ok=True)
+    # The notebook clock may boot in 2015: a "future" mount time is not damage.
+    (rootfs / "etc" / "e2fsck.conf").write_text(
+        "[options]\n\tbroken_system_clock = 1\n", encoding="ascii")
+    os.chmod(rootfs / "etc" / "e2fsck.conf", 0o644)
+
     portable_state_binary = work_dir / "ordax-portable-state"
     build_portable_state_helper(
         musl_cc,
@@ -1118,6 +1187,10 @@ def build(
         "filesystem_health": {
             "pre_mount_check": True,
             "error_flag_policy": "read-only-recovery",
+            "owner_development_repair": contract["storage_health"]["owner_development_repair"],
+            "e2fsck_path": "/sbin/e2fsck",
+            "e2fsck_sha256": sha256_file(e2fsck_binary),
+            "e2fsprogs_archive_sha256": contract["e2fsprogs"]["archive_sha256"],
             "rw_mount_errors_policy": "remount-ro",
             "helper_path": "/sbin/ordax-grow-ext4",
         },

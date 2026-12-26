@@ -69,7 +69,8 @@ class InitramfsSourceContractTests(unittest.TestCase):
         self.assertEqual(health["normal_boot_error_policy"], "read-only-recovery")
         self.assertEqual(health["writable_mount_error_policy"], "remount-ro")
         self.assertEqual(health["helper_runtime_path"], "/sbin/ordax-grow-ext4")
-        self.assertFalse(health["automatic_destructive_repair"])
+        self.assertEqual(health["owner_development_repair"], "e2fsck-preen-then-yes-before-any-mount")
+        self.assertFalse(health["recovery_modes_write"])
 
         recovery = CONTRACT["recovery"]
         self.assertEqual(recovery["main_partition_mount"], "read-only")
