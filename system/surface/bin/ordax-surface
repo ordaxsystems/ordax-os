@@ -1317,7 +1317,10 @@ publish_runtime_proof_context() {
     return 0
 }
 
-supervise_network_broker() (
+# The supervise_* loops use { }, never ( ): they only run as "name &", and
+# BusyBox forks again for ( ). TERM then hit the outer shell alone and every
+# Surface restart left one more live broker fighting over the same radio.
+supervise_network_broker() {
     # A failed broker must not strand network management for the rest of a
     # graphical session. Keep its lifecycle under the existing Surface owner.
     broker_pid=""
@@ -1344,7 +1347,7 @@ supervise_network_broker() (
         echo "ordax-surface: Wi-Fi broker exited (status=$broker_exit); restarting its IPC owner" >>"$NETWORK_LOG"
         /bin/busybox sleep 3
     done
-)
+}
 
 start_network_broker() {
     [ -f "$NETWORK_BROKER_SOURCE" ] && [ ! -L "$NETWORK_BROKER_SOURCE" ] || return 1
@@ -1398,7 +1401,7 @@ apply_clock_floor() {
     echo "ordax-surface: clock was older than the installed version; using its date until NTP answers" >>"$TIME_SYNC_LOG"
 }
 
-supervise_time_sync_agent() (
+supervise_time_sync_agent() {
     # The clock must recover AFTER network readiness. Launching ntpd once
     # before a saved Wi-Fi connection exists could leave the 2015 RTC intact
     # for the entire graphical session after a transient DNS failure.
@@ -1451,7 +1454,7 @@ supervise_time_sync_agent() (
         write_time_sync_summary daemon-exited
         /bin/busybox sleep 15
     done
-)
+}
 
 start_time_sync_agent() {
     supervise_time_sync_agent &

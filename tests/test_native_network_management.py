@@ -468,7 +468,7 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn("controlador WPA existente nao responde", boot)
         self.assertIn('"$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$wifi" terminate', broker)
         self.assertIn('if ! stop_wifi "$wifi"; then', broker)
-        self.assertIn("supervise_network_broker() (", surface)
+        self.assertIn("supervise_network_broker() {", surface)
         self.assertIn('wait "$broker_pid" || broker_exit=$?', surface)
         self.assertIn('kill -TERM "$broker_pid"', surface)
         self.assertIn("trap 'exit 0' HUP INT TERM", broker)
@@ -825,8 +825,8 @@ class NativeNetworkManagementTests(unittest.TestCase):
 
     def test_shared_surface_clock_retry_waits_for_ip_before_ntp(self):
         surface = SURFACE_LAUNCHER.read_text(encoding="utf-8")
-        section = surface.split("supervise_time_sync_agent() (", 1)[1].split(
-            "\n)\n\nstart_time_sync_agent()", 1
+        section = surface.split("supervise_time_sync_agent() {", 1)[1].split(
+            "\n}\n\nstart_time_sync_agent()", 1
         )[0]
         self.assertLess(
             section.index('/sbin/ip -4 -o addr show scope global'),
