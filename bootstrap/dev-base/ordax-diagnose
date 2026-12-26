@@ -370,7 +370,8 @@ mark_if_log_contains guardian.crash_budget "$GUARDIAN_LOG" "supervisor exceeded 
 show_update_power_receipts
 show_git_fetch_receipt
 if [ -f "$REMOTE_CHECK_RECEIPT" ] && [ ! -L "$REMOTE_CHECK_RECEIPT" ] && [ -r "$REMOTE_CHECK_RECEIPT" ]; then
-    IFS='\t' read -r rc_schema rc_category rc_code rc_elapsed rc_at <"$REMOTE_CHECK_RECEIPT" || true
+    # A quoted '\t' is a backslash plus the letter t in sh, never a tab.
+    IFS="$(printf '\t')" read -r rc_schema rc_category rc_code rc_elapsed rc_at <"$REMOTE_CHECK_RECEIPT" || true
     case "${rc_category:-}" in
         dns|tls|auth|timeout|connectivity|transport|runtime-unavailable|repository-not-found|rate-limited|http-error|disk-full|unknown)
             printf 'remote_check.last_category=%s\n' "$rc_category"
