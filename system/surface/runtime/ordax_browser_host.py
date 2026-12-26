@@ -1011,8 +1011,13 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.record_surface_loading_event("surface-page-load-failed")
         return False
 
-    def on_surface_web_process_terminated(self, _view: object, _reason: object) -> None:
+    def on_surface_web_process_terminated(self, _view: object, reason: object) -> None:
         self.record_surface_loading_event("surface-web-process-terminated")
+        # crashed / exceeded-memory-limit / terminated-by-api: without it a
+        # WebKit crash and an out-of-memory stick look the same in host.log.
+        print("ordax-browser-host: web process reason: "
+              f"{getattr(reason, 'value_nick', None) or 'unknown'}",
+              file=sys.stderr, flush=True)
         self.surface_web_process_failed = True
         Gtk.main_quit()
 
