@@ -168,7 +168,7 @@ def _failure_receipt(prove_boot, exc: BaseException,
 
 def run_loop(image: Path, receipt: Path, source_commit: str, out: Path,
              boots: int, advisory_seconds: int = 45,
-             timeout_seconds: int = 150, prove_boot=None,
+             timeout_seconds: int = 600, prove_boot=None,
              graphics: str = "std", framebuffer: bool = False) -> dict:
     if not MIN_BOOTS <= boots <= MAX_BOOTS:
         raise ValueError(
@@ -362,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--advisory-seconds", type=int, default=45,
                         help="bounded window after required boot markers "
                              "for advisory subsystem evidence")
-    parser.add_argument("--timeout-seconds", type=int, default=150,
+    parser.add_argument("--timeout-seconds", type=int, default=600,
                         help="bounded wait for required boot markers")
     parser.add_argument("--graphics", choices=GRAPHICS_DEVICES,
                         default="std",

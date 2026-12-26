@@ -350,6 +350,12 @@ def required_checks(log: str, source_commit: str) -> dict:
             "iniciando a Surface local" in log
             and not surface_fatal_failure_present(log)
         ),
+        # "Launch started" once passed the proof while the browser host
+        # aborted and restarted forever behind the splash. Only the
+        # Supervisor's health receipt means the interface is on screen.
+        "surface_health_ready": (
+            f"ORDAX_SURFACE_HEALTH=READY sha={source_commit}" in log
+        ),
     }
 
 
@@ -1159,7 +1165,7 @@ def _boot_record(index: int, run: dict, markers: dict,
 
 
 def prove(image: Path, receipt: Path, source_commit: str, output: Path,
-          advisory_seconds: int = 45, timeout_seconds: int = 150,
+          advisory_seconds: int = 45, timeout_seconds: int = 600,
           framebuffer: bool = False, second_boot: bool = True,
           acpi_shutdown: bool = True,
           powerdown_deadline_seconds: int = 60,
@@ -1486,7 +1492,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--advisory-seconds", type=int, default=45,
                         help="bounded window after required boot markers "
                              "for advisory subsystem evidence")
-    parser.add_argument("--timeout-seconds", type=int, default=150,
+    parser.add_argument("--timeout-seconds", type=int, default=600,
                         help="bounded wait for required boot markers")
     parser.add_argument("--framebuffer", action="store_true",
                         help="also capture a QMP screendump series "

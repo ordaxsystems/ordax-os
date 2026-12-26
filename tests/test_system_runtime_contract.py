@@ -355,6 +355,8 @@ class SystemRuntimeContractTests(unittest.TestCase):
         self.assertIn("XDG_CACHE_HOME=/tmp/ordax-web-cache-$SOURCE_SHA", text)
         self.assertIn('mkdir -p "$RUNTIME_ROOT/tmp/ordax-web-cache-$SOURCE_SHA"', text)
         self.assertIn("GDK_BACKEND=wayland", text)
+        # GLES-only runtime: GTK probing desktop GL aborts the host (134).
+        self.assertIn("export GDK_GL=gles", text)
         self.assertIn('START_URI="http://127.0.0.1:8765/composition/native/index.html?source=$SOURCE_SHA"', text)
         self.assertIn("/srv/ordax-system/surface/runtime/ordax_browser_host.py", text)
         self.assertIn("--profile-root /var/lib/ordax-user/browser", text)

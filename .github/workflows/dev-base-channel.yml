@@ -1037,29 +1037,9 @@ jobs:
             tests.test_initramfs_guided_recovery_qemu_proof \
             tests.test_portable_component_cache
 
-      # Absent provisioning must be loud, not discovered on the
-      # notebook: presence only, values/lengths are never printed.
-      - name: Report seeded-credential provisioning
-        env:
-          ORDAX_STICK_MCP_KEY: ${{ secrets.ORDAX_STICK_MCP_KEY }}
-          ORDAX_STICK_GITHUB_TOKEN: ${{ secrets.ORDAX_STICK_GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -n "${ORDAX_STICK_MCP_KEY:-}" ]; then
-            echo 'ORDAX_STICK_MCP_KEY: provisioned (stick MCP agent will start)'
-          else
-            echo '::warning title=Stick MCP key not provisioned::ORDAX_STICK_MCP_KEY secret is absent; the image ships with the MCP agent off. See docs/USB-DEV-IMAGE.md.'
-          fi
-          if [ -n "${ORDAX_STICK_GITHUB_TOKEN:-}" ]; then
-            echo 'ORDAX_STICK_GITHUB_TOKEN: provisioned (commit_and_push can push)'
-          else
-            echo '::warning title=Stick GitHub token not provisioned::ORDAX_STICK_GITHUB_TOKEN secret is absent; commit_and_push will fail on auth. Provision a fine-grained PAT (ordax-os only, Contents read/write) per docs/USB-DEV-IMAGE.md.'
-          fi
-
+      # The artifact of a public repository is downloadable by any
+      # signed-in GitHub account: no credential may ever ride inside it.
       - name: Assemble Owner USB Dev raw image as a regular file
-        env:
-          ORDAX_STICK_MCP_KEY: ${{ secrets.ORDAX_STICK_MCP_KEY }}
-          ORDAX_STICK_GITHUB_TOKEN: ${{ secrets.ORDAX_STICK_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/owner-usb-dev"
@@ -1150,8 +1130,7 @@ jobs:
             ${{ runner.temp }}/owner-usb-dev/image/owner-usb-dev-qemu-stderr.log
             ${{ runner.temp }}/owner-usb-dev/image/framebuffer/*.ppm
           if-no-files-found: error
-          # The image carries the seeded owner MCP key (zero-typing boot):
-          # shortest retention, download promptly and delete the artifact.
+          # 4 GB per run: shortest retention.
           retention-days: 1
 
       - name: Upload failed Owner USB Dev diagnostics
@@ -1293,9 +1272,6 @@ jobs:
       # and still required.
       - name: Assemble OOBE variant image (first-run pending, opt-in)
         if: ${{ always() && inputs.qemu_oobe_proof && steps.owner-image.outputs.present == 'true' }}
-        env:
-          ORDAX_STICK_MCP_KEY: ${{ secrets.ORDAX_STICK_MCP_KEY }}
-          ORDAX_STICK_GITHUB_TOKEN: ${{ secrets.ORDAX_STICK_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/owner-usb-dev"

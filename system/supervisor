@@ -100,7 +100,7 @@ PORTABLE_MATERIALIZE_RECEIPT=$UPDATE_RUN_DIR/portable-materialize.json
 STABLE_INSPECT_TIMEOUT=${ORDAX_STABLE_INSPECT_TIMEOUT_SECONDS:-30}
 STABLE_MATERIALIZE_TIMEOUT=${ORDAX_STABLE_MATERIALIZE_TIMEOUT_SECONDS:-660}
 STABLE_ACTIVATION_TIMEOUT=${ORDAX_STABLE_ACTIVATION_TIMEOUT_SECONDS:-30}
-FIRST_RUN_VALIDATE_TIMEOUT=${ORDAX_FIRST_RUN_VALIDATE_TIMEOUT_SECONDS:-10}
+FIRST_RUN_VALIDATE_TIMEOUT=${ORDAX_FIRST_RUN_VALIDATE_TIMEOUT_SECONDS:-60}
 BRANCH=${ORDAX_REPO_BRANCH:-main}
 UPDATE_INTERVAL=${ORDAX_UPDATE_INTERVAL_SECONDS:-5}
 REMOTE_TIMEOUT=${ORDAX_REMOTE_TIMEOUT_SECONDS:-20}
@@ -291,9 +291,9 @@ esac
 [ "$STABLE_ACTIVATION_TIMEOUT" -ge 5 ] 2>/dev/null || STABLE_ACTIVATION_TIMEOUT=30
 
 case "$FIRST_RUN_VALIDATE_TIMEOUT" in
-    ''|*[!0-9]*) FIRST_RUN_VALIDATE_TIMEOUT=10 ;;
+    ''|*[!0-9]*) FIRST_RUN_VALIDATE_TIMEOUT=60 ;;
 esac
-[ "$FIRST_RUN_VALIDATE_TIMEOUT" -ge 3 ] 2>/dev/null || FIRST_RUN_VALIDATE_TIMEOUT=10
+[ "$FIRST_RUN_VALIDATE_TIMEOUT" -ge 3 ] 2>/dev/null || FIRST_RUN_VALIDATE_TIMEOUT=60
 
 case "$REMOTE_TIMEOUT" in
     ''|*[!0-9]*) REMOTE_TIMEOUT=20 ;;
@@ -1903,6 +1903,10 @@ check_owner_initial_surface_health() {
         clear_update_context
         write_update_state "$initial_sha" running initial
         log "cold-boot Surface acknowledged healthy state; automatic Git activation unblocked"
+        # Serial evidence for prove_boot.py: this Surface rendered.
+        if [ -c /dev/ttyS0 ] && [ -w /dev/ttyS0 ]; then
+            printf 'ORDAX_SURFACE_HEALTH=READY sha=%s\n' "$initial_sha" 2>/dev/null >/dev/ttyS0 || true
+        fi
         return 0
     fi
     owner_now=$(owner_monotonic_seconds) || fail_closed "monotonic first-boot clock unavailable"

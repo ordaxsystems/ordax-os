@@ -40,50 +40,22 @@ The image is bound to one exact source commit and has this layout:
 
 There is **no third data partition**. The image is 4 GB (decimal), intended for a USB drive of at least 4 GB; check the drive's actual capacity before writing. The default boot profile is Owner Development. The workspace is seeded on `main`, clean, with the canonical `https://github.com/ordaxsystems/ordax-os.git` origin. The Base and workspace are pinned to the same commit. The image contains `ordax-pull` for Git-first updates; network access is needed when fetching updates, not to verify the preseeded checkout on first boot. The verified graphical Surface runtime EROFS is seeded at `state/ordax/runtime/native-surface/offline/native-surface-runtime.erofs` with its `owner-surface-runtime.sha256` pin; the initramfs verifies the pin, composes the EROFS/overlay runtime and hands `ORDAX_SURFACE_RUNTIME_*` to the Surface before the versioned rootfs pivot.
 
-### Pre-provisioned agent credentials (zero typing)
+### Agent credentials are never in the image
 
-The image seeds the stick MCP key from the `ORDAX_STICK_MCP_KEY` CI
-secret into `state/ordax/mcp/key` (0600) and, the same way, a GitHub
-token from the `ORDAX_STICK_GITHUB_TOKEN` CI secret into
-`state/ordax/mcp/github-token` (0600), so the MCP `commit_and_push`
-tool can push edits made on the stick without anyone typing a
-credential on the notebook. Neither value is printed; the receipt records only booleans
-(`seeded_credentials.mcp_key` / `.github_token`), and the workflow
-warns by name when a secret is absent, so missing provisioning is
-visible before flashing instead of on the notebook. If a secret is
-absent, the image simply ships without it: no MCP key means the
-agent stays off, and no GitHub token means `commit_and_push` fails
-honestly on auth (`system_info.github_token_provisioned` reports
-presence only). Creating/rotating the secrets is done in the
-repository settings, never on the device.
+The repository is public, so any signed-in GitHub account can download
+the image artifact. The workflow therefore builds it without any
+credential: the receipt must show `seeded_credentials.mcp_key: false`
+and `.github_token: false`. Boot, Surface and `ordax-pull` need neither
+(the origin is read anonymously over HTTPS).
 
-#### Provisioning `ORDAX_STICK_GITHUB_TOKEN` (one time, from the PC)
-
-The token rides inside the image artifact, so it must be the
-narrowest credential that can push `main`:
-
-1. Create a **fine-grained personal access token** (GitHub → Settings
-   → Developer settings → Fine-grained tokens) owned by the repo
-   owner account, repository access **only `ordaxsystems/ordax-os`**,
-   permissions **Contents: read and write** (Metadata read is added
-   automatically), expiry **90 days or less**. Never reuse a classic
-   PAT or the `gh` CLI OAuth token: those carry broad scopes
-   (`repo`, `workflow`, `admin:org`, …) and anyone holding the image
-   artifact would hold them too.
-2. Store it as the repository secret without typing it on the
-   notebook, e.g. from the PC: `gh secret set
-   ORDAX_STICK_GITHUB_TOKEN --repo ordaxsystems/ordax-os` (paste at
-   the prompt / pipe via stdin; the value is never printed back).
-3. Confirm the name exists: `gh secret list --repo
-   ordaxsystems/ordax-os` (names and dates only).
-4. Dispatch the image workflow; the provisioning step must report
-   the token as provisioned and the receipt must show
-   `seeded_credentials.github_token: true` before flashing.
-5. Download the artifact promptly and delete it (1-day retention):
-   the image contains the token. On expiry or any suspicion of
-   exposure, revoke the PAT first, then repeat steps 1–4; a stick
-   already flashed keeps working for pull/read, only push stops
-   until it is reflashed or the token file is replaced.
+To enable the optional MCP agent or `commit_and_push` on one stick, write
+the value on that stick only, mode 0600: `state/ordax/mcp/key` for the
+agent and `state/ordax/mcp/github-token` for push (a fine-grained token,
+only `ordaxsystems/ordax-os`, Contents read/write, 90 days or less).
+Absent files keep the agent off and make `commit_and_push` fail on auth.
+A local, private build may still seed both through the
+`ORDAX_STICK_MCP_KEY` / `ORDAX_STICK_GITHUB_TOKEN` environment of
+`tools/owner-usb-dev-image/build.py`; never publish that image.
 
 ### Clean, fast boot
 
