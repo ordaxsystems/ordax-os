@@ -127,6 +127,30 @@ class OwnerDiagnosticReceiptTests(unittest.TestCase):
             env["sha"] = "unavailable"
             self.assertIn("pull.current_receipt_relation=unavailable", run())
 
+    def test_remote_check_receipt_splits_on_real_tabs(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        start = 'if [ -f "$REMOTE_CHECK_RECEIPT" ]'
+        self.assertEqual(source.count(start), 1)
+        block = start + source.split(start, 1)[1].split("\nfi\n", 1)[0] + "\nfi\n"
+        # The exact writer format of system/supervisor's ls-remote receipt.
+        cases = [
+            ("ordax.remote-check-failure/1\ttimeout\t124\t20\t2026-12-25T00:00:00Z\n",
+             ["remote_check.last_category=timeout", "remote_check.last_exit_code=124"]),
+            ("ordax.remote-check-failure/1\trate-limited\t128\t1\t2026-12-25T00:00:00Z\n",
+             ["remote_check.last_category=rate-limited", "remote_check.last_exit_code=128"]),
+            ("ordax.remote-check-failure/1\tSECRET\t1\t1\tx\n",
+             ["remote_check.last_category=unknown"]),
+        ]
+        for record, expected in cases:
+            with self.subTest(record=record), tempfile.TemporaryDirectory() as folder:
+                receipt = Path(folder) / "remote-check-last.tsv"
+                receipt.write_text(record, encoding="utf-8")
+                proc = subprocess.run(
+                    ["/bin/sh", "-c", block],
+                    env={**os.environ, "REMOTE_CHECK_RECEIPT": str(receipt)},
+                    text=True, capture_output=True, check=True)
+                self.assertEqual(proc.stdout.splitlines(), expected)
+
     def test_handoff_reason_tokens_are_reported_without_sensitive_values(self):
         text = SCRIPT.read_text(encoding="utf-8")
         for reason in ("handoff-metadata-gitdir", "handoff-metadata-head",
