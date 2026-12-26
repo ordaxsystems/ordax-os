@@ -15,6 +15,7 @@ import { sidebarAccountMarkup } from "../system/surface/ui/sidebar-account.mjs";
 const SINK_OWNERS = new Map([
   // Own constant SVG/icon markup only.
   ["system/surface/ui/update-controls.mjs", "constant icon"],
+  ["system/surface/ui/power-controls.mjs", "constant icon"],
   ["system/surface/ui/space-switcher-controls.mjs", "constant icon"],
   ["system/surface/ui/desktop-shell.mjs", "catalog labels and constant icons"],
   ["system/surface/ui/first-run.mjs", "icon() lookup with fallback"],

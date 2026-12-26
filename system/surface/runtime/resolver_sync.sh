@@ -141,6 +141,8 @@ if [ "$resolver_size" -eq 0 ] || [ "$resolver_size" -gt 16384 ]; then
     exit 1
 fi
 
+# Called on every healthy network cycle: an unchanged resolver is not news.
+cmp -s "$temporary" "$runtime_root/etc/resolv.conf" && exit 0
 chmod 644 "$temporary"
 mv -f "$temporary" "$runtime_root/etc/resolv.conf"
 trap - EXIT HUP INT TERM

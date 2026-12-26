@@ -434,6 +434,16 @@ provision_swap_resume() {
     swaps_file=${ORDAX_PROC_SWAPS:-/proc/swaps}
     meminfo_file=${ORDAX_MEMINFO:-/proc/meminfo}
 
+    # A USB stick is no place for a RAM image: 2 GB of a 3.3 GB system, never
+    # activated there (BusyBox blkid prints no PARTUUID), minutes to write.
+    media_majmin=$(awk '$5 == "/state" || $5 == "/ordax" { print $3; exit }' \
+        "${ORDAX_MOUNTINFO:-/proc/self/mountinfo}" 2>/dev/null || true)
+    if [ "$(cat "${ORDAX_SYS_DEV_BLOCK:-/sys/dev/block}/$media_majmin/../removable" 2>/dev/null || true)" = 1 ]; then
+        awk -v path="$swap_file" '$1 == path { found=1 } END { exit !found }' \
+            "$swaps_file" 2>/dev/null || rm -f "$swap_file" 2>/dev/null || true
+        return 0
+    fi
+
     power_states=$(cat "$power_dir/state" 2>/dev/null || true)
     case " $power_states " in
         *" disk "*) ;;

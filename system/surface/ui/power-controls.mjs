@@ -62,6 +62,14 @@ function node(documentObject, tag, className, text) {
   return element;
 }
 
+// Drawn, not typed: the system fonts have no U+23FB and showed an empty box.
+function powerIcon(documentObject) {
+  const icon = node(documentObject, "span", "ordax-rail-icon ordax-rail-power-icon");
+  icon.setAttribute("aria-hidden", "true");
+  icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0"/></svg>';
+  return icon;
+}
+
 export function mountPowerControls(root, powerActions = null, surfaceLifecycle = null, updateStatusPort = null) {
   if (!(root instanceof Element)) {
     throw new TypeError("Power controls root must be a DOM Element");
@@ -95,7 +103,7 @@ export function mountPowerControls(root, powerActions = null, surfaceLifecycle =
   toggle.setAttribute("aria-controls", "ordax-power-menu");
   toggle.setAttribute("aria-label", t("power.controls.open"));
   toggle.append(
-    node(documentObject, "span", "ordax-rail-power-icon", "⏻"),
+    powerIcon(documentObject),
     node(documentObject, "span", "ordax-power-toggle-label", t("power.controls.toggle")),
   );
   slot.append(toggle);
