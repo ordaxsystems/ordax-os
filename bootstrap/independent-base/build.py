@@ -49,7 +49,7 @@ OWNER_BUSYBOX_FRAGMENT_CONFIG = (
 BUSYBOX_HANDOFF_SYMBOLS = ("CONFIG_STAT=y", "CONFIG_FEATURE_STAT_FORMAT=y", "CONFIG_TIMEOUT=y", "CONFIG_FLOCK=y", "CONFIG_MKTEMP=y",
                            "CONFIG_NTPD=y", "CONFIG_WGET=y", "CONFIG_MV=y", "CONFIG_RM=y",
                            "CONFIG_IFCONFIG=y", "CONFIG_ROUTE=y", "CONFIG_UNAME=y")
-OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y", "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y", "CONFIG_RFKILL=y", "CONFIG_ASH=y", "CONFIG_BASE64=y", "CONFIG_CAT=y", "CONFIG_CHMOD=y", "CONFIG_CHROOT=y", "CONFIG_CMP=y", "CONFIG_CP=y", "CONFIG_CUT=y", "CONFIG_DATE=y", "CONFIG_DF=y", "CONFIG_DIRNAME=y", "CONFIG_ECHO=y", "CONFIG_FIND=y", "CONFIG_GREP=y", "CONFIG_HEAD=y", "CONFIG_KILL=y", "CONFIG_KILLALL=y", "CONFIG_MKDIR=y", "CONFIG_MKFIFO=y", "CONFIG_MODPROBE=y", "CONFIG_MOUNT=y", "CONFIG_OD=y", "CONFIG_PIVOT_ROOT=y", "CONFIG_POWEROFF=y", "CONFIG_REBOOT=y", "CONFIG_RMDIR=y", "CONFIG_SED=y", "CONFIG_SETSID=y", "CONFIG_SHA256SUM=y", "CONFIG_SLEEP=y", "CONFIG_SORT=y", "CONFIG_STTY=y", "CONFIG_SWITCH_ROOT=y", "CONFIG_SYNC=y", "CONFIG_TAIL=y", "CONFIG_TAR=y", "CONFIG_TEST=y", "CONFIG_TOUCH=y", "CONFIG_TR=y", "CONFIG_TRUE=y", "CONFIG_UDHCPC=y", "CONFIG_UMOUNT=y", "CONFIG_WC=y",
+OWNER_BUSYBOX_SYMBOLS = ("CONFIG_NSLOOKUP=y", "CONFIG_BLKID=y", "CONFIG_FEATURE_VOLUMEID_EXFAT=y", "CONFIG_PRINTF=y", "CONFIG_AWK=y", "CONFIG_READLINK=y", "CONFIG_RFKILL=y", "CONFIG_ASH=y", "CONFIG_BASE64=y", "CONFIG_CAT=y", "CONFIG_CHMOD=y", "CONFIG_CHROOT=y", "CONFIG_CMP=y", "CONFIG_CP=y", "CONFIG_CUT=y", "CONFIG_DATE=y", "CONFIG_DF=y", "CONFIG_DIRNAME=y", "CONFIG_ECHO=y", "CONFIG_FIND=y", "CONFIG_GREP=y", "CONFIG_HEAD=y", "CONFIG_KILL=y", "CONFIG_KILLALL=y", "CONFIG_LN=y", "CONFIG_MKDIR=y", "CONFIG_MKFIFO=y", "CONFIG_MODPROBE=y", "CONFIG_MOUNT=y", "CONFIG_OD=y", "CONFIG_PIVOT_ROOT=y", "CONFIG_POWEROFF=y", "CONFIG_REBOOT=y", "CONFIG_RMDIR=y", "CONFIG_SED=y", "CONFIG_SETSID=y", "CONFIG_SHA256SUM=y", "CONFIG_SLEEP=y", "CONFIG_SORT=y", "CONFIG_STTY=y", "CONFIG_SWITCH_ROOT=y", "CONFIG_SYNC=y", "CONFIG_TAIL=y", "CONFIG_TAR=y", "CONFIG_TEST=y", "CONFIG_TOUCH=y", "CONFIG_TR=y", "CONFIG_TRUE=y", "CONFIG_UDHCPC=y", "CONFIG_UMOUNT=y", "CONFIG_WC=y",
                         "CONFIG_FALLOCATE=y", "CONFIG_MKSWAP=y", "CONFIG_SWAPON=y", "CONFIG_SWAPOFF=y",
                         "CONFIG_FINDFS=y", "CONFIG_BB_SYSCTL=y", "CONFIG_DMESG=y")
 SUPPORTED_PROFILES = ("minimal", "owner-development", "stable-mvp")
@@ -930,7 +930,7 @@ def verify_target(target: Path, profile: str) -> dict:
     surface_iproute2 = verify_surface_ip_identity(target)
     # Built for x86_64, BusyBox is static, so inspect its actual applet table.
     applets = set(run(str(target / "bin/busybox"), "--list").splitlines())
-    required_applets = {"sh", "mount", "umount", "ifconfig", "route", "udhcpc",
+    required_applets = {"ln", "sh", "mount", "umount", "ifconfig", "route", "udhcpc",
                         "poweroff", "grep", "sync", "modprobe", "timeout",
                         "od", "tr", "stat", "uname", "sleep", "true",
                         "cat", "mkdir", "chmod", "flock", "mktemp",

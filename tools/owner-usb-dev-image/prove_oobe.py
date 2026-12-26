@@ -173,7 +173,7 @@ def evaluate_oobe_markers(prove_boot, log: str, source_commit: str,
 
 def prove_oobe(image: Path, receipt: Path, source_commit: str,
                output: Path, advisory_seconds: int = 45,
-               timeout_seconds: int = 150, framebuffer: bool = False,
+               timeout_seconds: int = 600, framebuffer: bool = False,
                prove_boot=None) -> dict:
     pb = prove_boot if prove_boot is not None else _load_prove_boot()
     if len(source_commit) != 40 or any(
@@ -244,7 +244,7 @@ def prove_oobe(image: Path, receipt: Path, source_commit: str,
         command = [
             pb.ARCH["qemuBinary"],
             "-machine", pb.ARCH["qemuMachine"],
-            "-accel", "tcg,thread=multi",
+            *pb.accel_argv(),
             "-m", "1536",
             "-smp", "2",
             "-drive", f"if=pflash,format=raw,readonly=on,file={ovmf_code}",
@@ -530,7 +530,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="bounded window after the shared boot "
                              "markers for the Supervisor/broker to "
                              "persist OOBE evidence")
-    parser.add_argument("--timeout-seconds", type=int, default=150,
+    parser.add_argument("--timeout-seconds", type=int, default=600,
                         help="bounded wait for the shared boot markers")
     parser.add_argument("--framebuffer", action="store_true",
                         help="also capture a QMP screendump series "

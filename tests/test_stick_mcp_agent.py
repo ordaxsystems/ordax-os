@@ -107,9 +107,7 @@ class StickMcpAgentTests(unittest.TestCase):
             "stick MCP agent bootstrap failed; continuing Surface startup", text)
         self.assertIn('MCP_AGENT_SOURCE=$SYSTEM_ROOT/services/mcp-agent/agent.py', text)
         workflow = (ROOT / ".github/workflows/dev-base-channel.yml").read_text()
-        self.assertIn("ORDAX_STICK_MCP_KEY: ${{ secrets.ORDAX_STICK_MCP_KEY }}", workflow)
-        self.assertIn("ORDAX_STICK_GITHUB_TOKEN: ${{ secrets.ORDAX_STICK_GITHUB_TOKEN }}", workflow)
-        self.assertIn("Report seeded-credential provisioning", workflow)
+        self.assertNotIn("secrets.ORDAX_STICK_", workflow)
 
     def test_background_process_lifecycle(self):
         started = self.agent.execute({"tool": "process_start", "arguments": {

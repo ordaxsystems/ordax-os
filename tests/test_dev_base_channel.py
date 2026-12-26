@@ -470,12 +470,10 @@ class DevBaseProducerTests(unittest.TestCase):
         self.assertIn(group, workflow)
         self.assertIn(group, surface)
         self.assertIn("queue: max", workflow)
-        # Image artifact retention is minimal (seeded owner key); MCP secret stays in the image step.
         image = workflow.split("- name: Upload Owner USB Dev image", 1)[1]
-        # The image carries the seeded owner MCP key (zero-typing boot),
-        # so retention is the shortest possible, not 30 days.
         self.assertIn("retention-days: 1", image.split("- name:", 1)[0])
-        self.assertEqual(workflow.count("secrets.ORDAX_STICK_MCP_KEY"), 3)  # report step + assemble step + OOBE variant assemble step
+        # A public repository's artifact is public: no credential in it.
+        self.assertNotIn("ORDAX_STICK_", workflow)
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX executable bits")
     def test_reused_kernel_is_allowed_only_with_fresh_exact_integration_proof(self):

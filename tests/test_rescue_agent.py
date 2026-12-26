@@ -60,7 +60,7 @@ class RescueAgentContractTests(unittest.TestCase):
         self.assertIn("RESCUE_AGENT=$RESCUE_DIR/agent.sh", text)
         self.assertIn('cp "$RESCUE_SOURCE" "$temporary"', text)
         self.assertIn('chmod 700 "$temporary"', text)
-        self.assertIn('/bin/setsid "$RESCUE_AGENT"', text)
+        self.assertIn('"$SETSID_BIN" "$RESCUE_AGENT"', text)
         self.assertNotIn('kill "$RESCUE_AGENT"', text)
 
 

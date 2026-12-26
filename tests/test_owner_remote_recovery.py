@@ -148,7 +148,7 @@ class OwnerRemoteRecoveryTests(unittest.TestCase):
         self.assertIn("artifact size mismatch", self.helper)
         self.assertIn("PID ownership proof failed", self.helper)
         self.assertIn('bb setsid "$BIN_PATH" </dev/null', self.helper)
-        self.assertNotIn('/bin/setsid "$BIN_PATH"', self.helper)
+        self.assertNotIn('"$SETSID_BIN" "$BIN_PATH"', self.helper)
 
     def test_contract_parser_and_unpaired_status_are_safe(self):
         with tempfile.TemporaryDirectory() as directory:

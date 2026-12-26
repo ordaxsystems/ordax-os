@@ -121,6 +121,16 @@ chmod 700 "$SESSION_DIR" "$PERSISTENT_NATIVE_STATE" "$PERSISTENT_USER_HOME" "$RE
 : > "$NETWORK_LOG"
 rm -f "$RUNTIME_PROOF_CONTEXT" >/dev/null 2>&1 || true
 
+# The Base ships BusyBox setsid at /usr/bin; looking only at /bin silently ran
+# every persistent agent inside the caller's session, so the Guardian could not
+# stop its orphaned children and they kept the disk busy at power-off.
+SETSID_BIN=
+for setsid_candidate in /usr/bin/setsid /bin/setsid; do
+    [ -x "$setsid_candidate" ] || continue
+    SETSID_BIN=$setsid_candidate
+    break
+done
+
 valid_account_gateway_base_url() {
     value=${1:-}
     case "$value" in
@@ -265,10 +275,10 @@ ensure_base_telemetry_agent() {
 
     base_telemetry_agent_running && return 0
 
-    if [ -x /bin/setsid ]; then
+    if [ -n "$SETSID_BIN" ]; then
         ORDAX_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
         ORDAX_SOURCE_SHA="$SOURCE_SHA" \
-            /bin/setsid "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 </dev/null &
+            "$SETSID_BIN" "$BASE_TELEMETRY_AGENT" >>"$BASE_TELEMETRY_LOG" 2>&1 </dev/null &
     else
         ORDAX_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
         ORDAX_SOURCE_SHA="$SOURCE_SHA" \
@@ -338,12 +348,12 @@ ensure_base_update_agent() {
 
     base_update_agent_running && return 0
 
-    if [ -x /bin/setsid ]; then
+    if [ -n "$SETSID_BIN" ]; then
         ORDAX_BASE_RUNTIME_ROOT="$RUNTIME_ROOT" \
         ORDAX_BASE_HOST_REPO_ROOT="$repo_root" \
         ORDAX_BASE_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
         ORDAX_BASE_SOURCE_SHA="$SOURCE_SHA" \
-            /bin/setsid "$BASE_UPDATE_AGENT" >>"$BASE_UPDATE_LOG" 2>&1 </dev/null &
+            "$SETSID_BIN" "$BASE_UPDATE_AGENT" >>"$BASE_UPDATE_LOG" 2>&1 </dev/null &
     else
         ORDAX_BASE_RUNTIME_ROOT="$RUNTIME_ROOT" \
         ORDAX_BASE_HOST_REPO_ROOT="$repo_root" \
@@ -390,9 +400,9 @@ launch_mcp_agent() {
         echo "ordax-surface: graphical runtime python3 unavailable; MCP agent stays off" >>"$MCP_AGENT_LOG"
         return 2
     }
-    if [ -x /bin/setsid ]; then
+    if [ -n "$SETSID_BIN" ]; then
         ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax ORDAX_SESSION_DIR="$SESSION_DIR" \
-            /bin/setsid /bin/busybox chroot "$RUNTIME_ROOT" \
+            "$SETSID_BIN" /bin/busybox chroot "$RUNTIME_ROOT" \
             /usr/bin/python3 /ordax/state/ordax/mcp/agent.py >>"$MCP_AGENT_LOG" 2>&1 </dev/null &
     else
         ORDAX_STATE_DIR=/ordax/state/ordax ORDAX_WORKTREE=/ordax/workspace/ordax ORDAX_SESSION_DIR="$SESSION_DIR" \
@@ -545,8 +555,8 @@ ensure_rescue_agent() {
 
     rescue_agent_running && return 0
 
-    if [ -x /bin/setsid ]; then
-        /bin/setsid "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 </dev/null &
+    if [ -n "$SETSID_BIN" ]; then
+        "$SETSID_BIN" "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 </dev/null &
     else
         "$RESCUE_AGENT" >>"$RESCUE_LOG" 2>&1 </dev/null &
     fi
@@ -794,7 +804,7 @@ cleanup() {
         POWER_RECEIPTS_BOUND=0
     fi
     if [ "$ORDAX_BOUND" -eq 1 ]; then
-        /bin/busybox umount "$RUNTIME_ROOT/ordax" >/dev/null 2>&1 || true
+        release_runtime_ordax_tree
         ORDAX_BOUND=0
     fi
     if [ "$REPO_BOUND" -eq 1 ]; then
@@ -851,6 +861,11 @@ trap terminate HUP INT TERM
 
 console_fallback() {
     reason=${1:-motivo desconhecido}
+    # The boot proof reads serial only: without this line a Surface that
+    # dies and restarts forever looks exactly like a healthy boot there.
+    if [ "$DISTRIBUTION_PROFILE" = owner-development ] && [ -c /dev/ttyS0 ] && [ -w /dev/ttyS0 ]; then
+        printf 'ordax-surface: Surface falhou: %s\n' "$reason" 2>/dev/null >/dev/ttyS0 || true
+    fi
     cleanup
     printf '\033[2J\033[H'
     printf 'OrdaX\n'
@@ -1099,6 +1114,44 @@ bind_owner_efivarfs_into_runtime() {
     return 0
 }
 
+# Inside the runtime chroot /ordax/state and /ordax/workspace are the
+# contract of the Supervisor's Git transport, the First Run validation, the
+# owner endpoints and the MCP agent. Before the versioned-rootfs pivot /ordax
+# is the data partition and carries both. After it, /ordax belongs to the
+# slot (bootstrap only) and they are the separate /state and /workspace
+# mounts: a plain /ordax bind then silently disables every update.
+ORDAX_TREE_PIVOTED=0
+bind_runtime_ordax_tree() {
+    if [ "$DISTRIBUTION_PROFILE" != "owner-development" ] ||
+       { [ -d /ordax/state ] && [ -d /ordax/workspace ]; } ||
+       [ ! -d /state ] || [ ! -d /workspace ]; then
+        /bin/busybox mount -o bind /ordax "$RUNTIME_ROOT/ordax" >>"$HOST_LOG" 2>&1
+        return $?
+    fi
+    ORDAX_TREE_PIVOTED=1
+    for ordax_entry in /ordax/bootstrap /state /workspace; do
+        [ -d "$ordax_entry" ] || continue
+        # Mount points live in the volatile overlay, never in the slot.
+        ordax_target=$RUNTIME_ROOT/ordax/${ordax_entry##*/}
+        mkdir -p "$ordax_target" || return 1
+        /bin/busybox mount -o bind "$ordax_entry" "$ordax_target" >>"$HOST_LOG" 2>&1 || return 1
+    done
+}
+
+release_runtime_ordax_tree() {
+    if [ "$ORDAX_TREE_PIVOTED" -eq 0 ]; then
+        /bin/busybox umount "$RUNTIME_ROOT/ordax" >/dev/null 2>&1 || true
+        return 0
+    fi
+    for ordax_entry in workspace state bootstrap; do
+        /bin/busybox umount "$RUNTIME_ROOT/ordax/$ordax_entry" >/dev/null 2>&1 || true
+        # rmdir only succeeds on an empty, unmounted directory: an absent
+        # workspace is what tells the Git transport the session is gone.
+        /bin/busybox rmdir "$RUNTIME_ROOT/ordax/$ordax_entry" >/dev/null 2>&1 || true
+    done
+    ORDAX_TREE_PIVOTED=0
+}
+
 bind_runtime_mounts() {
     repo_root=
     case "$DISTRIBUTION_PROFILE" in
@@ -1137,8 +1190,8 @@ bind_runtime_mounts() {
         /bin/busybox mount -o bind "$repo_root" "$RUNTIME_ROOT/srv/ordax-repo" >>"$HOST_LOG" 2>&1 || return 1
         REPO_BOUND=1
     fi
-    /bin/busybox mount -o bind /ordax "$RUNTIME_ROOT/ordax" >>"$HOST_LOG" 2>&1 || return 1
     ORDAX_BOUND=1
+    bind_runtime_ordax_tree || return 1
     /bin/busybox mount -o bind "$PERSISTENT_NATIVE_STATE" "$RUNTIME_ROOT/var/lib/ordax" >>"$HOST_LOG" 2>&1 || return 1
     STATE_BOUND=1
     /bin/busybox mount -o bind "$PERSISTENT_USER_HOME" "$RUNTIME_ROOT/var/lib/ordax-user" >>"$HOST_LOG" 2>&1 || return 1
@@ -1879,6 +1932,10 @@ ensure_base_update_agent || echo "ordax-surface: base update owner unavailable; 
 export XDG_RUNTIME_DIR="$SESSION_DIR"
 export HOME=/root
 export GDK_BACKEND=wayland
+# The lean runtime ships GLES only: no libGL/libOpenGL. Left to its default
+# GTK 3 probes desktop GL first and libepoxy aborts the browser host (exit
+# 134, restart loop, no Surface at all). Ask GTK for GLES directly.
+export GDK_GL=gles
 export XDG_CACHE_HOME=/tmp/ordax-web-cache-$SOURCE_SHA
 # Mesa (RADV/lavapipe/iris/radeonsi) shader cache must survive reboots
 # and Surface updates: the default location follows XDG_CACHE_HOME,
@@ -1909,7 +1966,7 @@ export ORDAX_SURFACE_MODE=native-graphical
     --telemetry-config /srv/ordax-system/services/telemetry/relay.json \
     >"$HTTP_LOG" 2>&1 &
 HTTP_PID=$!
-wait_for_native_server 30 || fallback_with_reason "native Surface HTTP/control server failed readiness check"
+wait_for_native_server 120 || fallback_with_reason "native Surface HTTP/control server failed readiness check"
 boot_timing_mark surface_native_ready
 
 # The cinematic boot splash owns the framebuffer until this handoff:

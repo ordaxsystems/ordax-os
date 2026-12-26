@@ -102,14 +102,13 @@ processos próprio com stdin fechado e, no timeout, mata o grupo inteiro
 (TERM→KILL) em vez de deixar filhos órfãos; a saída de timeout passa
 pela mesma redação de segredos do caminho normal.
 
-## Chave: zero digitação
+## Chave: gravada só no pendrive
 
-A chave vem pré-provisionada na imagem: o workflow de publish lê o
-segredo do GitHub **`ORDAX_STICK_MCP_KEY`** e o builder semeia em
-`state/ordax/mcp/key` (0600), sem aparecer em receipt nem log. A mesma
+A imagem publicada pelo CI **não leva chave**: o repositório é público e
+o artifact pode ser baixado por qualquer conta do GitHub. O dono grava a
+chave no próprio pendrive, em `state/ordax/mcp/key` (0600). A mesma
 chave é o segredo do Worker e a credencial do conector no Muse.
-Sem segredo no build, a imagem sai sem chave e o agente fica desligado.
-O dono não digita nem cola nada em lugar nenhum.
+Sem o arquivo, o agente fica desligado e o resto do sistema segue igual.
 
 Deploy da ponte: `wrangler deploy` em `tools/mcp-relay/` +
 `wrangler secret put ORDAX_STICK_MCP_KEY`.

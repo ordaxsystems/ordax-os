@@ -121,6 +121,9 @@ RUNTIME_ORDAX_DIR=${ORDAX_RUNTIME_ORDAX_DIR:-/ordax}
 # ORDAX_MODPROBE pattern in ordax-dev-init.
 RUNTIME_MOUNT_BIN=${ORDAX_RUNTIME_MOUNT_BIN:-}
 RUNTIME_WORKSPACE_BIND_CREATED=0
+# After the versioned-rootfs pivot /ordax no longer carries these two.
+RUNTIME_STATE_DIR=${ORDAX_RUNTIME_STATE_DIR:-/state}
+RUNTIME_WORKSPACE_DIR=${ORDAX_RUNTIME_WORKSPACE_DIR:-/workspace}
 
 runtime_git_available() {
     [ -z "${ORDAX_GIT_BIN:-}" ] &&
@@ -182,7 +185,17 @@ ensure_runtime_workspace_bind() {
     [ -z "${ORDAX_GIT_BIN:-}" ] || return 0
     [ -x "$SURFACE_RUNTIME_ROOT/usr/bin/git" ] || return 0
     [ -d "$SURFACE_RUNTIME_ROOT/ordax/workspace" ] && return 0
-    [ -d "$RUNTIME_ORDAX_DIR/workspace" ] || return 0
+    if [ ! -d "$RUNTIME_ORDAX_DIR/workspace" ]; then
+        [ -d "$RUNTIME_STATE_DIR" ] && [ -d "$RUNTIME_WORKSPACE_DIR" ] || return 0
+        bb mkdir -p "$SURFACE_RUNTIME_ROOT/ordax/state" "$SURFACE_RUNTIME_ROOT/ordax/workspace" 2>/dev/null || return 0
+        RUNTIME_WORKSPACE_BIND_CREATED=2
+        if runtime_mount -o bind "$RUNTIME_STATE_DIR" "$SURFACE_RUNTIME_ROOT/ordax/state" 2>/dev/null &&
+           runtime_mount -o bind "$RUNTIME_WORKSPACE_DIR" "$SURFACE_RUNTIME_ROOT/ordax/workspace" 2>/dev/null; then
+            return 0
+        fi
+        release_runtime_workspace_bind
+        return 0
+    fi
     bb mkdir -p "$SURFACE_RUNTIME_ROOT/ordax" 2>/dev/null || return 0
     if runtime_mount -o bind "$RUNTIME_ORDAX_DIR" "$SURFACE_RUNTIME_ROOT/ordax" 2>/dev/null; then
         RUNTIME_WORKSPACE_BIND_CREATED=1
@@ -193,6 +206,14 @@ ensure_runtime_workspace_bind() {
 # Drop only the bind this process created; a session bind that was
 # already present belongs to ordax-surface and is never touched.
 release_runtime_workspace_bind() {
+    if [ "$RUNTIME_WORKSPACE_BIND_CREATED" -eq 2 ]; then
+        for runtime_bind in workspace state; do
+            runtime_umount "$SURFACE_RUNTIME_ROOT/ordax/$runtime_bind" 2>/dev/null || true
+            bb rmdir "$SURFACE_RUNTIME_ROOT/ordax/$runtime_bind" 2>/dev/null || true
+        done
+        RUNTIME_WORKSPACE_BIND_CREATED=0
+        return 0
+    fi
     [ "$RUNTIME_WORKSPACE_BIND_CREATED" -eq 1 ] || return 0
     runtime_umount "$SURFACE_RUNTIME_ROOT/ordax" 2>/dev/null || true
     RUNTIME_WORKSPACE_BIND_CREATED=0

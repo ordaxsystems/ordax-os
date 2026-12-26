@@ -26,6 +26,26 @@ set -eu
 # pending owner decision; until then, change both copies together and
 # prove parity with a test, not by eyeballing.
 #
+# Owner USB: run from a copy in memory. A checkout update deletes the tree this
+# script was opened from, and ext4 refuses the read-only power seal (EBUSY)
+# while a process still holds a deleted file or its deleted directory: the
+# first update would block every later shutdown and restart. A hard link does
+# not help, because the open file keeps its original directory alive.
+GUARDIAN_SOURCE=$0
+GUARDIAN_COPY=${ORDAX_UPDATE_RUN_DIR:-/run/ordax-update}/guardian-running
+if [ "$0" = "$GUARDIAN_COPY" ]; then
+    GUARDIAN_SOURCE=${1:?}
+elif [ "${ORDAX_DISTRIBUTION_PROFILE:-owner-development}" = "owner-development" ] &&
+     [ "${ORDAX_PRODUCT_MODE:-}" = "usb" ]; then
+    if /bin/busybox mkdir -p "${GUARDIAN_COPY%/*}" &&
+       /bin/busybox cp "$0" "$GUARDIAN_COPY.tmp.$$" &&
+       /bin/busybox chmod 700 "$GUARDIAN_COPY.tmp.$$" &&
+       /bin/busybox mv -f "$GUARDIAN_COPY.tmp.$$" "$GUARDIAN_COPY"; then
+        exec /bin/sh "$GUARDIAN_COPY" "$0"
+    fi
+    printf 'ordax-guardian: could not run from memory; power-off may be refused after an update\n' >&2 || true
+fi
+
 # PID 1 protection is installed before startup filesystem operations.
 # If any early command exits, retain PID 1 and offer only local recovery.
 pid1_early_exit_guard() {
@@ -46,7 +66,7 @@ pid1_early_exit_guard() {
 trap pid1_early_exit_guard EXIT
 trap ':' HUP INT TERM
 
-SYSTEM_ROOT=${0%/*}
+SYSTEM_ROOT=${GUARDIAN_SOURCE%/*}
 SYSTEM_ENTRYPOINT=$SYSTEM_ROOT/entrypoint
 SUPERVISOR=$SYSTEM_ROOT/supervisor
 RECOVERY_ENTRYPOINT=/ordax/bootstrap/recovery/entrypoint
@@ -87,6 +107,8 @@ BASE_TELEMETRY_PID_FILE=${ORDAX_STATE_DIR:-/state/ordax}/telemetry/agent.pid
 BASE_TELEMETRY_AGENT=${ORDAX_STATE_DIR:-/state/ordax}/telemetry/agent.sh
 RESCUE_PID_FILE=${ORDAX_STATE_DIR:-/state/ordax}/rescue/agent.pid
 RESCUE_AGENT=${ORDAX_STATE_DIR:-/state/ordax}/rescue/agent.sh
+MAIN_WATCH_BIN=/usr/local/bin/ordax-main-watch
+MAIN_WATCH_PID_FILE=$UPDATE_RUN_DIR/main-watch.lock/pid
 BASE_UPDATE_PID_FILE=${ORDAX_STATE_DIR:-/state/ordax}/base-update/agent.pid
 BASE_UPDATE_AGENT=${ORDAX_STATE_DIR:-/state/ordax}/base-update/agent.sh
 CHECK_INTERVAL=${ORDAX_GUARDIAN_CHECK_SECONDS:-10}
@@ -529,7 +551,8 @@ terminate_persistent_agent() {
     label=$3
     pid=""
     [ -s "$pid_file" ] && [ ! -L "$pid_file" ] || return 0
-    IFS= read -r pid <"$pid_file" || true
+    # The watcher's lock record appends ownership fields after the PID.
+    read -r pid _ownership <"$pid_file" || true
     if ! pid_matches_path "$pid" "$expected_path"; then
         rm -f "$pid_file" >/dev/null 2>&1 || true
         return 0
@@ -584,6 +607,9 @@ terminate_persistent_agent() {
 }
 
 terminate_persistent_host_agents() {
+    # The Git watcher writes the checkout on its own: an update (re)starts it,
+    # and left alive it kept the disk busy through every later power seal.
+    terminate_persistent_agent "$MAIN_WATCH_PID_FILE" "$MAIN_WATCH_BIN" "Git watcher" || return 1
     terminate_persistent_agent "$BASE_TELEMETRY_PID_FILE" "$BASE_TELEMETRY_AGENT" "telemetry agent" || return 1
     terminate_persistent_agent "$RESCUE_PID_FILE" "$RESCUE_AGENT" "rescue agent" || return 1
     terminate_persistent_agent "$BASE_UPDATE_PID_FILE" "$BASE_UPDATE_AGENT" "base update agent" || return 1
@@ -1381,16 +1407,17 @@ export ORDAX_DISTRIBUTION_PROFILE
 ORDAX_STABLE_LAYOUT=$STABLE_LAYOUT
 export ORDAX_STABLE_LAYOUT
 if [ "$DISTRIBUTION_PROFILE" = "owner-development" ]; then
-    # Owner/Development runs from a USB worktree and can legitimately need most
-    # of the existing 90-second Surface liveness window to render on cold or
-    # guardian-refresh starts. Keep both health gates aligned unless explicitly
+    # Owner/Development runs from a USB worktree on whatever PC it is plugged
+    # into. A slow CPU or stick renders the first screen after 90 seconds, and
+    # an expired budget kills a Surface that was still opening. A Surface that
+    # exits is detected at once and never waits for this budget. Keep both health gates aligned unless explicitly
     # overridden by a bounded diagnostic/test environment.
     if [ -z "${ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS+x}" ]; then
-        ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS=90
+        ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS=240
         export ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS
     fi
     if [ -z "${ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS+x}" ]; then
-        ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS=90
+        ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS=240
         export ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS
     fi
 fi

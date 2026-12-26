@@ -283,6 +283,12 @@ watch_optional_aura() {
 }
 
 start_guardian_tail() {
+    # Automatic recovery runs this script with stdout already appended to
+    # the Guardian log. Following the log into itself never ends and fills
+    # the /run tmpfs at ~100 MB per minute.
+    if [ /proc/self/fd/1 -ef "$GUARDIAN_LOG" ]; then
+        return 0
+    fi
     # Capture the byte cursor BEFORE launching tail. "tail -n 0 -f" can
     # silently skip the Guardian's first lines when the child is scheduled
     # after the entrypoint writes its startup messages.

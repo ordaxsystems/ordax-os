@@ -350,6 +350,12 @@ def required_checks(log: str, source_commit: str) -> dict:
             "iniciando a Surface local" in log
             and not surface_fatal_failure_present(log)
         ),
+        # "Launch started" once passed the proof while the browser host
+        # aborted and restarted forever behind the splash. Only the
+        # Supervisor's health receipt means the interface is on screen.
+        "surface_health_ready": (
+            f"ORDAX_SURFACE_HEALTH=READY sha={source_commit}" in log
+        ),
     }
 
 
@@ -872,6 +878,19 @@ def _summary(markers: dict, required: bool) -> dict:
     }
 
 
+def accel_argv(kvm: Path = Path("/dev/kvm")) -> list[str]:
+    """Real CPU when the host offers KVM, emulation otherwise.
+
+    The intermittent WebKit crash of #2613 faults inside JavaScriptCore
+    JIT code, and every proof so far ran it on QEMU's software CPU: only a
+    hardware-virtualized boot can tell an emulation fault from a real one.
+    ``-cpu host`` also exposes the instruction sets a physical PC has.
+    """
+    if os.access(kvm, os.R_OK | os.W_OK):
+        return ["-accel", "kvm", "-cpu", "host"]
+    return ["-accel", "tcg,thread=multi"]
+
+
 def _run_qemu_boot(code: Path, vars_copy: Path, disk: Path,
                    serial_log: Path, stderr_log: Path,
                    source_commit: str, timeout_seconds: int,
@@ -917,7 +936,7 @@ def _run_qemu_boot(code: Path, vars_copy: Path, disk: Path,
     command = [
         ARCH["qemuBinary"],
         "-machine", ARCH["qemuMachine"],
-        "-accel", "tcg,thread=multi",
+        *accel_argv(),
         "-m", "1536",
         "-smp", "2",
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
@@ -1159,7 +1178,7 @@ def _boot_record(index: int, run: dict, markers: dict,
 
 
 def prove(image: Path, receipt: Path, source_commit: str, output: Path,
-          advisory_seconds: int = 45, timeout_seconds: int = 150,
+          advisory_seconds: int = 45, timeout_seconds: int = 600,
           framebuffer: bool = False, second_boot: bool = True,
           acpi_shutdown: bool = True,
           powerdown_deadline_seconds: int = 60,
@@ -1350,6 +1369,7 @@ def prove(image: Path, receipt: Path, source_commit: str, output: Path,
         "source_commit": source_commit,
         "firmware": "ovmf-non-secure-boot-ci-only",
         "graphics": graphics,
+        "accelerator": accel_argv()[1].split(",")[0],
         "secure_boot_proven": False,
         "qemu_usb_uefi_boot_proven": True,
         "physical_device_touched": False,
@@ -1486,7 +1506,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--advisory-seconds", type=int, default=45,
                         help="bounded window after required boot markers "
                              "for advisory subsystem evidence")
-    parser.add_argument("--timeout-seconds", type=int, default=150,
+    parser.add_argument("--timeout-seconds", type=int, default=600,
                         help="bounded wait for required boot markers")
     parser.add_argument("--framebuffer", action="store_true",
                         help="also capture a QMP screendump series "

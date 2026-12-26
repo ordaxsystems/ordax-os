@@ -38,6 +38,7 @@ BOOT_LOG = "\n".join([
     f"Base versionada conhecida como boa: {SHA} (slot a).",
     f"Checkout local verificado: {SHA}",
     "OrdaX: iniciando a Surface local sem internet...",
+    f"ORDAX_SURFACE_HEALTH=READY sha={SHA}",
 ])
 
 
@@ -55,10 +56,31 @@ SERIAL_1640 = "\n".join([
     f"Checkout local verificado: {SHA_1640}",
     "OrdaX: iniciando a Surface local sem internet...",
     "[  160.595992] reboot: Power down",
+    # Added after the fact: the required health receipt.
+    f"ORDAX_SURFACE_HEALTH=READY sha={SHA_1640}",
 ])
 
 
+class ProveBootAcceleratorTests(unittest.TestCase):
+    def test_kvm_only_when_the_host_really_offers_it(self):
+        with tempfile.NamedTemporaryFile() as node:
+            self.assertEqual(prove_boot.accel_argv(Path(node.name)),
+                             ["-accel", "kvm", "-cpu", "host"])
+        self.assertEqual(prove_boot.accel_argv(Path(node.name)),
+                         ["-accel", "tcg,thread=multi"])
+
+
 class ProveBootMarkerTests(unittest.TestCase):
+    def test_launched_but_never_painted_surface_is_not_a_boot(self):
+        # The browser host aborted and restarted forever behind the
+        # splash, and the serial log still satisfied every marker.
+        log = BOOT_LOG.replace("ORDAX_SURFACE_HEALTH=READY", "")
+        checks = prove_boot.required_checks(log, SHA)
+        self.assertFalse(checks.pop("surface_health_ready"))
+        self.assertTrue(all(checks.values()))
+        self.assertTrue(prove_boot.surface_fatal_failure_present(
+            "ordax-surface: Surface falhou: exited with status 134"))
+
     def test_webkit_segfault_sequence_fails_surface_not_failed(self):
         # The #2613 sequence: page loads, then the WebKit process dies.
         # Positive markers alone must not turn this into a pass.
