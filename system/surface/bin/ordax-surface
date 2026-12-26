@@ -1966,7 +1966,7 @@ export ORDAX_SURFACE_MODE=native-graphical
     --telemetry-config /srv/ordax-system/services/telemetry/relay.json \
     >"$HTTP_LOG" 2>&1 &
 HTTP_PID=$!
-wait_for_native_server 30 || fallback_with_reason "native Surface HTTP/control server failed readiness check"
+wait_for_native_server 120 || fallback_with_reason "native Surface HTTP/control server failed readiness check"
 boot_timing_mark surface_native_ready
 
 # The cinematic boot splash owns the framebuffer until this handoff:

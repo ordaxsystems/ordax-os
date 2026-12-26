@@ -1391,16 +1391,17 @@ export ORDAX_DISTRIBUTION_PROFILE
 ORDAX_STABLE_LAYOUT=$STABLE_LAYOUT
 export ORDAX_STABLE_LAYOUT
 if [ "$DISTRIBUTION_PROFILE" = "owner-development" ]; then
-    # Owner/Development runs from a USB worktree and can legitimately need most
-    # of the existing 90-second Surface liveness window to render on cold or
-    # guardian-refresh starts. Keep both health gates aligned unless explicitly
+    # Owner/Development runs from a USB worktree on whatever PC it is plugged
+    # into. A slow CPU or stick renders the first screen after 90 seconds, and
+    # an expired budget kills a Surface that was still opening. A Surface that
+    # exits is detected at once and never waits for this budget. Keep both health gates aligned unless explicitly
     # overridden by a bounded diagnostic/test environment.
     if [ -z "${ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS+x}" ]; then
-        ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS=90
+        ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS=240
         export ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS
     fi
     if [ -z "${ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS+x}" ]; then
-        ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS=90
+        ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS=240
         export ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS
     fi
 fi

@@ -23,13 +23,13 @@ class OwnerSurfaceHealthBudgetTests(unittest.TestCase):
             'if [ -z "${ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS+x}" ]; then',
             owner_block,
         )
-        self.assertIn("ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS=90", owner_block)
+        self.assertIn("ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS=240", owner_block)
         self.assertIn("export ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS", owner_block)
         self.assertIn(
             'if [ -z "${ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS+x}" ]; then',
             owner_block,
         )
-        self.assertIn("ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS=90", owner_block)
+        self.assertIn("ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS=240", owner_block)
         self.assertIn("export ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS", owner_block)
 
     def test_ordax_run_does_not_duplicate_health_policy(self):
@@ -73,7 +73,7 @@ class OwnerSurfaceHealthBudgetTests(unittest.TestCase):
         entrypoint = ENTRYPOINT.read_text(encoding="utf-8")
         stable_block = entrypoint.split('if [ "$DISTRIBUTION_PROFILE" = "stable-mvp" ]; then', 1)[1].split("\nfi", 1)[0]
         self.assertIn("ORDAX_INITIAL_SURFACE_HEALTH_TIMEOUT_SECONDS=60", stable_block)
-        self.assertNotIn("ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS=90", stable_block)
+        self.assertNotIn("ORDAX_SURFACE_HEALTH_TIMEOUT_SECONDS=240", stable_block)
 
 
 if __name__ == "__main__":
