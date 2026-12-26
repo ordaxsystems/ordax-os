@@ -418,6 +418,25 @@ launch_mcp_agent() {
     return 0
 }
 
+# Outbound link to the owner's Forge account. The device file written by the
+# pairing window is the only gate: no file, no process. It is rooted in the
+# runtime like every other Python service, so cleanup and power-off reap it.
+FORGE_LINK=/srv/ordax-system/services/mcp-agent/forge_link.py
+FORGE_LINK_PID=""
+FORGE_LINK_WAIT=0
+supervise_forge_link() {
+    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
+    [ -s "$STATE_ROOT/forge/device.json" ] || return 0
+    persistent_agent_pid_matches "$FORGE_LINK_PID" "$FORGE_LINK" && return 0
+    if [ "$FORGE_LINK_WAIT" -gt 0 ]; then
+        FORGE_LINK_WAIT=$((FORGE_LINK_WAIT - 1))
+        return 0
+    fi
+    FORGE_LINK_WAIT=15
+    /bin/busybox chroot "$RUNTIME_ROOT" /usr/bin/python3 "$FORGE_LINK" >>"$SESSION_DIR/forge-link.log" 2>&1 </dev/null &
+    FORGE_LINK_PID=$!
+}
+
 ensure_mcp_agent() {
     # Owner tool: pre-provisioned key only, outbound long-poll, fail-soft.
     # The seeded key is the gate, not the profile: any image carrying a
@@ -2084,6 +2103,7 @@ while kill -0 "$GRAPHICS_PID" >/dev/null 2>&1; do
         exit 1
     fi
     supervise_mcp_agent || true
+    supervise_forge_link || true
     /bin/busybox sleep 1
 done
 wait "$GRAPHICS_PID" 2>/dev/null || host_rc=$?

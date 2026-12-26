@@ -53,6 +53,7 @@ from browser_password_vault import (
 )
 from native_internet_downloads import InternetDownloadHost
 from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
+from owner_remote_access import OwnerRemoteAccessWindow
 from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri
 from native_app_data_port_bootstrap import (
     DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
@@ -435,6 +436,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         # Existing WebKit callbacks consume the one registry-owned mapping.
         self.tabs: dict[str, BrowserTab] = self.tab_registry.tabs
         self.owner_browser = OwnerBrowserWindow(self)
+        self.owner_remote_access = OwnerRemoteAccessWindow()
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
         self.find_query = ""
@@ -1030,7 +1032,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         if set(payload) != {"type"}:
             raise ValueError("Surface shell ready fields are invalid")
         if self.distribution_profile == "owner-development":
-            self.emit_host_event({"type": "owner-browser.available"})
+            self.emit_host_event({"type": "owner-tools.available"})
         if self.component_probation_started:
             return
         # This notification comes through the existing isolated, same-origin
@@ -1273,6 +1275,12 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 if set(payload) != {"type"}:
                     raise ValueError("owner browser command fields are invalid")
                 self.open_owner_browser()
+            elif command == "owner-remote-access.open":
+                if set(payload) != {"type"}:
+                    raise ValueError("remote access command fields are invalid")
+                if self.distribution_profile != "owner-development":
+                    raise PermissionError("remote access pairing is an Owner Development tool")
+                self.owner_remote_access.open()
             elif command == "tab.open":
                 self.open_tab(payload.get("tabId"), payload.get("url", ""))
             elif command == "page-selection.capture":
