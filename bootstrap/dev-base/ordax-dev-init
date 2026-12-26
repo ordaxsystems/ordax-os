@@ -315,6 +315,13 @@ initialize_audio_hardware() {
     load_optional_module snd_usb_audio
 }
 
+nouveau_requested() {
+    case " $(cat "$CMDLINE_FILE" 2>/dev/null || true) " in
+        *" ordax.nouveau=1 "*) return 0 ;;
+    esac
+    return 1
+}
+
 initialize_optional_hardware() {
     if pci_display_gpu_present; then
         gpu_gate_open=1
@@ -325,6 +332,12 @@ initialize_optional_hardware() {
         case "$module" in
             amdgpu|radeon|nouveau)
                 [ "$gpu_gate_open" = 1 ] || continue
+                # The lean Surface runtime ships no Mesa driver for NVIDIA.
+                # This sweep runs beside the starting Surface: nouveau would
+                # take the screen from simpledrm under the compositor and
+                # leave a GPU nothing can render on. simpledrm keeps the
+                # firmware display working; ordax.nouveau=1 opts in.
+                [ "$module" != nouveau ] || nouveau_requested || continue
                 ;;
         esac
         load_optional_module "$module"
