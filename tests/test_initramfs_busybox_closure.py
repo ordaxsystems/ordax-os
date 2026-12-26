@@ -262,7 +262,8 @@ DEV_INIT_PROLOGUE_REST_EXEMPTIONS = {
 # classified into one of the two sets.
 DEV_INIT_S2_FUNCTIONS = (
     "bb", "initialize_audio_hardware", "load_optional_module",
-    "initialize_optional_hardware", "initialize_network_hardware",
+    "initialize_optional_hardware", "nouveau_requested",
+    "initialize_network_hardware",
     "initialize_hardware", "local_checkout_bootable",
     "launch_checkout_dirty_probe",
     "launch_hardware_init", "await_hardware_ready",

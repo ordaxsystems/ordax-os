@@ -165,7 +165,14 @@ acquire_lock() {
     # wedge resolver updates and no steal race exists.
     if command -v flock >/dev/null 2>&1; then
         exec 9>"$STATE_DIR/.lockfile"
-        flock -w 15 9 || fail "resolver lock timeout"
+        # BusyBox flock has no -w: with it every DHCP lease failed here and
+        # the machine had an IP but no DNS, hence no clock and no updates.
+        attempts=0
+        until flock -n 9; do
+            attempts=$((attempts + 1))
+            [ "$attempts" -le 100 ] || fail "resolver lock timeout"
+            sleep 0.15
+        done
         lock_held=2
         trap release_lock EXIT INT TERM
         return

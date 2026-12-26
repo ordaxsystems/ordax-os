@@ -1367,6 +1367,18 @@ write_time_sync_summary() {
     return 0
 }
 
+# A dead RTC boots in 2015, where no TLS certificate is valid yet: updates,
+# the Store and remote access all fail until NTP answers. The installed commit
+# cannot be from the future, so its date is a safe floor. NTP still corrects it.
+apply_clock_floor() {
+    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
+    clock_floor=$(git -C "${ORDAX_WORKTREE:-/workspace/ordax}" show -s --format=%ct HEAD 2>/dev/null || true)
+    case "$clock_floor" in ''|*[!0-9]*) return 0 ;; esac
+    [ "$(/bin/busybox date +%s)" -lt "$clock_floor" ] || return 0
+    /bin/busybox date -s "@$clock_floor" >>"$TIME_SYNC_LOG" 2>&1 || return 0
+    echo "ordax-surface: clock was older than the installed version; using its date until NTP answers" >>"$TIME_SYNC_LOG"
+}
+
 supervise_time_sync_agent() (
     # The clock must recover AFTER network readiness. Launching ntpd once
     # before a saved Wi-Fi connection exists could leave the 2015 RTC intact
@@ -1381,6 +1393,7 @@ supervise_time_sync_agent() (
         exit 0
     }
     trap 'stop_clock_supervisor' HUP INT TERM
+    apply_clock_floor
     while :; do
         if ! /sbin/ip -4 -o addr show scope global 2>/dev/null |
             /bin/busybox grep -q ' inet '; then
@@ -1395,6 +1408,9 @@ supervise_time_sync_agent() (
             -p time.cloudflare.com \
             -p time.google.com \
             -p pool.ntp.org \
+            >>"$TIME_SYNC_LOG" 2>&1 ||
+           /bin/busybox timeout -k 1 10 /bin/busybox ntpd -q -n \
+            -p 162.159.200.1 -p 216.239.35.0 -p 216.239.35.4 \
             >>"$TIME_SYNC_LOG" 2>&1; then
             echo "ordax-surface: clock stepped to network time" >>"$TIME_SYNC_LOG"
             write_time_sync_summary stepped

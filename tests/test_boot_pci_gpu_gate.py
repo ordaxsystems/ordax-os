@@ -43,6 +43,7 @@ STABLE_INIT = ROOT / "bootstrap/stable-base/ordax-stable-init"
 EXTRACTED = (
     "pci_display_gpu_present",
     "load_optional_module",
+    "nouveau_requested",
     "initialize_optional_hardware",
 )
 
@@ -52,6 +53,8 @@ FULL_LIST = (
     "hid_sony hid_microsoft hidp uinput uhid"
 ).split()
 GPU_MODULES = ["amdgpu", "radeon", "nouveau"]
+# nouveau additionally needs ordax.nouveau=1: no NVIDIA Mesa driver ships.
+OPEN_GATE_LIST = [name for name in FULL_LIST if name != "nouveau"]
 BLIND_LIST = [name for name in FULL_LIST if name not in GPU_MODULES]
 
 
@@ -84,6 +87,7 @@ class PciGpuGateTest(unittest.TestCase):
         self.prelude = (
             f'PCI_SYS_ROOT="{self.sys_root}"\n'
             f'MODPROBE_BIN="{self.modprobe_stub}"\n'
+            f'CMDLINE_FILE="{base / "cmdline"}"\n'
             "boot_timing_mark() {\n"
             '    printf \'%s\\n\' "$1" >>"$STAMPS"\n'
             "}\n"
@@ -145,17 +149,20 @@ class PciGpuGateTest(unittest.TestCase):
             "0000:01:00.0", "0x030000",
             "pci:v00001002d000067DFsv00001043sd000005CDbc03sc00i00",
         )
-        # Present, unbound, display-class: the three GPU modules
-        # are attempted exactly as today, in list position.
-        self.assertEqual(self.run_sweep(), FULL_LIST)
+        self.assertEqual(self.run_sweep(), OPEN_GATE_LIST)
 
-    def test_nvidia_3d_controller_unbound_attempts_gpus(self):
+    def test_nvidia_keeps_simpledrm_unless_nouveau_is_requested(self):
         self.add_pci_device(
             "0000:01:00.0", "0x030200",
             "pci:v000010DEd00001C82sv00001043sd000005CDbc03sc02i00",
         )
         # The 3D-controller subclass (0x0302xx) is display class
         # too: discrete NVIDIA parts report it, not VGA.
+        self.assertEqual(self.run_sweep(), OPEN_GATE_LIST)
+        self.seq.unlink()
+        self.stamps.unlink()
+        cmdline = Path(self._tmp.name) / "cmdline"
+        cmdline.write_text("quiet ordax.nouveau=1\n", encoding="utf-8")
         self.assertEqual(self.run_sweep(), FULL_LIST)
 
     def test_no_pci_devices_skips_gpus_keeps_blind_sweep(self):
@@ -205,17 +212,17 @@ class PciGpuGateTest(unittest.TestCase):
         self.assertIn("rc=0", result.stdout)
 
     def test_closed_gate_drops_attempts_and_time(self):
-        # Attempts are the provable half: 18 modprobes with the
+        # Attempts are the provable half: 17 modprobes with the
         # gate open, 15 with it closed. With a stub that sleeps
         # per call the sweep time falls with them (coarse margin:
-        # the expected saving is 3 x 0.3s).
+        # the expected saving is 2 x 0.3s).
         open_start = time.monotonic()
         self.add_pci_device(
             "0000:01:00.0", "0x030000",
             "pci:v00001002d000067DFsv00001043sd000005CDbc03sc00i00",
         )
         self.assertEqual(
-            self.run_sweep({"MODPROBE_STUB_SLEEP": "0.3"}), FULL_LIST)
+            self.run_sweep({"MODPROBE_STUB_SLEEP": "0.3"}), OPEN_GATE_LIST)
         open_elapsed = time.monotonic() - open_start
         self.seq.unlink()
         self.stamps.unlink()

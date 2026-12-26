@@ -357,7 +357,7 @@
       "firmware_optional_modules": [
         "nouveau"
       ],
-      "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending. Nouveau NVIDIA per-generation firmware is intentionally not shipped (no pinned Buildroot linux-firmware NVIDIA family); newer NVIDIA falls back to simpledrm, and the firmware coverage receipt names nouveau uncovered."
+      "claim_limit": "Module/firmware presence is not a supported-hardware claim; physical proof pending. Nouveau NVIDIA per-generation firmware is intentionally not shipped (no pinned Buildroot linux-firmware NVIDIA family); NVIDIA runs on simpledrm by default on Owner Development (ordax.nouveau=1 opts in, the lean Surface runtime has no NVIDIA Mesa driver), and the firmware coverage receipt names nouveau uncovered."
     },
     {
       "id": "gamepad",
