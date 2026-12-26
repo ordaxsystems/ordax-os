@@ -52,6 +52,7 @@ from browser_password_vault import (
     build_autofill_script,
 )
 from native_internet_downloads import InternetDownloadHost
+from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
 from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri
 from native_app_data_port_bootstrap import (
     DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
@@ -433,6 +434,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         )
         # Existing WebKit callbacks consume the one registry-owned mapping.
         self.tabs: dict[str, BrowserTab] = self.tab_registry.tabs
+        self.owner_browser = OwnerBrowserWindow(self)
         self.account_portal_window = None
         self.find_active_tab_id: str | None = None
         self.find_query = ""
@@ -1024,6 +1026,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
     def handle_surface_shell_ready(self, payload: dict) -> None:
         if set(payload) != {"type"}:
             raise ValueError("Surface shell ready fields are invalid")
+        if self.distribution_profile == "owner-development":
+            self.emit_host_event({"type": "owner-browser.available"})
         if self.component_probation_started:
             return
         # This notification comes through the existing isolated, same-origin
@@ -1174,6 +1178,22 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             return None
         return payload if isinstance(payload, dict) else None
 
+    def open_owner_browser(self) -> None:
+        if self.distribution_profile != "owner-development":
+            raise PermissionError("the plain browser is an Owner Development tool")
+        self.owner_browser.open()
+
+    def download_source_tab(self, view: object) -> object | None:
+        tab = self.owner_browser.tab
+        if tab is not None and tab.view is view:
+            return tab
+        return super().download_source_tab(view)
+
+    def emit_download_state(self, item: dict, status: str) -> None:
+        super().emit_download_state(item, status)
+        if item["tab_id"] == OWNER_BROWSER_TAB_ID:
+            self.owner_browser.download_state(item)
+
     def open_official_account_portal(self) -> None:
         """User-triggered official signup in a separate, unprivileged WebKit view."""
         if self.account_portal_window is not None:
@@ -1246,6 +1266,10 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 if set(payload) != {"type"}:
                     raise ValueError("account portal command fields are invalid")
                 self.open_official_account_portal()
+            elif command == "owner-browser.open":
+                if set(payload) != {"type"}:
+                    raise ValueError("owner browser command fields are invalid")
+                self.open_owner_browser()
             elif command == "tab.open":
                 self.open_tab(payload.get("tabId"), payload.get("url", ""))
             elif command == "page-selection.capture":

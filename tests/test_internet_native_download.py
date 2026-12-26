@@ -52,6 +52,7 @@ def fake_host(downloads_root, *, space_check=None):
     source=ast.parse(DOWNLOADS.read_text(encoding="utf-8"))
     host=next(n for n in source.body if isinstance(n,ast.ClassDef) and n.name=="InternetDownloadHost")
     method_names={
+        "download_source_tab",
         "emit_download_state","remove_download_timeout","cancel_download_item",
         "timeout_download","on_download_started","on_download_decide_destination",
         "handle_download_decision","on_download_destination_created",

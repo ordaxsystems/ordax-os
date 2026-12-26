@@ -1,4 +1,5 @@
 import { hasNativeHostBridge, postNativeHostMessage } from "../../adapters/native/host-bridge.mjs";
+import { mountOwnerBrowserShortcut } from "../../adapters/native/owner-browser.mjs";
 import { createNativeIsolatedComponentModuleImporter } from "../../adapters/native/isolated-component-executor.mjs";
 import { mountNativeSidebarAccount } from "../../surface/ui/sidebar-account.mjs";
 import {
@@ -1670,6 +1671,7 @@ async function start() {
   // privileged host bridge after the real shell/heartbeat is established.
   // This message never claims Supervisor health or grants component access.
   if (hasNativeHostBridge(window)) {
+    mountOwnerBrowserShortcut(window, root);
     try {
       postNativeHostMessage(window, { type: "surface.shell.ready" });
     } catch (error) {
