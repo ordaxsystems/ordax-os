@@ -304,6 +304,76 @@ respond() {
     return 0
 }
 
+wake_wifi_adapters() {
+    # No radio at all. Two reasons a plugged USB adapter stays invisible:
+    # it enumerated as its Windows driver CD-ROM until ejected, or it was
+    # already there before anything could load its driver (the kernel only
+    # announces a device once, and most dongles use vendor class ff).
+    for _usb in "${SYSFS_USB:-/sys/bus/usb/devices}"/*; do
+        _usb_id=$(bounded 2 /bin/busybox cat "$_usb/idVendor" 2>/dev/null || true):$(bounded 2 /bin/busybox cat "$_usb/idProduct" 2>/dev/null || true)
+        case "$_usb_id" in
+            0bda:1a2b|0bda:a192|0e8d:2870|148f:2878)
+                for _cd in "$_usb"/*/host*/target*/*/block/sr*; do
+                    [ -e "$_cd" ] || continue
+                    log_broker "wifi-adapter-mode-switch usb=$_usb_id"
+                    bounded 5 "${EJECT_BIN:-eject}" -s "/dev/${_cd##*/}" >/dev/null 2>&1 || true
+                done
+                ;;
+        esac
+        [ -r "$_usb/modalias" ] && [ ! -e "$_usb/driver" ] || continue
+        _modalias=$(bounded 2 /bin/busybox cat "$_usb/modalias" 2>/dev/null || true)
+        case "$_modalias" in
+            usb:*[!A-Za-z0-9:._*-]*) continue ;;
+            usb:*) ;;
+            *) continue ;;
+        esac
+        case " ${UNSUPPORTED_USB:-} " in *" $_modalias "*) continue ;; esac
+        if ! bounded 10 "${MODPROBE_BIN:-modprobe}" "$_modalias" >/dev/null 2>&1; then
+            # Named once: tells which adapter this system has no driver for.
+            UNSUPPORTED_USB="${UNSUPPORTED_USB:-} $_modalias"
+            log_broker "usb-without-driver $_modalias"
+        fi
+    done
+    return 0
+}
+
+ensure_wifi_adapter() {
+    # $1 seconds to wait for a woken adapter to register its radio.
+    _adapter_wait=$1
+    find_wifi_interface >/dev/null && return 0
+    wake_wifi_adapters
+    while [ "$_adapter_wait" -gt 0 ]; do
+        find_wifi_interface >/dev/null && return 0
+        /bin/busybox sleep 1
+        _adapter_wait=$((_adapter_wait - 1))
+        # The switched device is a new one and needs its own driver.
+        wake_wifi_adapters
+    done
+    find_wifi_interface >/dev/null
+}
+
+scan_radios() {
+    # $1 preferred radio. Which radio is wlan0 changes from boot to boot, so
+    # one that hears nothing must not hide another that does.
+    SCAN_WIFI=$1
+    _scan_ok=1
+    for _scan_radio in "$1" $(
+        for netpath in "${SYSFS_NET:-/sys/class/net}"/*; do
+            [ -d "$netpath/wireless" ] && [ "${netpath##*/}" != "$1" ] && printf '%s\n' "${netpath##*/}"
+        done
+    ); do
+        [ "$_scan_radio" = "$1" ] || ensure_radio_ready "$_scan_radio" || continue
+        SCAN_FOUND=0
+        capture_scan "$_scan_radio" && _scan_ok=0
+        if [ "$SCAN_FOUND" -eq 1 ]; then
+            SCAN_WIFI=$_scan_radio
+            HEARING_WIFI=$_scan_radio
+            return 0
+        fi
+    done
+    return "$_scan_ok"
+}
+
 find_wifi_interface() {
     # Best radio wins, not the first enumerated: carrier, operstate,
     # a live IPv4 lease and link signal all count. A dead first adapter
@@ -333,6 +403,12 @@ find_wifi_interface() {
                     ;;
             esac
         fi
+        # Idle radios used to tie and the first name won. Prefer one that
+        # already heard networks, then an adapter someone chose to plug in.
+        [ "$_candidate" != "${HEARING_WIFI:-}" ] || _score=$((_score + 10))
+        case "$(bounded 2 /bin/busybox readlink -f "$netpath/device" 2>/dev/null || true)" in
+            */usb[0-9]*) _score=$((_score + 5)) ;;
+        esac
         if [ "$_score" -gt "$_best_score" ]; then
             _best_score=$_score
             _best_wifi=$_candidate
@@ -388,7 +464,7 @@ capture_scan() {
     # not proof every network vanished: never overwrite a good list
     # with it. The kept list is replaced by the next non-empty scan.
     if bounded 3 /bin/busybox grep -q '^BSS ' "$temporary" 2>/dev/null; then
-        :
+        SCAN_FOUND=1
     elif bounded 3 /bin/busybox grep -q '^BSS ' "$SCAN_RAW" 2>/dev/null; then
         log_broker "scan-empty-kept-previous iface=$wifi"
         bounded 3 rm -f "$temporary" >/dev/null 2>&1 || true
@@ -1405,6 +1481,7 @@ handle_request() {
         respond "$request_id" error "" wifi-tools-unavailable
         return 0
     }
+    [ "$action" != scan ] || ensure_wifi_adapter 6 || true
     wifi=$(find_wifi_interface || true)
     if [ -z "$wifi" ]; then
         # Adapter removed/absent: status must publish disconnected now,
@@ -1430,7 +1507,8 @@ handle_request() {
             respond "$request_id" ok "$wifi" status
             ;;
         scan)
-            if capture_scan "$wifi"; then
+            if scan_radios "$wifi"; then
+                wifi=$SCAN_WIFI
                 capture_link "$wifi"
                 capture_saved_ssid
                 refresh_link_state "$wifi"
@@ -1691,6 +1769,7 @@ apply_regdomain
 # Recovery failures log their bounded reason (rate-limited inside) instead
 # of disappearing into /dev/null.
 restore_wired_network_if_needed || true
+ensure_wifi_adapter 3 || true
 auto_restore_saved_network_if_needed
 sync_runtime_resolver
 while :; do
@@ -1699,6 +1778,7 @@ while :; do
         [ "$signal" = request ] && handle_request
     else
         restore_wired_network_if_needed || true
+        ensure_wifi_adapter 0 || true
         auto_restore_saved_network_if_needed
         resync_guest_dns_if_host_changed || true
     fi

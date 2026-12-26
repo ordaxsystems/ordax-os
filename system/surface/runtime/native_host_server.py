@@ -8350,10 +8350,11 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
                         action,
                         ssid=payload.get("ssid"),
                         password=payload.get("password"),
-                        # Native scan must outlive the broker's own 15s iw timeout,
+                        # Native scan must outlive the broker: 6s waking an
+                        # adapter plus a 15s iw timeout for each of two radios,
                         # including signal/IPC receipt overhead. Otherwise a valid
                         # scan becomes a spurious 503 before the broker replies.
-                        timeout_seconds=20.0 if action == "scan" else 12.0,
+                        timeout_seconds=45.0 if action == "scan" else 12.0,
                     )
             except WifiKeyDerivationUnavailable:
                 self._write_json(503, {"reason": "wifi-key-derivation-unavailable"})

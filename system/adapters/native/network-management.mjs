@@ -22,9 +22,9 @@ function nativeNetworkFailure(reason) {
 // Every request is deadline-bounded: a wedged host fetch must reject so
 // callers clear their pending/connecting state instead of disabling the
 // network controls forever. Budgets sit above the host's own timeouts
-// (scan 20s, other broker actions 12s, connect answers immediately).
+// (scan 45s, other broker actions 12s, connect answers immediately).
 const REQUEST_TIMEOUT_MS = Object.freeze({
-  status: 8000, scan: 25000, connect: 15000, reconnect: 15000,
+  status: 8000, scan: 50000, connect: 15000, reconnect: 15000,
   disconnect: 18000, forget: 18000,
 });
 
