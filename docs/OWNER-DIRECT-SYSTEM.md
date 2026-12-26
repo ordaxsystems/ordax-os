@@ -254,9 +254,10 @@ recibo do timeout guarda a saída parcial capturada até a morte junto de
 `timeoutSeconds`. A saída do comando é decodificada como UTF-8 com
 substituição: bytes em outra codificação nunca derrubam o `run-due` nem
 envenenam a agenda das rotinas seguintes.
-O mesmo poll também roda as rotinas diárias da UI
-(`state/ordax/routines.json`, `owner_routines.py run-due --state-root`,
-janela de recuperação de 120 min).
+O mesmo poll também é o reserva das rotinas diárias da UI
+(`state/ordax/routines.json`, `owner_routines.py run-due --state-root`):
+só assume a ocorrência com 2 min de atraso, quando a thread do host já
+deveria tê-la executado, com as mesmas ações e o mesmo catch-up de 3h.
 
 Rotinas diárias da UI (`ordax/routines.json`, `HH:MM` + dias da semana,
 ações falar/comando/backup/update-check) têm gatilho próprio: thread do

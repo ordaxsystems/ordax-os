@@ -3713,10 +3713,12 @@ fi
 ROUTINES_LAST_CHECK=0
 run_due_routines() {
     # Two routine files, one poll: interval command routines
-    # (state/routines/) and daily UI routines (state/ordax/routines.json,
-    # speak/command/backup). The UI file previously had no unattended
-    # runner at all -- only a manual button inside the exact minute.
-    [ -f "$STATE_DIR/routines/routines.json" ] || [ -f "$STATE_DIR/ordax/routines.json" ] || return 0
+    # (state/ordax/routines/) and daily UI routines
+    # (state/ordax/routines.json, speak/command/backup). STATE_DIR already
+    # ends in /ordax; owner_routines.py takes its parent as --state-root
+    # and appends ordax/ itself. The Surface host thread is the primary
+    # UI runner; this one is the fallback for a host that stopped polling.
+    [ -f "$STATE_DIR/routines/routines.json" ] || [ -f "$STATE_DIR/routines.json" ] || return 0
     routines_now=$(monotonic_seconds)
     [ $((routines_now - ROUTINES_LAST_CHECK)) -ge 55 ] || return 0
     ROUTINES_LAST_CHECK=$routines_now
@@ -3739,10 +3741,11 @@ run_due_routines() {
                 >>"$UPDATE_RUN_DIR/routines.log" 2>&1 &
         fi
         if [ -f "$SURFACE_RUNTIME_ROOT/srv/ordax-system/surface/runtime/owner_routines.py" ] &&
-           [ -f "$SURFACE_RUNTIME_ROOT$routines_state_dir/ordax/routines.json" ]; then
+           [ "${routines_state_dir##*/}" = ordax ] &&
+           [ -f "$SURFACE_RUNTIME_ROOT$routines_state_dir/routines.json" ]; then
             "$CHROOT_BIN" chroot "$SURFACE_RUNTIME_ROOT" /usr/bin/python3 \
                 "/srv/ordax-system/surface/runtime/owner_routines.py" \
-                run-due --state-root "$routines_state_dir" \
+                run-due --state-root "${routines_state_dir%/*}" \
                 >>"$UPDATE_RUN_DIR/routines.log" 2>&1 &
         fi
     else

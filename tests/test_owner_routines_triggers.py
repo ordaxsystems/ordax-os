@@ -73,6 +73,21 @@ class RoutineTriggers(unittest.TestCase):
             backup_fn=lambda root: {"ok": True, "archive": "x"})
         self.assertTrue(out["ran"][0]["result"]["ok"])
 
+    def test_grace_leaves_the_occurrence_unclaimed_for_the_host(self):
+        self.assertTrue(self.add(action={"type": "backup"})["ok"])
+        calls = []
+        def backup(root):
+            calls.append(root)
+            return {"ok": True}
+        early = owner_routines.run_due(self.root, now=MONDAY.replace(hour=7, minute=1),
+            backup_fn=backup, min_late_seconds=120)
+        self.assertEqual(early["ran"], [])
+        self.assertNotIn("last_run_date", owner_routines.load(self.root)["routines"][0])
+        late = owner_routines.run_due(self.root, now=MONDAY.replace(hour=7, minute=2),
+            backup_fn=backup, min_late_seconds=120)
+        self.assertEqual(len(late["ran"]), 1)
+        self.assertEqual(len(calls), 1)
+
     def test_host_trigger_wiring(self):
         host = (Path(__file__).resolve().parents[1]
                 / "system/surface/runtime/native_host_server.py").read_text()
