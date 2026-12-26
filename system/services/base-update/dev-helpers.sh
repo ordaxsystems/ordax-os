@@ -229,6 +229,30 @@ require_native_prerequisite() {
     fi
 }
 
+# PID 1 and ordax-run live for the whole boot and read their script from the
+# file being replaced. An open inode with no name left makes ext4 refuse the
+# power seal (EBUSY), so the replaced file keeps a hidden second name while
+# any process still has it open. Later refreshes drop names no longer in use.
+helper_is_open() {
+    for open_file in /proc/[0-9]*/fd/*; do
+        [ "$1" -ef "$open_file" ] && return 0
+    done
+    return 1
+}
+
+keep_running_helper() {
+    kept_prefix=${1%/*}/.${1##*/}.running
+    for kept in "$kept_prefix".*; do
+        [ -f "$kept" ] && [ ! -L "$kept" ] || continue
+        helper_is_open "$kept" || bb rm -f "$kept"
+    done
+    [ -f "$1" ] && [ ! -L "$1" ] || return 0
+    helper_is_open "$1" || return 0
+    bb ln -f "$1" "$kept_prefix.$(bb stat -c %i "$1")" ||
+        echo "ordax-dev-helpers: running helper lost its name: $1" >&2
+    return 0
+}
+
 [ -f "$HELPER_MANIFEST" ] && [ ! -L "$HELPER_MANIFEST" ] || {
     echo "ordax-dev-helpers: canonical helper manifest is missing or unsafe" >&2
     exit 1
@@ -270,6 +294,7 @@ done <"$HELPER_MANIFEST"
 
 while IFS="$(printf '\t')" read -r temporary target; do
     [ -n "$temporary" ] && [ -n "$target" ] || exit 1
+    keep_running_helper "$target"
     bb mv -f "$temporary" "$target"
 done <"$stage_manifest"
 

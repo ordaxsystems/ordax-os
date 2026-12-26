@@ -892,6 +892,16 @@ record_owner_usb_seal_failure_detail() {
     /bin/busybox sync >/dev/null 2>&1 || return 1
 }
 
+# A checkout update removes the retired tree while this shell still reads its
+# script from it. ext4 refuses the read-only superblock transition (EBUSY)
+# while an open inode has no name left, so without a second name the first
+# update would block every later shutdown and restart until a hard power-off.
+# The link must stay in the checkout's own mount: link(2) never crosses one.
+pin_running_guardian() {
+    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] && [ "$PRODUCT_MODE" = "usb" ] || return 0
+    /bin/busybox ln -f "$SYSTEM_ENTRYPOINT" "${WORKTREE%/*}/.ordax-running-guardian" 2>>"$GUARDIAN_LOG"
+}
+
 prepare_host_power_channel() {
     rm -f "$HOST_POWER_REQUEST" >/dev/null 2>&1 || true
     /bin/busybox mkfifo "$HOST_POWER_REQUEST" || return 1
@@ -1416,6 +1426,7 @@ prepare_host_power_channel || fail_closed "host power request channel could not 
 ensure_acpi_button_listener
 write_pid "$GUARDIAN_PID_FILE" "$$" || log "guardian pid file could not be recorded" || true
 log "guardian started pid=$$" || true
+pin_running_guardian || log "running Guardian script could not be pinned; power sealing may be refused after an update" || true
 ensure_base_boot_id || fail_closed "boot session id could not be initialized"
 write_base_update_heartbeat || log "base update heartbeat could not be published" || true
 
