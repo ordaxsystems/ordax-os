@@ -8,7 +8,7 @@ import { mountOwnerToolShortcuts } from "../system/adapters/native/owner-tools.m
 function fixture(ready) {
   const children = [];
   const posted = [];
-  const dock = { append: (node) => children.push(node), 
+  const dock = { append: (node) => children.push(node),
     querySelector: (selector) => children.find((node) => selector.includes(`"${node.dataset.ownerTool}"`)) ?? null };
   const windowRef = Object.assign(new EventTarget(), {
     location: { protocol: "http:", hostname: "127.0.0.1", origin: "http://127.0.0.1:8765" },
