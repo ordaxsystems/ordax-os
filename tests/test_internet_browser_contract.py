@@ -167,7 +167,9 @@ class InternetBrowserContractTests(unittest.TestCase):
         self.assertIn("WebKit2.UserScript.new_for_world", host)
         self.assertIn("WebKit2.UserContentInjectedFrames.TOP_FRAME", host)
         self.assertIn("WebKit2.UserScriptInjectionTime.START", host)
-        self.assertIn('[f"{self.surface_origin}/*"]', host)
+        # A port in a WebKit URL pattern keeps the bridge script from ever running.
+        self.assertIn('["http://127.0.0.1/*"]', host)
+        self.assertIn('window.location.origin !== expectedOrigin', host)
         self.assertIn("event.source !== window", host)
         self.assertIn("event.origin !== expectedOrigin", host)
         self.assertIn("native_surface_origin(start_uri)", host)

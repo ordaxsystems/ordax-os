@@ -485,7 +485,10 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
             WebKit2.UserContentInjectedFrames.TOP_FRAME,
             WebKit2.UserScriptInjectionTime.START,
             BRIDGE_WORLD_NAME,
-            [f"{self.surface_origin}/*"],
+            # WebKit URL patterns carry no port: with one the script is never
+            # injected and the whole bridge stays silently dead. The script
+            # itself still checks the exact origin, port included.
+            ["http://127.0.0.1/*"],
             None,
         )
         self.manager.add_script(bridge_script)

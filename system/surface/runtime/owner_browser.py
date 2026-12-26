@@ -10,18 +10,36 @@ never receives the Surface bridge.
 """
 from __future__ import annotations
 
+import json
+import os
+import sys
 from urllib.parse import quote_plus
 
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gtk, WebKit2  # type: ignore  # noqa: E402
+from gi.repository import GLib, Gtk, WebKit2  # type: ignore  # noqa: E402
 
 from native_internet_navigation import BrowserTab, allowed_external_uri
 
 OWNER_BROWSER_TAB_ID = "owner-browser"
 HOME_URL = "https://duckduckgo.com/"
 MAX_ADDRESS_CHARS = 2048
+
+
+# Content-blocker syntax: no alternation, so one rule per prefix.
+PRIVATE_HOST_PATTERNS = (
+    r"localhost[:/]", r"[^/:]*\.localhost[:/]", r"[^/:]*\.local[:/]", r"[^/:]*\.home\.arpa[:/]",
+    r"0\.", r"10\.", r"127\.", r"169\.254\.", r"192\.168\.",
+    r"172\.1[6-9]\.", r"172\.2[0-9]\.", r"172\.3[01]\.", r"\[",
+)
+
+
+def private_network_rules() -> bytes:
+    return json.dumps([
+        {"trigger": {"url-filter": f"^[a-z]+://{host}"}, "action": {"type": "block"}}
+        for host in PRIVATE_HOST_PATTERNS
+    ]).encode("ascii")
 
 
 def address_to_url(text: str) -> str | None:
@@ -52,7 +70,6 @@ class OwnerBrowserWindow:
         view.connect("notify::uri", self.on_load_changed)
         view.connect("web-process-terminated", self.on_page_crashed)
         view.connect("permission-request", self.host.on_permission_request, OWNER_BROWSER_TAB_ID)
-        view.connect("resource-load-started", self.host.on_resource_load_started, OWNER_BROWSER_TAB_ID)
         self.tab = BrowserTab(tab_id=OWNER_BROWSER_TAB_ID, view=view)
 
         self.back = Gtk.Button(label="◀ Voltar")
@@ -85,9 +102,33 @@ class OwnerBrowserWindow:
         self.window.set_default_size(1366, 768)
         self.window.add(layout)
         self.window.connect("destroy", self.on_destroy)
-        view.load_uri(HOME_URL)
         self.window.show_all()
         self.window.present()
+        self.load_behind_private_network_filter(view)
+
+    def load_behind_private_network_filter(self, view: object) -> None:
+        """Pages must not reach the OS control server or the owner's LAN.
+
+        The address policy covers navigations only; images, frames and fetch
+        are the engine's, so nothing loads until its own filter is active.
+        """
+        store = WebKit2.UserContentFilterStore.new(
+            os.path.join(self.host.cache_root, "owner-browser-filter"))
+
+        def saved(source: object, result: object) -> None:
+            if self.tab is None or self.tab.view is not view:
+                return
+            try:
+                content_filter = source.save_finish(result)
+            except GLib.Error as exc:
+                print(f"ordax-owner-browser: private network filter failed: {exc.message}",
+                      file=sys.stderr, flush=True)
+                self.status.set_text("Navegação bloqueada: filtro de rede indisponível")
+                return
+            view.get_user_content_manager().add_filter(content_filter)
+            view.load_uri(HOME_URL)
+
+        store.save("private-network", GLib.Bytes.new(private_network_rules()), None, saved)
 
     def on_destroy(self, _window: object) -> None:
         for item in list(self.host.downloads.values()):
@@ -151,13 +192,14 @@ class OwnerBrowserWindow:
         if status != "pending":
             self.status.set_text({
                 "downloading": f"Baixando {name}…",
-                "saved": f"Salvo em Arquivos: {name}",
+                "saved": f"Salvo em Downloads: {name}",
                 "failed": f"Falhou: {name}",
             }.get(status, ""))
             return
         dialog = Gtk.MessageDialog(
             transient_for=self.window, modal=True, message_type=Gtk.MessageType.QUESTION,
-            buttons=Gtk.ButtonsType.YES_NO, text=f"Salvar “{name}” neste computador?")
+            text=f"Salvar “{name}” neste computador?")
+        dialog.add_buttons("Cancelar", Gtk.ResponseType.NO, "Salvar", Gtk.ResponseType.YES)
         dialog.connect("response", self.on_download_answer, item["id"])
         dialog.show_all()
 
