@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 import json
 import os
 import subprocess
@@ -284,9 +285,66 @@ class RoutinesSchedulerTest(unittest.TestCase):
         # Daily UI routines get an unattended runner too, same chroot.
         self.assertIn("/srv/ordax-system/surface/runtime/owner_routines.py", supervisor)
         self.assertIn("run-due --state-root", supervisor)
-        self.assertIn('"$STATE_DIR/ordax/routines.json"', supervisor)
+        # STATE_DIR already ends in /ordax: a second ordax/ segment
+        # points at a file no writer ever creates.
+        self.assertIn('"$STATE_DIR/routines.json"', supervisor)
+        self.assertNotIn("$STATE_DIR/ordax/routines.json", supervisor)
         self.assertNotIn("--state-dir /ordax/state/ordax", supervisor)
 
+
+    def test_supervisor_runs_the_file_the_ui_writes(self):
+        # End to end over the real supervisor function and the real CLI:
+        # only the absolute prefixes and the chroot call are replaced.
+        with open(os.path.join(ROOT, "system", "supervisor"), encoding="utf-8") as handle:
+            supervisor = handle.read()
+        start = "run_due_routines() {"
+        function = start + supervisor.split(start, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        function = function.replace("/state|/state/*)", '"$FAKE"/state/*)')
+        function = function.replace("/ordax$STATE_DIR", "/ordax${STATE_DIR#\"$FAKE\"}")
+        self.assertIn('"$FAKE"/state/*)', function)
+        self.assertIn('${STATE_DIR#"$FAKE"}', function)
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = os.path.join(tmp, "runtime")
+            ordax_state = os.path.join(tmp, "state", "ordax")
+            os.makedirs(ordax_state)
+            os.makedirs(os.path.join(runtime, "usr/bin"))
+            os.makedirs(os.path.join(runtime, "srv"))
+            os.symlink(sys.executable, os.path.join(runtime, "usr/bin/python3"))
+            os.symlink(os.path.join(ROOT, "system"), os.path.join(runtime, "srv/ordax-system"))
+            os.symlink(tmp, os.path.join(runtime, "ordax"))
+            # "chroot ROOT PYTHON SCRIPT run-due --state-root PATH"
+            fake_chroot = os.path.join(tmp, "chroot-bin")
+            with open(fake_chroot, "w", encoding="utf-8") as handle:
+                handle.write(
+                    '#!/bin/sh\nexec "$2$3" "$2$4" "$5" "$6" "$2$7"\n')
+            os.chmod(fake_chroot, 0o755)
+            # Due ten minutes ago: inside the catch-up, past the grace.
+            due = datetime.now() - timedelta(minutes=10)
+            store = os.path.join(ordax_state, "routines.json")
+            with open(store, "w", encoding="utf-8") as handle:
+                json.dump({"schema": "ordax.owner-routines/1", "routines": [
+                    {"id": "copia", "enabled": True, "days": None,
+                     "time": due.strftime("%H:%M"), "action": {"type": "backup"}},
+                ]}, handle)
+            script = (
+                "set -eu\n"
+                "monotonic_seconds() { echo 1000; }\nlog() { echo \"$*\" >&2; }\n"
+                "ROUTINES_LAST_CHECK=0\n" + function + "run_due_routines\nwait\n")
+            result = subprocess.run(
+                ["/bin/sh", "-c", script], text=True, capture_output=True,
+                timeout=60, env={
+                    **os.environ, "FAKE": tmp, "STATE_DIR": ordax_state,
+                    "SURFACE_RUNTIME_ROOT": runtime, "CHROOT_BIN": fake_chroot,
+                    "UPDATE_RUN_DIR": tmp})
+            with open(os.path.join(tmp, "routines.log"), encoding="utf-8") as handle:
+                output = handle.read()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with open(store, encoding="utf-8") as handle:
+                routine = json.load(handle)["routines"][0]
+            self.assertEqual(routine["last_run_date"], due.strftime("%Y-%m-%d"), output)
+            # The fallback runner really takes the backup it claimed.
+            self.assertTrue(routine["last_result"]["ok"], output)
+            self.assertEqual(len(os.listdir(os.path.join(ordax_state, "backups"))), 1)
 
     def test_epoch_next_run_arithmetic_and_non_utf8_output(self):
         with tempfile.TemporaryDirectory() as tmp:

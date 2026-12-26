@@ -46,6 +46,10 @@ MAX_ROUTINES = 128
 HISTORY_SCHEMA = "ordax.owner-routines-history/1"
 MAX_HISTORY_LINES = 200
 COMMAND_TIMEOUT_SECONDS = 300
+# The supervisor CLI is the fallback runner: the host thread polls every
+# 30s inside the audio session, so it gets the first minutes of every
+# occurrence and the CLI only claims what the host left behind.
+SUPERVISOR_GRACE_SECONDS = 120
 _COMMAND_KILL_GRACE_SECONDS = 5
 _OUTPUT_TAIL = 1000
 _TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -402,7 +406,7 @@ def _revalidate(routine, state_root, occurrence_date):
     return fresh, None
 
 def run_due(state_root, now=None, speak_fn=None, backup_fn=None,
-            command_timeout=COMMAND_TIMEOUT_SECONDS):
+            command_timeout=COMMAND_TIMEOUT_SECONDS, min_late_seconds=0):
     now = now or datetime.now()
     # One runner at a time across processes: the supervisor CLI and the
     # host thread/button can overlap and would double-run commands /
@@ -424,13 +428,14 @@ def run_due(state_root, now=None, speak_fn=None, backup_fn=None,
     try:
         os.write(lock_fd, f"{os.getpid()}\n".encode())
         return _run_due_locked(state_root, now, speak_fn, backup_fn,
-                               command_timeout)
+                               command_timeout, min_late_seconds)
     finally:
         os.close(lock_fd)
         lock_path.unlink(missing_ok=True)
 
 
-def _run_due_locked(state_root, now, speak_fn, backup_fn, command_timeout):
+def _run_due_locked(state_root, now, speak_fn, backup_fn, command_timeout,
+                    min_late_seconds=0):
     # Per-routine flow over a snapshot: revalidate at the routine's own
     # turn (the owner may have deleted/disabled/rescheduled it while an
     # earlier routine ran), claim its occurrence marker and persist
@@ -455,6 +460,8 @@ def _run_due_locked(state_root, now, speak_fn, backup_fn, command_timeout):
         occurrence = _due_occurrence(routine, now)
         if occurrence is None:
             continue
+        if now - occurrence < timedelta(seconds=min_late_seconds):
+            continue  # left unclaimed for the primary runner
         occurrence_date = occurrence.strftime("%Y-%m-%d")
         fresh, reason = _revalidate(routine, state_root, occurrence_date)
         if fresh is None:
@@ -510,6 +517,14 @@ def _run_due_locked(state_root, now, speak_fn, backup_fn, command_timeout):
     return out
 
 
+def _backup(state_root):
+    """Same archive the host thread writes; imported only when it runs."""
+    from owner_state_backup import export_owner_state, suggested_backup_name
+    destination = Path(state_root) / "ordax" / "backups" / suggested_backup_name()
+    destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return export_owner_state(Path(state_root), destination, overwrite=True)
+
+
 def main(argv=None):
     """Supervisor entry: run-due --state-root <state> (chroot path)."""
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -522,7 +537,9 @@ def main(argv=None):
         from owner_voice import speak as voice_speak
     except ImportError:
         voice_speak = None
-    print(json.dumps(run_due(state_root, speak_fn=voice_speak), ensure_ascii=False))
+    print(json.dumps(run_due(state_root, speak_fn=voice_speak, backup_fn=_backup,
+                             min_late_seconds=SUPERVISOR_GRACE_SECONDS),
+                     ensure_ascii=False))
     return 0
 
 
