@@ -41,6 +41,7 @@ GOOD_LOG = "\n".join([
     "OrdaX Development Base",
     "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED",
     "iniciando a Surface local",
+    f"ORDAX_SURFACE_HEALTH=READY sha={SHA}",
 ])
 
 WITNESS_PENDING = json.dumps({
