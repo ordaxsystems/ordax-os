@@ -66,14 +66,7 @@ function node(documentObject, tag, className, text) {
 function powerIcon(documentObject) {
   const icon = node(documentObject, "span", "ordax-rail-icon ordax-rail-power-icon");
   icon.setAttribute("aria-hidden", "true");
-  const svgNamespace = "http://www.w3.org/2000/svg";
-  const svg = documentObject.createElementNS?.(svgNamespace, "svg");
-  if (!svg) return icon;
-  svg.setAttribute("viewBox", "0 0 24 24");
-  const path = documentObject.createElementNS(svgNamespace, "path");
-  path.setAttribute("d", "M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0");
-  svg.append(path);
-  icon.append(svg);
+  icon.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0"/></svg>';
   return icon;
 }
 

@@ -439,7 +439,8 @@ provision_swap_resume() {
     media_majmin=$(awk '$5 == "/state" || $5 == "/ordax" { print $3; exit }' \
         "${ORDAX_MOUNTINFO:-/proc/self/mountinfo}" 2>/dev/null || true)
     if [ "$(cat "${ORDAX_SYS_DEV_BLOCK:-/sys/dev/block}/$media_majmin/../removable" 2>/dev/null || true)" = 1 ]; then
-        grep -q "^$swap_file " "$swaps_file" 2>/dev/null || rm -f "$swap_file"
+        awk -v path="$swap_file" '$1 == path { found=1 } END { exit !found }' \
+            "$swaps_file" 2>/dev/null || rm -f "$swap_file" 2>/dev/null || true
         return 0
     fi
 
