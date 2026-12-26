@@ -316,7 +316,7 @@ wake_wifi_adapters() {
                 for _cd in "$_usb"/*/host*/target*/*/block/sr*; do
                     [ -e "$_cd" ] || continue
                     log_broker "wifi-adapter-mode-switch usb=$_usb_id"
-                    bounded 5 "${EJECT_BIN:-eject}" -s "/dev/${_cd##*/}" >/dev/null 2>&1 || true
+                    bounded 5 "${EJECT_BIN:-eject}" "/dev/${_cd##*/}" >/dev/null 2>&1 || true
                 done
                 ;;
         esac
