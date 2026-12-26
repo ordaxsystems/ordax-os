@@ -651,12 +651,18 @@ owner_development_handoff() {
     # never mount an image whose change was not verified.
     ORDAX_SURFACE_RUNTIME_SHA256=""
     SURFACE_RUNTIME_READY=1
+    # Empty means verified: the image matched a pin that already existed
+    # and the runtime mounted. Any other path names its reason, and the
+    # serial marker below says DEGRADED instead of VERIFIED.
+    SURFACE_RUNTIME_DEGRADED=""
     if test ! -f "$SURFACE_RUNTIME_IMAGE"; then
         say "OrdaX: aviso: runtime grafico ausente; seguindo sem Surface grafica."
         SURFACE_RUNTIME_READY=0
+        SURFACE_RUNTIME_DEGRADED=runtime-missing
     elif test ! -x /sbin/ordax-portable-mount; then
         say "OrdaX: aviso: ajudante de montagem ausente; seguindo degradado."
         SURFACE_RUNTIME_READY=0
+        SURFACE_RUNTIME_DEGRADED=mount-helper-missing
     else
         pin_sha=""
         if test -f "$SURFACE_RUNTIME_PIN"; then
@@ -717,6 +723,7 @@ owner_development_handoff() {
                 ORDAX_SURFACE_RUNTIME_SHA256=$pin_sha
             else
                 say "OrdaX: aviso: pin do runtime divergente ou ausente; regravando e seguindo."
+                SURFACE_RUNTIME_DEGRADED=pin-mismatch
                 ORDAX_SURFACE_RUNTIME_SHA256=$computed_sha
                 if test -n "$ORDAX_SURFACE_RUNTIME_SHA256"; then
                     printf '%s  %s\n' "$ORDAX_SURFACE_RUNTIME_SHA256" "$SURFACE_RUNTIME_IMAGE" \
@@ -755,22 +762,30 @@ owner_development_handoff() {
             /run/ordax/runtime/native-surface/lower \
             /run/ordax/runtime/native-surface/upper \
             /run/ordax/runtime/native-surface/work \
-            /run/ordax/runtime/native-surface/rootfs 2>/dev/null ||
+            /run/ordax/runtime/native-surface/rootfs 2>/dev/null || {
             say "OrdaX: aviso: montagem do runtime falhou; seguindo degradado."
+            SURFACE_RUNTIME_DEGRADED=mount-failed
+        }
     fi
     boot_timing_mark surface_runtime_ready
     ORDAX_SURFACE_RUNTIME_MODE=verified-erofs-overlay
     ORDAX_SURFACE_RUNTIME_ROOT=/run/ordax/runtime/native-surface/rootfs
     export ORDAX_SURFACE_RUNTIME_MODE ORDAX_SURFACE_RUNTIME_ROOT
     export ORDAX_SURFACE_RUNTIME_SHA256
-    echo "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED"
-    # The tty0 mirror obeys the same splash gate as say() (F2338/V1):
-    # in splash mode the display keeps the clean splash; stdout and
-    # the serial mirror keep the marker for prove_boot.py.
-    if test "${SPLASH_MODE:-0}" != 1 && test -c /dev/tty0 && test -w /dev/tty0; then
-        printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" 2>/dev/null >/dev/tty0 || true
+    if test -z "$SURFACE_RUNTIME_DEGRADED"; then
+        echo "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED"
+        # The tty0 mirror obeys the same splash gate as say() (F2338/V1):
+        # in splash mode the display keeps the clean splash; stdout and
+        # the serial mirror keep the marker for prove_boot.py.
+        if test "${SPLASH_MODE:-0}" != 1 && test -c /dev/tty0 && test -w /dev/tty0; then
+            printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" 2>/dev/null >/dev/tty0 || true
+        fi
+        printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" 2>/dev/null >/dev/ttyS0 || true
+    else
+        # Same boot, honest marker: prove_boot.py requires VERIFIED, so a
+        # degraded runtime can no longer pass the proof as a verified one.
+        say "ORDAX_SURFACE_RUNTIME_HANDOFF=DEGRADED reason=$SURFACE_RUNTIME_DEGRADED"
     fi
-    printf '%s\n' "ORDAX_SURFACE_RUNTIME_HANDOFF=VERIFIED" 2>/dev/null >/dev/ttyS0 || true
 
     ORDAX_DISTRIBUTION_PROFILE=owner-development
     ORDAX_WORKTREE=/workspace/ordax
