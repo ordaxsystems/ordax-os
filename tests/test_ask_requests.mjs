@@ -42,6 +42,16 @@ const kinds = {
   "desligar o notebook": ["not-yet-safe"],
   "apaga tudo": ["not-yet-safe"],
   "escreve um poema": ["unknown", "escreve um poema"],
+  "abaixa o som que o bebê dormiu": ["volume-step", -15],
+  "tira o som do jogo": ["mute", true],
+  "o notebook ficou sem som": ["volume-status"],
+  "não sai som": ["volume-status"],
+  "o notebook está muito lento ultimamente": ["status"],
+  "como está a memória?": ["status"],
+  "como desligar o wi-fi": ["wifi-off"],
+  "apaga as fotos da praia": ["not-yet-safe"],
+  "faz o notebook desligar às dez": ["not-yet-safe"],
+  "toca o som do mar": ["open-site", "https://www.youtube.com/results?search_query=som%20do%20mar"],
   "   ": ["empty"],
 };
 for (const [said, [kind, value]] of Object.entries(kinds)) {
@@ -52,6 +62,17 @@ for (const [said, [kind, value]] of Object.entries(kinds)) {
       assert.equal(request.url ?? request.appId ?? request.percent ?? request.step ?? request.muted ?? request.query, value);
     }
   });
+}
+
+const conversation = [
+  "poema sobre o som do mar", "me explica o que é memória", "o que é memória?", "o que é uma rede neural",
+  "qual a velocidade do som", "qual o volume de uma esfera de raio 10", "frase bonita sobre silêncio", "o silêncio dos inocentes",
+  "como apagar mancha de café da roupa", "reiniciar o roteador da vizinha", "dicas para melhorar a memória", "como aumentar a memória do notebook",
+  "quais redes sociais são mais usadas", "qual o lugar mais quente do mundo", "me explica como funciona o wi-fi",
+  "quem inventou a internet", "formatar um texto no word", "escreve sobre a temperatura do sol",
+];
+for (const said of conversation) {
+  test(`é conversa: ${said}`, () => { assert.equal(understand(said).kind, "unknown", JSON.stringify(understand(said))); });
 }
 
 function device(changes = {}) {
