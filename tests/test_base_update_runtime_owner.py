@@ -888,7 +888,7 @@ class BaseUpdateRuntimeOwnerTests(unittest.TestCase):
             agent,
         )
         self.assertIn('--root-source "$PHYSICAL_ROOT_SOURCE"', agent)
-        self.assertIn('mv -f "$temporary" "$ESP_DISCOVERY_FILE"', agent)
+        self.assertIn('publish_if_changed "$temporary" "$ESP_DISCOVERY_FILE"', agent)
         self.assertIn('rm -f "$temporary" "$ESP_DISCOVERY_FILE"', agent)
         loop = agent.split("while :; do", 1)[1]
         self.assertLess(

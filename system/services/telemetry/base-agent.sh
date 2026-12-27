@@ -156,6 +156,8 @@ read_rescue_state() {
 
 write_result() {
     value=$1
+    # Same verdict as before: rewriting it only wears the stick.
+    [ "$(read_first_line "$LAST_RESULT_FILE")" != "$value" ] || return 0
     temporary=$LAST_RESULT_FILE.tmp
     printf '%s\n' "$value" >"$temporary"
     /bin/busybox mv -f "$temporary" "$LAST_RESULT_FILE"
