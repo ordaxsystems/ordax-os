@@ -41,6 +41,7 @@ MAX_KERNEL_BYTES = 64 * 1024 * 1024
 MAX_INITRAMFS_BYTES = 128 * 1024 * 1024
 MAX_ROOTFS_BYTES = 384 * 1024 * 1024
 MAX_SURFACE_RUNTIME_BYTES = 2 * 1024 * 1024 * 1024
+MIN_FREE_RESERVE_BYTES = 128 * 1024 * 1024
 MAX_ROOTFS_EXPANDED_BYTES = 320 * 1024 * 1024
 MAX_ROOTFS_MEMBERS = 200_000
 ROOTFS_MARKER = ".ordax-rootfs-commit"
@@ -1487,6 +1488,30 @@ def install_surface_runtime(
             _fsync_dir(offline_dir)
         finally:
             temporary_pin.unlink(missing_ok=True)
+    # Seed the boot-time verify cache with what this install just verified
+    # byte-for-byte (copy digest or _current_matches full hash). Without
+    # this, the first boot after every surface install/update misses the
+    # cache in the initramfs and pays a full BusyBox sha256 of the image
+    # (~17s on the LOG-A143 stick) for an image the installer itself had
+    # already hashed seconds earlier. The boot still requires the pin sha
+    # to equal the cached sha, so a later image/pin swap still misses.
+    destination_stat = destination.stat()
+    verify_cache = offline_dir / ".erofs-verify-cache"
+    verify_cache_payload = (
+        f"sha256={binding['sha256']}\n"
+        f"size={destination_stat.st_size}\n"
+        f"mtime={int(destination_stat.st_mtime)}\n"
+    ).encode("ascii")
+    if verify_cache.is_symlink() or not verify_cache.is_file() \
+            or verify_cache.read_bytes() != verify_cache_payload:
+        temporary_cache = offline_dir / f".erofs-verify-cache.tmp-{os.getpid()}"
+        temporary_cache.unlink(missing_ok=True)
+        try:
+            _write_synced(temporary_cache, verify_cache_payload, 0o644)
+            os.replace(temporary_cache, verify_cache)
+            _fsync_dir(offline_dir)
+        finally:
+            temporary_cache.unlink(missing_ok=True)
     return {
         "status": "installed",
         "source_commit": source_commit,
@@ -1496,6 +1521,23 @@ def install_surface_runtime(
         "path": str(destination),
         "pin_path": str(pin),
     }
+
+def _require_free_space(root: Path, manifest: dict, keys: list[str]) -> None:
+    """Refuse a download that would fill the stick the system runs from.
+
+    Counts the transfer plus the unpacked rootfs and keeps a reserve: on a full
+    ext4 the running Surface can no longer save state either.
+    """
+    needed = MIN_FREE_RESERVE_BYTES
+    for key in keys:
+        needed += (rootfs_transport_binding(manifest) if key == "rootfs" else manifest[key])["size"]
+    if rootfs_is_compressed(manifest):
+        needed += manifest["rootfs"]["size"]
+    available = shutil.disk_usage(root).free
+    if available < needed:
+        raise DevBaseChannelError(
+            f"not enough free space for the development Base: {available} of {needed} bytes")
+
 
 def acquire(
     source_commit: str,
@@ -1539,6 +1581,7 @@ def acquire(
         ]
         if manifest.get("$schema") == SCHEMA:
             acquire_checks.append(("surface_runtime", MAX_SURFACE_RUNTIME_BYTES))
+        _require_free_space(destination_root, manifest, [key for key, _max in acquire_checks])
         for key, max_bytes in acquire_checks:
             binding = (
                 rootfs_transport_binding(manifest)

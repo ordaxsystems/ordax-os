@@ -74,6 +74,10 @@ CHROOT_BIN=${ORDAX_CHROOT_BIN:-/bin/busybox}
 PULL_BIN=${ORDAX_PULL_BIN:-/usr/local/bin/ordax-pull}
 REPO_URL=${ORDAX_REPO_URL:-https://github.com/ordaxsystems/ordax-os.git}
 DISTRIBUTION_PROFILE=${ORDAX_DISTRIBUTION_PROFILE:-owner-development}
+BOOT_TIMING_FILE=
+case "$DISTRIBUTION_PROFILE" in
+    owner-development) BOOT_TIMING_FILE=${ORDAX_BOOT_TIMING_FILE:-$STATE_DIR/boot-timing.tsv} ;;
+esac
 PRODUCT_MODE=${ORDAX_PRODUCT_MODE:-}
 SOURCE_SHA_HINT=${ORDAX_SOURCE_SHA:-}
 STABLE_ROOT=${ORDAX_STABLE_ROOT:-/ordax}
@@ -170,6 +174,36 @@ bb() {
 
 log() {
     echo "ordax-system: $*" >&2
+}
+
+# Per-stage boot timing (ordax.boot-timing/1, started by the initramfs):
+# append raw /proc/uptime stamps for allowlisted stages only. Bounded,
+# secret-free, fail-soft; readers (ordax-diagnose, prove_boot.py)
+# validate stage names and convert to ms. Never fails the boot.
+# Third textual copy of the helper in dev-init and ordax-surface: keep
+# the three behaviorally identical (see parity note in system/entrypoint).
+boot_timing_mark() {
+    [ -n "${BOOT_TIMING_FILE:-}" ] && [ -f "$BOOT_TIMING_FILE" ] || return 0
+    timing_stamp=""
+    read -r timing_stamp _timing_idle </proc/uptime 2>/dev/null || timing_stamp=""
+    case "$timing_stamp" in
+        ''|*[!0-9.]*|*.*.*|.*|*.) return 0 ;;
+    esac
+    printf '%s\t%s\n' "$1" "$timing_stamp" >>"$BOOT_TIMING_FILE" 2>/dev/null || true
+    return 0
+}
+
+# Boot-timing marks are a cold-boot record: start_surface also runs on
+# runtime restarts/recoveries, and the diagnose reader rejects files
+# over 32 lines. Each Supervisor process therefore emits each of the
+# slot/dispatch stages at most once; the reader keeps the first value.
+BOOT_TIMING_ONCE_SEEN=
+boot_timing_mark_once() {
+    case " $BOOT_TIMING_ONCE_SEEN " in
+        *" $1 "*) return 0 ;;
+    esac
+    BOOT_TIMING_ONCE_SEEN="$BOOT_TIMING_ONCE_SEEN $1"
+    boot_timing_mark "$1"
 }
 
 record_owner_poll_boot_stage() {
@@ -1594,6 +1628,7 @@ start_surface_from_system() {
         return 1
     fi
 
+    boot_timing_mark_once surface_dispatch
     ORDAX_SYSTEM_ROOT="$surface_system_root" \
     ORDAX_WORKTREE="$WORKTREE" \
     ORDAX_DISTRIBUTION_PROFILE="$DISTRIBUTION_PROFILE" \
@@ -1636,10 +1671,13 @@ start_surface() {
     # First boot stages the same verified candidate transaction as updates.
     if [ ! -e "$active_slot" ] && [ ! -L "$active_slot" ]; then
         log "provisioning missing canonical Surface slot for exact OS commit $active_os_sha"
+        boot_timing_mark_once slot_stage_start
         if ! stage_candidate_release "$active_os_sha" surface-restart; then
             log "first-boot canonical Surface stage failed; no legacy visual fallback"
+            boot_timing_mark_once slot_stage_end
             return 1
         fi
+        boot_timing_mark_once slot_stage_end
     fi
     if ORDAX_GIT_BIN="$GIT_BIN" /bin/sh "$OWNER_SURFACE_STAGE_HELPER" ready "$WORKTREE" "$active_os_sha" "$active_slot" >>"$UPDATE_LOG" 2>&1; then
         if [ -f "${OWNER_INTELLIGENCE_STAGE_HELPER:-}" ]; then

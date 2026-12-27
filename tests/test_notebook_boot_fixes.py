@@ -1,0 +1,99 @@
+"""Behaviour of the fixes measured on the LOG-A143 stick (26/12)."""
+import importlib.util
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+AGENT = ROOT / "system/services/base-update/agent.sh"
+NETWORK = ROOT / "bootstrap/dev-base/ordax-network"
+CHANNEL = ROOT / "system/services/base-update/dev_channel.py"
+SHA = "a" * 40
+
+
+def shell_function(path, name):
+    text = path.read_text()
+    start = text.index(f"\n{name}() {{") + 1
+    return text[start:text.index("\n}\n", start) + 3]
+
+
+def sh(script):
+    return subprocess.run(["/bin/sh", "-euc", script], capture_output=True, text=True, timeout=20)
+
+
+class SeedSubpathTests(unittest.TestCase):
+    def resolve(self, value):
+        body = shell_function(AGENT, "is_sha") + shell_function(AGENT, "seed_root_subpath")
+        return sh(f'{body}\nseed_root_subpath "{value}"').stdout
+
+    def test_stick_layout_resolves_to_the_filesystem_root(self):
+        self.assertEqual(self.resolve(f"/versions/{SHA}"), "/")
+
+    def test_nested_and_plain_roots_are_unchanged(self):
+        self.assertEqual(self.resolve(f"/ordax/versions/{SHA}"), "/ordax")
+        self.assertEqual(self.resolve("/"), "/")
+        self.assertEqual(self.resolve("/versions/nao-e-sha"), "/versions/nao-e-sha")
+
+
+class SavedOnlyNetworkTests(unittest.TestCase):
+    def test_unattended_mode_leaves_before_any_network_is_chosen(self):
+        text = NETWORK.read_text()
+        guard = text.index('if [ "$saved_only" -eq 1 ] &&\n')
+        self.assertIn("autoconnect-paused", text[guard:guard + 200])
+        rejected = text.index('[ "$saved_only" -eq 0 ] || exit 1')
+        chooser = text.index("Melhor rede sera usada em 2s")
+        self.assertLess(guard, rejected)
+        self.assertLess(rejected, chooser)
+
+    def test_soldered_radio_is_not_a_plugged_in_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for port, kind in (("1-7", "hardwired"), ("1-2", "hotplug")):
+                (root / f"usb/{port}/port").mkdir(parents=True)
+                (root / f"usb/{port}/port/connect_type").write_text(kind + "\n")
+            for name, path in (("wlan0", "1-7/1-7:1.0"), ("wlan1", "1-2/1-2.1/1-2.1:1.0")):
+                (root / f"devices/usb1/{path}").mkdir(parents=True)
+                (root / f"net/{name}").mkdir(parents=True)
+                (root / f"net/{name}/device").symlink_to(root / f"devices/usb1/{path}")
+            body = shell_function(NETWORK, "wifi_is_plugged_in") \
+                .replace("/sys/class/net", f"{root}/net").replace("/sys/bus/usb/devices", f"{root}/usb")
+            self.assertNotEqual(sh(f"{body}\nwifi_is_plugged_in wlan0").returncode, 0)
+            self.assertEqual(sh(f"{body}\nwifi_is_plugged_in wlan1").returncode, 0)
+
+
+class IdleWriteTests(unittest.TestCase):
+    def test_an_unchanged_status_is_not_written_again(self):
+        spec = importlib.util.spec_from_file_location(
+            "orchestrator_idle", ROOT / "system/services/base-update/orchestrator.py")
+        owner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(owner)
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            target = state / owner.STATUS_RELATIVE
+            owner._atomic_status(state, {"status": "idle"})
+            first = target.stat().st_ino, target.stat().st_mtime_ns
+            owner._atomic_status(state, {"status": "idle"})
+            self.assertEqual((target.stat().st_ino, target.stat().st_mtime_ns), first)
+            owner._atomic_status(state, {"status": "blocked"})
+            self.assertIn(b"blocked", target.read_bytes())
+
+
+class FreeSpaceTests(unittest.TestCase):
+    def test_a_download_that_would_fill_the_stick_is_refused(self):
+        spec = importlib.util.spec_from_file_location("dev_channel_space", CHANNEL)
+        channel = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(channel)
+        manifest = {"$schema": channel.LEGACY_SCHEMA, "rootfs": {"size": 300 << 20}, "kernel": {"size": 10 << 20}}
+        for free, refused in ((400 << 20, True), (500 << 20, False)):
+            with mock.patch.object(channel.shutil, "disk_usage", return_value=mock.Mock(free=free)):
+                if refused:
+                    with self.assertRaises(channel.DevBaseChannelError):
+                        channel._require_free_space(Path("/"), manifest, ["kernel", "rootfs"])
+                else:
+                    channel._require_free_space(Path("/"), manifest, ["kernel", "rootfs"])
+
+
+if __name__ == "__main__":
+    unittest.main()

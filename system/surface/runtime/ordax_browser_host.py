@@ -392,6 +392,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         component_slot_root: str,
         cache_root: str,
         distribution_profile: str,
+        surface_cache_root: str | None = None,
     ) -> None:
         self.start_uri = start_uri
         self.surface_origin = native_surface_origin(start_uri)
@@ -469,7 +470,8 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         # The trusted Surface has a dedicated persistent WebKit profile.
         # External sites retain their separate context and cannot read this data.
         surface_profile_data = os.path.join(self.profile_root, "surface", "data")
-        surface_profile_cache = os.path.join(self.cache_root, "surface")
+        surface_profile_cache = os.path.abspath(
+            surface_cache_root or os.path.join(self.cache_root, "surface"))
         os.makedirs(surface_profile_data, mode=0o700, exist_ok=True)
         os.makedirs(surface_profile_cache, mode=0o700, exist_ok=True)
         surface_data_manager = WebKit2.WebsiteDataManager(
@@ -1616,6 +1618,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--start-uri", required=True)
     parser.add_argument("--profile-root", default="/var/lib/ordax-user/browser")
     parser.add_argument("--cache-root", default="/run/ordax/browser-cache")
+    # Only the Surface's own modules (~4 MB, revalidated by ETag) are worth
+    # keeping across boots; pages from the internet would wear the stick.
+    parser.add_argument("--surface-cache-root", default=None)
     parser.add_argument(
         "--component-channel-bin",
         default="/srv/ordax-system/bin/ordax-runtime-component-channel",
@@ -1642,6 +1647,7 @@ def main() -> int:
             args.component_slot_root,
             args.cache_root,
             args.distribution_profile,
+            args.surface_cache_root,
         )
     except NativeAppDataPortBootstrapError as exc:
         print(f"ordax-browser-host: App Data bootstrap failed closed: {exc}", file=sys.stderr, flush=True)

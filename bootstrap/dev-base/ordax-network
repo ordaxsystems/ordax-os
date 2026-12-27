@@ -23,6 +23,7 @@ SCAN_RAW_FILE=/run/ordax-wifi-scan.raw
 SSID_FILE=/run/ordax-wifi-ssids
 WPA_CTRL_DIR=/run/ordax-wpa-supplicant
 WPA_PID_FILE=/run/ordax-wpa-supplicant.pid
+SURFACE_NETWORK_CONTROL=/run/ordax-surface/network-control
 DHCP_SCRIPT=/ordax/bootstrap/network/udhcpc.script
 NETWORK_STATUS_FILE=${ORDAX_NETWORK_STATUS_FILE:-/run/ordax-network-status}
 PROBE_REPO_URL=${ORDAX_REPO_URL:-https://github.com/ordaxsystems/ordax-os.git}
@@ -61,14 +62,17 @@ WIFI_SETUP_ATTEMPTS=$(normalize_timeout "$WIFI_SETUP_ATTEMPTS" 3 1)
 
 force_choose=0
 hardware_only=0
+saved_only=0
 case "${1:-}" in
     "") ;;
     --choose) force_choose=1 ;;
     --init-hardware) hardware_only=1 ;;
+    --saved-only) saved_only=1 ;;
     -h|--help)
-        echo "uso: ordax-network [--choose|--init-hardware]"
+        echo "uso: ordax-network [--choose|--init-hardware|--saved-only]"
         echo "  sem opcao: conecta automaticamente usando rede salva ou melhor sinal"
         echo "  --choose: mostra as redes e permite trocar a rede salva"
+        echo "  --saved-only: usa so cabo ou a rede salva; nunca escolhe outra"
         exit 0
         ;;
     *)
@@ -273,6 +277,17 @@ wait_for_carrier() {
     done
 }
 
+wifi_is_plugged_in() {
+    # The firmware marks soldered USB ports "hardwired"; an adapter hangs,
+    # even behind a hub, from a "hotplug" one.
+    plug_path=$(readlink -f "/sys/class/net/$1/device" 2>/dev/null || true)
+    case "$plug_path" in */usb[0-9]*/*) ;; *) return 1 ;; esac
+    plug_root=${plug_path#*/usb[0-9]}
+    plug_root=${plug_root#*/}
+    plug_root=${plug_root%%/*}
+    [ "$(cat "/sys/bus/usb/devices/$plug_root/port/connect_type" 2>/dev/null || true)" != hardwired ]
+}
+
 find_best_wifi_interface() {
     # Best radio wins: carrier + operstate + IPv4 + signal, not first.
     best_wifi=""
@@ -281,6 +296,10 @@ find_best_wifi_interface() {
         [ -d "$netpath/wireless" ] || continue
         candidate=${netpath##*/}
         score=0
+        # Idle radios tie at zero: prefer an adapter someone chose to plug in
+        # over a soldered one (LOG-A143: the soldered radio never joins). The
+        # Surface's network broker applies the same rule.
+        wifi_is_plugged_in "$candidate" && score=$((score + 5))
         carrier=$(cat "$netpath/carrier" 2>/dev/null || true)
         [ "$carrier" = 1 ] && score=$((score + 50))
         operstate=$(cat "$netpath/operstate" 2>/dev/null || true)
@@ -752,6 +771,11 @@ wait_for_wifi_authentication() {
     return 1
 }
 
+# Once the Surface is up its broker is the only WPA owner.
+surface_owns_network() {
+    [ "$saved_only" -eq 1 ] && [ -p "$SURFACE_NETWORK_CONTROL" ]
+}
+
 wifi_connect_result=not-started
 connect_wifi_conf() {
     conf=$1
@@ -769,6 +793,10 @@ connect_wifi_conf() {
         stop_wifi_client || true
         return 1
     fi
+    # LOG-A143 (Muse, 2026-12-26): the rtl8xxxu radios die entering
+    # LPS power save mid-association (RX poll timeout); keep the
+    # chosen radio awake for the whole connection attempt.
+    iw dev "$wifi" set power_save off >/dev/null 2>&1 || true
 
     # Association alone is not connectivity. Wait until wpa_supplicant has
     # completed the WPA handshake before starting DHCP.
@@ -798,11 +826,53 @@ connect_saved_wifi() {
     connect_wifi_conf "$WPA_CONF"
 }
 
+try_saved_wifi_failover() {
+    # LOG-A143 (Muse, 2026-12-26): connect_wifi_conf already waited
+    # out the full authentication/DHCP budget on the chosen radio.
+    # Before the caller gives up, try the saved network once on
+    # each remaining wireless interface; restore the original
+    # choice if none of them connects.
+    first_wifi=$wifi
+    for netpath in /sys/class/net/*; do
+        surface_owns_network && break
+        [ -d "$netpath/wireless" ] || continue
+        alt_wifi=${netpath##*/}
+        [ "$alt_wifi" = "$first_wifi" ] && continue
+        wifi=$alt_wifi
+        ip link set "$wifi" up >/dev/null 2>&1 || continue
+        if connect_saved_wifi; then
+            return 0
+        fi
+    done
+    wifi=$first_wifi
+    return 1
+}
+
+# Unattended: without a saved network there is nothing to join, and joining
+# whichever network is strongest is never this mode's decision.
+if [ "$saved_only" -eq 1 ] &&
+    { [ ! -s "$WPA_CONF" ] || [ -e "$STATE_DIR/autoconnect-paused" ] || surface_owns_network; }; then
+    exit 0
+fi
+
 if [ "$force_choose" -eq 0 ] && [ -s "$WPA_CONF" ]; then
     if connect_saved_wifi; then
         finish_network "$wifi"
         exit 0
     fi
+    first_result=$wifi_connect_result
+    case "$first_result" in
+        authentication|dhcp)
+            # LOG-A143 (Muse, 2026-12-26): the chosen radio may be
+            # the sick one; try the saved network on the other
+            # radio before falling back to the interactive flow.
+            if try_saved_wifi_failover; then
+                finish_network "$wifi"
+                exit 0
+            fi
+            wifi_connect_result=$first_result
+            ;;
+    esac
     case "$wifi_connect_result" in
         dhcp)
             echo "ordax-network: Wi-Fi salvo autenticou, mas DHCP nao respondeu; credencial preservada" >&2
@@ -817,6 +887,7 @@ if [ "$force_choose" -eq 0 ] && [ -s "$WPA_CONF" ]; then
             exit 1
             ;;
         authentication)
+            [ "$saved_only" -eq 0 ] || exit 1
             echo "ordax-network: rede salva nao concluiu a autenticacao WPA; escolha a rede novamente" >&2
             ;;
     esac

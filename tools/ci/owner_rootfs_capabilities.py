@@ -98,6 +98,8 @@ BUILDROOT_PROGRAMS = {
     "ip6tables": "BR2_PACKAGE_IPTABLES",
     "ip6tables-restore": "BR2_PACKAGE_IPTABLES",
     "ip6tables-save": "BR2_PACKAGE_IPTABLES",
+    # alsa-utils installs alsactl by default (present on the LOG-A143 stick).
+    "alsactl": "BR2_PACKAGE_ALSA_UTILS",
 }
 BUSYBOX_SYMBOLS = {
     "acpid": "CONFIG_ACPID", "awk": "CONFIG_AWK", "base64": "CONFIG_BASE64", "cat": "CONFIG_CAT", "chmod": "CONFIG_CHMOD",
