@@ -166,6 +166,7 @@ class GuardianStartupExecutionTests(unittest.TestCase):
                 # produces the unexpected-exit signature.
                 "prepare_host_power_channel() { return 0; }",
                 'ensure_acpi_button_listener() { log "' + ACPI_LINE + '"; }',
+                "ensure_thermal_guard() { :; }",
                 "fail_closed() {",
                 "    trap - EXIT",
                 '    printf \'%s\\n\' "FAIL-CLOSED: $1" >>"$MARKER"',

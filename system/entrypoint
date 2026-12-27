@@ -91,6 +91,9 @@ SUPERVISOR_POWER_QUIESCED_FILE=$UPDATE_RUN_DIR/supervisor-power-quiesced
 GUARDIAN_LOG=$UPDATE_RUN_DIR/guardian.log
 HOST_POWER_REQUEST=$UPDATE_RUN_DIR/host-power-request
 ACPI_ACTION_SOURCE=$SYSTEM_ROOT/services/power/acpi-button-action.sh
+THERMAL_GUARD_SOURCE=$SYSTEM_ROOT/services/power/thermal-guard.sh
+THERMAL_GUARD=$UPDATE_RUN_DIR/thermal-guard.sh
+THERMAL_GUARD_PID=""
 ACPI_DIR=$UPDATE_RUN_DIR/acpi
 ACPI_BUTTON_PID=""
 ACPI_LISTENER_FAILURES=0
@@ -998,6 +1001,48 @@ stop_acpi_button_listener() {
     ACPI_LISTENER_RETRY_AT=0
 }
 
+thermal_guard_alive() {
+    is_pid "$THERMAL_GUARD_PID" || return 1
+    guard_cmdline=$(/bin/busybox tr '\0' ' ' <"/proc/$THERMAL_GUARD_PID/cmdline" 2>/dev/null || true)
+    case "$guard_cmdline" in *"$THERMAL_GUARD"*) return 0 ;; esac
+    return 1
+}
+
+ensure_thermal_guard() {
+    # Runs from tmpfs: an update may replace the release under it, and the
+    # power seal must not find its script open on the ORDAX filesystem.
+    [ "$DISTRIBUTION_PROFILE" = "owner-development" ] || return 0
+    [ "$STOPPING" -eq 0 ] || return 0
+    thermal_guard_alive && return 0
+    [ -z "$THERMAL_GUARD_PID" ] || wait "$THERMAL_GUARD_PID" 2>/dev/null || true
+    THERMAL_GUARD_PID=""
+    [ -f "$THERMAL_GUARD_SOURCE" ] && [ ! -L "$THERMAL_GUARD_SOURCE" ] || return 0
+    /bin/busybox cp "$THERMAL_GUARD_SOURCE" "$THERMAL_GUARD" 2>/dev/null || return 0
+    ( cd / && exec /bin/busybox sh "$THERMAL_GUARD" ) </dev/null >/dev/null 2>>"$GUARDIAN_LOG" 8>&- &
+    THERMAL_GUARD_PID=$!
+    log "thermal guard started pid=$THERMAL_GUARD_PID"
+    return 0
+}
+
+stop_thermal_guard() {
+    if thermal_guard_alive; then
+        kill "$THERMAL_GUARD_PID" >/dev/null 2>&1 || true
+    fi
+    [ -z "$THERMAL_GUARD_PID" ] || wait "$THERMAL_GUARD_PID" 2>/dev/null || true
+    THERMAL_GUARD_PID=""
+}
+
+lid_close_keeps_running() {
+    # Closing the lid suspends only on battery. Plugged in, the owner expects
+    # the machine to stay on, and a USB root may not survive the suspend.
+    # An adapter the kernel cannot see leaves the old behaviour.
+    for supply in "$POWER_SUPPLY_DIR"/*; do
+        [ "$(/bin/busybox cat "$supply/type" 2>/dev/null || true)" = Mains ] || continue
+        [ "$(/bin/busybox cat "$supply/online" 2>/dev/null || true)" = 1 ] && return 0
+    done
+    return 1
+}
+
 ensure_acpi_button_listener() {
     # The physical power button (and lid, once mapped) must not die
     # silently with one acpid exit -- at boot /dev/input may not be
@@ -1165,6 +1210,7 @@ perform_host_power_transition() {
     fi
 
     stop_acpi_button_listener
+    stop_thermal_guard
     record_host_power_stage host-agents || true
     if ! terminate_persistent_host_agents; then
         restore_runtime_after_power_failure "$action" "persistent host agent did not quiesce for $action" host-agents-failed
@@ -1260,6 +1306,7 @@ wait_guardian_interval() {
 cleanup() {
     STOPPING=1
     stop_acpi_button_listener || true
+    stop_thermal_guard || true
     terminate_supervisor || true
     close_host_power_channel || true
     rm -f "$SUPERVISOR_PID_FILE" "$GUARDIAN_PID_FILE" >/dev/null 2>&1 || true
@@ -1441,6 +1488,7 @@ trap terminate HUP INT TERM
 
 prepare_host_power_channel || fail_closed "host power request channel could not be initialized"
 ensure_acpi_button_listener
+ensure_thermal_guard || true
 write_pid "$GUARDIAN_PID_FILE" "$$" || log "guardian pid file could not be recorded" || true
 log "guardian started pid=$$" || true
 ensure_base_boot_id || fail_closed "boot session id could not be initialized"
@@ -1457,7 +1505,11 @@ while :; do
     while is_pid "$SUPERVISOR_PID" && kill -0 "$SUPERVISOR_PID" >/dev/null 2>&1; do
         if wait_guardian_interval; then
             if [ "$HOST_POWER_ACTION" = "suspend" ]; then
-                perform_guardian_suspend || true
+                if lid_close_keeps_running; then
+                    log "lid closed on mains power; staying on"
+                else
+                    perform_guardian_suspend || true
+                fi
             else
                 perform_host_power_transition "$HOST_POWER_ACTION" || true
             fi
@@ -1466,6 +1518,7 @@ while :; do
         check_critical_battery
         [ "$STOPPING" -eq 0 ] || pid1_quiescent_wait "Guardian PID1 reached STOPPING after host power transition"
         ensure_acpi_button_listener
+        ensure_thermal_guard || true
 
         now=$(epoch_now)
         case "$now" in ''|*[!0-9]*) now=0 ;; esac
@@ -1546,6 +1599,10 @@ while :; do
             esac
         fi
         trap - EXIT HUP INT TERM
+        # The next image starts with empty PID variables: children left
+        # running here would be duplicated, not adopted.
+        stop_acpi_button_listener || true
+        stop_thermal_guard || true
         exec "$SYSTEM_ENTRYPOINT"
     fi
 
