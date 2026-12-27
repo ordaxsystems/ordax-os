@@ -1,0 +1,67 @@
+// The home bar becomes a field: the owner types a request and reads the answer
+// right below. The launcher button stays inside it, reduced to its shortcut.
+export function mountAskControls(root, ask, { copy, documentObject = root.ownerDocument, onError = () => {} } = {}) {
+  const launcher = root.querySelector(".ordax-home-intro .ordax-home-search");
+  if (!launcher) return null;
+  const node = (tag, className, properties = {}) => Object.assign(documentObject.createElement(tag), { className, ...properties });
+
+  const area = node("div", "ordax-ask");
+  const form = node("form", "ordax-ask-bar");
+  const input = node("input", "ordax-ask-input", {
+    type: "text", maxLength: 200, autocomplete: "off", spellcheck: false,
+    placeholder: copy.placeholder,
+  });
+  input.setAttribute("aria-label", copy.label);
+  input.setAttribute("enterkeyhint", "go");
+  const answer = node("div", "ordax-ask-answer", { hidden: true });
+  const words = node("p", "");
+  words.setAttribute("role", "status");
+  const choices = node("div", "ordax-ask-choices");
+  answer.append(words, choices);
+  launcher.before(area);
+  form.append(input, launcher);
+  area.append(form, answer);
+
+  const listeners = new AbortController();
+  let turn = 0;
+  const show = (reply) => {
+    words.textContent = reply?.text ?? "";
+    choices.replaceChildren(...(reply?.choices ?? []).map((choice) => {
+      const button = node("button", "", { type: "button", textContent: choice.label });
+      button.addEventListener("click", () => run(async () => choice.run()), { signal: listeners.signal });
+      return button;
+    }));
+    answer.hidden = words.textContent === "";
+  };
+  const run = async (work) => {
+    const mine = ++turn;
+    show({ text: copy.working });
+    let reply;
+    try { reply = await work(); } catch (error) { reply = { text: copy.failed, error }; }
+    if (reply?.error) onError(reply.error);
+    if (mine === turn) show(reply ?? { text: copy.done });
+  };
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.select();
+    void run(() => ask(text));
+  }, { signal: listeners.signal });
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || (!input.value && answer.hidden)) return;
+    event.stopPropagation();
+    turn += 1;
+    input.value = "";
+    show(null);
+  }, { signal: listeners.signal });
+
+  return Object.freeze({
+    destroy() {
+      turn += 1;
+      listeners.abort();
+      area.before(launcher);
+      area.remove();
+    },
+  });
+}

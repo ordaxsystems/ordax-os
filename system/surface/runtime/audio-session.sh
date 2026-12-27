@@ -72,6 +72,14 @@ audio_state_home=/var/lib/ordax-user/audio-state
 if mkdir -p "$audio_state_home/state" "$audio_state_home/config" 2>/dev/null \
    && chmod 700 "$audio_state_home" "$audio_state_home/state" "$audio_state_home/config" 2>/dev/null; then
     audio_daemon_env="XDG_STATE_HOME=$audio_state_home/state XDG_CONFIG_HOME=$audio_state_home/config"
+    # One remembered volume for every video is wrong here: WebKit reads it back
+    # as the page's own volume, the page stores it, and each new video starts
+    # lower until it is silent (-40 dB on the LOG-A143). The output's volume,
+    # the one the taskbar controls, is still remembered.
+    { mkdir -p "$audio_state_home/config/wireplumber/wireplumber.conf.d" &&
+      printf 'wireplumber.settings = {\n  node.stream.restore-props = false\n}\n' \
+          >"$audio_state_home/config/wireplumber/wireplumber.conf.d/50-ordax-streams.conf"; } 2>/dev/null ||
+        echo "ordax-audio-session: per-video volume memory could not be disabled" >>"$audio_log"
 else
     audio_daemon_env=
     echo "ordax-audio-session: persistent audio state unavailable; volume/default will not survive reboot" >>"$audio_log"
