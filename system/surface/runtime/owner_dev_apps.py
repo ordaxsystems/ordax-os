@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""First-party apps from an exact ordax-apps commit, on the Owner USB only.
+
+The signed component slots are not in service yet. The owner allowed their own
+development stick to skip the signature, so the apps come straight from git:
+the pinned commit id is also the checksum of every file in it. Nothing is
+copied into this repository and Stable images never reach this code.
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+from pathlib import Path
+
+PREFIX = "/__ordax/native/dev-app/"
+INDEX_PATH = "/__ordax/native/dev-apps"
+SCHEMA = "ordax.owner-dev-apps/1"
+REPOSITORY = "https://github.com/ordaxsystems/ordax-apps"
+MIME = {".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
+        ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}
+MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
+MAX_FILE_BYTES = 4 * 1024 * 1024
+RETRY_SECONDS = (15, 30, 60, 120, 300)
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+_APP = re.compile(r"[a-z][a-z0-9-]{0,63}")
+_PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
+
+
+def read_pin(path: str | os.PathLike) -> tuple[str, tuple[str, ...]]:
+    pin = json.loads(Path(path).read_text(encoding="utf-8"))
+    commit, apps = pin.get("commit"), pin.get("apps")
+    if (pin.get("$schema") != SCHEMA or pin.get("repository") != REPOSITORY
+            or not isinstance(commit, str) or not _COMMIT.fullmatch(commit)
+            or not isinstance(apps, list) or not apps
+            or any(not isinstance(app, str) or not _APP.fullmatch(app) for app in apps)):
+        raise ValueError("owner development app pin is invalid")
+    return commit, tuple(apps)
+
+
+class OwnerDevApps:
+    def __init__(self, pin: str | os.PathLike, store: str | os.PathLike, *, run=subprocess.run) -> None:
+        self.commit, self.apps = read_pin(pin)
+        self.store = Path(store)
+        self.run = run
+        self.stop = threading.Event()
+
+    @property
+    def root(self) -> Path:
+        return self.store / self.commit
+
+    def ready(self) -> bool:
+        return all((self.root / app / "app.json").is_file() for app in self.apps)
+
+    def fetch(self) -> None:
+        self.store.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # The clone lives in memory; only the finished files reach the stick.
+        with tempfile.TemporaryDirectory(prefix="ordax-dev-apps-") as directory:
+            def git(*arguments: str) -> bytes:
+                return self.run(
+                    ["git", "-C", directory, *arguments], check=True, timeout=180,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).stdout
+            git("init", "-q", ".")
+            git("fetch", "-q", "--depth", "1", REPOSITORY, self.commit)
+            if git("rev-parse", "FETCH_HEAD").decode("ascii").strip() != self.commit:
+                raise ValueError("ordax-apps answered with another commit")
+            archive = git("archive", self.commit, *(f"apps/{app}" for app in self.apps))
+        if len(archive) > MAX_ARCHIVE_BYTES:
+            raise ValueError("ordax-apps archive is too large")
+        staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.store))
+        try:
+            with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+                bundle.extractall(staging, filter="data")
+            for app in self.apps:
+                if json.loads((staging / "apps" / app / "app.json").read_text())["id"] != app:
+                    raise ValueError(f"unexpected app identity: {app}")
+            if self.root.exists():
+                shutil.rmtree(self.root)
+            os.replace(staging / "apps", self.root)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+        for old in self.store.iterdir():
+            if old != self.root:
+                shutil.rmtree(old, ignore_errors=True)
+
+    def keep_trying(self) -> None:
+        attempt = 0
+        while not self.stop.is_set() and not self.ready():
+            try:
+                self.fetch()
+                print(f"ordax-dev-apps: ready at {self.commit[:8]}", file=sys.stderr, flush=True)
+            except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.SubprocessError) as error:
+                print(f"ordax-dev-apps: not available yet ({type(error).__name__})", file=sys.stderr, flush=True)
+                self.stop.wait(RETRY_SECONDS[min(attempt, len(RETRY_SECONDS) - 1)])
+                attempt += 1
+
+    def start(self) -> None:
+        threading.Thread(target=self.keep_trying, name="ordax-dev-apps", daemon=True).start()
+
+    def index(self) -> dict:
+        ready = self.ready()
+        return {"schema": SCHEMA, "commit": self.commit, "ready": ready, "apps": [{
+            "id": app,
+            "base": f"{PREFIX}{app}/{self.commit}/",
+            "component": json.loads((self.root / app / "app.json").read_text(encoding="utf-8")),
+            "presentation": json.loads(
+                (self.root / app / "presentation/manifest.json").read_text(encoding="utf-8")),
+        } for app in self.apps] if ready else []}
+
+    def file(self, request_path: str) -> tuple[str, bytes] | None:
+        parts = request_path.removeprefix(PREFIX).split("/")
+        if (not request_path.startswith(PREFIX) or len(parts) < 3 or parts[0] not in self.apps
+                or parts[1] != self.commit or any(not _PART.fullmatch(part) for part in parts[2:])):
+            return None
+        target = self.root.joinpath(parts[0], *parts[2:])
+        kind = MIME.get(target.suffix)
+        if kind is None or target.is_symlink() or not target.is_file() \
+                or not target.resolve().is_relative_to(self.root.resolve()) \
+                or target.stat().st_size > MAX_FILE_BYTES:
+            return None
+        return kind, target.read_bytes()
+
+
+def create(distribution_profile: str, system_root: str, store: str = "/var/lib/ordax/dev-apps") -> OwnerDevApps | None:
+    if distribution_profile != "owner-development":
+        return None
+    try:
+        return OwnerDevApps(Path(system_root) / "services/apps/owner-dev-apps.json", store)
+    except (OSError, ValueError) as error:
+        print(f"ordax-dev-apps: disabled ({error})", file=sys.stderr, flush=True)
+        return None

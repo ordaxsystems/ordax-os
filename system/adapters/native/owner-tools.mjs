@@ -17,7 +17,7 @@ const TOOLS = Object.freeze([
 
 // Dock buttons for the host's Owner Development windows. The host announces
 // them, so profiles without those windows never show a dead button.
-export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "UTC" } = {}) {
+export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "UTC", openApp = () => false } = {}) {
   if (!hasNativeHostBridge(windowRef)) return () => {};
   const send = (message) => postNativeHostMessage(windowRef, message);
   let visible = null;
@@ -55,8 +55,14 @@ export function mountOwnerToolShortcuts(windowRef, root, { getTimeZone = () => "
       button.title = tool.label;
       button.setAttribute("aria-label", tool.label);
       button.innerHTML = `<span class="ordax-rail-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${tool.icon}</svg></span><span>${tool.label}</span>`;
-      button.addEventListener("click", () => openTool(
-        tool.id === "files" ? { type: tool.command, target: "", timeZone: getTimeZone() } : { type: tool.command }));
+      button.addEventListener("click", () => {
+        // The full app replaces the emergency window as soon as it is here.
+        if (openApp(tool.id === "browser" ? "internet" : tool.id)) {
+          if (visible !== null) send({ type: "owner-panel.hide" });
+          return;
+        }
+        openTool(tool.id === "files" ? { type: tool.command, target: "", timeZone: getTimeZone() } : { type: tool.command });
+      });
       dock.append(button);
     }
   };
