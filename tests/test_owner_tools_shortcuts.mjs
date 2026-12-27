@@ -29,9 +29,9 @@ test("the host's announcement adds each tool once, and each opens its own window
   assert.equal(children.length, 0);
   announce();
   announce();
-  assert.equal(children.length, 2);
+  assert.equal(children.length, 3);
   for (const button of children) button.dispatchEvent(new Event("click"));
-  assert.deepEqual(posted, [{ type: "owner-browser.open" }, { type: "owner-remote-access.open" }]);
+  assert.deepEqual(posted, [{ type: "owner-files.open", target: "", timeZone: "UTC" }, { type: "owner-browser.open" }, { type: "owner-remote-access.open" }]);
 });
 
 test("without the Native bridge there is no dead button", () => {
@@ -39,4 +39,22 @@ test("without the Native bridge there is no dead button", () => {
   mountOwnerToolShortcuts(windowRef, root);
   announce();
   assert.equal(children.length, 0);
+});
+
+test("a folder link opens the plain Files window only while the app is not installed", () => {
+  const { windowRef, posted, announce } = fixture(true);
+  let installed = null;
+  const root = Object.assign(new EventTarget(), { querySelector: () => installed });
+  mountOwnerToolShortcuts(windowRef, root);
+  announce();
+  const link = { dataset: { appTarget: "/Downloads" }, closest: () => link };
+  const click = () => {
+    const event = new Event("click", { cancelable: true });
+    Object.defineProperty(event, "target", { value: link });
+    root.dispatchEvent(event);
+  };
+  click();
+  installed = {};
+  click();
+  assert.deepEqual(posted, [{ type: "owner-files.open", target: "/Downloads", timeZone: "UTC" }]);
 });

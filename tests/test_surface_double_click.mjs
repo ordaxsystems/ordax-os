@@ -39,7 +39,7 @@ test("only the primary button maximizes, and only on the pressed window", () => 
   assert.equal(guard.accepts("store", 0), false);
 });
 
-test("inventory: exactly two double-click owners, both guarded, titlebars unselectable", async () => {
+test("inventory: two window double-click owners plus the keyboard fallback, both guarded, titlebars unselectable", async () => {
   const owners = [];
   async function walk(dir) {
     for (const entry of await readdir(join(root, dir), { withFileTypes: true })) {
@@ -53,6 +53,10 @@ test("inventory: exactly two double-click owners, both guarded, titlebars unsele
   }
   await walk("system/surface/ui");
   await walk("system/surface/workspace");
+  // osk.mjs: opens the on-screen keyboard for a notebook without a working one.
+  const oskIndex = owners.indexOf("system/surface/ui/osk.mjs");
+  assert.notEqual(oskIndex, -1);
+  owners.splice(oskIndex, 1);
   assert.deepEqual(owners.sort(), [
     "system/surface/ui/surface.mjs",
     "system/surface/workspace/components/web/window.tsx",

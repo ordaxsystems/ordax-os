@@ -348,7 +348,43 @@
   color: inherit;
   letter-spacing: inherit;
 }
-[data-meridian] button { background: transparent; border: 0; }
+/* Zero specificity: a default for bare buttons, never an eraser of the look
+   each screen gave its own (every action used to read as loose text). */
+:where([data-meridian] button) { background: transparent; border: 0; }
+/* One look for every action inside an app window: it must read as a button
+   before the pointer finds it, and be easy to hit on a small touchpad. */
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 2.5rem;
+  padding: .375rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--md-ink) 45%, var(--md-surface));
+  border-radius: var(--md-radius-small);
+  background: var(--md-surface);
+  color: var(--md-ink);
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]):hover:not(:disabled) {
+  border-color: var(--md-accent);
+  background: var(--md-accent-soft);
+}
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]):is([class*="primary"], [data-primary], [type="submit"], .ordax-store-action) {
+  border-color: var(--md-accent);
+  background: var(--md-accent);
+  color: var(--md-accent-text);
+}
+.ordax-window-body button:is([class*="-action"], [class*="-button"], :not([class])):not(.ordax-section-navigation-item, .ordax-file-row, [role="tab"], [class*="-option"]):disabled {
+  border-style: dashed;
+  background: transparent;
+  color: var(--md-muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
 [data-meridian] textarea { resize: vertical; }
 [data-meridian] input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 [data-meridian] input::-ms-reveal, [data-meridian] input::-ms-clear { display: none; }

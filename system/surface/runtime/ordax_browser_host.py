@@ -53,6 +53,7 @@ from browser_password_vault import (
 )
 from native_internet_downloads import InternetDownloadHost
 from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
+from owner_files import OwnerFilesWindow
 from owner_remote_access import OwnerRemoteAccessWindow
 from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri
 from native_app_data_port_bootstrap import (
@@ -442,6 +443,7 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         self.find_query = ""
         self.downloads: dict[str, dict] = {}
         self.download_user_root = os.path.dirname(self.profile_root)
+        self.owner_files = OwnerFilesWindow(self.download_user_root)
         self.allowed_untrusted_uri = allowed_external_uri
         self.viewport = {"visible": False, "x": 0, "y": 0, "width": 0, "height": 0}
         self.accelerator_callbacks = []
@@ -1277,6 +1279,15 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
                 if set(payload) != {"type"}:
                     raise ValueError("owner browser command fields are invalid")
                 self.open_owner_browser()
+            elif command == "owner-files.open":
+                target = payload.get("target")
+                zone = payload.get("timeZone")
+                if set(payload) != {"type", "target", "timeZone"} or not isinstance(target, str) \
+                        or len(target) > 512 or not isinstance(zone, str) or len(zone) > 64:
+                    raise ValueError("owner files command fields are invalid")
+                if self.distribution_profile != "owner-development":
+                    raise PermissionError("the plain Files window is an Owner Development tool")
+                self.owner_files.open(target, zone)
             elif command == "owner-remote-access.open":
                 if set(payload) != {"type"}:
                     raise ValueError("remote access command fields are invalid")

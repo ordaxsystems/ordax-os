@@ -25,7 +25,6 @@ const SINK_OWNERS = new Map([
   // or own scenario/example definitions.
   ["system/surface/ui/journeys/settings-mount.mjs", "escaped journey markup"],
   ["system/surface/ui/spaces/presentation/mount.mjs", "escaped example markup"],
-  ["system/surface/ui/settings-overview-controls.mjs", "escaped journey markup"],
   // Own bundled asset text (template.html), never host/user data.
   ["system/surface/ui/store-experience.mjs", "bundled template asset"],
   // Demo presentation; item fields escaped at interpolation.

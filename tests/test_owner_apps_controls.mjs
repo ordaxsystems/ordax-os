@@ -25,6 +25,7 @@ class FakeElement {
       };
     }
   }
+  replaceChildren(...els) { this.children = []; this.append(...els); }
   append(...els) { for (const el of els) { el.parentNode = this; this.children.push(el); } }
   setAttribute(n, v) { this.attributes.set(n, String(v)); }
   getAttribute(n) { return this.attributes.get(n) ?? null; }

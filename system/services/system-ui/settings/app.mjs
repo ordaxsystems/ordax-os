@@ -4,7 +4,7 @@ import { settingsComponent } from "../../components/manifests/apps.mjs";
 export const settingsApp = defineFirstPartyApp({
   id: "settings",
   title: "Ajustes",
-  description: "Preferências compartilhadas, aparência e rede do OrdaX.",
+  description: "Suas preferências: rede, som, tela, aparência e segurança.",
   monogram: "AJ",
   singleton: true,
   component: settingsComponent,

@@ -4,7 +4,7 @@ import { accountComponent } from "../../components/manifests/apps.mjs";
 export const accountApp = defineFirstPartyApp({
   id: "account",
   title: "Conta",
-  description: "Identidade, acesso e continuidade segura entre os modos do OrdaX.",
+  description: "Sua conta OrdaX e seus espaços.",
   monogram: "CO",
   singleton: true,
   component: accountComponent,

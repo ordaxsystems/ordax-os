@@ -1093,6 +1093,7 @@ async function start() {
   // earlier screen already installed it, this only swaps in the live
   // Surface localization so labels follow locale changes.
   attachOnScreenKeyboard(document, {
+    touchOnly: true,
     translate: (id, params) => surface.localization.translate(id, params),
   });
   let notificationCenter = null; // lazy: mounted after first paint
@@ -1671,7 +1672,9 @@ async function start() {
   // privileged host bridge after the real shell/heartbeat is established.
   // This message never claims Supervisor health or grants component access.
   if (hasNativeHostBridge(window)) {
-    mountOwnerToolShortcuts(window, root);
+    mountOwnerToolShortcuts(window, root, {
+      getTimeZone: () => preferenceStore.load()["regional.time-zone"] ?? "America/Sao_Paulo",
+    });
     try {
       postNativeHostMessage(window, { type: "surface.shell.ready" });
     } catch (error) {

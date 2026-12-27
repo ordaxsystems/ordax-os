@@ -297,3 +297,30 @@
     background: linear-gradient(0deg, #121a16, #121a16);
   }
 }
+
+/* ── Legibility of the frame around every screen (seen on a 1366×768 notebook) ─────────── */
+.meridian-native-workspace.meridian-workspace > .ordax-statusbar :is(.ordax-tray-item .ordax-tray-icon.ordax-tray-icon, .ordax-native-theme-toggle, .ordax-presentation-toggle, .ordax-dock-launcher),
+.meridian-native-workspace.meridian-workspace > .ordax-rail .ordax-tray-icon.ordax-tray-icon { color:var(--ordax-concept-lead); }
+.meridian-native-workspace.meridian-workspace:has([data-central-presentation]) > .ordax-rail.ordax-product-sidebar { overflow:visible; }
+.meridian-native-workspace .ordax-product-sidebar .meridian-rail-utilities { flex-wrap:nowrap; }
+.meridian-native-workspace .ordax-product-sidebar :is(.meridian-rail-utilities > button, .meridian-rail-notification-slot, .meridian-rail-update-slot) { flex:1 1 0; width:auto; min-width:0; color:var(--ordax-concept-lead); }
+.meridian-native-workspace .ordax-product-sidebar :is(.meridian-rail-notification-slot, .meridian-rail-update-slot) button { color:inherit; }
+.meridian-native-workspace.meridian-workspace .ordax-product-sidebar.ordax-rail :is(.ordax-space-switcher-trigger-label, .sidebar-account) strong { overflow:visible; font-size:.75rem; line-height:1.25; white-space:normal; }
+.meridian-native-workspace.meridian-workspace .ordax-product-sidebar.ordax-rail :is(.ordax-space-switcher-trigger-label, .meridian-rail-context, .sidebar-account) small { font-size:.6875rem; letter-spacing:0; }
+/* The dock names what it opens; icons alone hid Internet and Acesso remoto. */
+@media (min-width:1200px) {
+  .meridian-native-workspace.meridian-workspace > .meridian-taskbar.ordax-statusbar { grid-template-columns:max-content minmax(0,1fr) max-content; }
+  .meridian-native-workspace.meridian-workspace .meridian-native-dock { justify-content:safe center; max-width:100%; }
+  .meridian-native-workspace .ordax-dock-shortcuts { gap:.25rem; }
+  .meridian-native-workspace .ordax-dock-shortcuts > .ordax-dock-shortcut { display:flex; align-items:center; gap:.5rem; width:auto; max-width:none; flex:0 0 auto; padding:0 .75rem 0 .375rem; color:var(--ordax-concept-ink); font-size:.8125rem; }
+  .meridian-native-workspace .ordax-dock-shortcuts > .ordax-dock-shortcut > span:last-child:not(.ordax-rail-icon) { position:static; width:auto; height:auto; overflow:visible; clip-path:none; white-space:nowrap; }
+  .meridian-native-workspace.meridian-workspace .ordax-dock-shortcuts > .ordax-dock-shortcut.ordax-dock-shortcut[data-active="true"] { border-color:var(--md-accent); background:rgb(255 255 255 / 12%); color:var(--ordax-concept-ink); }
+}
+
+/* The three folders are buttons too: one rounded surface, no box behind the icon. */
+.meridian-native-workspace.meridian-workspace .ordax-space-link.ordax-space-link { border:1px solid var(--ordax-concept-line, rgb(255 255 255 / 16%)); border-radius:12px; padding-inline:.875rem; }
+.meridian-native-workspace.meridian-workspace .ordax-space-link.ordax-space-link:is(:hover, :focus-visible) { border-color:var(--md-accent); }
+.meridian-native-workspace.meridian-workspace .ordax-space-link .ordax-space-icon.ordax-space-icon { background:transparent; }
+/* Status values were 10px at 35% contrast: unreadable on a 1366x768 panel. */
+.meridian-native-workspace.meridian-workspace .ordax-home-status-list small[data-home-status-value] { font-size:.75rem; }
+.meridian-native-workspace.meridian-workspace .ordax-home-status-list small[data-home-status-value]:is([data-state="unavailable"], [data-state="loading"], [data-state="neutral"]) { color:var(--ordax-concept-muted, rgb(255 255 255 / 70%)); opacity:1; }
