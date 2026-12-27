@@ -383,3 +383,18 @@
   border-radius:12px; background:rgb(255 255 255 / 8%); color:var(--ct-ink); font:inherit; text-overflow:ellipsis; white-space:nowrap;
 }
 .meridian-native-workspace .ordax-ask-choices button:is(:hover, :focus-visible) { border-color:rgb(255 255 255 / 45%); }
+.meridian-native-workspace .ordax-ask-origin button { margin-left:.5rem; padding:0; border:0; background:transparent; color:var(--ct-ink); font:inherit; text-decoration:underline; cursor:pointer; }
+.meridian-native-workspace .ordax-ask-setup { display:grid; gap:.625rem; margin-top:.625rem; font-size:.875rem; }
+.meridian-native-workspace .ordax-ask-setup [hidden] { display:none; }
+.meridian-native-workspace .ordax-ask-setup p { color:#cfc7b8; }
+.meridian-native-workspace .ordax-ask-setup p:empty { display:none; }
+.meridian-native-workspace .ordax-ask-setup p[role="status"] { color:var(--ct-ink); font-weight:600; }
+.meridian-native-workspace .ordax-ask-setup label { display:grid; gap:.25rem; }
+.meridian-native-workspace .ordax-ask-setup input {
+  width:100%; min-height:2.75rem; padding:0 .875rem; border:1px solid var(--ct-glass-line); border-radius:12px;
+  background:rgb(0 0 0 / 25%); color:var(--ct-ink); font:inherit;
+}
+.meridian-native-workspace .ordax-ask-setup > button { justify-self:start; padding:0; border:0; background:transparent; color:var(--ct-ink); font:inherit; text-decoration:underline; cursor:pointer; }
+.meridian-native-workspace .ordax-ask-setup .ordax-ask-choices button:has(small) { display:grid; padding-block:.5rem; text-align:left; }
+.meridian-native-workspace .ordax-ask-setup .ordax-ask-choices button:is([aria-pressed="true"], [type="submit"]) { border-color:var(--ct-clay-strong, #d9764f); background:rgb(217 118 79 / 28%); }
+.meridian-native-workspace .ordax-ask-setup button:disabled { opacity:.55; }

@@ -1,3 +1,5 @@
+import { createAskSetupForm } from "./ask-setup.mjs";
+
 // The home bar becomes a field: the owner types a request and reads the answer
 // right below. The launcher button stays inside it, reduced to its shortcut.
 export function mountAskControls(root, ask, { copy, documentObject = root.ownerDocument, onError = () => {} } = {}) {
@@ -17,8 +19,11 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
   const words = node("p", "");
   words.setAttribute("role", "status");
   const choices = node("div", "ordax-ask-choices");
+  const setup = node("div", "");
   const origin = node("small", "ordax-ask-origin", { hidden: true, textContent: copy.fromAi });
-  answer.append(words, choices, origin);
+  const adjust = node("button", "", { type: "button", textContent: copy.adjust, hidden: !ask.setup });
+  origin.append(adjust);
+  answer.append(words, choices, setup, origin);
   launcher.before(area);
   form.append(input, launcher);
   area.append(form, answer);
@@ -32,6 +37,7 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
       button.addEventListener("click", () => run(async () => choice.run()), { signal: listeners.signal });
       return button;
     }));
+    setup.replaceChildren(...(reply?.form ? [createAskSetupForm(documentObject, reply.form, { finish: show, cancel: () => show(null) })] : []));
     origin.hidden = reply?.fromAi !== true;
     answer.hidden = words.textContent === "";
   };
@@ -50,8 +56,9 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
     input.select();
     void run(() => ask(text));
   }, { signal: listeners.signal });
-  input.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || (!input.value && answer.hidden)) return;
+  adjust.addEventListener("click", () => run(ask.setup), { signal: listeners.signal });
+  area.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || launcher.contains(event.target) || (!input.value && answer.hidden)) return;
     event.stopPropagation();
     turn += 1;
     input.value = "";

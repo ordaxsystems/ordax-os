@@ -3,7 +3,7 @@ import test from "node:test";
 import { askBrain } from "../system/composition/native/owner-ask.mjs";
 import { ACTIONS, checkAction } from "../system/services/ask/actions.mjs";
 import { INSTRUCTIONS, createTextBrain, readDecision } from "../system/services/ask/brain.mjs";
-import { createAsk } from "../system/services/ask/requests.mjs";
+import { createAsk, explainFailure } from "../system/services/ask/requests.mjs";
 
 function device(decision) {
   const log = [];
@@ -139,7 +139,11 @@ test("a silent or refused AI says so in plain words and offers the web", async (
   assert.equal(await words("unavailable"), "A IA não respondeu agora. Posso pesquisar para você:");
   assert.match(await words("refused"), /recusou a chave/);
   assert.match(await words("limit"), /sem crédito/);
-  assert.match(await words("misconfigured"), /configurada/);
+  const wait = (retryAfter) => explainFailure({ reason: "limit", retryAfter });
+  assert.equal(wait(20), "A IA chegou ao limite do seu plano. Tente de novo em 20 segundos.");
+  assert.match(wait(120), /em 2 minutos\.$/);
+  assert.match(wait(3600 * 5), /em 5 horas\.$/);
+  assert.match(await words("misconfigured"), /Confira a chave/);
 });
 
 test("reads the model's JSON, wrapped or not", async () => {
@@ -160,7 +164,7 @@ test("the bridge tells no AI from a failing one, and never waits forever", async
   assert.equal(await askBrain(reply(204), {}), null);
   assert.equal(await askBrain(reply(404), {}), null);
   assert.equal(await askBrain(reply(200, { text: "oi" }), {}), "oi");
-  await assert.rejects(askBrain(reply(502, { reason: "limit" }), {}), { reason: "limit" });
+  await assert.rejects(askBrain(reply(502, { reason: "limit", retryAfter: 60 }), {}), { reason: "limit", retryAfter: 60 });
   const hanging = windowRef((_url, { signal }) => new Promise((_resolve, reject) => { signal.addEventListener("abort", () => reject(signal.reason)); }));
   await assert.rejects(askBrain(hanging, {}, { waitMs: 10 }), { name: "AbortError" });
 });

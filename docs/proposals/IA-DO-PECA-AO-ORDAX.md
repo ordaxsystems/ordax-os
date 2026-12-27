@@ -12,6 +12,13 @@ Ela devolve uma resposta curta ou **uma** ação de
 `system/services/ask/actions.mjs`. O que estiver fora da lista não roda, e Wi-Fi
 ou site que não seja um dos conhecidos espera um clique.
 
+O dono liga, troca ou desliga a IA na própria tela inicial: "Ligar uma IA", ou
+pedindo "ligar uma IA". A chave digitada só é gravada se a IA responder a uma
+pergunta mínima, e nunca volta para a tela. Endereços, modelos e avisos de
+privacidade ficam em `system/services/ask/setup.mjs`, conferidos na documentação
+de cada provedor em 27/12/2026. A sugerida é a Groq, pelo plano grátis; a tabela
+dela mostra 10 pedidos por minuto e 100 por dia para `openai/gpt-oss-120b`.
+
 A escolha é um arquivo privado no pendrive (`chmod 600`), lido a cada pedido:
 
 `/state/ordax/credentials/ask-brain.json`
@@ -52,7 +59,7 @@ Resposta 200 em até 20 s: `{"choices": [{"message": {"content": "<texto>"}}]}`
 |---|---|
 | 401 | chave inválida ou revogada |
 | 402 | sem crédito no provedor |
-| 429 | limite do dono atingido |
+| 429 | limite do dono atingido; `Retry-After` em segundos, se souber |
 | 503 | provedor fora do ar |
 
 Do lado do Forge:
