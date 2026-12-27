@@ -9,7 +9,7 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
   const form = node("form", "ordax-ask-bar");
   const input = node("input", "ordax-ask-input", {
     type: "text", maxLength: 200, autocomplete: "off", spellcheck: false,
-    placeholder: copy.placeholder,
+    placeholder: copy.placeholder, title: copy.shortcut,
   });
   input.setAttribute("aria-label", copy.label);
   input.setAttribute("enterkeyhint", "go");
@@ -54,6 +54,14 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
     turn += 1;
     input.value = "";
     show(null);
+  }, { signal: listeners.signal });
+  // The host's own shortcut: it works even while a web page has the keyboard.
+  documentObject.defaultView.addEventListener("ordax-browser-host", ({ detail }) => {
+    // The lock screen and the first setup make the desktop inert and stay in front.
+    if (detail?.type !== "shortcut" || detail.action !== "focus-ask" || root.closest("[inert]")) return;
+    root.querySelector("[data-show-desktop]")?.click();
+    input.focus();
+    input.select();
   }, { signal: listeners.signal });
 
   return Object.freeze({

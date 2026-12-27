@@ -6,6 +6,7 @@
 export const ASK_COPY = Object.freeze({
   label: "Peça ao OrdaX",
   placeholder: "Peça ao OrdaX: abrir o YouTube, volume 50…",
+  shortcut: "Ctrl+Espaço traz este campo de qualquer tela",
   working: "Um instante…",
   done: "Pronto.",
   failed: "Não consegui fazer isso agora.",
