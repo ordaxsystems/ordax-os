@@ -33,7 +33,7 @@ test("launcher grid follows catalog order and monogram after a catalog sync", as
   );
   assert.match(
     render,
-    /syncText\(button\.querySelector\("\.ordax-app-mark"\), app\.monogram\)/,
+    /syncAppMark\(button\.querySelector\("\.ordax-app-mark"\), app\)/,
     "reused tile syncs the catalog monogram, not only title/description",
   );
   assert.match(
@@ -89,4 +89,14 @@ test("catalog order is canonical and reopening a singleton never duplicates", ()
     "relaunch focuses the existing singleton window",
   );
   assert.equal(getActiveArea(state).activeWindowId, "alpha");
+});
+
+test("a downloaded app never shows its initials where the shell has a drawing", async () => {
+  const surface = await readFile(new URL("../system/surface/ui/surface.mjs", import.meta.url), "utf8");
+  assert.equal(surface.match(/syncAppIcon\(icon, app\);/g).length, 4,
+    "home shortcuts, menu, open windows and dock share one rule");
+  assert.doesNotMatch(surface, /icon\.textContent = app\.monogram/);
+  const { getNativeAppGlyphMarkup } = await import("../system/surface/ui/desktop-shell.mjs");
+  assert.match(getNativeAppGlyphMarkup("internet"), /^<svg /);
+  assert.equal(getNativeAppGlyphMarkup("someone-elses-app"), "");
 });

@@ -381,6 +381,11 @@ kbd {
   font-weight: 760;
 }
 
+.ordax-app-mark > svg {
+  width: 56%;
+  height: 56%;
+}
+
 .ordax-window-title-group {
   min-width: 0;
 }

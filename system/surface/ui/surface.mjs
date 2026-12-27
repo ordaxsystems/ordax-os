@@ -129,6 +129,18 @@ function placeChildAt(container, child, index) {
 function syncText(node, value) {
   if (node && node.textContent !== value) node.textContent = value;
 }
+// An app the shell has a drawing for shows it; only the others show initials.
+function syncAppIcon(node, app) {
+  const glyph = getNativeAppGlyphMarkup(app.id);
+  if (!glyph) syncText(node, app.monogram);
+  else if (!node.querySelector("svg")) node.innerHTML = glyph;
+}
+// System apps keep their initials as window marks; downloaded apps have none
+// of their own there, so they carry the same drawing as everywhere else.
+function syncAppMark(node, app) {
+  if (app.presentation) syncAppIcon(node, app);
+  else syncText(node, app.monogram);
+}
 function syncAttribute(node, name, value) {
   if (node && node.getAttribute(name) !== value) node.setAttribute(name, value);
 }
@@ -478,7 +490,9 @@ function createWindow(app, windowState, state, index, area, localization) {
   titlebar.tabIndex = 0;
 
   const identity = element("div", "ordax-window-identity");
-  identity.append(element("span", "ordax-app-mark", app.monogram));
+  const mark = element("span", "ordax-app-mark");
+  syncAppMark(mark, app);
+  identity.append(mark);
   const titleGroup = element("div", "ordax-window-title-group");
   titleGroup.append(element("h2", "ordax-window-title-text", appTitle(localization, app)));
   titleGroup.append(element("small", "", appDescription(localization, app)));
@@ -761,7 +775,7 @@ export function mountSurface(
         button = element("button", "ordax-launcher-app");
         button.type = "button";
         button.dataset.launchApp = app.id;
-        button.append(element("span", "ordax-app-mark", app.monogram));
+        button.append(element("span", "ordax-app-mark"));
         const copy = element("span", "ordax-launcher-app-copy");
         copy.append(element("strong"));
         copy.append(element("small"));
@@ -781,7 +795,7 @@ export function mountSurface(
       );
       // The monogram is catalog presentation too: a synced catalog that
       // renames an app must not leave the old mark on the reused tile.
-      syncText(button.querySelector(".ordax-app-mark"), app.monogram);
+      syncAppMark(button.querySelector(".ordax-app-mark"), app);
       syncAttribute(
         button, "title",
         available
@@ -908,10 +922,7 @@ export function mountSurface(
         button.append(element("span", "ordax-rail-icon"), copy);
       }
       const icon = button.querySelector(".ordax-rail-icon");
-      const glyph = getNativeAppGlyphMarkup(app.id);
-      if (glyph) {
-        if (icon.innerHTML !== glyph) icon.innerHTML = glyph;
-      } else syncText(icon, app.monogram);
+      syncAppIcon(icon, app);
       syncText(button.querySelector("strong"), title);
       syncText(button.querySelector("small"), localization.translate(
         window.minimized ? "home.windows.minimized"
@@ -1034,12 +1045,7 @@ export function mountSurface(
         button.prepend(icon);
       }
       // Preserve the icon subtree on ordinary focus/window state changes.
-      const glyph = getNativeAppGlyphMarkup(app.id);
-      if (glyph) {
-        if (icon.innerHTML !== glyph) icon.innerHTML = glyph;
-      } else if (icon.textContent !== app.monogram) {
-        icon.textContent = app.monogram;
-      }
+      syncAppIcon(icon, app);
       syncDataset(button, "active", area.activeWindowId === windowState.id && !windowState.minimized);
       // Preserve the explicit Native/OS minimized projection while avoiding
       // a mutation when focus changes without changing window visibility.
@@ -1135,7 +1141,7 @@ export function mountSurface(
       if (button.dataset.navSearch !== searchText) button.dataset.navSearch = searchText;
       if (button.dataset.launchApp !== app.id) button.dataset.launchApp = app.id;
       const icon = button.querySelector(".ordax-rail-icon");
-      if (icon.textContent !== app.monogram) icon.textContent = app.monogram;
+      syncAppIcon(icon, app);
       const titleNode = button.querySelector(".ordax-home-installed-app-label");
       if (titleNode.textContent !== label) titleNode.textContent = label;
       const ariaLabel = localization.translate("surface.launcher.open", { app: label });
@@ -1181,7 +1187,7 @@ export function mountSurface(
       if (button.dataset.launchApp !== app.id) button.dataset.launchApp = app.id;
       if (button.dataset.navMenuApp !== app.id) button.dataset.navMenuApp = app.id;
       const icon = button.querySelector(".ordax-rail-icon");
-      if (icon.textContent !== app.monogram) icon.textContent = app.monogram;
+      syncAppIcon(icon, app);
       const titleNode = button.querySelector(".ordax-nav-installed-app-label");
       if (titleNode.textContent !== label) titleNode.textContent = label;
       const ariaLabel = localization.translate("surface.launcher.open", { app: label });
