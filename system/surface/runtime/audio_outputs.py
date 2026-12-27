@@ -25,11 +25,83 @@ MAX_ACTIVE_STREAMS_BYTES = 64 * 1024
 OUTPUT_ID = re.compile(r"^[A-Za-z0-9_.:@-]{1,192}$")
 VOLUME_PERCENT = re.compile(r"^(\d{1,3})(?:\.\d+)?%$")
 SINK_INDEX = re.compile(r"^\d{1,10}$")
+SESSION_RUNTIME_DIR = "/run/ordax-surface/audio"
 PHYSICAL_DEVICE_APIS = frozenset({"alsa", "bluez5"})
 
 
 class AudioOutputError(ValueError):
     """An audio route or output control could not be safely applied."""
+
+
+class WirePlumberCommands:
+    """Answers the few pactl commands used here through pw-dump and wpctl.
+
+    The lean runtime ships PipeWire and WirePlumber without the PulseAudio
+    client tools, so without this the volume keys, Settings and the taskbar all
+    reported "provider-missing" on a computer with working sound.
+    """
+
+    KINDS = {"sink": "Audio/Sink", "source": "Audio/Source"}
+
+    def __init__(self, dump: str, control: str) -> None:
+        self.dump = dump
+        self.control = control
+
+    def nodes(self, run: Callable[[list[str]], Any]) -> tuple[list[dict], dict[str, str]]:
+        report = run([self.dump]).stdout
+        if len(report.encode("utf-8")) > 8 * MAX_OUTPUT_JSON_BYTES:
+            raise AudioOutputError("audio graph report exceeds the size limit")
+        nodes: list[dict] = []
+        defaults: dict[str, str] = {}
+        for entry in json.loads(report):
+            for item in entry.get("metadata") or []:
+                value = item.get("value")
+                if item.get("key") in ("default.audio.sink", "default.audio.source") and isinstance(value, dict):
+                    defaults[item["key"].rsplit(".", 1)[1]] = str(value.get("name", ""))
+            info = entry.get("info") or {}
+            properties = info.get("props") or {}
+            if properties.get("media.class") not in self.KINDS.values():
+                continue
+            state = next((item for item in (info.get("params") or {}).get("Props") or []
+                          if item.get("channelVolumes")), None)
+            if state is None:
+                continue
+            nodes.append({
+                "index": entry["id"],
+                "name": properties.get("node.name"),
+                "description": properties.get("node.description"),
+                "properties": properties,
+                "mute": state.get("mute") is True,
+                # PipeWire stores linear gain; every volume control shows its cube root.
+                "volume": {str(channel): {"value_percent": f"{round(gain ** (1 / 3) * 100)}%"}
+                           for channel, gain in enumerate(state["channelVolumes"])},
+            })
+        return nodes, defaults
+
+    def __call__(self, args: list[str], run: Callable[[list[str]], Any]) -> Any:
+        def answer(text: str) -> Any:
+            return subprocess.CompletedProcess(args, 0, text, "")
+
+        if args[:2] == ["list", "short"] or args[0].startswith("move-"):
+            return answer("")  # WirePlumber moves streams along with the default.
+        kind = "source" if "source" in args[-1 if args[0] in ("--format=json",) else 0] else "sink"
+        nodes, defaults = self.nodes(run)
+        nodes = [node for node in nodes if node["properties"]["media.class"] == self.KINDS[kind]]
+        if args[0] == "--format=json":
+            return answer(json.dumps(nodes))
+        if args[0].startswith("get-default-"):
+            return answer(defaults.get(kind, "") + "\n")
+        node = next((node for node in nodes if node["name"] == args[1]), None)
+        if node is None:
+            raise AudioOutputError("audio device is not currently available")
+        target = str(node["index"])
+        if args[0].startswith("set-default-"):
+            return run([self.control, "set-default", target])
+        if args[0].endswith("-volume"):
+            return run([self.control, "set-volume", target, args[2]])
+        if args[0].endswith("-mute"):
+            return run([self.control, "set-mute", target, args[2]])
+        raise AudioOutputError("unsupported audio command")
 
 
 class PipeWirePulseOutputProvider:
@@ -44,6 +116,14 @@ class PipeWirePulseOutputProvider:
     ):
         self.environ = dict(os.environ if environ is None else environ)
         self.binary = binary or shutil.which("pactl", path=self.environ.get("PATH"))
+        self._commands: WirePlumberCommands | None = None
+        if not self.binary:
+            tools = [shutil.which(name, path=self.environ.get("PATH")) for name in ("pw-dump", "wpctl")]
+            if all(tools):
+                self._commands = WirePlumberCommands(*tools)
+                self.binary = tools[1]
+                # The HTTP server starts outside the audio session's environment.
+                self.environ.setdefault("PIPEWIRE_RUNTIME_DIR", SESSION_RUNTIME_DIR)
         self.runner = runner
         self._lock = threading.RLock()
         self._sink_names_by_index: dict[str, str] = {}
@@ -70,14 +150,20 @@ class PipeWirePulseOutputProvider:
             if key in {"PATH", "XDG_RUNTIME_DIR", "PIPEWIRE_RUNTIME_DIR", "PULSE_SERVER"}
         }
         env["LC_ALL"] = "C"
-        return self.runner(
-            [self.binary, *args],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=3.0,
-            env=env,
-        )
+
+        def run(command: list[str]) -> Any:
+            return self.runner(
+                command,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=3.0,
+                env=env,
+            )
+
+        if self._commands is not None:
+            return self._commands(args, run)
+        return run([self.binary, *args])
 
     @staticmethod
     def _volume_percent(volume: Any) -> int:
