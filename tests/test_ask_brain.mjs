@@ -59,13 +59,32 @@ test("the AI gets the request, the hour and the volume, and nothing else", async
   const answer = await ask(QUESTION);
   assert.equal(answer.text, "Polvos têm três corações.");
   assert.equal(answer.fromAi, true);
-  assert.deepEqual(asked, [{ text: QUESTION, device: { now: "domingo, 27 de dezembro de 2026 às 10:00", volume: { percent: 40, muted: false } } }]);
+  assert.deepEqual(asked, [{ text: QUESTION, device: { now: "domingo, 27 de dezembro de 2026 às 10:00", volume: { percent: 40, muted: false } }, history: [] }]);
 });
 
 test("a safe action runs and is marked", async () => {
   const { ask, log } = device({ action: "volume", percent: 20 });
   assert.deepEqual(await ask("tá muito alto isso aqui"), { text: "Volume em 20%.", fromAi: true });
   assert.deepEqual(log, [["volume", 20]]);
+});
+
+test("the AI follows the last three exchanges, without private results", async () => {
+  const { ask, asked } = device({ action: "volume-step", step: -10 });
+  for (const said of ["acha o arquivo contrato", "como está o wi-fi", "como está o notebook", "abrir ajustes", "abrir a loja", "volume 60"]) await ask(said);
+  await ask("e agora mais baixo");
+  await ask("mais um tiquinho");
+  assert.deepEqual(asked[0].history, [
+    { text: "abrir ajustes", decision: { action: "open-app", appId: "settings" } },
+    { text: "abrir a loja", decision: { action: "open-app", appId: "store" } },
+    { text: "volume 60", decision: { action: "volume", percent: 60 } },
+  ]);
+  assert.deepEqual(asked[1].history.at(-1), { text: "e agora mais baixo", decision: { action: "volume-step", step: -10 } });
+  assert.equal(asked[1].history.length, 3);
+  const late = ask("continua assim");
+  ask.forget();
+  await late;
+  await ask("continua assim");
+  assert.deepEqual(asked[3].history, []);
 });
 
 const RISKY = [
@@ -128,8 +147,10 @@ test("reads the model's JSON, wrapped or not", async () => {
   assert.deepEqual(readDecision("Claro! Vou fazer isso."), {});
   let sent;
   const brain = createTextBrain(async (question) => { sent = question; return '{"reply":"oi"}'; });
-  assert.deepEqual(await brain({ text: "oi", device: { volume: null } }), { reply: "oi" });
+  const history = [{ text: "volume 60", decision: { action: "volume", percent: 60 } }];
+  assert.deepEqual(await brain({ text: "oi", device: { volume: null }, history }), { reply: "oi" });
   assert.equal(sent.user, "oi");
+  assert.deepEqual(sent.history, [{ user: "volume 60", assistant: '{"action":"volume","percent":60}' }]);
   assert.equal(await createTextBrain(async () => null)({ text: "oi", device: {} }), null);
 });
 

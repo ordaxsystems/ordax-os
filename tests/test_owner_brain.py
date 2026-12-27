@@ -17,7 +17,7 @@ _spec.loader.exec_module(host)
 import owner_brain  # noqa: E402
 
 CONFIG = {"url": "https://ia.example/v1/chat/completions", "model": "m", "key": "chave-de-teste"}
-QUESTION = {"system": "regras", "user": "oi"}
+QUESTION = {"system": "regras", "history": [{"user": "volume 30", "assistant": "feito"}], "user": "oi"}
 
 
 class Answer(io.BytesIO):
@@ -50,7 +50,7 @@ class OwnerBrainTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 owner_brain.load(self.state)
 
-    def test_sends_two_texts_and_returns_one(self):
+    def test_sends_the_conversation_and_returns_one_text(self):
         sent = []
 
         def opener(request, timeout):
@@ -63,7 +63,8 @@ class OwnerBrainTests(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer chave-de-teste")
         body = json.loads(request.data)
         self.assertEqual(set(body), {"model", "stream", "max_completion_tokens", "messages"})
-        self.assertEqual(body["messages"], [{"role": "system", "content": "regras"}, {"role": "user", "content": "oi"}])
+        self.assertEqual(body["messages"], [{"role": role, "content": text} for role, text in (
+            ("system", "regras"), ("user", "volume 30"), ("assistant", "feito"), ("user", "oi"))])
 
     def test_failures_become_one_plain_reason(self):
         def failing(error):
@@ -132,7 +133,10 @@ class OwnerBrainTests(unittest.TestCase):
         self.assertEqual(post()[0], 404)  # any other profile
         server.owner_dev_apps = object()
         self.assertEqual(post(), (204, None))
-        self.assertEqual(post({**QUESTION, "url": "https://x"})[0], 400)
+        turn = QUESTION["history"][0]
+        for broken in ({"url": "https://x"}, {"history": None}, {"history": [turn] * 4}, {"history": [{**turn, "role": "system"}]},
+                       {"history": ["x"]}, {"user": ""}):
+            self.assertEqual(post({**QUESTION, **broken})[0], 400)
         self.assertEqual(post(headers={"Origin": "https://pagina.example"})[0], 403)
         self.configure(mode=0o644)
         self.assertEqual(post(), (502, {"reason": "misconfigured"}))
