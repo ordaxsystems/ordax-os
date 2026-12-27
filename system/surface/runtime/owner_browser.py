@@ -10,36 +10,18 @@ never receives the Surface bridge.
 """
 from __future__ import annotations
 
-import json
-import os
-import sys
 from urllib.parse import quote_plus
 
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import GLib, Gtk, WebKit2  # type: ignore  # noqa: E402
+from gi.repository import Gtk, WebKit2  # type: ignore  # noqa: E402
 
 from native_internet_navigation import BrowserTab, allowed_external_uri
 
 OWNER_BROWSER_TAB_ID = "owner-browser"
 HOME_URL = "https://duckduckgo.com/"
 MAX_ADDRESS_CHARS = 2048
-
-
-# Content-blocker syntax: no alternation, so one rule per prefix.
-PRIVATE_HOST_PATTERNS = (
-    r"localhost[:/]", r"[^/:]*\.localhost[:/]", r"[^/:]*\.local[:/]", r"[^/:]*\.home\.arpa[:/]",
-    r"0\.", r"10\.", r"127\.", r"169\.254\.", r"192\.168\.",
-    r"172\.1[6-9]\.", r"172\.2[0-9]\.", r"172\.3[01]\.", r"\[",
-)
-
-
-def private_network_rules() -> bytes:
-    return json.dumps([
-        {"trigger": {"url-filter": f"^[a-z]+://{host}"}, "action": {"type": "block"}}
-        for host in PRIVATE_HOST_PATTERNS
-    ]).encode("ascii")
 
 
 def address_to_url(text: str) -> str | None:
@@ -101,31 +83,16 @@ class OwnerBrowserWindow:
         self.window.connect("destroy", self.on_destroy)
         self.window.show_all()
         self.window.present()
-        self.load_behind_private_network_filter(view)
+        self.host.external_content.guard(view, lambda ok: self.on_guarded(view, ok))
 
-    def load_behind_private_network_filter(self, view: object) -> None:
-        """Pages must not reach the OS control server or the owner's LAN.
-
-        The address policy covers navigations only; images, frames and fetch
-        are the engine's, so nothing loads until its own filter is active.
-        """
-        store = WebKit2.UserContentFilterStore.new(
-            os.path.join(self.host.cache_root, "owner-browser-filter"))
-
-        def saved(source: object, result: object) -> None:
-            if self.tab is None or self.tab.view is not view:
-                return
-            try:
-                content_filter = source.save_finish(result)
-            except GLib.Error as exc:
-                print(f"ordax-owner-browser: private network filter failed: {exc.message}",
-                      file=sys.stderr, flush=True)
-                self.status.set_text("Navegação bloqueada: filtro de rede indisponível")
-                return
-            view.get_user_content_manager().add_filter(content_filter)
-            view.load_uri(HOME_URL)
-
-        store.save("private-network", GLib.Bytes.new(private_network_rules()), None, saved)
+    def on_guarded(self, view: object, ok: bool) -> None:
+        if self.tab is None or self.tab.view is not view:
+            return
+        if not ok:
+            self.status.set_text("Navegação bloqueada: filtro de rede indisponível")
+            return
+        self.tab.guarded = True
+        view.load_uri(HOME_URL)
 
     def on_destroy(self, _window: object) -> None:
         for item in list(self.host.downloads.values()):
@@ -135,6 +102,8 @@ class OwnerBrowserWindow:
         self.tab = None
 
     def on_address(self, entry: Gtk.Entry) -> None:
+        if not self.tab.guarded:
+            return
         url = address_to_url(entry.get_text())
         if url is None:
             self.status.set_text("Endereço não permitido")

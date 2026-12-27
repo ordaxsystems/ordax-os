@@ -16,8 +16,8 @@ def load():
     for name, wanted in (("native_internet_navigation", {
             "MAX_URI_LENGTH", "TOP_LEVEL_NETWORK_SCHEMES", "LOCAL_HOST_SUFFIXES",
             "public_network_uri", "allowed_external_uri"}),
-            ("owner_browser", {"HOME_URL", "MAX_ADDRESS_CHARS", "address_to_url",
-                               "PRIVATE_HOST_PATTERNS", "private_network_rules"})):
+            ("owner_browser", {"HOME_URL", "MAX_ADDRESS_CHARS", "address_to_url"}),
+            ("external_web_content", {"PRIVATE_HOST_PATTERNS", "private_network_rules"})):
         tree = ast.parse((RUNTIME / f"{name}.py").read_text(encoding="utf-8"))
         body = [ast.parse("from __future__ import annotations").body[0]] + [
             node for node in tree.body
@@ -41,10 +41,12 @@ class OwnerBrowserAddressTests(unittest.TestCase):
         self.assertEqual({rule["action"]["type"] for rule in rules}, {"block"})
         blocked = lambda url: any(re.match(rule["trigger"]["url-filter"], url) for rule in rules)
         for url in ("http://127.0.0.1:8765/x", "ws://localhost:1/", "http://192.168.100.1/",
-                    "http://172.16.0.1/", "http://172.31.9.9/", "https://ordax.local/", "http://[::1]/"):
+                    "http://172.16.0.1/", "http://172.31.9.9/", "https://ordax.local/", "http://[::1]/",
+                    "http://localhost./", "http://roteador/", "http://100.100.1.1/"):
             self.assertTrue(blocked(url), url)
         for url in ("https://github.com/", "https://172.15.0.1/", "https://10x.example.org/",
-                    "https://example.org/?u=http://127.0.0.1/", "https://localhost.example.org/"):
+                    "https://example.org/?u=http://127.0.0.1/", "https://localhost.example.org/",
+                    "https://100.63.0.1/", "https://100.128.0.1/"):
             self.assertFalse(blocked(url), url)
 
 
