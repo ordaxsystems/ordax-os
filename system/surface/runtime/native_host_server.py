@@ -53,6 +53,7 @@ from native_local_ai_bridge import (
 )
 from native_account_gateway import NativeAccountGateway, NativeAccountGatewayError, verified_account_session_reply
 from native_account_vault import AccountVaultError
+import owner_brain
 import owner_dev_apps
 import owner_health
 from native_component_slots import (
@@ -330,7 +331,7 @@ LOCKED_SENSITIVE_POST_PATHS = frozenset({
     DISPLAY_OUTPUTS_PATH,
     AUDIO_OUTPUTS_PATH, DEVTOOLS_PATH, OWNER_NOTES_PATH,
     CALENDAR_CONTACTS_PATH, OWNER_APPS_PATH, VOICE_CONVERSATION_PATH,
-    OWNER_VOICE_PATH, OWNER_ROUTINES_PATH,
+    OWNER_VOICE_PATH, OWNER_ROUTINES_PATH, owner_brain.PATH,
     SYNC_STATE_PATH, SYNC_CHECKPOINT_PATH, PROJECT_STATE_PATH,
     MEMORY_PATH, DIAGNOSTIC_JOURNAL_PATH, NETWORK_MANAGEMENT_PATH,
 })
@@ -5945,6 +5946,27 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         self._write_local_ai_result(status, response_body)
 
+    def _serve_owner_brain(self) -> None:
+        if self.server.owner_dev_apps is None or self.path != owner_brain.PATH:
+            self._empty(404)
+            return
+        payload = self._read_json_body(owner_brain.MAX_BODY)
+        if not owner_brain.valid(payload):
+            self._empty(400)
+            return
+        try:
+            config = owner_brain.load(_owner_state_root(self.server))
+            if config is None:
+                self._empty(204)
+                return
+            self._write_json(200, {"text": owner_brain.answer(config, payload)})
+        except owner_brain.BrainError as exc:
+            self._write_json(502, {"reason": str(exc)})
+        except (OSError, ValueError) as exc:
+            # Only the reason: a broken file must not reach the log.
+            print(f"ordax-native-host: ask-brain.json refused: {type(exc).__name__}", file=sys.stderr, flush=True)
+            self._write_json(502, {"reason": "misconfigured"})
+
     def _admit_session_stream(self) -> bool:
         """Capture the session generation for a read/stream response."""
         with self.server.local_session_lock:
@@ -7288,6 +7310,9 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             return
         if parsed_path.startswith(NATIVE_LOCAL_AI_PREFIX + "/"):
             self._serve_local_ai("POST", parsed_path)
+            return
+        if parsed_path == owner_brain.PATH:
+            self._serve_owner_brain()
             return
         if parsed_path == STORE_LOCAL_INSTALL_PATH:
             if urlsplit(self.path).query:

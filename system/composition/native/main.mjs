@@ -1913,6 +1913,7 @@ async function start() {
         appActivation,
         browserSession,
         hasInternetApp: () => ownerDevApps?.has("internet") === true,
+        getTimeZone: () => preferenceStore.load()["regional.time-zone"] ?? "America/Sao_Paulo",
         onError: (error) => reportClientDiagnostic("owner-ask", error),
       });
     }).catch((error) => reportClientDiagnostic("owner-ask", error));

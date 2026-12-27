@@ -46,7 +46,7 @@ MAX_MESSAGE = 16 * 1024 * 1024
 # Credentials of this machine: the shell can reach them, but a file tool must
 # not carry them into an AI conversation by accident.
 SENSITIVE = re.compile(
-    r"^/(?:state|ordax/state|mnt/ordax-device/state)/ordax/(?:mcp/(?:key|github-token|lan-tls)|forge)(?:/|$)"
+    r"^/(?:state|ordax/state|mnt/ordax-device/state)/ordax/(?:mcp/(?:key|github-token|lan-tls)|forge|credentials)(?:/|$)"
     r"|/etc/shadow|/\.ssh/|wpa_supplicant[^/]*\.conf$|/wifi-credentials")
 
 
