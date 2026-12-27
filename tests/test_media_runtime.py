@@ -23,22 +23,24 @@ class MediaRuntimeTests(unittest.TestCase):
     def test_media_has_one_buildroot_owner_without_apk_or_proot(self):
         source=__import__("json").loads((ROOT/"bootstrap/surface-runtime/source.json").read_text())
         profile=(ROOT/"bootstrap/surface-runtime/configs/ordax_surface_defconfig").read_text()
-        # Lean profile (2026-12-14): the media owner is PipeWire +
-        # WirePlumber only. The GStreamer stack, PulseAudio and the
-        # Bluetooth audio codecs moved to the full profile layer.
+        # The audio session owner is PipeWire + WirePlumber. Browser video
+        # (2026-12-27) adds GStreamer through WebKit; the PulseAudio
+        # daemon and Bluetooth audio stay out of the lean profile.
         required={
             "BR2_PACKAGE_PIPEWIRE=y",
             "BR2_PACKAGE_WIREPLUMBER=y",
+            "BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=y",
         }
         self.assertTrue(required.issubset(set(profile.splitlines())))
-        for dropped in ("BR2_PACKAGE_GSTREAMER1=y","BR2_PACKAGE_GST1_LIBAV=y",
-                        "BR2_PACKAGE_PULSEAUDIO=y","BR2_PACKAGE_BLUEZ5_UTILS=y",
-                        "BR2_PACKAGE_SBC=y","BR2_PACKAGE_OPUS=y","BR2_PACKAGE_LIBLC3=y"):
+        for dropped in ("BR2_PACKAGE_PULSEAUDIO_DAEMON=y","BR2_PACKAGE_BLUEZ5_UTILS=y",
+                        "BR2_PACKAGE_SBC=y","BR2_PACKAGE_LIBLC3=y"):
             self.assertNotIn(dropped,set(profile.splitlines()))
+        # One sink route: pulsesink into the pipewire-pulse socket.
+        self.assertIn("usr/lib/gstreamer-1.0/libgstpulseaudio.so",source["required_runtime_paths"])
         self.assertNotIn("usr/lib/gstreamer-1.0/libgstpipewire.so",source["required_runtime_paths"])
         self.assertNotIn("usr/lib/spa-0.2/bluez5/libspa-bluez5.so",source["required_runtime_paths"])
         builder=BUILDER_PATH.read_text()
-        for symbol in ("BR2_PACKAGE_SBC=y","BR2_PACKAGE_OPUS=y","BR2_PACKAGE_LIBLC3=y"):
+        for symbol in ("BR2_PACKAGE_SBC=y","BR2_PACKAGE_LIBLC3=y"):
             self.assertNotIn(f'"{symbol}"',builder)
         # audio-session.sh hard-requires pipewire-pulse; without this gate an
         # image could ship without it and silently fall back to no routing.

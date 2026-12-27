@@ -665,12 +665,15 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
         for dropped in (
             "BR2_PACKAGE_QEMU=Y",
             "BR2_PACKAGE_PODMAN=Y",
-            "BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=Y",
             "BR2_PACKAGE_SDL2=Y",
             "BR2_PACKAGE_SDL3=Y",
             "BR2_PACKAGE_CUPS=Y",
             "BR2_PACKAGE_XWAYLAND=Y",
+            "BR2_PACKAGE_XORG7=Y",
             "BR2_PACKAGE_MESA3D_OPENGL_GLX=Y",
+            "BR2_PACKAGE_VULKAN_LOADER=Y",
+            "BR2_PACKAGE_FFMPEG_GPL=Y",
+            "BR2_PACKAGE_INTEL_MEDIADRIVER=Y",
         ):
             self.assertNotIn(dropped, text.upper())
         upper = text.upper()
@@ -682,26 +685,44 @@ class IndependentSurfaceRuntimeTests(unittest.TestCase):
     def test_buildroot_runtime_preserves_lean_media_probe_dependencies(self):
         # Lean profile (2026-12-14): the MCP screen tools and the basic
         # PipeWire/WirePlumber audio path stay in the immutable Buildroot
-        # Surface artifact; the GStreamer multimedia stack moved to the
-        # full profile as a future layer and must not be required here.
+        # Surface artifact. Browser video (owner request 2026-12-27) adds
+        # back WebKit multimedia with its GStreamer codec/sink closure.
         expected = {
             "usr/bin/pipewire",
             "usr/bin/wireplumber",
             "usr/bin/grim",
             "usr/bin/wlrctl",
             "usr/bin/wtype",
+            "usr/libexec/gstreamer-1.0/gst-plugin-scanner",
+        } | {
+            f"usr/lib/gstreamer-1.0/libgst{plugin}.so"
+            for plugin in (
+                "app", "playback", "opengl", "matroska", "isomp4", "vpx",
+                "opus", "opusparse", "audioparsers", "videoparsersbad",
+                "libav", "autodetect", "pulseaudio", "gio", "interleave",
+            )
         }
         self.assertTrue(expected.issubset(self.source["required_runtime_paths"]))
-        for dropped in (
-            "usr/bin/gst-inspect-1.0",
-            "usr/bin/gst-launch-1.0",
-            "usr/bin/pactl",
-            "usr/lib/gstreamer-1.0/libgstpipewire.so",
-            "usr/lib/gstreamer-1.0/libgstpulseaudio.so",
-            "usr/lib/gstreamer-1.0/libgstlibav.so",
-        ):
-            self.assertNotIn(dropped, self.source["required_runtime_paths"])
         config = CONFIG_PATH.read_text(encoding="utf-8")
+        # WEBKITGTK_MULTIMEDIA does not select these: without them the
+        # build passes but MediaSource reports H.264/AAC/Opus unsupported
+        # or the video plays without sound.
+        for symbol in (
+            "BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=y",
+            "BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_GIO=y",
+            "BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OPUS=y",
+            "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS=y",
+            "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_INTERLEAVE=y",
+            "BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y",
+            "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_OPUS=y",
+            "BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y",
+        ):
+            self.assertIn(symbol, config.splitlines())
+            self.assertIn(symbol, self.builder.GRAPHICAL_KCONFIG_REQUIRED)
+        self.assertIn(
+            "BR2_PACKAGE_WEBKITGTK_USE_GSTREAMER_GL=y",
+            self.builder.GRAPHICAL_KCONFIG_REQUIRED,
+        )
         # Buildroot's python-gobject Kconfig selects GObject Introspection;
         # its derived symbol belongs in the resolved-Kconfig verifier, not
         # necessarily in the source defconfig.

@@ -3,13 +3,15 @@
 # needs to be born and proven: boot to the Wayland desktop, WebKit UI,
 # Wi-Fi support libraries, git pull, the MCP screen tools and small
 # devtools. The complete desktop set (games/SDL/Vulkan/QEMU, printing,
-# scanning, OCR, containers, multimedia, Bluetooth audio, X11) is
+# scanning, OCR, containers, Bluetooth audio, X11) is
 # preserved verbatim in ordax_surface_full_defconfig.txt in this same
 # directory and returns later as a layer installed on top of the lean
 # runtime, not as part of the boot-critical build: the full set made a
 # single Buildroot build longer than the 6h hosted-runner ceiling, so
 # no image could ever finish. Keep this file lean on purpose: a symbol
 # enters only when the development image's critical path needs it.
+# 2026-12-27: the owner asked for browser video, so WebKit multimedia
+# (and only its codec/sink closure, see below) is back in this profile.
 BR2_x86_64=y
 BR2_TOOLCHAIN_BUILDROOT_MUSL=y
 BR2_TOOLCHAIN_BUILDROOT_CXX=y
@@ -73,9 +75,37 @@ BR2_PACKAGE_WEBKITGTK=y
 BR2_PACKAGE_WEBKITGTK_WAYLAND=y
 BR2_PACKAGE_WEBKITGTK_HTTPS=y
 BR2_PACKAGE_WEBKITGTK_SANDBOX=y
-# Basic audio path only: PipeWire + WirePlumber + ALSA. The GStreamer
-# multimedia stack, WebKit multimedia, PulseAudio and Bluetooth audio
-# moved to the full profile (see header).
+# Browser video (owner request 2026-12-27): without it WebKit is built
+# with USE_GSTREAMER=OFF and no site can play anything.
+# WEBKITGTK_MULTIMEDIA selects GStreamer core/base/good/bad, playback,
+# matroska, isomp4, vpx, autodetect and gst1-libav (FFmpeg LGPL: H.264,
+# AAC). It does NOT select the pieces below, without which WebKit
+# 2.52.4 answers "unsupported" to MediaSource:
+#  - VIDEOPARSERS (h264parse/vp9parse) and AUDIOPARSERS (aacparse);
+#  - opusdec (base) and opusparse (bad), both required for MSE Opus;
+#  - PULSE: autoaudiosink output through the pipewire-pulse socket the
+#    audio session exports as PULSE_SERVER, which is also the socket
+#    WebKit binds in its sandbox. It selects the pulseaudio package for
+#    libpulse; no PulseAudio daemon is started;
+#  - LIB_OPENGL (EGL/GLES2/Wayland): GPU colour conversion instead of
+#    a CPU conversion of every frame;
+#  - GIO + INTERLEAVE: WebAudio is enabled together with GStreamer and
+#    decodeAudioData() builds giostreamsrc and deinterleave.
+# No VA-API: intel-mediadriver is a large extra build and hardware
+# decode is unproven here; decoding is done by the CPU.
+BR2_PACKAGE_WEBKITGTK_MULTIMEDIA=y
+BR2_PACKAGE_GST1_PLUGINS_BASE_LIB_OPENGL=y
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_GIO=y
+BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OPUS=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_INTERLEAVE=y
+BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_OPUS=y
+BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y
+# Libraries only: the ffmpeg command line is not needed for playback.
+# BR2_PACKAGE_FFMPEG_FFMPEG is not set
+# Audio session: PipeWire + WirePlumber + ALSA. Bluetooth audio stays in
+# the full profile (see header).
 BR2_PACKAGE_PIPEWIRE=y
 BR2_PACKAGE_ALSA_LIB=y
 BR2_PACKAGE_ALSA_UTILS=y
