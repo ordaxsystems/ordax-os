@@ -3317,9 +3317,7 @@ check_for_update() {
             local_head_for_adoption=$current
             current=$registered_sha
         fi
-        # Read-only probe on every poll: without this flag git status takes
-        # .git/index.lock (and may rewrite the index) on the USB each time.
-        if ! local_checkout_status=$("$GIT_BIN" --no-optional-locks -C "$WORKTREE" status --porcelain 2>>"$UPDATE_LOG"); then
+        if ! local_checkout_status=$("$GIT_BIN" -C "$WORKTREE" status --porcelain 2>>"$UPDATE_LOG"); then
             set_update_context blocked "" "" "local-checkout-unreadable"
             write_update_state "$registered_sha" running none
             return 0

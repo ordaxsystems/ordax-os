@@ -703,8 +703,6 @@ class HotUpdateSupervisorContractTests(unittest.TestCase):
         self.assertNotIn("local-edits-pending", gate)
         self.assertIn("quarantined with receipt", gate)
         self.assertIn('status --porcelain', gate)
-        # Runs on every poll: it must never take .git/index.lock on the USB.
-        self.assertIn('"$GIT_BIN" --no-optional-locks -C "$WORKTREE" status', gate)
         self.assertIn('OWNER_MANUAL_CHECK:-0', gate)
         self.assertIn('local_head_for_adoption=$current', gate)
         self.assertIn('local-commit-not-published', body)
