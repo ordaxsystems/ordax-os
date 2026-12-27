@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import select
 import shlex
 import threading
@@ -67,6 +68,7 @@ def _broker_script(root, body, **variables):
     section = section.replace("/bin/busybox", str(_busybox_shim(root)))
     defaults = {
         "WPA_CTRL_DIR": root / "wpa-ctrl",
+        "WPA_CLIENT_DIR": root,
         "WPA_PID_FILE": root / "wpa.pid",
         "WPA_CONF": root / "wpa.conf",
         "AUTO_CONNECT_PAUSED": root / "autoconnect-paused",
@@ -466,7 +468,7 @@ class NativeNetworkManagementTests(unittest.TestCase):
         self.assertIn('if ! stop_wifi_client; then', boot)
         self.assertIn('wpa_cli -p "$WPA_CTRL_DIR" -i "$wifi" terminate', boot)
         self.assertIn("controlador WPA existente nao responde", boot)
-        self.assertIn('"$WPA_CLI_BIN" -p "$WPA_CTRL_DIR" -i "$wifi" terminate', broker)
+        self.assertIn('"$WPA_CLI_BIN" -s "$WPA_CLIENT_DIR" -p "$WPA_CTRL_DIR" -i "$wifi" terminate', broker)
         self.assertIn('if ! stop_wifi "$wifi"; then', broker)
         self.assertIn("supervise_network_broker() {", surface)
         self.assertIn('wait "$broker_pid" || broker_exit=$?', surface)
@@ -1286,6 +1288,17 @@ class NativeNetworkManagementTests(unittest.TestCase):
             # reuse and the malformed-pidfile attempt started nothing.
             self.assertEqual(events.read_text(), "start\nstart\n")
             self.assertIn("dhcp-owner-unavailable", result.stderr)
+
+    def test_every_wpa_cli_call_keeps_its_client_socket_off_the_stick(self):
+        # Without -s, wpa_cli creates and removes /tmp/wpa_ctrl_* on each call;
+        # /tmp is on the USB, so an idle computer journalled 150-230 KB/min.
+        text = BROKER.read_text(encoding="utf-8")
+        calls = re.findall(r'"\$WPA_CLI_BIN" (.*)', text.split("# --- broker functions ---", 1)[1])
+        calls = [call for call in calls if call.startswith("-")]
+        self.assertGreaterEqual(len(calls), 6)
+        for call in calls:
+            self.assertTrue(call.startswith('-s "$WPA_CLIENT_DIR" '), call)
+        self.assertIn("WPA_CLIENT_DIR=${ORDAX_WPA_CLIENT_DIR:-/run}", text)
 
     def test_wpa_wait_nudges_idle_and_counts_auth_rejections(self):
         # Fake wpa_cli replaying a status sequence: idle states get one
