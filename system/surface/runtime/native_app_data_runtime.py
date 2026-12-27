@@ -33,8 +33,10 @@ from native_host_server import (
     SURFACE_HOST_RECOVERY_GENERATION,
     ensure_standard_user_directories,
     expected_surface_authority,
+    install_termination_cleanup,
     parse_args,
     read_device_profile,
+    remove_state_temporaries,
     start_telemetry_heartbeat,
 )
 from product_device_runtime import compose_product_device_account_gateway
@@ -300,6 +302,9 @@ def main() -> int:
                 DEFAULT_APP_DATA_PORT_BOOTSTRAP_PATH,
                 expected_uid=os.geteuid(),
             )
+            # Sole writer from here on: any unfinished copy is a leftover.
+            remove_state_temporaries()
+            install_termination_cleanup()
             try:
                 return _serve_native_host(args)
             finally:
