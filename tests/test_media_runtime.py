@@ -90,6 +90,12 @@ class MediaRuntimeTests(unittest.TestCase):
 
 
 class AudioSessionSupervisionTests(unittest.TestCase):
+    def test_readiness_falls_back_to_the_socket_without_a_timeout_applet(self):
+        # The runtime BusyBox ships no timeout: pactl alone must not decide.
+        script = (ROOT / "system/surface/runtime/audio-session.sh").read_text(encoding="utf-8")
+        self.assertIn("[ -x /usr/bin/pactl ] && /bin/busybox timeout 1 /bin/busybox true", script)
+        self.assertIn('[ -S "$PULSE_RUNTIME_PATH/native" ]', script)
+
     def test_daemons_restart_bounded_and_state_persists(self):
         session = (ROOT / "system/surface/runtime/audio-session.sh").read_text()
         # Persistent WirePlumber/PipeWire state in the bound user home, not

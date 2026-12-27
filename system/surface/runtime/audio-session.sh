@@ -164,8 +164,10 @@ start_pulse
 pulse_ready=0
 attempt=0
 while [ "$attempt" -lt 8 ]; do
-    # The lean Owner runtime has no pactl: its daemon's own socket is the proof.
-    if [ -x /usr/bin/pactl ]; then
+    # The daemon's own socket is the proof when this runtime cannot ask it:
+    # the lean image had no pactl, and its BusyBox has no timeout applet, which
+    # failed every attempt and silenced the desktop once pactl arrived.
+    if [ -x /usr/bin/pactl ] && /bin/busybox timeout 1 /bin/busybox true >/dev/null 2>&1; then
         /bin/busybox timeout -k 1 1 /usr/bin/pactl info >/dev/null 2>&1
     else
         [ -S "$PULSE_RUNTIME_PATH/native" ]
