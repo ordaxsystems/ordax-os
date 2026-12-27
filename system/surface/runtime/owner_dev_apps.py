@@ -22,6 +22,16 @@ from pathlib import Path
 
 PREFIX = "/__ordax/native/dev-app/"
 INDEX_PATH = "/__ordax/native/dev-apps"
+FILE_PATH = "/__ordax/native/dev-file"
+# What the viewers open straight from the disk, in pieces, without a size cap.
+FILE_TYPES = {
+    ".avif": "image/avif", ".bmp": "image/bmp", ".gif": "image/gif", ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".pdf": "application/pdf",
+    ".aac": "audio/aac", ".flac": "audio/flac", ".m4a": "audio/mp4", ".mp3": "audio/mpeg",
+    ".oga": "audio/ogg", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".wav": "audio/wav",
+    ".m4v": "video/mp4", ".mp4": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
+    ".avi": "video/x-msvideo", ".ogv": "video/ogg", ".webm": "video/webm",
+}
 SCHEMA = "ordax.owner-dev-apps/1"
 REPOSITORY = "https://github.com/ordaxsystems/ordax-apps"
 MIME = {".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -33,6 +43,21 @@ RETRY_SECONDS = (15, 30, 60, 120, 300)
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _APP = re.compile(r"[a-z][a-z0-9-]{0,63}")
 _PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
+
+
+def sound_span(descriptor: int, size: int) -> tuple[int, int]:
+    """Where the sound starts in an MP3, and its length.
+
+    The media engine on the stick has no reader for ID3 labels (title, cover)
+    and refuses a song that carries one, which is nearly all of them.
+    """
+    head = os.pread(descriptor, 10, 0)
+    skip = 0
+    if len(head) == 10 and head[:3] == b"ID3" and max(head[6:]) < 0x80:
+        length = head[6] << 21 | head[7] << 14 | head[8] << 7 | head[9]
+        skip = 10 + length + (10 if head[5] & 0x10 else 0)
+    end = size - 128 if size > 128 and os.pread(descriptor, 3, size - 128) == b"TAG" else size
+    return (skip, end - skip) if skip < end else (0, size)
 
 
 def read_pin(path: str | os.PathLike) -> tuple[str, tuple[str, ...]]:
@@ -107,14 +132,21 @@ class OwnerDevApps:
         threading.Thread(target=self.keep_trying, name="ordax-dev-apps", daemon=True).start()
 
     def index(self) -> dict:
-        ready = self.ready()
-        return {"schema": SCHEMA, "commit": self.commit, "ready": ready, "apps": [{
-            "id": app,
-            "base": f"{PREFIX}{app}/{self.commit}/",
-            "component": json.loads((self.root / app / "app.json").read_text(encoding="utf-8")),
-            "presentation": json.loads(
-                (self.root / app / "presentation/manifest.json").read_text(encoding="utf-8")),
-        } for app in self.apps] if ready else []}
+        """What is already on the stick; "ready" once nothing is missing."""
+        def entry(app: str) -> dict:
+            def read(name: str) -> dict:
+                return json.loads((self.root / app / name).read_text(encoding="utf-8"))
+            opens = "associations/manifest.json"
+            return {
+                "id": app,
+                "base": f"{PREFIX}{app}/{self.commit}/",
+                "component": read("app.json"),
+                "presentation": read("presentation/manifest.json"),
+                "associations": read(opens) if (self.root / app / opens).is_file() else None,
+                "texts": (self.root / app / "src/i18n/messages.mjs").is_file(),
+            }
+        return {"schema": SCHEMA, "commit": self.commit, "ready": self.ready(),
+                "apps": [entry(app) for app in self.apps if (self.root / app / "app.json").is_file()]}
 
     def file(self, request_path: str) -> tuple[str, bytes] | None:
         parts = request_path.removeprefix(PREFIX).split("/")

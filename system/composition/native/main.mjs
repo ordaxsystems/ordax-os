@@ -1388,9 +1388,9 @@ async function start() {
     // Files consome o fileSearch na própria janela quando ela existe;
     // senão cai no slot do Sistema (sempre alcançável, sem duplicar).
     if (!fileSearchControls && !fileSearchLoading) {
-      const filesSlot = root.querySelector(
+      const filesSlot = (ownerDevApps?.has("files") ? null : root.querySelector(
         '[data-window-id="files"] [data-app-extension], [data-window-id="files"] .ordax-app-panel',
-      ) ?? root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
+      )) ?? root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
       if (filesSlot) {
         fileSearchLoading = true;
         void import("../../surface/ui/file-search-controls.mjs")
@@ -1918,21 +1918,31 @@ async function start() {
       });
     }).catch((error) => reportClientDiagnostic("owner-ask", error));
     // Loaded after the shell: these apps never hold up the desktop.
-    void import("./owner-dev-apps.mjs").then(({ createInternetContext, mountOwnerDevApps }) => {
+    void import("./owner-dev-apps.mjs").then(({ createInternetContext, createProjectsPort, mountOwnerDevApps }) => {
       ownerDevApps = mountOwnerDevApps({
         windowRef: window,
         root,
         surface,
-        contextFor: (appId) => (appId !== "internet" ? null : createInternetContext(window, {
-          browserSession,
-          projects,
-          projectMutations,
-          projectReferences,
-          intelligence: selectedSpaceIntelligence,
-          identitySessionPort: identitySession,
-          spaceSelectionPort: spaceSelection,
-          reportDiagnostic: reportClientDiagnostic,
-        })),
+        appActivation,
+        recentFiles,
+        contextFor(appId) {
+          if (appId === "internet") {
+            return createInternetContext(window, {
+              browserSession,
+              projects,
+              projectMutations,
+              projectReferences,
+              intelligence: selectedSpaceIntelligence,
+              identitySessionPort: identitySession,
+              spaceSelectionPort: spaceSelection,
+              reportDiagnostic: reportClientDiagnostic,
+            });
+          }
+          if (filesOwnerSpace === null) return null;
+          return appId === "files"
+            ? { fileSpace: filesOwnerSpace, recentFiles, projects: createProjectsPort(projects, projectMutations) }
+            : { fileSpace: filesOwnerSpace };
+        },
         onReady: () => publishAppCatalog(),
         onError: (appId, error) => reportClientDiagnostic("owner-dev-app:" + appId, error),
       });
