@@ -13,14 +13,24 @@ export const ASK_COPY = Object.freeze({
   done: "Pronto.",
   failed: "Não consegui fazer isso agora.",
   fromAi: "Com ajuda da IA",
+  adjust: "Trocar ou desligar",
 });
 
-const AI_FAILURES = Object.freeze({
-  refused: "A IA recusou a chave deste aparelho.",
-  limit: "A IA chegou ao limite de uso ou está sem crédito.",
-  misconfigured: "A IA deste aparelho não está configurada direito.",
-  confused: "A IA respondeu algo que não sei usar.",
-});
+const span = (seconds) => {
+  const [amount, one, many] = seconds < 90 ? [seconds, "segundo", "segundos"]
+    : seconds < 5400 ? [Math.ceil(seconds / 60), "minuto", "minutos"] : [Math.ceil(seconds / 3600), "hora", "horas"];
+  return `${amount} ${amount === 1 ? one : many}`;
+};
+
+/** Why the AI did not help, in the owner's words. */
+export function explainFailure({ reason, retryAfter } = {}) {
+  if (reason === "limit") return retryAfter ? `A IA chegou ao limite do seu plano. Tente de novo em ${span(retryAfter)}.` : "A IA chegou ao limite de uso ou está sem crédito.";
+  if (reason === "refused") return "A IA recusou a chave.";
+  if (reason === "credit") return "A conta dessa IA está sem crédito.";
+  if (reason === "misconfigured") return "A IA não aceitou a configuração. Confira a chave, o endereço e o modelo.";
+  if (reason === "storage") return "Não consegui gravar no pendrive.";
+  return "A IA não respondeu agora.";
+}
 const MAX_REPLY = 700;
 // What the rules did, and the AI may need to follow "e agora mais baixo". File
 // names, networks and the state of the device stay here.
@@ -93,6 +103,8 @@ function volumeRequest(said) {
   return exact ? { kind: "volume-status" } : null;
 }
 
+const AI_SETUP = /^(?:(?:quero|pode|como|vamos)\s+)*(?:lig|conect|configur|troc|mud|ajust|deslig|remov|tir|qual)[a-z]*\s+(?:(?:a|uma|outra|minha|de|e|esta|usando)\s+)*(?:ia|inteligencia artificial)(?:\s+(?:esta|ligada|usando|do ordax|do notebook|em uso))*$/;
+
 /** What the owner asked for. Pure: nothing happens here. */
 export function understand(text) {
   const original = String(text ?? "").trim()
@@ -100,6 +112,7 @@ export function understand(text) {
     .replace(/[\s,]+(?:(?:pra|para|por) (?:mim|favor)|aí|agora)[.!?]*$/i, "").trim();
   const said = fold(original);
   if (!said) return { kind: "empty" };
+  if (AI_SETUP.test(said)) return { kind: "ai-setup", query: original };
 
   const youtube = said.match(/^(?:toca|tocar|toque|coloca|colocar|coloque|bota|poe|assistir|procura|procurar|busca|buscar|pesquisa|pesquisar)\s+(?:(?:o|a|um|uma|video|videos|musica|musicas|de|do|da)\s+)*(.+?)\s+no youtube$/)
     ?? said.match(/^(?:toca|tocar|toque)\s+(?:(?:o|a|um|uma|video|videos|musica|musicas|de|do|da)\s+)*(.+)$/);
@@ -153,10 +166,12 @@ const signalWord = (dbm) => (dbm === null ? "" : dbm >= -60 ? ", sinal forte" : 
  * any of them may be null. actions: openApp(id), openSite(url), openFolder(path).
  * brain, optional: ({ text, device, history }) => null when no AI is configured,
  * or { reply } or { action, ...fields }. Its word is never trusted, only checked.
+ * setup, optional: () => the reply that lets the owner choose, change or remove it.
  * The last exchanges live only in the returned function; its forget() drops them.
  */
-export function createAsk({ ports, actions, brain = null }) {
+export function createAsk({ ports, actions, brain = null, setup = null }) {
   const web = (query) => ({ label: "Pesquisar na internet", run: () => actions.openSite(searchUrl(query)) });
+  const adjust = (label) => (setup ? [{ label, run: setup }] : []);
   const output = async () => {
     const snapshot = await ports.audio?.read();
     const current = snapshot?.available ? snapshot.outputs.find((item) => item.id === snapshot.defaultOutputId) ?? snapshot.outputs[0] : null;
@@ -249,8 +264,9 @@ export function createAsk({ ports, actions, brain = null }) {
     },
     "not-yet-safe": async () => ({ text: "Por segurança, ainda não desligo, reinicio nem apago nada por aqui. Use o menu Desligar ou o app Arquivos." }),
     unknown: async ({ query }) => ({
-      text: "Ainda não sei fazer isso. Posso pesquisar para você:", choices: [web(query)],
+      text: "Ainda não sei fazer isso. Posso pesquisar para você:", choices: [web(query), ...adjust("Ligar uma IA")],
     }),
+    "ai-setup": async () => setup(),
   };
 
   const perform = async (request) => {
@@ -283,7 +299,8 @@ export function createAsk({ ports, actions, brain = null }) {
     try {
       decision = await brain({ text: query, device: await device(), history: [...current] });
     } catch (error) {
-      return { text: `${AI_FAILURES[error?.reason] ?? "A IA não respondeu agora."} Posso pesquisar para você:`, choices: [web(query)], error };
+      const fixable = ["refused", "misconfigured", "credit"].includes(error?.reason);
+      return { text: `${explainFailure(error)} Posso pesquisar para você:`, choices: [web(query), ...(fixable ? adjust("Ajustar a IA") : [])], error };
     }
     if (decision === null) return null;
     if (typeof decision?.reply === "string" && decision.reply.trim() && Object.keys(decision).length === 1) {
@@ -293,7 +310,7 @@ export function createAsk({ ports, actions, brain = null }) {
       return { text: reply, choices: [web(query)], fromAi: true };
     }
     const checked = checkAction(decision);
-    if (!checked) return { text: `${AI_FAILURES.confused} Posso pesquisar para você:`, choices: [web(query)] };
+    if (!checked) return { text: "A IA respondeu algo que não sei usar. Posso pesquisar para você:", choices: [web(query)] };
     remember(current, query, decision);
     if (!checked.confirm) return { ...await perform(checked.request), fromAi: true };
     return {
@@ -304,7 +321,8 @@ export function createAsk({ ports, actions, brain = null }) {
   };
 
   const ask = async (text) => {
-    const request = understand(text);
+    let request = understand(text);
+    if (request.kind === "ai-setup" && !setup) request = { kind: "unknown", query: request.query };
     const answer = request.kind === "unknown" && brain ? await consult(request.query) : null;
     if (answer) return answer;
     const current = history;
@@ -315,5 +333,5 @@ export function createAsk({ ports, actions, brain = null }) {
     }
     return done;
   };
-  return Object.assign(ask, { forget() { history = []; } });
+  return Object.assign(ask, { setup, forget() { history = []; } });
 }

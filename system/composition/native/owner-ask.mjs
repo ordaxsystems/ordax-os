@@ -1,27 +1,33 @@
 import { ASK_COPY, createAsk } from "../../services/ask/requests.mjs";
 import { createTextBrain } from "../../services/ask/brain.mjs";
+import { createSetup } from "../../services/ask/setup.mjs";
 import { mountAskControls } from "../../surface/ui/ask-controls.mjs";
 
 const HEALTH_URL = "/__ordax/native/dev-health";
 const BRAIN_URL = "/__ordax/native/dev-ask";
+const SETUP_URL = "/__ordax/native/dev-ask-setup";
 const BRAIN_WAIT_MS = 25_000;
 
-/** One question to the AI the owner configured on this device; null without one. */
-export async function askBrain(windowRef, question, { waitMs = BRAIN_WAIT_MS } = {}) {
+async function post(windowRef, url, message, waitMs) {
   const deadline = new windowRef.AbortController();
   const timer = windowRef.setTimeout(() => deadline.abort(), waitMs);
   try {
-    const response = await windowRef.fetch(BRAIN_URL, {
+    const response = await windowRef.fetch(url, {
       method: "POST", cache: "no-store", credentials: "same-origin", signal: deadline.signal,
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(question),
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(message),
     });
     if (response.status === 204 || response.status === 404) return null;
     const answer = await response.json();
-    if (response.ok && typeof answer.text === "string") return answer.text;
-    throw Object.assign(new Error("The AI gave no answer"), { reason: answer.reason });
+    if (response.ok) return answer;
+    throw Object.assign(new Error("The AI gave no answer"), { reason: answer.reason, retryAfter: answer.retryAfter });
   } finally {
     windowRef.clearTimeout(timer);
   }
+}
+
+/** One question to the AI the owner configured on this device; null without one. */
+export async function askBrain(windowRef, question, { waitMs = BRAIN_WAIT_MS } = {}) {
+  return (await post(windowRef, BRAIN_URL, question, waitMs))?.text ?? null;
 }
 
 /**
@@ -94,5 +100,6 @@ export async function mountOwnerAsk(windowRef, root, { ports, appActivation, bro
   };
   const now = () => new Date().toLocaleString("pt-BR", { dateStyle: "full", timeStyle: "short", timeZone: getTimeZone() });
   const brain = createTextBrain((question) => askBrain(windowRef, question));
-  return mountAskControls(root, createAsk({ ports: { ...ports, readHealth, now }, actions, brain }), { copy: ASK_COPY, onError });
+  const setup = createSetup({ send: (message) => post(windowRef, SETUP_URL, message, BRAIN_WAIT_MS), openPage: actions.openSite });
+  return mountAskControls(root, createAsk({ ports: { ...ports, readHealth, now }, actions, brain, setup }), { copy: ASK_COPY, onError });
 }
