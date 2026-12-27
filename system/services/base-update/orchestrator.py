@@ -952,12 +952,23 @@ def _read_pending_sha(state_root: Path) -> str | None:
     return value if HEX40.fullmatch(value) else None
 
 
+def _already_saved(target: Path, payload: bytes) -> bool:
+    """This owner runs every 30 s: rewriting the same bytes only wears the stick."""
+    try:
+        return (stat.S_ISREG(target.lstat().st_mode)
+                and target.stat().st_size == len(payload) and target.read_bytes() == payload)
+    except OSError:
+        return False
+
+
 def _atomic_status(state_root: Path, value: dict[str, Any]) -> None:
     directory = state_root / STATUS_RELATIVE.parent
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     _require_real_directory(directory, "base-update state directory")
     target = state_root / STATUS_RELATIVE
     payload = (json.dumps(value, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
+    if _already_saved(target, payload):
+        return
     temporary = target.with_name(f".{target.name}.tmp-{os.getpid()}")
     flags = (
         os.O_WRONLY
@@ -1063,6 +1074,8 @@ def _atomic_aura_state(state_root: Path, relative: Path, payload: bytes) -> None
         previous = None
     if previous is not None and not stat.S_ISREG(previous.st_mode):
         raise OwnerError("Aura owner state target is not a regular file")
+    if _already_saved(target, payload):
+        return
     temporary = target.with_name(f".{target.name}.ordax-{os.getpid()}")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     try:
@@ -1374,8 +1387,6 @@ def run_once(
             status["blocker"] = "trust-enrollment-validation-failed"
         status["detail"] = message[:512]
 
-    _atomic_status(state_root, status)
-
     # Slow optional AI acquisition has its OWN invocation and receipt. Never
     # download hundreds of MiB in the synchronous Base/ESP staging loop.
     if distribution_profile == "owner-development":
@@ -1385,7 +1396,7 @@ def run_once(
             else "worker-eligible" if status["physicalTrustEnrolled"] and status["status"] == "idle"
             else "trust-unavailable"
         )
-        _atomic_status(state_root, status)
+    _atomic_status(state_root, status)
     return status
 
 

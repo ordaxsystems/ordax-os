@@ -40,7 +40,8 @@ class SeedSubpathTests(unittest.TestCase):
 class SavedOnlyNetworkTests(unittest.TestCase):
     def test_unattended_mode_leaves_before_any_network_is_chosen(self):
         text = NETWORK.read_text()
-        guard = text.index('if [ "$saved_only" -eq 1 ] && {')
+        guard = text.index('if [ "$saved_only" -eq 1 ] &&\n')
+        self.assertIn("autoconnect-paused", text[guard:guard + 200])
         rejected = text.index('[ "$saved_only" -eq 0 ] || exit 1')
         chooser = text.index("Melhor rede sera usada em 2s")
         self.assertLess(guard, rejected)
@@ -60,6 +61,23 @@ class SavedOnlyNetworkTests(unittest.TestCase):
                 .replace("/sys/class/net", f"{root}/net").replace("/sys/bus/usb/devices", f"{root}/usb")
             self.assertNotEqual(sh(f"{body}\nwifi_is_plugged_in wlan0").returncode, 0)
             self.assertEqual(sh(f"{body}\nwifi_is_plugged_in wlan1").returncode, 0)
+
+
+class IdleWriteTests(unittest.TestCase):
+    def test_an_unchanged_status_is_not_written_again(self):
+        spec = importlib.util.spec_from_file_location(
+            "orchestrator_idle", ROOT / "system/services/base-update/orchestrator.py")
+        owner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(owner)
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            target = state / owner.STATUS_RELATIVE
+            owner._atomic_status(state, {"status": "idle"})
+            first = target.stat().st_ino, target.stat().st_mtime_ns
+            owner._atomic_status(state, {"status": "idle"})
+            self.assertEqual((target.stat().st_ino, target.stat().st_mtime_ns), first)
+            owner._atomic_status(state, {"status": "blocked"})
+            self.assertIn(b"blocked", target.read_bytes())
 
 
 class FreeSpaceTests(unittest.TestCase):

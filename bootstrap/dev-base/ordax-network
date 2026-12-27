@@ -850,7 +850,8 @@ try_saved_wifi_failover() {
 
 # Unattended: without a saved network there is nothing to join, and joining
 # whichever network is strongest is never this mode's decision.
-if [ "$saved_only" -eq 1 ] && { [ ! -s "$WPA_CONF" ] || surface_owns_network; }; then
+if [ "$saved_only" -eq 1 ] &&
+    { [ ! -s "$WPA_CONF" ] || [ -e "$STATE_DIR/autoconnect-paused" ] || surface_owns_network; }; then
     exit 0
 fi
 
