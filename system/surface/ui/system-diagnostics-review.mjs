@@ -71,6 +71,7 @@ const UPDATE_PHASE_MESSAGE_IDS = Object.freeze({
   validating: "system.diagnostics.review.update.phase.validating",
   activating: "system.diagnostics.review.update.phase.activating",
   "health-wait": "system.diagnostics.review.update.phase.health-wait",
+  "waiting-pause": "system.diagnostics.review.update.phase.waiting-pause",
   rollback: "system.diagnostics.review.update.phase.rollback",
   blocked: "system.diagnostics.review.update.phase.blocked",
   error: "system.diagnostics.review.update.phase.error",
