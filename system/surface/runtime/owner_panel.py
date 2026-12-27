@@ -37,8 +37,8 @@ def checked_area(payload: dict) -> dict:
 class OwnerPanels:
     """At most one panel is on screen; the others keep running, hidden."""
 
-    def __init__(self, overlay: object, window: object, announce: object) -> None:
-        self.overlay = overlay
+    def __init__(self, placement: object, window: object, announce: object) -> None:
+        self.placement = placement
         self.window = window
         self.announce = announce
         self.area: dict | None = None
@@ -68,11 +68,9 @@ class OwnerPanels:
             Gtk.StyleContext.add_provider_for_screen(
                 Gdk.Screen.get_default(), self.provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         panel.get_style_context().add_class("ordax-owner-panel")
-        panel.set_halign(Gtk.Align.START)
-        panel.set_valign(Gtk.Align.START)
         panel.connect("destroy", lambda _panel: self.forget(name))
         self.panels[name] = panel
-        self.overlay.add_overlay(panel)
+        self.placement.add(panel)
         return panel
 
     def forget(self, name: str) -> None:
@@ -90,9 +88,7 @@ class OwnerPanels:
         if self.area is None:
             width, height = self.window.get_size()
             self.area = {"x": 0, "y": 0, "width": width, "height": height}
-        panel.set_margin_start(self.area["x"])
-        panel.set_margin_top(self.area["y"])
-        panel.set_size_request(self.area["width"], self.area["height"])
+        self.placement.put(panel, self.area)
 
     def show(self, name: str) -> None:
         self.current = name

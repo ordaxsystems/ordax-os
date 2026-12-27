@@ -54,6 +54,7 @@ from browser_password_vault import (
 from native_internet_downloads import InternetDownloadHost
 from owner_browser import OWNER_BROWSER_TAB_ID, OwnerBrowserWindow
 from owner_files import OwnerFilesWindow
+from overlay_placement import ExactPlacement  # type: ignore  # noqa: E402
 from owner_panel import OwnerPanels, checked_area
 from owner_remote_access import OwnerRemoteAccessWindow
 from native_internet_navigation import InternetNavigationHost, BrowserTab, MAX_TABS, allowed_external_uri
@@ -508,12 +509,13 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
 
         self.overlay = Gtk.Overlay()
         self.overlay.add(self.surface_view)
+        self.placement = ExactPlacement(self.overlay)
 
         self.window = Gtk.Window(title="OrdaX")
         self.window.set_default_size(1366, 768)
         self.window.add(self.overlay)
         self.owner_panels = OwnerPanels(
-            self.overlay, self.window,
+            self.placement, self.window,
             lambda name: self.emit_host_event({"type": "owner-panel.state", "visible": name}))
         self.window.connect("destroy", self.on_window_destroy)
         self.accel_group = Gtk.AccelGroup()
