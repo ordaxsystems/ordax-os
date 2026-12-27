@@ -1234,7 +1234,9 @@ class OrdaXBrowserHost(InternetNavigationHost, InternetDownloadHost):
         popup.add(container)
         popup.connect("destroy", self.on_account_portal_destroyed)
         self.account_portal_window = popup
-        view.load_uri(OFFICIAL_ACCOUNT_SIGNUP_URL)
+        self.external_content.guard(
+            view, lambda ok: ok and self.account_portal_window is popup
+            and view.load_uri(OFFICIAL_ACCOUNT_SIGNUP_URL))
         popup.show_all()
         popup.present()
 

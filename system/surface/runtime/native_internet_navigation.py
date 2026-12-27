@@ -25,8 +25,6 @@ PAGE_SELECTION_REQUEST_RE = re.compile(r"^selection-[1-9][0-9]{0,8}$")
 MAX_URI_LENGTH = 8192
 MAX_VIEWPORT_DIMENSION = 16384
 TOP_LEVEL_NETWORK_SCHEMES = frozenset({"http", "https"})
-RESOURCE_NETWORK_SCHEMES = frozenset({"http", "https", "ws", "wss"})
-INTERNAL_RESOURCE_SCHEMES = frozenset({"about", "blob", "data"})
 LOCAL_HOST_SUFFIXES = (".localhost", ".local", ".home.arpa")
 
 def public_network_uri(uri: str, schemes: frozenset[str]) -> bool:
@@ -83,19 +81,6 @@ def allowed_external_uri(uri: str) -> bool:
     return public_network_uri(uri, TOP_LEVEL_NETWORK_SCHEMES)
 
 
-
-def allowed_external_resource_uri(uri: str) -> bool:
-    if not isinstance(uri, str) or not uri or len(uri) > MAX_URI_LENGTH:
-        return False
-    try:
-        scheme = urlsplit(uri).scheme.lower()
-    except ValueError:
-        return False
-    if scheme in INTERNAL_RESOURCE_SCHEMES:
-        return True
-    return public_network_uri(uri, RESOURCE_NETWORK_SCHEMES)
-
-
 def allocate_popup_tab_id(existing_ids: object) -> str:
     """Give page-opened tabs their own namespace, apart from Surface tab IDs."""
     for index in range(1, MAX_TABS + 1):
@@ -121,6 +106,8 @@ class BrowserTab:
     url: str = ""
     title: str = ""
     loading: bool = False
+    guarded: bool = False
+    guarding: bool = False
 
     def snapshot(self) -> dict:
         return {
@@ -150,7 +137,6 @@ class InternetNavigationHost:
         view.connect("load-failed", self.on_load_failed, tab_id)
         view.connect("decide-policy", self.on_decide_policy, tab_id)
         view.connect("permission-request", self.on_permission_request, tab_id)
-        view.connect("resource-load-started", self.on_resource_load_started, tab_id)
         find_controller = view.get_find_controller()
         find_controller.connect("found-text", self.on_find_found, tab_id)
         find_controller.connect("failed-to-find-text", self.on_find_failed, tab_id)
@@ -295,10 +281,32 @@ class InternetNavigationHost:
         tab = self.tabs[tab_id]
         tab.url = url_value
         tab.loading = True
-        tab.view.load_uri(url_value)
+        self.load_guarded(tab)
         self.update_visibility()
         self.emit_snapshot()
         self.persist_session()
+
+    def load_guarded(self, tab: BrowserTab) -> None:
+        """Load the tab's latest address once its private-network filter is on."""
+        if tab.guarded:
+            tab.view.load_uri(tab.url)
+            return
+        if tab.guarding:
+            return
+        tab.guarding = True
+
+        def ready(ok: bool) -> None:
+            tab.guarding = False
+            tab.guarded = ok
+            if self.tabs.get(tab.tab_id) is not tab:
+                return
+            if ok:
+                tab.view.load_uri(tab.url)
+            else:
+                tab.loading = False
+                self.emit_snapshot()
+
+        self.external_content.guard(tab.view, ready)
 
     def capture_page_selection(self, request_id: object, tab_id_value: object) -> None:
         # Only the trusted Surface bridge may request this one-shot action.
@@ -509,39 +517,6 @@ class InternetNavigationHost:
                 return True
             return True
         return False
-
-    def on_resource_load_started(
-        self,
-        _view: WebKit2.WebView,
-        resource: WebKit2.WebResource,
-        request: WebKit2.URIRequest,
-        tab_id: str,
-    ) -> None:
-        resource.connect("send-request", self.on_resource_send_request, tab_id)
-        try:
-            uri = request.get_uri()
-        except Exception:
-            return
-        if not allowed_external_resource_uri(uri):
-            # The first request exists before WebResource::send-request. Rewrite
-            # it to a non-network URI; redirects are rejected by the callback.
-            try:
-                request.set_uri("about:blank")
-            except Exception:
-                pass
-
-    def on_resource_send_request(
-        self,
-        _resource: WebKit2.WebResource,
-        request: WebKit2.URIRequest,
-        _redirected_response: object,
-        _tab_id: str,
-    ) -> bool:
-        try:
-            uri = request.get_uri()
-        except Exception:
-            return True
-        return not allowed_external_resource_uri(uri)
 
     def on_permission_request(self, _view: WebKit2.WebView, request: object, _tab_id: str) -> bool:
         try:
