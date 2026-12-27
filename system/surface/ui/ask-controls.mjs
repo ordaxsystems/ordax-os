@@ -17,7 +17,8 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
   const words = node("p", "");
   words.setAttribute("role", "status");
   const choices = node("div", "ordax-ask-choices");
-  answer.append(words, choices);
+  const origin = node("small", "ordax-ask-origin", { hidden: true, textContent: copy.fromAi });
+  answer.append(words, choices, origin);
   launcher.before(area);
   form.append(input, launcher);
   area.append(form, answer);
@@ -31,6 +32,7 @@ export function mountAskControls(root, ask, { copy, documentObject = root.ownerD
       button.addEventListener("click", () => run(async () => choice.run()), { signal: listeners.signal });
       return button;
     }));
+    origin.hidden = reply?.fromAi !== true;
     answer.hidden = words.textContent === "";
   };
   const run = async (work) => {

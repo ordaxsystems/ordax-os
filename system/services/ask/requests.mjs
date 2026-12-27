@@ -1,6 +1,8 @@
 // "Peça ao OrdaX": plain Portuguese requests turned into real actions on this
-// device. No account, no network and no model: what it does not understand it
-// says, and offers the web instead of guessing.
+// device. The rules need no account, network or model. What they do not
+// understand goes to the AI the owner configured; without one it says so and
+// offers the web instead of guessing.
+import { APPS, SITES, checkAction, searchUrl } from "./actions.mjs";
 
 /** This first version speaks only Portuguese, like the requests it reads. */
 export const ASK_COPY = Object.freeze({
@@ -9,42 +11,19 @@ export const ASK_COPY = Object.freeze({
   working: "Um instante…",
   done: "Pronto.",
   failed: "Não consegui fazer isso agora.",
+  fromAi: "Com ajuda da IA",
 });
+
+const AI_FAILURES = Object.freeze({
+  refused: "A IA recusou a chave deste aparelho.",
+  limit: "A IA chegou ao limite de uso ou está sem crédito.",
+  misconfigured: "A IA deste aparelho não está configurada direito.",
+  confused: "A IA respondeu algo que não sei usar.",
+});
+const MAX_REPLY = 700;
 
 const fold = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
   .replace(/[?!…"“”]/g, " ").replace(/[.,;:]+(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
-
-const APPS = Object.freeze([
-  ["settings", "Ajustes", ["ajuste", "ajustes", "configuracao", "configuracoes"]],
-  ["system", "Sistema", ["sistema"]],
-  ["store", "Loja", ["loja", "loja de aplicativos"]],
-  ["account", "Conta", ["conta", "minha conta"]],
-  ["files", "Arquivos", ["arquivo", "arquivos", "meus arquivos", "pastas"]],
-  ["internet", "Internet", ["internet", "navegador", "browser"]],
-  ["remote-access", "Acesso remoto", ["acesso remoto"]],
-]);
-
-const SITES = Object.freeze({
-  youtube: "https://www.youtube.com/",
-  google: "https://www.google.com/",
-  gmail: "https://mail.google.com/",
-  "google drive": "https://drive.google.com/",
-  drive: "https://drive.google.com/",
-  "google maps": "https://www.google.com/maps",
-  maps: "https://www.google.com/maps",
-  whatsapp: "https://web.whatsapp.com/",
-  "whatsapp web": "https://web.whatsapp.com/",
-  zap: "https://web.whatsapp.com/",
-  instagram: "https://www.instagram.com/",
-  facebook: "https://www.facebook.com/",
-  netflix: "https://www.netflix.com/",
-  spotify: "https://open.spotify.com/",
-  github: "https://github.com/",
-  wikipedia: "https://pt.wikipedia.org/",
-  chatgpt: "https://chatgpt.com/",
-  claude: "https://claude.ai/",
-  gemini: "https://gemini.google.com/",
-});
 
 const OPEN = /^(?:(?:quero|pode|poderia|preciso|vamos)\s+)?(?:abre|abrir|abra|abri|inicia|iniciar|inicie|entra|entrar|entre|vai|ir|acessa|acessar|acesse|mostra|mostrar|mostre|ver)\s+(?:(?:em|no|na|nos|nas|para|pro|pra|ao|o|a|os|as|meu|minha|meus|minhas|site|app|aplicativo|programa|do|da|de)\s+)*(.+)$/;
 const DOMAIN = /^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,24})(\/\S*)?$/;
@@ -54,11 +33,6 @@ const STATUS = /\b(?:como (?:esta|ta|anda)|status|saude|temperatura|quente|esque
 const WIFI = /\b(?:wi ?-?fi|rede|redes|internet|conexao)\b/;
 
 const clamp = (value) => Math.max(0, Math.min(100, value));
-
-export function searchUrl(query, site = "web") {
-  const text = encodeURIComponent(query);
-  return site === "youtube" ? `https://www.youtube.com/results?search_query=${text}` : `https://duckduckgo.com/?q=${text}`;
-}
 
 function destination(raw) {
   const name = fold(raw).replace(/^(?:o|a|os|as|no|na)\s+/, "");
@@ -136,8 +110,10 @@ const signalWord = (dbm) => (dbm === null ? "" : dbm >= -60 ? ", sinal forte" : 
 /**
  * ports: audio, networkStatus, networkManagement, metrics, readHealth, fileSearch;
  * any of them may be null. actions: openApp(id), openSite(url), openFolder(path).
+ * brain, optional: ({ text, device }) => null when no AI is configured, or
+ * { reply } or { action, ...fields }. Its word is never trusted, only checked.
  */
-export function createAsk({ ports, actions }) {
+export function createAsk({ ports, actions, brain = null }) {
   const web = (query) => ({ label: "Pesquisar na internet", run: () => actions.openSite(searchUrl(query)) });
   const output = async () => {
     const snapshot = await ports.audio?.read();
@@ -235,13 +211,49 @@ export function createAsk({ ports, actions }) {
     }),
   };
 
-  return async function ask(text) {
-    const request = understand(text);
+  const perform = async (request) => {
     try {
       return await handlers[request.kind](request);
     } catch (error) {
       const known = error instanceof Error && error.message.startsWith("Não encontrei");
       return { text: known ? error.message : "Não consegui fazer isso agora. Tente de novo em instantes.", error };
     }
+  };
+
+  // All the AI learns about this device: no names, files, networks or history.
+  const device = async () => {
+    const current = await output().catch(() => null);
+    return {
+      now: ports.now?.() ?? null,
+      volume: current ? { percent: current.volumePercent, muted: current.muted } : null,
+    };
+  };
+
+  const consult = async (query) => {
+    let decision;
+    try {
+      decision = await brain({ text: query, device: await device() });
+    } catch (error) {
+      return { text: `${AI_FAILURES[error?.reason] ?? "A IA não respondeu agora."} Posso pesquisar para você:`, choices: [web(query)], error };
+    }
+    if (decision === null) return null;
+    if (typeof decision?.reply === "string" && decision.reply.trim() && Object.keys(decision).length === 1) {
+      const reply = decision.reply.trim();
+      return { text: reply.length > MAX_REPLY ? `${reply.slice(0, MAX_REPLY)}…` : reply, choices: [web(query)], fromAi: true };
+    }
+    const checked = checkAction(decision);
+    if (!checked) return { text: `${AI_FAILURES.confused} Posso pesquisar para você:`, choices: [web(query)] };
+    if (!checked.confirm) return { ...await perform(checked.request), fromAi: true };
+    return {
+      text: `Entendi que você quer isto. Posso fazer?${checked.detail ? ` ${checked.detail}` : ""}`,
+      choices: [{ label: checked.confirm, run: () => perform(checked.request) }],
+      fromAi: true,
+    };
+  };
+
+  return async function ask(text) {
+    const request = understand(text);
+    const answer = request.kind === "unknown" && brain ? await consult(request.query) : null;
+    return answer ?? perform(request);
   };
 }

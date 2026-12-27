@@ -1,0 +1,34 @@
+// Turns a text model into the `brain` of createAsk: one question, one JSON
+// object back. What it returns is still checked against the closed list.
+import { ACTIONS } from "./actions.mjs";
+
+// Only text goes between quotes: a model copies what it sees, and "50" is not 50.
+const describe = ({ type, enum: options, minimum, maximum }) => (type === "integer" ? `<inteiro de ${minimum} a ${maximum}>`
+  : type === "boolean" ? "<true ou false>" : `"<${options ? options.join(" ou ") : "texto"}>"`);
+
+const LIST = Object.entries(ACTIONS).map(([action, { does, fields }]) => (
+  `- {"action":"${action}"${Object.entries(fields).map(([name, rule]) => `,"${name}":${describe(rule)}`).join("")}} ${does}`
+)).join("\n");
+
+export const INSTRUCTIONS = `Você é o OrdaX, o assistente deste computador. Responda só com um objeto JSON, sem mais nada, em uma destas formas:
+- {"reply": "<resposta>"} para conversar ou explicar: até 3 frases curtas, em português simples, sem formatação.
+- uma ação da lista abaixo, com exatamente os campos mostrados, quando a pessoa pedir algo que ela faz.
+Ações:
+${LIST}
+Para pesquisar, use open-site com https://duckduckgo.com/?q=<busca> ou https://www.youtube.com/results?search_query=<busca>.
+Você não faz mais nada além dessa lista: se pedirem outra coisa, diga isso em "reply". Nunca diga que fez algo.`;
+
+/** The first JSON object in the text; models like to wrap it in a code block. */
+export function readDecision(text) {
+  const start = text.indexOf("{");
+  try { return JSON.parse(text.slice(start, text.lastIndexOf("}") + 1)); } catch { return {}; }
+}
+
+/** complete({ system, user }) => the model's text, or null when there is none configured. */
+export const createTextBrain = (complete) => async ({ text, device }) => {
+  const answer = await complete({
+    system: `${INSTRUCTIONS}\nEstado do aparelho: ${JSON.stringify(device)}`,
+    user: text,
+  });
+  return answer === null ? null : readDecision(answer);
+};
