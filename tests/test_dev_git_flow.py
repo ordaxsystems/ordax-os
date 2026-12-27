@@ -511,7 +511,7 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             "read_state_value() { [ -s \"$1\" ] && cat \"$1\" || true; }",
             "utc_now() { printf '2026-10-20T22:00:00Z\\n'; }",
             "epoch_now() { date +%s; }",
-            "delivery_number_for_sha() { printf '1\\n'; }",
+            "cached_delivery_number() { printf '1\\n'; }",
             "log() { printf '%s\\n' \"$*\" >>\"$UPDATE_LOG\"; }",
             "run_bounded_git() { limit=$1; shift; timeout \"$limit\" git \"$@\"; }",
             # The smoke fixture deliberately has no graphical Surface; the
@@ -1225,10 +1225,10 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         boot_metrics = (self.state / "boot-last.tsv").read_text(encoding="utf-8")
         self.assertTrue(boot_metrics.startswith("fast-graphical\t"))
 
-    def test_dirty_checkout_boots_as_is_with_warning(self) -> None:
+    def test_dirty_checkout_boots_as_is(self) -> None:
         self._script(PULL)
         # No-barriers: a present checkout with uncommitted edits boots
-        # as-is with a warning; it is neither absent nor a recovery case.
+        # as-is; it is neither absent nor a recovery case.
         dirty = self.worktree / "system/local-change.txt"
         dirty.write_text("local\n", encoding="utf-8")
 
@@ -1244,11 +1244,7 @@ class DevelopmentGitFlowTest(unittest.TestCase):
             f"#!/bin/sh\ntouch '{pull_marker}'\nexit 99\n",
             encoding="utf-8",
         )
-        # F2338/P1: the dirty warning is no longer dev-init's --
-        # the gate is identity-only and the deferred probe (or
-        # ordax-run's own fallback scan) produces it downstream,
-        # so the stub must exec the real ordax-run for the warning
-        # to be observable here, as in the pinned-boot test above.
+        # Neither script scans at boot: only a manual ordax-run warns.
         (bin_dir / "ordax-run").write_text(
             f"#!/bin/sh\ntouch '{runtime_marker}'\nexec /bin/sh '{RUN}'\n",
             encoding="utf-8",
@@ -1270,7 +1266,7 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         )
         result = self._script(DEV_INIT, env=env)
 
-        self.assertIn("checkout com edicoes locais; iniciando como esta", result.stderr)
+        self.assertNotIn("checkout com edicoes locais", result.stderr)
         self.assertNotIn("ausente ou inconsistente", result.stderr)
         self.assertFalse(pull_marker.exists())
         self.assertTrue(runtime_marker.exists())
@@ -1286,7 +1282,7 @@ class DevelopmentGitFlowTest(unittest.TestCase):
         # warning and runs first; start_local_surface never returns)
         # and its comment contradicted the code a diagnostician reads
         # during a boot incident. The real behavior is pinned by
-        # test_dirty_checkout_boots_as_is_with_warning above; this
+        # test_dirty_checkout_boots_as_is above; this
         # pins the dead block and the stale current-commit comment
         # (which claimed a divergent record goes through ordax-pull
         # while the code heals it from HEAD, like ordax-run) stay

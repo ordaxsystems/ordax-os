@@ -46,6 +46,7 @@ UPDATE_HISTORY_MAX_ENTRIES=200
 RELEASE_HISTORY_MAX_ENTRIES=80
 DELIVERY_EPOCH_SHA=2361b9e74c02d97c4d907417d7e1b2836062e5e7
 DELIVERY_EPOCH_NUMBER=220
+DELIVERY_NUMBER_FILE=$STATE_DIR/native-state/delivery-number
 UPDATE_RUN_DIR=${ORDAX_UPDATE_RUN_DIR:-/run/ordax-update}
 SUPERVISOR_HEARTBEAT_FILE=$UPDATE_RUN_DIR/supervisor-heartbeat
 SUPERVISOR_POWER_QUIESCED_FILE=$UPDATE_RUN_DIR/supervisor-power-quiesced
@@ -1354,6 +1355,29 @@ delivery_number_for_sha() {
     esac
 }
 
+# Counting deliveries walks years of history with path filters: seconds of CPU
+# and USB reads, twice before the first screen. The number of a commit never
+# changes, so the last one is kept. A shallow clone may still grow: not kept.
+cached_delivery_number() {
+    cached_line=$(read_state_value "$DELIVERY_NUMBER_FILE")
+    cached_number=${cached_line##* }
+    case "$cached_number" in
+        ''|*[!0-9]*) ;;
+        *)
+            [ "$cached_line" != "$1 $DELIVERY_EPOCH_NUMBER $cached_number" ] || {
+                printf '%s' "$cached_number"
+                return 0
+            }
+            ;;
+    esac
+    cached_number=$(delivery_number_for_sha "$1")
+    if is_sha "$1" && [ "$cached_number" -gt 0 ] 2>/dev/null &&
+       [ ! -e "$WORKTREE/.git/shallow" ]; then
+        write_state_value "$DELIVERY_NUMBER_FILE" "$1 $DELIVERY_EPOCH_NUMBER $cached_number" 2>/dev/null || true
+    fi
+    printf '%s' "$cached_number"
+}
+
 release_title_for_sha() {
     source_sha=$1
     title=$("$GIT_BIN" -C "$WORKTREE" show -s --format=%B "$source_sha" 2>/dev/null |
@@ -1548,7 +1572,7 @@ write_update_state() {
     [ -n "$runtime_surface_sha" ] || runtime_surface_sha=$source_sha
     case "$last_apply_duration" in ''|*[!0-9]*) last_apply_duration=0 ;; esac
     case "$last_stage_duration" in ''|*[!0-9]*) last_stage_duration=0 ;; esac
-    delivery_number=$(delivery_number_for_sha "$source_sha")
+    delivery_number=$(cached_delivery_number "$source_sha")
     base_resolution=$(base_resolution_json)
     temporary=$UPDATE_STATE.tmp.$$
     printf '{"sourceSha":"%s","deliveryNumber":%s,"versionNumber":%s,"runtimeSurfaceSha":"%s","targetSha":"%s","status":"%s","phase":"%s","applyMode":"%s","updateTransport":"%s","attemptId":"%s","bootRefreshRequired":%s,"baseUpdatePhase":"%s","baseUpdateSha":"%s","checkedAt":"%s","lastAppliedSha":"%s","lastAppliedAt":"%s","stagedReleaseSha":"%s","lastApplyDurationSeconds":%s,"lastStageDurationSeconds":%s,"rejectedSha":"%s","lastError":"%s","baseResolution":%s}\n' \

@@ -202,33 +202,16 @@ class GitInterrogationTest(unittest.TestCase):
         run = (ROOT / "bootstrap/dev-base/ordax-run").read_text()
         self.assertIn("BOOT_HEAD_SHA=$local_sha", dev_init)
         self.assertIn("ORDAX_BOOT_HEAD_SHA=${BOOT_HEAD_SHA:-}", dev_init)
-        self.assertIn("ORDAX_BOOT_CHECKOUT_DIRTY=${BOOT_CHECKOUT_DIRTY:-}", dev_init)
         self.assertIn("source_sha=${ORDAX_BOOT_HEAD_SHA:-}", run)
         # Manual ordax-run still asks git itself.
         self.assertIn('"$GIT_BIN" -C "$WORKTREE" rev-parse HEAD', run)
         self.assertIn('"$GIT_BIN" -C "$WORKTREE" status --porcelain', run)
 
-    def test_dev_init_gate_never_scans_and_probe_is_deferred(self):
-        # F2338/P1: the boot gate is identity-only. The full status
-        # scan moved to the background probe, whose HEAD-tagged
-        # verdict ordax-run consumes before falling back to its
-        # own scan; the gate itself must not invoke the scan in
-        # any form.
-        dev_init_path = ROOT / "bootstrap/dev-base/ordax-dev-init"
-        dev_init = dev_init_path.read_text()
-        run = (ROOT / "bootstrap/dev-base/ordax-run").read_text()
-        gate = shell_function(dev_init_path, "local_checkout_bootable")
-        self.assertNotIn("status --porcelain", gate)
-        self.assertIn("launch_checkout_dirty_probe() {", dev_init)
-        probe = shell_function(dev_init_path, "launch_checkout_dirty_probe")
-        self.assertIn("status --porcelain", probe)
-        self.assertIn(
-            "CHECKOUT_DIRTY_FILE=$STATE_DIR/boot-checkout-dirty", dev_init
-        )
-        self.assertIn(
-            "CHECKOUT_DIRTY_FILE=$STATE_DIR/boot-checkout-dirty", run
-        )
-        self.assertIn('read_state_value "$CHECKOUT_DIRTY_FILE"', run)
+    def test_dev_init_never_scans_the_checkout(self):
+        # The scan's only product is a warning; test_boot_deferred_dirty_probe
+        # runs both scripts and proves only a manual ordax-run pays for it.
+        dev_init = (ROOT / "bootstrap/dev-base/ordax-dev-init").read_text()
+        self.assertNotIn("status --porcelain", dev_init)
 
     def test_dev_init_defers_hardware_on_graphical_paths(self):
         # F2343/P2: hardware initialization (network coldplug +
