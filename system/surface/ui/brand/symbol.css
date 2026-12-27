@@ -4,7 +4,7 @@
 .ordax-boot-mark,
 .ordax-symbol,
 .brand-mark {
-  background: url("./ordax-symbol-256.png") center / contain no-repeat;
+  background: url("./ordax-symbol.png") center / contain no-repeat;
 }
 
 /* Retain the public mark container and its accessible parent label. */
@@ -15,16 +15,16 @@
 
 [data-ordax-contrast="high"] :is(.ordax-brand-symbol, .meridian-brand-symbol, .ordax-boot-mark, .ordax-symbol, .brand-mark) {
   background: var(--ordax-text);
-  mask: url("./ordax-symbol-256.png") center / contain no-repeat;
-  -webkit-mask: url("./ordax-symbol-256.png") center / contain no-repeat;
+  mask: url("./ordax-symbol.png") center / contain no-repeat;
+  -webkit-mask: url("./ordax-symbol.png") center / contain no-repeat;
   filter: none;
 }
 
 @media (prefers-contrast: more) {
   :is(.ordax-brand-symbol, .meridian-brand-symbol, .ordax-boot-mark, .ordax-symbol, .brand-mark) {
     background: var(--ordax-text);
-    mask: url("./ordax-symbol-256.png") center / contain no-repeat;
-    -webkit-mask: url("./ordax-symbol-256.png") center / contain no-repeat;
+    mask: url("./ordax-symbol.png") center / contain no-repeat;
+    -webkit-mask: url("./ordax-symbol.png") center / contain no-repeat;
     filter: none;
   }
 }
@@ -32,8 +32,8 @@
 @media (forced-colors: active) {
   :is(.ordax-brand-symbol, .meridian-brand-symbol, .ordax-boot-mark, .ordax-symbol, .brand-mark) {
     background: CanvasText;
-    mask: url("./ordax-symbol-256.png") center / contain no-repeat;
-    -webkit-mask: url("./ordax-symbol-256.png") center / contain no-repeat;
+    mask: url("./ordax-symbol.png") center / contain no-repeat;
+    -webkit-mask: url("./ordax-symbol.png") center / contain no-repeat;
     filter: none;
     forced-color-adjust: none;
   }
