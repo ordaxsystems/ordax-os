@@ -128,8 +128,6 @@ class InternetNavigationHost:
         view = WebKit2.WebView.new_with_context(self.external_context)
         view.set_hexpand(False)
         view.set_vexpand(False)
-        view.set_halign(Gtk.Align.START)
-        view.set_valign(Gtk.Align.START)
         view.connect("notify::uri", self.on_view_state, tab_id)
         view.connect("notify::title", self.on_view_state, tab_id)
         view.connect("notify::estimated-load-progress", self.on_view_state, tab_id)
@@ -140,7 +138,7 @@ class InternetNavigationHost:
         find_controller = view.get_find_controller()
         find_controller.connect("found-text", self.on_find_found, tab_id)
         find_controller.connect("failed-to-find-text", self.on_find_failed, tab_id)
-        self.overlay.add_overlay(view)
+        self.placement.add(view)
         self.overlay.set_overlay_pass_through(view, False)
         view.hide()
         return view
@@ -426,9 +424,7 @@ class InternetNavigationHost:
                 and self.viewport["height"] > 1
             )
             if visible:
-                tab.view.set_margin_start(self.viewport["x"])
-                tab.view.set_margin_top(self.viewport["y"])
-                tab.view.set_size_request(self.viewport["width"], self.viewport["height"])
+                self.placement.put(tab.view, self.viewport)
                 tab.view.show()
             else:
                 tab.view.hide()
