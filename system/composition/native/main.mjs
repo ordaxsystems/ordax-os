@@ -1007,6 +1007,7 @@ async function start() {
   // kiosk compositor); without this owner they did nothing anywhere.
   const audioVolumeOsd = mountAudioVolumeOsd(document);
   let audioQuickPanel = null;
+  let ownerDevApps = null;
   mountAudioVolumeKeys(document, { port: audioOutputs, onResult: (snapshot) => {
     audioVolumeOsd.show(snapshot);
     audioQuickPanel?.show(snapshot);
@@ -1406,9 +1407,9 @@ async function start() {
     }
     // Senhas/extensões na janela Internet quando existe; senão Sistema.
     if (!browserVaultControls && !browserVaultLoading) {
-      const internetSlot = root.querySelector(
+      const internetSlot = (ownerDevApps?.has("internet") ? null : root.querySelector(
         '[data-window-id="internet"] [data-app-extension], [data-window-id="internet"] .ordax-app-panel',
-      ) ?? root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
+      )) ?? root.querySelector('[data-window-id="system"] [data-app-extension="system-overview"]');
       if (internetSlot) {
         browserVaultLoading = true;
         void import("../../surface/ui/browser-vault-controls.mjs")
@@ -1691,6 +1692,11 @@ async function start() {
   if (hasNativeHostBridge(window)) {
     mountOwnerToolShortcuts(window, root, {
       getTimeZone: () => preferenceStore.load()["regional.time-zone"] ?? "America/Sao_Paulo",
+      openApp(appId) {
+        if (!ownerDevApps?.has(appId)) return false;
+        appActivation.publish({ appId, target: null });
+        return true;
+      },
     });
     try {
       postNativeHostMessage(window, { type: "surface.shell.ready" });
@@ -1893,7 +1899,34 @@ async function start() {
   const activeExternalCatalog = createNativeVerifiedInstalledAppCatalog(
     installedAppEntries.filter((entry) => mountedExternalIds.has(entry.component.id)),
   );
-  surface.replaceAppCatalog(activeExternalCatalog.catalog);
+  let signedAppCatalog = activeExternalCatalog.catalog;
+  const publishAppCatalog = (next = signedAppCatalog) => {
+    signedAppCatalog = next;
+    surface.replaceAppCatalog(ownerDevApps?.extend(next) ?? next);
+  };
+  publishAppCatalog();
+  if (hasNativeHostBridge(window)) {
+    // Loaded after the shell: these apps never hold up the desktop.
+    void import("./owner-dev-apps.mjs").then(({ createInternetContext, mountOwnerDevApps }) => {
+      ownerDevApps = mountOwnerDevApps({
+        windowRef: window,
+        root,
+        surface,
+        contextFor: (appId) => (appId !== "internet" ? null : createInternetContext(window, {
+          browserSession,
+          projects,
+          projectMutations,
+          projectReferences,
+          intelligence: selectedSpaceIntelligence,
+          identitySessionPort: identitySession,
+          spaceSelectionPort: spaceSelection,
+          reportDiagnostic: reportClientDiagnostic,
+        })),
+        onReady: () => publishAppCatalog(),
+        onError: (appId, error) => reportClientDiagnostic("owner-dev-app:" + appId, error),
+      });
+    }).catch((error) => reportClientDiagnostic("owner-dev-apps", error));
+  }
   externalAppRefresh = createNativeVerifiedInstalledAppRefresh({
     initialMounts: externalAppMounts,
     discover: () => discoverVerifiedExternalApplications({
@@ -1909,7 +1942,7 @@ async function start() {
     }),
     createCatalog: createNativeVerifiedInstalledAppCatalog,
     mount: mountVerifiedExternalApps,
-    publish(nextCatalog) { surface.replaceAppCatalog(nextCatalog); },
+    publish(nextCatalog) { publishAppCatalog(nextCatalog); },
     onError(error) {
       // A transient Native read/import failure must not poison the fingerprint
       // indefinitely. The next verified Store observation may retry safely.
@@ -2081,6 +2114,7 @@ async function start() {
       spaces.dispose();
       accountSync.destroy();
       preferenceSync.destroy();
+      ownerDevApps?.destroy();
       browserSession.dispose();
       updateNotificationBridge.destroy();
       updateDiagnosticRecorder.dispose();

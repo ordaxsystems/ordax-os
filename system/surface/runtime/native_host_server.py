@@ -53,6 +53,7 @@ from native_local_ai_bridge import (
 )
 from native_account_gateway import NativeAccountGateway, NativeAccountGatewayError, verified_account_session_reply
 from native_account_vault import AccountVaultError
+import owner_dev_apps
 from native_component_slots import (
     COMPONENT_MODULE_PREFIX,
     ComponentSlotRequestError,
@@ -5631,6 +5632,7 @@ class NativeHostServer(ThreadingHTTPServer):
             if self.profile_human_consent_authority is not None
             else None
         )
+        self.owner_dev_apps = None
         self.component_channel_bin = component_channel_bin
         self.component_trust_path = component_trust_path
         self.component_slot_root = component_slot_root
@@ -6588,6 +6590,27 @@ class NativeHostHandler(SimpleHTTPRequestHandler):
             except (OSError, RuntimeError, TypeError, ValueError) as exc:
                 print(f"ordax-native-host: audio output discovery unavailable: {exc}", file=sys.stderr, flush=True)
                 self._empty(503)
+            return
+        if parsed_path == owner_dev_apps.INDEX_PATH or parsed_path.startswith(owner_dev_apps.PREFIX):
+            apps = self.server.owner_dev_apps
+            if self.client_address[0] != "127.0.0.1" or apps is None or urlsplit(self.path).query:
+                self._empty(404)
+                return
+            if parsed_path == owner_dev_apps.INDEX_PATH:
+                try:
+                    self._write_json(200, apps.index())
+                except (OSError, ValueError):
+                    self._empty(503)
+                return
+            served = apps.file(parsed_path)
+            if served is None:
+                self._empty(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", served[0])
+            self.send_header("Content-Length", str(len(served[1])))
+            self.end_headers()
+            self.wfile.write(served[1])
             return
         if parsed_path.startswith(COMPONENT_MODULE_PREFIX):
             if not self.server.component_slot_read_available:
