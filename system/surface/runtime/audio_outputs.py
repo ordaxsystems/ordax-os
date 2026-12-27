@@ -117,6 +117,9 @@ class PipeWirePulseOutputProvider:
         self.environ = dict(os.environ if environ is None else environ)
         self.binary = binary or shutil.which("pactl", path=self.environ.get("PATH"))
         self._commands: WirePlumberCommands | None = None
+        if self.binary and binary is None:
+            # The HTTP server starts outside the audio session's environment.
+            self.environ.setdefault("PULSE_SERVER", f"unix:{SESSION_RUNTIME_DIR}/pulse/native")
         if not self.binary:
             tools = [shutil.which(name, path=self.environ.get("PATH")) for name in ("pw-dump", "wpctl")]
             if all(tools):
