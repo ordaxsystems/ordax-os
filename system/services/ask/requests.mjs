@@ -33,6 +33,32 @@ const FIND = /^(?:(?:quero|pode|poderia|preciso)\s+)?(?:acha|achar|ache|encontra
 const STATUS = /\b(?:como (?:esta|ta|anda)|status|saude|temperatura|quente|esquentando|lento|lenta|lentidao|travando|devagar|memoria|armazenamento|espaco livre|espaco em disco)\b/;
 const WIFI = /\b(?:wi ?-?fi|rede|redes|internet|conexao)\b/;
 
+// "som", "rede", "memória" and "apagar" also belong to ordinary conversation.
+// A device request is made only of these words; a stranger among them ("poema
+// sobre o som do mar") means the owner is talking about something else.
+const COMMON = new Set(("a o as os um uma uns umas de do da dos das no na nos nas em ao e que com sem pra pro para por favor me mim eu voce "
+  + "meu minha meus minhas este esta esse essa isso aqui ai ja ta to tao estao anda muito pouco bem mais menos agora hoje tudo "
+  + "quero pode poderia preciso vamos tem ha ver mostra mostrar mostre diz diga qual quais quanto quanta como porque se nao "
+  + "abre abrir liga ligar ligue ligado ligada desliga desligar desligue desligado desligada volta voltar volte ativa ativar "
+  + "coloca colocar coloque bota botar poe por deixa deixar muda mudar "
+  + "notebook pc computador sistema maquina aparelho ordax pendrive tela "
+  + "volume som audio mudo muta mutar silencia silenciar silencio alto baixo maximo minimo metade cento porcento nivel tira tirar tire corta cortar sai sair "
+  + "aumenta aumentar aumente sobe subir suba abaixa abaixar abaixe baixa baixar baixe diminui diminuir diminua reduz reduzir caixa fone video musica "
+  + "status saude temperatura quente esquentando lento lenta lentidao travando devagar memoria ram armazenamento espaco livre disco processador "
+  + "wi fi wifi wi-fi rede redes internet conexao sinal conectado conectada desconecta desconectar desconecte reconecta reconectar reconecte "
+  + "conecta conectar conecte religa lista listar liste disponivel disponiveis procura procurar perto salva funcionando caiu "
+  + "reinicia reiniciar reinicie formata formatar apaga apagar exclui excluir deleta deletar "
+  + "arquivo arquivos pasta pastas foto fotos documento documentos").split(" "));
+const DEVICE = /\b(?:notebook|pc|computador|sistema|maquina|aparelho|ordax)\b/;
+const DELETABLE = /\b(?:arquivos?|pastas?|fotos?|videos?|musicas?|documentos?|pendrive|disco|tudo)\b/;
+const TALK = /\b(?:o que (?:e|sao|foi|significa|quer dizer)|explica|explicar|explique|sobre)\b/;
+const HOW_TO = /^como (?:eu |se |que |posso |faco |fazer )*(?:para |pra )?[a-z]+[aei]r\b/;
+const ORDER = /^(?:(?:por favor|quero|pode|poderia|preciso|vamos|voce)\s+)*(?:toca|toqu|lig|relig|deslig|volt|ativ|coloc|coloqu|bot|poe|deix|tir|cort|aument|sob|sub|abaix|baix|diminu|reduz|mut|silenci|conect|desconect|reconect)[a-z]*\b/;
+const NO_SOUND = /\b(?:esta|ta|estou|to|ficou|continua) (?:sem (?:som|audio)|mudo)\b|\bnao (?:sai|tem) (?:som|audio)\b/;
+const strangers = (said) => said.split(" ").filter((word) => !COMMON.has(word) && !/^\d+%?$/.test(word)).length;
+// An order may carry its reason or one odd word: "abaixa o som que o bebê dormiu".
+const isOrder = (said) => ORDER.test(said) && strangers(said.replace(/ (?:que|porque|pois|senao) .+$/, "")) <= 1;
+
 const clamp = (value) => Math.max(0, Math.min(100, value));
 
 function destination(raw) {
@@ -46,6 +72,23 @@ function destination(raw) {
   return null;
 }
 
+function volumeRequest(said) {
+  // A complaint is not an order to mute.
+  if (NO_SOUND.test(said)) return { kind: "volume-status" };
+  const exact = strangers(said) === 0 && !TALK.test(said);
+  if (!VOLUME.test(said) || !(exact || (isOrder(said) && !TALK.test(said)))) return null;
+  const number = said.match(/\b(\d{1,3})\b/);
+  if (/\b(?:sem som|mudo|muta|mutar|silencia|silenciar|silencio)\b|\b(?:tira|tirar|tire|desliga|desligar|desligue|corta)\b.*\b(?:som|audio|volume)\b/.test(said)
+      && !/\b(?:tira|tirar|tire|sai|sair)\b.*\bdo mudo\b/.test(said)) return { kind: "mute", muted: true };
+  if (/\bdo mudo\b|\b(?:liga|ligar|ligue|volta|voltar|volte|ativa|ativar)\b.*\b(?:som|audio)\b/.test(said)) return { kind: "mute", muted: false };
+  if (number) return { kind: "volume", percent: clamp(Number(number[1])) };
+  if (/\b(?:maximo|tudo)\b/.test(said)) return { kind: "volume", percent: 100 };
+  if (/\bmetade\b/.test(said)) return { kind: "volume", percent: 50 };
+  if (/\b(?:aumenta|aumentar|aumente|sobe|subir|suba|mais alto|mais som|mais volume)\b/.test(said)) return { kind: "volume-step", step: 15 };
+  if (/\b(?:abaixa|abaixar|abaixe|baixa|baixar|baixe|diminui|diminuir|diminua|reduz|mais baixo|menos)\b/.test(said)) return { kind: "volume-step", step: -15 };
+  return exact ? { kind: "volume-status" } : null;
+}
+
 /** What the owner asked for. Pure: nothing happens here. */
 export function understand(text) {
   const original = String(text ?? "").trim()
@@ -56,7 +99,7 @@ export function understand(text) {
 
   const youtube = said.match(/^(?:toca|tocar|toque|coloca|colocar|coloque|bota|poe|assistir|procura|procurar|busca|buscar|pesquisa|pesquisar)\s+(?:(?:o|a|um|uma|video|videos|musica|musicas|de|do|da)\s+)*(.+?)\s+no youtube$/)
     ?? said.match(/^(?:toca|tocar|toque)\s+(?:(?:o|a|um|uma|video|videos|musica|musicas|de|do|da)\s+)*(.+)$/);
-  if (youtube && !VOLUME.test(youtube[1])) {
+  if (youtube && !volumeRequest(youtube[1])) {
     return { kind: "open-site", url: searchUrl(youtube[1], "youtube"), label: `“${youtube[1]}” no YouTube` };
   }
 
@@ -67,18 +110,8 @@ export function understand(text) {
     if (place) return place;
   }
 
-  if (VOLUME.test(said)) {
-    const number = said.match(/\b(\d{1,3})\b/);
-    if (/\b(?:sem som|mudo|muta|mutar|silencia|silenciar|silencio)\b|\b(?:tira|tirar|tire|desliga|desligar|desligue|corta)\b.*\b(?:som|audio|volume)\b/.test(said)
-        && !/\b(?:tira|tirar|tire|sai|sair)\b.*\bdo mudo\b/.test(said)) return { kind: "mute", muted: true };
-    if (/\bdo mudo\b|\b(?:liga|ligar|ligue|volta|voltar|volte|ativa|ativar)\b.*\b(?:som|audio)\b/.test(said)) return { kind: "mute", muted: false };
-    if (number) return { kind: "volume", percent: clamp(Number(number[1])) };
-    if (/\b(?:maximo|tudo)\b/.test(said)) return { kind: "volume", percent: 100 };
-    if (/\bmetade\b/.test(said)) return { kind: "volume", percent: 50 };
-    if (/\b(?:aumenta|aumentar|aumente|sobe|subir|suba|mais alto|mais som|mais volume)\b/.test(said)) return { kind: "volume-step", step: 15 };
-    if (/\b(?:abaixa|abaixar|abaixe|baixa|baixar|baixe|diminui|diminuir|diminua|reduz|mais baixo|menos)\b/.test(said)) return { kind: "volume-step", step: -15 };
-    return { kind: "volume-status" };
-  }
+  const sound = volumeRequest(said);
+  if (sound) return sound;
 
   const find = said.match(FIND);
   if (find) {
@@ -90,16 +123,19 @@ export function understand(text) {
     }
   }
 
-  if (STATUS.test(said) && !(WIFI.test(said) && !/\b(?:notebook|pc|computador|sistema|maquina)\b/.test(said))) return { kind: "status" };
+  const talk = TALK.test(said);
+  const exact = !talk && strangers(said) === 0;
+  if (STATUS.test(said) && (DEVICE.test(said) ? !talk && strangers(said) <= 1 : exact && !WIFI.test(said)) && !HOW_TO.test(said)) return { kind: "status" };
 
-  if (WIFI.test(said)) {
+  if (WIFI.test(said) && (exact || (!talk && isOrder(said)))) {
     if (/\b(?:desliga|desligar|desligue|desconecta|desconectar|desconecte)\b/.test(said)) return { kind: "wifi-off" };
     if (/\b(?:reconecta|reconectar|reconecte|conecta|conectar|conecte|liga|ligar|ligue|religa)\b/.test(said)) return { kind: "wifi-on" };
     if (/\b(?:lista|listar|liste|redes|disponiveis|procura|procurar|perto)\b/.test(said)) return { kind: "wifi-list" };
     if (/^(?:a |minha )?internet$/.test(said)) return destination("internet");
-    return { kind: "wifi-status" };
+    if (exact) return { kind: "wifi-status" };
   }
-  if (/\b(?:desliga|desligar|desligue|reinicia|reiniciar|reinicie|formata|formatar|apaga|apagar|exclui|excluir|deleta)\b/.test(said)) {
+  if (/\b(?:desliga|desligar|desligue|reinicia|reiniciar|reinicie|formata|formatar|apaga|apagar|exclui|excluir|deleta)\b/.test(said)
+      && (exact || (!talk && (DEVICE.test(said) || DELETABLE.test(said))))) {
     return { kind: "not-yet-safe" };
   }
   return destination(original) ?? { kind: "unknown", query: original };
